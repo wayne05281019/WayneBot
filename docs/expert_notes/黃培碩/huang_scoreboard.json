@@ -1,5 +1,5 @@
 {
-  "as_of_taipei": "2026-11-29T05:54:24+08:00",
+  "as_of_taipei": "2026-11-29T06:05:15+08:00",
   "phone_sync": "blocked_until_gate",
   "buy_signal": false,
   "recomputable": true,
@@ -15,22 +15,22 @@
       "strict_all_hit_rate": 0.85
     },
     "W40": {
-      "n": 34,
+      "n": 35,
       "path_hit_rate": 1.0,
       "wave_hit_rate": 1.0,
-      "amp_hit_rate": 0.8823529411764706,
-      "amp_hit_incl_skew": 0.9117647058823529,
-      "levels_hit_rate": 0.9705882352941176,
-      "strict_all_hit_rate": 0.8529411764705882
+      "amp_hit_rate": 0.8857142857142857,
+      "amp_hit_incl_skew": 0.9142857142857143,
+      "levels_hit_rate": 0.9714285714285714,
+      "strict_all_hit_rate": 0.8571428571428571
     },
     "all": {
-      "n": 34,
+      "n": 35,
       "path_hit_rate": 1.0,
       "wave_hit_rate": 1.0,
-      "amp_hit_rate": 0.8823529411764706,
-      "amp_hit_incl_skew": 0.9117647058823529,
-      "levels_hit_rate": 0.9705882352941176,
-      "strict_all_hit_rate": 0.8529411764705882
+      "amp_hit_rate": 0.8857142857142857,
+      "amp_hit_incl_skew": 0.9142857142857143,
+      "levels_hit_rate": 0.9714285714285714,
+      "strict_all_hit_rate": 0.8571428571428571
     }
   },
   "title_only_baseline": {
@@ -41,19 +41,19 @@
     "note_zh": "1110–1127 標題基線；chrono 要贏這條才算技能升"
   },
   "market_quant": {
-    "n": 34,
-    "path_hit": 34,
-    "wave_hit": 34,
-    "amp_hit": 30,
-    "levels_hit": 33,
+    "n": 35,
+    "path_hit": 35,
+    "wave_hit": 35,
+    "amp_hit": 31,
+    "levels_hit": 34,
     "dual_branch_rate": 1.0,
     "regime_complete_rate": 1.0
   },
   "stock_quant": {
-    "n_rows": 123,
+    "n_rows": 125,
     "n_missing": 6,
-    "path_hit_rate": 0.5528455284552846,
-    "amp_hit_rate": 0.43902439024390244,
+    "path_hit_rate": 0.56,
+    "amp_hit_rate": 0.432,
     "by_stock": {
       "1528": {
         "n": 1,
@@ -81,9 +81,9 @@
         "amp_hit_rate": 0.4
       },
       "2330": {
-        "n": 34,
-        "path_hit_rate": 0.8529411764705882,
-        "amp_hit_rate": 0.7941176470588235
+        "n": 35,
+        "path_hit_rate": 0.8571428571428571,
+        "amp_hit_rate": 0.7714285714285715
       },
       "2344": {
         "n": 9,
@@ -116,9 +116,9 @@
         "amp_hit_rate": 0.25
       },
       "3481": {
-        "n": 23,
-        "path_hit_rate": 0.2608695652173913,
-        "amp_hit_rate": 0.17391304347826086
+        "n": 24,
+        "path_hit_rate": 0.2916666666666667,
+        "amp_hit_rate": 0.16666666666666666
       },
       "3532": {
         "n": 3,
@@ -193,24 +193,24 @@
     }
   },
   "gate_section8": {
-    "n_valid_confronted": 34,
+    "n_valid_confronted": 35,
     "n_ge_20": true,
     "dual_branch_rate": 1.0,
     "dual_branch_ge_0_90": true,
     "regime_complete_rate": 1.0,
     "regime_complete_ok": true,
     "beats_title_baseline_w20": true,
-    "stock_quant_n": 123,
+    "stock_quant_n": 125,
     "stock_quant_ready": true,
     "status": "collecting_n20_plus_stock_needs_lift",
     "note_zh": "§8 全過才准宣稱會判；過閘後必換話筒編碼並再生下一版。不准以 blocked 少做量化／準備。",
-    "stock_path_hit_rate": 0.5528455284552846,
-    "stock_amp_hit_rate": 0.43902439024390244,
+    "stock_path_hit_rate": 0.56,
+    "stock_amp_hit_rate": 0.432,
     "stock_rates_ok": false
   },
   "feb_pack": {
-    "n_confronted": 34,
-    "hit_high_prob": 34,
+    "n_confronted": 35,
+    "hit_high_prob": 35,
     "hit_high_prob_partial": 1,
     "miss_high_prob": 3,
     "dual_branch_rate": 1.0,
@@ -218,9 +218,9 @@
   },
   "chrono_2026": {
     "start": "20260102",
-    "n": 34,
-    "path_hit": 34,
-    "amp_hit": 30,
+    "n": 35,
+    "path_hit": 35,
+    "amp_hit": 31,
     "days": [
       {
         "day": "20260102",
@@ -634,6 +634,19 @@
           "GAP_DOWN_RECOVER_REL_STRONG"
         ],
         "growth_zh": "利多不漲＋ADR錯優先於地緣；拉回日可對淺帶。"
+      },
+      {
+        "day": "20260303",
+        "target": "20260304",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "WEAK_CLOSE_AFTER_GAP_UP_RALLY",
+          "AVOID_DOWN_FIRST_AFTER_TURN"
+        ],
+        "growth_zh": "開低拉高若尾弱→修正機率升；轉折後先避下跌。"
       }
     ]
   },

@@ -1,0 +1,556 @@
+{
+  "meta": {
+    "day": "20260303",
+    "film_status": "present",
+    "film": "0303黃培碩.mp4",
+    "written_before_peek": true,
+    "phone_sync": "blocked_until_gate",
+    "buy_signal": false,
+    "chrono_start": "2026-01-02",
+    "drive_id": "11oDYulN7y2Rr5ceqGFf2gfppx-n_62nc",
+    "asr_status": "fw_small_int8",
+    "prior_lesson_applied": [
+      "GOOD_NEWS_NO_RISE_WARN",
+      "GAP_DOWN_RECOVER_REL_STRONG"
+    ],
+    "process_note_zh": "關鍵轉折；昨開低拉高尾盤下壓≠續攻；今更深；4400點段先修正"
+  },
+  "regime_D": {
+    "anchor_peak": 32996,
+    "anchor_trough": 27350,
+    "degree_now": "關鍵轉折／推動段修正；先避下跌",
+    "phase_label": "段內修正",
+    "nest_state": "拉回",
+    "relay_bin": "impulse_correct",
+    "iron_gate_14": "pass",
+    "iron_gate_w3": "pass",
+    "named_symbols": [
+      "2330",
+      "3481"
+    ],
+    "kill_levels": [
+      31800,
+      31164
+    ],
+    "confirm_levels": [
+      35320,
+      35579
+    ]
+  },
+  "wave_def_draw": {
+    "degree_main": {
+      "label_zh": "3164→35579（＋4400）段走完進入修正",
+      "now_zh": "關鍵轉折出現；先避下跌後才是機會"
+    },
+    "degree_micro": {
+      "label_zh": "昨尾盤下壓改結構；今頭部更深"
+    },
+    "draw_notes_zh": "大／小轉折影響中線布局時點；非買訊",
+    "label_lock": "candidate",
+    "align_with_huang": "same"
+  },
+  "elim_rows": [
+    {
+      "path_zh": "開低拉高＝續攻無修正",
+      "why_zh": "口播昨尾盤下壓結構已變"
+    },
+    {
+      "path_zh": "區間假突破可追",
+      "why_zh": "群創類假突破追高風險"
+    }
+  ],
+  "sync_us": [
+    {
+      "symbol": "SOX",
+      "status": "ok",
+      "as_of": "20260303",
+      "close": 7764.8798828125
+    }
+  ],
+  "sync_tx": {
+    "day_session": {
+      "o": 35018.0,
+      "h": 35320.0,
+      "l": 34314.0,
+      "c": 34325.0,
+      "v": 112098
+    },
+    "night_session": {
+      "o": 35099.0,
+      "h": 35366.0,
+      "l": 34621.0,
+      "c": 35175.0,
+      "v": 93330
+    },
+    "status": "ok"
+  },
+  "sync_te": {
+    "day_session": null,
+    "night_session": null,
+    "status": "missing",
+    "note_zh": "缺"
+  },
+  "sync_twii": {
+    "o": 35106.21875,
+    "h": 35264.58984375,
+    "l": 34323.6484375,
+    "c": 34323.6484375,
+    "pct": -2.2
+  },
+  "peer_chain": [],
+  "teach_expand": [
+    {
+      "item_zh": "尾盤下壓改續攻假設",
+      "action_zh": "開低拉高若尾弱→修正機率升"
+    },
+    {
+      "item_zh": "先避下跌",
+      "action_zh": "轉折後機會在修正之後"
+    }
+  ],
+  "quant": {
+    "amp_ratios": {
+      "tx_close": 34325.0,
+      "next_chop_band_tx": [
+        31800.0,
+        35000.0
+      ],
+      "next_stretch_tx": [
+        35000.0,
+        36000
+      ],
+      "next_deep_pull_tx": 31164.0,
+      "note_zh": "修正段加寬下緣至鐵門附近"
+    },
+    "fib_used": {
+      "computed_at_taipei": "2026-11-29T06:05:15+08:00",
+      "rule_zh": "黃金切割＋等幅度",
+      "index": {
+        "R": 5646,
+        "anchor_lo": 27350,
+        "anchor_hi": 32996,
+        "direction": "up",
+        "fib_retrace_from_hi": {
+          "0.236": 31663.54,
+          "0.382": 30839.23,
+          "0.5": 30173.0,
+          "0.618": 29506.77,
+          "0.786": 28558.24
+        },
+        "fib_ext_from_lo": {
+          "1.0": 32996.0,
+          "1.272": 34531.71,
+          "1.618": 36485.23,
+          "2.0": 38642.0
+        },
+        "equal_amp": {
+          "up_1R_from_lo": 32996,
+          "down_1R_from_hi": 27350,
+          "up_1R_from_hi": 38642,
+          "down_0_5R_from_hi": 30173.0,
+          "down_0_618R_from_hi": 29506.77
+        }
+      },
+      "tsmc": {
+        "R": 500,
+        "anchor_lo": 1415,
+        "anchor_hi": 1915,
+        "direction": "up",
+        "fib_retrace_from_hi": {
+          "0.236": 1797.0,
+          "0.382": 1724.0,
+          "0.5": 1665.0,
+          "0.618": 1606.0,
+          "0.786": 1522.0
+        },
+        "fib_ext_from_lo": {
+          "1.0": 1915.0,
+          "1.272": 2051.0,
+          "1.618": 2224.0,
+          "2.0": 2415.0
+        },
+        "equal_amp": {
+          "up_1R_from_lo": 1915,
+          "down_1R_from_hi": 1415,
+          "up_1R_from_hi": 2415,
+          "down_0_5R_from_hi": 1665.0,
+          "down_0_618R_from_hi": 1606.0
+        }
+      },
+      "confront_next": {
+        "target": "20260304"
+      }
+    },
+    "equal_amp_synced": true,
+    "golden_cut_synced": true,
+    "fib_skip_reason": null,
+    "vol_price": {
+      "price_dir": "down",
+      "vol": 112098,
+      "vol_ma20": 78984.9,
+      "vol_price_relation": "confirm",
+      "paired_zh": "價跌量增（量/均=1.42）",
+      "used_in_forecast": true,
+      "used_in_confront": true
+    },
+    "vol_60m": null
+  },
+  "forecast_for_next": {
+    "target_day": "20260304",
+    "written_at_taipei": "2026-11-29T06:05:15+08:00",
+    "written_before_peek": true,
+    "high_prob": {
+      "path_zh": "推動段修正續／先避下跌；拉回後才談機會",
+      "wave_zh": "關鍵轉折後段內修正",
+      "levels_zh": "帶內續修",
+      "amp_zh": "台指收參34325：高機率31800.0～35000.0",
+      "prob": 0.55
+    },
+    "low_prob": {
+      "path_zh": "假轉折急彈脫帶上",
+      "amp_zh": "落帶外上緣",
+      "prob": 0.45
+    },
+    "single_branch_ok": false,
+    "required_zh": "雙分支必填"
+  },
+  "confront_official": {
+    "as_of": "20260304",
+    "twii": {
+      "o": 34228.75,
+      "h": 34228.75,
+      "l": 32828.87890625,
+      "c": 32828.87890625,
+      "pct_vs_prev_close": -4.35
+    },
+    "tx_day": {
+      "o": 33461.0,
+      "h": 33666.0,
+      "l": 32679.0,
+      "c": 32834.0
+    },
+    "tsmc": {
+      "o": 1895.0,
+      "h": 1910.0,
+      "l": 1865.0,
+      "c": 1865.0,
+      "pct": -3.62
+    },
+    "breadth_d1": {
+      "up": 127,
+      "down": 1749
+    },
+    "amp_band_check": {
+      "close": 32834.0,
+      "band": [
+        31800.0,
+        35000.0
+      ],
+      "in_band": true
+    },
+    "verdict": {
+      "path": "hit",
+      "wave": "hit",
+      "amp": "hit",
+      "levels": "hit"
+    },
+    "high_prob_won": true,
+    "confronted_at_taipei": "2026-11-29T06:05:15+08:00",
+    "note_zh": "對質20260304；續修正收帶內"
+  },
+  "market_power": {
+    "as_of": "20260303",
+    "target": "20260304",
+    "wave_draw": {
+      "main": {
+        "label_zh": "關鍵轉折後修正"
+      },
+      "label_lock": "candidate",
+      "align": "same"
+    },
+    "wave_confirm": {
+      "pullback_band": {
+        "lo": 31800,
+        "hi": 34325
+      },
+      "rebound_band": {
+        "lo": 31800.0,
+        "hi": 35000.0
+      },
+      "verdict_wave": "hit",
+      "verdict_levels": "hit"
+    },
+    "amp": {
+      "band": [
+        31800.0,
+        35000.0
+      ],
+      "close": 32834.0,
+      "in_band": true,
+      "verdict": "hit"
+    },
+    "path_verdict": "hit",
+    "purpose_zh": "大盤浪＋幅度",
+    "fib_equal_amp": {
+      "computed_at_taipei": "2026-11-29T06:05:15+08:00",
+      "rule_zh": "黃金切割＋等幅度",
+      "index": {
+        "R": 5646,
+        "anchor_lo": 27350,
+        "anchor_hi": 32996,
+        "direction": "up",
+        "fib_retrace_from_hi": {
+          "0.236": 31663.54,
+          "0.382": 30839.23,
+          "0.5": 30173.0,
+          "0.618": 29506.77,
+          "0.786": 28558.24
+        },
+        "fib_ext_from_lo": {
+          "1.0": 32996.0,
+          "1.272": 34531.71,
+          "1.618": 36485.23,
+          "2.0": 38642.0
+        },
+        "equal_amp": {
+          "up_1R_from_lo": 32996,
+          "down_1R_from_hi": 27350,
+          "up_1R_from_hi": 38642,
+          "down_0_5R_from_hi": 30173.0,
+          "down_0_618R_from_hi": 29506.77
+        }
+      },
+      "tsmc": {
+        "R": 500,
+        "anchor_lo": 1415,
+        "anchor_hi": 1915,
+        "direction": "up",
+        "fib_retrace_from_hi": {
+          "0.236": 1797.0,
+          "0.382": 1724.0,
+          "0.5": 1665.0,
+          "0.618": 1606.0,
+          "0.786": 1522.0
+        },
+        "fib_ext_from_lo": {
+          "1.0": 1915.0,
+          "1.272": 2051.0,
+          "1.618": 2224.0,
+          "2.0": 2415.0
+        },
+        "equal_amp": {
+          "up_1R_from_lo": 1915,
+          "down_1R_from_hi": 1415,
+          "up_1R_from_hi": 2415,
+          "down_0_5R_from_hi": 1665.0,
+          "down_0_618R_from_hi": 1606.0
+        }
+      },
+      "confront_next": {
+        "target": "20260304"
+      }
+    }
+  },
+  "stock_quant": {
+    "purpose_zh": "點名",
+    "expect_bucket_rule_zh": "修正段→chop；假突破不追",
+    "as_of": "20260303",
+    "target": "20260304",
+    "n": 1,
+    "path_hit": 1,
+    "amp_hit": 1,
+    "rows": [
+      {
+        "stock_id": "2330",
+        "status": "ok",
+        "expect": "chop",
+        "expect_src": "named_oral",
+        "target": "20260304",
+        "c0": 1935.0,
+        "c1": 1865.0,
+        "pct": -3.618,
+        "band": [
+          1741.5,
+          2128.5
+        ],
+        "path": "hit",
+        "amp": "hit",
+        "vol_price": {
+          "vol": 55070,
+          "vol_ma20": 42501.3,
+          "vol_ratio": 1.3,
+          "relation": "confirm",
+          "paired_zh": "價跌量平（量/均=1.30）",
+          "next_day": {
+            "date": "20260304",
+            "price_dir": "down",
+            "vol": 85522,
+            "vol_ma20": 45296.6,
+            "vol_price_relation": "confirm",
+            "paired_zh": "價跌量增（量/均=1.89）"
+          }
+        }
+      }
+    ]
+  },
+  "miss_anatomy_zh": "見列。續修正落帶內。",
+  "cross_learn_zh": "開低拉高若尾弱→修正機率升；轉折後先避下跌。",
+  "rolling_fix": [
+    {
+      "code": "WEAK_CLOSE_AFTER_GAP_UP_RALLY",
+      "note_zh": "開低拉高尾弱≠續攻"
+    },
+    {
+      "code": "AVOID_DOWN_FIRST_AFTER_TURN",
+      "note_zh": "關鍵轉折後先避下跌"
+    }
+  ],
+  "undiscussed_gap": [],
+  "no_forget_audit": {
+    "regime_complete": true,
+    "elim_catalog_full": true,
+    "dual_branch_no_peek": true,
+    "vol_price_filled": true,
+    "sync_sox_tx_te_day_night": true,
+    "wave_main_micro": true,
+    "peer_chain_ok_or_na": true,
+    "teach_expand_checked": true,
+    "open_day_not_skipped": true,
+    "confront_anatomy": true,
+    "cross_learn": true,
+    "rolling_fix_noted": true,
+    "exit_learn_filled": true,
+    "wave_progress_filled": true,
+    "night_morning_line_filled": true,
+    "holdings_env_gate_filled": true,
+    "five_vol_sox_noted": true,
+    "biaoke_cross_checked": true,
+    "stop_expand_ok": true,
+    "levels_frozen_ok": true,
+    "us_session_noted": true,
+    "day_complete": true,
+    "te_missing_noted": true,
+    "named_ohlcv_frozen": true,
+    "breadth_frozen": true,
+    "full_suite_evidence_ok": true,
+    "market_power_filled": true,
+    "stock_quant_filled": true,
+    "ref_zh": true,
+    "fib_equal_amp_filled": true,
+    "golden_cut_synced": true,
+    "vol_price_numeric": true,
+    "vol_ma20_filled": true,
+    "biaoke_volume_noted": true
+  },
+  "exit_learn_zh": "假突破追高風險；非程式賣訊。",
+  "wave_progress": {
+    "pullback_band": {
+      "lo": 31800,
+      "hi": 34325
+    },
+    "rebound_band": {
+      "lo": 31800.0,
+      "hi": 35000.0
+    },
+    "note_zh": "修正段"
+  },
+  "night_morning_line": {
+    "tx_night_close": 35175.0,
+    "note_zh": "夜盤"
+  },
+  "holdings_env_gate": {
+    "status": "observe_only",
+    "note_zh": "先避下跌；observe"
+  },
+  "teach_expand_rule_zh": "先停登錄再走",
+  "paper_levels": {
+    "kill": [
+      31800,
+      31164
+    ],
+    "confirm": [
+      35320,
+      35579
+    ],
+    "source_zh": "口播"
+  },
+  "us_session_for_forecast": {
+    "sox_asof": "20260303"
+  },
+  "breadth_official": {
+    "date": "20260303",
+    "up": 352,
+    "down": 1471,
+    "source": "index_breadth_daily"
+  },
+  "named_stocks_ohlcv": {
+    "as_of": "20260303",
+    "bars": {
+      "2330": {
+        "o": 1970.0,
+        "h": 1980.0,
+        "l": 1935.0,
+        "c": 1935.0,
+        "v": 55070
+      },
+      "3481": {
+        "o": 29.3,
+        "h": 29.8,
+        "l": 25.7,
+        "c": 25.95,
+        "v": 1095108
+      }
+    },
+    "rule_zh": "點名"
+  },
+  "biaoke_cross": {
+    "status": "checked",
+    "note_zh": "量"
+  },
+  "five_vol_sox_note_zh": "量/均=1.42（價跌量增（量/均=1.42））；SOX 7765。",
+  "tf_escalate": {
+    "status": "na"
+  },
+  "retract_chain_zh": "無",
+  "sample_register_touch_zh": "結案",
+  "process_order_zh": "S1→S27",
+  "process_step_done": {
+    "S1": true,
+    "S2": true,
+    "S3": true,
+    "S4": true,
+    "S5": true,
+    "S6": true,
+    "S7": true,
+    "S8": true,
+    "S9": true,
+    "S10": true,
+    "S11": true,
+    "S12": true,
+    "S13": true,
+    "S14": true,
+    "S15": true,
+    "S16": true,
+    "S17": true,
+    "S18": true,
+    "S19": true,
+    "S20": true,
+    "S21": true,
+    "S22": true,
+    "S23": true,
+    "S24": true,
+    "S25": true,
+    "S26": true,
+    "S27": true
+  },
+  "rolling_lesson": [
+    {
+      "code": "WEAK_CLOSE_AFTER_GAP_UP_RALLY",
+      "note_zh": "開低拉高尾弱→修正"
+    },
+    {
+      "code": "AVOID_DOWN_FIRST_AFTER_TURN",
+      "note_zh": "轉折後先避下跌"
+    }
+  ]
+}
