@@ -78,48 +78,110 @@ jobs:
           BEFORE_SHA: ${{ github.event.before || '' }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR_URL: ${{ github.event.pull_request.url || '' }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import os, subprocess, unicodedata
+          import json, os, subprocess, urllib.request
           from pathlib import Path
 
+          # 只用 ASCII 結構判斷（docs/expert_notes/<folder>/huang_*）。
+          # 不准比對 CJK 資料夾名：git 預設 core.quotepath 會把非 ASCII 路徑
+          # 印成 \351\...，字面 allowlist 永遠對不上 → 假 full-suite。
           def allowlisted(path: str) -> bool:
-              p = unicodedata.normalize("NFC", path.replace("\\", "/"))
-              if p == "docs/expert_notes/黃培碩/huang_days/_TEMPLATE.json":
+              p = path.replace("\\", "/").strip().strip('"').lstrip("./")
+              parts = p.split("/")
+              if len(parts) < 3 or parts[0] != "docs" or parts[1] != "expert_notes":
                   return False
-              if p.startswith("docs/expert_notes/黃培碩/huang_days/"):
+              # docs/expert_notes/<any-folder>/rest
+              rest = "/".join(parts[3:]) if len(parts) > 3 else parts[2]
+              if len(parts) == 3:
+                  # docs/expert_notes/file — not our layout
+                  return False
+              if rest == "huang_days/_TEMPLATE.json":
+                  return False
+              if rest.startswith("huang_days/") and rest.endswith(".json"):
                   return True
-              if p.startswith("docs/expert_notes/黃培碩/huang_chrono_"):
+              if rest.startswith("huang_chrono_"):
                   return True
-              if p in {
-                  "docs/expert_notes/黃培碩/huang_scoreboard.json",
-                  "docs/expert_notes/黃培碩/huang_stock_quant_ledger.json",
-                  "docs/expert_notes/黃培碩/huang_vnext_candidates.json",
-                  "docs/expert_notes/黃培碩/huang_judgment_principles_quant.json",
-                  "docs/expert_notes/黃培碩/huang_film_index.json",
-                  "docs/expert_notes/黃培碩/huang_sample_register.json",
+              if rest in {
+                  "huang_scoreboard.json",
+                  "huang_stock_quant_ledger.json",
+                  "huang_vnext_candidates.json",
+                  "huang_judgment_principles_quant.json",
+                  "huang_film_index.json",
+                  "huang_sample_register.json",
               }:
                   return True
-              if p.startswith("docs/expert_notes/黃培碩/") and p.endswith(".md"):
+              if rest.endswith(".md") and "huang" in rest.lower():
                   return True
               return False
 
-          def names_only(a: str, b: str) -> list:
-              out = subprocess.check_output(["git", "diff", "--name-only", a, b], text=True)
-              return [unicodedata.normalize("NFC", ln.strip()) for ln in out.splitlines() if ln.strip()]
+          def names_only(a: str, b: str):
+              out = subprocess.check_output(
+                  ["git", "-c", "core.quotepath=false", "diff", "--name-only", a, b],
+                  text=True,
+              )
+              return [ln.strip() for ln in out.splitlines() if ln.strip()]
+
+          def pr_files_api(url: str, token: str):
+              files = []
+              next_url = url
+              while next_url:
+                  req = urllib.request.Request(
+                      next_url,
+                      headers={
+                          "Authorization": f"Bearer {token}",
+                          "Accept": "application/vnd.github+json",
+                          "X-GitHub-Api-Version": "2022-11-28",
+                          "User-Agent": "waynebot-huang-notes-gate",
+                      },
+                  )
+                  with urllib.request.urlopen(req, timeout=30) as resp:
+                      batch = json.loads(resp.read().decode("utf-8"))
+                      link = resp.headers.get("Link") or ""
+                  if not isinstance(batch, list):
+                      break
+                  files.extend(
+                      unicodedata_norm(str(item.get("filename") or ""))
+                      for item in batch
+                      if item.get("filename")
+                  )
+                  next_url = None
+                  for part in link.split(","):
+                      if 'rel="next"' in part:
+                          next_url = part[part.find("<") + 1 : part.find(">")]
+                          break
+              return [f for f in files if f]
+
+          def unicodedata_norm(s: str) -> str:
+              import unicodedata
+
+              return unicodedata.normalize("NFC", s)
 
           event = os.environ.get("EVENT_NAME", "")
           action = (os.environ.get("EVENT_ACTION") or "").strip()
           before = (os.environ.get("BEFORE_SHA") or "").strip()
           base = (os.environ.get("BASE_SHA") or "").strip()
           head = (os.environ.get("HEAD_SHA") or "").strip()
+          pr_url = (os.environ.get("PR_URL") or "").strip()
+          token = (os.environ.get("GITHUB_TOKEN") or "").strip()
           changed = []
           mode = "empty"
 
-          # PR：一律先看 base→head（整包 PR）。錯的 event.before 會把長壽分支舊碼
-          # 捲進 diff，不能讓 before→head 搶先擋掉筆記-only 跳過。
-          if event == "pull_request" and base and head:
+          # PR：優先用 Files API（路徑已是 UTF-8，不受 quotepath 影響）
+          if event == "pull_request" and pr_url and token:
+              try:
+                  files_url = pr_url.rstrip("/") + "/files?per_page=100"
+                  changed = pr_files_api(files_url, token)
+                  mode = "pr_files_api"
+              except Exception as exc:  # noqa: BLE001 — fall through to git
+                  print(f"pr_files_api fail: {exc!r}")
+                  changed = []
+                  mode = "pr_files_api_fail"
+
+          if not changed and event == "pull_request" and base and head:
               subprocess.run(["git", "fetch", "--no-tags", "origin", base, head], check=False)
               try:
                   changed = names_only(base, head)
@@ -127,8 +189,7 @@ jobs:
               except subprocess.CalledProcessError:
                   changed = []
                   mode = "base→head_fail"
-          elif before and before != "0" * 40 and head:
-              # push／main：真·這一推
+          elif not changed and before and before != "0" * 40 and head:
               subprocess.run(["git", "fetch", "--no-tags", "origin", before, head], check=False)
               try:
                   changed = names_only(before, head)
@@ -140,14 +201,19 @@ jobs:
           if not changed:
               try:
                   out = subprocess.check_output(
-                      ["git", "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"],
+                      [
+                          "git",
+                          "-c",
+                          "core.quotepath=false",
+                          "diff-tree",
+                          "--no-commit-id",
+                          "--name-only",
+                          "-r",
+                          "HEAD",
+                      ],
                       text=True,
                   )
-                  changed = [
-                      unicodedata.normalize("NFC", ln.strip())
-                      for ln in out.splitlines()
-                      if ln.strip()
-                  ]
+                  changed = [ln.strip() for ln in out.splitlines() if ln.strip()]
                   mode = "diff-tree_HEAD"
               except subprocess.CalledProcessError:
                   changed = []
@@ -155,11 +221,12 @@ jobs:
 
           print(
               f"gate mode={mode} action={action or '-'} "
-              f"before={before[:12] or '-'} base={base[:12] or '-'} head={head[:12] or '-'}"
+              f"before={before[:12] or '-'} base={base[:12] or '-'} head={head[:12] or '-'} "
+              f"n={len(changed)}"
           )
           print("changed files:")
           for f in changed:
-              print(f)
+              print(f"  allow={allowlisted(f)} {f}")
           if not changed:
               need = 1
               print("empty diff → need full-suite")

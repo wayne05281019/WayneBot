@@ -1,5 +1,5 @@
 {
-  "as_of_taipei": "2026-11-29T03:52:10+08:00",
+  "as_of_taipei": "2026-11-29T05:03:51+08:00",
   "phone_sync": "blocked_until_gate",
   "buy_signal": false,
   "recomputable": true,
@@ -15,22 +15,22 @@
       "strict_all_hit_rate": 0.85
     },
     "W40": {
-      "n": 32,
+      "n": 33,
       "path_hit_rate": 1.0,
       "wave_hit_rate": 1.0,
-      "amp_hit_rate": 0.875,
-      "amp_hit_incl_skew": 0.90625,
-      "levels_hit_rate": 0.96875,
-      "strict_all_hit_rate": 0.84375
+      "amp_hit_rate": 0.8787878787878788,
+      "amp_hit_incl_skew": 0.9090909090909091,
+      "levels_hit_rate": 0.9696969696969697,
+      "strict_all_hit_rate": 0.8484848484848485
     },
     "all": {
-      "n": 32,
+      "n": 33,
       "path_hit_rate": 1.0,
       "wave_hit_rate": 1.0,
-      "amp_hit_rate": 0.875,
-      "amp_hit_incl_skew": 0.90625,
-      "levels_hit_rate": 0.96875,
-      "strict_all_hit_rate": 0.84375
+      "amp_hit_rate": 0.8787878787878788,
+      "amp_hit_incl_skew": 0.9090909090909091,
+      "levels_hit_rate": 0.9696969696969697,
+      "strict_all_hit_rate": 0.8484848484848485
     }
   },
   "title_only_baseline": {
@@ -41,19 +41,19 @@
     "note_zh": "1110–1127 標題基線；chrono 要贏這條才算技能升"
   },
   "market_quant": {
-    "n": 32,
-    "path_hit": 32,
-    "wave_hit": 32,
-    "amp_hit": 28,
-    "levels_hit": 31,
+    "n": 33,
+    "path_hit": 33,
+    "wave_hit": 33,
+    "amp_hit": 29,
+    "levels_hit": 32,
     "dual_branch_rate": 1.0,
     "regime_complete_rate": 1.0
   },
   "stock_quant": {
-    "n_rows": 121,
+    "n_rows": 122,
     "n_missing": 6,
-    "path_hit_rate": 0.5454545454545454,
-    "amp_hit_rate": 0.4297520661157025,
+    "path_hit_rate": 0.5491803278688525,
+    "amp_hit_rate": 0.4344262295081967,
     "by_stock": {
       "1528": {
         "n": 1,
@@ -81,9 +81,9 @@
         "amp_hit_rate": 0.4
       },
       "2330": {
-        "n": 32,
-        "path_hit_rate": 0.84375,
-        "amp_hit_rate": 0.78125
+        "n": 33,
+        "path_hit_rate": 0.8484848484848485,
+        "amp_hit_rate": 0.7878787878787878
       },
       "2344": {
         "n": 9,
@@ -193,24 +193,24 @@
     }
   },
   "gate_section8": {
-    "n_valid_confronted": 32,
+    "n_valid_confronted": 33,
     "n_ge_20": true,
     "dual_branch_rate": 1.0,
     "dual_branch_ge_0_90": true,
     "regime_complete_rate": 1.0,
     "regime_complete_ok": true,
     "beats_title_baseline_w20": true,
-    "stock_quant_n": 121,
+    "stock_quant_n": 122,
     "stock_quant_ready": true,
     "status": "collecting_n20_plus_stock_needs_lift",
     "note_zh": "§8 全過才准宣稱會判；過閘後必換話筒編碼並再生下一版。不准以 blocked 少做量化／準備。",
-    "stock_path_hit_rate": 0.5454545454545454,
-    "stock_amp_hit_rate": 0.4297520661157025,
+    "stock_path_hit_rate": 0.5491803278688525,
+    "stock_amp_hit_rate": 0.4344262295081967,
     "stock_rates_ok": false
   },
   "feb_pack": {
-    "n_confronted": 32,
-    "hit_high_prob": 32,
+    "n_confronted": 33,
+    "hit_high_prob": 33,
     "hit_high_prob_partial": 1,
     "miss_high_prob": 3,
     "dual_branch_rate": 1.0,
@@ -218,9 +218,9 @@
   },
   "chrono_2026": {
     "start": "20260102",
-    "n": 32,
-    "path_hit": 32,
-    "amp_hit": 28,
+    "n": 33,
+    "path_hit": 33,
+    "amp_hit": 29,
     "days": [
       {
         "day": "20260102",
@@ -608,6 +608,19 @@
           "NEED_TWO_MORE_PUSH"
         ],
         "growth_zh": "連漲過快時高機率仍要兩推，但路徑允許淺回消化。"
+      },
+      {
+        "day": "20260226",
+        "target": "20260302",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "ATH_CHOP_AFTER_7UP",
+          "STEEP_BUT_CHOPPY_LOWER_RISK"
+        ],
+        "growth_zh": "連漲後高檔震盪休息可對上淺回日；推動段未宣告結束。"
       }
     ]
   },
