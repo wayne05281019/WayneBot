@@ -1,5 +1,5 @@
 {
-  "as_of_taipei": "2026-11-29T05:54:24+08:00",
+  "as_of_taipei": "2026-11-29T06:05:15+08:00",
   "purpose_zh": "過閘前就再生／備好下一版候選；大盤＋個股同步。過閘＝必換話筒並再開下一軌。",
   "phone_apply": "pending_gate",
   "candidates": [
@@ -45,7 +45,7 @@
         "huang_stock_quant_ledger"
       ],
       "status": "silent_collecting",
-      "n_fired": 123,
+      "n_fired": 125,
       "n_hit_after": 46
     },
     {
@@ -57,8 +57,8 @@
         "chrono wave hit"
       ],
       "status": "silent_collecting",
-      "n_fired": 34,
-      "n_hit_after": 34
+      "n_fired": 35,
+      "n_hit_after": 35
     }
   ]
 }
