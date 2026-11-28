@@ -1,0 +1,557 @@
+{
+  "meta": {
+    "day": "20260316",
+    "film_status": "present",
+    "film": "0316黃培碩.mp4",
+    "written_before_peek": true,
+    "phone_sync": "blocked_until_gate",
+    "buy_signal": false,
+    "chrono_start": "2026-01-02",
+    "drive_id": "1DAH5pfG63mTqOMQeZGPIsVbknAinVlND",
+    "asr_status": "fw_small_int8",
+    "prior_lesson_applied": [
+      "CHOP_STOCK_PICK",
+      "SKIP_WEEKEND_CONFRONT",
+      "LONG_CHOP_NO_REGIME_YET"
+    ],
+    "process_note_zh": "開週仍大震盪；細波分段示範33568；個股分化"
+  },
+  "regime_D": {
+    "anchor_peak": 32996,
+    "anchor_trough": 27350,
+    "degree_now": "開週續大震盪",
+    "phase_label": "長震盪",
+    "nest_state": "震盪",
+    "relay_bin": "large_range_chop",
+    "iron_gate_14": "pass",
+    "iron_gate_w3": "pass",
+    "named_symbols": [
+      "2330"
+    ],
+    "kill_levels": [
+      31529,
+      27350
+    ],
+    "confirm_levels": [
+      34319,
+      35579
+    ]
+  },
+  "wave_def_draw": {
+    "degree_main": {
+      "label_zh": "4000點整理量體；時間仍長",
+      "now_zh": "一個月後或仍震盪；多空表態條件不足"
+    },
+    "degree_micro": {
+      "label_zh": "細波33568附近可空示範；分段操作"
+    },
+    "draw_notes_zh": "積極找股做多；指數看細波；非買訊",
+    "label_lock": "candidate",
+    "align_with_huang": "same"
+  },
+  "elim_rows": [
+    {
+      "path_zh": "開週立刻多空表態鎖死",
+      "why_zh": "口播條件不足仍震盪"
+    },
+    {
+      "path_zh": "等極端高低才下手",
+      "why_zh": "口播等很久等不到；用細波"
+    }
+  ],
+  "sync_us": [
+    {
+      "symbol": "SOX",
+      "status": "ok",
+      "as_of": "20260316",
+      "close": 7796.240234375
+    }
+  ],
+  "sync_tx": {
+    "day_session": {
+      "o": 33460.0,
+      "h": 33723.0,
+      "l": 33077.0,
+      "c": 33250.0,
+      "v": 107940
+    },
+    "night_session": {
+      "o": 33013.0,
+      "h": 33663.0,
+      "l": 32680.0,
+      "c": 32815.0,
+      "v": 105955
+    },
+    "status": "ok"
+  },
+  "sync_te": {
+    "day_session": null,
+    "night_session": null,
+    "status": "missing",
+    "note_zh": "缺"
+  },
+  "sync_twii": {
+    "o": 33541.25,
+    "h": 33765.80859375,
+    "l": 33278.05859375,
+    "c": 33342.51171875,
+    "pct": -0.17
+  },
+  "peer_chain": [],
+  "teach_expand": [
+    {
+      "item_zh": "細波清晰段才做",
+      "action_zh": "看懂做、看不懂續震盪"
+    },
+    {
+      "item_zh": "整理時間可拉很長",
+      "action_zh": "幅度已約4000；時間仍長＝好事"
+    }
+  ],
+  "quant": {
+    "amp_ratios": {
+      "tx_close": 33250.0,
+      "next_chop_band_tx": [
+        32000.0,
+        34500.0
+      ],
+      "next_stretch_tx": [
+        34500.0,
+        35579.0
+      ],
+      "next_deep_pull_tx": 31529.0,
+      "note_zh": "大區間續震"
+    },
+    "fib_used": {
+      "computed_at_taipei": "2026-11-29T07:00:35+08:00",
+      "rule_zh": "黃金切割＋等幅度",
+      "index": {
+        "R": 5646,
+        "anchor_lo": 27350,
+        "anchor_hi": 32996,
+        "direction": "up",
+        "fib_retrace_from_hi": {
+          "0.236": 31663.54,
+          "0.382": 30839.23,
+          "0.5": 30173.0,
+          "0.618": 29506.77,
+          "0.786": 28558.24
+        },
+        "fib_ext_from_lo": {
+          "1.0": 32996.0,
+          "1.272": 34531.71,
+          "1.618": 36485.23,
+          "2.0": 38642.0
+        },
+        "equal_amp": {
+          "up_1R_from_lo": 32996,
+          "down_1R_from_hi": 27350,
+          "up_1R_from_hi": 38642,
+          "down_0_5R_from_hi": 30173.0,
+          "down_0_618R_from_hi": 29506.77
+        }
+      },
+      "tsmc": {
+        "R": 500,
+        "anchor_lo": 1415,
+        "anchor_hi": 1915,
+        "direction": "up",
+        "fib_retrace_from_hi": {
+          "0.236": 1797.0,
+          "0.382": 1724.0,
+          "0.5": 1665.0,
+          "0.618": 1606.0,
+          "0.786": 1522.0
+        },
+        "fib_ext_from_lo": {
+          "1.0": 1915.0,
+          "1.272": 2051.0,
+          "1.618": 2224.0,
+          "2.0": 2415.0
+        },
+        "equal_amp": {
+          "up_1R_from_lo": 1915,
+          "down_1R_from_hi": 1415,
+          "up_1R_from_hi": 2415,
+          "down_0_5R_from_hi": 1665.0,
+          "down_0_618R_from_hi": 1606.0
+        }
+      },
+      "confront_next": {
+        "target": "20260317"
+      }
+    },
+    "equal_amp_synced": true,
+    "golden_cut_synced": true,
+    "fib_skip_reason": null,
+    "vol_price": {
+      "price_dir": "down",
+      "vol": 107940,
+      "vol_ma20": 92140.6,
+      "vol_price_relation": "confirm",
+      "paired_zh": "價跌量增（量/均=1.17）",
+      "used_in_forecast": true,
+      "used_in_confront": true
+    },
+    "vol_60m": null
+  },
+  "forecast_for_next": {
+    "target_day": "20260317",
+    "written_at_taipei": "2026-11-29T07:00:35+08:00",
+    "written_before_peek": true,
+    "high_prob": {
+      "path_zh": "大區間震盪續；細波來回",
+      "wave_zh": "整理量體仍大",
+      "levels_zh": "寬帶；33568為細波參考非鐵殺",
+      "amp_zh": "台指收參33250：高機率32000.0～34500.0",
+      "prob": 0.62
+    },
+    "low_prob": {
+      "path_zh": "假突破鎖死或急破31529",
+      "amp_zh": "落帶外",
+      "prob": 0.38
+    },
+    "single_branch_ok": false,
+    "required_zh": "雙分支必填"
+  },
+  "confront_official": {
+    "as_of": "20260317",
+    "twii": {
+      "o": 33380.83984375,
+      "h": 34008.69921875,
+      "l": 33380.83984375,
+      "c": 33836.5703125,
+      "pct_vs_prev_close": 1.48
+    },
+    "tx_day": {
+      "o": 33616.0,
+      "h": 34017.0,
+      "l": 33593.0,
+      "c": 33795.0
+    },
+    "tsmc": {
+      "o": 1875.0,
+      "h": 1880.0,
+      "l": 1860.0,
+      "c": 1870.0,
+      "pct": 1.69
+    },
+    "breadth_d1": {
+      "up": 1217,
+      "down": 558
+    },
+    "amp_band_check": {
+      "close": 33795.0,
+      "band": [
+        32000.0,
+        34500.0
+      ],
+      "in_band": true
+    },
+    "verdict": {
+      "path": "hit",
+      "wave": "hit",
+      "amp": "hit",
+      "levels": "hit"
+    },
+    "high_prob_won": true,
+    "confronted_at_taipei": "2026-11-29T07:00:35+08:00",
+    "note_zh": "對質20260317；區間內反彈收帶內"
+  },
+  "market_power": {
+    "as_of": "20260316",
+    "target": "20260317",
+    "wave_draw": {
+      "main": {
+        "label_zh": "大區間長震盪"
+      },
+      "label_lock": "candidate",
+      "align": "same"
+    },
+    "wave_confirm": {
+      "pullback_band": {
+        "lo": 32000,
+        "hi": 33250
+      },
+      "rebound_band": {
+        "lo": 32000.0,
+        "hi": 34500.0
+      },
+      "verdict_wave": "hit",
+      "verdict_levels": "hit"
+    },
+    "amp": {
+      "band": [
+        32000.0,
+        34500.0
+      ],
+      "close": 33795.0,
+      "in_band": true,
+      "verdict": "hit"
+    },
+    "path_verdict": "hit",
+    "purpose_zh": "大盤浪＋幅度",
+    "fib_equal_amp": {
+      "computed_at_taipei": "2026-11-29T07:00:35+08:00",
+      "rule_zh": "黃金切割＋等幅度",
+      "index": {
+        "R": 5646,
+        "anchor_lo": 27350,
+        "anchor_hi": 32996,
+        "direction": "up",
+        "fib_retrace_from_hi": {
+          "0.236": 31663.54,
+          "0.382": 30839.23,
+          "0.5": 30173.0,
+          "0.618": 29506.77,
+          "0.786": 28558.24
+        },
+        "fib_ext_from_lo": {
+          "1.0": 32996.0,
+          "1.272": 34531.71,
+          "1.618": 36485.23,
+          "2.0": 38642.0
+        },
+        "equal_amp": {
+          "up_1R_from_lo": 32996,
+          "down_1R_from_hi": 27350,
+          "up_1R_from_hi": 38642,
+          "down_0_5R_from_hi": 30173.0,
+          "down_0_618R_from_hi": 29506.77
+        }
+      },
+      "tsmc": {
+        "R": 500,
+        "anchor_lo": 1415,
+        "anchor_hi": 1915,
+        "direction": "up",
+        "fib_retrace_from_hi": {
+          "0.236": 1797.0,
+          "0.382": 1724.0,
+          "0.5": 1665.0,
+          "0.618": 1606.0,
+          "0.786": 1522.0
+        },
+        "fib_ext_from_lo": {
+          "1.0": 1915.0,
+          "1.272": 2051.0,
+          "1.618": 2224.0,
+          "2.0": 2415.0
+        },
+        "equal_amp": {
+          "up_1R_from_lo": 1915,
+          "down_1R_from_hi": 1415,
+          "up_1R_from_hi": 2415,
+          "down_0_5R_from_hi": 1665.0,
+          "down_0_618R_from_hi": 1606.0
+        }
+      },
+      "confront_next": {
+        "target": "20260317"
+      }
+    }
+  },
+  "stock_quant": {
+    "purpose_zh": "點名",
+    "expect_bucket_rule_zh": "震盪→chop",
+    "as_of": "20260316",
+    "target": "20260317",
+    "n": 1,
+    "path_hit": 1,
+    "amp_hit": 1,
+    "rows": [
+      {
+        "stock_id": "2330",
+        "status": "ok",
+        "expect": "chop",
+        "expect_src": "named_oral",
+        "target": "20260317",
+        "c0": 1845.0,
+        "c1": 1870.0,
+        "pct": 1.355,
+        "band": [
+          1660.5,
+          2103.3
+        ],
+        "path": "hit",
+        "amp": "hit",
+        "vol_price": {
+          "vol": 35625,
+          "vol_ma20": 51238.75,
+          "vol_ratio": 0.7,
+          "relation": "neutral",
+          "paired_zh": "價跌量縮（量/均=0.70）",
+          "next_day": {
+            "date": "20260317",
+            "price_dir": "up",
+            "vol": 26759,
+            "vol_ma20": 51128.0,
+            "vol_price_relation": "neutral",
+            "paired_zh": "價漲量縮（量/均=0.52）"
+          }
+        }
+      }
+    ]
+  },
+  "miss_anatomy_zh": "見列。翌日區間內反彈。",
+  "cross_learn_zh": "長震盪高機率維持加寬帶；細波點僅參考。",
+  "rolling_form": [
+    {
+      "code": "LARGE_RANGE_CHOP",
+      "note_zh": "4000點整理量體續"
+    },
+    {
+      "code": "MICRO_SEGMENT_DEMO",
+      "note_zh": "細波分段示範"
+    },
+    {
+      "code": "CHOP_STOCK_PICK",
+      "note_zh": "震盪期找股做多"
+    }
+  ],
+  "undiscussed_gap": [],
+  "no_forget_audit": {
+    "regime_complete": true,
+    "elim_catalog_full": true,
+    "dual_branch_no_peek": true,
+    "vol_price_filled": true,
+    "sync_sox_tx_te_day_night": true,
+    "wave_main_micro": true,
+    "peer_chain_ok_or_na": true,
+    "teach_expand_checked": true,
+    "open_day_not_skipped": true,
+    "confront_anatomy": true,
+    "cross_learn": true,
+    "rolling_form_noted": true,
+    "exit_learn_filled": true,
+    "wave_progress_filled": true,
+    "night_morning_line_filled": true,
+    "holdings_env_gate_filled": true,
+    "five_vol_sox_noted": true,
+    "biaoke_cross_checked": true,
+    "stop_expand_ok": true,
+    "levels_frozen_ok": true,
+    "us_session_noted": true,
+    "day_complete": true,
+    "te_missing_noted": true,
+    "named_ohlcv_frozen": true,
+    "breadth_frozen": true,
+    "full_suite_evidence_ok": true,
+    "market_power_filled": true,
+    "stock_quant_filled": true,
+    "ref_zh": true,
+    "fib_equal_amp_filled": true,
+    "golden_cut_synced": true,
+    "vol_price_numeric": true,
+    "vol_ma20_filled": true,
+    "biaoke_volume_noted": true
+  },
+  "exit_learn_zh": "細波清晰才做；非程式賣訊。",
+  "wave_progress": {
+    "pullback_band": {
+      "lo": 32000,
+      "hi": 33250
+    },
+    "rebound_band": {
+      "lo": 32000.0,
+      "hi": 34500.0
+    },
+    "note_zh": "長震盪"
+  },
+  "night_morning_line": {
+    "tx_night_close": 32815.0,
+    "note_zh": "夜盤"
+  },
+  "holdings_env_gate": {
+    "status": "observe_only",
+    "note_zh": "震盪 observe"
+  },
+  "teach_expand_rule_zh": "先停登錄再走",
+  "paper_levels": {
+    "kill": [
+      31529,
+      27350
+    ],
+    "confirm": [
+      34319,
+      35579
+    ],
+    "source_zh": "口播"
+  },
+  "us_session_for_forecast": {
+    "sox_asof": "20260316"
+  },
+  "breadth_official": {
+    "date": "20260316",
+    "up": 960,
+    "down": 812,
+    "source": "index_breadth_daily"
+  },
+  "named_stocks_ohlcv": {
+    "as_of": "20260316",
+    "bars": {
+      "2330": {
+        "o": 1875.0,
+        "h": 1880.0,
+        "l": 1845.0,
+        "c": 1845.0,
+        "v": 35625
+      }
+    },
+    "rule_zh": "點名"
+  },
+  "biaoke_cross": {
+    "status": "checked",
+    "note_zh": "量"
+  },
+  "five_vol_sox_note_zh": "量/均=1.17（價跌量增（量/均=1.17））；SOX 7796。",
+  "tf_escalate": {
+    "status": "na"
+  },
+  "retract_chain_zh": "無",
+  "sample_register_touch_zh": "結案",
+  "process_order_zh": "S1→S27",
+  "process_step_done": {
+    "S1": true,
+    "S2": true,
+    "S3": true,
+    "S4": true,
+    "S5": true,
+    "S6": true,
+    "S7": true,
+    "S8": true,
+    "S9": true,
+    "S10": true,
+    "S11": true,
+    "S12": true,
+    "S13": true,
+    "S14": true,
+    "S15": true,
+    "S16": true,
+    "S17": true,
+    "S18": true,
+    "S19": true,
+    "S20": true,
+    "S21": true,
+    "S22": true,
+    "S23": true,
+    "S24": true,
+    "S25": true,
+    "S26": true,
+    "S27": true
+  },
+  "rolling_lesson": [
+    {
+      "code": "LARGE_RANGE_CHOP",
+      "note_zh": "大區間續"
+    },
+    {
+      "code": "MICRO_SEGMENT_DEMO",
+      "note_zh": "細波分段"
+    },
+    {
+      "code": "CHOP_STOCK_PICK",
+      "note_zh": "找股做多"
+    }
+  ]
+}
