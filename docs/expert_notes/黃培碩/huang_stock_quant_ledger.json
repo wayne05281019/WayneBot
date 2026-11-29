@@ -1,12 +1,12 @@
 {
-  "as_of_taipei": "2026-11-29T07:27:21+08:00",
+  "as_of_taipei": "2026-11-29T09:57:58+08:00",
   "purpose_zh": "點名個股隔日方向＋幅度對質總帳；與大盤分數板同步更新。",
   "phone_apply": "pending_gate",
   "summary": {
-    "n_rows": 145,
-    "n_missing": 6,
-    "path_hit_rate": 0.5862068965517241,
-    "amp_hit_rate": 0.46206896551724136,
+    "n_rows": 148,
+    "n_missing": 7,
+    "path_hit_rate": 0.5945945945945946,
+    "amp_hit_rate": 0.46621621621621623,
     "by_stock": {
       "1528": {
         "n": 1,
@@ -34,14 +34,14 @@
         "amp_hit_rate": 0.4
       },
       "2330": {
-        "n": 55,
-        "path_hit_rate": 0.8181818181818182,
-        "amp_hit_rate": 0.7272727272727273
+        "n": 56,
+        "path_hit_rate": 0.8214285714285714,
+        "amp_hit_rate": 0.7321428571428571
       },
       "2344": {
-        "n": 9,
-        "path_hit_rate": 0.4444444444444444,
-        "amp_hit_rate": 0.0
+        "n": 10,
+        "path_hit_rate": 0.5,
+        "amp_hit_rate": 0.1
       },
       "2368": {
         "n": 1,
@@ -54,9 +54,9 @@
         "amp_hit_rate": 1.0
       },
       "2408": {
-        "n": 5,
-        "path_hit_rate": 0.6,
-        "amp_hit_rate": 0.2
+        "n": 6,
+        "path_hit_rate": 0.6666666666666666,
+        "amp_hit_rate": 0.16666666666666666
       },
       "2454": {
         "n": 2,
@@ -2507,6 +2507,61 @@
         1724.8,
         1795.2
       ]
+    },
+    {
+      "day": "20260401",
+      "target": "20260402",
+      "stock_id": "2330",
+      "status": "ok",
+      "expect": "down_or_chop",
+      "c0": 1855.0,
+      "c1": 1810.0,
+      "pct": -2.426,
+      "path": "hit",
+      "amp": "hit",
+      "band": [
+        1799.35,
+        1892.1
+      ]
+    },
+    {
+      "day": "20260401",
+      "target": "20260402",
+      "stock_id": "2344",
+      "status": "ok",
+      "expect": "down_or_chop",
+      "c0": 93.1,
+      "c1": 91.8,
+      "pct": -1.396,
+      "path": "hit",
+      "amp": "hit",
+      "band": [
+        90.31,
+        94.96
+      ]
+    },
+    {
+      "day": "20260401",
+      "target": "20260402",
+      "stock_id": "2408",
+      "status": "ok",
+      "expect": "down_or_chop",
+      "c0": 211.0,
+      "c1": 200.5,
+      "pct": -4.976,
+      "path": "hit",
+      "amp": "miss",
+      "band": [
+        204.67,
+        215.22
+      ]
+    },
+    {
+      "day": "20260401",
+      "target": "20260402",
+      "stock_id": "MU",
+      "status": "missing_bar",
+      "expect": "down_or_chop"
     }
   ]
 }
