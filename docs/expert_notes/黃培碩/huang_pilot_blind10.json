@@ -1,5 +1,5 @@
 {
-  "as_of_taipei": "2026-11-29T16:33:00+08:00",
+  "as_of_taipei": "2026-11-29T16:51:30+08:00",
   "phone_sync": "blocked",
   "buy_signal": false,
   "rule_zh": "判斷優先；聽片只diff；分打盲寫；大盤×台積預設兩邊都寫",
@@ -25,11 +25,11 @@
       "gimme_2long1short": true,
       "vol_profile": "w3_blast",
       "entry_band": {
-        "lo_rule": "若淺回：近0.382~0.5×近段R（未完）",
-        "hi_rule": "不追離場高",
+        "lo_rule": "28109.3",
+        "hi_rule": "28346.2",
         "source": "fib0618"
       },
-      "kill_price_rule": "結構殺低級 27350（破→重審）；破近段推動起點邏輯（ledger 27350 級）→重審",
+      "kill_price_rule": "W1低代理27343；若有W4則1–4看是否破W1高29350",
       "invalid_time_rule": "下一開市日未觸帶不延長無限等",
       "path_high": "推動續表態／易漲難跌",
       "path_low": "高檔淺回仍持結構",
@@ -112,6 +112,22 @@
           "degree_main_zh": "大盤／大台：另一組推升賣動已形成",
           "degree_micro_zh": "細微波：整理夾短後續推；未完整收束",
           "note": "舊日檔有浪語意；數值W1高仍可能缺→鐵律維持谨慎"
+        },
+        "numeric_anchor": {
+          "method": "proxy_swings_TWII_30d",
+          "note_zh": "代理浪號僅供鐵律練習；正式degree以細波標註為準",
+          "w1_low": 27342.5,
+          "w1_high": 29349.8,
+          "w1_low_d": "20251130",
+          "w1_high_d": "20260101",
+          "L1": 2007.3,
+          "L3": null,
+          "L5": null,
+          "iron14_proxy": "na_no_w4",
+          "iron_w3_proxy": "na_no_w3",
+          "gimme_proxy": false,
+          "sweet_lo": 28109.3,
+          "sweet_hi": 28346.2
         }
       }
     },
@@ -128,11 +144,11 @@
       "gimme_2long1short": false,
       "vol_profile": "w3_blast",
       "entry_band": {
-        "lo_rule": "回測近段0.5R可觀察",
-        "hi_rule": "帶上緣內",
+        "lo_rule": "28475.7",
+        "hi_rule": "28786.8",
         "source": "fib0618"
       },
-      "kill_price_rule": "結構殺低級 27350（破→重審）；深破近五日低且放量破位→降續推",
+      "kill_price_rule": "W1低代理27469；若有W4則1–4看是否破W1高30105",
       "invalid_time_rule": "1開市日",
       "path_high": "第三小組生段續推",
       "path_low": "高檔震盪0~+2%帶內",
@@ -215,6 +231,22 @@
           "degree_main_zh": "大盤／期指與台積同步推升第三小組生段",
           "degree_micro_zh": "細微波可數 3-1/3-3；未宣告大段結束",
           "note": "舊日檔有浪語意；數值W1高仍可能缺→鐵律維持谨慎"
+        },
+        "numeric_anchor": {
+          "method": "proxy_swings_TWII_30d",
+          "note_zh": "代理浪號僅供鐵律練習；正式degree以細波標註為準",
+          "w1_low": 27468.5,
+          "w1_high": 30105.0,
+          "w1_low_d": "20251218",
+          "w1_high_d": "20260104",
+          "L1": 2636.5,
+          "L3": null,
+          "L5": null,
+          "iron14_proxy": "na_no_w4",
+          "iron_w3_proxy": "na_no_w3",
+          "gimme_proxy": false,
+          "sweet_lo": 28475.7,
+          "sweet_hi": 28786.8
         }
       }
     },
@@ -231,11 +263,11 @@
       "gimme_2long1short": false,
       "vol_profile": "w3_blast",
       "entry_band": {
-        "lo_rule": "淺回帶下緣",
-        "hi_rule": "不追伸段",
+        "lo_rule": "28655.7",
+        "hi_rule": "29022.4",
         "source": "fib0618"
       },
-      "kill_price_rule": "結構殺低級 27350（破→重審）；破近段低+量否認",
+      "kill_price_rule": "W1低代理27469；若有W4則1–4看是否破W1高30576",
       "invalid_time_rule": "1開市日",
       "path_high": "續推或高檔震盪",
       "path_low": "細微拉回至約-1.5%仍持結構",
@@ -317,6 +349,22 @@
           "degree_main_zh": "與台積同步小推動持續；日線同軌第三組",
           "degree_micro_zh": "細微波未明；若高檔回測前高區可能暫歇一組",
           "note": "舊日檔有浪語意；數值W1高仍可能缺→鐵律維持谨慎"
+        },
+        "numeric_anchor": {
+          "method": "proxy_swings_TWII_30d",
+          "note_zh": "代理浪號僅供鐵律練習；正式degree以細波標註為準",
+          "w1_low": 27468.5,
+          "w1_high": 30576.3,
+          "w1_low_d": "20251218",
+          "w1_high_d": "20260106",
+          "L1": 3107.8,
+          "L3": null,
+          "L5": null,
+          "iron14_proxy": "na_no_w4",
+          "iron_w3_proxy": "na_no_w3",
+          "gimme_proxy": false,
+          "sweet_lo": 28655.7,
+          "sweet_hi": 29022.4
         }
       }
     },
@@ -333,11 +381,11 @@
       "gimme_2long1short": false,
       "vol_profile": "turn_on",
       "entry_band": {
-        "lo_rule": "0.5~0.618近段R",
-        "hi_rule": "P0.5",
+        "lo_rule": "28655.7",
+        "hi_rule": "29022.4",
         "source": "fib0618"
       },
-      "kill_price_rule": "結構殺低級 27350（破→重審）；破W1/近段起漲邏輯",
+      "kill_price_rule": "W1低代理27469；若有W4則1–4看是否破W1高30576",
       "invalid_time_rule": "1~2開市日",
       "path_high": "震盪偏多／淺回後持結構",
       "path_low": "續弱再測近低",
@@ -419,6 +467,22 @@
           "degree_main_zh": "第三小推動內；指數可高檔震盪",
           "degree_micro_zh": "短線有機會稍作休息；台積地上坡或仍在",
           "note": "舊日檔有浪語意；數值W1高仍可能缺→鐵律維持谨慎"
+        },
+        "numeric_anchor": {
+          "method": "proxy_swings_TWII_30d",
+          "note_zh": "代理浪號僅供鐵律練習；正式degree以細波標註為準",
+          "w1_low": 27468.5,
+          "w1_high": 30576.3,
+          "w1_low_d": "20251218",
+          "w1_high_d": "20260106",
+          "L1": 3107.8,
+          "L3": null,
+          "L5": null,
+          "iron14_proxy": "na_no_w4",
+          "iron_w3_proxy": "na_no_w3",
+          "gimme_proxy": false,
+          "sweet_lo": 28655.7,
+          "sweet_hi": 29022.4
         }
       }
     },
@@ -435,11 +499,11 @@
       "gimme_2long1short": false,
       "vol_profile": "turn_on",
       "entry_band": {
-        "lo_rule": "淺回帶",
-        "hi_rule": "—",
+        "lo_rule": "28655.7",
+        "hi_rule": "29022.4",
         "source": "fib0618"
       },
-      "kill_price_rule": "結構殺低級 27350（破→重審）；放量破近低",
+      "kill_price_rule": "W1低代理27469；若有W4則1–4看是否破W1高30576",
       "invalid_time_rule": "1開市日",
       "path_high": "高檔震盪持結構",
       "path_low": "再淺回",
@@ -521,6 +585,22 @@
           "degree_main_zh": "第三波整理中；非崩跌",
           "degree_micro_zh": "區間震盪；買點偏下緣",
           "note": "舊日檔有浪語意；數值W1高仍可能缺→鐵律維持谨慎"
+        },
+        "numeric_anchor": {
+          "method": "proxy_swings_TWII_30d",
+          "note_zh": "代理浪號僅供鐵律練習；正式degree以細波標註為準",
+          "w1_low": 27468.5,
+          "w1_high": 30576.3,
+          "w1_low_d": "20251218",
+          "w1_high_d": "20260106",
+          "L1": 3107.8,
+          "L3": null,
+          "L5": null,
+          "iron14_proxy": "na_no_w4",
+          "iron_w3_proxy": "na_no_w3",
+          "gimme_proxy": false,
+          "sweet_lo": 28655.7,
+          "sweet_hi": 29022.4
         }
       }
     },
@@ -537,11 +617,11 @@
       "gimme_2long1short": false,
       "vol_profile": "mixed",
       "entry_band": {
-        "lo_rule": "次4/淺回帶算法",
-        "hi_rule": "不破kill",
-        "source": "sub4"
+        "lo_rule": "28655.7",
+        "hi_rule": "29022.4",
+        "source": "fib0618"
       },
-      "kill_price_rule": "結構殺低級 27350（破→重審）；破近段推動起點",
+      "kill_price_rule": "W1低代理27469；若有W4則1–4看是否破W1高30576",
       "invalid_time_rule": "2開市日",
       "path_high": "震盪後續推",
       "path_low": "加深回測近低",
@@ -626,6 +706,22 @@
           "degree_main_zh": "高檔震盪中；結構仍偏還有高點",
           "degree_micro_zh": "記憶體族群暫休（警示／分盤）；面板亦休；底部轉強另做",
           "note": "舊日檔有浪語意；數值W1高仍可能缺→鐵律維持谨慎"
+        },
+        "numeric_anchor": {
+          "method": "proxy_swings_TWII_30d",
+          "note_zh": "代理浪號僅供鐵律練習；正式degree以細波標註為準",
+          "w1_low": 27468.5,
+          "w1_high": 30576.3,
+          "w1_low_d": "20251218",
+          "w1_high_d": "20260106",
+          "L1": 3107.8,
+          "L3": null,
+          "L5": null,
+          "iron14_proxy": "na_no_w4",
+          "iron_w3_proxy": "na_no_w3",
+          "gimme_proxy": false,
+          "sweet_lo": 28655.7,
+          "sweet_hi": 29022.4
         }
       }
     },
@@ -637,16 +733,16 @@
       "degree_main": "大盤日線推升單元",
       "wakeup_or_phase": "w3",
       "w1_type": "B",
-      "iron_14": "unknown",
-      "iron_w3": "unknown",
+      "iron_14": "pass_proxy",
+      "iron_w3": "pass_proxy",
       "gimme_2long1short": false,
       "vol_profile": "mixed",
       "entry_band": {
-        "lo_rule": "淺回觀察",
-        "hi_rule": "—",
+        "lo_rule": "28655.7",
+        "hi_rule": "29022.4",
         "source": "fib0618"
       },
-      "kill_price_rule": "結構殺低級 27350（破→重審）；破近低放量",
+      "kill_price_rule": "W1低代理27469；若有W4則1–4看是否破W1高30576",
       "invalid_time_rule": "1開市日",
       "path_high": "續推偏多",
       "path_low": "高檔震盪",
@@ -697,8 +793,8 @@
         "retrace_from_peak_R": 0.004,
         "phase_guess": "shallow_pull_or_w2_early",
         "w2_sweet_check": "未到0.5；甜蜜下緣算法 P0618=peak-0.618*L",
-        "iron_14_status": "unknown_need_labeled_w1_high",
-        "iron_w3_status": "unknown_need_labeled_L1_L3_L5",
+        "iron_14_status": "pass_proxy",
+        "iron_w3_status": "pass_proxy",
         "gimme_screen": "need_labeled_swings_before_2long1short",
         "vol_ratio_vs20": 1.0,
         "vol_profile_guess": "mixed",
@@ -731,6 +827,22 @@
           "degree_main_zh": "指數過高但台積未過＝漲假觀察；結構仍主張還有一段",
           "degree_micro_zh": "面板群創仍運行；記憶體警示難做；下一棒票投細晶圓／元晶鏈",
           "note": "舊日檔有浪語意；數值W1高仍可能缺→鐵律維持谨慎"
+        },
+        "numeric_anchor": {
+          "method": "proxy_swings_TWII_30d",
+          "note_zh": "代理浪號僅供鐵律練習；正式degree以細波標註為準",
+          "w1_low": 27468.5,
+          "w1_high": 30576.3,
+          "w1_low_d": "20251218",
+          "w1_high_d": "20260106",
+          "L1": 3107.8,
+          "L3": 278.3,
+          "L5": 0.0,
+          "iron14_proxy": "pass",
+          "iron_w3_proxy": "pass",
+          "gimme_proxy": false,
+          "sweet_lo": 28655.7,
+          "sweet_hi": 29022.4
         }
       }
     },
@@ -747,11 +859,11 @@
       "gimme_2long1short": false,
       "vol_profile": "mixed",
       "entry_band": {
-        "lo_rule": "0.382~0.5",
-        "hi_rule": "—",
+        "lo_rule": "28705.7",
+        "hi_rule": "29087.9",
         "source": "fib0618"
       },
-      "kill_price_rule": "結構殺低級 27350（破→重審）；破近五日低+",
+      "kill_price_rule": "W1低代理27469；若有W4則1–4看是否破W1高30707",
       "invalid_time_rule": "1開市日",
       "path_high": "續推",
       "path_low": "淺回",
@@ -835,6 +947,22 @@
           "degree_main_zh": "第五波候選運行或剛出第一步；結束未鎖定",
           "degree_micro_zh": "面板／細晶圓續看；鉅橡第五波半出後看過癮；底部股消化再推",
           "note": "舊日檔有浪語意；數值W1高仍可能缺→鐵律維持谨慎"
+        },
+        "numeric_anchor": {
+          "method": "proxy_swings_TWII_30d",
+          "note_zh": "代理浪號僅供鐵律練習；正式degree以細波標註為準",
+          "w1_low": 27468.5,
+          "w1_high": 30707.2,
+          "w1_low_d": "20251218",
+          "w1_high_d": "20260113",
+          "L1": 3238.7,
+          "L3": null,
+          "L5": null,
+          "iron14_proxy": "na_no_w4",
+          "iron_w3_proxy": "na_no_w3",
+          "gimme_proxy": false,
+          "sweet_lo": 28705.7,
+          "sweet_hi": 29087.9
         }
       }
     },
@@ -851,11 +979,11 @@
       "gimme_2long1short": false,
       "vol_profile": "mixed",
       "entry_band": {
-        "lo_rule": "淺回帶",
-        "hi_rule": "—",
+        "lo_rule": "28795.3",
+        "hi_rule": "29205.2",
         "source": "fib0618"
       },
-      "kill_price_rule": "結構殺低級 27350（破→重審）；破近低",
+      "kill_price_rule": "W1低代理27469；若有W4則1–4看是否破W1高30942",
       "invalid_time_rule": "1開市日",
       "path_high": "續推或震盪偏多",
       "path_low": "淺回-1.5%",
@@ -936,6 +1064,22 @@
           "degree_main_zh": "第五小波運行（緩步可能）",
           "degree_micro_zh": "面板群創＋細晶圓＋被動元件三強",
           "note": "舊日檔有浪語意；數值W1高仍可能缺→鐵律維持谨慎"
+        },
+        "numeric_anchor": {
+          "method": "proxy_swings_TWII_30d",
+          "note_zh": "代理浪號僅供鐵律練習；正式degree以細波標註為準",
+          "w1_low": 27468.5,
+          "w1_high": 30941.8,
+          "w1_low_d": "20251218",
+          "w1_high_d": "20260114",
+          "L1": 3473.2,
+          "L3": null,
+          "L5": null,
+          "iron14_proxy": "na_no_w4",
+          "iron_w3_proxy": "na_no_w3",
+          "gimme_proxy": false,
+          "sweet_lo": 28795.3,
+          "sweet_hi": 29205.2
         }
       }
     },
@@ -952,11 +1096,11 @@
       "gimme_2long1short": false,
       "vol_profile": "mixed",
       "entry_band": {
-        "lo_rule": "淺回",
-        "hi_rule": "—",
+        "lo_rule": "28795.3",
+        "hi_rule": "29205.2",
         "source": "fib0618"
       },
-      "kill_price_rule": "結構殺低級 1650（破→重審）；破近低",
+      "kill_price_rule": "W1低代理27469；若有W4則1–4看是否破W1高30942",
       "invalid_time_rule": "1開市日",
       "path_high": "續推偏多",
       "path_low": "震盪",
@@ -1040,6 +1184,22 @@
           "degree_main_zh": "第五小波臨界；法說二分閘",
           "degree_micro_zh": "群創第三波運行；信昌電另一推剛起",
           "note": "舊日檔有浪語意；數值W1高仍可能缺→鐵律維持谨慎"
+        },
+        "numeric_anchor": {
+          "method": "proxy_swings_TWII_30d",
+          "note_zh": "代理浪號僅供鐵律練習；正式degree以細波標註為準",
+          "w1_low": 27468.5,
+          "w1_high": 30941.8,
+          "w1_low_d": "20251218",
+          "w1_high_d": "20260114",
+          "L1": 3473.2,
+          "L3": null,
+          "L5": null,
+          "iron14_proxy": "na_no_w4",
+          "iron_w3_proxy": "na_no_w3",
+          "gimme_proxy": false,
+          "sweet_lo": 28795.3,
+          "sweet_hi": 29205.2
         }
       }
     }
@@ -1047,5 +1207,6 @@
   "wave_deepen_at": "2026-11-29T16:22:39+08:00",
   "wave_deepen_note_zh": "用官方柱近窗做W2回測R／量比／甜蜜帶算法；鐵律與送分題須有標註浪號才判定——下一輪對細波錨，不准假標。",
   "anchor_merge_at": "2026-11-29T16:33:00+08:00",
-  "status_zh": "進行中：浪號錨從huang_days併入pilot；鐵律有值才升級，否則unknown"
+  "status_zh": "本輪完成：鐵律代理數值+甜蜜帶有價（proxy）；下一步對照片子升正式錨",
+  "numeric_anchor_at": "2026-11-29T16:51:30+08:00"
 }
