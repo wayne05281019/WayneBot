@@ -1,5 +1,5 @@
 {
-  "as_of_taipei": "2026-11-29T16:22:39+08:00",
+  "as_of_taipei": "2026-11-29T16:33:00+08:00",
   "phone_sync": "blocked",
   "buy_signal": false,
   "rule_zh": "判斷優先；聽片只diff；分打盲寫；大盤×台積預設兩邊都寫",
@@ -22,14 +22,14 @@
       "w1_type": "B",
       "iron_14": "unknown",
       "iron_w3": "unknown",
-      "gimme_2long1short": false,
+      "gimme_2long1short": true,
       "vol_profile": "w3_blast",
       "entry_band": {
         "lo_rule": "若淺回：近0.382~0.5×近段R（未完）",
         "hi_rule": "不追離場高",
         "source": "fib0618"
       },
-      "kill_price_rule": "破近段推動起點邏輯（ledger 27350 級）→重審",
+      "kill_price_rule": "結構殺低級 27350（破→重審）；破近段推動起點邏輯（ledger 27350 級）→重審",
       "invalid_time_rule": "下一開市日未觸帶不延長無限等",
       "path_high": "推動續表態／易漲難跌",
       "path_low": "高檔淺回仍持結構",
@@ -85,7 +85,7 @@
         "w2_sweet_check": null,
         "iron_14_status": "unknown_need_labeled_w1_high",
         "iron_w3_status": "unknown_need_labeled_L1_L3_L5",
-        "gimme_screen": "need_labeled_swings_before_2long1short",
+        "gimme_screen": "oral_candidate_2long1short",
         "vol_ratio_vs20": 1.21,
         "vol_profile_guess": "w3_blast",
         "multi_evidence": "TWII本欄已寫；2330/SOX須同卡雙寫（預設）",
@@ -94,9 +94,25 @@
           "hi_rule": "peak-0.5*L_up",
           "kill": "trough_proxy=27469（破則重審）",
           "invalid_time": "1~2開市日",
-          "source": "fib0618"
+          "source": "fib0618",
+          "kill_from_day": 27350
         },
-        "usable_note": "有數字帶+kill；浪號正式標仍待細波錨（非無限等）"
+        "usable_note": "有數字帶+kill；浪號正式標仍待細波錨（非無限等）",
+        "labeled_from_day_json": {
+          "phase_label": "推動段進行中（口播：第三小段內／易漲難跌）",
+          "degree_now": "impulse_leg_in_progress",
+          "iron_gate_14": "unknown",
+          "iron_gate_w3": "unknown",
+          "kill_levels": [
+            27350
+          ],
+          "confirm_levels": [
+            29500
+          ],
+          "degree_main_zh": "大盤／大台：另一組推升賣動已形成",
+          "degree_micro_zh": "細微波：整理夾短後續推；未完整收束",
+          "note": "舊日檔有浪語意；數值W1高仍可能缺→鐵律維持谨慎"
+        }
       }
     },
     {
@@ -116,7 +132,7 @@
         "hi_rule": "帶上緣內",
         "source": "fib0618"
       },
-      "kill_price_rule": "深破近五日低且放量破位→降續推",
+      "kill_price_rule": "結構殺低級 27350（破→重審）；深破近五日低且放量破位→降續推",
       "invalid_time_rule": "1開市日",
       "path_high": "第三小組生段續推",
       "path_low": "高檔震盪0~+2%帶內",
@@ -179,9 +195,27 @@
           "hi_rule": "peak-0.5*L_up",
           "kill": "trough_proxy=27469（破則重審）",
           "invalid_time": "1~2開市日",
-          "source": "fib0618"
+          "source": "fib0618",
+          "kill_from_day": 27350
         },
-        "usable_note": "有數字帶+kill；浪號正式標仍待細波錨（非無限等）"
+        "usable_note": "有數字帶+kill；浪號正式標仍待細波錨（非無限等）",
+        "labeled_from_day_json": {
+          "phase_label": "台積／大盤／期指仍在推升第三小組生段；指數強個股分化",
+          "degree_now": "impulse_w3_micro",
+          "iron_gate_14": "unknown",
+          "iron_gate_w3": "unknown",
+          "kill_levels": [
+            27350,
+            27457
+          ],
+          "confirm_levels": [
+            30313,
+            30487
+          ],
+          "degree_main_zh": "大盤／期指與台積同步推升第三小組生段",
+          "degree_micro_zh": "細微波可數 3-1/3-3；未宣告大段結束",
+          "note": "舊日檔有浪語意；數值W1高仍可能缺→鐵律維持谨慎"
+        }
       }
     },
     {
@@ -201,7 +235,7 @@
         "hi_rule": "不追伸段",
         "source": "fib0618"
       },
-      "kill_price_rule": "破近段低+量否認",
+      "kill_price_rule": "結構殺低級 27350（破→重審）；破近段低+量否認",
       "invalid_time_rule": "1開市日",
       "path_high": "續推或高檔震盪",
       "path_low": "細微拉回至約-1.5%仍持結構",
@@ -263,9 +297,27 @@
           "hi_rule": "peak-0.5*L_up",
           "kill": "trough_proxy=27469（破則重審）",
           "invalid_time": "1~2開市日",
-          "source": "fib0618"
+          "source": "fib0618",
+          "kill_from_day": 27350
         },
-        "usable_note": "有數字帶+kill；浪號正式標仍待細波錨（非無限等）"
+        "usable_note": "有數字帶+kill；浪號正式標仍待細波錨（非無限等）",
+        "labeled_from_day_json": {
+          "phase_label": "台積／大盤／期指仍在小推動第三組；高檔選股＝賺賠差",
+          "degree_now": "impulse_w3_micro",
+          "iron_gate_14": "unknown",
+          "iron_gate_w3": "unknown",
+          "kill_levels": [
+            27350,
+            27457
+          ],
+          "confirm_levels": [
+            30617,
+            30672
+          ],
+          "degree_main_zh": "與台積同步小推動持續；日線同軌第三組",
+          "degree_micro_zh": "細微波未明；若高檔回測前高區可能暫歇一組",
+          "note": "舊日檔有浪語意；數值W1高仍可能缺→鐵律維持谨慎"
+        }
       }
     },
     {
@@ -285,7 +337,7 @@
         "hi_rule": "P0.5",
         "source": "fib0618"
       },
-      "kill_price_rule": "破W1/近段起漲邏輯",
+      "kill_price_rule": "結構殺低級 27350（破→重審）；破W1/近段起漲邏輯",
       "invalid_time_rule": "1~2開市日",
       "path_high": "震盪偏多／淺回後持結構",
       "path_low": "續弱再測近低",
@@ -347,9 +399,27 @@
           "hi_rule": "peak-0.5*L_up",
           "kill": "trough_proxy=27469（破則重審）",
           "invalid_time": "1~2開市日",
-          "source": "fib0618"
+          "source": "fib0618",
+          "kill_from_day": 27350
         },
-        "usable_note": "有數字帶+kill；浪號正式標仍待細波錨（非無限等）"
+        "usable_note": "有數字帶+kill；浪號正式標仍待細波錨（非無限等）",
+        "labeled_from_day_json": {
+          "phase_label": "第三小波推動仍在；昨創高今起偏短線休息／高檔震盪機會高",
+          "degree_now": "impulse_w3_micro_rest",
+          "iron_gate_14": "unknown",
+          "iron_gate_w3": "unknown",
+          "kill_levels": [
+            27350,
+            27457
+          ],
+          "confirm_levels": [
+            30676,
+            30516
+          ],
+          "degree_main_zh": "第三小推動內；指數可高檔震盪",
+          "degree_micro_zh": "短線有機會稍作休息；台積地上坡或仍在",
+          "note": "舊日檔有浪語意；數值W1高仍可能缺→鐵律維持谨慎"
+        }
       }
     },
     {
@@ -369,7 +439,7 @@
         "hi_rule": "—",
         "source": "fib0618"
       },
-      "kill_price_rule": "放量破近低",
+      "kill_price_rule": "結構殺低級 27350（破→重審）；放量破近低",
       "invalid_time_rule": "1開市日",
       "path_high": "高檔震盪持結構",
       "path_low": "再淺回",
@@ -431,9 +501,27 @@
           "hi_rule": "peak-0.5*L_up",
           "kill": "trough_proxy=27469（破則重審）",
           "invalid_time": "1~2開市日",
-          "source": "fib0618"
+          "source": "fib0618",
+          "kill_from_day": 27350
         },
-        "usable_note": "有數字帶+kill；浪號正式標仍待細波錨（非無限等）"
+        "usable_note": "有數字帶+kill；浪號正式標仍待細波錨（非無限等）",
+        "labeled_from_day_json": {
+          "phase_label": "台積／大盤第三波進入高檔震盪；升軌短線疊破→區間高空低多",
+          "degree_now": "impulse_w3_in_consolidation",
+          "iron_gate_14": "unknown",
+          "iron_gate_w3": "unknown",
+          "kill_levels": [
+            27350,
+            27457
+          ],
+          "confirm_levels": [
+            30663,
+            30458
+          ],
+          "degree_main_zh": "第三波整理中；非崩跌",
+          "degree_micro_zh": "區間震盪；買點偏下緣",
+          "note": "舊日檔有浪語意；數值W1高仍可能缺→鐵律維持谨慎"
+        }
       }
     },
     {
@@ -453,7 +541,7 @@
         "hi_rule": "不破kill",
         "source": "sub4"
       },
-      "kill_price_rule": "破近段推動起點",
+      "kill_price_rule": "結構殺低級 27350（破→重審）；破近段推動起點",
       "invalid_time_rule": "2開市日",
       "path_high": "震盪後續推",
       "path_low": "加深回測近低",
@@ -515,9 +603,30 @@
           "hi_rule": "peak-0.5*L_up",
           "kill": "trough_proxy=27469（破則重審）",
           "invalid_time": "1~2開市日",
-          "source": "fib0618"
+          "source": "fib0618",
+          "kill_from_day": 27350
         },
-        "usable_note": "有數字帶+kill；浪號正式標仍待細波錨（非無限等）"
+        "usable_note": "有數字帶+kill；浪號正式標仍待細波錨（非無限等）",
+        "labeled_from_day_json": {
+          "phase_label": "高檔震盪整理；主張整理完還有高點（台積／大盤同構）",
+          "degree_now": "impulse_w3_high_chop_still_higher",
+          "iron_gate_14": "unknown",
+          "iron_gate_w3": "unknown",
+          "kill_levels": [
+            27350,
+            27457,
+            1415
+          ],
+          "confirm_levels": [
+            1700,
+            1530,
+            30500,
+            30663
+          ],
+          "degree_main_zh": "高檔震盪中；結構仍偏還有高點",
+          "degree_micro_zh": "記憶體族群暫休（警示／分盤）；面板亦休；底部轉強另做",
+          "note": "舊日檔有浪語意；數值W1高仍可能缺→鐵律維持谨慎"
+        }
       }
     },
     {
@@ -537,7 +646,7 @@
         "hi_rule": "—",
         "source": "fib0618"
       },
-      "kill_price_rule": "破近低放量",
+      "kill_price_rule": "結構殺低級 27350（破→重審）；破近低放量",
       "invalid_time_rule": "1開市日",
       "path_high": "續推偏多",
       "path_low": "高檔震盪",
@@ -599,9 +708,30 @@
           "hi_rule": "peak-0.5*L_up",
           "kill": "trough_proxy=28150（破則重審）",
           "invalid_time": "1~2開市日",
-          "source": "fib0618"
+          "source": "fib0618",
+          "kill_from_day": 27350
         },
-        "usable_note": "有數字帶+kill；浪號正式標仍待細波錨（非無限等）"
+        "usable_note": "有數字帶+kill；浪號正式標仍待細波錨（非無限等）",
+        "labeled_from_day_json": {
+          "phase_label": "大盤／期指過前高；台積未過1705→主張偏假突破／平台整理；整理後仍有一段",
+          "degree_now": "index_overhigh_tsmc_not_tsmc_gate",
+          "iron_gate_14": "unknown",
+          "iron_gate_w3": "unknown",
+          "kill_levels": [
+            27350,
+            1415
+          ],
+          "confirm_levels": [
+            1705,
+            30593,
+            30676,
+            30681,
+            30763
+          ],
+          "degree_main_zh": "指數過高但台積未過＝漲假觀察；結構仍主張還有一段",
+          "degree_micro_zh": "面板群創仍運行；記憶體警示難做；下一棒票投細晶圓／元晶鏈",
+          "note": "舊日檔有浪語意；數值W1高仍可能缺→鐵律維持谨慎"
+        }
       }
     },
     {
@@ -621,7 +751,7 @@
         "hi_rule": "—",
         "source": "fib0618"
       },
-      "kill_price_rule": "破近五日低+",
+      "kill_price_rule": "結構殺低級 27350（破→重審）；破近五日低+",
       "invalid_time_rule": "1開市日",
       "path_high": "續推",
       "path_low": "淺回",
@@ -683,9 +813,29 @@
           "hi_rule": "peak-0.5*L_up",
           "kill": "trough_proxy=28150（破則重審）",
           "invalid_time": "1~2開市日",
-          "source": "fib0618"
+          "source": "fib0618",
+          "kill_from_day": 27350
         },
-        "usable_note": "有數字帶+kill；浪號正式標仍待細波錨（非無限等）"
+        "usable_note": "有數字帶+kill；浪號正式標仍待細波錨（非無限等）",
+        "labeled_from_day_json": {
+          "phase_label": "台積過1705衝1720＝第五波候選；大盤／期指衝高後大幅拉回（口播高低差＞400／＞600）",
+          "degree_now": "w5_candidate_after_break_big_giveback",
+          "iron_gate_14": "unknown",
+          "iron_gate_w3": "unknown",
+          "kill_levels": [
+            27350,
+            27457
+          ],
+          "confirm_levels": [
+            1720,
+            1705,
+            30973,
+            31252
+          ],
+          "degree_main_zh": "第五波候選運行或剛出第一步；結束未鎖定",
+          "degree_micro_zh": "面板／細晶圓續看；鉅橡第五波半出後看過癮；底部股消化再推",
+          "note": "舊日檔有浪語意；數值W1高仍可能缺→鐵律維持谨慎"
+        }
       }
     },
     {
@@ -705,7 +855,7 @@
         "hi_rule": "—",
         "source": "fib0618"
       },
-      "kill_price_rule": "破近低",
+      "kill_price_rule": "結構殺低級 27350（破→重審）；破近低",
       "invalid_time_rule": "1開市日",
       "path_high": "續推或震盪偏多",
       "path_low": "淺回-1.5%",
@@ -766,9 +916,27 @@
           "hi_rule": "peak-0.5*L_up",
           "kill": "trough_proxy=28310（破則重審）",
           "invalid_time": "1~2開市日",
-          "source": "fib0618"
+          "source": "fib0618",
+          "kill_from_day": 27350
         },
-        "usable_note": "有數字帶+kill；浪號正式標仍待細波錨（非無限等）"
+        "usable_note": "有數字帶+kill；浪號正式標仍待細波錨（非無限等）",
+        "labeled_from_day_json": {
+          "phase_label": "第五小波已出去（昨衝高）；今台積未過1720、未大幅拉回→偏緩步第五波；指數黏高可接受",
+          "degree_now": "w5_started_slow_grind",
+          "iron_gate_14": "unknown",
+          "iron_gate_w3": "unknown",
+          "kill_levels": [
+            27350
+          ],
+          "confirm_levels": [
+            1720,
+            1705,
+            30995
+          ],
+          "degree_main_zh": "第五小波運行（緩步可能）",
+          "degree_micro_zh": "面板群創＋細晶圓＋被動元件三強",
+          "note": "舊日檔有浪語意；數值W1高仍可能缺→鐵律維持谨慎"
+        }
       }
     },
     {
@@ -788,7 +956,7 @@
         "hi_rule": "—",
         "source": "fib0618"
       },
-      "kill_price_rule": "破近低",
+      "kill_price_rule": "結構殺低級 1650（破→重審）；破近低",
       "invalid_time_rule": "1開市日",
       "path_high": "續推偏多",
       "path_low": "震盪",
@@ -850,12 +1018,34 @@
           "hi_rule": "peak-0.5*L_up",
           "kill": "trough_proxy=28372（破則重審）",
           "invalid_time": "1~2開市日",
-          "source": "fib0618"
+          "source": "fib0618",
+          "kill_from_day": 1650
         },
-        "usable_note": "有數字帶+kill；浪號正式標仍待細波錨（非無限等）"
+        "usable_note": "有數字帶+kill；浪號正式標仍待細波錨（非無限等）",
+        "labeled_from_day_json": {
+          "phase_label": "台積拉回1680＝緩升軌臨界；法說後隔日閘＝只能漲不能跌；跌則第五結束或假突破穿頭破底",
+          "degree_now": "w5_or_false_break_earnings_gate",
+          "iron_gate_14": "unknown",
+          "iron_gate_w3": "unknown",
+          "kill_levels": [
+            1650,
+            1680,
+            27350
+          ],
+          "confirm_levels": [
+            1720,
+            30994,
+            31252
+          ],
+          "degree_main_zh": "第五小波臨界；法說二分閘",
+          "degree_micro_zh": "群創第三波運行；信昌電另一推剛起",
+          "note": "舊日檔有浪語意；數值W1高仍可能缺→鐵律維持谨慎"
+        }
       }
     }
   ],
   "wave_deepen_at": "2026-11-29T16:22:39+08:00",
-  "wave_deepen_note_zh": "用官方柱近窗做W2回測R／量比／甜蜜帶算法；鐵律與送分題須有標註浪號才判定——下一輪對細波錨，不准假標。"
+  "wave_deepen_note_zh": "用官方柱近窗做W2回測R／量比／甜蜜帶算法；鐵律與送分題須有標註浪號才判定——下一輪對細波錨，不准假標。",
+  "anchor_merge_at": "2026-11-29T16:33:00+08:00",
+  "status_zh": "進行中：浪號錨從huang_days併入pilot；鐵律有值才升級，否則unknown"
 }

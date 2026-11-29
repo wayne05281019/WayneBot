@@ -15,3 +15,7 @@
 | 20260115 | shallow_pull_or_w2_early | 0.051 | mixed |
 
 鐵律14／W3／送分題：缺標註W1高與L1L3L5 → 維持 unknown，下一步補細波錨，不准裝填。
+
+
+## 錨點併入（2026-11-29T16:33:00+08:00）
+從 `huang_days` 併 phase／iron／kill；有「兩長夾一短」口語→gimme候選。填入 10/10 日。
