@@ -1,0 +1,42 @@
+{
+  "card_id": "key_20241104",
+  "source": "key_preview",
+  "date": "20241104",
+  "title_zh": "第4末端臨界",
+  "degree_main": "日線／當集指定",
+  "degree_micro": "細波若有",
+  "wakeup_or_phase": "w4_to_w5",
+  "w1_type": "na",
+  "w1_span_rule": "na",
+  "L_note": "同軌回測末端才切；勿早進中段；勿追W5過高",
+  "iron_14": "pass",
+  "iron_w3": "na",
+  "gimme_2long1short": false,
+  "sub4_or_w2_band_rule": "同軌回測末端才切；勿早進中段；勿追W5過高",
+  "vol_profile": "dry",
+  "entry_band": {
+    "lo_rule": "依該集尺算數字帶",
+    "hi_rule": "必填上下緣",
+    "source": "sub4"
+  },
+  "kill_price_rule": "見該集：W1高或3之1高或結構低",
+  "invalid_time_rule": "三件套缺一=不合格；逾期棄卡",
+  "path_high": "同軌回測末端才切；勿早進中段；勿追W5過高",
+  "path_low": "違鐵律硬追／做頭當活",
+  "amp_band_rule": "依phase：wakeup/w2用Fib帶；gimme/w4用臨界帶；avoid不上追價帶",
+  "large_degree_note": "封頂股大級rest",
+  "peer_or_multi": "entry=軌觸∩sub4；kill=括號W1高",
+  "hp_touch": [
+    "HP-TEACH-GIMME-ENTRY-BAND"
+  ],
+  "align_teach": "同",
+  "usable_alone": true,
+  "yonghuo_gate": {
+    "blind_field": "依phase接wave/levels/vol",
+    "how_calc": "同軌回測末端才切；勿早進中段；勿追W5過高",
+    "how_score": "缺三件套或做頭當wakeup=miss",
+    "alone_ok": true
+  },
+  "notes_zh": "搶先報實戰課",
+  "filled_at": "2026-11-29T16:12:04+08:00"
+}

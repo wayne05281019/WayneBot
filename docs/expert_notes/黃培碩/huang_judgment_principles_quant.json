@@ -1,5 +1,5 @@
 {
-  "as_of_taipei": "2026-11-29T16:08:10+08:00",
+  "as_of_taipei": "2026-11-29T16:13:43+08:00",
   "phone_sync": "blocked_until_gate",
   "buy_signal": false,
   "purpose_zh": "量化黃的判斷原則＋我隔日失敗碼；大盤＋個股同步。n不足不准改話筒；但準備／對質／再生下一版一天都不能少。",
@@ -27,7 +27,9 @@
       "n_seen": 2,
       "ops_check_zh": "細拆：①③⑤／C 應五波；②④／B 應三波；A 優先五、否則三（3-3-5）。C 不准收成三波當完。",
       "teach_align": "同",
-      "teach_anchor": "HP-TEACH-5-ABC-BASE/NEST"
+      "teach_anchor": "HP-TEACH-5-ABC-BASE/NEST",
+      "need_tier": "core",
+      "active_for_card": true
     },
     {
       "id": "HP-PRESSURE-NO-CHASE",
@@ -40,7 +42,10 @@
       "n_next_day_pullback_or_chop": 1,
       "n_next_day_continue_up": 1,
       "teach_align": "補",
-      "teach_anchor": "HP-KEY-MICRO5-DONE-NOCHASE"
+      "teach_anchor": "HP-KEY-MICRO5-DONE-NOCHASE",
+      "need_tier": "merge",
+      "merge_into_zh": "no_chase_rule／雙分支／落底節奏",
+      "active_for_card": false
     },
     {
       "id": "HP-WAIT-PULLBACK-FULL",
@@ -53,7 +58,10 @@
       "as_next_day_main_script_hit": 1,
       "as_next_day_main_script_miss": 1,
       "teach_align": "補※用語改observe",
-      "teach_anchor": "HP-KEY-FIRST-PULL-BUYER"
+      "teach_anchor": "HP-KEY-FIRST-PULL-BUYER",
+      "need_tier": "merge",
+      "merge_into_zh": "no_chase_rule／雙分支／落底節奏",
+      "active_for_card": false
     },
     {
       "id": "HP-CORRECT-3-OR-5",
@@ -64,7 +72,9 @@
       ],
       "n_seen": 2,
       "teach_align": "補",
-      "teach_anchor": "NEST"
+      "teach_anchor": "NEST",
+      "need_tier": "support",
+      "active_for_card": true
     },
     {
       "id": "HP-5MICRO-UP-BULLISH",
@@ -77,7 +87,9 @@
       "when_present_next_day_continue_up": 1,
       "when_present_next_day_deep_pullback": 0,
       "teach_align": "補",
-      "teach_anchor": "TEACH-NEST"
+      "teach_anchor": "TEACH-NEST",
+      "need_tier": "support",
+      "active_for_card": true
     },
     {
       "id": "HP-7-NEEDS-9",
@@ -88,7 +100,9 @@
       "n_seen": 1,
       "next_day_new_high": 1,
       "next_day_close_down_after_high": 1,
-      "teach_align": "缺錨"
+      "teach_align": "缺錨",
+      "need_tier": "archive",
+      "active_for_card": false
     },
     {
       "id": "HP-NO-SECOND-FOOT",
@@ -104,7 +118,9 @@
       "status": "retracted_by_huang_20261117",
       "retract_note_zh": "1117親口承認先前不容易第二腳判斷錯誤；改第二腳候選",
       "teach_align": "衝→已廢",
-      "teach_anchor": "KEY-BOTTOM-CONFIRM"
+      "teach_anchor": "KEY-BOTTOM-CONFIRM",
+      "need_tier": "archive",
+      "active_for_card": false
     },
     {
       "id": "HP-DONT-CHASE-THEN-PULL",
@@ -116,7 +132,10 @@
       "n_seen": 2,
       "next_day_made_high_then_pulled": 1,
       "teach_align": "同",
-      "teach_anchor": "TEACH-W2-0618"
+      "teach_anchor": "TEACH-W2-0618",
+      "need_tier": "merge",
+      "merge_into_zh": "no_chase_rule／雙分支／落底節奏",
+      "active_for_card": false
     },
     {
       "id": "HP-RELAY-FLAT-WEAK",
@@ -128,7 +147,9 @@
       ],
       "n_seen": 3,
       "quant_pending": true,
-      "teach_align": "缺錨"
+      "teach_align": "缺錨",
+      "need_tier": "archive",
+      "active_for_card": false
     },
     {
       "id": "HP-PARALLEL-BRANCHES",
@@ -140,7 +161,9 @@
       ],
       "n_seen": 3,
       "teach_align": "同",
-      "teach_anchor": "KEY-MICRO-FORK"
+      "teach_anchor": "KEY-MICRO-FORK",
+      "need_tier": "core",
+      "active_for_card": true
     },
     {
       "id": "HP-US-TARGET-LINK",
@@ -151,7 +174,9 @@
       ],
       "n_seen": 2,
       "teach_align": "補",
-      "teach_anchor": "KEY-MULTI-EVIDENCE"
+      "teach_anchor": "KEY-MULTI-EVIDENCE",
+      "need_tier": "support",
+      "active_for_card": true
     },
     {
       "id": "HP-APPETIZER-THEN-BIG",
@@ -163,7 +188,10 @@
       "n_seen": 2,
       "next_day_range_chop_or_bounce": 1,
       "teach_align": "補",
-      "teach_anchor": "IMPULSE-PRIORITY"
+      "teach_anchor": "IMPULSE-PRIORITY",
+      "need_tier": "merge",
+      "merge_into_zh": "no_chase_rule／雙分支／落底節奏",
+      "active_for_card": false
     },
     {
       "id": "HP-DONT-KILL-THEN-CHASE",
@@ -173,7 +201,10 @@
       ],
       "n_seen": 1,
       "teach_align": "同",
-      "teach_anchor": "KEY-TRIM"
+      "teach_anchor": "KEY-TRIM",
+      "need_tier": "merge",
+      "merge_into_zh": "no_chase_rule／雙分支／落底節奏",
+      "active_for_card": false
     },
     {
       "id": "HP-STOCK-DIVERGE",
@@ -183,7 +214,9 @@
       ],
       "n_seen": 1,
       "teach_align": "同",
-      "teach_anchor": "KEY-PEER-SPLIT"
+      "teach_anchor": "KEY-PEER-SPLIT",
+      "need_tier": "support",
+      "active_for_card": true
     },
     {
       "id": "HP-FALSE-BREAK-OR-RETEST",
@@ -193,7 +226,9 @@
       ],
       "n_seen": 1,
       "teach_align": "同",
-      "teach_anchor": "KEY-BOTTOM-CONFIRM"
+      "teach_anchor": "KEY-BOTTOM-CONFIRM",
+      "need_tier": "support",
+      "active_for_card": true
     },
     {
       "id": "HP-RETRACE-052-TO-0618",
@@ -207,7 +242,9 @@
       "teach_anchor": "TEACH-W2-0618",
       "observe_ref": "huang_w2_retrace_sweet.md",
       "ops_check_zh": "R=W1高低差；sweet=[P(0.618),P(0.50)]；kill=W1_low；必填invalid_time；非買訊；見huang_w2_retrace_sweet.md",
-      "lock_stop": true
+      "lock_stop": true,
+      "need_tier": "core",
+      "active_for_card": true
     },
     {
       "id": "HP-ADMIT-RETRACT",
@@ -218,7 +255,9 @@
       ],
       "n_seen": 2,
       "teach_align": "無關流程",
-      "teach_anchor": "TEACH-REREAD"
+      "teach_anchor": "TEACH-REREAD",
+      "need_tier": "core",
+      "active_for_card": true
     },
     {
       "id": "HP-SECOND-FOOT-NOW",
@@ -232,7 +271,9 @@
       "status": "retracted_for_TWII_20261120",
       "retract_note_zh": "1120：大盤改第五下跌；台積仍可第二腳",
       "teach_align": "補→部分廢",
-      "teach_anchor": "KEY-BOTTOM-CONFIRM"
+      "teach_anchor": "KEY-BOTTOM-CONFIRM",
+      "need_tier": "archive",
+      "active_for_card": false
     },
     {
       "id": "HP-RETEST-STAND-BUY-IF-NOT-IMPULSE",
@@ -242,7 +283,9 @@
       ],
       "n_seen": 1,
       "teach_align": "同",
-      "teach_anchor": "KEY-08-NOT-IMPULSE"
+      "teach_anchor": "KEY-08-NOT-IMPULSE",
+      "need_tier": "support",
+      "active_for_card": true
     },
     {
       "id": "HP-ABC-NOT-5DOWN",
@@ -253,7 +296,9 @@
       "n_seen": 1,
       "nest_ref": "A可3或5／B=3／C必5",
       "teach_align": "同",
-      "teach_anchor": "CYCLE-5ABC"
+      "teach_anchor": "CYCLE-5ABC",
+      "need_tier": "support",
+      "active_for_card": true
     },
     {
       "id": "HP-MARKET-5TH-DOWN",
@@ -265,7 +310,9 @@
       "n_seen": 2,
       "next_day_new_low_then_bounce": 1,
       "teach_align": "衝→調和脫鉤",
-      "teach_anchor": "KEY-TSM-MIRROR"
+      "teach_anchor": "KEY-TSM-MIRROR",
+      "need_tier": "support",
+      "active_for_card": true
     },
     {
       "id": "HP-TSMC-STILL-3-FOOT",
@@ -275,7 +322,9 @@
       ],
       "n_seen": 1,
       "teach_align": "補",
-      "teach_anchor": "TSM-MIRROR"
+      "teach_anchor": "TSM-MIRROR",
+      "need_tier": "support",
+      "active_for_card": true
     },
     {
       "id": "HP-5TH-DONT-PANIC-SELL",
@@ -286,7 +335,9 @@
       ],
       "n_seen": 2,
       "teach_align": "補",
-      "teach_anchor": "CH-BREAK-W5"
+      "teach_anchor": "CH-BREAK-W5",
+      "need_tier": "support",
+      "active_for_card": true
     },
     {
       "id": "HP-STOCK-335-FINISH",
@@ -298,7 +349,9 @@
       "n_seen": 2,
       "nest_ref": "A可3／B=3／C必5",
       "teach_align": "同",
-      "teach_anchor": "NEST"
+      "teach_anchor": "NEST",
+      "need_tier": "support",
+      "active_for_card": true
     },
     {
       "id": "HP-REBOUND-DAY-NO-CHASE",
@@ -309,7 +362,10 @@
       "n_seen": 1,
       "next_day_digest_down": 1,
       "teach_align": "補",
-      "teach_anchor": "MICRO5-DONE-NOCHASE"
+      "teach_anchor": "MICRO5-DONE-NOCHASE",
+      "need_tier": "merge",
+      "merge_into_zh": "no_chase_rule／雙分支／落底節奏",
+      "active_for_card": false
     },
     {
       "id": "HP-PREFER-CHOP",
@@ -320,7 +376,10 @@
         "20261127"
       ],
       "n_seen": 3,
-      "teach_align": "補／偏日課"
+      "teach_align": "補／偏日課",
+      "need_tier": "merge",
+      "merge_into_zh": "no_chase_rule／雙分支／落底節奏",
+      "active_for_card": false
     },
     {
       "id": "HP-WAVE3-NOT-SHORTEST",
@@ -331,7 +390,9 @@
       "n_seen": 1,
       "nest_ref": "①③⑤五波結構檢驗",
       "teach_align": "同",
-      "teach_anchor": "TEACH-W3-NOT-SHORTEST"
+      "teach_anchor": "TEACH-W3-NOT-SHORTEST",
+      "need_tier": "core",
+      "active_for_card": true
     },
     {
       "id": "HP-HUIMAQIANG-BRANCH",
@@ -342,7 +403,10 @@
       "n_seen": 1,
       "next_day_bounce": 1,
       "teach_align": "補",
-      "teach_anchor": "MICRO-FORK"
+      "teach_anchor": "MICRO-FORK",
+      "need_tier": "merge",
+      "merge_into_zh": "no_chase_rule／雙分支／落底節奏",
+      "active_for_card": false
     },
     {
       "id": "HP-CHANNEL-CONFIRM",
@@ -353,7 +417,9 @@
       ],
       "n_seen": 2,
       "teach_align": "同",
-      "teach_anchor": "TEACH-CH-BREAK"
+      "teach_anchor": "TEACH-CH-BREAK",
+      "need_tier": "core",
+      "active_for_card": true
     },
     {
       "id": "HP-5TH-EXTEND-RISK",
@@ -363,7 +429,9 @@
       ],
       "n_seen": 1,
       "teach_align": "同",
-      "teach_anchor": "KEY-55-COMPLETE"
+      "teach_anchor": "KEY-55-COMPLETE",
+      "need_tier": "support",
+      "active_for_card": true
     },
     {
       "id": "HP-CAUTIOUS-OPTIMISM",
@@ -375,7 +443,10 @@
       "n_seen": 2,
       "next_day_chop": 1,
       "teach_align": "補",
-      "teach_anchor": "BOTTOM-CONFIRM"
+      "teach_anchor": "BOTTOM-CONFIRM",
+      "need_tier": "merge",
+      "merge_into_zh": "no_chase_rule／雙分支／落底節奏",
+      "active_for_card": false
     },
     {
       "id": "HP-BOTTOM-STILL-PULLBACK",
@@ -385,7 +456,10 @@
       ],
       "n_seen": 1,
       "teach_align": "同",
-      "teach_anchor": "BOTTOM-CONFIRM"
+      "teach_anchor": "BOTTOM-CONFIRM",
+      "need_tier": "merge",
+      "merge_into_zh": "no_chase_rule／雙分支／落底節奏",
+      "active_for_card": false
     },
     {
       "id": "HP-FALSE-BREAK-MICRO",
@@ -395,7 +469,9 @@
       ],
       "n_seen": 1,
       "teach_align": "補",
-      "teach_anchor": "MULTI-EVIDENCE"
+      "teach_anchor": "MULTI-EVIDENCE",
+      "need_tier": "support",
+      "active_for_card": true
     },
     {
       "id": "HP-DIP-NO-CHASE",
@@ -405,7 +481,10 @@
       ],
       "n_seen": 1,
       "teach_align": "同",
-      "teach_anchor": "RETEST"
+      "teach_anchor": "RETEST",
+      "need_tier": "merge",
+      "merge_into_zh": "no_chase_rule／雙分支／落底節奏",
+      "active_for_card": false
     },
     {
       "id": "HP-US-TW-PEER-CHAIN",
@@ -424,7 +503,9 @@
         "group_zh": "記憶體"
       },
       "teach_align": "補",
-      "teach_anchor": "ops B3"
+      "teach_anchor": "ops B3",
+      "need_tier": "support",
+      "active_for_card": true
     },
     {
       "id": "HP-TEACH-14-NO-OVERLAP",
@@ -437,7 +518,9 @@
       "n_seen": 3,
       "ops_check_zh": "iron_gate_14；主張推動第4而後 low 破1浪高(tol內)→wave/levels miss",
       "teach_align": "同",
-      "lock_stop": true
+      "lock_stop": true,
+      "need_tier": "core",
+      "active_for_card": true
     },
     {
       "id": "HP-TEACH-RETEST-SUB4",
@@ -450,7 +533,9 @@
       "n_seen": 3,
       "ops_check_zh": "sub4_zone；impulse_done仍寫新推動＝浪位miss；非leave_zero",
       "teach_align": "同",
-      "lock_stop": true
+      "lock_stop": true,
+      "need_tier": "core",
+      "active_for_card": true
     },
     {
       "id": "HP-TEACH-VOL-CAUSE",
@@ -462,7 +547,9 @@
       "n_seen": 2,
       "ops_check_zh": "vol/vol_ma20 × price_dir → confirm|deny|neutral",
       "teach_align": "同",
-      "lock_stop": true
+      "lock_stop": true,
+      "need_tier": "core",
+      "active_for_card": true
     },
     {
       "id": "HP-TEACH-VOL-33-PEAK",
@@ -474,7 +561,9 @@
       "n_seen": 2,
       "ops_check_zh": "vol_peak_locus；W5擴延卻量＜3之3且無破軌→擴延假設miss",
       "teach_align": "同",
-      "lock_stop": true
+      "lock_stop": true,
+      "need_tier": "core",
+      "active_for_card": true
     },
     {
       "id": "HP-TEACH-NONCONTIG",
@@ -486,7 +575,9 @@
       "n_seen": 2,
       "ops_check_zh": "大級標≠隔日帶；百年圖當隔日amp＝作廢",
       "teach_align": "同",
-      "lock_stop": true
+      "lock_stop": true,
+      "need_tier": "core",
+      "active_for_card": true
     },
     {
       "id": "HP-TEACH-SHALLOW-TIL-DONE",
@@ -498,7 +589,9 @@
       "n_seen": 2,
       "ops_check_zh": "進行中amp下緣淺；標完結後仍淺下緣→amp深度miss",
       "teach_align": "同",
-      "lock_stop": true
+      "lock_stop": true,
+      "need_tier": "core",
+      "active_for_card": true
     },
     {
       "id": "HP-KEY-MULTI-EVIDENCE",
@@ -510,7 +603,9 @@
       "n_seen": 2,
       "ops_check_zh": "只寫一邊＝不完整；脫鉤須同步填TWII與2330段位差",
       "teach_align": "同",
-      "lock_stop": true
+      "lock_stop": true,
+      "need_tier": "core",
+      "active_for_card": true
     },
     {
       "id": "HP-VOL-W3-BLAST",
@@ -523,7 +618,9 @@
       "n_seen": 3,
       "ops_check_zh": "標W3但量≤W2或長＜vs20無變陡→deny",
       "teach_align": "同",
-      "lock_stop": true
+      "lock_stop": true,
+      "need_tier": "core",
+      "active_for_card": true
     },
     {
       "id": "HP-VOL-W5-LT-W3",
@@ -535,7 +632,9 @@
       "n_seen": 2,
       "ops_check_zh": "HP-VOL-CH-EXT例外；無破軌量≥W3仍當短W5末端→不一致",
       "teach_align": "同",
-      "lock_stop": true
+      "lock_stop": true,
+      "need_tier": "core",
+      "active_for_card": true
     },
     {
       "id": "HP-VOL-B-WEAK",
@@ -548,7 +647,9 @@
       "n_seen": 3,
       "ops_check_zh": "B中主升級量峰卻不開另起五波分支→miss",
       "teach_align": "同",
-      "lock_stop": true
+      "lock_stop": true,
+      "need_tier": "core",
+      "active_for_card": true
     },
     {
       "id": "HP-VOL-SUB4-DRY",
@@ -560,7 +661,9 @@
       "n_seen": 2,
       "ops_check_zh": "已完當續推或觸區爆量破帶仍confirm→miss",
       "teach_align": "同",
-      "lock_stop": true
+      "lock_stop": true,
+      "need_tier": "core",
+      "active_for_card": true
     },
     {
       "id": "HP-TEACH-LOCK-W1-FIRST",
@@ -573,7 +676,9 @@
       "ops_check_zh": "wave欄必填w1_type=A|B＋起訖；鐵律預留1–4與W3；出生段分流；非買訊",
       "teach_align": "同",
       "lock_stop": true,
-      "observe_ref": "huang_w1_set_observe.md"
+      "observe_ref": "huang_w1_set_observe.md",
+      "need_tier": "core",
+      "active_for_card": true
     },
     {
       "id": "HP-TEACH-W2-SWEET-TO-W3",
@@ -587,7 +692,9 @@
       "ops_check_zh": "entry_band+kill+invalid_time；A類W2偏深；非leave_zero",
       "teach_align": "同",
       "lock_stop": true,
-      "observe_ref": "huang_w2_retrace_sweet.md"
+      "observe_ref": "huang_w2_retrace_sweet.md",
+      "need_tier": "core",
+      "active_for_card": true
     },
     {
       "id": "HP-TEACH-GIMME-ENTRY-BAND",
@@ -602,7 +709,9 @@
       "ops_check_zh": "見huang_w3_gimme_entry.md；非買訊",
       "teach_align": "同",
       "lock_stop": true,
-      "observe_ref": "huang_w3_gimme_entry.md"
+      "observe_ref": "huang_w3_gimme_entry.md",
+      "need_tier": "core",
+      "active_for_card": true
     },
     {
       "id": "HP-TEACH-WAKEUP-5UP",
@@ -619,7 +728,9 @@
       "ops_check_zh": "見huang_wakeup_five_wave.md；非買訊；結構+量兩樣齊才進池",
       "teach_align": "同",
       "lock_stop": true,
-      "observe_ref": "huang_wakeup_five_wave.md"
+      "observe_ref": "huang_wakeup_five_wave.md",
+      "need_tier": "core",
+      "active_for_card": true
     }
   ],
   "my_failure_taxonomy": [
@@ -705,5 +816,13 @@
   "pass2_lock_ref": "huang_pass2_lock_20261129.md",
   "pass2_note_zh": "二十部Pass2停點：定義／量×浪階／HP對教學；六遍協議；思考最多3代理。非買訊。",
   "n_principles": 50,
-  "pass3_focus_zh": "活起來五波；W1訂法；W2 0.5~0.618；送分題切入有價"
+  "pass3_focus_zh": "活起來五波；W1訂法；W2 0.5~0.618；送分題切入有價",
+  "need_triage_ref": "huang_hp_need_triage.md",
+  "need_triage_zh": "五十條不必全背；CORE每天；SUPPORT情境；MERGE併勿追句；ARCHIVE不進現行卡",
+  "need_tier_counts": {
+    "core": 21,
+    "support": 14,
+    "merge": 11,
+    "archive": 4
+  }
 }

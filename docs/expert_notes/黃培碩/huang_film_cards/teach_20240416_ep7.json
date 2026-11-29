@@ -1,0 +1,43 @@
+{
+  "card_id": "teach_20240416_ep7",
+  "source": "wave_teach",
+  "date": "20240416",
+  "title_zh": "回測次4靈魂",
+  "degree_main": "母推動內",
+  "degree_micro": "前小W4",
+  "wakeup_or_phase": "w4_to_w5",
+  "w1_type": "na",
+  "w1_span_rule": "細波起推可幾乎在起漲點找次4",
+  "L_note": "未完有大5；已完五波=bounce_only",
+  "iron_14": "pass",
+  "iron_w3": "na",
+  "gimme_2long1short": false,
+  "sub4_or_w2_band_rule": "sub4=[前小W4低,前小W4高]",
+  "vol_profile": "dry",
+  "entry_band": {
+    "lo_rule": "前小W4低",
+    "hi_rule": "前小W4高",
+    "source": "sub4"
+  },
+  "kill_price_rule": "impulse_done仍寫新推動=浪miss；破帶結構毀",
+  "invalid_time_rule": "錯過→縮下一組細波次4；禁無限等無帶",
+  "path_high": "次4後W5",
+  "path_low": "五波完當W5卡",
+  "amp_band_rule": "未完下緣=sub4；已完只反彈帶",
+  "large_degree_note": "大圖次4常已高→縮微",
+  "peer_or_multi": "na",
+  "hp_touch": [
+    "HP-TEACH-RETEST-SUB4",
+    "HP-VOL-SUB4-DRY"
+  ],
+  "align_teach": "同",
+  "usable_alone": true,
+  "yonghuo_gate": {
+    "blind_field": "levels／path",
+    "how_calc": "sub4數字帶",
+    "how_score": "無entry_band談等第4=不合格",
+    "alone_ok": true
+  },
+  "notes_zh": "huang_w3_gimme_entry型β",
+  "filled_at": "2026-11-29T16:12:04+08:00"
+}

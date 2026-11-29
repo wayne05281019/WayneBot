@@ -1,0 +1,42 @@
+{
+  "card_id": "key_20240930",
+  "source": "key_preview",
+  "date": "20240930",
+  "title_zh": "B之c vs大C",
+  "degree_main": "日線／當集指定",
+  "degree_micro": "細波若有",
+  "wakeup_or_phase": "abc",
+  "w1_type": "na",
+  "w1_span_rule": "na",
+  "L_note": "5-5完整才大修；破軌=結束",
+  "iron_14": "na",
+  "iron_w3": "na",
+  "gimme_2long1short": false,
+  "sub4_or_w2_band_rule": "5-5完整才大修；破軌=結束",
+  "vol_profile": "b_weak",
+  "entry_band": {
+    "lo_rule": "有回測敘事必補算法",
+    "hi_rule": "—",
+    "source": "na"
+  },
+  "kill_price_rule": "單圖下結論",
+  "invalid_time_rule": "缺證據不完整",
+  "path_high": "5-5完整才大修；破軌=結束",
+  "path_low": "違鐵律硬追／做頭當活",
+  "amp_band_rule": "依phase：wakeup/w2用Fib帶；gimme/w4用臨界帶；avoid不上追價帶",
+  "large_degree_note": "封頂股大級rest",
+  "peer_or_multi": "台積鏡射大盤B/C",
+  "hp_touch": [
+    "HP-5TH-EXTEND-RISK"
+  ],
+  "align_teach": "同",
+  "usable_alone": true,
+  "yonghuo_gate": {
+    "blind_field": "依phase接wave/levels/vol",
+    "how_calc": "5-5完整才大修；破軌=結束",
+    "how_score": "缺三件套或做頭當wakeup=miss",
+    "alone_ok": true
+  },
+  "notes_zh": "搶先報實戰課",
+  "filled_at": "2026-11-29T16:12:04+08:00"
+}

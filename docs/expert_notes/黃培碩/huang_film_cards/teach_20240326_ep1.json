@@ -1,0 +1,43 @@
+{
+  "card_id": "teach_20240326_ep1",
+  "source": "wave_teach",
+  "date": "20240326",
+  "title_zh": "前言 概論 非連續",
+  "degree_main": "周線級一段推升（約1–3年單元）",
+  "degree_micro": "na",
+  "wakeup_or_phase": "other",
+  "w1_type": "na",
+  "w1_span_rule": "本集不訂股；操作單元=一段推升脈動走完切開",
+  "L_note": "na",
+  "iron_14": "na",
+  "iron_w3": "na",
+  "gimme_2long1short": false,
+  "sub4_or_w2_band_rule": "na",
+  "vol_profile": "na",
+  "entry_band": {
+    "lo_rule": "na",
+    "hi_rule": "na",
+    "source": "na"
+  },
+  "kill_price_rule": "把數十年月線當隔日帶＝作業作廢",
+  "invalid_time_rule": "大級標不綁隔日閘",
+  "path_high": "鎖當層推升單元做多主腳",
+  "path_low": "硬組無限長推動",
+  "amp_band_rule": "隔日帶只服務當層細波；大級上下標另欄",
+  "large_degree_note": "當段1–5起訖為大級上下緣",
+  "peer_or_multi": "na",
+  "hp_touch": [
+    "HP-TEACH-NONCONTIG",
+    "HP-TEACH-IMPULSE-CHUNK"
+  ],
+  "align_teach": "同",
+  "usable_alone": true,
+  "yonghuo_gate": {
+    "blind_field": "large_degree／degree",
+    "how_calc": "單元起訖切開",
+    "how_score": "用百年圖當隔日amp=miss",
+    "alone_ok": true
+  },
+  "notes_zh": "進化波浪=非連續",
+  "filled_at": "2026-11-29T16:12:04+08:00"
+}

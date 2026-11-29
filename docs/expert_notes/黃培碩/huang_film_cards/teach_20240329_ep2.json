@@ -1,0 +1,43 @@
+{
+  "card_id": "teach_20240329_ep2",
+  "source": "wave_teach",
+  "date": "20240329",
+  "title_zh": "劃分與級數 浪中有浪",
+  "degree_main": "當層1–5+ABC",
+  "degree_micro": "可嵌小1–5",
+  "wakeup_or_phase": "other",
+  "w1_type": "na",
+  "w1_span_rule": "先定degree再定號",
+  "L_note": "推動未完拉回淺；走完拉回深",
+  "iron_14": "na",
+  "iron_w3": "na",
+  "gimme_2long1short": false,
+  "sub4_or_w2_band_rule": "拉回第一目標後集細化",
+  "vol_profile": "na",
+  "entry_band": {
+    "lo_rule": "na",
+    "hi_rule": "na",
+    "source": "na"
+  },
+  "kill_price_rule": "ABC未對應前五波卻貼ABC=錯",
+  "invalid_time_rule": "定錯浪=重定",
+  "path_high": "做多主抓1–5",
+  "path_low": "五波完硬做",
+  "amp_band_rule": "進行中下緣淺；結束後加寬",
+  "large_degree_note": "當層1–5起訖",
+  "peer_or_multi": "na",
+  "hp_touch": [
+    "HP-NEST-135-5_24-3",
+    "HP-TEACH-SHALLOW-TIL-DONE"
+  ],
+  "align_teach": "同",
+  "usable_alone": true,
+  "yonghuo_gate": {
+    "blind_field": "wave／amp",
+    "how_calc": "淺深依是否走完",
+    "how_score": "結束後仍用淺下緣=amp miss",
+    "alone_ok": true
+  },
+  "notes_zh": "5+ABC；精準定位靠鐵律+指引",
+  "filled_at": "2026-11-29T16:12:04+08:00"
+}

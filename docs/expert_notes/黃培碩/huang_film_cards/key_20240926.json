@@ -1,0 +1,42 @@
+{
+  "card_id": "key_20240926",
+  "source": "key_preview",
+  "date": "20240926",
+  "title_zh": "設備股兩樣情",
+  "degree_main": "日線／當集指定",
+  "degree_micro": "細波若有",
+  "wakeup_or_phase": "avoid_5top",
+  "w1_type": "B",
+  "w1_span_rule": "結構非漲幅；出生vs封頂兩樣情",
+  "L_note": "結構非漲幅；出生vs封頂兩樣情",
+  "iron_14": "na",
+  "iron_w3": "na",
+  "gimme_2long1short": false,
+  "sub4_or_w2_band_rule": "結構非漲幅；出生vs封頂兩樣情",
+  "vol_profile": "dry",
+  "entry_band": {
+    "lo_rule": "na",
+    "hi_rule": "na",
+    "source": "na"
+  },
+  "kill_price_rule": "五波封頂後追高",
+  "invalid_time_rule": "列避名單",
+  "path_high": "結構非漲幅；出生vs封頂兩樣情",
+  "path_low": "違鐵律硬追／做頭當活",
+  "amp_band_rule": "依phase：wakeup/w2用Fib帶；gimme/w4用臨界帶；avoid不上追價帶",
+  "large_degree_note": "封頂股大級rest",
+  "peer_or_multi": "同族群各自定浪",
+  "hp_touch": [
+    "HP-STOCK-DIVERGE"
+  ],
+  "align_teach": "同",
+  "usable_alone": true,
+  "yonghuo_gate": {
+    "blind_field": "依phase接wave/levels/vol",
+    "how_calc": "結構非漲幅；出生vs封頂兩樣情",
+    "how_score": "缺三件套或做頭當wakeup=miss",
+    "alone_ok": true
+  },
+  "notes_zh": "搶先報實戰課",
+  "filled_at": "2026-11-29T16:12:04+08:00"
+}
