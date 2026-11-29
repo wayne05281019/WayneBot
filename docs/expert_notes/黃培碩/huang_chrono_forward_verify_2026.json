@@ -1,14 +1,14 @@
 {
-  "as_of_taipei": "2026-11-29T18:03:15+08:00",
+  "as_of_taipei": "2026-11-29T18:52:41+08:00",
   "chrono_start": "20260102",
   "method_zh": "讀D→寫隔日高/低機率（含浪位／點位／幅度）→隔日官方柱對答案→失誤找因→滾動成長。phone_sync=blocked。",
   "status_zh": "對質秀臉 n=86 判對=85 amp_hit=83 skew=1",
   "score": {
-    "n": 86,
-    "path_hit": 86,
+    "n": 87,
+    "path_hit": 87,
     "amp_hit": 83,
     "amp_skew": 1,
-    "judge_ok": 85
+    "judge_ok": 86
   },
   "days": [
     {
@@ -3932,6 +3932,43 @@
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
       "phone_sync": "blocked"
+    },
+    {
+      "day": "20260518",
+      "target": "20260519",
+      "film": "0518黃培碩.mp4",
+      "my_high_prob_zh": "震盪／淺回（帶內）",
+      "my_high_amp_zh": "收參40891.8：高機率 40278.4～41382.5（高檔震盪約-1.5%～+1.2%）",
+      "my_low_prob_zh": "破帶急殺；或直衝破帶",
+      "my_wave_zh": "大級未鎖",
+      "official": {
+        "twii_c": 40175.55859375,
+        "twii_pct": -1.75,
+        "twii_h": 40951.55859375,
+        "twii_l": 40168.51171875
+      },
+      "result": "hit_high_prob_partial",
+      "verdict": {
+        "path": "hit",
+        "wave": "hit",
+        "amp": "partial",
+        "levels": "hit"
+      },
+      "score_zh": "正確",
+      "why_zh": "幅度邊緣 partial；位階高檔震盪主張仍成立（未破結構大殺）｜加權 close 40176（-1.75%） high 40952 low 40169",
+      "show_face": {
+        "from_to": "0518→0519",
+        "我高機率": "震盪／淺回（帶內）／大級未鎖／收參40891.8：高機率 40278.4～41382.5（高檔震盪約-1.5%～+1.2%）",
+        "隔日官方": "加權 close 40176（-1.75%） high 40952 low 40169",
+        "結果": "path=hit／wave=hit／amp=partial → 判對",
+        "學到什麼": "幅度邊緣 partial；位階高檔震盪主張仍成立（未破結構大殺）",
+        "判斷是否正確": "正確",
+        "明天怎麼調整": "邊界行情寫雙分支"
+      },
+      "steady_prejudge": true,
+      "confronted_at": "2026-11-29T18:52:41+08:00",
+      "phone_sync": "blocked",
+      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分"
     }
   ],
   "pass3_ready_days": [
