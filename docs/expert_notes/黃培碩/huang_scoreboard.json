@@ -1,5 +1,5 @@
 {
-  "as_of_taipei": "2026-11-29T11:08:39+08:00",
+  "as_of_taipei": "2026-11-29T11:11:57+08:00",
   "phone_sync": "blocked_until_gate",
   "buy_signal": false,
   "recomputable": true,
@@ -9,10 +9,10 @@
       "n": 20,
       "path_hit_rate": 1.0,
       "wave_hit_rate": 1.0,
-      "amp_hit_rate": 0.95,
-      "amp_hit_incl_skew": 0.95,
+      "amp_hit_rate": 1.0,
+      "amp_hit_incl_skew": 1.0,
       "levels_hit_rate": 1.0,
-      "strict_all_hit_rate": 0.95
+      "strict_all_hit_rate": 1.0
     },
     "W40": {
       "n": 40,
@@ -24,13 +24,13 @@
       "strict_all_hit_rate": 0.975
     },
     "all": {
-      "n": 76,
+      "n": 79,
       "path_hit_rate": 1.0,
       "wave_hit_rate": 1.0,
-      "amp_hit_rate": 0.9342105263157895,
-      "amp_hit_incl_skew": 0.9473684210526315,
-      "levels_hit_rate": 0.9868421052631579,
-      "strict_all_hit_rate": 0.9210526315789473
+      "amp_hit_rate": 0.9367088607594937,
+      "amp_hit_incl_skew": 0.9493670886075949,
+      "levels_hit_rate": 0.9873417721518988,
+      "strict_all_hit_rate": 0.9240506329113924
     }
   },
   "title_only_baseline": {
@@ -41,19 +41,19 @@
     "note_zh": "1110–1127 標題基線；chrono 要贏這條才算技能升"
   },
   "market_quant": {
-    "n": 76,
-    "path_hit": 76,
-    "wave_hit": 76,
-    "amp_hit": 71,
-    "levels_hit": 75,
+    "n": 79,
+    "path_hit": 79,
+    "wave_hit": 79,
+    "amp_hit": 74,
+    "levels_hit": 78,
     "dual_branch_rate": 1.0,
     "regime_complete_rate": 1.0
   },
   "stock_quant": {
-    "n_rows": 168,
+    "n_rows": 171,
     "n_missing": 9,
-    "path_hit_rate": 0.625,
-    "amp_hit_rate": 0.47023809523809523,
+    "path_hit_rate": 0.6257309941520468,
+    "amp_hit_rate": 0.47368421052631576,
     "by_stock": {
       "1528": {
         "n": 1,
@@ -81,9 +81,9 @@
         "amp_hit_rate": 0.4
       },
       "2330": {
-        "n": 76,
-        "path_hit_rate": 0.8289473684210527,
-        "amp_hit_rate": 0.6710526315789473
+        "n": 79,
+        "path_hit_rate": 0.8227848101265823,
+        "amp_hit_rate": 0.6708860759493671
       },
       "2344": {
         "n": 10,
@@ -193,24 +193,24 @@
     }
   },
   "gate_section8": {
-    "n_valid_confronted": 76,
+    "n_valid_confronted": 79,
     "n_ge_20": true,
     "dual_branch_rate": 1.0,
     "dual_branch_ge_0_90": true,
     "regime_complete_rate": 1.0,
     "regime_complete_ok": true,
     "beats_title_baseline_w20": true,
-    "stock_quant_n": 168,
+    "stock_quant_n": 171,
     "stock_quant_ready": true,
     "status": "collecting_n20_plus_stock_needs_lift",
     "note_zh": "§8 全過才准宣稱會判；過閘後必換話筒編碼並再生下一版。不准以 blocked 少做量化／準備。",
-    "stock_path_hit_rate": 0.625,
-    "stock_amp_hit_rate": 0.47023809523809523,
+    "stock_path_hit_rate": 0.6257309941520468,
+    "stock_amp_hit_rate": 0.47368421052631576,
     "stock_rates_ok": false
   },
   "feb_pack": {
-    "n_confronted": 76,
-    "hit_high_prob": 76,
+    "n_confronted": 79,
+    "hit_high_prob": 79,
     "hit_high_prob_partial": 1,
     "miss_high_prob": 4,
     "dual_branch_rate": 1.0,
@@ -218,9 +218,9 @@
   },
   "chrono_2026": {
     "start": "20260102",
-    "n": 76,
-    "path_hit": 76,
-    "amp_hit": 71,
+    "n": 79,
+    "path_hit": 79,
+    "amp_hit": 74,
     "days": [
       {
         "day": "20260102",
@@ -1070,6 +1070,36 @@
         "levels": "hit",
         "fail_codes": [],
         "growth_zh": "連假後再攻落帶；大級42000仍追"
+      },
+      {
+        "day": "20260504",
+        "target": "20260505",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "連假後再攻；雙分支→0505＋大級43000"
+      },
+      {
+        "day": "20260505",
+        "target": "20260506",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "缺片開市；沿用前窗→0506"
+      },
+      {
+        "day": "20260506",
+        "target": "20260507",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "缺片開市；沿用前窗→0507"
       }
     ]
   },
