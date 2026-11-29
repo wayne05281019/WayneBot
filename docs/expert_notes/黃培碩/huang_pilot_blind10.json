@@ -1,5 +1,5 @@
 {
-  "as_of_taipei": "2026-11-29T16:56:02+08:00",
+  "as_of_taipei": "2026-11-29T17:06:56+08:00",
   "phone_sync": "blocked",
   "buy_signal": false,
   "rule_zh": "判斷優先；聽片只diff；分打盲寫；大盤×台積預設兩邊都寫",
@@ -173,6 +173,17 @@
           "iron14": "unknown",
           "peak_lock": false,
           "note_zh": "Pass4起筆：由日檔buckets語意粗分；unknown待對原文"
+        },
+        "peak_oral_fill": {
+          "asof": "20260102",
+          "at": "2026-11-29T17:06:56+08:00",
+          "candidates": [],
+          "tx_only_candidates": [
+            29500.0
+          ],
+          "notes_snip": "29500 期指標掌／創高",
+          "status": "tx_confirm_only_not_twii_w1",
+          "tx_peak_candidate": 29500.0
         }
       }
     },
@@ -329,6 +340,14 @@
           "iron14": "unknown",
           "peak_lock": false,
           "note_zh": "Pass4起筆：由日檔buckets語意粗分；unknown待對原文"
+        },
+        "peak_oral_fill": {
+          "asof": "20260105",
+          "at": "2026-11-29T17:06:56+08:00",
+          "candidates": [],
+          "tx_only_candidates": [],
+          "notes_snip": "0105高30487.0",
+          "status": "still_missing_oral_twii_peak"
         }
       }
     },
@@ -948,13 +967,14 @@
           "gate_zh": "trough+peak(TWII≥20000)+proxy可判定才升正式"
         },
         "pass4_biaoke": {
-          "align_guess": "unknown",
-          "snip_zh": "六桶全勾；非買訊；飆大量觀察：震盪放量（量/均=1.36）",
-          "evidence": [],
-          "asof": "2026-11-29T16:56:02+08:00",
+          "align_guess": "same",
+          "snip_zh": "高檔震盪還有高點＋記憶體暫休；桶無出清互斥→同向震盪續",
+          "evidence": [
+            "同:高檔還有高點"
+          ],
+          "asof": "2026-11-29T17:06:56+08:00",
           "iron14": "insufficient_no_w4",
-          "peak_lock": true,
-          "note_zh": "Pass4起筆：由日檔buckets語意粗分；unknown待對原文"
+          "note_zh": "Pass4未分收成（主題＋桶；待原文覆核）"
         }
       }
     },
@@ -1104,13 +1124,14 @@
           "gate_zh": "trough+peak(TWII≥20000)+proxy可判定才升正式"
         },
         "pass4_biaoke": {
-          "align_guess": "unknown",
-          "snip_zh": "六桶全勾；非買訊；飆大量觀察：價漲量平（量/均=0.96）",
-          "evidence": [],
-          "asof": "2026-11-29T16:56:02+08:00",
+          "align_guess": "complement",
+          "snip_zh": "台積閘漲假／假突破平台＝黃結構細節；飆大桶對低位轉強／無崩＝補位不互斥",
+          "evidence": [
+            "補:台積閘+無崩桶"
+          ],
+          "asof": "2026-11-29T17:06:56+08:00",
           "iron14": "pass",
-          "peak_lock": true,
-          "note_zh": "Pass4起筆：由日檔buckets語意粗分；unknown待對原文"
+          "note_zh": "Pass4未分收成（主題＋桶；待原文覆核）"
         }
       }
     },
@@ -1122,14 +1143,14 @@
       "degree_main": "大盤日線推升單元",
       "wakeup_or_phase": "w3",
       "w1_type": "B",
-      "iron_14": "unknown",
-      "iron_w3": "unknown",
+      "iron_14": "insufficient_no_w4",
+      "iron_w3": "insufficient_no_w3",
       "gimme_2long1short": false,
       "vol_profile": "mixed",
       "entry_band": {
-        "lo_rule": "28705.7",
-        "hi_rule": "29087.9",
-        "source": "fib0618"
+        "lo_rule": "28734.4",
+        "hi_rule": "29162.0",
+        "source": "fib0618_oral_peak"
       },
       "kill_price_rule": "W1低代理27469；若有W4則1–4看是否破W1高30707",
       "invalid_time_rule": "1開市日",
@@ -1182,8 +1203,8 @@
         "retrace_from_peak_R": null,
         "phase_guess": "impulse_push",
         "w2_sweet_check": null,
-        "iron_14_status": "unknown_need_labeled_w1_high",
-        "iron_w3_status": "unknown_need_labeled_L1_L3_L5",
+        "iron_14_status": "insufficient_no_w4",
+        "iron_w3_status": "insufficient_no_w3",
         "gimme_screen": "need_labeled_swings_before_2long1short",
         "vol_ratio_vs20": 1.16,
         "vol_profile_guess": "mixed",
@@ -1235,21 +1256,23 @@
         "pass3_promote": {
           "asof": "20260113",
           "trough_lock": true,
-          "peak_lock": false,
+          "peak_lock": true,
           "trough_reason": [
             "oral_trough≈proxy_w1_low",
             "kill含trough",
             "oral固定底27350",
             "proxy_w1_low近27350"
           ],
-          "peak_reason": [],
-          "peak_hit": null,
+          "peak_reason": [
+            "oral_fill:oral_加權=30974.0"
+          ],
+          "peak_hit": 30974.0,
           "oral_trough": 27350,
           "oral_peak_twii": null,
           "proxy_w1_low": 27468.5,
           "proxy_w1_high": 30707.2,
-          "iron14_formal": "unknown_need_oral_w1_high",
-          "iron_w3_formal": "unknown_need_labeled_swings",
+          "iron14_formal": "insufficient_no_w4",
+          "iron_w3_formal": "insufficient_no_w3",
           "gimme_oral_hint": false,
           "degree_now": "w5_candidate_after_break_big_giveback",
           "phase": "台積過1705衝1720＝第五波候選；大盤／期指衝高後大幅拉回（口播高低差＞400／＞600）",
@@ -1266,6 +1289,56 @@
           "iron14": "unknown",
           "peak_lock": false,
           "note_zh": "Pass4起筆：由日檔buckets語意粗分；unknown待對原文"
+        },
+        "peak_oral_fill": {
+          "asof": "20260113",
+          "at": "2026-11-29T17:06:56+08:00",
+          "candidates": [
+            [
+              "oral_加權",
+              30974.0
+            ]
+          ],
+          "tx_only_candidates": [],
+          "notes_snip": "台積1720／1705；加權30974；期指31252",
+          "status": "locked_oral_twii_peak",
+          "source": "oral_加權",
+          "oral_peak": 30974.0,
+          "trough_used": 27350.0,
+          "w1_high_d": "20260113",
+          "iron14": "insufficient_no_w4",
+          "iron_w3": "insufficient_no_w3"
+        },
+        "numeric_anchor_oral": {
+          "method": "oral_twii_peak_from_day_note",
+          "w1_low": 27350.0,
+          "w1_high": 30974.0,
+          "w1_high_d": "20260113",
+          "L1": 3624.0,
+          "L3": null,
+          "L5": null,
+          "iron14": "insufficient_no_w4",
+          "iron_w3": "insufficient_no_w3",
+          "gimme": false,
+          "sweet_lo": 28734.4,
+          "sweet_hi": 29162.0,
+          "source": "oral_加權",
+          "at": "2026-11-29T17:06:56+08:00"
+        },
+        "pass4_conflict_reconcile": {
+          "at": "2026-11-29T17:06:56+08:00",
+          "conflict_zh": "第五波候選 vs 衝高大幅拉回／最壞短結束",
+          "reconcile_zh": "雙分支並存：主＝5-1後拉回再5-3仍可能高；廢＝第五短結束轉高檔政黨。官方未破27350前不准升「大段結束」。勝率分軌、不准混。",
+          "kill_shared": [
+            27350,
+            27457
+          ],
+          "confirm_watch": [
+            1705,
+            1720,
+            30974
+          ],
+          "phone_sync": "blocked"
         }
       }
     },
@@ -1568,13 +1641,14 @@
           "gate_zh": "trough+peak(TWII≥20000)+proxy可判定才升正式"
         },
         "pass4_biaoke": {
-          "align_guess": "unknown",
-          "snip_zh": "六桶全勾；非買訊；飆大量觀察：震盪量平（量/均=1.00）",
-          "evidence": [],
-          "asof": "2026-11-29T16:56:02+08:00",
+          "align_guess": "complement",
+          "snip_zh": "法說閘／1680臨界＝黃當日細節；利多出盡風險對出清桶＝補警示不自動出清",
+          "evidence": [
+            "補:法說閘+利多出盡風險"
+          ],
+          "asof": "2026-11-29T17:06:56+08:00",
           "iron14": "insufficient_no_w4",
-          "peak_lock": true,
-          "note_zh": "Pass4起筆：由日檔buckets語意粗分；unknown待對原文"
+          "note_zh": "Pass4未分收成（主題＋桶；待原文覆核）"
         }
       }
     }
@@ -1582,8 +1656,9 @@
   "wave_deepen_at": "2026-11-29T16:22:39+08:00",
   "wave_deepen_note_zh": "用官方柱近窗做W2回測R／量比／甜蜜帶算法；鐵律與送分題須有標註浪號才判定——下一輪對細波錨，不准假標。",
   "anchor_merge_at": "2026-11-29T16:33:00+08:00",
-  "status_zh": "Pass3升錨v2：trough10/10 peak7/10 正式就緒1/10",
+  "status_zh": "缺峰口播補+Pass4未分收成；peak鎖8/10 正式就緒1/10",
   "numeric_anchor_at": "2026-11-29T16:51:30+08:00",
   "pass3_promote_at": "2026-11-29T16:54:39+08:00",
-  "pass4_biaoke_at": "2026-11-29T16:56:02+08:00"
+  "pass4_biaoke_at": "2026-11-29T17:06:56+08:00",
+  "peak_oral_fill_at": "2026-11-29T17:06:56+08:00"
 }

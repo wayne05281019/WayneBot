@@ -60,3 +60,14 @@
 - 20260102：口播 confirm 曾有 29500，對 proxy W1高 29349.8 差約 0.51%（剛過 0.5% 閘）→ 維持 unknown，對片確認後可升
 - 20260105：paper confirm 空；需片子釘 W1高
 - 20260113：confirm 有 30973 等，對 proxy W1高 30707 差＞0.5%；oral peak=1720 是台積不當 TWII 峰 → 維持 unknown
+
+## 缺峰口播補 v2（2026-11-29T17:06:56+08:00）
+
+| 日 | 結果 | 細節 |
+|---|---|---|
+| 20260102 | miss | tx_confirm_only_not_twii_w1 | [29500.0] |
+| 20260105 | miss | still_missing_oral_twii_peak | None |
+| 20260113 | lock | oral_加權 | 30974.0 | insufficient_no_w4 | insufficient_no_w3 | False |
+
+正式就緒：['20260112']（1/10）；peak鎖 8/10
+0102＝期指標掌29500→TX-only不准當TWII W1高；0105無加權高→仍缺；0113加權30974已鎖。
