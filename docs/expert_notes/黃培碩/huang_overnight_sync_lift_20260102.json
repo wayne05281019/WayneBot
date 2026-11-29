@@ -1,0 +1,5432 @@
+{
+  "summary": {
+    "as_of_taipei": "2026-11-29T19:10:53+08:00",
+    "method_zh": "從20260102起：日盤預判必併前一晚TX夜盤（+TE若有）、費半SOX、美股DJI/SPX/IXIC（美股欄標US時區來源）。對質母體=去重後開市日。",
+    "n_pairs": 115,
+    "overnight_hard_hit": 60,
+    "overnight_hard_rate": 0.5217,
+    "overnight_soft_hit": 88,
+    "overnight_soft_rate": 0.7652,
+    "persist_hard_hit": 40,
+    "persist_hard_rate": 0.3478,
+    "persist_soft_hit": 65,
+    "persist_soft_rate": 0.5652,
+    "disagree_n": 62,
+    "disagree_overnight_hard": 33,
+    "disagree_persist_hard": 13,
+    "disagree_overnight_hard_rate": 0.5323,
+    "disagree_persist_hard_rate": 0.2097,
+    "amp_like_hit": 103,
+    "amp_like_rate": 0.8957,
+    "lift_hard_pp": 17.39,
+    "lift_soft_pp": 20.0,
+    "lift_disagree_hard_pp": 32.26,
+    "verdict_zh": "會上一層：夜盤＋費半＋美股四指同步後，隔日方向硬命中優於只沿用昨收regime；分歧日更明顯。"
+  },
+  "rule": {
+    "required_zh": [
+      "TX電子夜盤（目標開市日 date 之 night；缺則往前找）",
+      "TE電子夜盤若有",
+      "費半 SOX（美股來源，取目標開盤前最近一筆已收）",
+      "美股四大代理：DJI＋SPX＋IXIC＋SOX（SOX兼費半；標US時區來源）"
+    ],
+    "vote_zh": "多空票：TX/TE/SOX/DJI/SPX/IXIC；費半＋TX夜同向可升權 push/pull",
+    "phone_sync": "blocked",
+    "buy_signal": false
+  },
+  "sample_head": [
+    {
+      "asof": "20260102",
+      "target": "20260104",
+      "twii_pct": 2.573,
+      "actual_regime": "push",
+      "overnight": {
+        "target": "20260104",
+        "bias": "risk_on",
+        "regime_suggest": "push",
+        "votes": {
+          "up": 2,
+          "down": 0,
+          "flat": 3,
+          "n": 5
+        },
+        "legs": {
+          "tx_night": {
+            "date": "20260102",
+            "c": 29009.0,
+            "pct": -0.02,
+            "source_tz": "Asia/Taipei_futures"
+          },
+          "SOX": {
+            "date": "20260102",
+            "c": 7367.47,
+            "pct": 4.014,
+            "source_tz": "US/Eastern_source"
+          },
+          "DJI": {
+            "date": "20260102",
+            "c": 48382.39,
+            "pct": 0.664,
+            "source_tz": "US/Eastern_source"
+          },
+          "SPX": {
+            "date": "20260102",
+            "c": 6858.47,
+            "pct": 0.189,
+            "source_tz": "US/Eastern_source"
+          },
+          "IXIC": {
+            "date": "20260102",
+            "c": 23235.63,
+            "pct": -0.027,
+            "source_tz": "US/Eastern_source"
+          }
+        },
+        "vote_detail": [
+          [
+            "tx_night",
+            "flat"
+          ],
+          [
+            "SOX",
+            "up"
+          ],
+          [
+            "DJI",
+            "up"
+          ],
+          [
+            "SPX",
+            "flat"
+          ],
+          [
+            "IXIC",
+            "flat"
+          ]
+        ]
+      },
+      "overnight_hard_hit": true,
+      "overnight_soft_hit": true,
+      "persist_hard_hit": true,
+      "persist_soft_hit": true,
+      "chrono_judge_ok": false
+    },
+    {
+      "asof": "20260104",
+      "target": "20260106",
+      "twii_pct": 1.57,
+      "actual_regime": "push",
+      "overnight": {
+        "target": "20260106",
+        "bias": "risk_on",
+        "regime_suggest": "push",
+        "votes": {
+          "up": 4,
+          "down": 0,
+          "flat": 1,
+          "n": 5
+        },
+        "legs": {
+          "tx_night": {
+            "date": "20260106",
+            "c": 30290.0,
+            "pct": -0.06,
+            "source_tz": "Asia/Taipei_futures"
+          },
+          "SOX": {
+            "date": "20260105",
+            "c": 7446.45,
+            "pct": 1.072,
+            "source_tz": "US/Eastern_source"
+          },
+          "DJI": {
+            "date": "20260105",
+            "c": 48977.18,
+            "pct": 1.229,
+            "source_tz": "US/Eastern_source"
+          },
+          "SPX": {
+            "date": "20260105",
+            "c": 6902.05,
+            "pct": 0.635,
+            "source_tz": "US/Eastern_source"
+          },
+          "IXIC": {
+            "date": "20260105",
+            "c": 23395.82,
+            "pct": 0.689,
+            "source_tz": "US/Eastern_source"
+          }
+        },
+        "vote_detail": [
+          [
+            "tx_night",
+            "flat"
+          ],
+          [
+            "SOX",
+            "up"
+          ],
+          [
+            "DJI",
+            "up"
+          ],
+          [
+            "SPX",
+            "up"
+          ],
+          [
+            "IXIC",
+            "up"
+          ]
+        ]
+      },
+      "overnight_hard_hit": true,
+      "overnight_soft_hit": true,
+      "persist_hard_hit": true,
+      "persist_soft_hit": true,
+      "chrono_judge_ok": null
+    },
+    {
+      "asof": "20260106",
+      "target": "20260107",
+      "twii_pct": -0.46,
+      "actual_regime": "chop",
+      "overnight": {
+        "target": "20260107",
+        "bias": "risk_on",
+        "regime_suggest": "push",
+        "votes": {
+          "up": 4,
+          "down": 0,
+          "flat": 1,
+          "n": 5
+        },
+        "legs": {
+          "tx_night": {
+            "date": "20260107",
+            "c": 30603.0,
+            "pct": -0.08,
+            "source_tz": "Asia/Taipei_futures"
+          },
+          "SOX": {
+            "date": "20260106",
+            "c": 7650.93,
+            "pct": 2.746,
+            "source_tz": "US/Eastern_source"
+          },
+          "DJI": {
+            "date": "20260106",
+            "c": 49462.08,
+            "pct": 0.99,
+            "source_tz": "US/Eastern_source"
+          },
+          "SPX": {
+            "date": "20260106",
+            "c": 6944.82,
+            "pct": 0.62,
+            "source_tz": "US/Eastern_source"
+          },
+          "IXIC": {
+            "date": "20260106",
+            "c": 23547.17,
+            "pct": 0.647,
+            "source_tz": "US/Eastern_source"
+          }
+        },
+        "vote_detail": [
+          [
+            "tx_night",
+            "flat"
+          ],
+          [
+            "SOX",
+            "up"
+          ],
+          [
+            "DJI",
+            "up"
+          ],
+          [
+            "SPX",
+            "up"
+          ],
+          [
+            "IXIC",
+            "up"
+          ]
+        ]
+      },
+      "overnight_hard_hit": false,
+      "overnight_soft_hit": false,
+      "persist_hard_hit": false,
+      "persist_soft_hit": false,
+      "chrono_judge_ok": false
+    }
+  ],
+  "sample_tail": [
+    {
+      "asof": "20260625",
+      "target": "20260626",
+      "twii_pct": -3.64,
+      "actual_regime": "pull",
+      "overnight": {
+        "target": "20260626",
+        "bias": "mixed",
+        "regime_suggest": "chop",
+        "votes": {
+          "up": 1,
+          "down": 2,
+          "flat": 2,
+          "n": 5
+        },
+        "legs": {
+          "tx_night": {
+            "date": "20260626",
+            "c": 45805.0,
+            "pct": -1.58,
+            "source_tz": "Asia/Taipei_futures"
+          },
+          "SOX": {
+            "date": "20260625",
+            "c": 13940.87,
+            "pct": 3.586,
+            "source_tz": "US/Eastern_source"
+          },
+          "DJI": {
+            "date": "20260625",
+            "c": 51920.62,
+            "pct": 0.138,
+            "source_tz": "US/Eastern_source"
+          },
+          "SPX": {
+            "date": "20260625",
+            "c": 7357.49,
+            "pct": -0.01,
+            "source_tz": "US/Eastern_source"
+          },
+          "IXIC": {
+            "date": "20260625",
+            "c": 25358.6,
+            "pct": -0.463,
+            "source_tz": "US/Eastern_source"
+          }
+        },
+        "vote_detail": [
+          [
+            "tx_night",
+            "down"
+          ],
+          [
+            "SOX",
+            "up"
+          ],
+          [
+            "DJI",
+            "flat"
+          ],
+          [
+            "SPX",
+            "flat"
+          ],
+          [
+            "IXIC",
+            "down"
+          ]
+        ]
+      },
+      "overnight_hard_hit": false,
+      "overnight_soft_hit": false,
+      "persist_hard_hit": false,
+      "persist_soft_hit": false,
+      "chrono_judge_ok": null
+    },
+    {
+      "asof": "20260626",
+      "target": "20260628",
+      "twii_pct": 0.961,
+      "actual_regime": "push",
+      "overnight": {
+        "target": "20260628",
+        "bias": "risk_off",
+        "regime_suggest": "pull",
+        "votes": {
+          "up": 0,
+          "down": 2,
+          "flat": 3,
+          "n": 5
+        },
+        "legs": {
+          "tx_night": {
+            "date": "20260626",
+            "c": 45805.0,
+            "pct": -1.58,
+            "source_tz": "Asia/Taipei_futures"
+          },
+          "SOX": {
+            "date": "20260626",
+            "c": 13203.57,
+            "pct": -5.289,
+            "source_tz": "US/Eastern_source"
+          },
+          "DJI": {
+            "date": "20260626",
+            "c": 51876.11,
+            "pct": -0.086,
+            "source_tz": "US/Eastern_source"
+          },
+          "SPX": {
+            "date": "20260626",
+            "c": 7354.02,
+            "pct": -0.047,
+            "source_tz": "US/Eastern_source"
+          },
+          "IXIC": {
+            "date": "20260626",
+            "c": 25297.62,
+            "pct": -0.24,
+            "source_tz": "US/Eastern_source"
+          }
+        },
+        "vote_detail": [
+          [
+            "tx_night",
+            "down"
+          ],
+          [
+            "SOX",
+            "down"
+          ],
+          [
+            "DJI",
+            "flat"
+          ],
+          [
+            "SPX",
+            "flat"
+          ],
+          [
+            "IXIC",
+            "flat"
+          ]
+        ]
+      },
+      "overnight_hard_hit": false,
+      "overnight_soft_hit": false,
+      "persist_hard_hit": false,
+      "persist_soft_hit": false,
+      "chrono_judge_ok": null
+    },
+    {
+      "asof": "20260628",
+      "target": "20260630",
+      "twii_pct": 2.5,
+      "actual_regime": "push",
+      "overnight": {
+        "target": "20260630",
+        "bias": "risk_on",
+        "regime_suggest": "push",
+        "votes": {
+          "up": 5,
+          "down": 0,
+          "flat": 0,
+          "n": 5
+        },
+        "legs": {
+          "tx_night": {
+            "date": "20260630",
+            "c": 46361.0,
+            "pct": 1.74,
+            "source_tz": "Asia/Taipei_futures"
+          },
+          "SOX": {
+            "date": "20260629",
+            "c": 13709.66,
+            "pct": 3.833,
+            "source_tz": "US/Eastern_source"
+          },
+          "DJI": {
+            "date": "20260629",
+            "c": 52182.74,
+            "pct": 0.591,
+            "source_tz": "US/Eastern_source"
+          },
+          "SPX": {
+            "date": "20260629",
+            "c": 7440.43,
+            "pct": 1.175,
+            "source_tz": "US/Eastern_source"
+          },
+          "IXIC": {
+            "date": "20260629",
+            "c": 25820.14,
+            "pct": 2.065,
+            "source_tz": "US/Eastern_source"
+          }
+        },
+        "vote_detail": [
+          [
+            "tx_night",
+            "up"
+          ],
+          [
+            "SOX",
+            "up"
+          ],
+          [
+            "DJI",
+            "up"
+          ],
+          [
+            "SPX",
+            "up"
+          ],
+          [
+            "IXIC",
+            "up"
+          ]
+        ]
+      },
+      "overnight_hard_hit": true,
+      "overnight_soft_hit": true,
+      "persist_hard_hit": true,
+      "persist_soft_hit": true,
+      "chrono_judge_ok": null
+    }
+  ],
+  "days": [
+    {
+      "asof": "20260102",
+      "target": "20260104",
+      "twii_pct": 2.573,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260102",
+          "c": 29009.0,
+          "pct": -0.02,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260102",
+          "c": 7367.47,
+          "pct": 4.014,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260102",
+          "c": 48382.39,
+          "pct": 0.664,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260102",
+          "c": 6858.47,
+          "pct": 0.189,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260102",
+          "c": 23235.63,
+          "pct": -0.027,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260104",
+      "target": "20260106",
+      "twii_pct": 1.57,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260106",
+          "c": 30290.0,
+          "pct": -0.06,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260105",
+          "c": 7446.45,
+          "pct": 1.072,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260105",
+          "c": 48977.18,
+          "pct": 1.229,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260105",
+          "c": 6902.05,
+          "pct": 0.635,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260105",
+          "c": 23395.82,
+          "pct": 0.689,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260106",
+      "target": "20260107",
+      "twii_pct": -0.46,
+      "actual": "chop",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260107",
+          "c": 30603.0,
+          "pct": -0.08,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260106",
+          "c": 7650.93,
+          "pct": 2.746,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260106",
+          "c": 49462.08,
+          "pct": 0.99,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260106",
+          "c": 6944.82,
+          "pct": 0.62,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260106",
+          "c": 23547.17,
+          "pct": 0.647,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": false,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260107",
+      "target": "20260108",
+      "twii_pct": -0.25,
+      "actual": "chop",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260108",
+          "c": 30306.0,
+          "pct": -0.69,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260107",
+          "c": 7574.87,
+          "pct": -0.994,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260107",
+          "c": 48996.08,
+          "pct": -0.942,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260107",
+          "c": 6920.93,
+          "pct": -0.344,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260107",
+          "c": 23584.28,
+          "pct": 0.158,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260108",
+      "target": "20260109",
+      "twii_pct": -0.24,
+      "actual": "chop",
+      "overnight_bias": "mixed",
+      "overnight_regime": "chop",
+      "legs": {
+        "tx_night": {
+          "date": "20260109",
+          "c": 30458.0,
+          "pct": 0.0,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260108",
+          "c": 7436.1,
+          "pct": -1.832,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260108",
+          "c": 49266.11,
+          "pct": 0.551,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260108",
+          "c": 6921.46,
+          "pct": 0.008,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260108",
+          "c": 23480.02,
+          "pct": -0.442,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260109",
+      "target": "20260111",
+      "twii_pct": 0.919,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260109",
+          "c": 30458.0,
+          "pct": 0.0,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260109",
+          "c": 7638.78,
+          "pct": 2.726,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260109",
+          "c": 49504.07,
+          "pct": 0.483,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260109",
+          "c": 6966.28,
+          "pct": 0.648,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260109",
+          "c": 23671.35,
+          "pct": 0.815,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260111",
+      "target": "20260113",
+      "twii_pct": 0.46,
+      "actual": "chop",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260113",
+          "c": 31071.0,
+          "pct": 1.19,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260112",
+          "c": 7674.84,
+          "pct": 0.472,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260112",
+          "c": 49590.2,
+          "pct": 0.174,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260112",
+          "c": 6977.27,
+          "pct": 0.158,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260112",
+          "c": 23733.9,
+          "pct": 0.264,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260113",
+      "target": "20260114",
+      "twii_pct": 0.76,
+      "actual": "chop",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260114",
+          "c": 30956.0,
+          "pct": 0.28,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260113",
+          "c": 7747.99,
+          "pct": 0.953,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260113",
+          "c": 49191.99,
+          "pct": -0.803,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260113",
+          "c": 6963.74,
+          "pct": -0.194,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260113",
+          "c": 23709.87,
+          "pct": -0.101,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260114",
+      "target": "20260115",
+      "twii_pct": -0.42,
+      "actual": "chop",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260115",
+          "c": 30841.0,
+          "pct": -0.45,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260114",
+          "c": 7701.47,
+          "pct": -0.6,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260114",
+          "c": 49149.63,
+          "pct": -0.086,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260114",
+          "c": 6926.6,
+          "pct": -0.533,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260114",
+          "c": 23471.75,
+          "pct": -1.004,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260115",
+      "target": "20260116",
+      "twii_pct": 1.94,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260116",
+          "c": 31335.0,
+          "pct": 0.91,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260115",
+          "c": 7837.3,
+          "pct": 1.764,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260115",
+          "c": 49442.44,
+          "pct": 0.596,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260115",
+          "c": 6944.47,
+          "pct": 0.258,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260115",
+          "c": 23530.02,
+          "pct": 0.248,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260116",
+      "target": "20260118",
+      "twii_pct": 0.734,
+      "actual": "chop",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260116",
+          "c": 31335.0,
+          "pct": 0.91,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260116",
+          "c": 7927.41,
+          "pct": 1.15,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260116",
+          "c": 49359.33,
+          "pct": -0.168,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260116",
+          "c": 6940.01,
+          "pct": -0.064,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260116",
+          "c": 23515.39,
+          "pct": -0.062,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260118",
+      "target": "20260120",
+      "twii_pct": 0.38,
+      "actual": "chop",
+      "overnight_bias": "mixed",
+      "overnight_regime": "chop",
+      "legs": {
+        "tx_night": {
+          "date": "20260120",
+          "c": 31558.0,
+          "pct": -0.36,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260116",
+          "c": 7927.41,
+          "pct": 1.15,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260116",
+          "c": 49359.33,
+          "pct": -0.168,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260116",
+          "c": 6940.01,
+          "pct": -0.064,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260116",
+          "c": 23515.39,
+          "pct": -0.062,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260120",
+      "target": "20260121",
+      "twii_pct": -1.62,
+      "actual": "pull",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260121",
+          "c": 31231.0,
+          "pct": -1.4,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260120",
+          "c": 7794.19,
+          "pct": -1.681,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260120",
+          "c": 48488.59,
+          "pct": -1.764,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260120",
+          "c": 6796.86,
+          "pct": -2.063,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260120",
+          "c": 22954.32,
+          "pct": -2.386,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260121",
+      "target": "20260122",
+      "twii_pct": 1.6,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260122",
+          "c": 31726.0,
+          "pct": 0.8,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260121",
+          "c": 8042.07,
+          "pct": 3.18,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260121",
+          "c": 49077.23,
+          "pct": 1.214,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260121",
+          "c": 6875.62,
+          "pct": 1.159,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260121",
+          "c": 23224.82,
+          "pct": 1.178,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260122",
+      "target": "20260123",
+      "twii_pct": 0.68,
+      "actual": "chop",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260123",
+          "c": 32012.0,
+          "pct": 0.47,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260122",
+          "c": 8055.17,
+          "pct": 0.163,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260122",
+          "c": 49384.01,
+          "pct": 0.625,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260122",
+          "c": 6913.35,
+          "pct": 0.549,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260122",
+          "c": 23436.02,
+          "pct": 0.909,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260123",
+      "target": "20260125",
+      "twii_pct": 0.322,
+      "actual": "chop",
+      "overnight_bias": "mixed",
+      "overnight_regime": "chop",
+      "legs": {
+        "tx_night": {
+          "date": "20260123",
+          "c": 32012.0,
+          "pct": 0.47,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260123",
+          "c": 7957.93,
+          "pct": -1.207,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260123",
+          "c": 49098.71,
+          "pct": -0.578,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260123",
+          "c": 6915.61,
+          "pct": 0.033,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260123",
+          "c": 23501.24,
+          "pct": 0.278,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260125",
+      "target": "20260127",
+      "twii_pct": 0.79,
+      "actual": "chop",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260127",
+          "c": 32288.0,
+          "pct": 0.43,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260126",
+          "c": 7927.04,
+          "pct": -0.388,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260126",
+          "c": 49412.4,
+          "pct": 0.639,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260126",
+          "c": 6950.23,
+          "pct": 0.501,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260126",
+          "c": 23601.36,
+          "pct": 0.426,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260127",
+      "target": "20260128",
+      "twii_pct": 1.5,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260128",
+          "c": 32696.0,
+          "pct": 0.58,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260127",
+          "c": 8117.18,
+          "pct": 2.399,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260127",
+          "c": 49003.41,
+          "pct": -0.828,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260127",
+          "c": 6978.6,
+          "pct": 0.408,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260127",
+          "c": 23817.1,
+          "pct": 0.914,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260128",
+      "target": "20260129",
+      "twii_pct": -0.82,
+      "actual": "pull",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260129",
+          "c": 33015.0,
+          "pct": 0.27,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260128",
+          "c": 8306.74,
+          "pct": 2.335,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260128",
+          "c": 49015.6,
+          "pct": 0.025,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260128",
+          "c": 6978.03,
+          "pct": -0.008,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260128",
+          "c": 23857.45,
+          "pct": 0.169,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": false,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260129",
+      "target": "20260130",
+      "twii_pct": -1.45,
+      "actual": "pull",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260130",
+          "c": 32443.0,
+          "pct": -1.02,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260129",
+          "c": 8320.39,
+          "pct": 0.164,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260129",
+          "c": 49071.56,
+          "pct": 0.114,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260129",
+          "c": 6969.01,
+          "pct": -0.129,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260129",
+          "c": 23685.12,
+          "pct": -0.722,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260130",
+      "target": "20260201",
+      "twii_pct": -1.371,
+      "actual": "pull",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260130",
+          "c": 32443.0,
+          "pct": -1.02,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260130",
+          "c": 7998.47,
+          "pct": -3.869,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260130",
+          "c": 48892.47,
+          "pct": -0.365,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260130",
+          "c": 6939.03,
+          "pct": -0.43,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260130",
+          "c": 23461.82,
+          "pct": -0.943,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260201",
+      "target": "20260203",
+      "twii_pct": 1.81,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260203",
+          "c": 32241.0,
+          "pct": 1.94,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260202",
+          "c": 8134.49,
+          "pct": 1.701,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260202",
+          "c": 49407.66,
+          "pct": 1.054,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260202",
+          "c": 6976.44,
+          "pct": 0.539,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260202",
+          "c": 23592.11,
+          "pct": 0.555,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260203",
+      "target": "20260204",
+      "twii_pct": 0.29,
+      "actual": "chop",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260204",
+          "c": 32105.0,
+          "pct": -0.56,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260203",
+          "c": 7966.33,
+          "pct": -2.067,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260203",
+          "c": 49240.99,
+          "pct": -0.337,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260203",
+          "c": 6917.81,
+          "pct": -0.84,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260203",
+          "c": 23255.19,
+          "pct": -1.428,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": false,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260204",
+      "target": "20260205",
+      "twii_pct": -1.51,
+      "actual": "pull",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260205",
+          "c": 31903.0,
+          "pct": -1.61,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260204",
+          "c": 7619.16,
+          "pct": -4.358,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260204",
+          "c": 49501.3,
+          "pct": 0.529,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260204",
+          "c": 6882.72,
+          "pct": -0.507,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260204",
+          "c": 22904.58,
+          "pct": -1.508,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260205",
+      "target": "20260206",
+      "twii_pct": -0.06,
+      "actual": "chop",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260206",
+          "c": 31760.0,
+          "pct": -0.45,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260205",
+          "c": 7614.64,
+          "pct": -0.059,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260205",
+          "c": 48908.72,
+          "pct": -1.197,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260205",
+          "c": 6798.4,
+          "pct": -1.225,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260205",
+          "c": 22540.59,
+          "pct": -1.589,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260206",
+      "target": "20260208",
+      "twii_pct": 1.956,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260206",
+          "c": 31760.0,
+          "pct": -0.45,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260206",
+          "c": 8048.62,
+          "pct": 5.699,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260206",
+          "c": 50115.67,
+          "pct": 2.468,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260206",
+          "c": 6932.3,
+          "pct": 1.97,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260206",
+          "c": 23031.21,
+          "pct": 2.177,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260208",
+      "target": "20260210",
+      "twii_pct": 2.06,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260210",
+          "c": 32912.0,
+          "pct": 0.8,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260209",
+          "c": 8162.58,
+          "pct": 1.416,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260209",
+          "c": 50135.87,
+          "pct": 0.04,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260209",
+          "c": 6964.82,
+          "pct": 0.469,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260209",
+          "c": 23238.67,
+          "pct": 0.901,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260210",
+      "target": "20260211",
+      "twii_pct": 1.61,
+      "actual": "push",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260211",
+          "c": 33262.0,
+          "pct": -0.12,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260210",
+          "c": 8107.13,
+          "pct": -0.679,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260210",
+          "c": 50188.14,
+          "pct": 0.104,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260210",
+          "c": 6941.81,
+          "pct": -0.33,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260210",
+          "c": 23102.47,
+          "pct": -0.586,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": false,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260211",
+      "target": "20260222",
+      "twii_pct": 0.499,
+      "actual": "chop",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "SOX": {
+          "date": "20260220",
+          "c": 8260.42,
+          "pct": 1.066,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260220",
+          "c": 49625.97,
+          "pct": 0.467,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260220",
+          "c": 6909.51,
+          "pct": 0.694,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260220",
+          "c": 22886.07,
+          "pct": 0.896,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260222",
+      "target": "20260224",
+      "twii_pct": 2.75,
+      "actual": "push",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260224",
+          "c": 34027.0,
+          "pct": 0.16,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260223",
+          "c": 8213.46,
+          "pct": -0.568,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260223",
+          "c": 48804.06,
+          "pct": -1.656,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260223",
+          "c": 6837.75,
+          "pct": -1.039,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260223",
+          "c": 22627.27,
+          "pct": -1.131,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": false,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260224",
+      "target": "20260225",
+      "twii_pct": 2.05,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260225",
+          "c": 35215.0,
+          "pct": 1.07,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260224",
+          "c": 8332.34,
+          "pct": 1.447,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260224",
+          "c": 49174.5,
+          "pct": 0.759,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260224",
+          "c": 6890.07,
+          "pct": 0.765,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260224",
+          "c": 22863.68,
+          "pct": 1.045,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260225",
+      "target": "20260226",
+      "twii_pct": 0.0,
+      "actual": "chop",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260226",
+          "c": 35655.0,
+          "pct": 0.47,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260225",
+          "c": 8467.43,
+          "pct": 1.621,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260225",
+          "c": 49482.15,
+          "pct": 0.626,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260225",
+          "c": 6946.13,
+          "pct": 0.814,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260225",
+          "c": 23152.08,
+          "pct": 1.261,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": false,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260226",
+      "target": "20260301",
+      "twii_pct": -0.902,
+      "actual": "pull",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260226",
+          "c": 35655.0,
+          "pct": 0.47,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260227",
+          "c": 8098.37,
+          "pct": -1.206,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260227",
+          "c": 48977.92,
+          "pct": -1.053,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260227",
+          "c": 6878.88,
+          "pct": -0.434,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260227",
+          "c": 22668.21,
+          "pct": -0.919,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260301",
+      "target": "20260303",
+      "twii_pct": -2.2,
+      "actual": "pull",
+      "overnight_bias": "mixed",
+      "overnight_regime": "chop",
+      "legs": {
+        "tx_night": {
+          "date": "20260303",
+          "c": 35175.0,
+          "pct": -0.18,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260302",
+          "c": 8137.36,
+          "pct": 0.481,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260302",
+          "c": 48904.78,
+          "pct": -0.149,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260302",
+          "c": 6881.62,
+          "pct": 0.04,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260302",
+          "c": 22748.86,
+          "pct": 0.356,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": false,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260303",
+      "target": "20260304",
+      "twii_pct": -4.35,
+      "actual": "pull",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260304",
+          "c": 33548.0,
+          "pct": -2.33,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260303",
+          "c": 7764.88,
+          "pct": -4.577,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260303",
+          "c": 48501.27,
+          "pct": -0.825,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260303",
+          "c": 6816.63,
+          "pct": -0.944,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260303",
+          "c": 22516.69,
+          "pct": -1.021,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260304",
+      "target": "20260305",
+      "twii_pct": 2.57,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260305",
+          "c": 33735.0,
+          "pct": 2.56,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260304",
+          "c": 7914.48,
+          "pct": 1.927,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260304",
+          "c": 48739.41,
+          "pct": 0.491,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260304",
+          "c": 6869.5,
+          "pct": 0.776,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260304",
+          "c": 22807.48,
+          "pct": 1.291,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260305",
+      "target": "20260306",
+      "twii_pct": -0.22,
+      "actual": "chop",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260306",
+          "c": 33288.0,
+          "pct": -1.14,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260305",
+          "c": 7821.76,
+          "pct": -1.172,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260305",
+          "c": 47954.74,
+          "pct": -1.61,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260305",
+          "c": 6830.71,
+          "pct": -0.565,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260305",
+          "c": 22748.99,
+          "pct": -0.256,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260306",
+      "target": "20260308",
+      "twii_pct": -4.432,
+      "actual": "pull",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260306",
+          "c": 33288.0,
+          "pct": -1.14,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260306",
+          "c": 7514.74,
+          "pct": -3.925,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260306",
+          "c": 47501.55,
+          "pct": -0.945,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260306",
+          "c": 6740.02,
+          "pct": -1.328,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260306",
+          "c": 22387.68,
+          "pct": -1.588,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260308",
+      "target": "20260310",
+      "twii_pct": 2.06,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260310",
+          "c": 33414.0,
+          "pct": 4.53,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260309",
+          "c": 7810.4,
+          "pct": 3.934,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260309",
+          "c": 47740.8,
+          "pct": 0.504,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260309",
+          "c": 6795.99,
+          "pct": 0.83,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260309",
+          "c": 22695.95,
+          "pct": 1.377,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260310",
+      "target": "20260311",
+      "twii_pct": 4.1,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260311",
+          "c": 33105.0,
+          "pct": 1.17,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260310",
+          "c": 7865.12,
+          "pct": 0.701,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260310",
+          "c": 47706.51,
+          "pct": -0.072,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260310",
+          "c": 6781.48,
+          "pct": -0.214,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260310",
+          "c": 22697.1,
+          "pct": 0.005,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260311",
+      "target": "20260312",
+      "twii_pct": -1.56,
+      "actual": "pull",
+      "overnight_bias": "mixed",
+      "overnight_regime": "chop",
+      "legs": {
+        "tx_night": {
+          "date": "20260312",
+          "c": 33707.0,
+          "pct": -0.88,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260311",
+          "c": 7914.57,
+          "pct": 0.629,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260311",
+          "c": 47417.27,
+          "pct": -0.606,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260311",
+          "c": 6775.8,
+          "pct": -0.084,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260311",
+          "c": 22716.13,
+          "pct": 0.084,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": false,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260312",
+      "target": "20260313",
+      "twii_pct": -0.54,
+      "actual": "chop",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260313",
+          "c": 32442.0,
+          "pct": -3.3,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260312",
+          "c": 7643.17,
+          "pct": -3.429,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260312",
+          "c": 46677.85,
+          "pct": -1.559,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260312",
+          "c": 6672.62,
+          "pct": -1.523,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260312",
+          "c": 22311.98,
+          "pct": -1.779,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260313",
+      "target": "20260315",
+      "twii_pct": -0.173,
+      "actual": "chop",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260313",
+          "c": 32442.0,
+          "pct": -3.3,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260313",
+          "c": 7646.64,
+          "pct": 0.045,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260313",
+          "c": 46558.47,
+          "pct": -0.256,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260313",
+          "c": 6632.19,
+          "pct": -0.606,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260313",
+          "c": 22105.36,
+          "pct": -0.926,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260315",
+      "target": "20260317",
+      "twii_pct": 1.48,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260317",
+          "c": 33685.0,
+          "pct": 1.25,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260316",
+          "c": 7796.24,
+          "pct": 1.956,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260316",
+          "c": 46946.41,
+          "pct": 0.833,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260316",
+          "c": 6699.38,
+          "pct": 1.013,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260316",
+          "c": 22374.18,
+          "pct": 1.216,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260317",
+      "target": "20260318",
+      "twii_pct": 1.51,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260318",
+          "c": 34101.0,
+          "pct": 0.88,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260317",
+          "c": 7836.83,
+          "pct": 0.521,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260317",
+          "c": 46993.26,
+          "pct": 0.1,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260317",
+          "c": 6716.09,
+          "pct": 0.249,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260317",
+          "c": 22479.53,
+          "pct": 0.471,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260318",
+      "target": "20260319",
+      "twii_pct": -1.92,
+      "actual": "pull",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260319",
+          "c": 33897.0,
+          "pct": -1.95,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260318",
+          "c": 7795.13,
+          "pct": -0.532,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260318",
+          "c": 46225.15,
+          "pct": -1.635,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260318",
+          "c": 6624.7,
+          "pct": -1.361,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260318",
+          "c": 22152.42,
+          "pct": -1.455,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260319",
+      "target": "20260320",
+      "twii_pct": -0.43,
+      "actual": "chop",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260320",
+          "c": 33782.0,
+          "pct": 0.66,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260319",
+          "c": 7863.3,
+          "pct": 0.875,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260319",
+          "c": 46021.43,
+          "pct": -0.441,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260319",
+          "c": 6606.49,
+          "pct": -0.275,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260319",
+          "c": 22090.69,
+          "pct": -0.279,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": false,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260320",
+      "target": "20260322",
+      "twii_pct": -2.449,
+      "actual": "pull",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260320",
+          "c": 33782.0,
+          "pct": 0.66,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260320",
+          "c": 7670.61,
+          "pct": -2.45,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260320",
+          "c": 45577.47,
+          "pct": -0.965,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260320",
+          "c": 6506.48,
+          "pct": -1.514,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260320",
+          "c": 21647.61,
+          "pct": -2.006,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260322",
+      "target": "20260324",
+      "twii_pct": -0.34,
+      "actual": "chop",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260324",
+          "c": 33618.0,
+          "pct": 3.15,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260323",
+          "c": 7773.13,
+          "pct": 1.337,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260323",
+          "c": 46208.47,
+          "pct": 1.384,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260323",
+          "c": 6581.0,
+          "pct": 1.145,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260323",
+          "c": 21946.76,
+          "pct": 1.382,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": false,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260324",
+      "target": "20260325",
+      "twii_pct": 2.54,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260325",
+          "c": 33459.0,
+          "pct": 2.03,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260324",
+          "c": 7872.71,
+          "pct": 1.281,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260324",
+          "c": 46124.06,
+          "pct": -0.183,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260324",
+          "c": 6556.37,
+          "pct": -0.374,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260324",
+          "c": 21761.89,
+          "pct": -0.842,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260325",
+      "target": "20260326",
+      "twii_pct": -0.3,
+      "actual": "chop",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260326",
+          "c": 33800.0,
+          "pct": 0.52,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260325",
+          "c": 7967.75,
+          "pct": 1.207,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260325",
+          "c": 46429.49,
+          "pct": 0.662,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260325",
+          "c": 6591.9,
+          "pct": 0.542,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260325",
+          "c": 21929.82,
+          "pct": 0.772,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": false,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260326",
+      "target": "20260327",
+      "twii_pct": -0.68,
+      "actual": "chop",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260327",
+          "c": 32807.0,
+          "pct": -1.93,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260326",
+          "c": 7585.87,
+          "pct": -4.793,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260326",
+          "c": 45960.11,
+          "pct": -1.011,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260326",
+          "c": 6477.16,
+          "pct": -1.741,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260326",
+          "c": 21408.08,
+          "pct": -2.379,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260327",
+      "target": "20260329",
+      "twii_pct": -1.795,
+      "actual": "pull",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260327",
+          "c": 32807.0,
+          "pct": -1.93,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260327",
+          "c": 7457.67,
+          "pct": -1.69,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260327",
+          "c": 45166.64,
+          "pct": -1.726,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260327",
+          "c": 6368.85,
+          "pct": -1.672,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260327",
+          "c": 20948.36,
+          "pct": -2.147,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260329",
+      "target": "20260331",
+      "twii_pct": -2.45,
+      "actual": "pull",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260331",
+          "c": 32031.0,
+          "pct": -1.4,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260330",
+          "c": 7142.33,
+          "pct": -4.228,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260330",
+          "c": 45216.14,
+          "pct": 0.11,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260330",
+          "c": 6343.72,
+          "pct": -0.395,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260330",
+          "c": 20794.64,
+          "pct": -0.734,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260331",
+      "target": "20260401",
+      "twii_pct": 4.58,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260401",
+          "c": 33084.0,
+          "pct": 3.42,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260331",
+          "c": 7588.2,
+          "pct": 6.243,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260331",
+          "c": 46341.51,
+          "pct": 2.489,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260331",
+          "c": 6528.52,
+          "pct": 2.913,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260331",
+          "c": 21590.63,
+          "pct": 3.828,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260401",
+      "target": "20260402",
+      "twii_pct": -1.82,
+      "actual": "pull",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260402",
+          "c": 33567.0,
+          "pct": 0.53,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260401",
+          "c": 7802.31,
+          "pct": 2.822,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260401",
+          "c": 46565.74,
+          "pct": 0.484,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260401",
+          "c": 6575.32,
+          "pct": 0.717,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260401",
+          "c": 21840.95,
+          "pct": 1.159,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": false,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260402",
+      "target": "20260406",
+      "twii_pct": 2.018,
+      "actual": "push",
+      "overnight_bias": "mixed",
+      "overnight_regime": "chop",
+      "legs": {
+        "SOX": {
+          "date": "20260402",
+          "c": 7833.39,
+          "pct": 0.398,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260402",
+          "c": 46504.67,
+          "pct": -0.131,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260402",
+          "c": 6582.69,
+          "pct": 0.112,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260402",
+          "c": 21879.18,
+          "pct": 0.175,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": false,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260406",
+      "target": "20260408",
+      "twii_pct": 4.61,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260408",
+          "c": 33495.0,
+          "pct": 0.95,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260407",
+          "c": 8003.87,
+          "pct": 1.109,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260407",
+          "c": 46584.46,
+          "pct": -0.183,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260407",
+          "c": 6616.85,
+          "pct": 0.076,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260407",
+          "c": 22017.85,
+          "pct": 0.098,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260408",
+      "target": "20260409",
+      "twii_pct": 0.29,
+      "actual": "chop",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260409",
+          "c": 35208.0,
+          "pct": 0.55,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260408",
+          "c": 8510.92,
+          "pct": 6.335,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260408",
+          "c": 47909.92,
+          "pct": 2.845,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260408",
+          "c": 6782.81,
+          "pct": 2.508,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260408",
+          "c": 22634.99,
+          "pct": 2.803,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260409",
+      "target": "20260410",
+      "twii_pct": 1.6,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260410",
+          "c": 35222.0,
+          "pct": 0.85,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260409",
+          "c": 8689.53,
+          "pct": 2.099,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260409",
+          "c": 48185.8,
+          "pct": 0.576,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260409",
+          "c": 6824.66,
+          "pct": 0.617,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260409",
+          "c": 22822.42,
+          "pct": 0.828,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260410",
+      "target": "20260412",
+      "twii_pct": 0.111,
+      "actual": "chop",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260410",
+          "c": 35222.0,
+          "pct": 0.85,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260410",
+          "c": 8889.83,
+          "pct": 2.305,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260410",
+          "c": 47916.57,
+          "pct": -0.559,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260410",
+          "c": 6816.89,
+          "pct": -0.114,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260410",
+          "c": 22902.89,
+          "pct": 0.353,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260412",
+      "target": "20260414",
+      "twii_pct": 2.37,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260414",
+          "c": 36027.0,
+          "pct": 1.57,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260413",
+          "c": 9039.52,
+          "pct": 1.684,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260413",
+          "c": 48218.25,
+          "pct": 0.63,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260413",
+          "c": 6886.24,
+          "pct": 1.017,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260413",
+          "c": 23183.74,
+          "pct": 1.226,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260414",
+      "target": "20260415",
+      "twii_pct": 1.17,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260415",
+          "c": 36725.0,
+          "pct": 0.95,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260414",
+          "c": 9224.12,
+          "pct": 2.042,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260414",
+          "c": 48535.99,
+          "pct": 0.659,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260414",
+          "c": 6967.38,
+          "pct": 1.178,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260414",
+          "c": 23639.08,
+          "pct": 1.964,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260415",
+      "target": "20260416",
+      "twii_pct": 1.12,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260416",
+          "c": 37226.0,
+          "pct": 0.65,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260415",
+          "c": 9239.29,
+          "pct": 0.164,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260415",
+          "c": 48463.72,
+          "pct": -0.149,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260415",
+          "c": 7022.95,
+          "pct": 0.798,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260415",
+          "c": 24016.02,
+          "pct": 1.595,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260416",
+      "target": "20260417",
+      "twii_pct": -0.88,
+      "actual": "pull",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260417",
+          "c": 37143.0,
+          "pct": -1.36,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260416",
+          "c": 9329.35,
+          "pct": 0.975,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260416",
+          "c": 48578.72,
+          "pct": 0.237,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260416",
+          "c": 7041.28,
+          "pct": 0.261,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260416",
+          "c": 24102.7,
+          "pct": 0.361,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": false,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260417",
+      "target": "20260419",
+      "twii_pct": 0.42,
+      "actual": "chop",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260417",
+          "c": 37143.0,
+          "pct": -1.36,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260417",
+          "c": 9555.88,
+          "pct": 2.428,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260417",
+          "c": 49447.43,
+          "pct": 1.788,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260417",
+          "c": 7126.06,
+          "pct": 1.204,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260417",
+          "c": 24468.48,
+          "pct": 1.518,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260419",
+      "target": "20260421",
+      "twii_pct": 1.75,
+      "actual": "push",
+      "overnight_bias": "mixed",
+      "overnight_regime": "chop",
+      "legs": {
+        "tx_night": {
+          "date": "20260421",
+          "c": 37621.0,
+          "pct": 1.01,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260420",
+          "c": 9599.21,
+          "pct": 0.453,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260420",
+          "c": 49442.56,
+          "pct": -0.01,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260420",
+          "c": 7109.14,
+          "pct": -0.237,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260420",
+          "c": 24404.39,
+          "pct": -0.262,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": false,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260421",
+      "target": "20260422",
+      "twii_pct": 0.73,
+      "actual": "chop",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260422",
+          "c": 37904.0,
+          "pct": -0.38,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260421",
+          "c": 9647.21,
+          "pct": 0.5,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260421",
+          "c": 49149.38,
+          "pct": -0.593,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260421",
+          "c": 7064.01,
+          "pct": -0.635,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260421",
+          "c": 24259.96,
+          "pct": -0.592,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": false,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260422",
+      "target": "20260423",
+      "twii_pct": -0.43,
+      "actual": "chop",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260423",
+          "c": 38746.0,
+          "pct": 1.37,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260422",
+          "c": 9909.27,
+          "pct": 2.716,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260422",
+          "c": 49490.03,
+          "pct": 0.693,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260422",
+          "c": 7137.9,
+          "pct": 1.046,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260422",
+          "c": 24657.57,
+          "pct": 1.639,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": false,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260423",
+      "target": "20260424",
+      "twii_pct": 3.23,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260424",
+          "c": 38047.0,
+          "pct": 0.52,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260423",
+          "c": 10078.57,
+          "pct": 1.709,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260423",
+          "c": 49310.32,
+          "pct": -0.363,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260423",
+          "c": 7108.4,
+          "pct": -0.413,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260423",
+          "c": 24438.5,
+          "pct": -0.888,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260424",
+      "target": "20260426",
+      "twii_pct": 1.757,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260424",
+          "c": 38047.0,
+          "pct": 0.52,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260424",
+          "c": 10513.66,
+          "pct": 4.317,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260424",
+          "c": 49230.71,
+          "pct": -0.161,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260424",
+          "c": 7165.08,
+          "pct": 0.797,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260424",
+          "c": 24836.6,
+          "pct": 1.629,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260426",
+      "target": "20260428",
+      "twii_pct": -0.24,
+      "actual": "chop",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260428",
+          "c": 39719.0,
+          "pct": -0.51,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260427",
+          "c": 10408.04,
+          "pct": -1.005,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260427",
+          "c": 49167.79,
+          "pct": -0.128,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260427",
+          "c": 7173.91,
+          "pct": 0.123,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260427",
+          "c": 24887.1,
+          "pct": 0.203,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260428",
+      "target": "20260429",
+      "twii_pct": -0.55,
+      "actual": "chop",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260429",
+          "c": 39461.0,
+          "pct": -0.69,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260428",
+          "c": 10035.58,
+          "pct": -3.579,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260428",
+          "c": 49141.93,
+          "pct": -0.053,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260428",
+          "c": 7138.8,
+          "pct": -0.489,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260428",
+          "c": 24663.8,
+          "pct": -0.897,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260429",
+      "target": "20260430",
+      "twii_pct": -0.96,
+      "actual": "pull",
+      "overnight_bias": "mixed",
+      "overnight_regime": "chop",
+      "legs": {
+        "tx_night": {
+          "date": "20260430",
+          "c": 39337.0,
+          "pct": -0.36,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260429",
+          "c": 10271.3,
+          "pct": 2.349,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260429",
+          "c": 48861.81,
+          "pct": -0.57,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260429",
+          "c": 7135.95,
+          "pct": -0.04,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260429",
+          "c": 24673.24,
+          "pct": 0.038,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260430",
+      "target": "20260503",
+      "twii_pct": 4.569,
+      "actual": "push",
+      "overnight_bias": "mixed",
+      "overnight_regime": "chop",
+      "legs": {
+        "tx_night": {
+          "date": "20260430",
+          "c": 39337.0,
+          "pct": -0.36,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260501",
+          "c": 10595.34,
+          "pct": 0.872,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260501",
+          "c": 49499.27,
+          "pct": -0.308,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260501",
+          "c": 7230.12,
+          "pct": 0.293,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260501",
+          "c": 25114.44,
+          "pct": 0.892,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": false,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260503",
+      "target": "20260505",
+      "twii_pct": 0.16,
+      "actual": "chop",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260505",
+          "c": 40788.0,
+          "pct": -0.66,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260504",
+          "c": 10534.66,
+          "pct": -0.573,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260504",
+          "c": 48941.9,
+          "pct": -1.126,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260504",
+          "c": 7200.75,
+          "pct": -0.406,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260504",
+          "c": 25067.8,
+          "pct": -0.186,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": false,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260505",
+      "target": "20260506",
+      "twii_pct": 0.91,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260506",
+          "c": 41555.0,
+          "pct": 1.25,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260505",
+          "c": 10980.58,
+          "pct": 4.233,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260505",
+          "c": 49298.25,
+          "pct": 0.728,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260505",
+          "c": 7259.22,
+          "pct": 0.812,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260505",
+          "c": 25326.13,
+          "pct": 1.031,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260506",
+      "target": "20260507",
+      "twii_pct": 1.93,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260507",
+          "c": 42320.0,
+          "pct": 1.9,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260506",
+          "c": 11472.75,
+          "pct": 4.482,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260506",
+          "c": 49910.59,
+          "pct": 1.242,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260506",
+          "c": 7365.12,
+          "pct": 1.459,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260506",
+          "c": 25838.94,
+          "pct": 2.025,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260507",
+      "target": "20260508",
+      "twii_pct": -0.79,
+      "actual": "chop",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260508",
+          "c": 41941.0,
+          "pct": -0.98,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260507",
+          "c": 11160.99,
+          "pct": -2.717,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260507",
+          "c": 49596.97,
+          "pct": -0.628,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260507",
+          "c": 7337.11,
+          "pct": -0.38,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260507",
+          "c": 25806.2,
+          "pct": -0.127,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260508",
+      "target": "20260510",
+      "twii_pct": 0.447,
+      "actual": "chop",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260508",
+          "c": 41941.0,
+          "pct": -0.98,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260508",
+          "c": 11775.5,
+          "pct": 5.506,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260508",
+          "c": 49609.16,
+          "pct": 0.025,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260508",
+          "c": 7398.93,
+          "pct": 0.843,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260508",
+          "c": 26247.08,
+          "pct": 1.708,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260510",
+      "target": "20260512",
+      "twii_pct": 0.26,
+      "actual": "chop",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260512",
+          "c": 42278.0,
+          "pct": 0.73,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260511",
+          "c": 12081.04,
+          "pct": 2.595,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260511",
+          "c": 49704.47,
+          "pct": 0.192,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260511",
+          "c": 7412.84,
+          "pct": 0.188,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260511",
+          "c": 26274.13,
+          "pct": 0.103,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260512",
+      "target": "20260513",
+      "twii_pct": -1.25,
+      "actual": "pull",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260513",
+          "c": 41136.0,
+          "pct": -1.38,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260512",
+          "c": 11717.26,
+          "pct": -3.011,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260512",
+          "c": 49760.56,
+          "pct": 0.113,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260512",
+          "c": 7400.96,
+          "pct": -0.16,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260512",
+          "c": 26088.2,
+          "pct": -0.708,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260513",
+      "target": "20260514",
+      "twii_pct": 0.91,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260514",
+          "c": 41756.0,
+          "pct": 0.74,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260513",
+          "c": 12017.98,
+          "pct": 2.566,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260513",
+          "c": 49693.2,
+          "pct": -0.135,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260513",
+          "c": 7444.25,
+          "pct": 0.585,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260513",
+          "c": 26402.34,
+          "pct": 1.204,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260514",
+      "target": "20260515",
+      "twii_pct": -1.39,
+      "actual": "pull",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260515",
+          "c": 42359.0,
+          "pct": 1.71,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260514",
+          "c": 12073.78,
+          "pct": 0.464,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260514",
+          "c": 50063.46,
+          "pct": 0.745,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260514",
+          "c": 7501.24,
+          "pct": 0.766,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260514",
+          "c": 26635.22,
+          "pct": 0.882,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": false,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260515",
+      "target": "20260517",
+      "twii_pct": -0.681,
+      "actual": "chop",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260515",
+          "c": 42359.0,
+          "pct": 1.71,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260515",
+          "c": 11588.46,
+          "pct": -4.02,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260515",
+          "c": 49526.17,
+          "pct": -1.073,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260515",
+          "c": 7408.5,
+          "pct": -1.236,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260515",
+          "c": 26225.14,
+          "pct": -1.54,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260517",
+      "target": "20260519",
+      "twii_pct": -1.75,
+      "actual": "pull",
+      "overnight_bias": "mixed",
+      "overnight_regime": "chop",
+      "legs": {
+        "tx_night": {
+          "date": "20260519",
+          "c": 40878.0,
+          "pct": 0.2,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260518",
+          "c": 11302.52,
+          "pct": -2.467,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260518",
+          "c": 49686.12,
+          "pct": 0.323,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260518",
+          "c": 7403.05,
+          "pct": -0.074,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260518",
+          "c": 26090.73,
+          "pct": -0.513,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": false,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260519",
+      "target": "20260520",
+      "twii_pct": -0.39,
+      "actual": "chop",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260520",
+          "c": 40140.0,
+          "pct": -0.25,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260519",
+          "c": 11305.5,
+          "pct": 0.026,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260519",
+          "c": 49363.88,
+          "pct": -0.649,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260519",
+          "c": 7353.61,
+          "pct": -0.668,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260519",
+          "c": 25870.71,
+          "pct": -0.843,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260520",
+      "target": "20260521",
+      "twii_pct": 3.37,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260521",
+          "c": 40990.0,
+          "pct": 2.11,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260520",
+          "c": 11813.29,
+          "pct": 4.492,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260520",
+          "c": 50009.35,
+          "pct": 1.308,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260520",
+          "c": 7432.97,
+          "pct": 1.079,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260520",
+          "c": 26270.36,
+          "pct": 1.545,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260521",
+      "target": "20260522",
+      "twii_pct": 2.17,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260522",
+          "c": 41791.0,
+          "pct": 0.69,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260521",
+          "c": 11964.08,
+          "pct": 1.276,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260521",
+          "c": 50285.66,
+          "pct": 0.553,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260521",
+          "c": 7445.72,
+          "pct": 0.172,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260521",
+          "c": 26293.1,
+          "pct": 0.087,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260522",
+      "target": "20260524",
+      "twii_pct": 3.256,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260522",
+          "c": 41791.0,
+          "pct": 0.69,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260522",
+          "c": 12202.54,
+          "pct": 1.993,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260522",
+          "c": 50579.7,
+          "pct": 0.585,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260522",
+          "c": 7473.47,
+          "pct": 0.373,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260522",
+          "c": 26343.97,
+          "pct": 0.193,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260524",
+      "target": "20260526",
+      "twii_pct": -0.27,
+      "actual": "chop",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260526",
+          "c": 44389.0,
+          "pct": 1.17,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260522",
+          "c": 12202.54,
+          "pct": 1.993,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260522",
+          "c": 50579.7,
+          "pct": 0.585,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260522",
+          "c": 7473.47,
+          "pct": 0.373,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260522",
+          "c": 26343.97,
+          "pct": 0.193,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": false,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260526",
+      "target": "20260527",
+      "twii_pct": 1.68,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260527",
+          "c": 44438.0,
+          "pct": 1.29,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260526",
+          "c": 12876.91,
+          "pct": 5.526,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260526",
+          "c": 50461.68,
+          "pct": -0.233,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260526",
+          "c": 7519.12,
+          "pct": 0.611,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260526",
+          "c": 26656.18,
+          "pct": 1.185,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260527",
+      "target": "20260528",
+      "twii_pct": -1.4,
+      "actual": "pull",
+      "overnight_bias": "mixed",
+      "overnight_regime": "chop",
+      "legs": {
+        "tx_night": {
+          "date": "20260528",
+          "c": 45239.0,
+          "pct": 0.98,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260527",
+          "c": 12702.19,
+          "pct": -1.357,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260527",
+          "c": 50644.28,
+          "pct": 0.362,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260527",
+          "c": 7520.36,
+          "pct": 0.016,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260527",
+          "c": 26674.73,
+          "pct": 0.07,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260528",
+      "target": "20260529",
+      "twii_pct": 2.51,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260529",
+          "c": 44789.0,
+          "pct": 2.12,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260528",
+          "c": 12829.14,
+          "pct": 0.999,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260528",
+          "c": 50668.97,
+          "pct": 0.049,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260528",
+          "c": 7563.63,
+          "pct": 0.575,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260528",
+          "c": 26917.47,
+          "pct": 0.91,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260529",
+      "target": "20260531",
+      "twii_pct": 1.352,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260529",
+          "c": 44789.0,
+          "pct": 2.12,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260529",
+          "c": 12829.38,
+          "pct": 0.002,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260529",
+          "c": 51032.46,
+          "pct": 0.717,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260529",
+          "c": 7580.06,
+          "pct": 0.217,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260529",
+          "c": 26972.62,
+          "pct": 0.205,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260531",
+      "target": "20260602",
+      "twii_pct": 0.48,
+      "actual": "chop",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260602",
+          "c": 46546.0,
+          "pct": 1.08,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260601",
+          "c": 12965.65,
+          "pct": 1.062,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260601",
+          "c": 51078.88,
+          "pct": 0.091,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260601",
+          "c": 7599.96,
+          "pct": 0.263,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260601",
+          "c": 27086.81,
+          "pct": 0.423,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260602",
+      "target": "20260603",
+      "twii_pct": 1.98,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260603",
+          "c": 46686.0,
+          "pct": 1.25,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260602",
+          "c": 13726.27,
+          "pct": 5.866,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260602",
+          "c": 51307.79,
+          "pct": 0.448,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260602",
+          "c": 7609.78,
+          "pct": 0.129,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260602",
+          "c": 27093.9,
+          "pct": 0.026,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260603",
+      "target": "20260604",
+      "twii_pct": -1.68,
+      "actual": "pull",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260604",
+          "c": 46537.0,
+          "pct": -0.69,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260603",
+          "c": 13916.96,
+          "pct": 1.389,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260603",
+          "c": 50687.07,
+          "pct": -1.21,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260603",
+          "c": 7553.68,
+          "pct": -0.737,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260603",
+          "c": 26853.98,
+          "pct": -0.886,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260604",
+      "target": "20260605",
+      "twii_pct": -1.33,
+      "actual": "pull",
+      "overnight_bias": "mixed",
+      "overnight_regime": "chop",
+      "legs": {
+        "tx_night": {
+          "date": "20260605",
+          "c": 46342.0,
+          "pct": 0.07,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260604",
+          "c": 13617.5,
+          "pct": -2.152,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260604",
+          "c": 51561.93,
+          "pct": 1.726,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260604",
+          "c": 7584.31,
+          "pct": 0.405,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260604",
+          "c": 26830.96,
+          "pct": -0.086,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260605",
+      "target": "20260607",
+      "twii_pct": -3.479,
+      "actual": "pull",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260605",
+          "c": 46342.0,
+          "pct": 0.07,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260605",
+          "c": 12220.76,
+          "pct": -10.257,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260605",
+          "c": 50866.78,
+          "pct": -1.348,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260605",
+          "c": 7383.74,
+          "pct": -2.645,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260605",
+          "c": 25709.43,
+          "pct": -4.18,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260607",
+      "target": "20260609",
+      "twii_pct": 2.76,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260609",
+          "c": 43999.0,
+          "pct": 2.08,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260608",
+          "c": 12906.69,
+          "pct": 5.613,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260608",
+          "c": 50786.01,
+          "pct": -0.159,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260608",
+          "c": 7405.73,
+          "pct": 0.298,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260608",
+          "c": 25929.66,
+          "pct": 0.857,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260609",
+      "target": "20260610",
+      "twii_pct": -3.31,
+      "actual": "pull",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260610",
+          "c": 43878.0,
+          "pct": -1.82,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260609",
+          "c": 12657.81,
+          "pct": -1.928,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260609",
+          "c": 50872.11,
+          "pct": 0.17,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260609",
+          "c": 7386.65,
+          "pct": -0.258,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260609",
+          "c": 25678.82,
+          "pct": -0.967,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260610",
+      "target": "20260611",
+      "twii_pct": -0.18,
+      "actual": "chop",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260611",
+          "c": 42615.0,
+          "pct": -1.76,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260610",
+          "c": 12206.46,
+          "pct": -3.566,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260610",
+          "c": 49918.78,
+          "pct": -1.874,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260610",
+          "c": 7266.99,
+          "pct": -1.62,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260610",
+          "c": 25169.5,
+          "pct": -1.983,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260611",
+      "target": "20260612",
+      "twii_pct": 2.36,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260612",
+          "c": 44382.0,
+          "pct": 2.62,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260611",
+          "c": 13171.44,
+          "pct": 7.905,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260611",
+          "c": 50848.75,
+          "pct": 1.863,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260611",
+          "c": 7394.3,
+          "pct": 1.752,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260611",
+          "c": 25809.66,
+          "pct": 2.543,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260612",
+      "target": "20260614",
+      "twii_pct": 2.78,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260612",
+          "c": 44382.0,
+          "pct": 2.62,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260612",
+          "c": 13371.47,
+          "pct": 1.519,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260612",
+          "c": 51202.26,
+          "pct": 0.695,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260612",
+          "c": 7431.46,
+          "pct": 0.503,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260612",
+          "c": 25888.84,
+          "pct": 0.307,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260614",
+      "target": "20260616",
+      "twii_pct": 0.91,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260616",
+          "c": 46246.0,
+          "pct": 1.4,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260615",
+          "c": 14099.62,
+          "pct": 5.446,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260615",
+          "c": 51671.03,
+          "pct": 0.916,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260615",
+          "c": 7554.29,
+          "pct": 1.653,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260615",
+          "c": 26683.94,
+          "pct": 3.071,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260616",
+      "target": "20260617",
+      "twii_pct": 0.15,
+      "actual": "chop",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260617",
+          "c": 45020.0,
+          "pct": -1.65,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260616",
+          "c": 13294.22,
+          "pct": -5.712,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260616",
+          "c": 51999.67,
+          "pct": 0.636,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260616",
+          "c": 7511.35,
+          "pct": -0.568,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260616",
+          "c": 26376.34,
+          "pct": -1.153,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": false,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260617",
+      "target": "20260618",
+      "twii_pct": 1.28,
+      "actual": "push",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260618",
+          "c": 46036.0,
+          "pct": 0.05,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260617",
+          "c": 13477.07,
+          "pct": 1.375,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260617",
+          "c": 51492.55,
+          "pct": -0.975,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260617",
+          "c": 7420.1,
+          "pct": -1.215,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260617",
+          "c": 26021.66,
+          "pct": -1.345,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": false,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260618",
+      "target": "20260621",
+      "twii_pct": 2.747,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260618",
+          "c": 46036.0,
+          "pct": 0.05,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260618",
+          "c": 14341.78,
+          "pct": 6.416,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260618",
+          "c": 51564.7,
+          "pct": 0.14,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260618",
+          "c": 7500.58,
+          "pct": 1.085,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260618",
+          "c": 26517.93,
+          "pct": 1.907,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260621",
+      "target": "20260623",
+      "twii_pct": -1.34,
+      "actual": "pull",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260623",
+          "c": 48883.0,
+          "pct": 0.93,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260622",
+          "c": 14634.72,
+          "pct": 2.043,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260622",
+          "c": 51712.71,
+          "pct": 0.287,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260622",
+          "c": 7472.79,
+          "pct": -0.371,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260622",
+          "c": 26166.6,
+          "pct": -1.325,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": false,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260623",
+      "target": "20260624",
+      "twii_pct": -2.24,
+      "actual": "pull",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260624",
+          "c": 46207.0,
+          "pct": -2.66,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260623",
+          "c": 13482.51,
+          "pct": -7.873,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260623",
+          "c": 51666.84,
+          "pct": -0.089,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260623",
+          "c": 7365.46,
+          "pct": -1.436,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260623",
+          "c": 25587.04,
+          "pct": -2.215,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": true
+    },
+    {
+      "asof": "20260624",
+      "target": "20260625",
+      "twii_pct": 0.46,
+      "actual": "chop",
+      "overnight_bias": "mixed",
+      "overnight_regime": "chop",
+      "legs": {
+        "tx_night": {
+          "date": "20260625",
+          "c": 46910.0,
+          "pct": 1.07,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260624",
+          "c": 13458.2,
+          "pct": -0.18,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260624",
+          "c": 51848.9,
+          "pct": 0.352,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260624",
+          "c": 7358.22,
+          "pct": -0.098,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260624",
+          "c": 25476.64,
+          "pct": -0.431,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260625",
+      "target": "20260626",
+      "twii_pct": -3.64,
+      "actual": "pull",
+      "overnight_bias": "mixed",
+      "overnight_regime": "chop",
+      "legs": {
+        "tx_night": {
+          "date": "20260626",
+          "c": 45805.0,
+          "pct": -1.58,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260625",
+          "c": 13940.87,
+          "pct": 3.586,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260625",
+          "c": 51920.62,
+          "pct": 0.138,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260625",
+          "c": 7357.49,
+          "pct": -0.01,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260625",
+          "c": 25358.6,
+          "pct": -0.463,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": false,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260626",
+      "target": "20260628",
+      "twii_pct": 0.961,
+      "actual": "push",
+      "overnight_bias": "risk_off",
+      "overnight_regime": "pull",
+      "legs": {
+        "tx_night": {
+          "date": "20260626",
+          "c": 45805.0,
+          "pct": -1.58,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260626",
+          "c": 13203.57,
+          "pct": -5.289,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260626",
+          "c": 51876.11,
+          "pct": -0.086,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260626",
+          "c": 7354.02,
+          "pct": -0.047,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260626",
+          "c": 25297.62,
+          "pct": -0.24,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": false,
+      "soft": false,
+      "persist_hard": false
+    },
+    {
+      "asof": "20260628",
+      "target": "20260630",
+      "twii_pct": 2.5,
+      "actual": "push",
+      "overnight_bias": "risk_on",
+      "overnight_regime": "push",
+      "legs": {
+        "tx_night": {
+          "date": "20260630",
+          "c": 46361.0,
+          "pct": 1.74,
+          "source_tz": "Asia/Taipei_futures"
+        },
+        "SOX": {
+          "date": "20260629",
+          "c": 13709.66,
+          "pct": 3.833,
+          "source_tz": "US/Eastern_source"
+        },
+        "DJI": {
+          "date": "20260629",
+          "c": 52182.74,
+          "pct": 0.591,
+          "source_tz": "US/Eastern_source"
+        },
+        "SPX": {
+          "date": "20260629",
+          "c": 7440.43,
+          "pct": 1.175,
+          "source_tz": "US/Eastern_source"
+        },
+        "IXIC": {
+          "date": "20260629",
+          "c": 25820.14,
+          "pct": 2.065,
+          "source_tz": "US/Eastern_source"
+        }
+      },
+      "hard": true,
+      "soft": true,
+      "persist_hard": true
+    }
+  ]
+}
