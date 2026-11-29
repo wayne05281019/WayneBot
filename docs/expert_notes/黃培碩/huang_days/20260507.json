@@ -467,5 +467,19 @@
     "S26": true,
     "S27": true
   },
-  "rolling_lesson": "PUSH_OVERHIGH_DIGEST"
+  "rolling_lesson": "PUSH_OVERHIGH_DIGEST",
+  "show_face_after_confront": {
+    "from_to": "0507→0508",
+    "我高機率": "過高後淺回／震盪消化（帶內）／推升未歇／幅度:台指收參41934：高機率31529～44000／31529～44000",
+    "隔日官方": "加權 close 41604（-0.79%） high 42039 low 41132；廣度D+1 up682/down1115",
+    "結果": "path=hit／wave=hit／amp=hit／levels=hit → 判對",
+    "學到什麼": "數值幅度帶對上；廣度凍 up1031/down737；高機率路徑＋浪主張成立",
+    "判斷是否正確": "正確",
+    "明天怎麼調整": "維持數值帶＋廣度凍＋雙分支",
+    "lesson_codes": [
+      "AMP_BAND_OK",
+      "BREADTH_OK"
+    ]
+  },
+  "show_face_at": "2026-11-29T18:03:15+08:00"
 }

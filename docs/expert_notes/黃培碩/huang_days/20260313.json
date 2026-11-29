@@ -553,5 +553,19 @@
       "code": "LONG_CHOP_NO_REGIME_YET",
       "note_zh": "長線等整理完"
     }
-  ]
+  ],
+  "show_face_after_confront": {
+    "from_to": "0313→0316",
+    "我高機率": "大區間震盪續；選股分化／整理量體仍大；短線不表態／幅度:台指收參33315：高機率32000.0～34500.0／寬帶觀察",
+    "隔日官方": "加權 close 33343（-0.17%） high 33766 low 33278；廣度D+1 up960/down812",
+    "結果": "path=hit／wave=hit／amp=hit／levels=hit → 判對",
+    "學到什麼": "數值幅度帶對上；廣度凍 up767/down1020；高機率路徑＋浪主張成立",
+    "判斷是否正確": "正確",
+    "明天怎麼調整": "維持數值帶＋廣度凍＋雙分支",
+    "lesson_codes": [
+      "AMP_BAND_OK",
+      "BREADTH_OK"
+    ]
+  },
+  "show_face_at": "2026-11-29T18:02:43+08:00"
 }

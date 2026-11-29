@@ -541,5 +541,19 @@
       "code": "SKIP_BOGUS_TWII_DUP_DAY",
       "note_zh": "0222 yahoo_gapfill無TX不准當對質日"
     }
-  ]
+  ],
+  "show_face_after_confront": {
+    "from_to": "0211→0223",
+    "我高機率": "假期後區間震盪／消化；開盤再積極／仍震盪結構非鎖主升／幅度:台指收參33691：高機率31800.0～35000.0／寬帶觀察",
+    "隔日官方": "加權 close 33773（+0.50%） high 34212 low 33663；廣度D+1 up1413/down418",
+    "結果": "path=hit／wave=hit／amp=hit／levels=hit → 判對",
+    "學到什麼": "數值幅度帶對上；廣度凍 up978/down813；高機率路徑＋浪主張成立",
+    "判斷是否正確": "正確",
+    "明天怎麼調整": "維持數值帶＋廣度凍＋雙分支",
+    "lesson_codes": [
+      "AMP_BAND_OK",
+      "BREADTH_OK"
+    ]
+  },
+  "show_face_at": "2026-11-29T17:58:50+08:00"
 }

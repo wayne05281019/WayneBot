@@ -467,5 +467,19 @@
     "S26": true,
     "S27": true
   },
-  "rolling_lesson": "MAY_CONT"
+  "rolling_lesson": "MAY_CONT",
+  "show_face_after_confront": {
+    "from_to": "0512→0513",
+    "我高機率": "高檔震盪／淺回（帶內）／擴延未鎖／幅度:台指收參41898：高機率31529～44000／31529～44000",
+    "隔日官方": "加權 close 41374（-1.25%） high 41796 low 41015；廣度D+1 up591/down1208",
+    "結果": "path=hit／wave=hit／amp=hit／levels=hit → 判對",
+    "學到什麼": "數值幅度帶對上；廣度凍 up628/down1195；高機率路徑＋浪主張成立",
+    "判斷是否正確": "正確",
+    "明天怎麼調整": "維持數值帶＋廣度凍＋雙分支",
+    "lesson_codes": [
+      "AMP_BAND_OK",
+      "BREADTH_OK"
+    ]
+  },
+  "show_face_at": "2026-11-29T18:03:15+08:00"
 }

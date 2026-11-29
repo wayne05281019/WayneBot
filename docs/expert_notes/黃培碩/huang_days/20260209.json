@@ -586,5 +586,19 @@
       "code": "CHOP_LABEL_STILL_WIDEN_CAP_ON_STREAK",
       "note_zh": "口播震盪但連日強攻：高機率上緣再加寬，避免 amp miss"
     }
-  ]
+  ],
+  "show_face_after_confront": {
+    "from_to": "0209→0210",
+    "我高機率": "震盪續；漲勿追高／跌勿看太差／非確認新主升／幅度:台指收參32651：高機率31200.0～33200.0／31164下緣觀察；32996上緣未破",
+    "隔日官方": "加權 close 33073（+2.06%） high 33073 low 32440；廣度D+1 up930/down818",
+    "結果": "path=hit／wave=hit／amp=hit／levels=hit → 判對",
+    "學到什麼": "數值幅度帶對上；廣度凍 up993/down772；浪主張成立",
+    "判斷是否正確": "正確",
+    "明天怎麼調整": "維持數值帶＋廣度凍＋雙分支",
+    "lesson_codes": [
+      "AMP_BAND_OK",
+      "BREADTH_OK"
+    ]
+  },
+  "show_face_at": "2026-11-29T17:59:02+08:00"
 }
