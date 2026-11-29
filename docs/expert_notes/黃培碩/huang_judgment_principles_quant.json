@@ -1,5 +1,5 @@
 {
-  "as_of_taipei": "2026-11-29T15:35:11+08:00",
+  "as_of_taipei": "2026-11-29T15:59:40+08:00",
   "phone_sync": "blocked_until_gate",
   "buy_signal": false,
   "purpose_zh": "量化黃的判斷原則＋我隔日失敗碼；大盤＋個股同步。n不足不准改話筒；但準備／對質／再生下一版一天都不能少。",
@@ -558,6 +558,19 @@
       "ops_check_zh": "已完當續推或觸區爆量破帶仍confirm→miss",
       "teach_align": "同",
       "lock_stop": true
+    },
+    {
+      "id": "HP-TEACH-LOCK-W1-FIRST",
+      "rule_zh": "精準定位先抓第1浪：分A緩步大底／B半路殺出（常為大級3之1或5之1）；抓到第1起訖才往上推算",
+      "source_days": [
+        "teach_20240409_ep5",
+        "pass3_w1_observe_20261129"
+      ],
+      "n_seen": 2,
+      "ops_check_zh": "wave欄必填w1_type=A|B＋起訖；鐵律預留1–4與W3；出生段分流；非買訊",
+      "teach_align": "同",
+      "lock_stop": true,
+      "observe_ref": "huang_w1_set_observe.md"
     }
   ],
   "my_failure_taxonomy": [
@@ -642,5 +655,6 @@
   "power_track_zh": "破除限制：波浪繪製確認＋幅度＋大盤／個股勝率；過閘必換。",
   "pass2_lock_ref": "huang_pass2_lock_20261129.md",
   "pass2_note_zh": "二十部Pass2停點：定義／量×浪階／HP對教學；六遍協議；思考最多3代理。非買訊。",
-  "n_principles": 46
+  "n_principles": 47,
+  "pass3_focus_zh": "第1浪怎麼訂：A緩底／B半路殺出；先抓第1起訖"
 }

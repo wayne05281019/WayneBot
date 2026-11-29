@@ -110,5 +110,5 @@
 | B | 量×浪階＋無口播量檢查點 | §3 |
 | C | 定義＋定位8步＋何時停 | §1–2、§0 |
 
-下一遍（Pass3）只准：調和脫鉤細則、把 12 停點寫進 `huang_judgment_principles_quant.json` 計數欄、補 `align_biaoke`。  
+下一遍（Pass3）主攻：**第1浪怎麼訂**（`huang_w1_set_observe.md`）；並調和脫鉤細則、補 `align_biaoke`。  
 **不准**未收成又灌第二十遍例句。盲寫 chrono仍待 Pass6 活用閘全勾。
