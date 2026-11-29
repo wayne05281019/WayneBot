@@ -1,5 +1,5 @@
 {
-  "as_of_taipei": "2026-11-29T15:59:40+08:00",
+  "as_of_taipei": "2026-11-29T16:06:52+08:00",
   "phone_sync": "blocked_until_gate",
   "buy_signal": false,
   "purpose_zh": "量化黃的判斷原則＋我隔日失敗碼；大盤＋個股同步。n不足不准改話筒；但準備／對質／再生下一版一天都不能少。",
@@ -204,7 +204,10 @@
       "n_seen": 1,
       "next_day_went_deeper": 1,
       "teach_align": "同",
-      "teach_anchor": "TEACH-W2-0618"
+      "teach_anchor": "TEACH-W2-0618",
+      "observe_ref": "huang_w2_retrace_sweet.md",
+      "ops_check_zh": "R=W1高低差；sweet=[P(0.618),P(0.50)]；kill=W1_low；必填invalid_time；非買訊；見huang_w2_retrace_sweet.md",
+      "lock_stop": true
     },
     {
       "id": "HP-ADMIT-RETRACT",
@@ -571,6 +574,35 @@
       "teach_align": "同",
       "lock_stop": true,
       "observe_ref": "huang_w1_set_observe.md"
+    },
+    {
+      "id": "HP-TEACH-W2-SWEET-TO-W3",
+      "rule_zh": "第1起漲後第2底主盯0.5～0.618R（0.618最漂亮）；進帶＋縮量＋未破W1低＝往第3主升的紙上甜蜜觀察；不准無帶裸等",
+      "source_days": [
+        "teach_20240409_ep5",
+        "key_20241014",
+        "user_20261129_w2_sweet"
+      ],
+      "n_seen": 3,
+      "ops_check_zh": "entry_band+kill+invalid_time；A類W2偏深；非leave_zero",
+      "teach_align": "同",
+      "lock_stop": true,
+      "observe_ref": "huang_w2_retrace_sweet.md"
+    },
+    {
+      "id": "HP-TEACH-GIMME-ENTRY-BAND",
+      "rule_zh": "送分題／W4→W5臨界必須先寫entry_band+kill+invalid_time；不准無限等第4不知買多少",
+      "source_days": [
+        "teach_20240405_ep4",
+        "key_20241021",
+        "key_20241104",
+        "user_20261129_gimme"
+      ],
+      "n_seen": 3,
+      "ops_check_zh": "見huang_w3_gimme_entry.md；非買訊",
+      "teach_align": "同",
+      "lock_stop": true,
+      "observe_ref": "huang_w3_gimme_entry.md"
     }
   ],
   "my_failure_taxonomy": [
@@ -655,6 +687,6 @@
   "power_track_zh": "破除限制：波浪繪製確認＋幅度＋大盤／個股勝率；過閘必換。",
   "pass2_lock_ref": "huang_pass2_lock_20261129.md",
   "pass2_note_zh": "二十部Pass2停點：定義／量×浪階／HP對教學；六遍協議；思考最多3代理。非買訊。",
-  "n_principles": 47,
-  "pass3_focus_zh": "第1浪怎麼訂：A緩底／B半路殺出；先抓第1起訖"
+  "n_principles": 49,
+  "pass3_focus_zh": "W1訂法；W1→W2回測0.5~0.618甜蜜等W3；送分題／臨界切入有價不准無限等"
 }
