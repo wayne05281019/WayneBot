@@ -1,14 +1,14 @@
 {
-  "as_of_taipei": "2026-11-29T18:52:41+08:00",
+  "as_of_taipei": "2026-11-29T19:06:14+08:00",
   "chrono_start": "20260102",
   "method_zh": "讀D→寫隔日高/低機率（含浪位／點位／幅度）→隔日官方柱對答案→失誤找因→滾動成長。phone_sync=blocked。",
-  "status_zh": "對質秀臉 n=86 判對=85 amp_hit=83 skew=1",
+  "status_zh": "對質秀臉 n=97 判對=93 amp_hit=90",
   "score": {
-    "n": 87,
-    "path_hit": 87,
-    "amp_hit": 83,
+    "n": 97,
+    "path_hit": 96,
+    "amp_hit": 90,
     "amp_skew": 1,
-    "judge_ok": 86
+    "judge_ok": 93
   },
   "days": [
     {
@@ -3967,6 +3967,396 @@
       },
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T18:52:41+08:00",
+      "phone_sync": "blocked",
+      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分"
+    },
+    {
+      "day": "20260519",
+      "target": "20260520",
+      "film": "absent_open",
+      "my_high_prob_zh": "高檔震盪／淺回後仍持結構",
+      "my_high_amp_zh": "收參40175.6：高機率 39171.2～40657.7（震盪 -2.5%～+1.2%）",
+      "my_low_prob_zh": "破昨低下緣後加速轉深修；或放量直衝改寫上緣",
+      "my_wave_zh": "大級未鎖；震盪主張續",
+      "official": {
+        "twii_c": 40020.8203125,
+        "twii_pct": -0.39,
+        "twii_h": 40439.0390625,
+        "twii_l": 39967.078125
+      },
+      "result": "hit_high_prob",
+      "verdict": {
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit"
+      },
+      "score_zh": "正確",
+      "why_zh": "下緣加深後帶內命中（0518課有吸收）；無片日仍可交穩健預判",
+      "show_face": {
+        "from_to": "0519→0520",
+        "我高機率": "高檔震盪／淺回後仍持結構／收參40175.6：高機率 39171.2～40657.7（震盪 -2.5%～+1.2%）",
+        "隔日官方": "加權 close 40021（-0.39%） high 40439 low 39967",
+        "結果": "path=hit／amp=hit → 判對",
+        "學到什麼": "下緣加深後帶內命中（0518課有吸收）；無片日仍可交穩健預判",
+        "判斷是否正確": "正確",
+        "明天怎麼調整": "維持加深下緣的震盪帶＋雙分支"
+      },
+      "steady_prejudge": true,
+      "confronted_at": "2026-11-29T19:05:08+08:00",
+      "phone_sync": "blocked",
+      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分"
+    },
+    {
+      "day": "20260520",
+      "target": "20260521",
+      "film": "absent_open",
+      "my_high_prob_zh": "高檔震盪／淺回為主",
+      "my_high_amp_zh": "收參40020.8：高機率 39020.3～40501.1；次帶上緣41421.5",
+      "my_low_prob_zh": "放量續推（次帶）或破下緣深修",
+      "my_wave_zh": "大級未鎖",
+      "official": {
+        "twii_c": 41368.2109375,
+        "twii_pct": 3.37,
+        "twii_h": 41606.91015625,
+        "twii_l": 40263.1796875
+      },
+      "result": "partial",
+      "verdict": {
+        "path": "hit",
+        "wave": "hit",
+        "amp": "partial",
+        "levels": "hit"
+      },
+      "score_zh": "不完全（主帶震盪低估上攻；低機率分支有寫到）",
+      "why_zh": "高機率震盪帶被上緣突破（+3.37%）→低機率續推分支兌現",
+      "show_face": {
+        "from_to": "0520→0521",
+        "我高機率": "高檔震盪／淺回為主／收參40020.8：高機率 39020.3～40501.1；次帶上緣41421.5",
+        "隔日官方": "加權 close 41368（+3.37%） high 41607 low 40263",
+        "結果": "高機率震盪=miss／低機率續推=hit → 不完全（分支對、主帶偏）",
+        "學到什麼": "高機率震盪帶被上緣突破（+3.37%）→低機率續推分支兌現",
+        "判斷是否正確": "不完全（主帶震盪低估上攻；低機率分支有寫到）",
+        "明天怎麼調整": "若量價轉強，次日高機率改寫續推0～+2%＋次帶；震盪降為低機率"
+      },
+      "steady_prejudge": true,
+      "confronted_at": "2026-11-29T19:05:08+08:00",
+      "phone_sync": "blocked",
+      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分"
+    },
+    {
+      "day": "20260521",
+      "target": "20260522",
+      "film": "absent_open",
+      "my_high_prob_zh": "續推／強勢震盪偏多",
+      "my_high_amp_zh": "收參41368.2：高機率 41368.2～42195.6；次帶至42816.1",
+      "my_low_prob_zh": "轉回震盪或深回",
+      "my_wave_zh": "大級未鎖；偏續段",
+      "official": {
+        "twii_c": 42267.96875,
+        "twii_pct": 2.17,
+        "twii_h": 42357.6015625,
+        "twii_l": 41447.921875
+      },
+      "result": "hit_high_prob",
+      "verdict": {
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit_secondary",
+        "levels": "hit"
+      },
+      "score_zh": "正確",
+      "why_zh": "改續推尺後帶內／次帶命中",
+      "show_face": {
+        "from_to": "0521→0522",
+        "我高機率": "續推／強勢震盪偏多／收參41368.2：高機率 41368.2～42195.6；次帶至42816.1",
+        "隔日官方": "加權 close 42268（+2.17%） high 42358 low 41448",
+        "結果": "amp=hit_secondary → 判對",
+        "學到什麼": "改續推尺後帶內／次帶命中",
+        "判斷是否正確": "正確",
+        "明天怎麼調整": "維持續推主帶；失速再降回震盪"
+      },
+      "steady_prejudge": true,
+      "confronted_at": "2026-11-29T19:05:08+08:00",
+      "phone_sync": "blocked",
+      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分"
+    },
+    {
+      "day": "20260522",
+      "target": "20260524",
+      "film": "absent_open",
+      "my_high_prob_zh": "續推偏多或強勢震盪",
+      "my_high_amp_zh": "收參42268.0：高機率 42268.0～43113.3；次帶至43747.3",
+      "my_low_prob_zh": "失速轉震盪／深回",
+      "my_wave_zh": "大級未鎖",
+      "official": {
+        "twii_c": 43644.3984375,
+        "twii_pct": 3.26,
+        "twii_h": 43645.78125,
+        "twii_l": 42667.87109375
+      },
+      "result": "hit_high_prob",
+      "verdict": {
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit_secondary",
+        "levels": "hit"
+      },
+      "score_zh": "正確",
+      "why_zh": "續推尺次帶／主帶命中",
+      "show_face": {
+        "from_to": "0522→0524",
+        "我高機率": "續推偏多或強勢震盪／收參42268.0：高機率 42268.0～43113.3；次帶至43747.3",
+        "隔日官方": "加權 close 43644（+3.26%） high 43646 low 42668",
+        "結果": "amp=hit_secondary → 判對",
+        "學到什麼": "續推尺次帶／主帶命中",
+        "判斷是否正確": "正確",
+        "明天怎麼調整": "維持續推；若連續大陽注意延長次帶或把更強寫低機率上緣"
+      },
+      "steady_prejudge": true,
+      "confronted_at": "2026-11-29T19:05:08+08:00",
+      "phone_sync": "blocked",
+      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分"
+    },
+    {
+      "day": "20260525",
+      "target": "20260526",
+      "film": "absent_open",
+      "my_high_prob_zh": "續推偏多或強勢震盪",
+      "my_high_amp_zh": "收參43644.4：高機率 43644.4～44517.3；次帶至45172.0",
+      "my_low_prob_zh": "失速轉高檔震盪／淺回或深回",
+      "my_wave_zh": "大級未鎖；偏續段",
+      "official": {
+        "twii_c": 43525.37109375,
+        "twii_pct": -0.27,
+        "twii_h": 44097.62890625,
+        "twii_l": 43349.76953125
+      },
+      "result": "partial",
+      "verdict": {
+        "path": "hit",
+        "wave": "hit",
+        "amp": "partial",
+        "levels": "hit"
+      },
+      "score_zh": "不完全（主帶續推低估淺回；低機率失速／震盪分支較近）",
+      "why_zh": "連續三根大陽後次日收 -0.27% 落在主帶下緣外；高點仍在主帶內｜低機率「失速轉震盪」較貼",
+      "show_face": {
+        "from_to": "0525→0526",
+        "我高機率": "續推偏多或強勢震盪／收參43644.4：高機率 43644.4～44517.3；次帶至45172.0",
+        "隔日官方": "加權 close 43525（-0.27%） high 44098 low 43350；台積2330 close 2270（-1.73%）",
+        "結果": "amp=miss／path=miss → 不完全",
+        "學到什麼": "連續三根大陽後次日收 -0.27% 落在主帶下緣外；高點仍在主帶內｜低機率「失速轉震盪」較貼",
+        "判斷是否正確": "不完全（主帶續推低估淺回；低機率失速／震盪分支較近）",
+        "明天怎麼調整": "連續大陽後高機率主帶改寫為淺回／震盪（約-1.5%～+1.2%）＋續推次帶；不要只延長上緣",
+        "lesson_codes": [
+          "PUSH_AFTER_STREAK_NEED_SHALLOW",
+          "AMP_LO_TOO_TIGHT"
+        ]
+      },
+      "steady_prejudge": true,
+      "confronted_at": "2026-11-29T19:05:08+08:00",
+      "phone_sync": "blocked",
+      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分"
+    },
+    {
+      "day": "20260526",
+      "target": "20260527",
+      "film": "absent_open",
+      "my_high_prob_zh": "高檔震盪偏強／淺回；量價轉強則走續推次帶",
+      "my_high_amp_zh": "收參43525.4：高機率 42872.5～44047.7（震盪／淺回）；次帶續推至45048.8",
+      "my_low_prob_zh": "失穩深回；或過熱直衝破次帶",
+      "my_wave_zh": "大級未鎖",
+      "official": {
+        "twii_c": 44256.80078125,
+        "twii_pct": 1.68,
+        "twii_h": 44818.25,
+        "twii_l": 43842.26171875
+      },
+      "result": "hit_high_prob",
+      "verdict": {
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit_secondary",
+        "levels": "hit"
+      },
+      "score_zh": "正確",
+      "why_zh": "震盪主帶＋續推次帶覆蓋喘完再推（+1.68%）",
+      "show_face": {
+        "from_to": "0526→0527",
+        "我高機率": "高檔震盪偏強／淺回；量價轉強則走續推次帶／收參43525.4：高機率 42872.5～44047.7（震盪／淺回）；次帶續推至45048.8",
+        "隔日官方": "加權 close 44257（+1.68%） high 44818 low 43842；台積2330 close 2300（+1.32%）",
+        "結果": "amp=hit_secondary → 判對",
+        "學到什麼": "震盪主帶＋續推次帶覆蓋喘完再推（+1.68%）",
+        "判斷是否正確": "正確",
+        "明天怎麼調整": "次帶命中後高機率可再升權續推0～+2%＋延長次帶；失速再降回震盪",
+        "lesson_codes": [
+          "CHOP_THEN_PUSH_SECONDARY_OK"
+        ]
+      },
+      "steady_prejudge": true,
+      "confronted_at": "2026-11-29T19:05:08+08:00",
+      "phone_sync": "blocked",
+      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分"
+    },
+    {
+      "day": "20260527",
+      "target": "20260528",
+      "film": "absent_open",
+      "my_high_prob_zh": "續推／強勢震盪偏多",
+      "my_high_amp_zh": "收參44256.8：高機率 44256.8～45141.9；次帶至45805.8",
+      "my_low_prob_zh": "失速轉震盪／深回",
+      "my_wave_zh": "大級未鎖；偏續段",
+      "official": {
+        "twii_c": 43636.44140625,
+        "twii_pct": -1.4,
+        "twii_h": 44954.08984375,
+        "twii_l": 43236.359375
+      },
+      "result": "partial",
+      "verdict": {
+        "path": "partial",
+        "wave": "hit",
+        "amp": "partial",
+        "levels": "hit"
+      },
+      "score_zh": "不完全（盤中續推味道有、收盤失速未寫進主帶）",
+      "why_zh": "升權續推後出現長上影收負；高機率要寫「強後失速／震盪」雙情況，或主帶下緣放寬至約-1.5%",
+      "show_face": {
+        "from_to": "0527→0528",
+        "我高機率": "續推／強勢震盪偏多／收參44256.8：高機率 44256.8～45141.9；次帶至45805.8",
+        "隔日官方": "加權 close 43636（-1.40%） high 44954 low 43236；台積2330 close 2295（-0.22%）",
+        "結果": "amp=miss（收在主帶下）／盤中高點仍觸主帶 → 不完全",
+        "學到什麼": "升權續推後出現長上影收負；高機率要寫「強後失速／震盪」雙情況，或主帶下緣放寬至約-1.5%",
+        "判斷是否正確": "不完全（盤中續推味道有、收盤失速未寫進主帶）",
+        "明天怎麼調整": "大陽後若隔日再衝：高機率改「衝高回落／震盪」主帶-1.5%～+1.2%，續推留次帶；或主帶含下緣",
+        "lesson_codes": [
+          "PUSH_UPPER_WICK_CLOSE_DOWN",
+          "NEED_SHALLOW_IN_PRIMARY"
+        ]
+      },
+      "steady_prejudge": true,
+      "confronted_at": "2026-11-29T19:05:08+08:00",
+      "phone_sync": "blocked",
+      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分"
+    },
+    {
+      "day": "20260528",
+      "target": "20260529",
+      "film": "absent_open",
+      "my_high_prob_zh": "衝高回落／高檔震盪；量價轉強走續推次帶",
+      "my_high_amp_zh": "收參43636.4：高機率 42981.9～44160.1（衝高回落／震盪）；次帶續推至45163.7",
+      "my_low_prob_zh": "失穩深回；或過熱直衝破次帶",
+      "my_wave_zh": "大級未鎖",
+      "official": {
+        "twii_c": 44732.94140625,
+        "twii_pct": 2.51,
+        "twii_h": 44933.94921875,
+        "twii_l": 43815.48046875
+      },
+      "result": "hit_high_prob",
+      "verdict": {
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit_secondary",
+        "levels": "hit"
+      },
+      "score_zh": "正確",
+      "why_zh": "長上影次日改震盪主帶＋續推次帶，次帶命中（+2.51%）",
+      "show_face": {
+        "from_to": "0528→0529",
+        "我高機率": "衝高回落／高檔震盪；量價轉強走續推次帶／收參43636.4：高機率 42981.9～44160.1（衝高回落／震盪）；次帶續推至45163.7",
+        "隔日官方": "加權 close 44733（+2.51%） high 44934 low 43815；台積2330 close 2355.0",
+        "結果": "amp=hit_secondary → 判對",
+        "學到什麼": "長上影次日改震盪主帶＋續推次帶，次帶命中（+2.51%）",
+        "判斷是否正確": "正確",
+        "明天怎麼調整": "次帶命中後可升權續推0～+2%＋延長次帶；留意再出現長上影就降回震盪主帶",
+        "lesson_codes": [
+          "WICK_THEN_CHOP_SECONDARY_HIT"
+        ]
+      },
+      "steady_prejudge": true,
+      "confronted_at": "2026-11-29T19:05:37+08:00",
+      "phone_sync": "blocked",
+      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分"
+    },
+    {
+      "day": "20260529",
+      "target": "20260601",
+      "film": "absent_open",
+      "my_high_prob_zh": "續推／強勢震盪偏多",
+      "my_high_amp_zh": "收參44732.9：高機率 44732.9～45627.6；次帶至46298.6",
+      "my_low_prob_zh": "失速轉震盪／深回（含長上影收負）",
+      "my_wave_zh": "大級未鎖；偏續段",
+      "official": {
+        "twii_c": 45337.91015625,
+        "twii_pct": 1.35,
+        "twii_h": 45931.1015625,
+        "twii_l": 44872.8203125
+      },
+      "result": "hit_high_prob",
+      "verdict": {
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit"
+      },
+      "score_zh": "正確",
+      "why_zh": "次帶命中後升權續推主帶命中（+1.35%）",
+      "show_face": {
+        "from_to": "0529→0601",
+        "我高機率": "續推／強勢震盪偏多／收參44732.9：高機率 44732.9～45627.6；次帶至46298.6",
+        "隔日官方": "加權 close 45338（+1.35%） high 45931 low 44873；台積2330 close 2355.0",
+        "結果": "amp=hit → 判對",
+        "學到什麼": "次帶命中後升權續推主帶命中（+1.35%）",
+        "判斷是否正確": "正確",
+        "明天怎麼調整": "維持續推；若再長上影收負→降回震盪主帶",
+        "lesson_codes": [
+          "PUSH_PRIMARY_HIT_AFTER_SECONDARY"
+        ]
+      },
+      "steady_prejudge": true,
+      "confronted_at": "2026-11-29T19:05:56+08:00",
+      "phone_sync": "blocked",
+      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分"
+    },
+    {
+      "day": "20260601",
+      "target": "20260602",
+      "film": "absent_open",
+      "my_high_prob_zh": "續推／強勢震盪偏多",
+      "my_high_amp_zh": "收參45337.9：高機率 45337.9～46244.7；次帶至46924.7",
+      "my_low_prob_zh": "失速轉震盪／深回（含長上影收負）",
+      "my_wave_zh": "大級未鎖；偏續段",
+      "official": {
+        "twii_h": 45915.921875,
+        "twii_l": 44869.37890625,
+        "twii_c": 45557.30859375,
+        "twii_pct": 0.48
+      },
+      "result": "hit_high_prob",
+      "verdict": {
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit"
+      },
+      "score_zh": "正確",
+      "why_zh": "續推主帶維持有效（+0.48% 帶內）",
+      "show_face": {
+        "from_to": "0601→0602",
+        "我高機率": "續推／強勢震盪偏多／收參45337.9：高機率 45337.9～46244.7；次帶至46924.7",
+        "隔日官方": "加權 close 45557（+0.48%） high 45916 low 44869；台積2330 close 2380.0（+1.06%）",
+        "結果": "amp=hit → 判對",
+        "學到什麼": "續推主帶維持有效（+0.48% 帶內）",
+        "判斷是否正確": "正確",
+        "明天怎麼調整": "維持續推；若長上影收負或收跌出主帶下緣→降回震盪主帶",
+        "lesson_codes": [
+          "PUSH_HOLD_OK"
+        ]
+      },
+      "steady_prejudge": true,
+      "confronted_at": "2026-11-29T19:06:14+08:00",
       "phone_sync": "blocked",
       "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分"
     }
