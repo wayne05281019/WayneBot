@@ -1,0 +1,222 @@
+{
+  "meta": {
+    "film": "absent_open",
+    "asr_status": "absent",
+    "built_at": "2026-11-30T00:00:43+08:00",
+    "note_zh": "0703→0706；美股0703休市沿用0702；略過Yahoo幽靈0705"
+  },
+  "regime_D": {
+    "phase_label": "費半急殺與道瓊分歧後震盪觀察（美股休市）",
+    "degree_now": "chop",
+    "nest_state": "大級未鎖"
+  },
+  "overnight_sync": {
+    "target": "20260706",
+    "bias": "mixed",
+    "regime_suggest": "chop",
+    "votes": {
+      "up": 2,
+      "down": 2,
+      "n": 5
+    },
+    "legs": {
+      "tx_night": {
+        "date": "20260706",
+        "o": 47030.0,
+        "h": 47472.0,
+        "l": 46531.0,
+        "c": 47116.0,
+        "pct": 0.25,
+        "session": "night",
+        "source_tz": "Asia/Taipei"
+      },
+      "SOX": {
+        "date": "20260702",
+        "o": 13268.22,
+        "h": 13526.72,
+        "l": 12374.41,
+        "c": 12626.22,
+        "pct": -5.44,
+        "source_tz": "US"
+      },
+      "DJI": {
+        "date": "20260702",
+        "o": 52395.22,
+        "h": 52903.85,
+        "l": 52395.22,
+        "c": 52900.07,
+        "pct": 1.14,
+        "source_tz": "US"
+      },
+      "SPX": {
+        "date": "20260702",
+        "o": 7495.14,
+        "h": 7540.75,
+        "l": 7427.55,
+        "c": 7483.24,
+        "pct": 0.0,
+        "source_tz": "US"
+      },
+      "IXIC": {
+        "date": "20260702",
+        "o": 26047.38,
+        "h": 26261.09,
+        "l": 25630.51,
+        "c": 25832.67,
+        "pct": -0.8,
+        "source_tz": "US"
+      }
+    },
+    "note_zh": "美股0703休市（獨立日連假），沿用0702；TX夜用0706開盤前",
+    "crash": true,
+    "both_red": false,
+    "dji_green": true,
+    "sox_s": "down",
+    "tx_s": "up",
+    "ixic_s": "down",
+    "us_asof": "20260702",
+    "us_holiday_note": "20260703 US closed (Independence Day observed)"
+  },
+  "forecast_for_next": {
+    "target_day": "20260706",
+    "written_at_taipei": "2026-11-30T00:00:43+08:00",
+    "written_before_peek": true,
+    "high_prob": {
+      "path_zh": "震盪／淺回（費半昨急殺且道瓊綠；美股休市沿用；TX夜微多）",
+      "wave_zh": "大級未鎖",
+      "levels_zh": "美股休市沿用＋TX夜微多",
+      "amp_zh": "收參46780.6：高機率 45845.0～47716.2；次帶至48417.9"
+    },
+    "low_prob": {
+      "path_zh": "失穩深回或過熱續推",
+      "amp_zh": "深回／續推"
+    }
+  },
+  "steady_prejudge": {
+    "asof": "20260703",
+    "target": "20260706",
+    "built_at": "2026-11-30T00:00:43+08:00",
+    "phone_sync": "blocked",
+    "buy_signal": false,
+    "regime_bin": "chop",
+    "位階": "費半急殺與道瓊分歧後震盪觀察（美股休市）",
+    "細微": "大級未鎖",
+    "浪主張": "大級未鎖",
+    "高機率路徑": "震盪／淺回（費半昨急殺且道瓊綠；美股休市沿用；TX夜微多）",
+    "低機率路徑": "失穩深回或過熱續推",
+    "steady_amp": {
+      "lo": 45845.0,
+      "hi": 47716.2,
+      "hi_secondary": 48417.9,
+      "c0": 46780.6
+    },
+    "steady_amp_zh": "收參46780.6：高機率 45845.0～47716.2；次帶至48417.9",
+    "overnight_sync": {
+      "target": "20260706",
+      "bias": "mixed",
+      "regime_suggest": "chop",
+      "votes": {
+        "up": 2,
+        "down": 2,
+        "n": 5
+      },
+      "legs": {
+        "tx_night": {
+          "date": "20260706",
+          "o": 47030.0,
+          "h": 47472.0,
+          "l": 46531.0,
+          "c": 47116.0,
+          "pct": 0.25,
+          "session": "night",
+          "source_tz": "Asia/Taipei"
+        },
+        "SOX": {
+          "date": "20260702",
+          "o": 13268.22,
+          "h": 13526.72,
+          "l": 12374.41,
+          "c": 12626.22,
+          "pct": -5.44,
+          "source_tz": "US"
+        },
+        "DJI": {
+          "date": "20260702",
+          "o": 52395.22,
+          "h": 52903.85,
+          "l": 52395.22,
+          "c": 52900.07,
+          "pct": 1.14,
+          "source_tz": "US"
+        },
+        "SPX": {
+          "date": "20260702",
+          "o": 7495.14,
+          "h": 7540.75,
+          "l": 7427.55,
+          "c": 7483.24,
+          "pct": 0.0,
+          "source_tz": "US"
+        },
+        "IXIC": {
+          "date": "20260702",
+          "o": 26047.38,
+          "h": 26261.09,
+          "l": 25630.51,
+          "c": 25832.67,
+          "pct": -0.8,
+          "source_tz": "US"
+        }
+      },
+      "note_zh": "美股0703休市（獨立日連假），沿用0702；TX夜用0706開盤前",
+      "crash": true,
+      "both_red": false,
+      "dji_green": true,
+      "sox_s": "down",
+      "tx_s": "up",
+      "ixic_s": "down",
+      "us_asof": "20260702",
+      "us_holiday_note": "20260703 US closed (Independence Day observed)"
+    },
+    "穩健提示": "美股0703休市沿用0702；TX夜微多→震盪；略過幽靈0705；非下單",
+    "對質回顧": {
+      "from_to": "0703→0706",
+      "我高機率": "震盪／淺回（費半昨急殺且道瓊綠；美股休市沿用；TX夜微多）／收參46780.6：高機率 45845.0～47716.2；次帶至48417.9",
+      "隔日官方": "加權 close 46556（-0.48%） high 47395 low 46431；台積2330 close 2460.0",
+      "夜盤美股": "mixed/chop｜tx_night 47116.0（+0.25%）；SOX 12626.22（-5.44%／0702）；DJI 52900.07（+1.14%）；SPX 7483.24（+0.00%）；IXIC 25832.67（-0.80%）｜美股0703休市",
+      "結果": "amp=hit → 判對",
+      "學到什麼": "美股獨立日休市沿用前收＋週一TX夜微多→震盪主帶命中；Yahoo幽靈0705略過",
+      "判斷是否正確": "正確",
+      "明天怎麼調整": "美股休市日標清沿用日；開盤前TX夜仍優先；幽靈日不准當開市日",
+      "lesson_codes": [
+        "OVERNIGHT_US_SOX_REQUIRED",
+        "SOX_CRASH_DJI_GREEN_CHOP",
+        "US_HOLIDAY_STALE_MARK",
+        "YAHOO_WEEKEND_DEDUPE"
+      ]
+    }
+  },
+  "show_face_after_confront": {
+    "from_to": "0703→0706",
+    "我高機率": "震盪／淺回（費半昨急殺且道瓊綠；美股休市沿用；TX夜微多）／收參46780.6：高機率 45845.0～47716.2；次帶至48417.9",
+    "隔日官方": "加權 close 46556（-0.48%） high 47395 low 46431；台積2330 close 2460.0",
+    "夜盤美股": "mixed/chop｜tx_night 47116.0（+0.25%）；SOX 12626.22（-5.44%／0702）；DJI 52900.07（+1.14%）；SPX 7483.24（+0.00%）；IXIC 25832.67（-0.80%）｜美股0703休市",
+    "結果": "amp=hit → 判對",
+    "學到什麼": "美股獨立日休市沿用前收＋週一TX夜微多→震盪主帶命中；Yahoo幽靈0705略過",
+    "判斷是否正確": "正確",
+    "明天怎麼調整": "美股休市日標清沿用日；開盤前TX夜仍優先；幽靈日不准當開市日",
+    "lesson_codes": [
+      "OVERNIGHT_US_SOX_REQUIRED",
+      "SOX_CRASH_DJI_GREEN_CHOP",
+      "US_HOLIDAY_STALE_MARK",
+      "YAHOO_WEEKEND_DEDUPE"
+    ]
+  },
+  "show_face_at": "2026-11-30T00:00:43+08:00",
+  "official_target": {
+    "twii_c": 46556.390625,
+    "twii_pct": -0.48,
+    "twii_h": 47395.30078125,
+    "twii_l": 46431.37890625
+  }
+}
