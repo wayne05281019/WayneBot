@@ -41,7 +41,7 @@
 | S13 | 升 TF 原因 | `tf_escalate` |
 | S14 | 族群鏈（有講才填） | `peer_chain` |
 | S15 | 出場學（無則「無」） | `exit_learn_zh` |
-| S16 | 浪頂／回檔／反彈帶 | `wave_progress` |
+| S16 | 浪頂／回檔／反彈帶＋**大級浪上／下標**（不綁隔日；觸及 near 才對質大級） | `wave_progress`＋`large_degree_targets` |
 | S17 | 夜盤一句 | `night_morning_line` |
 | S18 | 持股環境閘 | `holdings_env_gate` |
 | S19 | 五件＋費半聯動（要有文字；**必含量**） | `five_vol_sox_note_zh` |
