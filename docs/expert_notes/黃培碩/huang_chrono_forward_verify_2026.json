@@ -1,14 +1,14 @@
 {
-  "as_of_taipei": "2026-11-29T23:19:01+08:00",
+  "as_of_taipei": "2026-11-30T00:00:43+08:00",
   "chrono_start": "20260102",
   "method_zh": "讀D→寫隔日高/低機率（含浪位／點位／幅度）→隔日官方柱對答案→失誤找因→滾動成長。phone_sync=blocked。",
-  "status_zh": "對質秀臉 n=119 判對=110 amp_hit=107｜夜盤美股尺已鎖",
+  "status_zh": "對質秀臉 n=120 判對=111 amp_hit=108｜夜盤美股尺已鎖",
   "score": {
-    "n": 119,
-    "path_hit": 114,
-    "amp_hit": 107,
+    "n": 120,
+    "path_hit": 115,
+    "amp_hit": 108,
     "amp_skew": 1,
-    "judge_ok": 110
+    "judge_ok": 111
   },
   "days": [
     {
@@ -5371,6 +5371,54 @@
       },
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T23:19:01+08:00",
+      "phone_sync": "blocked",
+      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+    },
+    {
+      "day": "20260703",
+      "target": "20260706",
+      "film": "absent_open",
+      "my_high_prob_zh": "震盪／淺回（費半昨急殺且道瓊綠；美股休市沿用；TX夜微多）",
+      "my_high_amp_zh": "收參46780.6：高機率 45845.0～47716.2；次帶至48417.9",
+      "my_low_prob_zh": "失穩深回或過熱續推",
+      "my_wave_zh": "大級未鎖",
+      "official": {
+        "twii_c": 46556.390625,
+        "twii_pct": -0.48,
+        "twii_h": 47395.30078125,
+        "twii_l": 46431.37890625
+      },
+      "result": "hit_high_prob",
+      "verdict": {
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit"
+      },
+      "score_zh": "正確",
+      "why_zh": "美股獨立日休市沿用前收＋週一TX夜微多→震盪主帶命中；Yahoo幽靈0705略過",
+      "show_face": {
+        "from_to": "0703→0706",
+        "我高機率": "震盪／淺回（費半昨急殺且道瓊綠；美股休市沿用；TX夜微多）／收參46780.6：高機率 45845.0～47716.2；次帶至48417.9",
+        "隔日官方": "加權 close 46556（-0.48%） high 47395 low 46431；台積2330 close 2460.0",
+        "夜盤美股": "mixed/chop｜tx_night 47116.0（+0.25%）；SOX 12626.22（-5.44%／0702）；DJI 52900.07（+1.14%）；SPX 7483.24（+0.00%）；IXIC 25832.67（-0.80%）｜美股0703休市",
+        "結果": "amp=hit → 判對",
+        "學到什麼": "美股獨立日休市沿用前收＋週一TX夜微多→震盪主帶命中；Yahoo幽靈0705略過",
+        "判斷是否正確": "正確",
+        "明天怎麼調整": "美股休市日標清沿用日；開盤前TX夜仍優先；幽靈日不准當開市日",
+        "lesson_codes": [
+          "OVERNIGHT_US_SOX_REQUIRED",
+          "SOX_CRASH_DJI_GREEN_CHOP",
+          "US_HOLIDAY_STALE_MARK",
+          "YAHOO_WEEKEND_DEDUPE"
+        ]
+      },
+      "overnight_sync": {
+        "bias": "mixed",
+        "regime": "chop"
+      },
+      "steady_prejudge": true,
+      "confronted_at": "2026-11-30T00:00:43+08:00",
       "phone_sync": "blocked",
       "method_zh": "穩健預判＋夜盤／費半／美股同步"
     }
