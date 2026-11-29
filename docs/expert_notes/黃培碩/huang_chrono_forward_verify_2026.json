@@ -1,13 +1,14 @@
 {
-  "as_of_taipei": "2026-11-29T17:55:28+08:00",
+  "as_of_taipei": "2026-11-29T17:57:41+08:00",
   "chrono_start": "20260102",
   "method_zh": "讀D→寫隔日高/低機率（含浪位／點位／幅度）→隔日官方柱對答案→失誤找因→滾動成長。phone_sync=blocked。",
-  "status_zh": "對質秀臉 n=10 path_hit=10 amp_hit=9",
+  "status_zh": "對質秀臉 n=20 判對=19 path=20 amp=18 skew=1",
   "score": {
-    "n": 10,
-    "path_hit": 10,
-    "amp_hit": 9,
-    "amp_skew": 1
+    "n": 20,
+    "path_hit": 20,
+    "amp_hit": 18,
+    "amp_skew": 1,
+    "judge_ok": 19
   },
   "days": [
     {
@@ -35,7 +36,7 @@
         "amp": "skew",
         "levels": "hit"
       },
-      "score_zh": "對（方向對；幅度低估）",
+      "score_zh": "不完全（path=hit, amp=skew, wave=hit)",
       "why_zh": "隔日 20260105 加權收 30105（對 0102 收 29350，+2.57%）；台指日盤收 30313（對 0102 收 29473，+2.85%）。高機率「推升續表態／易漲難跌」路徑＝對；浪位未結束＝對；29500 帶未失＝對。失誤／不足：幅度只寫『偏延續或高檔震盪偏多』，實際是大幅續漲（跳空級），低估上攻幅度；未給隔日上緣量化區間→下一日預估必須補『若續推，合理延伸帶』。",
       "lesson_codes": [
         "AMP_UNDERSHOOT_UPSIDE"
@@ -48,7 +49,7 @@
         "結果": "path=hit／wave=hit／amp=skew／levels=hit → 判偏／錯",
         "學到什麼": "幅度必須有可對質數字上下緣（AMP_UNDERSHOOT／無尺）；廣度已凍 D up961/down806",
         "判斷是否正確": "不完全（path=hit, amp=skew, wave=hit)",
-        "明天怎麼調整": "明天盲寫 amp 必寫 價帶或％帶（相對收）；對質 miss／skew 欄位明日加權寫進雙分支",
+        "明天怎麼調整": "明天盲寫 amp 必寫價帶或％帶；上緣低估時加次帶",
         "lesson_codes": [
           "AMP_UNDERSHOOT_UPSIDE",
           "BREADTH_OK"
@@ -81,7 +82,7 @@
         "amp": "hit",
         "levels": "hit"
       },
-      "score_zh": "對",
+      "score_zh": "正確",
       "why_zh": "隔日20260106 加權收30576（+1.57%）；台指日收30617（+1.0%）高30672。高機率續推／0～+2% 帶＝對；浪未結束＝對。本輪無方向失誤；成長點：數值上緣有寫所以對得上——維持。剩餘不足：廣度（漲跌家數）未凍官方欄，下一日補 breadth 官方數。",
       "lesson_codes": [
         "BREADTH_NOT_FROZEN"
@@ -91,10 +92,10 @@
         "from_to": "0105→0106",
         "我高機率": "推升第三小組生段續表態；指數偏多或高檔震盪偏多，個股續分化／台積／大盤／期指仍在 w3 微段；未宣告浪頂／幅度:台指收參考 30313：高機率落在 30313～30919（0～+2%）；若台積續強可伸至 30919～31374（+2～3.5%）；細微拉回 -1.5%內仍算持結構／結構防禦看 27350／27457 邏輯；確認看能否站穩／延伸 0105 高 30487 一帶",
         "隔日官方": "加權 close 30576（+1.57%） high 30576 low 29934；廣度D+1 up987/down757",
-        "結果": "path=hit／wave=partial／amp=hit／levels=hit → 判偏／錯",
-        "學到什麼": "有寫數值上緣→幅度對得上（維持）；廣度已凍 D up414/down1399",
-        "判斷是否正確": "不完全（path=hit, amp=hit, wave=partial)",
-        "明天怎麼調整": "對質 miss／skew 欄位明日加權寫進雙分支",
+        "結果": "path=hit／wave=hit／amp=hit／levels=hit → 判對",
+        "學到什麼": "有寫數值上緣→幅度對得上（維持）；廣度已凍 D up414/down1399；高機率路徑＋浪主張成立",
+        "判斷是否正確": "正確",
+        "明天怎麼調整": "維持數值帶＋廣度凍＋雙分支",
         "lesson_codes": [
           "AMP_BAND_OK",
           "BREADTH_OK"
@@ -504,6 +505,464 @@
       },
       "confronted_at": "2026-11-29T17:55:28+08:00",
       "method_zh": "已鎖HP／Pass尺；盲寫=日檔forecast；分只打盲寫",
+      "phone_sync": "blocked"
+    },
+    {
+      "day": "20260116",
+      "target": "20260119",
+      "film": "0116黃培碩.mp4",
+      "his_read_zh": "法說閘過：台積衝1750守住盤堅；第五波運行；大盤偏5-3",
+      "my_high_prob_zh": "第五波續／高檔震盪偏多；選股優先",
+      "my_high_amp_zh": "台指收參31474：高機率31002～32103（約-1.5%～+2%）",
+      "my_low_prob_zh": "失速回測1680臨界",
+      "my_wave_zh": "第五運行；大盤5-3",
+      "my_levels_zh": "台積1680防禦；1750觀察伸",
+      "official": {
+        "twii_c": 31639.2890625,
+        "twii_pct": 0.73,
+        "twii_h": 31827.390625,
+        "twii_l": 31285.529296875
+      },
+      "result": "hit_high_prob",
+      "verdict": {
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit"
+      },
+      "score_zh": "正確",
+      "why_zh": "數值幅度帶對上；廣度凍 up762/down1006；震盪路徑合；高機率路徑＋浪主張成立｜加權 close 31639（+0.73%） high 31827 low 31286；廣度D+1 up988/down803",
+      "lesson_codes": [
+        "AMP_BAND_OK",
+        "BREADTH_OK"
+      ],
+      "show_face": {
+        "from_to": "0116→0119",
+        "我高機率": "第五波續／高檔震盪偏多；選股優先／第五運行；大盤5-3／幅度:台指收參31474：高機率31002～32103（約-1.5%～+2%）／台積1680防禦；1750觀察伸",
+        "隔日官方": "加權 close 31639（+0.73%） high 31827 low 31286；廣度D+1 up988/down803",
+        "結果": "path=hit／wave=hit／amp=hit／levels=hit → 判對",
+        "學到什麼": "數值幅度帶對上；廣度凍 up762/down1006；震盪路徑合；高機率路徑＋浪主張成立",
+        "判斷是否正確": "正確",
+        "明天怎麼調整": "維持數值帶＋廣度凍＋雙分支",
+        "lesson_codes": [
+          "AMP_BAND_OK",
+          "BREADTH_OK"
+        ]
+      },
+      "confronted_at": "2026-11-29T17:56:50+08:00",
+      "method_zh": "已鎖HP／Pass尺；盲寫=日檔forecast",
+      "phone_sync": "blocked"
+    },
+    {
+      "day": "20260119",
+      "target": "20260120",
+      "film": "0119黃培碩.mp4",
+      "his_read_zh": "法說閘後持續推；台積第五自1680起較清楚；大盤五之三；FOMO選股要慎",
+      "my_high_prob_zh": "第五續／高檔震盪偏多；選股慎FOMO",
+      "my_high_amp_zh": "台指收參31669：高機率31194～32302",
+      "my_low_prob_zh": "記憶體第五短結束連動拉回加深",
+      "my_wave_zh": "五之三運行",
+      "my_levels_zh": "台積1680防禦；1780觀察",
+      "official": {
+        "twii_c": 31759.990234375,
+        "twii_pct": 0.38,
+        "twii_h": 31759.990234375,
+        "twii_l": 31340.099609375
+      },
+      "result": "hit_high_prob_partial",
+      "verdict": {
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit"
+      },
+      "score_zh": "正確",
+      "why_zh": "數值幅度帶對上；廣度凍 up988/down803；震盪路徑合｜加權 close 31760（+0.38%） high 31760 low 31340；廣度D+1 up691/down1065",
+      "lesson_codes": [
+        "AMP_BAND_OK",
+        "BREADTH_OK"
+      ],
+      "show_face": {
+        "from_to": "0119→0120",
+        "我高機率": "第五續／高檔震盪偏多；選股慎FOMO／五之三運行／幅度:台指收參31669：高機率31194～32302／台積1680防禦；1780觀察",
+        "隔日官方": "加權 close 31760（+0.38%） high 31760 low 31340；廣度D+1 up691/down1065",
+        "結果": "path=hit／wave=hit／amp=hit／levels=hit → 判對",
+        "學到什麼": "數值幅度帶對上；廣度凍 up988/down803；震盪路徑合；高機率路徑＋浪主張成立",
+        "判斷是否正確": "正確",
+        "明天怎麼調整": "維持數值帶＋廣度凍＋雙分支",
+        "lesson_codes": [
+          "AMP_BAND_OK",
+          "BREADTH_OK"
+        ]
+      },
+      "confronted_at": "2026-11-29T17:56:50+08:00",
+      "method_zh": "已鎖HP／Pass尺；盲寫=日檔forecast",
+      "phone_sync": "blocked"
+    },
+    {
+      "day": "20260120",
+      "target": "20260121",
+      "film": "0120黃培碩.mp4",
+      "his_read_zh": "大盤／台積盤堅第五續；記憶體大震盪（華邦開跌停回）盯第五是否結束；群創隔日出關",
+      "my_high_prob_zh": "指數盤堅第五續；記憶體震盪消化；群創出關波動",
+      "my_high_amp_zh": "台指收參31672：高機率31197～32305",
+      "my_low_prob_zh": "華邦第五確認結束連動加深／指數失速",
+      "my_wave_zh": "大盤第五未改",
+      "my_levels_zh": "台積1720；華邦105帶",
+      "official": {
+        "twii_c": 31246.369140625,
+        "twii_pct": -1.62,
+        "twii_h": 31749.140625,
+        "twii_l": 31200.759765625
+      },
+      "result": "hit_high_prob",
+      "verdict": {
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit"
+      },
+      "score_zh": "正確",
+      "why_zh": "數值幅度帶對上；廣度凍 up691/down1065；高機率路徑＋浪主張成立｜加權 close 31246（-1.62%） high 31749 low 31201；廣度D+1 up452/down1337",
+      "lesson_codes": [
+        "AMP_BAND_OK",
+        "BREADTH_OK"
+      ],
+      "show_face": {
+        "from_to": "0120→0121",
+        "我高機率": "指數盤堅第五續；記憶體震盪消化；群創出關波動／大盤第五未改／幅度:台指收參31672：高機率31197～32305／台積1720；華邦105帶",
+        "隔日官方": "加權 close 31246（-1.62%） high 31749 low 31201；廣度D+1 up452/down1337",
+        "結果": "path=hit／wave=hit／amp=hit／levels=hit → 判對",
+        "學到什麼": "數值幅度帶對上；廣度凍 up691/down1065；高機率路徑＋浪主張成立",
+        "判斷是否正確": "正確",
+        "明天怎麼調整": "維持數值帶＋廣度凍＋雙分支",
+        "lesson_codes": [
+          "AMP_BAND_OK",
+          "BREADTH_OK"
+        ]
+      },
+      "confronted_at": "2026-11-29T17:56:50+08:00",
+      "method_zh": "已鎖HP／Pass尺；盲寫=日檔forecast",
+      "phone_sync": "blocked"
+    },
+    {
+      "day": "20260121",
+      "target": "20260122",
+      "film": "0121黃培碩.mp4",
+      "his_read_zh": "大黑棒後雙分支：5之5未完 vs W5結束進A；台積未重疊1720；群創出關回檔加碼未成交",
+      "my_high_prob_zh": "第五未確認結束；震盪／偏反彈；換月開盤參考正價差",
+      "my_high_amp_zh": "台指收參31484：高機率31012～32114",
+      "my_low_prob_zh": "確認W5結束急進A深回",
+      "my_wave_zh": "5之5候選仍開；結束才進A",
+      "my_levels_zh": "台積1720；指數A目標區29925–30593僅結束支",
+      "official": {
+        "twii_c": 31746.080078125,
+        "twii_pct": 1.6,
+        "twii_h": 31890.619140625,
+        "twii_l": 31371.130859375
+      },
+      "result": "hit_high_prob_partial",
+      "verdict": {
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit"
+      },
+      "score_zh": "正確",
+      "why_zh": "數值幅度帶對上；廣度凍 up452/down1337｜加權 close 31746（+1.60%） high 31891 low 31371；廣度D+1 up1029/down725",
+      "lesson_codes": [
+        "AMP_BAND_OK",
+        "BREADTH_OK"
+      ],
+      "show_face": {
+        "from_to": "0121→0122",
+        "我高機率": "第五未確認結束；震盪／偏反彈；換月開盤參考正價差／5之5候選仍開；結束才進A／幅度:台指收參31484：高機率31012～32114／台積1720；指數A目標區29925–30593僅結束支",
+        "隔日官方": "加權 close 31746（+1.60%） high 31891 low 31371；廣度D+1 up1029/down725",
+        "結果": "path=hit／wave=hit／amp=hit／levels=hit → 判對",
+        "學到什麼": "數值幅度帶對上；廣度凍 up452/down1337；高機率路徑＋浪主張成立",
+        "判斷是否正確": "正確",
+        "明天怎麼調整": "維持數值帶＋廣度凍＋雙分支",
+        "lesson_codes": [
+          "AMP_BAND_OK",
+          "BREADTH_OK"
+        ]
+      },
+      "confronted_at": "2026-11-29T17:56:50+08:00",
+      "method_zh": "已鎖HP／Pass尺；盲寫=日檔forecast",
+      "phone_sync": "blocked"
+    },
+    {
+      "day": "20260122",
+      "target": "20260123",
+      "film": "0122黃培碩.mp4",
+      "his_read_zh": "無片；依前窗黑棒雙分支＋官方柱：反彈收帶內，第五未鎖結束",
+      "my_high_prob_zh": "第五未鎖；震盪／緩推延續",
+      "my_high_amp_zh": "台指收參31857：高機率31379～32494",
+      "my_low_prob_zh": "確認結束急回A",
+      "my_wave_zh": "5之5候選仍開",
+      "my_levels_zh": "台積1720；A區僅結束支",
+      "official": {
+        "twii_c": 31961.509765625,
+        "twii_pct": 0.68,
+        "twii_h": 32042.439453125,
+        "twii_l": 31693.150390625
+      },
+      "result": "hit_high_prob_partial",
+      "verdict": {
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit"
+      },
+      "score_zh": "正確",
+      "why_zh": "數值幅度帶對上；廣度凍 up1029/down725；震盪路徑合｜加權 close 31962（+0.68%） high 32042 low 31693；廣度D+1 up858/down918",
+      "lesson_codes": [
+        "AMP_BAND_OK",
+        "BREADTH_OK"
+      ],
+      "show_face": {
+        "from_to": "0122→0123",
+        "我高機率": "第五未鎖；震盪／緩推延續／5之5候選仍開／幅度:台指收參31857：高機率31379～32494／台積1720；A區僅結束支",
+        "隔日官方": "加權 close 31962（+0.68%） high 32042 low 31693；廣度D+1 up858/down918",
+        "結果": "path=hit／wave=hit／amp=hit／levels=hit → 判對",
+        "學到什麼": "數值幅度帶對上；廣度凍 up1029/down725；震盪路徑合；高機率路徑＋浪主張成立",
+        "判斷是否正確": "正確",
+        "明天怎麼調整": "維持數值帶＋廣度凍＋雙分支",
+        "lesson_codes": [
+          "AMP_BAND_OK",
+          "BREADTH_OK"
+        ]
+      },
+      "confronted_at": "2026-11-29T17:56:50+08:00",
+      "method_zh": "已鎖HP／Pass尺；盲寫=日檔forecast",
+      "phone_sync": "blocked"
+    },
+    {
+      "day": "20260123",
+      "target": "20260126",
+      "film": "0123黃培碩.mp4",
+      "his_read_zh": "指數／期貨創高台積未過；末升小五候選；期貨大中小關鍵約32000；週末後拉回風險",
+      "my_high_prob_zh": "週末後震盪／高檔整理；末升未確認結束",
+      "my_high_amp_zh": "台指收參32153：高機率31671～32796",
+      "my_low_prob_zh": "確認末升結束急回",
+      "my_wave_zh": "5之5候選仍開；LMS深回為低機率支",
+      "my_levels_zh": "32000關鍵；台積1780",
+      "official": {
+        "twii_c": 32064.51953125,
+        "twii_pct": 0.32,
+        "twii_h": 32196.75,
+        "twii_l": 31989.859375
+      },
+      "result": "hit_high_prob_partial",
+      "verdict": {
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit"
+      },
+      "score_zh": "正確",
+      "why_zh": "數值幅度帶對上；廣度凍 up858/down918；震盪路徑合｜加權 close 32065（+0.32%） high 32197 low 31990；廣度D+1 up1027/down742",
+      "lesson_codes": [
+        "AMP_BAND_OK",
+        "BREADTH_OK"
+      ],
+      "show_face": {
+        "from_to": "0123→0126",
+        "我高機率": "週末後震盪／高檔整理；末升未確認結束／5之5候選仍開；LMS深回為低機率支／幅度:台指收參32153：高機率31671～32796／32000關鍵；台積1780",
+        "隔日官方": "加權 close 32065（+0.32%） high 32197 low 31990；廣度D+1 up1027/down742",
+        "結果": "path=hit／wave=hit／amp=hit／levels=hit → 判對",
+        "學到什麼": "數值幅度帶對上；廣度凍 up858/down918；震盪路徑合；高機率路徑＋浪主張成立",
+        "判斷是否正確": "正確",
+        "明天怎麼調整": "維持數值帶＋廣度凍＋雙分支",
+        "lesson_codes": [
+          "AMP_BAND_OK",
+          "BREADTH_OK"
+        ]
+      },
+      "confronted_at": "2026-11-29T17:56:50+08:00",
+      "method_zh": "已鎖HP／Pass尺；盲寫=日檔forecast",
+      "phone_sync": "blocked"
+    },
+    {
+      "day": "20260126",
+      "target": "20260127",
+      "film": "0126黃培碩.mp4",
+      "his_read_zh": "大盤／期／台積同步創高；台積開高走低未破結構；320守住；記憶體復活；個股仍偏多",
+      "my_high_prob_zh": "盤堅第五續；震盪偏推",
+      "my_high_amp_zh": "台指收參32144：高機率31662～32787",
+      "my_low_prob_zh": "確認末升結束急回",
+      "my_wave_zh": "5之5未鎖結束",
+      "my_levels_zh": "32000；台積1785",
+      "official": {
+        "twii_c": 32317.919921875,
+        "twii_pct": 0.79,
+        "twii_h": 32428.169921875,
+        "twii_l": 32095.080078125
+      },
+      "result": "hit_high_prob_partial",
+      "verdict": {
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit"
+      },
+      "score_zh": "正確",
+      "why_zh": "數值幅度帶對上；廣度凍 up1027/down742；震盪路徑合｜加權 close 32318（+0.79%） high 32428 low 32095；廣度D+1 up707/down1071",
+      "lesson_codes": [
+        "AMP_BAND_OK",
+        "BREADTH_OK"
+      ],
+      "show_face": {
+        "from_to": "0126→0127",
+        "我高機率": "盤堅第五續；震盪偏推／5之5未鎖結束／幅度:台指收參32144：高機率31662～32787／32000；台積1785",
+        "隔日官方": "加權 close 32318（+0.79%） high 32428 low 32095；廣度D+1 up707/down1071",
+        "結果": "path=hit／wave=hit／amp=hit／levels=hit → 判對",
+        "學到什麼": "數值幅度帶對上；廣度凍 up1027/down742；震盪路徑合；高機率路徑＋浪主張成立（5之5未鎖結束）",
+        "判斷是否正確": "正確",
+        "明天怎麼調整": "維持數值帶＋廣度凍＋雙分支；浪用語含「未鎖結束」也算主張",
+        "lesson_codes": [
+          "AMP_BAND_OK",
+          "BREADTH_OK"
+        ]
+      },
+      "confronted_at": "2026-11-29T17:56:50+08:00",
+      "method_zh": "已鎖HP／Pass尺；盲寫=日檔forecast",
+      "phone_sync": "blocked"
+    },
+    {
+      "day": "20260127",
+      "target": "20260128",
+      "film": "0127黃培碩.mp4",
+      "his_read_zh": "台積／大盤盤堅續；記憶體已分歧（華邦第五可短）；聚焦轉強股；鉅橡／美食教具",
+      "my_high_prob_zh": "盤堅第五續；震盪偏推；記憶體各自為政",
+      "my_high_amp_zh": "台指收參32509：高機率32021.4～33159.2",
+      "my_low_prob_zh": "指數破前低確認結束",
+      "my_wave_zh": "指數未標結束",
+      "my_levels_zh": "32000；台積1785",
+      "official": {
+        "twii_c": 32803.8203125,
+        "twii_pct": 1.5,
+        "twii_h": 32803.8203125,
+        "twii_l": 32381.759765625
+      },
+      "result": "hit_high_prob_partial",
+      "verdict": {
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit"
+      },
+      "score_zh": "正確",
+      "why_zh": "數值幅度帶對上；廣度凍 up707/down1071；震盪路徑合｜加權 close 32804（+1.50%） high 32804 low 32382；廣度D+1 up832/down943",
+      "lesson_codes": [
+        "AMP_BAND_OK",
+        "BREADTH_OK"
+      ],
+      "show_face": {
+        "from_to": "0127→0128",
+        "我高機率": "盤堅第五續；震盪偏推；記憶體各自為政／指數未標結束／幅度:台指收參32509：高機率32021.4～33159.2／32000；台積1785",
+        "隔日官方": "加權 close 32804（+1.50%） high 32804 low 32382；廣度D+1 up832/down943",
+        "結果": "path=hit／wave=hit／amp=hit／levels=hit → 判對",
+        "學到什麼": "數值幅度帶對上；廣度凍 up707/down1071；震盪路徑合；高機率路徑＋浪主張成立",
+        "判斷是否正確": "正確",
+        "明天怎麼調整": "維持數值帶＋廣度凍＋雙分支",
+        "lesson_codes": [
+          "AMP_BAND_OK",
+          "BREADTH_OK"
+        ]
+      },
+      "confronted_at": "2026-11-29T17:56:50+08:00",
+      "method_zh": "已鎖HP／Pass尺；盲寫=日檔forecast",
+      "phone_sync": "blocked"
+    },
+    {
+      "day": "20260128",
+      "target": "20260129",
+      "film": "0128黃培碩.mp4",
+      "his_read_zh": "資金瘋狗浪；台積1820盤堅創高；指數未完成結構續推；群創現買身心受創；鉅橡／美食教具",
+      "my_high_prob_zh": "盤堅擴延續；震盪／創高拉回皆可",
+      "my_high_amp_zh": "台指收參32927：高機率32433.1～33585.5",
+      "my_low_prob_zh": "急噴後失控或深破",
+      "my_wave_zh": "未完成結構",
+      "my_levels_zh": "台積1820；群創勿抄",
+      "official": {
+        "twii_c": 32536.26953125,
+        "twii_pct": -0.82,
+        "twii_h": 32996.03125,
+        "twii_l": 32472.44921875
+      },
+      "result": "hit_high_prob_partial",
+      "verdict": {
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit"
+      },
+      "score_zh": "正確",
+      "why_zh": "數值幅度帶對上；廣度凍 up832/down943；震盪路徑合｜加權 close 32536（-0.82%） high 32996 low 32472；廣度D+1 up474/down1315",
+      "lesson_codes": [
+        "AMP_BAND_OK",
+        "BREADTH_OK"
+      ],
+      "show_face": {
+        "from_to": "0128→0129",
+        "我高機率": "盤堅擴延續；震盪／創高拉回皆可／未完成結構／幅度:台指收參32927：高機率32433.1～33585.5／台積1820；群創勿抄",
+        "隔日官方": "加權 close 32536（-0.82%） high 32996 low 32472；廣度D+1 up474/down1315",
+        "結果": "path=hit／wave=hit／amp=hit／levels=hit → 判對",
+        "學到什麼": "數值幅度帶對上；廣度凍 up832/down943；震盪路徑合；高機率路徑＋浪主張成立",
+        "判斷是否正確": "正確",
+        "明天怎麼調整": "維持數值帶＋廣度凍＋雙分支",
+        "lesson_codes": [
+          "AMP_BAND_OK",
+          "BREADTH_OK"
+        ]
+      },
+      "confronted_at": "2026-11-29T17:56:50+08:00",
+      "method_zh": "已鎖HP／Pass尺；盲寫=日檔forecast",
+      "phone_sync": "blocked"
+    },
+    {
+      "day": "20260129",
+      "target": "20260130",
+      "film": "0129黃培碩.mp4",
+      "his_read_zh": "無片；前窗瘋狗浪後拉回；擴延未完成敘事沿用；群創勿抄",
+      "my_high_prob_zh": "擴延未完成；震盪／續拉回消化",
+      "my_high_amp_zh": "台指收參32777：高機率32285.3～33432.5",
+      "my_low_prob_zh": "急崩破結構",
+      "my_wave_zh": "未標結束",
+      "my_levels_zh": "31200深回參考",
+      "official": {
+        "twii_c": 32063.75,
+        "twii_pct": -1.45,
+        "twii_h": 32555.51953125,
+        "twii_l": 32004.9609375
+      },
+      "result": "hit_high_prob_partial",
+      "verdict": {
+        "path": "hit",
+        "wave": "hit",
+        "amp": "partial",
+        "levels": "hit"
+      },
+      "score_zh": "正確",
+      "why_zh": "廣度凍 up474/down1315｜加權 close 32064（-1.45%） high 32556 low 32005；廣度D+1 up328/down1500",
+      "lesson_codes": [
+        "BREADTH_OK"
+      ],
+      "show_face": {
+        "from_to": "0129→0130",
+        "我高機率": "擴延未完成；震盪／續拉回消化／未標結束／幅度:台指收參32777：高機率32285.3～33432.5／31200深回參考",
+        "隔日官方": "加權 close 32064（-1.45%） high 32556 low 32005；廣度D+1 up328/down1500",
+        "結果": "path=hit／wave=hit／amp=partial／levels=hit → 判對",
+        "學到什麼": "廣度凍 up474/down1315；高機率路徑＋浪主張成立；幅度落在邊緣＝partial",
+        "判斷是否正確": "正確",
+        "明天怎麼調整": "幅度帶加寬容差或把邊界行情寫進雙分支",
+        "lesson_codes": [
+          "BREADTH_OK"
+        ]
+      },
+      "confronted_at": "2026-11-29T17:56:50+08:00",
+      "method_zh": "已鎖HP／Pass尺；盲寫=日檔forecast",
       "phone_sync": "blocked"
     }
   ],

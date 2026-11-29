@@ -1847,11 +1847,11 @@
     "結果": "path=hit／wave=hit／amp=skew／levels=hit → 判偏／錯",
     "學到什麼": "幅度必須有可對質數字上下緣（AMP_UNDERSHOOT／無尺）；廣度已凍 D up961/down806",
     "判斷是否正確": "不完全（path=hit, amp=skew, wave=hit)",
-    "明天怎麼調整": "明天盲寫 amp 必寫 價帶或％帶（相對收）；對質 miss／skew 欄位明日加權寫進雙分支",
+    "明天怎麼調整": "明天盲寫 amp 必寫價帶或％帶；上緣低估時加次帶",
     "lesson_codes": [
       "AMP_UNDERSHOOT_UPSIDE",
       "BREADTH_OK"
     ]
   },
-  "show_face_at": "2026-11-29T17:54:54+08:00"
+  "show_face_at": "2026-11-29T17:57:28+08:00"
 }
