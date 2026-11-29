@@ -1,0 +1,156 @@
+{
+  "rule_zh": "波浪教學依「教學N／片內日期」序，不准依Drive前綴01；第一則=20240326教學1（Drive檔名08）。關鍵搶先報依檔名日期早→晚。",
+  "wave_teach": [
+    {
+      "ord": 1,
+      "date": "20240326",
+      "ep": "教學1",
+      "id": "1lvwIre9mPVnMRhdSwE8Kp0g6L2Ipyr5r",
+      "drive_label": "08",
+      "title_zh": "前言 概論 波浪有訣竅 進化才有效"
+    },
+    {
+      "ord": 2,
+      "date": "20240329",
+      "ep": "教學2",
+      "id": "1QET1VHOIrqW2ZS4V0BA2UllQ5AS9ckGG",
+      "drive_label": "07",
+      "title_zh": "波浪的劃分與級數 浪中有浪"
+    },
+    {
+      "ord": 3,
+      "date": "20240329",
+      "ep": "教學3",
+      "id": "1YmyMjzPxKROktASrE8oZOeZv6A5mqi4M",
+      "drive_label": "06",
+      "title_zh": "鐵律一 1、4浪不能重疊"
+    },
+    {
+      "ord": 4,
+      "date": "20240405",
+      "ep": "教學4",
+      "id": "1peqPf8qGnsPk7Rx-YxslYQIJVsXvlGwO",
+      "drive_label": "05",
+      "title_zh": "鐵律二 第3浪不能最短"
+    },
+    {
+      "ord": 5,
+      "date": "20240409",
+      "ep": "教學5",
+      "id": "1PCTSb1VTxOZSciZZzsEATIIwiKODzjUD",
+      "drive_label": "04",
+      "title_zh": "各波浪特性解析"
+    },
+    {
+      "ord": 6,
+      "date": "20240412",
+      "ep": "教學6",
+      "id": "1nxq4qz377aFyp3jN_bt8bmwAZWZNZQ4z",
+      "drive_label": "03",
+      "title_zh": "量是因 價是果"
+    },
+    {
+      "ord": 7,
+      "date": "20240416",
+      "ep": "教學7",
+      "id": "1ZdgYLWbe3HNHI89wdnqlqsZXszywi-vZ",
+      "drive_label": "02",
+      "title_zh": "回測次級4浪買點"
+    },
+    {
+      "ord": 8,
+      "date": "20240419",
+      "ep": "教學8",
+      "id": "1ANSpOD8zDg08JFBk5a1Bq4DHWrji8Zx7",
+      "drive_label": "01",
+      "title_zh": "回測次級4浪買點續 交替原則"
+    }
+  ],
+  "key_preview": [
+    {
+      "ord": 1,
+      "date": "20240926",
+      "drive_label": "12",
+      "id": "1_RdrpwSBqGN6XW1Ldiu5fx2BaL-Kjiq7",
+      "title_zh": "設備股兩樣情"
+    },
+    {
+      "ord": 2,
+      "date": "20240930",
+      "drive_label": "11",
+      "id": "1CV-ciqm-km3FqJwVTXgzRmLgbfibPdGT",
+      "title_zh": "B之c vs C大波 細微波"
+    },
+    {
+      "ord": 3,
+      "date": "20241007",
+      "drive_label": "10",
+      "id": "1Zo1zv9B4cWLpSCxPbZcYdCMGIXjpGW7Q",
+      "title_zh": "機器人概念股"
+    },
+    {
+      "ord": 4,
+      "date": "20241014",
+      "drive_label": "09",
+      "id": "1LO_MQ4Rpou5_M0heACVw4Q5_QPmmXotP",
+      "title_zh": "零星點火小型強勢股"
+    },
+    {
+      "ord": 5,
+      "date": "20241017",
+      "drive_label": "08",
+      "id": "1Xzk89uCY-GN4fT8k5YNsRs0t75ybdcwU",
+      "title_zh": "細微波線型結構"
+    },
+    {
+      "ord": 6,
+      "date": "20241021",
+      "drive_label": "07",
+      "id": "17iN3WeZnLIGCw0sZgWr4Rxivn8qpgJ0l",
+      "title_zh": "利用波浪鐵律找臨界買點"
+    },
+    {
+      "ord": 7,
+      "date": "20241028",
+      "drive_label": "06",
+      "id": "1yMh2YnYhOP1bMc7uJiR7d48wF_gMKkaw",
+      "title_zh": "避開5波做頭股"
+    },
+    {
+      "ord": 8,
+      "date": "20241104",
+      "drive_label": "05",
+      "id": "1vphRrua8nXtxL0sr5UqMquQWGE5VXNjj",
+      "title_zh": "第4波整理末端臨界買點"
+    },
+    {
+      "ord": 9,
+      "date": "20241114",
+      "drive_label": "04",
+      "id": "1b4O_NzSiK09jlDQtFxBNEULmsB1vEIMT",
+      "title_zh": "菱形底個股"
+    },
+    {
+      "ord": 10,
+      "date": "20241125",
+      "drive_label": "03",
+      "id": "1_BVxuCaCDVlyN0HZd-zzdYDDWlRa7RrZ",
+      "title_zh": "落底結構與反彈目標"
+    },
+    {
+      "ord": 11,
+      "date": "20241202",
+      "drive_label": "02",
+      "id": "1qT__l6qT1MaLwu-kithH81RyVr7pBIEC",
+      "title_zh": "大盤櫃買長中短細微波"
+    },
+    {
+      "ord": 12,
+      "date": "undated",
+      "drive_label": "01",
+      "id": "1KB8BzZtOyTiTUWdpnvRBIuzA-fNsI8bK",
+      "title_zh": "調節持股最佳範例",
+      "note_zh": "檔名無日期；排在日期序之後先聽再確認是否應前置"
+    }
+  ]
+}
