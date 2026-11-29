@@ -47,7 +47,7 @@
 | S19 | 五件＋費半聯動（要有文字；**必含量**） | `five_vol_sox_note_zh` |
 | S20 | 飆大交叉六桶（要有文字；**必含量價觀察**） | `biaoke_cross.buckets` |
 | S21 | 隔夜美股已收／未收 | `us_session_for_forecast` |
-| S22 | 雙分支隔日預估（未偷看） | `forecast_for_next` |
+| S22 | **盲寫**雙分支隔日預估（未聽當日片、未偷看隔日柱）；聽片改走 S25 diff | `forecast_for_next`＋`huang_diff` |
 | S23 | 樣本登錄觸碰 | `sample_register_touch_zh` |
 | S24 | 隔日官方柱對質 | `confront_official` |
 | S25 | 失誤找因＋成長＋交叉覆核 | `miss_anatomy_zh`／`rolling_fix`／`cross_learn_zh` |
