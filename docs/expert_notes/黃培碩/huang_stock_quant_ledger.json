@@ -1,12 +1,12 @@
 {
-  "as_of_taipei": "2026-11-29T09:57:58+08:00",
+  "as_of_taipei": "2026-11-29T10:04:31+08:00",
   "purpose_zh": "點名個股隔日方向＋幅度對質總帳；與大盤分數板同步更新。",
   "phone_apply": "pending_gate",
   "summary": {
-    "n_rows": 148,
-    "n_missing": 7,
-    "path_hit_rate": 0.5945945945945946,
-    "amp_hit_rate": 0.46621621621621623,
+    "n_rows": 149,
+    "n_missing": 8,
+    "path_hit_rate": 0.5973154362416108,
+    "amp_hit_rate": 0.46308724832214765,
     "by_stock": {
       "1528": {
         "n": 1,
@@ -34,9 +34,9 @@
         "amp_hit_rate": 0.4
       },
       "2330": {
-        "n": 56,
-        "path_hit_rate": 0.8214285714285714,
-        "amp_hit_rate": 0.7321428571428571
+        "n": 57,
+        "path_hit_rate": 0.8245614035087719,
+        "amp_hit_rate": 0.7192982456140351
       },
       "2344": {
         "n": 10,
@@ -2562,6 +2562,29 @@
       "stock_id": "MU",
       "status": "missing_bar",
       "expect": "down_or_chop"
+    },
+    {
+      "day": "20260402",
+      "target": "20260407",
+      "stock_id": "2330",
+      "status": "ok",
+      "expect": "chop",
+      "c0": 1810.0,
+      "c1": 1860.0,
+      "pct": 2.762,
+      "path": "hit",
+      "amp": "miss",
+      "band": [
+        1773.8,
+        1846.2
+      ]
+    },
+    {
+      "day": "20260402",
+      "target": "20260407",
+      "stock_id": "MU",
+      "status": "missing_bar",
+      "expect": "chop"
     }
   ]
 }

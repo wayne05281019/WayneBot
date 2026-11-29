@@ -1,5 +1,5 @@
 {
-  "as_of_taipei": "2026-11-29T09:51:22+0800",
+  "as_of_taipei": "2026-11-29T10:04:31+0800",
   "chrono_start": "2026-01-02",
   "folder_id": "1JkZ3P_AjAq4QigGplenKZ4o5CNaUvtfR",
   "rule_zh": "每開市日一列；Drive有片 present；缺片 absent_open；休市不列。每月大部分有片就逐日關，不准因缺幾天就停月。",
@@ -353,7 +353,8 @@
       "day": "20260406",
       "film_status": "absent_open",
       "drive_id": "",
-      "name": ""
+      "name": "",
+      "note_zh": "清明連假／柱與0407重複疑假；不另開全日檔"
     },
     {
       "day": "20260407",
