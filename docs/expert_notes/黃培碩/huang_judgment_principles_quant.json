@@ -1,5 +1,5 @@
 {
-  "as_of_taipei": "2026-11-29T16:13:43+08:00",
+  "as_of_taipei": "2026-11-29T16:16:05+08:00",
   "phone_sync": "blocked_until_gate",
   "buy_signal": false,
   "purpose_zh": "量化黃的判斷原則＋我隔日失敗碼；大盤＋個股同步。n不足不准改話筒；但準備／對質／再生下一版一天都不能少。",
@@ -312,7 +312,9 @@
       "teach_align": "衝→調和脫鉤",
       "teach_anchor": "KEY-TSM-MIRROR",
       "need_tier": "support",
-      "active_for_card": true
+      "active_for_card": true,
+      "harmonize_zh": "兩邊都寫；鏡射起點；權值更深/通道未破才升權脫鉤五段跌；不准只認一邊",
+      "user_confirmed": "2026-11-29_default"
     },
     {
       "id": "HP-TSMC-STILL-3-FOOT",
@@ -324,7 +326,9 @@
       "teach_align": "補",
       "teach_anchor": "TSM-MIRROR",
       "need_tier": "support",
-      "active_for_card": true
+      "active_for_card": true,
+      "harmonize_zh": "兩邊都寫；鏡射起點；權值更深/通道未破才升權脫鉤五段跌；不准只認一邊",
+      "user_confirmed": "2026-11-29_default"
     },
     {
       "id": "HP-5TH-DONT-PANIC-SELL",
@@ -605,7 +609,9 @@
       "teach_align": "同",
       "lock_stop": true,
       "need_tier": "core",
-      "active_for_card": true
+      "active_for_card": true,
+      "harmonize_zh": "兩邊都寫；鏡射起點；權值更深/通道未破才升權脫鉤五段跌；不准只認一邊",
+      "user_confirmed": "2026-11-29_default"
     },
     {
       "id": "HP-VOL-W3-BLAST",
@@ -824,5 +830,7 @@
     "support": 14,
     "merge": 11,
     "archive": 4
-  }
+  },
+  "twii_tsmc_default_zh": "兩邊都寫；鏡射起點；權值更深/通道未破才升權脫鉤五段跌；不准只認一邊",
+  "twii_tsmc_default_confirmed": true
 }

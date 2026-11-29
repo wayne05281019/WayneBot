@@ -1,0 +1,619 @@
+{
+  "as_of_taipei": "2026-11-29T16:18:03+08:00",
+  "phone_sync": "blocked",
+  "buy_signal": false,
+  "rule_zh": "判斷優先；聽片只diff；分打盲寫；大盤×台積預設兩邊都寫",
+  "twii_tsmc_default_confirmed": true,
+  "n": 10,
+  "score_rough": {
+    "n": 10,
+    "path_hit_rate": 1.0,
+    "amp_hit_rate": 0.9,
+    "note_zh": "浪位細拆未完整計分；本輪主測卡欄位＋幅度數字帶是否可用"
+  },
+  "days": [
+    {
+      "card_id": "pilot_blind_20260102_to_20260105",
+      "source": "blind_day",
+      "date": "20260102",
+      "title_zh": "盲寫實測 0102→0105",
+      "degree_main": "大盤日線推升單元",
+      "wakeup_or_phase": "w3",
+      "w1_type": "B",
+      "iron_14": "unknown",
+      "iron_w3": "unknown",
+      "gimme_2long1short": false,
+      "vol_profile": "turn_on/w3_blast預期續",
+      "entry_band": {
+        "lo_rule": "若淺回：近0.382~0.5×近段R（未完）",
+        "hi_rule": "不追離場高",
+        "source": "fib0618"
+      },
+      "kill_price_rule": "破近段推動起點邏輯（ledger 27350 級）→重審",
+      "invalid_time_rule": "下一開市日未觸帶不延長無限等",
+      "path_high": "推動續表態／易漲難跌",
+      "path_low": "高檔淺回仍持結構",
+      "amp_band_rule": "0.0~2.0% vs c0=29349.8 → 29349.8~29936.8",
+      "large_degree_note": "當段推升未宣告完；大級上下標另帳",
+      "peer_or_multi": "兩邊寫：TWII推升＋2330若同步；不一致則雙標",
+      "hp_touch": [
+        "HP-TEACH-NONCONTIG",
+        "HP-PARALLEL-BRANCHES",
+        "HP-TEACH-SHALLOW-TIL-DONE",
+        "HP-KEY-MULTI-EVIDENCE",
+        "HP-VOL-W3-BLAST"
+      ],
+      "align_teach": "同",
+      "usable_alone": true,
+      "yonghuo_gate": {
+        "blind_field": "path/wave/levels/amp/vol",
+        "how_calc": "c0±％；entry/kill三件套",
+        "how_score": "隔日收盤∈幅度帶=amp hit；方向合=path hit",
+        "alone_ok": true
+      },
+      "blind_first": true,
+      "huang_diff_zh": "同：易漲難跌／續推；他有細波兩長夾一短候選；我盲寫幅度初版易低估上緣→課必寫數字上緣",
+      "confront_face": {
+        "from_to": "0102→0105",
+        "我高機率": "推動續表態／易漲難跌／degree_main=推升進行中；micro未宣告完；iron14/w3=unknown待細拆／幅度0.0~2.0%（29349.8~29936.8）／kill:破近段推動起點邏輯（ledger 27350 級）→重審",
+        "隔日官方": "加權 close 30105（+2.57%） high 30339 low 29780",
+        "結果": "path=hit／amp=miss／浪位待細拆",
+        "課": "同：易漲難跌／續推；他有細波兩長夾一短候選；我盲寫幅度初版易低估上緣→課必寫數字上緣"
+      },
+      "official": {
+        "asof_close_day": "20260102",
+        "c0": 29349.810546875,
+        "next": "20260105",
+        "next_bar": {
+          "o": 29779.69921875,
+          "h": 30339.3203125,
+          "l": 29779.69921875,
+          "c": 30105.0390625,
+          "pct": 2.57,
+          "v": 6274000.0
+        }
+      },
+      "filled_at": "2026-11-29T16:18:03+08:00"
+    },
+    {
+      "card_id": "pilot_blind_20260105_to_20260106",
+      "source": "blind_day",
+      "date": "20260105",
+      "title_zh": "盲寫實測 0105→0106",
+      "degree_main": "大盤日線推升單元",
+      "wakeup_or_phase": "w3",
+      "w1_type": "B",
+      "iron_14": "unknown",
+      "iron_w3": "unknown",
+      "gimme_2long1short": false,
+      "vol_profile": "w3_blast",
+      "entry_band": {
+        "lo_rule": "回測近段0.5R可觀察",
+        "hi_rule": "帶上緣內",
+        "source": "fib0618"
+      },
+      "kill_price_rule": "深破近五日低且放量破位→降續推",
+      "invalid_time_rule": "1開市日",
+      "path_high": "第三小組生段續推",
+      "path_low": "高檔震盪0~+2%帶內",
+      "amp_band_rule": "0.0~2.0% vs c0=30105.0 → 30105.0~30707.1",
+      "large_degree_note": "當段推升未宣告完；大級上下標另帳",
+      "peer_or_multi": "TWII+2330雙寫",
+      "hp_touch": [
+        "HP-VOL-W3-BLAST",
+        "HP-PARALLEL-BRANCHES",
+        "HP-TEACH-W2-SWEET-TO-W3"
+      ],
+      "align_teach": "同",
+      "usable_alone": true,
+      "yonghuo_gate": {
+        "blind_field": "path/wave/levels/amp/vol",
+        "how_calc": "c0±％；entry/kill三件套",
+        "how_score": "隔日收盤∈幅度帶=amp hit；方向合=path hit",
+        "alone_ok": true
+      },
+      "blind_first": true,
+      "huang_diff_zh": "同：續推；幅度落入0~+2%思維",
+      "confront_face": {
+        "from_to": "0105→0106",
+        "我高機率": "第三小組生段續推／推升未完；W3權重／幅度0.0~2.0%（30105.0~30707.1）／kill:深破近五日低且放量破位→降續推",
+        "隔日官方": "加權 close 30576（+1.57%） high 30576 low 29934",
+        "結果": "path=hit／amp=hit／浪位待細拆",
+        "課": "同：續推；幅度落入0~+2%思維"
+      },
+      "official": {
+        "asof_close_day": "20260105",
+        "c0": 30105.0390625,
+        "next": "20260106",
+        "next_bar": {
+          "o": 29933.650390625,
+          "h": 30576.30078125,
+          "l": 29933.650390625,
+          "c": 30576.30078125,
+          "pct": 1.57,
+          "v": 6867900.0
+        }
+      },
+      "filled_at": "2026-11-29T16:18:03+08:00"
+    },
+    {
+      "card_id": "pilot_blind_20260106_to_20260107",
+      "source": "blind_day",
+      "date": "20260106",
+      "title_zh": "盲寫實測 0106→0107",
+      "degree_main": "大盤日線推升單元",
+      "wakeup_or_phase": "w3",
+      "w1_type": "B",
+      "iron_14": "unknown",
+      "iron_w3": "unknown",
+      "gimme_2long1short": false,
+      "vol_profile": "mixed",
+      "entry_band": {
+        "lo_rule": "淺回帶下緣",
+        "hi_rule": "不追伸段",
+        "source": "fib0618"
+      },
+      "kill_price_rule": "破近段低+量否認",
+      "invalid_time_rule": "1開市日",
+      "path_high": "續推或高檔震盪",
+      "path_low": "細微拉回至約-1.5%仍持結構",
+      "amp_band_rule": "-1.5~1.2% vs c0=30576.3 → 30117.7~30943.2",
+      "large_degree_note": "當段推升未宣告完；大級上下標另帳",
+      "peer_or_multi": "雙寫",
+      "hp_touch": [
+        "HP-TEACH-SHALLOW-TIL-DONE",
+        "HP-PARALLEL-BRANCHES"
+      ],
+      "align_teach": "同",
+      "usable_alone": true,
+      "yonghuo_gate": {
+        "blind_field": "path/wave/levels/amp/vol",
+        "how_calc": "c0±％；entry/kill三件套",
+        "how_score": "隔日收盤∈幅度帶=amp hit；方向合=path hit",
+        "alone_ok": true
+      },
+      "blind_first": true,
+      "huang_diff_zh": "同：可淺回；官方微拉符合-1.5%~+1.2%帶",
+      "confront_face": {
+        "from_to": "0106→0107",
+        "我高機率": "續推或高檔震盪／推升進行中／幅度-1.5~1.2%（30117.7~30943.2）／kill:破近段低+量否認",
+        "隔日官方": "加權 close 30435（-0.46%） high 30570 low 30306",
+        "結果": "path=hit／amp=hit／浪位待細拆",
+        "課": "同：可淺回；官方微拉符合-1.5%~+1.2%帶"
+      },
+      "official": {
+        "asof_close_day": "20260106",
+        "c0": 30576.30078125,
+        "next": "20260107",
+        "next_bar": {
+          "o": 30412.3203125,
+          "h": 30570.259765625,
+          "l": 30306.16015625,
+          "c": 30435.470703125,
+          "pct": -0.46,
+          "v": 8350800.0
+        }
+      },
+      "filled_at": "2026-11-29T16:18:03+08:00"
+    },
+    {
+      "card_id": "pilot_blind_20260107_to_20260108",
+      "source": "blind_day",
+      "date": "20260107",
+      "title_zh": "盲寫實測 0107→0108",
+      "degree_main": "大盤日線推升單元",
+      "wakeup_or_phase": "w2_sweet",
+      "w1_type": "na",
+      "iron_14": "unknown",
+      "iron_w3": "unknown",
+      "gimme_2long1short": false,
+      "vol_profile": "dry",
+      "entry_band": {
+        "lo_rule": "0.5~0.618近段R",
+        "hi_rule": "P0.5",
+        "source": "fib0618"
+      },
+      "kill_price_rule": "破W1/近段起漲邏輯",
+      "invalid_time_rule": "1~2開市日",
+      "path_high": "震盪偏多／淺回後持結構",
+      "path_low": "續弱再測近低",
+      "amp_band_rule": "-1.5~1.2% vs c0=30435.5 → 29978.9~30800.7",
+      "large_degree_note": "當段推升未宣告完；大級上下標另帳",
+      "peer_or_multi": "雙寫",
+      "hp_touch": [
+        "HP-RETRACE-052-TO-0618",
+        "HP-TEACH-W2-SWEET-TO-W3"
+      ],
+      "align_teach": "同",
+      "usable_alone": true,
+      "yonghuo_gate": {
+        "blind_field": "path/wave/levels/amp/vol",
+        "how_calc": "c0±％；entry/kill三件套",
+        "how_score": "隔日收盤∈幅度帶=amp hit；方向合=path hit",
+        "alone_ok": true
+      },
+      "blind_first": true,
+      "huang_diff_zh": "對照震盪；看官方落點",
+      "confront_face": {
+        "from_to": "0107→0108",
+        "我高機率": "震盪偏多／淺回後持結構／推升未完或轉震盪／幅度-1.5~1.2%（29978.9~30800.7）／kill:破W1/近段起漲邏輯",
+        "隔日官方": "加權 close 30361（-0.25%） high 30593 low 30268",
+        "結果": "path=hit／amp=hit／浪位待細拆",
+        "課": "對照震盪；看官方落點"
+      },
+      "official": {
+        "asof_close_day": "20260107",
+        "c0": 30435.470703125,
+        "next": "20260108",
+        "next_bar": {
+          "o": 30330.580078125,
+          "h": 30593.490234375,
+          "l": 30268.359375,
+          "c": 30360.55078125,
+          "pct": -0.25,
+          "v": 8283300.0
+        }
+      },
+      "filled_at": "2026-11-29T16:18:03+08:00"
+    },
+    {
+      "card_id": "pilot_blind_20260108_to_20260109",
+      "source": "blind_day",
+      "date": "20260108",
+      "title_zh": "盲寫實測 0108→0109",
+      "degree_main": "大盤日線推升單元",
+      "wakeup_or_phase": "other",
+      "w1_type": "na",
+      "iron_14": "unknown",
+      "iron_w3": "unknown",
+      "gimme_2long1short": false,
+      "vol_profile": "mixed",
+      "entry_band": {
+        "lo_rule": "淺回帶",
+        "hi_rule": "—",
+        "source": "fib0618"
+      },
+      "kill_price_rule": "放量破近低",
+      "invalid_time_rule": "1開市日",
+      "path_high": "高檔震盪持結構",
+      "path_low": "再淺回",
+      "amp_band_rule": "-1.5~1.5% vs c0=30360.6 → 29905.1~30816.0",
+      "large_degree_note": "當段推升未宣告完；大級上下標另帳",
+      "peer_or_multi": "雙寫",
+      "hp_touch": [
+        "HP-PARALLEL-BRANCHES",
+        "HP-TEACH-VOL-CAUSE"
+      ],
+      "align_teach": "同",
+      "usable_alone": true,
+      "yonghuo_gate": {
+        "blind_field": "path/wave/levels/amp/vol",
+        "how_calc": "c0±％；entry/kill三件套",
+        "how_score": "隔日收盤∈幅度帶=amp hit；方向合=path hit",
+        "alone_ok": true
+      },
+      "blind_first": true,
+      "huang_diff_zh": "對照震盪",
+      "confront_face": {
+        "from_to": "0108→0109",
+        "我高機率": "高檔震盪持結構／未宣告五波完／幅度-1.5~1.5%（29905.1~30816.0）／kill:放量破近低",
+        "隔日官方": "加權 close 30289（-0.24%） high 30500 low 29925",
+        "結果": "path=hit／amp=hit／浪位待細拆",
+        "課": "對照震盪"
+      },
+      "official": {
+        "asof_close_day": "20260108",
+        "c0": 30360.55078125,
+        "next": "20260109",
+        "next_bar": {
+          "o": 30370.44921875,
+          "h": 30500.419921875,
+          "l": 29925.490234375,
+          "c": 30288.9609375,
+          "pct": -0.24,
+          "v": 6518900.0
+        }
+      },
+      "filled_at": "2026-11-29T16:18:03+08:00"
+    },
+    {
+      "card_id": "pilot_blind_20260109_to_20260112",
+      "source": "blind_day",
+      "date": "20260109",
+      "title_zh": "盲寫實測 0109→0112",
+      "degree_main": "大盤日線推升單元",
+      "wakeup_or_phase": "w4_to_w5",
+      "w1_type": "na",
+      "iron_14": "unknown",
+      "iron_w3": "unknown",
+      "gimme_2long1short": false,
+      "vol_profile": "dry",
+      "entry_band": {
+        "lo_rule": "次4/淺回帶算法",
+        "hi_rule": "不破kill",
+        "source": "sub4"
+      },
+      "kill_price_rule": "破近段推動起點",
+      "invalid_time_rule": "2開市日",
+      "path_high": "震盪後續推",
+      "path_low": "加深回測近低",
+      "amp_band_rule": "-2.0~1.5% vs c0=30289.0 → 29683.2~30743.3",
+      "large_degree_note": "當段推升未宣告完；大級上下標另帳",
+      "peer_or_multi": "雙寫",
+      "hp_touch": [
+        "HP-TEACH-RETEST-SUB4",
+        "HP-TEACH-GIMME-ENTRY-BAND"
+      ],
+      "align_teach": "同",
+      "usable_alone": true,
+      "yonghuo_gate": {
+        "blind_field": "path/wave/levels/amp/vol",
+        "how_calc": "c0±％；entry/kill三件套",
+        "how_score": "隔日收盤∈幅度帶=amp hit；方向合=path hit",
+        "alone_ok": true
+      },
+      "blind_first": true,
+      "huang_diff_zh": "若加深回測對次4/淺回假說",
+      "confront_face": {
+        "from_to": "0109→0112",
+        "我高機率": "震盪後續推／推升或複雜4／幅度-2.0~1.5%（29683.2~30743.3）／kill:破近段推動起點",
+        "隔日官方": "加權 close 30567（+0.92%） high 30682 low 30473",
+        "結果": "path=hit／amp=hit／浪位待細拆",
+        "課": "若加深回測對次4/淺回假說"
+      },
+      "official": {
+        "asof_close_day": "20260109",
+        "c0": 30288.9609375,
+        "next": "20260112",
+        "next_bar": {
+          "o": 30472.69921875,
+          "h": 30681.990234375,
+          "l": 30472.69921875,
+          "c": 30567.2890625,
+          "pct": 0.92,
+          "v": 5720700.0
+        }
+      },
+      "filled_at": "2026-11-29T16:18:03+08:00"
+    },
+    {
+      "card_id": "pilot_blind_20260112_to_20260113",
+      "source": "blind_day",
+      "date": "20260112",
+      "title_zh": "盲寫實測 0112→0113",
+      "degree_main": "大盤日線推升單元",
+      "wakeup_or_phase": "w3",
+      "w1_type": "B",
+      "iron_14": "unknown",
+      "iron_w3": "unknown",
+      "gimme_2long1short": false,
+      "vol_profile": "w3_blast",
+      "entry_band": {
+        "lo_rule": "淺回觀察",
+        "hi_rule": "—",
+        "source": "fib0618"
+      },
+      "kill_price_rule": "破近低放量",
+      "invalid_time_rule": "1開市日",
+      "path_high": "續推偏多",
+      "path_low": "高檔震盪",
+      "amp_band_rule": "0.0~2.0% vs c0=30567.3 → 30567.3~31178.6",
+      "large_degree_note": "當段推升未宣告完；大級上下標另帳",
+      "peer_or_multi": "雙寫",
+      "hp_touch": [
+        "HP-VOL-W3-BLAST",
+        "HP-PARALLEL-BRANCHES"
+      ],
+      "align_teach": "同",
+      "usable_alone": true,
+      "yonghuo_gate": {
+        "blind_field": "path/wave/levels/amp/vol",
+        "how_calc": "c0±％；entry/kill三件套",
+        "how_score": "隔日收盤∈幅度帶=amp hit；方向合=path hit",
+        "alone_ok": true
+      },
+      "blind_first": true,
+      "huang_diff_zh": "續推對照",
+      "confront_face": {
+        "from_to": "0112→0113",
+        "我高機率": "續推偏多／推升／幅度0.0~2.0%（30567.3~31178.6）／kill:破近低放量",
+        "隔日官方": "加權 close 30707（+0.46%） high 30974 low 30529",
+        "結果": "path=hit／amp=hit／浪位待細拆",
+        "課": "續推對照"
+      },
+      "official": {
+        "asof_close_day": "20260112",
+        "c0": 30567.2890625,
+        "next": "20260113",
+        "next_bar": {
+          "o": 30630.859375,
+          "h": 30973.849609375,
+          "l": 30529.330078125,
+          "c": 30707.220703125,
+          "pct": 0.46,
+          "v": 6687400.0
+        }
+      },
+      "filled_at": "2026-11-29T16:18:03+08:00"
+    },
+    {
+      "card_id": "pilot_blind_20260113_to_20260114",
+      "source": "blind_day",
+      "date": "20260113",
+      "title_zh": "盲寫實測 0113→0114",
+      "degree_main": "大盤日線推升單元",
+      "wakeup_or_phase": "w3",
+      "w1_type": "B",
+      "iron_14": "unknown",
+      "iron_w3": "unknown",
+      "gimme_2long1short": false,
+      "vol_profile": "w3_blast",
+      "entry_band": {
+        "lo_rule": "0.382~0.5",
+        "hi_rule": "—",
+        "source": "fib0618"
+      },
+      "kill_price_rule": "破近五日低+",
+      "invalid_time_rule": "1開市日",
+      "path_high": "續推",
+      "path_low": "淺回",
+      "amp_band_rule": "-0.5~2.0% vs c0=30707.2 → 30553.7~31321.4",
+      "large_degree_note": "當段推升未宣告完；大級上下標另帳",
+      "peer_or_multi": "雙寫",
+      "hp_touch": [
+        "HP-TEACH-SHALLOW-TIL-DONE",
+        "HP-KEY-MULTI-EVIDENCE"
+      ],
+      "align_teach": "同",
+      "usable_alone": true,
+      "yonghuo_gate": {
+        "blind_field": "path/wave/levels/amp/vol",
+        "how_calc": "c0±％；entry/kill三件套",
+        "how_score": "隔日收盤∈幅度帶=amp hit；方向合=path hit",
+        "alone_ok": true
+      },
+      "blind_first": true,
+      "huang_diff_zh": "續推對照",
+      "confront_face": {
+        "from_to": "0113→0114",
+        "我高機率": "續推／推升／幅度-0.5~2.0%（30553.7~31321.4）／kill:破近五日低+",
+        "隔日官方": "加權 close 30942（+0.76%） high 30995 low 30743",
+        "結果": "path=hit／amp=hit／浪位待細拆",
+        "課": "續推對照"
+      },
+      "official": {
+        "asof_close_day": "20260113",
+        "c0": 30707.220703125,
+        "next": "20260114",
+        "next_bar": {
+          "o": 30742.529296875,
+          "h": 30994.810546875,
+          "l": 30742.529296875,
+          "c": 30941.779296875,
+          "pct": 0.76,
+          "v": 6046100.0
+        }
+      },
+      "filled_at": "2026-11-29T16:18:03+08:00"
+    },
+    {
+      "card_id": "pilot_blind_20260114_to_20260115",
+      "source": "blind_day",
+      "date": "20260114",
+      "title_zh": "盲寫實測 0114→0115",
+      "degree_main": "大盤日線推升單元",
+      "wakeup_or_phase": "w3",
+      "w1_type": "na",
+      "iron_14": "unknown",
+      "iron_w3": "unknown",
+      "gimme_2long1short": false,
+      "vol_profile": "mixed",
+      "entry_band": {
+        "lo_rule": "淺回帶",
+        "hi_rule": "—",
+        "source": "fib0618"
+      },
+      "kill_price_rule": "破近低",
+      "invalid_time_rule": "1開市日",
+      "path_high": "續推或震盪偏多",
+      "path_low": "淺回-1.5%",
+      "amp_band_rule": "-1.5~1.5% vs c0=30941.8 → 30477.7~31405.9",
+      "large_degree_note": "當段推升未宣告完；大級上下標另帳",
+      "peer_or_multi": "雙寫",
+      "hp_touch": [
+        "HP-PARALLEL-BRANCHES"
+      ],
+      "align_teach": "同",
+      "usable_alone": true,
+      "yonghuo_gate": {
+        "blind_field": "path/wave/levels/amp/vol",
+        "how_calc": "c0±％；entry/kill三件套",
+        "how_score": "隔日收盤∈幅度帶=amp hit；方向合=path hit",
+        "alone_ok": true
+      },
+      "blind_first": true,
+      "huang_diff_zh": "震盪/續推對照",
+      "confront_face": {
+        "from_to": "0114→0115",
+        "我高機率": "續推或震盪偏多／推升未完／幅度-1.5~1.5%（30477.7~31405.9）／kill:破近低",
+        "隔日官方": "加權 close 30811（-0.42%） high 30877 low 30664",
+        "結果": "path=hit／amp=hit／浪位待細拆",
+        "課": "震盪/續推對照"
+      },
+      "official": {
+        "asof_close_day": "20260114",
+        "c0": 30941.779296875,
+        "next": "20260115",
+        "next_bar": {
+          "o": 30746.98046875,
+          "h": 30877.310546875,
+          "l": 30663.869140625,
+          "c": 30810.580078125,
+          "pct": -0.42,
+          "v": 6569600.0
+        }
+      },
+      "filled_at": "2026-11-29T16:18:03+08:00"
+    },
+    {
+      "card_id": "pilot_blind_20260115_to_20260116",
+      "source": "blind_day",
+      "date": "20260115",
+      "title_zh": "盲寫實測 0115→0116",
+      "degree_main": "大盤日線推升單元",
+      "wakeup_or_phase": "w3",
+      "w1_type": "B",
+      "iron_14": "unknown",
+      "iron_w3": "unknown",
+      "gimme_2long1short": false,
+      "vol_profile": "w3_blast",
+      "entry_band": {
+        "lo_rule": "淺回",
+        "hi_rule": "—",
+        "source": "fib0618"
+      },
+      "kill_price_rule": "破近低",
+      "invalid_time_rule": "1開市日",
+      "path_high": "續推偏多",
+      "path_low": "震盪",
+      "amp_band_rule": "0.0~2.5% vs c0=30810.6 → 30810.6~31580.8",
+      "large_degree_note": "當段推升未宣告完；大級上下標另帳",
+      "peer_or_multi": "雙寫",
+      "hp_touch": [
+        "HP-VOL-W3-BLAST",
+        "HP-TEACH-NONCONTIG"
+      ],
+      "align_teach": "同",
+      "usable_alone": true,
+      "yonghuo_gate": {
+        "blind_field": "path/wave/levels/amp/vol",
+        "how_calc": "c0±％；entry/kill三件套",
+        "how_score": "隔日收盤∈幅度帶=amp hit；方向合=path hit",
+        "alone_ok": true
+      },
+      "blind_first": true,
+      "huang_diff_zh": "續推；留意跳空級是否超上緣",
+      "confront_face": {
+        "from_to": "0115→0116",
+        "我高機率": "續推偏多／推升／幅度0.0~2.5%（30810.6~31580.8）／kill:破近低",
+        "隔日官方": "加權 close 31409（+1.94%） high 31475 low 30845",
+        "結果": "path=hit／amp=hit／浪位待細拆",
+        "課": "續推；留意跳空級是否超上緣"
+      },
+      "official": {
+        "asof_close_day": "20260115",
+        "c0": 30810.580078125,
+        "next": "20260116",
+        "next_bar": {
+          "o": 30844.630859375,
+          "h": 31475.220703125,
+          "l": 30844.630859375,
+          "c": 31408.69921875,
+          "pct": 1.94,
+          "v": 7323000.0
+        }
+      },
+      "filled_at": "2026-11-29T16:18:03+08:00"
+    }
+  ]
+}
