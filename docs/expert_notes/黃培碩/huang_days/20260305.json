@@ -544,5 +544,19 @@
       "code": "CHOP_FIRST_AFTER_BOUNCE",
       "note_zh": "反彈後先震盪"
     }
-  ]
+  ],
+  "show_face_after_confront": {
+    "from_to": "0305→0306",
+    "我高機率": "短線震盪消化；非V轉鎖死過高／反彈後震盪；多頭結構未破／幅度:台指收參33639：高機率32800.0～34500.0／帶內震盪",
+    "隔日官方": "加權 close 33600（-0.22%） high 33829 low 33323；廣度D+1 up1029/down728",
+    "結果": "path=hit／wave=hit／amp=hit／levels=hit → 判對",
+    "學到什麼": "數值幅度帶對上；廣度凍 up1553/down268；高機率路徑＋浪主張成立",
+    "判斷是否正確": "正確",
+    "明天怎麼調整": "維持數值帶＋廣度凍＋雙分支",
+    "lesson_codes": [
+      "AMP_BAND_OK",
+      "BREADTH_OK"
+    ]
+  },
+  "show_face_at": "2026-11-29T18:02:43+08:00"
 }

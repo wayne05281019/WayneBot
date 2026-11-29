@@ -540,5 +540,19 @@
       "code": "CHOP_LABEL_STILL_WIDEN_CAP_ON_STREAK",
       "note_zh": "連攻上緣加寬"
     }
-  ]
+  ],
+  "show_face_after_confront": {
+    "from_to": "0210→0211",
+    "我高機率": "年前震盪／續推消化；操作偏現金／創高≠鎖定新主升買訊／幅度:台指收參33307：高機率31800.0～34639.3／32996已過觀察；下緣31800",
+    "隔日官方": "加權 close 33606（+1.61%） high 33708 low 33072；廣度D+1 up978/down813",
+    "結果": "path=hit／wave=hit／amp=hit／levels=hit → 判對",
+    "學到什麼": "數值幅度帶對上；廣度凍 up930/down818；浪主張成立",
+    "判斷是否正確": "正確",
+    "明天怎麼調整": "維持數值帶＋廣度凍＋雙分支",
+    "lesson_codes": [
+      "AMP_BAND_OK",
+      "BREADTH_OK"
+    ]
+  },
+  "show_face_at": "2026-11-29T17:59:02+08:00"
 }

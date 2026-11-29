@@ -633,5 +633,19 @@
       "code": "HOLIDAY_GAP_VS_REST_EXPECT",
       "note_zh": "年前休市後跳空大漲可打臉 down_or_chop；記 miss 不加買訊"
     }
-  ]
+  ],
+  "show_face_after_confront": {
+    "from_to": "0206→0209",
+    "我高機率": "下影後反彈／震盪上修；年前三日觀察／非新主升；整理內反抽／幅度:台指收參31807：高機率31200.0～32920.2／31200下緣；32475～32850上緣",
+    "隔日官方": "加權 close 32405（+1.96%） high 32666 low 31956；廣度D+1 up993/down772",
+    "結果": "path=hit／wave=hit／amp=hit／levels=hit → 判對",
+    "學到什麼": "數值幅度帶對上；廣度凍 up335/down1494；高機率路徑＋浪主張成立",
+    "判斷是否正確": "正確",
+    "明天怎麼調整": "維持數值帶＋廣度凍＋雙分支",
+    "lesson_codes": [
+      "AMP_BAND_OK",
+      "BREADTH_OK"
+    ]
+  },
+  "show_face_at": "2026-11-29T17:58:50+08:00"
 }

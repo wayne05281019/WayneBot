@@ -545,5 +545,19 @@
       "code": "GAP_DOWN_RECOVER_REL_STRONG",
       "note_zh": "深跌收回仍相對強"
     }
-  ]
+  ],
+  "show_face_after_confront": {
+    "from_to": "0302→0303",
+    "我高機率": "推動後拉回整理／震盪消化；看回檔幅度／拉回觀察；細微對台積轉折／幅度:台指收參35232：高機率33800.0～36000.0／帶內拉回",
+    "隔日官方": "加權 close 34324（-2.20%） high 35265 low 34324；廣度D+1 up352/down1471",
+    "結果": "path=hit／wave=hit／amp=hit／levels=hit → 判對",
+    "學到什麼": "數值幅度帶對上；廣度凍 up630/down1162；高機率路徑＋浪主張成立",
+    "判斷是否正確": "正確",
+    "明天怎麼調整": "維持數值帶＋廣度凍＋雙分支",
+    "lesson_codes": [
+      "AMP_BAND_OK",
+      "BREADTH_OK"
+    ]
+  },
+  "show_face_at": "2026-11-29T17:58:50+08:00"
 }

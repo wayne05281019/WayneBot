@@ -435,5 +435,19 @@
     "S26": true,
     "S27": true
   },
-  "rolling_lesson": "PRIOR_HIGH_NOT_KEY"
+  "rolling_lesson": "PRIOR_HIGH_NOT_KEY",
+  "show_face_after_confront": {
+    "from_to": "0414→0415",
+    "我高機率": "前高附近震盪／過高仍屬反彈或續區長／密波震盪；區長回測／幅度:台指收參36296：高機率31529～37500／31529～37500",
+    "隔日官方": "加權 close 36722（+1.17%） high 37064 low 36369；廣度D+1 up989/down785",
+    "結果": "path=hit／wave=hit／amp=hit／levels=hit → 判對",
+    "學到什麼": "數值幅度帶對上；廣度凍 up1064/down717；高機率路徑＋浪主張成立",
+    "判斷是否正確": "正確",
+    "明天怎麼調整": "維持數值帶＋廣度凍＋雙分支",
+    "lesson_codes": [
+      "AMP_BAND_OK",
+      "BREADTH_OK"
+    ]
+  },
+  "show_face_at": "2026-11-29T18:03:15+08:00"
 }

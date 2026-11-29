@@ -437,5 +437,18 @@
     "S26": true,
     "S27": true
   },
-  "rolling_lesson": "HOLIDAY_REOPEN_CHOP,VC_BOUNCE_HIGHER"
+  "rolling_lesson": "HOLIDAY_REOPEN_CHOP,VC_BOUNCE_HIGHER",
+  "show_face_after_confront": {
+    "from_to": "0407→0408",
+    "我高機率": "震盪內區長續／淺回再接／B字C／V字C區長；暫無C崩／幅度:台指收參33230：高機率31529～34500／31529～34500",
+    "隔日官方": "加權 close 34761（+4.61%） high 34761 low 33380；廣度D+1 up1501/down323",
+    "結果": "path=hit／wave=hit／amp=partial／levels=hit → 判對",
+    "學到什麼": "幅度落邊緣＝partial；廣度凍 up904/down841；高機率路徑＋浪主張成立",
+    "判斷是否正確": "正確",
+    "明天怎麼調整": "幅度帶加寬或邊界行情寫雙分支",
+    "lesson_codes": [
+      "BREADTH_OK"
+    ]
+  },
+  "show_face_at": "2026-11-29T18:03:15+08:00"
 }
