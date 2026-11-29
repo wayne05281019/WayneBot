@@ -1,0 +1,214 @@
+{
+  "meta": {
+    "film": "absent_open",
+    "asr_status": "absent",
+    "built_at": "2026-11-29T20:53:32+08:00",
+    "note_zh": "吸收0625課：TX夜用開盤前最新夜；費半昨急殺＋週一夜轉強→反彈主帶（不准沿用週五夜當週一夜）"
+  },
+  "regime_D": {
+    "phase_label": "急殺後TX夜轉強反彈觀察",
+    "degree_now": "chop",
+    "nest_state": "大級未鎖"
+  },
+  "overnight_sync": {
+    "target": "20260629",
+    "bias": "mixed",
+    "regime_suggest": "chop",
+    "crash": true,
+    "both_red": false,
+    "dji_green": false,
+    "sox_s": "down",
+    "tx_s": "up",
+    "ixic_s": "down",
+    "votes": {
+      "up": 1,
+      "down": 2,
+      "n": 5
+    },
+    "legs": {
+      "tx_night": {
+        "date": "20260629",
+        "o": 44900.0,
+        "h": 45371.0,
+        "l": 44135.0,
+        "c": 44995.0,
+        "pct": 1.21,
+        "session": "night",
+        "source_tz": "Asia/Taipei"
+      },
+      "SOX": {
+        "date": "20260626",
+        "o": 13419.14,
+        "h": 13519.55,
+        "l": 13159.24,
+        "c": 13203.57,
+        "pct": -5.29,
+        "source_tz": "US"
+      },
+      "DJI": {
+        "date": "20260626",
+        "o": 51803.77,
+        "h": 52130.07,
+        "l": 51614.74,
+        "c": 51876.11,
+        "pct": -0.09,
+        "source_tz": "US"
+      },
+      "SPX": {
+        "date": "20260626",
+        "o": 7312.74,
+        "h": 7392.95,
+        "l": 7294.18,
+        "c": 7354.02,
+        "pct": -0.05,
+        "source_tz": "US"
+      },
+      "IXIC": {
+        "date": "20260626",
+        "o": 25105.41,
+        "h": 25491.38,
+        "l": 25014.96,
+        "c": 25297.62,
+        "pct": -0.24,
+        "source_tz": "US"
+      }
+    }
+  },
+  "forecast_for_next": {
+    "target_day": "20260629",
+    "written_at_taipei": "2026-11-29T20:53:32+08:00",
+    "written_before_peek": true,
+    "high_prob": {
+      "path_zh": "急殺後反彈／強勢震盪（TX夜轉強；費半昨急殺）",
+      "wave_zh": "大級未鎖",
+      "levels_zh": "TX夜開盤前最新",
+      "amp_zh": "收參44571.8：高機率 44126.0～45908.9；次帶至46577.5"
+    },
+    "low_prob": {
+      "path_zh": "反彈失敗再殺",
+      "amp_zh": "再殺"
+    }
+  },
+  "steady_prejudge": {
+    "asof": "20260626",
+    "target": "20260629",
+    "built_at": "2026-11-29T20:53:32+08:00",
+    "phone_sync": "blocked",
+    "buy_signal": false,
+    "regime_bin": "chop",
+    "位階": "急殺後TX夜轉強反彈觀察",
+    "細微": "大級未鎖",
+    "浪主張": "大級未鎖",
+    "高機率路徑": "急殺後反彈／強勢震盪（TX夜轉強；費半昨急殺）",
+    "低機率路徑": "反彈失敗再殺",
+    "steady_amp": {
+      "lo": 44126.0,
+      "hi": 45908.9,
+      "hi_secondary": 46577.5,
+      "c0": 44571.8
+    },
+    "steady_amp_zh": "收參44571.8：高機率 44126.0～45908.9；次帶至46577.5",
+    "overnight_sync": {
+      "target": "20260629",
+      "bias": "mixed",
+      "regime_suggest": "chop",
+      "crash": true,
+      "both_red": false,
+      "dji_green": false,
+      "sox_s": "down",
+      "tx_s": "up",
+      "ixic_s": "down",
+      "votes": {
+        "up": 1,
+        "down": 2,
+        "n": 5
+      },
+      "legs": {
+        "tx_night": {
+          "date": "20260629",
+          "o": 44900.0,
+          "h": 45371.0,
+          "l": 44135.0,
+          "c": 44995.0,
+          "pct": 1.21,
+          "session": "night",
+          "source_tz": "Asia/Taipei"
+        },
+        "SOX": {
+          "date": "20260626",
+          "o": 13419.14,
+          "h": 13519.55,
+          "l": 13159.24,
+          "c": 13203.57,
+          "pct": -5.29,
+          "source_tz": "US"
+        },
+        "DJI": {
+          "date": "20260626",
+          "o": 51803.77,
+          "h": 52130.07,
+          "l": 51614.74,
+          "c": 51876.11,
+          "pct": -0.09,
+          "source_tz": "US"
+        },
+        "SPX": {
+          "date": "20260626",
+          "o": 7312.74,
+          "h": 7392.95,
+          "l": 7294.18,
+          "c": 7354.02,
+          "pct": -0.05,
+          "source_tz": "US"
+        },
+        "IXIC": {
+          "date": "20260626",
+          "o": 25105.41,
+          "h": 25491.38,
+          "l": 25014.96,
+          "c": 25297.62,
+          "pct": -0.24,
+          "source_tz": "US"
+        }
+      }
+    },
+    "穩健提示": "費半昨急殺但週一TX夜已轉強→反彈主帶；不准沿用週五夜；非下單",
+    "對質回顧": {
+      "from_to": "0626→0629",
+      "我高機率": "急殺後反彈／強勢震盪（TX夜轉強；費半昨急殺）／收參44571.8：高機率 44126.0～45908.9；次帶至46577.5",
+      "隔日官方": "加權 close 45000（+0.96%） high 45522 low 44595；台積2330 close 2370.0",
+      "夜盤美股": "mixed/chop｜tx_night 44995.0（+1.21%）；SOX 13203.57（-5.29%）；DJI 51876.11（-0.09%）；SPX 7354.02（-0.05%）；IXIC 25297.62（-0.24%）",
+      "結果": "amp=hit → 判對",
+      "學到什麼": "急殺後開盤前TX夜轉強改反彈主帶命中；費半昨殺不壓過最新TX夜",
+      "判斷是否正確": "正確",
+      "明天怎麼調整": "維持開盤前最新TX夜＋費半＋美股；反彈後若夜再轉弱降權",
+      "lesson_codes": [
+        "POST_CRASH_BOUNCE",
+        "TX_NIGHT_FRESHEST_BEFORE_OPEN",
+        "OVERNIGHT_US_SOX_REQUIRED"
+      ]
+    }
+  },
+  "show_face_after_confront": {
+    "from_to": "0626→0629",
+    "我高機率": "急殺後反彈／強勢震盪（TX夜轉強；費半昨急殺）／收參44571.8：高機率 44126.0～45908.9；次帶至46577.5",
+    "隔日官方": "加權 close 45000（+0.96%） high 45522 low 44595；台積2330 close 2370.0",
+    "夜盤美股": "mixed/chop｜tx_night 44995.0（+1.21%）；SOX 13203.57（-5.29%）；DJI 51876.11（-0.09%）；SPX 7354.02（-0.05%）；IXIC 25297.62（-0.24%）",
+    "結果": "amp=hit → 判對",
+    "學到什麼": "急殺後開盤前TX夜轉強改反彈主帶命中；費半昨殺不壓過最新TX夜",
+    "判斷是否正確": "正確",
+    "明天怎麼調整": "維持開盤前最新TX夜＋費半＋美股；反彈後若夜再轉弱降權",
+    "lesson_codes": [
+      "POST_CRASH_BOUNCE",
+      "TX_NIGHT_FRESHEST_BEFORE_OPEN",
+      "OVERNIGHT_US_SOX_REQUIRED"
+    ]
+  },
+  "show_face_at": "2026-11-29T20:53:32+08:00",
+  "official_target": {
+    "twii_c": 44999.8984375,
+    "twii_pct": 0.96,
+    "twii_h": 45521.62890625,
+    "twii_l": 44594.80859375
+  }
+}
