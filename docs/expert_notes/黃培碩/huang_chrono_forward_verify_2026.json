@@ -1,10 +1,10 @@
 {
-  "as_of_taipei": "2026-11-29T20:18:40+08:00",
+  "as_of_taipei": "2026-11-29T20:22:26+08:00",
   "chrono_start": "20260102",
   "method_zh": "讀D→寫隔日高/低機率（含浪位／點位／幅度）→隔日官方柱對答案→失誤找因→滾動成長。phone_sync=blocked。",
-  "status_zh": "對質秀臉 n=107 判對=102 amp_hit=99｜夜盤美股尺已鎖",
+  "status_zh": "對質秀臉 n=108 判對=102 amp_hit=99｜夜盤美股尺已鎖",
   "score": {
-    "n": 107,
+    "n": 108,
     "path_hit": 106,
     "amp_hit": 99,
     "amp_skew": 1,
@@ -4818,6 +4818,53 @@
       },
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T20:18:40+08:00",
+      "phone_sync": "blocked",
+      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+    },
+    {
+      "day": "20260616",
+      "target": "20260617",
+      "film": "absent_open",
+      "my_high_prob_zh": "偏弱／深回（費半急殺＋TX夜偏空）",
+      "my_high_amp_zh": "收參45809.2：高機率 43976.8～45580.1；次帶至46358.9",
+      "my_low_prob_zh": "道瓊仍綠、加權抗跌／震盪",
+      "my_wave_zh": "大級未鎖",
+      "official": {
+        "twii_c": 45877.390625,
+        "twii_pct": 0.15,
+        "twii_h": 45877.390625,
+        "twii_l": 45159.51171875
+      },
+      "result": "partial",
+      "verdict": {
+        "path": "partial",
+        "wave": "hit",
+        "amp": "hit_secondary",
+        "levels": "hit"
+      },
+      "score_zh": "正確",
+      "why_zh": "費半急殺但道瓊仍綠時，加權可不跟崩；高機率應改震盪／抗跌，急殺留低機率",
+      "show_face": {
+        "from_to": "0616→0617",
+        "我高機率": "偏弱／深回（費半急殺＋TX夜偏空）／收參45809.2：高機率 43976.8～45580.1；次帶至46358.9",
+        "隔日官方": "加權 close 45877（+0.15%） high 45877 low 45160；台積2330 close 2385.0",
+        "夜盤美股": "risk_off/pull crash=True dji_green=True｜tx_night 45020.0（-1.65%）；SOX 13294.22（-5.71%）；DJI 51999.67（+0.64%）；SPX 7511.35（-0.57%）；IXIC 26376.34（-1.15%）",
+        "結果": "amp=hit_secondary → 不完全",
+        "學到什麼": "費半急殺但道瓊仍綠時，加權可不跟崩；高機率應改震盪／抗跌，急殺留低機率",
+        "判斷是否正確": "正確",
+        "明天怎麼調整": "SOX 急殺＋DJI 未確認 → 主帶改震盪（-1.5%～+1.2%），深回當低機率",
+        "lesson_codes": [
+          "SOX_CRASH_DJI_DIVERGE",
+          "LOW_PROB_HOLD"
+        ]
+      },
+      "overnight_sync": {
+        "bias": "risk_off",
+        "regime": "pull",
+        "crash": true
+      },
+      "steady_prejudge": true,
+      "confronted_at": "2026-11-29T20:22:26+08:00",
       "phone_sync": "blocked",
       "method_zh": "穩健預判＋夜盤／費半／美股同步"
     }
