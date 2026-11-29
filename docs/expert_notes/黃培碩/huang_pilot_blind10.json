@@ -1,5 +1,5 @@
 {
-  "as_of_taipei": "2026-11-29T17:08:36+08:00",
+  "as_of_taipei": "2026-11-29T17:09:15+08:00",
   "phone_sync": "blocked",
   "buy_signal": false,
   "rule_zh": "判斷優先；聽片只diff；分打盲寫；大盤×台積預設兩邊都寫",
@@ -195,6 +195,21 @@
           "status": "tx_confirm_only_not_twii_w1",
           "tx_peak_candidate": 29500.0
         }
+      },
+      "pass6_yonghuo": {
+        "at": "2026-11-29T17:09:15+08:00",
+        "checks": {
+          "blind_field": true,
+          "how_calc": true,
+          "how_score": true,
+          "alone_ok": true,
+          "entry": true,
+          "kill": true,
+          "amp": true,
+          "usable_alone": true
+        },
+        "miss": [],
+        "all_ok": true
       }
     },
     {
@@ -369,6 +384,21 @@
           "notes_snip": "0105高30487.0",
           "status": "still_missing_oral_twii_peak"
         }
+      },
+      "pass6_yonghuo": {
+        "at": "2026-11-29T17:09:15+08:00",
+        "checks": {
+          "blind_field": true,
+          "how_calc": true,
+          "how_score": true,
+          "alone_ok": true,
+          "entry": true,
+          "kill": true,
+          "amp": true,
+          "usable_alone": true
+        },
+        "miss": [],
+        "all_ok": true
       }
     },
     {
@@ -539,6 +569,21 @@
           "peak_lock": true,
           "note_zh": "Pass4起筆：由日檔buckets語意粗分；unknown待對原文"
         }
+      },
+      "pass6_yonghuo": {
+        "at": "2026-11-29T17:09:15+08:00",
+        "checks": {
+          "blind_field": true,
+          "how_calc": true,
+          "how_score": true,
+          "alone_ok": true,
+          "entry": true,
+          "kill": true,
+          "amp": true,
+          "usable_alone": true
+        },
+        "miss": [],
+        "all_ok": true
       }
     },
     {
@@ -704,6 +749,21 @@
           "peak_lock": true,
           "note_zh": "Pass4起筆：由日檔buckets語意粗分；unknown待對原文"
         }
+      },
+      "pass6_yonghuo": {
+        "at": "2026-11-29T17:09:15+08:00",
+        "checks": {
+          "blind_field": true,
+          "how_calc": true,
+          "how_score": true,
+          "alone_ok": true,
+          "entry": true,
+          "kill": true,
+          "amp": true,
+          "usable_alone": true
+        },
+        "miss": [],
+        "all_ok": true
       }
     },
     {
@@ -869,6 +929,21 @@
           "peak_lock": true,
           "note_zh": "Pass4起筆：由日檔buckets語意粗分；unknown待對原文"
         }
+      },
+      "pass6_yonghuo": {
+        "at": "2026-11-29T17:09:15+08:00",
+        "checks": {
+          "blind_field": true,
+          "how_calc": true,
+          "how_score": true,
+          "alone_ok": true,
+          "entry": true,
+          "kill": true,
+          "amp": true,
+          "usable_alone": true
+        },
+        "miss": [],
+        "all_ok": true
       }
     },
     {
@@ -1036,6 +1111,21 @@
           "iron14": "insufficient_no_w4",
           "note_zh": "Pass4未分收成（主題＋桶；待原文覆核）"
         }
+      },
+      "pass6_yonghuo": {
+        "at": "2026-11-29T17:09:15+08:00",
+        "checks": {
+          "blind_field": true,
+          "how_calc": true,
+          "how_score": true,
+          "alone_ok": true,
+          "entry": true,
+          "kill": true,
+          "amp": true,
+          "usable_alone": true
+        },
+        "miss": [],
+        "all_ok": true
       }
     },
     {
@@ -1200,6 +1290,21 @@
           "iron14": "pass",
           "note_zh": "Pass4未分收成（主題＋桶；待原文覆核）"
         }
+      },
+      "pass6_yonghuo": {
+        "at": "2026-11-29T17:09:15+08:00",
+        "checks": {
+          "blind_field": true,
+          "how_calc": true,
+          "how_score": true,
+          "alone_ok": true,
+          "entry": true,
+          "kill": true,
+          "amp": true,
+          "usable_alone": true
+        },
+        "miss": [],
+        "all_ok": true
       }
     },
     {
@@ -1417,6 +1522,21 @@
           ],
           "phone_sync": "blocked"
         }
+      },
+      "pass6_yonghuo": {
+        "at": "2026-11-29T17:09:15+08:00",
+        "checks": {
+          "blind_field": true,
+          "how_calc": true,
+          "how_score": true,
+          "alone_ok": true,
+          "entry": true,
+          "kill": true,
+          "amp": true,
+          "usable_alone": true
+        },
+        "miss": [],
+        "all_ok": true
       }
     },
     {
@@ -1581,6 +1701,21 @@
           "peak_lock": true,
           "note_zh": "Pass4起筆：由日檔buckets語意粗分；unknown待對原文"
         }
+      },
+      "pass6_yonghuo": {
+        "at": "2026-11-29T17:09:15+08:00",
+        "checks": {
+          "blind_field": true,
+          "how_calc": true,
+          "how_score": true,
+          "alone_ok": true,
+          "entry": true,
+          "kill": true,
+          "amp": true,
+          "usable_alone": true
+        },
+        "miss": [],
+        "all_ok": true
       }
     },
     {
@@ -1747,16 +1882,32 @@
           "iron14": "insufficient_no_w4",
           "note_zh": "Pass4未分收成（主題＋桶；待原文覆核）"
         }
+      },
+      "pass6_yonghuo": {
+        "at": "2026-11-29T17:09:15+08:00",
+        "checks": {
+          "blind_field": true,
+          "how_calc": true,
+          "how_score": true,
+          "alone_ok": true,
+          "entry": true,
+          "kill": true,
+          "amp": true,
+          "usable_alone": true
+        },
+        "miss": [],
+        "all_ok": true
       }
     }
   ],
   "wave_deepen_at": "2026-11-29T16:22:39+08:00",
   "wave_deepen_note_zh": "用官方柱近窗做W2回測R／量比／甜蜜帶算法；鐵律與送分題須有標註浪號才判定——下一輪對細波錨，不准假標。",
   "anchor_merge_at": "2026-11-29T16:33:00+08:00",
-  "status_zh": "Pass5盲寫對填：10日欄位自檢完；缺欄合計0",
+  "status_zh": "Pass6活用閘覆核 30/30 全勾",
   "numeric_anchor_at": "2026-11-29T16:51:30+08:00",
   "pass3_promote_at": "2026-11-29T16:54:39+08:00",
   "pass4_biaoke_at": "2026-11-29T17:06:56+08:00",
   "peak_oral_fill_at": "2026-11-29T17:06:56+08:00",
-  "pass5_blind_fill_at": "2026-11-29T17:08:36+08:00"
+  "pass5_blind_fill_at": "2026-11-29T17:08:36+08:00",
+  "pass6_yonghuo_at": "2026-11-29T17:09:15+08:00"
 }

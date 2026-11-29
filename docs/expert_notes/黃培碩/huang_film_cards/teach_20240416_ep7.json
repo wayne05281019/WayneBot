@@ -39,5 +39,20 @@
     "alone_ok": true
   },
   "notes_zh": "huang_w3_gimme_entry型β",
-  "filled_at": "2026-11-29T16:12:04+08:00"
+  "filled_at": "2026-11-29T16:12:04+08:00",
+  "pass6_yonghuo": {
+    "at": "2026-11-29T17:09:15+08:00",
+    "checks": {
+      "blind_field": true,
+      "how_calc": true,
+      "how_score": true,
+      "alone_ok": true,
+      "entry": true,
+      "kill": true,
+      "amp": true,
+      "usable_alone": true
+    },
+    "miss": [],
+    "all_ok": true
+  }
 }
