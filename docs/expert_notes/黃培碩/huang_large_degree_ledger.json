@@ -1,15 +1,15 @@
 {
-  "as_of_taipei": "2026-11-29T11:18:43+08:00",
+  "as_of_taipei": "2026-11-29T11:22:08+08:00",
   "cutoff_day": "20260421",
   "rule_zh": "每日定大級上／下標；官方柱觸及 near 才對質；與隔日雙分支／量價帳分開",
   "phone_sync": "blocked_until_gate",
   "buy_signal": false,
   "stats": {
-    "n_defined": 26,
+    "n_defined": 28,
     "n_open": 0,
-    "n_hit": 26,
-    "up_hit": 13,
-    "down_hit": 13,
+    "n_hit": 28,
+    "up_hit": 14,
+    "down_hit": 14,
     "note_zh": "不進隔日閘門；只驗證大級浪定義"
   },
   "open": [],
@@ -641,6 +641,55 @@
         "kill_level"
       ],
       "degree_label_zh": "整理後再高／七波候選",
+      "status": "hit",
+      "hit_day": "20261120",
+      "hit_bar": {
+        "o": 37646.12890625,
+        "h": 37646.12890625,
+        "l": 35738.6796875,
+        "c": 36033.2890625
+      },
+      "confront_zh": "20261120 觸及大級down標 35579 near[35152,36006]；收36033 — 大級定義暫站得住（候選）"
+    },
+    {
+      "key": "20260511:up:44000.0",
+      "defined_on": "20260511",
+      "side": "up",
+      "price": 44000.0,
+      "near": [
+        43472.0,
+        44528.0
+      ],
+      "source": [
+        "oral",
+        "equal_amp",
+        "fib_ext_1.272"
+      ],
+      "degree_label_zh": "細微脈動結束／擴延分叉大級",
+      "status": "hit",
+      "hit_day": "20260524",
+      "hit_bar": {
+        "o": 42667.87109375,
+        "h": 43645.78125,
+        "l": 42667.87109375,
+        "c": 43644.3984375
+      },
+      "confront_zh": "20260524 觸及大級up標 44000 near[43472,44528]；收43644 — 大級定義暫站得住（候選）"
+    },
+    {
+      "key": "20260511:down:35579.0",
+      "defined_on": "20260511",
+      "side": "down",
+      "price": 35579.0,
+      "near": [
+        35152.1,
+        36005.9
+      ],
+      "source": [
+        "oral",
+        "kill_level"
+      ],
+      "degree_label_zh": "細微脈動結束／擴延分叉大級",
       "status": "hit",
       "hit_day": "20261120",
       "hit_bar": {
