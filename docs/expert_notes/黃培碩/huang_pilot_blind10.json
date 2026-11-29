@@ -1,5 +1,5 @@
 {
-  "as_of_taipei": "2026-11-29T17:06:56+08:00",
+  "as_of_taipei": "2026-11-29T17:08:36+08:00",
   "phone_sync": "blocked",
   "buy_signal": false,
   "rule_zh": "判斷優先；聽片只diff；分打盲寫；大盤×台積預設兩邊都寫",
@@ -46,10 +46,20 @@
       "align_teach": "同",
       "usable_alone": true,
       "yonghuo_gate": {
-        "blind_field": "path/wave/levels/amp/vol",
-        "how_calc": "c0±％；entry/kill三件套",
-        "how_score": "隔日收盤∈幅度帶=amp hit；方向合=path hit",
-        "alone_ok": true
+        "blind_field": "path/wave/levels/amp/vol + iron/entry/kill",
+        "how_calc": "c0±％幅度；entry=W1高-0.5~0.618L；kill=oral trough／W1低",
+        "how_score": "隔日收∈幅度帶=amp hit；方向合=path hit；鐵律只在正式錨打pass/fail",
+        "alone_ok": true,
+        "pass5": {
+          "at": "2026-11-29T17:08:36+08:00",
+          "ok": 14,
+          "partial": [
+            "iron_14",
+            "iron_w3"
+          ],
+          "miss": [],
+          "n_cols": 16
+        }
       },
       "blind_first": true,
       "huang_diff_zh": "同：易漲難跌／續推；他有細波兩長夾一短候選；我盲寫幅度初版易低估上緣→課必寫數字上緣",
@@ -219,10 +229,20 @@
       "align_teach": "同",
       "usable_alone": true,
       "yonghuo_gate": {
-        "blind_field": "path/wave/levels/amp/vol",
-        "how_calc": "c0±％；entry/kill三件套",
-        "how_score": "隔日收盤∈幅度帶=amp hit；方向合=path hit",
-        "alone_ok": true
+        "blind_field": "path/wave/levels/amp/vol + iron/entry/kill",
+        "how_calc": "c0±％幅度；entry=W1高-0.5~0.618L；kill=oral trough／W1低",
+        "how_score": "隔日收∈幅度帶=amp hit；方向合=path hit；鐵律只在正式錨打pass/fail",
+        "alone_ok": true,
+        "pass5": {
+          "at": "2026-11-29T17:08:36+08:00",
+          "ok": 14,
+          "partial": [
+            "iron_14",
+            "iron_w3"
+          ],
+          "miss": [],
+          "n_cols": 16
+        }
       },
       "blind_first": true,
       "huang_diff_zh": "同：續推；幅度落入0~+2%思維",
@@ -382,10 +402,20 @@
       "align_teach": "同",
       "usable_alone": true,
       "yonghuo_gate": {
-        "blind_field": "path/wave/levels/amp/vol",
-        "how_calc": "c0±％；entry/kill三件套",
-        "how_score": "隔日收盤∈幅度帶=amp hit；方向合=path hit",
-        "alone_ok": true
+        "blind_field": "path/wave/levels/amp/vol + iron/entry/kill",
+        "how_calc": "c0±％幅度；entry=W1高-0.5~0.618L；kill=oral trough／W1低",
+        "how_score": "隔日收∈幅度帶=amp hit；方向合=path hit；鐵律只在正式錨打pass/fail",
+        "alone_ok": true,
+        "pass5": {
+          "at": "2026-11-29T17:08:36+08:00",
+          "ok": 14,
+          "partial": [
+            "iron_14",
+            "iron_w3"
+          ],
+          "miss": [],
+          "n_cols": 16
+        }
       },
       "blind_first": true,
       "huang_diff_zh": "同：可淺回；官方微拉符合-1.5%~+1.2%帶",
@@ -542,10 +572,20 @@
       "align_teach": "同",
       "usable_alone": true,
       "yonghuo_gate": {
-        "blind_field": "path/wave/levels/amp/vol",
-        "how_calc": "c0±％；entry/kill三件套",
-        "how_score": "隔日收盤∈幅度帶=amp hit；方向合=path hit",
-        "alone_ok": true
+        "blind_field": "path/wave/levels/amp/vol + iron/entry/kill",
+        "how_calc": "c0±％幅度；entry=W1高-0.5~0.618L；kill=oral trough／W1低",
+        "how_score": "隔日收∈幅度帶=amp hit；方向合=path hit；鐵律只在正式錨打pass/fail",
+        "alone_ok": true,
+        "pass5": {
+          "at": "2026-11-29T17:08:36+08:00",
+          "ok": 14,
+          "partial": [
+            "iron_14",
+            "iron_w3"
+          ],
+          "miss": [],
+          "n_cols": 16
+        }
       },
       "blind_first": true,
       "huang_diff_zh": "對照震盪；看官方落點",
@@ -697,10 +737,20 @@
       "align_teach": "同",
       "usable_alone": true,
       "yonghuo_gate": {
-        "blind_field": "path/wave/levels/amp/vol",
-        "how_calc": "c0±％；entry/kill三件套",
-        "how_score": "隔日收盤∈幅度帶=amp hit；方向合=path hit",
-        "alone_ok": true
+        "blind_field": "path/wave/levels/amp/vol + iron/entry/kill",
+        "how_calc": "c0±％幅度；entry=W1高-0.5~0.618L；kill=oral trough／W1低",
+        "how_score": "隔日收∈幅度帶=amp hit；方向合=path hit；鐵律只在正式錨打pass/fail",
+        "alone_ok": true,
+        "pass5": {
+          "at": "2026-11-29T17:08:36+08:00",
+          "ok": 14,
+          "partial": [
+            "iron_14",
+            "iron_w3"
+          ],
+          "miss": [],
+          "n_cols": 16
+        }
       },
       "blind_first": true,
       "huang_diff_zh": "對照震盪",
@@ -852,10 +902,20 @@
       "align_teach": "同",
       "usable_alone": true,
       "yonghuo_gate": {
-        "blind_field": "path/wave/levels/amp/vol",
-        "how_calc": "c0±％；entry/kill三件套",
-        "how_score": "隔日收盤∈幅度帶=amp hit；方向合=path hit",
-        "alone_ok": true
+        "blind_field": "path/wave/levels/amp/vol + iron/entry/kill",
+        "how_calc": "c0±％幅度；entry=W1高-0.5~0.618L；kill=oral trough／W1低",
+        "how_score": "隔日收∈幅度帶=amp hit；方向合=path hit；鐵律只在正式錨打pass/fail",
+        "alone_ok": true,
+        "pass5": {
+          "at": "2026-11-29T17:08:36+08:00",
+          "ok": 14,
+          "partial": [
+            "iron_14",
+            "iron_w3"
+          ],
+          "miss": [],
+          "n_cols": 16
+        }
       },
       "blind_first": true,
       "huang_diff_zh": "若加深回測對次4/淺回假說",
@@ -1009,10 +1069,17 @@
       "align_teach": "同",
       "usable_alone": true,
       "yonghuo_gate": {
-        "blind_field": "path/wave/levels/amp/vol",
-        "how_calc": "c0±％；entry/kill三件套",
-        "how_score": "隔日收盤∈幅度帶=amp hit；方向合=path hit",
-        "alone_ok": true
+        "blind_field": "path/wave/levels/amp/vol + iron/entry/kill",
+        "how_calc": "c0±％幅度；entry=W1高-0.5~0.618L；kill=oral trough／W1低",
+        "how_score": "隔日收∈幅度帶=amp hit；方向合=path hit；鐵律只在正式錨打pass/fail",
+        "alone_ok": true,
+        "pass5": {
+          "at": "2026-11-29T17:08:36+08:00",
+          "ok": 16,
+          "partial": [],
+          "miss": [],
+          "n_cols": 16
+        }
       },
       "blind_first": true,
       "huang_diff_zh": "續推對照",
@@ -1166,10 +1233,20 @@
       "align_teach": "同",
       "usable_alone": true,
       "yonghuo_gate": {
-        "blind_field": "path/wave/levels/amp/vol",
-        "how_calc": "c0±％；entry/kill三件套",
-        "how_score": "隔日收盤∈幅度帶=amp hit；方向合=path hit",
-        "alone_ok": true
+        "blind_field": "path/wave/levels/amp/vol + iron/entry/kill",
+        "how_calc": "c0±％幅度；entry=W1高-0.5~0.618L；kill=oral trough／W1低",
+        "how_score": "隔日收∈幅度帶=amp hit；方向合=path hit；鐵律只在正式錨打pass/fail",
+        "alone_ok": true,
+        "pass5": {
+          "at": "2026-11-29T17:08:36+08:00",
+          "ok": 14,
+          "partial": [
+            "iron_14",
+            "iron_w3"
+          ],
+          "miss": [],
+          "n_cols": 16
+        }
       },
       "blind_first": true,
       "huang_diff_zh": "續推對照",
@@ -1372,10 +1449,20 @@
       "align_teach": "同",
       "usable_alone": true,
       "yonghuo_gate": {
-        "blind_field": "path/wave/levels/amp/vol",
-        "how_calc": "c0±％；entry/kill三件套",
-        "how_score": "隔日收盤∈幅度帶=amp hit；方向合=path hit",
-        "alone_ok": true
+        "blind_field": "path/wave/levels/amp/vol + iron/entry/kill",
+        "how_calc": "c0±％幅度；entry=W1高-0.5~0.618L；kill=oral trough／W1低",
+        "how_score": "隔日收∈幅度帶=amp hit；方向合=path hit；鐵律只在正式錨打pass/fail",
+        "alone_ok": true,
+        "pass5": {
+          "at": "2026-11-29T17:08:36+08:00",
+          "ok": 14,
+          "partial": [
+            "iron_14",
+            "iron_w3"
+          ],
+          "miss": [],
+          "n_cols": 16
+        }
       },
       "blind_first": true,
       "huang_diff_zh": "震盪/續推對照",
@@ -1527,10 +1614,20 @@
       "align_teach": "同",
       "usable_alone": true,
       "yonghuo_gate": {
-        "blind_field": "path/wave/levels/amp/vol",
-        "how_calc": "c0±％；entry/kill三件套",
-        "how_score": "隔日收盤∈幅度帶=amp hit；方向合=path hit",
-        "alone_ok": true
+        "blind_field": "path/wave/levels/amp/vol + iron/entry/kill",
+        "how_calc": "c0±％幅度；entry=W1高-0.5~0.618L；kill=oral trough／W1低",
+        "how_score": "隔日收∈幅度帶=amp hit；方向合=path hit；鐵律只在正式錨打pass/fail",
+        "alone_ok": true,
+        "pass5": {
+          "at": "2026-11-29T17:08:36+08:00",
+          "ok": 14,
+          "partial": [
+            "iron_14",
+            "iron_w3"
+          ],
+          "miss": [],
+          "n_cols": 16
+        }
       },
       "blind_first": true,
       "huang_diff_zh": "續推；留意跳空級是否超上緣",
@@ -1656,9 +1753,10 @@
   "wave_deepen_at": "2026-11-29T16:22:39+08:00",
   "wave_deepen_note_zh": "用官方柱近窗做W2回測R／量比／甜蜜帶算法；鐵律與送分題須有標註浪號才判定——下一輪對細波錨，不准假標。",
   "anchor_merge_at": "2026-11-29T16:33:00+08:00",
-  "status_zh": "缺峰口播補+Pass4未分收成；peak鎖8/10 正式就緒1/10",
+  "status_zh": "Pass5盲寫對填：10日欄位自檢完；缺欄合計0",
   "numeric_anchor_at": "2026-11-29T16:51:30+08:00",
   "pass3_promote_at": "2026-11-29T16:54:39+08:00",
   "pass4_biaoke_at": "2026-11-29T17:06:56+08:00",
-  "peak_oral_fill_at": "2026-11-29T17:06:56+08:00"
+  "peak_oral_fill_at": "2026-11-29T17:06:56+08:00",
+  "pass5_blind_fill_at": "2026-11-29T17:08:36+08:00"
 }
