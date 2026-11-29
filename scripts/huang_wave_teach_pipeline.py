@@ -29,7 +29,21 @@ def ensure(ep: dict, out_dir: Path, prefix: str) -> None:
         if run(["gdown", "--fuzzy", url, "-O", str(mp4)]) != 0:
             raise SystemExit(f"FAIL_DL {stem}")
     if not tr.exists() or tr.stat().st_size < 500:
-        if run(["python3", "scripts/huang_asr_fast.py", str(mp4), "-o", str(tr)]) != 0:
+        # teach clips shorter than daily 解盤 — lower char gate
+        if (
+            run(
+                [
+                    "python3",
+                    "scripts/huang_asr_fast.py",
+                    str(mp4),
+                    "-o",
+                    str(tr),
+                    "--min-chars",
+                    "2500",
+                ]
+            )
+            != 0
+        ):
             raise SystemExit(f"FAIL_ASR {stem}")
     print("DONE", stem, "chars", tr.stat().st_size, flush=True)
     LOG.open("a").write(f"DONE {stem} {tr.stat().st_size}\n")
