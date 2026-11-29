@@ -1,0 +1,58 @@
+{
+  "card_id": "teach_20240405_ep4",
+  "source": "wave_teach",
+  "date": "20240405",
+  "title_zh": "鐵律二 第3不最短／送分題",
+  "degree_main": "同級1–5",
+  "degree_micro": "擴延則3之1…3之5",
+  "wakeup_or_phase": "gimme_ext3",
+  "w1_type": "na",
+  "w1_span_rule": "已有W1長度L1",
+  "L_note": "L3不可最短；兩長夾一短→擴延3；簡單假設下L5_cap=L3",
+  "iron_14": "na",
+  "iron_w3": "pass",
+  "gimme_2long1short": true,
+  "sub4_or_w2_band_rule": "破cap後早段觀察非見高空",
+  "vol_profile": "peak_33",
+  "entry_band": {
+    "lo_rule": "破W5-cap後回測3之2/3之4區算法",
+    "hi_rule": "3之1高不破",
+    "source": "crit_3of4"
+  },
+  "kill_price_rule": "子浪3之4破3之1高→重審",
+  "invalid_time_rule": "近cap未破勿追；破cap改擴延卡",
+  "path_high": "送分題改擴延續推",
+  "path_low": "硬標完結1–5見高空",
+  "amp_band_rule": "簡單1–5上緣=W5-cap；破後上緣打開",
+  "large_degree_note": "擴延則大級上標上移",
+  "peer_or_multi": "na",
+  "hp_touch": [
+    "HP-WAVE3-NOT-SHORTEST",
+    "HP-TEACH-GIMME-ENTRY-BAND"
+  ],
+  "align_teach": "同",
+  "usable_alone": true,
+  "yonghuo_gate": {
+    "blind_field": "wave／levels／amp",
+    "how_calc": "比L1L3L5；兩長夾一短必擴延",
+    "how_score": "違鐵律仍標完結=miss",
+    "alone_ok": true
+  },
+  "notes_zh": "見huang_w3_gimme_entry",
+  "filled_at": "2026-11-29T16:12:04+08:00",
+  "pass6_yonghuo": {
+    "at": "2026-11-29T17:09:15+08:00",
+    "checks": {
+      "blind_field": true,
+      "how_calc": true,
+      "how_score": true,
+      "alone_ok": true,
+      "entry": true,
+      "kill": true,
+      "amp": true,
+      "usable_alone": true
+    },
+    "miss": [],
+    "all_ok": true
+  }
+}

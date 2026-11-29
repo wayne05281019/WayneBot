@@ -1,0 +1,59 @@
+{
+  "card_id": "teach_20240419_ep8",
+  "source": "wave_teach",
+  "date": "20240419",
+  "title_zh": "次4續＋交替",
+  "degree_main": "大中小級通用",
+  "degree_micro": "括號1可嵌小1–5",
+  "wakeup_or_phase": "w4_to_w5",
+  "w1_type": "na",
+  "w1_span_rule": "細波出生罐發現次4",
+  "L_note": "1/3/5擴延交替；2/4單複交替",
+  "iron_14": "pass",
+  "iron_w3": "na",
+  "gimme_2long1short": false,
+  "sub4_or_w2_band_rule": "次4多TF",
+  "vol_profile": "mixed",
+  "entry_band": {
+    "lo_rule": "次4或同軌觸價",
+    "hi_rule": "同",
+    "source": "sub4"
+  },
+  "kill_price_rule": "周線五大波封頂避開",
+  "invalid_time_rule": "看不懂重看；八集融通",
+  "path_high": "交替預期W4形態/W5幅度",
+  "path_low": "第3已擴延還假設第5再擴（無破軌）",
+  "amp_band_rule": "第3擴延後第5上緣勿再開擴延主假設除非大量破軌",
+  "large_degree_note": "避封頂",
+  "peer_or_multi": "na",
+  "hp_touch": [
+    "HP-TEACH-ALT-EXTENSION",
+    "HP-TEACH-RETEST-MULTI-TF"
+  ],
+  "align_teach": "同",
+  "usable_alone": true,
+  "yonghuo_gate": {
+    "blind_field": "wave／amp",
+    "how_calc": "交替假設",
+    "how_score": "互衝未改= miss",
+    "alone_ok": true
+  },
+  "notes_zh": "八集收束",
+  "filled_at": "2026-11-29T16:12:04+08:00",
+  "pass5_patched_at": "2026-11-29T17:08:52+08:00",
+  "pass6_yonghuo": {
+    "at": "2026-11-29T17:09:15+08:00",
+    "checks": {
+      "blind_field": true,
+      "how_calc": true,
+      "how_score": true,
+      "alone_ok": true,
+      "entry": true,
+      "kill": true,
+      "amp": true,
+      "usable_alone": true
+    },
+    "miss": [],
+    "all_ok": true
+  }
+}

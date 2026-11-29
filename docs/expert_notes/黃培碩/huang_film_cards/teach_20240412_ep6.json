@@ -1,0 +1,59 @@
+{
+  "card_id": "teach_20240412_ep6",
+  "source": "wave_teach",
+  "date": "20240412",
+  "title_zh": "量是因價是果",
+  "degree_main": "當層1–5/ABC",
+  "degree_micro": "3之3",
+  "wakeup_or_phase": "wakeup",
+  "w1_type": "na",
+  "w1_span_rule": "轉折亮量協助確認起推",
+  "L_note": "量峰常在3之3；W5量<W3少擴延；W5大量破軌=第5擴延",
+  "iron_14": "na",
+  "iron_w3": "na",
+  "gimme_2long1short": false,
+  "sub4_or_w2_band_rule": "na",
+  "vol_profile": "peak_33",
+  "entry_band": {
+    "lo_rule": "沒亮→亮轉折後觀察",
+    "hi_rule": "na",
+    "source": "na"
+  },
+  "kill_price_rule": "忽略量不准complete",
+  "invalid_time_rule": "只有一根亮無續推=未活",
+  "path_high": "量輔助定段落",
+  "path_low": "B當主升（量弱）",
+  "amp_band_rule": "W5破軌大量→上緣開；否則W5上緣保守",
+  "large_degree_note": "na",
+  "peer_or_multi": "na",
+  "hp_touch": [
+    "HP-TEACH-VOL-CAUSE",
+    "HP-TEACH-VOL-33-PEAK",
+    "HP-TEACH-WAKEUP-5UP"
+  ],
+  "align_teach": "同",
+  "usable_alone": true,
+  "yonghuo_gate": {
+    "blind_field": "vol／wave",
+    "how_calc": "vol/vol_ma20與浪階剖面",
+    "how_score": "無口播也要對量×浪階",
+    "alone_ok": true
+  },
+  "notes_zh": "活起來量尺",
+  "filled_at": "2026-11-29T16:12:04+08:00",
+  "pass6_yonghuo": {
+    "at": "2026-11-29T17:09:15+08:00",
+    "checks": {
+      "blind_field": true,
+      "how_calc": true,
+      "how_score": true,
+      "alone_ok": true,
+      "entry": true,
+      "kill": true,
+      "amp": true,
+      "usable_alone": true
+    },
+    "miss": [],
+    "all_ok": true
+  }
+}

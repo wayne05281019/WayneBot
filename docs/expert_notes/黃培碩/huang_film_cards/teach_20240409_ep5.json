@@ -1,0 +1,59 @@
+{
+  "card_id": "teach_20240409_ep5",
+  "source": "wave_teach",
+  "date": "20240409",
+  "title_zh": "各浪特性 先抓第1",
+  "degree_main": "當層",
+  "degree_micro": "可嵌",
+  "wakeup_or_phase": "w1",
+  "w1_type": "A",
+  "w1_span_rule": "A緩底長時間少幅度／B半路殺出可觀（常大級3之1或5之1）；先抓第1起訖",
+  "L_note": "W2常~0.618R；W3放量變陡",
+  "iron_14": "na",
+  "iron_w3": "pass",
+  "gimme_2long1short": false,
+  "sub4_or_w2_band_rule": "W2甜蜜=P(0.5)~P(0.618)",
+  "vol_profile": "turn_on",
+  "entry_band": {
+    "lo_rule": "W1_high-0.618*R",
+    "hi_rule": "W1_high-0.5*R",
+    "source": "fib0618"
+  },
+  "kill_price_rule": "破W1_low→W2等W3假說重審",
+  "invalid_time_rule": "逾期未觸帶→縮細波重算下一組W1",
+  "path_high": "抓到W1後往W3推",
+  "path_low": "W1類訂錯後面全錯",
+  "amp_band_rule": "W2進行中下緣對準甜蜜帶",
+  "large_degree_note": "B類可dual-label大級",
+  "peer_or_multi": "na",
+  "hp_touch": [
+    "HP-TEACH-LOCK-W1-FIRST",
+    "HP-TEACH-W2-SWEET-TO-W3",
+    "HP-RETRACE-052-TO-0618"
+  ],
+  "align_teach": "同",
+  "usable_alone": true,
+  "yonghuo_gate": {
+    "blind_field": "wave／levels",
+    "how_calc": "R與0.5/0.618價",
+    "how_score": "未填W1類起訖=不合格",
+    "alone_ok": true
+  },
+  "notes_zh": "huang_w1_set_observe + w2_retrace_sweet",
+  "filled_at": "2026-11-29T16:12:04+08:00",
+  "pass6_yonghuo": {
+    "at": "2026-11-29T17:09:15+08:00",
+    "checks": {
+      "blind_field": true,
+      "how_calc": true,
+      "how_score": true,
+      "alone_ok": true,
+      "entry": true,
+      "kill": true,
+      "amp": true,
+      "usable_alone": true
+    },
+    "miss": [],
+    "all_ok": true
+  }
+}
