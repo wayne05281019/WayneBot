@@ -1,8 +1,8 @@
 {
-  "as_of_taipei": "2026-11-28T19:00:00+0800",
+  "as_of_taipei": "2026-11-29T16:54:39+08:00",
   "chrono_start": "20260102",
   "method_zh": "讀D→寫隔日高/低機率（含浪位／點位／幅度）→隔日官方柱對答案→失誤找因→滾動成長。phone_sync=blocked。",
-  "status_zh": "已閉環 n=3（0102→0105、0105→0106、0106→0107）；0107片ASR已備待寫預估。方向 3/3 hit；幅度 2/3 hit＋1 skew已修正。",
+  "status_zh": "已閉環 n=3（0102→0105、0105→0106、0106→0107）；0107片ASR已備待寫預估。方向 3/3 hit；幅度 2/3 hit＋1 skew已修正。｜Pass3就緒擴充：['20260112']",
   "score": {
     "n": 3,
     "path_hit": 3,
@@ -103,6 +103,66 @@
       "why_zh": "隔日20260107 加權收30435（-0.46%）；台指日收30516（-0.33%）。落在細微拉回帶 30158～30617.0／高機率上緣內＝對；浪未結束＝對。廣度凍：D日 up987/down757 → D+1 up1057/down707。本輪無方向／幅度失誤；維持數值帶＋廣度凍。",
       "lesson_codes": [],
       "exit_learn_zh": "持股少而精；有變化第一時間換出；進場堅定出場果斷。非全面空指數。"
+    },
+    {
+      "day": "20260112",
+      "pass3_iron": {
+        "iron_14_formal": "pass",
+        "iron_w3_formal": "pass",
+        "entry_band": {
+          "lo_rule": "28655.7",
+          "hi_rule": "29022.4",
+          "source": "fib0618"
+        },
+        "numeric_anchor": {
+          "method": "proxy_swings_TWII_30d",
+          "note_zh": "代理浪號僅供鐵律練習；正式degree以細波標註為準",
+          "w1_low": 27468.5,
+          "w1_high": 30576.3,
+          "w1_low_d": "20251218",
+          "w1_high_d": "20260106",
+          "L1": 3107.8,
+          "L3": 278.3,
+          "L5": 0.0,
+          "iron14_proxy": "pass",
+          "iron_w3_proxy": "pass",
+          "gimme_proxy": false,
+          "sweet_lo": 28655.7,
+          "sweet_hi": 29022.4
+        },
+        "promote": {
+          "asof": "20260112",
+          "trough_lock": true,
+          "peak_lock": true,
+          "trough_reason": [
+            "oral_trough≈proxy_w1_low",
+            "kill含trough",
+            "oral固定底27350",
+            "proxy_w1_low近27350"
+          ],
+          "peak_reason": [
+            "confirm近W1高[30593.0, 30676.0, 30681.0]"
+          ],
+          "peak_hit": 30593.0,
+          "oral_trough": 27350,
+          "oral_peak_twii": null,
+          "proxy_w1_low": 27468.5,
+          "proxy_w1_high": 30576.3,
+          "iron14_formal": "pass",
+          "iron_w3_formal": "pass",
+          "gimme_oral_hint": false,
+          "degree_now": "index_overhigh_tsmc_not_tsmc_gate",
+          "phase": "大盤／期指過前高；台積未過1705→主張偏假突破／平台整理；整理後仍有一段",
+          "promote_ready": true,
+          "gate_zh": "trough+peak(TWII≥20000)+proxy可判定才升正式"
+        },
+        "chrono_expand_at": "2026-11-29T16:54:39+08:00",
+        "note_zh": "Pass3正式鐵律就緒；併入chrono擴充欄；非買訊",
+        "phone_sync": "blocked"
+      }
     }
+  ],
+  "pass3_ready_days": [
+    "20260112"
   ]
 }
