@@ -1,5 +1,5 @@
 {
-  "as_of_taipei": "2026-11-29T16:18:03+08:00",
+  "as_of_taipei": "2026-11-29T16:22:39+08:00",
   "phone_sync": "blocked",
   "buy_signal": false,
   "rule_zh": "判斷優先；聽片只diff；分打盲寫；大盤×台積預設兩邊都寫",
@@ -23,7 +23,7 @@
       "iron_14": "unknown",
       "iron_w3": "unknown",
       "gimme_2long1short": false,
-      "vol_profile": "turn_on/w3_blast預期續",
+      "vol_profile": "w3_blast",
       "entry_band": {
         "lo_rule": "若淺回：近0.382~0.5×近段R（未完）",
         "hi_rule": "不追離場高",
@@ -73,7 +73,31 @@
           "v": 6274000.0
         }
       },
-      "filled_at": "2026-11-29T16:18:03+08:00"
+      "filled_at": "2026-11-29T16:18:03+08:00",
+      "wave_deepen": {
+        "asof": "20260102",
+        "window_n": 20,
+        "trough": 27468.529296875,
+        "peak": 29349.810546875,
+        "L_up_proxy": 1881.28125,
+        "retrace_from_peak_R": null,
+        "phase_guess": "impulse_push",
+        "w2_sweet_check": null,
+        "iron_14_status": "unknown_need_labeled_w1_high",
+        "iron_w3_status": "unknown_need_labeled_L1_L3_L5",
+        "gimme_screen": "need_labeled_swings_before_2long1short",
+        "vol_ratio_vs20": 1.21,
+        "vol_profile_guess": "w3_blast",
+        "multi_evidence": "TWII本欄已寫；2330/SOX須同卡雙寫（預設）",
+        "entry_band_next": {
+          "lo_rule": "若等W2：peak-0.618*L_up",
+          "hi_rule": "peak-0.5*L_up",
+          "kill": "trough_proxy=27469（破則重審）",
+          "invalid_time": "1~2開市日",
+          "source": "fib0618"
+        },
+        "usable_note": "有數字帶+kill；浪號正式標仍待細波錨（非無限等）"
+      }
     },
     {
       "card_id": "pilot_blind_20260105_to_20260106",
@@ -134,7 +158,31 @@
           "v": 6867900.0
         }
       },
-      "filled_at": "2026-11-29T16:18:03+08:00"
+      "filled_at": "2026-11-29T16:18:03+08:00",
+      "wave_deepen": {
+        "asof": "20260105",
+        "window_n": 20,
+        "trough": 27468.529296875,
+        "peak": 30105.0390625,
+        "L_up_proxy": 2636.509765625,
+        "retrace_from_peak_R": null,
+        "phase_guess": "impulse_push",
+        "w2_sweet_check": null,
+        "iron_14_status": "unknown_need_labeled_w1_high",
+        "iron_w3_status": "unknown_need_labeled_L1_L3_L5",
+        "gimme_screen": "need_labeled_swings_before_2long1short",
+        "vol_ratio_vs20": 1.23,
+        "vol_profile_guess": "w3_blast",
+        "multi_evidence": "TWII本欄已寫；2330/SOX須同卡雙寫（預設）",
+        "entry_band_next": {
+          "lo_rule": "若等W2：peak-0.618*L_up",
+          "hi_rule": "peak-0.5*L_up",
+          "kill": "trough_proxy=27469（破則重審）",
+          "invalid_time": "1~2開市日",
+          "source": "fib0618"
+        },
+        "usable_note": "有數字帶+kill；浪號正式標仍待細波錨（非無限等）"
+      }
     },
     {
       "card_id": "pilot_blind_20260106_to_20260107",
@@ -147,7 +195,7 @@
       "iron_14": "unknown",
       "iron_w3": "unknown",
       "gimme_2long1short": false,
-      "vol_profile": "mixed",
+      "vol_profile": "w3_blast",
       "entry_band": {
         "lo_rule": "淺回帶下緣",
         "hi_rule": "不追伸段",
@@ -194,7 +242,31 @@
           "v": 8350800.0
         }
       },
-      "filled_at": "2026-11-29T16:18:03+08:00"
+      "filled_at": "2026-11-29T16:18:03+08:00",
+      "wave_deepen": {
+        "asof": "20260106",
+        "window_n": 20,
+        "trough": 27468.529296875,
+        "peak": 30576.30078125,
+        "L_up_proxy": 3107.771484375,
+        "retrace_from_peak_R": null,
+        "phase_guess": "impulse_push",
+        "w2_sweet_check": null,
+        "iron_14_status": "unknown_need_labeled_w1_high",
+        "iron_w3_status": "unknown_need_labeled_L1_L3_L5",
+        "gimme_screen": "need_labeled_swings_before_2long1short",
+        "vol_ratio_vs20": 1.31,
+        "vol_profile_guess": "w3_blast",
+        "multi_evidence": "TWII本欄已寫；2330/SOX須同卡雙寫（預設）",
+        "entry_band_next": {
+          "lo_rule": "若等W2：peak-0.618*L_up",
+          "hi_rule": "peak-0.5*L_up",
+          "kill": "trough_proxy=27469（破則重審）",
+          "invalid_time": "1~2開市日",
+          "source": "fib0618"
+        },
+        "usable_note": "有數字帶+kill；浪號正式標仍待細波錨（非無限等）"
+      }
     },
     {
       "card_id": "pilot_blind_20260107_to_20260108",
@@ -207,7 +279,7 @@
       "iron_14": "unknown",
       "iron_w3": "unknown",
       "gimme_2long1short": false,
-      "vol_profile": "dry",
+      "vol_profile": "turn_on",
       "entry_band": {
         "lo_rule": "0.5~0.618近段R",
         "hi_rule": "P0.5",
@@ -254,7 +326,31 @@
           "v": 8283300.0
         }
       },
-      "filled_at": "2026-11-29T16:18:03+08:00"
+      "filled_at": "2026-11-29T16:18:03+08:00",
+      "wave_deepen": {
+        "asof": "20260107",
+        "window_n": 20,
+        "trough": 27468.529296875,
+        "peak": 30576.30078125,
+        "L_up_proxy": 3107.771484375,
+        "retrace_from_peak_R": 0.045,
+        "phase_guess": "shallow_pull_or_w2_early",
+        "w2_sweet_check": "未到0.5；甜蜜下緣算法 P0618=peak-0.618*L",
+        "iron_14_status": "unknown_need_labeled_w1_high",
+        "iron_w3_status": "unknown_need_labeled_L1_L3_L5",
+        "gimme_screen": "need_labeled_swings_before_2long1short",
+        "vol_ratio_vs20": 1.54,
+        "vol_profile_guess": "turn_on",
+        "multi_evidence": "TWII本欄已寫；2330/SOX須同卡雙寫（預設）",
+        "entry_band_next": {
+          "lo_rule": "若等W2：peak-0.618*L_up",
+          "hi_rule": "peak-0.5*L_up",
+          "kill": "trough_proxy=27469（破則重審）",
+          "invalid_time": "1~2開市日",
+          "source": "fib0618"
+        },
+        "usable_note": "有數字帶+kill；浪號正式標仍待細波錨（非無限等）"
+      }
     },
     {
       "card_id": "pilot_blind_20260108_to_20260109",
@@ -267,7 +363,7 @@
       "iron_14": "unknown",
       "iron_w3": "unknown",
       "gimme_2long1short": false,
-      "vol_profile": "mixed",
+      "vol_profile": "turn_on",
       "entry_band": {
         "lo_rule": "淺回帶",
         "hi_rule": "—",
@@ -314,7 +410,31 @@
           "v": 6518900.0
         }
       },
-      "filled_at": "2026-11-29T16:18:03+08:00"
+      "filled_at": "2026-11-29T16:18:03+08:00",
+      "wave_deepen": {
+        "asof": "20260108",
+        "window_n": 20,
+        "trough": 27468.529296875,
+        "peak": 30576.30078125,
+        "L_up_proxy": 3107.771484375,
+        "retrace_from_peak_R": 0.069,
+        "phase_guess": "shallow_pull_or_w2_early",
+        "w2_sweet_check": "未到0.5；甜蜜下緣算法 P0618=peak-0.618*L",
+        "iron_14_status": "unknown_need_labeled_w1_high",
+        "iron_w3_status": "unknown_need_labeled_L1_L3_L5",
+        "gimme_screen": "need_labeled_swings_before_2long1short",
+        "vol_ratio_vs20": 1.48,
+        "vol_profile_guess": "turn_on",
+        "multi_evidence": "TWII本欄已寫；2330/SOX須同卡雙寫（預設）",
+        "entry_band_next": {
+          "lo_rule": "若等W2：peak-0.618*L_up",
+          "hi_rule": "peak-0.5*L_up",
+          "kill": "trough_proxy=27469（破則重審）",
+          "invalid_time": "1~2開市日",
+          "source": "fib0618"
+        },
+        "usable_note": "有數字帶+kill；浪號正式標仍待細波錨（非無限等）"
+      }
     },
     {
       "card_id": "pilot_blind_20260109_to_20260112",
@@ -327,7 +447,7 @@
       "iron_14": "unknown",
       "iron_w3": "unknown",
       "gimme_2long1short": false,
-      "vol_profile": "dry",
+      "vol_profile": "mixed",
       "entry_band": {
         "lo_rule": "次4/淺回帶算法",
         "hi_rule": "不破kill",
@@ -374,7 +494,31 @@
           "v": 5720700.0
         }
       },
-      "filled_at": "2026-11-29T16:18:03+08:00"
+      "filled_at": "2026-11-29T16:18:03+08:00",
+      "wave_deepen": {
+        "asof": "20260109",
+        "window_n": 20,
+        "trough": 27468.529296875,
+        "peak": 30576.30078125,
+        "L_up_proxy": 3107.771484375,
+        "retrace_from_peak_R": 0.092,
+        "phase_guess": "shallow_pull_or_w2_early",
+        "w2_sweet_check": "未到0.5；甜蜜下緣算法 P0618=peak-0.618*L",
+        "iron_14_status": "unknown_need_labeled_w1_high",
+        "iron_w3_status": "unknown_need_labeled_L1_L3_L5",
+        "gimme_screen": "need_labeled_swings_before_2long1short",
+        "vol_ratio_vs20": 1.16,
+        "vol_profile_guess": "mixed",
+        "multi_evidence": "TWII本欄已寫；2330/SOX須同卡雙寫（預設）",
+        "entry_band_next": {
+          "lo_rule": "若等W2：peak-0.618*L_up",
+          "hi_rule": "peak-0.5*L_up",
+          "kill": "trough_proxy=27469（破則重審）",
+          "invalid_time": "1~2開市日",
+          "source": "fib0618"
+        },
+        "usable_note": "有數字帶+kill；浪號正式標仍待細波錨（非無限等）"
+      }
     },
     {
       "card_id": "pilot_blind_20260112_to_20260113",
@@ -387,7 +531,7 @@
       "iron_14": "unknown",
       "iron_w3": "unknown",
       "gimme_2long1short": false,
-      "vol_profile": "w3_blast",
+      "vol_profile": "mixed",
       "entry_band": {
         "lo_rule": "淺回觀察",
         "hi_rule": "—",
@@ -434,7 +578,31 @@
           "v": 6687400.0
         }
       },
-      "filled_at": "2026-11-29T16:18:03+08:00"
+      "filled_at": "2026-11-29T16:18:03+08:00",
+      "wave_deepen": {
+        "asof": "20260112",
+        "window_n": 20,
+        "trough": 28149.640625,
+        "peak": 30576.30078125,
+        "L_up_proxy": 2426.66015625,
+        "retrace_from_peak_R": 0.004,
+        "phase_guess": "shallow_pull_or_w2_early",
+        "w2_sweet_check": "未到0.5；甜蜜下緣算法 P0618=peak-0.618*L",
+        "iron_14_status": "unknown_need_labeled_w1_high",
+        "iron_w3_status": "unknown_need_labeled_L1_L3_L5",
+        "gimme_screen": "need_labeled_swings_before_2long1short",
+        "vol_ratio_vs20": 1.0,
+        "vol_profile_guess": "mixed",
+        "multi_evidence": "TWII本欄已寫；2330/SOX須同卡雙寫（預設）",
+        "entry_band_next": {
+          "lo_rule": "若等W2：peak-0.618*L_up",
+          "hi_rule": "peak-0.5*L_up",
+          "kill": "trough_proxy=28150（破則重審）",
+          "invalid_time": "1~2開市日",
+          "source": "fib0618"
+        },
+        "usable_note": "有數字帶+kill；浪號正式標仍待細波錨（非無限等）"
+      }
     },
     {
       "card_id": "pilot_blind_20260113_to_20260114",
@@ -447,7 +615,7 @@
       "iron_14": "unknown",
       "iron_w3": "unknown",
       "gimme_2long1short": false,
-      "vol_profile": "w3_blast",
+      "vol_profile": "mixed",
       "entry_band": {
         "lo_rule": "0.382~0.5",
         "hi_rule": "—",
@@ -494,7 +662,31 @@
           "v": 6046100.0
         }
       },
-      "filled_at": "2026-11-29T16:18:03+08:00"
+      "filled_at": "2026-11-29T16:18:03+08:00",
+      "wave_deepen": {
+        "asof": "20260113",
+        "window_n": 20,
+        "trough": 28149.640625,
+        "peak": 30707.220703125,
+        "L_up_proxy": 2557.580078125,
+        "retrace_from_peak_R": null,
+        "phase_guess": "impulse_push",
+        "w2_sweet_check": null,
+        "iron_14_status": "unknown_need_labeled_w1_high",
+        "iron_w3_status": "unknown_need_labeled_L1_L3_L5",
+        "gimme_screen": "need_labeled_swings_before_2long1short",
+        "vol_ratio_vs20": 1.16,
+        "vol_profile_guess": "mixed",
+        "multi_evidence": "TWII本欄已寫；2330/SOX須同卡雙寫（預設）",
+        "entry_band_next": {
+          "lo_rule": "若等W2：peak-0.618*L_up",
+          "hi_rule": "peak-0.5*L_up",
+          "kill": "trough_proxy=28150（破則重審）",
+          "invalid_time": "1~2開市日",
+          "source": "fib0618"
+        },
+        "usable_note": "有數字帶+kill；浪號正式標仍待細波錨（非無限等）"
+      }
     },
     {
       "card_id": "pilot_blind_20260114_to_20260115",
@@ -553,7 +745,31 @@
           "v": 6569600.0
         }
       },
-      "filled_at": "2026-11-29T16:18:03+08:00"
+      "filled_at": "2026-11-29T16:18:03+08:00",
+      "wave_deepen": {
+        "asof": "20260114",
+        "window_n": 20,
+        "trough": 28310.470703125,
+        "peak": 30941.779296875,
+        "L_up_proxy": 2631.30859375,
+        "retrace_from_peak_R": null,
+        "phase_guess": "impulse_push",
+        "w2_sweet_check": null,
+        "iron_14_status": "unknown_need_labeled_w1_high",
+        "iron_w3_status": "unknown_need_labeled_L1_L3_L5",
+        "gimme_screen": "need_labeled_swings_before_2long1short",
+        "vol_ratio_vs20": 1.04,
+        "vol_profile_guess": "mixed",
+        "multi_evidence": "TWII本欄已寫；2330/SOX須同卡雙寫（預設）",
+        "entry_band_next": {
+          "lo_rule": "若等W2：peak-0.618*L_up",
+          "hi_rule": "peak-0.5*L_up",
+          "kill": "trough_proxy=28310（破則重審）",
+          "invalid_time": "1~2開市日",
+          "source": "fib0618"
+        },
+        "usable_note": "有數字帶+kill；浪號正式標仍待細波錨（非無限等）"
+      }
     },
     {
       "card_id": "pilot_blind_20260115_to_20260116",
@@ -566,7 +782,7 @@
       "iron_14": "unknown",
       "iron_w3": "unknown",
       "gimme_2long1short": false,
-      "vol_profile": "w3_blast",
+      "vol_profile": "mixed",
       "entry_band": {
         "lo_rule": "淺回",
         "hi_rule": "—",
@@ -613,7 +829,33 @@
           "v": 7323000.0
         }
       },
-      "filled_at": "2026-11-29T16:18:03+08:00"
+      "filled_at": "2026-11-29T16:18:03+08:00",
+      "wave_deepen": {
+        "asof": "20260115",
+        "window_n": 20,
+        "trough": 28371.98046875,
+        "peak": 30941.779296875,
+        "L_up_proxy": 2569.798828125,
+        "retrace_from_peak_R": 0.051,
+        "phase_guess": "shallow_pull_or_w2_early",
+        "w2_sweet_check": "未到0.5；甜蜜下緣算法 P0618=peak-0.618*L",
+        "iron_14_status": "unknown_need_labeled_w1_high",
+        "iron_w3_status": "unknown_need_labeled_L1_L3_L5",
+        "gimme_screen": "need_labeled_swings_before_2long1short",
+        "vol_ratio_vs20": 1.11,
+        "vol_profile_guess": "mixed",
+        "multi_evidence": "TWII本欄已寫；2330/SOX須同卡雙寫（預設）",
+        "entry_band_next": {
+          "lo_rule": "若等W2：peak-0.618*L_up",
+          "hi_rule": "peak-0.5*L_up",
+          "kill": "trough_proxy=28372（破則重審）",
+          "invalid_time": "1~2開市日",
+          "source": "fib0618"
+        },
+        "usable_note": "有數字帶+kill；浪號正式標仍待細波錨（非無限等）"
+      }
     }
-  ]
+  ],
+  "wave_deepen_at": "2026-11-29T16:22:39+08:00",
+  "wave_deepen_note_zh": "用官方柱近窗做W2回測R／量比／甜蜜帶算法；鐵律與送分題須有標註浪號才判定——下一輪對細波錨，不准假標。"
 }
