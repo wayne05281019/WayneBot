@@ -1,14 +1,14 @@
 {
-  "as_of_taipei": "2026-11-29T19:11:51+08:00",
+  "as_of_taipei": "2026-11-29T19:52:48+08:00",
   "chrono_start": "20260102",
   "method_zh": "讀D→寫隔日高/低機率（含浪位／點位／幅度）→隔日官方柱對答案→失誤找因→滾動成長。phone_sync=blocked。",
-  "status_zh": "對質秀臉 n=98 判對=94 amp_hit=91｜夜盤美股尺已鎖",
+  "status_zh": "對質秀臉 n=100 判對=96 amp_hit=93｜夜盤美股尺已鎖",
   "score": {
-    "n": 98,
-    "path_hit": 97,
-    "amp_hit": 91,
+    "n": 100,
+    "path_hit": 99,
+    "amp_hit": 93,
     "amp_skew": 1,
-    "judge_ok": 94
+    "judge_ok": 96
   },
   "days": [
     {
@@ -4403,6 +4403,98 @@
       },
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T19:11:51+08:00",
+      "phone_sync": "blocked",
+      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+    },
+    {
+      "day": "20260603",
+      "target": "20260604",
+      "film": "absent_open",
+      "my_high_prob_zh": "偏弱震盪／回撤（夜盤或費半偏空）",
+      "my_high_amp_zh": "收參46459.2：高機率 45297.7～46459.2；次帶至47016.7",
+      "my_low_prob_zh": "美股急拉帶指翻多",
+      "my_wave_zh": "大級未鎖",
+      "official": {
+        "twii_c": 45677.4609375,
+        "twii_pct": -1.68,
+        "twii_h": 46364.0703125,
+        "twii_l": 45677.4609375
+      },
+      "result": "hit_high_prob",
+      "verdict": {
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit"
+      },
+      "score_zh": "正確",
+      "why_zh": "夜盤美股尺與日盤同向命中",
+      "show_face": {
+        "from_to": "0603→0604",
+        "我高機率": "偏弱震盪／回撤（夜盤或費半偏空）／收參46459.2：高機率 45297.7～46459.2；次帶至47016.7",
+        "隔日官方": "加權 close 45677（-1.68%） high 46364 low 45677；台積2330 close 2385.0（-1.65%）",
+        "夜盤美股": "risk_off/pull｜tx_night 46537.0（-0.69%）；SOX 13916.96（+1.39%）；DJI 50687.07（-1.21%）；SPX 7553.68（-0.74%）；IXIC 26853.98（-0.89%）",
+        "結果": "amp=hit → 判對",
+        "學到什麼": "夜盤美股尺與日盤同向命中",
+        "判斷是否正確": "正確",
+        "明天怎麼調整": "維持夜盤／費半／美股必填；續同向尺",
+        "lesson_codes": [
+          "OVERNIGHT_US_SOX_REQUIRED",
+          "OV_RISK_OFF"
+        ]
+      },
+      "overnight_sync": {
+        "bias": "risk_off",
+        "regime": "pull"
+      },
+      "steady_prejudge": true,
+      "confronted_at": "2026-11-29T19:52:13+08:00",
+      "phone_sync": "blocked",
+      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+    },
+    {
+      "day": "20260604",
+      "target": "20260605",
+      "film": "absent_open",
+      "my_high_prob_zh": "高檔震盪／淺回；轉強走續推次帶（夜盤美股分歧或中性）",
+      "my_high_amp_zh": "收參45677.5：高機率 44992.3～46225.6；次帶至47276.2",
+      "my_low_prob_zh": "失穩深回或過熱直衝破次帶",
+      "my_wave_zh": "大級未鎖",
+      "official": {
+        "twii_c": 45070.94140625,
+        "twii_pct": -1.33,
+        "twii_h": 45619.8203125,
+        "twii_l": 44209.53125
+      },
+      "result": "hit_high_prob",
+      "verdict": {
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit"
+      },
+      "score_zh": "正確",
+      "why_zh": "夜盤美股尺與日盤同向命中",
+      "show_face": {
+        "from_to": "0604→0605",
+        "我高機率": "高檔震盪／淺回；轉強走續推次帶（夜盤美股分歧或中性）／收參45677.5：高機率 44992.3～46225.6；次帶至47276.2",
+        "隔日官方": "加權 close 45071（-1.33%） high 45620 low 44210；台積2330 close 2365.0",
+        "夜盤美股": "mixed/chop｜tx_night 46342.0（+0.07%）；SOX 13617.5（-2.15%）；DJI 51561.93（+1.73%）；SPX 7584.31（+0.41%）；IXIC 26830.96（-0.09%）",
+        "結果": "amp=hit → 判對",
+        "學到什麼": "夜盤美股尺與日盤同向命中",
+        "判斷是否正確": "正確",
+        "明天怎麼調整": "維持必填；費半大跌日低機率加急殺帶（約-4%～-2.5%）",
+        "lesson_codes": [
+          "OVERNIGHT_US_SOX_REQUIRED",
+          "OV_MIXED"
+        ]
+      },
+      "overnight_sync": {
+        "bias": "mixed",
+        "regime": "chop"
+      },
+      "steady_prejudge": true,
+      "confronted_at": "2026-11-29T19:52:48+08:00",
       "phone_sync": "blocked",
       "method_zh": "穩健預判＋夜盤／費半／美股同步"
     }
