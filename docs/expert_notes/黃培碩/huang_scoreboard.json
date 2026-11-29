@@ -1,5 +1,5 @@
 {
-  "as_of_taipei": "2026-11-29T10:04:31+08:00",
+  "as_of_taipei": "2026-11-29T10:10:47+08:00",
   "phone_sync": "blocked_until_gate",
   "buy_signal": false,
   "recomputable": true,
@@ -9,28 +9,28 @@
       "n": 20,
       "path_hit_rate": 1.0,
       "wave_hit_rate": 1.0,
-      "amp_hit_rate": 1.0,
-      "amp_hit_incl_skew": 1.0,
+      "amp_hit_rate": 0.95,
+      "amp_hit_incl_skew": 0.95,
       "levels_hit_rate": 1.0,
-      "strict_all_hit_rate": 1.0
+      "strict_all_hit_rate": 0.95
     },
     "W40": {
       "n": 40,
       "path_hit_rate": 1.0,
       "wave_hit_rate": 1.0,
-      "amp_hit_rate": 0.925,
-      "amp_hit_incl_skew": 0.925,
+      "amp_hit_rate": 0.9,
+      "amp_hit_incl_skew": 0.9,
       "levels_hit_rate": 1.0,
-      "strict_all_hit_rate": 0.925
+      "strict_all_hit_rate": 0.9
     },
     "all": {
-      "n": 57,
+      "n": 58,
       "path_hit_rate": 1.0,
       "wave_hit_rate": 1.0,
-      "amp_hit_rate": 0.9298245614035088,
-      "amp_hit_incl_skew": 0.9473684210526315,
-      "levels_hit_rate": 0.9824561403508771,
-      "strict_all_hit_rate": 0.9122807017543859
+      "amp_hit_rate": 0.9137931034482759,
+      "amp_hit_incl_skew": 0.9310344827586207,
+      "levels_hit_rate": 0.9827586206896551,
+      "strict_all_hit_rate": 0.896551724137931
     }
   },
   "title_only_baseline": {
@@ -41,19 +41,19 @@
     "note_zh": "1110–1127 標題基線；chrono 要贏這條才算技能升"
   },
   "market_quant": {
-    "n": 57,
-    "path_hit": 57,
-    "wave_hit": 57,
+    "n": 58,
+    "path_hit": 58,
+    "wave_hit": 58,
     "amp_hit": 53,
-    "levels_hit": 56,
+    "levels_hit": 57,
     "dual_branch_rate": 1.0,
     "regime_complete_rate": 1.0
   },
   "stock_quant": {
-    "n_rows": 149,
+    "n_rows": 150,
     "n_missing": 8,
-    "path_hit_rate": 0.5973154362416108,
-    "amp_hit_rate": 0.46308724832214765,
+    "path_hit_rate": 0.5933333333333334,
+    "amp_hit_rate": 0.46,
     "by_stock": {
       "1528": {
         "n": 1,
@@ -81,9 +81,9 @@
         "amp_hit_rate": 0.4
       },
       "2330": {
-        "n": 57,
-        "path_hit_rate": 0.8245614035087719,
-        "amp_hit_rate": 0.7192982456140351
+        "n": 58,
+        "path_hit_rate": 0.8103448275862069,
+        "amp_hit_rate": 0.7068965517241379
       },
       "2344": {
         "n": 10,
@@ -193,33 +193,33 @@
     }
   },
   "gate_section8": {
-    "n_valid_confronted": 57,
+    "n_valid_confronted": 58,
     "n_ge_20": true,
     "dual_branch_rate": 1.0,
     "dual_branch_ge_0_90": true,
     "regime_complete_rate": 1.0,
     "regime_complete_ok": true,
     "beats_title_baseline_w20": true,
-    "stock_quant_n": 149,
+    "stock_quant_n": 150,
     "stock_quant_ready": true,
     "status": "collecting_n20_plus_stock_needs_lift",
     "note_zh": "§8 全過才准宣稱會判；過閘後必換話筒編碼並再生下一版。不准以 blocked 少做量化／準備。",
-    "stock_path_hit_rate": 0.5973154362416108,
-    "stock_amp_hit_rate": 0.46308724832214765,
+    "stock_path_hit_rate": 0.5933333333333334,
+    "stock_amp_hit_rate": 0.46,
     "stock_rates_ok": false
   },
   "feb_pack": {
-    "n_confronted": 57,
-    "hit_high_prob": 57,
+    "n_confronted": 58,
+    "hit_high_prob": 58,
     "hit_high_prob_partial": 1,
-    "miss_high_prob": 3,
+    "miss_high_prob": 4,
     "dual_branch_rate": 1.0,
     "regime_complete_rate": 1.0
   },
   "chrono_2026": {
     "start": "20260102",
-    "n": 57,
-    "path_hit": 57,
+    "n": 58,
+    "path_hit": 58,
     "amp_hit": 53,
     "days": [
       {
@@ -880,6 +880,16 @@
         "levels": "hit",
         "fail_codes": [],
         "growth_zh": "WAIT_PULL_AFTER_GAP 驗證：跳太高翌日深壓回。SKIP_HOLIDAY_CONFRONT→0407。"
+      },
+      {
+        "day": "20260407",
+        "target": "20260408",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "miss",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "HOLIDAY_REOPEN：假後區長＋大震盪並存"
       }
     ]
   },
