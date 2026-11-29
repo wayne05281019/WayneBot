@@ -1,5 +1,5 @@
 {
-  "as_of_taipei": "2026-11-29T16:06:52+08:00",
+  "as_of_taipei": "2026-11-29T16:08:10+08:00",
   "phone_sync": "blocked_until_gate",
   "buy_signal": false,
   "purpose_zh": "量化黃的判斷原則＋我隔日失敗碼；大盤＋個股同步。n不足不准改話筒；但準備／對質／再生下一版一天都不能少。",
@@ -603,6 +603,23 @@
       "teach_align": "同",
       "lock_stop": true,
       "observe_ref": "huang_w3_gimme_entry.md"
+    },
+    {
+      "id": "HP-TEACH-WAKEUP-5UP",
+      "rule_zh": "準備活起來＝沒亮→亮＋出生段／剛起推升脈動／底成形或ABC後新1；有機會走五波上升；排除已封頂做頭；下一甜蜜帶必有數字",
+      "source_days": [
+        "teach_20240412_ep6",
+        "teach_20240416_ep7",
+        "key_20240926",
+        "key_20241114",
+        "key_20241125",
+        "user_20261129_wakeup"
+      ],
+      "n_seen": 5,
+      "ops_check_zh": "見huang_wakeup_five_wave.md；非買訊；結構+量兩樣齊才進池",
+      "teach_align": "同",
+      "lock_stop": true,
+      "observe_ref": "huang_wakeup_five_wave.md"
     }
   ],
   "my_failure_taxonomy": [
@@ -687,6 +704,6 @@
   "power_track_zh": "破除限制：波浪繪製確認＋幅度＋大盤／個股勝率；過閘必換。",
   "pass2_lock_ref": "huang_pass2_lock_20261129.md",
   "pass2_note_zh": "二十部Pass2停點：定義／量×浪階／HP對教學；六遍協議；思考最多3代理。非買訊。",
-  "n_principles": 49,
-  "pass3_focus_zh": "W1訂法；W1→W2回測0.5~0.618甜蜜等W3；送分題／臨界切入有價不准無限等"
+  "n_principles": 50,
+  "pass3_focus_zh": "活起來五波；W1訂法；W2 0.5~0.618；送分題切入有價"
 }
