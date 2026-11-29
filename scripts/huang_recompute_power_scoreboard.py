@@ -422,6 +422,19 @@ def main() -> None:
     OUT_PRIN.write_text(json.dumps(prin, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     write_closure_report(sb)
 
+    ld_stats = None
+    try:
+        import importlib.util
+
+        _ld_path = ROOT / "scripts/huang_large_degree_ledger.py"
+        _spec = importlib.util.spec_from_file_location("huang_large_degree_ledger", _ld_path)
+        _mod = importlib.util.module_from_spec(_spec)
+        assert _spec and _spec.loader
+        _spec.loader.exec_module(_mod)
+        ld_stats = _mod.update_ledger().get("stats")
+    except Exception as exc:  # noqa: BLE001 — ledger must not block daily scoreboard
+        ld_stats = {"error": str(exc)}
+
     print(
         json.dumps(
             {
@@ -432,6 +445,7 @@ def main() -> None:
                 "stock_path": stock_pack["path_hit_rate"],
                 "stock_amp": stock_pack["amp_hit_rate"],
                 "closure": str(OUT_CLOSURE.name),
+                "large_degree": ld_stats,
             },
             ensure_ascii=False,
         )
@@ -507,7 +521,7 @@ def write_closure_report(sb: dict) -> None:
     )
     lines.append(
         "- 每日必含：波浪鐵律驗證、黃金切割＋等幅度、量價（量／20日均）、"
-        "market_power＋stock_quant。"
+        "market_power＋stock_quant、大級浪上／下標（觸及才對質；不進隔日閘）。"
     )
     lines.append("")
     lines.append("## 5. 尚未完成")

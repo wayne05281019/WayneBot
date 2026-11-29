@@ -41,6 +41,12 @@ def audit_one(path: Path) -> list[str]:
     wp = d.get("wave_progress") or {}
     if not wp.get("pullback_band") or not wp.get("rebound_band"):
         bad.append("wave_bands")
+    # large-degree up/down targets required from 20260421 (user 2026-11-29)
+    if path.stem >= "20260421":
+        ld = d.get("large_degree_targets") or {}
+        up, dn = ld.get("up") or {}, ld.get("down") or {}
+        if up.get("price") is None or dn.get("price") is None:
+            bad.append("large_degree_targets")
     if not d.get("confront_official"):
         bad.append("confront")
     if not d.get("miss_anatomy_zh"):
