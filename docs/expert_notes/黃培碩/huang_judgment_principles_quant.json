@@ -1,20 +1,20 @@
 {
-  "as_of_taipei": "2026-11-29T10:56:56+08:00",
+  "as_of_taipei": "2026-11-29T10:59:43+08:00",
   "phone_sync": "blocked_until_gate",
   "buy_signal": false,
   "purpose_zh": "量化黃的判斷原則＋我隔日失敗碼；大盤＋個股同步。n不足不准改話筒；但準備／對質／再生下一版一天都不能少。",
   "tz": "Asia/Taipei",
-  "n_days_absorbed": 72,
-  "n_forecasts_confronted": 72,
+  "n_days_absorbed": 73,
+  "n_forecasts_confronted": 73,
   "my_forecast_score": {
-    "hit_high_prob": 72,
+    "hit_high_prob": 73,
     "hit_high_prob_partial": 1,
     "miss_high_prob": 4,
     "hit_rate_high_prob_strict": 1.0,
-    "amp_hit_rate": 0.9305555555555556,
+    "amp_hit_rate": 0.9315068493150684,
     "wave_hit_rate": 1.0,
-    "stock_path_hit_rate": 0.6219512195121951,
-    "stock_amp_hit_rate": 0.4695121951219512
+    "stock_path_hit_rate": 0.6242424242424243,
+    "stock_amp_hit_rate": 0.4666666666666667
   },
   "principles": [
     {
