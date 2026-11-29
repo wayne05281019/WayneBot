@@ -467,5 +467,32 @@
     "S26": true,
     "S27": true
   },
-  "rolling_lesson": "MAY_CONT"
+  "rolling_lesson": "MAY_CONT",
+  "steady_prejudge": {
+    "asof": "20260518",
+    "target": "20260519",
+    "built_at": "2026-11-29T18:48:22+08:00",
+    "phone_sync": "blocked",
+    "buy_signal": false,
+    "regime_bin": "chop",
+    "original_amp_zh": "台指收參40892：高機率31529～44000",
+    "original_amp_fat": true,
+    "位階": "高檔震盪",
+    "細微": "may",
+    "浪主張": "大級未鎖",
+    "高機率路徑": "震盪／淺回（帶內）",
+    "低機率路徑": "破帶急殺；或直衝破帶",
+    "steady_amp": {
+      "lo": 40278.4,
+      "hi": 41382.5,
+      "hi_secondary": null,
+      "note_zh": "高檔震盪約-1.5%～+1.2%",
+      "c0": 40891.8
+    },
+    "steady_amp_zh": "收參40891.8：高機率 40278.4～41382.5（高檔震盪約-1.5%～+1.2%）",
+    "levels_zh": "31529～44000",
+    "穩健提示": "等條件：不破結構殺位不升級「大段結束」；高機率只用收斂數字帶；過寬帶只當風險窗不是日預判；低機率互斥寫清，碰到才改口；非下單；穩＝少踩雷",
+    "對質回顧": {},
+    "note_zh": "steady_prejudge 附加欄；不改原盲寫 forecast，分數板仍打原稿"
+  }
 }
