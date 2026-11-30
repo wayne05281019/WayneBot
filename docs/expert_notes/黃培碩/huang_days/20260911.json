@@ -16,7 +16,9 @@
     "written_before_peek": true,
     "huang_diff": {
       "status": "pending_film",
-      "blind_unchanged": true
+      "blind_unchanged": true,
+      "deep_status": "shallow_template",
+      "note_zh": "八月後粗模板≠深數／對黃未完"
     }
   },
   "wave_progress": {
@@ -159,5 +161,17 @@
     "note_zh": "大盤不好→個股先降風險；非自動賣",
     "phone_sync": "blocked"
   },
-  "_process_order_zh": "我盲寫→對黃diff→對隔日官方"
+  "_process_order_zh": "我盲寫→對黃diff→對隔日官方",
+  "_honesty_zh": "shallow_template；不准裝做完；對黃／細微深數另補",
+  "_deep_status": "shallow_template",
+  "sync_te": {
+    "status": "missing",
+    "note_zh": "庫無TE；電子代理＝IXIC+SOX（不准假TE數）",
+    "proxy": {
+      "IXIC_pct": 0.9635804410131898,
+      "SOX_pct": 1.80667305142308,
+      "as_of_IXIC": null,
+      "as_of_SOX": null
+    }
+  }
 }

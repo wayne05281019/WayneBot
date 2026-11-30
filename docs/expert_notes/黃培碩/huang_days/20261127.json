@@ -1,0 +1,175 @@
+{
+  "wave_def_draw": {
+    "order_zh": "先細微再嵌套大級；我盲寫 candidate",
+    "degree_micro": {
+      "label_zh": "細微高檔／寬震盪整理",
+      "now_zh": "近5日振幅12.1%；收39308",
+      "phase": "chop"
+    },
+    "degree_main": {
+      "label_zh": "大級：高檔震盪巢；細微未選方向",
+      "now_zh": "先定細微區間，大級續段／轉弱分叉"
+    },
+    "draw_notes_zh": "近樞H=('H', '20261124', 40180.37890625);L=('L', '20261125', 36681.8984375)",
+    "label_lock": "candidate",
+    "align_with_huang": "unknown",
+    "written_before_peek": true,
+    "huang_diff": {
+      "status": "pending_film",
+      "blind_unchanged": true,
+      "note_zh": "活窗先對官方；對黃另階；八月後粗模板≠深數／對黃未完",
+      "deep_status": "shallow_template"
+    }
+  },
+  "wave_progress": {
+    "degree_main_pct": null,
+    "degree_micro_pct": null,
+    "peak_claim": {
+      "price": null,
+      "degree": null,
+      "status": "unknown",
+      "note_zh": "未鎖浪頂；過閘前非賣訊"
+    },
+    "pullback_band": {
+      "lo": 36681.9,
+      "hi": 37995.0,
+      "role_zh": "回檔觀察"
+    },
+    "rebound_band": {
+      "lo": 35442.4,
+      "hi": 40180.4,
+      "role_zh": "反彈觀察"
+    },
+    "status": "rough",
+    "note_zh": "先定細微區間，大級續段／轉弱分叉",
+    "confront_peak_zh": ""
+  },
+  "sync_twii": {
+    "ohlc": {
+      "o": 39168.5703125,
+      "h": 39495.41015625,
+      "l": 38890.53125,
+      "c": 39308.08,
+      "v": 8674737.0
+    },
+    "pct": 0.4,
+    "status": "ok"
+  },
+  "sync_tx": {
+    "day_session": null,
+    "night_session": {
+      "o": 39250.0,
+      "h": 39559.0,
+      "l": 39008.0,
+      "c": 39492.0,
+      "v": 25940
+    },
+    "status": "ok",
+    "note_zh": "futures_daily TX"
+  },
+  "sync_us": [
+    {
+      "symbol": "SOX",
+      "status": "ok",
+      "as_of": "2026-11-27",
+      "close": 9186.7099609375,
+      "pct_change": 4.6935175361698445
+    },
+    {
+      "symbol": "IXIC",
+      "status": "ok",
+      "as_of": "2026-11-27",
+      "close": 24129.5,
+      "pct_change": 2.305197198062592
+    },
+    {
+      "symbol": "DJI",
+      "status": "ok",
+      "as_of": "2026-11-27",
+      "close": 50774.94140625,
+      "pct_change": 1.1796679882632555
+    },
+    {
+      "symbol": "SPX",
+      "status": "ok",
+      "as_of": "2026-11-27",
+      "close": 7297.490234375,
+      "pct_change": 1.5970202713969872
+    }
+  ],
+  "quant": {
+    "vol_price": {
+      "price_dir": "up",
+      "vol": 8674737.0,
+      "vol_ma20": 13974427.7,
+      "vol_price_relation": "deny",
+      "paired_zh": "量要比對價",
+      "used_in_forecast": true,
+      "used_in_confront": false
+    }
+  },
+  "forecast_for_next": {
+    "target_day": "20261130",
+    "high_prob": {
+      "path_zh": "SOX大漲升權偏多／上緣加寬"
+    },
+    "low_prob": {
+      "path_zh": "假突破後回落區間"
+    },
+    "points_band": {
+      "up_pts": 3144.6,
+      "down_pts": 786.2,
+      "band_lo": 38521.9,
+      "band_hi": 42452.7,
+      "c0": 39308.1,
+      "unit": "TWII點",
+      "note_zh": "盲寫點數帶；隔日收對質"
+    },
+    "intraday_seq": {
+      "path": "up_first",
+      "note_zh": "SOX大漲"
+    },
+    "washout_hyp": {
+      "expect": "conditional",
+      "note_zh": "強勢可回測洗"
+    },
+    "safety_band_zh": "站穩區間中軸偏安全；參 37811",
+    "weaken_band_zh": "有效破近低 35442→轉弱",
+    "written_before_peek": true,
+    "process_order_zh": "我盲寫→對黃diff→對隔日官方",
+    "overnight_zh": "SOX+4.69%@2026-11-27 IXIC+2.31% bias=push"
+  },
+  "rock_confront_next": {
+    "target": "20261130",
+    "official": {
+      "o": 39904.0703125,
+      "h": 41208.26953125,
+      "l": 39904.0703125,
+      "c": 41119.55,
+      "v": 12258192.0
+    },
+    "amp_points_hit": true,
+    "intraday_seq_hit": true,
+    "washout_hit": true,
+    "wave_structure_hit": false,
+    "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+  },
+  "holdings_env_gate": {
+    "regime_zh": "偏多",
+    "note_zh": "大盤不好→個股先降風險；非自動賣",
+    "phone_sync": "blocked"
+  },
+  "_process_order_zh": "我盲寫→對黃diff→對隔日官方",
+  "_honesty_zh": "shallow_template；不准裝做完；對黃／細微深數另補",
+  "_deep_status": "shallow_template",
+  "sync_te": {
+    "status": "missing",
+    "note_zh": "庫無TE；電子代理＝IXIC+SOX（不准假TE數）",
+    "proxy": {
+      "IXIC_pct": 2.305197198062592,
+      "SOX_pct": 4.6935175361698445,
+      "as_of_IXIC": "2026-11-27",
+      "as_of_SOX": "2026-11-27"
+    }
+  }
+}

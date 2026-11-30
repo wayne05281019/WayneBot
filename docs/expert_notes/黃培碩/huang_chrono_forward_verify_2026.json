@@ -2,13 +2,13 @@
   "as_of_taipei": "2026-11-30T16:08:48+08:00",
   "chrono_start": "20260102",
   "method_zh": "讀D→寫隔日高/低機率（含浪位／點位／幅度）→隔日官方柱對答案→失誤找因→滾動成長。phone_sync=blocked。",
-  "status_zh": "對質秀臉 n=232 判對=204 amp_hit=201｜磐石盲寫序",
+  "status_zh": "對質秀臉 n=233 判對=205 amp_hit=202｜活窗至1130；浪深數／對黃未完",
   "score": {
-    "n": 232,
-    "path_hit": 208,
-    "amp_hit": 201,
+    "n": 233,
+    "path_hit": 209,
+    "amp_hit": 202,
     "amp_skew": 1,
-    "judge_ok": 204,
+    "judge_ok": 205,
     "amp_miss": 16,
     "incomplete": 2
   },
@@ -16463,6 +16463,71 @@
       "method_zh": "blind_first_rock",
       "show_face": true,
       "confronted_at": "2026-11-30T18:45:00+08:00"
+    },
+    {
+      "day": "20261127",
+      "target": "20261130",
+      "film": "present",
+      "phone_sync": "blocked",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向（粗候選・待深數／對黃）",
+      "my_high_prob_zh": "SOX大漲升權偏多／上緣加寬",
+      "my_low_prob_zh": "假突破後回落區間",
+      "my_high_amp_zh": "收參39308.1：高機率 38521.9～42452.7",
+      "overnight_sync": {
+        "bias": "push",
+        "regime": "push",
+        "note_zh": "SOX+4.69%@2026-11-27 IXIC+2.31%"
+      },
+      "official": {
+        "o": 39904.0703125,
+        "h": 41208.26953125,
+        "l": 39904.0703125,
+        "c": 41119.55,
+        "v": 12258192.0,
+        "pct": 4.61
+      },
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 3144.6,
+          "down_pts": 786.2,
+          "band_lo": 38521.9,
+          "band_hi": 42452.7,
+          "c0": 39308.1,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "up_first",
+        "washout": "conditional",
+        "written_before_peek": true,
+        "depth_zh": "coarse_candidate"
+      },
+      "rock_confront": {
+        "target": "20261130",
+        "official": {
+          "o": 39904.0703125,
+          "h": 41208.26953125,
+          "l": 39904.0703125,
+          "c": 41119.55,
+          "v": 12258192.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": false,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      },
+      "result": {
+        "path": "hit",
+        "amp": "hit",
+        "wave": "miss"
+      },
+      "verdict": "ok",
+      "why_zh": "活窗盲寫對1130；env=SOX+4.69%@2026-11-27 IXIC+2.31%；點數hit=True；浪仍粗候選",
+      "method_zh": "blind_first_rock",
+      "show_face": true,
+      "confronted_at": "2026-11-30T19:45:00+08:00"
     }
   ],
   "pass3_ready_days": [
