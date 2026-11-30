@@ -307,7 +307,13 @@
     "draw_notes_zh": "近樞H=('H', '20260623', 48218.87109375);L=('L', '20260629', 44594.80859375)",
     "label_lock": "candidate",
     "align_with_huang": "unknown",
-    "written_before_peek": true
+    "written_before_peek": true,
+    "huang_diff": {
+      "status": "pending_film",
+      "source": "need_watch",
+      "note_zh": "有片未讀＝pending_film；有既有 miss/cross 才標 same/skew；不偷看改盲寫",
+      "blind_unchanged": true
+    }
   },
   "wave_progress": {
     "degree_main_pct": null,
