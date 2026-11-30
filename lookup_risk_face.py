@@ -30,6 +30,12 @@ def _env_bits(db_path: str) -> Dict[str, Any]:
     out: Dict[str, Any] = {
         "regime": "unknown",
         "sox_pct": None,
+        "dji_pct": None,
+        "spx_pct": None,
+        "ixic_pct": None,
+        "vix": None,
+        "worst_pct": None,
+        "worst_name": "",
         "alert": False,
         "night_line": "",
         "label": "",
@@ -39,18 +45,36 @@ def _env_bits(db_path: str) -> Dict[str, Any]:
         from us_overnight import (
             classify_us_regime,
             effective_sox_pct,
+            index_worst_pct,
             load_us_overnight,
+            refresh_us_for_market_page,
             regime_face_label,
             should_alert_us_drop,
         )
         from taiwan_market import resolve_market_as_of
 
         as_of = resolve_market_as_of(db_path, None)
-        us = load_us_overnight(db_path, as_of) or {}
-        if us:
+        # 與大盤頁同一刷新：不准只吃過期 us_overnight 列把費半方向寫反
+        us = {}
+        if as_of:
+            try:
+                us = refresh_us_for_market_page(db_path, as_of) or {}
+            except Exception:
+                us = {}
+            if us.get("_press_miss") or us.get("_fallback") or not us.get("ok"):
+                cached = load_us_overnight(db_path, as_of) or {}
+                if cached:
+                    us = cached
+        if us and not us.get("_press_miss"):
             regime = str(us.get("regime") or classify_us_regime(us) or "unknown")
             out["regime"] = regime
             out["sox_pct"] = effective_sox_pct(us)
+            out["dji_pct"] = _f(us.get("dji_pct"))
+            out["spx_pct"] = _f(us.get("spx_pct"))
+            out["ixic_pct"] = _f(us.get("ixic_pct"))
+            out["vix"] = _f(us.get("vix"), us.get("vix_px"))
+            out["worst_pct"] = index_worst_pct(us)
+            out["worst_name"] = _worst_cash_name(us)
             out["alert"] = bool(should_alert_us_drop(us))
             out["label"] = str(regime_face_label(us) or "")
     except Exception:
@@ -64,6 +88,49 @@ def _env_bits(db_path: str) -> Dict[str, Any]:
     except Exception:
         logger.debug("查股風險臉夜盤一句略過", exc_info=True)
     return out
+
+
+def _worst_cash_name(us: Dict[str, Any]) -> str:
+    """現金三大最弱那根的中文名；缺就空。"""
+    legs = (
+        ("道瓊", _f(us.get("dji_pct"))),
+        ("標普", _f(us.get("spx_pct"))),
+        ("那指", _f(us.get("ixic_pct"))),
+    )
+    named = [(n, p) for n, p in legs if p is not None]
+    if not named:
+        return ""
+    return min(named, key=lambda x: x[1])[0]
+
+
+def env_regime_driver_bits(env: Dict[str, Any]) -> List[str]:
+    """環境列要用「驅動偏空／逆風」的真漲跌幅，不准只掛溫和費半假裝對得上。
+
+    指數真弱→最弱美指；僅 VIX 過閘→先寫 VIX；費半一律現金方向（可正可負）。
+    """
+    bits: List[str] = []
+    worst = _f(env.get("worst_pct"))
+    wname = str(env.get("worst_name") or "").strip() or "美指最弱"
+    vix = _f(env.get("vix"))
+    regime = str(env.get("regime") or "")
+    # caution＝VIX≥18；risk_off＝VIX≥25（與 classify_us_regime 對齊）
+    vix_gate = vix is not None and (
+        (regime == "risk_off" and vix >= 25)
+        or (regime == "caution" and vix >= 18)
+        or (regime not in ("ok", "unknown") and vix >= 18)
+        or bool(env.get("alert") and vix >= 18)
+    )
+    if worst is not None and worst < 0:
+        bits.append(f"{wname}{worst:+.2f}%")
+    if vix_gate:
+        bits.append(f"VIX {vix:.1f}")
+    elif worst is not None:
+        # 指數未弱仍寫最弱腳（含正％），避免只剩費半對不上標籤
+        bits.append(f"{wname}{worst:+.2f}%")
+    sox = _f(env.get("sox_pct"))
+    if sox is not None:
+        bits.append(f"費半{sox:+.2f}%")
+    return bits
 
 
 def _card_px(card: Dict[str, Any]) -> Tuple[Optional[float], Optional[float], Optional[float]]:
@@ -213,10 +280,10 @@ def build_lookup_risk_html(
     regime = str(env.get("regime") or "unknown")
     if regime in ("risk_off", "caution") or env.get("alert"):
         lab = str(env.get("label") or "")
-        sox = _f(env.get("sox_pct"))
         bit = lab or ("大盤逆風" if regime == "risk_off" else "隔夜偏空")
-        if sox is not None:
-            bit = f"{bit}　費半{sox:+.2f}%"
+        drivers = env_regime_driver_bits(env)
+        if drivers:
+            bit = f"{bit}　{'　'.join(drivers)}"
         lines.append(f"<b>環境</b>　{html_escape(bit)}")
         lines.append("覆巢之下：好股票也先降風險，不要只看個股故事。")
 
