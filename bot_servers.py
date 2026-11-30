@@ -9500,6 +9500,15 @@ class WayneTelegramBot:
                     [InlineKeyboardButton("回選單", callback_data="w4:hub")],
                 ]
             )
+            # 有文無圖：缺檔先寫進主文（第二則提示若失敗仍看得到）；不准沉默
+            chart_file_ok = bool(charts) and any(
+                os.path.isfile(str((c or {}).get("path") or "")) for c in (charts or [])
+            )
+            if ok and not chart_file_ok:
+                html = (
+                    f"{html}\n\n"
+                    f"（{stock_id} 結構圖這次沒出，稍後再打一次代號。）"
+                )
             await message.reply_html(
                 html, reply_markup=kb, disable_web_page_preview=True
             )

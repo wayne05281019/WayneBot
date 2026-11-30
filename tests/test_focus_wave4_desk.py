@@ -240,6 +240,17 @@ def test_wave4_send_media_group_single_uses_reply_photo():
     assert "reply_photo" in src
 
 
+def test_wave4_send_one_embeds_missing_chart_in_html():
+    """有文無圖不准沉默：缺檔寫進主文；送圖失敗才另補第二則。"""
+    import inspect
+
+    from bot_servers import WayneTelegramBot
+
+    one = inspect.getsource(WayneTelegramBot._wave4_send_one)
+    assert "結構圖這次沒出" in one
+    assert "chart_file_ok" in one
+
+
 def test_wave4_send_one_uses_pair_two_charts():
     """單檔呼叫＝次級四浪圖＋結構圖一次送。"""
     import inspect
@@ -312,12 +323,6 @@ def test_wave4_ask_ticker_does_not_escape_to_lookup():
     bot._dispatch_intent = AsyncMock(return_value=False)
     bot._reply_card = AsyncMock()
 
-    async def _fake_to_thread(fn, *a, **k):
-        if getattr(fn, "__name__", "") == "lookup_stocks" or fn is not None:
-            # 強制命中單檔，模擬打 2383
-            return [{"stock_id": "2383", "stock_name": "台光電"}]
-        return fn(*a, **k)
-
     user = SimpleNamespace(id=9, first_name="t")
     msg = MagicMock()
     msg.from_user = user
@@ -328,8 +333,6 @@ def test_wave4_ask_ticker_does_not_escape_to_lookup():
     upd = SimpleNamespace(message=msg, effective_user=user)
 
     async def _run():
-        import bot_servers as bs
-
         real = asyncio.to_thread
 
         async def _tt(fn, *a, **k):
@@ -338,12 +341,11 @@ def test_wave4_ask_ticker_does_not_escape_to_lookup():
                 return [{"stock_id": "2383", "stock_name": "台光電"}]
             return await real(fn, *a, **k)
 
-        prev = asyncio.to_thread
         asyncio.to_thread = _tt  # type: ignore
         try:
             await bot.on_text(upd, MagicMock())
         finally:
-            asyncio.to_thread = prev  # type: ignore
+            asyncio.to_thread = real  # type: ignore
 
     asyncio.run(_run())
     bot._wave4_send_one.assert_awaited()
