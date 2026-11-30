@@ -12,11 +12,18 @@
     },
     "draw_notes_zh": "近樞H=('H', '20260727', 43686.1484375);L=('L', '20260729', 39384.8515625)",
     "label_lock": "candidate",
-    "align_with_huang": "unknown",
+    "align_with_huang": "same",
     "written_before_peek": true,
     "huang_diff": {
-      "status": "pending_film",
-      "blind_unchanged": true
+      "status": "same",
+      "blind_unchanged": true,
+      "source_zh": "drive_gdown_asr:data/huang_pei_shuo/0731_transcript.txt",
+      "method_zh": "single_day_drive_asr_diff",
+      "huang_cues_zh": "修正／回檔；推動／賣動；細微；記憶體；美指；方向語；點名:1200,1235,1370,1480,1640,2377,2379,2408,3000,3124,8299",
+      "diff_zh": "盲寫細微保留：細微偏推動伸展腳；Drive單日ASR",
+      "my_blind_micro_zh": "細微偏推動伸展腳",
+      "cleared_at": "2026-11-30T22:23:10+08:00",
+      "deep_status": "asr_diff_done"
     }
   },
   "wave_progress": {
@@ -159,5 +166,11 @@
     "note_zh": "大盤不好→個股先降風險；非自動賣",
     "phone_sync": "blocked"
   },
-  "_process_order_zh": "我盲寫→對黃diff→對隔日官方"
+  "_process_order_zh": "我盲寫→對黃diff→對隔日官方",
+  "meta": {
+    "film_status": "present",
+    "asr_status": "drive_gdown_transcript",
+    "film": "0731黃培碩.mp4"
+  },
+  "_huang_diff_cleared_zh": "2026-11-30T22:23:10+08:00 drive_asr→same"
 }
