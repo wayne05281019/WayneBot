@@ -32,10 +32,16 @@ def test_build_lookup_risk_html_has_zone_not_fake_pct(monkeypatch):
         "lookup_risk_face._env_bits",
         lambda db: {
             "regime": "caution",
-            "sox_pct": -1.5,
+            "sox_pct": -0.57,
+            "dji_pct": -0.2,
+            "spx_pct": -0.4,
+            "ixic_pct": -1.35,
+            "vix": 19.2,
+            "worst_pct": -1.35,
+            "worst_name": "那指",
             "alert": False,
-            "night_line": "夜盤對照　費半-1.50%",
-            "label": "隔夜偏空",
+            "night_line": "夜盤對照　費半-0.57%",
+            "label": "大盤偏空",
         },
     )
     monkeypatch.setattr("sell_discipline.attach_sell", lambda c: c)
@@ -66,6 +72,35 @@ def test_build_lookup_risk_html_has_zone_not_fake_pct(monkeypatch):
     # 不准出現像「下跌機率 73%」這種假句
     assert "下跌機率" not in html
     assert "%" in html  # 費半／獲利事實％可以有
+    # 偏空列必須帶驅動漲跌幅，不准只掛溫和費半
+    assert "那指-1.35%" in html
+    assert "VIX 19.2" in html
+    assert "費半-0.57%" in html
+
+
+def test_env_regime_driver_bits_align_with_caution():
+    from lookup_risk_face import env_regime_driver_bits
+
+    # 費半只 -0.57% 不夠解釋偏空；要露出最弱美指／VIX
+    bits = env_regime_driver_bits(
+        {
+            "regime": "caution",
+            "sox_pct": -0.57,
+            "worst_pct": -1.35,
+            "worst_name": "那指",
+            "vix": 19.2,
+        }
+    )
+    assert bits[0] == "那指-1.35%"
+    assert "VIX 19.2" in bits
+    assert "費半-0.57%" in bits
+
+    mild = env_regime_driver_bits(
+        {"regime": "ok", "sox_pct": -0.57, "worst_pct": -0.2, "worst_name": "道瓊", "vix": 14.0}
+    )
+    assert mild[0] == "道瓊-0.20%"
+    assert not any(b.startswith("VIX") for b in mild)
+    assert "費半-0.57%" in mild
 
 
 def test_huang_wave_progress_has_peak_pullback():
