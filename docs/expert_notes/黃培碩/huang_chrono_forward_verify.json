@@ -1,5 +1,5 @@
 {
-  "as_of_taipei": "2026-11-28T16:10:00+0800",
+  "as_of_taipei": "2026-12-01T04:14:45+08:00",
   "phone_sync": "blocked",
   "buy_signal": false,
   "method_zh": "每天同步跟他一起解盤：讀D→量化他的原則→自己先寫隔日高/低機率→隔天官方柱對答案→失敗碼累計→再讀D+1。從最早片往後；不准倒推。",
@@ -18,10 +18,11 @@
     "20261124",
     "20261125",
     "20261126",
-    "20261127"
+    "20261127",
+    "20261130"
   ],
-  "cursor_day": "20261127",
-  "status_zh": "Drive 片 1110–1127 已吸完；對質 n=12；1127→下一開市日預估掛 live。",
+  "cursor_day": "20261130",
+  "status_zh": "1127→1130 live 對質完成（miss_high_prob）；下一開市日預估已掛。",
   "days": [
     {
       "day": "20261110",
@@ -566,7 +567,7 @@
       ],
       "his_read_zh": "認定落底；審慎樂觀；低接不追高；下降軌道未越→混震盪／壓回找點。",
       "forecast_for_next": {
-        "target_day": "next_open_twii_day",
+        "target_day": "20261130",
         "written_before_peek": true,
         "high_prob_zh": "區間震盪／壓回低接、不追高連推",
         "low_prob_zh": "越下降軌道連推；或破35442續崩",
@@ -577,10 +578,58 @@
           "HP-CHANNEL-CONFIRM",
           "HP-PREFER-CHOP"
         ],
+        "status": "confronted"
+      },
+      "confront_official": {
+        "symbol": "TWII",
+        "bar": {
+          "date": "20261130",
+          "open": 39904.0703125,
+          "high": 41208.26953125,
+          "low": 39904.0703125,
+          "close": 41119.55,
+          "pct_change": 4.61
+        },
+        "result": "miss_high_prob",
+        "score_zh": "錯（高機率震盪／壓回未成，變成強連推）",
+        "what_happened_zh": "1130 開39904＝當日低、高41208、收41120（+4.61%）；未破35442，也非區間震盪／壓回低接。",
+        "why_wrong_zh": "落底＋低接不追高敘事權重過重；隔夜美指／SOX偏多升權未並列成高機率連推分支",
+        "failure_codes": [
+          "F-UNDERWEIGHT-OVERNIGHT-PUSH",
+          "F-CHOP-OVERWEIGHT-AFTER-BOTTOM"
+        ],
+        "principles_fired": [
+          "HP-CAUTIOUS-OPTIMISM",
+          "HP-DIP-NO-CHASE",
+          "HP-CHANNEL-CONFIRM",
+          "HP-PREFER-CHOP"
+        ],
+        "lesson_zh": "審慎樂觀＋低接不追高日，若隔夜美指／SOX明顯偏多，須把「越軌／強連推」升到並列高機率，不准只留震盪主腳。"
+      },
+      "next_film_read": "live_confront_20261130"
+    },
+    {
+      "day": "20261130",
+      "film": null,
+      "yt_title": null,
+      "absorb_refs": [],
+      "his_read_zh": "無當日Drive片；沿用1127落底／審慎樂觀語境＋1130官方強彈事實。",
+      "forecast_for_next": {
+        "target_day": "next_open_twii_day",
+        "written_before_peek": true,
+        "high_prob_zh": "消化大漲：震盪／淺回不追高；不破35442",
+        "low_prob_zh": "再爆拉連推；或急殺破近低／35442",
+        "basis_zh": "1130已強連推miss舊震盪腳→下一開市改給消化／不追高主腳；隔夜若再偏多才升連推權重",
+        "applied_fix_from": [
+          "HP-DIP-NO-CHASE",
+          "HP-PREFER-CHOP",
+          "HP-CAUTIOUS-OPTIMISM",
+          "HP-PRESSURE-NO-CHASE"
+        ],
         "status": "forecast_pending_live"
       },
       "confront_official": null,
-      "next_film_read": "pack_end_await_next_drive"
+      "next_film_read": "await_next_open_and_drive"
     }
   ],
   "days_completed": [
@@ -596,20 +645,21 @@
     "20261124",
     "20261125",
     "20261126",
-    "20261127"
+    "20261127",
+    "20261130"
   ],
   "live_forecast": {
-    "from_day": "20261127",
+    "from_day": "20261130",
     "target": "next_open_twii_day",
     "written_before_peek": true,
-    "high_prob_zh": "區間震盪／壓回低接、不追高連推",
-    "low_prob_zh": "越下降軌道連推；或破35442續崩",
-    "basis_zh": "落底＋審慎樂觀＋低接不追高＋下降軌道未越→混震盪",
+    "high_prob_zh": "消化大漲：震盪／淺回不追高；不破35442",
+    "low_prob_zh": "再爆拉連推；或急殺破近低／35442",
+    "basis_zh": "1127→1130 miss震盪腳後改腳；phone_sync blocked",
     "applied_fix_from": [
-      "HP-CAUTIOUS-OPTIMISM",
       "HP-DIP-NO-CHASE",
-      "HP-CHANNEL-CONFIRM",
-      "HP-PREFER-CHOP"
+      "HP-PREFER-CHOP",
+      "HP-CAUTIOUS-OPTIMISM",
+      "HP-PRESSURE-NO-CHASE"
     ],
     "confront_official": "pending_live"
   }

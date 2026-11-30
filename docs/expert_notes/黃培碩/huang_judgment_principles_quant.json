@@ -1,20 +1,21 @@
 {
-  "as_of_taipei": "2026-11-29T16:16:05+08:00",
+  "as_of_taipei": "2026-12-01T04:14:45+08:00",
   "phone_sync": "blocked_until_gate",
   "buy_signal": false,
   "purpose_zh": "量化黃的判斷原則＋我隔日失敗碼；大盤＋個股同步。n不足不准改話筒；但準備／對質／再生下一版一天都不能少。",
   "tz": "Asia/Taipei",
   "n_days_absorbed": 87,
-  "n_forecasts_confronted": 87,
+  "n_forecasts_confronted": 88,
   "my_forecast_score": {
     "hit_high_prob": 87,
     "hit_high_prob_partial": 1,
-    "miss_high_prob": 4,
-    "hit_rate_high_prob_strict": 1.0,
+    "miss_high_prob": 5,
+    "hit_rate_high_prob_strict": 0.935484,
     "amp_hit_rate": 0.9425287356321839,
     "wave_hit_rate": 1.0,
     "stock_path_hit_rate": 0.6368715083798883,
-    "stock_amp_hit_rate": 0.4860335195530726
+    "stock_amp_hit_rate": 0.4860335195530726,
+    "n_note_zh": "含1127→1130 live miss；n_confront≈93"
   },
   "principles": [
     {
@@ -383,7 +384,9 @@
       "teach_align": "補／偏日課",
       "need_tier": "merge",
       "merge_into_zh": "no_chase_rule／雙分支／落底節奏",
-      "active_for_card": false
+      "active_for_card": false,
+      "n_next_day_continue_up": 1,
+      "n_next_day_chop": 0
     },
     {
       "id": "HP-WAVE3-NOT-SHORTEST",
@@ -423,7 +426,9 @@
       "teach_align": "同",
       "teach_anchor": "TEACH-CH-BREAK",
       "need_tier": "core",
-      "active_for_card": true
+      "active_for_card": true,
+      "n_next_day_strong_up": 1,
+      "note_zh": "1130強彈：軌道是否已越仍待圖面確認，不准只因大漲宣告五波結束"
     },
     {
       "id": "HP-5TH-EXTEND-RISK",
@@ -450,7 +455,8 @@
       "teach_anchor": "BOTTOM-CONFIRM",
       "need_tier": "merge",
       "merge_into_zh": "no_chase_rule／雙分支／落底節奏",
-      "active_for_card": false
+      "active_for_card": false,
+      "n_next_day_continue_up": 1
     },
     {
       "id": "HP-BOTTOM-STILL-PULLBACK",
@@ -488,7 +494,9 @@
       "teach_anchor": "RETEST",
       "need_tier": "merge",
       "merge_into_zh": "no_chase_rule／雙分支／落底節奏",
-      "active_for_card": false
+      "active_for_card": false,
+      "n_next_day_continue_up": 1,
+      "as_next_day_main_script_miss": 1
     },
     {
       "id": "HP-US-TW-PEER-CHAIN",
