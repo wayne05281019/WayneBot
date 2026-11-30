@@ -14,3 +14,6 @@
 ## 規則
 - 日檔 `film/asr` 粗標不可信；以 film_index＋本地 txt 為準
 - 對黃＝讀 transcript 只記 diff；不准改盲寫稿／不准改凍帳 path/amp
+
+## 更新 2026-11-30T20:22:43+08:00
+- **0520–0528：** 本機 mp4→faster-whisper 已產出 `*_transcript.txt` 並寫入 asr_diff_done
