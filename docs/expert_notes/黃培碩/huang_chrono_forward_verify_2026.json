@@ -1,16 +1,16 @@
 {
-  "as_of_taipei": "2026-11-30T11:49:50+08:00",
+  "as_of_taipei": "2026-11-30T13:22:11+08:00",
   "chrono_start": "20260102",
   "method_zh": "讀D→寫隔日高/低機率（含浪位／點位／幅度）→隔日官方柱對答案→失誤找因→滾動成長。phone_sync=blocked。",
-  "status_zh": "對質秀臉 n=135 判對=122 amp_hit=119｜夜盤美股尺已鎖",
+  "status_zh": "對質秀臉 n=136 判對=122 amp_hit=119｜夜盤美股尺已鎖",
   "score": {
-    "n": 135,
+    "n": 136,
     "path_hit": 126,
     "amp_hit": 119,
     "amp_skew": 1,
     "judge_ok": 122,
-    "amp_miss": 1,
-    "incomplete": 1
+    "amp_miss": 2,
+    "incomplete": 2
   },
   "days": [
     {
@@ -6119,6 +6119,52 @@
       },
       "steady_prejudge": true,
       "confronted_at": "2026-11-30T11:49:50+08:00",
+      "phone_sync": "blocked",
+      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+    },
+    {
+      "day": "20260728",
+      "target": "20260729",
+      "film": "absent_open",
+      "my_high_prob_zh": "崩殺後TX夜微正反彈觀察（SOX續崩＋道瓊綠；TX夜優先未加深）",
+      "my_high_amp_zh": "收參41603.4：高機率 40771.3～42851.5；次帶至43683.6",
+      "my_low_prob_zh": "SOX崩拖累再殺",
+      "my_wave_zh": "大級未鎖",
+      "official": {
+        "twii_c": 40039.1796875,
+        "twii_pct": -3.76,
+        "twii_h": 41698.390625,
+        "twii_l": 39384.8515625
+      },
+      "result": "incomplete",
+      "verdict": {
+        "path": "miss",
+        "wave": "hit",
+        "amp": "miss",
+        "levels": "miss"
+      },
+      "score_zh": "不完全",
+      "why_zh": "崩序列後TX夜僅微正（+0.75%）仍依反彈尺；SOX現金續崩-4.49%＋日盤再殺-3.76%穿下緣。之後改：新鮮SOX≤-4%覆寫TX夜微正反彈→回測並加深下緣（約-5%～-7%），不准只看TX夜小紅就反彈",
+      "show_face": {
+        "from_to": "0728→0729",
+        "我高機率": "崩殺後TX夜微正反彈觀察（SOX續崩＋道瓊綠；TX夜優先未加深）／收參41603.4：高機率 40771.3～42851.5；次帶至43683.6",
+        "隔日官方": "加權 close 40039（-3.76%） high 41698 low 39385；台積2330 close 2200.0",
+        "夜盤美股": "mixed｜tx_night 41889.0（+0.75%）；SOX 11035.68（-4.49%）；DJI 52747.32（+1.03%）；SPX 7428.78（+0.21%）；IXIC 24876.91（-0.22%）",
+        "結果": "amp=miss → 不完全",
+        "學到什麼": "崩序列後TX夜僅微正（+0.75%）仍依反彈尺；SOX現金續崩-4.49%＋日盤再殺-3.76%穿下緣。之後改：新鮮SOX≤-4%覆寫TX夜微正反彈→回測並加深下緣（約-5%～-7%），不准只看TX夜小紅就反彈",
+        "判斷是否正確": "不完全",
+        "明天怎麼調整": "新鮮SOX≤-4%→加深回測；TX夜微正不擋",
+        "lesson_codes": [
+          "SOX_CRASH_FRESH_OVERRIDES_TX_MICRO_BOUNCE",
+          "CRASH_SEQ_DEEPEN"
+        ]
+      },
+      "overnight_sync": {
+        "bias": "mixed",
+        "regime": "chop"
+      },
+      "steady_prejudge": true,
+      "confronted_at": "2026-11-30T13:22:11+08:00",
       "phone_sync": "blocked",
       "method_zh": "穩健預判＋夜盤／費半／美股同步"
     }
