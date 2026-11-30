@@ -17,7 +17,8 @@
     "huang_diff": {
       "status": "pending_film",
       "blind_unchanged": true,
-      "note_zh": "活窗先對官方；對黃另階"
+      "note_zh": "活窗先對官方；對黃另階；八月後粗模板≠深數／對黃未完",
+      "deep_status": "shallow_template"
     }
   },
   "wave_progress": {
@@ -159,5 +160,6 @@
     "phone_sync": "blocked"
   },
   "_process_order_zh": "我盲寫→對黃diff→對隔日官方",
-  "_honesty_zh": "浪位仍為粗候選；對黃／細微波深數另補，不准裝做完"
+  "_honesty_zh": "shallow_template；不准裝做完；對黃／細微深數另補",
+  "_deep_status": "shallow_template"
 }
