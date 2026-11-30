@@ -46,7 +46,8 @@
     },
     "draw_notes_zh": "期間個股表態；非買訊",
     "label_lock": "candidate",
-    "align_with_huang": "same"
+    "align_with_huang": "same",
+    "order_zh": "先細微再嵌套大級（浪中有浪）；細微空＝大級不准裝鎖死"
   },
   "elim_rows": [
     {
@@ -63,7 +64,55 @@
       "symbol": "SOX",
       "status": "ok",
       "as_of": "20260306",
-      "close": 7514.740234375
+      "close": 7514.740234375,
+      "ohlc": {
+        "o": 7627.68017578125,
+        "h": 7776.72021484375,
+        "l": 7466.47021484375,
+        "c": 7514.740234375,
+        "v": 0.0
+      },
+      "pct_change": -3.925197659474111,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "IXIC",
+      "status": "ok",
+      "ohlc": {
+        "o": 22421.169921875,
+        "h": 22614.41015625,
+        "l": 22328.130859375,
+        "c": 22387.6796875,
+        "v": 9300220000.0
+      },
+      "pct_change": -1.5882487229215148,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "DJI",
+      "status": "ok",
+      "ohlc": {
+        "o": 47634.55078125,
+        "h": 47634.55078125,
+        "l": 47009.01171875,
+        "c": 47501.55078125,
+        "v": 541850000.0
+      },
+      "pct_change": -0.9450317450219403,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "SPX",
+      "status": "ok",
+      "ohlc": {
+        "o": 6769.02978515625,
+        "h": 6773.419921875,
+        "l": 6711.56005859375,
+        "c": 6740.02001953125,
+        "v": 5793120000.0
+      },
+      "pct_change": -1.3276795812569242,
+      "source_zh": "index_daily・美股時區標來源"
     }
   ],
   "sync_tx": {
@@ -87,7 +136,8 @@
     "day_session": null,
     "night_session": null,
     "status": "missing",
-    "note_zh": "缺"
+    "note_zh": "庫無TE＝missing；電子鏈改 IXIC＋SOX＋點名電子股代理（不准假數）",
+    "elec_proxy_zh": "IXIC+SOX"
   },
   "sync_twii": {
     "o": 33483.94140625,
@@ -195,7 +245,7 @@
     "vol_60m": null
   },
   "forecast_for_next": {
-    "target_day": "20260309",
+    "target_day": "20260308",
     "written_at_taipei": "2026-11-29T06:29:56+08:00",
     "written_before_peek": true,
     "high_prob": {
@@ -211,7 +261,27 @@
       "prob": 0.45
     },
     "single_branch_ok": false,
-    "required_zh": "雙分支必填"
+    "required_zh": "雙分支必填",
+    "points_band": {
+      "up_pts": 504.0,
+      "down_pts": 604.8,
+      "band_lo": 32994.7,
+      "band_hi": 34103.5,
+      "c0": 33599.5,
+      "unit": "TWII點",
+      "note_zh": "盲寫點數帶；隔日收對質"
+    },
+    "intraday_seq": {
+      "path": "chop",
+      "note_zh": "盲寫日內序"
+    },
+    "washout_hyp": {
+      "expect": "yes",
+      "note_zh": "依細微＋振幅；隔日影線／量對質"
+    },
+    "safety_band_zh": "站穩區間中軸偏安全；參 34087",
+    "weaken_band_zh": "有效破近低 32829→轉弱",
+    "process_order_zh": "我盲寫→對黃diff→對隔日官方"
   },
   "confront_official": {
     "as_of": "20260309",
@@ -597,5 +667,22 @@
       ]
     },
     "note_zh": "steady_prejudge 附加欄；不改原盲寫 forecast，分數板仍打原稿"
-  }
+  },
+  "_spine_env_backfill_zh": "2026-11-30：補 SOX/IXIC/DJI/SPX＋TE；不改 path/amp 分數",
+  "rock_confront_next": {
+    "target": "20260308",
+    "official": {
+      "o": 32354.609375,
+      "h": 32354.609375,
+      "l": 31529.359375,
+      "c": 32110.419921875,
+      "v": 6749000.0
+    },
+    "amp_points_hit": false,
+    "intraday_seq_hit": true,
+    "washout_hit": true,
+    "wave_structure_hit": true,
+    "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+  },
+  "_process_order_zh": "我盲寫→對黃diff→對隔日官方"
 }

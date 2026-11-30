@@ -36,15 +36,20 @@
     ]
   },
   "wave_def_draw": {
-    "degree_main": {
-      "label_zh": "震盪／擴延"
-    },
+    "order_zh": "先細微再嵌套大級；我盲寫 candidate",
     "degree_micro": {
-      "label_zh": "—"
+      "label_zh": "細微窄幅延續／淺回測",
+      "now_zh": "當日+0.26%；振幅2.7%",
+      "phase": "shallow"
     },
-    "draw_notes_zh": "大級另帳",
+    "degree_main": {
+      "label_zh": "大級：沿用原推升／整理巢（細微未破）",
+      "now_zh": "細微淺；大級 candidate 續結構"
+    },
+    "draw_notes_zh": "近樞H=('H', '20260507', 42156.05859375);L=('L', '20260508', 41132.25)",
     "label_lock": "candidate",
-    "align_with_huang": "same"
+    "align_with_huang": "unknown",
+    "written_before_peek": true
   },
   "elim_rows": [
     {
@@ -65,7 +70,55 @@
         "h": 11919.0,
         "l": 11263.580078125,
         "c": 11717.259765625
-      }
+      },
+      "ohlc": {
+        "o": 11741.4697265625,
+        "h": 11919.0,
+        "l": 11263.580078125,
+        "c": 11717.259765625,
+        "v": 0.0
+      },
+      "pct_change": -3.0111668553474136,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "IXIC",
+      "status": "ok",
+      "ohlc": {
+        "o": 26087.009765625,
+        "h": 26190.48046875,
+        "l": 25739.220703125,
+        "c": 26088.19921875,
+        "v": 9631840000.0
+      },
+      "pct_change": -0.7076604802653486,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "DJI",
+      "status": "ok",
+      "ohlc": {
+        "o": 49739.62109375,
+        "h": 49823.94140625,
+        "l": 49307.66015625,
+        "c": 49760.55859375,
+        "v": 498360000.0
+      },
+      "pct_change": 0.11284668191930969,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "SPX",
+      "status": "ok",
+      "ohlc": {
+        "o": 7390.6298828125,
+        "h": 7409.56982421875,
+        "l": 7338.5400390625,
+        "c": 7400.9599609375,
+        "v": 5624790000.0
+      },
+      "pct_change": -0.16026088601545085,
+      "source_zh": "index_daily・美股時區標來源"
     }
   ],
   "sync_tx": {
@@ -87,7 +140,8 @@
     "day_session": null,
     "night_session": null,
     "status": "missing",
-    "note_zh": "電子期"
+    "note_zh": "庫無TE＝missing；電子鏈改 IXIC＋SOX＋點名電子股代理（不准假數）",
+    "elec_proxy_zh": "IXIC+SOX"
   },
   "sync_twii": {
     "o": 41880.66015625,
@@ -160,7 +214,27 @@
       "prob": 0.42
     },
     "single_branch_ok": false,
-    "required_zh": "雙分支必填"
+    "required_zh": "雙分支必填",
+    "points_band": {
+      "up_pts": 838.0,
+      "down_pts": 628.5,
+      "band_lo": 41269.8,
+      "band_hi": 42736.3,
+      "c0": 41898.3,
+      "unit": "TWII點",
+      "note_zh": "盲寫點數帶；隔日收對質"
+    },
+    "intraday_seq": {
+      "path": "chop",
+      "note_zh": "盲寫日內序"
+    },
+    "washout_hyp": {
+      "expect": "conditional",
+      "note_zh": "依細微＋振幅；隔日影線／量對質"
+    },
+    "safety_band_zh": "守近低 41132 上方",
+    "weaken_band_zh": "連破近低並放量→轉弱",
+    "process_order_zh": "我盲寫→對黃diff→對隔日官方"
   },
   "large_degree_targets": {
     "as_of": "20260512",
@@ -382,15 +456,27 @@
   },
   "exit_learn_zh": "—",
   "wave_progress": {
+    "degree_main_pct": null,
+    "degree_micro_pct": null,
+    "peak_claim": {
+      "price": null,
+      "degree": null,
+      "status": "unknown",
+      "note_zh": "未鎖浪頂；過閘前非賣訊"
+    },
     "pullback_band": {
-      "lo": 31529.0,
-      "hi": 41898.3203125
+      "lo": 41132.2,
+      "hi": 41515.3,
+      "role_zh": "回檔觀察"
     },
     "rebound_band": {
-      "lo": 35579.0,
-      "hi": 44000.0
+      "lo": 41132.2,
+      "hi": 42253.4,
+      "role_zh": "反彈觀察"
     },
-    "note_zh": "震盪"
+    "status": "rough",
+    "note_zh": "細微淺；大級 candidate 續結構",
+    "confront_peak_zh": ""
   },
   "night_morning_line": {
     "zh": "—"
@@ -520,5 +606,22 @@
       ]
     },
     "note_zh": "steady_prejudge 附加欄；不改原盲寫 forecast，分數板仍打原稿"
-  }
+  },
+  "_spine_env_backfill_zh": "2026-11-30：補 SOX/IXIC/DJI/SPX＋TE；不改 path/amp 分數",
+  "rock_confront_next": {
+    "target": "20260513",
+    "official": {
+      "o": 41795.921875,
+      "h": 41795.921875,
+      "l": 41014.53125,
+      "c": 41374.5,
+      "v": 8129100.0
+    },
+    "amp_points_hit": true,
+    "intraday_seq_hit": true,
+    "washout_hit": true,
+    "wave_structure_hit": true,
+    "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+  },
+  "_process_order_zh": "我盲寫→對黃diff→對隔日官方"
 }

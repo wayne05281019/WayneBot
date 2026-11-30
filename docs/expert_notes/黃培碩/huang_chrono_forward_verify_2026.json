@@ -1,14 +1,14 @@
 {
-  "as_of_taipei": "2026-11-30T14:42:04+08:00",
+  "as_of_taipei": "2026-11-30T16:08:48+08:00",
   "chrono_start": "20260102",
   "method_zh": "讀D→寫隔日高/低機率（含浪位／點位／幅度）→隔日官方柱對答案→失誤找因→滾動成長。phone_sync=blocked。",
-  "status_zh": "對質秀臉 n=137 判對=123 amp_hit=120｜夜盤美股尺已鎖",
+  "status_zh": "對質秀臉 n=138 判對=124 amp_hit=121｜夜盤美股尺已鎖",
   "score": {
-    "n": 137,
-    "path_hit": 127,
-    "amp_hit": 120,
+    "n": 138,
+    "path_hit": 128,
+    "amp_hit": 121,
     "amp_skew": 1,
-    "judge_ok": 123,
+    "judge_ok": 124,
     "amp_miss": 2,
     "incomplete": 2
   },
@@ -57,7 +57,38 @@
           "BREADTH_OK"
         ]
       },
-      "confronted_at": "2026-11-29T17:54:54+08:00"
+      "confronted_at": "2026-11-29T17:54:54+08:00",
+      "rock_blind": {
+        "micro_zh": "細微波：整理夾短後續推；未完整收束",
+        "main_zh": "大盤／大台：另一組推升賣動已形成",
+        "points_band": {
+          "up_pts": 587.0,
+          "down_pts": 440.2,
+          "band_lo": 28909.6,
+          "band_hi": 29936.8,
+          "c0": 29349.8,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260104",
+        "official": {
+          "o": 29779.69921875,
+          "h": 30339.3203125,
+          "l": 29779.69921875,
+          "c": 30105.0390625,
+          "v": 6274000.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": false,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260105",
@@ -103,7 +134,38 @@
           "BREADTH_OK"
         ]
       },
-      "confronted_at": "2026-11-29T17:54:54+08:00"
+      "confronted_at": "2026-11-29T17:54:54+08:00",
+      "rock_blind": {
+        "micro_zh": "細微波可數 3-1/3-3；未宣告大段結束",
+        "main_zh": "大盤／期指與台積同步推升第三小組生段",
+        "points_band": {
+          "up_pts": 451.6,
+          "down_pts": 541.9,
+          "band_lo": 29563.1,
+          "band_hi": 30556.6,
+          "c0": 30105.0,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260106",
+        "official": {
+          "o": 29933.650390625,
+          "h": 30576.30078125,
+          "l": 29933.650390625,
+          "c": 30576.30078125,
+          "v": 6867900.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260106",
@@ -146,7 +208,38 @@
           "BREADTH_OK"
         ]
       },
-      "confronted_at": "2026-11-29T17:54:54+08:00"
+      "confronted_at": "2026-11-29T17:54:54+08:00",
+      "rock_blind": {
+        "micro_zh": "細微波未明；若高檔回測前高區可能暫歇一組",
+        "main_zh": "與台積同步小推動持續；日線同軌第三組",
+        "points_band": {
+          "up_pts": 458.6,
+          "down_pts": 550.4,
+          "band_lo": 30025.9,
+          "band_hi": 31034.9,
+          "c0": 30576.3,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260107",
+        "official": {
+          "o": 30412.3203125,
+          "h": 30570.259765625,
+          "l": 30306.16015625,
+          "c": 30435.470703125,
+          "v": 8350800.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260107",
@@ -192,7 +285,38 @@
       },
       "confronted_at": "2026-11-29T17:54:54+08:00",
       "method_zh": "用已鎖HP／Pass2–6尺；盲寫=日檔 forecast（peek前）；分只打盲寫",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "短線有機會稍作休息；台積地上坡或仍在",
+        "main_zh": "第三小推動內；指數可高檔震盪",
+        "points_band": {
+          "up_pts": 456.5,
+          "down_pts": 547.8,
+          "band_lo": 29887.6,
+          "band_hi": 30892.0,
+          "c0": 30435.5,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260108",
+        "official": {
+          "o": 30330.580078125,
+          "h": 30593.490234375,
+          "l": 30268.359375,
+          "c": 30360.55078125,
+          "v": 8283300.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260108",
@@ -238,7 +362,38 @@
       },
       "confronted_at": "2026-11-29T17:54:54+08:00",
       "method_zh": "用已鎖HP／Pass2–6尺；盲寫=日檔 forecast（peek前）；分只打盲寫",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "區間震盪；買點偏下緣",
+        "main_zh": "第三波整理中；非崩跌",
+        "points_band": {
+          "up_pts": 607.2,
+          "down_pts": 455.4,
+          "band_lo": 29905.1,
+          "band_hi": 30967.8,
+          "c0": 30360.6,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260109",
+        "official": {
+          "o": 30370.44921875,
+          "h": 30500.419921875,
+          "l": 29925.490234375,
+          "c": 30288.9609375,
+          "v": 6518900.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260109",
@@ -284,7 +439,38 @@
       },
       "confronted_at": "2026-11-29T17:54:54+08:00",
       "method_zh": "用已鎖HP／Pass2–6尺；盲寫=日檔 forecast（peek前）；分只打盲寫",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "記憶體族群暫休（警示／分盤）；面板亦休；底部轉強另做",
+        "main_zh": "高檔震盪中；結構仍偏還有高點",
+        "points_band": {
+          "up_pts": 605.8,
+          "down_pts": 454.3,
+          "band_lo": 29834.6,
+          "band_hi": 30894.7,
+          "c0": 30289.0,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260111",
+        "official": {
+          "o": 30472.69921875,
+          "h": 30681.990234375,
+          "l": 30472.69921875,
+          "c": 30567.2890625,
+          "v": 5720700.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260112",
@@ -369,6 +555,37 @@
         "chrono_expand_at": "2026-11-29T17:06:56+08:00",
         "note_zh": "Pass3正式鐵律就緒；非買訊",
         "phone_sync": "blocked"
+      },
+      "rock_blind": {
+        "micro_zh": "面板群創仍運行；記憶體警示難做；下一棒票投細晶圓／元晶鏈",
+        "main_zh": "指數過高但台積未過＝漲假觀察；結構仍主張還有一段",
+        "points_band": {
+          "up_pts": 611.3,
+          "down_pts": 458.5,
+          "band_lo": 30108.8,
+          "band_hi": 31178.6,
+          "c0": 30567.3,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260113",
+        "official": {
+          "o": 30630.859375,
+          "h": 30973.849609375,
+          "l": 30529.330078125,
+          "c": 30707.220703125,
+          "v": 6687400.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
       }
     },
     {
@@ -415,7 +632,38 @@
       },
       "confronted_at": "2026-11-29T17:55:28+08:00",
       "method_zh": "已鎖HP／Pass尺；盲寫=日檔forecast；分只打盲寫",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "面板／細晶圓續看；鉅橡第五波半出後看過癮；底部股消化再推",
+        "main_zh": "第五波候選運行或剛出第一步；結束未鎖定",
+        "points_band": {
+          "up_pts": 614.1,
+          "down_pts": 460.6,
+          "band_lo": 30246.6,
+          "band_hi": 31321.4,
+          "c0": 30707.2,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260114",
+        "official": {
+          "o": 30742.529296875,
+          "h": 30994.810546875,
+          "l": 30742.529296875,
+          "c": 30941.779296875,
+          "v": 6046100.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260114",
@@ -461,7 +709,38 @@
       },
       "confronted_at": "2026-11-29T17:55:28+08:00",
       "method_zh": "已鎖HP／Pass尺；盲寫=日檔forecast；分只打盲寫",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "面板群創＋細晶圓＋被動元件三強",
+        "main_zh": "第五小波運行（緩步可能）",
+        "points_band": {
+          "up_pts": 618.8,
+          "down_pts": 464.1,
+          "band_lo": 30477.7,
+          "band_hi": 31560.6,
+          "c0": 30941.8,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260115",
+        "official": {
+          "o": 30746.98046875,
+          "h": 30877.310546875,
+          "l": 30663.869140625,
+          "c": 30810.580078125,
+          "v": 6569600.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260115",
@@ -507,7 +786,38 @@
       },
       "confronted_at": "2026-11-29T17:55:28+08:00",
       "method_zh": "已鎖HP／Pass尺；盲寫=日檔forecast；分只打盲寫",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "群創第三波運行；信昌電另一推剛起",
+        "main_zh": "第五小波臨界；法說二分閘",
+        "points_band": {
+          "up_pts": 616.2,
+          "down_pts": 462.2,
+          "band_lo": 30348.4,
+          "band_hi": 31426.8,
+          "c0": 30810.6,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260116",
+        "official": {
+          "o": 30844.630859375,
+          "h": 31475.220703125,
+          "l": 30844.630859375,
+          "c": 31408.69921875,
+          "v": 7323000.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": false,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260116",
@@ -553,7 +863,38 @@
       },
       "confronted_at": "2026-11-29T17:56:50+08:00",
       "method_zh": "已鎖HP／Pass尺；盲寫=日檔forecast",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "群創第三波；信昌電另一推回檔正常；被動看國巨",
+        "main_zh": "第五波運行確認（閘過）",
+        "points_band": {
+          "up_pts": 628.2,
+          "down_pts": 471.1,
+          "band_lo": 30937.6,
+          "band_hi": 32036.9,
+          "c0": 31408.7,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "up_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260118",
+        "official": {
+          "o": 31336.76953125,
+          "h": 31827.390625,
+          "l": 31285.529296875,
+          "c": 31639.2890625,
+          "v": 7864700.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": false,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260119",
@@ -599,7 +940,38 @@
       },
       "confronted_at": "2026-11-29T17:56:50+08:00",
       "method_zh": "已鎖HP／Pass尺；盲寫=日檔forecast",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "台積第五自1680；華邦第五微出要小心",
+        "main_zh": "第五運行（大盤五之三）",
+        "points_band": {
+          "up_pts": 632.8,
+          "down_pts": 474.6,
+          "band_lo": 31164.7,
+          "band_hi": 32272.1,
+          "c0": 31639.3,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260120",
+        "official": {
+          "o": 31584.33984375,
+          "h": 31759.990234375,
+          "l": 31340.099609375,
+          "c": 31759.990234375,
+          "v": 7884000.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": false,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260120",
@@ -645,7 +1017,38 @@
       },
       "confronted_at": "2026-11-29T17:56:50+08:00",
       "method_zh": "已鎖HP／Pass尺；盲寫=日檔forecast",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "華邦第五臨界；群創出關觀察",
+        "main_zh": "第五盤堅續",
+        "points_band": {
+          "up_pts": 635.2,
+          "down_pts": 476.4,
+          "band_lo": 31283.6,
+          "band_hi": 32395.2,
+          "c0": 31760.0,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260121",
+        "official": {
+          "o": 31749.140625,
+          "h": 31749.140625,
+          "l": 31200.759765625,
+          "c": 31246.369140625,
+          "v": 8417100.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": false,
+        "washout_hit": true,
+        "wave_structure_hit": false,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260121",
@@ -691,7 +1094,38 @@
       },
       "confronted_at": "2026-11-29T17:56:50+08:00",
       "method_zh": "已鎖HP／Pass尺；盲寫=日檔forecast",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "群創出關回檔操作；鉅橡連跳",
+        "main_zh": "第五擴延／黑棒臨界",
+        "points_band": {
+          "up_pts": 624.9,
+          "down_pts": 468.7,
+          "band_lo": 30777.7,
+          "band_hi": 31871.3,
+          "c0": 31246.4,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "down_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260122",
+        "official": {
+          "o": 31371.130859375,
+          "h": 31890.619140625,
+          "l": 31371.130859375,
+          "c": 31746.080078125,
+          "v": 7642300.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": false,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260122",
@@ -737,7 +1171,38 @@
       },
       "confronted_at": "2026-11-29T17:56:50+08:00",
       "method_zh": "已鎖HP／Pass尺；盲寫=日檔forecast",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "前窗群創／台積帶入",
+        "main_zh": "黑棒後反彈／第五未鎖",
+        "points_band": {
+          "up_pts": 634.9,
+          "down_pts": 476.2,
+          "band_lo": 31269.9,
+          "band_hi": 32381.0,
+          "c0": 31746.1,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "up_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260123",
+        "official": {
+          "o": 31788.76953125,
+          "h": 32042.439453125,
+          "l": 31693.150390625,
+          "c": 31961.509765625,
+          "v": 7178200.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260123",
@@ -783,7 +1248,38 @@
       },
       "confronted_at": "2026-11-29T17:56:50+08:00",
       "method_zh": "已鎖HP／Pass尺；盲寫=日檔forecast",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "台積未過1780；群創被巴來拔去",
+        "main_zh": "末升小五候選",
+        "points_band": {
+          "up_pts": 639.2,
+          "down_pts": 479.4,
+          "band_lo": 31482.1,
+          "band_hi": 32600.7,
+          "c0": 31961.5,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260125",
+        "official": {
+          "o": 32002.560546875,
+          "h": 32196.75,
+          "l": 31989.859375,
+          "c": 32064.51953125,
+          "v": 6470200.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260126",
@@ -829,7 +1325,38 @@
       },
       "confronted_at": "2026-11-29T17:56:50+08:00",
       "method_zh": "已鎖HP／Pass尺；盲寫=日檔forecast",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "台積開高走低；記憶體復活；美食3260拉回切入",
+        "main_zh": "第五盤堅續／創高",
+        "points_band": {
+          "up_pts": 641.3,
+          "down_pts": 481.0,
+          "band_lo": 31583.6,
+          "band_hi": 32705.8,
+          "c0": 32064.5,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260127",
+        "official": {
+          "o": 32095.080078125,
+          "h": 32428.169921875,
+          "l": 32095.080078125,
+          "c": 32317.919921875,
+          "v": 7511200.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260127",
@@ -875,7 +1402,38 @@
       },
       "confronted_at": "2026-11-29T17:56:50+08:00",
       "method_zh": "已鎖HP／Pass尺；盲寫=日檔forecast",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "華邦第五可短風險；群聯一波到底；鉅橡漲停",
+        "main_zh": "盤堅第五續／可擴延九小",
+        "points_band": {
+          "up_pts": 646.4,
+          "down_pts": 484.8,
+          "band_lo": 31833.2,
+          "band_hi": 32964.3,
+          "c0": 32317.9,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260128",
+        "official": {
+          "o": 32381.759765625,
+          "h": 32803.8203125,
+          "l": 32381.759765625,
+          "c": 32803.8203125,
+          "v": 7408400.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260128",
@@ -921,7 +1479,38 @@
       },
       "confronted_at": "2026-11-29T17:56:50+08:00",
       "method_zh": "已鎖HP／Pass尺；盲寫=日檔forecast",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "台積1820長線意義；群創深回勿抄；鉅橡五之五",
+        "main_zh": "第五擴延未完成",
+        "points_band": {
+          "up_pts": 656.1,
+          "down_pts": 492.1,
+          "band_lo": 32311.8,
+          "band_hi": 33459.9,
+          "c0": 32803.8,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "up_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260129",
+        "official": {
+          "o": 32828.01953125,
+          "h": 32996.03125,
+          "l": 32472.44921875,
+          "c": 32536.26953125,
+          "v": 7939900.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": false,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260129",
@@ -965,7 +1554,38 @@
       },
       "confronted_at": "2026-11-29T17:56:50+08:00",
       "method_zh": "已鎖HP／Pass尺；盲寫=日檔forecast",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "前窗群創勿抄",
+        "main_zh": "擴延未完成／拉回",
+        "points_band": {
+          "up_pts": 650.7,
+          "down_pts": 488.0,
+          "band_lo": 32048.2,
+          "band_hi": 33187.0,
+          "c0": 32536.3,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "down_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260130",
+        "official": {
+          "o": 32555.51953125,
+          "h": 32555.51953125,
+          "l": 32004.9609375,
+          "c": 32063.75,
+          "v": 8004400.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260130",
@@ -1010,7 +1630,38 @@
         ]
       },
       "confronted_at": "2026-11-29T17:58:50+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "台積1775切線；群創20.25滿足",
+        "main_zh": "黑棒臨界雙分支",
+        "points_band": {
+          "up_pts": 641.3,
+          "down_pts": 481.0,
+          "band_lo": 31582.8,
+          "band_hi": 32705.0,
+          "c0": 32063.8,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "down_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260201",
+        "official": {
+          "o": 32008.4609375,
+          "h": 32008.4609375,
+          "l": 31359.94921875,
+          "c": 31624.029296875,
+          "v": 6128700.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260202",
@@ -1055,7 +1706,38 @@
         ]
       },
       "confronted_at": "2026-11-29T17:58:50+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "期貨五波下至31392；6488三波內拉回買",
+        "main_zh": "末段推動結束／進整理",
+        "points_band": {
+          "up_pts": 474.4,
+          "down_pts": 569.2,
+          "band_lo": 31054.8,
+          "band_hi": 32098.4,
+          "c0": 31624.0,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260203",
+        "official": {
+          "o": 31737.66015625,
+          "h": 32293.830078125,
+          "l": 31737.66015625,
+          "c": 32195.359375,
+          "v": 6083600.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260203",
@@ -1100,7 +1782,38 @@
         ]
       },
       "confronted_at": "2026-11-29T17:58:50+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "群創滿足暫休；長科領性",
+        "main_zh": "破線後整理",
+        "points_band": {
+          "up_pts": 482.9,
+          "down_pts": 579.5,
+          "band_lo": 31615.8,
+          "band_hi": 32678.3,
+          "c0": 32195.4,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260204",
+        "official": {
+          "o": 32196.5703125,
+          "h": 32380.0,
+          "l": 31942.279296875,
+          "c": 32289.810546875,
+          "v": 5481900.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260204",
@@ -1145,7 +1858,38 @@
         ]
       },
       "confronted_at": "2026-11-29T17:58:50+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "群創第五波滿足暫休；華邦／南亞科／群聯同步整理",
+        "main_zh": "破線後震盪整理",
+        "points_band": {
+          "up_pts": 645.8,
+          "down_pts": 484.3,
+          "band_lo": 31805.5,
+          "band_hi": 32935.6,
+          "c0": 32289.8,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260205",
+        "official": {
+          "o": 32241.640625,
+          "h": 32241.640625,
+          "l": 31769.080078125,
+          "c": 31801.26953125,
+          "v": 5843100.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260205",
@@ -1190,7 +1934,38 @@
         ]
       },
       "confronted_at": "2026-11-29T17:58:50+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "華邦／南亞／記憶體整理；群創滿足後觀察",
+        "main_zh": "破線後偏下震盪",
+        "points_band": {
+          "up_pts": 636.0,
+          "down_pts": 477.0,
+          "band_lo": 31324.3,
+          "band_hi": 32437.3,
+          "c0": 31801.3,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "down_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260206",
+        "official": {
+          "o": 31746.439453125,
+          "h": 31842.619140625,
+          "l": 31164.279296875,
+          "c": 31782.919921875,
+          "v": 5482300.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260206",
@@ -1235,7 +2010,38 @@
         ]
       },
       "confronted_at": "2026-11-29T17:58:50+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "記憶體賣點／整理觀察；台積A波反彈候選",
+        "main_zh": "破線後偏下；新低下影",
+        "points_band": {
+          "up_pts": 635.7,
+          "down_pts": 476.7,
+          "band_lo": 31306.2,
+          "band_hi": 32418.6,
+          "c0": 31782.9,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260208",
+        "official": {
+          "o": 31956.2109375,
+          "h": 32666.05078125,
+          "l": 31956.2109375,
+          "c": 32404.619140625,
+          "v": 4854000.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260209",
@@ -1280,7 +2086,38 @@
         ]
       },
       "confronted_at": "2026-11-29T17:58:50+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "華邦／記憶體整理觀察；台積攻堅",
+        "main_zh": "震盪大區間",
+        "points_band": {
+          "up_pts": 486.1,
+          "down_pts": 583.3,
+          "band_lo": 31821.3,
+          "band_hi": 32890.7,
+          "c0": 32404.6,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260210",
+        "official": {
+          "o": 32439.7109375,
+          "h": 33072.96875,
+          "l": 32439.7109375,
+          "c": 33072.96875,
+          "v": 4429000.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": false,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260210",
@@ -1325,7 +2162,38 @@
         ]
       },
       "confronted_at": "2026-11-29T17:58:50+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "報過年要剛開始推升",
+        "main_zh": "創高後年前震盪操作",
+        "points_band": {
+          "up_pts": 826.8,
+          "down_pts": 496.1,
+          "band_lo": 32576.9,
+          "band_hi": 33899.8,
+          "c0": 33073.0,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "up_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260211",
+        "official": {
+          "o": 33086.1484375,
+          "h": 33707.828125,
+          "l": 33071.671875,
+          "c": 33605.7109375,
+          "v": 5334200.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260211",
@@ -1370,7 +2238,38 @@
         ]
       },
       "confronted_at": "2026-11-29T17:58:50+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "台積強勢帶盤",
+        "main_zh": "封關創新高；結構仍區間震盪",
+        "points_band": {
+          "up_pts": 504.1,
+          "down_pts": 604.9,
+          "band_lo": 33000.8,
+          "band_hi": 34109.8,
+          "c0": 33605.7,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260222",
+        "official": {
+          "o": 33663.01953125,
+          "h": 34212.37890625,
+          "l": 33663.01953125,
+          "c": 33773.26171875,
+          "v": 6847600.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260223",
@@ -1415,7 +2314,38 @@
         ]
       },
       "confronted_at": "2026-11-29T17:58:50+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "盤中推出五小波；金融強台積相對弱",
+        "main_zh": "長線暫擱；短線追蹤震盪結構",
+        "points_band": {
+          "up_pts": 506.6,
+          "down_pts": 607.9,
+          "band_lo": 33165.3,
+          "band_hi": 34279.9,
+          "c0": 33773.3,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260224",
+        "official": {
+          "o": 34020.7109375,
+          "h": 34786.421875,
+          "l": 33987.51171875,
+          "c": 34700.8203125,
+          "v": 6653800.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260224",
@@ -1460,7 +2390,38 @@
         ]
       },
       "confronted_at": "2026-11-29T17:58:50+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "電子大型股上攻；金融昨強今弱",
+        "main_zh": "自3164推動續；昨九波結束判斷作廢",
+        "points_band": {
+          "up_pts": 867.5,
+          "down_pts": 520.5,
+          "band_lo": 34180.3,
+          "band_hi": 35568.3,
+          "c0": 34700.8,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "up_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260225",
+        "official": {
+          "o": 34753.30859375,
+          "h": 35521.5390625,
+          "l": 34753.30859375,
+          "c": 35413.0703125,
+          "v": 8280600.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260225",
@@ -1505,7 +2466,38 @@
         ]
       },
       "confronted_at": "2026-11-29T17:58:50+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "台積主導；個股多仍區間",
+        "main_zh": "3164起推升脈動成立；連7日＞4000點",
+        "points_band": {
+          "up_pts": 885.3,
+          "down_pts": 531.2,
+          "band_lo": 34881.9,
+          "band_hi": 36298.4,
+          "c0": 35413.1,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "up_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260226",
+        "official": {
+          "o": 35457.76171875,
+          "h": 35579.33984375,
+          "l": 35171.51953125,
+          "c": 35414.48828125,
+          "v": 8684700.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": false,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260226",
@@ -1550,7 +2542,38 @@
         ]
       },
       "confronted_at": "2026-11-29T17:58:50+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "台積形勢比人強；大盤休息",
+        "main_zh": "2/6起推動成立（約＋4300）；本段先走完",
+        "points_band": {
+          "up_pts": 531.2,
+          "down_pts": 637.5,
+          "band_lo": 34777.0,
+          "band_hi": 35945.7,
+          "c0": 35414.5,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260301",
+        "official": {
+          "o": 35277.48046875,
+          "h": 35345.71875,
+          "l": 34605.359375,
+          "c": 35095.08984375,
+          "v": 7852100.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260302",
@@ -1595,7 +2618,38 @@
         ]
       },
       "confronted_at": "2026-11-29T17:58:50+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "台積ADR錯5%；大盤深跌收回",
+        "main_zh": "2/6起推動後進入拉回觀察；產業面利多不漲是重點",
+        "points_band": {
+          "up_pts": 526.4,
+          "down_pts": 631.7,
+          "band_lo": 34463.4,
+          "band_hi": 35621.5,
+          "c0": 35095.1,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260303",
+        "official": {
+          "o": 35106.21875,
+          "h": 35264.58984375,
+          "l": 34323.6484375,
+          "c": 34323.6484375,
+          "v": 8829900.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260303",
@@ -1640,7 +2694,38 @@
         ]
       },
       "confronted_at": "2026-11-29T17:58:50+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "昨尾盤下壓改結構；今頭部更深",
+        "main_zh": "3164→35579（＋4400）段走完進入修正",
+        "points_band": {
+          "up_pts": 686.5,
+          "down_pts": 514.9,
+          "band_lo": 33808.8,
+          "band_hi": 35010.1,
+          "c0": 34323.6,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "down_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260304",
+        "official": {
+          "o": 34228.75,
+          "h": 34228.75,
+          "l": 32828.87890625,
+          "c": 32828.87890625,
+          "v": 7817200.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260304",
@@ -1685,7 +2770,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:02:43+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "台積1740→2025九波後同步拉回",
+        "main_zh": "4400點段大拉回；先避跌後才有真機會",
+        "points_band": {
+          "up_pts": 492.4,
+          "down_pts": 1477.3,
+          "band_lo": 31351.6,
+          "band_hi": 33321.3,
+          "c0": 32828.9,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "down_first",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260305",
+        "official": {
+          "o": 33620.73828125,
+          "h": 34319.6796875,
+          "l": 33472.91015625,
+          "c": 33672.94140625,
+          "v": 5789800.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": false,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260305",
@@ -1730,7 +2846,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:02:43+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "台積2025暫高段落；細微不擴延",
+        "main_zh": "大拉回後短反彈；非宣告V轉過高",
+        "points_band": {
+          "up_pts": 841.8,
+          "down_pts": 505.1,
+          "band_lo": 33167.8,
+          "band_hi": 34514.8,
+          "c0": 33672.9,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "up_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260306",
+        "official": {
+          "o": 33483.94140625,
+          "h": 33829.48828125,
+          "l": 33322.51953125,
+          "c": 33599.5390625,
+          "v": 5479700.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260306",
@@ -1775,7 +2922,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:02:43+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "34319強彈暫高；三段難破",
+        "main_zh": "35579盤頭後大拉回近3000點；現震盪",
+        "points_band": {
+          "up_pts": 504.0,
+          "down_pts": 604.8,
+          "band_lo": 32994.7,
+          "band_hi": 34103.5,
+          "c0": 33599.5,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260308",
+        "official": {
+          "o": 32354.609375,
+          "h": 32354.609375,
+          "l": 31529.359375,
+          "c": 32110.419921875,
+          "v": 6749000.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260309",
@@ -1820,7 +2998,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:02:43+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "日線三段／A波附近；破3161仍可當A",
+        "main_zh": "26395上來12345；長線3或5後續追蹤",
+        "points_band": {
+          "up_pts": 481.7,
+          "down_pts": 578.0,
+          "band_lo": 31532.4,
+          "band_hi": 32592.1,
+          "c0": 32110.4,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260310",
+        "official": {
+          "o": 32692.369140625,
+          "h": 33256.69140625,
+          "l": 32455.19921875,
+          "c": 32771.87109375,
+          "v": 6268300.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260310",
@@ -1865,7 +3074,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:02:43+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "下降軌略破；非立刻消突破鎖死",
+        "main_zh": "35579→31529跌段告段落；26395上來12345中線已測",
+        "points_band": {
+          "up_pts": 819.3,
+          "down_pts": 491.6,
+          "band_lo": 32280.3,
+          "band_hi": 33591.2,
+          "c0": 32771.9,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "up_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260311",
+        "official": {
+          "o": 33128.48828125,
+          "h": 34218.66015625,
+          "l": 33128.48828125,
+          "c": 34114.19140625,
+          "v": 5854600.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260311",
@@ -1910,7 +3150,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:02:43+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "五分/小時微五近34185完成；橫台整理初",
+        "main_zh": "崩跌後強彈；非大V機率偏低",
+        "points_band": {
+          "up_pts": 852.9,
+          "down_pts": 511.7,
+          "band_lo": 33602.5,
+          "band_hi": 34967.0,
+          "c0": 34114.2,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "up_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260312",
+        "official": {
+          "o": 33816.1484375,
+          "h": 34019.48046875,
+          "l": 33458.640625,
+          "c": 33581.859375,
+          "v": 7553100.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": false,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260312",
@@ -1955,7 +3226,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:02:43+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "分段細波轉向；上緣偏空下緣偏多",
+        "main_zh": "35579～31529大區間來回",
+        "points_band": {
+          "up_pts": 503.7,
+          "down_pts": 604.5,
+          "band_lo": 32977.4,
+          "band_hi": 34085.6,
+          "c0": 33581.9,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260313",
+        "official": {
+          "o": 33215.78125,
+          "h": 33639.1796875,
+          "l": 33013.4609375,
+          "c": 33400.3203125,
+          "v": 6795000.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260313",
@@ -2000,7 +3302,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:02:43+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "細波分段；開低千點仍震盪內",
+        "main_zh": "26395五波後大整理量體",
+        "points_band": {
+          "up_pts": 501.0,
+          "down_pts": 601.2,
+          "band_lo": 32799.1,
+          "band_hi": 33901.3,
+          "c0": 33400.3,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260315",
+        "official": {
+          "o": 33541.25,
+          "h": 33765.80859375,
+          "l": 33278.05859375,
+          "c": 33342.51171875,
+          "v": 6288500.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260316",
@@ -2045,7 +3378,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:02:43+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "細波33568附近可空示範；分段操作",
+        "main_zh": "4000點整理量體；時間仍長",
+        "points_band": {
+          "up_pts": 666.9,
+          "down_pts": 500.1,
+          "band_lo": 32842.4,
+          "band_hi": 34009.4,
+          "c0": 33342.5,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260317",
+        "official": {
+          "o": 33380.83984375,
+          "h": 34008.69921875,
+          "l": 33380.83984375,
+          "c": 33836.5703125,
+          "v": 6564400.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260317",
@@ -2090,7 +3454,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:02:43+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "小B結束優先壓回再段；過不過仍橫台",
+        "main_zh": "震盪時間更久；非單邊表態",
+        "points_band": {
+          "up_pts": 676.7,
+          "down_pts": 507.5,
+          "band_lo": 33329.0,
+          "band_hi": 34513.3,
+          "c0": 33836.6,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "up_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260318",
+        "official": {
+          "o": 33929.28125,
+          "h": 34423.66015625,
+          "l": 33929.28125,
+          "c": 34348.578125,
+          "v": 7008700.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260318",
@@ -2135,7 +3530,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:02:43+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "結算或見短線轉折；美光財報聯動記憶體",
+        "main_zh": "31529上來非馬上推動；區間反彈",
+        "points_band": {
+          "up_pts": 515.2,
+          "down_pts": 618.3,
+          "band_lo": 33730.3,
+          "band_hi": 34863.8,
+          "c0": 34348.6,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260319",
+        "official": {
+          "o": 34279.12109375,
+          "h": 34279.12109375,
+          "l": 33663.78125,
+          "c": 33689.6796875,
+          "v": 6675700.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": false,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260319",
@@ -2180,7 +3606,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:02:43+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "細波偏下；支撐區再決定V複雜或直C",
+        "main_zh": "反彈上緣假突後偏下；仍區間",
+        "points_band": {
+          "up_pts": 673.8,
+          "down_pts": 505.3,
+          "band_lo": 33184.3,
+          "band_hi": 34363.5,
+          "c0": 33689.7,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "down_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260320",
+        "official": {
+          "o": 33719.8515625,
+          "h": 33989.1796875,
+          "l": 33379.23828125,
+          "c": 33543.87890625,
+          "v": 7825000.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260320",
@@ -2225,7 +3682,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:02:43+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "細波追蹤；記憶體整組觀察",
+        "main_zh": "大盤高低逾600點仍震盪",
+        "points_band": {
+          "up_pts": 670.9,
+          "down_pts": 503.2,
+          "band_lo": 33040.7,
+          "band_hi": 34214.8,
+          "c0": 33543.9,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260322",
+        "official": {
+          "o": 33334.0,
+          "h": 33334.0,
+          "l": 32461.08984375,
+          "c": 32722.5,
+          "v": 5505600.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260323",
@@ -2270,7 +3758,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:02:43+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "複雜B則今日近低；直C則續破",
+        "main_zh": "26395五坡後整理；A後反彈若完則C可更深",
+        "points_band": {
+          "up_pts": 490.8,
+          "down_pts": 589.0,
+          "band_lo": 32133.5,
+          "band_hi": 33213.3,
+          "c0": 32722.5,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260324",
+        "official": {
+          "o": 33062.890625,
+          "h": 33361.4609375,
+          "l": 32434.5390625,
+          "c": 32612.240234375,
+          "v": 5184200.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260324",
@@ -2315,7 +3834,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:02:43+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "細波確認中；會員近乎空手",
+        "main_zh": "A後V三段；現判C或複雜B",
+        "points_band": {
+          "up_pts": 489.2,
+          "down_pts": 587.0,
+          "band_lo": 32025.2,
+          "band_hi": 33101.4,
+          "c0": 32612.2,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260325",
+        "official": {
+          "o": 32725.26953125,
+          "h": 33705.75,
+          "l": 32725.26953125,
+          "c": 33439.109375,
+          "v": 4540400.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260325",
@@ -2360,7 +3910,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:02:43+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "官方柱續判",
+        "main_zh": "沿用前窗B/C分叉",
+        "points_band": {
+          "up_pts": 836.0,
+          "down_pts": 501.6,
+          "band_lo": 32937.5,
+          "band_hi": 34275.1,
+          "c0": 33439.1,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "up_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260326",
+        "official": {
+          "o": 33575.6015625,
+          "h": 33892.55859375,
+          "l": 33337.62109375,
+          "c": 33337.62109375,
+          "v": 5141000.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": false,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260326",
@@ -2405,7 +3986,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:02:43+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "官方柱續判",
+        "main_zh": "沿用前窗B/C分叉",
+        "points_band": {
+          "up_pts": 500.1,
+          "down_pts": 600.1,
+          "band_lo": 32737.5,
+          "band_hi": 33837.7,
+          "c0": 33337.6,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260327",
+        "official": {
+          "o": 33267.25,
+          "h": 33267.25,
+          "l": 32669.390625,
+          "c": 33112.58984375,
+          "v": 4967400.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260327",
@@ -2450,7 +4062,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:02:43+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "官方柱續判；週末跳過",
+        "main_zh": "沿用前窗B/C分叉",
+        "points_band": {
+          "up_pts": 496.7,
+          "down_pts": 596.0,
+          "band_lo": 32516.6,
+          "band_hi": 33609.3,
+          "c0": 33112.6,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260329",
+        "official": {
+          "o": 33009.6796875,
+          "h": 33009.6796875,
+          "l": 32326.369140625,
+          "c": 32518.16015625,
+          "v": 5026000.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260330",
@@ -2495,7 +4138,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:02:43+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "官方柱續判",
+        "main_zh": "沿用前窗B/C分叉",
+        "points_band": {
+          "up_pts": 487.8,
+          "down_pts": 585.3,
+          "band_lo": 31932.8,
+          "band_hi": 33005.9,
+          "c0": 32518.2,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260331",
+        "official": {
+          "o": 32419.0,
+          "h": 32453.380859375,
+          "l": 31705.990234375,
+          "c": 31722.990234375,
+          "v": 5862700.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260331",
@@ -2540,7 +4214,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:02:43+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "官方柱續判",
+        "main_zh": "沿用前窗B/C分叉",
+        "points_band": {
+          "up_pts": 475.8,
+          "down_pts": 571.0,
+          "band_lo": 31152.0,
+          "band_hi": 32198.8,
+          "c0": 31723.0,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260401",
+        "official": {
+          "o": 31892.330078125,
+          "h": 33182.21875,
+          "l": 31892.330078125,
+          "c": 33174.8203125,
+          "v": 4716000.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260401",
@@ -2585,7 +4290,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "15分：34024→31806後跳上轉區長",
+        "main_zh": "大修正內；崩C低機率；B複雜／V字C上偏",
+        "points_band": {
+          "up_pts": 829.4,
+          "down_pts": 497.6,
+          "band_lo": 32677.2,
+          "band_hi": 34004.2,
+          "c0": 33174.8,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "up_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260402",
+        "official": {
+          "o": 33218.01953125,
+          "h": 33497.578125,
+          "l": 32516.939453125,
+          "c": 32572.4296875,
+          "v": 5332000.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": false,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260402",
@@ -2630,7 +4366,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "區長後深壓回；收近低",
+        "main_zh": "B複雜整理／V字C上偏",
+        "points_band": {
+          "up_pts": 488.6,
+          "down_pts": 586.3,
+          "band_lo": 31986.1,
+          "band_hi": 33061.0,
+          "c0": 32572.4,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260406",
+        "official": {
+          "o": 32671.51953125,
+          "h": 33264.21875,
+          "l": 32671.51953125,
+          "c": 33229.8203125,
+          "v": 4475300.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": false,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260406",
@@ -2675,7 +4442,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "區長後深壓回；收近低",
+        "main_zh": "B複雜整理／V字C上偏",
+        "points_band": {
+          "up_pts": 830.7,
+          "down_pts": 498.4,
+          "band_lo": 32731.4,
+          "band_hi": 34060.6,
+          "c0": 33229.8,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "up_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260407",
+        "official": {
+          "o": 32671.51953125,
+          "h": 33264.21875,
+          "l": 32671.51953125,
+          "c": 33229.8203125,
+          "v": 4475300.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260407",
@@ -2718,7 +4516,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "越軌後整理／短線區長",
+        "main_zh": "B字C區長；暫無C崩",
+        "points_band": {
+          "up_pts": 498.4,
+          "down_pts": 598.1,
+          "band_lo": 32631.7,
+          "band_hi": 33728.3,
+          "c0": 33229.8,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260408",
+        "official": {
+          "o": 33379.5,
+          "h": 34761.37890625,
+          "l": 33379.5,
+          "c": 34761.37890625,
+          "v": 5671700.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260408",
@@ -2763,7 +4592,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "連假後爆漲確認區長",
+        "main_zh": "B字C／V字C區長；之後C修正或再推升分叉",
+        "points_band": {
+          "up_pts": 869.0,
+          "down_pts": 521.4,
+          "band_lo": 34240.0,
+          "band_hi": 35630.4,
+          "c0": 34761.4,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "up_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260409",
+        "official": {
+          "o": 34779.9609375,
+          "h": 34884.44921875,
+          "l": 34617.33984375,
+          "c": 34861.16015625,
+          "v": 6586300.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": false,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260409",
@@ -2808,7 +4668,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "高檔震盪消化",
+        "main_zh": "B-C／V字C後分叉觀察",
+        "points_band": {
+          "up_pts": 522.9,
+          "down_pts": 627.5,
+          "band_lo": 34233.7,
+          "band_hi": 35384.1,
+          "c0": 34861.2,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260410",
+        "official": {
+          "o": 34950.87109375,
+          "h": 35417.828125,
+          "l": 34950.87109375,
+          "c": 35417.828125,
+          "v": 6752000.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260410",
@@ -2853,7 +4744,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "連漲四日逼近35579",
+        "main_zh": "V字C回測前高 vs 新推升",
+        "points_band": {
+          "up_pts": 531.3,
+          "down_pts": 637.5,
+          "band_lo": 34780.3,
+          "band_hi": 35949.1,
+          "c0": 35417.8,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260412",
+        "official": {
+          "o": 35422.91015625,
+          "h": 35552.48828125,
+          "l": 35261.73046875,
+          "c": 35457.2890625,
+          "v": 5566000.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260413",
@@ -2898,7 +4820,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "回測前高",
+        "main_zh": "咪波反彈 vs 推升分叉；過高非重點",
+        "points_band": {
+          "up_pts": 531.9,
+          "down_pts": 638.2,
+          "band_lo": 34819.1,
+          "band_hi": 35989.1,
+          "c0": 35457.3,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260414",
+        "official": {
+          "o": 35584.08984375,
+          "h": 36341.44140625,
+          "l": 35584.08984375,
+          "c": 36296.12109375,
+          "v": 7184600.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260414",
@@ -2943,7 +4896,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "absent carry",
+        "main_zh": "咪波反彈 vs 推升分叉；過高非重點",
+        "points_band": {
+          "up_pts": 907.4,
+          "down_pts": 544.4,
+          "band_lo": 35751.7,
+          "band_hi": 37203.5,
+          "c0": 36296.1,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "up_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260415",
+        "official": {
+          "o": 36369.109375,
+          "h": 37064.16015625,
+          "l": 36369.109375,
+          "c": 36722.140625,
+          "v": 7050400.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260415",
@@ -2988,7 +4972,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "續漲",
+        "main_zh": "過前高後分叉",
+        "points_band": {
+          "up_pts": 550.8,
+          "down_pts": 661.0,
+          "band_lo": 36061.1,
+          "band_hi": 37273.0,
+          "c0": 36722.1,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260416",
+        "official": {
+          "o": 36759.53125,
+          "h": 37135.55078125,
+          "l": 36751.08984375,
+          "c": 37132.01953125,
+          "v": 6694200.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260416",
@@ -3033,7 +5048,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "創高後",
+        "main_zh": "推升 vs 區長",
+        "points_band": {
+          "up_pts": 557.0,
+          "down_pts": 668.4,
+          "band_lo": 36463.6,
+          "band_hi": 37689.0,
+          "c0": 37132.0,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260417",
+        "official": {
+          "o": 37145.66015625,
+          "h": 37145.66015625,
+          "l": 36776.28125,
+          "c": 36804.33984375,
+          "v": 6808300.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260417",
@@ -3078,7 +5124,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "淺回",
+        "main_zh": "推升脈動",
+        "points_band": {
+          "up_pts": 552.1,
+          "down_pts": 662.5,
+          "band_lo": 36141.9,
+          "band_hi": 37356.4,
+          "c0": 36804.3,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260419",
+        "official": {
+          "o": 36850.23828125,
+          "h": 37344.5,
+          "l": 36850.23828125,
+          "c": 36958.80078125,
+          "v": 6458900.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260420",
@@ -3123,7 +5200,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "高檔",
+        "main_zh": "推升 vs 盤頭假突破",
+        "points_band": {
+          "up_pts": 739.2,
+          "down_pts": 554.4,
+          "band_lo": 36404.4,
+          "band_hi": 37698.0,
+          "c0": 36958.8,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260421",
+        "official": {
+          "o": 37051.25,
+          "h": 37781.828125,
+          "l": 37051.25,
+          "c": 37605.109375,
+          "v": 6360500.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260421",
@@ -3168,7 +5276,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "盤間續推／整理",
+        "main_zh": "大級推升候選",
+        "points_band": {
+          "up_pts": 752.1,
+          "down_pts": 564.1,
+          "band_lo": 37041.0,
+          "band_hi": 38357.2,
+          "c0": 37605.1,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "up_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260422",
+        "official": {
+          "o": 37627.19921875,
+          "h": 38096.87890625,
+          "l": 37623.37890625,
+          "c": 37878.46875,
+          "v": 6248000.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260422",
@@ -3213,7 +5352,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "細微窄幅延續／淺回測",
+        "main_zh": "大級：沿用原推升／整理巢（細微未破）",
+        "points_band": {
+          "up_pts": 757.6,
+          "down_pts": 568.2,
+          "band_lo": 37310.3,
+          "band_hi": 38636.0,
+          "c0": 37878.5,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260423",
+        "official": {
+          "o": 37971.69140625,
+          "h": 38921.94921875,
+          "l": 37164.44140625,
+          "c": 37714.1484375,
+          "v": 8516700.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260423",
@@ -3258,7 +5428,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 565.7,
+          "down_pts": 678.9,
+          "band_lo": 37035.3,
+          "band_hi": 38279.9,
+          "c0": 37714.1,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260424",
+        "official": {
+          "o": 37862.6484375,
+          "h": 38989.94140625,
+          "l": 37862.6484375,
+          "c": 38932.3984375,
+          "v": 5653800.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260424",
@@ -3268,7 +5469,7 @@
       "my_high_prob_zh": "假突破後震盪或續推仍落帶",
       "my_high_amp_zh": "台指收參38932：高機率31529～41000",
       "my_low_prob_zh": "破關鍵急殺；或直衝破帶",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微偏推動伸展腳 → 大級：仍在推升巢內（細微伸展）",
       "my_levels_zh": "31529～41000",
       "official": {
         "twii_c": 39616.62890625,
@@ -3303,7 +5504,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "細微偏推動伸展腳",
+        "main_zh": "大級：仍在推升巢內（細微伸展）",
+        "points_band": {
+          "up_pts": 973.3,
+          "down_pts": 584.0,
+          "band_lo": 38348.4,
+          "band_hi": 39905.7,
+          "c0": 38932.4,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "up_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260426",
+        "official": {
+          "o": 39858.19140625,
+          "h": 40194.921875,
+          "l": 39607.73828125,
+          "c": 39616.62890625,
+          "v": 5805300.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": false,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260427",
@@ -3348,7 +5580,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "創高後可淺回",
+        "main_zh": "台積帶推大級",
+        "points_band": {
+          "up_pts": 594.2,
+          "down_pts": 713.1,
+          "band_lo": 38903.5,
+          "band_hi": 40210.9,
+          "c0": 39616.6,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260428",
+        "official": {
+          "o": 39531.9296875,
+          "h": 40101.23046875,
+          "l": 39521.73046875,
+          "c": 39521.73046875,
+          "v": 5020400.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260428",
@@ -3393,7 +5656,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "淺回可再攻",
+        "main_zh": "大級推升候選",
+        "points_band": {
+          "up_pts": 592.8,
+          "down_pts": 711.4,
+          "band_lo": 38810.3,
+          "band_hi": 40114.6,
+          "c0": 39521.7,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260429",
+        "official": {
+          "o": 39176.23828125,
+          "h": 39548.1796875,
+          "l": 38896.30078125,
+          "c": 39303.5,
+          "v": 5009300.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260429",
@@ -3438,7 +5732,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "三日拉回",
+        "main_zh": "本波高候選分叉",
+        "points_band": {
+          "up_pts": 589.6,
+          "down_pts": 707.5,
+          "band_lo": 38596.0,
+          "band_hi": 39893.1,
+          "c0": 39303.5,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260430",
+        "official": {
+          "o": 39571.4609375,
+          "h": 39848.21875,
+          "l": 38926.62890625,
+          "c": 38926.62890625,
+          "v": 5678600.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260430",
@@ -3448,7 +5773,7 @@
       "my_high_prob_zh": "連假後表態：震盪消化或再攻（帶內）",
       "my_high_amp_zh": "台指收參38927：高機率31529～42000",
       "my_low_prob_zh": "急殺破帶；或直衝破帶上緣",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微窄幅延續／淺回測 → 大級：沿用原推升／整理巢（細微未破）",
       "my_levels_zh": "31529～42000",
       "official": {
         "twii_c": 40705.140625,
@@ -3483,7 +5808,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "細微窄幅延續／淺回測",
+        "main_zh": "大級：沿用原推升／整理巢（細微未破）",
+        "points_band": {
+          "up_pts": 778.5,
+          "down_pts": 583.9,
+          "band_lo": 38342.7,
+          "band_hi": 39705.2,
+          "c0": 38926.6,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "down_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260503",
+        "official": {
+          "o": 39228.390625,
+          "h": 40755.51953125,
+          "l": 39228.390625,
+          "c": 40705.140625,
+          "v": 5642100.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": false,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260504",
@@ -3493,7 +5849,7 @@
       "my_high_prob_zh": "續推或高檔震盪（帶內）",
       "my_high_amp_zh": "台指收參40705：高機率31529～43000",
       "my_low_prob_zh": "破帶急殺；或直衝破帶",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "my_levels_zh": "31529～43000",
       "official": {
         "twii_c": 40769.2890625,
@@ -3528,7 +5884,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 610.6,
+          "down_pts": 732.7,
+          "band_lo": 39972.4,
+          "band_hi": 41315.7,
+          "c0": 40705.1,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260505",
+        "official": {
+          "o": 40708.3984375,
+          "h": 40885.05078125,
+          "l": 40522.78125,
+          "c": 40769.2890625,
+          "v": 6050000.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260505",
@@ -3538,7 +5925,7 @@
       "my_high_prob_zh": "續推／震盪（帶內）",
       "my_high_amp_zh": "台指收參40769：高機率31529～43000",
       "my_low_prob_zh": "破帶急殺；或直衝破帶",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "my_levels_zh": "31529～43000",
       "official": {
         "twii_c": 41138.8515625,
@@ -3573,7 +5960,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 611.5,
+          "down_pts": 733.8,
+          "band_lo": 40035.4,
+          "band_hi": 41380.8,
+          "c0": 40769.3,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260506",
+        "official": {
+          "o": 40983.0390625,
+          "h": 41575.83984375,
+          "l": 40616.28125,
+          "c": 41138.8515625,
+          "v": 8107500.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260506",
@@ -3583,7 +6001,7 @@
       "my_high_prob_zh": "續推／震盪（帶內）",
       "my_high_amp_zh": "台指收參41139：高機率31529～43500",
       "my_low_prob_zh": "破帶急殺；或直衝破帶",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "my_levels_zh": "31529～43500",
       "official": {
         "twii_c": 41933.78125,
@@ -3618,7 +6036,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 617.1,
+          "down_pts": 740.5,
+          "band_lo": 40398.4,
+          "band_hi": 41755.9,
+          "c0": 41138.9,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260507",
+        "official": {
+          "o": 41259.9609375,
+          "h": 42156.05859375,
+          "l": 41259.9609375,
+          "c": 41933.78125,
+          "v": 7835100.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260507",
@@ -3663,7 +6112,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "過高後可淺回",
+        "main_zh": "大級推升",
+        "points_band": {
+          "up_pts": 629.0,
+          "down_pts": 754.8,
+          "band_lo": 41179.0,
+          "band_hi": 42562.8,
+          "c0": 41933.8,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260508",
+        "official": {
+          "o": 41886.03125,
+          "h": 42038.6015625,
+          "l": 41132.25,
+          "c": 41603.94140625,
+          "v": 7818600.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260508",
@@ -3708,7 +6188,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "拉回重疊",
+        "main_zh": "整理／再高分叉",
+        "points_band": {
+          "up_pts": 624.1,
+          "down_pts": 748.9,
+          "band_lo": 40855.1,
+          "band_hi": 42228.0,
+          "c0": 41603.9,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260510",
+        "official": {
+          "o": 41714.0,
+          "h": 42021.78125,
+          "l": 41529.25,
+          "c": 41790.05859375,
+          "v": 6722000.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260511",
@@ -3753,7 +6264,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "整理",
+        "main_zh": "段落／擴延分叉",
+        "points_band": {
+          "up_pts": 835.8,
+          "down_pts": 626.9,
+          "band_lo": 41163.2,
+          "band_hi": 42625.9,
+          "c0": 41790.1,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260512",
+        "official": {
+          "o": 41880.66015625,
+          "h": 42253.421875,
+          "l": 41471.5703125,
+          "c": 41898.3203125,
+          "v": 8332000.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260512",
@@ -3798,7 +6340,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "細微窄幅延續／淺回測",
+        "main_zh": "大級：沿用原推升／整理巢（細微未破）",
+        "points_band": {
+          "up_pts": 838.0,
+          "down_pts": 628.5,
+          "band_lo": 41269.8,
+          "band_hi": 42736.3,
+          "c0": 41898.3,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260513",
+        "official": {
+          "o": 41795.921875,
+          "h": 41795.921875,
+          "l": 41014.53125,
+          "c": 41374.5,
+          "v": 8129100.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260513",
@@ -3808,7 +6381,7 @@
       "my_high_prob_zh": "拉回後震盪／再接（帶內）",
       "my_high_amp_zh": "台指收參41374：高機率31529～44000",
       "my_low_prob_zh": "破帶急殺；或直衝破帶",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微窄幅延續／淺回測 → 大級：沿用原推升／整理巢（細微未破）",
       "my_levels_zh": "31529～44000",
       "official": {
         "twii_c": 41751.75,
@@ -3843,7 +6416,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "細微窄幅延續／淺回測",
+        "main_zh": "大級：沿用原推升／整理巢（細微未破）",
+        "points_band": {
+          "up_pts": 827.5,
+          "down_pts": 620.6,
+          "band_lo": 40753.9,
+          "band_hi": 42202.0,
+          "c0": 41374.5,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "down_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260514",
+        "official": {
+          "o": 41496.23046875,
+          "h": 42205.62109375,
+          "l": 41496.23046875,
+          "c": 41751.75,
+          "v": 7982100.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": false,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260514",
@@ -3853,7 +6457,7 @@
       "my_high_prob_zh": "再接／震盪（帶內）",
       "my_high_amp_zh": "台指收參41752：高機率31529～44000",
       "my_low_prob_zh": "破帶急殺；或直衝破帶",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微窄幅延續／淺回測 → 大級：沿用原推升／整理巢（細微未破）",
       "my_levels_zh": "31529～44000",
       "official": {
         "twii_c": 41172.359375,
@@ -3888,7 +6492,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "細微窄幅延續／淺回測",
+        "main_zh": "大級：沿用原推升／整理巢（細微未破）",
+        "points_band": {
+          "up_pts": 835.0,
+          "down_pts": 626.3,
+          "band_lo": 41125.5,
+          "band_hi": 42586.8,
+          "c0": 41751.8,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "up_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260515",
+        "official": {
+          "o": 41830.421875,
+          "h": 42408.66015625,
+          "l": 41016.73046875,
+          "c": 41172.359375,
+          "v": 8185700.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": false,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260515",
@@ -3898,7 +6533,7 @@
       "my_high_prob_zh": "震盪／淺回（帶內）",
       "my_high_amp_zh": "台指收參41172：高機率31529～44000",
       "my_low_prob_zh": "破帶急殺；或直衝破帶",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微窄幅延續／淺回測 → 大級：沿用原推升／整理巢（細微未破）",
       "my_levels_zh": "31529～44000",
       "official": {
         "twii_c": 40891.8203125,
@@ -3933,7 +6568,38 @@
         ]
       },
       "confronted_at": "2026-11-29T18:03:15+08:00",
-      "phone_sync": "blocked"
+      "phone_sync": "blocked",
+      "rock_blind": {
+        "micro_zh": "細微窄幅延續／淺回測",
+        "main_zh": "大級：沿用原推升／整理巢（細微未破）",
+        "points_band": {
+          "up_pts": 823.4,
+          "down_pts": 617.6,
+          "band_lo": 40554.8,
+          "band_hi": 41995.8,
+          "c0": 41172.4,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "down_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260517",
+        "official": {
+          "o": 41095.8203125,
+          "h": 41095.8203125,
+          "l": 40170.171875,
+          "c": 40891.8203125,
+          "v": 6319000.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260518",
@@ -3942,7 +6608,7 @@
       "my_high_prob_zh": "震盪／淺回（帶內）",
       "my_high_amp_zh": "收參40891.8：高機率 40278.4～41382.5（高檔震盪約-1.5%～+1.2%）",
       "my_low_prob_zh": "破帶急殺；或直衝破帶",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 40175.55859375,
         "twii_pct": -1.75,
@@ -3970,7 +6636,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T18:52:41+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分"
+      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 613.4,
+          "down_pts": 736.1,
+          "band_lo": 40155.8,
+          "band_hi": 41505.2,
+          "c0": 40891.8,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260519",
+        "official": {
+          "o": 40883.421875,
+          "h": 40951.55859375,
+          "l": 40168.51171875,
+          "c": 40175.55859375,
+          "v": 6548000.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": false,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260519",
@@ -3979,7 +6676,7 @@
       "my_high_prob_zh": "高檔震盪／淺回後仍持結構",
       "my_high_amp_zh": "收參40175.6：高機率 39171.2～40657.7（震盪 -2.5%～+1.2%）",
       "my_low_prob_zh": "破昨低下緣後加速轉深修；或放量直衝改寫上緣",
-      "my_wave_zh": "大級未鎖；震盪主張續",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 40020.8203125,
         "twii_pct": -0.39,
@@ -4007,7 +6704,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T19:05:08+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分"
+      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 602.6,
+          "down_pts": 723.2,
+          "band_lo": 39452.4,
+          "band_hi": 40778.2,
+          "c0": 40175.6,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260520",
+        "official": {
+          "o": 40204.16015625,
+          "h": 40439.0390625,
+          "l": 39967.078125,
+          "c": 40020.8203125,
+          "v": 6049500.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260520",
@@ -4016,7 +6744,7 @@
       "my_high_prob_zh": "高檔震盪／淺回為主",
       "my_high_amp_zh": "收參40020.8：高機率 39020.3～40501.1；次帶上緣41421.5",
       "my_low_prob_zh": "放量續推（次帶）或破下緣深修",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 41368.2109375,
         "twii_pct": 3.37,
@@ -4044,7 +6772,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T19:05:08+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分"
+      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 600.3,
+          "down_pts": 720.4,
+          "band_lo": 39300.4,
+          "band_hi": 40621.1,
+          "c0": 40020.8,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260521",
+        "official": {
+          "o": 40263.1796875,
+          "h": 41606.91015625,
+          "l": 40263.1796875,
+          "c": 41368.2109375,
+          "v": 6705300.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260521",
@@ -4053,7 +6812,7 @@
       "my_high_prob_zh": "續推／強勢震盪偏多",
       "my_high_amp_zh": "收參41368.2：高機率 41368.2～42195.6；次帶至42816.1",
       "my_low_prob_zh": "轉回震盪或深回",
-      "my_wave_zh": "大級未鎖；偏續段",
+      "my_wave_zh": "細微偏推動伸展腳 → 大級：仍在推升巢內（細微伸展）",
       "official": {
         "twii_c": 42267.96875,
         "twii_pct": 2.17,
@@ -4081,7 +6840,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T19:05:08+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分"
+      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分",
+      "rock_blind": {
+        "micro_zh": "細微偏推動伸展腳",
+        "main_zh": "大級：仍在推升巢內（細微伸展）",
+        "points_band": {
+          "up_pts": 1034.2,
+          "down_pts": 620.5,
+          "band_lo": 40747.7,
+          "band_hi": 42402.4,
+          "c0": 41368.2,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "up_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260522",
+        "official": {
+          "o": 41447.921875,
+          "h": 42357.6015625,
+          "l": 41447.921875,
+          "c": 42267.96875,
+          "v": 7704200.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260522",
@@ -4090,7 +6880,7 @@
       "my_high_prob_zh": "續推偏多或強勢震盪",
       "my_high_amp_zh": "收參42268.0：高機率 42268.0～43113.3；次帶至43747.3",
       "my_low_prob_zh": "失速轉震盪／深回",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微偏推動伸展腳 → 大級：仍在推升巢內（細微伸展）",
       "official": {
         "twii_c": 43644.3984375,
         "twii_pct": 3.26,
@@ -4118,7 +6908,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T19:05:08+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分"
+      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分",
+      "rock_blind": {
+        "micro_zh": "細微偏推動伸展腳",
+        "main_zh": "大級：仍在推升巢內（細微伸展）",
+        "points_band": {
+          "up_pts": 1056.7,
+          "down_pts": 634.0,
+          "band_lo": 41633.9,
+          "band_hi": 43324.7,
+          "c0": 42268.0,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "up_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260524",
+        "official": {
+          "o": 42667.87109375,
+          "h": 43645.78125,
+          "l": 42667.87109375,
+          "c": 43644.3984375,
+          "v": 8500300.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": false,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260525",
@@ -4127,7 +6948,7 @@
       "my_high_prob_zh": "續推偏多或強勢震盪",
       "my_high_amp_zh": "收參43644.4：高機率 43644.4～44517.3；次帶至45172.0",
       "my_low_prob_zh": "失速轉高檔震盪／淺回或深回",
-      "my_wave_zh": "大級未鎖；偏續段",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 43525.37109375,
         "twii_pct": -0.27,
@@ -4159,7 +6980,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T19:05:08+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分"
+      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 654.7,
+          "down_pts": 785.6,
+          "band_lo": 42858.8,
+          "band_hi": 44299.1,
+          "c0": 43644.4,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260526",
+        "official": {
+          "o": 43708.890625,
+          "h": 44097.62890625,
+          "l": 43349.76953125,
+          "c": 43525.37109375,
+          "v": 11150100.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260526",
@@ -4168,7 +7020,7 @@
       "my_high_prob_zh": "高檔震盪偏強／淺回；量價轉強則走續推次帶",
       "my_high_amp_zh": "收參43525.4：高機率 42872.5～44047.7（震盪／淺回）；次帶續推至45048.8",
       "my_low_prob_zh": "失穩深回；或過熱直衝破次帶",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 44256.80078125,
         "twii_pct": 1.68,
@@ -4199,7 +7051,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T19:05:08+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分"
+      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 652.9,
+          "down_pts": 783.5,
+          "band_lo": 42741.9,
+          "band_hi": 44178.3,
+          "c0": 43525.4,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260527",
+        "official": {
+          "o": 43842.26171875,
+          "h": 44818.25,
+          "l": 43842.26171875,
+          "c": 44256.80078125,
+          "v": 10615800.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260527",
@@ -4208,7 +7091,7 @@
       "my_high_prob_zh": "續推／強勢震盪偏多",
       "my_high_amp_zh": "收參44256.8：高機率 44256.8～45141.9；次帶至45805.8",
       "my_low_prob_zh": "失速轉震盪／深回",
-      "my_wave_zh": "大級未鎖；偏續段",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 43636.44140625,
         "twii_pct": -1.4,
@@ -4240,7 +7123,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T19:05:08+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分"
+      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 663.9,
+          "down_pts": 796.6,
+          "band_lo": 43460.2,
+          "band_hi": 44920.7,
+          "c0": 44256.8,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260528",
+        "official": {
+          "o": 44240.80078125,
+          "h": 44954.08984375,
+          "l": 43236.359375,
+          "c": 43636.44140625,
+          "v": 10946500.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260528",
@@ -4249,7 +7163,7 @@
       "my_high_prob_zh": "衝高回落／高檔震盪；量價轉強走續推次帶",
       "my_high_amp_zh": "收參43636.4：高機率 42981.9～44160.1（衝高回落／震盪）；次帶續推至45163.7",
       "my_low_prob_zh": "失穩深回；或過熱直衝破次帶",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 44732.94140625,
         "twii_pct": 2.51,
@@ -4280,7 +7194,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T19:05:37+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分"
+      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 654.5,
+          "down_pts": 785.5,
+          "band_lo": 42851.0,
+          "band_hi": 44291.0,
+          "c0": 43636.4,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260529",
+        "official": {
+          "o": 43815.48046875,
+          "h": 44933.94921875,
+          "l": 43815.48046875,
+          "c": 44732.94140625,
+          "v": 12618300.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260529",
@@ -4289,7 +7234,7 @@
       "my_high_prob_zh": "續推／強勢震盪偏多",
       "my_high_amp_zh": "收參44732.9：高機率 44732.9～45627.6；次帶至46298.6",
       "my_low_prob_zh": "失速轉震盪／深回（含長上影收負）",
-      "my_wave_zh": "大級未鎖；偏續段",
+      "my_wave_zh": "細微偏推動伸展腳 → 大級：仍在推升巢內（細微伸展）",
       "official": {
         "twii_c": 45337.91015625,
         "twii_pct": 1.35,
@@ -4320,7 +7265,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T19:05:56+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分"
+      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分",
+      "rock_blind": {
+        "micro_zh": "細微偏推動伸展腳",
+        "main_zh": "大級：仍在推升巢內（細微伸展）",
+        "points_band": {
+          "up_pts": 1118.3,
+          "down_pts": 671.0,
+          "band_lo": 44061.9,
+          "band_hi": 45851.3,
+          "c0": 44732.9,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "up_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260531",
+        "official": {
+          "o": 44872.8203125,
+          "h": 45931.1015625,
+          "l": 44872.8203125,
+          "c": 45337.91015625,
+          "v": 9887600.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260601",
@@ -4329,7 +7305,7 @@
       "my_high_prob_zh": "續推／強勢震盪偏多",
       "my_high_amp_zh": "收參45337.9：高機率 45337.9～46244.7；次帶至46924.7",
       "my_low_prob_zh": "失速轉震盪／深回（含長上影收負）",
-      "my_wave_zh": "大級未鎖；偏續段",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_h": 45915.921875,
         "twii_l": 44869.37890625,
@@ -4360,7 +7336,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T19:06:14+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分"
+      "method_zh": "穩健預判用 steady_amp 對質；原過寬帶不打分",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 680.1,
+          "down_pts": 816.1,
+          "band_lo": 44521.8,
+          "band_hi": 46018.0,
+          "c0": 45337.9,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260602",
+        "official": {
+          "o": 45388.9296875,
+          "h": 45915.921875,
+          "l": 44869.37890625,
+          "c": 45557.30859375,
+          "v": 11590000.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260602",
@@ -4369,7 +7376,7 @@
       "my_high_prob_zh": "續推／強勢震盪偏多（夜盤＋費半／美股同向偏多）",
       "my_high_amp_zh": "收參45557.3：高機率 45557.3～46468.5；次帶至47151.8",
       "my_low_prob_zh": "美股轉弱或夜盤失速→震盪／深回",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 46459.16015625,
         "twii_pct": 1.98,
@@ -4406,7 +7413,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T19:11:51+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 683.4,
+          "down_pts": 820.0,
+          "band_lo": 44737.3,
+          "band_hi": 46240.7,
+          "c0": 45557.3,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260603",
+        "official": {
+          "o": 45660.4609375,
+          "h": 46552.16015625,
+          "l": 45660.4609375,
+          "c": 46459.16015625,
+          "v": 11629900.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": false,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260603",
@@ -4415,7 +7453,7 @@
       "my_high_prob_zh": "偏弱震盪／回撤（夜盤或費半偏空）",
       "my_high_amp_zh": "收參46459.2：高機率 45297.7～46459.2；次帶至47016.7",
       "my_low_prob_zh": "美股急拉帶指翻多",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 45677.4609375,
         "twii_pct": -1.68,
@@ -4452,7 +7490,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T19:52:13+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 696.9,
+          "down_pts": 836.3,
+          "band_lo": 45622.9,
+          "band_hi": 47156.0,
+          "c0": 46459.2,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260604",
+        "official": {
+          "o": 46364.0703125,
+          "h": 46364.0703125,
+          "l": 45677.4609375,
+          "c": 45677.4609375,
+          "v": 10148400.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260604",
@@ -4461,7 +7530,7 @@
       "my_high_prob_zh": "高檔震盪／淺回；轉強走續推次帶（夜盤美股分歧或中性）",
       "my_high_amp_zh": "收參45677.5：高機率 44992.3～46225.6；次帶至47276.2",
       "my_low_prob_zh": "失穩深回或過熱直衝破次帶",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微窄幅延續／淺回測 → 大級：沿用原推升／整理巢（細微未破）",
       "official": {
         "twii_c": 45070.94140625,
         "twii_pct": -1.33,
@@ -4498,7 +7567,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T19:52:48+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微窄幅延續／淺回測",
+        "main_zh": "大級：沿用原推升／整理巢（細微未破）",
+        "points_band": {
+          "up_pts": 913.5,
+          "down_pts": 685.2,
+          "band_lo": 44992.3,
+          "band_hi": 46591.0,
+          "c0": 45677.5,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "down_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260605",
+        "official": {
+          "o": 45619.8203125,
+          "h": 45619.8203125,
+          "l": 44209.53125,
+          "c": 45070.94140625,
+          "v": 8445300.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260605",
@@ -4507,7 +7607,7 @@
       "my_high_prob_zh": "急殺／深回（費半大跌＋TX夜大跌，主帶加深）",
       "my_high_amp_zh": "收參45070.9：高機率 43268.1～44394.9；次帶至45070.9",
       "my_low_prob_zh": "缺口急拉翻多（失效）",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 43502.78125,
         "twii_pct": -3.48,
@@ -4545,7 +7645,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T19:57:02+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 676.1,
+          "down_pts": 811.3,
+          "band_lo": 44259.7,
+          "band_hi": 45747.0,
+          "c0": 45070.9,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260607",
+        "official": {
+          "o": 44507.48828125,
+          "h": 44507.48828125,
+          "l": 42376.859375,
+          "c": 43502.78125,
+          "v": 6465800.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": false,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260608",
@@ -4554,7 +7685,7 @@
       "my_high_prob_zh": "急殺後反彈／強勢震盪（夜盤＋費半轉強）",
       "my_high_amp_zh": "收參43502.8：高機率 43067.8～44807.9；次帶至45460.4",
       "my_low_prob_zh": "反彈失敗再殺",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 44704.44140625,
         "twii_pct": 2.76,
@@ -4591,7 +7722,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T19:57:12+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 652.5,
+          "down_pts": 783.1,
+          "band_lo": 42719.7,
+          "band_hi": 44155.3,
+          "c0": 43502.8,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260609",
+        "official": {
+          "o": 43687.62109375,
+          "h": 44821.7109375,
+          "l": 43687.62109375,
+          "c": 44704.44140625,
+          "v": 7468300.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260609",
@@ -4600,7 +7762,7 @@
       "my_high_prob_zh": "偏弱震盪／回撤（夜盤或費半偏空；反彈後轉弱降權）",
       "my_high_amp_zh": "收參44704.4：高機率 43586.8～44704.4；次帶至45240.9",
       "my_low_prob_zh": "美股急拉帶指翻多",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微偏推動伸展腳 → 大級：仍在推升巢內（細微伸展）",
       "official": {
         "twii_c": 43225.5390625,
         "twii_pct": -3.31,
@@ -4637,7 +7799,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T20:01:33+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微偏推動伸展腳",
+        "main_zh": "大級：仍在推升巢內（細微伸展）",
+        "points_band": {
+          "up_pts": 1117.6,
+          "down_pts": 670.6,
+          "band_lo": 44033.9,
+          "band_hi": 45822.1,
+          "c0": 44704.4,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "up_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260610",
+        "official": {
+          "o": 44581.44921875,
+          "h": 44676.48828125,
+          "l": 43225.5390625,
+          "c": 43225.5390625,
+          "v": 7804700.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": false,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260610",
@@ -4646,7 +7839,7 @@
       "my_high_prob_zh": "偏弱／深回（夜盤＋費半同向偏空，主帶加深至約-4%）",
       "my_high_amp_zh": "收參43225.5：高機率 41496.5～43009.4；次帶至43744.2",
       "my_low_prob_zh": "急拉翻多",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微偏修正／急殺腳 → 大級：急殺後觀察是否轉段或僅細微回撤",
       "official": {
         "twii_c": 43149.4609375,
         "twii_pct": -0.18,
@@ -4683,7 +7876,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T20:06:47+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微偏修正／急殺腳",
+        "main_zh": "大級：急殺後觀察是否轉段或僅細微回撤",
+        "points_band": {
+          "up_pts": 648.4,
+          "down_pts": 1945.1,
+          "band_lo": 41280.4,
+          "band_hi": 43873.9,
+          "c0": 43225.5,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "down_first",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260611",
+        "official": {
+          "o": 43172.2109375,
+          "h": 43463.03125,
+          "l": 42006.390625,
+          "c": 43149.4609375,
+          "v": 6756200.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260611",
@@ -4692,7 +7916,7 @@
       "my_high_prob_zh": "連跌後反彈／強勢震盪（夜盤＋費半轉強）",
       "my_high_amp_zh": "收參43149.5：高機率 42718.0～44443.9；次帶至45091.2",
       "my_low_prob_zh": "反彈失敗再殺",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 44169.0390625,
         "twii_pct": 2.36,
@@ -4729,7 +7953,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T20:10:46+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 647.2,
+          "down_pts": 776.7,
+          "band_lo": 42372.8,
+          "band_hi": 43796.7,
+          "c0": 43149.5,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260612",
+        "official": {
+          "o": 43587.62890625,
+          "h": 44798.87890625,
+          "l": 43587.62890625,
+          "c": 44169.0390625,
+          "v": 6583000.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260612",
@@ -4738,7 +7993,7 @@
       "my_high_prob_zh": "續推／強勢震盪偏多（夜盤＋費半／美股同向偏多）",
       "my_high_amp_zh": "收參44169.0：高機率 44169.0～45052.4；次帶至45715.0",
       "my_low_prob_zh": "失速震盪／深回",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微偏推動伸展腳 → 大級：仍在推升巢內（細微伸展）",
       "official": {
         "twii_c": 45396.98828125,
         "twii_pct": 2.78,
@@ -4775,7 +8030,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T20:14:41+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微偏推動伸展腳",
+        "main_zh": "大級：仍在推升巢內（細微伸展）",
+        "points_band": {
+          "up_pts": 1104.2,
+          "down_pts": 662.5,
+          "band_lo": 43506.5,
+          "band_hi": 45273.3,
+          "c0": 44169.0,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "up_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260614",
+        "official": {
+          "o": 44447.87109375,
+          "h": 45483.62890625,
+          "l": 44447.87109375,
+          "c": 45396.98828125,
+          "v": 6161900.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260615",
@@ -4784,7 +8070,7 @@
       "my_high_prob_zh": "續推／強勢震盪偏多（夜盤＋費半／美股同向偏多）",
       "my_high_amp_zh": "收參45397.0：高機率 45397.0～46304.9；次帶至46985.9",
       "my_low_prob_zh": "失速震盪／深回",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 45809.19140625,
         "twii_pct": 0.91,
@@ -4821,7 +8107,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T20:18:40+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 681.0,
+          "down_pts": 817.1,
+          "band_lo": 44579.8,
+          "band_hi": 46077.9,
+          "c0": 45397.0,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260616",
+        "official": {
+          "o": 45500.078125,
+          "h": 45809.19140625,
+          "l": 45266.33984375,
+          "c": 45809.19140625,
+          "v": 6574400.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260616",
@@ -4830,7 +8147,7 @@
       "my_high_prob_zh": "偏弱／深回（費半急殺＋TX夜偏空）",
       "my_high_amp_zh": "收參45809.2：高機率 43976.8～45580.1；次帶至46358.9",
       "my_low_prob_zh": "道瓊仍綠、加權抗跌／震盪",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 45877.390625,
         "twii_pct": 0.15,
@@ -4868,7 +8185,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T20:22:26+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 687.1,
+          "down_pts": 824.6,
+          "band_lo": 44984.6,
+          "band_hi": 46496.3,
+          "c0": 45809.2,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260617",
+        "official": {
+          "o": 45685.26953125,
+          "h": 45877.390625,
+          "l": 45159.51171875,
+          "c": 45877.390625,
+          "v": 6992700.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260617",
@@ -4877,7 +8225,7 @@
       "my_high_prob_zh": "偏弱震盪／回撤",
       "my_high_amp_zh": "收參45877.4：高機率 44271.7～45877.4；次帶至46427.9",
       "my_low_prob_zh": "急拉翻多",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 46465.19921875,
         "twii_pct": 1.28,
@@ -4914,7 +8262,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T20:26:31+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 688.2,
+          "down_pts": 825.8,
+          "band_lo": 45051.6,
+          "band_hi": 46565.6,
+          "c0": 45877.4,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260618",
+        "official": {
+          "o": 45972.26171875,
+          "h": 46565.69921875,
+          "l": 45972.26171875,
+          "c": 46465.19921875,
+          "v": 9801100.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260618",
@@ -4923,7 +8302,7 @@
       "my_high_prob_zh": "續推／強勢震盪偏多（費半＋TX夜同向；美股票不壓過費半）",
       "my_high_amp_zh": "收參46465.2：高機率 46465.2～47394.5；次帶至48091.5",
       "my_low_prob_zh": "失速",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 47741.51171875,
         "twii_pct": 2.75,
@@ -4960,7 +8339,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T20:30:33+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步（費半權重＞美股多數票）"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步（費半權重＞美股多數票）",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 697.0,
+          "down_pts": 836.4,
+          "band_lo": 45628.8,
+          "band_hi": 47162.2,
+          "c0": 46465.2,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260621",
+        "official": {
+          "o": 46679.5703125,
+          "h": 47871.19140625,
+          "l": 46679.5703125,
+          "c": 47741.51171875,
+          "v": 8634300.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": false,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260622",
@@ -4969,7 +8379,7 @@
       "my_high_prob_zh": "續推／強勢震盪偏多（費半＋TX夜同向）",
       "my_high_amp_zh": "收參47741.5：高機率 47741.5～48696.3；次帶至49412.5",
       "my_low_prob_zh": "那指已弱→震盪／回撤",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 47100.6484375,
         "twii_pct": -1.34,
@@ -5005,7 +8415,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T20:34:29+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步（費半權重＞美股多數票）"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步（費半權重＞美股多數票）",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 716.1,
+          "down_pts": 859.3,
+          "band_lo": 46882.2,
+          "band_hi": 48457.6,
+          "c0": 47741.5,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260623",
+        "official": {
+          "o": 47795.08984375,
+          "h": 48218.87109375,
+          "l": 47100.6484375,
+          "c": 47100.6484375,
+          "v": 9602200.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260623",
@@ -5014,7 +8455,7 @@
       "my_high_prob_zh": "急殺／深回（費半大跌＋TX夜偏空，那指同步）",
       "my_high_amp_zh": "收參47100.6：高機率 45216.6～46865.1；次帶至47665.9",
       "my_low_prob_zh": "缺口急拉",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 46043.6015625,
         "twii_pct": -2.24,
@@ -5051,7 +8492,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T20:38:28+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 706.5,
+          "down_pts": 847.8,
+          "band_lo": 46252.8,
+          "band_hi": 47807.2,
+          "c0": 47100.6,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260624",
+        "official": {
+          "o": 46909.98046875,
+          "h": 46909.98046875,
+          "l": 45819.7109375,
+          "c": 46043.6015625,
+          "v": 8877500.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260624",
@@ -5060,7 +8532,7 @@
       "my_high_prob_zh": "急殺後反彈／強勢震盪（TX夜轉強）",
       "my_high_amp_zh": "收參46043.6：高機率 45583.2～47424.9；次帶至48115.6",
       "my_low_prob_zh": "反彈失敗再殺",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 46255.26171875,
         "twii_pct": 0.46,
@@ -5097,7 +8569,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T20:43:31+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 690.7,
+          "down_pts": 828.8,
+          "band_lo": 45214.8,
+          "band_hi": 46734.3,
+          "c0": 46043.6,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260625",
+        "official": {
+          "o": 46339.6796875,
+          "h": 46785.44921875,
+          "l": 46048.69921875,
+          "c": 46255.26171875,
+          "v": 7621600.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260625",
@@ -5106,7 +8609,7 @@
       "my_high_prob_zh": "震盪／淺回（費半昨強、TX夜轉弱分歧）",
       "my_high_amp_zh": "收參46255.3：高機率 45561.4～46810.3；次帶至47874.2",
       "my_low_prob_zh": "失穩深回或過熱續推",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 44571.76171875,
         "twii_pct": -3.64,
@@ -5142,7 +8645,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T20:47:32+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 693.8,
+          "down_pts": 832.6,
+          "band_lo": 45422.7,
+          "band_hi": 46949.1,
+          "c0": 46255.3,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260626",
+        "official": {
+          "o": 46188.6015625,
+          "h": 46188.6015625,
+          "l": 44454.21875,
+          "c": 44571.76171875,
+          "v": 7695600.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": false,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260626",
@@ -5151,7 +8685,7 @@
       "my_high_prob_zh": "急殺後反彈／強勢震盪（TX夜轉強；費半昨急殺）",
       "my_high_amp_zh": "收參44571.8：高機率 44126.0～45908.9；次帶至46577.5",
       "my_low_prob_zh": "反彈失敗再殺",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微偏修正／急殺腳 → 大級：急殺後觀察是否轉段或僅細微回撤",
       "official": {
         "twii_c": 44999.8984375,
         "twii_pct": 0.96,
@@ -5189,7 +8723,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T20:53:32+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微偏修正／急殺腳",
+        "main_zh": "大級：急殺後觀察是否轉段或僅細微回撤",
+        "points_band": {
+          "up_pts": 668.6,
+          "down_pts": 2005.7,
+          "band_lo": 42566.0,
+          "band_hi": 45240.3,
+          "c0": 44571.8,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "down_first",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260628",
+        "official": {
+          "o": 44594.80859375,
+          "h": 45521.62890625,
+          "l": 44594.80859375,
+          "c": 44999.8984375,
+          "v": 6052400.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": false,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260629",
@@ -5198,7 +8763,7 @@
       "my_high_prob_zh": "續推／強勢震盪偏多（費半＋TX夜同向；美股四大同步）",
       "my_high_amp_zh": "收參44999.9：高機率 44999.9～46349.9；次帶至47249.9",
       "my_low_prob_zh": "缺口回吐／反彈失敗",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 46125.91015625,
         "twii_pct": 2.5,
@@ -5235,7 +8800,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T21:37:00+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 675.0,
+          "down_pts": 810.0,
+          "band_lo": 44189.9,
+          "band_hi": 45674.9,
+          "c0": 44999.9,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260630",
+        "official": {
+          "o": 45165.80078125,
+          "h": 46637.859375,
+          "l": 45165.80078125,
+          "c": 46125.91015625,
+          "v": 7182400.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260630",
@@ -5244,7 +8840,7 @@
       "my_high_prob_zh": "續推／強勢震盪偏多（費半＋TX夜同向；美股四大同步）",
       "my_high_amp_zh": "收參46125.9：高機率 46125.9～47509.7；次帶至48432.2",
       "my_low_prob_zh": "缺口回吐／反彈失敗",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微偏推動伸展腳 → 大級：仍在推升巢內（細微伸展）",
       "official": {
         "twii_c": 47018.98828125,
         "twii_pct": 1.94,
@@ -5281,7 +8877,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T21:41:27+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微偏推動伸展腳",
+        "main_zh": "大級：仍在推升巢內（細微伸展）",
+        "points_band": {
+          "up_pts": 1153.1,
+          "down_pts": 691.9,
+          "band_lo": 45434.0,
+          "band_hi": 47279.1,
+          "c0": 46125.9,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "up_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260701",
+        "official": {
+          "o": 46234.69921875,
+          "h": 47293.1015625,
+          "l": 46234.69921875,
+          "c": 47018.98828125,
+          "v": 8429000.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260701",
@@ -5290,7 +8917,7 @@
       "my_high_prob_zh": "偏弱／深回（費半急殺＋TX夜偏空，主帶加深）",
       "my_high_amp_zh": "收參47019.0：高機率 45138.2～46783.9；次帶至47724.3",
       "my_low_prob_zh": "缺口急拉續推",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 46744.16015625,
         "twii_pct": -0.58,
@@ -5328,7 +8955,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T22:29:40+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 705.3,
+          "down_pts": 846.3,
+          "band_lo": 46172.6,
+          "band_hi": 47724.3,
+          "c0": 47019.0,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260702",
+        "official": {
+          "o": 46833.890625,
+          "h": 46910.30859375,
+          "l": 45981.890625,
+          "c": 46744.16015625,
+          "v": 6148400.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260702",
@@ -5337,7 +8995,7 @@
       "my_high_prob_zh": "震盪／淺回（費半急殺但道瓊翻綠；TX夜偏空）",
       "my_high_amp_zh": "收參46744.2：高機率 45575.6～47445.4；次帶至48146.5",
       "my_low_prob_zh": "失穩深回或過熱續推",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 46780.62109375,
         "twii_pct": 0.08,
@@ -5374,7 +9032,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-29T23:19:01+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 701.2,
+          "down_pts": 841.4,
+          "band_lo": 45902.8,
+          "band_hi": 47445.3,
+          "c0": 46744.2,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260703",
+        "official": {
+          "o": 46545.140625,
+          "h": 46948.828125,
+          "l": 45880.69140625,
+          "c": 46780.62109375,
+          "v": 6606400.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260703",
@@ -5383,7 +9072,7 @@
       "my_high_prob_zh": "震盪／淺回（費半昨急殺且道瓊綠；美股休市沿用；TX夜微多）",
       "my_high_amp_zh": "收參46780.6：高機率 45845.0～47716.2；次帶至48417.9",
       "my_low_prob_zh": "失穩深回或過熱續推",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 46556.390625,
         "twii_pct": -0.48,
@@ -5422,7 +9111,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-30T00:00:43+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 701.7,
+          "down_pts": 842.1,
+          "band_lo": 45938.6,
+          "band_hi": 47482.3,
+          "c0": 46780.6,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260705",
+        "official": {
+          "o": 46897.1796875,
+          "h": 47395.30078125,
+          "l": 46431.37890625,
+          "c": 46556.390625,
+          "v": 7246000.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260706",
@@ -5431,7 +9151,7 @@
       "my_high_prob_zh": "續推／強勢震盪偏多（費半＋TX夜同向；美股四大同步）",
       "my_high_amp_zh": "收參46556.4：高機率 46556.4～47953.1；次帶至48884.2",
       "my_low_prob_zh": "缺口回吐／反彈失敗",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微窄幅延續／淺回測 → 大級：沿用原推升／整理巢（細微未破）",
       "official": {
         "twii_c": 45479.109375,
         "twii_pct": -2.31,
@@ -5469,7 +9189,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-30T00:46:31+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微窄幅延續／淺回測",
+        "main_zh": "大級：沿用原推升／整理巢（細微未破）",
+        "points_band": {
+          "up_pts": 931.1,
+          "down_pts": 698.3,
+          "band_lo": 45858.0,
+          "band_hi": 47487.5,
+          "c0": 46556.4,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260707",
+        "official": {
+          "o": 46537.33984375,
+          "h": 46967.0390625,
+          "l": 45432.01953125,
+          "c": 45479.109375,
+          "v": 7141700.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260707",
@@ -5478,7 +9229,7 @@
       "my_high_prob_zh": "偏弱／深回（費半急殺＋TX夜偏空，主帶加深）",
       "my_high_amp_zh": "收參45479.1：高機率 43659.9～45251.7；次帶至46161.3",
       "my_low_prob_zh": "缺口急拉續推",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 45734.41015625,
         "twii_pct": 0.56,
@@ -5516,7 +9267,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-30T01:32:56+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 682.2,
+          "down_pts": 818.6,
+          "band_lo": 44660.5,
+          "band_hi": 46161.3,
+          "c0": 45479.1,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260708",
+        "official": {
+          "o": 45524.69140625,
+          "h": 45837.12109375,
+          "l": 45036.640625,
+          "c": 45734.41015625,
+          "v": 5691300.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260708",
@@ -5525,7 +9307,7 @@
       "my_high_prob_zh": "震盪／淺回（費半＋TX夜同向但道瓊弱；續推留次帶）",
       "my_high_amp_zh": "收參45734.4：高機率 44591.0～46420.4；次帶至47106.4",
       "my_low_prob_zh": "過熱續推或失穩深回",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 45354.609375,
         "twii_pct": -0.83,
@@ -5563,7 +9345,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-30T02:20:07+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 686.0,
+          "down_pts": 823.2,
+          "band_lo": 44911.2,
+          "band_hi": 46420.4,
+          "c0": 45734.4,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260709",
+        "official": {
+          "o": 45805.62109375,
+          "h": 46064.05859375,
+          "l": 45352.41015625,
+          "c": 45354.609375,
+          "v": 5765500.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260709",
@@ -5572,7 +9385,7 @@
       "my_high_prob_zh": "續推／強勢震盪偏多（TX夜轉強＋美股微多；費半平；下緣留緩衝）",
       "my_high_amp_zh": "收參45354.6：高機率 44447.5～46715.2；次帶至47622.3",
       "my_low_prob_zh": "缺口回吐／反彈失敗",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 45380.51953125,
         "twii_pct": 0.06,
@@ -5610,7 +9423,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-30T03:04:38+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 680.3,
+          "down_pts": 816.4,
+          "band_lo": 44538.2,
+          "band_hi": 46034.9,
+          "c0": 45354.6,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260712",
+        "official": {
+          "o": 45500.3203125,
+          "h": 46330.91015625,
+          "l": 45272.8984375,
+          "c": 45380.51953125,
+          "v": 6161200.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260713",
@@ -5619,7 +9463,7 @@
       "my_high_prob_zh": "偏弱／深回（費半急殺＋TX夜偏空，主帶加深）",
       "my_high_amp_zh": "收參45380.5：高機率 43565.3～45153.6；次帶至46061.2",
       "my_low_prob_zh": "缺口急拉續推",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 44737.94921875,
         "twii_pct": -1.42,
@@ -5656,7 +9500,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-30T03:48:32+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 680.7,
+          "down_pts": 816.8,
+          "band_lo": 44563.7,
+          "band_hi": 46061.2,
+          "c0": 45380.5,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260714",
+        "official": {
+          "o": 45364.3984375,
+          "h": 45364.3984375,
+          "l": 43654.0390625,
+          "c": 44737.94921875,
+          "v": 6654600.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260714",
@@ -5665,7 +9540,7 @@
       "my_high_prob_zh": "急殺後反彈／強勢震盪（TX夜轉強；費半昨急殺後反彈）",
       "my_high_amp_zh": "收參44737.9：高機率 44290.5～46080.0；次帶至46751.1",
       "my_low_prob_zh": "反彈失敗再殺",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 45631.58984375,
         "twii_pct": 2.0,
@@ -5702,7 +9577,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-30T04:28:04+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 671.1,
+          "down_pts": 805.3,
+          "band_lo": 43932.7,
+          "band_hi": 45409.0,
+          "c0": 44737.9,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260715",
+        "official": {
+          "o": 44850.69140625,
+          "h": 45881.91015625,
+          "l": 44850.69140625,
+          "c": 45631.58984375,
+          "v": 5330100.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260715",
@@ -5711,7 +9617,7 @@
       "my_high_prob_zh": "震盪／淺回（費半轉弱但道瓊綠；TX夜偏空）",
       "my_high_amp_zh": "收參45631.6：高機率 44490.8～46316.1；次帶至47000.5",
       "my_low_prob_zh": "失穩深回或過熱續推",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 45624.98046875,
         "twii_pct": -0.01,
@@ -5748,7 +9654,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-30T05:05:56+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 684.5,
+          "down_pts": 821.4,
+          "band_lo": 44810.2,
+          "band_hi": 46316.1,
+          "c0": 45631.6,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260716",
+        "official": {
+          "o": 45511.98046875,
+          "h": 45855.01953125,
+          "l": 44970.640625,
+          "c": 45624.98046875,
+          "v": 5267400.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260716",
@@ -5757,7 +9694,7 @@
       "my_high_prob_zh": "急殺／深回（費半大跌＋TX夜大跌，主帶加深至-4%）",
       "my_high_amp_zh": "收參45625.0：高機率 43800.0～45396.9；次帶至46309.4",
       "my_low_prob_zh": "缺口急拉",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 42671.26953125,
         "twii_pct": -6.47,
@@ -5795,7 +9732,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-30T05:50:34+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 684.4,
+          "down_pts": 821.2,
+          "band_lo": 44803.7,
+          "band_hi": 46309.4,
+          "c0": 45625.0,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260717",
+        "official": {
+          "o": 45234.078125,
+          "h": 45234.078125,
+          "l": 42671.26953125,
+          "c": 42671.26953125,
+          "v": 6385100.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": false,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260717",
@@ -5804,7 +9772,7 @@
       "my_high_prob_zh": "急殺後反彈／強勢震盪（TX夜轉強；美股昨仍弱）",
       "my_high_amp_zh": "收參42671.3：高機率 42244.6～43951.4；次帶至44591.5",
       "my_low_prob_zh": "反彈失敗再殺",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微偏修正／急殺腳 → 大級：急殺後觀察是否轉段或僅細微回撤",
       "official": {
         "twii_c": 42449.69921875,
         "twii_pct": -0.52,
@@ -5842,7 +9810,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-30T06:21:07+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微偏修正／急殺腳",
+        "main_zh": "大級：急殺後觀察是否轉段或僅細微回撤",
+        "points_band": {
+          "up_pts": 640.1,
+          "down_pts": 1920.2,
+          "band_lo": 40751.1,
+          "band_hi": 43311.3,
+          "c0": 42671.3,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "down_first",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260719",
+        "official": {
+          "o": 42793.1484375,
+          "h": 43084.51171875,
+          "l": 41967.75,
+          "c": 42449.69921875,
+          "v": 5678000.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": false,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260720",
@@ -5851,7 +9850,7 @@
       "my_high_prob_zh": "急殺後反彈延續／強勢震盪偏多（TX夜續強；道瓊弱；上緣留足）",
       "my_high_amp_zh": "收參42449.7：高機率 41600.7～44572.2；次帶至45421.2",
       "my_low_prob_zh": "反彈失敗再殺",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 44232.87109375,
         "twii_pct": 4.2,
@@ -5889,7 +9888,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-30T07:01:47+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 636.7,
+          "down_pts": 764.1,
+          "band_lo": 41685.6,
+          "band_hi": 43086.4,
+          "c0": 42449.7,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260721",
+        "official": {
+          "o": 42566.9296875,
+          "h": 44232.87109375,
+          "l": 42566.9296875,
+          "c": 44232.87109375,
+          "v": 4764300.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260721",
@@ -5898,7 +9928,7 @@
       "my_high_prob_zh": "五腿對齊續推（TX夜＋SOX大漲；ALIGN下緣緩衝）",
       "my_high_amp_zh": "收參44232.9：高機率 43348.2～45559.9；次帶至46223.4",
       "my_low_prob_zh": "對齊失敗回測",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微偏推動伸展腳 → 大級：仍在推升巢內（細微伸展）",
       "official": {
         "twii_c": 44825.78125,
         "twii_pct": 1.34,
@@ -5935,7 +9965,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-30T07:48:10+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微偏推動伸展腳",
+        "main_zh": "大級：仍在推升巢內（細微伸展）",
+        "points_band": {
+          "up_pts": 1105.8,
+          "down_pts": 663.5,
+          "band_lo": 43569.4,
+          "band_hi": 45338.7,
+          "c0": 44232.9,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "up_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260722",
+        "official": {
+          "o": 44513.75,
+          "h": 45323.75,
+          "l": 44513.75,
+          "c": 44825.78125,
+          "v": 5389000.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260722",
@@ -5944,7 +10005,7 @@
       "my_high_prob_zh": "TX夜＋SOX微強／那指弱→震盪（強勢盤整）",
       "my_high_amp_zh": "收參44825.8：高機率 43929.3～45498.2；次帶至46170.6",
       "my_low_prob_zh": "那指拖累轉弱",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 44850.80859375,
         "twii_pct": 0.06,
@@ -5980,7 +10041,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-30T08:31:52+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 672.4,
+          "down_pts": 806.9,
+          "band_lo": 44018.9,
+          "band_hi": 45498.2,
+          "c0": 44825.8,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260723",
+        "official": {
+          "o": 44899.0390625,
+          "h": 45089.8203125,
+          "l": 44340.76171875,
+          "c": 44850.80859375,
+          "v": 5159100.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260723",
@@ -5989,7 +10081,7 @@
       "my_high_prob_zh": "五腿偏空回測／震盪偏弱（TX夜-1.17%；那指-2.15%）",
       "my_high_amp_zh": "收參44850.8：高機率 43505.3～45299.3；次帶至45972.1",
       "my_low_prob_zh": "急殺加深",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 43654.83984375,
         "twii_pct": -2.67,
@@ -6026,7 +10118,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-30T09:29:29+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 672.8,
+          "down_pts": 807.3,
+          "band_lo": 44043.5,
+          "band_hi": 45523.6,
+          "c0": 44850.8,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260724",
+        "official": {
+          "o": 44769.390625,
+          "h": 44769.390625,
+          "l": 43607.3984375,
+          "c": 43654.83984375,
+          "v": 4337700.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260724",
@@ -6035,7 +10158,7 @@
       "my_high_prob_zh": "SOX崩＋道瓊綠／TX夜微弱→震盪（週末後分歧；跳過0726幽靈）",
       "my_high_amp_zh": "收參43654.8：高機率 42781.7～44309.6；次帶至44964.4",
       "my_low_prob_zh": "SOX崩拖累急殺",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微偏修正／急殺腳 → 大級：急殺後觀察是否轉段或僅細微回撤",
       "official": {
         "twii_c": 43634.19140625,
         "twii_pct": -0.05,
@@ -6074,7 +10197,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-30T10:52:13+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微偏修正／急殺腳",
+        "main_zh": "大級：急殺後觀察是否轉段或僅細微回撤",
+        "points_band": {
+          "up_pts": 654.8,
+          "down_pts": 1964.5,
+          "band_lo": 41690.4,
+          "band_hi": 44309.7,
+          "c0": 43654.8,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "down_first",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260726",
+        "official": {
+          "o": 43585.921875,
+          "h": 43686.1484375,
+          "l": 42969.48046875,
+          "c": 43634.19140625,
+          "v": 4260000.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260727",
@@ -6083,7 +10237,7 @@
       "my_high_prob_zh": "SOX續弱＋道瓊綠／TX夜偏弱→震盪（依現況分歧尺）",
       "my_high_amp_zh": "收參43634.2：高機率 42761.5～44288.7；次帶至44943.2",
       "my_low_prob_zh": "TX夜拖累急殺",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
       "official": {
         "twii_c": 41603.359375,
         "twii_pct": -4.65,
@@ -6120,7 +10274,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-30T11:49:50+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 654.5,
+          "down_pts": 785.4,
+          "band_lo": 42848.8,
+          "band_hi": 44288.7,
+          "c0": 43634.2,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260728",
+        "official": {
+          "o": 43221.9296875,
+          "h": 43221.9296875,
+          "l": 41565.0,
+          "c": 41603.359375,
+          "v": 4492500.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": false,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260728",
@@ -6129,7 +10314,7 @@
       "my_high_prob_zh": "崩殺後TX夜微正反彈觀察（SOX續崩＋道瓊綠；TX夜優先未加深）",
       "my_high_amp_zh": "收參41603.4：高機率 40771.3～42851.5；次帶至43683.6",
       "my_low_prob_zh": "SOX崩拖累再殺",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微偏修正／急殺腳 → 大級：急殺後觀察是否轉段或僅細微回撤",
       "official": {
         "twii_c": 40039.1796875,
         "twii_pct": -3.76,
@@ -6166,7 +10351,38 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-30T13:22:11+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微偏修正／急殺腳",
+        "main_zh": "大級：急殺後觀察是否轉段或僅細微回撤",
+        "points_band": {
+          "up_pts": 624.1,
+          "down_pts": 1872.2,
+          "band_lo": 39731.2,
+          "band_hi": 42227.4,
+          "c0": 41603.4,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "down_first",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260729",
+        "official": {
+          "o": 41491.48046875,
+          "h": 41698.390625,
+          "l": 39384.8515625,
+          "c": 40039.1796875,
+          "v": 6323100.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": false,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     },
     {
       "day": "20260729",
@@ -6175,7 +10391,7 @@
       "my_high_prob_zh": "五腿偏空＋SOX續崩／TX夜軟→回測加深下緣（約-7%）",
       "my_high_amp_zh": "收參40039.2：高機率 37236.5～40439.6；次帶至41040.2",
       "my_low_prob_zh": "急殺未止再破",
-      "my_wave_zh": "大級未鎖",
+      "my_wave_zh": "細微偏修正／急殺腳 → 大級：急殺後觀察是否轉段或僅細微回撤",
       "official": {
         "twii_c": 39933.30078125,
         "twii_pct": -0.26,
@@ -6213,11 +10429,122 @@
       "steady_prejudge": true,
       "confronted_at": "2026-11-30T14:42:04+08:00",
       "phone_sync": "blocked",
-      "method_zh": "穩健預判＋夜盤／費半／美股同步"
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微偏修正／急殺腳",
+        "main_zh": "大級：急殺後觀察是否轉段或僅細微回撤",
+        "points_band": {
+          "up_pts": 600.6,
+          "down_pts": 1801.8,
+          "band_lo": 38237.4,
+          "band_hi": 40639.8,
+          "c0": 40039.2,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "down_first",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260730",
+        "official": {
+          "o": 40048.94140625,
+          "h": 41155.421875,
+          "l": 39404.6484375,
+          "c": 39933.30078125,
+          "v": 5907800.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": false,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
+    },
+    {
+      "day": "20260730",
+      "target": "20260731",
+      "film": "absent_open",
+      "my_high_prob_zh": "崩序列後五腿對齊強推（SOX大漲＋TX夜強；ALIGN下緣＋上緣留足）",
+      "my_high_amp_zh": "收參39933.3：高機率 39134.6～43128.0；次帶至43926.6",
+      "my_low_prob_zh": "假突破回測",
+      "my_wave_zh": "細微高檔／寬震盪整理 → 大級：高檔震盪巢；細微未選方向",
+      "official": {
+        "twii_c": 43119.75,
+        "twii_pct": 7.98,
+        "twii_h": 43214.359375,
+        "twii_l": 41610.41015625
+      },
+      "result": "hit_high_prob",
+      "verdict": {
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit"
+      },
+      "score_zh": "正確",
+      "why_zh": "崩序列後5/5對齊強推＋上緣留足（約+8%）命中；日盤大漲+7.98%收在帶內",
+      "show_face": {
+        "from_to": "0730→0731",
+        "我高機率": "崩序列後五腿對齊強推（SOX大漲＋TX夜強；ALIGN下緣＋上緣留足）／收參39933.3：高機率 39134.6～43128.0；次帶至43926.6",
+        "隔日官方": "加權 close 43120（+7.98%） high 43214 low 41610；台積2330 close 2425.0",
+        "夜盤美股": "push｜tx_night 41859.0（+3.76%）；SOX 11302.99（+8.19%）；DJI 52208.06（+1.19%）；SPX 7437.63（+1.66%）；IXIC 25122.18（+2.78%）",
+        "結果": "amp=hit → 判對",
+        "學到什麼": "崩序列後5/5對齊強推＋上緣留足（約+8%）命中；日盤大漲+7.98%收在帶內",
+        "判斷是否正確": "正確",
+        "明天怎麼調整": "崩後對齊強推維持上緣留足；若TX夜轉弱立刻降權",
+        "lesson_codes": [
+          "ALIGN_PUSH_FAT_LO",
+          "BOUNCE_FAT_HI_AFTER_CRASH",
+          "FIVE_LEG_ALIGN_PUSH",
+          "POST_CRASH_BOUNCE"
+        ]
+      },
+      "overnight_sync": {
+        "bias": "push",
+        "regime": "push"
+      },
+      "steady_prejudge": true,
+      "confronted_at": "2026-11-30T16:08:48+08:00",
+      "phone_sync": "blocked",
+      "method_zh": "穩健預判＋夜盤／費半／美股同步",
+      "rock_blind": {
+        "micro_zh": "細微高檔／寬震盪整理",
+        "main_zh": "大級：高檔震盪巢；細微未選方向",
+        "points_band": {
+          "up_pts": 599.0,
+          "down_pts": 718.8,
+          "band_lo": 39214.5,
+          "band_hi": 40532.3,
+          "c0": 39933.3,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "chop",
+        "washout": "yes",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260731",
+        "official": {
+          "o": 41610.41015625,
+          "h": 43214.359375,
+          "l": 41610.41015625,
+          "c": 43119.75,
+          "v": 4859500.0
+        },
+        "amp_points_hit": false,
+        "intraday_seq_hit": true,
+        "washout_hit": false,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      }
     }
   ],
   "pass3_ready_days": [
     "20260112"
   ],
-  "show_rule_zh": "每完成一天對質必秀：學到什麼／判斷是否正確／明天怎麼調整（使用者2026-11-29鎖）"
+  "show_rule_zh": "每完成一天對質必秀：學到什麼／判斷是否正確／明天怎麼調整（使用者2026-11-29鎖）",
+  "rework_note_zh": "2026-11-30 回撤：我盲寫細微→大級＋磐石欄；對隔日官方；path/amp/judge 未重算"
 }

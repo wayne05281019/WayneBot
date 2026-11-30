@@ -87,7 +87,27 @@
     "low_prob": {
       "path_zh": "失穩深回或過熱續推",
       "amp_zh": "深回／續推"
-    }
+    },
+    "points_band": {
+      "up_pts": 684.5,
+      "down_pts": 821.4,
+      "band_lo": 44810.2,
+      "band_hi": 46316.1,
+      "c0": 45631.6,
+      "unit": "TWII點",
+      "note_zh": "盲寫點數帶；隔日收對質"
+    },
+    "intraday_seq": {
+      "path": "chop",
+      "note_zh": "盲寫日內序"
+    },
+    "washout_hyp": {
+      "expect": "yes",
+      "note_zh": "依細微＋振幅；隔日影線／量對質"
+    },
+    "safety_band_zh": "站穩區間中軸偏安全；參 44992",
+    "weaken_band_zh": "有效破近低 43654→轉弱",
+    "process_order_zh": "我盲寫→對黃diff→對隔日官方"
   },
   "steady_prejudge": {
     "asof": "20260715",
@@ -208,5 +228,181 @@
     "twii_pct": -0.01,
     "twii_h": 45855.01953125,
     "twii_l": 44970.640625
-  }
+  },
+  "sync_us": [
+    {
+      "symbol": "SOX",
+      "status": "ok",
+      "ohlc": {
+        "o": 12774.4296875,
+        "h": 12785.400390625,
+        "l": 12022.9404296875,
+        "c": 12398.8896484375,
+        "v": 0.0
+      },
+      "pct_change": -2.077408780133849,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "IXIC",
+      "status": "ok",
+      "ohlc": {
+        "o": 26261.1796875,
+        "h": 26316.810546875,
+        "l": 26041.130859375,
+        "c": 26269.23046875,
+        "v": 7379560000.0
+      },
+      "pct_change": 0.6213683780001311,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "DJI",
+      "status": "ok",
+      "ohlc": {
+        "o": 52604.19921875,
+        "h": 52823.94921875,
+        "l": 52428.5390625,
+        "c": 52658.640625,
+        "v": 506020000.0
+      },
+      "pct_change": 0.2863760224673051,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "SPX",
+      "status": "ok",
+      "ohlc": {
+        "o": 7571.72021484375,
+        "h": 7581.5,
+        "l": 7526.9501953125,
+        "c": 7572.39990234375,
+        "v": 5236550000.0
+      },
+      "pct_change": 0.3819144358387927,
+      "source_zh": "index_daily・美股時區標來源"
+    }
+  ],
+  "sync_te": {
+    "day_session": {
+      "o": 2930.0,
+      "h": 2977.95,
+      "l": 2914.25,
+      "c": 2945.25,
+      "v": 183
+    },
+    "night_session": {
+      "o": 2846.05,
+      "h": 2896.95,
+      "l": 2842.7,
+      "c": 2877.45,
+      "v": 135
+    },
+    "status": "ok",
+    "note_zh": "futures_daily TE"
+  },
+  "_spine_env_backfill_zh": "2026-11-30：補 SOX/IXIC/DJI/SPX＋TE；不改 path/amp 分數",
+  "wave_def_draw": {
+    "order_zh": "先細微再嵌套大級；我盲寫 candidate",
+    "degree_micro": {
+      "label_zh": "細微高檔／寬震盪整理",
+      "now_zh": "近5日振幅5.9%；收45632",
+      "phase": "chop"
+    },
+    "degree_main": {
+      "label_zh": "大級：高檔震盪巢；細微未選方向",
+      "now_zh": "先定細微區間，大級續段／轉弱分叉"
+    },
+    "draw_notes_zh": "近樞H=('H', '20260713', 46330.91015625);L=('L', '20260714', 43654.0390625)",
+    "label_lock": "candidate",
+    "align_with_huang": "unknown",
+    "written_before_peek": true
+  },
+  "wave_progress": {
+    "degree_main_pct": null,
+    "degree_micro_pct": null,
+    "peak_claim": {
+      "price": null,
+      "degree": null,
+      "status": "unknown",
+      "note_zh": "未鎖浪頂；過閘前非賣訊"
+    },
+    "pullback_band": {
+      "lo": 43654.0,
+      "hi": 44642.8,
+      "role_zh": "回檔觀察"
+    },
+    "rebound_band": {
+      "lo": 43654.0,
+      "hi": 46330.9,
+      "role_zh": "反彈觀察"
+    },
+    "status": "rough",
+    "note_zh": "先定細微區間，大級續段／轉弱分叉",
+    "confront_peak_zh": ""
+  },
+  "sync_twii": {
+    "ohlc": {
+      "o": 44850.69140625,
+      "h": 45881.91015625,
+      "l": 44850.69140625,
+      "c": 45631.58984375,
+      "v": 5330100.0
+    },
+    "pct": 2.0,
+    "status": "ok"
+  },
+  "sync_tx": {
+    "day_session": {
+      "o": 45652.0,
+      "h": 46169.0,
+      "l": 45406.0,
+      "c": 46050.0,
+      "v": 45252
+    },
+    "night_session": {
+      "o": 44778.0,
+      "h": 45350.0,
+      "l": 44648.0,
+      "c": 45015.0,
+      "v": 35067
+    },
+    "status": "ok",
+    "note_zh": "futures_daily TX"
+  },
+  "quant": {
+    "vol_price": {
+      "price_dir": "up",
+      "vol": 5330100.0,
+      "vol_ma20": 7014990.0,
+      "vol_price_relation": "deny",
+      "paired_zh": "量要比對價",
+      "used_in_forecast": true,
+      "used_in_confront": false
+    },
+    "equal_amp_synced": true,
+    "golden_cut_synced": true
+  },
+  "rock_confront_next": {
+    "target": "20260716",
+    "official": {
+      "o": 45511.98046875,
+      "h": 45855.01953125,
+      "l": 44970.640625,
+      "c": 45624.98046875,
+      "v": 5267400.0
+    },
+    "amp_points_hit": true,
+    "intraday_seq_hit": true,
+    "washout_hit": true,
+    "wave_structure_hit": true,
+    "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+  },
+  "holdings_env_gate": {
+    "regime_zh": "中性觀察",
+    "note_zh": "大盤細微若轉弱→個股先降風險；非自動賣",
+    "phone_sync": "blocked"
+  },
+  "_rework_blind_zh": "2026-11-30 回撤：我先依當日及以前柱盲寫細微→大級＋點數／序／洗盤；再對隔日官方。不改舊 path/amp 分。",
+  "_process_order_zh": "我盲寫→對黃diff→對隔日官方"
 }

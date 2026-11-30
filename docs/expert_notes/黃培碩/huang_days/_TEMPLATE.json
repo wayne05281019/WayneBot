@@ -22,8 +22,9 @@
     "confirm_levels": []
   },
   "wave_def_draw": {
-    "degree_main": {},
+    "order_zh": "先細微再嵌套大級（浪中有浪）；細微空＝大級不准裝鎖死",
     "degree_micro": {},
+    "degree_main": {},
     "draw_notes_zh": "",
     "label_lock": "candidate|locked",
     "align_with_huang": "same|skew|unknown"
@@ -74,8 +75,13 @@
     "target_day": "",
     "high_prob": {},
     "low_prob": {},
+    "points_band": {"up_pts": null, "down_pts": null, "unit": "TWII點", "note_zh": "高機率點數上下緣；可與％帶並存"},
+    "intraday_seq": {"path": "up_first|down_first|chop", "note_zh": "先漲後跌／先跌後漲／震盪"},
+    "washout_hyp": {"expect": "yes|no|conditional", "note_zh": "洗盤假設＋依據（量價／細微／夜盤）"},
+    "safety_band_zh": "大盤相對安全觀察帶（細微嵌套後；過閘前非買賣訊）",
+    "weaken_band_zh": "可能轉弱／開始下跌觀察帶",
     "single_branch_ok": false,
-    "required_zh": "每個開市日必填隔日雙分支；無一例外"
+    "required_zh": "每個開市日必填：細微→大級、雙分支、點數帶、日內序、洗盤假設；無一例外"
   },
   "confront_official": null,
   "market_power": {
