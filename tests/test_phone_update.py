@@ -80,7 +80,7 @@ def test_file_note_matches_this_change():
     ):
         assert junk not in raw
     assert pu._clean_note(raw) == (
-        "次級四浪沒圖時主文會寫「結構圖這次沒出」，不再沉默"
+        "次級四浪打代號可試畫（台光電不在十檔名單也能出兩張）"
     )
 
 

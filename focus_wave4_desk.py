@@ -399,10 +399,10 @@ def format_wave4_hub_html() -> str:
         [
             "<b>次級四浪</b>（觀察非買訊）",
             "① 打代號／股名：辨識後請你確認，",
-            "再出這檔結構位。",
+            "一次兩張：次級四浪圖＋結構圖（同路上大量區日）。",
             "② 實質十檔：有實質獲利，",
-            "最優先出10檔＋結構圖，可翻下一頁。",
-            "盤中距離用現價；結構用已收日K。",
+            "最優先出10檔＋次級四浪圖，可翻頁。",
+            "盤中距離用現價；圖用已收日K。",
             "買訊仍只認獲利剛離零／已過閘紅箭頭。",
         ]
     )
@@ -582,7 +582,7 @@ def format_wave4_page_html(
         f"<b>次級四浪・實質十檔</b>",
         f"{head}｜第{int(page)+1}/{int(pages)}頁",
         "觀察非買訊。有實質獲利且最優。",
-        "結構圖接著送。",
+        "名單後逐張出次級四浪圖（不是結構圖）。",
         "被動元件搶反彈不進這頁。",
         "盤中距離＝現價。" if live else "距離＝母體收盤臉。",
         f"實質可翻共{payload.get('n_intervene') or 0}檔。",
@@ -626,6 +626,44 @@ def find_wave4_row(payload: Dict[str, Any], stock_id: str) -> Optional[Dict[str,
             if str(r.get("stock_id") or "") == sid:
                 return dict(r)
     return None
+
+
+def row_from_wave4_paint_meta(meta: Dict[str, Any]) -> Dict[str, Any]:
+    """打代號試畫成功：用 paint meta 組單檔卡（可非十檔名單內）。觀察非買訊。"""
+    sid = str(meta.get("sid") or "").strip()
+    name = str(meta.get("name") or sid)
+    close = float(meta.get("close") or 0)
+    w4 = float(meta.get("w4") or 0)
+    w3 = float(meta.get("w3") or 0)
+    room = float(meta.get("room_pct") or 0)
+    above = bool(meta.get("above_w3"))
+    row: Dict[str, Any] = {
+        "stock_id": sid,
+        "stock_name": name,
+        "market": "",
+        "close": close,
+        "wave4": w4,
+        "wave3_low": w3,
+        "room_to_w4_pct": room,
+        "above_w4_low": above,
+        "bucket": "watch",
+        "eps_last": None,
+        "eps_profit": False,
+        "taught_tags": [],
+        "chip_label": "",
+        "why_zh": "",
+        "score": 0.0,
+        "bottom_near_year_ago_bars": 0,
+        "asof": str(meta.get("asof") or ""),
+    }
+    note = "打代號試畫（非實質十檔名單；觀察非買訊）"
+    try:
+        out = refresh_row_bucket(row)
+    except Exception:
+        out = row
+    why = str(out.get("why_zh") or "").strip()
+    out["why_zh"] = f"{note}；{why}" if why else note
+    return out
 
 
 def format_wave4_one_html(row: Dict[str, Any], *, live: bool = False) -> str:
@@ -718,6 +756,7 @@ def paint_wave4_chart(
     db_path: Path | str = DB_DEFAULT,
     out_dir: Path | str,
     tag: str = "",
+    header_style: str = "A",
 ) -> Optional[Path]:
     """渲一張次級四浪結構樣張；失敗回 None（不准假圖）。
 
@@ -729,11 +768,12 @@ def paint_wave4_chart(
         return None
     out = Path(out_dir) / f"wave4_{sid}_{tag or 'x'}.png"
     out.parent.mkdir(parents=True, exist_ok=True)
+    style = str(header_style or "A").upper()
 
     def _do() -> Optional[Path]:
         from scripts.paint_focus_target_sample import paint
 
-        paint(sid, out, db_path=Path(db_path))
+        paint(sid, out, db_path=Path(db_path), header_style=style)
         if out.is_file() and out.stat().st_size > 12_000:
             return out
         return None
@@ -748,6 +788,104 @@ def paint_wave4_chart(
             return _do()
         except Exception:
             return None
+
+
+def paint_wave4_one_pair(
+    stock_id: str,
+    *,
+    db_path: Path | str = DB_DEFAULT,
+    out_dir: Path | str,
+    stock_name: str = "",
+    tag: str = "one",
+    header_style: str = "B",
+) -> Tuple[List[Dict[str, str]], Optional[Dict[str, Any]]]:
+    """單檔一次兩張：①次級四浪圖 ②查股同款結構圖（同路上大量區日／高低）。
+
+    同一 mpl worker 內依序渲，不准並行踩 FreeType。
+    結構圖 force_vol_zone＝四浪圖 pick_path_vol_zone 結果（反彈壓／下降撐壓）。
+    回 (charts, paint_meta)；五波畫不出→([], None)。
+    """
+    sid = str(stock_id or "").strip()
+    if not sid:
+        return [], None
+    name = str(stock_name or "").strip() or sid
+    out_dir_p = Path(out_dir)
+    out_dir_p.mkdir(parents=True, exist_ok=True)
+    style = str(header_style or "B").upper()
+    wave_out = out_dir_p / f"wave4_{sid}_{tag or 'one'}.png"
+    struct_out = out_dir_p / f"struct_{sid}_{tag or 'one'}.png"
+
+    def _do() -> Tuple[List[Dict[str, str]], Optional[Dict[str, Any]]]:
+        charts: List[Dict[str, str]] = []
+        force_zone: Dict[str, Any] | None = None
+        face_asof = ""
+        paint_meta: Optional[Dict[str, Any]] = None
+        disp_name = name
+        try:
+            from scripts.paint_focus_target_sample import paint
+
+            meta = paint(sid, wave_out, db_path=Path(db_path), header_style=style)
+            if isinstance(meta, dict):
+                paint_meta = dict(meta)
+                name_m = str(meta.get("name") or "").strip()
+                if name_m and (not disp_name or disp_name == sid):
+                    disp_name = name_m
+            z = (meta or {}).get("zone") if isinstance(meta, dict) else None
+            if isinstance(z, dict) and z.get("date") and z.get("high") and z.get("low"):
+                force_zone = dict(z)
+            if isinstance(meta, dict):
+                face_asof = str(meta.get("asof") or "").replace("-", "")[:8]
+            if wave_out.is_file() and wave_out.stat().st_size > 12_000:
+                charts.append(
+                    {
+                        "stock_id": sid,
+                        "stock_name": disp_name,
+                        "path": str(wave_out),
+                        "kind": "wave4",
+                        "caption": f"{sid} {disp_name} 次級四浪（觀察非買訊）",
+                    }
+                )
+        except Exception:
+            paint_meta = None
+        if not charts:
+            return [], None
+        try:
+            from three_in_one_chart import render_lookup_structure_result
+
+            path, cap = render_lookup_structure_result(
+                sid,
+                disp_name,
+                str(db_path),
+                str(struct_out),
+                force_vol_zone=force_zone,
+                face_asof=face_asof,
+            )
+            if path and Path(path).is_file() and Path(path).stat().st_size > 8_000:
+                charts.append(
+                    {
+                        "stock_id": sid,
+                        "stock_name": disp_name,
+                        "path": str(path),
+                        "kind": "struct",
+                        "caption": str(cap or f"{sid} {disp_name} 結構圖")[:200],
+                    }
+                )
+        except Exception:
+            pass
+        return charts, paint_meta
+
+    try:
+        from wayne_navigator import run_mpl_paint
+
+        out = run_mpl_paint(_do)
+        if isinstance(out, tuple) and len(out) == 2:
+            return list(out[0] or []), out[1]
+        return list(out or []), None
+    except Exception:
+        try:
+            return _do()
+        except Exception:
+            return [], None
 
 
 def paint_wave4_page_charts(

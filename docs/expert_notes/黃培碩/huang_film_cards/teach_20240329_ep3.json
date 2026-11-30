@@ -1,0 +1,57 @@
+{
+  "card_id": "teach_20240329_ep3",
+  "source": "wave_teach",
+  "date": "20240329",
+  "title_zh": "鐵律一 1、4不重疊",
+  "degree_main": "同級推動",
+  "degree_micro": "行徑細波不算破大級",
+  "wakeup_or_phase": "w4_to_w5",
+  "w1_type": "na",
+  "w1_span_rule": "W1高=後續1–4錨",
+  "L_note": "na",
+  "iron_14": "pass",
+  "iron_w3": "na",
+  "gimme_2long1short": false,
+  "sub4_or_w2_band_rule": "W4末端不破W1高=臨界觀察",
+  "vol_profile": "dry",
+  "entry_band": {
+    "lo_rule": "近W1高上方容忍內",
+    "hi_rule": "W4回測低～W1高區",
+    "source": "crit_3of4"
+  },
+  "kill_price_rule": "W4低破W1高(tol)→非推動",
+  "invalid_time_rule": "破kill立刻重定浪",
+  "path_high": "守住臨界後出W5觀察",
+  "path_low": "1–4重疊改調整",
+  "amp_band_rule": "主張W4時下緣不得寫破W1高",
+  "large_degree_note": "同級才比",
+  "peer_or_multi": "na",
+  "hp_touch": [
+    "HP-TEACH-14-NO-OVERLAP"
+  ],
+  "align_teach": "同",
+  "usable_alone": true,
+  "yonghuo_gate": {
+    "blind_field": "levels／wave",
+    "how_calc": "kill=W1_high",
+    "how_score": "low破W1高=levels/wave miss",
+    "alone_ok": true
+  },
+  "notes_zh": "臨界≠黃金買點",
+  "filled_at": "2026-11-29T16:12:04+08:00",
+  "pass6_yonghuo": {
+    "at": "2026-11-29T17:09:15+08:00",
+    "checks": {
+      "blind_field": true,
+      "how_calc": true,
+      "how_score": true,
+      "alone_ok": true,
+      "entry": true,
+      "kill": true,
+      "amp": true,
+      "usable_alone": true
+    },
+    "miss": [],
+    "all_ok": true
+  }
+}

@@ -1,0 +1,1339 @@
+{
+  "as_of_taipei": "2026-11-29T10:04:31+0800",
+  "chrono_start": "2026-01-02",
+  "folder_id": "1JkZ3P_AjAq4QigGplenKZ4o5CNaUvtfR",
+  "rule_zh": "每開市日一列；Drive有片 present；缺片 absent_open；休市不列。每月大部分有片就逐日關，不准因缺幾天就停月。",
+  "present_n": 198,
+  "absent_open_n": 23,
+  "drive_mp4_n": 198,
+  "days": [
+    {
+      "day": "20260102",
+      "film_status": "present",
+      "drive_id": "1wqQ8QJofkpNnZ5BpeF4hhHmdtWGeaM_8",
+      "name": "0102黃培碩.mp4"
+    },
+    {
+      "day": "20260105",
+      "film_status": "present",
+      "drive_id": "1PBZnnU1SB5bQcGdQjt9M5OyGW6T9xFCL",
+      "name": "0105黃培碩.mp4"
+    },
+    {
+      "day": "20260106",
+      "film_status": "present",
+      "drive_id": "1XqHepjpx2NO2g1DZKQuL0RWXab6hlxR4",
+      "name": "0106黃培碩.mp4"
+    },
+    {
+      "day": "20260107",
+      "film_status": "present",
+      "drive_id": "1n0stdjZoDgcWWuMVAWt7wPDE8Bm_m7QI",
+      "name": "0107黃培碩.mp4"
+    },
+    {
+      "day": "20260108",
+      "film_status": "present",
+      "drive_id": "1TtdfN-JB0kEGRWQ_r7CISxE2hnvM_093",
+      "name": "0108黃培碩.mp4"
+    },
+    {
+      "day": "20260109",
+      "film_status": "present",
+      "drive_id": "19wqB5J7e19Y0jI3LjIP6dOIOZJCfFF_V",
+      "name": "0109黃培碩.mp4"
+    },
+    {
+      "day": "20260112",
+      "film_status": "present",
+      "drive_id": "1G2l-RPYZnKLrbjOILixFp3UjNr5i8WFO",
+      "name": "0112黃培碩.mp4"
+    },
+    {
+      "day": "20260113",
+      "film_status": "present",
+      "drive_id": "17xNigJqFyW1_Zw8bjbDq7R7IkGHenMaK",
+      "name": "0113黃培碩.mp4"
+    },
+    {
+      "day": "20260114",
+      "film_status": "present",
+      "drive_id": "1-KofCTMukWZC3ZhHAN06k2DCKJDktBk3",
+      "name": "0114黃培碩.mp4"
+    },
+    {
+      "day": "20260115",
+      "film_status": "present",
+      "drive_id": "16QVQqHoAqbmp9WbNSOgevXxKmK-bSejK",
+      "name": "0115黃培碩.mp4"
+    },
+    {
+      "day": "20260116",
+      "film_status": "present",
+      "drive_id": "1BTGfa7Mok_InFL_nFXmn-DZlUZgJrkwh",
+      "name": "0116黃培碩.mp4"
+    },
+    {
+      "day": "20260119",
+      "film_status": "present",
+      "drive_id": "1FHmDrInR2-EjyZeTopGJybOS6NOOZLJb",
+      "name": "0119黃培碩.mp4"
+    },
+    {
+      "day": "20260120",
+      "film_status": "present",
+      "drive_id": "1F2CLpaPv1Mttgt5YWzzO45XTJgAwfZ0H",
+      "name": "0120黃培碩.mp4"
+    },
+    {
+      "day": "20260121",
+      "film_status": "present",
+      "drive_id": "1iQCpVQbSWkf8yWG5uXvJ7GTJjc4sULGn",
+      "name": "0121黃培碩.mp4"
+    },
+    {
+      "day": "20260122",
+      "film_status": "absent_open",
+      "drive_id": "",
+      "name": ""
+    },
+    {
+      "day": "20260123",
+      "film_status": "present",
+      "drive_id": "1JcPMNeRXo5IpOIixg0-71MB4x6SiSs-h",
+      "name": "0123黃培碩.mp4"
+    },
+    {
+      "day": "20260126",
+      "film_status": "present",
+      "drive_id": "17DpOH5_IE10xdlG4fZv-y_HPsykVtu6q",
+      "name": "0126黃培碩.mp4"
+    },
+    {
+      "day": "20260127",
+      "film_status": "present",
+      "drive_id": "1o8H-qeyf4LXsCSrtamoomrjI-vAhZWU1",
+      "name": "0127黃培碩.mp4"
+    },
+    {
+      "day": "20260128",
+      "film_status": "present",
+      "drive_id": "1qb_op7gB26wxgL7oZDA7DFjlgm2KwYWs",
+      "name": "0128黃培碩.mp4"
+    },
+    {
+      "day": "20260129",
+      "film_status": "absent_open",
+      "drive_id": "",
+      "name": ""
+    },
+    {
+      "day": "20260130",
+      "film_status": "present",
+      "drive_id": "1gAOOcEqfjvTaDGIgXEFpg6ExP1u25kfg",
+      "name": "0130黃培碩.mp4"
+    },
+    {
+      "day": "20260202",
+      "film_status": "present",
+      "drive_id": "12i6oOzIfRv3kQIJ7JTkPYZete27b53km",
+      "name": "0202黃培碩.mp4"
+    },
+    {
+      "day": "20260203",
+      "film_status": "present",
+      "drive_id": "1mYnGu0vBldX8wXfVHxwfF6jzzufVlGNC",
+      "name": "0203黃培碩.mp4"
+    },
+    {
+      "day": "20260204",
+      "film_status": "present",
+      "drive_id": "10v7Zi5-ByfXON-Szi8A9ixwV_N5-xKrW",
+      "name": "0204黃培碩.mp4"
+    },
+    {
+      "day": "20260205",
+      "film_status": "present",
+      "drive_id": "1D6x8sm8mTEcwWAprlEoPtbeWH6vLSj5P",
+      "name": "0205黃培碩.mp4"
+    },
+    {
+      "day": "20260206",
+      "film_status": "present",
+      "drive_id": "1o1ssCAQulQv8TyVCKeT2Urfl1umZlkWq",
+      "name": "0206黃培碩.mp4"
+    },
+    {
+      "day": "20260209",
+      "film_status": "present",
+      "drive_id": "1Kw234BJRt4XErc0i7IAcJyR3cHRMwkva",
+      "name": "0209黃培碩.mp4"
+    },
+    {
+      "day": "20260210",
+      "film_status": "present",
+      "drive_id": "1Yi8NcSEg2KvQQVJHpTddxAe8NuKWyU7s",
+      "name": "0210黃培碩.mp4"
+    },
+    {
+      "day": "20260211",
+      "film_status": "present",
+      "drive_id": "1ukH-Kbm-jVdv8YKbMHB95059j2uS3ZLl",
+      "name": "0211黃培碩.mp4"
+    },
+    {
+      "day": "20260223",
+      "film_status": "present",
+      "drive_id": "1YLg_vxE3ZYn1Pw8Txm-JsGVbKmJGcQMi",
+      "name": "0223黃培碩.mp4"
+    },
+    {
+      "day": "20260224",
+      "film_status": "present",
+      "drive_id": "1lwvGyFtQW6ynAMUXqfuuiK-F_BbOvtxA",
+      "name": "0224黃培碩.mp4"
+    },
+    {
+      "day": "20260225",
+      "film_status": "present",
+      "drive_id": "1TlpmgFCRrw2RseTmOF3Q1DhvF3k5ST7c",
+      "name": "0225黃培碩.mp4"
+    },
+    {
+      "day": "20260226",
+      "film_status": "present",
+      "drive_id": "1exC9aOHWRpwmGTYB082x9c2W-mo7iUZF",
+      "name": "0226黃培碩.mp4"
+    },
+    {
+      "day": "20260302",
+      "film_status": "present",
+      "drive_id": "1qXyj0o7XZa2l9j8m9oAH3-KxbLNX9W8o",
+      "name": "0302黃培碩.mp4"
+    },
+    {
+      "day": "20260303",
+      "film_status": "present",
+      "drive_id": "11oDYulN7y2Rr5ceqGFf2gfppx-n_62nc",
+      "name": "0303黃培碩.mp4"
+    },
+    {
+      "day": "20260304",
+      "film_status": "present",
+      "drive_id": "1EexzJa8WklzoU5EjlZ4oL7jz1W8vSDQC",
+      "name": "0304黃培碩.mp4"
+    },
+    {
+      "day": "20260305",
+      "film_status": "present",
+      "drive_id": "1DvJIcg0A4OsPxUjgouindt_zpISgQ5p0",
+      "name": "0305黃培碩.mp4"
+    },
+    {
+      "day": "20260306",
+      "film_status": "present",
+      "drive_id": "14mXMymvABEtw2Z_mlbxuz51Ls4B3Ekbf",
+      "name": "0306黃培碩.mp4"
+    },
+    {
+      "day": "20260309",
+      "film_status": "present",
+      "drive_id": "1OTPQyLW08p8NTE9LCvH-2Rm4ljOHVYM6",
+      "name": "0309黃培碩.mp4"
+    },
+    {
+      "day": "20260310",
+      "film_status": "present",
+      "drive_id": "1jGG3VjAefX-zCNibjpN4J_6Q_ng6aTkb",
+      "name": "0310黃培碩.mp4"
+    },
+    {
+      "day": "20260311",
+      "film_status": "present",
+      "drive_id": "16upouLIyj1q1M1U02fTXbESUyU7GnJSx",
+      "name": "0311黃培碩.mp4"
+    },
+    {
+      "day": "20260312",
+      "film_status": "present",
+      "drive_id": "1TELNDAsXwtv80eCwuMEMmaIUvq0OP8kN",
+      "name": "0312黃培碩.mp4"
+    },
+    {
+      "day": "20260313",
+      "film_status": "present",
+      "drive_id": "181oMIVEzmHCbp6p12-g7_kX2jVz4uWrf",
+      "name": "0313黃培碩.mp4"
+    },
+    {
+      "day": "20260316",
+      "film_status": "present",
+      "drive_id": "1DAH5pfG63mTqOMQeZGPIsVbknAinVlND",
+      "name": "0316黃培碩.mp4"
+    },
+    {
+      "day": "20260317",
+      "film_status": "present",
+      "drive_id": "1ofiJBuVKSdimkA81PczfxdleU2QpMg-h",
+      "name": "0317黃培碩.mp4"
+    },
+    {
+      "day": "20260318",
+      "film_status": "present",
+      "drive_id": "11X7kfYumKE232aGFBp9SRikIib2O3Ypt",
+      "name": "0318黃培碩.mp4"
+    },
+    {
+      "day": "20260319",
+      "film_status": "present",
+      "drive_id": "1UEm3LXSWaJN7QrKzA4T869KfyA_T1ebz",
+      "name": "0319黃培碩.mp4"
+    },
+    {
+      "day": "20260320",
+      "film_status": "present",
+      "drive_id": "1AicRJBMvl0Iwe1DFJ2GK0J-WCSz1tmFr",
+      "name": "0320黃培碩.mp4"
+    },
+    {
+      "day": "20260323",
+      "film_status": "present",
+      "drive_id": "1Za0Gzot86vCTB7A5Lp4cto9wX9Mb2PkX",
+      "name": "0323黃培碩.mp4"
+    },
+    {
+      "day": "20260324",
+      "film_status": "present",
+      "drive_id": "1wtdYt4J2RfsAzAv0tC01eVYFPdk0ao8n",
+      "name": "0324黃培碩.mp4"
+    },
+    {
+      "day": "20260325",
+      "film_status": "present",
+      "drive_id": "1mDdcighe5N4zPR8XJvJLxc8xGxMVKiLh",
+      "name": "0325黃培碩.mp4"
+    },
+    {
+      "day": "20260326",
+      "film_status": "present",
+      "drive_id": "1mxqB3iIa_mNKcVgwa2GqJnyvazHmPOmO",
+      "name": "0326黃培碩.mp4"
+    },
+    {
+      "day": "20260327",
+      "film_status": "present",
+      "drive_id": "1zkifFJDb0LNKYtLTaLfBzl-cDhleb2Su",
+      "name": "0327黃培碩.mp4"
+    },
+    {
+      "day": "20260330",
+      "film_status": "present",
+      "drive_id": "1y9pkyoo0CS6onAUUOmLTRh8ABBmVvs9g",
+      "name": "0330黃培碩.mp4"
+    },
+    {
+      "day": "20260331",
+      "film_status": "present",
+      "drive_id": "1v58jA_WciK5KxtMGlhrrgB8pKqJREpos",
+      "name": "0331黃培碩.mp4"
+    },
+    {
+      "day": "20260401",
+      "film_status": "present",
+      "drive_id": "1s_usIqu2ZeDV9XTLkaqtfOTcCetGGOqy",
+      "name": "0401黃培碩.mp4"
+    },
+    {
+      "day": "20260402",
+      "film_status": "present",
+      "drive_id": "1ImsE4cabvGcV9I8RXZZzSPUXiYbT3Zxr",
+      "name": "0402黃培碩.mp4"
+    },
+    {
+      "day": "20260406",
+      "film_status": "absent_open",
+      "drive_id": "",
+      "name": "",
+      "note_zh": "清明連假／柱與0407重複疑假；不另開全日檔"
+    },
+    {
+      "day": "20260407",
+      "film_status": "present",
+      "drive_id": "1ld4ZgOzYXsfzMDG9gvHig3EEcncKzTpy",
+      "name": "0407黃培碩.mp4"
+    },
+    {
+      "day": "20260408",
+      "film_status": "present",
+      "drive_id": "1Q-tNRRRoBB-E2KAs2TBAJnPX22JQGnGv",
+      "name": "0408黃培碩.mp4"
+    },
+    {
+      "day": "20260409",
+      "film_status": "present",
+      "drive_id": "1xWRnht9LWCiU_FYhvAiCH2wXIacYI_F_",
+      "name": "0409黃培碩.mp4"
+    },
+    {
+      "day": "20260410",
+      "film_status": "present",
+      "drive_id": "1Gfaqa-gAbXJ9y3n76GqPqnwWXE0-ECky",
+      "name": "0410黃培碩.mp4"
+    },
+    {
+      "day": "20260413",
+      "film_status": "present",
+      "drive_id": "1_qKF8DnGw69enH5VvlVcpYvrHoDFHWle",
+      "name": "0413黃培碩.mp4"
+    },
+    {
+      "day": "20260414",
+      "film_status": "absent_open",
+      "drive_id": "",
+      "name": ""
+    },
+    {
+      "day": "20260415",
+      "film_status": "present",
+      "drive_id": "1imVZ3NnGK_egDO6ETLcsBy11Y49mud6t",
+      "name": "0415黃培碩.mp4"
+    },
+    {
+      "day": "20260416",
+      "film_status": "present",
+      "drive_id": "1PvHVmc7k1Owu_zmuemWQizWemID9O7Wt",
+      "name": "0416黃培碩.mp4"
+    },
+    {
+      "day": "20260417",
+      "film_status": "present",
+      "drive_id": "1QWHM0IDe-kL-mTmdLCTwqu9tsQig_8U5",
+      "name": "0417黃培碩.mp4"
+    },
+    {
+      "day": "20260420",
+      "film_status": "present",
+      "drive_id": "16fjIESBPaE3QRyNlakINN67kWwHmxNHi",
+      "name": "0420黃培碩.mp4"
+    },
+    {
+      "day": "20260421",
+      "film_status": "present",
+      "drive_id": "1P9UD2x39W3-qnQ5m37br54PivcjmnyUT",
+      "name": "0421黃培碩.mp4"
+    },
+    {
+      "day": "20260422",
+      "film_status": "present",
+      "drive_id": "1pXXYcZE5-0Yr4oFaIlRgbnCYv4TDogEl",
+      "name": "0422黃培碩.mp4"
+    },
+    {
+      "day": "20260423",
+      "film_status": "absent_open",
+      "drive_id": "",
+      "name": ""
+    },
+    {
+      "day": "20260424",
+      "film_status": "present",
+      "drive_id": "1befi9d9Enk6iu8DOp2AhNYqjaymPWH49",
+      "name": "0424黃培碩.mp4"
+    },
+    {
+      "day": "20260427",
+      "film_status": "present",
+      "drive_id": "1bj32CKUvoPbERQdKJRNBY_A9MS8h0qFR",
+      "name": "0427黃培碩.mp4"
+    },
+    {
+      "day": "20260428",
+      "film_status": "present",
+      "drive_id": "1WmoErtc9mhNWARiuh7dm5SwwJDEYlSj8",
+      "name": "0428黃培碩.mp4"
+    },
+    {
+      "day": "20260429",
+      "film_status": "present",
+      "drive_id": "1EH3xCEOWlJfSUE1D4XBCZ7eKSA4lZwrc",
+      "name": "0429黃培碩.mp4"
+    },
+    {
+      "day": "20260430",
+      "film_status": "present",
+      "drive_id": "1vtrfaK19aMA9dk-ZAbFk5hQW9LhsYggM",
+      "name": "0430黃培碩.mp4"
+    },
+    {
+      "day": "20260504",
+      "film_status": "present",
+      "drive_id": "1_4gnPnTrQcY_qW3YpEtlUV-yKDGYG62-",
+      "name": "0504黃培碩.mp4"
+    },
+    {
+      "day": "20260505",
+      "film_status": "absent_open",
+      "drive_id": "",
+      "name": ""
+    },
+    {
+      "day": "20260506",
+      "film_status": "absent_open",
+      "drive_id": "",
+      "name": ""
+    },
+    {
+      "day": "20260507",
+      "film_status": "present",
+      "drive_id": "1DPoQxhgX6KZzWUC88afpsfkEux8_K21d",
+      "name": "0507黃培碩.mp4"
+    },
+    {
+      "day": "20260508",
+      "film_status": "present",
+      "drive_id": "1GtW8ZsbqvpRtosZxcC8gOIcOONp-UKFI",
+      "name": "0508黃培碩.mp4"
+    },
+    {
+      "day": "20260511",
+      "film_status": "present",
+      "drive_id": "1ft1-n0GWjgGaYrdy_w7_VxOkGM1Yz3uA",
+      "name": "0511黃培碩.mp4"
+    },
+    {
+      "day": "20260512",
+      "film_status": "present",
+      "drive_id": "1kW5l0B7ZP81yhsG8N_lVGK-3BbeifnvM",
+      "name": "0512黃培碩.mp4"
+    },
+    {
+      "day": "20260513",
+      "film_status": "present",
+      "drive_id": "1gJYHC1Xnd9Bk7HJWOxKRSZESKluZeSXL",
+      "name": "0513黃培碩.mp4"
+    },
+    {
+      "day": "20260514",
+      "film_status": "present",
+      "drive_id": "1cbU54saIAvJPYRzCkfPjGUoQctJemSJ6",
+      "name": "0514黃培碩.mp4"
+    },
+    {
+      "day": "20260515",
+      "film_status": "present",
+      "drive_id": "18nLaB3kqweIbt9vU69LKiCASyt2r8UWJ",
+      "name": "0515黃培碩.mp4"
+    },
+    {
+      "day": "20260518",
+      "film_status": "present",
+      "drive_id": "1esAWgGboCix75o_y7tXAx98bMiZeKGbB",
+      "name": "0518黃培碩.mp4"
+    },
+    {
+      "day": "20260519",
+      "film_status": "present",
+      "drive_id": "1aBMSZim1SoICdW9XrugLDrlGrSnFH3Bc",
+      "name": "0519黃培碩.mp4"
+    },
+    {
+      "day": "20260520",
+      "film_status": "present",
+      "drive_id": "1x_R8pN-5RPH0ZqiNifwzcvxpRQM9TB0r",
+      "name": "0520黃培碩.mp4"
+    },
+    {
+      "day": "20260521",
+      "film_status": "present",
+      "drive_id": "1jWEkGqD-7t3ktBJLrGd1KFTWHOJI2YDW",
+      "name": "0521黃培碩.mp4"
+    },
+    {
+      "day": "20260522",
+      "film_status": "present",
+      "drive_id": "1zfeGk4FlBlaO-cNZ2t4hq_B8pLaJ7one",
+      "name": "0522黃培碩.mp4"
+    },
+    {
+      "day": "20260525",
+      "film_status": "present",
+      "drive_id": "1oCqf_wMQyJblcUUUGnc-T1C_NFLkIKye",
+      "name": "0525黃培碩.mp4"
+    },
+    {
+      "day": "20260526",
+      "film_status": "present",
+      "drive_id": "1tiVQR8jLHlUqW70ZpFgcMyFNg4sB3Z0L",
+      "name": "0526黃培碩.mp4"
+    },
+    {
+      "day": "20260527",
+      "film_status": "present",
+      "drive_id": "1zQnscWC7H50AmBkOJ41t1sC3f2EYzX6g",
+      "name": "0527黃培碩.mp4"
+    },
+    {
+      "day": "20260528",
+      "film_status": "present",
+      "drive_id": "1V9EInRofQALmXMLeEDXYls1X6-Dbv7d9",
+      "name": "0528黃培碩.mp4"
+    },
+    {
+      "day": "20260529",
+      "film_status": "present",
+      "drive_id": "1NEDIFHGVqQcUHEdHI8ZP2siZAe-U7j3F",
+      "name": "0529黃培碩.mp4"
+    },
+    {
+      "day": "20260601",
+      "film_status": "absent_open",
+      "drive_id": "",
+      "name": ""
+    },
+    {
+      "day": "20260602",
+      "film_status": "absent_open",
+      "drive_id": "",
+      "name": ""
+    },
+    {
+      "day": "20260603",
+      "film_status": "absent_open",
+      "drive_id": "",
+      "name": ""
+    },
+    {
+      "day": "20260604",
+      "film_status": "absent_open",
+      "drive_id": "",
+      "name": ""
+    },
+    {
+      "day": "20260605",
+      "film_status": "absent_open",
+      "drive_id": "",
+      "name": ""
+    },
+    {
+      "day": "20260608",
+      "film_status": "present",
+      "drive_id": "1ZYVkfZvae3qL_wPbVxKhiScyFAH-F_Ah",
+      "name": "0608黃培碩.mp4"
+    },
+    {
+      "day": "20260609",
+      "film_status": "present",
+      "drive_id": "1L7KaS_XZiAFC3HlCHh8jykvsYaoOkta0",
+      "name": "0609黃培碩.mp4"
+    },
+    {
+      "day": "20260610",
+      "film_status": "present",
+      "drive_id": "1dPOC32zOZ2MWpLJEtPDXKO42-ehu6f-c",
+      "name": "0610黃培碩.mp4"
+    },
+    {
+      "day": "20260611",
+      "film_status": "present",
+      "drive_id": "1om_ABK3PNeNBfP_johOzsN1g90F5e5MU",
+      "name": "0611黃培碩.mp4"
+    },
+    {
+      "day": "20260612",
+      "film_status": "present",
+      "drive_id": "1pLOIHGx1WMCzbK4yrpwaX136dbBH5Pm9",
+      "name": "0612黃培碩.mp4"
+    },
+    {
+      "day": "20260615",
+      "film_status": "present",
+      "drive_id": "1s3_UCzuDEaIHaoGTZNlHxL7JuOmilRdO",
+      "name": "0615黃培碩.mp4"
+    },
+    {
+      "day": "20260616",
+      "film_status": "present",
+      "drive_id": "143PK-dxDiQFkKSy2vEfy6ytJ_KqHpLJR",
+      "name": "0616黃培碩.mp4"
+    },
+    {
+      "day": "20260617",
+      "film_status": "present",
+      "drive_id": "16Tygmx72zVM-2VHhKRGfPs3a_LEsdF15",
+      "name": "0617黃培碩.mp4"
+    },
+    {
+      "day": "20260618",
+      "film_status": "present",
+      "drive_id": "1DMbVUni_DjjTpfuiaOAghYBtz-9WfAyp",
+      "name": "0618黃培碩.mp4"
+    },
+    {
+      "day": "20260622",
+      "film_status": "present",
+      "drive_id": "1972NIulTfsmXXrV8OFhvN47Rf3OZWC5t",
+      "name": "0622黃培碩.mp4"
+    },
+    {
+      "day": "20260623",
+      "film_status": "present",
+      "drive_id": "136FBlcs8u9EfTlOtUOVe578FwCCLF7-n",
+      "name": "0623黃培碩.mp4"
+    },
+    {
+      "day": "20260624",
+      "film_status": "present",
+      "drive_id": "1IJxmV0VmGxM8W4x_b4IPiHibeqlPVzjA",
+      "name": "0624黃培碩.mp4"
+    },
+    {
+      "day": "20260625",
+      "film_status": "present",
+      "drive_id": "15XVlZAkQGDhHmGOND1afQHRLqfMIfx1b",
+      "name": "0625黃培碩.mp4"
+    },
+    {
+      "day": "20260626",
+      "film_status": "present",
+      "drive_id": "16AeFQjvEThptWbfkpYK84_y5SSbr73OD",
+      "name": "0626黃培碩.mp4"
+    },
+    {
+      "day": "20260629",
+      "film_status": "present",
+      "drive_id": "10AO3-MPgAMYHWKBKViCqqHRmzffTm0RU",
+      "name": "0629黃培碩.mp4"
+    },
+    {
+      "day": "20260630",
+      "film_status": "present",
+      "drive_id": "1uqOo6Nq4ZEnFcT-VU-an9Fl6wELRxBfP",
+      "name": "0630黃培碩.mp4"
+    },
+    {
+      "day": "20260701",
+      "film_status": "present",
+      "drive_id": "1QJeDrnjelU6uudcpYdQ_JUouTFX5hphF",
+      "name": "0701黃培碩.mp4"
+    },
+    {
+      "day": "20260702",
+      "film_status": "present",
+      "drive_id": "1vTs2KVm7Fquf7Wsab9SZWXX5ITuUWRDA",
+      "name": "0702黃培碩.mp4"
+    },
+    {
+      "day": "20260703",
+      "film_status": "present",
+      "drive_id": "1RrhG5B4uGx3JKya9x8RVlbdXVrySx7G4",
+      "name": "0703黃培碩.mp4"
+    },
+    {
+      "day": "20260706",
+      "film_status": "present",
+      "drive_id": "1w_vY_sJ81cSx8hqxTYgr2PcZgtFDzLcf",
+      "name": "0706黃培碩.mp4"
+    },
+    {
+      "day": "20260707",
+      "film_status": "present",
+      "drive_id": "1FG4CKjlQAR0N4QXrwEQ0KtPs2KmyhFR_",
+      "name": "0707黃培碩.mp4"
+    },
+    {
+      "day": "20260708",
+      "film_status": "present",
+      "drive_id": "12_CcdSaMrX-TMeI3Yricpn_nQKFLCGGa",
+      "name": "0708黃培碩.mp4"
+    },
+    {
+      "day": "20260709",
+      "film_status": "present",
+      "drive_id": "1aCiCuZ2PEtRh48YuPHFli3j00b0w9iDS",
+      "name": "0709黃培碩.mp4"
+    },
+    {
+      "day": "20260713",
+      "film_status": "present",
+      "drive_id": "1qlYsxIbyvTvfz0S3_w7faiqcfs08eoVB",
+      "name": "0713黃培碩.mp4"
+    },
+    {
+      "day": "20260714",
+      "film_status": "present",
+      "drive_id": "1OBiu6IZ1mn8uT21_hojetZSvshLDGoFW",
+      "name": "0714黃培碩.mp4"
+    },
+    {
+      "day": "20260715",
+      "film_status": "present",
+      "drive_id": "17qehorK53VJW1CIKPJlnKmBgVXfLkb1Y",
+      "name": "0715黃培碩.mp4"
+    },
+    {
+      "day": "20260716",
+      "film_status": "present",
+      "drive_id": "1m1ob2BNr3lHPceAQ5nRa86r5O2EmjWFp",
+      "name": "0716黃培碩.mp4"
+    },
+    {
+      "day": "20260717",
+      "film_status": "present",
+      "drive_id": "1DmYpwfce_QQF2Aqd_T1qHb3Bh0o3-ReT",
+      "name": "0717黃培碩.mp4"
+    },
+    {
+      "day": "20260720",
+      "film_status": "absent_open",
+      "drive_id": "",
+      "name": ""
+    },
+    {
+      "day": "20260721",
+      "film_status": "present",
+      "drive_id": "1t4SP8CGmZ5rF-K6cxjOAjpPBDQdgcgRc",
+      "name": "0721黃培碩.mp4"
+    },
+    {
+      "day": "20260722",
+      "film_status": "present",
+      "drive_id": "1Glq2HAavZLyoseBV2_mqnIZb29_fCKPy",
+      "name": "0722黃培碩.mp4"
+    },
+    {
+      "day": "20260723",
+      "film_status": "present",
+      "drive_id": "1gaGDENS5UQc_QK3E2NWuFaYOOvXwnyH5",
+      "name": "0723黃培碩.mp4"
+    },
+    {
+      "day": "20260724",
+      "film_status": "present",
+      "drive_id": "1HufJjvG_o_5ED_FSpRBTqW4h4uDUtaym",
+      "name": "0724黃培碩.mp4"
+    },
+    {
+      "day": "20260727",
+      "film_status": "present",
+      "drive_id": "1IOqtUBqJLlnZu3l1HausPJp-yx2K2DR0",
+      "name": "0727黃培碩.mp4"
+    },
+    {
+      "day": "20260728",
+      "film_status": "present",
+      "drive_id": "1R0I0koeNRvTt-2M89hnnswsMbqIKXN8O",
+      "name": "0728黃培碩.mp4"
+    },
+    {
+      "day": "20260729",
+      "film_status": "absent_open",
+      "drive_id": "",
+      "name": ""
+    },
+    {
+      "day": "20260730",
+      "film_status": "present",
+      "drive_id": "1-857KKUSq40PoJ4DARLzuGNnreTAChL_",
+      "name": "0730黃培碩.mp4"
+    },
+    {
+      "day": "20260731",
+      "film_status": "present",
+      "drive_id": "1S4Kj7nht-43pr4HXSPliZikVDkheUXsN",
+      "name": "0731黃培碩.mp4"
+    },
+    {
+      "day": "20260803",
+      "film_status": "present",
+      "drive_id": "1AwKvPDqLDGhH7aIcDmyq1OkuKXUySalK",
+      "name": "0803黃培碩.mp4"
+    },
+    {
+      "day": "20260804",
+      "film_status": "present",
+      "drive_id": "19trkradeGkgHNiePLTE6PFyt07ih5-nU",
+      "name": "0804黃培碩.mp4"
+    },
+    {
+      "day": "20260805",
+      "film_status": "absent_open",
+      "drive_id": "",
+      "name": ""
+    },
+    {
+      "day": "20260806",
+      "film_status": "present",
+      "drive_id": "111My8BEg_MbXsijXXnYCPda7Hbp-1ADz",
+      "name": "0806黃培碩.mp4"
+    },
+    {
+      "day": "20260807",
+      "film_status": "present",
+      "drive_id": "19YIiApE8SsFTD8bF1iC785STrj10CA_A",
+      "name": "0807黃培碩.mp4"
+    },
+    {
+      "day": "20260810",
+      "film_status": "present",
+      "drive_id": "1-CotXfAOajBD-ePqCdkzTvDOtd5quwqf",
+      "name": "0810黃培碩.mp4"
+    },
+    {
+      "day": "20260811",
+      "film_status": "present",
+      "drive_id": "1gLkeEef39DOtdYPIFBhUDggoroCZHxuC",
+      "name": "0811黃培碩.mp4"
+    },
+    {
+      "day": "20260812",
+      "film_status": "present",
+      "drive_id": "1Mge4qNDWNF95OJdUtH8Hd4EnIT6iMSAt",
+      "name": "0812黃培碩.mp4"
+    },
+    {
+      "day": "20260813",
+      "film_status": "present",
+      "drive_id": "1Ale47tKxA_oHRMDZsbJpbHUm98SRovQx",
+      "name": "0813黃培碩.mp4"
+    },
+    {
+      "day": "20260814",
+      "film_status": "present",
+      "drive_id": "1_cXG-hdaFhQs_cXJbXlN44zXxHQ-7DTm",
+      "name": "0814黃培碩.mp4"
+    },
+    {
+      "day": "20260817",
+      "film_status": "present",
+      "drive_id": "1KC55RjzaNB6nnpXGmqJvEL4NQY2gV-yn",
+      "name": "0817黃培碩.mp4"
+    },
+    {
+      "day": "20260818",
+      "film_status": "present",
+      "drive_id": "1r0xCdD8Kwjt1AKNW2cMgVrMvHrMk0swN",
+      "name": "0818黃培碩.mp4"
+    },
+    {
+      "day": "20260819",
+      "film_status": "present",
+      "drive_id": "1ftsiJxbnY0pTFasNp3d9lOfLjWe5HL8h",
+      "name": "0819黃培碩.mp4"
+    },
+    {
+      "day": "20260820",
+      "film_status": "present",
+      "drive_id": "11MkcxnlXLWBDWQRZl3dIH3GmD6qRbwGu",
+      "name": "0820黃培碩.mp4"
+    },
+    {
+      "day": "20260821",
+      "film_status": "present",
+      "drive_id": "1ccp-fLNzlaTjrGgfmjXQ00qnPH2ULPPK",
+      "name": "0821黃培碩.mp4"
+    },
+    {
+      "day": "20260824",
+      "film_status": "present",
+      "drive_id": "1SWCc9cNaym-opg6xTNvYKJZi8WPu8EGR",
+      "name": "0824黃培碩.mp4"
+    },
+    {
+      "day": "20260825",
+      "film_status": "present",
+      "drive_id": "11JCTLIOx1NPwhufcvPdgjWJkWyTZquXS",
+      "name": "0825黃培碩.mp4"
+    },
+    {
+      "day": "20260826",
+      "film_status": "absent_open",
+      "drive_id": "",
+      "name": ""
+    },
+    {
+      "day": "20260827",
+      "film_status": "present",
+      "drive_id": "1bYMGeYMVQiDu_sHoDdIIA7hnCpIRvnDY",
+      "name": "0827黃培碩.mp4"
+    },
+    {
+      "day": "20260828",
+      "film_status": "present",
+      "drive_id": "1zVV015rap2V50XZM6NaQ9DzgotsaCx2c",
+      "name": "0828黃培碩.mp4"
+    },
+    {
+      "day": "20260831",
+      "film_status": "present",
+      "drive_id": "1UkhZ20oVjzo79QsqCviccnJlA2t90Wpw",
+      "name": "0831黃培碩.mp4"
+    },
+    {
+      "day": "20260901",
+      "film_status": "present",
+      "drive_id": "1ZURpyvCZpUyoXgMibI-WW2ELm91kLAxl",
+      "name": "0901黃培碩.mp4"
+    },
+    {
+      "day": "20260902",
+      "film_status": "present",
+      "drive_id": "1yMkCKVxwoUafrCdaBieU7KcPoW6as3Rg",
+      "name": "0902黃培碩.mp4"
+    },
+    {
+      "day": "20260903",
+      "film_status": "present",
+      "drive_id": "16cFiqvIABbKTq4kP-28X2u6YXd839dpa",
+      "name": "0903黃培碩.mp4"
+    },
+    {
+      "day": "20260904",
+      "film_status": "present",
+      "drive_id": "1Kgsyxh-8UXEokOqvYeayYoJKP_ycY835",
+      "name": "0904黃培碩.mp4"
+    },
+    {
+      "day": "20260907",
+      "film_status": "present",
+      "drive_id": "1KWPYYHsb17pzOF5JIMiO5I3wPwSxpxLp",
+      "name": "0907黃培碩.mp4"
+    },
+    {
+      "day": "20260908",
+      "film_status": "absent_open",
+      "drive_id": "",
+      "name": ""
+    },
+    {
+      "day": "20260909",
+      "film_status": "present",
+      "drive_id": "12BtcrsauURaV4Pyh7-HixTkL7ekES7oR",
+      "name": "0909黃培碩.mp4"
+    },
+    {
+      "day": "20260910",
+      "film_status": "present",
+      "drive_id": "1pkG40btqY6OSOjYdfgdcNYdsyUXTF3xH",
+      "name": "0910黃培碩.mp4"
+    },
+    {
+      "day": "20260911",
+      "film_status": "present",
+      "drive_id": "1OwquNwpo4fVN8teE52B74QDL1kfUgVrP",
+      "name": "0911黃培碩.mp4"
+    },
+    {
+      "day": "20260914",
+      "film_status": "present",
+      "drive_id": "1sTSJ7k83FfkKfMGQrzLyBoxtDp6EZmLu",
+      "name": "0914黃培碩.mp4"
+    },
+    {
+      "day": "20260915",
+      "film_status": "absent_open",
+      "drive_id": "",
+      "name": ""
+    },
+    {
+      "day": "20260916",
+      "film_status": "present",
+      "drive_id": "13aGiLgIhTIzPb8iMhVIPZ0OB18DANpkw",
+      "name": "0916黃培碩.mp4"
+    },
+    {
+      "day": "20260917",
+      "film_status": "present",
+      "drive_id": "1hLyOh4ePrcSbaJmJpu6cmcgyB2NaRkxk",
+      "name": "0917黃培碩.mp4"
+    },
+    {
+      "day": "20260918",
+      "film_status": "present",
+      "drive_id": "1VQc9qWWOMsE3AFe0K8JYtvKuxuv8G4zU",
+      "name": "0918黃培碩.mp4"
+    },
+    {
+      "day": "20260921",
+      "film_status": "present",
+      "drive_id": "1u_L6MRA14Bm7cNn4sHq4em6UHoWrV64v",
+      "name": "0921黃培碩.mp4"
+    },
+    {
+      "day": "20260922",
+      "film_status": "present",
+      "drive_id": "1qo2cU_WKbbkFBvBd7sUWb8EcnCXX2QO7",
+      "name": "0922黃培碩.mp4"
+    },
+    {
+      "day": "20260923",
+      "film_status": "present",
+      "drive_id": "1A52ncMALVnbO-wOSNtpGLcTj-cVM0vdA",
+      "name": "0923黃培碩.mp4"
+    },
+    {
+      "day": "20260924",
+      "film_status": "present",
+      "drive_id": "11oM9l7LJVZ5ILGa_yV9o_-otVemFB1iA",
+      "name": "0924黃培碩.mp4"
+    },
+    {
+      "day": "20260928",
+      "film_status": "absent_open",
+      "drive_id": "",
+      "name": ""
+    },
+    {
+      "day": "20260929",
+      "film_status": "present",
+      "drive_id": "1cHoAhkkmIc2ZzjtVffUiUX6Yg1MB_to7",
+      "name": "0929黃培碩.mp4"
+    },
+    {
+      "day": "20260930",
+      "film_status": "present",
+      "drive_id": "1y41IiJR2UrFL6HkmMax2pl2FvNSBj9El",
+      "name": "0930黃培碩.mp4"
+    },
+    {
+      "day": "20261001",
+      "film_status": "present",
+      "drive_id": "18HT9TuNKb9DWiRiPgZQR-VcsseKGmMNO",
+      "name": "1001黃培碩.mp4"
+    },
+    {
+      "day": "20261002",
+      "film_status": "present",
+      "drive_id": "1c_jfI44ogbseZpy96q14AB0R9A8c7PQU",
+      "name": "1002黃培碩.mp4"
+    },
+    {
+      "day": "20261005",
+      "film_status": "present",
+      "drive_id": "16oCIQ2ddgN4Sg4mf93y_lzDhYnSvqfU9",
+      "name": "1005黃培碩.mp4"
+    },
+    {
+      "day": "20261006",
+      "film_status": "present",
+      "drive_id": "1F87INp1HTLrRLWLyRiojn-NpwmuM-caL",
+      "name": "1006黃培碩.mp4"
+    },
+    {
+      "day": "20261007",
+      "film_status": "present",
+      "drive_id": "1anUsk92MVYnpDwQJCBKihqW9U-jBavKh",
+      "name": "1007黃培碩.mp4"
+    },
+    {
+      "day": "20261008",
+      "film_status": "present",
+      "drive_id": "1yDOe71WvXrBZuMzrkJ7I3FXbEjRi0Mq_",
+      "name": "1008黃培碩.mp4"
+    },
+    {
+      "day": "20261012",
+      "film_status": "present",
+      "drive_id": "1eBG5B-yltTu1Qmv6hI3DKbwI2jUD7UqF",
+      "name": "1012黃培碩.mp4"
+    },
+    {
+      "day": "20261013",
+      "film_status": "present",
+      "drive_id": "1u2BMRT0NMJlqaVaQdJ2TbSEU16GXepqE",
+      "name": "1013黃培碩.mp4"
+    },
+    {
+      "day": "20261014",
+      "film_status": "present",
+      "drive_id": "1ZDJRafqwAHJmz7qSwkapz06hnVDXeJjP",
+      "name": "1014黃培碩.mp4"
+    },
+    {
+      "day": "20261015",
+      "film_status": "absent_open",
+      "drive_id": "",
+      "name": ""
+    },
+    {
+      "day": "20261016",
+      "film_status": "present",
+      "drive_id": "1dgRo0YhZGQ5cVeE-RFk6CduoDT3ORIXq",
+      "name": "1016黃培碩.mp4"
+    },
+    {
+      "day": "20261019",
+      "film_status": "present",
+      "drive_id": "1rlmqTA0iM7psyC3Cl8E2y8qEVN6cGMOc",
+      "name": "1019黃培碩.mp4"
+    },
+    {
+      "day": "20261020",
+      "film_status": "present",
+      "drive_id": "19cVux2OYDkXRAg-7UKH_i5eyXr42x4lT",
+      "name": "1020黃培碩.mp4"
+    },
+    {
+      "day": "20261021",
+      "film_status": "absent_open",
+      "drive_id": "",
+      "name": ""
+    },
+    {
+      "day": "20261022",
+      "film_status": "present",
+      "drive_id": "1tu1l9j0wbluYxu7Q424nOTjK_FWGReK-",
+      "name": "1022黃培碩.mp4"
+    },
+    {
+      "day": "20261026",
+      "film_status": "absent_open",
+      "drive_id": "",
+      "name": ""
+    },
+    {
+      "day": "20261027",
+      "film_status": "present",
+      "drive_id": "17Eqke2rUmLls5xRe-XhAHtBgRHUOly4p",
+      "name": "1027黃培碩.mp4"
+    },
+    {
+      "day": "20261028",
+      "film_status": "present",
+      "drive_id": "1FK5l_--fssC8dZYJsYIi9vJiKHTQVK1g",
+      "name": "1028黃培碩.mp4"
+    },
+    {
+      "day": "20261029",
+      "film_status": "present",
+      "drive_id": "10uaf0Lsv8tK2yEOJal8U3Xr2cOb10Kq8",
+      "name": "1029黃培碩.mp4"
+    },
+    {
+      "day": "20261030",
+      "film_status": "present",
+      "drive_id": "1hBO8YsPHakDuk1PKqSDNggu6KxB-fYxQ",
+      "name": "1030黃培碩.mp4"
+    },
+    {
+      "day": "20261102",
+      "film_status": "present",
+      "drive_id": "1TWFxCBEdfD_95FkPI9IAZiM4yrpGmaWJ",
+      "name": "1102黃培碩.mp4"
+    },
+    {
+      "day": "20261103",
+      "film_status": "present",
+      "drive_id": "17pp-UDSmP2Z0Q9L1fJ12kQLlUPmDqNft",
+      "name": "1103黃培碩.mp4"
+    },
+    {
+      "day": "20261104",
+      "film_status": "present",
+      "drive_id": "1aYZc4_jceDLK3uMXrOpE5tXU6gxuxfSg",
+      "name": "1104黃培碩.mp4"
+    },
+    {
+      "day": "20261105",
+      "film_status": "present",
+      "drive_id": "1poisskufgvpAzqf09kC8Rhzc0KuvdWzl",
+      "name": "1105黃培碩.mp4"
+    },
+    {
+      "day": "20261106",
+      "film_status": "present",
+      "drive_id": "1ti4Z3TQlMM8QBUrCSh5PwQsDHnfeGClt",
+      "name": "1106黃培碩.mp4"
+    },
+    {
+      "day": "20261109",
+      "film_status": "present",
+      "drive_id": "1ypvDTa-F8ZTJbs-oPLCRfY1QAYxZFiF0",
+      "name": "1109黃培碩.mp4"
+    },
+    {
+      "day": "20261110",
+      "film_status": "present",
+      "drive_id": "1m5GHbPCxjWZz5NHHdHgtzOJiITUeDj9I",
+      "name": "1110黃培碩.mp4"
+    },
+    {
+      "day": "20261111",
+      "film_status": "present",
+      "drive_id": "1efllG90yQBmFPC-3yFuba2TxW0FLA2jh",
+      "name": "1111黃培碩.mp4"
+    },
+    {
+      "day": "20261112",
+      "film_status": "present",
+      "drive_id": "12_RN9rsLBKjzbKNihFa5NceSGCJeWlm_",
+      "name": "1112黃培碩.mp4"
+    },
+    {
+      "day": "20261113",
+      "film_status": "absent_open",
+      "drive_id": "",
+      "name": ""
+    },
+    {
+      "day": "20261116",
+      "film_status": "present",
+      "drive_id": "1XR0XMswvMqEvro2cTHikMKKFCKDVQYAW",
+      "name": "1116黃培碩.mp4"
+    },
+    {
+      "day": "20261117",
+      "film_status": "present",
+      "drive_id": "1XDz4PwErKq5se_NtFJ12REb1eznJ16vS",
+      "name": "1117黃培碩.mp4"
+    },
+    {
+      "day": "20261118",
+      "film_status": "present",
+      "drive_id": "11VxUW3rSDVGDdhgY0_nqtBM7drSA9dj-",
+      "name": "1118黃培碩.mp4"
+    },
+    {
+      "day": "20261119",
+      "film_status": "present",
+      "drive_id": "1CMs7WKU3dVhquVCaQiz2QZIadP29llKV",
+      "name": "1119黃培碩.mp4"
+    },
+    {
+      "day": "20261120",
+      "film_status": "present",
+      "drive_id": "1uMrzOIM-w5fNfXR6gqzyamZNP52eBMPY",
+      "name": "1120黃培碩.mp4"
+    },
+    {
+      "day": "20261123",
+      "film_status": "present",
+      "drive_id": "1c60oUNq3A5q4WTTqXe1EP0Uu4h0jwaaf",
+      "name": "1123黃培碩.mp4"
+    },
+    {
+      "day": "20261124",
+      "film_status": "present",
+      "drive_id": "1-kBC6YRX5FTsFJFdFV82EjY9QbeuB6Py",
+      "name": "1124黃培碩.mp4"
+    },
+    {
+      "day": "20261125",
+      "film_status": "present",
+      "drive_id": "19yG-DmROdfBLlgfQvuLm_Xk6YPI0YFse",
+      "name": "1125黃培碩.mp4"
+    },
+    {
+      "day": "20261126",
+      "film_status": "present",
+      "drive_id": "1fr1IUcRIZChznNsjgNCWEiispfPT-OaL",
+      "name": "1126黃培碩.mp4"
+    },
+    {
+      "day": "20261127",
+      "film_status": "present",
+      "drive_id": "1h8YP3PCaFy3rbQdwyP8vjZ_l1ufw81MM",
+      "name": "1127黃培碩.mp4"
+    }
+  ],
+  "status": "full_scan_jan_nov_drive"
+}

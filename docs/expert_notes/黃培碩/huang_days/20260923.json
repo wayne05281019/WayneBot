@@ -1,0 +1,184 @@
+{
+  "wave_def_draw": {
+    "order_zh": "先細微再嵌套大級；我盲寫 candidate",
+    "degree_micro": {
+      "label_zh": "細微高檔／寬震盪整理",
+      "now_zh": "近5日振幅4.5%；收48157",
+      "phase": "chop"
+    },
+    "degree_main": {
+      "label_zh": "大級：高檔震盪巢；細微未選方向",
+      "now_zh": "先定細微區間，大級續段／轉弱分叉"
+    },
+    "draw_notes_zh": "近樞H=('H', '20260922', 48601.53125);L=('L', '20260921', 47207.30078125)",
+    "label_lock": "candidate",
+    "align_with_huang": "same",
+    "written_before_peek": true,
+    "huang_diff": {
+      "status": "same",
+      "blind_unchanged": true,
+      "deep_status": "asr_diff_done",
+      "note_zh": "八月後粗模板≠深數／對黃未完",
+      "source_zh": "drive_gdown_asr:data/huang_pei_shuo/0923_transcript.txt",
+      "method_zh": "single_day_drive_asr_diff",
+      "huang_cues_zh": "推動／賣動；細微；台積；記憶體；洗盤／假突破；方向語；點名:1097,1235,1998,2015,2069,2140,2337,2344,2350,2408,3006,3035",
+      "diff_zh": "盲寫細微保留：細微高檔／寬震盪整理；九月shallow→ASR加深；chars=14380",
+      "my_blind_micro_zh": "細微高檔／寬震盪整理",
+      "cleared_at": "2026-12-01T00:50:07+08:00",
+      "was_shallow_template": true
+    }
+  },
+  "wave_progress": {
+    "degree_main_pct": null,
+    "degree_micro_pct": null,
+    "peak_claim": {
+      "price": null,
+      "degree": null,
+      "status": "unknown",
+      "note_zh": "未鎖浪頂；過閘前非賣訊"
+    },
+    "pullback_band": {
+      "lo": 47207.3,
+      "hi": 47682.3,
+      "role_zh": "回檔觀察"
+    },
+    "rebound_band": {
+      "lo": 46449.6,
+      "hi": 48601.5,
+      "role_zh": "反彈觀察"
+    },
+    "status": "rough",
+    "note_zh": "先定細微區間，大級續段／轉弱分叉",
+    "confront_peak_zh": ""
+  },
+  "sync_twii": {
+    "ohlc": {
+      "o": 47894.76953125,
+      "h": 48341.55859375,
+      "l": 47894.76953125,
+      "c": 48157.2890625,
+      "v": 4866300.0
+    },
+    "pct": 0.75,
+    "status": "ok"
+  },
+  "sync_tx": {
+    "day_session": {
+      "o": 48529.0,
+      "h": 48623.0,
+      "l": 48223.0,
+      "c": 48336.0,
+      "v": 32929
+    },
+    "night_session": {
+      "o": 48186.0,
+      "h": 48647.0,
+      "l": 47876.0,
+      "c": 48497.0,
+      "v": 31121
+    },
+    "status": "ok",
+    "note_zh": "futures_daily TX"
+  },
+  "sync_us": [
+    {
+      "symbol": "SOX",
+      "status": "ok",
+      "pct_change": -1.2257071828612576,
+      "close": 12534.2802734375
+    },
+    {
+      "symbol": "IXIC",
+      "status": "ok",
+      "pct_change": -1.131394341601677,
+      "close": 26936.0390625
+    },
+    {
+      "symbol": "DJI",
+      "status": "ok",
+      "pct_change": -0.6788979977186305,
+      "close": 51511.58984375
+    },
+    {
+      "symbol": "SPX",
+      "status": "ok",
+      "pct_change": -0.7548366766584991,
+      "close": 7706.02978515625
+    }
+  ],
+  "quant": {
+    "vol_price": {
+      "price_dir": "up",
+      "vol": 4866300.0,
+      "vol_ma20": 4377335.0,
+      "vol_price_relation": "confirm",
+      "paired_zh": "量要比對價",
+      "used_in_forecast": true,
+      "used_in_confront": false
+    }
+  },
+  "forecast_for_next": {
+    "target_day": "20260924",
+    "high_prob": {
+      "path_zh": "高檔震盪／淺回後仍持結構"
+    },
+    "low_prob": {
+      "path_zh": "假突破後回落區間"
+    },
+    "points_band": {
+      "up_pts": 722.4,
+      "down_pts": 866.8,
+      "band_lo": 47290.5,
+      "band_hi": 48879.7,
+      "c0": 48157.3,
+      "unit": "TWII點",
+      "note_zh": "盲寫點數帶；隔日收對質"
+    },
+    "intraday_seq": {
+      "path": "chop",
+      "note_zh": "盲寫日內序"
+    },
+    "washout_hyp": {
+      "expect": "yes",
+      "note_zh": "依細微＋振幅；隔日影線／量對質"
+    },
+    "safety_band_zh": "站穩區間中軸偏安全；參 47526",
+    "weaken_band_zh": "有效破近低 46450→轉弱",
+    "written_before_peek": true,
+    "process_order_zh": "我盲寫→對黃diff→對隔日官方",
+    "overnight_zh": "SOX-1.23% IXIC-1.13% TX夜+0.33% bias=chop"
+  },
+  "rock_confront_next": {
+    "target": "20260924",
+    "official": {
+      "o": 48075.390625,
+      "h": 48117.5390625,
+      "l": 47754.71875,
+      "c": 48024.6015625,
+      "v": 3540900.0
+    },
+    "amp_points_hit": true,
+    "intraday_seq_hit": true,
+    "washout_hit": true,
+    "wave_structure_hit": true,
+    "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+  },
+  "holdings_env_gate": {
+    "regime_zh": "中性",
+    "note_zh": "大盤不好→個股先降風險；非自動賣",
+    "phone_sync": "blocked"
+  },
+  "_process_order_zh": "我盲寫→對黃diff→對隔日官方",
+  "_honesty_zh": "asr_diff_done；九月Drive ASR加深",
+  "_deep_status": "asr_diff_done",
+  "sync_te": {
+    "status": "missing",
+    "note_zh": "庫無TE；電子代理＝IXIC+SOX（不准假TE數）",
+    "proxy": {
+      "IXIC_pct": -1.131394341601677,
+      "SOX_pct": -1.2257071828612576,
+      "as_of_IXIC": null,
+      "as_of_SOX": null
+    }
+  }
+}

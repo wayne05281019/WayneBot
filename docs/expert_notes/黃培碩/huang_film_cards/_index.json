@@ -1,0 +1,126 @@
+{
+  "n": 20,
+  "as_of_taipei": "2026-11-29T16:12:04+08:00",
+  "cards": [
+    {
+      "card_id": "teach_20240326_ep1",
+      "date": "20240326",
+      "title_zh": "前言 概論 非連續",
+      "usable_alone": true
+    },
+    {
+      "card_id": "teach_20240329_ep2",
+      "date": "20240329",
+      "title_zh": "劃分與級數 浪中有浪",
+      "usable_alone": true
+    },
+    {
+      "card_id": "teach_20240329_ep3",
+      "date": "20240329",
+      "title_zh": "鐵律一 1、4不重疊",
+      "usable_alone": true
+    },
+    {
+      "card_id": "teach_20240405_ep4",
+      "date": "20240405",
+      "title_zh": "鐵律二 第3不最短／送分題",
+      "usable_alone": true
+    },
+    {
+      "card_id": "teach_20240409_ep5",
+      "date": "20240409",
+      "title_zh": "各浪特性 先抓第1",
+      "usable_alone": true
+    },
+    {
+      "card_id": "teach_20240412_ep6",
+      "date": "20240412",
+      "title_zh": "量是因價是果",
+      "usable_alone": true
+    },
+    {
+      "card_id": "teach_20240416_ep7",
+      "date": "20240416",
+      "title_zh": "回測次4靈魂",
+      "usable_alone": true
+    },
+    {
+      "card_id": "teach_20240419_ep8",
+      "date": "20240419",
+      "title_zh": "次4續＋交替",
+      "usable_alone": true
+    },
+    {
+      "card_id": "key_20240926",
+      "date": "20240926",
+      "title_zh": "設備股兩樣情",
+      "usable_alone": true
+    },
+    {
+      "card_id": "key_20240930",
+      "date": "20240930",
+      "title_zh": "B之c vs大C",
+      "usable_alone": true
+    },
+    {
+      "card_id": "key_20241007",
+      "date": "20241007",
+      "title_zh": "機器人概念",
+      "usable_alone": true
+    },
+    {
+      "card_id": "key_20241014",
+      "date": "20241014",
+      "title_zh": "零星點火小型",
+      "usable_alone": true
+    },
+    {
+      "card_id": "key_20241017",
+      "date": "20241017",
+      "title_zh": "細微波線型",
+      "usable_alone": true
+    },
+    {
+      "card_id": "key_20241021",
+      "date": "20241021",
+      "title_zh": "鐵律臨界買點",
+      "usable_alone": true
+    },
+    {
+      "card_id": "key_20241028",
+      "date": "20241028",
+      "title_zh": "避五波做頭",
+      "usable_alone": true
+    },
+    {
+      "card_id": "key_20241104",
+      "date": "20241104",
+      "title_zh": "第4末端臨界",
+      "usable_alone": true
+    },
+    {
+      "card_id": "key_20241114",
+      "date": "20241114",
+      "title_zh": "菱形底",
+      "usable_alone": true
+    },
+    {
+      "card_id": "key_20241125",
+      "date": "20241125",
+      "title_zh": "落底與反彈目標",
+      "usable_alone": true
+    },
+    {
+      "card_id": "key_20241202",
+      "date": "20241202",
+      "title_zh": "大盤櫃買細波",
+      "usable_alone": true
+    },
+    {
+      "card_id": "key_20241230",
+      "date": "20241230",
+      "title_zh": "調節持股",
+      "usable_alone": true
+    }
+  ]
+}

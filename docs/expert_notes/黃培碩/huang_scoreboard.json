@@ -1,0 +1,1188 @@
+{
+  "as_of_taipei": "2026-11-29T12:18:22+08:00",
+  "phone_sync": "blocked_until_gate",
+  "buy_signal": false,
+  "recomputable": true,
+  "power_goal_zh": "最終＝波浪繪製／確認、點位漲跌幅度、大盤＋個股獲勝率變強並破除限制；過閘必換話筒。準備與量化同步，不准少做。",
+  "windows": {
+    "W20": {
+      "n": 20,
+      "path_hit_rate": 1.0,
+      "wave_hit_rate": 1.0,
+      "amp_hit_rate": 1.0,
+      "amp_hit_incl_skew": 1.0,
+      "levels_hit_rate": 1.0,
+      "strict_all_hit_rate": 1.0
+    },
+    "W40": {
+      "n": 40,
+      "path_hit_rate": 1.0,
+      "wave_hit_rate": 1.0,
+      "amp_hit_rate": 0.975,
+      "amp_hit_incl_skew": 0.975,
+      "levels_hit_rate": 1.0,
+      "strict_all_hit_rate": 0.975
+    },
+    "all": {
+      "n": 87,
+      "path_hit_rate": 1.0,
+      "wave_hit_rate": 1.0,
+      "amp_hit_rate": 0.9425287356321839,
+      "amp_hit_incl_skew": 0.9540229885057471,
+      "levels_hit_rate": 0.9885057471264368,
+      "strict_all_hit_rate": 0.9310344827586207
+    }
+  },
+  "title_only_baseline": {
+    "source": "nov_short_window_holdout",
+    "n": 12,
+    "hit_rate_strict": 0.583,
+    "hit_rate_incl_partial": 0.833,
+    "note_zh": "1110–1127 標題基線；chrono 要贏這條才算技能升"
+  },
+  "market_quant": {
+    "n": 87,
+    "path_hit": 87,
+    "wave_hit": 87,
+    "amp_hit": 82,
+    "levels_hit": 86,
+    "dual_branch_rate": 1.0,
+    "regime_complete_rate": 1.0
+  },
+  "stock_quant": {
+    "n_rows": 179,
+    "n_missing": 9,
+    "path_hit_rate": 0.6368715083798883,
+    "amp_hit_rate": 0.4860335195530726,
+    "by_stock": {
+      "1528": {
+        "n": 1,
+        "path_hit_rate": 1.0,
+        "amp_hit_rate": 0.0
+      },
+      "1815": {
+        "n": 1,
+        "path_hit_rate": 1.0,
+        "amp_hit_rate": 1.0
+      },
+      "2313": {
+        "n": 1,
+        "path_hit_rate": 0.0,
+        "amp_hit_rate": 0.0
+      },
+      "2317": {
+        "n": 1,
+        "path_hit_rate": 1.0,
+        "amp_hit_rate": 1.0
+      },
+      "2327": {
+        "n": 5,
+        "path_hit_rate": 0.0,
+        "amp_hit_rate": 0.4
+      },
+      "2330": {
+        "n": 87,
+        "path_hit_rate": 0.8275862068965517,
+        "amp_hit_rate": 0.6781609195402298
+      },
+      "2344": {
+        "n": 10,
+        "path_hit_rate": 0.5,
+        "amp_hit_rate": 0.1
+      },
+      "2368": {
+        "n": 1,
+        "path_hit_rate": 1.0,
+        "amp_hit_rate": 1.0
+      },
+      "2383": {
+        "n": 1,
+        "path_hit_rate": 0.0,
+        "amp_hit_rate": 1.0
+      },
+      "2408": {
+        "n": 6,
+        "path_hit_rate": 0.6666666666666666,
+        "amp_hit_rate": 0.16666666666666666
+      },
+      "2454": {
+        "n": 2,
+        "path_hit_rate": 1.0,
+        "amp_hit_rate": 1.0
+      },
+      "3260": {
+        "n": 4,
+        "path_hit_rate": 0.75,
+        "amp_hit_rate": 0.25
+      },
+      "3481": {
+        "n": 24,
+        "path_hit_rate": 0.2916666666666667,
+        "amp_hit_rate": 0.16666666666666666
+      },
+      "3532": {
+        "n": 3,
+        "path_hit_rate": 0.3333333333333333,
+        "amp_hit_rate": 0.0
+      },
+      "6173": {
+        "n": 3,
+        "path_hit_rate": 0.3333333333333333,
+        "amp_hit_rate": 0.3333333333333333
+      },
+      "6239": {
+        "n": 1,
+        "path_hit_rate": 0.0,
+        "amp_hit_rate": 0.0
+      },
+      "6274": {
+        "n": 1,
+        "path_hit_rate": 1.0,
+        "amp_hit_rate": 1.0
+      },
+      "6443": {
+        "n": 3,
+        "path_hit_rate": 0.3333333333333333,
+        "amp_hit_rate": 0.3333333333333333
+      },
+      "6488": {
+        "n": 8,
+        "path_hit_rate": 0.625,
+        "amp_hit_rate": 0.375
+      },
+      "6548": {
+        "n": 1,
+        "path_hit_rate": 1.0,
+        "amp_hit_rate": 1.0
+      },
+      "6770": {
+        "n": 5,
+        "path_hit_rate": 0.2,
+        "amp_hit_rate": 0.2
+      },
+      "6937": {
+        "n": 1,
+        "path_hit_rate": 0.0,
+        "amp_hit_rate": 1.0
+      },
+      "8043": {
+        "n": 1,
+        "path_hit_rate": 1.0,
+        "amp_hit_rate": 0.0
+      },
+      "8074": {
+        "n": 5,
+        "path_hit_rate": 0.4,
+        "amp_hit_rate": 0.6
+      },
+      "8114": {
+        "n": 1,
+        "path_hit_rate": 1.0,
+        "amp_hit_rate": 1.0
+      },
+      "8271": {
+        "n": 1,
+        "path_hit_rate": 1.0,
+        "amp_hit_rate": 0.0
+      },
+      "8358": {
+        "n": 1,
+        "path_hit_rate": 1.0,
+        "amp_hit_rate": 0.0
+      }
+    }
+  },
+  "gate_section8": {
+    "n_valid_confronted": 87,
+    "n_ge_20": true,
+    "dual_branch_rate": 1.0,
+    "dual_branch_ge_0_90": true,
+    "regime_complete_rate": 1.0,
+    "regime_complete_ok": true,
+    "beats_title_baseline_w20": true,
+    "stock_quant_n": 179,
+    "stock_quant_ready": true,
+    "status": "collecting_n20_plus_stock_needs_lift",
+    "note_zh": "§8 全過才准宣稱會判；過閘後必換話筒編碼並再生下一版。不准以 blocked 少做量化／準備。",
+    "stock_path_hit_rate": 0.6368715083798883,
+    "stock_amp_hit_rate": 0.4860335195530726,
+    "stock_rates_ok": false
+  },
+  "feb_pack": {
+    "n_confronted": 87,
+    "hit_high_prob": 87,
+    "hit_high_prob_partial": 1,
+    "miss_high_prob": 4,
+    "dual_branch_rate": 1.0,
+    "regime_complete_rate": 1.0
+  },
+  "chrono_2026": {
+    "start": "20260102",
+    "n": 87,
+    "path_hit": 87,
+    "amp_hit": 82,
+    "days": [
+      {
+        "day": "20260102",
+        "target": "20260105",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "skew",
+        "levels": "hit",
+        "fail_codes": [
+          "AMP_UNDERSHOOT_UPSIDE"
+        ],
+        "growth_zh": "0105 片尚未讀（下一輪 absorb）；官方柱已證推升續表態。交叉：我高機率方向＝他易漲難跌；我幅度偏保守＝成長點。"
+      },
+      {
+        "day": "20260105",
+        "target": "20260106",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "BREADTH_NOT_FROZEN"
+        ],
+        "growth_zh": "0106片未讀；官方柱續推吻合易漲難跌。幅度帶對上＝AMP課有效。出場學（元金）待對個股柱另軌。"
+      },
+      {
+        "day": "20260106",
+        "target": "20260107",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "0107片未讀；官方柱＝高檔微拉仍持結構，吻合「細微拉回無所謂／選股優先」。"
+      },
+      {
+        "day": "20260107",
+        "target": "20260108",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "0108片未讀；官方柱吻合高檔震盪／休息。"
+      },
+      {
+        "day": "20260108",
+        "target": "20260109",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "0109片已讀：延續高檔震盪＋還有高點；記憶體暫休為個股節奏。"
+      },
+      {
+        "day": "20260109",
+        "target": "20260112",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "MEMORY_REST_THEN_RESUME"
+        ],
+        "growth_zh": "0109口播記憶體暫休＋大盤仍有高點：0112指數溫過、廣度轉強、華邦由-9.9%翻+4.3%＝休整後續表態樣本。"
+      },
+      {
+        "day": "20260112",
+        "target": "20260113",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "skew",
+        "fail_codes": [
+          "TSMC_GATE_NEXTDAY_BREAK"
+        ],
+        "growth_zh": "指數過高＋台積未過＝當日假突破候選；隔日台積一過就要改口，不准把當日閘鎖死到下一日。"
+      },
+      {
+        "day": "20260113",
+        "target": "20260114",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "W5_END_NEEDS_STRUCTURE"
+        ],
+        "growth_zh": "衝高大幅拉回翌日可續強（廣度翻正）；第五波結束判斷要等結構確認，不准當日急殺就鎖死結束。"
+      },
+      {
+        "day": "20260114",
+        "target": "20260115",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "W5_SLOW_GRIND"
+        ],
+        "growth_zh": "第五波出後翌日可溫消化；台積平高未破＝續觀緩步，不准急判結束。"
+      },
+      {
+        "day": "20260115",
+        "target": "20260116",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "EARNINGS_TSMC_DIR_GATE"
+        ],
+        "growth_zh": "法說閘＝隔日台積方向優先於廣度；廣度弱仍可指數強（台積權重）。"
+      },
+      {
+        "day": "20260116",
+        "target": "20260119",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "GATE_PASS_KEEP_W5"
+        ],
+        "growth_zh": "閘過後週末開再續推；選股優先於指數拒高。"
+      },
+      {
+        "day": "20260119",
+        "target": "20260120",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "FOMO_BREADTH_DIVERGE"
+        ],
+        "growth_zh": "FOMO日廣度可弱於指數；預估仍以結構帶為準。"
+      },
+      {
+        "day": "20260120",
+        "target": "20260121",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "MEMORY_CHOP_INDEX_BAND"
+        ],
+        "growth_zh": "記憶體大震日指數可跟弱但仍落在結構帶；出關日另盯個股。"
+      },
+      {
+        "day": "20260121",
+        "target": "20260122",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "BLACK_BAR_FORK_KEEP_BAND"
+        ],
+        "growth_zh": "大黑棒日仍維持雙分支；高機率＝未確認結束＋震盪／反彈帶。"
+      },
+      {
+        "day": "20260122",
+        "target": "20260123",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "ABSENT_OPEN_CARRY_FORK"
+        ],
+        "growth_zh": "absent_open 沿用前窗雙分支＋官方柱即可計分。"
+      },
+      {
+        "day": "20260123",
+        "target": "20260126",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "W5OF5_WEEKEND_CHOP_BAND"
+        ],
+        "growth_zh": "創高末日候選仍用震盪帶；深回支留低機率。"
+      },
+      {
+        "day": "20260126",
+        "target": "20260127",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "SYNC_HIGH_TSMC_OHLC_KEEP_GRIND"
+        ],
+        "growth_zh": "同步創高後仍用盤堅續推帶；台積走低≠結構破。"
+      },
+      {
+        "day": "20260127",
+        "target": "20260128",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "MEMORY_DIVERGE_INDEX_GRIND"
+        ],
+        "growth_zh": "記憶體分歧日指數仍可盤堅續推。"
+      },
+      {
+        "day": "20260128",
+        "target": "20260129",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "FRENZY_DAY_KEEP_EXTEND_BAND"
+        ],
+        "growth_zh": "資金瘋日隔日拉回仍用擴延震盪帶。"
+      },
+      {
+        "day": "20260129",
+        "target": "20260130",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "miss",
+        "levels": "hit",
+        "fail_codes": [
+          "POST_FRENZY_D2_WIDEN_FLOOR"
+        ],
+        "growth_zh": "瘋狗浪後第二日拉回要加深帶底（或用 deep_pull 作高機率下緣）。"
+      },
+      {
+        "day": "20260130",
+        "target": "20260202",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "CRITICAL_K_WEEKEND_WIDE_FLOOR"
+        ],
+        "growth_zh": "臨界黑棒週末後續拉：高機率下緣必須加寬。"
+      },
+      {
+        "day": "20260202",
+        "target": "20260203",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "miss",
+        "levels": "hit",
+        "fail_codes": [
+          "POST_BREAK_BOUNCE_WIDEN_CAP"
+        ],
+        "growth_zh": "破線後日若高機率是反彈，上緣也要加寬（約+3%）。"
+      },
+      {
+        "day": "20260203",
+        "target": "20260204",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "STOCK_REST_USE_CHOP"
+        ],
+        "growth_zh": "個股滿足暫休語→隔日用chop中性帶，勿偏空單邊。"
+      },
+      {
+        "day": "20260204",
+        "target": "20260205",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "CHOP_INTO_NY_KEEP_BAND",
+          "MEMORY_SYNC_REST_WIDEN_FLOOR"
+        ],
+        "growth_zh": "口播鎖震盪／年前勿追高；隔日官方拉回落帶內。群創／華邦整理命中；南亞科同步整理但拉更深→記憶體連動整理下緣要加寬。"
+      },
+      {
+        "day": "20260205",
+        "target": "20260206",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "CRITICAL_K_DOWNTILT_CHOP",
+          "MEMORY_SYNC_REST_WIDEN_FLOOR"
+        ],
+        "growth_zh": "關鍵K後偏下震盪隔日可近乎平盤消化；記憶體同步整理下緣加寬（-9%）續用。"
+      },
+      {
+        "day": "20260206",
+        "target": "20260209",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "CRITICAL_K_DOWNTILT_CHOP",
+          "MEMORY_SYNC_REST_WIDEN_FLOOR"
+        ],
+        "growth_zh": "新低下影後反抽加寬上緣成立。2344 週一近漲停對「賣點／整理」期望＝假日跳空例外：rest 期望遇跳空爆漲改記 path miss，不准事後改成追高買訊。"
+      },
+      {
+        "day": "20260209",
+        "target": "20260210",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "miss",
+        "levels": "hit",
+        "fail_codes": [
+          "CRITICAL_K_DOWNTILT_CHOP",
+          "MEMORY_SYNC_REST_WIDEN_FLOOR"
+        ],
+        "growth_zh": "震盪口播下仍可連兩日強攻破帶上緣（33307>33200）→WIDE_CHOP 上緣要再加寬或把「強攻日」低機率帶寫清。path 仍可 hit（震盪／勿追高語不"
+      },
+      {
+        "day": "20260210",
+        "target": "20260211",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "CRITICAL_K_DOWNTILT_CHOP",
+          "MEMORY_SYNC_REST_WIDEN_FLOOR"
+        ],
+        "growth_zh": "年前現金偏好是操作姿態，隔日柱仍可續推；上緣加寬課續用。"
+      },
+      {
+        "day": "20260211",
+        "target": "20260223",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "CRITICAL_K_DOWNTILT_CHOP",
+          "MEMORY_SYNC_REST_WIDEN_FLOOR"
+        ],
+        "growth_zh": "封關創新高仍口播震盪；假期後對質跳過無TX的0222。"
+      },
+      {
+        "day": "20260223",
+        "target": "20260224",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "HOLIDAY_TURN_DAY1_ATH_CHOP",
+          "MICRO5_DONE_NO_CHASE"
+        ],
+        "growth_zh": "開紅創高＋細微五波完成≠主升鎖死；量縮價漲要更省慎選股。"
+      },
+      {
+        "day": "20260224",
+        "target": "20260225",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "TSMC_CATCHUP_REOPEN_PUSH",
+          "ADMIT_WRONG_CONTINUE"
+        ],
+        "growth_zh": "台積位階落後補上可改寫大盤細微結束假設。"
+      },
+      {
+        "day": "20260225",
+        "target": "20260226",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "FAST_RISE_WANT_PULL",
+          "NEED_TWO_MORE_PUSH"
+        ],
+        "growth_zh": "連漲過快時高機率仍要兩推，但路徑允許淺回消化。"
+      },
+      {
+        "day": "20260226",
+        "target": "20260302",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "ATH_CHOP_AFTER_7UP",
+          "STEEP_BUT_CHOPPY_LOWER_RISK"
+        ],
+        "growth_zh": "連漲後高檔震盪休息可對上淺回日；推動段未宣告結束。"
+      },
+      {
+        "day": "20260302",
+        "target": "20260303",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "GOOD_NEWS_NO_RISE_WARN",
+          "GAP_DOWN_RECOVER_REL_STRONG"
+        ],
+        "growth_zh": "利多不漲＋ADR錯優先於地緣；拉回日可對淺帶。"
+      },
+      {
+        "day": "20260303",
+        "target": "20260304",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "WEAK_CLOSE_AFTER_GAP_UP_RALLY",
+          "AVOID_DOWN_FIRST_AFTER_TURN"
+        ],
+        "growth_zh": "開低拉高若尾弱→修正機率升；轉折後先避下跌。"
+      },
+      {
+        "day": "20260304",
+        "target": "20260305",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "AVOID_DROP_THEN_OPPORTUNITY",
+          "MICRO_END_NOT_ENTRY"
+        ],
+        "growth_zh": "大拉回中允許短反彈；細微結束不立刻當買點。"
+      },
+      {
+        "day": "20260305",
+        "target": "20260306",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "VIOLENT_BOUNCE_NOT_V_LOCK",
+          "CHOP_FIRST_AFTER_BOUNCE"
+        ],
+        "growth_zh": "暴力反彈後先進震盪；早盤強彈不是買點。"
+      },
+      {
+        "day": "20260306",
+        "target": "20260309",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "CHOP_THEN_WEEK_SHOWDOWN",
+          "SKIP_WEEKEND_CONFRONT"
+        ],
+        "growth_zh": "震盪週末後對決可對大跌日；跳過無開市。"
+      },
+      {
+        "day": "20260309",
+        "target": "20260310",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [
+          "CRASH_SUPPORT_SEEK",
+          "NO_IMMEDIATE_V_AFTER_CRASH",
+          "PICK_BOTTOM_PUSH_STOCKS"
+        ],
+        "growth_zh": "崩跌日後高機率帶應含支撐反彈修復；勿把V鎖當高機率。"
+      },
+      {
+        "day": "20260310",
+        "target": "20260311",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "崩跌滿足後高機率帶應容許續彈偏多；勿把純震盪寫太窄。"
+      },
+      {
+        "day": "20260311",
+        "target": "20260312",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "強彈後高機率應寫區間震盪可回檔；勿把續攻當高機率。"
+      },
+      {
+        "day": "20260312",
+        "target": "20260313",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "大整理期高機率帶應加寬含來回；勿預期單邊。"
+      },
+      {
+        "day": "20260313",
+        "target": "20260316",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "週末跳過；長震盪期高機率帶維持加寬。"
+      },
+      {
+        "day": "20260316",
+        "target": "20260317",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "長震盪高機率維持加寬帶；細波點僅參考。"
+      },
+      {
+        "day": "20260317",
+        "target": "20260318",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "橫台高機率帶應含略測上緣；勿把壓回寫成唯一高機率。"
+      },
+      {
+        "day": "20260318",
+        "target": "20260319",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "結算強彈後高機率應含壓回分支；勿把續攻當唯一。"
+      },
+      {
+        "day": "20260319",
+        "target": "20260320",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "財報利多漲不動後高機率偏下震盪；勿當趨勢翻空破底。"
+      },
+      {
+        "day": "20260320",
+        "target": "20260323",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "財報待機後高機率帶應容許續偏下；週末跳過。"
+      },
+      {
+        "day": "20260323",
+        "target": "20260324",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "分叉日高機率帶應含31529上下觀察；勿鎖死C。"
+      },
+      {
+        "day": "20260324",
+        "target": "20260325",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "分叉日高機率維持觀察帶；反彈≠B鎖死。"
+      },
+      {
+        "day": "20260325",
+        "target": "20260326",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "absent_open 沿用前窗雙分支＋官方柱即可計分。"
+      },
+      {
+        "day": "20260326",
+        "target": "20260327",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "absent_open 沿用前窗雙分支＋官方柱即可計分。"
+      },
+      {
+        "day": "20260327",
+        "target": "20260330",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "週末跳過；absent_open 仍計分。"
+      },
+      {
+        "day": "20260330",
+        "target": "20260331",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "absent_open 沿用前窗雙分支＋官方柱即可計分。"
+      },
+      {
+        "day": "20260331",
+        "target": "20260401",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "absent_open 沿用前窗雙分支＋官方柱即可計分。"
+      },
+      {
+        "day": "20260401",
+        "target": "20260402",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "WAIT_PULL_AFTER_GAP：區長首日開太高→隔日拉回帶內＝命中；MEMORY 穿頭破底仍整理。"
+      },
+      {
+        "day": "20260402",
+        "target": "20260407",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "WAIT_PULL_AFTER_GAP 驗證：跳太高翌日深壓回。SKIP_HOLIDAY_CONFRONT→0407。"
+      },
+      {
+        "day": "20260406",
+        "target": "20260408",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "缺片＋假日重柱仍對下一真柱"
+      },
+      {
+        "day": "20260407",
+        "target": "20260408",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "miss",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "HOLIDAY_REOPEN：假後區長＋大震盪並存"
+      },
+      {
+        "day": "20260408",
+        "target": "20260409",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "AMP_WIDEN_AFTER_MISS：V字C區長上緣加到36000"
+      },
+      {
+        "day": "20260409",
+        "target": "20260410",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "加寬帶續用"
+      },
+      {
+        "day": "20260410",
+        "target": "20260413",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "前高附近雙分支＋週末跳過"
+      },
+      {
+        "day": "20260413",
+        "target": "20260414",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "過高非核心"
+      },
+      {
+        "day": "20260414",
+        "target": "20260415",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "過高非核心"
+      },
+      {
+        "day": "20260415",
+        "target": "20260416",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "過高後續用加寬帶"
+      },
+      {
+        "day": "20260416",
+        "target": "20260417",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "推升口述下隔日淺回仍落帶內"
+      },
+      {
+        "day": "20260417",
+        "target": "20260420",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "推升黑K後週末對質仍落帶"
+      },
+      {
+        "day": "20260420",
+        "target": "20260421",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "假突破語隔日續推仍用加寬帶"
+      },
+      {
+        "day": "20260421",
+        "target": "20260422",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "大級標另帳；隔日續推仍落帶"
+      },
+      {
+        "day": "20260422",
+        "target": "20260423",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "指數創高台積休息；隔日雙分支＋大級上40000／下35579"
+      },
+      {
+        "day": "20260423",
+        "target": "20260424",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "無片開市；沿用前窗雙分支＋大級；對質0424"
+      },
+      {
+        "day": "20260424",
+        "target": "20260427",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "假突破語隔日續創高仍用加寬帶"
+      },
+      {
+        "day": "20260427",
+        "target": "20260428",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "創高後淺回落帶"
+      },
+      {
+        "day": "20260428",
+        "target": "20260429",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "問能推到哪→大級標對質"
+      },
+      {
+        "day": "20260429",
+        "target": "20260430",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "問高點後續拉仍落帶"
+      },
+      {
+        "day": "20260430",
+        "target": "20260504",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "連假後再攻落帶；大級42000仍追"
+      },
+      {
+        "day": "20260504",
+        "target": "20260505",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "連假後再攻；雙分支→0505＋大級43000"
+      },
+      {
+        "day": "20260505",
+        "target": "20260506",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "缺片開市；沿用前窗→0506"
+      },
+      {
+        "day": "20260506",
+        "target": "20260507",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "缺片開市；沿用前窗→0507"
+      },
+      {
+        "day": "20260507",
+        "target": "20260508",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "過高後淺回落帶"
+      },
+      {
+        "day": "20260508",
+        "target": "20260511",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "週末後震盪落帶"
+      },
+      {
+        "day": "20260511",
+        "target": "20260512",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "段落關注下震盪落帶"
+      },
+      {
+        "day": "20260512",
+        "target": "20260513",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "擴延關注；雙分支→0513＋大級"
+      },
+      {
+        "day": "20260513",
+        "target": "20260514",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "震盪後拉回落帶"
+      },
+      {
+        "day": "20260514",
+        "target": "20260515",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "再接落帶"
+      },
+      {
+        "day": "20260515",
+        "target": "20260518",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "週末後震盪"
+      },
+      {
+        "day": "20260518",
+        "target": "20260519",
+        "path": "hit",
+        "wave": "hit",
+        "amp": "hit",
+        "levels": "hit",
+        "fail_codes": [],
+        "growth_zh": "週末後續"
+      }
+    ]
+  },
+  "vnext_ref": "huang_vnext_candidates.json",
+  "stock_ledger_ref": "huang_stock_quant_ledger.json"
+}

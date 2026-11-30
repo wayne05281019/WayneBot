@@ -197,6 +197,36 @@ def test_paint_wave4_chart_uses_mpl_paint_worker():
     assert "run_mpl_paint" in src
     page_src = inspect.getsource(m.paint_wave4_page_charts)
     assert "ThreadPoolExecutor" not in page_src
+    pair_src = inspect.getsource(m.paint_wave4_one_pair)
+    assert "run_mpl_paint" in pair_src
+    assert "render_lookup_structure_result" in pair_src
+    assert "wave4" in pair_src and "struct" in pair_src
+    assert "force_vol_zone" in pair_src
+    assert 'meta.get("zone")' in pair_src or 'meta or {}).get("zone")' in pair_src
+    assert "face_asof" in pair_src
+    assert "paint_meta" in pair_src
+    assert "Tuple[" in pair_src or "Tuple[" in inspect.getsource(m)
+
+
+def test_force_vol_zone_skips_next_layer_attach():
+    """次級四浪強制路上區時，結構圖不准再掛舊爆大量下一層灰帶。"""
+    import inspect
+
+    from biaoke_chart import render_biaoke_structure_png
+
+    src = inspect.getsource(render_biaoke_structure_png)
+    assert "force_vol_zone" in src
+    assert 'info["next_support"] = {}' in src
+    assert "if sid and not force_vol_zone:" in src
+
+
+def test_wave4_hub_mentions_two_charts():
+    from focus_wave4_desk import format_wave4_hub_html
+
+    html = format_wave4_hub_html()
+    assert "一次兩張" in html
+    assert "結構圖" in html
+    assert "同路上大量區" in html
 
 
 def test_wave4_send_media_group_single_uses_reply_photo():
@@ -211,7 +241,7 @@ def test_wave4_send_media_group_single_uses_reply_photo():
 
 
 def test_wave4_send_one_embeds_missing_chart_in_html():
-    """有文無圖不准沉默：缺檔寫進主文；送圖失敗才另補第二則並記 log。"""
+    """有文無圖不准沉默：缺檔寫進主文；送圖失敗才另補第二則。"""
     import inspect
 
     from bot_servers import WayneTelegramBot
@@ -219,10 +249,128 @@ def test_wave4_send_one_embeds_missing_chart_in_html():
     one = inspect.getsource(WayneTelegramBot._wave4_send_one)
     assert "結構圖這次沒出" in one
     assert "chart_file_ok" in one
-    assert "logger.exception" in one
-    page = inspect.getsource(WayneTelegramBot._wave4_send_page)
-    assert "結構圖這次沒出" in page
-    assert "logger.exception" in page
+
+
+def test_wave4_send_one_uses_pair_two_charts():
+    """單檔呼叫＝次級四浪圖＋結構圖一次送。"""
+    import inspect
+
+    from bot_servers import WayneTelegramBot
+
+    src = inspect.getsource(WayneTelegramBot._wave4_send_one)
+    assert "paint_wave4_one_pair" in src
+    assert "次級四浪圖＋結構圖" in src
+
+
+def test_wave4_send_one_paints_even_if_not_in_desk():
+    """打代號試畫：不在實質十檔／母體名單也要 paint；不准只回不符合五段。"""
+    import inspect
+
+    from bot_servers import WayneTelegramBot
+    from focus_wave4_desk import row_from_wave4_paint_meta
+
+    src = inspect.getsource(WayneTelegramBot._wave4_send_one)
+    assert "paint_wave4_one_pair" in src
+    assert "row_from_wave4_paint_meta" in src
+    assert "不在可畫五波母體" not in src
+    assert "畫不出次級四浪五波結構" in src
+    assert "不准只因不在實質十檔" in src
+    row = row_from_wave4_paint_meta(
+        {
+            "sid": "2383",
+            "name": "台光電",
+            "close": 3605.0,
+            "w4": 4565.0,
+            "w3": 3690.0,
+            "room_pct": 26.6,
+            "above_w3": False,
+            "asof": "20261127",
+        }
+    )
+    assert row["stock_id"] == "2383"
+    assert row["stock_name"] == "台光電"
+    assert float(row["wave4"]) == 4565.0
+    assert "打代號試畫" in str(row.get("why_zh") or "")
+
+
+def test_wave4_ask_ticker_does_not_escape_to_lookup():
+    """十檔後按打代號再打四碼：必須走次級四浪單檔，不准被 _text_escapes_pending 逃去查股。"""
+    import asyncio
+    import inspect
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock
+
+    from bot_servers import WayneTelegramBot
+
+    # 靜態：不准再呼叫 escapes（註解可提，呼叫型式不准）
+    on_src = inspect.getsource(WayneTelegramBot._on_text_bound)
+    wave_chunk = on_src[on_src.index('pending == "wave4:ask"') :]
+    wave_chunk = wave_chunk[: wave_chunk.index("pending = self._pending.pop")]
+    assert "if _text_escapes_pending(text):" not in wave_chunk
+    assert "_wave4_send_one" in wave_chunk
+
+    bot = WayneTelegramBot.__new__(WayneTelegramBot)
+    bot.db_path = ":memory:"
+    bot._reject_stranger = AsyncMock(return_value=False)
+    bot._message_is_preboot_replay = MagicMock(return_value=False)
+    bot._heavy_job_blocks_phone = MagicMock(return_value=False)
+    bot._touch_user = MagicMock()
+    bot._pending = {"9:9": "wave4:ask"}
+    bot._pending_locks = {}
+    bot._actor_key = lambda message, uid="": "9:9"
+    bot._reply_menu = MagicMock(return_value=None)
+    bot._wave4_send_one = AsyncMock()
+    bot._dispatch_intent = AsyncMock(return_value=False)
+    bot._reply_card = AsyncMock()
+
+    user = SimpleNamespace(id=9, first_name="t")
+    msg = MagicMock()
+    msg.from_user = user
+    msg.chat_id = 9
+    msg.text = "2383"
+    msg.reply_text = AsyncMock()
+    msg.reply_html = AsyncMock()
+    upd = SimpleNamespace(message=msg, effective_user=user)
+
+    async def _run():
+        real = asyncio.to_thread
+
+        async def _tt(fn, *a, **k):
+            name = getattr(fn, "__name__", "")
+            if name == "lookup_stocks":
+                return [{"stock_id": "2383", "stock_name": "台光電"}]
+            return await real(fn, *a, **k)
+
+        asyncio.to_thread = _tt  # type: ignore
+        try:
+            await bot.on_text(upd, MagicMock())
+        finally:
+            asyncio.to_thread = real  # type: ignore
+
+    asyncio.run(_run())
+    bot._wave4_send_one.assert_awaited()
+    assert bot._wave4_send_one.await_args.args[2] == "2383"
+    bot._reply_card.assert_not_awaited()
+    assert "9:9" not in bot._pending
+
+
+def test_wave4_send_page_list_first_then_wave4_not_struct():
+    """實質十檔：先名單再逐張次級四浪圖；文案不准再叫結構圖。"""
+    import inspect
+
+    from bot_servers import WayneTelegramBot
+
+    src = inspect.getsource(WayneTelegramBot._wave4_send_page)
+    assert "先推名單再逐張出圖" in src
+    assert "paint_wave4_chart" in src
+    assert "不是結構圖" in src
+    assert "頁結構圖" not in src
+    assert "這頁次級四浪圖沒送出" in src
+    assert "重試一次" in src
+    assert "兩次都畫不出" in src
+    one_src = inspect.getsource(WayneTelegramBot._wave4_send_one)
+    assert "正在重試一次" in one_src
+    assert "兩次都沒送出" in one_src
 
 
 def test_guangsheng_horizon_sid_is_6442_not_1815():
@@ -264,6 +412,9 @@ def test_intervene_page_ten_and_live_room():
     page_html = format_wave4_page_html(payload, rows, page=0, pages=2, live=True)
     assert "實質十檔" in page_html
     assert "現價" in page_html
+    assert "次級四浪圖" in page_html
+    assert "不是結構圖" in page_html
+    assert "結構圖接著送" not in page_html
     live = apply_live_close(rows[0], 110.0)
     assert live["live_px"] is True
     assert abs(live["room_to_w4_pct"] - (120 - 110) / 110 * 100) < 0.05

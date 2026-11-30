@@ -1,0 +1,38 @@
+{
+  "sync_twii": {
+    "ohlc": {
+      "o": 39904.0703125,
+      "h": 41208.26953125,
+      "l": 39904.0703125,
+      "c": 41119.55,
+      "v": 12258192.0
+    },
+    "pct": 4.61,
+    "status": "ok"
+  },
+  "meta": {
+    "as_of": "20261130",
+    "note_zh": "官方柱已入；隔日盲寫下一開市再寫"
+  },
+  "phone_sync": "blocked",
+  "wave_def_draw": {
+    "huang_diff": {
+      "status": "pending_film",
+      "deep_status": "shallow_template",
+      "note_zh": "八月後粗模板≠深數／對黃未完"
+    },
+    "align_with_huang": "unknown"
+  },
+  "_honesty_zh": "shallow_template；不准裝做完；對黃／細微深數另補",
+  "_deep_status": "shallow_template",
+  "sync_te": {
+    "status": "missing",
+    "note_zh": "庫無TE；電子代理＝IXIC+SOX（不准假TE數）",
+    "proxy": {
+      "IXIC_pct": null,
+      "SOX_pct": null,
+      "as_of_IXIC": null,
+      "as_of_SOX": null
+    }
+  }
+}

@@ -1,0 +1,249 @@
+{
+  "meta": {
+    "day": "YYYYMMDD",
+    "film_status": "present|absent_open|closed",
+    "film": "",
+    "written_before_peek": true,
+    "phone_sync": "blocked",
+    "buy_signal": false,
+    "chrono_start": "2026-01-02"
+  },
+  "regime_D": {
+    "anchor_peak": null,
+    "anchor_trough": null,
+    "degree_now": null,
+    "phase_label": null,
+    "nest_state": null,
+    "relay_bin": "N_up|range_chop|unknown",
+    "iron_gate_14": "pass|fail|diagonal_exempt|unknown",
+    "iron_gate_w3": "pass|fail|unknown",
+    "named_symbols": [],
+    "kill_levels": [],
+    "confirm_levels": []
+  },
+  "wave_def_draw": {
+    "order_zh": "先細微再嵌套大級（浪中有浪）；細微空＝大級不准裝鎖死",
+    "degree_micro": {},
+    "degree_main": {},
+    "draw_notes_zh": "",
+    "label_lock": "candidate|locked",
+    "align_with_huang": "same|skew|unknown"
+  },
+  "elim_rows": [],
+  "sync_us": [
+    {
+      "symbol": "SOX",
+      "status": "missing|ok"
+    }
+  ],
+  "sync_tx": {
+    "day_session": null,
+    "night_session": null,
+    "status": "missing|ok"
+  },
+  "sync_te": {
+    "day_session": null,
+    "night_session": null,
+    "status": "missing|ok",
+    "note_zh": "電子期日／夜"
+  },
+  "peer_chain": [],
+  "teach_expand": [],
+  "quant": {
+    "amp_ratios": {},
+    "fib_used": {
+      "rule_zh": "每日必算黃金切割回撤／延伸＋等幅度；隔日觸及對質",
+      "index": null,
+      "tsmc": null,
+      "confront_next": null
+    },
+    "equal_amp_synced": true,
+    "golden_cut_synced": true,
+    "fib_skip_reason": null,
+    "vol_price": {
+      "price_dir": "up|down|chop",
+      "vol": null,
+      "vol_ma20": null,
+      "vol_price_relation": "confirm|deny|neutral",
+      "paired_zh": "量要比對價：價漲量增/價漲量縮/破底放量/破底縮量",
+      "used_in_forecast": false,
+      "used_in_confront": false
+    },
+    "vol_60m": null
+  },
+  "forecast_for_next": {
+    "target_day": "",
+    "high_prob": {},
+    "low_prob": {},
+    "points_band": {"up_pts": null, "down_pts": null, "unit": "TWII點", "note_zh": "高機率點數上下緣；可與％帶並存"},
+    "intraday_seq": {"path": "up_first|down_first|chop", "note_zh": "先漲後跌／先跌後漲／震盪"},
+    "washout_hyp": {"expect": "yes|no|conditional", "note_zh": "洗盤假設＋依據（量價／細微／夜盤）"},
+    "safety_band_zh": "大盤相對安全觀察帶（細微嵌套後；過閘前非買賣訊）",
+    "weaken_band_zh": "可能轉弱／開始下跌觀察帶",
+    "single_branch_ok": false,
+    "required_zh": "每個開市日必填：細微→大級、雙分支、點數帶、日內序、洗盤假設；無一例外"
+  },
+  "confront_official": null,
+  "market_power": {
+    "purpose_zh": "大盤波浪繪製／確認＋幅度對質；破除限制必填",
+    "wave_draw": {},
+    "wave_confirm": {},
+    "amp": {},
+    "path_verdict": null
+  },
+  "stock_quant": {
+    "purpose_zh": "點名個股隔日方向＋幅度對質；不准套大盤充當個股勝率",
+    "expect_bucket_rule_zh": "優先當日點名語境；無句→chop",
+    "n": 0,
+    "path_hit": 0,
+    "amp_hit": 0,
+    "rows": []
+  },
+  "miss_anatomy_zh": null,
+  "cross_learn_zh": null,
+  "rolling_fix": [],
+  "undiscussed_gap": [],
+  "no_forget_audit": {
+    "regime_complete": false,
+    "elim_catalog_full": false,
+    "dual_branch_no_peek": false,
+    "vol_price_filled": false,
+    "sync_sox_tx_te_day_night": false,
+    "wave_main_micro": false,
+    "peer_chain_ok_or_na": false,
+    "teach_expand_checked": false,
+    "open_day_not_skipped": false,
+    "confront_anatomy": false,
+    "cross_learn": false,
+    "rolling_fix_noted": false,
+    "exit_learn_filled": false,
+    "wave_progress_filled": false,
+    "night_morning_line_filled": false,
+    "holdings_env_gate_filled": false,
+    "five_vol_sox_noted": false,
+    "biaoke_cross_checked": false,
+    "stop_expand_ok": false,
+    "levels_frozen_ok": false,
+    "us_session_noted": false,
+    "te_missing_noted": false,
+    "named_ohlcv_frozen": false,
+    "breadth_frozen": false,
+    "full_suite_evidence_ok": false,
+    "market_power_filled": false,
+    "stock_quant_filled": false,
+    "day_complete": false,
+    "ref_zh": "huang_master_consolidate.md §0 全表（含0.7／0.8／0.0c）"
+  },
+  "exit_learn_zh": "",
+  "wave_progress": {
+    "degree_main_pct": null,
+    "degree_micro_pct": null,
+    "peak_claim": {
+      "price": null,
+      "degree": null,
+      "status": "unknown|candidate|locked",
+      "note_zh": "浪頂／耗盡主張；未對質不准當賣訊"
+    },
+    "pullback_band": {
+      "lo": null,
+      "hi": null,
+      "role_zh": "回檔／回測觀察帶"
+    },
+    "rebound_band": {
+      "lo": null,
+      "hi": null,
+      "role_zh": "止穩反彈觀察帶"
+    },
+    "giveback_band_zh": "",
+    "status": "unknown|rough|locked",
+    "note_zh": "",
+    "confront_peak_zh": ""
+  },
+  "night_morning_line": {
+    "sox": null,
+    "tx_night": null,
+    "te_night": null,
+    "line_zh": "",
+    "source_zh": "official_only"
+  },
+  "holdings_env_gate": {
+    "env": "risk_on|neutral|risk_off|unknown",
+    "why_zh": "",
+    "action_zh": "檢視重倉|維持觀察|unknown"
+  },
+  "teach_expand_rule_zh": "發現值得注意的先停登錄再走；不准讀完再補",
+  "paper_levels": {
+    "kill_levels_note": "只凍他點過的",
+    "confirm_levels_note": "只凍他點過的"
+  },
+  "us_session_for_forecast": {
+    "status": "closed|open|unknown",
+    "note_zh": "隔日預估時費半／美指已收或未收"
+  },
+  "breadth_official": {
+    "date": "",
+    "up": null,
+    "down": null,
+    "flat": null,
+    "source": ""
+  },
+  "named_stocks_ohlcv": {
+    "as_of": "",
+    "bars": {},
+    "rule_zh": "只凍他點名官方OHLC+量"
+  },
+  "biaoke_cross": {
+    "huang_themes_zh": [],
+    "buckets": {
+      "浪頂耗盡": "",
+      "回檔回測": "",
+      "細微中繼刪去": "",
+      "費半台指夜": "",
+      "反彈止穩": "",
+      "出場學": ""
+    },
+    "note_zh": ""
+  },
+  "five_vol_sox_note_zh": "",
+  "tf_escalate": {
+    "tf": "",
+    "why_zh": ""
+  },
+  "retract_chain_zh": "",
+  "sample_register_touch_zh": "",
+  "sync_twii": {
+    "ohlc": null,
+    "status": "missing|ok"
+  },
+  "daily_gate_zh": "day_complete 僅在 full_suite_evidence_ok＋confront＋miss_anatomy 齊才准 true；不准只勾不寫",
+  "process_order_zh": "S1→S27 見 huang_daily_full_suite_gate.md；一件有序流程；不准並列為多條最高、不准略過",
+  "process_step_done": {
+    "S1": false,
+    "S2": false,
+    "S3": false,
+    "S4": false,
+    "S5": false,
+    "S6": false,
+    "S7": false,
+    "S8": false,
+    "S9": false,
+    "S10": false,
+    "S11": false,
+    "S12": false,
+    "S13": false,
+    "S14": false,
+    "S15": false,
+    "S16": false,
+    "S17": false,
+    "S18": false,
+    "S19": false,
+    "S20": false,
+    "S21": false,
+    "S22": false,
+    "S23": false,
+    "S24": false,
+    "S25": false,
+    "S26": false,
+    "S27": false
+  }
+}

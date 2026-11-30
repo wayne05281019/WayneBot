@@ -1,0 +1,190 @@
+{
+  "wave_def_draw": {
+    "order_zh": "先細微再嵌套大級；我盲寫 candidate",
+    "degree_micro": {
+      "label_zh": "細微高檔／寬震盪整理",
+      "now_zh": "近5日振幅5.0%；收44226",
+      "phase": "chop"
+    },
+    "degree_main": {
+      "label_zh": "大級：高檔震盪巢；細微未選方向",
+      "now_zh": "先定細微區間，大級續段／轉弱分叉"
+    },
+    "draw_notes_zh": "近樞H=('H', '20260805', 44980.30859375);L=('L', '20260803', 42780.421875)",
+    "label_lock": "candidate",
+    "align_with_huang": "same",
+    "written_before_peek": true,
+    "huang_diff": {
+      "status": "same",
+      "blind_unchanged": true,
+      "source_zh": "drive_gdown_asr:data/huang_pei_shuo/0807_transcript.txt",
+      "method_zh": "single_day_drive_asr_diff",
+      "huang_cues_zh": "修正／回檔；推動／賣動；細微；記憶體；方向語；點名:1000,1202,1235,1244,1255,1480,1600,1850,1910,1990,2000,2075",
+      "diff_zh": "盲寫細微保留：細微高檔／寬震盪整理；八月shallow→ASR加深",
+      "my_blind_micro_zh": "細微高檔／寬震盪整理",
+      "cleared_at": "2026-11-30T23:04:02+08:00",
+      "deep_status": "asr_diff_done",
+      "was_shallow_template": true
+    }
+  },
+  "wave_progress": {
+    "degree_main_pct": null,
+    "degree_micro_pct": null,
+    "peak_claim": {
+      "price": null,
+      "degree": null,
+      "status": "unknown",
+      "note_zh": "未鎖浪頂；過閘前非賣訊"
+    },
+    "pullback_band": {
+      "lo": 42780.4,
+      "hi": 43503.2,
+      "role_zh": "回檔觀察"
+    },
+    "rebound_band": {
+      "lo": 42780.4,
+      "hi": 44980.3,
+      "role_zh": "反彈觀察"
+    },
+    "status": "rough",
+    "note_zh": "先定細微區間，大級續段／轉弱分叉",
+    "confront_peak_zh": ""
+  },
+  "sync_twii": {
+    "ohlc": {
+      "o": 44450.19140625,
+      "h": 44827.12890625,
+      "l": 43941.55859375,
+      "c": 44225.91015625,
+      "v": 4388800.0
+    },
+    "pct": -0.38,
+    "status": "ok"
+  },
+  "sync_tx": {
+    "day_session": {
+      "o": 44588.0,
+      "h": 44744.0,
+      "l": 43923.0,
+      "c": 44349.0,
+      "v": 56058
+    },
+    "night_session": {
+      "o": 44129.0,
+      "h": 44873.0,
+      "l": 43800.0,
+      "c": 44543.0,
+      "v": 48375
+    },
+    "status": "ok",
+    "note_zh": "futures_daily TX"
+  },
+  "sync_us": [
+    {
+      "symbol": "SOX",
+      "status": "ok",
+      "pct_change": 2.5571211342259703,
+      "close": 12356.7900390625
+    },
+    {
+      "symbol": "IXIC",
+      "status": "ok",
+      "pct_change": 1.2990169643422922,
+      "close": 26690.619140625
+    },
+    {
+      "symbol": "DJI",
+      "status": "ok",
+      "pct_change": 0.28176271473461245,
+      "close": 54036.9296875
+    },
+    {
+      "symbol": "SPX",
+      "status": "ok",
+      "pct_change": 0.6184231308959065,
+      "close": 7757.64013671875
+    }
+  ],
+  "quant": {
+    "vol_price": {
+      "price_dir": "down",
+      "vol": 4388800.0,
+      "vol_ma20": 5108840.0,
+      "vol_price_relation": "neutral",
+      "paired_zh": "量要比對價",
+      "used_in_forecast": true,
+      "used_in_confront": false
+    }
+  },
+  "forecast_for_next": {
+    "target_day": "20260809",
+    "high_prob": {
+      "path_zh": "五腿偏多續推／強勢震盪"
+    },
+    "low_prob": {
+      "path_zh": "假突破後回落區間"
+    },
+    "points_band": {
+      "up_pts": 1547.9,
+      "down_pts": 663.4,
+      "band_lo": 43562.5,
+      "band_hi": 45773.8,
+      "c0": 44225.9,
+      "unit": "TWII點",
+      "note_zh": "盲寫點數帶；隔日收對質"
+    },
+    "intraday_seq": {
+      "path": "up_first",
+      "note_zh": "偏多"
+    },
+    "washout_hyp": {
+      "expect": "conditional",
+      "note_zh": "強勢可回測洗"
+    },
+    "safety_band_zh": "站穩區間中軸偏安全；參 43880",
+    "weaken_band_zh": "有效破近低 42780→轉弱",
+    "written_before_peek": true,
+    "process_order_zh": "我盲寫→對黃diff→對隔日官方",
+    "overnight_zh": "SOX+2.56% IXIC+1.30% TX夜+0.44% bias=push",
+    "rule_applied": null
+  },
+  "rock_confront_next": {
+    "target": "20260809",
+    "official": {
+      "o": 44540.7109375,
+      "h": 45219.3984375,
+      "l": 44540.7109375,
+      "c": 44928.76171875,
+      "v": 4876600.0
+    },
+    "amp_points_hit": true,
+    "intraday_seq_hit": true,
+    "washout_hit": true,
+    "wave_structure_hit": true,
+    "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+  },
+  "holdings_env_gate": {
+    "regime_zh": "偏多",
+    "note_zh": "大盤不好→個股先降風險；非自動賣",
+    "phone_sync": "blocked"
+  },
+  "_process_order_zh": "我盲寫→對黃diff→對隔日官方",
+  "_honesty_zh": "shallow_template；不准裝做完；對黃／細微深數另補",
+  "_deep_status": "asr_diff_done",
+  "sync_te": {
+    "status": "missing",
+    "note_zh": "庫無TE；電子代理＝IXIC+SOX（不准假TE數）",
+    "proxy": {
+      "IXIC_pct": 1.2990169643422922,
+      "SOX_pct": 2.5571211342259703,
+      "as_of_IXIC": null,
+      "as_of_SOX": null
+    }
+  },
+  "meta": {
+    "film_status": "present",
+    "asr_status": "drive_gdown_transcript",
+    "film": "0807黃培碩.mp4"
+  },
+  "_huang_diff_cleared_zh": "2026-11-30T23:04:02+08:00 aug_shallow→asr same"
+}
