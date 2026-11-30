@@ -592,7 +592,7 @@
     "golden_cut_synced": true
   },
   "forecast_for_next": {
-    "target_day": "20260105",
+    "target_day": "20260104",
     "written_at_taipei": "2026-11-28T18:29:45+08:00",
     "written_before_peek": true,
     "high_prob": {
@@ -610,7 +610,27 @@
       "prob": 0.35
     },
     "single_branch_ok": false,
-    "required_zh": "每個開市日必填隔日雙分支；無一例外"
+    "required_zh": "每個開市日必填隔日雙分支；無一例外",
+    "points_band": {
+      "up_pts": 587.0,
+      "down_pts": 440.2,
+      "band_lo": 28909.6,
+      "band_hi": 29936.8,
+      "c0": 29349.8,
+      "unit": "TWII點",
+      "note_zh": "盲寫點數帶；隔日收對質"
+    },
+    "intraday_seq": {
+      "path": "chop",
+      "note_zh": "盲寫日內序"
+    },
+    "washout_hyp": {
+      "expect": "conditional",
+      "note_zh": "依細微＋振幅；隔日影線／量對質"
+    },
+    "safety_band_zh": "守近低 29008 上方",
+    "weaken_band_zh": "連破近低並放量→轉弱",
+    "process_order_zh": "我盲寫→對黃diff→對隔日官方"
   },
   "confront_official": {
     "as_of": "20260105",
@@ -1937,5 +1957,21 @@
     },
     "note_zh": "steady_prejudge 附加欄；不改原盲寫 forecast，分數板仍打原稿"
   },
-  "_spine_env_backfill_zh": "2026-11-30：補 SOX/IXIC/DJI/SPX＋TE；不改 path/amp 分數"
+  "_spine_env_backfill_zh": "2026-11-30：補 SOX/IXIC/DJI/SPX＋TE；不改 path/amp 分數",
+  "rock_confront_next": {
+    "target": "20260104",
+    "official": {
+      "o": 29779.69921875,
+      "h": 30339.3203125,
+      "l": 29779.69921875,
+      "c": 30105.0390625,
+      "v": 6274000.0
+    },
+    "amp_points_hit": false,
+    "intraday_seq_hit": true,
+    "washout_hit": true,
+    "wave_structure_hit": false,
+    "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+  },
+  "_process_order_zh": "我盲寫→對黃diff→對隔日官方"
 }
