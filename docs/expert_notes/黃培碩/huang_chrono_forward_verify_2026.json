@@ -2,13 +2,13 @@
   "as_of_taipei": "2026-11-30T16:08:48+08:00",
   "chrono_start": "20260102",
   "method_zh": "讀D→寫隔日高/低機率（含浪位／點位／幅度）→隔日官方柱對答案→失誤找因→滾動成長。phone_sync=blocked。",
-  "status_zh": "對質秀臉 n=138 判對=124 amp_hit=121｜夜盤美股尺已鎖",
+  "status_zh": "對質秀臉 n=139 判對=125 amp_hit=122｜磐石盲寫序",
   "score": {
-    "n": 138,
-    "path_hit": 128,
-    "amp_hit": 121,
+    "n": 139,
+    "path_hit": 129,
+    "amp_hit": 122,
     "amp_skew": 1,
-    "judge_ok": 124,
+    "judge_ok": 125,
     "amp_miss": 2,
     "incomplete": 2
   },
@@ -10540,6 +10540,70 @@
         "wave_structure_hit": true,
         "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
       }
+    },
+    {
+      "day": "20260731",
+      "target": "20260802",
+      "film": "present",
+      "phone_sync": "blocked",
+      "my_wave_zh": "細微偏推動伸展腳 → 大級：仍在推升巢內（細微伸展）",
+      "my_high_prob_zh": "續推／強勢震盪偏多",
+      "my_low_prob_zh": "強伸後回測淺回",
+      "my_high_amp_zh": "收參43119.8：高機率 42472.9～44197.8",
+      "overnight_sync": {
+        "bias": "chop",
+        "regime": "chop",
+        "note_zh": "SOX+0.07% IXIC+1.00% TX夜-4.16%"
+      },
+      "official": {
+        "o": 42780.421875,
+        "h": 43784.19140625,
+        "l": 42780.421875,
+        "c": 43386.41015625,
+        "v": 4688600.0
+      },
+      "rock_blind": {
+        "micro_zh": "細微偏推動伸展腳",
+        "main_zh": "大級：仍在推升巢內（細微伸展）",
+        "points_band": {
+          "up_pts": 1078.0,
+          "down_pts": 646.8,
+          "band_lo": 42472.9,
+          "band_hi": 44197.8,
+          "c0": 43119.8,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        },
+        "intraday_seq": "up_first",
+        "washout": "conditional",
+        "written_before_peek": true
+      },
+      "rock_confront": {
+        "target": "20260802",
+        "official": {
+          "o": 42780.421875,
+          "h": 43784.19140625,
+          "l": 42780.421875,
+          "c": 43386.41015625,
+          "v": 4688600.0
+        },
+        "amp_points_hit": true,
+        "intraday_seq_hit": true,
+        "washout_hit": true,
+        "wave_structure_hit": true,
+        "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+      },
+      "result": {
+        "path": "hit",
+        "amp": "hit",
+        "wave": "hit"
+      },
+      "verdict": "ok",
+      "why_zh": "我盲寫後對0802；env=SOX+0.07% IXIC+1.00% TX夜-4.16%；點數hit=True 序hit=True",
+      "score_zh": "",
+      "method_zh": "blind_first_rock",
+      "show_face": true,
+      "confronted_at": "2026-11-30T18:20:00+08:00"
     }
   ],
   "pass3_ready_days": [
