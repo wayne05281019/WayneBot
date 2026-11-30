@@ -47,7 +47,8 @@
     },
     "draw_notes_zh": "分叉未清不追；非買訊",
     "label_lock": "candidate",
-    "align_with_huang": "same"
+    "align_with_huang": "same",
+    "order_zh": "先細微再嵌套大級（浪中有浪）；細微空＝大級不准裝鎖死"
   },
   "elim_rows": [
     {
@@ -64,7 +65,55 @@
       "symbol": "SOX",
       "status": "ok",
       "as_of": "20260324",
-      "close": 7872.7099609375
+      "close": 7872.7099609375,
+      "ohlc": {
+        "o": 7732.77978515625,
+        "h": 7924.41015625,
+        "l": 7709.47998046875,
+        "c": 7872.7099609375,
+        "v": 0.0
+      },
+      "pct_change": 1.281080846792304,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "IXIC",
+      "status": "ok",
+      "ohlc": {
+        "o": 21807.599609375,
+        "h": 21916.16015625,
+        "l": 21712.0390625,
+        "c": 21761.890625,
+        "v": 8488380000.0
+      },
+      "pct_change": -0.8423527782655094,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "DJI",
+      "status": "ok",
+      "ohlc": {
+        "o": 46099.859375,
+        "h": 46400.8203125,
+        "l": 45769.69140625,
+        "c": 46124.05859375,
+        "v": 474450000.0
+      },
+      "pct_change": -0.18267248089669508,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "SPX",
+      "status": "ok",
+      "ohlc": {
+        "o": 6552.08984375,
+        "h": 6595.75,
+        "l": 6525.10986328125,
+        "c": 6556.3701171875,
+        "v": 5278580000.0
+      },
+      "pct_change": -0.37425745042546366,
+      "source_zh": "index_daily・美股時區標來源"
     }
   ],
   "sync_tx": {
@@ -88,7 +137,8 @@
     "day_session": null,
     "night_session": null,
     "status": "missing",
-    "note_zh": "缺"
+    "note_zh": "庫無TE＝missing；電子鏈改 IXIC＋SOX＋點名電子股代理（不准假數）",
+    "elec_proxy_zh": "IXIC+SOX"
   },
   "sync_twii": {
     "o": 33062.890625,
@@ -606,5 +656,6 @@
       ]
     },
     "note_zh": "steady_prejudge 附加欄；不改原盲寫 forecast，分數板仍打原稿"
-  }
+  },
+  "_spine_env_backfill_zh": "2026-11-30：補 SOX/IXIC/DJI/SPX＋TE；不改 path/amp 分數"
 }

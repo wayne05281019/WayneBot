@@ -55,7 +55,8 @@
     },
     "draw_notes_zh": "台積小時線黃部：1415→1530第一段；第三波整理後仍主張過高。鉅橡8074：(2)34.45 (3)55.5 (4)45.95→(5)上攻。宇瞻09:08附近出清高點133.5；力積電0107高50.5已出。",
     "label_lock": "candidate",
-    "align_with_huang": "same"
+    "align_with_huang": "same",
+    "order_zh": "先細微再嵌套大級（浪中有浪）；細微空＝大級不准裝鎖死"
   },
   "elim_rows": [
     {
@@ -83,9 +84,51 @@
         "o": 7471.330078125,
         "h": 7678.89013671875,
         "l": 7467.830078125,
-        "c": 7638.77978515625
+        "c": 7638.77978515625,
+        "v": 0.0
       },
-      "note_zh": "費半0109收強（+2.73%）"
+      "note_zh": "費半0109收強（+2.73%）",
+      "pct_change": 2.7256180637466265,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "IXIC",
+      "status": "ok",
+      "ohlc": {
+        "o": 23496.2109375,
+        "h": 23721.150390625,
+        "l": 23426.48046875,
+        "c": 23671.349609375,
+        "v": 8124420000.0
+      },
+      "pct_change": 0.8148633687052653,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "DJI",
+      "status": "ok",
+      "ohlc": {
+        "o": 49234.80859375,
+        "h": 49571.41015625,
+        "l": 49197.05859375,
+        "c": 49504.0703125,
+        "v": 444480000.0
+      },
+      "pct_change": 0.483011426148372,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "SPX",
+      "status": "ok",
+      "ohlc": {
+        "o": 6927.830078125,
+        "h": 6978.35986328125,
+        "l": 6917.64013671875,
+        "c": 6966.27978515625,
+        "v": 5163900000.0
+      },
+      "pct_change": 0.6475487031883276,
+      "source_zh": "index_daily・美股時區標來源"
     }
   ],
   "sync_tx": {
@@ -109,7 +152,8 @@
     "day_session": null,
     "night_session": null,
     "status": "missing",
-    "note_zh": "庫內該日無TE列＝missing（不准假數）"
+    "note_zh": "庫無TE＝missing；電子鏈改 IXIC＋SOX＋點名電子股代理（不准假數）",
+    "elec_proxy_zh": "IXIC+SOX"
   },
   "sync_twii": {
     "ohlc": {
@@ -1237,5 +1281,6 @@
       ]
     },
     "note_zh": "steady_prejudge 附加欄；不改原盲寫 forecast，分數板仍打原稿"
-  }
+  },
+  "_spine_env_backfill_zh": "2026-11-30：補 SOX/IXIC/DJI/SPX＋TE；不改 path/amp 分數"
 }

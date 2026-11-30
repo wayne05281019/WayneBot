@@ -50,7 +50,8 @@
     },
     "draw_notes_zh": "就算5之5結束A-B仍可多。投機等拉回。",
     "label_lock": "candidate",
-    "align_with_huang": "same"
+    "align_with_huang": "same",
+    "order_zh": "先細微再嵌套大級（浪中有浪）；細微空＝大級不准裝鎖死"
   },
   "elim_rows": [
     {
@@ -71,9 +72,54 @@
       "symbol": "SOX",
       "status": "ok",
       "ohlc": {
-        "c": 7927.0400390625
+        "o": 7917.22998046875,
+        "h": 7982.93017578125,
+        "l": 7881.43994140625,
+        "c": 7927.0400390625,
+        "v": 0.0
       },
-      "note_zh": "費半0126收"
+      "note_zh": "費半0126收",
+      "pct_change": -0.3881679788138803,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "IXIC",
+      "status": "ok",
+      "ohlc": {
+        "o": 23529.279296875,
+        "h": 23688.939453125,
+        "l": 23486.080078125,
+        "c": 23601.359375,
+        "v": 7505250000.0
+      },
+      "pct_change": 0.42601641286383884,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "DJI",
+      "status": "ok",
+      "ohlc": {
+        "o": 49137.6484375,
+        "h": 49488.80859375,
+        "l": 49137.6484375,
+        "c": 49412.3984375,
+        "v": 454370000.0
+      },
+      "pct_change": 0.6388915187596433,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "SPX",
+      "status": "ok",
+      "ohlc": {
+        "o": 6923.22998046875,
+        "h": 6964.66015625,
+        "l": 6921.60009765625,
+        "c": 6950.22998046875,
+        "v": 4968050000.0
+      },
+      "pct_change": 0.5006083031276365,
+      "source_zh": "index_daily・美股時區標來源"
     }
   ],
   "sync_tx": {
@@ -92,10 +138,11 @@
     "status": "ok"
   },
   "sync_te": {
-    "status": "missing",
     "day_session": null,
     "night_session": null,
-    "note_zh": "庫內無TE＝missing"
+    "status": "missing",
+    "note_zh": "庫無TE＝missing；電子鏈改 IXIC＋SOX＋點名電子股代理（不准假數）",
+    "elec_proxy_zh": "IXIC+SOX"
   },
   "sync_twii": {
     "ohlc": {
@@ -981,5 +1028,6 @@
       ]
     },
     "note_zh": "steady_prejudge 附加欄；不改原盲寫 forecast，分數板仍打原稿"
-  }
+  },
+  "_spine_env_backfill_zh": "2026-11-30：補 SOX/IXIC/DJI/SPX＋TE；不改 path/amp 分數"
 }

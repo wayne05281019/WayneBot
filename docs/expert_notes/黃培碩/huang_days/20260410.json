@@ -45,7 +45,8 @@
     },
     "draw_notes_zh": "口播：回測高點或再推升；台積整理；權值股更謹慎",
     "label_lock": "candidate",
-    "align_with_huang": "same"
+    "align_with_huang": "same",
+    "order_zh": "先細微再嵌套大級（浪中有浪）；細微空＝大級不准裝鎖死"
   },
   "elim_rows": [
     {
@@ -66,7 +67,55 @@
         "h": 8962.9501953125,
         "l": 8795.580078125,
         "c": 8889.830078125
-      }
+      },
+      "ohlc": {
+        "o": 8812.2197265625,
+        "h": 8962.9501953125,
+        "l": 8795.580078125,
+        "c": 8889.830078125,
+        "v": 0.0
+      },
+      "pct_change": 2.3050705663548277,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "IXIC",
+      "status": "ok",
+      "ohlc": {
+        "o": 22913.91015625,
+        "h": 23011.76953125,
+        "l": 22845.05078125,
+        "c": 22902.890625,
+        "v": 8700640000.0
+      },
+      "pct_change": 0.3525949632005032,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "DJI",
+      "status": "ok",
+      "ohlc": {
+        "o": 48199.390625,
+        "h": 48235.05859375,
+        "l": 47856.1796875,
+        "c": 47916.5703125,
+        "v": 477060000.0
+      },
+      "pct_change": -0.5587340344767378,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "SPX",
+      "status": "ok",
+      "ohlc": {
+        "o": 6839.240234375,
+        "h": 6845.77001953125,
+        "l": 6808.4599609375,
+        "c": 6816.89013671875,
+        "v": 4393220000.0
+      },
+      "pct_change": -0.11385210916523558,
+      "source_zh": "index_daily・美股時區標來源"
     }
   ],
   "sync_tx": {
@@ -88,7 +137,8 @@
     "day_session": null,
     "night_session": null,
     "status": "missing",
-    "note_zh": "電子期日／夜"
+    "note_zh": "庫無TE＝missing；電子鏈改 IXIC＋SOX＋點名電子股代理（不准假數）",
+    "elec_proxy_zh": "IXIC+SOX"
   },
   "sync_twii": {
     "o": 34950.87109375,
@@ -491,5 +541,6 @@
       ]
     },
     "note_zh": "steady_prejudge 附加欄；不改原盲寫 forecast，分數板仍打原稿"
-  }
+  },
+  "_spine_env_backfill_zh": "2026-11-30：補 SOX/IXIC/DJI/SPX＋TE；不改 path/amp 分數"
 }

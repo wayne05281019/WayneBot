@@ -45,7 +45,8 @@
     },
     "draw_notes_zh": "大級另帳",
     "label_lock": "candidate",
-    "align_with_huang": "same"
+    "align_with_huang": "same",
+    "order_zh": "先細微再嵌套大級（浪中有浪）；細微空＝大級不准裝鎖死"
   },
   "elim_rows": [
     {
@@ -66,7 +67,55 @@
         "h": 10564.009765625,
         "l": 10270.9599609375,
         "c": 10513.66015625
-      }
+      },
+      "ohlc": {
+        "o": 10463.8095703125,
+        "h": 10564.009765625,
+        "l": 10270.9599609375,
+        "c": 10513.66015625,
+        "v": 0.0
+      },
+      "pct_change": 4.3169797923657605,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "IXIC",
+      "status": "ok",
+      "ohlc": {
+        "o": 24616.560546875,
+        "h": 24854.0390625,
+        "l": 24524.369140625,
+        "c": 24836.599609375,
+        "v": 10203070000.0
+      },
+      "pct_change": 1.6289854507232526,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "DJI",
+      "status": "ok",
+      "ohlc": {
+        "o": 49320.2890625,
+        "h": 49393.33984375,
+        "l": 49085.75,
+        "c": 49230.7109375,
+        "v": 536950000.0
+      },
+      "pct_change": -0.16144566592851683,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "SPX",
+      "status": "ok",
+      "ohlc": {
+        "o": 7136.47998046875,
+        "h": 7168.58984375,
+        "l": 7112.81982421875,
+        "c": 7165.080078125,
+        "v": 4608830000.0
+      },
+      "pct_change": 0.7973689797975636,
+      "source_zh": "index_daily・美股時區標來源"
     }
   ],
   "sync_tx": {
@@ -88,7 +137,8 @@
     "day_session": null,
     "night_session": null,
     "status": "missing",
-    "note_zh": "電子期"
+    "note_zh": "庫無TE＝missing；電子鏈改 IXIC＋SOX＋點名電子股代理（不准假數）",
+    "elec_proxy_zh": "IXIC+SOX"
   },
   "sync_twii": {
     "o": 37862.6484375,
@@ -523,5 +573,6 @@
       ]
     },
     "note_zh": "steady_prejudge 附加欄；不改原盲寫 forecast，分數板仍打原稿"
-  }
+  },
+  "_spine_env_backfill_zh": "2026-11-30：補 SOX/IXIC/DJI/SPX＋TE；不改 path/amp 分數"
 }

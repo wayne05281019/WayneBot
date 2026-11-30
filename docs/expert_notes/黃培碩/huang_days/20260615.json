@@ -199,5 +199,67 @@
     "twii_pct": 0.91,
     "twii_h": 45809.19140625,
     "twii_l": 45266.33984375
-  }
+  },
+  "sync_us": [
+    {
+      "symbol": "SOX",
+      "status": "ok",
+      "ohlc": {
+        "o": 13901.240234375,
+        "h": 14134.599609375,
+        "l": 13860.3203125,
+        "c": 14099.6201171875,
+        "v": 0.0
+      },
+      "pct_change": 5.445552400111442,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "IXIC",
+      "status": "ok",
+      "ohlc": {
+        "o": 26447.23046875,
+        "h": 26687.560546875,
+        "l": 26438.76953125,
+        "c": 26683.939453125,
+        "v": 10590270000.0
+      },
+      "pct_change": 3.0712060261246066,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "DJI",
+      "status": "ok",
+      "ohlc": {
+        "o": 51364.55078125,
+        "h": 51945.890625,
+        "l": 51364.55078125,
+        "c": 51671.03125,
+        "v": 509660000.0
+      },
+      "pct_change": 0.9155250481412525,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "SPX",
+      "status": "ok",
+      "ohlc": {
+        "o": 7516.75,
+        "h": 7577.919921875,
+        "l": 7516.75,
+        "c": 7554.2900390625,
+        "v": 5674670000.0
+      },
+      "pct_change": 1.6528391294663436,
+      "source_zh": "index_daily・美股時區標來源"
+    }
+  ],
+  "sync_te": {
+    "day_session": null,
+    "night_session": null,
+    "status": "missing",
+    "note_zh": "庫無TE＝missing；電子鏈改 IXIC＋SOX＋點名電子股代理（不准假數）",
+    "elec_proxy_zh": "IXIC+SOX"
+  },
+  "_spine_env_backfill_zh": "2026-11-30：補 SOX/IXIC/DJI/SPX＋TE；不改 path/amp 分數"
 }

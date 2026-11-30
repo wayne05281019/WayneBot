@@ -44,7 +44,8 @@
     },
     "draw_notes_zh": "大級另帳",
     "label_lock": "candidate",
-    "align_with_huang": "same"
+    "align_with_huang": "same",
+    "order_zh": "先細微再嵌套大級（浪中有浪）；細微空＝大級不准裝鎖死"
   },
   "elim_rows": [
     {
@@ -65,7 +66,55 @@
         "h": 11810.669921875,
         "l": 11522.26953125,
         "c": 11588.4599609375
-      }
+      },
+      "ohlc": {
+        "o": 11672.5400390625,
+        "h": 11810.669921875,
+        "l": 11522.26953125,
+        "c": 11588.4599609375,
+        "v": 0.0
+      },
+      "pct_change": -4.019621870771594,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "IXIC",
+      "status": "ok",
+      "ohlc": {
+        "o": 26288.919921875,
+        "h": 26460.759765625,
+        "l": 26097.5390625,
+        "c": 26225.140625,
+        "v": 9584430000.0
+      },
+      "pct_change": -1.5396158443578667,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "DJI",
+      "status": "ok",
+      "ohlc": {
+        "o": 49930.26171875,
+        "h": 49930.26171875,
+        "l": 49503.5703125,
+        "c": 49526.171875,
+        "v": 587920000.0
+      },
+      "pct_change": -1.07321597915645,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "SPX",
+      "status": "ok",
+      "ohlc": {
+        "o": 7445.10986328125,
+        "h": 7454.85009765625,
+        "l": 7397.5,
+        "c": 7408.5,
+        "v": 5582070000.0
+      },
+      "pct_change": -1.2363320128051747,
+      "source_zh": "index_daily・美股時區標來源"
     }
   ],
   "sync_tx": {
@@ -87,7 +136,8 @@
     "day_session": null,
     "night_session": null,
     "status": "missing",
-    "note_zh": "電子期"
+    "note_zh": "庫無TE＝missing；電子鏈改 IXIC＋SOX＋點名電子股代理（不准假數）",
+    "elec_proxy_zh": "IXIC+SOX"
   },
   "sync_twii": {
     "o": 41830.421875,
@@ -520,5 +570,6 @@
       ]
     },
     "note_zh": "steady_prejudge 附加欄；不改原盲寫 forecast，分數板仍打原稿"
-  }
+  },
+  "_spine_env_backfill_zh": "2026-11-30：補 SOX/IXIC/DJI/SPX＋TE；不改 path/amp 分數"
 }

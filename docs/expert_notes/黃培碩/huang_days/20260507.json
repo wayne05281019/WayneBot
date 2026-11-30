@@ -44,7 +44,8 @@
     },
     "draw_notes_zh": "大級另帳",
     "label_lock": "candidate",
-    "align_with_huang": "same"
+    "align_with_huang": "same",
+    "order_zh": "先細微再嵌套大級（浪中有浪）；細微空＝大級不准裝鎖死"
   },
   "elim_rows": [
     {
@@ -65,7 +66,55 @@
         "h": 11404.3701171875,
         "l": 11075.1298828125,
         "c": 11160.990234375
-      }
+      },
+      "ohlc": {
+        "o": 11332.1904296875,
+        "h": 11404.3701171875,
+        "l": 11075.1298828125,
+        "c": 11160.990234375,
+        "v": 0.0
+      },
+      "pct_change": -2.7173935248741565,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "IXIC",
+      "status": "ok",
+      "ohlc": {
+        "o": 25881.30078125,
+        "h": 26036.380859375,
+        "l": 25713.650390625,
+        "c": 25806.19921875,
+        "v": 9118880000.0
+      },
+      "pct_change": -0.12670889389402307,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "DJI",
+      "status": "ok",
+      "ohlc": {
+        "o": 50002.390625,
+        "h": 50130.19921875,
+        "l": 49487.96875,
+        "c": 49596.96875,
+        "v": 482010000.0
+      },
+      "pct_change": -0.628365833246658,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "SPX",
+      "status": "ok",
+      "ohlc": {
+        "o": 7376.77978515625,
+        "h": 7385.02001953125,
+        "l": 7321.25,
+        "c": 7337.10986328125,
+        "v": 6237040000.0
+      },
+      "pct_change": -0.3803095327784889,
+      "source_zh": "index_daily・美股時區標來源"
     }
   ],
   "sync_tx": {
@@ -87,7 +136,8 @@
     "day_session": null,
     "night_session": null,
     "status": "missing",
-    "note_zh": "電子期"
+    "note_zh": "庫無TE＝missing；電子鏈改 IXIC＋SOX＋點名電子股代理（不准假數）",
+    "elec_proxy_zh": "IXIC+SOX"
   },
   "sync_twii": {
     "o": 41259.9609375,
@@ -520,5 +570,6 @@
       ]
     },
     "note_zh": "steady_prejudge 附加欄；不改原盲寫 forecast，分數板仍打原稿"
-  }
+  },
+  "_spine_env_backfill_zh": "2026-11-30：補 SOX/IXIC/DJI/SPX＋TE；不改 path/amp 分數"
 }

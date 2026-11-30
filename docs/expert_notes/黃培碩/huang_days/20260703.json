@@ -218,5 +218,35 @@
     "twii_pct": -0.48,
     "twii_h": 47395.30078125,
     "twii_l": 46431.37890625
-  }
+  },
+  "sync_us": [
+    {
+      "symbol": "SOX",
+      "status": "missing",
+      "note_zh": "index_daily 無該日＝missing"
+    },
+    {
+      "symbol": "IXIC",
+      "status": "missing",
+      "note_zh": "index_daily 無該日＝missing"
+    },
+    {
+      "symbol": "DJI",
+      "status": "missing",
+      "note_zh": "index_daily 無該日＝missing"
+    },
+    {
+      "symbol": "SPX",
+      "status": "missing",
+      "note_zh": "index_daily 無該日＝missing"
+    }
+  ],
+  "sync_te": {
+    "day_session": null,
+    "night_session": null,
+    "status": "missing",
+    "note_zh": "庫無TE＝missing；電子鏈改 IXIC＋SOX＋點名電子股代理（不准假數）",
+    "elec_proxy_zh": "IXIC+SOX"
+  },
+  "_spine_env_backfill_zh": "2026-11-30：補 SOX/IXIC/DJI/SPX＋TE；不改 path/amp 分數"
 }

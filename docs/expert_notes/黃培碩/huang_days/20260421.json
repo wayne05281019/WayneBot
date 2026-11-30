@@ -45,7 +45,8 @@
     },
     "draw_notes_zh": "大級上下標另帳",
     "label_lock": "candidate",
-    "align_with_huang": "same"
+    "align_with_huang": "same",
+    "order_zh": "先細微再嵌套大級（浪中有浪）；細微空＝大級不准裝鎖死"
   },
   "elim_rows": [
     {
@@ -66,7 +67,55 @@
         "h": 9721.400390625,
         "l": 9569.7001953125,
         "c": 9647.2099609375
-      }
+      },
+      "ohlc": {
+        "o": 9676.7802734375,
+        "h": 9721.400390625,
+        "l": 9569.7001953125,
+        "c": 9647.2099609375,
+        "v": 0.0
+      },
+      "pct_change": 0.5000411512544156,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "IXIC",
+      "status": "ok",
+      "ohlc": {
+        "o": 24465.33984375,
+        "h": 24537.580078125,
+        "l": 24198.990234375,
+        "c": 24259.9609375,
+        "v": 9309940000.0
+      },
+      "pct_change": -0.5918184547990535,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "DJI",
+      "status": "ok",
+      "ohlc": {
+        "o": 49688.37109375,
+        "h": 49848.69140625,
+        "l": 49046.5390625,
+        "c": 49149.37890625,
+        "v": 476630000.0
+      },
+      "pct_change": -0.5929702989461827,
+      "source_zh": "index_daily・美股時區標來源"
+    },
+    {
+      "symbol": "SPX",
+      "status": "ok",
+      "ohlc": {
+        "o": 7122.64013671875,
+        "h": 7137.27001953125,
+        "l": 7050.2001953125,
+        "c": 7064.009765625,
+        "v": 5160270000.0
+      },
+      "pct_change": -0.6348217959672997,
+      "source_zh": "index_daily・美股時區標來源"
     }
   ],
   "sync_tx": {
@@ -88,7 +137,8 @@
     "day_session": null,
     "night_session": null,
     "status": "missing",
-    "note_zh": "電子期"
+    "note_zh": "庫無TE＝missing；電子鏈改 IXIC＋SOX＋點名電子股代理（不准假數）",
+    "elec_proxy_zh": "IXIC+SOX"
   },
   "sync_twii": {
     "o": 37051.25,
@@ -542,5 +592,6 @@
       ]
     },
     "note_zh": "steady_prejudge 附加欄；不改原盲寫 forecast，分數板仍打原稿"
-  }
+  },
+  "_spine_env_backfill_zh": "2026-11-30：補 SOX/IXIC/DJI/SPX＋TE；不改 path/amp 分數"
 }
