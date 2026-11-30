@@ -8,7 +8,7 @@
     "buy_signal": false,
     "chrono_start": "2026-01-02",
     "drive_id": "1ft1-n0GWjgGaYrdy_w7_VxOkGM1Yz3uA",
-    "asr_status": "fw_small_int8",
+    "asr_status": "local_transcript",
     "prior_lesson_applied": [
       "PRIOR_HIGH_NOT_KEY",
       "LARGE_DEGREE_TARGETS"
@@ -45,7 +45,19 @@
     "draw_notes_zh": "大級另帳",
     "label_lock": "candidate",
     "align_with_huang": "same",
-    "order_zh": "先細微再嵌套大級（浪中有浪）；細微空＝大級不准裝鎖死"
+    "order_zh": "先細微再嵌套大級（浪中有浪）；細微空＝大級不准裝鎖死",
+    "huang_diff": {
+      "status": "same",
+      "blind_unchanged": true,
+      "source_zh": "local_asr:data/huang_pei_shuo/0511_transcript.txt",
+      "method_zh": "local_asr_reread_diff_not_full_mp4",
+      "huang_cues_zh": "推動／賣動；修正／回檔；細微；台積；洗盤／假突破；美指；點名:1000,1234,1235,1430,1500,1505,1760,1880,1900,1915,1992,2008",
+      "diff_zh": "盲寫細微保留：整理；口播 cues 對過",
+      "my_blind_micro_zh": "整理",
+      "my_blind_main_zh": "段落／擴延分叉",
+      "cleared_at": "2026-11-30T19:56:52+08:00",
+      "deep_status": "asr_diff_done"
+    }
   },
   "elim_rows": [
     {
@@ -607,5 +619,6 @@
     "wave_structure_hit": true,
     "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
   },
-  "_process_order_zh": "我盲寫→對黃diff→對隔日官方"
+  "_process_order_zh": "我盲寫→對黃diff→對隔日官方",
+  "_huang_diff_cleared_zh": "2026-11-30T19:56:52+08:00 local_asr→same"
 }

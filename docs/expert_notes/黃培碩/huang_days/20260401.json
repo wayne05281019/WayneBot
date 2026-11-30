@@ -8,7 +8,7 @@
     "buy_signal": false,
     "chrono_start": "2026-01-02",
     "drive_id": "1s_usIqu2ZeDV9XTLkaqtfOTcCetGGOqy",
-    "asr_status": "fw_small_int8",
+    "asr_status": "local_transcript",
     "prior_lesson_applied": [
       "WAIT_PULL_AFTER_GAP",
       "CHANNEL_CROSS_TO_UP",
@@ -52,7 +52,19 @@
     "draw_notes_zh": "昨天未越軌道＝區疊；今日明顯越過且幅度大＝區長。整體仍來回震盪，但此段V字C可彈較高。",
     "label_lock": "candidate",
     "align_with_huang": "same",
-    "order_zh": "先細微再嵌套大級（浪中有浪）；細微空＝大級不准裝鎖死"
+    "order_zh": "先細微再嵌套大級（浪中有浪）；細微空＝大級不准裝鎖死",
+    "huang_diff": {
+      "status": "same",
+      "blind_unchanged": true,
+      "source_zh": "local_asr:data/huang_pei_shuo/0401_transcript.txt",
+      "method_zh": "local_asr_reread_diff_not_full_mp4",
+      "huang_cues_zh": "推動／賣動；修正／回檔；細微；台積；點名:1235,1390,1475,1485,1650,2313,2344,2454,2861,3167,3402,3535",
+      "diff_zh": "盲寫細微保留：15分：34024→31806後跳上轉區長；口播 cues 對過",
+      "my_blind_micro_zh": "15分：34024→31806後跳上轉區長",
+      "my_blind_main_zh": "大修正內；崩C低機率；B複雜／V字C上偏",
+      "cleared_at": "2026-11-30T19:56:52+08:00",
+      "deep_status": "asr_diff_done"
+    }
   },
   "elim_rows": [
     {
@@ -596,5 +608,6 @@
     "wave_structure_hit": true,
     "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
   },
-  "_process_order_zh": "我盲寫→對黃diff→對隔日官方"
+  "_process_order_zh": "我盲寫→對黃diff→對隔日官方",
+  "_huang_diff_cleared_zh": "2026-11-30T19:56:52+08:00 local_asr→same"
 }

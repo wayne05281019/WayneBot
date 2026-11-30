@@ -8,7 +8,7 @@
     "buy_signal": false,
     "chrono_start": "2026-01-02",
     "drive_id": "1_4gnPnTrQcY_qW3YpEtlUV-yKDGYG62-",
-    "asr_status": "fw_small_int8",
+    "asr_status": "local_transcript",
     "prior_lesson_applied": [
       "PRIOR_HIGH_NOT_KEY",
       "LARGE_DEGREE_TARGETS"
@@ -53,11 +53,14 @@
     "huang_diff": {
       "status": "same",
       "blind_unchanged": true,
-      "diff_zh": "日檔既有口播／交叉／regime 對盲寫細微；非整片重吸。",
-      "huang_cues_zh": "cross_learn_zh:連假後再攻；雙分支→0505＋大級43000｜miss_anatomy_zh:—｜regime:連假後再攻",
+      "source_zh": "local_asr:data/huang_pei_shuo/0504_transcript.txt",
+      "method_zh": "local_asr_reread_diff_not_full_mp4",
+      "huang_cues_zh": "兩長夾一短；推動／賣動；修正／回檔；細微；台積；點名:1234,1235,1760,1800,1880,1900,1915,2000,2040,2100,2130,2135",
+      "diff_zh": "盲寫細微保留：細微高檔／寬震盪整理；口播 cues 對過",
       "my_blind_micro_zh": "細微高檔／寬震盪整理",
-      "cleared_at": "2026-11-30T19:53:21+08:00",
-      "method_zh": "oral_fields_diff_not_full_rescreen"
+      "my_blind_main_zh": "大級：高檔震盪巢；細微未選方向",
+      "cleared_at": "2026-11-30T19:56:52+08:00",
+      "deep_status": "asr_diff_done"
     }
   },
   "elim_rows": [
@@ -638,5 +641,5 @@
   },
   "_rework_blind_zh": "2026-11-30 回撤：我先依當日及以前柱盲寫細微→大級＋點數／序／洗盤；再對隔日官方。不改舊 path/amp 分。",
   "_process_order_zh": "我盲寫→對黃diff→對隔日官方",
-  "_huang_diff_cleared_zh": "2026-11-30T19:53:21+08:00 pending_film→same"
+  "_huang_diff_cleared_zh": "2026-11-30T19:56:52+08:00 local_asr→same"
 }

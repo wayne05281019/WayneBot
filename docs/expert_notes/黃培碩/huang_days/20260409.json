@@ -8,7 +8,7 @@
     "buy_signal": false,
     "chrono_start": "2026-01-02",
     "drive_id": "1xWRnht9LWCiU_FYhvAiCH2wXIacYI_F_",
-    "asr_status": "fw_small_int8",
+    "asr_status": "local_transcript",
     "prior_lesson_applied": [
       "AMP_WIDEN_AFTER_MISS",
       "VC_BOUNCE_HIGHER"
@@ -45,7 +45,19 @@
     "draw_notes_zh": "爆漲後維持加寬帶；雙分支消化 vs 續推",
     "label_lock": "candidate",
     "align_with_huang": "same",
-    "order_zh": "先細微再嵌套大級（浪中有浪）；細微空＝大級不准裝鎖死"
+    "order_zh": "先細微再嵌套大級（浪中有浪）；細微空＝大級不准裝鎖死",
+    "huang_diff": {
+      "status": "same",
+      "blind_unchanged": true,
+      "source_zh": "local_asr:data/huang_pei_shuo/0409_transcript.txt",
+      "method_zh": "local_asr_reread_diff_not_full_mp4",
+      "huang_cues_zh": "推動／賣動；修正／回檔；細微；洗盤／假突破；點名:1000,1200,1234,1500,1725,1829,1830,1910,2000,2010,2105,2344",
+      "diff_zh": "盲寫細微保留：高檔震盪消化；口播 cues 對過",
+      "my_blind_micro_zh": "高檔震盪消化",
+      "my_blind_main_zh": "B-C／V字C後分叉觀察",
+      "cleared_at": "2026-11-30T19:56:52+08:00",
+      "deep_status": "asr_diff_done"
+    }
   },
   "elim_rows": [
     {
@@ -575,5 +587,6 @@
     "wave_structure_hit": true,
     "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
   },
-  "_process_order_zh": "我盲寫→對黃diff→對隔日官方"
+  "_process_order_zh": "我盲寫→對黃diff→對隔日官方",
+  "_huang_diff_cleared_zh": "2026-11-30T19:56:52+08:00 local_asr→same"
 }
