@@ -9579,4 +9579,4664 @@ class WayneTelegramBot:
                 except Exception:
                     pass
 
- 
+    async def _handle_wave4_callback(self, q, uid: str, data: str):
+        message = q.message
+        actor = self._pending_actor(message, uid=uid)
+        try:
+            await q.answer()
+        except Exception:
+            pass
+        if data == "w4:hub":
+            from focus_wave4_desk import format_wave4_hub_html
+
+            self._pending.pop(actor, None)
+            await message.reply_html(
+                format_wave4_hub_html(),
+                reply_markup=self._wave4_hub_keyboard(),
+                disable_web_page_preview=True,
+            )
+            return
+        if data == "w4:ask":
+            self._pending[actor] = "wave4:ask"
+            await message.reply_html(
+                "請打<b>代號</b>或<b>股名</b>（同音／打不準會列出請你點確認）。"
+                "觀察非買訊。",
+                reply_markup=self._reply_menu(uid),
+                disable_web_page_preview=True,
+            )
+            return
+        if data.startswith("w4:list:"):
+            self._pending.pop(actor, None)
+            try:
+                page = int(data.split(":")[-1])
+            except ValueError:
+                page = 0
+            await self._wave4_send_page(message, uid, page=max(0, page))
+            return
+        if data.startswith("w4:q:"):
+            self._pending.pop(actor, None)
+            sid = data.split(":", 2)[-1].strip()
+            if sid:
+                await self._wave4_send_one(message, uid, sid)
+            return
+
+    async def combo_screen_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """綜合篩選：機構式串節點（流水線／連買等各關）；非買訊、不准合成總分榜。
+
+        第一則必須 LOADING；讀庫進 to_thread，不准在 LOADING 前 touch DB。
+        """
+        uid = str(update.effective_user.id)
+        message = update.message
+        wait_h = await self._start_plain_wait(
+            message,
+            text_fn=lambda s: self._wait_bubble(
+                "綜合篩選進行中", s, now="串各節點", rest="推送頁面", fill_sec=18.0
+            ),
+        )
+        try:
+            await self._pin_reply_menu(message)
+        except Exception:
+            pass
+        delivered = False
+        try:
+            try:
+                self._touch_user(
+                    uid, getattr(update.effective_user, "first_name", "") or ""
+                )
+            except Exception:
+                pass
+            try:
+                await self._enter_main_menu(message, uid)
+            except Exception:
+                logger.exception("綜合篩選進主選單失敗，仍組頁")
+
+            def _build() -> str:
+                from pipeline_observe import (
+                    build_combo_screen,
+                    format_combo_screen_html,
+                )
+
+                payload = build_combo_screen(self.db_path, uid=uid)
+                return format_combo_screen_html(payload)
+
+            try:
+                html = await asyncio.wait_for(
+                    asyncio.to_thread(_build), timeout=45.0
+                )
+            except asyncio.TimeoutError:
+                html = (
+                    "綜合篩選逾時。"
+                    "資料庫忙或節點對質太慢，稍後再按「綜合篩選」。"
+                )
+            except Exception:
+                logger.exception("綜合篩選組頁失敗")
+                html = "綜合篩選失敗。稍後再試或改按流水線／連買等各節點原鈕核對。"
+            if not (html or "").strip():
+                html = "目前組不出綜合篩選（基準日或庫異常）。"
+            await self._stop_plain_wait(*wait_h)
+            await message.reply_html(
+                html, reply_markup=self._reply_menu(uid), disable_web_page_preview=True
+            )
+            delivered = True
+        finally:
+            if not delivered:
+                try:
+                    await self._stop_plain_wait(*wait_h)
+                except Exception:
+                    pass
+
+    async def flow_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """資金輪動：第一個 await 必須是 LOADING；結束一定有內容或清楚中文原因。
+
+        不准在 LOADING 前 cancel／讀庫（同 #503／#505）。resolve／format 全進
+        to_thread＋逾時，避免 event loop 被 sqlite busy 卡住、逾時永不觸發。
+        """
+        uid = str(update.effective_user.id)
+        message = update.message
+        # 進度泡泡絕不可掛 ReplyKeyboard；且必須先於 enter_main_menu／cancel／DB／touch。
+        wait_h = await self._start_plain_wait(
+            message,
+            text_fn=lambda s: self._wait_bubble(
+                "資金輪動進行中", s, now="讀產業資金", rest="推送頁面", fill_sec=20.0
+            ),
+        )
+        # LOADING 已出：釘鍵盤，刪進度泡泡時不必先回主選單。
+        try:
+            await self._pin_reply_menu(message)
+        except Exception:
+            pass
+        delivered = False
+        empty_zh = (
+            "目前沒有可顯示的資金輪動資料。"
+            "盤後融合寫入產業法人後再按一次「資金輪動」。"
+        )
+        try:
+            try:
+                self._touch_user(
+                    uid, getattr(update.effective_user, "first_name", "") or ""
+                )
+            except Exception:
+                pass
+            # begin／清 pending 放 LOADING 之後；本則 wait 未 register，不會被自己消掉。
+            # 進選單失敗不准改噴鎖句當第一則——LOADING 已出，繼續讀頁。
+            try:
+                await self._enter_main_menu(message, uid)
+            except Exception:
+                logger.exception("資金輪動進主選單失敗，仍讀頁面")
+            from money_flow import format_flow_html, resolve_flow_as_of, sector_flow_ready
+
+            def _build_flow_html() -> str:
+                # 按鈕路徑不重算產業輪動（會拖 10s+）；缺資料就直接讀庫／提示稍後。
+                as_of, lag = resolve_flow_as_of(self.db_path)
+                lag_note = lag or ""
+                if as_of and not sector_flow_ready(self.db_path, as_of):
+                    lag_note = (lag_note + ("\n" if lag_note else "")) + (
+                        "<i>今日資金輪動尚未寫入（盤後融合後會有）；"
+                        "以下可能是前一交易日快取。</i>"
+                    )
+                body = format_flow_html(self.db_path, user_id=uid) or ""
+                if lag_note and lag_note not in body:
+                    body = lag_note + "\n" + body
+                return body.strip()
+
+            html = await asyncio.wait_for(
+                asyncio.to_thread(_build_flow_html),
+                timeout=_FLOW_HTML_TIMEOUT,
+            )
+            if not html:
+                html = empty_zh
+            await self._stop_plain_wait(*wait_h)
+            wait_h = (None, None, None)
+            parts = chunk_telegram_html(html, reflow=True) or [html or empty_zh]
+            for part in parts:
+                try:
+                    await message.reply_html(part, disable_web_page_preview=True)
+                except Exception:
+                    logger.exception("資金輪動 HTML 送出失敗，改純文字")
+                    await message.reply_text(
+                        "資金輪動內容送出失敗，請稍後再按一次「資金輪動」。",
+                        reply_markup=self._keyboard(),
+                    )
+                    delivered = True
+                    return
+            delivered = True
+        except asyncio.TimeoutError:
+            logger.warning("資金輪動逾時，改送精簡版")
+            await self._stop_plain_wait(*wait_h)
+            wait_h = (None, None, None)
+            from trading_calendar import is_tw_equity_session
+
+            if is_tw_equity_session():
+                hint = "資金輪動載入逾時（盤中即時較慢），請 30 秒後再按一次「資金輪動」。"
+            else:
+                hint = "資金輪動載入逾時，請稍後再按一次「資金輪動」。"
+            await message.reply_text(hint, reply_markup=self._keyboard())
+            delivered = True
+        except Exception:
+            logger.exception("資金輪動失敗")
+            await self._stop_plain_wait(*wait_h)
+            wait_h = (None, None, None)
+            await message.reply_text(PHONE_BUSY, reply_markup=self._keyboard())
+            delivered = True
+        finally:
+            await self._stop_plain_wait(*wait_h)
+            if not delivered:
+                try:
+                    await message.reply_text(
+                        "資金輪動這次沒送出內容，請稍後再按一次「資金輪動」。",
+                        reply_markup=self._keyboard(),
+                    )
+                except Exception:
+                    logger.exception("資金輪動補送失敗提示仍失敗")
+
+    async def _send_portfolio(self, message, uid: str):
+        """持股＝手記真實買入，不是觀察、也不是 AI 模擬倉。有出場提醒先短喊再清單。"""
+        holdings = get_user_portfolio(self.db_path, uid)
+        try:
+            alert = self.portfolio_engine.format_holdings_protect_alert_html(holdings)
+        except Exception:
+            logger.exception("持股出場提醒組句失敗")
+            alert = ""
+        if alert:
+            await message.reply_html(alert, disable_web_page_preview=True)
+        mine = self.portfolio_engine.format_holdings_html(holdings)
+        parts = chunk_telegram_html(mine, reflow=True)
+        for i, part in enumerate(parts):
+            kb = self._portfolio_keyboard(holdings) if i == len(parts) - 1 else None
+            await message.reply_html(part, reply_markup=kb, disable_web_page_preview=True)
+
+    async def _send_watch(self, message, uid: str, edit: bool = False):
+        from wayne_db import get_user_watchlist
+
+        rows = get_user_watchlist(self.db_path, uid)
+        html, kb = self._render_watch(rows)
+        if edit and message is not None and hasattr(message, "edit_text"):
+            try:
+                await message.edit_text(
+                    html,
+                    parse_mode="HTML",
+                    reply_markup=kb,
+                    disable_web_page_preview=True,
+                )
+                return
+            except Exception:
+                logger.exception("觀察清單原地更新失敗，改發新訊息")
+        if message is not None and hasattr(message, "reply_html"):
+            await message.reply_html(html, reply_markup=kb, disable_web_page_preview=True)
+            return
+        raise RuntimeError("觀察清單沒有可回覆的訊息")
+
+    async def _cb_answer(self, q, text: str) -> None:
+        try:
+            await q.answer((text or "")[:200])
+        except Exception:
+            logger.exception("callback answer 失敗")
+
+    async def _remove_watch_clicked(self, q, code: str) -> None:
+        """按「刪」：寫庫後更新清單。失敗不要落到「請打南亞」。"""
+        uid = str(q.from_user.id)
+        try:
+            try:
+                removed = remove_from_watchlist(self.db_path, uid, code)
+            except Exception:
+                logger.exception("觀察刪除寫庫失敗 code=%s uid=%s", code, uid)
+                await self._cb_answer(q, "刪除沒寫進庫，請再按一次")
+                msg = q.message
+                if msg is not None and hasattr(msg, "reply_text"):
+                    await msg.reply_text("刪除沒寫進庫，請再按一次「刪」。")
+                return
+            await self._cb_answer(q, f"已刪除 {code}" if removed else "這檔不在觀察裡")
+            try:
+                await self._send_watch(q.message, uid, edit=True)
+                return
+            except Exception:
+                logger.exception("觀察清單刪除後更新失敗 code=%s", code)
+            msg = q.message
+            notice = f"已從觀察刪除 {code}" if removed else f"{code} 不在觀察裡"
+            if msg is not None and hasattr(msg, "reply_text"):
+                await msg.reply_text(notice)
+                return
+            chat = getattr(msg, "chat", None) if msg is not None else None
+            chat_id = getattr(msg, "chat_id", None) if msg is not None else None
+            if chat_id is None and chat is not None:
+                chat_id = getattr(chat, "id", None)
+            if chat_id is None:
+                chat_id = q.from_user.id
+            bot = q.get_bot()
+            await bot.send_message(chat_id=chat_id, text=notice)
+        except Exception:
+            logger.exception("觀察刪除流程失敗 code=%s", code)
+            await self._cb_answer(q, "刪除沒做成，請再按一次")
+
+    async def _prompt_pick(self, message, uid: str, purpose: str):
+        from wayne_db import get_user_watchlist
+
+        hints = {
+            "card": "看這檔：請先打代號（例 2330、0050、00631L、00981A）或點觀察清單。上市／上櫃／興櫃一律高低溫度卡、結構圖、大量撐壓圖、當天走勢；介紹圖在圖下可點。",
+            "chips": "籌碼：請先選一檔。打名稱或代號，或點下面觀察清單。",
+            "fund": "價值基本面：請先選一檔。打名稱或代號，或點下面觀察清單。",
+            "industry": "產業說明：請先選一檔。會送一張圖卡。同業＝同一產業鏈才比；主題鏈已教過檔另標。",
+            "buy": "記買入：請先選一檔，或直接打「2330 1 500」（代號 張數 價格）。",
+        }
+        rows = get_user_watchlist(self.db_path, uid)
+        prefix = {"card": "k", "chips": "h", "fund": "f", "industry": "n", "buy": "b"}.get(purpose, "k")
+        kb = []
+        for r in rows[:8]:
+            c = str(r.get("stock_code") or "")
+            n = str(r.get("stock_name") or "")
+            if c:
+                kb.append([InlineKeyboardButton(f"{c} {n}".strip()[:22], callback_data=f"{prefix}:{c}")])
+        self._pending[self._pending_actor(message, uid=uid)] = purpose
+        await message.reply_html(hints[purpose], reply_markup=InlineKeyboardMarkup(kb))
+
+    async def portfolio_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        uid = str(update.effective_user.id)
+        wait_h = await self._start_plain_wait(
+            update.message,
+            text_fn=lambda s: self._wait_bubble(
+                "持股進行中", s, now="讀手記", rest="推送清單", fill_sec=12.0
+            ),
+        )
+        try:
+            await self._enter_main_menu(update.message, uid)
+            await self._send_portfolio(update.message, uid)
+        finally:
+            await self._stop_plain_wait(*wait_h)
+
+    async def watch_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        uid = str(update.effective_user.id)
+        wait_h = await self._start_plain_wait(
+            update.message,
+            text_fn=lambda s: self._wait_bubble(
+                "觀察進行中", s, now="讀清單", rest="推送清單", fill_sec=12.0
+            ),
+        )
+        try:
+            await self._enter_main_menu(update.message, uid)
+            await self._send_watch(update.message, uid)
+        finally:
+            await self._stop_plain_wait(*wait_h)
+
+    async def card_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        args = context.args or []
+        if not args:
+            await update.message.reply_text("用法：/card 2330")
+            return
+        await self._reply_card(update, args[0])
+
+    async def chips_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        args = context.args or []
+        uid = str(update.effective_user.id)
+        if not args:
+            last = self._last_card.get(uid)
+            if last:
+                await self._send_chips_to(update.message, last, uid)
+                return
+            await self._prompt_pick(update.message, uid, "chips")
+            return
+        await self._send_chips_to(update.message, args[0].strip(), uid)
+
+    async def _send_chips_to(self, message, code: str, uid: str = ""):
+        code = str(code or "").strip()
+        uid = uid or self._uid_from_message(message)
+        hits = lookup_stocks(self.db_path, code)
+        if self._hit_is_emerging(code, hits):
+            await message.reply_html(
+                self._em_no_listed_html(code, hits),
+                reply_markup=self._hub_keyboard(code, em=True),
+                disable_web_page_preview=True,
+            )
+            return
+        wait_h = await self._start_plain_wait(
+            message,
+            text_fn=lambda s: self._wait_bubble("籌碼圖進行中", s, now="法人張數", fill_sec=20.0),
+        )
+        try:
+            from chips import try_chips_memo
+            from wayne_navigator import submit_mpl_paint
+
+            _chips_out = self._scratch_chart_path(self.charts_dir, code, "chips", uid)
+            chip_img = ""
+            try:
+                chip_img = await asyncio.to_thread(
+                    try_chips_memo, code, self.db_path, _chips_out
+                )
+            except Exception:
+                chip_img = ""
+            if not chip_img:
+                chip_img = await asyncio.wait_for(
+                    asyncio.wrap_future(
+                        submit_mpl_paint(
+                            generate_chips_image, code, self.db_path, _chips_out
+                        )
+                    ),
+                    timeout=_LOOKUP_PNG_TIMEOUT,
+                )
+            if chip_img:
+                try:
+                    send_path = self._prepare_lookup_album_photo(chip_img)
+                    with open(send_path, "rb") as f:
+                        await message.reply_photo(
+                            photo=f, caption="籌碼（張）", reply_markup=self._hub_keyboard(code)
+                        )
+                except Exception:
+                    await message.reply_text("籌碼圖送出失敗", reply_markup=self._hub_keyboard(code))
+            else:
+                await message.reply_html("查無籌碼", reply_markup=self._hub_keyboard(code))
+        finally:
+            await self._stop_plain_wait(*wait_h)
+
+    async def fund_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        args = context.args or []
+        uid = str(update.effective_user.id)
+        if not args:
+            last = self._last_card.get(uid)
+            if last:
+                await self._send_fund_to(update.message, last)
+                return
+            await self._prompt_pick(update.message, uid, "fund")
+            return
+        await self._send_fund_to(update.message, args[0].strip())
+
+    async def _send_fund_to(self, message, code: str):
+        from fundamentals import format_fundamentals_html
+
+        # 按鈕／指令路徑只讀庫，不跑全市場 sync（那會卡死整機；交給盤後流水線）。
+        # 價值三圖＝總覽／月營收／季報；只吃官方欄，不准造假。
+        # 三張渲圖偏慢：先出等待泡泡＋同人同鈕防連按（對齊籌碼／產業）。
+        code = str(code or "").strip()
+        hits = lookup_stocks(self.db_path, code)
+        uid = str(self._uid_from_message(message) or "0")
+        em = self._hit_is_emerging(code, hits)
+        if em:
+            await message.reply_html(
+                self._em_no_listed_html(code, hits),
+                reply_markup=self._hub_keyboard(code, em=True),
+                disable_web_page_preview=True,
+            )
+            return
+        if hits:
+            code = str(hits[0].get("stock_id") or code).strip()
+        actor = self._actor_key(message, uid=uid)
+        if not self._trade_slot_try_begin(actor, "value_fund"):
+            await message.reply_text(
+                "價值三圖進行中，請稍候完成後再按。",
+                reply_markup=self._hub_keyboard(code, em=em),
+            )
+            return
+        wait_h = await self._start_plain_wait(
+            message,
+            text_fn=lambda s: self._wait_bubble(
+                "價值三圖進行中", s, now="總覽／月／季", fill_sec=40.0
+            ),
+        )
+
+        def _paint():
+            from value_fund_panels import render_value_fund_panels
+
+            return render_value_fund_panels(
+                code, self.db_path, self.charts_dir, uid=uid
+            )
+
+        try:
+            painted = None
+            try:
+                painted = await asyncio.to_thread(_paint)
+            except Exception:
+                logger.exception("價值三圖失敗 code=%s", code)
+                painted = None
+            paths = list((painted or {}).get("paths") or [])
+            # 點開＝全螢幕橫圖；caption 提示打橫看（Pro Max 橫拿最清楚）
+            caps = ("價值・總覽", "價值・月營收", "價值・季報")
+            tip = "｜點開打橫看"
+            sent = 0
+            for i, pth in enumerate(paths):
+                if not pth or not os.path.isfile(pth):
+                    continue
+                try:
+                    send_path = self._prepare_lookup_album_photo(pth)
+                    with open(send_path, "rb") as f:
+                        await message.reply_photo(
+                            photo=f,
+                            caption=(
+                                f"{html_escape(code)}　"
+                                f"{caps[i] if i < len(caps) else '價值'}"
+                                f"{tip if i == 0 else ''}"
+                            ),
+                            reply_markup=self._hub_keyboard(code, em=em)
+                            if i == len(paths) - 1
+                            else None,
+                        )
+                    sent += 1
+                except Exception:
+                    logger.exception("價值圖送出失敗 code=%s i=%s", code, i)
+            if sent:
+                return
+            html = await asyncio.to_thread(format_fundamentals_html, code, self.db_path)
+            await message.reply_html(
+                html, reply_markup=self._hub_keyboard(code, em=em), disable_web_page_preview=True
+            )
+        finally:
+            await self._stop_plain_wait(*wait_h)
+            self._trade_slot_end(actor, "value_fund")
+
+    async def industry_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        args = context.args or []
+        uid = str(update.effective_user.id)
+        if not args:
+            last = self._last_card.get(uid)
+            if last:
+                await self._send_industry(update.message, last, uid)
+                return
+            await self._prompt_pick(update.message, uid, "industry")
+            return
+        await self._send_industry(update.message, args[0].strip(), uid)
+
+    async def _send_industry(self, message, code: str, uid: str = ""):
+        from industry_brief import format_industry_html
+        from industry_card import render_industry_png
+
+        code = str(code).strip()
+        hits = lookup_stocks(self.db_path, code)
+        em = self._hit_is_emerging(code, hits)
+        uid = str(uid or self._uid_from_message(message) or "0")
+        png_path = self._scratch_chart_path(self.charts_dir, code, "industry", uid)
+        wait_h = await self._start_plain_wait(
+            message,
+            text_fn=lambda s: self._wait_bubble("產業圖進行中", s, now="產業卡", fill_sec=20.0),
+        )
+
+        def _build():
+            return render_industry_png(code, self.db_path, png_path, allow_fetch=True, max_fetch=1)
+
+        try:
+            try:
+                out = await asyncio.to_thread(_build)
+            except Exception:
+                logger.exception("產業說明圖失敗 code=%s", code)
+                out = ""
+            if out and os.path.isfile(out):
+                try:
+                    send_path = self._prepare_lookup_album_photo(out)
+                    with open(send_path, "rb") as f:
+                        await message.reply_photo(
+                            photo=f,
+                            caption=f"{html_escape(code)}　產業",
+                            reply_markup=self._hub_keyboard(code, em=em),
+                        )
+                    return
+                except Exception:
+                    logger.exception("產業圖送出失敗 code=%s", code)
+            try:
+                html = await asyncio.to_thread(format_industry_html, code, self.db_path)
+            except Exception:
+                logger.exception("產業說明失敗 code=%s", code)
+                html = PHONE_BUSY
+            await message.reply_html(
+                html, reply_markup=self._hub_keyboard(code, em=em), disable_web_page_preview=True
+            )
+        finally:
+            await self._stop_plain_wait(*wait_h)
+
+    async def why_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """舊版三條槓／why：已拿掉。舊客戶端還會送 /why，不能靜默。"""
+        await update.message.reply_text(
+            "請直接打代號或股名看圖，不必再點原因。",
+            reply_markup=self._keyboard(),
+        )
+
+    async def _dispatch_intent(
+        self,
+        message,
+        uid: str,
+        text: str,
+        *,
+        update=None,
+        context=None,
+    ) -> bool:
+        hit = parse_intent(text)
+        if hit is None:
+            return False
+        kind = hit.kind
+        if kind == "biaoke":
+            await self._send_biaoke_page(
+                message, ask=hit.query or hit.code, uid=uid
+            )
+            return True
+        code = str(hit.code or "").strip()
+        hits = []
+        if code:
+            hits = lookup_stocks(self.db_path, code)
+            if hits:
+                code = str(hits[0]["stock_id"])
+            else:
+                code = ""
+        if not code and hit.query:
+            hits = lookup_stocks(self.db_path, hit.query)
+            if hits_need_picker(hits):
+                await message.reply_html(
+                    self._hits_list_html(hits),
+                    reply_markup=self._hits_keyboard(hits),
+                    disable_web_page_preview=True,
+                )
+                return True
+            if len(hits) == 1:
+                code = str(hits[0]["stock_id"])
+        if not code and kind in NEEDS_STOCK:
+            code = str(self._last_card.get(uid) or "").strip()
+        if kind in NEEDS_STOCK and not code:
+            await message.reply_html(
+                "這句要帶一檔才出得了正確資料。請打代號，例如 <code>2330</code>、<code>00631L</code>；"
+                "或先查一檔再問。",
+                disable_web_page_preview=True,
+            )
+            return True
+        await self._run_intent_kind(
+            message, uid, kind, code, update=update, context=context
+        )
+        return True
+
+    async def _run_intent_kind(
+        self,
+        message,
+        uid: str,
+        kind: str,
+        code: str,
+        *,
+        update=None,
+        context=None,
+    ) -> None:
+        from types import SimpleNamespace
+
+        code = str(code or "").strip()
+        if kind in ("lookup", "card"):
+            if kind == "card":
+                await self._send_decision_card_quick(message, code, uid)
+            else:
+                await self._send_card_to(message, code, uid)
+            return
+        if kind == "sell":
+            await message.reply_html(sell_honest_html(), disable_web_page_preview=True)
+            await self._send_card_to(message, code, uid)
+            return
+        if kind == "no_cost":
+            await message.reply_html(no_cost_honest_html(), disable_web_page_preview=True)
+            await self._send_chips_to(message, code, uid)
+            return
+        if kind == "chips":
+            await self._send_chips_to(message, code, uid)
+            return
+        if kind == "industry":
+            await self._send_industry(message, code, uid)
+            return
+        if kind == "fund":
+            await self._send_fund_to(message, code)
+            return
+        user = getattr(message, "from_user", None)
+        upd = update if update is not None else SimpleNamespace(
+            message=message, effective_user=user
+        )
+        ctx = context if context is not None else SimpleNamespace(args=[])
+        if kind == "market":
+            await self.market_cmd(upd, ctx)
+            return
+        if kind == "biaoke":
+            await self._send_biaoke_page(message, ask="", uid=uid)
+            return
+        if kind == "flow":
+            await self.flow_cmd(upd, ctx)
+            return
+        if kind == "screen":
+            await self.screen_cmd(upd, ctx)
+            return
+        if kind == "emerging_screen":
+            await self.emerging_screen_cmd(upd, ctx)
+            return
+        if kind == "portfolio":
+            await self.portfolio_cmd(upd, ctx)
+            return
+        if kind == "watch":
+            await self.watch_cmd(upd, ctx)
+            return
+        if kind == "daytrade":
+            await self.daytrade_cmd(upd, ctx)
+            return
+        if kind == "overnight":
+            await self.overnight_cmd(upd, ctx)
+            return
+        if kind == "pressure":
+            await self.pressure_cmd(upd, ctx)
+            return
+        if kind == "leave_zero":
+            await self.leave_zero_cmd(upd, ctx)
+            return
+        if kind == "dongzhu":
+            await self.dongzhu_cmd(upd, ctx, code=code)
+            return
+        if kind == "streak":
+            await self.streak_cmd(upd, ctx)
+            return
+        if kind == "ai":
+            await self._send_ai_desk_view(message, uid)
+            return
+        if kind == "help":
+            return
+        if kind == "report":
+            await self.report_cmd(upd, ctx)
+            return
+        await self._send_card_to(message, code, uid)
+
+    async def buy_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        args = context.args or []
+        uid = str(update.effective_user.id)
+        if len(args) < 3:
+            await update.message.reply_text(
+                "請輸入：代號 張數 價格\n例如：2330 1 500\n"
+                "或先按「記買入」再打價格：68.5",
+                reply_markup=self._keyboard(),
+            )
+            return
+        code, lots, price = self._parse_buy_text(" ".join(args), uid=uid)
+        if not code:
+            code, lots, price = args[0], float(args[1]), float(args[2])
+        hits = lookup_stocks(self.db_path, code)
+        name = hits[0]["stock_name"] if hits else code
+        msg = await asyncio.to_thread(record_buy, self.db_path, uid, code, name, lots, price)
+        await update.message.reply_text(msg, reply_markup=self._keyboard())
+
+    async def sell_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        args = context.args or []
+        uid = str(update.effective_user.id)
+        actor = self._actor_key(update.message, uid=uid)
+        if len(args) < 3:
+            self._pending[actor] = "sell"
+            await update.message.reply_text(
+                "請輸入：代號 張數 價格\n例如：2330 1 520\n"
+                "或持股按「賣出」再打價格：72（全賣）",
+                reply_markup=self._keyboard(),
+            )
+            return
+        code, lots, price = self._parse_sell_text(" ".join(args), uid=uid)
+        if not code:
+            code, lots, price = args[0], float(args[1]), float(args[2])
+        msg = await asyncio.to_thread(record_sell, self.db_path, uid, code, lots, price)
+        await update.message.reply_text(msg, reply_markup=self._keyboard())
+
+    async def report_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        uid = str(update.effective_user.id)
+        self._touch_user(uid, getattr(update.effective_user, "first_name", "") or "")
+        await self._begin_issue_report(update.message, uid)
+
+    async def _begin_issue_report(self, message, uid: str) -> None:
+        actor = await self._enter_main_menu(message, uid)
+        self._pending[actor] = "report"
+        await message.reply_html(
+            "<b>回報問題</b>\n"
+            "請用<b>文字</b>或<b>截圖</b>說：哪裡怪、哪顆按鈕、哪一檔。\n"
+            "會記下來並轉給偉權。不用給程式密鑰、不用給機器人密碼。\n"
+            "要取消請按其他按鈕。",
+            disable_web_page_preview=True,
+        )
+
+    def _notify_owner_issue(self, rec: dict) -> None:
+        from issue_reports import format_owner_notice_html
+
+        if not self.token or not self.chat_id:
+            return
+        if str(rec.get("user_id") or "") == str(self.chat_id):
+            return
+        try:
+            import requests
+
+            self._send_html(self.chat_id, format_owner_notice_html(rec))
+            fid = str(rec.get("photo_file_id") or "").strip()
+            if fid:
+                requests.post(
+                    f"https://api.telegram.org/bot{self.token}/sendPhoto",
+                    json={
+                        "chat_id": self.chat_id,
+                        "photo": fid,
+                        "caption": f"回報 #{rec.get('id')}",
+                    },
+                    timeout=20,
+                )
+        except Exception:
+            logger.exception("回報轉偉權失敗")
+
+    async def _commit_issue_report(
+        self, message, uid: str, *, body: str = "", photo_file_id: str = ""
+    ) -> None:
+        from issue_reports import save_issue_report
+
+        name = ""
+        user = getattr(message, "from_user", None)
+        if user is not None:
+            name = getattr(user, "first_name", "") or ""
+        try:
+            rec = await asyncio.to_thread(
+                save_issue_report,
+                self.db_path,
+                uid,
+                display_name=name,
+                body=body,
+                photo_file_id=photo_file_id,
+            )
+        except ValueError:
+            actor = self._actor_key(message, uid=uid)
+            self._pending[actor] = "report"
+            await message.reply_html("請打幾個字或傳一張截圖。要取消請按其他按鈕。")
+            return
+        except Exception:
+            logger.exception("回報寫入失敗")
+            await message.reply_text("這則沒記下，請再傳一次，或按其他按鈕取消。")
+            return
+        await message.reply_html(
+            f"已記下（#{html_escape(rec.get('id'))}）。偉權會看到，之後對照修正。"
+        )
+        await asyncio.to_thread(self._notify_owner_issue, rec)
+
+    async def on_photo(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        msg = update.message
+        if msg is None:
+            return
+        if await self._reject_stranger(update):
+            return
+        uid = str(getattr(update.effective_user, "id", "") or "")
+        if not uid:
+            return
+        token = _ACTIVE_PHONE_UID.set(uid)
+        try:
+            actor = self._actor_key(msg, uid=uid)
+            self._touch_user(uid, getattr(update.effective_user, "first_name", "") or "")
+            photos = getattr(msg, "photo", None) or []
+            fid = str(getattr(photos[-1], "file_id", "") or "") if photos else ""
+            cap = str(getattr(msg, "caption", "") or "")
+            async with self._pending_lock(actor):
+                if self._pending.get(actor) != "report":
+                    return
+                self._pending.pop(actor, None)
+            await self._commit_issue_report(
+                msg, uid, body=cap or "（截圖）", photo_file_id=fid
+            )
+        finally:
+            _ACTIVE_PHONE_UID.reset(token)
+
+    async def on_document(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        msg = update.message
+        if msg is None:
+            return
+        if await self._reject_stranger(update):
+            return
+        doc = getattr(msg, "document", None)
+        mime = str(getattr(doc, "mime_type", "") or "")
+        if not mime.startswith("image/"):
+            return
+        uid = str(getattr(update.effective_user, "id", "") or "")
+        if not uid:
+            return
+        token = _ACTIVE_PHONE_UID.set(uid)
+        try:
+            actor = self._actor_key(msg, uid=uid)
+            self._touch_user(uid, getattr(update.effective_user, "first_name", "") or "")
+            fid = str(getattr(doc, "file_id", "") or "")
+            cap = str(getattr(msg, "caption", "") or "")
+            async with self._pending_lock(actor):
+                if self._pending.get(actor) != "report":
+                    return
+                self._pending.pop(actor, None)
+            await self._commit_issue_report(
+                msg, uid, body=cap or "（截圖）", photo_file_id=fid
+            )
+        finally:
+            _ACTIVE_PHONE_UID.reset(token)
+
+    async def on_text(
+        self,
+        update: Update,
+        context: ContextTypes.DEFAULT_TYPE,
+        *,
+        spoken: str | None = None,
+    ):
+        if not update.message:
+            return
+        if await self._reject_stranger(update):
+            return
+        raw_msg = spoken if spoken is not None else (update.message.text or "")
+        raw = raw_msg.strip()
+        if not raw:
+            return
+        text = _normalize_menu_text(raw)
+        if not text:
+            return
+        uid = str(update.effective_user.id)
+        token = _ACTIVE_PHONE_UID.set(uid)
+        try:
+            await self._on_text_bound(update, context, raw=raw, text=text, uid=uid)
+        finally:
+            _ACTIVE_PHONE_UID.reset(token)
+
+    def _skip_handler_busy_ack(self, update, err) -> bool:
+        """並行 /menu＋資金輪動時，error handler 不准搶先噴 PHONE_BUSY。"""
+        if isinstance(err, asyncio.CancelledError) or type(err).__name__ in (
+            "CancelledError",
+            "ConcurrentUpdateError",
+            "TimedOut",
+            "NetworkError",
+            "RetryAfter",
+            "Conflict",
+        ):
+            return True
+        msg = getattr(update, "effective_message", None) if update else None
+        raw = str(getattr(msg, "text", "") or "")
+        text = _normalize_menu_text(raw)
+        low = text.lower().lstrip("/")
+        if low in ("menu", "start", "flow", "screen"):
+            return True
+        if text in MENU_BTN_FLOW_ALIASES or text in ("選單", "主選單"):
+            return True
+        if text in MENU_BTN_SCREEN_ALIASES:
+            return True
+        return False
+
+    def _heavy_job_blocks_phone(self) -> bool:
+        """重活窗進行中？只讀小 JSON，不碰行情／出圖（防 web OOM）。"""
+        try:
+            from busy_window_notice import is_busy_window_active
+
+            return bool(is_busy_window_active(db_path=self.db_path))
+        except Exception:
+            return False
+
+    @staticmethod
+    def _phone_allowed_during_heavy_job(text: str) -> bool:
+        """重活時仍准開機／回主選單／備份；其餘重鈕先擋。"""
+        t = (text or "").strip()
+        low = t.lower().lstrip("/")
+        if low in ("start", "開始", "menu", "備份", "backup") or t in (
+            "備份",
+            "私人備份",
+            "選單",
+            "主選單",
+        ):
+            return True
+        if t in (MENU_BTN_BACK_MAIN, MENU_BTN_BACK_STEP):
+            return True
+        return False
+
+    async def _on_text_bound(self, update, context, *, raw, text, uid: str):
+        actor = self._actor_key(update.message, uid=uid)
+        # 重開後重放崩潰前舊訊：作廢，不准晚跑海選／飆大。
+        if self._message_is_preboot_replay(update.message):
+            logger.info(
+                "略過重開前舊訊 uid=%s text=%s", uid, (text or "")[:24]
+            )
+            try:
+                await update.message.reply_text(
+                    PHONE_STALE_REPLAY, reply_markup=self._reply_menu(uid)
+                )
+            except Exception:
+                pass
+            return
+        # 早報／融合／DC 重活：推播提示之外，話筒重鈕也擋，避免跟排程搶記憶體。
+        if self._heavy_job_blocks_phone() and not self._phone_allowed_during_heavy_job(
+            text
+        ):
+            try:
+                await update.message.reply_text(
+                    PHONE_HEAVY_JOB, reply_markup=self._reply_menu(uid)
+                )
+            except Exception:
+                pass
+            return
+        if text in MENU_BTN_FLOW_ALIASES or text.lower().lstrip("/") == "flow":
+            logger.info("主選單：資金輪動 uid=%s", uid)
+            self._pending.pop(actor, None)
+            # 第一則必須是 LOADING：不准先 touch DB／cancel／鎖句。
+            await self.flow_cmd(update, context)
+            return
+        if text in MENU_BTN_PIPELINE_ALIASES or text.lower().lstrip("/") in (
+            "pipeline",
+            "observe",
+        ):
+            logger.info("主選單：流水線觀測 uid=%s", uid)
+            self._pending.pop(actor, None)
+            await self.pipeline_cmd(update, context)
+            return
+        if text in MENU_BTN_COMBO_SCREEN_ALIASES or text.lower().lstrip("/") in (
+            "combo",
+            "combo_screen",
+            "screen_combo",
+        ):
+            logger.info("主選單：綜合篩選 uid=%s", uid)
+            self._pending.pop(actor, None)
+            await self.combo_screen_cmd(update, context)
+            return
+        if text in MENU_BTN_WAVE4_ALIASES or text.lower().lstrip("/") in (
+            "wave4",
+            "secondary_w4",
+            "w4",
+        ):
+            logger.info("主選單：次級四浪 uid=%s", uid)
+            self._pending.pop(actor, None)
+            await self.wave4_cmd(update, context)
+            return
+        # 第三排空白保留格＝忽略，不准當指令。
+        if (update.message.text or "") == MENU_BTN_SLOT:
+            return
+        if text in MENU_BTN_SCREEN_ALIASES or text.lower().lstrip("/") == "screen":
+            logger.info("主選單：海選 uid=%s", uid)
+            self._pending.pop(actor, None)
+            # 第一則必須是 LOADING：不准先 touch DB／cancel／鎖句（同資金輪動）。
+            await self.screen_cmd(update, context)
+            return
+        if text.lower().lstrip("/") in ("start", "開始"):
+            self._clear_actor_menu_state(actor)
+            await self._cancel_actor_ops(actor, dismiss=True)
+            await self.start_cmd(update, context)
+            return
+        if text in ("備份", "私人備份") or text.lower().lstrip("/") == "backup":
+            self._pending.pop(actor, None)
+            await self._cancel_actor_ops(actor, dismiss=True)
+            await self.backup_cmd(update, context)
+            return
+        if is_phone_code_query(text):
+            self._pending.pop(actor, None)
+            await self.code_cmd(update, context)
+            return
+        if text == MENU_BTN_BACK_MAIN:
+            if str(self._pending.get(actor) or "") in ("biaoke:ask", "biaoke:chat"):
+                await self._leave_biaoke(update.message, uid)
+            elif str(self._pending.get(actor) or "") == "dongzhu":
+                await self._leave_dongzhu(update.message, uid)
+            else:
+                await self._restore_main_menu(update.message, uid)
+            return
+        if text in MENU_BTN_LEAVE_BIAOKE_ALIASES:
+            await self._leave_biaoke(update.message, uid)
+            return
+        if text in MENU_BTN_LEAVE_DONGZHU_ALIASES:
+            await self._leave_dongzhu(update.message, uid)
+            return
+        if text in (MENU_BTN_STREAK, "連買區域", "外資連買區域"):
+            logger.info("主選單：連買區 uid=%s", uid)
+            self._pending.pop(actor, None)
+            await self._cancel_actor_ops(actor, dismiss=True)
+            await self.streak_cmd(update, context)
+            return
+        if text in MENU_COMPACT_ALIASES or text in MENU_FULL_ALIASES:
+            self._pending.pop(actor, None)
+            await self._cancel_actor_ops(actor, dismiss=True)
+            await self._force_reply_menu(update.message, uid)
+            return
+        if text in ("選單", "主選單") or text.lower().lstrip("/") == "menu":
+            self._pending.pop(actor, None)
+            await self._cancel_actor_ops(actor, dismiss=True)
+            await self.menu_cmd(update, context)
+            return
+        if text in ("說明", "幫助") or text.lower().lstrip("/") == "help":
+            self._pending.pop(actor, None)
+            return
+        if text == "圖文":
+            self._pending.pop(actor, None)
+            return
+        if text == "選股":
+            self._pending.pop(actor, None)
+            return
+        if text in MENU_BTN_BIAOKE_ALIASES or text.lower().lstrip("/") in ("biaoke", "biaoda"):
+            logger.info("主選單：飆客 uid=%s", uid)
+            # 先進對話 pending（即使後面出圖失敗／被 mock）；_send_biaoke_page 內再 begin generation。
+            self._enter_biaoke_chat(update.message, uid)
+            await self._send_biaoke_page(update.message, uid=uid)
+            return
+        if text in MENU_BTN_MARKET_ALIASES or text.lower().lstrip("/") == "market":
+            logger.info("主選單：台股大盤 uid=%s", uid)
+            self._pending.pop(actor, None)
+            await self._cancel_actor_ops(actor, dismiss=True)
+            await self.market_cmd(update, context)
+            return
+        if text in MENU_BTN_WAVE_STATUS_ALIASES:
+            logger.info("主選單：波浪位階 uid=%s", uid)
+            self._pending.pop(actor, None)
+            await self._cancel_actor_ops(actor, dismiss=True)
+            await self.wave_status_cmd(update, context)
+            return
+        if text in MENU_BTN_CHONG_ALIASES:
+            logger.info("主選單：沖區 uid=%s", uid)
+            self._pending.pop(actor, None)
+            await self._cancel_actor_ops(actor, dismiss=True)
+            await self.chong_zone_cmd(update, context)
+            return
+        if text == "當沖":
+            # 隱藏入口：打字仍可叫出（主選單已改波浪位階／沖區）
+            logger.info("打字：當沖 uid=%s", uid)
+            self._pending.pop(actor, None)
+            await self._cancel_actor_ops(actor, dismiss=True)
+            await self.daytrade_cmd(update, context)
+            return
+        if text in ("隔日沖", "隔沖", "隔日"):
+            logger.info("打字：隔日沖 uid=%s", uid)
+            self._pending.pop(actor, None)
+            await self._cancel_actor_ops(actor, dismiss=True)
+            await self.overnight_cmd(update, context)
+            return
+        if text in MENU_BTN_PRESSURE_ALIASES:
+            logger.info("主選單：壓撐觀察 uid=%s", uid)
+            self._pending.pop(actor, None)
+            await self._cancel_actor_ops(actor, dismiss=True)
+            await self.pressure_cmd(update, context)
+            return
+        if text in MENU_BTN_LEAVE_ZERO_ALIASES or leave_zero_pick_from_text(text):
+            logger.info("主選單：剛脫離零 uid=%s", uid)
+            self._pending.pop(actor, None)
+            await self._cancel_actor_ops(actor, dismiss=True)
+            await self.leave_zero_cmd(update, context)
+            return
+        if text in MENU_BTN_DONGZHU_ALIASES:
+            logger.info("主選單：洞燭先機 uid=%s", uid)
+            self._pending.pop(actor, None)
+            await self._cancel_actor_ops(actor, dismiss=True)
+            await self.dongzhu_cmd(update, context)
+            return
+        if text in MENU_BTN_UNDERVALUE_ALIASES:
+            logger.info("主選單：低估名單 uid=%s", uid)
+            self._pending.pop(actor, None)
+            await self._cancel_actor_ops(actor, dismiss=True)
+            await self._send_undervalue_view(update.message, uid)
+            return
+        if text in ("AI模擬倉", "模擬倉", "AI倉"):
+            logger.info("主選單：模擬倉已關閉 uid=%s", uid)
+            self._pending.pop(actor, None)
+            await self._cancel_actor_ops(actor, dismiss=True)
+            await self._send_ai_desk_view(update.message, uid)
+            return
+        if text in MENU_BTN_CARD_ALIASES:
+            logger.info("主選單：刷新 uid=%s", uid)
+            self._pending.pop(actor, None)
+            await self._cancel_actor_ops(actor, dismiss=True)
+            await self.decision_card_btn(update, context)
+            return
+        if text in MENU_BTN_WINRATE_ALIASES:
+            logger.info("主選單：勝率買點 uid=%s", uid)
+            self._pending.pop(actor, None)
+            await self._cancel_actor_ops(actor, dismiss=True)
+            await self.winrate_cmd(update, context)
+            return
+        if text in ("興櫃", "興櫃海選", "興櫃名單"):
+            logger.info("主選單：興櫃海選 uid=%s", uid)
+            self._pending.pop(actor, None)
+            await self._cancel_actor_ops(actor, dismiss=True)
+            await self.emerging_screen_cmd(update, context)
+            return
+        if text in ("持股", "持倉"):
+            logger.info("主選單：持股 uid=%s", uid)
+            self._pending.pop(actor, None)
+            await self._cancel_actor_ops(actor, dismiss=True)
+            await self.portfolio_cmd(update, context)
+            return
+        if text in ("成交", "成交紀錄", "我的成交"):
+            logger.info("主選單：成交 uid=%s", uid)
+            self._pending.pop(actor, None)
+            await self._cancel_actor_ops(actor, dismiss=True)
+            await self._send_trade_journal(update.message, uid, review=False)
+            return
+        if text in ("復盤", "我的復盤"):
+            logger.info("主選單：復盤 uid=%s", uid)
+            self._pending.pop(actor, None)
+            await self._cancel_actor_ops(actor, dismiss=True)
+            await self._send_trade_journal(update.message, uid, review=True)
+            return
+        if text in MENU_BTN_WATCH_ALIASES:
+            logger.info("主選單：加入觀察 uid=%s", uid)
+            self._pending.pop(actor, None)
+            await self._cancel_actor_ops(actor, dismiss=True)
+            await self.watch_cmd(update, context)
+            return
+        if text in ("原因",) or text.lower().lstrip("/") == "why":
+            logger.info("主選單：原因 uid=%s", uid)
+            self._pending.pop(actor, None)
+            await self.why_cmd(update, context)
+            return
+        if text in (MENU_BTN_REPORT, "回報問題", "狀況回覆", "狀況"):
+            logger.info("主選單：回報 uid=%s", uid)
+            await self.report_cmd(update, context)
+            return
+        if text == "系統狀態":
+            await update.message.reply_html(
+                "WayneBot 雲端新版運作中。請用訊息下方按鈕操作。",
+                reply_markup=self._keyboard(),
+            )
+            return
+        # 主選單兩排都已路由：這才 touch DB，不准擋第一則 LOADING。
+        self._touch_user(uid, getattr(update.effective_user, "first_name", "") or "")
+        async with self._pending_lock(actor):
+            pending = self._pending.get(actor, "")
+            if pending.startswith("fbuy:"):
+                handled = await self._handle_buy_streak(
+                    update.message, uid, pending, text, actor=actor
+                )
+                if handled:
+                    return
+            if pending == "screen:uni":
+                handled = await self._handle_screen_pick(
+                    update.message, uid, text, actor=actor
+                )
+                if handled:
+                    return
+            if pending == "report":
+                self._pending.pop(actor, None)
+                await self._commit_issue_report(
+                    update.message, uid, body=raw, photo_file_id=""
+                )
+                return
+            if pending in ("biaoke:ask", "biaoke:chat"):
+                # 飆大視窗：股名／股號走飆大完全體＋主庫，不改走查股兩張圖。
+                self._pending[actor] = "biaoke:chat"
+                await self._send_biaoke_page(
+                    update.message, ask=raw or text, uid=uid
+                )
+                return
+            if pending == "dongzhu":
+                self._pending[actor] = "dongzhu"
+                await self._send_dongzhu_hold(update.message, raw or text)
+                return
+            if pending == "wave4:ask":
+                # 代號／股名就是要查的（同飆大）；主選單鈕已在 pending 前處理。
+                # 不准再用 _text_escapes_pending：那會把四碼代號當逃出，
+                # 十檔後按「打代號」再打 2383 就跳去查股／像無法查詢。
+                q = (raw or text or "").strip()
+                hits = await asyncio.to_thread(lookup_stocks, self.db_path, q)
+                if hits_need_picker(hits):
+                    self._pending[actor] = "wave4:ask"
+                    await update.message.reply_html(
+                        "有多檔相近，請點確認（次級四浪）：\n"
+                        + self._hits_list_html(hits),
+                        reply_markup=self._wave4_hits_keyboard(hits),
+                        disable_web_page_preview=True,
+                    )
+                    return
+                if len(hits) == 1:
+                    self._pending.pop(actor, None)
+                    code = str(hits[0].get("stock_id") or "")
+                    await self._wave4_send_one(update.message, uid, code)
+                    return
+                self._pending[actor] = "wave4:ask"
+                await update.message.reply_text(
+                    "找不到這檔。請再打代號或股名；同音會列出請你點。",
+                    reply_markup=self._reply_menu(uid),
+                )
+                return
+            pending = self._pending.pop(actor, "")
+            if pending in ("card", "dcard", "chips", "fund", "industry", "watch"):
+                handled = await self._handle_pending_pick(
+                    update.message, uid, pending, text, actor=actor
+                )
+                if handled:
+                    return
+            if pending == "sell" or pending.startswith("sell:"):
+                code = pending.split(":", 1)[1] if pending.startswith("sell:") else ""
+                held_lots = self._held_lots_for(uid, code) if code else None
+                parsed_code, lots, price = self._parse_sell_text(
+                    text, code, held_lots=held_lots, uid=uid
+                )
+                if parsed_code is None:
+                    if not _text_escapes_pending(text):
+                        self._pending[actor] = pending or "sell"
+                        if held_is_odd_lot_only(held_lots):
+                            hint = _sell_holdings_prompt(code or "代號", held_lots)
+                        else:
+                            hint = (
+                                "請輸入：價格（全賣）　例如：72\n或：張數 價格　例如：1 72\n"
+                                "也可：代號 張數 價格　例如：2330 1 520"
+                            )
+                        await update.message.reply_text(
+                            hint,
+                            reply_markup=self._keyboard(),
+                        )
+                        return
+                else:
+                    msg = await asyncio.to_thread(
+                        record_sell, self.db_path, uid, parsed_code, lots, price
+                    )
+                    await update.message.reply_text(msg, reply_markup=self._keyboard())
+                    return
+            if pending == "buy" or pending.startswith("buy:"):
+                code = pending.split(":", 1)[1] if pending.startswith("buy:") else ""
+                parsed_code, lots, price = self._parse_buy_text(text, code, uid=uid)
+                if parsed_code is None:
+                    if not _text_escapes_pending(text):
+                        self._pending[actor] = pending or "buy"
+                        held_lots = self._held_lots_for(uid, code) if code else None
+                        if code:
+                            hint = _buy_holdings_prompt(code, held_lots)
+                        else:
+                            hint = (
+                                "請輸入：價格（1張）　例如：68.5\n或：張數 價格　例如：2 68.5\n"
+                                "也可：代號 張數 價格　例如：2330 1 500"
+                            )
+                        await update.message.reply_text(
+                            hint,
+                            reply_markup=self._keyboard(),
+                        )
+                        return
+                else:
+                    hits = lookup_stocks(self.db_path, parsed_code)
+                    name = hits[0]["stock_name"] if hits else parsed_code
+                    msg = await asyncio.to_thread(
+                        record_buy, self.db_path, uid, parsed_code, name, lots, price
+                    )
+                    await update.message.reply_text(msg, reply_markup=self._keyboard())
+                    return
+        logger.info("收到文字 uid=%s 字數=%s", uid, len(text))
+        try:
+            # 一般功能：代號／股名出兩張圖卡（一則相簿）。沒按飆大就不進 overlay。
+            handled = await self._dispatch_intent(
+                update.message, uid, text, update=update, context=context
+            )
+            if handled:
+                return
+            hits = await asyncio.to_thread(lookup_stocks, self.db_path, text)
+            if hits_need_picker(hits):
+                await update.message.reply_html(
+                    self._hits_list_html(hits),
+                    reply_markup=self._hits_keyboard(hits),
+                    disable_web_page_preview=True,
+                )
+                return
+            if len(hits) == 1:
+                code = str(hits[0]["stock_id"])
+                logger.info("名稱查詢命中 %s -> %s", text, code)
+                await self._reply_card(update, code)
+                return
+            await update.message.reply_text(
+                "找不到這檔。請打代號或名稱。撞名或國字打不準會列出相近的請你點。",
+                reply_markup=self._keyboard(),
+            )
+        except Exception:
+            logger.exception("查詢失敗")
+            await update.message.reply_text(
+                "查詢失敗。雲端可能還沒有日K，或出圖逾時。請先按 /start，稍後再試。",
+                reply_markup=self._keyboard(),
+            )
+
+    async def on_voice(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """語音／音檔（麥克風）→ 聽寫 → 同一條 on_text。人在飆大視窗就回飆大，不必打字。"""
+        if not update.message:
+            return
+        if await self._reject_stranger(update):
+            return
+        uid = str(getattr(update.effective_user, "id", "") or "")
+        token = _ACTIVE_PHONE_UID.set(uid)
+        try:
+            await self._on_voice_bound(update, context)
+        finally:
+            _ACTIVE_PHONE_UID.reset(token)
+
+    async def _on_voice_bound(self, update, context):
+        from voice_stt import (
+            STT_MAX_BYTES,
+            STT_MAX_SEC,
+            audio_suffix,
+            heard_html,
+            stt_configured,
+            stt_missing_html,
+            transcribe_audio,
+        )
+
+        if not stt_configured():
+            await update.message.reply_html(
+                stt_missing_html(), disable_web_page_preview=True
+            )
+            return
+        voice = update.message.voice or update.message.audio
+        if voice is None:
+            return
+        duration = int(getattr(voice, "duration", 0) or 0)
+        if duration > STT_MAX_SEC:
+            await update.message.reply_html(
+                f"這段語音超過 {STT_MAX_SEC} 秒。請講短一點再傳，例如「2330 為什麼漲」。"
+            )
+            return
+        wait = await update.message.reply_text("正在聽…")
+        tmp = None
+        try:
+            tg_file = await context.bot.get_file(voice.file_id)
+            suffix = audio_suffix(voice)
+            fd, tmp = tempfile.mkstemp(suffix=suffix)
+            os.close(fd)
+            await tg_file.download_to_drive(tmp)
+            if os.path.getsize(tmp) > STT_MAX_BYTES:
+                try:
+                    await wait.delete()
+                except Exception:
+                    pass
+                await update.message.reply_html("這段語音太大。請講短一點再傳。")
+                return
+            text = await asyncio.to_thread(transcribe_audio, tmp)
+        except Exception:
+            logger.exception("voice stt failed")
+            try:
+                await wait.delete()
+            except Exception:
+                pass
+            await update.message.reply_html(PHONE_BUSY, reply_markup=self._keyboard())
+            return
+        finally:
+            if tmp:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+        try:
+            await wait.delete()
+        except Exception:
+            pass
+        if not text:
+            await update.message.reply_html("沒聽清楚。請再講一次，或直接打字。")
+            return
+        await update.message.reply_html(
+            heard_html(text), disable_web_page_preview=True
+        )
+        await self.on_text(update, context, spoken=text)
+
+    async def _handle_pending_pick(
+        self, message, uid: str, pending: str, text: str, *, actor: str = ""
+    ) -> bool:
+        actor = actor or self._pending_actor(message, uid=uid)
+        hits = lookup_stocks(self.db_path, text.split()[0].strip())
+        if not hits:
+            self._pending[actor] = pending
+            await message.reply_text(
+                "找不到這檔。請打代號或名稱。撞名或國字打不準會列出相近的請你點。",
+                reply_markup=self._keyboard(),
+            )
+            return True
+        if hits_need_picker(hits):
+            self._pending[actor] = pending
+            await message.reply_html(
+                self._hits_list_html(hits),
+                reply_markup=self._hits_keyboard(hits),
+                disable_web_page_preview=True,
+            )
+            return True
+        code = hits[0]["stock_id"]
+        name = hits[0].get("stock_name") or code
+        if pending == "watch":
+            add_to_watchlist(self.db_path, uid, code, name)
+            join_bit = ""
+            try:
+                from wayne_db import format_watch_join_md, get_user_watchlist, parse_watch_join_ymd
+
+                for wr in get_user_watchlist(self.db_path, uid) or []:
+                    if str(wr.get("stock_code") or "") == str(code):
+                        jy = parse_watch_join_ymd(wr.get("created_at"))
+                        if jy:
+                            join_bit = f"　加入日 {format_watch_join_md(jy)}"
+                        break
+            except Exception:
+                join_bit = ""
+            await message.reply_text(
+                f"已加入觀察 {code} {name}{join_bit}",
+                reply_markup=self._keyboard(),
+            )
+            return True
+        if pending == "card":
+            await self._send_card_to(message, code, uid)
+            return True
+        if pending == "dcard":
+            await self._send_decision_card_quick(message, code, uid)
+            return True
+        if pending == "chips":
+            from wayne_navigator import submit_mpl_paint
+
+            _chips_out = self._scratch_chart_path(self.charts_dir, code, "chips", uid)
+            chip_img = await asyncio.wait_for(
+                asyncio.wrap_future(
+                    submit_mpl_paint(
+                        generate_chips_image, code, self.db_path, _chips_out
+                    )
+                ),
+                timeout=_LOOKUP_PNG_TIMEOUT,
+            )
+            if chip_img:
+                try:
+                    send_path = self._prepare_lookup_album_photo(chip_img, "chips")
+                    with open(send_path, "rb") as f:
+                        await message.reply_photo(
+                            photo=f, caption="籌碼（張）", reply_markup=self._hub_keyboard(code)
+                        )
+                except Exception:
+                    await message.reply_text("籌碼圖送出失敗", reply_markup=self._hub_keyboard(code))
+            else:
+                await message.reply_html("查無籌碼", reply_markup=self._hub_keyboard(code))
+            return True
+        if pending == "fund":
+            from fundamentals import format_fundamentals_html
+
+            html = await asyncio.to_thread(format_fundamentals_html, code, self.db_path)
+            await message.reply_html(html, reply_markup=self._hub_keyboard(code), disable_web_page_preview=True)
+            return True
+        if pending == "industry":
+            await self._send_industry(message, code, uid)
+            return True
+        return False
+
+    def _undervalue_pick_keyboard(
+        self,
+        picks: list,
+        *,
+        as_of: str = "",
+        page_i: int = 0,
+        page_n: int = 1,
+    ):
+        """D3：上一頁／頁碼／下一頁＋本頁代號查股。"""
+        from tg_layout import stock_btn_label
+        from undervalue_card import CARDS_PER_PAGE, _order_rows
+
+        rows = []
+        ymd = str(as_of or "").replace("-", "")[:8]
+        n_pages = max(1, int(page_n or 1))
+        idx = max(0, min(int(page_i or 0), n_pages - 1))
+        if n_pages > 1 and len(ymd) == 8:
+            prev_i = (idx - 1) % n_pages
+            next_i = (idx + 1) % n_pages
+            rows.append(
+                [
+                    InlineKeyboardButton(
+                        "◀ 上一頁", callback_data=f"uv:page:{ymd}:{prev_i}"
+                    ),
+                    InlineKeyboardButton(
+                        f"{idx + 1}/{n_pages}", callback_data="noop:uv"
+                    ),
+                    InlineKeyboardButton(
+                        "下一頁 ▶", callback_data=f"uv:page:{ymd}:{next_i}"
+                    ),
+                ]
+            )
+        ordered = _order_rows(picks) if picks else []
+        page_rows = ordered[idx * CARDS_PER_PAGE : (idx + 1) * CARDS_PER_PAGE]
+        line = []
+        for p in page_rows:
+            if not isinstance(p, dict):
+                continue
+            sid = str(p.get("stock_id") or "").strip()
+            if not sid:
+                continue
+            mk = str(p.get("mark") or "")
+            if mk == "star":
+                mark = "★"
+            elif mk == "emerging":
+                mark = "⚠️"
+            else:
+                mark = "☆"
+            lab = f"{mark}{stock_btn_label(sid, str(p.get('name') or ''))}"
+            line.append(InlineKeyboardButton(lab[:28], callback_data=f"k:{sid}"))
+            if len(line) >= 2:
+                rows.append(line)
+                line = []
+        if line:
+            rows.append(line)
+        if not rows:
+            return self._keyboard()
+        return InlineKeyboardMarkup(rows)
+
+    def _uv_cache(self) -> dict:
+        cache = getattr(self, "_uv_page_cache", None)
+        if cache is None:
+            cache = {}
+            self._uv_page_cache = cache
+        return cache
+
+    async def _send_undervalue_view(self, message, uid: str):
+        """讀融合後低估名單快取，渲 D3 多頁，先送第 1 頁＋翻頁鈕。不是買訊。"""
+        from undervalue_card import render_undervalue_pages
+        from undervalue_sync import (
+            empty_note_for_button,
+            load_picks,
+            load_run,
+            resolve_button_as_of,
+            run_is_current,
+            run_undervalue_sync,
+        )
+
+        self._touch_user(uid)
+        wait_h = await self._start_plain_wait(
+            message,
+            text_fn=lambda s: self._wait_bubble(
+                "低估名單進行中", s, now="讀名單", rest="出圖", fill_sec=20.0
+            ),
+        )
+        try:
+            as_of = await asyncio.to_thread(resolve_button_as_of, self.db_path) or ""
+            picks = (
+                await asyncio.to_thread(load_picks, self.db_path, as_of)
+                if as_of
+                else []
+            )
+            run = (
+                await asyncio.to_thread(load_run, self.db_path, as_of) if as_of else None
+            )
+            # 最新日缺 success／缺列 → 補掃一次（融合後漏掃的根因）
+            if as_of and (not picks or not run_is_current(run)):
+                try:
+                    await asyncio.to_thread(
+                        run_undervalue_sync,
+                        self.db_path,
+                        skip_if_done=False,
+                        notify=False,
+                    )
+                except Exception:
+                    logger.exception("低估名單現場補掃略過")
+                as_of = (
+                    await asyncio.to_thread(resolve_button_as_of, self.db_path) or as_of
+                )
+                picks = (
+                    await asyncio.to_thread(load_picks, self.db_path, as_of)
+                    if as_of
+                    else []
+                )
+            note = (
+                await asyncio.to_thread(empty_note_for_button, self.db_path, as_of)
+                if as_of
+                else "盤後還沒算完（融合後掃描）"
+            )
+            actor = self._actor_key(message, uid=uid)
+            out_dir = os.path.join(
+                self.charts_dir, f"uv_{uid or '0'}_{actor}".replace("/", "_")
+            )
+
+            def _paint() -> list:
+                return render_undervalue_pages(
+                    picks,
+                    out_dir,
+                    as_of=as_of or None,
+                    empty_note=note if not picks else None,
+                    prefix="uv",
+                    db_path=self.db_path,
+                )
+
+            paths = await asyncio.to_thread(_paint)
+            self._uv_cache()[actor] = {
+                "as_of": str(as_of or ""),
+                "paths": list(paths),
+                "picks": list(picks or []),
+            }
+            n_star = sum(1 for p in picks if str(p.get("mark") or "") == "star")
+            n_watch = sum(1 for p in picks if str(p.get("mark") or "") == "watch")
+            n_em = sum(1 for p in picks if str(p.get("mark") or "") == "emerging")
+            page_n = max(1, len(paths))
+            cap = (
+                f"低估名單 {as_of}　★{n_star}☆{n_watch}"
+                f"{'⚠️' + str(n_em) if n_em else ''}"
+                f"　1/{page_n}頁（估值≠買訊）"
+                if as_of
+                else "低估名單（估值≠買訊）"
+            )
+            kb = (
+                self._undervalue_pick_keyboard(
+                    picks, as_of=as_of, page_i=0, page_n=page_n
+                )
+                if picks
+                else self._keyboard()
+            )
+            with open(paths[0], "rb") as f:
+                await message.reply_photo(
+                    photo=f,
+                    caption=cap,
+                    reply_markup=kb,
+                )
+        except Exception:
+            logger.exception("低估名單出圖失敗")
+            await message.reply_text(PHONE_BUSY, reply_markup=self._keyboard())
+        finally:
+            await self._stop_plain_wait(*wait_h)
+
+    async def _handle_undervalue_page_callback(self, q, uid: str, data: str) -> None:
+        """uv:page:{as_of}:{idx} → 送該頁 PNG＋導覽鍵盤。"""
+        parts = str(data or "").split(":")
+        # uv:page:YYYYMMDD:idx
+        if len(parts) < 4:
+            try:
+                await q.answer()
+            except Exception:
+                pass
+            return
+        as_of = parts[2].strip()
+        try:
+            idx = int(parts[3])
+        except (TypeError, ValueError):
+            idx = 0
+        actor = self._actor_key(q.message, uid=uid)
+        cached = (self._uv_cache().get(actor) or {})
+        paths = list(cached.get("paths") or [])
+        picks = list(cached.get("picks") or [])
+        if str(cached.get("as_of") or "") != as_of or not paths or not picks:
+            from undervalue_card import render_undervalue_pages
+            from undervalue_sync import load_picks
+
+            picks = await asyncio.to_thread(load_picks, self.db_path, as_of) or []
+            out_dir = os.path.join(
+                self.charts_dir, f"uv_{uid or '0'}_{actor}".replace("/", "_")
+            )
+
+            def _paint() -> list:
+                return render_undervalue_pages(
+                    picks,
+                    out_dir,
+                    as_of=as_of or None,
+                    prefix="uv",
+                    db_path=self.db_path,
+                )
+
+            paths = await asyncio.to_thread(_paint)
+            self._uv_cache()[actor] = {
+                "as_of": as_of,
+                "paths": list(paths),
+                "picks": list(picks),
+            }
+        page_n = max(1, len(paths))
+        idx = max(0, min(idx, page_n - 1))
+        try:
+            await q.answer(f"{idx + 1}/{page_n}")
+        except Exception:
+            pass
+        png = paths[idx]
+        if not png or not os.path.isfile(png):
+            return
+        n_star = sum(1 for p in picks if str(p.get("mark") or "") == "star")
+        n_watch = sum(1 for p in picks if str(p.get("mark") or "") == "watch")
+        n_em = sum(1 for p in picks if str(p.get("mark") or "") == "emerging")
+        cap = (
+            f"低估名單 {as_of}　★{n_star}☆{n_watch}"
+            f"{'⚠️' + str(n_em) if n_em else ''}"
+            f"　{idx + 1}/{page_n}頁（估值≠買訊）"
+        )
+        kb = self._undervalue_pick_keyboard(
+            picks, as_of=as_of, page_i=idx, page_n=page_n
+        )
+        with open(png, "rb") as f:
+            await q.message.reply_photo(photo=f, caption=cap, reply_markup=kb)
+
+    async def _send_ai_desk_view(self, message, uid: str):
+        """模擬倉已關；舊 callback／測試 mock 仍可呼叫，不准再開操盤。"""
+        del uid
+        await self._reply_ai_desk_retired(message)
+
+    async def _send_ai_evolve(self, message, uid: str):
+        del uid
+        await self._reply_ai_desk_retired(message)
+
+    async def _run_ai_now(self, message, uid: str):
+        del uid
+        await self._reply_ai_desk_retired(message)
+
+    def _quote_header_html(
+        self,
+        code: str,
+        live_quote=None,
+        hits: list | None = None,
+    ) -> str:
+        """看這檔開頭：現價／漲跌／盤中或收盤時間。熱訊用粗體（Telegram 不能指定紅字）。"""
+        code = str(code or "").strip()
+        if hits is None:
+            hits = lookup_stocks(self.db_path, code)
+        name = ""
+        mkt = ""
+        if hits:
+            code = str(hits[0].get("stock_id") or code)
+            name = str(hits[0].get("stock_name") or "")
+            mkt = str(hits[0].get("market") or "")
+        try:
+            from stock_links import html_stock_anchor
+
+            title = html_stock_anchor(code, name, self.db_path)
+        except Exception:
+            title = f"{html_escape(code)} {html_escape(name)}".strip()
+        from tg_layout import html_move, html_qty, price_change
+        from wayne_db import listing_is_emerging
+
+        rt = live_quote
+        db_hit = hits[0] if hits else None
+        emerging = listing_is_emerging(db_hit) if db_hit else False
+        if not emerging:
+            emerging = str(mkt or "").strip().upper() in ("EM", "EMERGING", "ESB", "興櫃")
+        if rt is None:
+            try:
+                from live_quote import fetch_lookup_quote
+
+                rt = fetch_lookup_quote(code, mkt, self.db_path, db_hit=db_hit)
+            except Exception:
+                logger.exception("現價查詢失敗 code=%s", code)
+        if rt:
+            vol = int(rt.get("volume") or 0)
+            t = str(rt.get("update_time") or "").strip()
+            chg = rt.get("change")
+            if chg is None:
+                chg = price_change(rt.get("close"), rt.get("pct_change"), rt.get("yesterday_close"))
+            from tg_layout import headline_lines, html_price, kv_html_compact
+            from live_quote import format_quote_clock_line, lookup_price_label
+
+            price_label = lookup_price_label(rt, emerging=emerging)
+            rows = [
+                title,
+                kv_html_compact(price_label, html_price(rt.get("close"))),
+                kv_html_compact("漲跌", html_move(chg, rt.get("pct_change"))),
+            ]
+            if vol > 0:
+                rows.append(kv_html_compact("成交", html_qty(vol, signed=False)))
+            if t:
+                rows.append(
+                    html_escape(
+                        format_quote_clock_line(
+                            t, source=str(rt.get("source") or ""), emerging=emerging
+                        )
+                    )
+                )
+            return headline_lines(*rows)
+        close = hits[0].get("close") if hits else None
+        pct = hits[0].get("pct_change") if hits else None
+        quote_date = str(hits[0].get("quote_date") or "") if hits else ""
+        from config import taipei_now
+        from live_quote import is_lookup_trading_day
+        from trading_calendar import format_trading_date_zh
+        from tg_layout import headline_lines, html_price, kv_html_compact
+
+        today = taipei_now().strftime("%Y%m%d")
+        if is_lookup_trading_day() and quote_date and quote_date < today:
+            return headline_lines(
+                title,
+                "<i>盤中報價暫時無法取得，請稍後再試（不顯示過期庫內價）。</i>",
+            )
+        if close is not None:
+            if quote_date:
+                label = f"庫內收盤（{format_trading_date_zh(quote_date)}）"
+            else:
+                label = "庫內收盤"
+            if quote_date and quote_date < today:
+                note = (
+                    f"<i>以下為 {format_trading_date_zh(quote_date)} 官方收盤"
+                    f"（非交易日或盤後已融合）。</i>"
+                )
+            else:
+                note = "<i>即時報價暫時沒接到，以下圖用庫內日K。</i>"
+            return headline_lines(
+                title,
+                kv_html_compact(label, html_price(close)),
+                kv_html_compact("漲跌", html_move(price_change(close, pct), pct)),
+                note,
+            )
+        return title
+
+    def _prefetch_mis_quote(self, code: str, hits: list | None = None):
+        from live_quote import fetch_lookup_quote, is_live_merge_window, is_lookup_trading_day
+
+        if not is_lookup_trading_day():
+            return None
+        # 非合併窗（台北 16:30 後／08:50 前）MIS 不會併進日K，不准空等擋出圖。
+        if not is_live_merge_window():
+            return None
+        mkt = ""
+        db_hit = hits[0] if hits else None
+        if hits:
+            mkt = str(hits[0].get("market") or "")
+        elif code:
+            h = lookup_stocks(self.db_path, code)
+            if h:
+                db_hit = h[0]
+            mkt = str(h[0].get("market") or "") if h else ""
+        return fetch_lookup_quote(code, mkt, self.db_path, db_hit=db_hit)
+
+    async def _reply_card(self, update: Update, code: str):
+        uid = str(update.effective_user.id)
+        await self._send_card_to(update.message, code, uid)
+
+    async def _reply_lookup_photo(
+        self,
+        message,
+        send_path: str,
+        *,
+        caption: str = "",
+        markup=None,
+        kind: str = "",
+        code: str = "",
+        raw_fallback_path: str = "",
+        parse_mode: str | None = "HTML",
+    ) -> bool:
+        """查股送圖：TimedOut 當已送達，不准再重送（假逾時會連出多張高低卡）。
+
+        NetworkError／RetryAfter 最多再試一次；HTML／鍵盤失敗才降級，不再用 TimedOut 洗三輪。
+        """
+        if not send_path or not os.path.exists(send_path):
+            return False
+        html_cap = html_escape(caption) if caption and parse_mode == "HTML" else (caption or "")
+        raw_path = raw_fallback_path or send_path
+
+        async def _once(path: str, cap: str, *, mode: str | None, mk) -> str:
+            """回傳 ok／timedout／retry／fail。"""
+            try:
+                with open(path, "rb") as f:
+                    kwargs = {
+                        "photo": f,
+                        "caption": (cap or "")[:1024],
+                        "reply_markup": mk,
+                        # 高低卡／介紹大圖：寫／讀逾時要夠，不准短預設把第 1／2 張丟成 TimedOut
+                        "read_timeout": 90.0,
+                        "write_timeout": 120.0,
+                        "connect_timeout": 30.0,
+                    }
+                    if mode:
+                        kwargs["parse_mode"] = mode
+                    await message.reply_photo(**kwargs)
+                return "ok"
+            except Exception as exc:
+                name = type(exc).__name__
+                if name == "TimedOut":
+                    return "timedout"
+                if name == "RetryAfter":
+                    return "retry_after"
+                if name == "NetworkError":
+                    return "network"
+                return "fail"
+
+        outcome = await _once(send_path, html_cap, mode=parse_mode, mk=markup)
+        if outcome == "ok":
+            logger.info(
+                "送圖成功 kind=%s code=%s bytes=%s",
+                kind,
+                code,
+                os.path.getsize(send_path),
+            )
+            return True
+        if outcome == "timedout":
+            # Telegram 常已收下大圖，客戶端才 TimedOut；重送＝連出多張同卡。
+            logger.warning(
+                "送圖 TimedOut 視同已送達 kind=%s code=%s（不重送）",
+                kind,
+                code,
+            )
+            return True
+        if outcome == "retry_after":
+            await asyncio.sleep(1.5)
+            outcome = await _once(send_path, html_cap, mode=parse_mode, mk=markup)
+            if outcome in ("ok", "timedout"):
+                logger.info("送圖成功(RetryAfter後) kind=%s code=%s", kind, code)
+                return True
+            if outcome != "fail":
+                logger.error("送圖失敗 kind=%s path=%s after RetryAfter", kind, send_path)
+                return False
+        if outcome == "network":
+            await asyncio.sleep(1.0)
+            outcome = await _once(send_path, html_cap, mode=parse_mode, mk=markup)
+            if outcome in ("ok", "timedout"):
+                logger.info("送圖成功(NetworkError後) kind=%s code=%s", kind, code)
+                return True
+            if outcome != "fail":
+                # 仍是網路層：不准再降級重送，避免已送達又多出一張。
+                logger.error("送圖失敗 kind=%s path=%s after NetworkError", kind, send_path)
+                return False
+
+        # 只有明確內容／鍵盤錯誤才降級；TimedOut／Network 不准走這條。
+        plain = str(caption or "")[:200]
+        for path, cap, mk in (
+            (raw_path, plain, markup),
+            (raw_path, str(code or kind or "")[:64], None),
+        ):
+            if not path or not os.path.exists(path):
+                continue
+            outcome = await _once(path, cap, mode=None, mk=mk)
+            if outcome in ("ok", "timedout"):
+                logger.info("送圖成功(降級) kind=%s code=%s", kind, code)
+                return True
+            if outcome in ("network", "retry_after"):
+                break
+        logger.error("送圖失敗 kind=%s path=%s", kind, send_path)
+        return False
+
+    async def _send_decision_card_quick(self, message, code: str, uid: str = "", *, skip_wait_msg: bool = False):
+        """盤中快捷：MIS 現價 + 高低決策卡（不重跑導航／籌碼，較快）。"""
+        code = str(code).strip()
+        uid = uid or self._uid_from_message(message)
+        hits = lookup_stocks(self.db_path, code)
+        if hits and hits[0].get("close") is None:
+            await self._send_card_to(message, code, uid)
+            return
+        hub = self._hub_keyboard(code)
+        actor = self._actor_key(message, uid=uid)
+        wait_msg = None
+        if not skip_wait_msg:
+            try:
+                wait_msg = await message.reply_text(
+                    self._wait_bubble(
+                        "決策卡進行中", 0, now="現價", rest="出圖", fill_sec=20.0
+                    ),
+                    parse_mode="HTML",
+                )
+                self._track_lookup_fade(actor, wait_msg, "wait")
+            except Exception:
+                wait_msg = None
+        live_rt = None
+        try:
+            live_rt = await asyncio.wait_for(
+                asyncio.to_thread(self._prefetch_mis_quote, code, hits),
+                timeout=self._lookup_quote_budget(code, hits),
+            )
+        except Exception:
+            live_rt = None
+        header_msg = None
+        lookup_faded = False
+        mkt_note = ""
+        # 大盤結構提示改背景，不擋第一行現價
+        async def _mkt_hint():
+            nonlocal mkt_note
+            try:
+                from taiwan_market import analyze_taiwan_market
+
+                snap = await asyncio.to_thread(analyze_taiwan_market, self.db_path, db_only=True, page_light=True)
+                if snap.get("ok"):
+                    fr = int(snap.get("falling_risk") or 0)
+                    rp = str(snap.get("regime_plus") or "")
+                    if fr >= 60 or rp in ("trend_down", "trend_up_late"):
+                        hint = "大盤結構偏弱，少追。" if fr >= 60 else "多頭末端，少追。"
+                        mkt_note = f"<i>⚠️ {hint}</i>\n"
+                        if header_msg is not None and hasattr(header_msg, "edit_text"):
+                            try:
+                                header = mkt_note + await asyncio.to_thread(
+                                    self._quote_header_html, code, live_rt, hits
+                                )
+                                await header_msg.edit_text(
+                                    header, parse_mode="HTML", disable_web_page_preview=True
+                                )
+                            except Exception:
+                                pass
+            except Exception:
+                pass
+
+        hint_task = asyncio.create_task(_mkt_hint())
+        try:
+            header = mkt_note + await asyncio.to_thread(
+                self._quote_header_html, code, live_rt, hits
+            )
+            header_msg = await message.reply_html(header, disable_web_page_preview=True)
+            self._track_lookup_fade(actor, header_msg, "header")
+        except Exception:
+            logger.exception("決策卡現價列失敗 code=%s", code)
+        if skip_wait_msg:
+            wait_msg = None
+        try:
+            from wayne_navigator import NavigatorEngine, render_decision_card_png
+
+            def _build_card():
+                engine = NavigatorEngine(self.db_path)
+                card = engine.get_decision_card(
+                    code, lookback=20, merge_live=True, live_quote=live_rt
+                )
+                if isinstance(card, dict):
+                    try:
+                        from broker_points import attach_main_cost
+
+                        attach_main_cost(card, self.db_path, fetch=False)
+                    except Exception:
+                        pass
+                    card.pop("_ohlc", None)
+                return card
+
+            card = await asyncio.wait_for(asyncio.to_thread(_build_card), timeout=_CARD_BUILD_TIMEOUT)
+            if card.get("error"):
+                await message.reply_html(
+                    f"⚠️ {html_escape(card.get('error'))}",
+                    reply_markup=hub,
+                    disable_web_page_preview=True,
+                )
+                return
+            os.makedirs(self.charts_dir, exist_ok=True)
+            from wayne_navigator import submit_mpl_paint
+
+            _dcard_path = self._scratch_chart_path(self.charts_dir, code, "dcard", uid)
+            card_path = await asyncio.wait_for(
+                asyncio.wrap_future(
+                    submit_mpl_paint(render_decision_card_png, card, _dcard_path)
+                ),
+                timeout=_LOOKUP_PNG_TIMEOUT,
+            )
+            sent = False
+            if card_path and os.path.exists(card_path):
+                live_note = ""
+                if card.get("is_live"):
+                    clock_line = str(card.get("query_clock") or "")
+                    if not clock_line:
+                        from decision_card_signals import format_card_query_stamp
+
+                        _, clock_line = format_card_query_stamp(
+                            is_live=True,
+                            latest_date=card.get("latest_date"),
+                            generated_at=card.get("generated_at"),
+                            quote_source=str(card.get("quote_source") or ""),
+                            listing=str(card.get("listing") or ""),
+                            stock_id=str(card.get("stock_id") or code or ""),
+                        )
+                    live_note = f"（{clock_line}）" if clock_line else "（盤中即時）"
+                with open(card_path, "rb") as f:
+                    await message.reply_photo(
+                        photo=f,
+                        caption=_decision_card_photo_caption(card, code, live_note),
+                        parse_mode="HTML",
+                        reply_markup=hub,
+                    )
+                sent = True
+                await self._dismiss_lookup_fades(actor)
+                lookup_faded = True
+            if not sent:
+                from wayne_navigator import generate_decision_card
+
+                html = await asyncio.to_thread(generate_decision_card, code, self.db_path)
+                await message.reply_html(html, reply_markup=hub, disable_web_page_preview=True)
+                await self._dismiss_lookup_fades(actor)
+                lookup_faded = True
+            self._remember_card(uid, code)
+        except asyncio.TimeoutError:
+            logger.exception("決策卡快捷逾時 code=%s", code)
+            await message.reply_html(
+                "決策卡產製逾時，請再按一次「決策卡」或打代號重試。",
+                reply_markup=hub,
+                disable_web_page_preview=True,
+            )
+        except Exception:
+            logger.exception("決策卡快捷失敗 code=%s", code)
+            await message.reply_text("決策卡失敗，請稍後再試。", reply_markup=hub)
+        finally:
+            await self._magic_dismiss(wait_msg)
+            if not lookup_faded:
+                await self._dismiss_lookup_fades(actor, roles={"ack", "wait"})
+
+    async def _send_scenario_forecast(self, message, code: str, uid: str = ""):
+        """查股圖下「情境預估」：VEGAS／下降壓／前高＋樞紐浪號／虛線(3)(4)(5)。
+
+        永遠不是買訊。僅此子鈕可標浪情境（其他鈕仍守 §12）。短逾時；
+        失敗只回暫略，不准擋查股四張／主選單（A+B+C）。
+        """
+        code = str(code or "").strip()
+        uid = uid or self._uid_from_message(message)
+        hits = lookup_stocks(self.db_path, code)
+        hub = self._hub_keyboard(code, em=self._hit_is_emerging(code, hits))
+        # 立刻進度文案（對 C 長沉默）
+        wait_h = await self._start_plain_wait(
+            message,
+            text_fn=lambda s: self._wait_bubble(
+                "情境預估進行中",
+                s,
+                now="隧道／浪號／虛線路徑",
+                rest="不保證・不是買訊",
+                fill_sec=35.0,
+            ),
+        )
+        # 短逾時：不准拖垮 Render（對 A）
+        _sf_timeout = float(os.getenv("WAYNE_SCENARIO_FORECAST_TIMEOUT", "45"))
+        path = ""
+        cap = "情境預估暫略。不是買訊。"
+        meta: dict = {}
+        try:
+            from wayne_navigator import NavigatorEngine, submit_mpl_paint
+            from scenario_forecast_chart import render_scenario_forecast
+
+            out = self._scratch_chart_path(self.charts_dir, code, "scenario", uid)
+            # 與查股圖一二三四同源：盤中決策卡真報價疊縮圖末日 K／趨勢。
+            live_rt = None
+            try:
+                live_rt = await asyncio.to_thread(
+                    self._prefetch_mis_quote, code, hits
+                )
+            except Exception:
+                live_rt = None
+
+            def _build_card():
+                try:
+                    card = NavigatorEngine(self.db_path).get_decision_card(
+                        code, lookback=20, merge_live=True, live_quote=live_rt
+                    )
+                    if isinstance(card, dict):
+                        card.pop("_ohlc", None)
+                        if card.get("error"):
+                            return None
+                    return card if isinstance(card, dict) else None
+                except Exception:
+                    return None
+
+            # 建卡在 paint 外：暖 memo 命中就不佔單一 paint worker（重活日少互搶）
+            card = await asyncio.to_thread(_build_card)
+            from scenario_forecast_chart import try_scenario_forecast_memo
+
+            warm = try_scenario_forecast_memo(
+                code, self.db_path, out, card=card
+            )
+            if warm and warm[0] and self._png_looks_ok(
+                warm[0], min_bytes=18_000, min_w=400, min_h=400
+            ):
+                path, cap, meta = warm[0], warm[1], warm[2]
+            else:
+
+                def _render():
+                    return render_scenario_forecast(
+                        code, self.db_path, out, card=card
+                    )
+
+                path, cap, meta = await asyncio.wait_for(
+                    asyncio.wrap_future(submit_mpl_paint(_render)),
+                    timeout=max(12.0, _sf_timeout),
+                )
+        except asyncio.TimeoutError:
+            path = ""
+            cap = "情境預估暫略（逾時）。不是買訊。"
+            logger.warning("情境預估逾時 code=%s", code)
+        except Exception:
+            path = ""
+            cap = "情境預估暫略。不是買訊。"
+            logger.exception("情境預估失敗 code=%s", code)
+        try:
+            # 靜默落檔（按了才記；失敗不擋送圖／主選單）
+            try:
+                from button_silent_verify import snapshot_scenario_forecast
+
+                snapshot_scenario_forecast(
+                    self.db_path, code, meta if isinstance(meta, dict) else {}
+                )
+            except Exception:
+                pass
+            if path and self._png_looks_ok(path, min_bytes=18_000, min_w=400, min_h=400):
+                send_path = self._prepare_lookup_album_photo(path, "scenario")
+                ok = await self._reply_lookup_photo(
+                    message,
+                    send_path,
+                    caption=str(cap or "情境預估（不保證・不是買訊）")[:900],
+                    markup=hub,
+                    kind="scenario",
+                    code=code,
+                    raw_fallback_path=path,
+                )
+                if not ok:
+                    await message.reply_text(str(cap or "情境預估暫略。不是買訊。"), reply_markup=hub)
+            else:
+                await message.reply_text(str(cap or "情境預估暫略。不是買訊。"), reply_markup=hub)
+        except Exception:
+            logger.exception("情境預估送出失敗 code=%s", code)
+            try:
+                await message.reply_text("情境預估暫略。不是買訊。", reply_markup=hub)
+            except Exception:
+                pass
+        finally:
+            await self._stop_plain_wait(*wait_h)
+
+    async def _send_intro_glance_to(self, message, code: str, uid: str = ""):
+        """圖下「介紹圖」可點：只產／送介紹圖，不准重跑整套查股自動相簿。"""
+        code = str(code or "").strip()
+        uid = uid or self._uid_from_message(message)
+        wait_h = await self._start_plain_wait(
+            message,
+            text_fn=lambda s: self._wait_bubble(
+                "介紹圖進行中", s, now="介紹圖", fill_sec=45.0
+            ),
+        )
+        hits = lookup_stocks(self.db_path, code)
+        is_em = self._hit_is_emerging(code, hits)
+        hub = self._hub_keyboard(code, em=is_em)
+        live_rt = await asyncio.to_thread(self._prefetch_mis_quote, code, None)
+        fund_task = self._schedule_lookup_fund_ensure(code)
+        try:
+            from chip_tape import build_tape
+            from wayne_navigator import (
+                NavigatorEngine,
+                render_first_glance_png,
+                submit_mpl_paint,
+                try_glance_memo,
+            )
+
+            def _build():
+                engine = NavigatorEngine(self.db_path)
+                card = engine.get_decision_card(
+                    code, lookback=20, merge_live=True, live_quote=live_rt
+                )
+                ohlc = card.pop("_ohlc", None) if isinstance(card, dict) else None
+                tape = {}
+                try:
+                    tape = (
+                        build_tape(
+                            self.db_path,
+                            code,
+                            merge_live=True,
+                            live_quote=live_rt,
+                        )
+                        or {}
+                    )
+                except Exception:
+                    tape = {}
+                return card, ohlc, tape
+
+            card, ohlc, tape = await asyncio.wait_for(
+                asyncio.to_thread(_build), timeout=_CARD_BUILD_TIMEOUT
+            )
+            if not isinstance(card, dict) or card.get("error"):
+                await message.reply_html(
+                    f"⚠️ {html_escape((card or {}).get('error') or '介紹圖暫時讀不到')}",
+                    reply_markup=hub,
+                    disable_web_page_preview=True,
+                )
+                return
+            self._cache_lookup_ctx(uid, code, ohlc)
+            self._remember_card(uid, code)
+            os.makedirs(self.charts_dir, exist_ok=True)
+            glance_path = self._scratch_chart_path(
+                self.charts_dir, code, "glance", uid
+            )
+            fund_ok = False
+            if fund_task is not None:
+                try:
+                    await fund_task
+                    fund_ok = True
+                except Exception:
+                    fund_ok = False
+            warm = try_glance_memo(
+                code,
+                card,
+                tape if isinstance(tape, dict) else {},
+                glance_path,
+                self.db_path,
+                fundamentals_ready=fund_ok,
+            )
+            path = warm if warm and self._png_looks_ok(warm) else ""
+            if not path:
+                fut = submit_mpl_paint(
+                    lambda: render_first_glance_png(
+                        code,
+                        card,
+                        tape,
+                        glance_path,
+                        self.db_path,
+                        ohlc=ohlc,
+                        fundamentals_ready=fund_ok,
+                    )
+                )
+                path = await _await_lookup_paint(
+                    fut,
+                    _LOOKUP_PNG_TIMEOUT,
+                    path_hint=glance_path,
+                    looks_ok=self._png_looks_ok,
+                )
+            if not path or not self._png_looks_ok(path):
+                await message.reply_html(
+                    "介紹圖產出失敗，請再點一次。",
+                    reply_markup=hub,
+                    disable_web_page_preview=True,
+                )
+                return
+            cap = _glance_photo_caption(
+                _stock_caption_name(card, code) or code, card
+            )
+            send_path = self._prepare_lookup_album_photo(path, "glance")
+            ok = await self._reply_lookup_photo(
+                message,
+                send_path,
+                caption=cap,
+                markup=hub,
+                kind="glance",
+                code=code,
+                raw_fallback_path=path,
+            )
+            if not ok:
+                await message.reply_text("介紹圖送出失敗", reply_markup=hub)
+        except asyncio.TimeoutError:
+            logger.warning("介紹圖逾時 code=%s", code)
+            try:
+                await message.reply_text("介紹圖逾時，請再點一次。", reply_markup=hub)
+            except Exception:
+                pass
+        except Exception:
+            logger.exception("介紹圖送出失敗 code=%s", code)
+            try:
+                await message.reply_text("介紹圖暫無法出，請再點一次。", reply_markup=hub)
+            except Exception:
+                pass
+        finally:
+            await self._stop_plain_wait(*wait_h)
+
+    async def _send_navigation_chart(self, message, code: str, uid: str = ""):
+        """按需產 180 日高低導航（重用剛查過的 _ohlc，免重跑決策卡）。"""
+        code = str(code or "").strip()
+        uid = uid or self._uid_from_message(message)
+        wait_h = await self._start_plain_wait(
+            message,
+            text_fn=lambda s: self._wait_bubble(
+                "導航圖進行中", s, now="180日高低", fill_sec=30.0
+            ),
+        )
+        hits = lookup_stocks(self.db_path, code)
+        hub = self._hub_keyboard(code, em=self._hit_is_emerging(code, hits))
+        ohlc = self._get_lookup_ohlc(uid, code)
+        if ohlc is None or getattr(ohlc, "empty", True):
+            from wayne_navigator import NavigatorEngine
+
+            live_rt = await asyncio.to_thread(self._prefetch_mis_quote, code, None)
+
+            def _reload():
+                engine = NavigatorEngine(self.db_path)
+                card = engine.get_decision_card(
+                    code, lookback=20, merge_live=True, live_quote=live_rt
+                )
+                ctx = card.pop("_ohlc", None) if isinstance(card, dict) else None
+                return ctx
+
+            ohlc = await asyncio.wait_for(asyncio.to_thread(_reload), timeout=_CARD_BUILD_TIMEOUT)
+            self._cache_lookup_ctx(uid, code, ohlc)
+        if ohlc is None or getattr(ohlc, "empty", True):
+            await self._stop_plain_wait(*wait_h)
+            await message.reply_html(
+                f"⚠️ {html_escape(code)} 尚無足夠日K，無法出導航圖。",
+                reply_markup=hub,
+                disable_web_page_preview=True,
+            )
+            return
+        os.makedirs(self.charts_dir, exist_ok=True)
+        chart_path = self._scratch_chart_path(self.charts_dir, code, "nav", uid)
+        try:
+            from wayne_navigator import generate_chart, submit_mpl_paint
+
+            path = await asyncio.wait_for(
+                asyncio.wrap_future(
+                    submit_mpl_paint(
+                        generate_chart,
+                        code,
+                        "",
+                        self.db_path,
+                        chart_path,
+                        ohlc,
+                        already_normalized=True,
+                    )
+                ),
+                timeout=_CHART_RENDER_TIMEOUT,
+            )
+        except asyncio.TimeoutError:
+            path = ""
+            logger.warning("導航圖逾時 code=%s", code)
+        except Exception:
+            path = ""
+            logger.exception("導航圖失敗 code=%s", code)
+        try:
+            if not path or not self._chart_png_looks_ok(path):
+                await message.reply_html(
+                    "導航圖產出失敗，請再打一次代號。",
+                    reply_markup=hub,
+                    disable_web_page_preview=True,
+                )
+                return
+            cap = (
+                "高低導航圖：實心＝當日觸發；空心＝接近。高點紫／低點綠。"
+                "買點＝藍▲紅框；止穩◆＝觀察非買；橘六角「觀察」＝外資預警（還在測試・非買）。"
+                "不是買訊。"
+            )
+            send_path = self._prepare_lookup_album_photo(path, "nav")
+            ok = await self._reply_lookup_photo(
+                message,
+                send_path,
+                caption=cap,
+                markup=hub,
+                kind="nav",
+                code=code,
+                raw_fallback_path=path,
+            )
+            if not ok:
+                await message.reply_html(
+                    "導航圖送出失敗。", reply_markup=hub, disable_web_page_preview=True
+                )
+        finally:
+            await self._stop_plain_wait(*wait_h)
+
+    async def _send_etf_category_pick(self, message, phrase: str, uid: str = ""):
+        """分類詞還沒打完：先讓人點主動／被動／配息型，再列出成交量較大的幾檔。"""
+        phrase = str(phrase or "").strip()
+        if not phrase:
+            await message.reply_text("請再打一次主動、被動或配息型。", reply_markup=self._keyboard())
+            return
+        hits = lookup_stocks(self.db_path, phrase)
+        if hits_need_picker(hits):
+            await message.reply_html(
+                self._hits_list_html(hits),
+                reply_markup=self._hits_keyboard(hits),
+                disable_web_page_preview=True,
+            )
+            return
+        if len(hits) == 1:
+            await self._send_card_to(message, str(hits[0].get("stock_id") or phrase), uid)
+            return
+        await message.reply_text(
+            "找不到這個 ETF 分類。可打主動、被動、配息型、月配、高股息。",
+            reply_markup=self._keyboard(),
+        )
+
+    async def _send_card_to(self, message, code: str, uid: str = ""):
+        code = str(code).strip()
+        actor = self._actor_key(message, uid=uid or self._uid_from_message(message))
+        lock = self._lookup_locks.setdefault(actor, asyncio.Lock())
+        # 檢查與 acquire 之間不准 await：否則 concurrent_updates 重入會雙開查股。
+        if lock.locked():
+            await message.reply_text("上一檔還在出圖，請稍候再查。")
+            return
+        await lock.acquire()
+        wait_msg = None
+        early_ensure = None
+        early_fund = None
+        try:
+            # 官方量補洞跟「送進度泡泡／查代號」同時開始，第 2 張出去前能先跑完。
+            early_ensure = self._schedule_lookup_vol_ensure(code)
+            # 營收／季報 ensure 與 MIS／官方量重疊；介紹圖不准再同步卡 10 秒以上。
+            early_fund = self._schedule_lookup_fund_ensure(code)
+            try:
+                wait_msg = await message.reply_text(
+                    self._chart_progress_text(0, current="quote"),
+                    parse_mode="HTML",
+                )
+                self._track_lookup_fade(actor, wait_msg, "wait")
+            except Exception:
+                wait_msg = None
+            try:
+                chat = getattr(message, "chat", None)
+                if chat is not None and hasattr(chat, "send_action"):
+                    await chat.send_action("typing")
+            except Exception:
+                pass
+            hits = []
+            for _attempt in range(3):
+                try:
+                    hits = await asyncio.to_thread(lookup_stocks, self.db_path, code)
+                    break
+                except Exception as exc:
+                    # boot 建索引／法人回填時 SQLite 可能 locked；重試後仍失敗才丟給使用者。
+                    msg = str(exc).lower()
+                    locked = "locked" in msg or "busy" in msg
+                    logger.warning(
+                        "查股 lookup 失敗 code=%s attempt=%s locked=%s err=%s",
+                        code,
+                        _attempt + 1,
+                        locked,
+                        exc,
+                    )
+                    if _attempt >= 2 or not locked:
+                        await self._magic_dismiss(wait_msg)
+                        await message.reply_text(
+                            "查詢暫時卡住（雲端剛醒或資料庫忙碌）。請先按 /start，稍後再試。",
+                            reply_markup=self._keyboard(),
+                        )
+                        return
+                    await asyncio.sleep(0.4 * (_attempt + 1))
+            if hits and (
+                hits[0].get("category_choice")
+                or (
+                    hits[0].get("category")
+                    and str(hits[0].get("stock_id") or "") != code
+                )
+            ):
+                if hits_need_picker(hits) or hits[0].get("category_choice"):
+                    await self._magic_dismiss(wait_msg)
+                    await message.reply_html(
+                        self._hits_list_html(hits),
+                        reply_markup=self._hits_keyboard(hits),
+                        disable_web_page_preview=True,
+                    )
+                    return
+            if hits and hits[0].get("close") is None:
+                await self._magic_dismiss(wait_msg)
+                h = hits[0]
+                try:
+                    from stock_links import html_stock_anchor
+
+                    title = html_stock_anchor(h["stock_id"], h.get("stock_name") or "", self.db_path)
+                except Exception:
+                    title = f"{html_escape(h['stock_id'])} {html_escape(h.get('stock_name') or '')}"
+                mkt_raw = (h.get("market") or "").strip().upper()
+                mkt = html_escape(h.get("market") or "")
+                is_em = mkt_raw in ("EM", "EMERGING", "興櫃")
+                uid_em = uid or self._uid_from_message(message)
+                self._remember_card(uid_em, str(h.get("stock_id") or code))
+                if is_em:
+                    body = self._em_no_listed_html(str(h.get("stock_id") or code), [h])
+                else:
+                    body = (
+                        f"{title}\n這是上市櫃股票（市場 {mkt or 'TW'}），"
+                        "但<strong>雲端這台機器還沒有日K資料</strong>，所以暫時不能出決策卡。"
+                        "請等行情庫下載完成後再打一次代號。"
+                    )
+                try:
+                    await message.reply_html(
+                        body,
+                        reply_markup=self._hub_keyboard(h["stock_id"], em=is_em),
+                        disable_web_page_preview=True,
+                    )
+                except Exception:
+                    logger.exception("無日K提示失敗 code=%s", code)
+                    await message.reply_text(
+                        f"{h.get('stock_id') or code} 還沒有日K，請稍後再打一次代號。"
+                    )
+                return
+            await self._send_card_to_locked(
+                message,
+                code,
+                uid,
+                actor,
+                hits,
+                wait_msg=wait_msg,
+                ensure_task=early_ensure,
+                fund_task=early_fund,
+            )
+            early_ensure = None
+            early_fund = None
+        finally:
+            if early_ensure is not None and not early_ensure.done():
+                early_ensure.cancel()
+            if early_fund is not None and not early_fund.done():
+                early_fund.cancel()
+            lock.release()
+
+    def _schedule_lookup_vol_ensure(self, code: str, stock_name: str = ""):
+        """查股一進代號就補官方量。沒有真月表就不填。回傳的 task 可給出圖接走。"""
+        from vol_zone_chart import (
+            ensure_official_volume_window,
+            lookup_vol_ensure_days,
+        )
+
+        sid = str(code or "").strip()
+        days = lookup_vol_ensure_days()
+        name = str(stock_name or "").strip() or sid
+
+        async def _run():
+            if not sid:
+                return {}
+            try:
+                return await asyncio.to_thread(
+                    ensure_official_volume_window,
+                    sid,
+                    self.db_path,
+                    days=days,
+                    stock_name=name,
+                )
+            except Exception:
+                logger.exception("查股提早 ensure 失敗 code=%s", sid)
+                return {}
+
+        return asyncio.create_task(_run())
+
+    def _schedule_lookup_fund_ensure(self, code: str):
+        """查股一進代號就補月營收／季報。與 MIS／官方量重疊；介紹圖只等結果、不重抓。"""
+        from fundamentals import ensure_stock_fundamentals
+
+        sid = str(code or "").strip()
+
+        async def _run():
+            if not sid:
+                return {}
+            try:
+                return await asyncio.to_thread(
+                    ensure_stock_fundamentals, self.db_path, sid
+                )
+            except Exception:
+                logger.exception("查股提早 fundamentals ensure 失敗 code=%s", sid)
+                return {}
+
+        return asyncio.create_task(_run())
+
+    async def _send_card_to_locked(
+        self,
+        message,
+        code: str,
+        uid: str,
+        actor: str,
+        hits: list,
+        wait_msg=None,
+        ensure_task=None,
+        fund_task=None,
+    ):
+        lookup_faded = False
+        sent_any = False
+        gap_msg = None
+        struct_prep_task = None
+        vol_zone_task = None
+        is_em = self._hit_is_emerging(code, hits)
+        progress_stop = asyncio.Event()
+        progress_task = None
+        op_t0 = time.monotonic()
+        # 先進度／typing，再等 MIS；不然盤中現價 1～2s 泡泡停在 0 秒像當掉。
+        self._op_state_map()[actor] = {"sent": [], "current": "quote", "t0": op_t0}
+        # 營收 ensure 與 MIS／官方量重疊；沒提早開就在這裡補開。
+        if fund_task is None:
+            fund_task = self._schedule_lookup_fund_ensure(code)
+        if wait_msg is None:
+            try:
+                wait_msg = await message.reply_text(
+                    self._chart_progress_text(0, current="quote"),
+                    parse_mode="HTML",
+                )
+                self._track_lookup_fade(actor, wait_msg, "wait")
+            except Exception:
+                wait_msg = None
+        try:
+            chat = getattr(message, "chat", None)
+            if chat is not None and hasattr(chat, "send_action"):
+                await chat.send_action("typing")
+        except Exception:
+            pass
+
+        async def _progress_tick():
+            # 硬上限：逾時不准 silently dismiss 當成功（#721 後仍見 LOADING 消了第 4 張沒到）。
+            # 改寫成「逾時仍在出圖」並繼續 tick；真正收泡泡只在 finally 有結果或明確錯誤之後。
+            max_elapsed = float(getattr(self, "_WAIT_MAX_ELAPSED_S", 120.0) or 120.0)
+            while not progress_stop.is_set():
+                if wait_msg is None:
+                    break
+                st = self._op_state_map().get(actor) or {}
+                elapsed = int(time.monotonic() - op_t0)
+                overtime = elapsed >= max_elapsed
+                await self._safe_edit_text(
+                    wait_msg,
+                    self._chart_progress_text(
+                        elapsed,
+                        sent=st.get("sent") or [],
+                        current=str(st.get("current") or ""),
+                        overtime=overtime,
+                    ),
+                    parse_mode="HTML",
+                )
+                try:
+                    chat = getattr(message, "chat", None)
+                    if chat is not None and hasattr(chat, "send_action"):
+                        await asyncio.wait_for(chat.send_action("typing"), timeout=1.0)
+                except Exception:
+                    pass
+                tick_gap = 5.0 if overtime else 1.0
+                try:
+                    await asyncio.wait_for(progress_stop.wait(), timeout=tick_gap)
+                    break
+                except asyncio.TimeoutError:
+                    continue
+
+        if wait_msg is not None:
+            progress_task = asyncio.create_task(_progress_tick())
+
+        news_stats = None
+        live_rt = None
+
+        async def _fetch_news():
+            try:
+                from stock_news import fetch_stock_news_stats
+
+                name0 = ""
+                if hits:
+                    name0 = str(hits[0].get("stock_name") or "")
+                return await asyncio.wait_for(
+                    asyncio.to_thread(
+                        fetch_stock_news_stats, self.db_path, code, name0
+                    ),
+                    timeout=5.0,
+                )
+            except Exception:
+                return None
+
+        async def _fetch_mis():
+            # 興櫃也抓現價（櫃買當日行情表／Yahoo .TWO）；不准再用上市櫃 MIS 空結果略過。
+            # 興櫃預算見 _LOOKUP_EMERGING_QUOTE_TIMEOUT，不准跟上市櫃 2 秒一起砍。
+            try:
+                return await asyncio.wait_for(
+                    asyncio.to_thread(self._prefetch_mis_quote, code, hits),
+                    timeout=(
+                        _LOOKUP_EMERGING_QUOTE_TIMEOUT
+                        if is_em
+                        else _LOOKUP_MIS_TIMEOUT
+                    ),
+                )
+            except Exception:
+                return None
+
+        news_task = asyncio.create_task(_fetch_news())
+        # 官方量：進查股就補（_send_card_to 已先開）。結構只等這份真柱，不等大量區選窗。
+        # 不准造假量。大量區 prepare 在旁邊跑，不擋住第 3 張。
+        from vol_zone_chart import (
+            ensure_official_volume_window,
+            lookup_vol_ensure_days,
+        )
+
+        _vol_ensure_name = ""
+        if hits:
+            _vol_ensure_name = str(hits[0].get("stock_name") or "").strip()
+        _vol_ensure_days = lookup_vol_ensure_days()
+        t_ensure0 = time.monotonic()
+        _struct_phase = {"phase": "volfill"}
+        _gap_box = {"msg": None}
+
+        if ensure_task is None:
+
+            async def _run_vol_ensure():
+                """paint 外補官方量；例外吞掉後仍回空 dict。"""
+                try:
+                    return await asyncio.to_thread(
+                        ensure_official_volume_window,
+                        code,
+                        self.db_path,
+                        days=_vol_ensure_days,
+                        stock_name=_vol_ensure_name or code,
+                    )
+                except Exception:
+                    logger.exception("查股提早 ensure 失敗 code=%s", code)
+                    return {}
+
+            ensure_task = asyncio.create_task(_run_vol_ensure())
+
+        async def _await_vol_ensure(*, label: str = "struct") -> None:
+            """補官方量在 paint 外等完；不准造假量／挖洞。"""
+            await ensure_task
+            logger.info(
+                "查股階段 vol_ensure done %.1fs code=%s label=%s",
+                time.monotonic() - t_ensure0,
+                code,
+                label,
+            )
+
+        async def _set_struct_phase(phase: str) -> None:
+            _struct_phase["phase"] = phase
+            msg = _gap_box.get("msg")
+            if msg is None:
+                return
+
+            async def _edit() -> None:
+                try:
+                    await msg.edit_text(self._struct_gap_line(phase))
+                except Exception:
+                    pass
+
+            asyncio.create_task(_edit())
+
+        async def _run_struct_bars():
+            """ensure 完就整理官方柱，給第 3 張。不跑除權息補抓、不選大量區。"""
+            stats: dict = {}
+            try:
+                await _await_vol_ensure(label="struct_bars")
+                if ensure_task.done() and not ensure_task.cancelled():
+                    got = ensure_task.result()
+                    if isinstance(got, dict):
+                        stats = got
+            except asyncio.CancelledError:
+                return None
+            except Exception:
+                logger.exception("查股結構等官方量失敗 code=%s", code)
+                stats = {}
+            await _set_struct_phase("bars")
+            from vol_zone_chart import prepare_lookup_structure_bars
+
+            try:
+                return await asyncio.to_thread(
+                    prepare_lookup_structure_bars,
+                    code,
+                    _vol_ensure_name or code,
+                    self.db_path,
+                    vol_ensure=stats,
+                )
+            except Exception:
+                logger.exception("查股結構柱失敗 code=%s", code)
+                return None
+
+        async def _run_vol_zone_prep():
+            """第 4 張的選區／除權息。跟結構出圖平行，不准擋第 3 張。"""
+            if struct_prep_task is None:
+                return None
+            try:
+                bars_pack = await struct_prep_task
+            except asyncio.CancelledError:
+                return None
+            except Exception:
+                logger.exception("查股大量區等結構柱失敗 code=%s", code)
+                return None
+            if not isinstance(bars_pack, dict) or bars_pack.get("work") is None:
+                return None
+            from vol_zone_chart import prepare_volume_zone
+
+            try:
+                return await asyncio.to_thread(
+                    prepare_volume_zone,
+                    code,
+                    _vol_ensure_name or code,
+                    self.db_path,
+                    preloaded_work=bars_pack.get("work"),
+                    known_ensure=bars_pack.get("vol_ensure") or {},
+                )
+            except Exception:
+                logger.exception("查股大量區 prepare 失敗 code=%s", code)
+                return None
+
+        # 1c-2g：建卡（讀高低卡）當下不准疊結構／大量區 prepare——會跟
+        # get_decision_card 搶記憶體把行程 OOM→502。ensure 仍與 MIS 並行。
+        # 卡建完再開 prepare，與高低卡 paint 重疊即可。
+        live_rt = await _fetch_mis()
+        st0 = self._op_state_map().setdefault(actor, {"sent": [], "current": "table", "t0": op_t0})
+        st0["current"] = "table"
+
+        def _news_ready():
+            if not news_task.done():
+                return None
+            try:
+                return news_task.result()
+            except Exception:
+                return None
+
+        news_stats = _news_ready()
+        hub = self._hub_keyboard(code, em=is_em, news=news_stats)
+
+        async def send_photo(path, caption, markup=None, *, kind: str = ""):
+            nonlocal sent_any, lookup_faded
+            min_h = 900 if kind == "chart" else 500
+            if not self._png_looks_ok(path, min_h=min_h):
+                logger.warning(
+                    "略過殘缺圖 kind=%s code=%s size=%s",
+                    kind,
+                    code,
+                    os.path.getsize(path) if path and os.path.exists(path) else 0,
+                )
+                return False
+            send_path = path
+            low = str(path).lower()
+            if not low.endswith((".jpg", ".jpeg")):
+                # 查股直出 JPEG、副檔名仍可能 .png：魔術字已是 JPEG 就不再 prepare。
+                is_jpeg = False
+                try:
+                    with open(path, "rb") as fh:
+                        is_jpeg = fh.read(3) == b"\xff\xd8\xff"
+                except OSError:
+                    is_jpeg = False
+                if not is_jpeg:
+                    send_path = self._prepare_lookup_album_photo(path, kind)
+            ok = await self._reply_lookup_photo(
+                message,
+                send_path,
+                caption=caption,
+                markup=markup,
+                kind=kind,
+                code=code,
+                raw_fallback_path=path,
+            )
+            if ok:
+                sent_any = True
+                if not lookup_faded:
+                    lookup_faded = True
+                    await self._dismiss_lookup_fades(actor, roles={"ack", "header"})
+            return ok
+
+        hub_on = False
+
+        async def _reply_visible(text, *, html=False, markup=None) -> bool:
+            nonlocal sent_any
+            attempts = ((html, markup), (html, None), (False, None))
+            for use_html, mk in attempts:
+                try:
+                    if use_html:
+                        await message.reply_html(
+                            text, reply_markup=mk, disable_web_page_preview=True
+                        )
+                    else:
+                        await message.reply_text(str(text)[:3500], reply_markup=mk)
+                    sent_any = True
+                    return True
+                except Exception:
+                    continue
+            try:
+                await message.reply_text(f"{code} 查詢結果送不出，請再打一次代號。")
+                sent_any = True
+                return True
+            except Exception:
+                logger.exception("查股可見回覆失敗 code=%s", code)
+                return False
+
+        async def _clear_wait() -> None:
+            nonlocal wait_msg
+            if wait_msg is not None:
+                await self._magic_dismiss(wait_msg)
+                wait_msg = None
+
+        try:
+            from chip_tape import build_tape
+            from wayne_navigator import (
+                NavigatorEngine,
+                render_decision_card_png,
+                render_first_glance_png,
+            )
+            def _build_card():
+                engine = NavigatorEngine(self.db_path)
+                card = engine.get_decision_card(
+                    code, lookback=20, merge_live=True, live_quote=live_rt
+                )
+                if isinstance(card, dict):
+                    try:
+                        from broker_points import attach_main_cost
+
+                        attach_main_cost(card, self.db_path, fetch=False)
+                    except Exception:
+                        pass
+                    if news_stats and news_stats.get("label"):
+                        card["news_label"] = str(news_stats.get("label") or "")
+                ohlc = card.pop("_ohlc", None) if isinstance(card, dict) else None
+                return card, ohlc
+
+            def _build_tape():
+                try:
+                    return build_tape(
+                        self.db_path,
+                        code,
+                        merge_live=True,
+                        live_quote=live_rt,
+                    ) or {}
+                except Exception:
+                    return {}
+
+            tape_task = asyncio.create_task(asyncio.to_thread(_build_tape))
+            t0 = time.monotonic()
+            card, ohlc = await asyncio.wait_for(
+                asyncio.to_thread(_build_card), timeout=_CARD_BUILD_TIMEOUT
+            )
+            logger.info("看這檔 card %.1fs code=%s", time.monotonic() - t0, code)
+            if card.get("error"):
+                tape_task.cancel()
+                ensure_task.cancel()
+                if struct_prep_task is not None:
+                    struct_prep_task.cancel()
+                if vol_zone_task is not None:
+                    vol_zone_task.cancel()
+                await _reply_visible(
+                    f"⚠️ {html_escape(card.get('error'))}",
+                    html=True,
+                    markup=hub,
+                )
+                return
+            # 卡已在手：這才開結構／大量區 prepare（與後續 paint 重疊）
+            if struct_prep_task is None:
+                struct_prep_task = asyncio.create_task(_run_struct_bars())
+            if vol_zone_task is None:
+                vol_zone_task = asyncio.create_task(_run_vol_zone_prep())
+            os.makedirs(self.charts_dir, exist_ok=True)
+            uid_key = uid or self._uid_from_message(message)
+            glance_path = self._scratch_chart_path(self.charts_dir, code, "glance", uid_key)
+            card_path_f = self._scratch_chart_path(self.charts_dir, code, "card", uid_key)
+            ohlc = ohlc if ohlc is not None else card.get("_ohlc")
+            if isinstance(card, dict):
+                card.pop("_ohlc", None)
+            self._cache_lookup_ctx(uid_key, code, ohlc)
+
+            # 下行／出場提醒：不需報持股；常查股就看得到。不准發明下跌機率％。
+            try:
+                from lookup_risk_face import build_lookup_risk_html
+
+                risk_html = build_lookup_risk_html(
+                    self.db_path, card if isinstance(card, dict) else None, code=code
+                )
+            except Exception:
+                logger.exception("查股風險臉失敗 code=%s", code)
+                risk_html = ""
+            if risk_html:
+                await _reply_visible(risk_html, html=True)
+
+            ns = _news_ready()
+            if ns is not None:
+                news_stats = ns
+                hub = self._hub_keyboard(code, em=is_em, news=news_stats)
+            glance_cap = ""
+            card_cap = _stock_caption_name(card, code)
+            try:
+                from sanchi_clocks import append_sanchi_to_caption
+
+                card_cap = append_sanchi_to_caption(card_cap, card)
+            except Exception:
+                pass
+            struct_path_f = self._scratch_chart_path(self.charts_dir, code, "struct", uid_key)
+            vol_path_f = self._scratch_chart_path(self.charts_dir, code, "vol", uid_key)
+            intrad_path_f = self._scratch_chart_path(
+                self.charts_dir, code, "intraday", uid_key
+            )
+            struct_face = [
+                "結構圖（非買訊）　買點只認藍▲紅框　止穩◆＝觀察　橘六角觀察＝外資預警（還在測試・非買）"
+            ]
+            vol_face = ["大量撐壓圖。"]
+            intrad_face = ["當天走勢（開→收・非買訊）"]
+
+            # 結構 paint 閉包吃預先 prepare 的 pack（由 _struct_item 填入）
+            _struct_pack_box: list = [None]
+            _vol_pack_box: list = [None]
+            # 第 5 張分時：paint 外預抓，與 1–4 張重疊（興櫃拉網常 >10s，不准占 worker）
+            _intrad_prep_box: list = [None]
+
+            async def _run_intraday_prep():
+                from intraday_open_close_chart import prepare_lookup_intraday_series
+
+                asof = ""
+                if isinstance(card, dict):
+                    asof = str(
+                        card.get("latest_date") or card.get("as_of") or ""
+                    ).replace("-", "")[:8]
+                try:
+                    return await asyncio.to_thread(
+                        prepare_lookup_intraday_series,
+                        code,
+                        _stock_caption_name(card, code),
+                        self.db_path,
+                        card=card if isinstance(card, dict) else None,
+                        hits=hits,
+                        asof_ymd=asof or None,
+                        # 盤中常尚無今日日收列（6442）；prep 就要帶 live，不准等 paint 才發現 official-miss
+                        live_quote=live_rt if isinstance(live_rt, dict) else None,
+                    )
+                except Exception:
+                    logger.exception("查股當天走勢 prep 失敗 code=%s", code)
+                    return None, "", ""
+
+            intrad_prep_task = asyncio.create_task(_run_intraday_prep())
+
+            def _render_struct():
+                from three_in_one_chart import render_lookup_structure_result
+
+                path, cap = render_lookup_structure_result(
+                    code,
+                    _stock_caption_name(card, code),
+                    self.db_path,
+                    struct_path_f,
+                    card=card,
+                    pack=_struct_pack_box[0],
+                    live_quote=live_rt if isinstance(live_rt, dict) else None,
+                )
+                if cap:
+                    struct_face[0] = cap
+                return path
+
+            def _render_vol():
+                from vol_zone_chart import render_lookup_vol_result
+
+                # 選區只吃官方原柱；縮圖末日 K／量可疊決策卡盤中真報價（與圖一二同源）。
+                # 預先 prepare 的 pack 在 paint 外完成，畫布不再重抓月表。
+                zone_pack = _vol_pack_box[0]
+                if isinstance(zone_pack, dict):
+                    zone_pack = dict(zone_pack)
+                    zone_pack["out"] = vol_path_f
+                else:
+                    zone_pack = None
+                path, cap = render_lookup_vol_result(
+                    code,
+                    _stock_caption_name(card, code),
+                    self.db_path,
+                    vol_path_f,
+                    card=card,
+                    pack=zone_pack,
+                )
+                if cap:
+                    vol_face[0] = cap
+                return path
+
+            def _render_intraday():
+                from intraday_open_close_chart import render_lookup_intraday_result
+
+                # 跟前四張同一交易日：優先吃高低卡 latest_date／as_of
+                asof = ""
+                if isinstance(card, dict):
+                    asof = str(
+                        card.get("latest_date") or card.get("as_of") or ""
+                    ).replace("-", "")[:8]
+                prep = _intrad_prep_box[0]
+                series = ymd_p = mkt_p = None
+                if isinstance(prep, tuple) and len(prep) >= 3:
+                    series, ymd_p, mkt_p = prep[0], prep[1], prep[2]
+                path, cap = render_lookup_intraday_result(
+                    code,
+                    _stock_caption_name(card, code),
+                    self.db_path,
+                    intrad_path_f,
+                    card=card if isinstance(card, dict) else None,
+                    hits=hits,
+                    live_quote=live_rt if isinstance(live_rt, dict) else None,
+                    asof_ymd=asof or None,
+                    series=series,
+                    series_ymd=ymd_p or None,
+                    series_market=mkt_p or None,
+                )
+                if cap:
+                    intrad_face[0] = cap
+                return path or ""
+
+            kind_labels = {
+                "glance": "介紹圖",
+                "card": "高低溫度卡",
+                "struct": "結構圖",
+                "vol": "大量撐壓圖",
+                "intraday": "當天走勢圖",
+            }
+            render_plan_kinds = ("card", "struct", "vol", "intraday")
+            sent_kinds: list[str] = []
+            ready_items: list = []
+            # LAB-ONLY 五張掛鉤編排（預設關）：W3 起漲買／相對高點賣；phone_sync=blocked
+            # 真畫在 wayne_navigator／vol_zone／biaoke／intraday 的 _maybe_lab_lookup_marks
+            # 見 docs/expert_notes/飆客/decade_lab/phone_lookup_mark_hook_map.md
+            try:
+                from scripts.decade_lab_lookup_mark_flags import lab_marks_allowed
+
+                if lab_marks_allowed():
+                    # 過閘後才准在各 paint 路徑開 glyph；此處不改預設畫面
+                    pass
+            except Exception:
+                pass
+
+            from wayne_navigator import submit_mpl_paint
+
+            def _looks_ok_for_kind(kind: str, path: str) -> bool:
+                # 當天走勢＝橫式（對齊大盤 landscape）；不准用直式 min_h=900 整張丟掉。
+                if kind == "intraday":
+                    return self._market_landscape_chart_ok(path)
+                if kind in ("chart", "struct", "vol", "three"):
+                    return self._chart_png_looks_ok(path)
+                return self._png_looks_ok(path)
+
+            async def _render_one(kind, fn, timeout_s, *, path_hint: str = "") -> str:
+                attempts = 2
+                path = ""
+                for attempt in range(attempts):
+                    try:
+                        # 單一 paint worker：雙人同時查／壓撐並行時不准互踩 FreeType
+                        # 排隊時間不准算進逾時（見 _await_lookup_paint）
+                        fut = submit_mpl_paint(fn)
+                        path = await _await_lookup_paint(
+                            fut,
+                            timeout_s,
+                            path_hint=path_hint,
+                            looks_ok=lambda p, k=kind: _looks_ok_for_kind(k, p),
+                        )
+                    except asyncio.TimeoutError:
+                        logger.warning("看這檔 %s 逾時 code=%s attempt=%s", kind, code, attempt + 1)
+                        if path_hint and _looks_ok_for_kind(kind, path_hint):
+                            return path_hint
+                        return ""
+                    except Exception:
+                        logger.exception("看這檔 %s 產圖失敗 code=%s", kind, code)
+                        return ""
+                    if not _looks_ok_for_kind(kind, path):
+                        logger.warning(
+                            "殘缺圖重試 kind=%s code=%s attempt=%s size=%s",
+                            kind,
+                            code,
+                            attempt + 1,
+                            os.path.getsize(path) if path and os.path.exists(path) else 0,
+                        )
+                        path = ""
+                        continue
+                    return path
+                return path
+
+            async def _render_ready(kind, fn, timeout_s, caption, markup):
+                png = await _render_one(kind, fn, timeout_s)
+                if not png:
+                    return None
+                return (kind, png, caption, markup)
+
+            st = self._op_state_map().setdefault(actor, {"sent": [], "current": "card"})
+            st["current"] = "card"
+            st["sent"] = []
+            logger.info("查股階段 current=card sent=[] code=%s", code)
+
+            async def _bump_progress(current: str) -> None:
+                """階段一切換就改 LOADING；不准等下一秒 tick 才動（高低卡已出時尤甚）。"""
+                st_b = self._op_state_map().setdefault(
+                    actor, {"sent": list(sent_kinds), "current": current, "t0": op_t0}
+                )
+                st_b["current"] = current
+                st_b["sent"] = list(sent_kinds)
+                if wait_msg is None:
+                    return
+                elapsed = int(time.monotonic() - op_t0)
+                max_el = float(getattr(self, "_WAIT_MAX_ELAPSED_S", 120.0) or 120.0)
+                await self._safe_edit_text(
+                    wait_msg,
+                    self._chart_progress_text(
+                        elapsed,
+                        sent=st_b.get("sent") or [],
+                        current=current,
+                        overtime=elapsed >= max_el,
+                    ),
+                    parse_mode="HTML",
+                )
+
+            # 高低卡不需 tape：卡建完立刻開渲，跟抓 tape 重疊。
+            # 官方量窗 ensure：進查股就與 MIS／建卡並行（見上方 ensure_task）；結構 prepare 在 paint 外。
+            # 順序鎖死：旗艦卡 → 高低溫度卡 → 結構圖 → 大量撐壓圖 → 當天走勢。一次一張、好了就送。
+            # 介紹圖改圖下可點（不進自動相簿；要舊行為設 WAYNE_LOOKUP_AUTO_GLANCE=1）。
+            # 完整圖下鈕只掛最後一張當天走勢；中間張不附鍵盤。
+            card_queued = asyncio.Event()
+            glance_queued = asyncio.Event()
+            struct_queued = asyncio.Event()  # 結構已進 paint／memo；大量區不准搶在結構前
+            vol_queued = asyncio.Event()
+
+            # 卡建完後名稱可能比 hits 準；只更新字串，不准重開 ensure（已在跑／memo）。
+            _vol_ensure_name = _stock_caption_name(card, code) or _vol_ensure_name
+
+            async def _card_item():
+                """先 submit 再放行結構排隊；await 完才回傳要送的高低卡。
+
+                同人連查同指紋：短 TTL memo 命中就複製，不佔 paint 佇列。
+                排隊時間不准算進逾時；逾時後若 card_path_f 已寫完仍送，不准默默丟第 1 張。
+                """
+                from wayne_navigator import try_decision_card_memo
+
+                warm = try_decision_card_memo(card, card_path_f)
+                if warm and self._png_looks_ok(warm):
+                    card_queued.set()
+                    return ("card", warm, card_cap, None)
+                attempts = 2
+                path = ""
+                for attempt in range(attempts):
+                    try:
+                        fut = submit_mpl_paint(
+                            lambda: render_decision_card_png(card, card_path_f)
+                        )
+                        card_queued.set()
+                        path = await _await_lookup_paint(
+                            fut,
+                            _LOOKUP_PNG_TIMEOUT,
+                            path_hint=card_path_f,
+                            looks_ok=self._png_looks_ok,
+                        )
+                    except asyncio.TimeoutError:
+                        card_queued.set()
+                        logger.warning(
+                            "看這檔 card 逾時 code=%s attempt=%s", code, attempt + 1
+                        )
+                        if self._png_looks_ok(card_path_f):
+                            return ("card", card_path_f, card_cap, None)
+                        return None
+                    except Exception:
+                        card_queued.set()
+                        logger.exception("看這檔 card 產圖失敗 code=%s", code)
+                        return None
+                    if not self._png_looks_ok(path):
+                        logger.warning(
+                            "殘缺圖重試 kind=card code=%s attempt=%s size=%s",
+                            code,
+                            attempt + 1,
+                            os.path.getsize(path) if path and os.path.exists(path) else 0,
+                        )
+                        path = ""
+                        continue
+                    return ("card", path, card_cap, None)
+                return None
+
+            async def _await_fund_ensure() -> bool:
+                """paint／memo 前等營收 ensure；失敗仍放行（介紹可畫舊指紋）。"""
+                if fund_task is None:
+                    return False
+                t0 = time.monotonic()
+                try:
+                    await fund_task
+                    logger.info(
+                        "查股階段 fund_ensure done %.1fs code=%s",
+                        time.monotonic() - t0,
+                        code,
+                    )
+                    return True
+                except asyncio.CancelledError:
+                    return False
+                except Exception:
+                    logger.exception("查股 fund_ensure await 失敗 code=%s", code)
+                    return False
+
+            async def _glance_item():
+                """僅 WAYNE_LOOKUP_AUTO_GLANCE=1 或圖下可點路徑會用。
+
+                同人連查同指紋：短 TTL memo 命中就複製，不佔 paint 佇列。
+                排隊時間不准算進逾時；逾時後若 glance_path 已寫完仍送。
+                營收 ensure 已在進查股時與 MIS 重疊；這裡只等結果，不准再同步重抓。
+                """
+                from wayne_navigator import try_glance_memo
+
+                fund_ok = await _await_fund_ensure()
+                warm = try_glance_memo(
+                    code,
+                    card,
+                    tape if isinstance(tape, dict) else {},
+                    glance_path,
+                    self.db_path,
+                    fundamentals_ready=fund_ok,
+                )
+                if warm and self._png_looks_ok(warm):
+                    glance_queued.set()
+                    return ("glance", warm, glance_cap, None)
+                attempts = 2
+                path = ""
+                for attempt in range(attempts):
+                    try:
+                        fut = submit_mpl_paint(
+                            lambda: render_first_glance_png(
+                                code,
+                                card,
+                                tape,
+                                glance_path,
+                                self.db_path,
+                                ohlc=ohlc,
+                                fundamentals_ready=fund_ok,
+                            )
+                        )
+                        glance_queued.set()
+                        path = await _await_lookup_paint(
+                            fut,
+                            _LOOKUP_PNG_TIMEOUT,
+                            path_hint=glance_path,
+                            looks_ok=self._png_looks_ok,
+                        )
+                    except asyncio.TimeoutError:
+                        glance_queued.set()
+                        logger.warning(
+                            "看這檔 glance 逾時 code=%s attempt=%s", code, attempt + 1
+                        )
+                        if self._png_looks_ok(glance_path):
+                            return ("glance", glance_path, glance_cap, None)
+                        return None
+                    except Exception:
+                        glance_queued.set()
+                        logger.exception("看這檔 glance 產圖失敗 code=%s", code)
+                        return None
+                    if not self._png_looks_ok(path):
+                        logger.warning(
+                            "殘缺圖重試 kind=glance code=%s attempt=%s size=%s",
+                            code,
+                            attempt + 1,
+                            os.path.getsize(path) if path and os.path.exists(path) else 0,
+                        )
+                        path = ""
+                        continue
+                    return ("glance", path, glance_cap, None)
+                return None
+
+            async def _struct_item():
+                # 官方柱與卡重疊；paint 前等 glance_queued（自動略介紹時一開始就 set）。
+                # 同指紋短 TTL：memo 命中不佔 paint／Agg（與卡／大量區同規）。
+                try:
+                    try:
+                        await asyncio.wait_for(
+                            glance_queued.wait(), timeout=_LOOKUP_PNG_TIMEOUT
+                        )
+                    except asyncio.TimeoutError:
+                        glance_queued.set()
+                    try:
+                        _struct_pack_box[0] = await struct_prep_task
+                    except asyncio.CancelledError:
+                        _struct_pack_box[0] = None
+                    except Exception:
+                        logger.exception("查股結構 prep await 失敗 code=%s", code)
+                        _struct_pack_box[0] = None
+                    from three_in_one_chart import try_lookup_structure_memo
+
+                    warm_path, warm_cap = try_lookup_structure_memo(
+                        code,
+                        _stock_caption_name(card, code),
+                        self.db_path,
+                        struct_path_f,
+                        card=card,
+                        pack=_struct_pack_box[0],
+                        live_quote=live_rt if isinstance(live_rt, dict) else None,
+                    )
+                    if warm_path and self._chart_png_looks_ok(warm_path):
+                        if warm_cap:
+                            struct_face[0] = warm_cap
+                        return (
+                            "struct",
+                            warm_path,
+                            struct_face[0] if struct_face and struct_face[0] else "結構圖（非買訊）",
+                            None,
+                        )
+                    await _set_struct_phase("paint")
+                    png = await _render_one(
+                        "struct",
+                        _render_struct,
+                        _LOOKUP_PNG_TIMEOUT,
+                        path_hint=struct_path_f,
+                    )
+                    cap = struct_face[0] if struct_face and struct_face[0] else "結構圖（非買訊）"
+                    if not png:
+                        return None
+                    return ("struct", png, cap, None)
+                finally:
+                    # 放行大量區 paint（失敗也要放，不准卡死第 4／5 張）
+                    struct_queued.set()
+
+            async def _vol_item():
+                # prep 可與介紹重疊；paint 必須等結構已進佇列／memo，不准搶掉介紹／結構。
+                # 同指紋短 TTL：memo 命中不佔 paint 佇列（現價指紋變了會 miss）。
+                try:
+                    try:
+                        await asyncio.wait_for(
+                            struct_queued.wait(), timeout=_LOOKUP_PNG_TIMEOUT
+                        )
+                    except asyncio.TimeoutError:
+                        struct_queued.set()
+                    try:
+                        _vol_pack_box[0] = await vol_zone_task
+                    except asyncio.CancelledError:
+                        _vol_pack_box[0] = None
+                    except Exception:
+                        logger.exception("查股大量區 prep await 失敗 code=%s", code)
+                        _vol_pack_box[0] = None
+                    from vol_zone_chart import try_lookup_vol_memo
+
+                    zone_pack = _vol_pack_box[0]
+                    if isinstance(zone_pack, dict):
+                        zone_pack = dict(zone_pack)
+                        zone_pack["out"] = vol_path_f
+                        warm = try_lookup_vol_memo(
+                            zone_pack,
+                            vol_path_f,
+                            card=card,
+                            with_nav_signals=True,
+                            lookup_portrait=False,
+                            with_parallel_channel=True,
+                            with_ma5_ma10=True,
+                            db_path=self.db_path,
+                        )
+                        if warm and warm[0] and self._chart_png_looks_ok(warm[0]):
+                            if warm[1]:
+                                vol_face[0] = warm[1]
+                            return ("vol", warm[0], vol_face[0], None)
+                    png = await _render_one(
+                        "vol", _render_vol, _LOOKUP_PNG_TIMEOUT, path_hint=vol_path_f
+                    )
+                    cap = vol_face[0] if vol_face and vol_face[0] else "大量撐壓圖。"
+                    if not png:
+                        return None
+                    return ("vol", png, cap, None)
+                finally:
+                    # 放行第 5 張排隊（失敗／取消也要放，不准卡死）
+                    vol_queued.set()
+
+            async def _intraday_item():
+                """第 5 張：等第 4 張已進 paint／memo，再串行渲當天走勢；失敗略過不准擋 1–4。
+
+                分時抓取已在 paint 外與 1–4 重疊；這裡只等 prep＋paint。
+                """
+                try:
+                    await asyncio.wait_for(
+                        vol_queued.wait(), timeout=_LOOKUP_PNG_TIMEOUT
+                    )
+                except asyncio.TimeoutError:
+                    vol_queued.set()
+                try:
+                    _intrad_prep_box[0] = await intrad_prep_task
+                except asyncio.CancelledError:
+                    _intrad_prep_box[0] = None
+                except Exception:
+                    logger.exception("查股當天走勢 prep await 失敗 code=%s", code)
+                    _intrad_prep_box[0] = None
+                png = await _render_one(
+                    "intraday",
+                    _render_intraday,
+                    _LOOKUP_PNG_TIMEOUT,
+                    path_hint=intrad_path_f,
+                )
+                if not png:
+                    return None
+                cap = (
+                    intrad_face[0]
+                    if intrad_face and intrad_face[0]
+                    else "當天走勢（開→收・非買訊）"
+                )
+                return ("intraday", png, cap, None)
+
+            flag_path_f = self._scratch_chart_path(self.charts_dir, code, "flagship", uid_key)
+
+            async def _flagship_item():
+                """第 1 張旗艦卡：chromium 渲，不佔 mpl paint worker；失敗／逾時略過不擋後面。"""
+                from lookup_flagship_card_html import render_flagship_png
+
+                c = card if isinstance(card, dict) else {}
+                asof = str(c.get("latest_date") or c.get("as_of") or "").replace("-", "")[:8]
+                t0f = time.monotonic()
+                try:
+                    path = await asyncio.wait_for(
+                        asyncio.to_thread(
+                            render_flagship_png,
+                            code,
+                            flag_path_f,
+                            db_path=self.db_path,
+                            as_of=asof or None,
+                            live_close=c.get("close"),
+                            live_pct=c.get("change_pct"),
+                        ),
+                        timeout=_LOOKUP_FLAGSHIP_TIMEOUT,
+                    )
+                except Exception as exc:
+                    logger.warning("查股旗艦卡略過 code=%s err=%r", code, exc)
+                    return None
+                logger.info("查股旗艦卡 %.1fs code=%s", time.monotonic() - t0f, code)
+                if not self._png_looks_ok(path):
+                    return None
+                return ("flagship", path, "", None)
+
+            flag_task = (
+                asyncio.create_task(_flagship_item())
+                if _lookup_flagship_enabled(code)
+                else None
+            )
+            card_render_task = asyncio.create_task(_card_item())
+            try:
+                tape = await tape_task
+            except Exception:
+                tape = {}
+            if not isinstance(tape, dict):
+                tape = {}
+
+            # 等高低卡進 queue 再放行結構（Event；不准只靠 sleep(0) 賭排程）
+            try:
+                await asyncio.wait_for(card_queued.wait(), timeout=_LOOKUP_PNG_TIMEOUT)
+            except asyncio.TimeoutError:
+                card_queued.set()
+            glance_task = None
+            if _lookup_auto_glance_enabled():
+                # 舊路徑：介紹仍自動 paint／送（測試／緊急回退）
+                glance_task = asyncio.create_task(_glance_item())
+            else:
+                # 預設：介紹改圖下可點；立刻放行結構，不准空佔 paint worker
+                glance_queued.set()
+            # 結構提早跑 ensure（已在 ensure_task）；paint 等 glance_queued
+            struct_task = asyncio.create_task(_struct_item())
+            # 大量區 prep 可重疊；paint 等 struct_queued（不准搶結構 worker）
+            vol_task = asyncio.create_task(_vol_item())
+            # 當天走勢等 vol_queued（paint 進佇列／memo）後再開，不准搶大量區 worker
+            intrad_task = asyncio.create_task(_intraday_item())
+            async def _prep_for_send(path: str, kind: str) -> str:
+                """JPEG 魔術字＋容量合格直接送；真 PNG 才 to_thread 轉碼。"""
+                if not path or not os.path.isfile(path):
+                    return path
+                try:
+                    with open(path, "rb") as fh:
+                        is_jpeg = fh.read(3) == b"\xff\xd8\xff"
+                    sz = os.path.getsize(path)
+                except OSError:
+                    is_jpeg = False
+                    sz = 0
+                if is_jpeg and 0 < sz <= _LOOKUP_TG_MAX_BYTES - 64:
+                    return path
+                return await asyncio.to_thread(
+                    self._prepare_lookup_album_photo, path, kind
+                )
+
+            async def _send_kind_item(item, *, hub_mk=None, retry_label: str = "") -> bool:
+                """送一張；失敗再試一次。不准高低卡／介紹 silently 略過。"""
+                nonlocal sent_any
+                if not item:
+                    return False
+                kind, path, caption, _mk = item
+                prep = await _prep_for_send(path, kind)
+                ok = await send_photo(prep or path, caption, hub_mk, kind=kind)
+                if ok:
+                    sent_any = True
+                    if kind not in sent_kinds:
+                        sent_kinds.append(kind)
+                    ready_items.append(item)
+                    return True
+                logger.warning(
+                    "查股%s送出失敗，重試 code=%s kind=%s",
+                    retry_label or kind,
+                    code,
+                    kind,
+                )
+                ok2 = await send_photo(prep or path, caption, hub_mk, kind=kind)
+                if ok2:
+                    sent_any = True
+                    if kind not in sent_kinds:
+                        sent_kinds.append(kind)
+                    ready_items.append(item)
+                    return True
+                return False
+
+            if flag_task is not None:
+                await _bump_progress("flagship")
+                flag_item = await flag_task
+                if flag_item:
+                    await _send_kind_item(flag_item, retry_label="旗艦卡")
+                await _bump_progress("card")
+            card_item = await card_render_task
+            if not card_item:
+                # 逾時後 worker 可能已寫完；先救檔，再降載重渲（不准 silently 沒第 1 張）
+                if self._png_looks_ok(card_path_f):
+                    card_item = ("card", card_path_f, card_cap, None)
+                    logger.warning("查股第1張逾時救檔 code=%s", code)
+                else:
+                    logger.warning("查股第1張 paint 空，重試 code=%s", code)
+                    card_item = await _card_item()
+            await _send_kind_item(card_item, retry_label="第1張")
+            # 高低卡已出：若還在補官方量就明示，不准長沉默只跳秒
+            if not ensure_task.done():
+                await _bump_progress("volfill")
+                # 第1張後就先寫結構等待句；CI／單 worker 排隊時結構可能先完，
+                # 後面那窗會錯過 reply_text。
+                if _gap_box.get("msg") is None and not struct_task.done():
+                    try:
+                        gap_msg = await message.reply_text(
+                            self._struct_gap_line(
+                                str(_struct_phase.get("phase") or "volfill")
+                            )
+                        )
+                        _gap_box["msg"] = gap_msg
+                    except Exception:
+                        logger.exception(
+                            "查股結構等待句（第1張後）失敗 code=%s", code
+                        )
+            else:
+                await _bump_progress("struct")
+            await asyncio.sleep(0)
+
+            glance_send_task = None
+            if glance_task is not None:
+                t_glance0 = time.monotonic()
+                glance_item = await glance_task
+                logger.info(
+                    "查股階段 glance done %.1fs code=%s ok=%s ensure_done=%s",
+                    time.monotonic() - t_glance0,
+                    code,
+                    bool(glance_item),
+                    ensure_task.done(),
+                )
+                if not glance_item:
+                    if self._png_looks_ok(glance_path):
+                        glance_item = ("glance", glance_path, glance_cap, None)
+                        logger.warning("查股介紹圖逾時救檔 code=%s", code)
+                    else:
+                        logger.warning("查股介紹圖 paint 空，重試 code=%s", code)
+                        glance_item = await _glance_item()
+
+                async def _send_glance_if_any():
+                    await _send_kind_item(glance_item, retry_label="介紹圖")
+
+                glance_send_task = asyncio.create_task(_send_glance_if_any())
+
+            if not ensure_task.done() or str(_struct_phase.get("phase") or "") == "volfill":
+                await _bump_progress("volfill")
+            else:
+                await _bump_progress("struct")
+            await asyncio.sleep(0)
+            # 進度在上：再補一句，不准空白乾等結構。第1張後若已寫過就不重複。
+            if _gap_box.get("msg") is None and not struct_task.done():
+                try:
+                    gap_msg = await message.reply_text(
+                        self._struct_gap_line(str(_struct_phase.get("phase") or ""))
+                    )
+                    _gap_box["msg"] = gap_msg
+                except Exception:
+                    gap_msg = None
+                    logger.exception("查股結構等待句失敗 code=%s", code)
+            t_struct0 = time.monotonic()
+            struct_item = await struct_task
+            logger.info(
+                "查股階段 struct done %.1fs code=%s ok=%s",
+                time.monotonic() - t_struct0,
+                code,
+                bool(struct_item),
+            )
+            if glance_send_task is not None:
+                await glance_send_task
+
+            async def _send_struct_if_any():
+                await _send_kind_item(struct_item, retry_label="第2張")
+
+            # 送結構時同步等大量區 paint
+            struct_send_task = asyncio.create_task(_send_struct_if_any())
+            t_vol0 = time.monotonic()
+            vol_item = await vol_task
+            logger.info(
+                "查股階段 vol done %.1fs code=%s ok=%s",
+                time.monotonic() - t_vol0,
+                code,
+                bool(vol_item),
+            )
+            await struct_send_task
+            if gap_msg is not None:
+                await self._delete_message(gap_msg)
+                gap_msg = None
+                _gap_box["msg"] = None
+
+            await _bump_progress("vol")
+            await asyncio.sleep(0)
+
+            async def _send_vol_if_any() -> None:
+                if vol_item:
+                    # 大量區：不附完整圖下鈕（鈕改掛當天走勢）
+                    await _send_kind_item(vol_item, retry_label="第3張")
+                    return
+                if "struct" in sent_kinds or "card" in sent_kinds:
+                    # paint／memo 空：降載再試一次（仍單 worker；不准 silently 沒大量區）
+                    logger.warning("查股大量區 paint 空，降載重試 code=%s", code)
+                    await _bump_progress("vol")
+                    retry = await _render_one(
+                        "vol", _render_vol, _LOOKUP_PNG_TIMEOUT, path_hint=vol_path_f
+                    )
+                    vol_queued.set()
+                    if retry:
+                        cap = vol_face[0] if vol_face and vol_face[0] else "大量撐壓圖。"
+                        await _send_kind_item(
+                            ("vol", retry, cap, None), retry_label="第3張"
+                        )
+
+            # 送大量區時同步等當天走勢 paint（體感加速；畫質不變、不准真並行 Agg）
+            vol_send_task = asyncio.create_task(_send_vol_if_any())
+            await _bump_progress("intraday")
+            await asyncio.sleep(0)
+            try:
+                intrad_item = await intrad_task
+            except Exception:
+                logger.exception("查股當天走勢 await 失敗 code=%s", code)
+                intrad_item = None
+            await vol_send_task
+            logger.info(
+                "查股階段 intrad done code=%s ok=%s",
+                code,
+                bool(intrad_item),
+            )
+            if not intrad_item and (
+                "vol" in sent_kinds or "struct" in sent_kinds or "card" in sent_kinds
+            ):
+                # paint 空再試一次（有真路徑才會出；仍無則下面文字補 hub）
+                logger.warning("查股當天走勢 paint 空，重試 code=%s", code)
+                retry5 = await _render_one(
+                    "intraday",
+                    _render_intraday,
+                    _LOOKUP_PNG_TIMEOUT,
+                    path_hint=intrad_path_f,
+                )
+                if retry5:
+                    cap5 = (
+                        intrad_face[0]
+                        if intrad_face and intrad_face[0]
+                        else "當天走勢（開→收・非買訊）"
+                    )
+                    intrad_item = ("intraday", retry5, cap5, None)
+            if intrad_item:
+                ok5 = await _send_kind_item(
+                    intrad_item, hub_mk=hub, retry_label="第4張"
+                )
+                if ok5:
+                    hub_on = True
+            elif "vol" in sent_kinds or "struct" in sent_kinds or "card" in sent_kinds:
+                # 當天走勢可缺（盤前／無分時）；hub 改由下面文字補
+                logger.info("查股當天走勢略過（無真路徑或 paint 空）code=%s", code)
+
+            try:
+                gc.collect()
+            except Exception:
+                pass
+
+            st = self._op_state_map().setdefault(
+                actor, {"sent": list(sent_kinds), "current": "struct"}
+            )
+            st["sent"] = list(sent_kinds)
+
+            # hub 已掛當天走勢＝完成；缺則文字補 hub。缺自動核心張必須明示（介紹不計）
+            core_kinds = ("card", "struct", "vol")
+            miss_core = [
+                kind_labels[k] for k in core_kinds if k not in sent_kinds
+            ]
+            if sent_any and not hub_on:
+                if "intraday" in sent_kinds or all(k in sent_kinds for k in core_kinds):
+                    done_txt = html_escape(_stock_caption_name(card, code) or code)
+                else:
+                    done_txt = (
+                        f"已送 {len([k for k in sent_kinds if k in core_kinds])}"
+                        f"/{len(core_kinds)} 張"
+                        f"（缺：{'、'.join(miss_core)}）。請再打一次代號補圖。"
+                    )
+                await _reply_visible(done_txt, html=True, markup=hub)
+                hub_on = True
+            elif sent_any and miss_core:
+                # 當天走勢已掛 hub，但核心張有缺（含高低卡）→ 一定講清楚
+                await _reply_visible(
+                    f"缺：{'、'.join(miss_core)}。請再打一次代號補圖。",
+                    html=True,
+                    markup=None,
+                )
+            elif not sent_any:
+                from wayne_navigator import generate_decision_card
+
+                html = await asyncio.to_thread(generate_decision_card, code, self.db_path)
+                await _reply_visible(
+                    f"圖片產出失敗，改送文字版（{html_escape(code)}）。\n{html}",
+                    html=True,
+                    markup=hub,
+                )
+                if not lookup_faded:
+                    lookup_faded = True
+                    await self._dismiss_lookup_fades(actor)
+        except asyncio.TimeoutError:
+            logger.exception("看這檔出圖逾時 code=%s", code)
+            if not sent_any:
+                await _reply_visible(
+                    "圖產製逾時（雲端較慢或剛醒機）。請再打一次代號；若仍卡住請回報。",
+                    html=True,
+                    markup=hub,
+                )
+            else:
+                await _reply_visible(
+                    "後面的圖逾時。可用下面按鈕繼續。", html=True, markup=hub
+                )
+        except Exception:
+            logger.exception("看這檔出圖失敗 code=%s", code)
+            if not sent_any:
+                try:
+                    from wayne_navigator import generate_decision_card
+
+                    html = await asyncio.to_thread(generate_decision_card, code, self.db_path)
+                except Exception:
+                    html = f"查詢 {html_escape(code)} 失敗。"
+                await _reply_visible(html, html=True, markup=hub)
+        finally:
+            progress_stop.set()
+            if progress_task is not None:
+                progress_task.cancel()
+            for _pend in (struct_prep_task, vol_zone_task):
+                if _pend is not None and not _pend.done():
+                    _pend.cancel()
+            try:
+                if "intrad_prep_task" in locals() and intrad_prep_task is not None and not intrad_prep_task.done():
+                    intrad_prep_task.cancel()
+            except Exception:
+                pass
+            try:
+                if "intrad_task" in locals() and intrad_task is not None and not intrad_task.done():
+                    intrad_task.cancel()
+            except Exception:
+                pass
+            if gap_msg is not None:
+                await self._delete_message(gap_msg)
+                gap_msg = None
+            await _clear_wait()
+            fade_roles = {"ack", "wait"}
+            if sent_any:
+                fade_roles.add("header")
+            await self._dismiss_lookup_fades(actor, roles=fade_roles)
+            if not sent_any:
+                await _reply_visible(f"{code} 卡片沒送出，請再打一次代號。")
+            self._op_state_map().pop(actor, None)
+        uid = uid or self._uid_from_message(message)
+        self._remember_card(uid, code)
+
+    async def _send_lookup_album(self, message, items: list) -> bool:
+        """（舊）介紹圖＋高低溫度卡一次送成相簿。現況改逐張 reply_photo；介紹圖圖下可點。"""
+        if len(items) < 2:
+            return False
+        try:
+            from telegram import InputFile, InputMediaPhoto
+
+            ok_items = []
+            for kind, path, caption, _markup in items:
+                if not path or not os.path.isfile(path):
+                    continue
+                ok_items.append((kind, path, caption))
+            if len(ok_items) < 2:
+                return False
+
+            async def _cell(path: str) -> str:
+                low = str(path).lower()
+                if low.endswith(".album.jpg") or low.endswith(".jpg") or low.endswith(".jpeg"):
+                    return path
+                return await asyncio.to_thread(self._prepare_album_cell, path)
+
+            send_paths = [
+                p
+                for p in await asyncio.gather(*[_cell(path) for _kind, path, _cap in ok_items])
+                if p and os.path.isfile(p)
+            ]
+            if len(send_paths) < 2:
+                return False
+            name_cap = ""
+            for _kind, _path, cap in ok_items:
+                if str(cap or "").strip():
+                    name_cap = str(cap).strip()
+                    break
+
+            async def _post(caption: str) -> None:
+                handles = []
+                try:
+                    media = []
+                    for i, send_path in enumerate(send_paths):
+                        fh = open(send_path, "rb")
+                        handles.append(fh)
+                        fname = os.path.basename(send_path)
+                        if not fname.lower().endswith((".jpg", ".jpeg", ".png")):
+                            fname = (os.path.splitext(fname)[0] or "photo") + ".jpg"
+                        file_obj = InputFile(fh, filename=fname)
+                        if i == 0 and caption:
+                            media.append(
+                                InputMediaPhoto(media=file_obj, caption=caption[:1024])
+                            )
+                        else:
+                            media.append(InputMediaPhoto(media=file_obj))
+                    await message.reply_media_group(
+                        media=media,
+                        read_timeout=45,
+                        write_timeout=60,
+                        connect_timeout=20,
+                    )
+                finally:
+                    for fh in handles:
+                        try:
+                            fh.close()
+                        except Exception:
+                            pass
+
+            try:
+                await _post(name_cap)
+                logger.info("送相簿成功 n=%s", len(send_paths))
+                return True
+            except Exception:
+                logger.exception("送相簿失敗，改無說明再試")
+            if name_cap:
+                await _post("")
+                logger.info("送相簿成功(無說明) n=%s", len(send_paths))
+                return True
+            return False
+        except Exception:
+            logger.exception("送相簿失敗，改逐張")
+            return False
+
+    async def on_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        q = update.callback_query
+        uid = str(q.from_user.id)
+        if await self._reject_stranger(update):
+            return
+        self._touch_user(uid, getattr(q.from_user, "first_name", "") or "")
+        if self._message_is_preboot_replay(getattr(q, "message", None)):
+            logger.info("略過重開前舊 callback uid=%s data=%s", uid, (q.data or "")[:40])
+            try:
+                await q.answer("雲端剛重開，請再按一次", show_alert=False)
+            except Exception:
+                pass
+            return
+        token = _ACTIVE_PHONE_UID.set(uid)
+        try:
+            await self._on_callback_bound(update, context, q, uid)
+        finally:
+            _ACTIVE_PHONE_UID.reset(token)
+
+    async def _on_callback_bound(self, update, context, q, uid: str):
+        data = q.data or ""
+        # 重活窗：圖下鈕／翻頁也擋（除 noop／分類提示），防跟排程搶記憶體。
+        if self._heavy_job_blocks_phone() and not (
+            data.startswith("cat:") or data.startswith("noop")
+        ):
+            try:
+                await q.answer(PHONE_HEAVY_JOB[:200], show_alert=True)
+            except Exception:
+                pass
+            return
+        if data.startswith("cat:") or data.startswith("noop"):
+            hints = {
+                "revenue_cross": "優先看：營收轉強 × 量價突破",
+                "leave_zero": "黃金買點：獲利格剛離零且趨勢向上（按表；未確認紅箭頭低點不算）",
+                "ma60_lower": "紅箭確認：20／60低首觸＋MA60帶＋振幅下半收（已過關可進場）",
+                "golden_buy": "還在零：60低超跌且趨勢向上（只觀察，不是今天必買）",
+                "select_01": "周帶量：短線轉強且趨勢向上，靠近20日高少追",
+                "select_02": "站上季線：昨收在季線下、今日站上；空頭反彈不進",
+                "select_03": "止跌：月低附近有人接、量沒死；空頭反彈不進",
+                "day_trade": "當沖：盤中節奏，不是黃金買點",
+                "overnight": "隔日沖：盤中節奏，不是黃金買點",
+            }
+            await q.answer(hints.get(data.split(":", 1)[-1], "分類標記")[:200])
+            return
+        if data.startswith("wr:"):
+            from winrate_buypoint import parse_next_page_callback
+
+            nxt = parse_next_page_callback(data)
+            try:
+                await q.answer("下一個 15 檔")
+            except Exception:
+                pass
+            if nxt is None:
+                return
+            await self._run_winrate_buypoint(q.message, offset=int(nxt))
+            return
+        if data.startswith("uv:page:"):
+            await self._handle_undervalue_page_callback(q, uid, data)
+            return
+        if data.startswith("w4:"):
+            await self._handle_wave4_callback(q, uid, data)
+            return
+        if data.startswith("lz:"):
+            try:
+                await q.answer()
+            except Exception:
+                pass
+            await self._run_leave_zero_now(q.message)
+            return
+        if data.startswith("ps:"):
+            tag = data[3:].strip()
+            try:
+                await q.answer("壓撐觀察")
+            except Exception:
+                pass
+            await self._run_pressure_support(q.message, tag)
+            return
+        if data.startswith("psk:"):
+            rest = data[4:].strip()
+            parts = rest.split(":", 1)
+            code = (parts[0] if parts else "").strip()
+            tag = (parts[1] if len(parts) > 1 else "").strip()
+            try:
+                await q.answer("壓力區三張")
+            except Exception:
+                pass
+            if code:
+                await self._send_pressure_stock_trio(q.message, code, tag)
+            return
+        if data.startswith("rw:"):
+            await self._remove_watch_clicked(q, data[3:].strip())
+            return
+        if data.startswith("fb:"):
+            await self._handle_buy_streak_callback(q, uid, data)
+            return
+        if data.startswith("pg:"):
+            await q.answer()
+            return
+        if data.startswith("sc:"):
+            await self._handle_screen_pick_callback(q, uid, data)
+            return
+        if data.startswith("bkdk:"):
+            sid = data[5:].strip()
+            await q.answer("官方日K")
+            if not sid:
+                return
+            self._enter_biaoke_chat(q.message, uid)
+            ask = "現在波浪位階" if sid == "TWII" else sid
+            await self._send_biaoke_structure_chart(q.message, ask, uid)
+            return
+        if data.startswith("bkq:"):
+            sid = data[4:].strip()
+            await q.answer("問飆大")
+            if not sid:
+                return
+            self._enter_biaoke_chat(q.message, uid)
+            await self._send_biaoke_page(q.message, ask=sid, uid=uid)
+            return
+        if data.startswith("bkac:"):
+            sid = data[5:].strip()
+            await q.answer("結構圖")
+            if not sid:
+                return
+            actor = self._actor_key(q.message, uid=uid)
+            self._enter_biaoke_chat(q.message, uid)
+            sess = (getattr(self, "_biaoke_advice_sess", None) or {}).get(actor) or {}
+            target = dict((sess.get("targets") or {}).get(sid) or {})
+            if not target:
+                target = {"sid": sid, "name": sid}
+                try:
+                    from biaoke_brain import resolve_stock
+
+                    hits = await asyncio.to_thread(resolve_stock, self.db_path, sid) or []
+                    if hits:
+                        target["name"] = str(hits[0].get("stock_name") or sid)
+                except Exception:
+                    logger.exception("飆大按檔出圖對名略過 sid=%s", sid)
+            # 只送這一檔；不准一次重送名單全部圖。
+            await self._deliver_biaoke_advice_chart(
+                q.message, uid, target, actor=actor
+            )
+            return
+        if data.startswith("bk:"):
+            kind = data[3:]
+            if kind == "leave":
+                await q.answer("離開飆大")
+                await self._leave_biaoke(q.message, uid)
+                return
+            if kind == "see":
+                await q.answer("怎麼觀察")
+                await self._send_biaoke_page(q.message, ask="怎麼觀察", uid=uid)
+                return
+            if kind == "yend":
+                await q.answer("去年年底")
+                await self._send_biaoke_page(q.message, ask="去年年底", uid=uid)
+                return
+            if kind == "ask":
+                await q.answer("查個股")
+                from biaoke_brain import CHAT_HINT
+
+                self._enter_biaoke_chat(q.message, uid)
+                await q.message.reply_html(
+                    CHAT_HINT,
+                    disable_web_page_preview=True,
+                    reply_markup=self._biaoke_hub_markup(""),
+                )
+                return
+            if kind == "mkt":
+                await q.answer("台股大盤")
+                await self._enter_main_menu(q.message, uid)
+                await self._send_market_page(q.message)
+                return
+            await q.answer()
+            return
+        if data == "em:go":
+            await q.answer("興櫃海選開始")
+            await self._run_emerging_screening(q.message)
+            return
+        if data.startswith("f:"):
+            await q.answer("價值三圖")
+            await self._send_fund_to(q.message, data[2:].strip())
+            return
+        await q.answer()
+        if data == "hx":
+            try:
+                await q.message.delete()
+            except Exception:
+                try:
+                    await q.edit_message_text("·")
+                except Exception:
+                    pass
+            return
+        if data.startswith("?:"):
+            return
+        if data.startswith("w:"):
+            code = data[2:]
+            uid = str(q.from_user.id)
+            add_to_watchlist(self.db_path, uid, code, code)
+            join_bit = ""
+            try:
+                from wayne_db import format_watch_join_md, get_user_watchlist, parse_watch_join_ymd
+
+                for wr in get_user_watchlist(self.db_path, uid) or []:
+                    if str(wr.get("stock_code") or "") == str(code):
+                        jy = parse_watch_join_ymd(wr.get("created_at"))
+                        if jy:
+                            join_bit = f"加入日 {html_escape(format_watch_join_md(jy))}。"
+                        break
+            except Exception:
+                join_bit = ""
+            await q.message.reply_html(
+                f"已加入<b>觀察</b> {html_escape(code)}（自選，還不是持股）。"
+                + (f"{join_bit}" if join_bit else "")
+                + "要記真實買入請按「記買入」。",
+                reply_markup=self._hub_keyboard(code),
+            )
+            return
+        if data.startswith("g:"):
+            uid = str(q.from_user.id)
+            await self._send_navigation_chart(q.message, data[2:].strip(), uid)
+            return
+        if data.startswith("sf:"):
+            # 情境預估：獨立附加；失敗只回暫略，不准擋查股／主選單
+            uid = str(q.from_user.id)
+            try:
+                await self._send_scenario_forecast(q.message, data[3:].strip(), uid)
+            except Exception:
+                logger.exception("情境預估 callback 失敗")
+                try:
+                    await q.message.reply_text(
+                        "情境預估暫略。不是買訊。",
+                        reply_markup=self._keyboard(),
+                    )
+                except Exception:
+                    pass
+            return
+        if data.startswith("d:") or data.startswith("r:"):
+            uid = str(q.from_user.id)
+            await self._send_decision_card_quick(q.message, data[2:].strip(), uid)
+            await self._keep_dongzhu_shell(q.message, uid)
+            return
+        if data.startswith("e:"):
+            uid = str(q.from_user.id)
+            await self._send_etf_category_pick(q.message, data[2:].strip(), uid)
+            return
+        if data.startswith("dzq:"):
+            sid = data[4:].strip()
+            await q.answer("能不能留")
+            if not sid:
+                return
+            actor = self._actor_key(q.message, uid=uid)
+            self._pending[actor] = "dongzhu"
+            await self._send_dongzhu_hold(q.message, sid)
+            return
+        if data.startswith("k:"):
+            uid = str(q.from_user.id)
+            code = data[2:].strip()
+            actor = self._actor_key(q.message, uid=uid)
+            if str(self._pending.get(actor) or "") == "dongzhu":
+                await self._send_dongzhu_hold(q.message, code)
+                return
+            try:
+                await self._send_card_to(q.message, code, uid)
+            except Exception:
+                logger.exception("callback 查股失敗")
+                try:
+                    await q.message.reply_text(
+                        f"{code} 出圖失敗，請再打一次代號。"
+                    )
+                except Exception:
+                    pass
+            return
+        if data.startswith("ys:"):
+            uid = str(q.from_user.id)
+            code = data[3:].strip()
+            await q.message.reply_html(sell_honest_html(), disable_web_page_preview=True)
+            await self._send_card_to(q.message, code, uid)
+            return
+        if data.startswith("yw:"):
+            uid = str(q.from_user.id)
+            kind = data[3:].strip()
+            await self._run_intent_kind(q.message, uid, kind, "")
+            return
+        if data.startswith("h:"):
+            await self._send_chips_to(q.message, data[2:].strip(), str(q.from_user.id))
+            return
+        if data.startswith("n:"):
+            uid = str(q.from_user.id)
+            await self._send_industry(q.message, data[2:].strip(), str(q.from_user.id))
+            await self._keep_dongzhu_shell(q.message, uid)
+            return
+        if data.startswith("i:"):
+            uid = str(q.from_user.id)
+            # 介紹圖／介紹卡＝只出介紹圖；不准重跑整套查股自動相簿
+            await self._send_intro_glance_to(q.message, data[2:].strip(), uid)
+            await self._keep_dongzhu_shell(q.message, uid)
+            return
+        if data.startswith("b:"):
+            uid = str(q.from_user.id)
+            code = data[2:].strip()
+            actor = self._actor_key(q.message, uid=uid)
+            self._pending[actor] = f"buy:{code}"
+            lots = self._held_lots_for(uid, code)
+            await q.message.reply_text(
+                _buy_holdings_prompt(code, lots),
+                reply_markup=self._keyboard(),
+            )
+            return
+        if data.startswith("x:"):
+            uid = str(q.from_user.id)
+            code = data[2:].strip()
+            actor = self._actor_key(q.message, uid=uid)
+            self._pending[actor] = f"sell:{code}"
+            lots = self._held_lots_for(uid, code)
+            await q.message.reply_text(
+                _sell_holdings_prompt(code, lots),
+                reply_markup=self._keyboard(),
+            )
+            return
+        if data == "tj:trades":
+            await self._send_trade_journal(q.message, str(q.from_user.id), review=False)
+            return
+        if data == "tj:review":
+            await self._send_trade_journal(q.message, str(q.from_user.id), review=True)
+            return
+        if data == "ai_view":
+            await self._send_ai_desk_view(q.message, str(q.from_user.id))
+            return
+        if data == "ai_run":
+            await self._run_ai_now(q.message, str(q.from_user.id))
+            return
+        if data == "ai_evolve":
+            await self._send_ai_evolve(q.message, str(q.from_user.id))
+            return
+        if data == "screen":
+            await self._start_screen_pick(q.message, str(q.from_user.id))
+        elif data == "daytrade":
+            await self._run_trade_bucket(
+                q.message,
+                bucket_key="day_trade",
+                live_bucket="daytrade",
+                title="⚡ 當沖候選（盤中）",
+                subtitle="盤中節奏名單，不是黃金買點、不是記買入建議。下面的＋3%、＋6%、均價停損，是用收盤乘比例的推算，不是現價、不是成交價。對不上現價的不列。",
+                topic="daytrade",
+                status_text="⚡ 當沖查詢中（盤中現價複核）…",
+                menu_label="當沖",
+                loader=self.screener.screen_daytrade,
+            )
+        elif data == "overnight":
+            await self._run_trade_bucket(
+                q.message,
+                bucket_key="overnight",
+                live_bucket="overnight",
+                title="⚡ 隔日沖候選（盤中即時）",
+                subtitle="盤中節奏名單，不是黃金買點。只列此刻漲幅≥2.5%；對不上現價的不列。尾盤區間、開高、+7%是用收盤乘比例的推算，不是現價、不是成交價。現價旁小字＝報價時間。",
+                topic="overnight",
+                status_text="⚡ 隔日沖查詢中（盤中現價複核）…",
+                menu_label="隔日沖",
+                loader=self.screener.screen_overnight,
+            )
+        elif data == "portfolio":
+            await self._send_portfolio(q.message, str(q.from_user.id))
+        elif data == "watch":
+            await self._send_watch(q.message, str(q.from_user.id))
+        elif data in ("card", "chips", "fund", "industry", "buy"):
+            await self._prompt_pick(q.message, str(q.from_user.id), data)
+        elif data == "sell":
+            uid = str(q.from_user.id)
+            actor = self._actor_key(q.message, uid=uid)
+            self._pending[actor] = "sell"
+            await q.message.reply_text("請輸入：代號 張數 價格\n例如：2330 1 520", reply_markup=self._keyboard())
+
+    async def _notify_phones_updated(self, app) -> None:
+        """新版上線才跟偉權／哥哥說已更新。同一 SHA／同一口語不重送。"""
+        sha = phone_git_sha()
+        try:
+            from phone_update import phone_update_note
+
+            note = phone_update_note()
+        except Exception:
+            note = ""
+        if not should_notify_phone_update(sha, note=note):
+            return
+        uids = [str(u).strip() for u in allowed_telegram_uids() if str(u).strip()]
+        if not uids:
+            return
+        text = phone_update_notice(sha, note=note or None)
+        n = 0
+        for uid in uids:
+            try:
+                chat_id = int(uid) if str(uid).isdigit() else uid
+                await app.bot.send_message(chat_id=chat_id, text=text)
+                n += 1
+            except Exception:
+                logger.exception("已更新通知失敗 uid 略")
+        if n:
+            try:
+                remember_notified_sha(sha, note=note)
+            except Exception:
+                logger.exception("已更新 SHA 沒寫成")
+
+    def run_polling(self):
+        if not TELEGRAM_AVAILABLE:
+            logger.error("未安裝 python-telegram-bot")
+            return
+        if not self.token:
+            logger.error("缺少 TELEGRAM_BOT_TOKEN")
+            return
+        if skip_telegram_polling():
+            logger.info("WAYNE_SKIP_POLLING／Cursor Cloud：拒絕啟動 getUpdates 輪詢")
+            return
+        async def _heartbeat_loop():
+            """在事件迴圈裡跳，迴圈卡死心跳就變舊，/health 才抓得到。"""
+            from ops_watchdog import HEARTBEAT_POLLING, record_heartbeat
+
+            while True:
+                try:
+                    await asyncio.to_thread(record_heartbeat, self.db_path, HEARTBEAT_POLLING, "run_polling")
+                except Exception:
+                    logger.debug("輪詢心跳失敗", exc_info=True)
+                await asyncio.sleep(60)
+
+        def _start_loop_stall_watch(loop) -> None:
+            """背景執行緒戳事件迴圈：卡住就寫警告，心跳不再被假活蓋掉。"""
+
+            def _watch():
+                while True:
+                    time.sleep(45)
+                    if loop.is_closed():
+                        return
+                    try:
+                        done = threading.Event()
+
+                        def _mark():
+                            done.set()
+
+                        loop.call_soon_threadsafe(_mark)
+                        if not done.wait(timeout=12.0):
+                            logger.error(
+                                "Telegram 事件迴圈卡住超過 12s（查股／排程可能同步阻塞主迴圈）"
+                            )
+                    except Exception:
+                        logger.debug("事件迴圈探針失敗", exc_info=True)
+
+            threading.Thread(target=_watch, name="tg-loop-watch", daemon=True).start()
+
+        async def _on_start(app):
+            try:
+                asyncio.create_task(_heartbeat_loop())
+            except Exception:
+                logger.exception("輪詢心跳啟動失敗")
+            try:
+                _start_loop_stall_watch(asyncio.get_running_loop())
+            except Exception:
+                logger.exception("事件迴圈探針啟動失敗")
+            try:
+                from wayne_db import ensure_core_schema
+
+                await asyncio.to_thread(ensure_core_schema, self.db_path)
+            except Exception:
+                logger.exception("核心 schema 預熱失敗")
+            try:
+                if not skip_chart_warmup():
+                    from wayne_navigator import prewarm_card_fonts, submit_mpl_paint
+
+                    await asyncio.wrap_future(submit_mpl_paint(prewarm_card_fonts))
+            except Exception:
+                logger.exception("字型預熱失敗")
+            try:
+                from industry_fine import ensure_fine_industry_table
+                from tpex_industry_chain import apply_tpex_overlay
+
+                def _boot_industry(path=self.db_path):
+                    ensure_fine_industry_table(path)
+                    apply_tpex_overlay(path, force=True)
+
+                await asyncio.to_thread(_boot_industry)
+            except Exception:
+                logger.exception("櫃買產業鏈 overlay 失敗")
+            try:
+                await app.bot.set_my_commands(
+                    [BotCommand(name, desc) for name, desc in TELEGRAM_BOT_COMMANDS]
+                )
+                await app.bot.set_chat_menu_button(menu_button=MenuButtonCommands())
+            except Exception:
+                logger.exception("set_my_commands 失敗")
+            try:
+                n_orphan = await self._reclaim_progress_orphans(app.bot)
+                if n_orphan:
+                    logger.info("開機清掉 LOADING 殘框 %s 則", n_orphan)
+            except Exception:
+                logger.exception("開機清 LOADING 殘框失敗")
+            try:
+                # 前一進程 crash 留下的 busy_window_notice.json 會永久擋查股；開機一律清。
+                from busy_window_notice import clear_busy_notices, reclaim_stale_busy_notices
+
+                stats = clear_busy_notices(db_path=getattr(self, "db_path", "") or "")
+                if int(stats.get("deleted") or 0) or stats.get("kinds"):
+                    logger.info(
+                        "開機清掉 busy 殘閘 deleted=%s kinds=%s",
+                        stats.get("deleted"),
+                        stats.get("kinds"),
+                    )
+                stale = reclaim_stale_busy_notices(
+                    db_path=getattr(self, "db_path", "") or ""
+                )
+                if stale.get("reclaimed"):
+                    logger.info(
+                        "開機清 stale busy reason=%s",
+                        stale.get("reason"),
+                    )
+            except Exception:
+                logger.exception("開機清 busy 殘閘失敗")
+            try:
+                from tg_message_ttl import install_bot_hooks
+
+                install_bot_hooks(app.bot, db_path=getattr(self, "db_path", "") or "")
+            except Exception:
+                logger.exception("tg_message_ttl Bot hook 失敗")
+            try:
+                # 聽筒起來當下若開機推播還沒送，補一則「正在更新」
+                push_phone_update_starting()
+            except Exception:
+                logger.exception("手機正在更新通知失敗")
+            try:
+                await self._notify_phones_updated(app)
+            except Exception:
+                logger.exception("手機已更新通知失敗")
+
+        app = (
+            Application.builder()
+            .token(self.token)
+            .concurrent_updates(True)
+            .connect_timeout(30.0)
+            .read_timeout(60.0)
+            .write_timeout(120.0)
+            .pool_timeout(30.0)
+            .get_updates_connect_timeout(30.0)
+            .get_updates_read_timeout(60.0)
+            .get_updates_write_timeout(30.0)
+            .get_updates_pool_timeout(30.0)
+            .post_init(_on_start)
+            .build()
+        )
+        app.add_handler(CommandHandler("start", self._wrap_cmd(self.start_cmd)))
+        app.add_handler(CommandHandler("menu", self._wrap_cmd(self.menu_cmd)))
+        app.add_handler(CommandHandler("backup", self._wrap_cmd(self.backup_cmd)))
+        app.add_handler(CommandHandler("code", self._wrap_cmd(self.code_cmd)))
+        app.add_handler(CommandHandler("why", self._wrap_cmd(self.why_cmd)))
+        app.add_handler(CommandHandler("market", self._wrap_cmd(self.market_cmd)))
+        app.add_handler(CommandHandler("help", self._wrap_cmd(self.help_cmd)))
+        app.add_handler(CommandHandler("screen", self._wrap_cmd(self.screen_cmd)))
+        app.add_handler(CommandHandler("daytrade", self._wrap_cmd(self.daytrade_cmd)))
+        app.add_handler(CommandHandler("overnight", self._wrap_cmd(self.overnight_cmd)))
+        app.add_handler(CommandHandler("pressure", self._wrap_cmd(self.pressure_cmd)))
+        app.add_handler(CommandHandler("portfolio", self._wrap_cmd(self.portfolio_cmd)))
+        app.add_handler(CommandHandler("watch", self._wrap_cmd(self.watch_cmd)))
+        app.add_handler(CommandHandler("flow", self._wrap_cmd(self.flow_cmd)))
+        app.add_handler(CommandHandler("pipeline", self._wrap_cmd(self.pipeline_cmd)))
+        app.add_handler(CommandHandler("card", self._wrap_cmd(self.card_cmd)))
+        app.add_handler(CommandHandler("chips", self._wrap_cmd(self.chips_cmd)))
+        app.add_handler(CommandHandler("fund", self._wrap_cmd(self.fund_cmd)))
+        app.add_handler(CommandHandler("industry", self._wrap_cmd(self.industry_cmd)))
+        app.add_handler(CommandHandler("buy", self._wrap_cmd(self.buy_cmd)))
+        app.add_handler(CommandHandler("sell", self._wrap_cmd(self.sell_cmd)))
+        app.add_handler(CallbackQueryHandler(self.on_callback))
+        app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self.on_text))
+        app.add_handler(MessageHandler(filters.VOICE | filters.AUDIO, self.on_voice))
+        app.add_handler(MessageHandler(filters.PHOTO, self.on_photo))
+        app.add_handler(MessageHandler(filters.Document.IMAGE, self.on_document))
+
+        async def _on_error(update, context):
+            err = getattr(context, "error", None)
+            # 回主選單／換鍵 cancel、並行 /menu＋資金輪動：不准搶先噴鎖句。
+            if self._skip_handler_busy_ack(update, err):
+                logger.info("Telegram handler 已取消／略過: %s", type(err).__name__)
+                return
+            logger.exception("Telegram handler 失敗: %s", err)
+            q = getattr(update, "callback_query", None) if update else None
+            if q is not None:
+                try:
+                    await q.answer("這步沒做成，請再按一次", show_alert=False)
+                except Exception:
+                    pass
+                msg = q.message
+                if msg is not None and hasattr(msg, "reply_text"):
+                    try:
+                        await msg.reply_text("這步沒做成。請再按一次該按鈕，不必打股名。")
+                    except Exception:
+                        pass
+                return
+            msg = getattr(update, "effective_message", None) if update else None
+            if msg:
+                uid = ""
+                try:
+                    user = getattr(update, "effective_user", None) if update else None
+                    uid = str(getattr(user, "id", "") or "")
+                except Exception:
+                    uid = ""
+                try:
+                    if uid and telegram_uid_allowed(uid):
+                        await msg.reply_text(PHONE_BUSY)
+                    else:
+                        await msg.reply_text(
+                            "處理失敗。請先按 /start，再打南亞或 2330。"
+                        )
+                except Exception:
+                    pass
+
+        app.add_error_handler(_on_error)
+        logger.info("Telegram polling 啟動")
+        import asyncio
+
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+        try:
+            # True：重開後作廢崩潰前佇列（海選／飆大不准晚送）；使用者再按一次即可。
+            # 另有 _message_is_preboot_replay／generation token 雙保險。
+            app.run_polling(drop_pending_updates=True)
+        except Exception as e:
+            # python-telegram-bot 的 InvalidToken 訊息會含完整 token，不可寫進 Render Logs
+            if type(e).__name__ == "InvalidToken" or "InvalidToken" in type(e).__name__:
+                logger.error(
+                    "TELEGRAM_BOT_TOKEN 被 Telegram 拒絕。"
+                    "請到 BotFather 重發，整段貼到 Render → Environment → TELEGRAM_BOT_TOKEN"
+                    "（不要加引號、不要空白或換行），存檔後 Manual Deploy。"
+                    "不要把 token 貼到聊天，也不要截圖 Logs。"
+                )
+                raise SystemExit(1) from None
+            raise
+
+
+if __name__ == "__main__":
+    # Render 若 Start Command 仍是 python bot_servers.py，改走 main.run_web（含 /health）
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    )
+    from main import run_web
+
+    run_web()
