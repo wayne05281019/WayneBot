@@ -8,7 +8,7 @@
     "buy_signal": false,
     "chrono_start": "2026-01-02",
     "drive_id": "17xNigJqFyW1_Zw8bjbDq7R7IkGHenMaK",
-    "asr_status": "whisper_ok_tiny",
+    "asr_status": "local_transcript",
     "prior_lesson_applied": [
       "TSMC_GATE_NEXTDAY_BREAK",
       "AMP_UNDERSHOOT_UPSIDE",
@@ -57,7 +57,19 @@
     "draw_notes_zh": "台積1415起一二三四五；今1720。大盤27350起。群創19.6–23.6區間逼近前高。細晶圓6488／3532／6443。鉅橡半出看扣眼。長科6548緩步第三波。",
     "label_lock": "candidate",
     "align_with_huang": "same",
-    "order_zh": "先細微再嵌套大級（浪中有浪）；細微空＝大級不准裝鎖死"
+    "order_zh": "先細微再嵌套大級（浪中有浪）；細微空＝大級不准裝鎖死",
+    "huang_diff": {
+      "status": "same",
+      "blind_unchanged": true,
+      "source_zh": "local_asr:data/huang_pei_shuo/0113_transcript.txt",
+      "method_zh": "local_asr_reread_diff_not_full_mp4",
+      "huang_cues_zh": "27350；推動／賣動；台積；洗盤／假突破；點名:6488,8070,8074",
+      "diff_zh": "盲寫細微保留：面板／細晶圓續看；鉅橡第五波半出後看過癮；底部股消化再推；大級方向：同（推動／賣動）",
+      "my_blind_micro_zh": "面板／細晶圓續看；鉅橡第五波半出後看過癮；底部股消化再推",
+      "my_blind_main_zh": "第五波候選運行或剛出第一步；結束未鎖定",
+      "cleared_at": "2026-11-30T19:56:00+08:00",
+      "deep_status": "asr_diff_done"
+    }
   },
   "elim_rows": [
     {
@@ -1397,5 +1409,6 @@
     "wave_structure_hit": true,
     "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
   },
-  "_process_order_zh": "我盲寫→對黃diff→對隔日官方"
+  "_process_order_zh": "我盲寫→對黃diff→對隔日官方",
+  "_huang_diff_cleared_zh": "2026-11-30T19:56:00+08:00 local_asr→same"
 }

@@ -172,5 +172,15 @@
     }
   ],
   "_honesty_zh": "shallow_template；不准裝做完；對黃／細微深數另補",
-  "_deep_status": "shallow_template"
+  "_deep_status": "shallow_template",
+  "sync_te": {
+    "status": "missing",
+    "note_zh": "庫無TE；電子代理＝IXIC+SOX（不准假TE數）",
+    "proxy": {
+      "IXIC_pct": 6.507417179449404,
+      "SOX_pct": 14.026846152023676,
+      "as_of_IXIC": null,
+      "as_of_SOX": null
+    }
+  }
 }

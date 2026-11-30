@@ -172,5 +172,15 @@
   ],
   "miss_anatomy_zh": "\n0805 收44611 出點數上緣：SOX+6.55% 應升權偏多加寬上緣，TX夜-0.47% 不能擋。",
   "_honesty_zh": "shallow_template；不准裝做完；對黃／細微深數另補",
-  "_deep_status": "shallow_template"
+  "_deep_status": "shallow_template",
+  "sync_te": {
+    "status": "missing",
+    "note_zh": "庫無TE；電子代理＝IXIC+SOX（不准假TE數）",
+    "proxy": {
+      "IXIC_pct": 2.5896906047874646,
+      "SOX_pct": 6.551944444776692,
+      "as_of_IXIC": null,
+      "as_of_SOX": null
+    }
+  }
 }

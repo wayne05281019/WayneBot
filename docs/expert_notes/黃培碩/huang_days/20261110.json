@@ -164,5 +164,15 @@
   "_process_order_zh": "我盲寫→對黃diff→對隔日官方",
   "miss_anatomy_zh": "20261111 收44257.1 出帶 42071.2～43779.7；env=SOX-0.35% IXIC-0.74% TX夜-0.19% ov=chop",
   "_honesty_zh": "shallow_template；不准裝做完；對黃／細微深數另補",
-  "_deep_status": "shallow_template"
+  "_deep_status": "shallow_template",
+  "sync_te": {
+    "status": "missing",
+    "note_zh": "庫無TE；電子代理＝IXIC+SOX（不准假TE數）",
+    "proxy": {
+      "IXIC_pct": -0.7415770068203154,
+      "SOX_pct": -0.35479229458174055,
+      "as_of_IXIC": null,
+      "as_of_SOX": null
+    }
+  }
 }

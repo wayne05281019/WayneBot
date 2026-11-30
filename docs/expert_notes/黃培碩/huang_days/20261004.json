@@ -149,5 +149,15 @@
   },
   "_process_order_zh": "我盲寫→對黃diff→對隔日官方",
   "_honesty_zh": "shallow_template；不准裝做完；對黃／細微深數另補",
-  "_deep_status": "shallow_template"
+  "_deep_status": "shallow_template",
+  "sync_te": {
+    "status": "missing",
+    "note_zh": "庫無TE；電子代理＝IXIC+SOX（不准假TE數）",
+    "proxy": {
+      "IXIC_pct": null,
+      "SOX_pct": null,
+      "as_of_IXIC": null,
+      "as_of_SOX": null
+    }
+  }
 }

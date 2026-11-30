@@ -8,7 +8,7 @@
     "buy_signal": false,
     "chrono_start": "2026-01-02",
     "drive_id": "1PBZnnU1SB5bQcGdQjt9M5OyGW6T9xFCL",
-    "asr_status": "whisper_tiny_ok",
+    "asr_status": "local_transcript",
     "prior_lesson_applied": [
       "AMP_UNDERSHOOT_UPSIDE"
     ]
@@ -52,7 +52,19 @@
     "draw_notes_zh": "漲跌家數遠弱於指數→選股；大型未必輸小型；群創等幅續強",
     "label_lock": "candidate",
     "align_with_huang": "same",
-    "order_zh": "先細微再嵌套大級（浪中有浪）；細微空＝大級不准裝鎖死"
+    "order_zh": "先細微再嵌套大級（浪中有浪）；細微空＝大級不准裝鎖死",
+    "huang_diff": {
+      "status": "same",
+      "blind_unchanged": true,
+      "source_zh": "local_asr:data/huang_pei_shuo/0105_transcript.txt",
+      "method_zh": "local_asr_reread_diff_not_full_mp4",
+      "huang_cues_zh": "推動／賣動；修正／回檔；細微；台積；點名:1223,1234,1235,1508,1517,1530,1927,2019,2020,3105,4921,8028",
+      "diff_zh": "盲寫細微保留：細微波可數 3-1/3-3；未宣告大段結束；大級方向：同（推動／賣動）",
+      "my_blind_micro_zh": "細微波可數 3-1/3-3；未宣告大段結束",
+      "my_blind_main_zh": "大盤／期指與台積同步推升第三小組生段",
+      "cleared_at": "2026-11-30T19:56:00+08:00",
+      "deep_status": "asr_diff_done"
+    }
   },
   "elim_rows": [
     {
@@ -1266,5 +1278,6 @@
     "wave_structure_hit": true,
     "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
   },
-  "_process_order_zh": "我盲寫→對黃diff→對隔日官方"
+  "_process_order_zh": "我盲寫→對黃diff→對隔日官方",
+  "_huang_diff_cleared_zh": "2026-11-30T19:56:00+08:00 local_asr→same"
 }
