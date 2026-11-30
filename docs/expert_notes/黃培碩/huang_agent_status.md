@@ -1,10 +1,9 @@
 # 現在正在做什麼（畫面標記）
 
-更新：2026-11-30T19:56:52+08:00 Asia/Taipei
+更新：2026-11-30T20:22:43+08:00 Asia/Taipei
 
-**進度：** local_asr 真對黃 asr_diff_done=76（0102→五月有 txt）  
-**缺：** 3/25–31 無 txt；0520–0528 有 mp4 待 ASR；六月後要單日 Drive  
-**已補：** 八月 sync_te=missing+代理  
-**下一步：** 本機 ASR 0520–0528 → 再六月單日  
+**進度：** asr_diff_done=83（含新建 0520–0528 全文）  
+**#1165：** 已合 main `1c4815fe`；Render health 尚待跟上  
+**下一步：** 六月起單日 Drive→ASR→對黃；stock 空窗另批  
 
 phone_sync=blocked｜非買訊
