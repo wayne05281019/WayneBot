@@ -740,10 +740,19 @@ def index_worst_pct(snap: Dict[str, Any]) -> Optional[float]:
 
 
 def effective_sox_pct(snap: Dict[str, Any]) -> Optional[float]:
-    vals = _floats(snap, ("sox_pct",))
+    """費半＝現金 ^SOX 收／盤中％。
+
+    SOXX 盤後是 ETF 代理，不准跟現金費半取較差再叫「費半％」
+   （會把現金大漲改成盤後小跌，話筒全錯）。沒現金才退 SOXX 盤後。
+    """
+    cash = _floats(snap, ("sox_pct",))
+    if cash:
+        return float(cash[0])
     if (snap.get("us_phase") or "regular") in ("post", "overnight"):
-        vals.extend(_floats(snap, ("soxx_post_pct",)))
-    return min(vals) if vals else None
+        post = _floats(snap, ("soxx_post_pct",))
+        if post:
+            return float(post[0])
+    return None
 
 
 def effective_tsm_pct(snap: Dict[str, Any]) -> Optional[float]:
@@ -811,6 +820,10 @@ def should_alert_us_drop(snap: Dict[str, Any]) -> bool:
     if tsm is not None and tsm <= -2.0:
         return True
     if sox is not None and sox <= -2.0:
+        return True
+    # SOXX 盤後代理另判（不寫進費半％）；真跌夠深才吵
+    soxx_post = _as_float(snap.get("soxx_post_pct"))
+    if soxx_post is not None and soxx_post <= -2.0:
         return True
     return False
 

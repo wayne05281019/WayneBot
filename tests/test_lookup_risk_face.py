@@ -102,6 +102,41 @@ def test_env_regime_driver_bits_align_with_caution():
     assert not any(b.startswith("VIX") for b in mild)
     assert "費半-0.57%" in mild
 
+    # 指數全紅／費半大漲、僅 VIX 過閘：先寫 VIX，費半必須仍是正％
+    vix_only = env_regime_driver_bits(
+        {
+            "regime": "caution",
+            "sox_pct": 4.69,
+            "worst_pct": 1.18,
+            "worst_name": "道瓊",
+            "vix": 23.8,
+        }
+    )
+    assert vix_only[0] == "VIX 23.8"
+    assert "費半+4.69%" in vix_only
+
+
+def test_effective_sox_pct_cash_not_polluted_by_soxx_post():
+    from us_overnight import effective_sox_pct, should_alert_us_drop
+
+    snap = {
+        "us_phase": "overnight",
+        "sox_pct": 4.693517536169836,
+        "soxx_post_pct": -0.5819108663097168,
+        "dji_pct": 1.18,
+        "spx_pct": 1.60,
+        "ixic_pct": 2.31,
+        "vix": 23.8,
+        "regime": "caution",
+    }
+    assert abs(effective_sox_pct(snap) - 4.693517536169836) < 1e-6
+    # 盤後 ETF 小跌不准把費半改成負
+    assert effective_sox_pct(snap) > 0
+    # 警報仍可看 SOXX 盤後夠深才吵；-0.58 不夠
+    assert should_alert_us_drop(snap) is False
+    deep = dict(snap, soxx_post_pct=-2.5, sox_pct=1.0, vix=10.0, regime="ok")
+    assert should_alert_us_drop(deep) is True
+
 
 def test_huang_wave_progress_has_peak_pullback():
     import json

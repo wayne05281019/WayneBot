@@ -47,14 +47,25 @@ def _env_bits(db_path: str) -> Dict[str, Any]:
             effective_sox_pct,
             index_worst_pct,
             load_us_overnight,
+            refresh_us_for_market_page,
             regime_face_label,
             should_alert_us_drop,
         )
         from taiwan_market import resolve_market_as_of
 
         as_of = resolve_market_as_of(db_path, None)
-        us = load_us_overnight(db_path, as_of) or {}
-        if us:
+        # 與大盤頁同一刷新：不准只吃過期 us_overnight 列把費半方向寫反
+        us = {}
+        if as_of:
+            try:
+                us = refresh_us_for_market_page(db_path, as_of) or {}
+            except Exception:
+                us = {}
+            if us.get("_press_miss") or us.get("_fallback") or not us.get("ok"):
+                cached = load_us_overnight(db_path, as_of) or {}
+                if cached:
+                    us = cached
+        if us and not us.get("_press_miss"):
             regime = str(us.get("regime") or classify_us_regime(us) or "unknown")
             out["regime"] = regime
             out["sox_pct"] = effective_sox_pct(us)
@@ -95,23 +106,27 @@ def _worst_cash_name(us: Dict[str, Any]) -> str:
 def env_regime_driver_bits(env: Dict[str, Any]) -> List[str]:
     """環境列要用「驅動偏空／逆風」的真漲跌幅，不准只掛溫和費半假裝對得上。
 
-    順序：最弱美指 → VIX（過 caution／逆風閘才寫）→ 費半。
+    指數真弱→最弱美指；僅 VIX 過閘→先寫 VIX；費半一律現金方向（可正可負）。
     """
     bits: List[str] = []
     worst = _f(env.get("worst_pct"))
     wname = str(env.get("worst_name") or "").strip() or "美指最弱"
-    if worst is not None:
-        bits.append(f"{wname}{worst:+.2f}%")
     vix = _f(env.get("vix"))
     regime = str(env.get("regime") or "")
     # caution＝VIX≥18；risk_off＝VIX≥25（與 classify_us_regime 對齊）
-    if vix is not None and (
+    vix_gate = vix is not None and (
         (regime == "risk_off" and vix >= 25)
         or (regime == "caution" and vix >= 18)
         or (regime not in ("ok", "unknown") and vix >= 18)
         or bool(env.get("alert") and vix >= 18)
-    ):
+    )
+    if worst is not None and worst < 0:
+        bits.append(f"{wname}{worst:+.2f}%")
+    if vix_gate:
         bits.append(f"VIX {vix:.1f}")
+    elif worst is not None:
+        # 指數未弱仍寫最弱腳（含正％），避免只剩費半對不上標籤
+        bits.append(f"{wname}{worst:+.2f}%")
     sox = _f(env.get("sox_pct"))
     if sox is not None:
         bits.append(f"費半{sox:+.2f}%")
