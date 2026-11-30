@@ -12,13 +12,20 @@
     },
     "draw_notes_zh": "近樞H=('H', '20261112', 44525.23828125);L=('L', '20261106', 37837.05078125)",
     "label_lock": "candidate",
-    "align_with_huang": "unknown",
+    "align_with_huang": "same",
     "written_before_peek": true,
     "huang_diff": {
-      "status": "pending_film",
+      "status": "same",
       "blind_unchanged": true,
-      "deep_status": "shallow_template",
-      "note_zh": "八月後粗模板≠深數／對黃未完"
+      "deep_status": "asr_diff_done",
+      "note_zh": "八月後粗模板≠深數／對黃未完",
+      "source_zh": "drive_gdown_asr:data/huang_pei_shuo/1120_transcript.txt",
+      "method_zh": "single_day_drive_asr_diff",
+      "huang_cues_zh": "修正／回檔；推動／賣動；細微；台積；記憶體；洗盤／假突破；方向語；點名:1000,1234,1235,1970,2000,2020,2327,2382,2390,2395,6182,6188",
+      "diff_zh": "盲寫細微保留：細微偏修正／急殺腳；十一月shallow→ASR加深；chars=14607",
+      "my_blind_micro_zh": "細微偏修正／急殺腳",
+      "cleared_at": "2026-12-01T03:31:18+08:00",
+      "was_shallow_template": true
     }
   },
   "wave_progress": {
@@ -171,8 +178,8 @@
       "effective_from": "20261120"
     }
   ],
-  "_honesty_zh": "shallow_template；不准裝做完；對黃／細微深數另補",
-  "_deep_status": "shallow_template",
+  "_honesty_zh": "asr_diff_done；十一月Drive ASR加深",
+  "_deep_status": "asr_diff_done",
   "sync_te": {
     "status": "missing",
     "note_zh": "庫無TE；電子代理＝IXIC+SOX（不准假TE數）",
