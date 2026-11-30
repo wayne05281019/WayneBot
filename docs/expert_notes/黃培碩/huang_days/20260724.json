@@ -1,0 +1,220 @@
+{
+  "meta": {
+    "film": "absent_open",
+    "asr_status": "absent",
+    "built_at": "2026-11-30T10:52:13+08:00",
+    "note_zh": "跳過0726幽靈；SOX崩＋道瓊綠→震盪"
+  },
+  "regime_D": {
+    "phase_label": "週末後分歧震盪觀察",
+    "degree_now": "chop",
+    "nest_state": "大級未鎖"
+  },
+  "overnight_sync": {
+    "target": "20260727",
+    "bias": "mixed",
+    "regime_suggest": "chop",
+    "votes": {
+      "up": 1,
+      "down": 3,
+      "n": 5
+    },
+    "legs": {
+      "tx_night": {
+        "date": "20260727",
+        "o": 43820.0,
+        "h": 44306.0,
+        "l": 43275.0,
+        "c": 43369.0,
+        "pct": -1.03,
+        "session": "night",
+        "source_tz": "Asia/Taipei",
+        "note": "Sun_night_into_Mon"
+      },
+      "SOX": {
+        "date": "20260724",
+        "o": 12131.29,
+        "h": 12261.52,
+        "l": 11711.39,
+        "c": 11818.88,
+        "pct": -4.25,
+        "source_tz": "US"
+      },
+      "DJI": {
+        "date": "20260724",
+        "o": 51791.37,
+        "h": 52118.19,
+        "l": 51682.36,
+        "c": 51947.25,
+        "pct": 0.46,
+        "source_tz": "US"
+      },
+      "SPX": {
+        "date": "20260724",
+        "o": 7406.3,
+        "h": 7460.98,
+        "l": 7396.53,
+        "c": 7411.98,
+        "pct": 0.05,
+        "source_tz": "US"
+      },
+      "IXIC": {
+        "date": "20260724",
+        "o": 25107.38,
+        "h": 25222.14,
+        "l": 24918.09,
+        "c": 24975.82,
+        "pct": -0.64,
+        "source_tz": "US"
+      }
+    },
+    "skip_ghost": "20260726",
+    "note_zh": "跳過0726週日幽靈柱；SOX崩＋道瓊綠→震盪",
+    "crash": true,
+    "both_red": false,
+    "dji_green": true,
+    "sox_s": "crash",
+    "tx_s": "down",
+    "ixic_s": "down"
+  },
+  "forecast_for_next": {
+    "target_day": "20260727",
+    "written_at_taipei": "2026-11-30T10:52:13+08:00",
+    "written_before_peek": true,
+    "high_prob": {
+      "path_zh": "SOX崩＋道瓊綠／TX夜微弱→震盪（週末後分歧；跳過0726幽靈）",
+      "wave_zh": "大級未鎖",
+      "levels_zh": "SOX崩道瓊綠震盪",
+      "amp_zh": "收參43654.8：高機率 42781.7～44309.6；次帶至44964.4"
+    },
+    "low_prob": {
+      "path_zh": "SOX崩拖累急殺",
+      "amp_zh": "急殺"
+    }
+  },
+  "steady_prejudge": {
+    "asof": "20260724",
+    "target": "20260727",
+    "built_at": "2026-11-30T10:52:13+08:00",
+    "phone_sync": "blocked",
+    "buy_signal": false,
+    "regime_bin": "chop",
+    "位階": "週末後分歧震盪觀察",
+    "細微": "大級未鎖",
+    "浪主張": "大級未鎖",
+    "高機率路徑": "SOX崩＋道瓊綠／TX夜微弱→震盪（週末後分歧；跳過0726幽靈）",
+    "低機率路徑": "SOX崩拖累急殺",
+    "steady_amp": {
+      "lo": 42781.7,
+      "hi": 44309.6,
+      "hi_secondary": 44964.4,
+      "c0": 43654.8
+    },
+    "steady_amp_zh": "收參43654.8：高機率 42781.7～44309.6；次帶至44964.4",
+    "overnight_sync": {
+      "target": "20260727",
+      "bias": "mixed",
+      "regime_suggest": "chop",
+      "votes": {
+        "up": 1,
+        "down": 3,
+        "n": 5
+      },
+      "legs": {
+        "tx_night": {
+          "date": "20260727",
+          "o": 43820.0,
+          "h": 44306.0,
+          "l": 43275.0,
+          "c": 43369.0,
+          "pct": -1.03,
+          "session": "night",
+          "source_tz": "Asia/Taipei",
+          "note": "Sun_night_into_Mon"
+        },
+        "SOX": {
+          "date": "20260724",
+          "o": 12131.29,
+          "h": 12261.52,
+          "l": 11711.39,
+          "c": 11818.88,
+          "pct": -4.25,
+          "source_tz": "US"
+        },
+        "DJI": {
+          "date": "20260724",
+          "o": 51791.37,
+          "h": 52118.19,
+          "l": 51682.36,
+          "c": 51947.25,
+          "pct": 0.46,
+          "source_tz": "US"
+        },
+        "SPX": {
+          "date": "20260724",
+          "o": 7406.3,
+          "h": 7460.98,
+          "l": 7396.53,
+          "c": 7411.98,
+          "pct": 0.05,
+          "source_tz": "US"
+        },
+        "IXIC": {
+          "date": "20260724",
+          "o": 25107.38,
+          "h": 25222.14,
+          "l": 24918.09,
+          "c": 24975.82,
+          "pct": -0.64,
+          "source_tz": "US"
+        }
+      },
+      "skip_ghost": "20260726",
+      "note_zh": "跳過0726週日幽靈柱；SOX崩＋道瓊綠→震盪",
+      "crash": true,
+      "both_red": false,
+      "dji_green": true,
+      "sox_s": "crash",
+      "tx_s": "down",
+      "ixic_s": "down"
+    },
+    "穩健提示": "SOX崩＋道瓊綠→震盪；跳過幽靈日；非下單",
+    "對質回顧": {
+      "from_to": "0724→0727",
+      "我高機率": "SOX崩＋道瓊綠／TX夜微弱→震盪（週末後分歧；跳過0726幽靈）／收參43654.8：高機率 42781.7～44309.6；次帶至44964.4",
+      "隔日官方": "加權 close 43634（-0.05%） high 43686 low 42969；台積2330 close 2350.0",
+      "夜盤美股": "mixed/chop｜tx_night 43369.0（-1.03%）；SOX 11818.88（-4.25%）；DJI 51947.25（+0.46%）；SPX 7411.98（+0.05%）；IXIC 24975.82（-0.64%）｜skip_ghost=0726",
+      "結果": "amp=hit → 判對",
+      "學到什麼": "週末後SOX崩＋道瓊綠→震盪命中；0726週日幽靈柱跳過",
+      "判斷是否正確": "正確",
+      "明天怎麼調整": "SOX崩＋道瓊綠續用震盪；幽靈日不准當開市目標",
+      "lesson_codes": [
+        "SOX_CRASH_DJI_GREEN_CHOP",
+        "SKIP_GHOST_SUNDAY_0726",
+        "TX_NIGHT_FRESHEST_BEFORE_OPEN"
+      ]
+    }
+  },
+  "show_face_after_confront": {
+    "from_to": "0724→0727",
+    "我高機率": "SOX崩＋道瓊綠／TX夜微弱→震盪（週末後分歧；跳過0726幽靈）／收參43654.8：高機率 42781.7～44309.6；次帶至44964.4",
+    "隔日官方": "加權 close 43634（-0.05%） high 43686 low 42969；台積2330 close 2350.0",
+    "夜盤美股": "mixed/chop｜tx_night 43369.0（-1.03%）；SOX 11818.88（-4.25%）；DJI 51947.25（+0.46%）；SPX 7411.98（+0.05%）；IXIC 24975.82（-0.64%）｜skip_ghost=0726",
+    "結果": "amp=hit → 判對",
+    "學到什麼": "週末後SOX崩＋道瓊綠→震盪命中；0726週日幽靈柱跳過",
+    "判斷是否正確": "正確",
+    "明天怎麼調整": "SOX崩＋道瓊綠續用震盪；幽靈日不准當開市目標",
+    "lesson_codes": [
+      "SOX_CRASH_DJI_GREEN_CHOP",
+      "SKIP_GHOST_SUNDAY_0726",
+      "TX_NIGHT_FRESHEST_BEFORE_OPEN"
+    ]
+  },
+  "show_face_at": "2026-11-30T10:52:13+08:00",
+  "official_target": {
+    "twii_c": 43634.19140625,
+    "twii_pct": -0.05,
+    "twii_h": 43686.1484375,
+    "twii_l": 42969.48046875
+  }
+}
