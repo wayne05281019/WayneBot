@@ -1,0 +1,172 @@
+{
+  "wave_def_draw": {
+    "order_zh": "先細微再嵌套大級；我盲寫 candidate",
+    "degree_micro": {
+      "label_zh": "細微高檔／寬震盪整理",
+      "now_zh": "近5日振幅10.4%；收43361",
+      "phase": "chop"
+    },
+    "degree_main": {
+      "label_zh": "大級：高檔震盪巢；細微未選方向",
+      "now_zh": "先定細微區間，大級續段／轉弱分叉"
+    },
+    "draw_notes_zh": "近樞H=('H', '20260802', 43784.19140625);L=('L', '20260803', 42780.421875)",
+    "label_lock": "candidate",
+    "align_with_huang": "unknown",
+    "written_before_peek": true,
+    "huang_diff": {
+      "status": "pending_film",
+      "blind_unchanged": true
+    }
+  },
+  "wave_progress": {
+    "degree_main_pct": null,
+    "degree_micro_pct": null,
+    "peak_claim": {
+      "price": null,
+      "degree": null,
+      "status": "unknown",
+      "note_zh": "未鎖浪頂；過閘前非賣訊"
+    },
+    "pullback_band": {
+      "lo": 42780.4,
+      "hi": 43070.5,
+      "role_zh": "回檔觀察"
+    },
+    "rebound_band": {
+      "lo": 39404.6,
+      "hi": 43912.8,
+      "role_zh": "反彈觀察"
+    },
+    "status": "rough",
+    "note_zh": "先定細微區間，大級續段／轉弱分叉",
+    "confront_peak_zh": ""
+  },
+  "sync_twii": {
+    "ohlc": {
+      "o": 43092.48828125,
+      "h": 43912.76953125,
+      "l": 42895.80859375,
+      "c": 43360.66015625,
+      "v": 5057500.0
+    },
+    "pct": -0.06,
+    "status": "ok"
+  },
+  "sync_tx": {
+    "day_session": {
+      "o": 42750.0,
+      "h": 43790.0,
+      "l": 42553.0,
+      "c": 43357.0,
+      "v": 73478
+    },
+    "night_session": {
+      "o": 43003.0,
+      "h": 43165.0,
+      "l": 42104.0,
+      "c": 43152.0,
+      "v": 51504
+    },
+    "status": "ok",
+    "note_zh": "futures_daily TX"
+  },
+  "sync_us": [
+    {
+      "symbol": "SOX",
+      "status": "ok",
+      "pct_change": 6.551944444776692,
+      "close": 12179.259765625
+    },
+    {
+      "symbol": "IXIC",
+      "status": "ok",
+      "pct_change": 2.5896906047874646,
+      "close": 26584.990234375
+    },
+    {
+      "symbol": "DJI",
+      "status": "ok",
+      "pct_change": 1.706460850058611,
+      "close": 54085.87890625
+    },
+    {
+      "symbol": "SPX",
+      "status": "ok",
+      "pct_change": 1.789619360979544,
+      "close": 7736.52001953125
+    }
+  ],
+  "quant": {
+    "vol_price": {
+      "price_dir": "up",
+      "vol": 5057500.0,
+      "vol_ma20": 5267105.0,
+      "vol_price_relation": "neutral",
+      "paired_zh": "量要比對價",
+      "used_in_forecast": true,
+      "used_in_confront": false
+    }
+  },
+  "forecast_for_next": {
+    "target_day": "20260805",
+    "high_prob": {
+      "path_zh": "高檔震盪／淺回後仍持結構"
+    },
+    "low_prob": {
+      "path_zh": "假突破後回落區間"
+    },
+    "points_band": {
+      "up_pts": 650.4,
+      "down_pts": 780.5,
+      "band_lo": 42580.2,
+      "band_hi": 44011.1,
+      "c0": 43360.7,
+      "unit": "TWII點",
+      "note_zh": "盲寫點數帶；隔日收對質"
+    },
+    "intraday_seq": {
+      "path": "chop",
+      "note_zh": "盲寫日內序"
+    },
+    "washout_hyp": {
+      "expect": "yes",
+      "note_zh": "依細微＋振幅；隔日影線／量對質"
+    },
+    "safety_band_zh": "站穩區間中軸偏安全；參 41659",
+    "weaken_band_zh": "有效破近低 39405→轉弱",
+    "written_before_peek": true,
+    "process_order_zh": "我盲寫→對黃diff→對隔日官方",
+    "overnight_zh": "SOX+6.55% IXIC+2.59% TX夜-0.47% bias=chop"
+  },
+  "rock_confront_next": {
+    "target": "20260805",
+    "official": {
+      "o": 43809.828125,
+      "h": 44980.30859375,
+      "l": 43809.828125,
+      "c": 44611.6015625,
+      "v": 5687100.0
+    },
+    "amp_points_hit": false,
+    "intraday_seq_hit": true,
+    "washout_hit": false,
+    "wave_structure_hit": true,
+    "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
+  },
+  "holdings_env_gate": {
+    "regime_zh": "中性",
+    "note_zh": "大盤不好→個股先降風險；非自動賣",
+    "phone_sync": "blocked"
+  },
+  "_process_order_zh": "我盲寫→對黃diff→對隔日官方",
+  "rolling_fix": [
+    {
+      "target": "quant_floor",
+      "id": "SOX_SURGE_OVERRIDES_TX_MICRO_SOFT",
+      "change_zh": "SOX≥+4% 即使 TX夜微軟／近平，高機率改偏多並加寬上緣（約+3.5%～+5%）；0804→0805 miss 收大漲出帶",
+      "effective_from": "20260805"
+    }
+  ],
+  "miss_anatomy_zh": "\n0805 收44611 出點數上緣：SOX+6.55% 應升權偏多加寬上緣，TX夜-0.47% 不能擋。"
+}
