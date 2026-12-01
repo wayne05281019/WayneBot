@@ -200,5 +200,14 @@
     "required_fix_zh": "高機率若寫震盪／消化／不追，必須並列『結構未破則再連推／續推』＋失效錨",
     "blind_unchanged": true,
     "phone_sync": "blocked"
+  },
+  "_teach20_fast_rediff": {
+    "as_of_taipei": "2026-12-01T21:36:13+08:00",
+    "new_ok_strict": false,
+    "old_ok_strict": false,
+    "issues": [
+      "ONLY_CHOP_NO_EXTEND_BRANCH"
+    ],
+    "method_zh": "teach20_transcript_reread_then_fast_daily_rediff"
   }
 }
