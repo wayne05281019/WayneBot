@@ -133,11 +133,23 @@
     "status": "ok"
   },
   "sync_te": {
-    "day_session": null,
-    "night_session": null,
-    "status": "missing",
-    "note_zh": "庫無TE＝missing；電子鏈改 IXIC＋SOX＋點名電子股代理（不准假數）",
-    "elec_proxy_zh": "IXIC+SOX"
+    "day_session": {
+      "o": 1988.0,
+      "h": 2005.0,
+      "l": 1965.0,
+      "c": 1971.35,
+      "v": 508
+    },
+    "night_session": {
+      "o": 2016.5,
+      "h": 2034.25,
+      "l": 1970.0,
+      "c": 1974.0,
+      "v": 268
+    },
+    "status": "ok",
+    "note_zh": "TAIFEX TE 日／夜已補",
+    "healed_at": "2026-12-01T08:27:45+08:00"
   },
   "sync_twii": {
     "o": 32419.0,

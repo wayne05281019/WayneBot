@@ -50,13 +50,18 @@
       "status": "same",
       "blind_unchanged": true,
       "source_zh": "local_asr:data/huang_pei_shuo/0409_transcript.txt",
-      "method_zh": "local_asr_reread_diff_not_full_mp4",
-      "huang_cues_zh": "推動／賣動；修正／回檔；細微；洗盤／假突破；點名:1000,1200,1234,1500,1725,1829,1830,1910,2000,2010,2105,2344",
-      "diff_zh": "盲寫細微保留：高檔震盪消化；口播 cues 對過",
+      "method_zh": "four_box_deep_diff_blind_sealed",
+      "huang_cues_zh": "修正／回檔；推動／賣動；細微；記憶體鏈；洗盤／假突破；方向語；浪號語；點名:1725,1829,1830,1910,2105,2344,2400,2405,2408,2409,2429,4949",
+      "diff_zh": "四格已填；盲寫細微保留：高檔震盪消化",
       "my_blind_micro_zh": "高檔震盪消化",
       "my_blind_main_zh": "B-C／V字C後分叉觀察",
-      "cleared_at": "2026-11-30T19:56:52+08:00",
-      "deep_status": "asr_diff_done"
+      "cleared_at": "2026-12-01T08:31:34+08:00",
+      "deep_status": "deep_diff_boxes",
+      "same_zh": "大級仍在 B/C／複雜修正語境",
+      "skew_zh": "（無明確偏句）",
+      "he_has_i_lack_zh": "記憶體鏈口播（盲寫未寫 peer）；口播點名:1725,1829,1830,1910,2105,2344,2400,2405,2408,2409,2429,4949（盲寫未帶點名股細微）",
+      "i_have_he_lack_zh": "（無）",
+      "was_asr_diff_done": true
     }
   },
   "elim_rows": [
@@ -588,5 +593,7 @@
     "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
   },
   "_process_order_zh": "我盲寫→對黃diff→對隔日官方",
-  "_huang_diff_cleared_zh": "2026-11-30T19:56:52+08:00 local_asr→same"
+  "_huang_diff_cleared_zh": "2026-11-30T19:56:52+08:00 local_asr→same",
+  "_deep_status": "deep_diff_boxes",
+  "_honesty_zh": "deep_diff_boxes；四月既有ASR升四格；盲寫不改；phone_sync=blocked"
 }
