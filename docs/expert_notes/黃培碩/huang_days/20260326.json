@@ -46,8 +46,25 @@
     },
     "draw_notes_zh": "無片沿用前窗；非買訊",
     "label_lock": "candidate",
-    "align_with_huang": "carry",
-    "order_zh": "先細微再嵌套大級（浪中有浪）；細微空＝大級不准裝鎖死"
+    "align_with_huang": "same",
+    "order_zh": "先細微再嵌套大級（浪中有浪）；細微空＝大級不准裝鎖死",
+    "huang_diff": {
+      "status": "same",
+      "blind_unchanged": true,
+      "source_zh": "drive_gdown_asr:data/huang_pei_shuo/0326_transcript.txt",
+      "method_zh": "four_box_deep_diff_blind_sealed",
+      "huang_cues_zh": "修正／回檔；推動／賣動；細微；記憶體鏈；洗盤／假突破；方向語；浪號語；點名:1123,1570,1711,1720,1750,1802,2295,2337,2510,2515,2700,3044",
+      "same_zh": "大級仍在 B/C／複雜修正語境",
+      "skew_zh": "（無明確偏句）",
+      "he_has_i_lack_zh": "記憶體鏈口播（盲寫未寫 peer）；口播點名:1123,1570,1711,1720,1750,1802,2295,2337,2510,2515,2700,3044（盲寫未帶點名股細微）",
+      "i_have_he_lack_zh": "（無）",
+      "diff_zh": "四格已填；盲寫細微保留：官方柱續判",
+      "my_blind_micro_zh": "官方柱續判",
+      "my_blind_main_zh": "沿用前窗B/C分叉",
+      "cleared_at": "2026-12-01T08:26:44+08:00",
+      "deep_status": "deep_diff_boxes",
+      "was_missing_asr": true
+    }
   },
   "elim_rows": [
     {
@@ -680,5 +697,7 @@
     "wave_structure_hit": true,
     "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
   },
-  "_process_order_zh": "我盲寫→對黃diff→對隔日官方"
+  "_process_order_zh": "我盲寫→對黃diff→對隔日官方",
+  "_deep_status": "deep_diff_boxes",
+  "_honesty_zh": "deep_diff_boxes；三月尾ASR＋四格對黃；盲寫不改；phone_sync=blocked"
 }
