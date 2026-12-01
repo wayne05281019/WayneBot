@@ -3,7 +3,9 @@
     "film": "absent_open",
     "asr_status": "absent",
     "built_at": "2026-11-30T14:42:04+08:00",
-    "note_zh": "SOX續崩＋TX夜軟→加深-7%"
+    "note_zh": "SOX續崩＋TX夜軟→加深-7%",
+    "film_status": "absent_open",
+    "gap_protocol_zh": "缺片＝時間軸盲寫；後片上了再對有無回顧前段盤勢"
   },
   "regime_D": {
     "phase_label": "崩序列回測加深觀察",
@@ -412,5 +414,84 @@
     "phone_sync": "blocked"
   },
   "_rework_blind_zh": "2026-11-30 回撤：我先依當日及以前柱盲寫細微→大級＋點數／序／洗盤；再對隔日官方。不改舊 path/amp 分。",
-  "_process_order_zh": "我盲寫→對黃diff→對隔日官方"
+  "_process_order_zh": "我盲寫→對黃diff→對隔日官方",
+  "gap_timeline_recap": {
+    "protocol": "gap_timeline_blind_then_next_film_recap",
+    "as_of_taipei": "2026-12-01T22:02:40+08:00",
+    "film_status": "absent_open",
+    "prev_present": "20260728",
+    "next_present": "20260730",
+    "timeline_blind": {
+      "day_forecast": {
+        "ok": true,
+        "target": "20260730",
+        "written_before_peek": true,
+        "high_path": "五腿偏空＋SOX續崩／TX夜軟→回測加深下緣（約-7%）",
+        "low_path": "急殺未止再破",
+        "band": {
+          "up_pts": 600.6,
+          "down_pts": 1801.8,
+          "band_lo": 38237.4,
+          "band_hi": 40639.8,
+          "c0": 40039.2,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        }
+      },
+      "prev_present_forecast": {
+        "ok": true,
+        "target": "20260729",
+        "written_before_peek": true,
+        "high_path": "崩殺後TX夜微正反彈觀察（SOX續崩＋道瓊綠；TX夜優先未加深）",
+        "low_path": "SOX崩拖累再殺",
+        "band": {
+          "up_pts": 624.1,
+          "down_pts": 1872.2,
+          "band_lo": 39731.2,
+          "band_hi": 42227.4,
+          "c0": 41603.4,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        }
+      },
+      "note_zh": "缺片日照時間軸續盲寫；不因無片跳過開市日"
+    },
+    "official_bar": {
+      "date": "20260729",
+      "o": 40039.18,
+      "h": 40039.18,
+      "l": 40039.18,
+      "c": 40039.18,
+      "v": 17045019.0,
+      "source": "twse_fmtqik_rwd"
+    },
+    "confront_vs_prev_forecast": {
+      "status": "hit_path",
+      "pct_vs_prev_close": -3.76,
+      "from_prev_present": "20260728",
+      "prev_high_path": "崩殺後TX夜微正反彈觀察（SOX續崩＋道瓊綠；TX夜優先未加深）"
+    },
+    "next_film_prior_path_recap": {
+      "scanned": true,
+      "he_mentions_prior_path_cues": true,
+      "labels": [
+        "昨／前語",
+        "近窗回顧語",
+        "大盤走法語",
+        "結構走法語",
+        "自稱回顧語"
+      ],
+      "snips": [
+        "然後到昨天的地點是39384",
+        "已經跌到昨天到737了",
+        "昨天到737",
+        "昨天已經到",
+        "我講的昨天到737了"
+      ],
+      "next_day": "20260730",
+      "method_zh": "後片ASR掃昨／近窗／大盤走法語；有cue＝他有回顧前段盤勢介紹／走法"
+    },
+    "phone_sync": "blocked",
+    "buy_signal": false
+  }
 }

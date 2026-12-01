@@ -13,7 +13,8 @@
       "PRIOR_HIGH_NOT_KEY",
       "LARGE_DEGREE_TARGETS"
     ],
-    "process_note_zh": "缺片開市；沿用前窗→0506"
+    "process_note_zh": "缺片開市；沿用前窗→0506",
+    "gap_protocol_zh": "缺片＝時間軸盲寫；後片上了再對有無回顧前段盤勢"
   },
   "regime_D": {
     "anchor_peak": 40885.05078125,
@@ -634,5 +635,82 @@
     "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
   },
   "_rework_blind_zh": "2026-11-30 回撤：我先依當日及以前柱盲寫細微→大級＋點數／序／洗盤；再對隔日官方。不改舊 path/amp 分。",
-  "_process_order_zh": "我盲寫→對黃diff→對隔日官方"
+  "_process_order_zh": "我盲寫→對黃diff→對隔日官方",
+  "gap_timeline_recap": {
+    "protocol": "gap_timeline_blind_then_next_film_recap",
+    "as_of_taipei": "2026-12-01T22:02:40+08:00",
+    "film_status": "absent_open",
+    "prev_present": "20260504",
+    "next_present": "20260507",
+    "timeline_blind": {
+      "day_forecast": {
+        "ok": true,
+        "target": "20260506",
+        "written_before_peek": true,
+        "high_path": "續推／震盪（帶內）",
+        "low_path": "破帶急殺；或直衝破帶",
+        "band": {
+          "up_pts": 611.5,
+          "down_pts": 733.8,
+          "band_lo": 40035.4,
+          "band_hi": 41380.8,
+          "c0": 40769.3,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        }
+      },
+      "prev_present_forecast": {
+        "ok": true,
+        "target": "20260505",
+        "written_before_peek": true,
+        "high_path": "續推或高檔震盪（帶內）",
+        "low_path": "破帶急殺；或直衝破帶",
+        "band": {
+          "up_pts": 610.6,
+          "down_pts": 732.7,
+          "band_lo": 39972.4,
+          "band_hi": 41315.7,
+          "c0": 40705.1,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        }
+      },
+      "note_zh": "缺片日照時間軸續盲寫；不因無片跳過開市日"
+    },
+    "official_bar": {
+      "date": "20260505",
+      "o": 40769.29,
+      "h": 40769.29,
+      "l": 40769.29,
+      "c": 40769.29,
+      "v": 12853495.0,
+      "source": "twse_fmtqik_rwd"
+    },
+    "confront_vs_prev_forecast": {
+      "status": "hit_path",
+      "pct_vs_prev_close": 0.16,
+      "from_prev_present": "20260504",
+      "prev_high_path": "續推或高檔震盪（帶內）"
+    },
+    "next_film_prior_path_recap": {
+      "scanned": true,
+      "he_mentions_prior_path_cues": true,
+      "labels": [
+        "昨／前語",
+        "結構走法語",
+        "自稱回顧語"
+      ],
+      "snips": [
+        "昨天最高 又衝高了419.7",
+        "這是目前最高 昨天",
+        "昨天的高點",
+        "就算他昨天已經健高",
+        "昨天又跌停跳空"
+      ],
+      "next_day": "20260507",
+      "method_zh": "後片ASR掃昨／近窗／大盤走法語；有cue＝他有回顧前段盤勢介紹／走法"
+    },
+    "phone_sync": "blocked",
+    "buy_signal": false
+  }
 }

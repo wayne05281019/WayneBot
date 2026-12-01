@@ -3,7 +3,9 @@
     "film": "absent_open",
     "asr_status": "absent",
     "built_at": "2026-11-30T07:01:47+08:00",
-    "note_zh": "崩殺後TX夜續強→反彈延續；上緣留足+5%"
+    "note_zh": "崩殺後TX夜續強→反彈延續；上緣留足+5%",
+    "film_status": "absent_open",
+    "gap_protocol_zh": "缺片＝時間軸盲寫；後片上了再對有無回顧前段盤勢"
   },
   "regime_D": {
     "phase_label": "崩殺後反彈延續觀察",
@@ -412,5 +414,82 @@
     "phone_sync": "blocked"
   },
   "_rework_blind_zh": "2026-11-30 回撤：我先依當日及以前柱盲寫細微→大級＋點數／序／洗盤；再對隔日官方。不改舊 path/amp 分。",
-  "_process_order_zh": "我盲寫→對黃diff→對隔日官方"
+  "_process_order_zh": "我盲寫→對黃diff→對隔日官方",
+  "gap_timeline_recap": {
+    "protocol": "gap_timeline_blind_then_next_film_recap",
+    "as_of_taipei": "2026-12-01T22:02:40+08:00",
+    "film_status": "absent_open",
+    "prev_present": "20260717",
+    "next_present": "20260721",
+    "timeline_blind": {
+      "day_forecast": {
+        "ok": true,
+        "target": "20260721",
+        "written_before_peek": true,
+        "high_path": "急殺後反彈延續／強勢震盪偏多（TX夜續強；道瓊弱；上緣留足）",
+        "low_path": "反彈失敗再殺",
+        "band": {
+          "up_pts": 636.7,
+          "down_pts": 764.1,
+          "band_lo": 41685.6,
+          "band_hi": 43086.4,
+          "c0": 42449.7,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        }
+      },
+      "prev_present_forecast": {
+        "ok": true,
+        "target": "20260719",
+        "written_before_peek": true,
+        "high_path": "急殺後反彈／強勢震盪（TX夜轉強；美股昨仍弱）",
+        "low_path": "反彈失敗再殺",
+        "band": {
+          "up_pts": 640.1,
+          "down_pts": 1920.2,
+          "band_lo": 40751.1,
+          "band_hi": 43311.3,
+          "c0": 42671.3,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        }
+      },
+      "note_zh": "缺片日照時間軸續盲寫；不因無片跳過開市日"
+    },
+    "official_bar": {
+      "date": "20260720",
+      "o": 42449.7,
+      "h": 42449.7,
+      "l": 42449.7,
+      "c": 42449.7,
+      "v": 12566602.0,
+      "source": "twse_fmtqik_rwd"
+    },
+    "confront_vs_prev_forecast": {
+      "status": "hit_path",
+      "pct_vs_prev_close": -0.52,
+      "from_prev_present": "20260717",
+      "prev_high_path": "急殺後反彈／強勢震盪（TX夜轉強；美股昨仍弱）"
+    },
+    "next_film_prior_path_recap": {
+      "scanned": true,
+      "he_mentions_prior_path_cues": true,
+      "labels": [
+        "昨／前語",
+        "大盤走法語",
+        "自稱回顧語"
+      ],
+      "snips": [
+        "見面那昨天見地點",
+        "昨天建地點嘛",
+        "你看昨天建地點是多少",
+        "昨天低點就是多少",
+        "那昨天到4萬1967"
+      ],
+      "next_day": "20260721",
+      "method_zh": "後片ASR掃昨／近窗／大盤走法語；有cue＝他有回顧前段盤勢介紹／走法"
+    },
+    "phone_sync": "blocked",
+    "buy_signal": false
+  }
 }

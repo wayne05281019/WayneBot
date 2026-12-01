@@ -159,5 +159,70 @@
       "as_of_IXIC": null,
       "as_of_SOX": null
     }
+  },
+  "gap_timeline_recap": {
+    "protocol": "gap_timeline_blind_then_next_film_recap",
+    "as_of_taipei": "2026-12-01T22:02:40+08:00",
+    "film_status": "absent_open",
+    "prev_present": "20261022",
+    "next_present": "20261027",
+    "timeline_blind": {
+      "day_forecast": {
+        "ok": true,
+        "target": "20261027",
+        "written_before_peek": true,
+        "high_path": "結構內偏多延續",
+        "low_path": "結構內淺回",
+        "band": {
+          "up_pts": 921.9,
+          "down_pts": 691.4,
+          "band_lo": 45404.8,
+          "band_hi": 47018.1,
+          "c0": 46096.2,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        }
+      },
+      "prev_present_forecast": {
+        "ok": true,
+        "target": "20261026",
+        "written_before_peek": true,
+        "high_path": "SOX急殺覆寫TX微軟／偏空深回",
+        "low_path": "結構內淺回",
+        "band": {
+          "up_pts": 690.6,
+          "down_pts": 2302.1,
+          "band_lo": 43739.3,
+          "band_hi": 46732.0,
+          "c0": 46041.4,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        }
+      },
+      "note_zh": "缺片日照時間軸續盲寫；不因無片跳過開市日"
+    },
+    "official_bar": null,
+    "confront_vs_prev_forecast": {
+      "status": "pending"
+    },
+    "next_film_prior_path_recap": {
+      "scanned": true,
+      "he_mentions_prior_path_cues": true,
+      "labels": [
+        "近窗回顧語",
+        "大盤走法語"
+      ],
+      "snips": [
+        "上週五的颱風 這樣讓台北股市逃過一劫"
+      ],
+      "next_day": "20261027",
+      "method_zh": "後片ASR掃昨／近窗／大盤走法語；有cue＝他有回顧前段盤勢介紹／走法"
+    },
+    "phone_sync": "blocked",
+    "buy_signal": false
+  },
+  "meta": {
+    "film_status": "absent_open",
+    "gap_protocol_zh": "缺片＝時間軸盲寫；後片上了再對有無回顧前段盤勢"
   }
 }
