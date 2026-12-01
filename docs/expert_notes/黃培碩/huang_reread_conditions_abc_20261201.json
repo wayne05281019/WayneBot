@@ -1,5 +1,5 @@
 {
-  "as_of_taipei": "2026-12-01T22:00:37+08:00",
+  "as_of_taipei": "2026-12-01T22:01:14+08:00",
   "phone_sync": "blocked",
   "buy_signal": false,
   "agents": {
@@ -8,8 +8,8 @@
       "role_zh": "結構鐵律"
     },
     "B": {
-      "id": "inline_gate_fill",
-      "role_zh": "過閘量化（B任務未回則本檔補齊）"
+      "id": "bc-2f85b6e6-126e-5705-b7bb-747ebc4b444f",
+      "role_zh": "過閘量化"
     },
     "C": {
       "id": "bc-aac6e2a0-9aa7-59d9-afba-a39be2da51df",
@@ -38,5 +38,25 @@
     "heal_sync_te_named_ohlcv_if_db",
     "stock_amp_track_separate",
     "phone_sync_only_after_gate"
+  ],
+  "b_gate_conditions": [
+    "COND-THRUST-EXTEND-GATE",
+    "COND-CHOP-VS-V-REGIME",
+    "COND-PARALLEL-BRANCH-SCORE",
+    "COND-BOTTOM-PULLBACK-DEPTH",
+    "COND-VOL-CAUSE-PAIR",
+    "COND-SYNC-TE-OR-PROXY-LOCK",
+    "COND-PEER-CHAIN-NAMED-BARS",
+    "COND-STOCK-PATH-AMP-BAND"
+  ],
+  "b_top3_for_gate": [
+    "COND-THRUST-EXTEND-GATE",
+    "COND-STOCK-PATH-AMP-BAND",
+    "COND-VOL-CAUSE-PAIR"
+  ],
+  "b_do_not_force_via_reread": [
+    "fake_absent_film_days",
+    "invent_te_or_named_bars",
+    "unlock_phone_sync_or_buy_signal"
   ]
 }
