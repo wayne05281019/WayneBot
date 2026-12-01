@@ -1,5 +1,5 @@
 {
-  "as_of_taipei": "2026-12-01T18:39:21+08:00",
+  "as_of_taipei": "2026-12-01T21:23:21+08:00",
   "phone_sync": "blocked_until_gate",
   "buy_signal": false,
   "purpose_zh": "量化黃的判斷原則＋我隔日失敗碼；大盤＋個股同步。n不足不准改話筒；但準備／對質／再生下一版一天都不能少。",
@@ -859,5 +859,8 @@
         "verdict": "miss_high_prob"
       }
     }
-  ]
+  ],
+  "teach20_recompare_ref": "huang_teach20_recompare_after_chrono_20261201.json",
+  "teach20_recompare_as_of_taipei": "2026-12-01T21:23:21+08:00",
+  "teach20_recompare_verdict_zh": "有變好：鐵律／雙分支／非連續／W1→W3 與教學更同向；活窗兩次miss後已補「再連推並列」。仍弱：量因活用、多面向TE、點名族群鏈空窗。不是全面超越教學。"
 }
