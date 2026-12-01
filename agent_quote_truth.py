@@ -108,6 +108,17 @@ def heal_stock_official(
     name = sid
     conn = sqlite3.connect(path, timeout=30.0)
     try:
+        uni = conn.execute(
+            "SELECT market_type, stock_name FROM stock_universe WHERE stock_id=? LIMIT 1",
+            (sid,),
+        ).fetchone()
+        if uni:
+            mkt = str(uni[0] or "").strip().upper()
+            if mkt in ("EM", "EMERGING", "興櫃"):
+                out["missing_zh"] = "興櫃不走 STOCK_DAY 補洞"
+                return out
+            if uni[1]:
+                name = str(uni[1])
         row = conn.execute(
             "SELECT stock_name FROM daily_quotes WHERE stock_id=? "
             "AND IFNULL(stock_name,'')!='' ORDER BY date DESC LIMIT 1",

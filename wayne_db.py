@@ -1019,7 +1019,7 @@ def _hydrate_lookup_hits(
                         quotes[str(qr["stock_id"])] = qr
         still = [sid for sid in ids if sid not in quotes]
         # 缺 fuse_end／as_of 當日列＝先官方補洞再讀；不准 ORDER BY DESC 拿舊收
-        # 卻標成 latest（Cursor／查股會報錯價）。
+        # 卻標成 latest（Cursor／查股會報錯價）。興櫃不走 STOCK_DAY。
         if still and latest:
             try:
                 from agent_quote_truth import heal_stock_official
@@ -1029,7 +1029,21 @@ def _hydrate_lookup_hits(
                     db_path = str(conn.execute("PRAGMA database_list").fetchone()[2] or "")
                 except Exception:
                     db_path = ""
+                em_ids = {
+                    str(r["stock_id"])
+                    for r in drows
+                    if str(
+                        (r["market"] if "market" in r.keys() else "")
+                        or (r["market_type"] if "market_type" in r.keys() else "")
+                        or ""
+                    )
+                    .strip()
+                    .upper()
+                    in ("EM", "EMERGING", "興櫃")
+                }
                 for sid in list(still):
+                    if sid in em_ids:
+                        continue
                     try:
                         heal_stock_official(sid, db_path=db_path or None)
                     except Exception:
@@ -1056,7 +1070,8 @@ def _hydrate_lookup_hits(
                 qr = None
             if qr and qr["close"] is not None:
                 quotes[sid] = qr
-    # 整庫 as_of 落後 fuse_end：有舊日列也不准當現況；對命中股補洞後改標 fuse_end
+    # 整庫 as_of 落後 fuse_end：上市櫃有舊日列也不准當現況；興櫃保留 emerging 價，不准清掉
+    quote_dates: Dict[str, Optional[str]] = {}
     try:
         from agent_quote_truth import ensure_stocks_at_fuse_end, _fuse_cap
 
@@ -1066,27 +1081,49 @@ def _hydrate_lookup_hits(
         except Exception:
             db_path = ""
         cap = str(_fuse_cap() or "").replace("-", "")[:8]
-        if db_path and cap and ids and (not latest or str(latest) < cap):
-            ensure_stocks_at_fuse_end(ids, db_path=db_path)
-            quotes = {}
-            qmarks = ",".join("?" * len(ids))
+        em_ids = {
+            str(r["stock_id"])
+            for r in drows
+            if str(
+                (r["market"] if "market" in r.keys() else "")
+                or (r["market_type"] if "market_type" in r.keys() else "")
+                or ""
+            )
+            .strip()
+            .upper()
+            in ("EM", "EMERGING", "興櫃")
+        }
+        listed_ids = [sid for sid in ids if sid not in em_ids]
+        if db_path and cap and listed_ids and (not latest or str(latest) < cap):
+            ensure_stocks_at_fuse_end(listed_ids, db_path=db_path)
+            qmarks = ",".join("?" * len(listed_ids))
             for qr in conn.execute(
                 f"""SELECT stock_id, close, pct_change, volume FROM daily_quotes
                     WHERE date=? AND stock_id IN ({qmarks})""",
-                (cap, *ids),
+                (cap, *listed_ids),
             ):
                 quotes[str(qr["stock_id"])] = qr
-            latest = cap
+                quote_dates[str(qr["stock_id"])] = cap
+            for sid in listed_ids:
+                if sid not in quotes:
+                    quotes.pop(sid, None)
+                    quote_dates[sid] = None
+                elif sid not in quote_dates:
+                    quote_dates[sid] = cap
+            # 上市櫃標到 fuse_end；興櫃仍用原 latest／emerging 日
+            if not em_ids:
+                latest = cap
     except Exception:
         pass
     for r in drows:
         item = dict(r)
-        quote = quotes.get(str(item["stock_id"]))
+        sid = str(item["stock_id"])
+        quote = quotes.get(sid)
         if quote:
             item["close"] = quote["close"]
             item["pct_change"] = quote["pct_change"]
             item["volume"] = quote["volume"] if "volume" in quote.keys() else None
-            item["quote_date"] = latest
+            item["quote_date"] = quote_dates.get(sid, latest)
         else:
             item["close"] = None
             item["pct_change"] = None
