@@ -96,17 +96,38 @@ def test_night_oneline_official_only(monkeypatch, tmp_path):
         "trading_calendar.futures_night_query_ceiling",
         lambda ref, now=None: ref or "20261128",
     )
-    line = format_sox_tx_te_night_oneline(path, "20261128", us_snap={"sox_pct": -1.25})
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    wall = datetime(2026, 11, 28, 10, 0, tzinfo=ZoneInfo("Asia/Taipei"))
+    monkeypatch.setattr(
+        "us_overnight.expected_us_print_session",
+        lambda now=None, db_path=None: "20261127",
+    )
+    line = format_sox_tx_te_night_oneline(
+        path, "20261128", us_snap={"sox_pct": -1.25, "us_session": "20261127"}, now=wall
+    )
     assert "費半" in line
     assert "台指夜" in line
     assert "電子夜" in line
     assert "夜盤對照" in line
+    # 費半落後期望日 → 省略費半，不准舊％冒充
+    stale = format_sox_tx_te_night_oneline(
+        path,
+        "20261128",
+        us_snap={"sox_pct": -9.99, "us_session": "20261120"},
+        now=wall,
+    )
+    assert "費半-" not in stale and "費半+" not in stale
+    assert "缺費半新列則省略" in stale
+    assert "台指夜" in stale
+    assert "-9.99" not in stale
     # 全缺
     empty_path = str(tmp_path / "empty.db")
     ensure_core_schema(empty_path)
     ensure_futures_daily_table(empty_path)
     monkeypatch.setattr("us_overnight.effective_sox_pct", lambda snap: None)
-    assert format_sox_tx_te_night_oneline(empty_path, "20261128", us_snap={}) == ""
+    assert format_sox_tx_te_night_oneline(empty_path, "20261128", us_snap={}, now=wall) == ""
 
 
 def test_huang_template_has_protect_fields():

@@ -25,7 +25,7 @@ Asia/Taipei。過期＝Bug。本表供旁線除錯；黃培碩練習軌 `phone_s
 |---|---|---|---|---|---|
 | 1 | 飆大空白→遠窗 | paint far；SOX Yahoo；TX night；TWII 官方 | 按鍵；存檔 20 分直送 | **曾會**（只核 TW asof） | **已修** tip／期望日閘 |
 | 2 | 波浪位階→遠／近／超近 | trio pipeline 01–08 | 按鍵；pipe/kit mem TTL | tip 同口可直送；雙舊時曾漏 | **已修** mem／kit 期望日 |
-| 3 | 大盤頁環境文＋夜盤一句 | `format_sox_tx_te_night_oneline`；US overnight | 開頁／排程 | 缺真數省略段 | 盯 US snap as_of |
+| 3 | 大盤頁環境文＋夜盤一句 | `format_sox_tx_te_night_oneline`；US overnight | 開頁／排程 | 缺真數省略段 | **已修**：費半落後 `expected_us_print_session` 則省略％；走 `refresh_us_for_market_page` |
 | 4 | 查股高低卡／介紹圖 | 官方日K＋MIS 盤中疊 | 打代號；paint lock | 逾時可能少圖，不應送舊卡 | 維持；盤中 asof 已有 live 旗 |
 | 5 | 海選各桶標題 asof | screen cache／fuse_end | 06:30／按海選 | cache 舊 asof 曾誤 skip | 已有 asof lag reissue；持續盯 |
 | 6 | 洞燭先機 | 法人佔比日表 | 按鍵／盤後 | 無日則不畫假％ | OK；不准混飆大 |
@@ -36,7 +36,7 @@ Asia/Taipei。過期＝Bug。本表供旁線除錯；黃培碩練習軌 `phone_s
 | 11 | AI倉（若仍有圖文） | 假錢對照 | 盤後／按鍵 | 無圖則文字 | 非買訊 |
 | 12 | 早報相關 stamp | pipeline_runs／screen | 06:30 | 假 success 曾擋重寄 | 已鎖 skip 規則 |
 
-未修完項：大盤頁 US overnight snap 與教具 tip 是否同口，可另開件對質；海選 cache 與興櫃報價逾時文案持續回歸即可。
+未修完項：海選 cache 與興櫃報價逾時文案持續回歸即可。大盤頁費半一句已對齊期望美股日（本批）。
 
 ## Cursor 軟體問價（同日補）
 
