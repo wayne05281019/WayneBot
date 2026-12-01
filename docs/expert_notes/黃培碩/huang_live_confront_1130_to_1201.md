@@ -1,15 +1,14 @@
 # 1130→1201 活窗對質（Asia/Taipei）
 
-- as_of：2026-12-01T16:37:05+08:00
-- 預估來源：`huang_chrono_forward_verify.json` `live_forecast`（from 20261130）
-- 高機率：消化大漲：震盪／淺回不追高；不破 35442
-- 低機率：再爆拉連推；或急殺破近低／35442
-- **官方加權 20261201：missing**
-  - 證交所 OpenAPI `FMTQIK`／`MI_INDEX`／`MI_5MINS_HIST`／`STOCK_DAY_ALL` 末日仍＝`1151130`（20261130）
-  - `www.twse.com.tw` MI_INDEX 本機 SSL 連不上
-  - Yahoo 庫內有 20261201 收約 41540（source=yahoo）→ **不准當官方收對質**
-- 結果：`pending_official`（未對質；不是 hit／miss）
-- phone_sync：blocked
-- 下一動作：官方 OpenAPI 出現 `1151201`／加權 OHLC 後立刻對質落檔
+- as_of：2026-12-01T18:39:21+08:00
+- 預估日：20261130（高機率＝消化大漲：震盪／淺回不追高；不破 35442）
+- 官方加權 20261201：收 **41540.04**（+420.49／+1.02%；量 12604361 張）
+  - 來源：證交所 rwd `FMTQIK`（`twse_fmtqik_rwd`）；OpenAPI 當下仍停 1151130
+  - 開高低：MI_5MINS 尚未上 1151201 → 本檔先以官方收對質（不准用 Yahoo OHLC 充官方）
+- 結果：`miss_high_prob`（續推／再上攻，不是震盪／淺回主腳）
+- 未破 35442：急殺破底低機率未發生
+- 課：大漲隔日若隔夜偏多／結構未破，「再連推」要並列高機率，不准只留消化／淺回腳
+- phone_sync：blocked（本檔不進話筒）
+- 下一開市：已改掛「強後續推或高檔震盪；不破近低／35442」雙分支（見 `huang_chrono_forward_verify.json` live_forecast）
 
 非買訊
