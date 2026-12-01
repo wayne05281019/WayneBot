@@ -1,0 +1,150 @@
+{
+  "as_of_taipei": "2026-12-01T21:39:52+08:00",
+  "phone_sync": "blocked",
+  "buy_signal": false,
+  "question_zh": "用他片「大幅度大盤落底後」走法，驗證最近一次大底走到現在；現況是否＝落底後準備向上",
+  "understand_zh": "比的是：教學／搶先報落底劇本 × 最近官方大底後實際路徑；不是再發明浪號當買訊",
+  "bottom_anchor": {
+    "day": "20261123",
+    "official_low": 35442.41,
+    "official_close": 36811.89,
+    "prior_swing_high_ref": 45156.17,
+    "drawdown_pct_approx": 21.5,
+    "source_zh": "證交所官方加權日K（MI5/FMTQIK 融合；1201 收用 rwd FMTQIK）"
+  },
+  "film_playbook_after_large_bottom": [
+    {
+      "id": "HP-BOTTOM-STILL-PULLBACK",
+      "zh": "落底≠不會壓回；混混震盪才有低點敘事"
+    },
+    {
+      "id": "HP-TEACH-WAKEUP-5UP",
+      "zh": "底成形／ABC後新1＝準備活起來；有機會五小段上，但要甜蜜帶數字"
+    },
+    {
+      "id": "key_20241125",
+      "zh": "五波跌≠底；確認後常見 B 回測；反彈上緣常看次4"
+    },
+    {
+      "id": "HP-NO-SECOND-FOOT",
+      "zh": "大三段低已現且結構未再破 → 第二隻腳／第五下跌機率低"
+    },
+    {
+      "id": "HP-PREFER-CHOP",
+      "zh": "跌勢告一段落後偏好震盪越久越好；不期待 V 轉連推"
+    },
+    {
+      "id": "HP-APPETIZER-THEN-BIG",
+      "zh": "初步強彈＝小菜；壓回後再上才是大錢"
+    },
+    {
+      "id": "HP-AFTER-THRUST-ALLOW-EXTEND",
+      "zh": "結構未破時再連推要並列高機率（活窗課）"
+    }
+  ],
+  "official_path": [
+    {
+      "day": "20261120",
+      "o": 37646.13,
+      "h": 37646.13,
+      "l": 35738.68,
+      "c": 36033.29,
+      "note_zh": "急殺段內",
+      "pct_vs_bottom_low": 1.67,
+      "pct_vs_bottom_close": -2.12,
+      "held_35442": true
+    },
+    {
+      "day": "20261123",
+      "o": 35899.48,
+      "h": 37108.2,
+      "l": 35442.41,
+      "c": 36811.89,
+      "note_zh": "波段大底（官方低）",
+      "pct_vs_bottom_low": 3.86,
+      "pct_vs_bottom_close": 0.0,
+      "held_35442": true
+    },
+    {
+      "day": "20261124",
+      "o": 39148.91,
+      "h": 40180.38,
+      "l": 39148.91,
+      "c": 40122.35,
+      "note_zh": "跳空大陽強彈",
+      "pct_vs_bottom_low": 13.2,
+      "pct_vs_bottom_close": 8.99,
+      "held_35442": true
+    },
+    {
+      "day": "20261125",
+      "o": 39983.91,
+      "h": 39983.91,
+      "l": 36681.9,
+      "c": 38195.43,
+      "note_zh": "回測／長下影；低36681仍高於35442",
+      "pct_vs_bottom_low": 7.77,
+      "pct_vs_bottom_close": 3.76,
+      "held_35442": true
+    },
+    {
+      "day": "20261126",
+      "o": 38435.99,
+      "h": 39459.95,
+      "l": 38435.99,
+      "c": 39151.81,
+      "note_zh": "修復",
+      "pct_vs_bottom_low": 10.47,
+      "pct_vs_bottom_close": 6.36,
+      "held_35442": true
+    },
+    {
+      "day": "20261127",
+      "o": 39168.57,
+      "h": 39495.41,
+      "l": 38890.53,
+      "c": 39308.08,
+      "note_zh": "窄震盪",
+      "pct_vs_bottom_low": 10.91,
+      "pct_vs_bottom_close": 6.78,
+      "held_35442": true
+    },
+    {
+      "day": "20261130",
+      "o": 39904.07,
+      "h": 41208.27,
+      "l": 39904.07,
+      "c": 41119.55,
+      "note_zh": "再連推",
+      "pct_vs_bottom_low": 16.02,
+      "pct_vs_bottom_close": 11.7,
+      "held_35442": true
+    },
+    {
+      "day": "20261201",
+      "o": 41540.04,
+      "h": 41540.04,
+      "l": 41540.04,
+      "c": 41540.04,
+      "note_zh": "續推（rwd FMTQIK 收；MI5 OHLC 當時未齊）",
+      "source": "twse_fmtqik_rwd",
+      "pct_vs_bottom_low": 17.2,
+      "pct_vs_bottom_close": 12.84,
+      "held_35442": true
+    }
+  ],
+  "path_summary_zh": "11/23 低35442 → 11/24 跳空大陽 → 11/25 回測36681（未破大底）→ 11/26–27 窄修復 → 11/30–12/01 再連推至41540（相對大底低約+17.2%）",
+  "four_box": {
+    "same_zh": "大底後未破35442；11/25有回測腳（對齊「落底仍可能壓回／B回測」）；結構上第二隻腳未出現",
+    "skew_zh": "實際走成跳空V＋再連推，幅度遠大於「跌勢後偏好長震盪、不期待V連推」；我方活窗兩次也因只留消化腳而miss",
+    "he_has_i_lack_zh": "教學強調落底確認＋次4上緣尺＋甜蜜帶數字；本段日課深對仍偏結構詞，缺完整次4數字帶／多面向TE",
+    "i_have_he_lack_zh": "活窗已補「結構未破則再連推並列」；這是用官方柱逼出來的修正，不是教學片先寫成唯一主腳"
+  },
+  "user_claim_check": {
+    "claim_zh": "現在大盤＝落底後準備向上",
+    "verdict": "partial_align_but_phase_ahead",
+    "zh": "「落底成立、未破35442、方向偏上」與片＋柱同向；但「準備向上」偏早段用語——自11/23低至今已強彈並再連推（約+17%），更像小菜已上桌甚至進入再推段，不是還停在底剛成形。片還要求：仍可能壓回、震盪做個股、大钱常在壓回後；不准把已連推當成不會再測。"
+  },
+  "phase_now_zh": "觀察位：大底35442未破＝多頭結構未毀；近段已連續上攻後，下一高機率應並列「續推／高檔震盪」與「淺～中壓回不破大底」；破35442才升權轉弱",
+  "not_zh": "非買訊；不准發明5／9；phone_sync=blocked"
+}
