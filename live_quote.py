@@ -440,37 +440,27 @@ def is_tw_quote_gap_window(now=None) -> bool:
 
 
 def _db_latest_close(db_path: str, stock_id: str) -> Optional[float]:
+    """庫內昨收快讀：只打完整宇宙 as_of + 索引 date=?。
+
+    補洞走 ``ensure_stocks_at_fuse_end``（查股／持股／wayne_db），
+    不准塞進這條熱路徑——否則 as_of 落後 fuse_end 時會同步抓網把
+    ``test_l10_live_close_indexed_fast`` 打爆（>0.15s）。
+    """
     if not db_path or not stock_id:
         return None
     try:
         from quote_integrity import db_as_of_trading_date
-        from agent_quote_truth import ensure_stocks_at_fuse_end, _fuse_cap
 
-        sid = str(stock_id).strip()
         as_of = db_as_of_trading_date(db_path)
-        cap = str(_fuse_cap() or "").replace("-", "")[:8]
-        # 整庫或該股落後 fuse_end → 先補洞，不准 DESC／舊 as_of 冒充
-        if cap and (not as_of or str(as_of).replace("-", "")[:8] < cap):
-            ensure_stocks_at_fuse_end([sid], db_path=db_path)
-            as_of = cap
         if not as_of:
             return None
         import sqlite3
 
-        day = str(as_of).replace("-", "")[:8]
         conn = sqlite3.connect(db_path)
         row = conn.execute(
             "SELECT close FROM daily_quotes WHERE stock_id=? AND date=? LIMIT 1;",
-            (sid, day),
+            (str(stock_id).strip(), str(as_of).replace("-", "")[:8]),
         ).fetchone()
-        if (not row or row[0] is None) and cap:
-            conn.close()
-            ensure_stocks_at_fuse_end([sid], db_path=db_path)
-            conn = sqlite3.connect(db_path)
-            row = conn.execute(
-                "SELECT close FROM daily_quotes WHERE stock_id=? AND date=? LIMIT 1;",
-                (sid, cap),
-            ).fetchone()
         conn.close()
         if row and row[0] is not None:
             c = float(row[0])
