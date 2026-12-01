@@ -661,6 +661,8 @@
       "HP-CAUTIOUS-OPTIMISM",
       "HP-PRESSURE-NO-CHASE"
     ],
-    "confront_official": "pending_live"
+    "confront_official": "pending_official",
+    "confront_note_zh": "20261201 證交所 OpenAPI 尚未上 1151201；Yahoo 不當收",
+    "confront_checked_at_taipei": "2026-12-01T16:37:05+08:00"
   }
 }
