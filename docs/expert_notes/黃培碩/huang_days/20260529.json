@@ -290,5 +290,12 @@
   "_rework_blind_zh": "2026-11-30 回撤：我先依當日及以前柱盲寫細微→大級＋點數／序／洗盤；再對隔日官方。不改舊 path/amp 分。",
   "_process_order_zh": "我盲寫→對黃diff→對隔日官方",
   "_deep_status": "deep_diff_boxes",
-  "_honesty_zh": "deep_diff_boxes；0529 新ASR四格對黃；盲寫不改；phone_sync=blocked"
+  "_honesty_zh": "deep_diff_boxes；0529 新ASR四格對黃；盲寫不改；phone_sync=blocked",
+  "_teach20_fast_rediff": {
+    "as_of_taipei": "2026-12-01T21:36:13+08:00",
+    "new_ok_strict": true,
+    "old_ok_strict": true,
+    "issues": [],
+    "method_zh": "teach20_transcript_reread_then_fast_daily_rediff"
+  }
 }
