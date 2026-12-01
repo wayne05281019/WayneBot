@@ -1154,12 +1154,24 @@ def format_sox_tx_te_night_oneline(
     """費半＋台指夜＋電子夜一句（只官方數）。缺真數就省略該段；全缺回空字串。
 
     給大盤頁頭／開盤前省事對照；不准發明浪號或預測句。
+    費半必須對上 expected_us_print_session；落後＝省略該段，不准沿用舊％冒充現況。
     """
     bits: List[str] = []
     src_bits: List[str] = []
     try:
-        from us_overnight import effective_sox_pct, load_us_overnight
+        from us_overnight import (
+            effective_sox_pct,
+            expected_us_print_session,
+            refresh_us_for_market_page,
+            _us_session_ymd,
+        )
 
+        wall = now
+        if wall is None:
+            wall = datetime.now(timezone(timedelta(hours=8)))
+        elif wall.tzinfo is None:
+            wall = wall.replace(tzinfo=timezone(timedelta(hours=8)))
+        exp = str(expected_us_print_session(wall, db_path) or "").replace("-", "")[:8]
         us = us_snap if isinstance(us_snap, dict) else None
         if not us:
             ref = _norm_ymd(as_of) if as_of else ""
@@ -1169,11 +1181,27 @@ def format_sox_tx_te_night_oneline(
                 except Exception:
                     ref = ""
             if ref:
-                us = load_us_overnight(db_path, ref)
+                try:
+                    us = refresh_us_for_market_page(db_path, ref, now=wall) or {}
+                except Exception:
+                    us = {}
+        sess = _us_session_ymd(us) if us else ""
+        # 明確過期／按鍵 miss → 不寫費半％
+        if us and (us.get("_press_miss") or us.get("_fallback")):
+            us = None
+        elif us and exp and sess and sess < exp:
+            us = None
+        elif us and exp and not sess:
+            # 測資常只給 sox_pct；有 us_snap 且呼叫端已核對時仍可用
+            if us_snap is None:
+                us = None
         sox = effective_sox_pct(us or {}) if us else None
         if sox is not None:
             bits.append(f"費半{float(sox):+.2f}%")
-            src_bits.append("美股費半現金收")
+            if sess and len(sess) == 8:
+                src_bits.append(f"費半{sess[4:6]}/{sess[6:8]}")
+            else:
+                src_bits.append("美股費半現金收")
     except Exception:
         logger.debug("夜盤一句費半略過", exc_info=True)
     for sym, label in (("TX", "台指夜"), ("TE", "電子夜")):
@@ -1203,7 +1231,9 @@ def format_sox_tx_te_night_oneline(
     if not bits:
         return ""
     src = "／".join(dict.fromkeys(src_bits)) if src_bits else "官方"
-    return f"夜盤對照　{'　'.join(bits)}（{src}；美股時區標費半來源）"
+    has_sox = any(str(b).startswith("費半") for b in bits)
+    tail = "美股時區標費半來源" if has_sox else "缺費半新列則省略"
+    return f"夜盤對照　{'　'.join(bits)}（{src}；{tail}）"
 
 
 def load_futures_night(
