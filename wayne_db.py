@@ -1018,24 +1018,43 @@ def _hydrate_lookup_hits(
                     ):
                         quotes[str(qr["stock_id"])] = qr
         still = [sid for sid in ids if sid not in quotes]
+        # 缺 fuse_end／as_of 當日列＝先官方補洞再讀；不准 ORDER BY DESC 拿舊收
+        # 卻標成 latest（Cursor／查股會報錯價）。
+        if still and latest:
+            try:
+                from agent_quote_truth import heal_stock_official
+
+                db_path = ""
+                try:
+                    db_path = str(conn.execute("PRAGMA database_list").fetchone()[2] or "")
+                except Exception:
+                    db_path = ""
+                for sid in list(still):
+                    try:
+                        heal_stock_official(sid, db_path=db_path or None)
+                    except Exception:
+                        continue
+                    qr = conn.execute(
+                        """SELECT stock_id, close, pct_change, volume FROM daily_quotes
+                           WHERE stock_id=? AND date=? LIMIT 1;""",
+                        (sid, latest),
+                    ).fetchone()
+                    if qr and qr["close"] is not None:
+                        quotes[str(qr["stock_id"])] = qr
+                still = [sid for sid in ids if sid not in quotes]
+            except Exception:
+                pass
+        # 仍缺：寧可無價，不准用更舊收冒充 latest
         for sid in still:
-            qr = conn.execute(
-                """SELECT close, pct_change, volume FROM daily_quotes
-                   WHERE stock_id=? ORDER BY date DESC LIMIT 1;""",
-                (sid,),
-            ).fetchone()
-            if qr:
-                quotes[sid] = qr
-                continue
             try:
                 qr = conn.execute(
-                    """SELECT close, pct_change, volume FROM emerging_quotes
-                       WHERE stock_id=? ORDER BY date DESC LIMIT 1;""",
-                    (sid,),
+                    """SELECT close, pct_change, volume, date FROM emerging_quotes
+                       WHERE stock_id=? AND date=? LIMIT 1;""",
+                    (sid, latest),
                 ).fetchone()
             except sqlite3.OperationalError:
                 qr = None
-            if qr:
+            if qr and qr["close"] is not None:
                 quotes[sid] = qr
     for r in drows:
         item = dict(r)
@@ -1048,6 +1067,7 @@ def _hydrate_lookup_hits(
         else:
             item["close"] = None
             item["pct_change"] = None
+            item["quote_date"] = None
         item["fuzzy"] = bool(fuzzy)
         out.append(item)
     return out
