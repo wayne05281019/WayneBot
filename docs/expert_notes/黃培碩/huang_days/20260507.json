@@ -44,19 +44,24 @@
     },
     "draw_notes_zh": "大級另帳",
     "label_lock": "candidate",
-    "align_with_huang": "same",
+    "align_with_huang": "partial",
     "order_zh": "先細微再嵌套大級（浪中有浪）；細微空＝大級不准裝鎖死",
     "huang_diff": {
-      "status": "same",
+      "status": "partial",
       "blind_unchanged": true,
       "source_zh": "local_asr:data/huang_pei_shuo/0507_transcript.txt",
-      "method_zh": "local_asr_reread_diff_not_full_mp4",
-      "huang_cues_zh": "兩長夾一短；推動／賣動；細微；台積；洗盤／假突破；點名:1235,1760,1795,1900,1915,1955,1992,2040,2100,2130,2135,2175",
-      "diff_zh": "盲寫細微保留：過高後可淺回；口播 cues 對過",
+      "method_zh": "four_box_deep_diff_blind_sealed_strict",
+      "huang_cues_zh": "推動／賣動；細微；台積；記憶體鏈；洗盤／假突破；方向語；浪號語；點名:1760,1795,1900,1915,1955,1992,2100,2130,2135,2175,2196,2325",
+      "diff_zh": "四格已填；盲寫細微保留：過高後可淺回",
       "my_blind_micro_zh": "過高後可淺回",
       "my_blind_main_zh": "大級推升",
-      "cleared_at": "2026-11-30T19:56:52+08:00",
-      "deep_status": "asr_diff_done"
+      "cleared_at": "2026-12-01T15:10:34+08:00",
+      "deep_status": "deep_diff_boxes",
+      "same_zh": "口播有結構詞；與盲寫無硬衝突，但缺同向硬句→只記 partial",
+      "skew_zh": "（無明確偏句）",
+      "he_has_i_lack_zh": "記憶體鏈口播（盲寫未寫 peer）；口播有浪號語；盲寫未鎖浪號（准）；口播點名:1760,1795,1900,1915,1955,1992,2100,2130,2135,2175,2196,2325（盲寫未帶點名股細微）",
+      "i_have_he_lack_zh": "（無）",
+      "was_asr_diff_done": true
     }
   },
   "elim_rows": [
@@ -620,5 +625,7 @@
     "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
   },
   "_process_order_zh": "我盲寫→對黃diff→對隔日官方",
-  "_huang_diff_cleared_zh": "2026-11-30T19:56:52+08:00 local_asr→same"
+  "_huang_diff_cleared_zh": "2026-11-30T19:56:52+08:00 local_asr→same",
+  "_deep_status": "deep_diff_boxes",
+  "_honesty_zh": "deep_diff_boxes；五月ASR四格對黃（strict）；盲寫不改；phone_sync=blocked"
 }

@@ -160,19 +160,24 @@
     },
     "draw_notes_zh": "近樞H=('H', '20260518', 41095.8203125);L=('L', '20260520', 39967.078125)",
     "label_lock": "candidate",
-    "align_with_huang": "partial",
+    "align_with_huang": "same",
     "written_before_peek": true,
     "huang_diff": {
-      "status": "partial",
+      "status": "same",
       "blind_unchanged": true,
-      "source_zh": "local_asr_new:data/huang_pei_shuo/0521_transcript.txt",
-      "method_zh": "local_mp4_asr_then_diff",
-      "huang_cues_zh": "修正／回檔；推動／賣動；細微；台積；記憶體；方向語；點名:1080,1234,1235,1600,1966,2345,2379,2408,3000,3003,3059,3661",
-      "diff_zh": "口播主修正／拉回；盲寫細微偏推或模板→偏；盲寫不改。cues=['修正／回檔', '推動／賣動', '細微', '台積', '記憶體', '方向語', '點名:1080,1234,1235,1600,1966,2345,2379,2408,3000,3003,3059,3661']",
+      "source_zh": "local_asr:data/huang_pei_shuo/0521_transcript.txt",
+      "method_zh": "four_box_deep_diff_blind_sealed_strict",
+      "huang_cues_zh": "修正／回檔；推動／賣動；細微；台積；記憶體鏈；方向語；浪號語；台指／夜盤；點名:1080,1966,2345,2379,2408,3000,3003,3059,3661,3706,3707,3988",
+      "diff_zh": "四格已填；盲寫細微保留：細微偏推動伸展腳",
       "my_blind_micro_zh": "細微偏推動伸展腳",
       "my_blind_main_zh": "大級：仍在推升巢內（細微伸展）",
-      "cleared_at": "2026-11-30T20:22:43+08:00",
-      "deep_status": "asr_diff_done"
+      "cleared_at": "2026-12-01T15:10:34+08:00",
+      "deep_status": "deep_diff_boxes",
+      "same_zh": "細微波語有對上",
+      "skew_zh": "（無明確偏句）",
+      "he_has_i_lack_zh": "記憶體鏈口播（盲寫未寫 peer）；口播有浪號語；盲寫未鎖浪號（准）；台指／夜盤口播對照；口播點名:1080,1966,2345,2379,2408,3000,3003,3059,3661,3706,3707,3988（盲寫未帶點名股細微）",
+      "i_have_he_lack_zh": "（無）",
+      "was_asr_diff_done": true
     }
   },
   "wave_progress": {
@@ -262,5 +267,7 @@
   },
   "_rework_blind_zh": "2026-11-30 回撤：我先依當日及以前柱盲寫細微→大級＋點數／序／洗盤；再對隔日官方。不改舊 path/amp 分。",
   "_process_order_zh": "我盲寫→對黃diff→對隔日官方",
-  "_huang_diff_cleared_zh": "2026-11-30T20:22:43+08:00 new_asr→partial"
+  "_huang_diff_cleared_zh": "2026-11-30T20:22:43+08:00 new_asr→partial",
+  "_deep_status": "deep_diff_boxes",
+  "_honesty_zh": "deep_diff_boxes；五月ASR四格對黃（strict）；盲寫不改；phone_sync=blocked"
 }
