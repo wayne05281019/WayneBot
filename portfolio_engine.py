@@ -544,8 +544,12 @@ class PortfolioEngine:
         need = []
         for raw in stock_ids or []:
             sid = str(raw or "").strip()
-            if sid:
-                need.append(sid)
+            if not sid:
+                continue
+            # 呼叫端已給現價（持股 overlay／測資）→ 保留，不准補洞蓋掉
+            if float((quotes.get(sid) or {}).get("close") or 0) > 0:
+                continue
+            need.append(sid)
         if not need:
             return quotes
         conn = self._get_connection()
@@ -575,11 +579,15 @@ class PortfolioEngine:
             pass
         found = set()
         if latest_d:
-            qmarks = ",".join("?" * len(need))
-            rows = conn.execute(
-                f"SELECT stock_id, stock_name, close, pct_change FROM daily_quotes WHERE date=? AND stock_id IN ({qmarks})",
-                (latest_d, *need),
-            ).fetchall()
+            try:
+                qmarks = ",".join("?" * len(need))
+                rows = conn.execute(
+                    f"SELECT stock_id, stock_name, close, pct_change FROM daily_quotes WHERE date=? AND stock_id IN ({qmarks})",
+                    (latest_d, *need),
+                ).fetchall()
+            except sqlite3.OperationalError:
+                conn.close()
+                return quotes
             for r in rows:
                 sid = str(r["stock_id"])
                 if float(r["close"] or 0) <= 0:
@@ -603,11 +611,14 @@ class PortfolioEngine:
                         heal_stock_official(sid, db_path=self.db_path)
                     except Exception:
                         continue
-                    row = conn.execute(
-                        "SELECT stock_name, close, pct_change FROM daily_quotes "
-                        "WHERE stock_id=? AND date=? LIMIT 1",
-                        (sid, latest_d),
-                    ).fetchone()
+                    try:
+                        row = conn.execute(
+                            "SELECT stock_name, close, pct_change FROM daily_quotes "
+                            "WHERE stock_id=? AND date=? LIMIT 1",
+                            (sid, latest_d),
+                        ).fetchone()
+                    except sqlite3.OperationalError:
+                        break
                     if not row or float(row["close"] or 0) <= 0:
                         continue
                     quotes[sid] = {

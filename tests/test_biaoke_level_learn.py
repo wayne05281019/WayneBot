@@ -2432,7 +2432,18 @@ def test_compute_teach_tip_reuses_frozen_pack_tip(monkeypatch):
         "tx_close": 44606.0,
         "tx_live": 0,
     }
-    pack = {"teach_tip": dict(frozen)}
+    # 釘台北牆鐘＝tip 當日，否則 sox_behind_expected 用「今天」會誤判過期
+    day = datetime(2026, 11, 12, 16, 30, tzinfo=ZoneInfo("Asia/Taipei"))
+    pack = {"teach_tip": dict(frozen), "query_at": day.isoformat()}
+    monkeypatch.setattr(
+        "biaoke_level_learn._query_now_from_pack", lambda *_a, **_k: day
+    )
+    monkeypatch.setattr(
+        "biaoke_level_learn._tx_night_session_live", lambda *_a, **_k: False
+    )
+    monkeypatch.setattr(
+        "biaoke_level_learn._twii_cash_session_live", lambda *_a, **_k: True
+    )
     # 無圖軸可對 → 沿用凍結
     monkeypatch.setattr(
         "biaoke_level_learn._twii_bars_for_teach", lambda *_a, **_k: []
@@ -2440,12 +2451,9 @@ def test_compute_teach_tip_reuses_frozen_pack_tip(monkeypatch):
     a = compute_teach_tip_snapshot("/tmp/none.db", pack)
     b = compute_teach_tip_snapshot("/tmp/none.db", pack)
     assert a == b == frozen
-    day = datetime(2026, 11, 12, 11, 0, tzinfo=ZoneInfo("Asia/Taipei"))
+    day_am = datetime(2026, 11, 12, 11, 0, tzinfo=ZoneInfo("Asia/Taipei"))
     monkeypatch.setattr(
-        "biaoke_level_learn._tx_night_session_live", lambda *_a, **_k: False
-    )
-    monkeypatch.setattr(
-        "biaoke_level_learn._query_now_from_pack", lambda *_a, **_k: day
+        "biaoke_level_learn._query_now_from_pack", lambda *_a, **_k: day_am
     )
     tip = _resolve_tx_after_hours_tip("", pack)
     # 白天／非夜盤：戳價吃凍結 tip
@@ -2503,8 +2511,11 @@ def test_teach_tip_stale_when_sox_or_tx_lags_even_if_tw_ok(monkeypatch):
         {"date": "20261112", "close": 43091.0},
         {"date": "20261113", "close": 43675.12, "live_session": 0},
     ]
-    # 只對加權 → 不過期；加上庫內費半／夜盤 → 過期
-    assert not _teach_tip_stale_vs_bars(frozen, bars)
+    # 只對加權 → 不過期（牆鐘釘 tip 費半期望日，避免用「今天」誤判）
+    wall0 = datetime(2026, 11, 12, 16, 30, tzinfo=ZoneInfo("Asia/Taipei"))
+    assert not _teach_tip_stale_vs_bars(
+        frozen, bars, pack={"query_at": wall0.isoformat()}
+    )
     monkeypatch.setattr(
         "biaoke_level_learn._load_us_daily",
         lambda *_a, **_k: [
@@ -2528,7 +2539,7 @@ def test_teach_tip_stale_when_sox_or_tx_lags_even_if_tw_ok(monkeypatch):
         lambda *_a, **_k: "20261116",
     )
     wall = datetime(2026, 11, 14, 13, 40, tzinfo=ZoneInfo("Asia/Taipei"))
-    pack = {"teach_tip": dict(frozen), "query_now": wall.isoformat()}
+    pack = {"teach_tip": dict(frozen), "query_at": wall.isoformat()}
     monkeypatch.setattr(
         "biaoke_level_learn._query_now_from_pack", lambda *_a, **_k: wall
     )
