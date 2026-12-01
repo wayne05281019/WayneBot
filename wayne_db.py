@@ -1056,6 +1056,29 @@ def _hydrate_lookup_hits(
                 qr = None
             if qr and qr["close"] is not None:
                 quotes[sid] = qr
+    # 整庫 as_of 落後 fuse_end：有舊日列也不准當現況；對命中股補洞後改標 fuse_end
+    try:
+        from agent_quote_truth import ensure_stocks_at_fuse_end, _fuse_cap
+
+        db_path = ""
+        try:
+            db_path = str(conn.execute("PRAGMA database_list").fetchone()[2] or "")
+        except Exception:
+            db_path = ""
+        cap = str(_fuse_cap() or "").replace("-", "")[:8]
+        if db_path and cap and ids and (not latest or str(latest) < cap):
+            ensure_stocks_at_fuse_end(ids, db_path=db_path)
+            quotes = {}
+            qmarks = ",".join("?" * len(ids))
+            for qr in conn.execute(
+                f"""SELECT stock_id, close, pct_change, volume FROM daily_quotes
+                    WHERE date=? AND stock_id IN ({qmarks})""",
+                (cap, *ids),
+            ):
+                quotes[str(qr["stock_id"])] = qr
+            latest = cap
+    except Exception:
+        pass
     for r in drows:
         item = dict(r)
         quote = quotes.get(str(item["stock_id"]))

@@ -563,6 +563,16 @@ class PortfolioEngine:
             except sqlite3.OperationalError:
                 conn.close()
                 return quotes
+        # 庫 as_of 落後 fuse_end：整批先補洞，目標日改 fuse_end（有舊日列也要補）
+        try:
+            from agent_quote_truth import ensure_stocks_at_fuse_end, _fuse_cap
+
+            cap = str(_fuse_cap() or "").replace("-", "")[:8]
+            if cap and (not latest_d or str(latest_d) < cap):
+                ensure_stocks_at_fuse_end(need, db_path=self.db_path)
+                latest_d = cap
+        except Exception:
+            pass
         found = set()
         if latest_d:
             qmarks = ",".join("?" * len(need))
@@ -582,7 +592,7 @@ class PortfolioEngine:
                     "d20": float((quotes.get(sid) or {}).get("d20") or 0),
                 }
                 found.add(sid)
-        # 缺最新完整收日列：官方補洞後只收 latest_d；不准 DESC 舊收冒充現況
+        # 缺 fuse_end 當日列：再補一次；不准 DESC 舊收冒充現況
         missing = [sid for sid in need if sid not in found]
         if missing and latest_d:
             try:

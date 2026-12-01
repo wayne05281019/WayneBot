@@ -114,3 +114,72 @@ def test_heal_stock_official_monkeypatch(tmp_path, monkeypatch):
     assert float(q["close"]) == 2280.0
     assert q["healed_rows"] >= 1
     assert "2280" in aqt.format_quote_zh(q)
+
+
+def test_need_heal_when_db_stuck_before_fuse(tmp_path, monkeypatch):
+    db = _mk_db(tmp_path)
+    monkeypatch.setattr(
+        "trading_calendar.fuse_end_trading_date", lambda now=None: "20261130"
+    )
+    assert aqt.need_heal_for_fuse(db, "2330", fuse_end="20261130") is True
+
+
+def test_ensure_stocks_heals_stale_asof_row(tmp_path, monkeypatch):
+    """整庫卡在 11/26：有舊日列也要補到 fuse_end，不准報 2145。"""
+    db = _mk_db(tmp_path)
+
+    def fake_fetch(sid, ym, market="TW", name="", tries=2):
+        return [
+            {
+                "date": "20261130",
+                "stock_id": "2330",
+                "stock_name": "台積電",
+                "market": "TW",
+                "open": 2225.0,
+                "high": 2295.0,
+                "low": 2205.0,
+                "close": 2280.0,
+                "volume": 67300,
+                "pct_change": 4.59,
+            }
+        ]
+
+    def fake_upsert(path, rows):
+        con = sqlite3.connect(path)
+        for r in rows:
+            con.execute(
+                "INSERT INTO daily_quotes VALUES (?,?,?,?,?,?,?,?,?)",
+                (
+                    r["stock_id"],
+                    r["date"],
+                    r["open"],
+                    r["high"],
+                    r["low"],
+                    r["close"],
+                    r["volume"],
+                    r["pct_change"],
+                    r["stock_name"],
+                ),
+            )
+        con.commit()
+        con.close()
+        return len(rows)
+
+    monkeypatch.setattr("biaoke_walk.fetch_stock_month", fake_fetch)
+    monkeypatch.setattr("biaoke_walk.upsert_fetched_quotes", fake_upsert)
+    monkeypatch.setattr("biaoke_walk._market_of", lambda path, sid: "TW")
+    monkeypatch.setattr(
+        "trading_calendar.fuse_end_trading_date", lambda now=None: "20261130"
+    )
+
+    ens = aqt.ensure_stocks_at_fuse_end(["2330"], db_path=db)
+    assert ens["fuse_end"] == "20261130"
+    h = ens["healed"]["2330"]
+    assert h.get("ok") is True
+    assert float(h.get("close") or 0) == 2280.0
+    con = sqlite3.connect(db)
+    row = con.execute(
+        "SELECT close FROM daily_quotes WHERE stock_id='2330' AND date='20261130'"
+    ).fetchone()
+    con.close()
+    assert row and float(row[0]) == 2280.0

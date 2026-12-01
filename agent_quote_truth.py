@@ -189,3 +189,67 @@ def format_quote_zh(q: Dict[str, Any]) -> str:
         f"{sid} {name} 官方收 {mmdd}："
         f"開 {o} 高 {h} 低 {l} 收 {c} {pct_s} 量 {v}（張／來源 STOCK_DAY；Asia/Taipei）"
     )
+
+
+def need_heal_for_fuse(
+    db_path: str,
+    stock_id: str,
+    *,
+    fuse_end: Optional[str] = None,
+    now: Optional[datetime] = None,
+) -> bool:
+    """庫內該股最新完整收若落後 fuse_end，或根本沒有 fuse_end 當日列 → 要補。"""
+    sid = str(stock_id or "").strip()
+    cap = str(fuse_end or _fuse_cap(now) or "").replace("-", "")[:8]
+    if not sid or not cap or not db_path or not os.path.isfile(db_path):
+        return False
+    conn = sqlite3.connect(db_path, timeout=30.0)
+    try:
+        row = conn.execute(
+            """
+            SELECT date FROM daily_quotes
+            WHERE stock_id=? AND length(date)=8 AND date<=?
+              AND close IS NOT NULL AND close>0
+            ORDER BY date DESC LIMIT 1
+            """,
+            (sid, cap),
+        ).fetchone()
+    except sqlite3.Error:
+        return True
+    finally:
+        conn.close()
+    if not row:
+        return True
+    return str(row[0] or "") < cap
+
+
+def ensure_stocks_at_fuse_end(
+    stock_ids: List[str],
+    *,
+    db_path: Optional[str] = None,
+    now: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    """查股／持股／Cursor：落後 fuse_end 的代號先 STOCK_DAY 補洞。
+
+    回傳 fuse_end 與各股 heal 結果；整庫卡在舊 as_of 時也會補，
+    不准只因「有舊日列」就跳過。
+    """
+    path = db_path or default_db_path()
+    cap = _fuse_cap(now)
+    out: Dict[str, Any] = {"fuse_end": cap, "db_path": path, "healed": {}}
+    seen = set()
+    for raw in stock_ids or []:
+        sid = str(raw or "").strip()
+        if not sid or sid in seen:
+            continue
+        seen.add(sid)
+        if need_heal_for_fuse(path, sid, fuse_end=cap, now=now):
+            out["healed"][sid] = heal_stock_official(sid, db_path=path, now=now)
+        else:
+            out["healed"][sid] = {
+                "ok": True,
+                "stock_id": sid,
+                "as_of": cap,
+                "skipped": "already_at_fuse_end",
+            }
+    return out
