@@ -1,0 +1,42 @@
+{
+  "as_of_taipei": "2026-12-01T22:00:37+08:00",
+  "phone_sync": "blocked",
+  "buy_signal": false,
+  "agents": {
+    "A": {
+      "id": "bc-6c9e9bd3-7d07-53b5-808d-e8692ebf0f28",
+      "role_zh": "結構鐵律"
+    },
+    "B": {
+      "id": "inline_gate_fill",
+      "role_zh": "過閘量化（B任務未回則本檔補齊）"
+    },
+    "C": {
+      "id": "bc-aac6e2a0-9aa7-59d9-afba-a39be2da51df",
+      "role_zh": "省額度停損"
+    }
+  },
+  "priority_reread_conditions": [
+    "CHOP_EXTEND_PARALLEL",
+    "SUB4_IMPULSE_DONE_SPLIT",
+    "EXTENSION_GATE_2LONG1SHORT_OR_W5_CHANNEL"
+  ],
+  "stop_reread_when": [
+    "rule_n_ge_3_with_ruler",
+    "gap_is_missing_official_bars",
+    "no_min_deliverable_last_round",
+    "marginal_zero"
+  ],
+  "min_deliverable_keys": [
+    "episode_id_taipei",
+    "rule_key",
+    "ruler",
+    "gap_next"
+  ],
+  "next_ops": [
+    "rediff_only_chop_days_with_A1_A3",
+    "heal_sync_te_named_ohlcv_if_db",
+    "stock_amp_track_separate",
+    "phone_sync_only_after_gate"
+  ]
+}
