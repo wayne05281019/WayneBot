@@ -1,5 +1,5 @@
 {
-  "as_of_taipei": "2026-12-01T04:14:45+08:00",
+  "as_of_taipei": "2026-12-01T18:39:21+08:00",
   "phone_sync": "blocked",
   "buy_signal": false,
   "method_zh": "每天同步跟他一起解盤：讀D→量化他的原則→自己先寫隔日高/低機率→隔天官方柱對答案→失敗碼累計→再讀D+1。從最早片往後；不准倒推。",
@@ -649,20 +649,38 @@
     "20261130"
   ],
   "live_forecast": {
-    "from_day": "20261130",
+    "from_day": "20261201",
     "target": "next_open_twii_day",
     "written_before_peek": true,
-    "high_prob_zh": "消化大漲：震盪／淺回不追高；不破35442",
-    "low_prob_zh": "再爆拉連推；或急殺破近低／35442",
-    "basis_zh": "1127→1130 miss震盪腳後改腳；phone_sync blocked",
-    "applied_fix_from": [
+    "high_prob_zh": "強後續推或高檔震盪偏多；不追極端；不破近低／35442",
+    "low_prob_zh": "失速急殺破近低／35442；或真空再爆拉失控",
+    "basis_zh": "1130→1201 miss震盪淺回腳後改腳；隔日續推課；phone_sync blocked",
+    "applied_lesson_from": [
       "HP-DIP-NO-CHASE",
-      "HP-PREFER-CHOP",
+      "HP-AFTER-THRUST-ALLOW-EXTEND",
       "HP-CAUTIOUS-OPTIMISM",
       "HP-PRESSURE-NO-CHASE"
     ],
-    "confront_official": "pending_official",
-    "confront_note_zh": "20261201 證交所 OpenAPI 尚未上 1151201；Yahoo 不當收",
-    "confront_checked_at_taipei": "2026-12-01T16:37:05+08:00"
-  }
+    "prior_confront": {
+      "from_day": "20261130",
+      "to_day": "20261201",
+      "verdict": "miss_high_prob",
+      "official_close": 41540.04,
+      "pct": 1.02
+    },
+    "confront_official": "pending_next_open",
+    "confront_note_zh": "等下一開市日官方柱",
+    "written_at_taipei": "2026-12-01T18:39:21+08:00"
+  },
+  "live_confront_history": [
+    {
+      "from_day": "20261130",
+      "to_day": "20261201",
+      "verdict": "miss_high_prob",
+      "official_close": 41540.04,
+      "pct": 1.02,
+      "source": "twse_fmtqik_rwd",
+      "at_taipei": "2026-12-01T18:39:21+08:00"
+    }
+  ]
 }

@@ -34,5 +34,26 @@
       "as_of_IXIC": null,
       "as_of_SOX": null
     }
-  }
+  },
+  "confront_official": {
+    "as_of": "20261201",
+    "twii": {
+      "c": 41540.04,
+      "pct_vs_prev_close": 1.02,
+      "change_pts": 420.49,
+      "volume": 12604361.0,
+      "source": "twse_fmtqik_rwd",
+      "ohlc": "close_only_mi5_pending"
+    },
+    "verdict": {
+      "path": "miss",
+      "wave": "partial",
+      "amp": "miss",
+      "levels": "hit"
+    },
+    "high_prob_won": false,
+    "note_zh": "高機率震盪淺回 miss；實際續推+1.02%；未破35442",
+    "confronted_at_taipei": "2026-12-01T18:39:29+08:00"
+  },
+  "_live_confront_1130_1201": "miss_high_prob"
 }

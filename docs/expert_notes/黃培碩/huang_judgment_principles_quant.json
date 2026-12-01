@@ -1,5 +1,5 @@
 {
-  "as_of_taipei": "2026-12-01T04:14:45+08:00",
+  "as_of_taipei": "2026-12-01T18:39:21+08:00",
   "phone_sync": "blocked_until_gate",
   "buy_signal": false,
   "purpose_zh": "量化黃的判斷原則＋我隔日失敗碼；大盤＋個股同步。n不足不准改話筒；但準備／對質／再生下一版一天都不能少。",
@@ -745,6 +745,12 @@
       "observe_ref": "huang_wakeup_five_wave.md",
       "need_tier": "core",
       "active_for_card": true
+    },
+    {
+      "code": "HP-AFTER-THRUST-ALLOW-EXTEND",
+      "zh": "大漲隔日結構未破時，再連推要並列高機率，不准只留消化／淺回腳",
+      "n": 1,
+      "source": "1130→1201"
     }
   ],
   "my_failure_taxonomy": [
@@ -840,5 +846,18 @@
     "archive": 4
   },
   "twii_tsmc_default_zh": "兩邊都寫；鏡射起點；權值更深/通道未破才升權脫鉤五段跌；不准只認一邊",
-  "twii_tsmc_default_confirmed": true
+  "twii_tsmc_default_confirmed": true,
+  "recent_live_confronts": [
+    {
+      "code": "HP-AFTER-THRUST-ALLOW-EXTEND",
+      "zh": "大漲隔日結構未破時，再連推要並列高機率，不准只留消化／淺回腳",
+      "from": "1130→1201",
+      "as_of_taipei": "2026-12-01T18:39:21+08:00",
+      "evidence": {
+        "official_close": 41540.04,
+        "pct": 1.02,
+        "verdict": "miss_high_prob"
+      }
+    }
+  ]
 }
