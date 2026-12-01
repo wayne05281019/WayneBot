@@ -1,0 +1,577 @@
+{
+  "as_of_taipei": "2026-12-01T22:32:23+08:00",
+  "phone_sync": "blocked",
+  "buy_signal": false,
+  "method_zh": "今年黃日課 forecast_for_next 高機率路徑為基線；強制併當日官方量／近20日中位量比＋當日漲跌，套教學6量因價果／高潮消化／弱量反彈規則後重對隔日官方收。個股＝當日 cues 點名代號。不改封印盲寫、非買訊。",
+  "overall_zh": "大盤隔日 n=233：基線命中 0.5451 → 量優先 0.5536 （+0.86pp）；點名個股 n=1200：0.3917 → 0.4025（+1.08pp）。有幫助，可留量優先觀察軌。",
+  "helps": true,
+  "market": {
+    "label": "twii_next_day",
+    "n": 233,
+    "base_hit": 127,
+    "vol_hit": 129,
+    "base_rate": 0.5451,
+    "vol_rate": 0.5536,
+    "lift_pp": 0.86,
+    "only_vol_saves": 2,
+    "only_base_keeps": 0,
+    "both_hit": 127,
+    "rule_counts": {
+      "vol_no_override": 222,
+      "HP-TEACH-VOL-CAUSE-DOWNTHRUST": 8,
+      "HP-TEACH-VOL-DRY-UP-KEEP": 1,
+      "HP-TEACH-VOL-CAUSE": 2
+    }
+  },
+  "market_vol_extreme": {
+    "label": "twii_vol_extreme_days",
+    "n": 29,
+    "base_hit": 17,
+    "vol_hit": 19,
+    "base_rate": 0.5862,
+    "vol_rate": 0.6552,
+    "lift_pp": 6.9,
+    "only_vol_saves": 2,
+    "only_base_keeps": 0,
+    "both_hit": 17,
+    "rule_counts": {
+      "vol_no_override": 18,
+      "HP-TEACH-VOL-CAUSE-DOWNTHRUST": 8,
+      "HP-TEACH-VOL-DRY-UP-KEEP": 1,
+      "HP-TEACH-VOL-CAUSE": 2
+    }
+  },
+  "stocks": {
+    "label": "named_stocks_next_day",
+    "n": 1200,
+    "base_hit": 470,
+    "vol_hit": 483,
+    "base_rate": 0.3917,
+    "vol_rate": 0.4025,
+    "lift_pp": 1.08,
+    "only_vol_saves": 74,
+    "only_base_keeps": 61,
+    "both_hit": 409,
+    "rule_counts": {
+      "STOCK-VOL-THRUST-KEEP-EXTEND": 138,
+      "STOCK-FOLLOW-MKT": 910,
+      "STOCK-VOL-CLIMAX-DIGEST": 84,
+      "STOCK-VOL-CAPITULATION": 38,
+      "STOCK-VOL-DRY-RALLY-FADE": 30
+    }
+  },
+  "stocks_climax_rule": {
+    "label": "stock_climax_digest_rule",
+    "n": 84,
+    "base_hit": 38,
+    "vol_hit": 7,
+    "base_rate": 0.4524,
+    "vol_rate": 0.0833,
+    "lift_pp": -36.9,
+    "only_vol_saves": 2,
+    "only_base_keeps": 33,
+    "both_hit": 5,
+    "rule_counts": {
+      "STOCK-VOL-CLIMAX-DIGEST": 84
+    }
+  },
+  "per_stock_n_ge_8_top": [
+    {
+      "label": "1570",
+      "n": 9,
+      "base_hit": 2,
+      "vol_hit": 4,
+      "base_rate": 0.2222,
+      "vol_rate": 0.4444,
+      "lift_pp": 22.22,
+      "only_vol_saves": 2,
+      "only_base_keeps": 0,
+      "both_hit": 2,
+      "rule_counts": {
+        "STOCK-FOLLOW-MKT": 6,
+        "STOCK-VOL-THRUST-KEEP-EXTEND": 3
+      }
+    },
+    {
+      "label": "2535",
+      "n": 19,
+      "base_hit": 9,
+      "vol_hit": 11,
+      "base_rate": 0.4737,
+      "vol_rate": 0.5789,
+      "lift_pp": 10.53,
+      "only_vol_saves": 2,
+      "only_base_keeps": 0,
+      "both_hit": 9,
+      "rule_counts": {
+        "STOCK-FOLLOW-MKT": 17,
+        "STOCK-VOL-THRUST-KEEP-EXTEND": 2
+      }
+    },
+    {
+      "label": "2368",
+      "n": 10,
+      "base_hit": 2,
+      "vol_hit": 3,
+      "base_rate": 0.2,
+      "vol_rate": 0.3,
+      "lift_pp": 10.0,
+      "only_vol_saves": 1,
+      "only_base_keeps": 0,
+      "both_hit": 2,
+      "rule_counts": {
+        "STOCK-FOLLOW-MKT": 8,
+        "STOCK-VOL-THRUST-KEEP-EXTEND": 2
+      }
+    },
+    {
+      "label": "1475",
+      "n": 11,
+      "base_hit": 3,
+      "vol_hit": 4,
+      "base_rate": 0.2727,
+      "vol_rate": 0.3636,
+      "lift_pp": 9.09,
+      "only_vol_saves": 1,
+      "only_base_keeps": 0,
+      "both_hit": 3,
+      "rule_counts": {
+        "STOCK-FOLLOW-MKT": 8,
+        "STOCK-VOL-THRUST-KEEP-EXTEND": 3
+      }
+    },
+    {
+      "label": "1465",
+      "n": 23,
+      "base_hit": 11,
+      "vol_hit": 13,
+      "base_rate": 0.4783,
+      "vol_rate": 0.5652,
+      "lift_pp": 8.7,
+      "only_vol_saves": 2,
+      "only_base_keeps": 0,
+      "both_hit": 11,
+      "rule_counts": {
+        "STOCK-FOLLOW-MKT": 20,
+        "STOCK-VOL-THRUST-KEEP-EXTEND": 3
+      }
+    },
+    {
+      "label": "2303",
+      "n": 12,
+      "base_hit": 5,
+      "vol_hit": 6,
+      "base_rate": 0.4167,
+      "vol_rate": 0.5,
+      "lift_pp": 8.33,
+      "only_vol_saves": 2,
+      "only_base_keeps": 1,
+      "both_hit": 4,
+      "rule_counts": {
+        "STOCK-FOLLOW-MKT": 8,
+        "STOCK-VOL-CLIMAX-DIGEST": 1,
+        "STOCK-VOL-THRUST-KEEP-EXTEND": 1,
+        "STOCK-VOL-CAPITULATION": 2
+      }
+    },
+    {
+      "label": "3037",
+      "n": 15,
+      "base_hit": 5,
+      "vol_hit": 6,
+      "base_rate": 0.3333,
+      "vol_rate": 0.4,
+      "lift_pp": 6.67,
+      "only_vol_saves": 1,
+      "only_base_keeps": 0,
+      "both_hit": 5,
+      "rule_counts": {
+        "STOCK-FOLLOW-MKT": 13,
+        "STOCK-VOL-THRUST-KEEP-EXTEND": 2
+      }
+    },
+    {
+      "label": "1760",
+      "n": 17,
+      "base_hit": 10,
+      "vol_hit": 11,
+      "base_rate": 0.5882,
+      "vol_rate": 0.6471,
+      "lift_pp": 5.88,
+      "only_vol_saves": 1,
+      "only_base_keeps": 0,
+      "both_hit": 10,
+      "rule_counts": {
+        "STOCK-FOLLOW-MKT": 16,
+        "STOCK-VOL-CLIMAX-DIGEST": 1
+      }
+    },
+    {
+      "label": "2344",
+      "n": 41,
+      "base_hit": 14,
+      "vol_hit": 15,
+      "base_rate": 0.3415,
+      "vol_rate": 0.3659,
+      "lift_pp": 2.44,
+      "only_vol_saves": 2,
+      "only_base_keeps": 1,
+      "both_hit": 13,
+      "rule_counts": {
+        "STOCK-VOL-THRUST-KEEP-EXTEND": 2,
+        "STOCK-FOLLOW-MKT": 35,
+        "STOCK-VOL-CLIMAX-DIGEST": 1,
+        "STOCK-VOL-CAPITULATION": 1,
+        "STOCK-VOL-DRY-RALLY-FADE": 2
+      }
+    },
+    {
+      "label": "3362",
+      "n": 19,
+      "base_hit": 7,
+      "vol_hit": 7,
+      "base_rate": 0.3684,
+      "vol_rate": 0.3684,
+      "lift_pp": 0.0,
+      "only_vol_saves": 2,
+      "only_base_keeps": 2,
+      "both_hit": 5,
+      "rule_counts": {
+        "STOCK-FOLLOW-MKT": 11,
+        "STOCK-VOL-CLIMAX-DIGEST": 3,
+        "STOCK-VOL-THRUST-KEEP-EXTEND": 3,
+        "STOCK-VOL-CAPITULATION": 2
+      }
+    },
+    {
+      "label": "2379",
+      "n": 15,
+      "base_hit": 8,
+      "vol_hit": 8,
+      "base_rate": 0.5333,
+      "vol_rate": 0.5333,
+      "lift_pp": 0.0,
+      "only_vol_saves": 0,
+      "only_base_keeps": 0,
+      "both_hit": 8,
+      "rule_counts": {
+        "STOCK-FOLLOW-MKT": 15
+      }
+    },
+    {
+      "label": "2409",
+      "n": 15,
+      "base_hit": 8,
+      "vol_hit": 8,
+      "base_rate": 0.5333,
+      "vol_rate": 0.5333,
+      "lift_pp": 0.0,
+      "only_vol_saves": 1,
+      "only_base_keeps": 1,
+      "both_hit": 7,
+      "rule_counts": {
+        "STOCK-FOLLOW-MKT": 8,
+        "STOCK-VOL-THRUST-KEEP-EXTEND": 5,
+        "STOCK-VOL-CLIMAX-DIGEST": 2
+      }
+    },
+    {
+      "label": "2345",
+      "n": 14,
+      "base_hit": 5,
+      "vol_hit": 5,
+      "base_rate": 0.3571,
+      "vol_rate": 0.3571,
+      "lift_pp": 0.0,
+      "only_vol_saves": 0,
+      "only_base_keeps": 0,
+      "both_hit": 5,
+      "rule_counts": {
+        "STOCK-VOL-THRUST-KEEP-EXTEND": 2,
+        "STOCK-FOLLOW-MKT": 12
+      }
+    },
+    {
+      "label": "2383",
+      "n": 11,
+      "base_hit": 4,
+      "vol_hit": 4,
+      "base_rate": 0.3636,
+      "vol_rate": 0.3636,
+      "lift_pp": 0.0,
+      "only_vol_saves": 1,
+      "only_base_keeps": 1,
+      "both_hit": 3,
+      "rule_counts": {
+        "STOCK-FOLLOW-MKT": 8,
+        "STOCK-VOL-CAPITULATION": 2,
+        "STOCK-VOL-CLIMAX-DIGEST": 1
+      }
+    },
+    {
+      "label": "2308",
+      "n": 11,
+      "base_hit": 7,
+      "vol_hit": 7,
+      "base_rate": 0.6364,
+      "vol_rate": 0.6364,
+      "lift_pp": 0.0,
+      "only_vol_saves": 0,
+      "only_base_keeps": 0,
+      "both_hit": 7,
+      "rule_counts": {
+        "STOCK-FOLLOW-MKT": 11
+      }
+    }
+  ],
+  "sample_market_saves": [
+    {
+      "day": "20260303",
+      "next": "20260304",
+      "base": "unknown",
+      "vol_pred": "down",
+      "rule": "HP-TEACH-VOL-CAUSE-DOWNTHRUST",
+      "vol_ratio": 1.419,
+      "day_ret": -2.198,
+      "next_pct": -4.355,
+      "actual": "down",
+      "base_hit": false,
+      "vol_hit": true,
+      "deep": "deep_diff_boxes"
+    },
+    {
+      "day": "20261013",
+      "next": "20261014",
+      "base": "up",
+      "vol_pred": "up_or_chop",
+      "rule": "HP-TEACH-VOL-CAUSE-DOWNTHRUST",
+      "vol_ratio": 1.981,
+      "day_ret": -1.949,
+      "next_pct": 0.589,
+      "actual": "chop",
+      "base_hit": false,
+      "vol_hit": true,
+      "deep": "deep_diff_boxes"
+    }
+  ],
+  "sample_stock_saves": [
+    {
+      "day": "20260107",
+      "next": "20260108",
+      "stock_id": "2340",
+      "base": "chop",
+      "vol_pred": "up_or_chop",
+      "rule": "STOCK-VOL-THRUST-KEEP-EXTEND",
+      "vol_ratio": 1.745,
+      "day_ret": 3.195,
+      "next_pct": 2.186,
+      "actual": "up",
+      "base_hit": false,
+      "vol_hit": true
+    },
+    {
+      "day": "20260113",
+      "next": "20260114",
+      "stock_id": "6488",
+      "base": "chop",
+      "vol_pred": "up_or_chop",
+      "rule": "STOCK-VOL-THRUST-KEEP-EXTEND",
+      "vol_ratio": 2.36,
+      "day_ret": 0.849,
+      "next_pct": 8.402,
+      "actual": "up",
+      "base_hit": false,
+      "vol_hit": true
+    },
+    {
+      "day": "20260206",
+      "next": "20260209",
+      "stock_id": "2464",
+      "base": "chop",
+      "vol_pred": "up_or_chop",
+      "rule": "STOCK-VOL-THRUST-KEEP-EXTEND",
+      "vol_ratio": 5.071,
+      "day_ret": 3.623,
+      "next_pct": 4.336,
+      "actual": "up",
+      "base_hit": false,
+      "vol_hit": true
+    },
+    {
+      "day": "20260225",
+      "next": "20260226",
+      "stock_id": "1720",
+      "base": "chop",
+      "vol_pred": "up_or_chop",
+      "rule": "STOCK-VOL-THRUST-KEEP-EXTEND",
+      "vol_ratio": 6.442,
+      "day_ret": 5.375,
+      "next_pct": 1.391,
+      "actual": "up",
+      "base_hit": false,
+      "vol_hit": true
+    },
+    {
+      "day": "20260225",
+      "next": "20260226",
+      "stock_id": "2316",
+      "base": "chop",
+      "vol_pred": "up_or_chop",
+      "rule": "STOCK-VOL-THRUST-KEEP-EXTEND",
+      "vol_ratio": 2.684,
+      "day_ret": 4.273,
+      "next_pct": 9.756,
+      "actual": "up",
+      "base_hit": false,
+      "vol_hit": true
+    },
+    {
+      "day": "20260302",
+      "next": "20260303",
+      "stock_id": "2467",
+      "base": "chop",
+      "vol_pred": "up_or_chop",
+      "rule": "STOCK-VOL-THRUST-KEEP-EXTEND",
+      "vol_ratio": 1.557,
+      "day_ret": 9.969,
+      "next_pct": 9.915,
+      "actual": "up",
+      "base_hit": false,
+      "vol_hit": true
+    },
+    {
+      "day": "20260303",
+      "next": "20260304",
+      "stock_id": "1618",
+      "base": "unknown",
+      "vol_pred": "down",
+      "rule": "STOCK-FOLLOW-MKT",
+      "vol_ratio": 0.71,
+      "day_ret": -2.27,
+      "next_pct": -5.199,
+      "actual": "down",
+      "base_hit": false,
+      "vol_hit": true
+    },
+    {
+      "day": "20260309",
+      "next": "20260310",
+      "stock_id": "3521",
+      "base": "unknown",
+      "vol_pred": "chop",
+      "rule": "STOCK-FOLLOW-MKT",
+      "vol_ratio": 2.198,
+      "day_ret": -4.667,
+      "next_pct": 0.0,
+      "actual": "chop",
+      "base_hit": false,
+      "vol_hit": true
+    },
+    {
+      "day": "20260309",
+      "next": "20260310",
+      "stock_id": "3557",
+      "base": "unknown",
+      "vol_pred": "chop",
+      "rule": "STOCK-FOLLOW-MKT",
+      "vol_ratio": 1.314,
+      "day_ret": -5.728,
+      "next_pct": -0.657,
+      "actual": "chop",
+      "base_hit": false,
+      "vol_hit": true
+    },
+    {
+      "day": "20260312",
+      "next": "20260313",
+      "stock_id": "1711",
+      "base": "chop",
+      "vol_pred": "up_or_chop",
+      "rule": "STOCK-VOL-THRUST-KEEP-EXTEND",
+      "vol_ratio": 2.034,
+      "day_ret": 5.946,
+      "next_pct": 9.864,
+      "actual": "up",
+      "base_hit": false,
+      "vol_hit": true
+    },
+    {
+      "day": "20260318",
+      "next": "20260319",
+      "stock_id": "1570",
+      "base": "chop",
+      "vol_pred": "up_or_chop",
+      "rule": "STOCK-VOL-THRUST-KEEP-EXTEND",
+      "vol_ratio": 1.727,
+      "day_ret": 1.465,
+      "next_pct": 1.936,
+      "actual": "up",
+      "base_hit": false,
+      "vol_hit": true
+    },
+    {
+      "day": "20260320",
+      "next": "20260323",
+      "stock_id": "1710",
+      "base": "chop",
+      "vol_pred": "up_or_chop",
+      "rule": "STOCK-VOL-THRUST-KEEP-EXTEND",
+      "vol_ratio": 13.579,
+      "day_ret": 3.367,
+      "next_pct": 2.28,
+      "actual": "up",
+      "base_hit": false,
+      "vol_hit": true
+    }
+  ],
+  "v2_climax_keep_extend": {
+    "market": {
+      "n": 233,
+      "base": 0.5451,
+      "vol": 0.5536,
+      "lift_pp": 0.86
+    },
+    "stocks": {
+      "n": 1200,
+      "base": 0.3917,
+      "vol": 0.4375,
+      "lift_pp": 4.58
+    },
+    "focus_2383_6442_2408_2344": {
+      "n": 103,
+      "base": 0.3495,
+      "vol": 0.3495,
+      "lift_pp": 0.0
+    },
+    "by_focus": {
+      "2344": {
+        "n": 41,
+        "base": 0.3415,
+        "vol": 0.3659,
+        "lift_pp": 2.44
+      },
+      "2383": {
+        "n": 11,
+        "base": 0.3636,
+        "vol": 0.3636,
+        "lift_pp": 0.0
+      },
+      "2408": {
+        "n": 51,
+        "base": 0.3529,
+        "vol": 0.3333,
+        "lift_pp": -1.96
+      },
+      "6442": null
+    },
+    "climax_keep_extend": {
+      "n": 84,
+      "base": 0.4524,
+      "vol": 0.5833,
+      "lift_pp": 13.1
+    },
+    "note_zh": "高潮大量改「續推／消化並列」後；強制chop的高潮消化規則已否決（v1 -36.9pp）"
+  },
+  "overall_zh_v2": "量優先有小幅幫助：大盤 {'n': 233, 'base': 0.5451, 'vol': 0.5536, 'lift_pp': 0.86}；點名股 {'n': 1200, 'base': 0.3917, 'vol': 0.4375, 'lift_pp': 4.58}；你問的四檔合計 {'n': 103, 'base': 0.3495, 'vol': 0.3495, 'lift_pp': 0.0}。極端量日大盤子集約 +6.9pp（v1）。高潮後「必消化」規則有害，改並列續推才對。",
+  "adopt_zh": "採納量優先為觀察加權軌（尤其極端量日＋個股推力大量保留再連推）；否決「高潮後隔日必震盪」單支規則。"
+}
