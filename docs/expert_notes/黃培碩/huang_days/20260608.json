@@ -403,5 +403,18 @@
   "_process_order_zh": "我盲寫→對黃diff→對隔日官方",
   "_huang_diff_cleared_zh": "2026-11-30T20:29:07+08:00 drive_asr→same",
   "_deep_status": "deep_diff_boxes",
-  "_honesty_zh": "deep_diff_boxes；六月ASR四格對黃（strict）；盲寫不改；phone_sync=blocked"
+  "_honesty_zh": "deep_diff_boxes；六月ASR四格對黃（strict）；盲寫不改；phone_sync=blocked",
+  "reread_thrust_extend_confront": {
+    "as_of_taipei": "2026-12-01T22:04:07+08:00",
+    "condition": "COND-THRUST-EXTEND-GATE",
+    "detected": "ONLY_CHOP_NO_EXTEND_BRANCH",
+    "from_day": "20260608",
+    "to_day": "20260609",
+    "forecast_target_day": "20260609",
+    "pct_next": 2.76,
+    "verdict": "miss_need_thrust_extend_parallel",
+    "required_fix_zh": "高機率若寫震盪／消化／不追，必須並列『結構未破則再連推／續推』＋失效錨",
+    "blind_unchanged": true,
+    "phone_sync": "blocked"
+  }
 }

@@ -173,5 +173,75 @@
       "as_of_IXIC": null,
       "as_of_SOX": null
     }
+  },
+  "gap_timeline_recap": {
+    "protocol": "gap_timeline_blind_then_next_film_recap",
+    "as_of_taipei": "2026-12-01T22:02:40+08:00",
+    "film_status": "absent_open",
+    "prev_present": "20260804",
+    "next_present": "20260806",
+    "timeline_blind": {
+      "day_forecast": {
+        "ok": true,
+        "target": "20260806",
+        "written_before_peek": true,
+        "high_path": "續推／強勢震盪偏多",
+        "low_path": "強伸後回測淺回",
+        "band": {
+          "up_pts": 1115.3,
+          "down_pts": 669.2,
+          "band_lo": 43942.4,
+          "band_hi": 45726.9,
+          "c0": 44611.6,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        }
+      },
+      "prev_present_forecast": {
+        "ok": true,
+        "target": "20260805",
+        "written_before_peek": true,
+        "high_path": "高檔震盪／淺回後仍持結構",
+        "low_path": "假突破後回落區間",
+        "band": {
+          "up_pts": 650.4,
+          "down_pts": 780.5,
+          "band_lo": 42580.2,
+          "band_hi": 44011.1,
+          "c0": 43360.7,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        }
+      },
+      "note_zh": "缺片日照時間軸續盲寫；不因無片跳過開市日"
+    },
+    "official_bar": null,
+    "confront_vs_prev_forecast": {
+      "status": "pending"
+    },
+    "next_film_prior_path_recap": {
+      "scanned": true,
+      "he_mentions_prior_path_cues": true,
+      "labels": [
+        "昨／前語",
+        "近窗回顧語",
+        "大盤走法語"
+      ],
+      "snips": [
+        "昨天衝高今天有點壓迴來怎麼觀察",
+        "昨天有越國那個短線的下降軌道",
+        "那前幾天不是又來嗎",
+        "昨天就大漲了",
+        "你這個昨天高點是多少"
+      ],
+      "next_day": "20260806",
+      "method_zh": "後片ASR掃昨／近窗／大盤走法語；有cue＝他有回顧前段盤勢介紹／走法"
+    },
+    "phone_sync": "blocked",
+    "buy_signal": false
+  },
+  "meta": {
+    "film_status": "absent_open",
+    "gap_protocol_zh": "缺片＝時間軸盲寫；後片上了再對有無回顧前段盤勢"
   }
 }

@@ -173,5 +173,87 @@
       "as_of_IXIC": null,
       "as_of_SOX": null
     }
+  },
+  "gap_timeline_recap": {
+    "protocol": "gap_timeline_blind_then_next_film_recap",
+    "as_of_taipei": "2026-12-01T22:02:40+08:00",
+    "film_status": "absent_open",
+    "prev_present": "20261014",
+    "next_present": "20261016",
+    "timeline_blind": {
+      "day_forecast": {
+        "ok": true,
+        "target": "20261016",
+        "written_before_peek": true,
+        "high_path": "急殺後反彈修復或續弱震盪",
+        "low_path": "續殺加深",
+        "band": {
+          "up_pts": 704.5,
+          "down_pts": 2113.6,
+          "band_lo": 44856.3,
+          "band_hi": 47674.4,
+          "c0": 46969.9,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        }
+      },
+      "prev_present_forecast": {
+        "ok": true,
+        "target": "20261015",
+        "written_before_peek": true,
+        "high_path": "SOX急殺覆寫TX微軟／偏空深回",
+        "low_path": "結構內淺回",
+        "band": {
+          "up_pts": 729.4,
+          "down_pts": 2431.3,
+          "band_lo": 46194.5,
+          "band_hi": 49355.2,
+          "c0": 48625.8,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        }
+      },
+      "note_zh": "缺片日照時間軸續盲寫；不因無片跳過開市日"
+    },
+    "official_bar": {
+      "date": "20261015",
+      "o": 46969.87,
+      "h": 46969.87,
+      "l": 46969.87,
+      "c": 46969.87,
+      "v": 18709109.0,
+      "source": "twse_fmtqik_rwd"
+    },
+    "confront_vs_prev_forecast": {
+      "status": "hit_path",
+      "pct_vs_prev_close": -3.41,
+      "from_prev_present": "20261014",
+      "prev_high_path": "SOX急殺覆寫TX微軟／偏空深回"
+    },
+    "next_film_prior_path_recap": {
+      "scanned": true,
+      "he_mentions_prior_path_cues": true,
+      "labels": [
+        "昨／前語",
+        "近窗回顧語",
+        "結構走法語",
+        "自稱回顧語"
+      ],
+      "snips": [
+        "昨日呢 外資史上最大賣超 3025億 大盤重挫",
+        "昨天外資史上最大賣潮",
+        "那剛好昨天重挫了",
+        "不是因為昨天看盤爛就躲起來",
+        "昨天一個重挫"
+      ],
+      "next_day": "20261016",
+      "method_zh": "後片ASR掃昨／近窗／大盤走法語；有cue＝他有回顧前段盤勢介紹／走法"
+    },
+    "phone_sync": "blocked",
+    "buy_signal": false
+  },
+  "meta": {
+    "film_status": "absent_open",
+    "gap_protocol_zh": "缺片＝時間軸盲寫；後片上了再對有無回顧前段盤勢"
   }
 }

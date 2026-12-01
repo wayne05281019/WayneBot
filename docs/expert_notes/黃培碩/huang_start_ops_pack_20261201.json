@@ -1,0 +1,28 @@
+{
+  "as_of_taipei": "2026-12-01T22:03:20+08:00",
+  "phone_sync": "blocked",
+  "buy_signal": false,
+  "goal_zh": "每天穩健預判（位階＋雙分支＋數字帶＋TX夜/TE/SOX/美股）→獨立實力閘過才上話筒；不准改黃金買點",
+  "gap_vs_goal_zh": "片子大多讀完；差在 only-chop、TE/點名柱、個股amp；話筒仍 blocked",
+  "locked_protocols": [
+    "huang_reread_conditions_abc_20261201.md",
+    "huang_gap_timeline_recap_20261201.md",
+    "huang_bottom_path_verify_1123_to_1201.md",
+    "huang_teach20_fast_rediff_20261201.md",
+    "huang_steady_forecast_goal.md"
+  ],
+  "start_now_order": [
+    "1_ONLY_CHOP_THRUST_EXTEND_official_confront",
+    "2_gap_timeline_continue_when_new_film",
+    "3_heal_sync_te_named_bars_if_db",
+    "4_stock_amp_track_separate_n20",
+    "5_phone_sync_only_after_gates"
+  ],
+  "do_not": [
+    "rewrite_sealed_blind_forecasts",
+    "invent_stock_5_9",
+    "write_huang_into_leave_zero_screen_dongzhu",
+    "fake_absent_films_as_watched",
+    "unlock_phone_without_n20_beat"
+  ]
+}

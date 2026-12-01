@@ -187,5 +187,18 @@
       "as_of_SOX": null
     },
     "elec_proxy_zh": "IXIC+SOX"
+  },
+  "reread_thrust_extend_confront": {
+    "as_of_taipei": "2026-12-01T22:04:07+08:00",
+    "condition": "COND-THRUST-EXTEND-GATE",
+    "detected": "ONLY_CHOP_NO_EXTEND_BRANCH",
+    "from_day": "20261109",
+    "to_day": "20261110",
+    "forecast_target_day": "20261110",
+    "pct_next": 2.52,
+    "verdict": "miss_need_thrust_extend_parallel",
+    "required_fix_zh": "高機率若寫震盪／消化／不追，必須並列『結構未破則再連推／續推』＋失效錨",
+    "blind_unchanged": true,
+    "phone_sync": "blocked"
   }
 }
