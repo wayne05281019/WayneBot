@@ -1,0 +1,446 @@
+{
+  "as_of_taipei": "2026-12-01T21:23:21+08:00",
+  "phone_sync": "blocked",
+  "buy_signal": false,
+  "basis_zh": "日課有片198天 deep_diff_boxes 後，重比二十部教學卡（8教學+12搶先報）",
+  "pass2_baseline_zh": "2026-11-29 Pass2：同／補居多；真衝=台積鏡射可脫鉤；量尺已鎖但活用未過閘",
+  "verdict_counts": {
+    "still_gap": 3,
+    "better_aligned": 14,
+    "partial_better": 2,
+    "better_but_gaps": 1
+  },
+  "overall_zh": "有變好：鐵律／雙分支／非連續／W1→W3 與教學更同向；活窗兩次miss後已補「再連推並列」。仍弱：量因活用、多面向TE、點名族群鏈空窗。不是全面超越教學。",
+  "better_yes_no": "partial_yes",
+  "blind_retest_live": [
+    {
+      "window": "20261127→20261130",
+      "old_high_prob": "震盪／壓回低接不追；不破35442",
+      "official": "41119.55 +4.61% 連推",
+      "would_hit": "yes_if_strong_extend_parallel",
+      "note_zh": "同一課：隔夜偏多＋結構未破時不准只留震盪腳"
+    },
+    {
+      "window": "20261130→20261201",
+      "old_high_prob": "消化大漲：震盪／淺回不追高；不破35442",
+      "teach_should_have": [
+        "HP-PARALLEL-BRANCHES",
+        "HP-CHANNEL-CONFIRM",
+        "HP-AFTER-THRUST-ALLOW-EXTEND",
+        "HP-PRESSURE-NO-CHASE"
+      ],
+      "new_high_prob_if_applied": "結構未破：再連推 或 高檔震盪偏多並列；不追極端；不破近低／35442",
+      "official": "41540.04 +1.02% 續推",
+      "would_hit": "yes_if_extend_branch_listed_as_high_prob_parallel",
+      "note_zh": "教學本來就有並列分支／通道未破；日課加深後才把「再連推」升成明確失敗修復碼"
+    }
+  ],
+  "cards": [
+    {
+      "card_id": "key_20240926",
+      "title_zh": "設備股兩樣情",
+      "hp_touch": [
+        "HP-STOCK-DIVERGE"
+      ],
+      "hp_in_ledger": [
+        "HP-STOCK-DIVERGE"
+      ],
+      "hp_missing_ledger": [],
+      "verdict": "still_gap",
+      "improved_zh": [],
+      "still_gap_zh": [
+        "族群／點名鏈：日課有peer欄但空窗多；教學要求的多面向未全填滿"
+      ],
+      "conflict_fix_zh": [],
+      "path_high_zh": "結構非漲幅；出生vs封頂兩樣情",
+      "path_low_zh": "違鐵律硬追／做頭當活"
+    },
+    {
+      "card_id": "key_20240930",
+      "title_zh": "B之c vs大C",
+      "hp_touch": [
+        "HP-5TH-EXTEND-RISK"
+      ],
+      "hp_in_ledger": [
+        "HP-5TH-EXTEND-RISK"
+      ],
+      "hp_missing_ledger": [],
+      "verdict": "better_aligned",
+      "improved_zh": [
+        "hp_touch 原則已在帳且與教學同向"
+      ],
+      "still_gap_zh": [],
+      "conflict_fix_zh": [],
+      "path_high_zh": "5-5完整才大修；破軌=結束",
+      "path_low_zh": "違鐵律硬追／做頭當活"
+    },
+    {
+      "card_id": "key_20241007",
+      "title_zh": "機器人概念",
+      "hp_touch": [
+        "HP-CHANNEL-CONFIRM"
+      ],
+      "hp_in_ledger": [
+        "HP-CHANNEL-CONFIRM"
+      ],
+      "hp_missing_ledger": [],
+      "verdict": "better_aligned",
+      "improved_zh": [
+        "hp_touch 原則已在帳且與教學同向"
+      ],
+      "still_gap_zh": [],
+      "conflict_fix_zh": [],
+      "path_high_zh": "弱過高+破緩軌=失敗W5做頭",
+      "path_low_zh": "違鐵律硬追／做頭當活"
+    },
+    {
+      "card_id": "key_20241014",
+      "title_zh": "零星點火小型",
+      "hp_touch": [
+        "HP-WAIT-PULLBACK-FULL"
+      ],
+      "hp_in_ledger": [
+        "HP-WAIT-PULLBACK-FULL"
+      ],
+      "hp_missing_ledger": [],
+      "verdict": "partial_better",
+      "improved_zh": [],
+      "still_gap_zh": [],
+      "conflict_fix_zh": [
+        "教學「勿追／調節」仍對；但活窗連續miss顯示我過度只留消化腳、低估結構未破的再連推（已補 HP-AFTER-THRUST-ALLOW-EXTEND）"
+      ],
+      "path_high_zh": "底部起推；短線五小坡完勿追",
+      "path_low_zh": "違鐵律硬追／做頭當活"
+    },
+    {
+      "card_id": "key_20241017",
+      "title_zh": "細微波線型",
+      "hp_touch": [
+        "HP-PARALLEL-BRANCHES"
+      ],
+      "hp_in_ledger": [
+        "HP-PARALLEL-BRANCHES"
+      ],
+      "hp_missing_ledger": [],
+      "verdict": "better_aligned",
+      "improved_zh": [
+        "日課深對＋活窗miss後：雙分支／臨界帶已升權（對齊教學）"
+      ],
+      "still_gap_zh": [],
+      "conflict_fix_zh": [],
+      "path_high_zh": "轉折雙假設→創高偏續推/擴延3",
+      "path_low_zh": "違鐵律硬追／做頭當活"
+    },
+    {
+      "card_id": "key_20241021",
+      "title_zh": "鐵律臨界買點",
+      "hp_touch": [
+        "HP-TEACH-GIMME-ENTRY-BAND"
+      ],
+      "hp_in_ledger": [
+        "HP-TEACH-GIMME-ENTRY-BAND"
+      ],
+      "hp_missing_ledger": [],
+      "verdict": "better_aligned",
+      "improved_zh": [
+        "日課深對＋活窗miss後：雙分支／臨界帶已升權（對齊教學）",
+        "1–4不重疊已在原則帳＋深對大量同向",
+        "W3不最短／兩長夾一短送分題已鎖"
+      ],
+      "still_gap_zh": [],
+      "conflict_fix_zh": [],
+      "path_high_zh": "兩鐵律違→改擴延3；3之1高不破臨界",
+      "path_low_zh": "違鐵律硬追／做頭當活"
+    },
+    {
+      "card_id": "key_20241028",
+      "title_zh": "避五波做頭",
+      "hp_touch": [
+        "HP-TEACH-WAKEUP-5UP"
+      ],
+      "hp_in_ledger": [
+        "HP-TEACH-WAKEUP-5UP"
+      ],
+      "hp_missing_ledger": [],
+      "verdict": "better_aligned",
+      "improved_zh": [
+        "hp_touch 原則已在帳且與教學同向"
+      ],
+      "still_gap_zh": [],
+      "conflict_fix_zh": [],
+      "path_high_zh": "大盤好≠封頂股；五波做頭避開",
+      "path_low_zh": "違鐵律硬追／做頭當活"
+    },
+    {
+      "card_id": "key_20241104",
+      "title_zh": "第4末端臨界",
+      "hp_touch": [
+        "HP-TEACH-GIMME-ENTRY-BAND"
+      ],
+      "hp_in_ledger": [
+        "HP-TEACH-GIMME-ENTRY-BAND"
+      ],
+      "hp_missing_ledger": [],
+      "verdict": "better_aligned",
+      "improved_zh": [
+        "日課深對＋活窗miss後：雙分支／臨界帶已升權（對齊教學）",
+        "1–4不重疊已在原則帳＋深對大量同向"
+      ],
+      "still_gap_zh": [],
+      "conflict_fix_zh": [],
+      "path_high_zh": "同軌回測末端才切；勿早進中段；勿追W5過高",
+      "path_low_zh": "違鐵律硬追／做頭當活"
+    },
+    {
+      "card_id": "key_20241114",
+      "title_zh": "菱形底",
+      "hp_touch": [
+        "HP-TEACH-WAKEUP-5UP"
+      ],
+      "hp_in_ledger": [
+        "HP-TEACH-WAKEUP-5UP"
+      ],
+      "hp_missing_ledger": [],
+      "verdict": "better_aligned",
+      "improved_zh": [
+        "hp_touch 原則已在帳且與教學同向"
+      ],
+      "still_gap_zh": [],
+      "conflict_fix_zh": [],
+      "path_high_zh": "零形底成形破上緣；弓箭離弦",
+      "path_low_zh": "違鐵律硬追／做頭當活"
+    },
+    {
+      "card_id": "key_20241125",
+      "title_zh": "落底與反彈目標",
+      "hp_touch": [
+        "HP-BOTTOM-STILL-PULLBACK"
+      ],
+      "hp_in_ledger": [
+        "HP-BOTTOM-STILL-PULLBACK"
+      ],
+      "hp_missing_ledger": [],
+      "verdict": "better_aligned",
+      "improved_zh": [
+        "五波跌≠底：與日課落底課同向"
+      ],
+      "still_gap_zh": [],
+      "conflict_fix_zh": [],
+      "path_high_zh": "五波跌≠底；確認後B回測；反彈上緣常次4",
+      "path_low_zh": "違鐵律硬追／做頭當活"
+    },
+    {
+      "card_id": "key_20241202",
+      "title_zh": "大盤櫃買細波",
+      "hp_touch": [
+        "HP-KEY-MULTI-EVIDENCE"
+      ],
+      "hp_in_ledger": [
+        "HP-KEY-MULTI-EVIDENCE"
+      ],
+      "hp_missing_ledger": [],
+      "verdict": "still_gap",
+      "improved_zh": [],
+      "still_gap_zh": [
+        "大盤×櫃買×台積多面向：sync_te 大量 missing，教學多證據鏈未完整落地"
+      ],
+      "conflict_fix_zh": [],
+      "path_high_zh": "多面向；反彈>0.8非向下推動；鏡射可脫鉤",
+      "path_low_zh": "違鐵律硬追／做頭當活"
+    },
+    {
+      "card_id": "key_20241230",
+      "title_zh": "調節持股",
+      "hp_touch": [
+        "HP-DONT-KILL-THEN-CHASE"
+      ],
+      "hp_in_ledger": [
+        "HP-DONT-KILL-THEN-CHASE"
+      ],
+      "hp_missing_ledger": [],
+      "verdict": "partial_better",
+      "improved_zh": [],
+      "still_gap_zh": [],
+      "conflict_fix_zh": [
+        "教學「勿追／調節」仍對；但活窗連續miss顯示我過度只留消化腳、低估結構未破的再連推（已補 HP-AFTER-THRUST-ALLOW-EXTEND）"
+      ],
+      "path_high_zh": "目標區減碼少賠；禁殺最低假調節",
+      "path_low_zh": "違鐵律硬追／做頭當活"
+    },
+    {
+      "card_id": "teach_20240326_ep1",
+      "title_zh": "前言 概論 非連續",
+      "hp_touch": [
+        "HP-TEACH-NONCONTIG",
+        "HP-TEACH-IMPULSE-CHUNK"
+      ],
+      "hp_in_ledger": [
+        "HP-TEACH-NONCONTIG"
+      ],
+      "hp_missing_ledger": [
+        "HP-TEACH-IMPULSE-CHUNK"
+      ],
+      "verdict": "better_aligned",
+      "improved_zh": [
+        "非連續／只鎖當層：深對未再發明跨極大級硬組"
+      ],
+      "still_gap_zh": [],
+      "conflict_fix_zh": [],
+      "path_high_zh": "鎖當層推升單元做多主腳",
+      "path_low_zh": "硬組無限長推動"
+    },
+    {
+      "card_id": "teach_20240329_ep2",
+      "title_zh": "劃分與級數 浪中有浪",
+      "hp_touch": [
+        "HP-NEST-135-5_24-3",
+        "HP-TEACH-SHALLOW-TIL-DONE"
+      ],
+      "hp_in_ledger": [
+        "HP-NEST-135-5_24-3",
+        "HP-TEACH-SHALLOW-TIL-DONE"
+      ],
+      "hp_missing_ledger": [],
+      "verdict": "better_aligned",
+      "improved_zh": [
+        "hp_touch 原則已在帳且與教學同向"
+      ],
+      "still_gap_zh": [],
+      "conflict_fix_zh": [],
+      "path_high_zh": "做多主抓1–5",
+      "path_low_zh": "五波完硬做"
+    },
+    {
+      "card_id": "teach_20240329_ep3",
+      "title_zh": "鐵律一 1、4不重疊",
+      "hp_touch": [
+        "HP-TEACH-14-NO-OVERLAP"
+      ],
+      "hp_in_ledger": [
+        "HP-TEACH-14-NO-OVERLAP"
+      ],
+      "hp_missing_ledger": [],
+      "verdict": "better_aligned",
+      "improved_zh": [
+        "1–4不重疊已在原則帳＋深對大量同向"
+      ],
+      "still_gap_zh": [],
+      "conflict_fix_zh": [],
+      "path_high_zh": "守住臨界後出W5觀察",
+      "path_low_zh": "1–4重疊改調整"
+    },
+    {
+      "card_id": "teach_20240405_ep4",
+      "title_zh": "鐵律二 第3不最短／送分題",
+      "hp_touch": [
+        "HP-WAVE3-NOT-SHORTEST",
+        "HP-TEACH-GIMME-ENTRY-BAND"
+      ],
+      "hp_in_ledger": [
+        "HP-WAVE3-NOT-SHORTEST",
+        "HP-TEACH-GIMME-ENTRY-BAND"
+      ],
+      "hp_missing_ledger": [],
+      "verdict": "better_aligned",
+      "improved_zh": [
+        "日課深對＋活窗miss後：雙分支／臨界帶已升權（對齊教學）",
+        "W3不最短／兩長夾一短送分題已鎖"
+      ],
+      "still_gap_zh": [],
+      "conflict_fix_zh": [],
+      "path_high_zh": "送分題改擴延續推",
+      "path_low_zh": "硬標完結1–5見高空"
+    },
+    {
+      "card_id": "teach_20240409_ep5",
+      "title_zh": "各浪特性 先抓第1",
+      "hp_touch": [
+        "HP-TEACH-LOCK-W1-FIRST",
+        "HP-TEACH-W2-SWEET-TO-W3",
+        "HP-RETRACE-052-TO-0618"
+      ],
+      "hp_in_ledger": [
+        "HP-TEACH-LOCK-W1-FIRST",
+        "HP-TEACH-W2-SWEET-TO-W3",
+        "HP-RETRACE-052-TO-0618"
+      ],
+      "hp_missing_ledger": [],
+      "verdict": "better_aligned",
+      "improved_zh": [
+        "W3不最短／兩長夾一短送分題已鎖"
+      ],
+      "still_gap_zh": [],
+      "conflict_fix_zh": [],
+      "path_high_zh": "抓到W1後往W3推",
+      "path_low_zh": "W1類訂錯後面全錯"
+    },
+    {
+      "card_id": "teach_20240412_ep6",
+      "title_zh": "量是因價是果",
+      "hp_touch": [
+        "HP-TEACH-VOL-CAUSE",
+        "HP-TEACH-VOL-33-PEAK",
+        "HP-TEACH-WAKEUP-5UP"
+      ],
+      "hp_in_ledger": [
+        "HP-TEACH-VOL-CAUSE",
+        "HP-TEACH-VOL-33-PEAK",
+        "HP-TEACH-WAKEUP-5UP"
+      ],
+      "hp_missing_ledger": [],
+      "verdict": "still_gap",
+      "improved_zh": [],
+      "still_gap_zh": [
+        "量×浪階尺已有原則，但個股amp命中仍弱→量因活用未過閘"
+      ],
+      "conflict_fix_zh": [],
+      "path_high_zh": "量輔助定段落",
+      "path_low_zh": "B當主升（量弱）"
+    },
+    {
+      "card_id": "teach_20240416_ep7",
+      "title_zh": "回測次4靈魂",
+      "hp_touch": [
+        "HP-TEACH-RETEST-SUB4",
+        "HP-VOL-SUB4-DRY"
+      ],
+      "hp_in_ledger": [
+        "HP-TEACH-RETEST-SUB4",
+        "HP-VOL-SUB4-DRY"
+      ],
+      "hp_missing_ledger": [],
+      "verdict": "better_but_gaps",
+      "improved_zh": [
+        "1–4不重疊已在原則帳＋深對大量同向"
+      ],
+      "still_gap_zh": [
+        "量×浪階尺已有原則，但個股amp命中仍弱→量因活用未過閘"
+      ],
+      "conflict_fix_zh": [],
+      "path_high_zh": "次4後W5",
+      "path_low_zh": "五波完當W5卡"
+    },
+    {
+      "card_id": "teach_20240419_ep8",
+      "title_zh": "次4續＋交替",
+      "hp_touch": [
+        "HP-TEACH-ALT-EXTENSION",
+        "HP-TEACH-RETEST-MULTI-TF"
+      ],
+      "hp_in_ledger": [],
+      "hp_missing_ledger": [
+        "HP-TEACH-ALT-EXTENSION",
+        "HP-TEACH-RETEST-MULTI-TF"
+      ],
+      "verdict": "better_aligned",
+      "improved_zh": [
+        "1–4不重疊已在原則帳＋深對大量同向"
+      ],
+      "still_gap_zh": [],
+      "conflict_fix_zh": [],
+      "path_high_zh": "交替預期W4形態/W5幅度",
+      "path_low_zh": "第3已擴延還假設第5再擴（無破軌）"
+    }
+  ],
+  "next_ops_zh": "Pass3：第1浪怎麼訂＋量因實測樣本；補 peer_chain／sync_te 有官方才填；phone_sync 仍 blocked"
+}
