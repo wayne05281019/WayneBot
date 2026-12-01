@@ -804,14 +804,30 @@ def test_k_curriculum_300_unnamed_on_production_db():
         named.extend(p.get("tags") or [])
         named.append(p.get("text") or "")
     conn = sqlite3.connect(db)
+    # 末日若只同步到少數檔（殘缺日），MAX(date) 會讓課綱湊不到 300。
+    # 改採「最近一個有夠完整宇宙」的交易日。
+    day_row = conn.execute(
+        """
+        SELECT date, COUNT(*) AS n
+        FROM daily_quotes
+        GROUP BY date
+        HAVING n >= 300
+        ORDER BY date DESC
+        LIMIT 1
+        """
+    ).fetchone()
+    assert day_row is not None, "production daily_quotes 沒有 n>=300 的交易日"
+    asof, n_univ = day_row[0], int(day_row[1])
     rows = conn.execute(
         """
         SELECT stock_id, stock_name FROM daily_quotes
-        WHERE date=(SELECT MAX(date) FROM daily_quotes)
+        WHERE date=?
         ORDER BY volume DESC
-        """
+        """,
+        (asof,),
     ).fetchall()
     conn.close()
+    assert len(rows) >= 300, f"asof={asof} univ={n_univ} rows={len(rows)}"
     cases = k_curriculum(named, rows, limit=300)
     assert len(cases) >= 300
     from biaoke_brain import overlay_stock, volume_first_price, load_bars
