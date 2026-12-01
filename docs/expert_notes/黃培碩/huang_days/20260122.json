@@ -14,7 +14,8 @@
       "MEMORY_CHOP_INDEX_BAND"
     ],
     "push_policy_zh": "本機連續做；一段落才推／CI",
-    "process_note_zh": "S1→S27＝一件有序流程；不准並列為多條最高；無片仍判"
+    "process_note_zh": "S1→S27＝一件有序流程；不准並列為多條最高；無片仍判",
+    "gap_protocol_zh": "缺片＝時間軸盲寫；後片上了再對有無回顧前段盤勢"
   },
   "regime_D": {
     "anchor_peak": 32057,
@@ -997,5 +998,80 @@
     "wave_structure_hit": true,
     "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
   },
-  "_process_order_zh": "我盲寫→對黃diff→對隔日官方"
+  "_process_order_zh": "我盲寫→對黃diff→對隔日官方",
+  "gap_timeline_recap": {
+    "protocol": "gap_timeline_blind_then_next_film_recap",
+    "as_of_taipei": "2026-12-01T22:02:40+08:00",
+    "film_status": "absent_open",
+    "prev_present": "20260121",
+    "next_present": "20260123",
+    "timeline_blind": {
+      "day_forecast": {
+        "ok": true,
+        "target": "20260123",
+        "written_before_peek": true,
+        "high_path": "第五未鎖；震盪／緩推延續",
+        "low_path": "確認結束急回A",
+        "band": {
+          "up_pts": 634.9,
+          "down_pts": 476.2,
+          "band_lo": 31269.9,
+          "band_hi": 32381.0,
+          "c0": 31746.1,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        }
+      },
+      "prev_present_forecast": {
+        "ok": true,
+        "target": "20260122",
+        "written_before_peek": true,
+        "high_path": "第五未確認結束；震盪／偏反彈；換月開盤參考正價差",
+        "low_path": "確認W5結束急進A深回",
+        "band": {
+          "up_pts": 624.9,
+          "down_pts": 468.7,
+          "band_lo": 30777.7,
+          "band_hi": 31871.3,
+          "c0": 31246.4,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        }
+      },
+      "note_zh": "缺片日照時間軸續盲寫；不因無片跳過開市日"
+    },
+    "official_bar": {
+      "date": "20260122",
+      "o": 31746.08,
+      "h": 31746.08,
+      "l": 31746.08,
+      "c": 31746.08,
+      "v": 13104289.0,
+      "source": "twse_fmtqik_rwd"
+    },
+    "confront_vs_prev_forecast": {
+      "status": "hit_path",
+      "pct_vs_prev_close": 1.6,
+      "from_prev_present": "20260121",
+      "prev_high_path": "第五未確認結束；震盪／偏反彈；換月開盤參考正價差"
+    },
+    "next_film_prior_path_recap": {
+      "scanned": true,
+      "he_mentions_prior_path_cues": true,
+      "labels": [
+        "昨／前語",
+        "自稱回顧語"
+      ],
+      "snips": [
+        "昨天的",
+        "今天又破昨天的底",
+        "昨天",
+        "昨天衝到"
+      ],
+      "next_day": "20260123",
+      "method_zh": "後片ASR掃昨／近窗／大盤走法語；有cue＝他有回顧前段盤勢介紹／走法"
+    },
+    "phone_sync": "blocked",
+    "buy_signal": false
+  }
 }

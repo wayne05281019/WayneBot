@@ -13,7 +13,8 @@
       "FRENZY_DAY_KEEP_EXTEND_BAND"
     ],
     "push_policy_zh": "本機連續做；一段落才推／CI",
-    "process_note_zh": "S1→S27＝一件有序流程；不准並列為多條最高；無片仍判"
+    "process_note_zh": "S1→S27＝一件有序流程；不准並列為多條最高；無片仍判",
+    "gap_protocol_zh": "缺片＝時間軸盲寫；後片上了再對有無回顧前段盤勢"
   },
   "regime_D": {
     "anchor_peak": 32996,
@@ -1078,5 +1079,81 @@
     "wave_structure_hit": true,
     "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
   },
-  "_process_order_zh": "我盲寫→對黃diff→對隔日官方"
+  "_process_order_zh": "我盲寫→對黃diff→對隔日官方",
+  "gap_timeline_recap": {
+    "protocol": "gap_timeline_blind_then_next_film_recap",
+    "as_of_taipei": "2026-12-01T22:02:40+08:00",
+    "film_status": "absent_open",
+    "prev_present": "20260128",
+    "next_present": "20260130",
+    "timeline_blind": {
+      "day_forecast": {
+        "ok": true,
+        "target": "20260130",
+        "written_before_peek": true,
+        "high_path": "擴延未完成；震盪／續拉回消化",
+        "low_path": "急崩破結構",
+        "band": {
+          "up_pts": 650.7,
+          "down_pts": 488.0,
+          "band_lo": 32048.2,
+          "band_hi": 33187.0,
+          "c0": 32536.3,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        }
+      },
+      "prev_present_forecast": {
+        "ok": true,
+        "target": "20260129",
+        "written_before_peek": true,
+        "high_path": "盤堅擴延續；震盪／創高拉回皆可",
+        "low_path": "急噴後失控或深破",
+        "band": {
+          "up_pts": 656.1,
+          "down_pts": 492.1,
+          "band_lo": 32311.8,
+          "band_hi": 33459.9,
+          "c0": 32803.8,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        }
+      },
+      "note_zh": "缺片日照時間軸續盲寫；不因無片跳過開市日"
+    },
+    "official_bar": {
+      "date": "20260129",
+      "o": 32536.27,
+      "h": 32536.27,
+      "l": 32536.27,
+      "c": 32536.27,
+      "v": 13552953.0,
+      "source": "twse_fmtqik_rwd"
+    },
+    "confront_vs_prev_forecast": {
+      "status": "miss_chop_vs_drop",
+      "pct_vs_prev_close": -0.82,
+      "from_prev_present": "20260128",
+      "prev_high_path": "盤堅擴延續；震盪／創高拉回皆可"
+    },
+    "next_film_prior_path_recap": {
+      "scanned": true,
+      "he_mentions_prior_path_cues": true,
+      "labels": [
+        "昨／前語",
+        "近窗回顧語"
+      ],
+      "snips": [
+        "我們也前幾天也跟你談過",
+        "好 那公道的昨天最高",
+        "昨天今天1月30號",
+        "昨天最高",
+        "因為昨天高點"
+      ],
+      "next_day": "20260130",
+      "method_zh": "後片ASR掃昨／近窗／大盤走法語；有cue＝他有回顧前段盤勢介紹／走法"
+    },
+    "phone_sync": "blocked",
+    "buy_signal": false
+  }
 }

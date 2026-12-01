@@ -17,7 +17,8 @@
     "holiday_dup_skip": {
       "dup_with": "20260407",
       "confront_real": "20260408"
-    }
+    },
+    "gap_protocol_zh": "缺片＝時間軸盲寫；後片上了再對有無回顧前段盤勢"
   },
   "regime_D": {
     "anchor_peak": 35579,
@@ -571,5 +572,64 @@
     "wave_structure_hit": true,
     "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
   },
-  "_process_order_zh": "我盲寫→對黃diff→對隔日官方"
+  "_process_order_zh": "我盲寫→對黃diff→對隔日官方",
+  "gap_timeline_recap": {
+    "protocol": "gap_timeline_blind_then_next_film_recap",
+    "as_of_taipei": "2026-12-01T22:02:40+08:00",
+    "film_status": "absent_open",
+    "prev_present": "20260402",
+    "next_present": "20260407",
+    "timeline_blind": {
+      "day_forecast": {
+        "ok": true,
+        "target": "20260407",
+        "written_before_peek": true,
+        "high_path": "連假後延續反彈／震盪消化",
+        "low_path": "假突破急殺；或失控直衝",
+        "band": {
+          "up_pts": 830.7,
+          "down_pts": 498.4,
+          "band_lo": 32731.4,
+          "band_hi": 34060.6,
+          "c0": 33229.8,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        }
+      },
+      "prev_present_forecast": {
+        "ok": true,
+        "target": "20260406",
+        "written_before_peek": true,
+        "high_path": "連假後續震盪偏上／區長未完成；壓回後可再接不追",
+        "low_path": "假後跳空崩破31529；或直接瘋狗連推",
+        "band": {
+          "up_pts": 488.6,
+          "down_pts": 586.3,
+          "band_lo": 31986.1,
+          "band_hi": 33061.0,
+          "c0": 32572.4,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        }
+      },
+      "note_zh": "缺片日照時間軸續盲寫；不因無片跳過開市日"
+    },
+    "official_bar": null,
+    "confront_vs_prev_forecast": {
+      "status": "pending"
+    },
+    "next_film_prior_path_recap": {
+      "scanned": true,
+      "he_mentions_prior_path_cues": true,
+      "labels": [
+        "大盤走法語",
+        "自稱回顧語"
+      ],
+      "snips": [],
+      "next_day": "20260407",
+      "method_zh": "後片ASR掃昨／近窗／大盤走法語；有cue＝他有回顧前段盤勢介紹／走法"
+    },
+    "phone_sync": "blocked",
+    "buy_signal": false
+  }
 }

@@ -1,0 +1,506 @@
+{
+  "as_of_taipei": "2026-12-01T22:04:07+08:00",
+  "phone_sync": "blocked",
+  "buy_signal": false,
+  "n_only_chop_days": 81,
+  "n_retarget_to_next_trade_day": 14,
+  "verdict_counts": {
+    "miss_need_thrust_extend_parallel": 25,
+    "hit_chop_range": 34,
+    "skew_drop_without_bear_branch": 22
+  },
+  "scored_n": 81,
+  "miss_extend_n": 25,
+  "hit_chop_n": 34,
+  "skew_n": 22,
+  "miss_rate_among_scored": 0.309,
+  "overall_zh": "ONLY_CHOP 81日（重對交易日 14）：已對柱 81＝miss再連推 25／chop命中 34／跌無空分支 22；pending 0",
+  "rows": [
+    {
+      "day": "20260105",
+      "to": "20260106",
+      "pct": 1.57,
+      "verdict": "miss_need_thrust_extend_parallel"
+    },
+    {
+      "day": "20260106",
+      "to": "20260107",
+      "pct": -0.46,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20260107",
+      "to": "20260108",
+      "pct": -0.25,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20260116",
+      "to": "20260119",
+      "pct": 0.73,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20260519",
+      "to": "20260520",
+      "pct": -0.39,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20260608",
+      "to": "20260609",
+      "pct": 2.76,
+      "verdict": "miss_need_thrust_extend_parallel"
+    },
+    {
+      "day": "20260609",
+      "to": "20260610",
+      "pct": -3.31,
+      "verdict": "skew_drop_without_bear_branch"
+    },
+    {
+      "day": "20260611",
+      "to": "20260612",
+      "pct": 2.36,
+      "verdict": "miss_need_thrust_extend_parallel"
+    },
+    {
+      "day": "20260616",
+      "to": "20260617",
+      "pct": 0.15,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20260617",
+      "to": "20260618",
+      "pct": 1.28,
+      "verdict": "miss_need_thrust_extend_parallel"
+    },
+    {
+      "day": "20260623",
+      "to": "20260624",
+      "pct": -2.24,
+      "verdict": "skew_drop_without_bear_branch"
+    },
+    {
+      "day": "20260624",
+      "to": "20260625",
+      "pct": 0.46,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20260626",
+      "to": "20260629",
+      "pct": 0.96,
+      "verdict": "miss_need_thrust_extend_parallel"
+    },
+    {
+      "day": "20260714",
+      "to": "20260715",
+      "pct": 2.0,
+      "verdict": "miss_need_thrust_extend_parallel"
+    },
+    {
+      "day": "20260716",
+      "to": "20260717",
+      "pct": -6.47,
+      "verdict": "skew_drop_without_bear_branch"
+    },
+    {
+      "day": "20260717",
+      "to": "20260720",
+      "pct": -0.52,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20260722",
+      "to": "20260723",
+      "pct": 0.06,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20260723",
+      "to": "20260724",
+      "pct": -2.67,
+      "verdict": "skew_drop_without_bear_branch"
+    },
+    {
+      "day": "20260724",
+      "to": "20260727",
+      "pct": -0.05,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20260727",
+      "to": "20260728",
+      "pct": -4.65,
+      "verdict": "skew_drop_without_bear_branch"
+    },
+    {
+      "day": "20260730",
+      "to": "20260731",
+      "pct": 7.98,
+      "verdict": "miss_need_thrust_extend_parallel"
+    },
+    {
+      "day": "20260803",
+      "to": "20260804",
+      "pct": -0.06,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20260804",
+      "to": "20260805",
+      "pct": 2.88,
+      "verdict": "miss_need_thrust_extend_parallel"
+    },
+    {
+      "day": "20260806",
+      "to": "20260807",
+      "pct": -0.38,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20260810",
+      "to": "20260811",
+      "pct": 0.43,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20260811",
+      "to": "20260812",
+      "pct": 0.88,
+      "verdict": "miss_need_thrust_extend_parallel"
+    },
+    {
+      "day": "20260812",
+      "to": "20260813",
+      "pct": 1.11,
+      "verdict": "miss_need_thrust_extend_parallel"
+    },
+    {
+      "day": "20260813",
+      "to": "20260814",
+      "pct": -0.46,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20260814",
+      "to": "20260817",
+      "pct": 0.1,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20260817",
+      "to": "20260818",
+      "pct": -1.2,
+      "verdict": "skew_drop_without_bear_branch"
+    },
+    {
+      "day": "20260818",
+      "to": "20260819",
+      "pct": -1.3,
+      "verdict": "skew_drop_without_bear_branch"
+    },
+    {
+      "day": "20260819",
+      "to": "20260820",
+      "pct": 0.48,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20260820",
+      "to": "20260821",
+      "pct": 0.65,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20260821",
+      "to": "20260824",
+      "pct": -1.02,
+      "verdict": "skew_drop_without_bear_branch"
+    },
+    {
+      "day": "20260824",
+      "to": "20260825",
+      "pct": 0.91,
+      "verdict": "miss_need_thrust_extend_parallel"
+    },
+    {
+      "day": "20260825",
+      "to": "20260826",
+      "pct": 1.47,
+      "verdict": "miss_need_thrust_extend_parallel"
+    },
+    {
+      "day": "20260828",
+      "to": "20260831",
+      "pct": -0.44,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20260831",
+      "to": "20260901",
+      "pct": 1.78,
+      "verdict": "miss_need_thrust_extend_parallel"
+    },
+    {
+      "day": "20260901",
+      "to": "20260902",
+      "pct": -1.67,
+      "verdict": "skew_drop_without_bear_branch"
+    },
+    {
+      "day": "20260902",
+      "to": "20260903",
+      "pct": -0.67,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20260903",
+      "to": "20260904",
+      "pct": 1.51,
+      "verdict": "miss_need_thrust_extend_parallel"
+    },
+    {
+      "day": "20260907",
+      "to": "20260908",
+      "pct": -0.47,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20260909",
+      "to": "20260910",
+      "pct": -0.51,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20260910",
+      "to": "20260911",
+      "pct": -1.61,
+      "verdict": "skew_drop_without_bear_branch"
+    },
+    {
+      "day": "20260911",
+      "to": "20260914",
+      "pct": -0.7,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20260914",
+      "to": "20260915",
+      "pct": -0.77,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20260916",
+      "to": "20260917",
+      "pct": 0.96,
+      "verdict": "miss_need_thrust_extend_parallel"
+    },
+    {
+      "day": "20260918",
+      "to": "20260921",
+      "pct": 1.14,
+      "verdict": "miss_need_thrust_extend_parallel"
+    },
+    {
+      "day": "20260921",
+      "to": "20260922",
+      "pct": 0.17,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20260923",
+      "to": "20260924",
+      "pct": -0.28,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20260924",
+      "to": "20260929",
+      "pct": -0.82,
+      "verdict": "skew_drop_without_bear_branch"
+    },
+    {
+      "day": "20260929",
+      "to": "20260930",
+      "pct": 0.65,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20260930",
+      "to": "20261001",
+      "pct": 0.86,
+      "verdict": "miss_need_thrust_extend_parallel"
+    },
+    {
+      "day": "20261001",
+      "to": "20261002",
+      "pct": 0.25,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20261005",
+      "to": "20261006",
+      "pct": 0.22,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20261006",
+      "to": "20261007",
+      "pct": -0.03,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20261007",
+      "to": "20261008",
+      "pct": -0.99,
+      "verdict": "skew_drop_without_bear_branch"
+    },
+    {
+      "day": "20261008",
+      "to": "20261012",
+      "pct": -0.02,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20261012",
+      "to": "20261013",
+      "pct": -1.95,
+      "verdict": "skew_drop_without_bear_branch"
+    },
+    {
+      "day": "20261013",
+      "to": "20261014",
+      "pct": 0.59,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20261014",
+      "to": "20261015",
+      "pct": -3.41,
+      "verdict": "skew_drop_without_bear_branch"
+    },
+    {
+      "day": "20261016",
+      "to": "20261019",
+      "pct": -0.61,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20261019",
+      "to": "20261020",
+      "pct": -1.13,
+      "verdict": "skew_drop_without_bear_branch"
+    },
+    {
+      "day": "20261020",
+      "to": "20261021",
+      "pct": 1.28,
+      "verdict": "miss_need_thrust_extend_parallel"
+    },
+    {
+      "day": "20261022",
+      "to": "20261027",
+      "pct": 0.12,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20261027",
+      "to": "20261028",
+      "pct": 2.04,
+      "verdict": "miss_need_thrust_extend_parallel"
+    },
+    {
+      "day": "20261029",
+      "to": "20261030",
+      "pct": -2.49,
+      "verdict": "skew_drop_without_bear_branch"
+    },
+    {
+      "day": "20261030",
+      "to": "20261102",
+      "pct": -0.65,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20261102",
+      "to": "20261103",
+      "pct": -3.59,
+      "verdict": "skew_drop_without_bear_branch"
+    },
+    {
+      "day": "20261104",
+      "to": "20261105",
+      "pct": -3.2,
+      "verdict": "skew_drop_without_bear_branch"
+    },
+    {
+      "day": "20261106",
+      "to": "20261109",
+      "pct": 4.94,
+      "verdict": "miss_need_thrust_extend_parallel"
+    },
+    {
+      "day": "20261109",
+      "to": "20261110",
+      "pct": 2.52,
+      "verdict": "miss_need_thrust_extend_parallel"
+    },
+    {
+      "day": "20261111",
+      "to": "20261112",
+      "pct": -2.63,
+      "verdict": "skew_drop_without_bear_branch"
+    },
+    {
+      "day": "20261112",
+      "to": "20261113",
+      "pct": 1.35,
+      "verdict": "miss_need_thrust_extend_parallel"
+    },
+    {
+      "day": "20261117",
+      "to": "20261118",
+      "pct": 0.26,
+      "verdict": "hit_chop_range"
+    },
+    {
+      "day": "20261118",
+      "to": "20261119",
+      "pct": -4.4,
+      "verdict": "skew_drop_without_bear_branch"
+    },
+    {
+      "day": "20261119",
+      "to": "20261120",
+      "pct": -6.23,
+      "verdict": "skew_drop_without_bear_branch"
+    },
+    {
+      "day": "20261123",
+      "to": "20261124",
+      "pct": 8.99,
+      "verdict": "miss_need_thrust_extend_parallel"
+    },
+    {
+      "day": "20261124",
+      "to": "20261125",
+      "pct": -4.8,
+      "verdict": "skew_drop_without_bear_branch"
+    },
+    {
+      "day": "20261125",
+      "to": "20261126",
+      "pct": 2.5,
+      "verdict": "miss_need_thrust_extend_parallel"
+    },
+    {
+      "day": "20261127",
+      "to": "20261130",
+      "pct": 4.61,
+      "verdict": "miss_need_thrust_extend_parallel"
+    }
+  ]
+}

@@ -1,0 +1,358 @@
+{
+  "as_of_taipei": "2026-12-01T22:02:40+08:00",
+  "phone_sync": "blocked",
+  "buy_signal": false,
+  "protocol_zh": "缺片日不空白：沿時間軸盲寫；等後片上檔後掃ASR是否回顧前段盤勢／走法，再與官方柱對質",
+  "n_absent": 23,
+  "n_next_film_has_prior_recap_cues": 23,
+  "n_next_film_no_recap_cues": 0,
+  "confront_vs_prev_forecast_counts": {
+    "hit_path": 14,
+    "miss_chop_vs_drop": 1,
+    "pending": 5,
+    "skew_or_unclear": 2,
+    "miss_only_chop_like": 1
+  },
+  "overall_zh": "23缺片日時間軸盲寫＋後片回顧cue 23/23。官方柱有 18/23；對前有片日預判：{'hit_path': 14, 'miss_chop_vs_drop': 1, 'pending': 5, 'skew_or_unclear': 2, 'miss_only_chop_like': 1}。",
+  "rows": [
+    {
+      "day": "20260122",
+      "prev": "20260121",
+      "next": "20260123",
+      "official_close": 31746.08,
+      "confront": "hit_path",
+      "he_recap_prior": true,
+      "recap_labels": [
+        "昨／前語",
+        "自稱回顧語"
+      ],
+      "snip0": "昨天的",
+      "pct": 1.6
+    },
+    {
+      "day": "20260129",
+      "prev": "20260128",
+      "next": "20260130",
+      "official_close": 32536.27,
+      "confront": "miss_chop_vs_drop",
+      "he_recap_prior": true,
+      "recap_labels": [
+        "昨／前語",
+        "近窗回顧語"
+      ],
+      "snip0": "我們也前幾天也跟你談過",
+      "pct": -0.82
+    },
+    {
+      "day": "20260406",
+      "prev": "20260402",
+      "next": "20260407",
+      "official_close": null,
+      "confront": "pending",
+      "he_recap_prior": true,
+      "recap_labels": [
+        "大盤走法語",
+        "自稱回顧語"
+      ],
+      "snip0": "",
+      "pct": null
+    },
+    {
+      "day": "20260414",
+      "prev": "20260413",
+      "next": "20260415",
+      "official_close": 36296.12,
+      "confront": "hit_path",
+      "he_recap_prior": true,
+      "recap_labels": [
+        "昨／前語",
+        "近窗回顧語"
+      ],
+      "snip0": "因為昨天我們上節目",
+      "pct": 2.37
+    },
+    {
+      "day": "20260423",
+      "prev": "20260422",
+      "next": "20260424",
+      "official_close": 37714.15,
+      "confront": "hit_path",
+      "he_recap_prior": true,
+      "recap_labels": [
+        "昨／前語",
+        "大盤走法語",
+        "結構走法語",
+        "自稱回顧語"
+      ],
+      "snip0": "昨天的台北股市大幅震盪超過1400點",
+      "pct": -0.43
+    },
+    {
+      "day": "20260505",
+      "prev": "20260504",
+      "next": "20260507",
+      "official_close": 40769.29,
+      "confront": "hit_path",
+      "he_recap_prior": true,
+      "recap_labels": [
+        "昨／前語",
+        "結構走法語",
+        "自稱回顧語"
+      ],
+      "snip0": "昨天最高 又衝高了419.7",
+      "pct": 0.16
+    },
+    {
+      "day": "20260506",
+      "prev": "20260504",
+      "next": "20260507",
+      "official_close": 41138.85,
+      "confront": "hit_path",
+      "he_recap_prior": true,
+      "recap_labels": [
+        "昨／前語",
+        "結構走法語",
+        "自稱回顧語"
+      ],
+      "snip0": "昨天最高 又衝高了419.7",
+      "pct": 1.07
+    },
+    {
+      "day": "20260601",
+      "prev": "20260529",
+      "next": "20260608",
+      "official_close": 45337.91,
+      "confront": "hit_path",
+      "he_recap_prior": true,
+      "recap_labels": [
+        "昨／前語",
+        "近窗回顧語"
+      ],
+      "snip0": "我們群創在上週",
+      "pct": 1.35
+    },
+    {
+      "day": "20260602",
+      "prev": "20260529",
+      "next": "20260608",
+      "official_close": 45557.31,
+      "confront": "hit_path",
+      "he_recap_prior": true,
+      "recap_labels": [
+        "昨／前語",
+        "近窗回顧語"
+      ],
+      "snip0": "我們群創在上週",
+      "pct": 1.84
+    },
+    {
+      "day": "20260603",
+      "prev": "20260529",
+      "next": "20260608",
+      "official_close": 46459.16,
+      "confront": "hit_path",
+      "he_recap_prior": true,
+      "recap_labels": [
+        "昨／前語",
+        "近窗回顧語"
+      ],
+      "snip0": "我們群創在上週",
+      "pct": 3.86
+    },
+    {
+      "day": "20260604",
+      "prev": "20260529",
+      "next": "20260608",
+      "official_close": 45677.46,
+      "confront": "hit_path",
+      "he_recap_prior": true,
+      "recap_labels": [
+        "昨／前語",
+        "近窗回顧語"
+      ],
+      "snip0": "我們群創在上週",
+      "pct": 2.11
+    },
+    {
+      "day": "20260605",
+      "prev": "20260529",
+      "next": "20260608",
+      "official_close": 45070.94,
+      "confront": "hit_path",
+      "he_recap_prior": true,
+      "recap_labels": [
+        "昨／前語",
+        "近窗回顧語"
+      ],
+      "snip0": "我們群創在上週",
+      "pct": 0.76
+    },
+    {
+      "day": "20260720",
+      "prev": "20260717",
+      "next": "20260721",
+      "official_close": 42449.7,
+      "confront": "hit_path",
+      "he_recap_prior": true,
+      "recap_labels": [
+        "昨／前語",
+        "大盤走法語",
+        "自稱回顧語"
+      ],
+      "snip0": "見面那昨天見地點",
+      "pct": -0.52
+    },
+    {
+      "day": "20260729",
+      "prev": "20260728",
+      "next": "20260730",
+      "official_close": 40039.18,
+      "confront": "hit_path",
+      "he_recap_prior": true,
+      "recap_labels": [
+        "昨／前語",
+        "近窗回顧語",
+        "大盤走法語",
+        "結構走法語",
+        "自稱回顧語"
+      ],
+      "snip0": "然後到昨天的地點是39384",
+      "pct": -3.76
+    },
+    {
+      "day": "20260805",
+      "prev": "20260804",
+      "next": "20260806",
+      "official_close": null,
+      "confront": "pending",
+      "he_recap_prior": true,
+      "recap_labels": [
+        "昨／前語",
+        "近窗回顧語",
+        "大盤走法語"
+      ],
+      "snip0": "昨天衝高今天有點壓迴來怎麼觀察",
+      "pct": null
+    },
+    {
+      "day": "20260826",
+      "prev": "20260825",
+      "next": "20260827",
+      "official_close": null,
+      "confront": "pending",
+      "he_recap_prior": true,
+      "recap_labels": [
+        "昨／前語"
+      ],
+      "snip0": "我昨天晚上就精挑細選",
+      "pct": null
+    },
+    {
+      "day": "20260908",
+      "prev": "20260907",
+      "next": "20260909",
+      "official_close": 47105.78,
+      "confront": "skew_or_unclear",
+      "he_recap_prior": true,
+      "recap_labels": [
+        "昨／前語",
+        "自稱回顧語"
+      ],
+      "snip0": "昨天來到最高來到2505",
+      "pct": -0.47
+    },
+    {
+      "day": "20260915",
+      "prev": "20260914",
+      "next": "20260916",
+      "official_close": 45511.49,
+      "confront": "skew_or_unclear",
+      "he_recap_prior": true,
+      "recap_labels": [
+        "昨／前語",
+        "近窗回顧語",
+        "大盤走法語",
+        "結構走法語"
+      ],
+      "snip0": "昨天還是拉下來",
+      "pct": -0.77
+    },
+    {
+      "day": "20260928",
+      "prev": "20260924",
+      "next": "20260929",
+      "official_close": null,
+      "confront": "pending",
+      "he_recap_prior": true,
+      "recap_labels": [
+        "昨／前語",
+        "近窗回顧語",
+        "大盤走法語"
+      ],
+      "snip0": "他有拉回來這幾天",
+      "pct": null
+    },
+    {
+      "day": "20261015",
+      "prev": "20261014",
+      "next": "20261016",
+      "official_close": 46969.87,
+      "confront": "hit_path",
+      "he_recap_prior": true,
+      "recap_labels": [
+        "昨／前語",
+        "近窗回顧語",
+        "結構走法語",
+        "自稱回顧語"
+      ],
+      "snip0": "昨日呢 外資史上最大賣超 3025億 大盤重挫",
+      "pct": -3.41
+    },
+    {
+      "day": "20261021",
+      "prev": "20261020",
+      "next": "20261022",
+      "official_close": 46887.77,
+      "confront": "miss_only_chop_like",
+      "he_recap_prior": true,
+      "recap_labels": [
+        "昨／前語",
+        "近窗回顧語",
+        "大盤走法語",
+        "結構走法語",
+        "自稱回顧語"
+      ],
+      "snip0": "前幾天就一直在跟你分析了",
+      "pct": 1.28
+    },
+    {
+      "day": "20261026",
+      "prev": "20261022",
+      "next": "20261027",
+      "official_close": null,
+      "confront": "pending",
+      "he_recap_prior": true,
+      "recap_labels": [
+        "近窗回顧語",
+        "大盤走法語"
+      ],
+      "snip0": "上週五的颱風 這樣讓台北股市逃過一劫",
+      "pct": null
+    },
+    {
+      "day": "20261113",
+      "prev": "20261112",
+      "next": "20261116",
+      "official_close": 43675.12,
+      "confront": "hit_path",
+      "he_recap_prior": true,
+      "recap_labels": [
+        "大盤走法語",
+        "結構走法語"
+      ],
+      "snip0": "",
+      "pct": 1.35
+    }
+  ],
+  "n_with_official_bar": 18
+}

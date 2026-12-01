@@ -13,7 +13,8 @@
       "ABSENT_OPEN_CARRY_FORK",
       "PRIOR_HIGH_NOT_KEY"
     ],
-    "process_note_zh": "無片開市日；沿用前窗雙分支＋官方柱"
+    "process_note_zh": "無片開市日；沿用前窗雙分支＋官方柱",
+    "gap_protocol_zh": "缺片＝時間軸盲寫；後片上了再對有無回顧前段盤勢"
   },
   "regime_D": {
     "anchor_peak": 35579,
@@ -575,5 +576,81 @@
     "wave_structure_hit": true,
     "note_zh": "盲寫後對隔日官方；不改舊 path/amp 分"
   },
-  "_process_order_zh": "我盲寫→對黃diff→對隔日官方"
+  "_process_order_zh": "我盲寫→對黃diff→對隔日官方",
+  "gap_timeline_recap": {
+    "protocol": "gap_timeline_blind_then_next_film_recap",
+    "as_of_taipei": "2026-12-01T22:02:40+08:00",
+    "film_status": "absent_open",
+    "prev_present": "20260413",
+    "next_present": "20260415",
+    "timeline_blind": {
+      "day_forecast": {
+        "ok": true,
+        "target": "20260415",
+        "written_before_peek": true,
+        "high_path": "前高附近震盪／過高仍屬反彈或續區長",
+        "low_path": "假突破急殺；或失控直衝",
+        "band": {
+          "up_pts": 907.4,
+          "down_pts": 544.4,
+          "band_lo": 35751.7,
+          "band_hi": 37203.5,
+          "c0": 36296.1,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        }
+      },
+      "prev_present_forecast": {
+        "ok": true,
+        "target": "20260414",
+        "written_before_peek": true,
+        "high_path": "前高附近震盪／過高仍屬反彈或續區長",
+        "low_path": "假突破急殺；或失控直衝",
+        "band": {
+          "up_pts": 531.9,
+          "down_pts": 638.2,
+          "band_lo": 34819.1,
+          "band_hi": 35989.1,
+          "c0": 35457.3,
+          "unit": "TWII點",
+          "note_zh": "盲寫點數帶；隔日收對質"
+        }
+      },
+      "note_zh": "缺片日照時間軸續盲寫；不因無片跳過開市日"
+    },
+    "official_bar": {
+      "date": "20260414",
+      "o": 36296.12,
+      "h": 36296.12,
+      "l": 36296.12,
+      "c": 36296.12,
+      "v": 13673750.0,
+      "source": "twse_fmtqik_rwd"
+    },
+    "confront_vs_prev_forecast": {
+      "status": "hit_path",
+      "pct_vs_prev_close": 2.37,
+      "from_prev_present": "20260413",
+      "prev_high_path": "前高附近震盪／過高仍屬反彈或續區長"
+    },
+    "next_film_prior_path_recap": {
+      "scanned": true,
+      "he_mentions_prior_path_cues": true,
+      "labels": [
+        "昨／前語",
+        "近窗回顧語"
+      ],
+      "snips": [
+        "因為昨天我們上節目",
+        "我們昨天出的",
+        "昨天4月14號",
+        "昨天衝到96.5",
+        "昨天沒有來上節目"
+      ],
+      "next_day": "20260415",
+      "method_zh": "後片ASR掃昨／近窗／大盤走法語；有cue＝他有回顧前段盤勢介紹／走法"
+    },
+    "phone_sync": "blocked",
+    "buy_signal": false
+  }
 }
