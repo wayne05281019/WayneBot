@@ -37,3 +37,9 @@ Asia/Taipei。過期＝Bug。本表供旁線除錯；黃培碩練習軌 `phone_s
 | 12 | 早報相關 stamp | pipeline_runs／screen | 06:30 | 假 success 曾擋重寄 | 已鎖 skip 規則 |
 
 未修完項：大盤頁 US overnight snap 與教具 tip 是否同口，可另開件對質；海選 cache 與興櫃報價逾時文案持續回歸即可。
+
+## Cursor 軟體問價（同日補）
+
+根因：雲端／本機 agent 讀的 `data/wayne_market.db` ≠ Render 永久碟；例如 2330 本機曾停在 11/26，Cursor 對話會報舊收。
+
+編碼：`agent_quote_truth.heal_stock_official`＋`format_quote_zh`；AGENTS §4 鎖死「先補洞再報價」。話筒圖文閘與 Cursor 問價閘分開入口、同一條「過期＝Bug」。
