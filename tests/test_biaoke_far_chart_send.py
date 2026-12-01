@@ -71,7 +71,24 @@ def test_fresh_stored_far_sent_without_repaint():
     bot = _bot(td)
     far = _far_png(td)
     now = datetime.now(ZoneInfo("Asia/Taipei")).strftime("%Y-%m-%dT%H:%M:%S")
-    kit = {"far_path": far, "as_of": "20261118", "created_at": now, "thesis": "t"}
+    tip = {
+        "tw_asof": "20261118",
+        "tw_close": 28000.0,
+        "tw_live": 0,
+        "sox_asof": "20261118",
+        "sox_close": 5000.0,
+        "sox_live": 0,
+        "tx_asof": "20261118",
+        "tx_close": 28000.0,
+        "tx_live": 0,
+    }
+    kit = {
+        "far_path": far,
+        "as_of": "20261118",
+        "created_at": now,
+        "thesis": "t",
+        "teach_tip": tip,
+    }
     paint = MagicMock()
     msg = _msg()
     _run(
@@ -80,6 +97,10 @@ def test_fresh_stored_far_sent_without_repaint():
         [
             patch("biaoke_level_learn.latest_teach_kit", return_value=kit),
             patch("biaoke_level_learn._twii_chart_as_of", return_value="20261118"),
+            patch(
+                "biaoke_level_learn.teach_stored_kit_fresh_for_phone",
+                return_value={"ok": True, "reason": "fresh"},
+            ),
             patch("biaoke_level_learn.paint_open_day_hypothesis", paint),
         ],
     )

@@ -173,10 +173,24 @@ def teach_kit_reusable_for_phone(
     ):
         live = _wave_session_live_now()
         if (time.monotonic() - mem_at) <= _wave_phone_ttl(live=live, kind="kit"):
+            mem_stale = False
+            try:
+                mem_stale = bool(
+                    _teach_tip_live_flags_stale(
+                        want_tip if isinstance(want_tip, dict) else None
+                    )
+                    or _teach_tip_sox_behind_expected(
+                        want_tip if isinstance(want_tip, dict) else None
+                    )
+                    or _teach_tip_live_flags_stale(mem_tip)
+                    or _teach_tip_sox_behind_expected(mem_tip)
+                )
+            except Exception:
+                mem_stale = False
             far = str(mem_kit.get("far_path") or "")
             near = str(mem_kit.get("near_path") or "")
             micro = str(mem_kit.get("micro_path") or "")
-            if _png_ok(far) and _png_ok(near) and _png_ok(micro):
+            if (not mem_stale) and _png_ok(far) and _png_ok(near) and _png_ok(micro):
                 out.update(
                     {
                         "ok": True,
@@ -194,6 +208,22 @@ def teach_kit_reusable_for_phone(
     if not isinstance(stored, dict) or not stored:
         out["reason"] = "no_stored"
         return out
+    # 牆鐘期望費半日／假盤中：比對同口仍可能雙雙舊
+    for tip_probe, tag in (
+        (want_tip, "want"),
+        (stored.get("teach_tip"), "stored"),
+    ):
+        try:
+            if _teach_tip_live_flags_stale(tip_probe if isinstance(tip_probe, dict) else None):
+                out["reason"] = f"{tag}_live_flag_stale"
+                return out
+            if _teach_tip_sox_behind_expected(
+                tip_probe if isinstance(tip_probe, dict) else None
+            ):
+                out["reason"] = f"{tag}_sox_behind_expected"
+                return out
+        except Exception:
+            pass
     if not teach_tip_snapshots_match(want_tip, stored.get("teach_tip")):
         out["reason"] = "tip_mismatch"
         return out
@@ -943,6 +973,101 @@ def _ensure_paint_live_sox(
     return None
 
 
+def _teach_tip_live_flags_stale(
+    frozen: Optional[Dict[str, Any]],
+    *,
+    pack: Optional[Dict[str, Any]] = None,
+) -> bool:
+    """凍結 tip 盤中旗已不適用牆鐘 → 過期（例：16:00 夜盤 tip 拖到隔晨仍寫盤中）。"""
+    if not isinstance(frozen, dict):
+        return False
+    wall = _query_now_from_pack(pack)
+    try:
+        if int(frozen.get("tx_live") or 0) == 1 and not _tx_night_session_live(wall):
+            return True
+    except Exception:
+        pass
+    try:
+        if int(frozen.get("sox_live") or 0) == 1 and not _sox_cash_session_live(wall):
+            return True
+    except Exception:
+        pass
+    try:
+        if int(frozen.get("tw_live") or 0) == 1 and not _twii_cash_session_live(wall):
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def _teach_tip_sox_behind_expected(
+    frozen: Optional[Dict[str, Any]],
+    *,
+    pack: Optional[Dict[str, Any]] = None,
+) -> bool:
+    """費半 tip 日落後 expected_us_print_session（美股已開／已收該日）→ 過期。
+
+    庫內 SOX 也停舊日時，只比庫會雙雙過關；必須另對牆鐘期望美股日。
+    """
+    if not isinstance(frozen, dict):
+        return False
+    tip_sox = _ymd(frozen.get("sox_asof"))
+    wall = _query_now_from_pack(pack)
+    try:
+        from us_overnight import expected_us_print_session
+
+        exp = _ymd(expected_us_print_session(wall))
+    except Exception:
+        return False
+    if exp and (not tip_sox or tip_sox < exp):
+        return True
+    return False
+
+
+def teach_stored_kit_fresh_for_phone(
+    kit: Optional[Dict[str, Any]],
+    db_path: str = "",
+    *,
+    pack: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """飆大／波浪存檔直送前：加權日不夠，費半期望日／假盤中／三口 tip 也要過。
+
+    回傳 {ok, reason}。缺 teach_tip＝不准直送（無法證明費半／電子盤沒卡舊戳）。
+    """
+    out: Dict[str, Any] = {"ok": False, "reason": "empty"}
+    if not isinstance(kit, dict) or not kit:
+        return out
+    tip = kit.get("teach_tip") if isinstance(kit.get("teach_tip"), dict) else None
+    if not tip or not float(tip.get("tw_close") or 0):
+        out["reason"] = "no_teach_tip"
+        return out
+    wall_pack = dict(pack) if isinstance(pack, dict) else {}
+    if _teach_tip_live_flags_stale(tip, pack=wall_pack):
+        out["reason"] = "live_flag_stale"
+        return out
+    if _teach_tip_sox_behind_expected(tip, pack=wall_pack):
+        out["reason"] = "sox_behind_expected"
+        return out
+    if db_path and _teach_tip_stale_vs_bars(
+        tip, None, db_path=db_path, pack=wall_pack
+    ):
+        out["reason"] = "tip_stale_vs_bars"
+        return out
+    # 與當下 tip 同口（庫已新時）；庫仍舊但期望日已過 → 上面 sox_behind 已擋
+    try:
+        want = compute_teach_tip_snapshot(
+            db_path, wall_pack, reuse_frozen=False
+        )
+    except Exception:
+        want = {}
+    if want and not teach_tip_snapshots_match(want, tip):
+        out["reason"] = "tip_mismatch"
+        return out
+    out["ok"] = True
+    out["reason"] = "fresh"
+    return out
+
+
 def _teach_tip_stale_vs_bars(
     frozen: Optional[Dict[str, Any]],
     bars: Optional[Sequence[Dict[str, Any]]],
@@ -953,9 +1078,14 @@ def _teach_tip_stale_vs_bars(
     """凍結 tip 加權／費半／電子盤 asof 是否已落後官方末日。
 
     只對加權會漏：TW 已對上圖軸、費半／夜盤仍卡舊日 → 遠窗白底費半／電子盤錯。
+    假盤中旗／費半落後美股期望日也算過期（隔晨沿用 16:00 圖）。
     """
     if not isinstance(frozen, dict):
         return False
+    if _teach_tip_live_flags_stale(frozen, pack=pack):
+        return True
+    if _teach_tip_sox_behind_expected(frozen, pack=pack):
+        return True
     tip_asof = _ymd(frozen.get("tw_asof"))
     bar_asof = _ymd((bars[-1] or {}).get("date")) if bars else ""
     if tip_asof and bar_asof and tip_asof < bar_asof:
@@ -1317,6 +1447,20 @@ def verify_teach_stamp_preflight(
                 fails.append(
                     {"code": "sox_data_missing", "detail": "庫內缺費半官方收"}
                 )
+        # 庫也停舊日時 tip==庫仍會過；另對牆鐘期望美股日（隔晨卡 11/27）
+        try:
+            from us_overnight import expected_us_print_session
+
+            exp = _ymd(expected_us_print_session(wall))
+            if exp and tip_sox and tip_sox < exp:
+                fails.append(
+                    {
+                        "code": "sox_asof_behind_expected",
+                        "detail": f"費半 tip {tip_sox} < 期望美股日 {exp}",
+                    }
+                )
+        except Exception:
+            logger.debug("stamp preflight 費半期望日略過", exc_info=True)
     except Exception as exc:
         logger.exception("stamp preflight 費半檢查失敗")
         fails.append({"code": "sox_check_error", "detail": "費半檢查失敗"})
@@ -2106,7 +2250,13 @@ def ensure_teach_tip_preflight(
             )
     except Exception:
         logger.exception("preflight 加權落後對質略過")
-    if not float((tip0 or {}).get("sox_close") or 0):
+    need_sox_heal = not float((tip0 or {}).get("sox_close") or 0)
+    try:
+        if _teach_tip_sox_behind_expected(tip0, pack=pack):
+            need_sox_heal = True
+    except Exception:
+        pass
+    if need_sox_heal:
         try:
             _ensure_teach_index_bars(db_path)
         except Exception:
@@ -2119,6 +2269,14 @@ def ensure_teach_tip_preflight(
             _sox_daily_from_minutes(db_path)
         except Exception:
             logger.exception("preflight 費半分K日切失敗")
+        try:
+            # 寫庫失敗仍併記憶體列，黃框不准卡舊收
+            sox_rows = _load_us_daily(db_path, "SOX", "20260101") if db_path else []
+            _inject_yahoo_us_last_into_rows(
+                sox_rows, yid="^SOX", sym="SOX", db_path=db_path or ""
+            )
+        except Exception:
+            logger.exception("preflight Yahoo 併費半略過")
         try:
             pack["teach_tip"] = compute_teach_tip_snapshot(
                 db_path, pack, reuse_frozen=False
@@ -21906,7 +22064,28 @@ def run_teach_trio_preflight_pipeline(
             except Exception:
                 light = {}
             # 用 tip 容差比對（±px_tol）；不准要求指紋字串全等（夜盤即時價微漂會誤殺）
-            if ctip and teach_tip_snapshots_match(light, ctip):
+            # 費半落後期望美股日／假盤中旗 → 不准吃記憶（庫雙雙舊時 match 仍會過）
+            pipe_tip_stale = False
+            try:
+                pipe_tip_stale = bool(
+                    _teach_tip_live_flags_stale(light, pack={"query_at": dt.isoformat()})
+                    or _teach_tip_sox_behind_expected(
+                        light, pack={"query_at": dt.isoformat()}
+                    )
+                    or _teach_tip_live_flags_stale(
+                        ctip, pack={"query_at": dt.isoformat()}
+                    )
+                    or _teach_tip_sox_behind_expected(
+                        ctip, pack={"query_at": dt.isoformat()}
+                    )
+                )
+            except Exception:
+                pipe_tip_stale = False
+            if (
+                ctip
+                and teach_tip_snapshots_match(light, ctip)
+                and not pipe_tip_stale
+            ):
                 out_c = dict(cached)
                 out_c["from_cache"] = True
                 out_c["checked_at"] = dt.isoformat()

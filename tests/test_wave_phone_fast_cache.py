@@ -19,7 +19,7 @@ from biaoke_level_learn import (
 from bot_servers import WayneTelegramBot
 
 
-def _tip(tw=28000.0, sox=5000.0, tx=28000.0, ymd="20261121"):
+def _tip(tw=28000.0, sox=5000.0, tx=28000.0, ymd="20261130"):
     return {
         "tw_asof": ymd,
         "tw_close": tw,
@@ -39,8 +39,13 @@ def _touch_png(path: Path, nbytes: int = 9000) -> str:
     return str(path)
 
 
-def test_teach_kit_reusable_disk_and_mem(tmp_path: Path):
+def test_teach_kit_reusable_disk_and_mem(tmp_path: Path, monkeypatch):
     clear_wave_phone_caches()
+    # 鎖期望美股日＝tip 日，避免牆鐘跑到更新日誤殺快取單測
+    monkeypatch.setattr(
+        "biaoke_level_learn._teach_tip_sox_behind_expected",
+        lambda *_a, **_k: False,
+    )
     tip = _tip()
     far = _touch_png(tmp_path / "far.png")
     near = _touch_png(tmp_path / "near.png")
@@ -50,7 +55,7 @@ def test_teach_kit_reusable_disk_and_mem(tmp_path: Path):
         "near_path": near,
         "micro_path": micro,
         "thesis": "測試題旨",
-        "as_of": "20261121",
+        "as_of": "20261130",
         "teach_tip": tip,
     }
     assert teach_tip_snapshots_match(tip, tip)
@@ -76,9 +81,13 @@ def test_teach_kit_reusable_disk_and_mem(tmp_path: Path):
     assert miss["reason"] == "tip_mismatch"
 
 
-def test_send_market_wave_charts_cache_skips_paint(tmp_path: Path):
+def test_send_market_wave_charts_cache_skips_paint(tmp_path: Path, monkeypatch):
     """tip 同口＋三窗齊 → 不准 submit 活畫。"""
     clear_wave_phone_caches()
+    monkeypatch.setattr(
+        "biaoke_level_learn._teach_tip_sox_behind_expected",
+        lambda *_a, **_k: False,
+    )
     tip = _tip()
     far = _touch_png(tmp_path / "f.png")
     near = _touch_png(tmp_path / "n.png")
@@ -107,7 +116,7 @@ def test_send_market_wave_charts_cache_skips_paint(tmp_path: Path):
             "near_path": near,
             "micro_path": micro,
             "thesis": "t",
-            "as_of": "20261121",
+            "as_of": "20261130",
             "teach_tip": tip,
         },
     ), patch(
@@ -144,7 +153,7 @@ def test_send_market_wave_charts_cache_skips_paint(tmp_path: Path):
             bot._send_market_wave_charts(
                 msg,
                 uid="1",
-                pack={"thesis": "t", "chart_as_of": "20261121", "teach_tip": tip},
+                pack={"thesis": "t", "chart_as_of": "20261130", "teach_tip": tip},
                 wait_title="波浪位階進行中",
             )
         )
@@ -180,7 +189,7 @@ def test_pipeline_cache_hit_skips_full_prep(monkeypatch, tmp_path: Path):
 
     clear_wave_phone_caches()
     tip = _tip()
-    pack = {"thesis": "cache-test", "teach_tip": tip, "chart_as_of": "20261121"}
+    pack = {"thesis": "cache-test", "teach_tip": tip, "chart_as_of": "20261130"}
     db = str(tmp_path / "p.db")
     with m._WAVE_PHONE_MEMO_LOCK:
         m._WAVE_PIPE_MEMO["at"] = time.monotonic()
@@ -212,6 +221,8 @@ def test_pipeline_cache_hit_skips_full_prep(monkeypatch, tmp_path: Path):
     )
     monkeypatch.setattr(m, "teach_tip_snapshots_match", lambda a, b, **_k: True)
     monkeypatch.setattr(m, "_wave_session_live_now", lambda *_a, **_k: False)
+    monkeypatch.setattr(m, "_teach_tip_sox_behind_expected", lambda *_a, **_k: False)
+    monkeypatch.setattr(m, "_teach_tip_live_flags_stale", lambda *_a, **_k: False)
 
     t0 = time.perf_counter()
     out = m.run_teach_trio_preflight_pipeline(db)
@@ -226,9 +237,13 @@ def test_pipeline_cache_hit_skips_full_prep(monkeypatch, tmp_path: Path):
 
 
 @pytest.mark.parametrize("reason", ["disk_hit", "mem_hit"])
-def test_remember_then_reuse_speed(tmp_path: Path, reason: str):
+def test_remember_then_reuse_speed(tmp_path: Path, reason: str, monkeypatch):
     """量測級：記憶命中應遠快於重算路徑標記。"""
     clear_wave_phone_caches()
+    monkeypatch.setattr(
+        "biaoke_level_learn._teach_tip_sox_behind_expected",
+        lambda *_a, **_k: False,
+    )
     tip = _tip()
     far = _touch_png(tmp_path / f"{reason}-f.png")
     near = _touch_png(tmp_path / f"{reason}-n.png")
@@ -241,7 +256,7 @@ def test_remember_then_reuse_speed(tmp_path: Path, reason: str):
             "micro_path": micro,
             "teach_tip": tip,
             "thesis": "x",
-            "as_of": "20261121",
+            "as_of": "20261130",
         }
         t0 = time.perf_counter()
         hit = teach_kit_reusable_for_phone(stored, tip, db_path=db)
@@ -254,7 +269,7 @@ def test_remember_then_reuse_speed(tmp_path: Path, reason: str):
                 "near_path": near,
                 "micro_path": micro,
                 "thesis": "x",
-                "as_of": "20261121",
+                "as_of": "20261130",
                 "teach_tip": tip,
             },
             tip=tip,
