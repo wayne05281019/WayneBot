@@ -44,6 +44,9 @@ def test_ensure_thin_with_recent_month_skips_sync_refresh(monkeypatch):
     import threading as _th
 
     monkeypatch.setattr(_th, "Thread", _NoStartThread)
+    # 清掉同進程先前測留下的 TTL／bg 佔槽，否則會變 thin_has_recent_ttl
+    with fund._FILING_SYNC_LOCK:
+        fund._FILING_SYNC_STATE.clear()
     t0 = time.perf_counter()
     out = fund.ensure_stock_fundamentals(db, sid, force=False)
     elapsed = time.perf_counter() - t0

@@ -8354,11 +8354,16 @@ class WayneTelegramBot:
                 logger.exception("飆大略過提示送出失敗 sid=%s", sid)
 
     def _fresh_biaoke_far_kit(self) -> dict:
-        """已存遠窗夠新就直接送：同加權日、20 分內、且畫在他最新一則之後。否則回空。"""
+        """已存遠窗夠新就直接送：同加權日、20 分內、畫在他最新一則之後，
+        且費半／電子盤 tip 對得上牆鐘（不准隔晨沿用 16:00 費半舊收／假盤中）。"""
         try:
             from zoneinfo import ZoneInfo
 
-            from biaoke_level_learn import _twii_chart_as_of, latest_teach_kit
+            from biaoke_level_learn import (
+                _twii_chart_as_of,
+                latest_teach_kit,
+                teach_stored_kit_fresh_for_phone,
+            )
 
             kit = latest_teach_kit(self.db_path) or {}
             far = str(kit.get("far_path") or "")
@@ -8375,6 +8380,18 @@ class WayneTelegramBot:
             want_as = str(_twii_chart_as_of(self.db_path) or "").replace("-", "")[:8]
             got_as = str(kit.get("as_of") or "").replace("-", "")[:8]
             if len(want_as) == 8 and (len(got_as) != 8 or got_as < want_as):
+                return {}
+            # 只核加權 as_of 會漏：費半停周五、電子盤仍寫盤中 16:00
+            tip_gate = teach_stored_kit_fresh_for_phone(
+                kit,
+                self.db_path,
+                pack={"query_at": now.isoformat()},
+            )
+            if not tip_gate.get("ok"):
+                logger.info(
+                    "飆大遠窗新鮮檔略過 tip reason=%s",
+                    tip_gate.get("reason"),
+                )
                 return {}
             import sqlite3
 
@@ -8471,30 +8488,51 @@ class WayneTelegramBot:
                 await self._stop_plain_wait(*wait_h, actor=actor, kind=kind, gen=gen)
         if not str(kit.get("far_path") or "").strip():
             try:
+                from zoneinfo import ZoneInfo as _Tz
+
+                from biaoke_level_learn import (
+                    _twii_chart_as_of,
+                    teach_stored_kit_fresh_for_phone,
+                )
+
                 stored = await asyncio.to_thread(latest_teach_kit, self.db_path) or {}
-                # 存檔 as_of 不得落後加權官方日；落後＝舊圖，不准回退當現況
+                # 存檔 as_of 不得落後加權官方日；費半／電子盤 tip 也要過，
+                # 不准活畫失敗就沿用隔夜 16:00 舊戳當現況。
                 want_as = ""
                 try:
-                    from biaoke_level_learn import _twii_chart_as_of
-
                     want_as = str(_twii_chart_as_of(self.db_path) or "").replace(
                         "-", ""
                     )[:8]
                 except Exception:
                     want_as = ""
                 got_as = str(stored.get("as_of") or "").replace("-", "")[:8]
+                asof_ok = True
                 if want_as and len(want_as) == 8 and got_as and len(got_as) == 8:
-                    if got_as >= want_as:
-                        kit = stored
-                    else:
+                    asof_ok = got_as >= want_as
+                    if not asof_ok:
                         logger.info(
                             "飆大教具 fallback 略過：存檔 as_of=%s < 加權=%s",
                             got_as,
                             want_as,
                         )
-                elif not want_as:
-                    kit = stored
-                elif got_as and len(got_as) == 8:
+                tip_ok = False
+                if asof_ok and stored.get("far_path"):
+                    wall = datetime.now(_Tz("Asia/Taipei"))
+                    tip_gate = await asyncio.to_thread(
+                        teach_stored_kit_fresh_for_phone,
+                        stored,
+                        self.db_path,
+                        pack={"query_at": wall.isoformat()},
+                    )
+                    tip_ok = bool(tip_gate.get("ok"))
+                    if not tip_ok:
+                        logger.info(
+                            "飆大教具 fallback 略過 tip reason=%s",
+                            tip_gate.get("reason"),
+                        )
+                        if not fail_why:
+                            fail_why = "存檔戳日已過期"
+                if asof_ok and tip_ok:
                     kit = stored
             except Exception:
                 logger.exception("讀飆大教具路徑略過")

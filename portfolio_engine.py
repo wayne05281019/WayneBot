@@ -544,24 +544,50 @@ class PortfolioEngine:
         need = []
         for raw in stock_ids or []:
             sid = str(raw or "").strip()
-            if sid:
-                need.append(sid)
+            if not sid:
+                continue
+            # 呼叫端已給現價（持股 overlay／測資）→ 保留，不准補洞蓋掉
+            if float((quotes.get(sid) or {}).get("close") or 0) > 0:
+                continue
+            need.append(sid)
         if not need:
             return quotes
         conn = self._get_connection()
+        latest_d = None
         try:
-            latest = conn.execute("SELECT MAX(date) FROM daily_quotes").fetchone()
-        except sqlite3.OperationalError:
-            conn.close()
-            return quotes
-        latest_d = latest[0] if latest else None
+            from quote_integrity import db_as_of_trading_date
+
+            latest_d = db_as_of_trading_date(self.db_path)
+        except Exception:
+            latest_d = None
+        if not latest_d:
+            try:
+                latest = conn.execute("SELECT MAX(date) FROM daily_quotes").fetchone()
+                latest_d = latest[0] if latest else None
+            except sqlite3.OperationalError:
+                conn.close()
+                return quotes
+        # 庫 as_of 落後 fuse_end：整批先補洞，目標日改 fuse_end（有舊日列也要補）
+        try:
+            from agent_quote_truth import ensure_stocks_at_fuse_end, _fuse_cap
+
+            cap = str(_fuse_cap() or "").replace("-", "")[:8]
+            if cap and (not latest_d or str(latest_d) < cap):
+                ensure_stocks_at_fuse_end(need, db_path=self.db_path)
+                latest_d = cap
+        except Exception:
+            pass
         found = set()
         if latest_d:
-            qmarks = ",".join("?" * len(need))
-            rows = conn.execute(
-                f"SELECT stock_id, stock_name, close, pct_change FROM daily_quotes WHERE date=? AND stock_id IN ({qmarks})",
-                (latest_d, *need),
-            ).fetchall()
+            try:
+                qmarks = ",".join("?" * len(need))
+                rows = conn.execute(
+                    f"SELECT stock_id, stock_name, close, pct_change FROM daily_quotes WHERE date=? AND stock_id IN ({qmarks})",
+                    (latest_d, *need),
+                ).fetchall()
+            except sqlite3.OperationalError:
+                conn.close()
+                return quotes
             for r in rows:
                 sid = str(r["stock_id"])
                 if float(r["close"] or 0) <= 0:
@@ -574,22 +600,36 @@ class PortfolioEngine:
                     "d20": float((quotes.get(sid) or {}).get("d20") or 0),
                 }
                 found.add(sid)
-        for sid in need:
-            if sid in found:
-                continue
-            row = conn.execute(
-                "SELECT stock_name, close, pct_change FROM daily_quotes WHERE stock_id=? ORDER BY date DESC LIMIT 1",
-                (sid,),
-            ).fetchone()
-            if not row or float(row["close"] or 0) <= 0:
-                continue
-            quotes[sid] = {
-                "stock_name": row["stock_name"] or "",
-                "close": float(row["close"] or 0),
-                "pct_change": float(row["pct_change"] or 0),
-                "is_k20_warning": False,
-                "d20": 0.0,
-            }
+        # 缺 fuse_end 當日列：再補一次；不准 DESC 舊收冒充現況
+        missing = [sid for sid in need if sid not in found]
+        if missing and latest_d:
+            try:
+                from agent_quote_truth import heal_stock_official
+
+                for sid in missing:
+                    try:
+                        heal_stock_official(sid, db_path=self.db_path)
+                    except Exception:
+                        continue
+                    try:
+                        row = conn.execute(
+                            "SELECT stock_name, close, pct_change FROM daily_quotes "
+                            "WHERE stock_id=? AND date=? LIMIT 1",
+                            (sid, latest_d),
+                        ).fetchone()
+                    except sqlite3.OperationalError:
+                        break
+                    if not row or float(row["close"] or 0) <= 0:
+                        continue
+                    quotes[sid] = {
+                        "stock_name": row["stock_name"] or "",
+                        "close": float(row["close"] or 0),
+                        "pct_change": float(row["pct_change"] or 0),
+                        "is_k20_warning": False,
+                        "d20": 0.0,
+                    }
+            except Exception:
+                pass
         conn.close()
         return quotes
 
