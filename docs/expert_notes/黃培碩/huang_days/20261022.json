@@ -17,15 +17,21 @@
     "huang_diff": {
       "status": "same",
       "blind_unchanged": true,
-      "deep_status": "asr_diff_done",
+      "deep_status": "deep_diff_boxes",
       "note_zh": "八月後粗模板≠深數／對黃未完",
-      "source_zh": "drive_gdown_asr:data/huang_pei_shuo/1022_transcript.txt",
-      "method_zh": "single_day_drive_asr_diff",
-      "huang_cues_zh": "修正／回檔；推動／賣動；細微；台積；洗盤／假突破；方向語；點名:1000,1280,1290,1300,1345,1465,2303,2330,2385,2580,2590,2719",
-      "diff_zh": "盲寫細微保留：細微窄幅延續／淺回測；十月shallow→ASR加深；chars=13176",
+      "source_zh": "local_asr:data/huang_pei_shuo/1022_transcript.txt",
+      "method_zh": "four_box_deep_diff_blind_sealed_strict",
+      "huang_cues_zh": "修正／回檔；推動／賣動；細微；台積；洗盤／假突破；方向語；浪號語；點名:1280,1290,1345,1465,2303,2330,2385,2580,2590,2719,2772,4577",
+      "diff_zh": "四格已填；盲寫細微保留：細微窄幅延續／淺回測",
       "my_blind_micro_zh": "細微窄幅延續／淺回測",
-      "cleared_at": "2026-12-01T02:37:13+08:00",
-      "was_shallow_template": true
+      "cleared_at": "2026-12-01T15:34:23+08:00",
+      "was_shallow_template": true,
+      "same_zh": "細微波語有對上",
+      "skew_zh": "（無明確偏句）",
+      "he_has_i_lack_zh": "口播有浪號語；盲寫未鎖浪號（准）；口播點名:1280,1290,1345,1465,2303,2330,2385,2580,2590,2719,2772,4577（盲寫未帶點名股細微）",
+      "i_have_he_lack_zh": "（無）",
+      "my_blind_main_zh": "大級：沿用原推升／整理巢（細微未破）",
+      "was_shallow_or_asr": true
     }
   },
   "wave_progress": {
@@ -169,8 +175,8 @@
     "phone_sync": "blocked"
   },
   "_process_order_zh": "我盲寫→對黃diff→對隔日官方",
-  "_honesty_zh": "asr_diff_done；十月Drive ASR加深",
-  "_deep_status": "asr_diff_done",
+  "_honesty_zh": "deep_diff_boxes；九～十一月ASR四格對黃（strict）；盲寫不改；phone_sync=blocked",
+  "_deep_status": "deep_diff_boxes",
   "sync_te": {
     "status": "missing",
     "note_zh": "庫無TE；電子代理＝IXIC+SOX（不准假TE數）",
@@ -179,6 +185,7 @@
       "SOX_pct": -6.723524369545197,
       "as_of_IXIC": null,
       "as_of_SOX": null
-    }
+    },
+    "elec_proxy_zh": "IXIC+SOX"
   }
 }
