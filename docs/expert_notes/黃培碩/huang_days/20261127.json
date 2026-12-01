@@ -185,5 +185,14 @@
       "as_of_SOX": "2026-11-27"
     },
     "elec_proxy_zh": "IXIC+SOX"
+  },
+  "_teach20_fast_rediff": {
+    "as_of_taipei": "2026-12-01T21:36:13+08:00",
+    "new_ok_strict": false,
+    "old_ok_strict": false,
+    "issues": [
+      "ONLY_CHOP_NO_EXTEND_BRANCH"
+    ],
+    "method_zh": "teach20_transcript_reread_then_fast_daily_rediff"
   }
 }

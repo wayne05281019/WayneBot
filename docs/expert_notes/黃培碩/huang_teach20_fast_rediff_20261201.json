@@ -1,0 +1,3050 @@
+{
+  "summary": {
+    "as_of_taipei": "2026-12-01T21:36:13+08:00",
+    "phone_sync": "blocked",
+    "buy_signal": false,
+    "n_teach_reread": 20,
+    "n_daily_rediff": 198,
+    "old_ok_strict_n": 116,
+    "old_ok_strict_rate": 0.5859,
+    "new_ok_strict_n": 123,
+    "new_ok_strict_rate": 0.6212,
+    "improved_n": 7,
+    "regressed_n": 0,
+    "both_ok_n": 116,
+    "both_bad_n": 75,
+    "only_chop_n": 75,
+    "has_dual_n": 198,
+    "issues": {
+      "ONLY_CHOP_NO_EXTEND_BRANCH": 75
+    },
+    "better_yes_no": "yes",
+    "overall_zh": "先重吸教學20則，再快重對日課198則。嚴格對齊率 116/198→123/198（58.6%→62.1%）。變好格 7；退步格 0；仍雙壞 75。主因：用教學檢查表把『只留震盪／不追、沒並列再連推』抓出來。",
+    "limit_zh": "快對＝規則檢查＋既有日檔／cues，不是每部日課重跑完整ASR四格；盲寫不改。",
+    "sample_fail_days": [
+      "20260608",
+      "20260609",
+      "20260611",
+      "20260616",
+      "20260617",
+      "20260623",
+      "20260624",
+      "20260626",
+      "20260714",
+      "20260716",
+      "20260717",
+      "20260723",
+      "20260724",
+      "20260727",
+      "20260730"
+    ],
+    "sample_improved_days": [
+      "20260206",
+      "20260312",
+      "20260318",
+      "20260415",
+      "20260507",
+      "20260508",
+      "20260511"
+    ]
+  },
+  "teach_checklist": {
+    "as_of_taipei": "2026-12-01T21:36:13+08:00",
+    "n_films": 20,
+    "method_zh": "二十則既有transcript快重吸（不重跑ASR）；抽出教學檢查表後對日課快重對",
+    "rule_freq": {
+      "巢狀1–5／ABC": 17,
+      "1–4不重疊鐵律": 13,
+      "W2甜蜜／回測": 11,
+      "交替／擴延／失敗5": 9,
+      "多面向": 9,
+      "非連續切段": 9,
+      "先鎖第1／出生段": 5,
+      "回測次4": 5,
+      "W3不最短／兩長夾一短": 4,
+      "避五波做頭": 4,
+      "量因／3之3": 3,
+      "勿追／調節": 2,
+      "通道確認": 1
+    },
+    "films": [
+      {
+        "file": "01_20240326_教學1_transcript.txt",
+        "kind": "wave",
+        "date": "20240326",
+        "chars": 4734,
+        "rule_hits": [
+          "1–4不重疊鐵律",
+          "巢狀1–5／ABC",
+          "交替／擴延／失敗5",
+          "多面向",
+          "非連續切段"
+        ],
+        "n_rules": 5
+      },
+      {
+        "file": "02_20240329_教學2_transcript.txt",
+        "kind": "wave",
+        "date": "20240329",
+        "chars": 2890,
+        "rule_hits": [
+          "1–4不重疊鐵律",
+          "巢狀1–5／ABC",
+          "多面向",
+          "非連續切段"
+        ],
+        "n_rules": 4
+      },
+      {
+        "file": "03_20240329_教學3_transcript.txt",
+        "kind": "wave",
+        "date": "20240329",
+        "chars": 2629,
+        "rule_hits": [
+          "1–4不重疊鐵律",
+          "W3不最短／兩長夾一短",
+          "巢狀1–5／ABC",
+          "先鎖第1／出生段",
+          "非連續切段"
+        ],
+        "n_rules": 5
+      },
+      {
+        "file": "04_20240405_教學4_transcript.txt",
+        "kind": "wave",
+        "date": "20240405",
+        "chars": 4218,
+        "rule_hits": [
+          "1–4不重疊鐵律",
+          "W3不最短／兩長夾一短",
+          "巢狀1–5／ABC",
+          "先鎖第1／出生段",
+          "量因／3之3",
+          "交替／擴延／失敗5",
+          "勿追／調節",
+          "非連續切段"
+        ],
+        "n_rules": 8
+      },
+      {
+        "file": "05_20240409_教學5_transcript.txt",
+        "kind": "wave",
+        "date": "20240409",
+        "chars": 3302,
+        "rule_hits": [
+          "1–4不重疊鐵律",
+          "W3不最短／兩長夾一短",
+          "巢狀1–5／ABC",
+          "先鎖第1／出生段",
+          "W2甜蜜／回測",
+          "量因／3之3"
+        ],
+        "n_rules": 6
+      },
+      {
+        "file": "06_20240412_教學6_transcript.txt",
+        "kind": "wave",
+        "date": "20240412",
+        "chars": 3583,
+        "rule_hits": [
+          "1–4不重疊鐵律",
+          "巢狀1–5／ABC",
+          "W2甜蜜／回測",
+          "量因／3之3",
+          "交替／擴延／失敗5",
+          "通道確認"
+        ],
+        "n_rules": 6
+      },
+      {
+        "file": "07_20240416_教學7_transcript.txt",
+        "kind": "wave",
+        "date": "20240416",
+        "chars": 3492,
+        "rule_hits": [
+          "1–4不重疊鐵律",
+          "巢狀1–5／ABC",
+          "W2甜蜜／回測",
+          "回測次4",
+          "交替／擴延／失敗5",
+          "非連續切段"
+        ],
+        "n_rules": 6
+      },
+      {
+        "file": "08_20240419_教學8_transcript.txt",
+        "kind": "wave",
+        "date": "20240419",
+        "chars": 3161,
+        "rule_hits": [
+          "1–4不重疊鐵律",
+          "巢狀1–5／ABC",
+          "先鎖第1／出生段",
+          "W2甜蜜／回測",
+          "回測次4",
+          "交替／擴延／失敗5",
+          "避五波做頭",
+          "非連續切段"
+        ],
+        "n_rules": 8
+      },
+      {
+        "file": "01_20240926_關鍵_transcript.txt",
+        "kind": "key",
+        "date": "20240926",
+        "chars": 2150,
+        "rule_hits": [
+          "巢狀1–5／ABC",
+          "先鎖第1／出生段",
+          "交替／擴延／失敗5",
+          "多面向",
+          "避五波做頭"
+        ],
+        "n_rules": 5
+      },
+      {
+        "file": "02_20240930_關鍵_transcript.txt",
+        "kind": "key",
+        "date": "20240930",
+        "chars": 2024,
+        "rule_hits": [
+          "巢狀1–5／ABC",
+          "W2甜蜜／回測",
+          "交替／擴延／失敗5",
+          "多面向",
+          "非連續切段"
+        ],
+        "n_rules": 5
+      },
+      {
+        "file": "03_20241007_關鍵_transcript.txt",
+        "kind": "key",
+        "date": "20241007",
+        "chars": 1865,
+        "rule_hits": [
+          "巢狀1–5／ABC",
+          "W2甜蜜／回測",
+          "回測次4",
+          "多面向",
+          "避五波做頭"
+        ],
+        "n_rules": 5
+      },
+      {
+        "file": "04_20241014_關鍵_transcript.txt",
+        "kind": "key",
+        "date": "20241014",
+        "chars": 1922,
+        "rule_hits": [
+          "1–4不重疊鐵律",
+          "巢狀1–5／ABC",
+          "W2甜蜜／回測",
+          "回測次4",
+          "非連續切段"
+        ],
+        "n_rules": 5
+      },
+      {
+        "file": "05_20241017_關鍵_transcript.txt",
+        "kind": "key",
+        "date": "20241017",
+        "chars": 1412,
+        "rule_hits": [
+          "1–4不重疊鐵律",
+          "巢狀1–5／ABC"
+        ],
+        "n_rules": 2
+      },
+      {
+        "file": "06_20241021_關鍵_transcript.txt",
+        "kind": "key",
+        "date": "20241021",
+        "chars": 1934,
+        "rule_hits": [
+          "1–4不重疊鐵律",
+          "W3不最短／兩長夾一短",
+          "W2甜蜜／回測",
+          "交替／擴延／失敗5"
+        ],
+        "n_rules": 4
+      },
+      {
+        "file": "07_20241028_關鍵_transcript.txt",
+        "kind": "key",
+        "date": "20241028",
+        "chars": 1935,
+        "rule_hits": [
+          "1–4不重疊鐵律",
+          "巢狀1–5／ABC",
+          "W2甜蜜／回測",
+          "多面向",
+          "避五波做頭"
+        ],
+        "n_rules": 5
+      },
+      {
+        "file": "08_20241104_關鍵_transcript.txt",
+        "kind": "key",
+        "date": "20241104",
+        "chars": 1913,
+        "rule_hits": [
+          "巢狀1–5／ABC",
+          "W2甜蜜／回測",
+          "多面向"
+        ],
+        "n_rules": 3
+      },
+      {
+        "file": "09_20241114_關鍵_transcript.txt",
+        "kind": "key",
+        "date": "20241114",
+        "chars": 1722,
+        "rule_hits": [
+          "非連續切段"
+        ],
+        "n_rules": 1
+      },
+      {
+        "file": "10_20241125_關鍵_transcript.txt",
+        "kind": "key",
+        "date": "20241125",
+        "chars": 2417,
+        "rule_hits": [
+          "巢狀1–5／ABC",
+          "W2甜蜜／回測",
+          "回測次4",
+          "交替／擴延／失敗5",
+          "多面向"
+        ],
+        "n_rules": 5
+      },
+      {
+        "file": "11_20241202_關鍵_transcript.txt",
+        "kind": "key",
+        "date": "20241202",
+        "chars": 1622,
+        "rule_hits": [
+          "1–4不重疊鐵律",
+          "巢狀1–5／ABC",
+          "多面向"
+        ],
+        "n_rules": 3
+      },
+      {
+        "file": "12_20241230_關鍵_transcript.txt",
+        "kind": "key",
+        "date": "20241230",
+        "chars": 4410,
+        "rule_hits": [
+          "勿追／調節"
+        ],
+        "n_rules": 1
+      }
+    ],
+    "must_gates": [
+      "1–4不重疊鐵律",
+      "W3不最短／兩長夾一短",
+      "量因／3之3",
+      "回測次4",
+      "並列分支",
+      "通道確認",
+      "勿追／調節",
+      "非連續切段"
+    ]
+  },
+  "days": [
+    {
+      "day": "20260102",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 2,
+      "gate_hits": [
+        "1–4不重疊鐵律",
+        "W3不最短／兩長夾一短"
+      ]
+    },
+    {
+      "day": "20260105",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 2,
+      "gate_hits": [
+        "1–4不重疊鐵律",
+        "W3不最短／兩長夾一短"
+      ]
+    },
+    {
+      "day": "20260106",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 2,
+      "gate_hits": [
+        "1–4不重疊鐵律",
+        "通道確認"
+      ]
+    },
+    {
+      "day": "20260107",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 0,
+      "gate_hits": []
+    },
+    {
+      "day": "20260108",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 2,
+      "gate_hits": [
+        "1–4不重疊鐵律",
+        "勿追／調節"
+      ]
+    },
+    {
+      "day": "20260109",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260112",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260113",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260114",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260115",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260116",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260119",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260120",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260121",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260123",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 2,
+      "gate_hits": [
+        "1–4不重疊鐵律",
+        "W3不最短／兩長夾一短"
+      ]
+    },
+    {
+      "day": "20260126",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260127",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260128",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260130",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260202",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260203",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260204",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 2,
+      "gate_hits": [
+        "1–4不重疊鐵律",
+        "勿追／調節"
+      ]
+    },
+    {
+      "day": "20260205",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 2,
+      "gate_hits": [
+        "1–4不重疊鐵律",
+        "勿追／調節"
+      ]
+    },
+    {
+      "day": "20260206",
+      "old_huang_status": "partial",
+      "old_ok_strict": false,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260209",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 2,
+      "gate_hits": [
+        "1–4不重疊鐵律",
+        "勿追／調節"
+      ]
+    },
+    {
+      "day": "20260210",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260211",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260223",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 2,
+      "gate_hits": [
+        "1–4不重疊鐵律",
+        "勿追／調節"
+      ]
+    },
+    {
+      "day": "20260224",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260225",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260226",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260302",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260303",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260304",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260305",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 2,
+      "gate_hits": [
+        "1–4不重疊鐵律",
+        "勿追／調節"
+      ]
+    },
+    {
+      "day": "20260306",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260309",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260310",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260311",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 2,
+      "gate_hits": [
+        "1–4不重疊鐵律",
+        "勿追／調節"
+      ]
+    },
+    {
+      "day": "20260312",
+      "old_huang_status": "partial",
+      "old_ok_strict": false,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 2,
+      "gate_hits": [
+        "1–4不重疊鐵律",
+        "勿追／調節"
+      ]
+    },
+    {
+      "day": "20260313",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260316",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260317",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260318",
+      "old_huang_status": "skew",
+      "old_ok_strict": false,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260319",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260320",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 2,
+      "gate_hits": [
+        "1–4不重疊鐵律",
+        "勿追／調節"
+      ]
+    },
+    {
+      "day": "20260323",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260324",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260325",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260326",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260327",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260330",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260331",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260401",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260402",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260407",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260408",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260409",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 0,
+      "gate_hits": []
+    },
+    {
+      "day": "20260410",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260413",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260415",
+      "old_huang_status": "skew",
+      "old_ok_strict": false,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260416",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260417",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260420",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 0,
+      "gate_hits": []
+    },
+    {
+      "day": "20260421",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260422",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260424",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260427",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260428",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260429",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260430",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260504",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260507",
+      "old_huang_status": "partial",
+      "old_ok_strict": false,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 0,
+      "gate_hits": []
+    },
+    {
+      "day": "20260508",
+      "old_huang_status": "partial",
+      "old_ok_strict": false,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260511",
+      "old_huang_status": "partial",
+      "old_ok_strict": false,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260512",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 0,
+      "gate_hits": []
+    },
+    {
+      "day": "20260513",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260514",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260515",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260518",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 0,
+      "gate_hits": []
+    },
+    {
+      "day": "20260519",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 0,
+      "gate_hits": []
+    },
+    {
+      "day": "20260520",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260521",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260522",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 0,
+      "gate_hits": []
+    },
+    {
+      "day": "20260525",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 0,
+      "gate_hits": []
+    },
+    {
+      "day": "20260526",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 0,
+      "gate_hits": []
+    },
+    {
+      "day": "20260527",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260528",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 0,
+      "gate_hits": []
+    },
+    {
+      "day": "20260529",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260608",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260609",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260610",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260611",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260612",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260615",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260616",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260617",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260618",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260622",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260623",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260624",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260625",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260626",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260629",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260630",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260701",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 0,
+      "gate_hits": []
+    },
+    {
+      "day": "20260702",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260703",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260706",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260707",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260708",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260709",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260713",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260714",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260715",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260716",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260717",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260721",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260722",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260723",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260724",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260727",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260728",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260730",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260731",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260803",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260804",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260806",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260807",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260810",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260811",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260812",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260813",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260814",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260817",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260818",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260819",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260820",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260821",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260824",
+      "old_huang_status": "partial",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260825",
+      "old_huang_status": "partial",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260827",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260828",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260831",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260901",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260902",
+      "old_huang_status": "partial",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260903",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260904",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260907",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 0,
+      "gate_hits": []
+    },
+    {
+      "day": "20260909",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260910",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260911",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260914",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260916",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260917",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260918",
+      "old_huang_status": "partial",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260921",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260922",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 0,
+      "gate_hits": []
+    },
+    {
+      "day": "20260923",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260924",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 0,
+      "gate_hits": []
+    },
+    {
+      "day": "20260929",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20260930",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 0,
+      "gate_hits": []
+    },
+    {
+      "day": "20261001",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 0,
+      "gate_hits": []
+    },
+    {
+      "day": "20261002",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20261005",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 0,
+      "gate_hits": []
+    },
+    {
+      "day": "20261006",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20261007",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20261008",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 0,
+      "gate_hits": []
+    },
+    {
+      "day": "20261012",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20261013",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20261014",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20261016",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20261019",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20261020",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20261022",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20261027",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20261028",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 0,
+      "gate_hits": []
+    },
+    {
+      "day": "20261029",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20261030",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20261102",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20261103",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20261104",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20261105",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20261106",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20261109",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20261110",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20261111",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20261112",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20261116",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20261117",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20261118",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20261119",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 0,
+      "gate_hits": []
+    },
+    {
+      "day": "20261120",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 0,
+      "gate_hits": []
+    },
+    {
+      "day": "20261123",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20261124",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20261125",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20261126",
+      "old_huang_status": "same",
+      "old_ok_strict": true,
+      "new_ok_strict": true,
+      "only_chop": false,
+      "has_dual": true,
+      "issues": [],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    },
+    {
+      "day": "20261127",
+      "old_huang_status": "same",
+      "old_ok_strict": false,
+      "new_ok_strict": false,
+      "only_chop": true,
+      "has_dual": true,
+      "issues": [
+        "ONLY_CHOP_NO_EXTEND_BRANCH"
+      ],
+      "gate_hits_n": 1,
+      "gate_hits": [
+        "1–4不重疊鐵律"
+      ]
+    }
+  ]
+}

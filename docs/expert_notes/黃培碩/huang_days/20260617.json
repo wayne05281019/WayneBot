@@ -408,5 +408,14 @@
   "_process_order_zh": "我盲寫→對黃diff→對隔日官方",
   "_huang_diff_cleared_zh": "2026-11-30T20:50:25+08:00 drive_asr→same",
   "_deep_status": "deep_diff_boxes",
-  "_honesty_zh": "deep_diff_boxes；六月ASR四格對黃（strict）；盲寫不改；phone_sync=blocked"
+  "_honesty_zh": "deep_diff_boxes；六月ASR四格對黃（strict）；盲寫不改；phone_sync=blocked",
+  "_teach20_fast_rediff": {
+    "as_of_taipei": "2026-12-01T21:36:13+08:00",
+    "new_ok_strict": false,
+    "old_ok_strict": false,
+    "issues": [
+      "ONLY_CHOP_NO_EXTEND_BRANCH"
+    ],
+    "method_zh": "teach20_transcript_reread_then_fast_daily_rediff"
+  }
 }
