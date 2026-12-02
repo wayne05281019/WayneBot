@@ -310,7 +310,50 @@ def fwd_ret(bars: Sequence[Dict[str, float]], i: int, h: int) -> Optional[float]
     return (c1 / c0 - 1.0) * 100.0
 
 
-def scan_stock(bars: Sequence[Dict[str, float]]) -> Dict[str, Any]:
+def stitch_listed_with_emerging(
+    con: sqlite3.Connection, sid: str, listed: Sequence[Dict[str, float]]
+) -> Tuple[List[Dict[str, float]], Dict[str, Any]]:
+    """新上市柱短：興櫃官方史接到上市（日期不重疊）。不准造假柱。"""
+    rows = con.execute(
+        """
+        SELECT date, open, high, low, close, volume, turnover_k
+        FROM emerging_quotes WHERE stock_id=?
+        ORDER BY date
+        """,
+        (sid,),
+    ).fetchall()
+    em: List[Dict[str, float]] = []
+    for d, o, h, l, c, v, t in rows:
+        day = _ymd(d)
+        if not day or _num(c) <= 0:
+            continue
+        em.append(
+            {
+                "date": day,
+                "open": _num(o),
+                "high": _num(h),
+                "low": _num(l),
+                "close": _num(c),
+                "volume": _num(v),
+                "turnover_k": _num(t),
+            }
+        )
+    if not em:
+        return list(listed), {"stitched": False, "em_n": 0, "listed_n": len(listed)}
+    listed_days = {b["date"] for b in listed}
+    first_listed = min(listed_days) if listed_days else "99999999"
+    prefix = [b for b in em if b["date"] < first_listed and b["date"] not in listed_days]
+    out = prefix + list(listed)
+    return out, {
+        "stitched": bool(prefix),
+        "em_n": len(em),
+        "prefix_n": len(prefix),
+        "listed_n": len(listed),
+        "joined_n": len(out),
+    }
+
+
+def scan_stock(bars: Sequence[Dict[str, float]], *, dedup: int = 5) -> Dict[str, Any]:
     """一年窗事件掃：五件代理 × 黃 THRUST-EXTEND。"""
     if len(bars) < 130:
         return {"ok": False, "reason": "short"}
@@ -324,10 +367,11 @@ def scan_stock(bars: Sequence[Dict[str, float]]) -> Dict[str, Any]:
     start = max(60, len(bars) - YEAR_LOOKBACK)
     end = len(bars) - 10
     last_emit = -10**9
+    dedup_gap = max(1, int(dedup))
     for i in range(start, end):
         if bars[i]["volume"] < floor:
             continue
-        if i - last_emit < 5:
+        if i - last_emit < dedup_gap:
             continue
         win60 = bars[max(0, i - 59) : i + 1]
         win120 = bars[max(0, i - 119) : i + 1]
@@ -340,12 +384,21 @@ def scan_stock(bars: Sequence[Dict[str, float]]) -> Dict[str, Any]:
         dist_hi = (high120 - c) / high120 * 100.0
         zone = position_zone(dist_lo, dist_hi)
         keyk = key_k_on_explode(bars, i, floor)
-        # 沉澱：爆後 5–10 日量縮？
+        # 沉澱（寬）：爆後 5–10 日量 < 爆量×0.65
         sediment_ok = False
         for j in range(i + 5, min(i + 11, len(bars))):
             if bars[j]["volume"] < bars[i]["volume"] * 0.65:
                 sediment_ok = True
                 break
+        # 沉澱（嚴）：爆後 5–10 日量 < 近20日量中位×0.85（對照組才站得住）
+        prior = [b["volume"] for b in bars[max(0, i - 20) : i] if b["volume"] > 0]
+        med20 = statistics.median(prior) if len(prior) >= 10 else None
+        sediment_strict = False
+        if med20 and med20 > 0:
+            for j in range(i + 5, min(i + 11, len(bars))):
+                if bars[j]["volume"] < med20 * 0.85:
+                    sediment_strict = True
+                    break
         # 黃：隔日 thrust
         r1 = fwd_ret(bars, i, 1)
         thrust = r1 is not None and r1 >= THRUST_PCT
@@ -370,6 +423,7 @@ def scan_stock(bars: Sequence[Dict[str, float]]) -> Dict[str, Any]:
                 "zone": zone,
                 "keyk": keyk,
                 "sediment_5_10": sediment_ok,
+                "sediment_strict": sediment_strict,
                 "fwd": {f"h{h}": fwd_ret(bars, i, h) for h in FWD},
                 "thrust_next": thrust,
                 "miss_need_thrust_extend_parallel": miss_te,
@@ -390,6 +444,7 @@ def scan_stock(bars: Sequence[Dict[str, float]]) -> Dict[str, Any]:
         "ymax": ymax,
         "morph_now": morph_double_bottom(bars, win=40),
         "events": events,
+        "dedup": dedup_gap,
     }
 
 
@@ -464,15 +519,17 @@ def run_study(con: sqlite3.Connection, *, top_n: int = 300, include_em: int = 20
     fail_rows: List[Dict[str, Any]] = []
     per_stock: List[Dict[str, Any]] = []
 
+    stitched_n = 0
     for sid, name, market, tag in ids:
-        bars = load_bars(con, sid, lookback=280)
+        bars = load_bars(con, sid, lookback=600)
+        stitch_meta: Dict[str, Any] = {"stitched": False}
         # 興櫃可能在 emerging_quotes
         if len(bars) < 130 and market == "EM":
             rows = con.execute(
                 """
                 SELECT date, open, high, low, close, volume, turnover_k
                 FROM emerging_quotes WHERE stock_id=?
-                ORDER BY date DESC LIMIT 280
+                ORDER BY date DESC LIMIT 600
                 """,
                 (sid,),
             ).fetchall()
@@ -488,6 +545,11 @@ def run_study(con: sqlite3.Connection, *, top_n: int = 300, include_em: int = 20
                 }
                 for d, o, h, l, c, v, t in reversed(rows)
             ]
+        # 新上市短柱：接興櫃官方史（補有效樣本；非假資料）
+        if tag == "mcap_top" and len(bars) < 200:
+            bars, stitch_meta = stitch_listed_with_emerging(con, sid, bars)
+            if stitch_meta.get("stitched"):
+                stitched_n += 1
         sc = scan_stock(bars)
         if not sc.get("ok"):
             stock_fail += 1
@@ -498,6 +560,7 @@ def run_study(con: sqlite3.Connection, *, top_n: int = 300, include_em: int = 20
                     "market": market,
                     "tag": tag,
                     "reason": sc.get("reason"),
+                    "stitch": stitch_meta,
                 }
             )
             continue
@@ -527,6 +590,9 @@ def run_study(con: sqlite3.Connection, *, top_n: int = 300, include_em: int = 20
             by_market[mk].append(ev_tagged)
             by_zone_keyk[f"{ev['zone']}|{ev.get('keyk') or 'none'}"].append(ev_tagged)
             by_zone_sed[f"{ev['zone']}|sed={bool(ev.get('sediment_5_10'))}"].append(ev_tagged)
+            by_zone_sed[f"{ev['zone']}|sed_strict={bool(ev.get('sediment_strict'))}"].append(
+                ev_tagged
+            )
             if ev.get("miss_need_thrust_extend_parallel"):
                 te_rows.append(ev_tagged)
             if int(ev.get("five_stack_n") or 0) >= 3:
@@ -574,9 +640,11 @@ def run_study(con: sqlite3.Connection, *, top_n: int = 300, include_em: int = 20
     high_sum = _summarize_fwd(by_zone.get("high", []))
     mid_sum = _summarize_fwd(by_zone.get("mid", []))
 
-    # 沉澱 vs 未沉澱
+    # 沉澱 vs 未沉澱（寬／嚴）
     sed = [e for z in by_zone.values() for e in z if e.get("sediment_5_10")]
     nosed = [e for z in by_zone.values() for e in z if not e.get("sediment_5_10")]
+    sed_strict = [e for z in by_zone.values() for e in z if e.get("sediment_strict")]
+    nosed_strict = [e for z in by_zone.values() for e in z if not e.get("sediment_strict")]
 
     # 黃 THRUST-EXTEND：低／中位爆量後隔日連推比例
     low_mid = by_zone.get("low", []) + by_zone.get("mid", [])
@@ -671,7 +739,17 @@ def run_study(con: sqlite3.Connection, *, top_n: int = 300, include_em: int = 20
         "sediment_helps_zh": (
             "爆後5–10日量縮組 h5 優於未量縮"
             if (len(sed) >= 20 and len(nosed) >= 20 and (_summarize_fwd(sed).get("med") or -999) > (_summarize_fwd(nosed).get("med") or 999))
-            else "沉澱分流未過敘事門或樣不足"
+            else "沉澱（寬）分流未過敘事門或樣不足"
+        ),
+        "sediment_strict_zh": (
+            "嚴沉澱（對近20日中位）h5 優於未嚴沉澱"
+            if (
+                len(sed_strict) >= 20
+                and len(nosed_strict) >= 20
+                and (_summarize_fwd(sed_strict).get("med") or -999)
+                > (_summarize_fwd(nosed_strict).get("med") or 999)
+            )
+            else "沉澱（嚴）分流未過敘事門或樣不足"
         ),
         "huang_thrust_extend_zh": (
             f"低／中位近一年前巨量後隔日≥{THRUST_PCT}% 比例={te_rate:.3f}；震盪高機率必須並列再連推"
@@ -799,6 +877,7 @@ def run_study(con: sqlite3.Connection, *, top_n: int = 300, include_em: int = 20
             "n_te_miss_parallel": len(te_rows),
             "n_five_stack_ge3": len(stack_ge3),
             "n_events_total": sum(len(v) for v in by_zone.values()),
+            "stitched_listed_n": stitched_n,
         },
         "fwd_h5": {
             "low": low_sum,
@@ -806,6 +885,8 @@ def run_study(con: sqlite3.Connection, *, top_n: int = 300, include_em: int = 20
             "high": high_sum,
             "sediment": _summarize_fwd(sed),
             "no_sediment": _summarize_fwd(nosed),
+            "sediment_strict": _summarize_fwd(sed_strict),
+            "no_sediment_strict": _summarize_fwd(nosed_strict),
             "five_stack_ge3": _summarize_fwd(stack_ge3),
             "by_keyk": {k: _summarize_fwd(v) for k, v in by_keyk.items()},
         },
@@ -823,9 +904,11 @@ def run_study(con: sqlite3.Connection, *, top_n: int = 300, include_em: int = 20
         "breakdown": breakdown,
         "learn_try_zh": [
             "落實：市值前500真實檔表＋分帶／市場／區位×關鍵K交叉拆解",
+            "落實：短柱上市接興櫃史；沉澱寬／嚴分軌；補樣槓桿見 sample_expand_audit",
             "落實：黃培碩 THRUST-EXTEND — 低中位巨量後隔日連推比例量化",
-            "不准：個股發明5／9；phone_sync 仍 blocked；非買訊",
+            "不准：個股發明5／9；phone_sync 仍 blocked；非買訊；p85 不取代近一年前巨量主敘",
         ],
+        "sample_expand_ref_zh": "docs/expert_notes/飆客/decade_lab/biaoke_huang_sample_expand_audit_latest.md",
         "_per_stock_full": per_stock,
     }
 
@@ -888,8 +971,10 @@ def main() -> int:
         "",
         f"- 低／高位：{v['lo_hi_split_zh']}",
         f"- 同檔低贏高：{v.get('stock_lo_beats_hi_zh')}",
-        f"- 沉澱：{v['sediment_helps_zh']}",
+        f"- 沉澱寬：{v['sediment_helps_zh']}",
+        f"- 沉澱嚴：{v.get('sediment_strict_zh')}",
         f"- 黃 TE：{v['huang_thrust_extend_zh']}",
+        f"- 接興櫃史檔數：{sc.get('stitched_listed_n')}",
         f"- 五件叠：{v['five_stack_zh']}",
         f"- 波浪：{v['wave_rule_zh']}",
         "",
