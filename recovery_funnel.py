@@ -1054,7 +1054,6 @@ def load_recovery_run(db_path: str, as_of: Optional[str] = None) -> Optional[Dic
 
 def format_recovery_funnel_html(payload: Dict[str, Any]) -> str:
     from html import escape
-    from tg_layout import join_dashed, title_line
 
     desk = _zh(payload.get("as_of") or "")
     regime = escape(str(payload.get("regime") or "—"))
@@ -1062,7 +1061,7 @@ def format_recovery_funnel_html(payload: Dict[str, Any]) -> str:
     tw_c = tw.get("c")
     tw_bit = ""
     if isinstance(tw_c, (int, float)):
-        tw_bit = f"｜加權 {_zh(str(tw.get('date') or ''))} 收 {tw_c:,.0f}"
+        tw_bit = f"｜加權收 {tw_c:,.0f}"
 
     def _row_sid_name(r: Dict[str, Any]) -> Tuple[str, str]:
         raw_sid = r.get("sid") if r.get("sid") not in (None, "") else r.get("stock_id")
@@ -1160,54 +1159,35 @@ def format_recovery_funnel_html(payload: Dict[str, Any]) -> str:
             wait_zero.append(row)
         else:
             other.append(row)
-    pe_blocked = any(
-        set(row.get("entry") or []) & _ENTRY
-        and any(g in [str(x) for x in (row.get("reasons") or [])] for g in _VAL_GATE)
-        for row in blocked
-    )
-    # 真可買：一檔一行（n 小、掃得快）；觀察：分桶＋頓號折行
-    buy_lines = [_bit(r) for r in buy]
-    buy_body = "\n".join(x for x in buy_lines if x) if buy_lines else "（空）"
-    obs_lines: List[str] = []
-    if blocked:
-        obs_lines.append(
-            f"·買訊被擋 {len(blocked)}："
-            + _csv_wrap([_bit(r, show_labs=False) for r in blocked], limit=10)
-        )
-    if wait_zero:
-        obs_lines.append(
-            f"·尚等買點 {len(wait_zero)}："
-            + _csv_wrap([_bit(r, show_entry=False) for r in wait_zero], limit=8)
-        )
-    if other:
-        # 連買／估值等：只留代號＋名，不堆 entry 標籤
-        obs_lines.append(
-            f"·連買／估值等 {len(other)}："
-            + _csv_wrap(
-                [_bit(r, show_entry=False, show_labs=False) for r in other], limit=8
-            )
-        )
-    if not obs_lines:
-        obs_lines.append("（空｜過資格・未進真可買）")
+    # 中等密度・結論置頂（2026-12-02 點頭）
+    punish_n = int(payload.get("punish_n") or 0)
+    if buy:
+        concl = f"結論：真可買 {len(buy)}；復原觀察 {len(obs)}"
+    elif blocked:
+        concl = f"結論：今天沒有過閘可買；先看復原觀察（買訊被擋 {len(blocked)}）"
+    elif obs:
+        concl = f"結論：今天沒有過閘可買；先看復原觀察 {len(obs)}"
+    else:
+        concl = "結論：今天沒有過閘可買；觀察也空"
+    # 真可買壓縮；觀察前6｜分隔
+    buy_bits = [_bit(r, show_labs=False) for r in buy[:8]]
+    buy_body = "｜".join(x for x in buy_bits if x) if buy_bits else "（空）"
+    obs_front = blocked + wait_zero + other
+    obs_bits = [
+        _bit(r, show_entry=False, show_labs=False) for r in obs_front[:6]
+    ]
+    obs_body = "｜".join(x for x in obs_bits if x) if obs_bits else "（空）"
     head = "\n".join(
         [
-            title_line("綜合篩選・復原路", desk, "漏斗"),
+            f"<b>綜合篩選</b>　{escape(desk)}　真可買 {len(buy)}｜觀察 {len(obs)}｜處置擋 {punish_n}",
+            concl,
             f"regime={regime}{escape(tw_bit)}",
-            f"真可買 n={len(buy)}｜復原觀察 n={len(obs)}｜處置擋 {int(payload.get('punish_n') or 0)}",
+            f"<b>真可買</b>：{buy_body}",
+            f"<b>復原觀察前6</b>：{obs_body}",
+            "<i>（非買訊；熊市漏斗；不准合成總分）</i>",
         ]
     )
-    gate = (
-        "<i>硬閘：資格／流動／破底／處置／估值底。"
-        + ("買訊被擋≠尚等買點。" if pe_blocked or blocked else "")
-        + "不准總分榜。</i>"
-    )
-    # 四塊：抬頭／真可買／觀察分桶／硬閘一句（少虛線）
-    return join_dashed(
-        head,
-        "<b>真可買</b>（過硬閘＋三種買訊；可空）\n" + buy_body,
-        "<b>復原觀察</b>\n" + "\n".join(obs_lines),
-        gate,
-    )
+    return head
 
 
 def run_recovery_job(

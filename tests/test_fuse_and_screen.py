@@ -894,6 +894,24 @@ class USOvernightTest(unittest.TestCase):
         }
         self.assertEqual(regime_face_label(flat), "大盤中性")
 
+    def test_regime_face_label_vix_caution_cash_green_not_bear(self):
+        """VIX≥18 觸發 caution，但現金全綠＋費半大漲不准寫大盤偏空。"""
+        from us_overnight import classify_us_regime, regime_face_label
+
+        snap = {
+            "regime": "caution",
+            "vix": 19.3,
+            "dji_pct": 0.22,
+            "spx_pct": 0.81,
+            "ixic_pct": 1.31,
+            "sox_pct": 4.71,
+        }
+        self.assertEqual(classify_us_regime(snap), "caution")
+        lab = regime_face_label(snap)
+        self.assertIn("VIX", lab)
+        self.assertNotIn("偏空", lab)
+        self.assertNotIn("逆風", lab)
+
     def test_vix_mood_jump_not_normal(self):
         from us_overnight import _vix_mood, format_us_html
 

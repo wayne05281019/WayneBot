@@ -5064,12 +5064,37 @@ def format_taiwan_market_page_html(
     else:
         as_of_note = _page_kv("截至", f"{_page_b(ref_zh)}　官方收")
         extra_note = ""
-    lines = ["<b>📊 台股大盤</b>", *tw_banner, as_of_note]
-    if extra_note:
-        lines.append(extra_note)
-    # 環境觀察文案在 foreign_sell_display；美股收盤大跌時拿掉相反的不怕／緩下來。
+    # 中等密度・結論置頂（2026-12-02 點頭）
     us_for_regime, us_regime_fresh = _resolve_us_for_display(db_path, ref, us_snap)
     us_for_lines = us_for_regime if us_regime_fresh else None
+    regime_lab = str(snap.get("regime_label") or "—")
+    plus_key = str(snap.get("regime_plus") or "")
+    plus_lab = str(snap.get("regime_plus_label") or "")
+    short = _REGIME_PLUS_PLAIN.get(plus_key) or _REGIME_PLUS_PLAIN.get(plus_lab) or plus_lab or "—"
+    fr = int(snap.get("falling_risk") or 0)
+    chg5 = snap.get("chg5_pct")
+    vol_r = snap.get("vol_ratio")
+    md = ""
+    if len(ref8) == 8:
+        md = f"{int(ref8[4:6])}/{int(ref8[6:8])}"
+    px_bit = f"{show_px:,.0f}" if show_px else "—"
+    head_line = f"<b>台股大盤</b>　{html_escape(md)}收 {html_escape(px_bit)}　{html_escape(str(short) if short != '—' else regime_lab)}"
+    concl_bits = [html_escape(str(regime_lab))]
+    if fr:
+        concl_bits.append(f"下跌風險 {fr}")
+    if chg5 is not None:
+        try:
+            concl_bits.append(f"近5日{float(chg5):+.1f}%")
+        except (TypeError, ValueError):
+            pass
+    if vol_r is not None:
+        try:
+            concl_bits.append(f"量{float(vol_r):.2f}×")
+        except (TypeError, ValueError):
+            pass
+    lines = [head_line, *tw_banner, f"結論：{'｜'.join(concl_bits)}", as_of_note]
+    if extra_note:
+        lines.append(extra_note)
     # 逆風／大跌頭句：有持股先想減；平常不上假警報。
     try:
         from lookup_risk_face import market_risk_head_line

@@ -115,11 +115,11 @@ def test_format_recovery_two_columns():
     )
     assert "真可買" in html and "復原觀察" in html
     assert "6115" in html and "9907" in html
-    assert "不准總分" in html
-    assert "尚等買點" in html
-    # 真可買一檔一行，不准長串頓號塞爆
-    buy_chunk = html.split("<b>真可買</b>")[1].split("<b>復原觀察</b>")[0]
-    assert "6115 鎰勝" in buy_chunk
+    assert "不准合成總分" in html or "不准總分" in html
+    assert "結論" in html
+    # 中等密度：真可買壓一行
+    buy_chunk = html.split("<b>真可買</b>")[1].split("<b>復原觀察")[0]
+    assert "6115" in buy_chunk and "鎰勝" in buy_chunk
 
 
 def test_format_recovery_observe_entry_blocked_not_wait_buy():
@@ -152,14 +152,11 @@ def test_format_recovery_observe_entry_blocked_not_wait_buy():
         }
     )
     assert "買訊被擋" in html
-    assert "買訊被擋≠尚等買點" in html
-    obs = html.split("<b>復原觀察</b>")[1]
-    # 分桶：2317 在買訊被擋；2476 在連買／估值等；不准混成尚等買點
-    blocked = obs.split("·買訊被擋")[1].split("·")[0]
-    assert "2317" in blocked
-    assert "尚等買點" not in blocked
-    assert "連買／估值等" in obs
-    assert "2476" in obs.split("·連買／估值等")[1]
+    assert "結論" in html and "今天沒有過閘可買" in html
+    # 中等密度：觀察前6合併列，仍要有兩檔代號；不准寫成尚等買點
+    assert "尚等買點" not in html
+    assert "2317" in html and "2476" in html
+    assert "復原觀察前6" in html
 
 
 def test_golden_buy_dict_rows_norm_sid_not_dict_repr(tmp_path: Path, monkeypatch):

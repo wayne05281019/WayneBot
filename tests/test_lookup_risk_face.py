@@ -66,9 +66,9 @@ def test_build_lookup_risk_html_has_zone_not_fake_pct(monkeypatch):
     )
     assert "2383" in html
     assert "出場" in html
-    assert "高檔／回檔" in html
-    assert "假機率" in html or "非假機率" in html
-    assert "發明" in html or "頂價" in html
+    assert "先降風險" in html
+    assert "非買訊" in html
+    assert "頂價" in html or "假跌" in html
     # 不准出現像「下跌機率 73%」這種假句
     assert "下跌機率" not in html
     assert "%" in html  # 費半／獲利事實％可以有
@@ -102,18 +102,20 @@ def test_env_regime_driver_bits_align_with_caution():
     assert not any(b.startswith("VIX") for b in mild)
     assert "費半-0.57%" in mild
 
-    # 指數全紅／費半大漲、僅 VIX 過閘：先寫 VIX，費半必須仍是正％
+    # 指數全紅／費半大漲、僅 VIX 過閘：先寫 VIX，費半必須仍是正％＋點
     vix_only = env_regime_driver_bits(
         {
             "regime": "caution",
             "sox_pct": 4.69,
+            "sox_chg": 440.0,
             "worst_pct": 1.18,
+            "worst_chg": 100.0,
             "worst_name": "道瓊",
             "vix": 23.8,
         }
     )
     assert vix_only[0] == "VIX 23.8"
-    assert "費半+4.69%" in vix_only
+    assert any(b.startswith("費半+4.69%") and "點" in b for b in vix_only)
 
 
 def test_effective_sox_pct_cash_not_polluted_by_soxx_post():

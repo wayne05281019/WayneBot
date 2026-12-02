@@ -123,7 +123,8 @@ def test_sector_rotation_uses_compact_kv():
     db = require_production_db()
     html = format_sector_rotation_html(db, "20260828")
     assert "單位：" in html
-    assert "用途：" in html
+    # 中等密度：單位／用途併一行（2026-12-02 點頭）
+    assert "對照大盤輪動" in html or "用途：" in html
     assert "單位　　" not in html
     assert "用途　　" not in html
     for line in html.split("\n"):

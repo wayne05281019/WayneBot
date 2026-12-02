@@ -1054,7 +1054,11 @@ REGIME_LABEL = {
 
 
 def regime_face_label(snap: Dict[str, Any] | None) -> str:
-    """畫面用的判斷句。指數明顯上漲寫偏多；指數中性但費半大跌時，不要只寫大盤中性。"""
+    """畫面用的判斷句。指數明顯上漲寫偏多；指數中性但費半大跌時，不要只寫大盤中性。
+
+    caution／risk_off 的編碼仍可因 VIX 觸發，但臉不能在現金指數全綠時硬寫「大盤偏空」——
+    那會跟費半／道瓊正％互打。VIX 偏高、指數仍紅＝寫清驅動是 VIX。
+    """
     snap = snap or {}
     regime = str(snap.get("regime") or classify_us_regime(snap) or "unknown")
     base = REGIME_LABEL.get(regime, "美股收盤")
@@ -1067,6 +1071,16 @@ def regime_face_label(snap: Dict[str, Any] | None) -> str:
             worst_c, best_c = min(cash), max(cash)
             if best_c >= 0.6 and worst_c >= -0.3:
                 return "大盤偏多"
+        return base
+    # caution／risk_off：只在「VIX 過閘＋現金三大未弱」才改臉。
+    # 不准把期貨續勢算進「指數偏空」；VIX 未達閘（<18／<25）維持原 caution／risk_off 臉。
+    vix = _as_float(snap.get("vix"))
+    cash = _floats(snap, ("dji_pct", "spx_pct", "ixic_pct"))
+    cash_ok = len(cash) >= 2 and min(cash) >= -0.3
+    if regime == "caution" and cash_ok and vix is not None and vix >= 18:
+        return "VIX偏高・指數仍偏多" if max(cash) >= 0.6 else "VIX偏高・指數未弱"
+    if regime == "risk_off" and cash_ok and vix is not None and vix >= 25:
+        return "VIX逆風・指數未跟跌"
     return base
 
 _PHASE_LABEL = {
