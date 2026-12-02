@@ -75,9 +75,10 @@ def test_dongzhu_page_rec_count_and_no_share_dup(tmp_path, monkeypatch):
     assert "資金進出" in html
     assert "28.3%" in html
     assert "開盤前" not in html
-    assert "層級 主→次→鏈" in html
-    assert "·輪動" in html
+    # 中等密度：主→次用真實層名，不再寫「層級 主→次→鏈」空殼
+    assert "主→次：電子下游 → 電腦 → 筆記型電腦" in html
     assert "輪動進產業鏈" in html
+    assert "此刻最像" in html
     # 此刻最像不重印近N日佔比摘要（留給資金進出）
     assert html.count("近5日佔比") <= 1
 

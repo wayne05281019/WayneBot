@@ -226,9 +226,11 @@ def test_wave4_hub_mentions_two_charts():
     from focus_wave4_desk import format_wave4_hub_html
 
     html = format_wave4_hub_html()
-    assert "一次兩張" in html
+    # 中等密度：確認後出次級四浪圖＋結構圖（不再寫「一次兩張／同路上大量區」長句）
+    assert "次級四浪圖" in html
     assert "結構圖" in html
-    assert "同路上大量區" in html
+    assert "打代號" in html
+    assert "非買訊" in html
 
 
 def test_wave4_send_media_group_single_uses_reply_photo():
