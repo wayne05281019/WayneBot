@@ -1306,11 +1306,9 @@ def format_sector_rotation_html(
         blocks = [title_line("盤後資金輪動", ymd_s, "")]
     if lag:
         blocks.append(lag)
+    # 中等密度：單位／用途併一行，少兩行分隔噪音（2026-12-02 點頭）
     blocks.append(
-        section(
-            kv_compact("單位", "張（證交所產業別加總三大法人，非分點）"),
-            kv_compact("用途", "大盤輪動對照，不是個股同業鏈；個股比價請看產業卡"),
-        ),
+        "單位：張＝產業三大法人合計（非分點）｜對照大盤輪動，個股同業看產業卡"
     )
     if chip_abs == 0:
         blocks.append("當日法人張數加總為 0，先等盤後法人寫進庫再看輪動。")

@@ -4752,8 +4752,12 @@ def dongzhu_page(
     if data is None:
         data = dongzhu_picks(db_path, spoken=spoken)
     held_sids = [str(x) for x in (held_sids or ()) if str(x)]
-    # 標題＋官方收起頭；①②③教戰／規則清單／「資金輪動要注意」整段不准再塞正文。
-    blocks: List[str] = [_blk("<b>洞燭先機</b>")]
+    # 中等密度・結論置頂（2026-12-02 點頭）；①②③教戰不准塞正文。
+    field = str(data.get("field") or "")
+    if field:
+        blocks: List[str] = [_blk(f"<b>洞燭</b>　此刻最像　{_esc(field)}")]
+    else:
+        blocks = [_blk("<b>洞燭先機</b>")]
     cap = _esc(data.get("cap") or "")
     priced = bool(
         list(data.get("recs") or [])
@@ -4761,32 +4765,36 @@ def dongzhu_page(
         or list(data.get("laggards") or [])
         or (isinstance(data.get("leader"), dict) and data["leader"].get("sid"))
     )
+    # 日期壓成一行；盤中戳／未齊短註另加
+    date_bits: List[str] = []
     if cap:
         chip = _esc(data.get("chip_cap") or "")
-        date_rows = [f"官方收 {_day_zh(cap)}"]
+        # 短月日：官方收11/26｜法人日11/03
+        def _md(raw: str) -> str:
+            s = str(raw or "").replace("/", "").replace("-", "")
+            if len(s) >= 8 and s[:8].isdigit():
+                return f"{int(s[4:6])}/{int(s[6:8])}"
+            return _day_zh(raw)
+
+        date_bits.append(f"官方收{_md(str(data.get('cap') or ''))}")
         if chip and chip != cap:
-            date_rows.append(f"法人日 {_day_zh(chip)}")
-        if priced:
-            stamp = _dongzhu_query_stamp_line(str(data.get("cap") or ""))
-            if stamp:
-                date_rows.append(_esc(stamp))
-        # 資料日取法人日優先（佔比／先機綁這批）；與官方收同昨時也要講未齊。
+            date_bits.append(f"法人日{_md(str(data.get('chip_cap') or ''))}")
         note_day = str(data.get("chip_cap") or data.get("cap") or "")
         pre_fuse_note = _dongzhu_post_cash_pre_fuse_note(note_day)
         if pre_fuse_note:
-            date_rows.append(_esc(pre_fuse_note))
-        blocks.append(_blk(*date_rows))
+            date_bits.append(_esc(pre_fuse_note))
     board = str(data.get("inflow_board") or "").strip()
-    if board:
-        win_n = int(data.get("flow_window") or FLOW_LOOKBACK)
-        blocks.append(
-            _blk(
-                f"<b>近{win_n}日流入第一名</b>",
-                *(_esc(x) for x in _split_bar(board)),
-            )
-        )
-    field = str(data.get("field") or "")
     if not field:
+        if date_bits:
+            blocks.append(_blk("｜".join(date_bits)))
+        if board:
+            win_n = int(data.get("flow_window") or FLOW_LOOKBACK)
+            blocks.append(
+                _blk(
+                    f"<b>近{win_n}日流入第一名</b>",
+                    *(_esc(x) for x in _split_bar(board)),
+                )
+            )
         blocks.append(
             _blk(
                 f"<i>{_esc(data.get('line') or '還沒對上底部蠢蠢的次族群，不准發明。')}</i>"
@@ -4805,63 +4813,64 @@ def dongzhu_page(
                 )
             )
         return join_dashed(*blocks)
-    now_rows = ["<b>此刻最像</b>", _esc(field)]
+    # 有場：事實壓成少行（標題已含「此刻最像」）
+    now_rows: List[str] = []
     parts = list(data.get("layers") or [])
     ign = data.get("flow") or {}
     hot = data.get("flow_named_hot") or {}
+    fact_bits: List[str] = []
     if parts:
-        # 層級：主／次／鏈＋·輪動為主；輪動進／退升橋只補不重印「層級 主→次→鏈」。
         rot = _rotation_layer_lines(parts, ign, hot)
-        active = _layer_active_depth(parts)
-        layer_rows = list(_layer_lines(parts, active_depth=active))
-        path_line = _layer_path_line(parts)
-        if path_line:
-            now_rows.append(_esc(path_line))
-        now_rows.extend(_esc(x) for x in layer_rows)
         for x in rot:
             s = str(x or "")
-            if not s or s == path_line or s.startswith("層級 "):
-                continue
-            now_rows.append(_esc(s))
+            if s and "輪動進" in s:
+                fact_bits.append(s.strip())
+                break
+        # 主→次：電子下游 → 電信服務（用真實層名，不准只寫 主→次）
+        names = [str(x) for x in parts if str(x)][:3]
+        if len(names) >= 2:
+            now_rows.append(_esc("主→次：" + " → ".join(names)))
     lead_n = int(data.get("in_lead_n") or 0)
-    pos_n = int(data.get("share_pos_n") or 0)
-    win_n = int(data.get("flow_window") or FLOW_LOOKBACK)
     if lead_n:
-        now_rows.append(_esc(f"流入第一 {lead_n}天"))
-    if pos_n:
-        now_rows.append(_esc(f"近{win_n}日有佔比 {pos_n}天"))
-    # 佔比數字只留下方「資金進出」全路徑；此處不重印摘要（避免兩套數）。
-    if not (ign.get("shares") or ign.get("nets")):
-        now_rows.extend(_esc(x) for x in _share_path_lines(ign))
-    if data.get("pre_sign") == "pre":
-        now_rows.append(_esc("佔比升還沒第一＝先機"))
-    elif data.get("pre_sign") == "chase":
-        now_rows.append(_esc("已是當天第一名，偏晚"))
-    elif data.get("pre_sign") == "leaving":
-        now_rows.append(_esc("佔比在退，人去樓空"))
+        fact_bits.append(f"流入第一 {lead_n}天")
     cap_vs = None
     for item in list(data.get("laggards") or []):
         if item.get("vs20") is not None:
             cap_vs = float(item["vs20"])
             break
     if cap_vs is not None:
-        now_rows.append(_esc(f"次級距20高 {_pct(cap_vs)}"))
+        fact_bits.append(f"次級距20高 {_pct(cap_vs)}")
     elif data.get("pre_vs20") is not None:
-        now_rows.append(_esc(f"次級距20高 {_pct(float(data.get('pre_vs20') or 0))}"))
+        fact_bits.append(f"次級距20高 {_pct(float(data.get('pre_vs20') or 0))}")
     named = [str(x) for x in (data.get("named") or []) if x]
     if field not in named:
-        now_rows.append(_esc("還沒點名"))
+        fact_bits.append("還沒點名")
+    if data.get("pre_sign") == "pre":
+        fact_bits.append("佔比升還沒第一＝先機")
+    elif data.get("pre_sign") == "chase":
+        fact_bits.append("已是當天第一名，偏晚")
+    elif data.get("pre_sign") == "leaving":
+        fact_bits.append("佔比在退")
+    if fact_bits:
+        now_rows.insert(0, _esc("｜".join(fact_bits)))
+    if board:
+        win_n = int(data.get("flow_window") or FLOW_LOOKBACK)
+        # 近100日流入第一：金控42／面板13…
+        bar = "／".join(_esc(x).replace(" ", "") for x in _split_bar(board)[:4])
+        if bar:
+            now_rows.append(_esc(f"近{win_n}日流入第一：") + bar)
     why = str(data.get("why") or "")
     if (
         "金控／銀行當資金暫時停泊處" in why
-        or "資金暫時停泊處" in why
-        and "不拿來當先機" in why
-        or "停車格" in why
-        and "不拿來當先機" in why
+        or ("資金暫時停泊處" in why and "不拿來當先機" in why)
+        or ("停車格" in why and "不拿來當先機" in why)
     ):
         now_rows.append(_esc("金控／銀行當資金暫時停泊處，略過"))
     if "航運／塑化／建築" in why and "不拿來當先機" in why:
         now_rows.append(_esc("航運／塑化／建築略過"))
+    if date_bits:
+        now_rows.append("｜".join(date_bits))
+    now_rows.append(_esc("（觀察佔比升降，不是買訊；切入仍看黃金買點）"))
     blocks.append(_blk(*now_rows))
     lead_ref = _leader_ref_lines(data)
     if lead_ref:

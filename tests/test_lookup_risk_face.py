@@ -66,9 +66,9 @@ def test_build_lookup_risk_html_has_zone_not_fake_pct(monkeypatch):
     )
     assert "2383" in html
     assert "出場" in html
-    assert "高檔／回檔" in html
-    assert "假機率" in html or "非假機率" in html
-    assert "發明" in html or "頂價" in html
+    assert "先降風險" in html
+    assert "非買訊" in html
+    assert "頂價" in html or "假跌" in html
     # 不准出現像「下跌機率 73%」這種假句
     assert "下跌機率" not in html
     assert "%" in html  # 費半／獲利事實％可以有

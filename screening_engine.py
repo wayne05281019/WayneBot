@@ -2537,6 +2537,68 @@ def _stock_card_html(
         except (TypeError, ValueError):
             vol = 0
         vol_html = html_qty_tight(vol, signed=False)
+    # 剛脫離零＝結論置頂中等密度（2026-12-02 點頭）：價＋星同行，格局／先等併一行
+    _lz = str(bucket_label or item.get("entry_stage_label") or "")
+    if "剛脫離零" in _lz or "剛離零" in _lz:
+        card_label = str(item.get("entry_stage_label") or bucket_label or "")
+        stamped = item.get("entry_stars")
+        try:
+            n_star = int(stamped) if stamped is not None and stamped != "" else None
+        except (TypeError, ValueError):
+            n_star = None
+        if n_star is None:
+            n_star = entry_star_count(
+                item,
+                bucket_key=str(item.get("bucket_key") or ""),
+                bucket_label=card_label,
+            )
+        stars = entry_star_glyphs(n_star)
+        px_bit = close_s
+        pct = item.get("pct_change")
+        try:
+            if pct is not None and pct != "":
+                px_bit = f"{close_s}（{float(pct):+.2f}%）"
+        except (TypeError, ValueError):
+            pass
+        live = item.get("live")
+        if live:
+            try:
+                from trade_live import format_trade_live_line
+
+                live_line = format_trade_live_line(live)
+                if live_line:
+                    # 盤中現價優先壓在價位位
+                    px_bit = live_line
+            except Exception:
+                pass
+        bits = [geju_left or "剛脫離零"]
+        if stance_title:
+            st = stance_title.replace("今天先看表，", "").replace("今天", "").strip()
+            if "先等" in st or "別追" in st:
+                bits.append("先等" if "先等" in st else st[:6])
+            elif st:
+                bits.append(st[:8])
+        note = str(explain or "").strip()
+        if "偏空" in note or "日線" in note:
+            gbit = ""
+            for key in ("profit", "profit_pct", "gain_pct"):
+                raw = item.get(key)
+                if raw is None or raw == "":
+                    continue
+                try:
+                    gbit = f"（獲利{float(raw):+.1f}%）"
+                    break
+                except (TypeError, ValueError):
+                    continue
+            bits.append(f"日線偏空{gbit}" if "偏空" in note else note[:12])
+        body = [
+            f"<b>{idx}.</b> {stock_title}　{stars}　{px_bit}",
+            "　" + "｜".join(x for x in bits if x),
+        ]
+        if vol_html and vol_html != "—":
+            q = _q_html(item.get("q60r"))
+            body.append(f"　量 {vol_html}" + (f"　{q}" if q and q != "—" else ""))
+        return "\n".join(body)
     notices: List[str] = []
     if item.get("both_sessions"):
         notices.append(_hot("雙時段"))

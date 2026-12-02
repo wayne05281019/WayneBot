@@ -277,17 +277,22 @@ def build_lookup_risk_html(
     if level == "silent":
         return ""
 
+    # 中等密度・結論置頂（2026-12-02 使用者點頭）
     titles = {
-        "alert": "出場／下行提醒",
-        "watch": "小心＋高檔觀察",
-        "observe": "高檔／回檔觀察",
+        "alert": "出場／下行",
+        "watch": "小心＋高檔",
+        "observe": "高檔／回檔",
     }
-    title = titles.get(level, "小心提醒")
+    title = titles.get(level, "小心")
     sid = str(code or card.get("stock_id") or card.get("stock_code") or "").strip()
+    stance = str(card.get("stance") or "").strip()
+    tip = ""
+    if stance and ("別追" in stance or "漲多" in stance):
+        tip = "　今天別追"
     head = f"<b>⚠ {html_escape(title)}</b>"
     if sid:
         head += f"　<code>{html_escape(sid)}</code>"
-    head += "（非買訊・非假機率％・非發明頂價）"
+    head += f"{html_escape(tip)}（非買訊）"
     lines: List[str] = [head]
 
     act = str(card.get("sell_action") or "").strip()
@@ -303,7 +308,12 @@ def build_lookup_risk_html(
             f"<b>出場</b>　{html_escape(act)}"
             + (f"　{html_escape(note)}" if note else "")
         )
-        lines.append("依據＝作者如何賣（20高 vs 最高溫）。有浮盈先想減，不是叫你加碼。")
+
+    zone = high_zone_observe_bits(card)
+    if zone:
+        # 先降風險：事實帶壓成一行｜分隔，不准長前言
+        compact = "｜".join(z.replace("（", "（") for z in zone[:4])
+        lines.append(f"先降風險：{html_escape(compact)}")
 
     regime = str(env.get("regime") or "unknown")
     if regime in ("risk_off", "caution") or env.get("alert"):
@@ -313,23 +323,15 @@ def build_lookup_risk_html(
         if drivers:
             bit = f"{bit}　{'　'.join(drivers)}"
         lines.append(f"<b>環境</b>　{html_escape(bit)}")
-        lines.append("覆巢之下：好股票也先降風險，不要只看個股故事。")
 
     night = str(env.get("night_line") or "").strip()
     if night:
+        # 夜盤一句已含標籤；過長就保留原句
         lines.append(html_escape(night))
 
-    zone = high_zone_observe_bits(card)
-    if zone:
-        lines.append("<b>高檔／回檔帶</b>（事實觀察・待黃回測對質浪頂後才升級）")
-        for z in zone[:6]:
-            lines.append("・" + html_escape(z))
-        lines.append(
-            "目標＝練到能標「大概衝到哪容易耗盡、回檔常見帶、哪裡像止穩反彈」；"
-            "現在未過閘＝不報假頂價、不報幾天跌幾％。"
-        )
-    else:
-        lines.append("沒有「幾天跌幾％」假機率；只標已驗證出場規則＋官方環境。")
+    if regime in ("risk_off", "caution") or env.get("alert") or zone:
+        lines.append("覆巢之下：好股票也先降風險。")
+    lines.append("（事實觀察；未過閘不報假頂價／假跌幾％）")
 
     return "\n".join(lines)
 

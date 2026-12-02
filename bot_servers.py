@@ -5701,13 +5701,22 @@ class WayneTelegramBot:
         label = LINE_BUCKET_TITLES.get(bucket_key, "")
         rows = stamp_entry_stars(list(rows or []), bucket_key)
         cards = [_stock_card_html(r, i + 1, bucket_label=label) for i, r in enumerate(rows)]
-        head = f"<b>{title}</b>\n<i>{subtitle}</i>\n────────────────"
-        if cards:
-            body = head + "\n" + "\n".join(cards)
-        elif pre_live > 0 or live_skipped:
-            body = head + "\n<i>今天沒有。盤中對不上現價。</i>"
+        # 當沖／隔日沖空名單＝中等密度結論置頂（2026-12-02 點頭）
+        if not cards and live_bucket in ("day_trade", "overnight"):
+            body = (
+                f"<b>{title}</b>　今天沒有\n"
+                f"<i>{subtitle}</i>\n"
+                "＋3%／＋6%／均價停損＝收盤比例推算，不是現價成交。\n"
+                "（盤中節奏，不是黃金買點）"
+            )
         else:
-            body = head + "\n<i>今日無符合</i>"
+            head = f"<b>{title}</b>\n<i>{subtitle}</i>\n────────────────"
+            if cards:
+                body = head + "\n" + "\n".join(cards)
+            elif pre_live > 0 or live_skipped:
+                body = head + "\n<i>今天沒有。盤中對不上現價。</i>"
+            else:
+                body = head + "\n<i>今日無符合</i>"
         picks = [(r.get("code") or r.get("stock_id"), r.get("name") or r.get("stock_name")) for r in rows[:12]]
         chunks = chunk_telegram_html(body, 3500) or [body]
         last = len(chunks) - 1
@@ -6633,10 +6642,17 @@ class WayneTelegramBot:
                 )
             ]
             title = "剛脫離零"
+            # 中等密度・結論置頂（2026-12-02 點頭）
+            n_rows = len(rows)
+            max_star = 0
+            for r in rows:
+                try:
+                    max_star = max(max_star, int(r.get("entry_stars") or 0))
+                except (TypeError, ValueError):
+                    pass
             subtitle = (
-                "高低卡昨獲利貼零、今天離開 0（實綠第一天），上市櫃興櫃都算。"
-                "趨勢已向上的排前面。滿五星＝按表該買。四星＝趨勢已向上且獲利還在帶、沒少追。"
-                "還沒向上最高兩星。只列前8檔。未收盤不寫進官方收。"
+                f"{n_rows}檔　★最高{max_star}\n"
+                "滿五星才按表買；沒向上最多兩星。先看名單。"
             )
             # 話筒剛離零＝screen_leave_zero_pick 全市場高低卡掃，不靠海選 screen_sessions。
             # 空名單＝真沒有昨零今離（或基準日缺柱）；不准誤說「請按海選」。
@@ -6656,7 +6672,10 @@ class WayneTelegramBot:
             if not rows:
                 await message.reply_html(
                     self._leave_zero_case_html(
-                        title, subtitle, f"<i>{empty}</i>", extra=extra
+                        title,
+                        "0檔　★最高0\n滿五星才按表買；沒向上最多兩星。",
+                        f"<i>{empty}</i>\n規則：昨零今離；只列前8；未收不進官方。",
+                        extra=extra,
                     ),
                     disable_web_page_preview=True,
                 )
@@ -6671,8 +6690,9 @@ class WayneTelegramBot:
                     (extra + "\n" if extra else "")
                     + "<i>⚠️ 盤中即時價暫時無法複核，以下為昨收（請自行確認現價）。</i>"
                 )
+            cards_txt = "\n".join(cards) + "\n規則：昨零今離；只列前8；未收不進官方。"
             body = self._leave_zero_case_html(
-                title, subtitle, "\n".join(cards), extra=extra
+                title, subtitle, cards_txt, extra=extra
             )
             picks = [
                 (r.get("code") or r.get("stock_id"), r.get("name") or r.get("stock_name"))

@@ -179,6 +179,8 @@ def test_hub_two_paths():
     assert "結構圖" in html
     assert "現價" in html
     assert "非買訊" in html
+    assert "同比" in html
+    assert "剛離零" in html or "紅箭頭" in html
 
 
 def test_paint_wave4_page_charts_skips_empty(tmp_path):
