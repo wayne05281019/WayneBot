@@ -1,0 +1,77 @@
+{
+  "as_of_taipei": "2026-12-01T15:30:00+08:00",
+  "as_of_day": "20261201",
+  "source": "drive_full_asr",
+  "phone_sync": "blocked",
+  "buy_signal": false,
+  "not_buy_signal": true,
+  "youtube": {
+    "title": "1201黃培碩.mp4（Drive）",
+    "drive_file_id": "1YFSUmWfhJr5Pc5GQCD_mS3UhIQ-G-5vh",
+    "drive_name": "1201黃培碩.mp4"
+  },
+  "media_evidence": {
+    "mp4": "/tmp/huang-drive-20261201/20261201.mp4",
+    "asr_merged": "/tmp/huang-drive-20261201/asr_full.txt",
+    "asr_model": "faster-whisper small/int8",
+    "asr_chars": 14684,
+    "asr_note_zh": "台語／口播雜訊；位階以可核對結構句＋官方柱為準，不准路人留言補價。"
+  },
+  "official_confront_same_day": {
+    "twii": {
+      "date": "20261201",
+      "o": 41118.57,
+      "h": 42291.2,
+      "l": 41118.57,
+      "c": 41540.04,
+      "note_zh": "官方柱；口播『今天越過下降軌道』對高 42291／收 41540"
+    }
+  },
+  "market_verdict_zh": {
+    "now": "下降軌道今日正式越過；49968下來疊式1–2–3–4–5這一組告段落→像 Airport 反彈起手，不是V轉一路噴",
+    "how_he_reads_zh": [
+      "短線壓力快到；明天起漲勢可能沒那麼凌厲，分歧先在個股",
+      "很多個股跌深反彈已到壓力區→不要過度追高",
+      "低點有效、不會破底；判斷骨架依台積電（他說台積本來就不是五波突然推動）",
+      "重點分析在上週（25–26 費半／美光破底恐慌窗），這兩天多是馬後炮",
+      "記憶體：美光／南亞科＝ABC 3-3-5 調整完整落底敘事；南亞＝會員操作重中之重（練習標，非話筒買訊）"
+    ],
+    "not_zh": [
+      "非買訊；『買點觀察／落底』≠話筒 leave_zero／黃金買點",
+      "不准發明個股 5／9 進話筒",
+      "題材強勢（機器人／低軌等）他多標區間震盪、上檔賣方，不准當主流追高"
+    ]
+  },
+  "tsmc_contrast_zh": {
+    "role": "判斷骨架",
+    "verdict_zh": "大盤依台積判斷；口播堅持台積不是五波突然推動、屬拉回整理脈絡",
+    "why_zh": "ASR：我們是依照台積電來去做判斷的／台積電本來就不是五波突然的推動"
+  },
+  "memory_chain_zh": {
+    "micron": "25號破底約548＝他認定落底觀察；ABC 小五段敘事；後續大V／第五大波過高＝觀察分支",
+    "nanya": "最高569→A3 B3 C5（335）完整；細微五小段落底；長線另有五大波走完後大A／大B回測高的拉開講法",
+    "note_zh": "點名鏈練習；非買訊"
+  },
+  "forecast_anchor_for_next_zh": {
+    "target": "20261202",
+    "high_prob": "短線壓力區震盪／漲勢轉緩；個股分歧加大；不追高",
+    "low_prob": "越過軌道後連推延伸；或假突破後壓回測軌道／失守近低帶",
+    "safety_zh": "低接不追高；弱勢／題材衝高當區間上檔賣方觀察",
+    "status": "written_from_asr_before_next_close_review"
+  },
+  "huang_diff_vs_prior_blind": {
+    "prior_source": "huang_days/20261201.json practice_nextday_vol_priority（11/30→12/01 練習卡）",
+    "same_zh": [
+      "空頭趨勢線被挑戰／刺穿未當大多頭確認",
+      "不追高"
+    ],
+    "huang_has_we_missed_zh": [
+      "正式宣判下降軌道越過＋五段跌勢組告段落→Airport 反彈框架",
+      "短線壓力快到／明天漲勢可能沒那麼凌厲（時間節奏）",
+      "記憶體 335 落底＋南亞重中之重分段操作"
+    ],
+    "we_had_huang_absent_zh": [
+      "量優先 THRUST-EXTEND 權重句（他今日口播未當主軸）"
+    ]
+  }
+}
