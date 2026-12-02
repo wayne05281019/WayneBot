@@ -1,8 +1,8 @@
 # 現在正在做什麼（畫面標記）
 
-更新：2026-12-02T18:25:00+08:00 Asia/Taipei
+更新：2026-12-02T22:59:52+08:00 Asia/Taipei
 
-**主線：** 1201／1202 影音已 ASR 吸收＋隔日對質／1203 預判已落；下一步 ONLY_CHOP／TE 柱／amp
+**主線：** 1130 缺片誤標已改正並 ASR 吸收；TE 柱補進 1130／1201／1202；ONLY_CHOP×THRUST-EXTEND 重對
 **phone_sync=blocked**
 
 非買訊

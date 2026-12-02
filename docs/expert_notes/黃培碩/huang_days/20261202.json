@@ -7,9 +7,36 @@
     "buy_signal": false
   },
   "sync": {
-    "twii": {"date": "20261202", "o": 42262.38, "h": 42655.36, "l": 41051.57, "c": 41200.07, "v": 0},
-    "sox": {"date": "20261201", "c": 9883.19, "note": "隔夜／已收庫；1202 美股當日未當收"},
-    "tx_te": "missing_noted"
+    "twii": {
+      "date": "20261202",
+      "o": 42262.38,
+      "h": 42655.36,
+      "l": 41051.57,
+      "c": 41200.07,
+      "v": 0
+    },
+    "sox": {
+      "date": "20261201",
+      "c": 9883.19,
+      "note": "隔夜／已收庫；1202 美股當日未當收"
+    },
+    "tx_te": "ok_from_futures_daily",
+    "te": {
+      "status": "ok",
+      "night": {
+        "date": "20261202",
+        "o": 2601.0,
+        "h": 2640.65,
+        "l": 2600.95,
+        "c": 2635.35,
+        "pct": 1.43,
+        "source": "taifex"
+      },
+      "regular": {
+        "status": "pending_session",
+        "note_zh": "日盤 TE 尚未入庫（僅夜盤）"
+      }
+    }
   },
   "oral_absorb_ref": "docs/expert_notes/飆客/decade_lab/huang_oral_absorb_20261202.json",
   "huang_asr_forecast_for_20261203": {
@@ -24,5 +51,22 @@
     "official_1202": "高42655後收41200、低41051",
     "verdict": "hit_direction",
     "growth_zh": "越線翌日先記『不追高／壓回』為主權重；盤中新高不當追價理由"
+  },
+  "sync_te": {
+    "status": "partial",
+    "note_zh": "庫有 TE（taifex futures_daily）",
+    "regular": {
+      "status": "pending_session",
+      "note_zh": "日盤 TE 尚未入庫（僅夜盤）"
+    },
+    "night": {
+      "date": "20261202",
+      "o": 2601.0,
+      "h": 2640.65,
+      "l": 2600.95,
+      "c": 2635.35,
+      "pct": 1.43,
+      "source": "taifex"
+    }
   }
 }

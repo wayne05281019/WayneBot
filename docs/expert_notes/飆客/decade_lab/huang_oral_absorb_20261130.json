@@ -1,0 +1,89 @@
+{
+  "as_of_taipei": "2026-12-02T22:55:00+08:00",
+  "as_of_day": "20261130",
+  "source": "drive_full_asr",
+  "phone_sync": "blocked",
+  "buy_signal": false,
+  "not_buy_signal": true,
+  "youtube": {
+    "title": "1130黃培碩.mp4（Drive）",
+    "drive_file_id": "1fpkbkfxTda6NnnuTxUkyXWNsuaF81McP",
+    "drive_name": "1130黃培碩.mp4"
+  },
+  "media_evidence": {
+    "mp4": "/tmp/huang-drive-20261130/20261130.mp4",
+    "asr_merged": "/tmp/huang-drive-20261130/asr_full.txt",
+    "local_transcript": "data/huang_pei_shuo/1130_transcript.txt",
+    "asr_model": "faster-whisper small/int8",
+    "asr_chars": 15347,
+    "asr_note_zh": "台語／口播雜訊；位階以可核對結構句＋官方柱為準。film_index 曾誤標 absent_open，Drive 實有片。"
+  },
+  "official_confront_same_day": {
+    "twii": {
+      "date": "20261130",
+      "o": 39904.07,
+      "h": 41208.27,
+      "l": 39904.07,
+      "c": 41119.55,
+      "pct": 4.61,
+      "note_zh": "官方柱；口播『還沒越過下降軌道』對收 41120／高 41208"
+    },
+    "te_regular": {
+      "date": "20261130",
+      "o": 2528.0,
+      "h": 2581.35,
+      "l": 2509.8,
+      "c": 2564.1,
+      "pct": 4.53,
+      "source": "taifex futures_daily"
+    }
+  },
+  "market_verdict_zh": {
+    "now": "大盤強彈但仍未越過下降軌道；重點分析在上週 25–26 破底窗；弱勢股僅反彈、壓力已近",
+    "how_he_reads_zh": [
+      "今天為止還沒越過下降軌道線（與 12/01 宣判越過可對照）",
+      "重點分析在上禮拜；週末／夜盤後今天定心丸＝馬後炮成分高",
+      "弱勢股反彈沒問題，但到壓力區；區間震盪／不追反彈高",
+      "判斷骨架依台積：短線第五波不擴延敘事，因台積細微波／中規中矩",
+      "記憶體（美光 548 落底觀察；南亞操作重中之重）＝波段行情主張，非話筒買訊"
+    ],
+    "not_zh": [
+      "非買訊；會員操作標≠leave_zero／黃金買點",
+      "不准發明個股 5／9 進話筒",
+      "未越過軌道＝不准把當日強彈當轉大多頭"
+    ]
+  },
+  "tsmc_contrast_zh": {
+    "role": "判斷骨架",
+    "verdict_zh": "台積短線第五波不擴延／細微波中規中矩；大盤依台積定是否擴延",
+    "why_zh": "ASR：短線認為第五波不會擴延是因為台積細微波／台積比較中規中矩"
+  },
+  "memory_chain_zh": {
+    "micron": "11/25 破底約548＝落底觀察；至少第五或大B反彈分支",
+    "nanya": "會員操作重點標；波段主張記憶體鏈",
+    "note_zh": "點名鏈練習；非買訊"
+  },
+  "forecast_anchor_for_next_zh": {
+    "target": "20261201",
+    "high_prob": "區間震盪／反彈滿足後分歧；仍未越線前不追高",
+    "low_prob": "結構未破則再連推／挑戰下降軌道（THRUST-EXTEND 必須並列）",
+    "safety_zh": "低接不追反彈高；弱勢反彈當區間上檔",
+    "status": "written_from_asr_after_official_close_review"
+  },
+  "huang_diff_vs_prior_blind": {
+    "prior_source": "huang_days/20261130.json confront_official（盲寫高機率震盪淺回→12/01 miss）",
+    "same_zh": [
+      "震盪／不追高節奏",
+      "未把當日當V轉大多頭"
+    ],
+    "huang_has_we_missed_zh": [
+      "明確『還沒越過下降軌道』時間錨",
+      "記憶體／南亞波段主張＋美光548落底窗",
+      "台積細微波＝第五波不擴延的理由句"
+    ],
+    "we_had_huang_absent_zh": [
+      "量優先 THRUST-EXTEND 權重（他口播未當主軸，但隔日官方續推證明必須並列）"
+    ],
+    "learn_zh": "未越線日的強彈＝高機率寫震盪時必須並列『結構未破則再連推』；12/01 越線後才改 Airport／漲勢轉緩框架"
+  }
+}

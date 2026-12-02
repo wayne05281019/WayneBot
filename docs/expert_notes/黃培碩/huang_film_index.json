@@ -1,11 +1,11 @@
 {
-  "as_of_taipei": "2026-12-02T18:14:30+08:00",
+  "as_of_taipei": "2026-12-02T22:53:47+08:00",
   "chrono_start": "2026-01-02",
   "folder_id": "1JkZ3P_AjAq4QigGplenKZ4o5CNaUvtfR",
   "rule_zh": "每開市日一列；Drive有片 present；缺片 absent_open；休市不列。每月大部分有片就逐日關，不准因缺幾天就停月。",
-  "present_n": 200,
-  "absent_open_n": 24,
-  "drive_mp4_n": 200,
+  "present_n": 201,
+  "absent_open_n": 23,
+  "drive_mp4_n": 201,
   "days": [
     {
       "day": "20260102",
@@ -1336,9 +1336,9 @@
     },
     {
       "day": "20261130",
-      "film_status": "absent_open",
-      "drive_id": "",
-      "name": ""
+      "film_status": "present",
+      "drive_id": "1fpkbkfxTda6NnnuTxUkyXWNsuaF81McP",
+      "name": "1130黃培碩.mp4"
     },
     {
       "day": "20261201",
@@ -1353,5 +1353,5 @@
       "name": "1202黃培碩.mp4"
     }
   ],
-  "status": "full_scan_jan_nov_drive"
+  "status": "chrono_open"
 }

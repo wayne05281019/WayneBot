@@ -189,7 +189,7 @@
     "elec_proxy_zh": "IXIC+SOX"
   },
   "reread_thrust_extend_confront": {
-    "as_of_taipei": "2026-12-01T22:04:07+08:00",
+    "as_of_taipei": "2026-12-02T22:59:52+08:00",
     "condition": "COND-THRUST-EXTEND-GATE",
     "detected": "ONLY_CHOP_NO_EXTEND_BRANCH",
     "from_day": "20260930",
