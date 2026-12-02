@@ -5052,8 +5052,9 @@ def format_taiwan_market_page_html(
         as_of_note = _page_kv("截至", f"{_page_b(ref_zh)}　休市上一收")
         extra_note = ""
     elif cash_open and live_px > 0:
-        as_of_note = _page_kv("截至", f"{_page_b(ref_zh)}　盤中")
-        extra_note = "漲跌家數、法人仍依庫內最近完整日"
+        # 完整日基準 ≠ 盤中現價日：不准寫成「截至舊日　盤中」讓人以為指數也停在舊日。
+        as_of_note = _page_kv("環境截至", f"{_page_b(ref_zh)}（完整日）")
+        extra_note = "下方加權現價＝盤中；漲跌家數／法人／廣度仍依庫內最近完整日"
     elif post_pre_fuse:
         as_of_note = _page_kv("截至", f"{_page_b(ref_zh)}　已收盤")
         extra_note = (
@@ -5079,9 +5080,16 @@ def format_taiwan_market_page_html(
     except Exception:
         logger.debug("大盤風險頭略過", exc_info=True)
     # 費半＋台指／電子夜一句：省事對照，只官方數，不發明浪號。
+    # 盤中有現價時夜盤一句對「今天」標籤，不准沿用完整日基準的舊夜％。
     try:
+        night_asof = ref
+        if cash_open and live_px > 0 and press_now is not None:
+            try:
+                night_asof = press_now.strftime("%Y%m%d")
+            except Exception:
+                night_asof = ref
         night_line = format_sox_tx_te_night_oneline(
-            db_path, ref, us_snap=us_for_lines, now=press_now
+            db_path, night_asof, us_snap=us_for_lines, now=press_now
         )
         if night_line:
             lines.append(html_escape(night_line))
@@ -5187,15 +5195,19 @@ def format_taiwan_market_page_html(
         spot_day = ref8
     fut0 = snap_fut.get("futures")
     fut_day = str((fut0 or {}).get("date") or "").replace("-", "")[:8]
+    # 盤中現價日 ≠ 完整日基準：期貨要對現價日（或≤現價日最近日盤），不准把舊基準日盤當「現在」。
     if spot_day and fut0 and fut_day != spot_day:
         alt_fut = load_futures_daily(db_path, spot_day)
+        if not (alt_fut and float(alt_fut.get("close") or 0) > 0):
+            alt_fut = _nearest_futures_daily(db_path, spot_day)
         if alt_fut and float(alt_fut.get("close") or 0) > 0:
             snap_fut["futures"] = alt_fut
-            snap_fut["futures_as_of"] = spot_day
+            snap_fut["futures_as_of"] = _norm_ymd(alt_fut.get("date"))
             fut0 = alt_fut
-            fut_day = spot_day
+            fut_day = snap_fut["futures_as_of"]
         else:
-            # 現貨日與期貨日不同源 → 不准拿昨期對今現算出假％
+            # 對不上就整段拿掉，不准印舊日盤卻不標日期
+            snap_fut["futures"] = None
             fut0 = None
             fut_day = ""
     fut_close_b = float((fut0 or {}).get("close") or 0)
@@ -5209,18 +5221,27 @@ def format_taiwan_market_page_html(
             snap_fut["futures"] = fut0
     else:
         snap_fut["basis_pct"] = None
+    # 日盤日期 ≠ 現價日：強制標日期（避免與完整日基準相同時看起來像「此刻」）
+    if fut0 and spot_day and fut_day and fut_day != spot_day:
+        snap_fut["futures_as_of"] = fut_day
+        # 與 as_of 相同時 _format_futures_page_rows 不印日期 → 暫時改 snap as_of 觸發標註
+        if str(snap_fut.get("as_of") or "") == fut_day:
+            snap_fut["as_of"] = spot_day
     fut_rows = _format_futures_page_rows(snap_fut)
     hedge_line = tx_foreign_short_hedge_line(db_path, ref)
     if hedge_line:
         fut_rows.append(hedge_line)
-    night = snap.get("futures_night") or resolve_futures_night(db_path, ref)
+    night_ref = spot_day if (live_px > 0 and spot_day) else ref
+    night = resolve_futures_night(db_path, night_ref, now=press_now)
     night_rows = _fmt_night_page_rows(
         night or {},
         snap_fut.get("futures"),
         spot_close=spot_for_basis,
         heading="夜盤",
     )
-    te_night = snap.get("futures_te_night") or resolve_futures_night(db_path, ref, symbol="TE")
+    te_night = resolve_futures_night(
+        db_path, night_ref, symbol="TE", now=press_now
+    )
     te_rows = _fmt_night_page_rows(
         te_night or {},
         snap.get("futures_te"),

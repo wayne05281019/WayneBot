@@ -5885,7 +5885,9 @@ class WayneTelegramBot:
         )
 
     async def chong_zone_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        msg = update.effective_message
+        msg = getattr(update, "effective_message", None) or getattr(update, "message", None)
+        if msg is None:
+            return
         await msg.reply_text(
             "沖區（盤中節奏・非黃金買點）\n選下面一項；也可直接打字「當沖」或「隔日沖」。",
             reply_markup=self._chong_zone_keyboard(),
@@ -5893,7 +5895,9 @@ class WayneTelegramBot:
 
     async def wave_status_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """波浪位階：出圖前流水線 → 現況簡述＋遠／近／超近（同口；非買訊）。"""
-        msg = update.effective_message
+        msg = getattr(update, "effective_message", None) or getattr(update, "message", None)
+        if msg is None:
+            return
         uid = self._uid_from_message(msg)
         actor = self._actor_key(msg, uid=uid)
         wave_lock = self._wave_locks.setdefault(actor, asyncio.Lock())
