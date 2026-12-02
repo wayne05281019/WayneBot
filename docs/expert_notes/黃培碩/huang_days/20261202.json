@@ -1,0 +1,28 @@
+{
+  "meta": {
+    "as_of": "20261202",
+    "film_status": "present",
+    "asr_status": "drive_gdown_asr",
+    "phone_sync": "blocked",
+    "buy_signal": false
+  },
+  "sync": {
+    "twii": {"date": "20261202", "o": 42262.38, "h": 42655.36, "l": 41051.57, "c": 41200.07, "v": 0},
+    "sox": {"date": "20261201", "c": 9883.19, "note": "隔夜／已收庫；1202 美股當日未當收"},
+    "tx_te": "missing_noted"
+  },
+  "oral_absorb_ref": "docs/expert_notes/飆客/decade_lab/huang_oral_absorb_20261202.json",
+  "huang_asr_forecast_for_20261203": {
+    "written_at_taipei": "2026-12-02T18:25:00+08:00",
+    "high_prob": "壓回／混整消化；個股等拉回；不追高",
+    "low_prob": "細微拉回位不破再上；或破位轉弱",
+    "safety_zh": "選低本益比續航；無動能題材當區間上檔",
+    "source": "huang_oral_absorb_20261202"
+  },
+  "learn_from_1201_to_1202": {
+    "huang_said_1201": "短線壓力快到；明天漲勢可能沒那麼凌厲；不追高",
+    "official_1202": "高42655後收41200、低41051",
+    "verdict": "hit_direction",
+    "growth_zh": "越線翌日先記『不追高／壓回』為主權重；盤中新高不當追價理由"
+  }
+}

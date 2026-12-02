@@ -1,8 +1,18 @@
 {
   "meta": {
-    "as_of": "20261201"
+    "as_of": "20261201",
+    "film_status": "present",
+    "asr_status": "drive_gdown_asr",
+    "phone_sync": "blocked",
+    "buy_signal": false
   },
-  "phone_sync": "blocked",
+  "sync": {
+    "twii": {"date": "20261201", "o": 41118.57, "h": 42291.2, "l": 41118.57, "c": 41540.04, "v": 12604361},
+    "sox": {"date": "20261201", "c": 9883.19},
+    "tx_te": "missing_noted",
+    "us_session_for_forecast": "SOX 20261201 已收（庫）"
+  },
+  "oral_absorb_ref": "docs/expert_notes/飆客/decade_lab/huang_oral_absorb_20261201.json",
   "practice_nextday_vol_priority": {
     "as_of": "20261201",
     "target_day": "20261202",
@@ -22,16 +32,28 @@
       "band_lo": 40916.9,
       "band_hi": 42502.7,
       "note_zh": "練習帶；隔日官方收對質"
+    }
+  },
+  "huang_asr_forecast_for_20261202": {
+    "written_at_taipei": "2026-12-02T18:20:00+08:00",
+    "high_prob": "短線壓力區、漲勢轉緩、個股分歧；不追高",
+    "low_prob": "連推延伸；或假突破壓回測軌道／失守近低",
+    "source": "huang_oral_absorb_20261201"
+  },
+  "confront_nextday_official": {
+    "target_day": "20261202",
+    "twii": {"o": 42262.38, "h": 42655.36, "l": 41051.57, "c": 41200.07},
+    "vs_practice_blind_zh": {
+      "high_branch": "skew：早盤／盤中續推創高42655（帶內上緣外伸）後轉弱，非整日震盪淺回",
+      "low_branch": "hit：尾盤失守41120附近，收41200、低41051",
+      "band": "hi 略超 42502.7；lo 落在帶內下緣附近",
+      "miss_anatomy_zh": "THRUST 延伸先兌現再假突破壓回；量優先延伸權重若只看早盤會偏多、收盤要降級",
+      "score_codes": ["THRUST_THEN_FAIL", "TRENDLINE_FAKEBREAK_GIVEBACK"]
     },
-    "vol_priority": {
-      "vol_1201_est": 12604361.0,
-      "vol_med20": 14120171.0,
-      "vol_ratio": 0.893
-    },
-    "trendline_ref": {
-      "line_approx": 42092.56,
-      "close_above": false,
-      "high_pierce": true
+    "vs_huang_oral_zh": {
+      "same": "短線壓力／不追高／漲勢轉緩節奏對上收盤轉弱",
+      "huang_ahead": "他已先講『明天起可能沒那麼凌厲』＋Airport 反彈非V轉",
+      "learn_zh": "越線日隔日＝先允許刺穿延伸，收盤結構／是否守近低帶才定多空權重"
     }
   }
 }
