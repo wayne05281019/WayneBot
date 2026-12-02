@@ -6733,8 +6733,16 @@ class WayneTelegramBot:
                 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutTimeout
 
                 from live_quote import fetch_mis_index_quote
+                from phone_data_fresh import ensure_desk_fresh, lag_line_for_phone
                 from taiwan_market import analyze_taiwan_market, format_taiwan_market_page_html
 
+                # 大盤頁也要連最新：現貨／法人／美股／夜盤缺就補；不准靜默舊日
+                try:
+                    fresh = ensure_desk_fresh(
+                        self.db_path, budget_sec=40.0, heal_us=True
+                    )
+                except Exception:
+                    fresh = None
                 live = None
                 snap: dict = {}
                 with ThreadPoolExecutor(max_workers=2) as ex:
@@ -6831,6 +6839,9 @@ class WayneTelegramBot:
                 html = format_taiwan_market_page_html(
                     self.db_path, live=live, snap=snap, us_snap=us_press
                 )
+                lag = lag_line_for_phone(fresh)
+                if lag and lag not in html:
+                    html = lag + "\n" + html
                 from market_session_cards import assemble_session_cards
 
                 bundle: dict = {
@@ -8960,7 +8971,7 @@ class WayneTelegramBot:
                 break
 
     async def market_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """大盤專頁：只讀庫內指數／廣度／regime，不觸發匯入或寫入。"""
+        """大盤專頁：指數／廣度／regime；落後 fuse_end 時有界補現貨／法人／美股／夜盤。"""
         uid = str(update.effective_user.id)
         wait_h = await self._start_plain_wait(
             update.message,
@@ -9293,8 +9304,12 @@ class WayneTelegramBot:
                     intervene_page,
                     overlay_live_on_rows,
                 )
+                from phone_data_fresh import ensure_desk_fresh, lag_line_for_phone
 
-                payload = get_wave4_desk_cached(self.db_path)
+                fresh = ensure_desk_fresh(
+                    self.db_path, budget_sec=45.0, heal_us=True
+                )
+                payload = get_wave4_desk_cached(self.db_path, force=True)
                 rows, pages, has_next = intervene_page(payload, int(page))
                 live_rows, live = overlay_live_on_rows(rows, self.db_path)
                 html = format_wave4_page_html(
@@ -9304,11 +9319,14 @@ class WayneTelegramBot:
                     pages=pages,
                     live=live,
                 )
+                lag = lag_line_for_phone(fresh)
+                if lag and lag not in html:
+                    html = lag + "\n" + html
                 return html, live_rows, has_next
 
             try:
                 html, live_rows, has_next = await asyncio.wait_for(
-                    asyncio.to_thread(_list_only), timeout=60.0
+                    asyncio.to_thread(_list_only), timeout=100.0
                 )
             except asyncio.TimeoutError:
                 await self._stop_plain_wait(*wait_h)
@@ -9693,17 +9711,25 @@ class WayneTelegramBot:
                 logger.exception("綜合篩選進主選單失敗，仍組頁")
 
             def _build() -> str:
+                from phone_data_fresh import ensure_desk_fresh, lag_line_for_phone
                 from pipeline_observe import (
                     build_combo_screen,
                     format_combo_screen_html,
                 )
 
+                fresh = ensure_desk_fresh(
+                    self.db_path, budget_sec=55.0, heal_us=True
+                )
                 payload = build_combo_screen(self.db_path, uid=uid)
-                return format_combo_screen_html(payload)
+                html = format_combo_screen_html(payload)
+                lag = lag_line_for_phone(fresh)
+                if lag and lag not in html:
+                    html = lag + "\n" + html
+                return html
 
             try:
                 html = await asyncio.wait_for(
-                    asyncio.to_thread(_build), timeout=45.0
+                    asyncio.to_thread(_build), timeout=90.0
                 )
             except asyncio.TimeoutError:
                 html = (
@@ -9768,9 +9794,20 @@ class WayneTelegramBot:
             from money_flow import format_flow_html, resolve_flow_as_of, sector_flow_ready
 
             def _build_flow_html() -> str:
-                # 按鈕路徑不重算產業輪動（會拖 10s+）；缺資料就直接讀庫／提示稍後。
+                # 按鈕路徑先盡力補齊現貨／法人到 fuse_end；不重算產業輪動（會拖 10s+）。
+                try:
+                    from phone_data_fresh import ensure_desk_fresh, lag_line_for_phone
+
+                    fresh = ensure_desk_fresh(
+                        self.db_path, budget_sec=55.0, heal_us=True
+                    )
+                except Exception:
+                    fresh = None
                 as_of, lag = resolve_flow_as_of(self.db_path)
                 lag_note = lag or ""
+                extra = lag_line_for_phone(fresh) if fresh else ""
+                if extra and extra not in lag_note:
+                    lag_note = (lag_note + ("\n" if lag_note else "")) + extra
                 if as_of and not sector_flow_ready(self.db_path, as_of):
                     lag_note = (lag_note + ("\n" if lag_note else "")) + (
                         "<i>今日資金輪動尚未寫入（盤後融合後會有）；"

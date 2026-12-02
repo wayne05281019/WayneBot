@@ -35,6 +35,9 @@ PAGE_SIZE = 10  # 話筒實質十檔翻頁
 LIVE_ROOM_POLICY = "B_intraday_last"
 # 十檔附圖：並行上限（matplotlib 別開太兇）
 CHART_PAINT_WORKERS = 3
+# 同比強弱：加權近窗最低日 → 當日；個股同日起漲幅 vs 大盤／台積（2026-12-02 使用者）
+RS_LOOKBACK = 60
+RS_BENCH_TSMC = "2330"
 
 # 使用者鎖：實質收入好的教過臉，未過四浪低也絕不准排除（觀察非買訊）。
 # horizon＝他口述遠距位，不是進場價、不是買訊。
@@ -83,6 +86,13 @@ class Wave4Row:
     dealer_net_sum: float = 0.0
     bucket: str = ""  # intervene | sprint | watch
     why_zh: str = ""
+    # 同比：同低點日起 → 個股漲幅 vs 加權／台積（缺官方柱＝None，不准假數）
+    low_asof: str = ""
+    from_low_pct: Optional[float] = None
+    twii_from_low_pct: Optional[float] = None
+    tsmc_from_low_pct: Optional[float] = None
+    vs_twii_pct: Optional[float] = None
+    weak_vs_bench: bool = False
 
 
 def _num(x: Any) -> float:
@@ -137,6 +147,102 @@ def _chip_sums(
     d = sum(_num(r[3]) for r in win)
     asof_chip = str(win[0][0] or "")
     return f, t, d, asof_chip
+
+
+def _ymd8(raw: Any) -> str:
+    s = str(raw or "").replace("-", "").replace("/", "")[:8]
+    return s if len(s) == 8 and s.isdigit() else ""
+
+
+def _pct_move(now: float, then: float) -> Optional[float]:
+    if then is None or now is None:
+        return None
+    try:
+        a = float(now)
+        b = float(then)
+    except (TypeError, ValueError):
+        return None
+    if b <= 0 or a <= 0:
+        return None
+    return (a / b - 1.0) * 100.0
+
+
+def _twii_low_anchor(
+    con: sqlite3.Connection, *, lookback: int = RS_LOOKBACK
+) -> Tuple[str, Optional[float], Optional[float]]:
+    """加權近窗最低日（用 low；缺 low 用 close）。回 (ymd, low_px, tip_close)。"""
+    try:
+        cur = con.execute(
+            "SELECT date, close, low FROM index_daily WHERE symbol IN ('TWII','^TWII') "
+            "ORDER BY date DESC LIMIT ?",
+            (max(int(lookback), 20),),
+        )
+        rows = cur.fetchall() if cur is not None else []
+    except (sqlite3.Error, AttributeError, TypeError):
+        return "", None, None
+    if not rows:
+        return "", None, None
+    tip_close = _num(rows[0][1]) or None
+    best_d, best_px = "", None
+    for d, c, lo in rows:
+        px = _num(lo) if lo is not None and _num(lo) > 0 else _num(c)
+        if px <= 0:
+            continue
+        day = _ymd8(d)
+        if not day:
+            continue
+        if best_px is None or px < best_px or (px == best_px and day < best_d):
+            best_px, best_d = px, day
+    return best_d, best_px, tip_close
+
+
+def _close_on_or_after(
+    con: sqlite3.Connection, sid: str, day: str
+) -> Optional[float]:
+    """個股／指數在錨日或之後第一根收（同比同日起）。"""
+    want = _ymd8(day)
+    if not want or not sid:
+        return None
+    row = con.execute(
+        "SELECT close FROM daily_quotes WHERE stock_id=? "
+        "AND REPLACE(CAST(date AS TEXT),'-','')>=? "
+        "ORDER BY date ASC LIMIT 1",
+        (sid, want),
+    ).fetchone()
+    if row and row[0] is not None and _num(row[0]) > 0:
+        return _num(row[0])
+    return None
+
+
+def _attach_rs_vs_bench(
+    con: sqlite3.Connection, row: "Wave4Row", *, lookback: int = RS_LOOKBACK
+) -> None:
+    """同比：加權近窗低點日 → 當日；個股／台積同日起漲幅。弱於大盤＝標 weak。"""
+    try:
+        low_d, twii_low, twii_tip = _twii_low_anchor(con, lookback=lookback)
+        if not low_d or twii_low is None or twii_tip is None:
+            return
+        twii_g = _pct_move(twii_tip, twii_low)
+        tip = float(row.close or 0)
+        then = _close_on_or_after(con, row.stock_id, low_d)
+        stock_g = _pct_move(tip, then) if then else None
+        tsmc_then = _close_on_or_after(con, RS_BENCH_TSMC, low_d)
+        tsmc_tip_row = con.execute(
+            "SELECT close FROM daily_quotes WHERE stock_id=? "
+            "ORDER BY date DESC LIMIT 1",
+            (RS_BENCH_TSMC,),
+        ).fetchone()
+        tsmc_tip = _num(tsmc_tip_row[0]) if tsmc_tip_row else 0.0
+        tsmc_g = _pct_move(tsmc_tip, tsmc_then) if tsmc_then else None
+        row.low_asof = low_d
+        row.from_low_pct = stock_g
+        row.twii_from_low_pct = twii_g
+        row.tsmc_from_low_pct = tsmc_g
+        if stock_g is not None and twii_g is not None:
+            row.vs_twii_pct = stock_g - twii_g
+            row.weak_vs_bench = bool(row.vs_twii_pct < 0)
+    except (sqlite3.Error, AttributeError, TypeError):
+        return
 
 
 def _chip_label(
@@ -282,7 +388,29 @@ def enrich_hits(
                 trust_net_sum=t,
                 dealer_net_sum=d,
             )
+            _attach_rs_vs_bench(con, row)
             bucket, why = _assign_bucket(row)
+            if row.weak_vs_bench and row.vs_twii_pct is not None:
+                why = (
+                    f"{why}；弱於大盤從低"
+                    f"（股{row.from_low_pct:+.1f}%／加權{row.twii_from_low_pct:+.1f}%）"
+                    if row.from_low_pct is not None and row.twii_from_low_pct is not None
+                    else f"{why}；弱於大盤從低"
+                )
+                # 值得介入但弱於大盤 → 先改觀察（不是買訊；同比沒贏基準就不排前面）
+                if bucket == "intervene":
+                    bucket = "watch"
+                    why = why + "→同比弱改觀察"
+            elif (
+                row.vs_twii_pct is not None
+                and row.from_low_pct is not None
+                and row.twii_from_low_pct is not None
+            ):
+                why = (
+                    f"{why}；同比股{row.from_low_pct:+.1f}%"
+                    f"／加權{row.twii_from_low_pct:+.1f}%"
+                    f"（相對{row.vs_twii_pct:+.1f}%）"
+                )
             row.bucket = bucket
             row.why_zh = why
             out.append(row)
@@ -308,6 +436,8 @@ def build_wave4_desk(
         return sorted(
             rs,
             key=lambda r: (
+                0 if r.weak_vs_bench else 1,  # 弱於大盤排後
+                -(float(r.vs_twii_pct) if r.vs_twii_pct is not None else -999.0),
                 -int(r.bottom_near_year_ago_bars),
                 -float(r.score),
                 abs(float(r.room_to_w4_pct) - 25.0),
@@ -316,18 +446,32 @@ def build_wave4_desk(
         )
 
     intervene, sprint, watch = _sort(intervene), _sort(sprint), _sort(watch)
+    bench_low = ""
+    twii_g = None
+    tsmc_g = None
+    for r in rows:
+        if r.low_asof:
+            bench_low = r.low_asof
+            twii_g = r.twii_from_low_pct
+            tsmc_g = r.tsmc_from_low_pct
+            break
     return {
         "ok": bool(scanned.get("ok")),
         "asof": scanned.get("asof"),
         "as_of_taipei": datetime.now(TAIPEI).isoformat(timespec="seconds"),
         "title_zh": "次級四浪",
         "not_buy_signal": True,
+        "rs_low_asof": bench_low,
+        "rs_twii_from_low_pct": twii_g,
+        "rs_tsmc_from_low_pct": tsmc_g,
         "rule_zh": (
             "可畫＝五波下跌走完、正在反彈；要搶的是次級四浪高；"
             "連四浪低（③低）都過不了／當天下來＝偏沒力；"
             "實質收入好（台光電／光聖型）絕不准因未過四浪低排除；"
             "被動元件這類比較是搶反彈短衝臉。"
-            "母體全收後再依EPS／鏈／股性分級。雙爆更好、單爆也可。觀察非買訊。"
+            "母體全收後再依EPS／鏈／股性分級。雙爆更好、單爆也可。"
+            "同比：加權近窗低點日起，個股漲幅須對照大盤／台積；弱於大盤不排值得介入。"
+            "觀察非買訊。"
         ),
         "chip_rule_zh": (
             f"股性＝近{CHIP_LOOKBACK}日官方 foreign_net／trust_net／dealer_net 加總誰主導；"
@@ -354,35 +498,57 @@ def format_wave4_desk_html(payload: Dict[str, Any], *, max_each: int = 12) -> st
         f"<b>次級四浪</b>（{asof[:4]}/{asof[4:6]}/{asof[6:8]} 盤後母體）",
         "觀察非買訊。要搶＝次級四浪高；連四浪低都過不了／當天下來＝偏沒力。",
         "實質好（台光電／光聖）不排除；被動元件這類＝搶反彈。",
-        (
-            f"可畫 {payload.get('n_hits')}｜"
-            f"值得介入 {payload.get('n_intervene')}｜"
-            f"短衝 {payload.get('n_sprint')}｜"
-            f"觀察 {payload.get('n_watch')}"
-        ),
-        "",
-        "<b>值得介入</b>（實質EPS＋鏈／籌碼）",
     ]
+    low_d = str(payload.get("rs_low_asof") or "")
+    twii_g = payload.get("rs_twii_from_low_pct")
+    tsmc_g = payload.get("rs_tsmc_from_low_pct")
+    if low_d and twii_g is not None:
+        mmdd = f"{low_d[4:6]}/{low_d[6:8]}" if len(low_d) == 8 else low_d
+        bit = f"同比自加權低 {mmdd}：大盤{float(twii_g):+.1f}%"
+        if tsmc_g is not None:
+            bit += f"　台積{float(tsmc_g):+.1f}%"
+        bit += "；個股弱於大盤不進值得介入"
+        lines.append(bit)
+    lines.extend(
+        [
+            (
+                f"可畫 {payload.get('n_hits')}｜"
+                f"值得介入 {payload.get('n_intervene')}｜"
+                f"短衝 {payload.get('n_sprint')}｜"
+                f"觀察 {payload.get('n_watch')}"
+            ),
+            "",
+            "<b>值得介入</b>（實質EPS＋鏈／籌碼；同比≥大盤）",
+        ]
+    )
     intervene = list(payload.get("intervene") or [])[: int(max_each)]
     if not intervene:
         lines.append("（尚無）")
     for r in intervene:
         tags = "/".join(r.get("taught_tags") or []) or "—"
+        rs = ""
+        if r.get("from_low_pct") is not None and r.get("vs_twii_pct") is not None:
+            rs = f" 同比{float(r['from_low_pct']):+.0f}%／相對{float(r['vs_twii_pct']):+.0f}%"
         lines.append(
             f"<code>{r['stock_id']}</code> {r['stock_name']} "
             f"距{r['room_to_w4_pct']:.0f}% {r.get('chip_label') or ''} "
             f"EPS{r.get('eps_last') if r.get('eps_last') is not None else '—'} "
-            f"{tags}"
+            f"{tags}{rs}"
         )
     lines.extend(["", "<b>短衝搶一波</b>（技術反彈／弱EPS）"])
     sprint = list(payload.get("sprint") or [])[: int(max_each)]
     if not sprint:
         lines.append("（尚無）")
     for r in sprint:
+        rs = ""
+        if r.get("weak_vs_bench") and r.get("vs_twii_pct") is not None:
+            rs = f" 弱大盤相對{float(r['vs_twii_pct']):+.0f}%"
+        elif r.get("from_low_pct") is not None and r.get("vs_twii_pct") is not None:
+            rs = f" 同比{float(r['from_low_pct']):+.0f}%／相對{float(r['vs_twii_pct']):+.0f}%"
         lines.append(
             f"<code>{r['stock_id']}</code> {r['stock_name']} "
             f"距{r['room_to_w4_pct']:.0f}% {r.get('chip_label') or ''} "
-            f"EPS{r.get('eps_last') if r.get('eps_last') is not None else '—'}"
+            f"EPS{r.get('eps_last') if r.get('eps_last') is not None else '—'}{rs}"
         )
     lines.extend(
         [
@@ -582,6 +748,7 @@ def format_wave4_page_html(
         f"<b>次級四浪・實質十檔</b>",
         f"{head}｜第{int(page)+1}/{int(pages)}頁",
         "觀察非買訊。有實質獲利且最優。",
+        "同比：同加權近窗低點日起漲幅≥大盤才進值得介入。",
         "名單後逐張出次級四浪圖（不是結構圖）。",
         "被動元件搶反彈不進這頁。",
         "盤中距離＝現價。" if live else "距離＝母體收盤臉。",
@@ -609,7 +776,13 @@ def format_wave4_page_html(
             f"<code>{r.get('stock_id')}</code> {_pad_name(str(r.get('stock_name') or ''))}"
             f"　距{room_i:2d}%{live_tag}{low_tag}"
         )
-        lines.append(f"EPS{eps_s} {tags}")
+        rs = ""
+        if r.get("from_low_pct") is not None and r.get("vs_twii_pct") is not None:
+            rs = (
+                f" 同比{float(r['from_low_pct']):+.0f}%"
+                f"／相對大盤{float(r['vs_twii_pct']):+.0f}%"
+            )
+        lines.append(f"EPS{eps_s} {tags}{rs}")
     lines.append("")
     lines.append("點代號看出結構。")
     lines.append("買訊仍只認獲利剛離零／已過閘紅箭頭。")

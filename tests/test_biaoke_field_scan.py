@@ -1476,7 +1476,7 @@ def test_rotation_notice_and_screen_block(tmp_path, monkeypatch):
     assert notes == list(ROTATION_NOTES)
     assert "不是整層電子" in blob
     assert "人去樓空" in blob
-    assert "停車格" in blob
+    assert "停泊處" in blob or "停車格" in blob
     assert "黃金買點" in blob
     db = str(tmp_path / "f.db")
     _seed(db)
@@ -1560,7 +1560,7 @@ def test_dongzhu_precursor_store_feeds_notes_and_flags(tmp_path):
     assert flags["prefer_rising_not_lead"] is True
     blob = "".join(rotation_notice_lines(db))
     assert "約80%" in blob
-    assert "停車格" in blob
+    assert "停泊處" in blob or "停車格" in blob
     assert "細項" in blob
 
 
@@ -1629,7 +1629,7 @@ def test_parking_chain_flags_holding_and_bank():
 
 
 def test_dongzhu_skips_holding_company_parking(tmp_path, monkeypatch):
-    """金控佔比次高但當停車格；封測才是先機。"""
+    """金控佔比次高但當資金暫時停泊處；封測才是先機。"""
     db = str(tmp_path / "f.db")
     _seed(db)
     conn = sqlite3.connect(db)
@@ -1739,11 +1739,20 @@ def test_dongzhu_skips_holding_company_parking(tmp_path, monkeypatch):
     assert data.get("pre_ok") is True
     html = dongzhu_page(db, spoken="")
     assert "高階測試／封測" in html
-    assert "停車格" in html or "金控／銀行當停車格" in str(data.get("why") or "")
+    why = str(data.get("why") or "")
+    assert (
+        "停泊處" in html
+        or "停車格" in html
+        or "資金暫時停泊處" in why
+        or "停車格" in why
+    )
     assert "他教過怎麼找" not in html
     assert "資金輪動要注意" not in html
-    assert "金控／銀行當停車格" in html or "略過" in html or "不拿來當先機" in str(
-        data.get("why") or ""
+    assert (
+        "金控／銀行當資金暫時停泊處" in html
+        or "金控／銀行當停車格" in html
+        or "略過" in html
+        or "不拿來當先機" in why
     )
 
 

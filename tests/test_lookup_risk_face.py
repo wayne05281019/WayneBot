@@ -102,18 +102,20 @@ def test_env_regime_driver_bits_align_with_caution():
     assert not any(b.startswith("VIX") for b in mild)
     assert "費半-0.57%" in mild
 
-    # 指數全紅／費半大漲、僅 VIX 過閘：先寫 VIX，費半必須仍是正％
+    # 指數全紅／費半大漲、僅 VIX 過閘：先寫 VIX，費半必須仍是正％＋點
     vix_only = env_regime_driver_bits(
         {
             "regime": "caution",
             "sox_pct": 4.69,
+            "sox_chg": 440.0,
             "worst_pct": 1.18,
+            "worst_chg": 100.0,
             "worst_name": "道瓊",
             "vix": 23.8,
         }
     )
     assert vix_only[0] == "VIX 23.8"
-    assert "費半+4.69%" in vix_only
+    assert any(b.startswith("費半+4.69%") and "點" in b for b in vix_only)
 
 
 def test_effective_sox_pct_cash_not_polluted_by_soxx_post():

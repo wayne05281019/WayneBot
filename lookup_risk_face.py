@@ -30,11 +30,16 @@ def _env_bits(db_path: str) -> Dict[str, Any]:
     out: Dict[str, Any] = {
         "regime": "unknown",
         "sox_pct": None,
+        "sox_chg": None,
         "dji_pct": None,
+        "dji_chg": None,
         "spx_pct": None,
+        "spx_chg": None,
         "ixic_pct": None,
+        "ixic_chg": None,
         "vix": None,
         "worst_pct": None,
+        "worst_chg": None,
         "worst_name": "",
         "alert": False,
         "night_line": "",
@@ -69,12 +74,23 @@ def _env_bits(db_path: str) -> Dict[str, Any]:
             regime = str(us.get("regime") or classify_us_regime(us) or "unknown")
             out["regime"] = regime
             out["sox_pct"] = effective_sox_pct(us)
+            out["sox_chg"] = _f(us.get("sox_chg"))
             out["dji_pct"] = _f(us.get("dji_pct"))
+            out["dji_chg"] = _f(us.get("dji_chg"))
             out["spx_pct"] = _f(us.get("spx_pct"))
+            out["spx_chg"] = _f(us.get("spx_chg"))
             out["ixic_pct"] = _f(us.get("ixic_pct"))
+            out["ixic_chg"] = _f(us.get("ixic_chg"))
             out["vix"] = _f(us.get("vix"), us.get("vix_px"))
             out["worst_pct"] = index_worst_pct(us)
             out["worst_name"] = _worst_cash_name(us)
+            wname = out["worst_name"]
+            if wname == "道瓊":
+                out["worst_chg"] = out["dji_chg"]
+            elif wname == "標普":
+                out["worst_chg"] = out["spx_chg"]
+            elif wname == "那指":
+                out["worst_chg"] = out["ixic_chg"]
             out["alert"] = bool(should_alert_us_drop(us))
             out["label"] = str(regime_face_label(us) or "")
     except Exception:
@@ -103,13 +119,25 @@ def _worst_cash_name(us: Dict[str, Any]) -> str:
     return min(named, key=lambda x: x[1])[0]
 
 
+def _move_bit(name: str, pct: Optional[float], chg: Optional[float] = None) -> str:
+    """％＋點（有點才括號）；缺％不上。"""
+    if pct is None:
+        return ""
+    bit = f"{name}{pct:+.2f}%"
+    if chg is not None:
+        bit += f"（{chg:+.0f}點）" if abs(chg) >= 10 else f"（{chg:+.2f}點）"
+    return bit
+
+
 def env_regime_driver_bits(env: Dict[str, Any]) -> List[str]:
-    """環境列要用「驅動偏空／逆風」的真漲跌幅，不准只掛溫和費半假裝對得上。
+    """環境列要用「驅動偏空／逆風」的真漲跌幅＋點數，不准只掛溫和費半假裝對得上。
 
     指數真弱→最弱美指；僅 VIX 過閘→先寫 VIX；費半一律現金方向（可正可負）。
+    費半大漲不能解釋「偏空」——標籤另由 regime_face_label 對齊。
     """
     bits: List[str] = []
     worst = _f(env.get("worst_pct"))
+    wchg = _f(env.get("worst_chg"))
     wname = str(env.get("worst_name") or "").strip() or "美指最弱"
     vix = _f(env.get("vix"))
     regime = str(env.get("regime") or "")
@@ -121,15 +149,15 @@ def env_regime_driver_bits(env: Dict[str, Any]) -> List[str]:
         or bool(env.get("alert") and vix >= 18)
     )
     if worst is not None and worst < 0:
-        bits.append(f"{wname}{worst:+.2f}%")
+        bits.append(_move_bit(wname, worst, wchg))
     if vix_gate:
         bits.append(f"VIX {vix:.1f}")
     elif worst is not None:
-        # 指數未弱仍寫最弱腳（含正％），避免只剩費半對不上標籤
-        bits.append(f"{wname}{worst:+.2f}%")
+        # 指數未弱仍寫最弱腳（含正％＋點），避免只剩費半對不上標籤
+        bits.append(_move_bit(wname, worst, wchg))
     sox = _f(env.get("sox_pct"))
     if sox is not None:
-        bits.append(f"費半{sox:+.2f}%")
+        bits.append(_move_bit("費半", sox, _f(env.get("sox_chg"))))
     return bits
 
 
