@@ -4771,16 +4771,21 @@ def dongzhu_page(
     date_bits: List[str] = []
     if cap:
         chip = _esc(data.get("chip_cap") or "")
-        # 短月日：官方收11/26｜法人日11/03
+        # 有場次用短月日；無場次（空洞燭）保留完整「官方收 YYYY/MM/DD（週）」對齊話筒 as_of
         def _md(raw: str) -> str:
             s = str(raw or "").replace("/", "").replace("-", "")
             if len(s) >= 8 and s[:8].isdigit():
                 return f"{int(s[4:6])}/{int(s[6:8])}"
             return _day_zh(raw)
 
-        date_bits.append(f"官方收{_md(str(data.get('cap') or ''))}")
-        if chip and chip != cap:
-            date_bits.append(f"法人日{_md(str(data.get('chip_cap') or ''))}")
+        if field:
+            date_bits.append(f"官方收{_md(str(data.get('cap') or ''))}")
+            if chip and chip != cap:
+                date_bits.append(f"法人日{_md(str(data.get('chip_cap') or ''))}")
+        else:
+            date_bits.append(f"官方收 {_day_zh(str(data.get('cap') or ''))}")
+            if chip and chip != cap:
+                date_bits.append(f"法人日 {_day_zh(str(data.get('chip_cap') or ''))}")
         if priced:
             stamp = _dongzhu_query_stamp_line(str(data.get("cap") or ""))
             if stamp:

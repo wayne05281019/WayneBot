@@ -6674,7 +6674,7 @@ class WayneTelegramBot:
                     self._leave_zero_case_html(
                         title,
                         "0檔　★最高0\n滿五星才按表買；沒向上最多兩星。",
-                        f"<i>{empty}</i>\n規則：昨零今離；只列前8；未收不進官方。",
+                        f"<i>{empty}</i>\n規則：昨獲利貼零、今天離開 0；只列前8檔；未收不進官方。",
                         extra=extra,
                     ),
                     disable_web_page_preview=True,
@@ -6690,7 +6690,7 @@ class WayneTelegramBot:
                     (extra + "\n" if extra else "")
                     + "<i>⚠️ 盤中即時價暫時無法複核，以下為昨收（請自行確認現價）。</i>"
                 )
-            cards_txt = "\n".join(cards) + "\n規則：昨零今離；只列前8；未收不進官方。"
+            cards_txt = "\n".join(cards) + "\n規則：昨獲利貼零、今天離開 0；只列前8檔；未收不進官方。"
             body = self._leave_zero_case_html(
                 title, subtitle, cards_txt, extra=extra
             )

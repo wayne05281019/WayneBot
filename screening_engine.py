@@ -2537,7 +2537,41 @@ def _stock_card_html(
         except (TypeError, ValueError):
             vol = 0
         vol_html = html_qty_tight(vol, signed=False)
-    # 剛脫離零＝結論置頂中等密度（2026-12-02 點頭）：價＋星同行，格局／先等併一行
+    notices: List[str] = []
+    if item.get("both_sessions"):
+        notices.append(_hot("雙時段"))
+    if item.get("chase_warning"):
+        notices.append(_flag("少追"))
+    if item.get("is_s_tier"):
+        notices.append(_flag("S級"))
+    if item.get("leave_l20"):
+        notices.append(_hot("20低脫離"))
+    if item.get("trend_now_label"):
+        if item.get("trend_up_now"):
+            notices.append(_hot("趨勢已向上"))
+        else:
+            notices.append(html_escape("趨勢還沒向上"))
+    if item.get("revenue_hot"):
+        notices.append(_hot("營收轉強"))
+    if item.get("golden_buy") and not item.get("entry_stage"):
+        notices.append(_hot("還在零"))
+    if item.get("at_60_low") and not item.get("golden_buy"):
+        notices.append(_hot("60低"))
+    if item.get("beta_downweighted"):
+        notices.append(html_escape("高β已降權"))
+    if item.get("sector_inflow"):
+        notices.append(_flag(str(item.get("sector_flow_label") or "輪動進")))
+    elif item.get("sector_outflow"):
+        notices.append(html_escape(str(item.get("sector_flow_label") or "輪動出")))
+    if item.get("us_peer_headwind"):
+        notices.append(_hot("費半逆風"))
+    if item.get("us_risk_off"):
+        notices.append(_hot("隔夜逆風"))
+    elif item.get("us_caution"):
+        notices.append(html_escape("隔夜偏空"))
+    if item.get("buy_gate") == "no":
+        notices.append(_flag(str(item.get("buy_gate_note") or "低點線破了，現在不要買")))
+    # 剛脫離零＝結論置頂中等密度（2026-12-02 點頭）：價＋星同行，格局／先等併一行；注意／興櫃複核仍保留
     _lz = str(bucket_label or item.get("entry_stage_label") or "")
     if "剛脫離零" in _lz or "剛離零" in _lz:
         card_label = str(item.get("entry_stage_label") or bucket_label or "")
@@ -2598,41 +2632,11 @@ def _stock_card_html(
         if vol_html and vol_html != "—":
             q = _q_html(item.get("q60r"))
             body.append(f"　量 {vol_html}" + (f"　{q}" if q and q != "—" else ""))
+        if notices:
+            body.append("　" + "　".join(notices))
+        if item.get("_emerging_live_unused"):
+            body.append(html_escape("尚未用興櫃現價複核。"))
         return "\n".join(body)
-    notices: List[str] = []
-    if item.get("both_sessions"):
-        notices.append(_hot("雙時段"))
-    if item.get("chase_warning"):
-        notices.append(_flag("少追"))
-    if item.get("is_s_tier"):
-        notices.append(_flag("S級"))
-    if item.get("leave_l20"):
-        notices.append(_hot("20低脫離"))
-    if item.get("trend_now_label"):
-        if item.get("trend_up_now"):
-            notices.append(_hot("趨勢已向上"))
-        else:
-            notices.append(html_escape("趨勢還沒向上"))
-    if item.get("revenue_hot"):
-        notices.append(_hot("營收轉強"))
-    if item.get("golden_buy") and not item.get("entry_stage"):
-        notices.append(_hot("還在零"))
-    if item.get("at_60_low") and not item.get("golden_buy"):
-        notices.append(_hot("60低"))
-    if item.get("beta_downweighted"):
-        notices.append(html_escape("高β已降權"))
-    if item.get("sector_inflow"):
-        notices.append(_flag(str(item.get("sector_flow_label") or "輪動進")))
-    elif item.get("sector_outflow"):
-        notices.append(html_escape(str(item.get("sector_flow_label") or "輪動出")))
-    if item.get("us_peer_headwind"):
-        notices.append(_hot("費半逆風"))
-    if item.get("us_risk_off"):
-        notices.append(_hot("隔夜逆風"))
-    elif item.get("us_caution"):
-        notices.append(html_escape("隔夜偏空"))
-    if item.get("buy_gate") == "no":
-        notices.append(_flag(str(item.get("buy_gate_note") or "低點線破了，現在不要買")))
     to_k = item.get("turnover_k")
     try:
         from fundamentals import format_yi
