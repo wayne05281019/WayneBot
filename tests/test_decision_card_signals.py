@@ -551,6 +551,12 @@ def test_trim_stance_echo_drops_title_lead_and_dont_chase_tail():
     )
     assert trimmed == "表貼在高檔（獲利 37.4%）。"
     assert "今天別追" not in trimmed
+    wait = trim_stance_echo(
+        "今天先看表，先等",
+        "日線還偏空（獲利 1.1%、月乖離 -9.6%）。今天先看表，先等。",
+    )
+    assert wait == "日線還偏空（獲利 1.1%、月乖離 -9.6%）。"
+    assert wait.count("今天先看表，先等") == 0
 
 
 def test_priority_watch_near_high_html_matches_chase_tag():
