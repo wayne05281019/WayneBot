@@ -303,7 +303,16 @@ def test_20261124_drive_and_oral_absorb():
             encoding="utf-8"
         )
     )
-    assert latest.get("as_of_day") == "20261124"
+    # latest 指標＝最新一日 oral；隨日片推進，不准鎖死舊日
+    lab = Path("docs/expert_notes/飆客/decade_lab")
+    dated = sorted(
+        p.stem.replace("huang_oral_absorb_", "")
+        for p in lab.glob("huang_oral_absorb_20*.json")
+    )
+    assert dated, "缺 dated oral absorb"
+    assert latest.get("as_of_day") == dated[-1]
+    assert latest.get("buy_signal") is False
+    assert latest.get("phone_sync") == "blocked"
     sample = f"""<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns:yt="http://www.youtube.com/xml/schemas/2015"
  xmlns:media="http://search.yahoo.com/mrss/"
