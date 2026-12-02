@@ -1072,15 +1072,14 @@ def regime_face_label(snap: Dict[str, Any] | None) -> str:
             if best_c >= 0.6 and worst_c >= -0.3:
                 return "大盤偏多"
         return base
-    # caution／risk_off：只看現金三大（不准把期貨續勢算進「指數偏空」臉）
+    # caution／risk_off：只在「VIX 過閘＋現金三大未弱」才改臉。
+    # 不准把期貨續勢算進「指數偏空」；VIX 未達閘（<18／<25）維持原 caution／risk_off 臉。
     vix = _as_float(snap.get("vix"))
     cash = _floats(snap, ("dji_pct", "spx_pct", "ixic_pct"))
-    cash_green = bool(cash) and min(cash) >= -0.3
-    if regime == "caution" and cash_green:
-        if vix is not None and vix >= 18:
-            return "VIX偏高・指數仍偏多" if max(cash) >= 0.6 else "VIX偏高・指數未弱"
-        return "波動偏高・指數未弱"
-    if regime == "risk_off" and cash_green and vix is not None and vix >= 25:
+    cash_ok = len(cash) >= 2 and min(cash) >= -0.3
+    if regime == "caution" and cash_ok and vix is not None and vix >= 18:
+        return "VIX偏高・指數仍偏多" if max(cash) >= 0.6 else "VIX偏高・指數未弱"
+    if regime == "risk_off" and cash_ok and vix is not None and vix >= 25:
         return "VIX逆風・指數未跟跌"
     return base
 
