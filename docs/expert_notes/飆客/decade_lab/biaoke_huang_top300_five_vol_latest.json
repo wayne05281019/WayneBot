@@ -1,0 +1,209 @@
+{
+  "as_of_taipei": "2026-12-03T00:32:04+08:00",
+  "phone_sync": "blocked",
+  "buy_signal": false,
+  "not_buy_signal": true,
+  "WAVE_NEURONS_MATCH": false,
+  "universe": {
+    "as_of_bar": "20261201",
+    "top_n": 500,
+    "emerging_observe_n": 30,
+    "note_zh": "前300＝上市櫃實收資本×收盤近似市值；興櫃另列成交額代理觀察池（不准假裝市值）",
+    "head10": [
+      {
+        "rank": 1,
+        "stock_id": "2330",
+        "name": "台積電",
+        "market": "TW",
+        "approx_mcap": 59125792131600.0
+      },
+      {
+        "rank": 2,
+        "stock_id": "2454",
+        "name": "聯發科",
+        "market": "TW",
+        "approx_mcap": 6676483453120.0
+      },
+      {
+        "rank": 3,
+        "stock_id": "2317",
+        "name": "鴻海",
+        "market": "TW",
+        "approx_mcap": 3188156581570.0
+      },
+      {
+        "rank": 4,
+        "stock_id": "2308",
+        "name": "台達電",
+        "market": "TW",
+        "approx_mcap": 3026137978285.0
+      },
+      {
+        "rank": 5,
+        "stock_id": "3711",
+        "name": "日月光投控",
+        "market": "TW",
+        "approx_mcap": 2562698957753.0
+      },
+      {
+        "rank": 6,
+        "stock_id": "2881",
+        "name": "富邦金",
+        "market": "TW",
+        "approx_mcap": 2192833370756.0
+      },
+      {
+        "rank": 7,
+        "stock_id": "1303",
+        "name": "南亞",
+        "market": "TW",
+        "approx_mcap": 2117529364263.0
+      },
+      {
+        "rank": 8,
+        "stock_id": "2882",
+        "name": "國泰金",
+        "market": "TW",
+        "approx_mcap": 1685061053312.0
+      },
+      {
+        "rank": 9,
+        "stock_id": "2383",
+        "name": "台光電",
+        "market": "TW",
+        "approx_mcap": 1487032623100.0
+      },
+      {
+        "rank": 10,
+        "stock_id": "2891",
+        "name": "中信金",
+        "market": "TW",
+        "approx_mcap": 1365909973966.0
+      }
+    ]
+  },
+  "scan": {
+    "stocks_ok": 517,
+    "stocks_fail": 13,
+    "phase_now": {
+      "sediment": 22,
+      "quiet": 483,
+      "low_explode": 8,
+      "high_explode": 4
+    },
+    "n_low_events": 184,
+    "n_mid_events": 377,
+    "n_high_events": 665,
+    "n_te_miss_parallel": 235,
+    "n_five_stack_ge3": 1226
+  },
+  "fwd_h5": {
+    "low": {
+      "n": 184,
+      "med": 0.313,
+      "mean": 0.695,
+      "p25": -2.119,
+      "p75": 3.074
+    },
+    "mid": {
+      "n": 377,
+      "med": -0.24,
+      "mean": 1.999,
+      "p25": -7.656,
+      "p75": 7.059
+    },
+    "high": {
+      "n": 665,
+      "med": -0.897,
+      "mean": 0.132,
+      "p25": -6.719,
+      "p75": 4.742
+    },
+    "sediment": {
+      "n": 1222,
+      "med": -0.353,
+      "mean": 0.74,
+      "p25": -6.262,
+      "p75": 4.923
+    },
+    "no_sediment": {
+      "n": 4,
+      "med": 16.026,
+      "mean": 16.26,
+      "p25": 9.164,
+      "p75": 29.449
+    },
+    "five_stack_ge3": {
+      "n": 1226,
+      "med": -0.33,
+      "mean": 0.791,
+      "p25": -6.23,
+      "p75": 5.019
+    },
+    "by_keyk": {
+      "explode_shooting": {
+        "n": 94,
+        "med": 0.001,
+        "mean": 0.257,
+        "p25": -7.486,
+        "p75": 7.95
+      },
+      "explode_long_black": {
+        "n": 203,
+        "med": 0.0,
+        "mean": 1.241,
+        "p25": -4.854,
+        "p75": 4.709
+      },
+      "explode_other": {
+        "n": 541,
+        "med": -0.541,
+        "mean": 0.45,
+        "p25": -6.818,
+        "p75": 4.712
+      },
+      "explode_long_red": {
+        "n": 326,
+        "med": -0.244,
+        "mean": 1.203,
+        "p25": -6.208,
+        "p75": 5.342
+      },
+      "explode_hammerish": {
+        "n": 62,
+        "med": 0.449,
+        "mean": 0.931,
+        "p25": -7.86,
+        "p75": 5.117
+      }
+    }
+  },
+  "huang_overlay": {
+    "thrust_pct": 0.8,
+    "low_mid_next_day_thrust_rate": 0.41889483065953653,
+    "rule_zh": "ONLY_CHOP／震盪敘事日必須並列 THRUST-EXTEND；量優先"
+  },
+  "biaoke_five": {
+    "tools_zh": [
+      "波浪",
+      "形態",
+      "量價結構",
+      "關鍵K",
+      "碎形線"
+    ],
+    "stock_wave": "blocked",
+    "cross_rule_zh": "五件叠同一位才叫交叉；個股以量價為主、碎形＝撐壓"
+  },
+  "verdict_zh": {
+    "lo_hi_split_zh": "低位爆量後 h5 中位優於高位",
+    "sediment_helps_zh": "沉澱分流未過敘事門或樣不足",
+    "huang_thrust_extend_zh": "低／中位近一年前巨量後隔日≥0.8% 比例=0.419；震盪高機率必須並列再連推",
+    "five_stack_zh": "五件代理叠≥3（量價＋形態＋關鍵K＋碎形；波浪個股封鎖）事件 n=1226；h5={'n': 1226, 'med': -0.33, 'mean': 0.791, 'p25': -6.23, 'p75': 5.019}",
+    "wave_rule_zh": "個股 wave_stock=blocked（他：個股梅用波浪）；碎形線只當撐壓樞軸；波浪主判留大盤／台積錨"
+  },
+  "learn_try_zh": [
+    "落實：市值前300上重跑低／高位爆量分流＋沉澱＋五件叠≥3",
+    "落實：黃培碩 THRUST-EXTEND — 低中位巨量後隔日連推比例量化",
+    "不准：個股發明5／9；phone_sync 仍 blocked"
+  ]
+}
