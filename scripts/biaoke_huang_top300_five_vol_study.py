@@ -353,22 +353,39 @@ def stitch_listed_with_emerging(
     }
 
 
-def scan_stock(bars: Sequence[Dict[str, float]], *, dedup: int = 5) -> Dict[str, Any]:
-    """一年窗事件掃：五件代理 × 黃 THRUST-EXTEND。"""
+def scan_stock(
+    bars: Sequence[Dict[str, float]],
+    *,
+    dedup: int = 5,
+    scan_lookback: Optional[int] = None,
+) -> Dict[str, Any]:
+    """全可用史／指定窗事件掃：滾動近一年前巨量 × 五件代理 × 黃 TE。
+
+    floor 在每個候選日用「當日往前 YEAR_LOOKBACK」重算，不准只用末端一年門檻去掃更早柱。
+    """
     if len(bars) < 130:
         return {"ok": False, "reason": "short"}
+    # 末端一年門檻只當現況診斷；事件掃用滾動窗
     year = bars[-YEAR_LOOKBACK:] if len(bars) >= YEAR_LOOKBACK else bars
-    floor, ymax = year_grade_floor([b["volume"] for b in year])
-    if floor <= 0:
+    floor_now, ymax_now = year_grade_floor([b["volume"] for b in year])
+    if floor_now <= 0 and len(bars) < YEAR_LOOKBACK:
         return {"ok": False, "reason": "no_vol_floor"}
 
     events: List[Dict[str, Any]] = []
-    # 掃近一年內（留 10 日前瞻）
-    start = max(60, len(bars) - YEAR_LOOKBACK)
+    # 掃滿可用史（或指定 lookback）；留 10 日前瞻
+    if scan_lookback is None or int(scan_lookback) <= 0:
+        start = 60
+    else:
+        start = max(60, len(bars) - int(scan_lookback))
     end = len(bars) - 10
     last_emit = -10**9
     dedup_gap = max(1, int(dedup))
     for i in range(start, end):
+        # 滾動近一年前巨量門檻
+        y0 = max(0, i - YEAR_LOOKBACK + 1)
+        floor, ymax = year_grade_floor([b["volume"] for b in bars[y0 : i + 1]])
+        if floor <= 0:
+            continue
         if bars[i]["volume"] < floor:
             continue
         if i - last_emit < dedup_gap:
@@ -440,11 +457,13 @@ def scan_stock(bars: Sequence[Dict[str, float]], *, dedup: int = 5) -> Dict[str,
         "n_events": len(events),
         "phase_now": phase,
         "flags_now": flags,
-        "floor": floor,
-        "ymax": ymax,
+        "floor": floor_now,
+        "ymax": ymax_now,
         "morph_now": morph_double_bottom(bars, win=40),
         "events": events,
         "dedup": dedup_gap,
+        "scan_start_i": start,
+        "bars_n": len(bars),
     }
 
 
@@ -521,7 +540,7 @@ def run_study(con: sqlite3.Connection, *, top_n: int = 300, include_em: int = 20
 
     stitched_n = 0
     for sid, name, market, tag in ids:
-        bars = load_bars(con, sid, lookback=600)
+        bars = load_bars(con, sid, lookback=1600)
         stitch_meta: Dict[str, Any] = {"stitched": False}
         # 興櫃可能在 emerging_quotes
         if len(bars) < 130 and market == "EM":
@@ -529,7 +548,7 @@ def run_study(con: sqlite3.Connection, *, top_n: int = 300, include_em: int = 20
                 """
                 SELECT date, open, high, low, close, volume, turnover_k
                 FROM emerging_quotes WHERE stock_id=?
-                ORDER BY date DESC LIMIT 600
+                ORDER BY date DESC LIMIT 1600
                 """,
                 (sid,),
             ).fetchall()
@@ -550,7 +569,7 @@ def run_study(con: sqlite3.Connection, *, top_n: int = 300, include_em: int = 20
             bars, stitch_meta = stitch_listed_with_emerging(con, sid, bars)
             if stitch_meta.get("stitched"):
                 stitched_n += 1
-        sc = scan_stock(bars)
+        sc = scan_stock(bars, scan_lookback=None)  # 滿庫深＋滾動近一年前巨量
         if not sc.get("ok"):
             stock_fail += 1
             fail_rows.append(

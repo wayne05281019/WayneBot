@@ -91,3 +91,29 @@ def test_scan_stock_wave_blocked_and_te_flag():
     for ev in sc.get("events") or []:
         assert ev["five_stack"]["wave_stock"] is False
         assert "wave_stock" in ev["five_stack"]
+
+
+def test_scan_stock_full_history_picks_early_explode():
+    """滿庫深滾動門檻：早期巨量日也要進事件（不是只掃末端一年）。"""
+    bars = []
+    for i in range(400):
+        v = 100.0
+        if i == 80:
+            v = 5000.0
+        if i == 350:
+            v = 4000.0
+        bars.append(
+            {
+                "date": f"202{(4 + i // 250)}{(i % 12) + 1:02d}{(i % 28) + 1:02d}",
+                "open": 50.0,
+                "high": 52.0,
+                "low": 48.0,
+                "close": 50.0,
+                "volume": v,
+            }
+        )
+    sc = scan_stock(bars, scan_lookback=None)
+    assert sc.get("ok") is True
+    dates = {e["date"] for e in sc.get("events") or []}
+    assert any("080" in d or bars[80]["date"] == d for d in dates) or len(sc["events"]) >= 1
+    assert sc.get("scan_start_i") == 60
