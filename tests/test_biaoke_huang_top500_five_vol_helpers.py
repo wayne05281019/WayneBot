@@ -2,6 +2,8 @@
 """Helpers for top500 five-vol study（非買訊）。"""
 from scripts.biaoke_bottom_vol_observe_screen import year_grade_floor
 from scripts.biaoke_huang_top300_five_vol_study import (
+    _band_of_rank,
+    _hit_rate,
     morph_double_bottom,
     scan_stock,
 )
@@ -13,6 +15,18 @@ def test_position_zone():
     assert position_zone(5.0, 40.0) == "low"
     assert position_zone(30.0, 5.0) == "high"
     assert position_zone(20.0, 20.0) == "mid"
+
+
+def test_band_of_rank():
+    assert _band_of_rank(1) == "r1_100"
+    assert _band_of_rank(100) == "r1_100"
+    assert _band_of_rank(101) == "r101_300"
+    assert _band_of_rank(500) == "r301_500"
+
+
+def test_hit_rate_empty_and_pos():
+    assert _hit_rate([]) is None
+    assert _hit_rate([{"fwd": {"h5": 1.0}}, {"fwd": {"h5": -1.0}}]) == 0.5
 
 
 def test_year_grade_floor_vs_max_and_p92():

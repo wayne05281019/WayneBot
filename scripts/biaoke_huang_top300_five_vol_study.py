@@ -411,19 +411,58 @@ def _summarize_fwd(rows: List[Dict[str, Any]], key: str = "h5") -> Dict[str, Any
     }
 
 
+def _hit_rate(rows: List[Dict[str, Any]], key: str = "h5") -> Optional[float]:
+    xs = [(r.get("fwd") or {}).get(key) for r in rows]
+    xs = [float(v) for v in xs if v is not None]
+    if not xs:
+        return None
+    return round(sum(1 for v in xs if v > 0) / len(xs), 4)
+
+
+def _band_of_rank(rank: int) -> str:
+    if rank <= 100:
+        return "r1_100"
+    if rank <= 300:
+        return "r101_300"
+    if rank <= 500:
+        return "r301_500"
+    return "r501_plus"
+
+
+def _stock_zone_stat(events: List[Dict[str, Any]], zone: str) -> Dict[str, Any]:
+    sub = [e for e in events if e.get("zone") == zone]
+    sm = _summarize_fwd(sub)
+    return {
+        "n": sm.get("n", 0),
+        "med_h5": sm.get("med"),
+        "mean_h5": sm.get("mean"),
+        "hit_h5": _hit_rate(sub),
+        "te_rate": (
+            round(sum(1 for e in sub if e.get("thrust_next")) / len(sub), 4) if sub else None
+        ),
+    }
+
+
 def run_study(con: sqlite3.Connection, *, top_n: int = 300, include_em: int = 20) -> Dict[str, Any]:
     uni = build_top300(con, n=top_n)
+    rank_by_sid = {r["stock_id"]: i + 1 for i, r in enumerate(uni["rows"])}
     ids = [(r["stock_id"], r["name"], r["market"], "mcap_top") for r in uni["rows"]]
     for r in uni["emerging_observe_pool"][:include_em]:
         ids.append((r["stock_id"], r["name"], "EM", "em_proxy"))
 
     by_zone: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
     by_keyk: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+    by_band: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+    by_market: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+    by_zone_keyk: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+    by_zone_sed: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
     te_rows: List[Dict[str, Any]] = []
     stack_ge3: List[Dict[str, Any]] = []
     phase_now = Counter()
     stock_ok = 0
     stock_fail = 0
+    fail_rows: List[Dict[str, Any]] = []
+    per_stock: List[Dict[str, Any]] = []
 
     for sid, name, market, tag in ids:
         bars = load_bars(con, sid, lookback=280)
@@ -452,16 +491,83 @@ def run_study(con: sqlite3.Connection, *, top_n: int = 300, include_em: int = 20
         sc = scan_stock(bars)
         if not sc.get("ok"):
             stock_fail += 1
+            fail_rows.append(
+                {
+                    "stock_id": sid,
+                    "name": name,
+                    "market": market,
+                    "tag": tag,
+                    "reason": sc.get("reason"),
+                }
+            )
             continue
         stock_ok += 1
         phase_now[sc["phase_now"]] += 1
+        rank = rank_by_sid.get(sid)
+        band = _band_of_rank(rank) if rank else "em_proxy"
+        mk = str(market or "").upper()
+        if mk in ("TW", "TSE", "LISTED"):
+            mk = "TW"
+        elif mk in ("TWO", "OTC", "TPEx", "TPEX"):
+            mk = "TWO"
+        elif mk == "EM":
+            mk = "EM"
+        else:
+            mk = mk or "UNK"
         for ev in sc["events"]:
-            by_zone[ev["zone"]].append(ev)
-            by_keyk[str(ev.get("keyk") or "none")].append(ev)
+            ev_tagged = dict(ev)
+            ev_tagged["stock_id"] = sid
+            ev_tagged["name"] = name
+            ev_tagged["market"] = mk
+            ev_tagged["rank"] = rank
+            ev_tagged["band"] = band
+            by_zone[ev["zone"]].append(ev_tagged)
+            by_keyk[str(ev.get("keyk") or "none")].append(ev_tagged)
+            by_band[band].append(ev_tagged)
+            by_market[mk].append(ev_tagged)
+            by_zone_keyk[f"{ev['zone']}|{ev.get('keyk') or 'none'}"].append(ev_tagged)
+            by_zone_sed[f"{ev['zone']}|sed={bool(ev.get('sediment_5_10'))}"].append(ev_tagged)
             if ev.get("miss_need_thrust_extend_parallel"):
-                te_rows.append(ev)
+                te_rows.append(ev_tagged)
             if int(ev.get("five_stack_n") or 0) >= 3:
-                stack_ge3.append(ev)
+                stack_ge3.append(ev_tagged)
+        per_stock.append(
+            {
+                "stock_id": sid,
+                "name": name,
+                "market": mk,
+                "tag": tag,
+                "rank": rank,
+                "band": band,
+                "phase_now": sc["phase_now"],
+                "n_events": sc["n_events"],
+                "morph_now": sc.get("morph_now"),
+                "low": _stock_zone_stat(sc["events"], "low"),
+                "mid": _stock_zone_stat(sc["events"], "mid"),
+                "high": _stock_zone_stat(sc["events"], "high"),
+                "all_h5": _summarize_fwd(sc["events"]),
+                "all_hit_h5": _hit_rate(sc["events"]),
+                "te_rate_low_mid": (
+                    round(
+                        sum(
+                            1
+                            for e in sc["events"]
+                            if e.get("zone") in ("low", "mid") and e.get("thrust_next")
+                        )
+                        / max(
+                            1,
+                            sum(1 for e in sc["events"] if e.get("zone") in ("low", "mid")),
+                        ),
+                        4,
+                    )
+                    if any(e.get("zone") in ("low", "mid") for e in sc["events"])
+                    else None
+                ),
+                "five_stack_ge3_n": sum(
+                    1 for e in sc["events"] if int(e.get("five_stack_n") or 0) >= 3
+                ),
+            }
+        )
 
     # 低位爆 vs 高位爆（三原則第2）
     low_sum = _summarize_fwd(by_zone.get("low", []))
@@ -477,6 +583,84 @@ def run_study(con: sqlite3.Connection, *, top_n: int = 300, include_em: int = 20
     te_rate = (
         sum(1 for e in low_mid if e.get("thrust_next")) / len(low_mid) if low_mid else None
     )
+
+    def _top_by_low_med(rows: List[Dict[str, Any]], *, reverse: bool, k: int = 15) -> List[Dict[str, Any]]:
+        cand = [r for r in rows if (r.get("low") or {}).get("n", 0) >= 2 and r["low"].get("med_h5") is not None]
+        cand.sort(key=lambda r: r["low"]["med_h5"], reverse=reverse)
+        return [
+            {
+                "stock_id": r["stock_id"],
+                "name": r["name"],
+                "market": r["market"],
+                "rank": r.get("rank"),
+                "band": r.get("band"),
+                "low_n": r["low"]["n"],
+                "low_med_h5": r["low"]["med_h5"],
+                "low_hit_h5": r["low"]["hit_h5"],
+                "high_med_h5": (r.get("high") or {}).get("med_h5"),
+                "high_n": (r.get("high") or {}).get("n"),
+            }
+            for r in cand[:k]
+        ]
+
+    # 市值分帶 × 區位
+    band_zone: Dict[str, Any] = {}
+    for band, evs in sorted(by_band.items()):
+        band_zone[band] = {
+            "n_events": len(evs),
+            "h5": _summarize_fwd(evs),
+            "hit_h5": _hit_rate(evs),
+            "by_zone": {
+                z: {
+                    "h5": _summarize_fwd([e for e in evs if e.get("zone") == z]),
+                    "hit_h5": _hit_rate([e for e in evs if e.get("zone") == z]),
+                }
+                for z in ("low", "mid", "high")
+            },
+        }
+
+    market_zone: Dict[str, Any] = {}
+    for mk, evs in sorted(by_market.items()):
+        market_zone[mk] = {
+            "n_events": len(evs),
+            "h5": _summarize_fwd(evs),
+            "hit_h5": _hit_rate(evs),
+            "by_zone": {
+                z: {
+                    "h5": _summarize_fwd([e for e in evs if e.get("zone") == z]),
+                    "hit_h5": _hit_rate([e for e in evs if e.get("zone") == z]),
+                }
+                for z in ("low", "mid", "high")
+            },
+        }
+
+    # 交叉：區位×關鍵K／沉澱
+    zone_keyk_sum = {
+        k: {"h5": _summarize_fwd(v), "hit_h5": _hit_rate(v)}
+        for k, v in sorted(by_zone_keyk.items())
+        if len(v) >= 15
+    }
+    zone_sed_sum = {
+        k: {"h5": _summarize_fwd(v), "hit_h5": _hit_rate(v)}
+        for k, v in sorted(by_zone_sed.items())
+    }
+
+    # 低位優於高位的個股比例（同檔；嚴＝兩邊≥2；鬆＝兩邊≥1）
+    lo_beats_hi = 0
+    lo_hi_cmp_n = 0
+    lo_beats_hi_1 = 0
+    lo_hi_cmp_n_1 = 0
+    for r in per_stock:
+        ln, hn = (r.get("low") or {}).get("n", 0), (r.get("high") or {}).get("n", 0)
+        lm, hm = (r.get("low") or {}).get("med_h5"), (r.get("high") or {}).get("med_h5")
+        if ln >= 1 and hn >= 1 and lm is not None and hm is not None:
+            lo_hi_cmp_n_1 += 1
+            if lm > hm:
+                lo_beats_hi_1 += 1
+        if ln >= 2 and hn >= 2 and lm is not None and hm is not None:
+            lo_hi_cmp_n += 1
+            if lm > hm:
+                lo_beats_hi += 1
 
     verdict = {
         "lo_hi_split_zh": (
@@ -499,6 +683,78 @@ def run_study(con: sqlite3.Connection, *, top_n: int = 300, include_em: int = 20
             f"h5={_summarize_fwd(stack_ge3)}"
         ),
         "wave_rule_zh": "個股 wave_stock=blocked（他：個股梅用波浪）；碎形線只當撐壓樞軸；波浪主判留大盤／台積錨",
+        "stock_lo_beats_hi_zh": (
+            f"同檔低位vs高位：嚴(n≥2)可比={lo_hi_cmp_n} 低贏高="
+            f"{(lo_beats_hi / lo_hi_cmp_n) if lo_hi_cmp_n else 0:.3f}；"
+            f"鬆(n≥1)可比={lo_hi_cmp_n_1} 低贏高="
+            f"{(lo_beats_hi_1 / lo_hi_cmp_n_1) if lo_hi_cmp_n_1 else 0:.3f}"
+        ),
+    }
+
+    breakdown = {
+        "method_zh": [
+            "母體＝上市櫃實收資本×收盤近似市值前N；興櫃＝近窗成交額代理觀察（非市值）",
+            "事件＝近一年前巨量日（去重≥5根）；fwd h5＝爆量收盤後第5根收相對％",
+            "低／中／高＝position_zone（距60低／120高）",
+            "黃 TE＝低／中位爆後隔日收≥+0.8%",
+            "五件叠個股波浪封鎖；非買訊",
+        ],
+        "hit_h5_by_zone": {
+            "low": _hit_rate(by_zone.get("low", [])),
+            "mid": _hit_rate(by_zone.get("mid", [])),
+            "high": _hit_rate(by_zone.get("high", [])),
+            "sediment": _hit_rate(sed),
+            "no_sediment": _hit_rate(nosed),
+            "five_stack_ge3": _hit_rate(stack_ge3),
+            "low_mid_te_true": _hit_rate([e for e in low_mid if e.get("thrust_next")]),
+            "low_mid_te_false": _hit_rate([e for e in low_mid if not e.get("thrust_next")]),
+        },
+        "fwd_h5_te_split_low_mid": {
+            "te_true": _summarize_fwd([e for e in low_mid if e.get("thrust_next")]),
+            "te_false": _summarize_fwd([e for e in low_mid if not e.get("thrust_next")]),
+        },
+        "by_mcap_band": band_zone,
+        "by_market": market_zone,
+        "zone_x_keyk_n_ge15": zone_keyk_sum,
+        "zone_x_sediment": zone_sed_sum,
+        "stock_lo_vs_hi": {
+            "comparable_n_ge2": lo_hi_cmp_n,
+            "low_med_beats_high_n_ge2": lo_beats_hi,
+            "low_med_beats_high_rate_ge2": round(lo_beats_hi / lo_hi_cmp_n, 4) if lo_hi_cmp_n else None,
+            "comparable_n_ge1": lo_hi_cmp_n_1,
+            "low_med_beats_high_n_ge1": lo_beats_hi_1,
+            "low_med_beats_high_rate_ge1": (
+                round(lo_beats_hi_1 / lo_hi_cmp_n_1, 4) if lo_hi_cmp_n_1 else None
+            ),
+            "stocks_with_low_event": sum(1 for r in per_stock if (r.get("low") or {}).get("n", 0) >= 1),
+            "stocks_with_high_event": sum(1 for r in per_stock if (r.get("high") or {}).get("n", 0) >= 1),
+            "stocks_zero_events": sum(1 for r in per_stock if int(r.get("n_events") or 0) == 0),
+        },
+        "top15_low_med_h5": _top_by_low_med(per_stock, reverse=True),
+        "bottom15_low_med_h5": _top_by_low_med(per_stock, reverse=False),
+        "fail_rows": fail_rows,
+        "per_stock_n": len(per_stock),
+        # 完整檔表另寫 jsonl；此處只嵌精簡欄供覆盤
+        "per_stock_slim": [
+            {
+                "stock_id": r["stock_id"],
+                "name": r["name"],
+                "market": r["market"],
+                "rank": r.get("rank"),
+                "band": r.get("band"),
+                "n_events": r["n_events"],
+                "low_n": r["low"]["n"],
+                "low_med_h5": r["low"]["med_h5"],
+                "mid_n": r["mid"]["n"],
+                "mid_med_h5": r["mid"]["med_h5"],
+                "high_n": r["high"]["n"],
+                "high_med_h5": r["high"]["med_h5"],
+                "hit_h5": r["all_hit_h5"],
+                "te_low_mid": r["te_rate_low_mid"],
+                "phase_now": r["phase_now"],
+            }
+            for r in per_stock
+        ],
     }
 
     return {
@@ -522,6 +778,16 @@ def run_study(con: sqlite3.Connection, *, top_n: int = 300, include_em: int = 20
                 }
                 for i, r in enumerate(uni["rows"][:10])
             ],
+            "tail10": [
+                {
+                    "rank": uni["n"] - 9 + i,
+                    "stock_id": r["stock_id"],
+                    "name": r["name"],
+                    "market": r["market"],
+                    "approx_mcap": round(r["approx_mcap"], 0),
+                }
+                for i, r in enumerate(uni["rows"][-10:])
+            ],
         },
         "scan": {
             "stocks_ok": stock_ok,
@@ -532,6 +798,7 @@ def run_study(con: sqlite3.Connection, *, top_n: int = 300, include_em: int = 20
             "n_high_events": len(by_zone.get("high", [])),
             "n_te_miss_parallel": len(te_rows),
             "n_five_stack_ge3": len(stack_ge3),
+            "n_events_total": sum(len(v) for v in by_zone.values()),
         },
         "fwd_h5": {
             "low": low_sum,
@@ -553,11 +820,13 @@ def run_study(con: sqlite3.Connection, *, top_n: int = 300, include_em: int = 20
             "cross_rule_zh": "五件叠同一位才叫交叉；個股以量價為主、碎形＝撐壓",
         },
         "verdict_zh": verdict,
+        "breakdown": breakdown,
         "learn_try_zh": [
-            "落實：市值前300上重跑低／高位爆量分流＋沉澱＋五件叠≥3",
+            "落實：市值前500真實檔表＋分帶／市場／區位×關鍵K交叉拆解",
             "落實：黃培碩 THRUST-EXTEND — 低中位巨量後隔日連推比例量化",
-            "不准：個股發明5／9；phone_sync 仍 blocked",
+            "不准：個股發明5／9；phone_sync 仍 blocked；非買訊",
         ],
+        "_per_stock_full": per_stock,
     }
 
 
@@ -588,40 +857,134 @@ def main() -> int:
     out_json = Path(args.out_json)
     out_md = Path(args.out_md)
     out_json.parent.mkdir(parents=True, exist_ok=True)
+    per_full = payload.pop("_per_stock_full", [])
     out_json.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     latest = LAB / "biaoke_huang_top300_five_vol_latest.json"
     latest.write_text(out_json.read_text(encoding="utf-8"), encoding="utf-8")
 
+    day = datetime.now(TAIPEI).strftime("%Y%m%d")
+    jsonl = LAB / f"biaoke_huang_top300_five_vol_per_stock_{day}.jsonl"
+    with jsonl.open("w", encoding="utf-8") as fh:
+        for row in per_full:
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    (LAB / "biaoke_huang_top300_five_vol_per_stock_latest.jsonl").write_text(
+        jsonl.read_text(encoding="utf-8"), encoding="utf-8"
+    )
+
     v = payload["verdict_zh"]
     sc = payload["scan"]
+    bd = payload.get("breakdown") or {}
+    hit = bd.get("hit_h5_by_zone") or {}
+    te_split = bd.get("fwd_h5_te_split_low_mid") or {}
     lines = [
-        "# 市值前300 × 飆大五件 × 黃 THRUST-EXTEND",
+        "# 市值前500 × 飆大量價／五件 × 黃 TE — 真實拆解",
         "",
         f"- as_of：{payload['as_of_taipei']}",
         f"- 母體：上市櫃近似市值前 {payload['universe']['top_n']}＋興櫃成交代理觀察 {payload['universe']['emerging_observe_n']}",
-        f"- 掃過 ok={sc['stocks_ok']} fail={sc['stocks_fail']}",
+        f"- 掃過 ok={sc['stocks_ok']} fail={sc['stocks_fail']}；事件總數={sc.get('n_events_total')}",
         "- phone_sync：blocked；非買訊；個股不數浪",
         "",
         "## 對質一句",
         "",
         f"- 低／高位：{v['lo_hi_split_zh']}",
+        f"- 同檔低贏高：{v.get('stock_lo_beats_hi_zh')}",
         f"- 沉澱：{v['sediment_helps_zh']}",
         f"- 黃 TE：{v['huang_thrust_extend_zh']}",
         f"- 五件叠：{v['five_stack_zh']}",
         f"- 波浪：{v['wave_rule_zh']}",
         "",
-        "## fwd h5",
+        "## 區位 fwd h5（事件層）",
         "",
-        "```json",
-        json.dumps(payload["fwd_h5"], ensure_ascii=False, indent=2),
-        "```",
+        "| zone | n | med% | mean% | p25 | p75 | hit>0 |",
+        "|---|---:|---:|---:|---:|---:|---:|",
+    ]
+    for z in ("low", "mid", "high"):
+        s = payload["fwd_h5"][z]
+        lines.append(
+            f"| {z} | {s.get('n', 0)} | {s.get('med')} | {s.get('mean')} | {s.get('p25')} | {s.get('p75')} | {hit.get(z)} |"
+        )
+    lines += [
+        "",
+        "## 黃 TE 分流（低＋中位）",
+        "",
+        f"- te_true h5：{json.dumps(te_split.get('te_true'), ensure_ascii=False)} hit={hit.get('low_mid_te_true')}",
+        f"- te_false h5：{json.dumps(te_split.get('te_false'), ensure_ascii=False)} hit={hit.get('low_mid_te_false')}",
+        "",
+        "## 市值分帶 × 區位",
+        "",
+    ]
+    for band, row in (bd.get("by_mcap_band") or {}).items():
+        bz = row.get("by_zone") or {}
+        lines.append(
+            f"- **{band}** 事件={row.get('n_events')} 全樣 h5 med={(row.get('h5') or {}).get('med')} hit={row.get('hit_h5')}"
+        )
+        for z in ("low", "mid", "high"):
+            zs = (bz.get(z) or {}).get("h5") or {}
+            lines.append(
+                f"  - {z}: n={zs.get('n', 0)} med={zs.get('med')} hit={(bz.get(z) or {}).get('hit_h5')}"
+            )
+    lines += ["", "## 市場別 × 區位", ""]
+    for mk, row in (bd.get("by_market") or {}).items():
+        bz = row.get("by_zone") or {}
+        lines.append(
+            f"- **{mk}** 事件={row.get('n_events')} med={(row.get('h5') or {}).get('med')} hit={row.get('hit_h5')}"
+        )
+        for z in ("low", "mid", "high"):
+            zs = (bz.get(z) or {}).get("h5") or {}
+            lines.append(
+                f"  - {z}: n={zs.get('n', 0)} med={zs.get('med')} hit={(bz.get(z) or {}).get('hit_h5')}"
+            )
+    lines += ["", "## 低位 med_h5 前15（同檔低位事件≥2）", "", "| 代號 | 名 | 市 | 排名 | low_n | low_med | low_hit | high_med |", "|---|---|---|---:|---:|---:|---:|---:|"]
+    for r in bd.get("top15_low_med_h5") or []:
+        lines.append(
+            f"| {r['stock_id']} | {r['name']} | {r['market']} | {r.get('rank')} | {r['low_n']} | {r['low_med_h5']} | {r['low_hit_h5']} | {r.get('high_med_h5')} |"
+        )
+    lines += ["", "## 低位 med_h5 末15", "", "| 代號 | 名 | 市 | 排名 | low_n | low_med | low_hit | high_med |", "|---|---|---|---:|---:|---:|---:|---:|"]
+    for r in bd.get("bottom15_low_med_h5") or []:
+        lines.append(
+            f"| {r['stock_id']} | {r['name']} | {r['market']} | {r.get('rank')} | {r['low_n']} | {r['low_med_h5']} | {r['low_hit_h5']} | {r.get('high_med_h5')} |"
+        )
+    lines += [
+        "",
+        "## 區位 × 關鍵K（n≥15）",
+        "",
+        "| key | n | med | hit |",
+        "|---|---:|---:|---:|",
+    ]
+    for k, row in (bd.get("zone_x_keyk_n_ge15") or {}).items():
+        s = row.get("h5") or {}
+        lines.append(f"| {k} | {s.get('n', 0)} | {s.get('med')} | {row.get('hit_h5')} |")
+    lines += [
+        "",
+        "## 區位 × 沉澱",
+        "",
+        "| key | n | med | hit |",
+        "|---|---:|---:|---:|",
+    ]
+    for k, row in (bd.get("zone_x_sediment") or {}).items():
+        s = row.get("h5") or {}
+        lines.append(f"| {k} | {s.get('n', 0)} | {s.get('med')} | {row.get('hit_h5')} |")
+    lines += [
+        "",
+        f"- 完整檔表：`{jsonl.name}`（{len(per_full)} 列）",
         "",
         "非買訊",
         "",
     ]
     out_md.write_text("\n".join(lines), encoding="utf-8")
     (LAB / "biaoke_huang_top300_five_vol_latest.md").write_text("\n".join(lines), encoding="utf-8")
-    print(json.dumps({"wrote": str(out_json), "stocks_ok": sc["stocks_ok"], "verdict": v}, ensure_ascii=False))
+    print(
+        json.dumps(
+            {
+                "wrote": str(out_json),
+                "per_stock_jsonl": str(jsonl),
+                "stocks_ok": sc["stocks_ok"],
+                "n_events": sc.get("n_events_total"),
+                "verdict": v,
+            },
+            ensure_ascii=False,
+        )
+    )
     return 0
 
 
