@@ -241,20 +241,35 @@ def _disp_w(s: str) -> int:
 
 
 def wrap_phone(text: str, width: int = BUBBLE_MAX) -> list[str]:
+    """依句讀／全形空白折行；不准從數字或股名中間硬切。"""
+    max_w = width * 2
+    breaks = set("　 、。；：，｜|/／（）()・·")
     lines: list[str] = []
     for raw in str(text or "").splitlines():
         if not raw.strip():
             lines.append("")
             continue
         buf = ""
+        last_break = -1
         for ch in raw:
             trial = buf + ch
-            if _disp_w(trial) > width * 2:
-                if buf:
-                    lines.append(buf)
-                buf = ch
+            if _disp_w(trial) > max_w:
+                if last_break >= 0:
+                    lines.append(buf[: last_break + 1].rstrip())
+                    buf = buf[last_break + 1 :] + ch
+                    last_break = -1
+                    for i, c in enumerate(buf):
+                        if c in breaks:
+                            last_break = i
+                else:
+                    if buf:
+                        lines.append(buf)
+                    buf = ch
+                    last_break = -1
             else:
                 buf = trial
+                if ch in breaks:
+                    last_break = len(buf) - 1
         if buf:
             lines.append(buf)
     return lines
