@@ -549,6 +549,14 @@ def normalize_ohlc(df: pd.DataFrame, db_path: str = None) -> tuple:
     if "stock_id" in out.columns and len(out):
         sid = str(out["stock_id"].iloc[-1] or "")
     dates = out["date"].astype(str).str.replace("-", "", regex=False)
+    # as_of／截斷序列：不准套用「尖端日之後」才寫進庫的除權／啟發式，
+    # 否則釘歷史日的 CaryBot 驗收會被未來跳空乘歪（3105 9/1 492→376）。
+    tip_day = ""
+    if len(dates):
+        try:
+            tip_day = str(dates.iloc[-1] or "").replace("-", "")[:8]
+        except Exception:
+            tip_day = str(dates.to_numpy()[-1] or "").replace("-", "")[:8]
     if sid:
         try:
             from ex_rights import OFFICIAL_EX_SRC, load_ex_rights
@@ -557,6 +565,8 @@ def normalize_ohlc(df: pd.DataFrame, db_path: str = None) -> tuple:
                 ex = str(ev.get("ex_date") or "")
                 factor = float(ev.get("factor") or 0)
                 if len(ex) != 8 or not (0.05 <= factor <= 20):
+                    continue
+                if tip_day and ex > tip_day:
                     continue
                 mask = dates < ex
                 if not bool(mask.any()):
