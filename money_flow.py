@@ -1535,7 +1535,8 @@ def format_flow_html(
     ymd_s = format_trading_date_zh(ymd)
     rotation = format_sector_rotation_html(path, ymd, now=now, lag=lag) if chips_ok else ""
     blocks = []
-    if lag:
+    # 輪動段自己已帶 lag；這裡不准再貼一次變成兩段相同提醒。
+    if lag and (not rotation or lag not in rotation):
         blocks.append(lag)
     if rotation:
         blocks.append(rotation)
