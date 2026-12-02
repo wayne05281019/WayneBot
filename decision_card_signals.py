@@ -984,6 +984,14 @@ def trim_stance_echo(title: str, note: str) -> str:
     lead = title.split("，")[0] if title else ""
     if lead and len(lead) >= 4 and note.startswith(lead):
         note = note[len(lead) :].lstrip("，。；").strip()
+    # 結尾又抄完整標題（例：日線還偏空…。今天先看表，先等。）
+    if title and len(title) >= 4:
+        for tail in (title + "。", title):
+            if note.endswith(tail):
+                note = note[: -len(tail)].rstrip("。，； ")
+                break
+        if note and not note.endswith(("。", "！", "？")):
+            note = note + "。"
     if title and "別追" in title:
         for tail in ("今天別追。", "今天別追"):
             if note.endswith(tail):
