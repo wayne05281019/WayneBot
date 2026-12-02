@@ -4755,7 +4755,9 @@ def dongzhu_page(
     # 中等密度・結論置頂（2026-12-02 點頭）；①②③教戰不准塞正文。
     field = str(data.get("field") or "")
     if field:
-        blocks: List[str] = [_blk(f"<b>洞燭</b>　此刻最像　{_esc(field)}")]
+        blocks: List[str] = [
+            _blk(f"<b>洞燭先機</b>　此刻最像　{_esc(field)}")
+        ]
     else:
         blocks = [_blk("<b>洞燭先機</b>")]
     cap = _esc(data.get("cap") or "")
@@ -4779,6 +4781,10 @@ def dongzhu_page(
         date_bits.append(f"官方收{_md(str(data.get('cap') or ''))}")
         if chip and chip != cap:
             date_bits.append(f"法人日{_md(str(data.get('chip_cap') or ''))}")
+        if priced:
+            stamp = _dongzhu_query_stamp_line(str(data.get("cap") or ""))
+            if stamp:
+                date_bits.append(_esc(stamp))
         note_day = str(data.get("chip_cap") or data.get("cap") or "")
         pre_fuse_note = _dongzhu_post_cash_pre_fuse_note(note_day)
         if pre_fuse_note:
@@ -4826,10 +4832,17 @@ def dongzhu_page(
             if s and "輪動進" in s:
                 fact_bits.append(s.strip())
                 break
-        # 主→次：電子下游 → 電信服務（用真實層名，不准只寫 主→次）
+        # 路徑殼＋真名＋主／次／鏈列（·輪動標進哪層）
+        path_line = _layer_path_line(parts)
+        if path_line:
+            now_rows.append(_esc(path_line))
         names = [str(x) for x in parts if str(x)][:3]
         if len(names) >= 2:
             now_rows.append(_esc("主→次：" + " → ".join(names)))
+        active = _layer_active_depth(parts)
+        now_rows.extend(
+            _esc(x) for x in _layer_lines(parts, active_depth=active)
+        )
     lead_n = int(data.get("in_lead_n") or 0)
     if lead_n:
         fact_bits.append(f"流入第一 {lead_n}天")
@@ -4855,10 +4868,10 @@ def dongzhu_page(
         now_rows.insert(0, _esc("｜".join(fact_bits)))
     if board:
         win_n = int(data.get("flow_window") or FLOW_LOOKBACK)
-        # 近100日流入第一：金控42／面板13…
+        # 近100日流入第一名：金控42／面板13…
         bar = "／".join(_esc(x).replace(" ", "") for x in _split_bar(board)[:4])
         if bar:
-            now_rows.append(_esc(f"近{win_n}日流入第一：") + bar)
+            now_rows.append(_esc(f"近{win_n}日流入第一名：") + bar)
     why = str(data.get("why") or "")
     if (
         "金控／銀行當資金暫時停泊處" in why
