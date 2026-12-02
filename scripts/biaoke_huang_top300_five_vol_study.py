@@ -1,0 +1,629 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""市值前300 × 一年：飆大五件 × 黃培碩 THRUST-EXTEND／量優先 靜默對質。
+
+硬邊界：
+- Asia/Taipei；官方日 K／量；未收不當收
+- phone_sync blocked；非買訊；不准改 leave_zero／黃金買點
+- 個股不准發明 5／9（波浪件只做大盤／台積錨對照；個股用碎形線＝撐壓樞軸）
+- 禁稱「一年級」→近一年前巨量級距
+
+五件代理（個股）：
+  1) 量價結構＝近一年前巨量 × 低／高位 × 沉澱（biaoke 三原則）
+  2) 形態＝近窗雙底／頸線回測（無浪號）
+  3) 關鍵K＝爆量日實體／影線結構
+  4) 碎形線＝左右2根樞軸高低（撐壓，不當浪號）
+  5) 波浪＝僅 TWII／2330 骨架對照；個股 wave_stock=blocked
+
+黃培碩叠加：
+  - ONLY_CHOP／震盪高機率日若隔日 TWII 或個股 ≥+0.8% → miss_need_thrust_extend_parallel
+  - 台積量價骨架：個股 RS 對 2330／TWII
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sqlite3
+import statistics
+import urllib.request
+from collections import Counter, defaultdict
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+from zoneinfo import ZoneInfo
+
+from scripts.biaoke_bottom_vol_observe_screen import (
+    YEAR_LOOKBACK,
+    load_bars,
+    year_grade_floor,
+)
+from scripts.biaoke_leader_vol_tracks import (
+    HIGH_ZONE_PCT,
+    LOW_ZONE_PCT,
+    classify_phase,
+)
+from scripts.biaoke_vol_position_return_backtest import position_zone
+
+TAIPEI = ZoneInfo("Asia/Taipei")
+ROOT = Path(__file__).resolve().parents[1]
+LAB = ROOT / "docs" / "expert_notes" / "飆客" / "decade_lab"
+DB_DEFAULT = ROOT / "data" / "wayne_market.db"
+TWSE_COMPANY = "https://openapi.twse.com.tw/v1/opendata/t187ap03_L"
+TPEX_COMPANY = "https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O"
+THRUST_PCT = 0.8
+FWD = (1, 3, 5, 10)
+
+
+def _now() -> str:
+    return datetime.now(TAIPEI).strftime("%Y-%m-%dT%H:%M:%S+08:00")
+
+
+def _ymd(raw: Any) -> str:
+    t = str(raw or "").replace("-", "")[:8]
+    return t if len(t) == 8 and t.isdigit() else ""
+
+
+def _num(x: Any) -> float:
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _is_etf(sid: str) -> bool:
+    s = str(sid)
+    if len(s) == 4 and s.startswith("00"):
+        return True
+    return s.startswith(("006", "007", "008", "009", "004"))
+
+
+def _par_tw(raw: str) -> float:
+    s = str(raw or "")
+    if "壹元" in s or "一元" in s or "1元" in s or "1.0000" in s:
+        return 1.0
+    return 10.0
+
+
+def _http_json(url: str, timeout: int = 60) -> list:
+    req = urllib.request.Request(url, headers={"User-Agent": "WayneBot-lab/1.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def fetch_mcap_rows() -> List[Dict[str, Any]]:
+    """上市＋上櫃：實收資本／面額 × 最新收 ≈ 市值。"""
+    out: List[Dict[str, Any]] = []
+    # TWSE
+    for row in _http_json(TWSE_COMPANY):
+        sid = str(row.get("公司代號") or "").strip()
+        if not sid or _is_etf(sid) or len(sid) != 4 or not sid.isdigit():
+            continue
+        paid = _num(row.get("實收資本額"))
+        par = _par_tw(str(row.get("普通股每股面額") or ""))
+        if paid <= 0 or par <= 0:
+            continue
+        out.append(
+            {
+                "stock_id": sid,
+                "name": str(row.get("公司簡稱") or sid).strip(),
+                "market": "TW",
+                "shares": paid / par,
+                "source": "twse_paid_in",
+            }
+        )
+    # TPEx
+    for row in _http_json(TPEX_COMPANY):
+        sid = str(row.get("SecuritiesCompanyCode") or row.get("Symbol") or "").strip()
+        if not sid or _is_etf(sid) or len(sid) != 4 or not sid.isdigit():
+            continue
+        paid = _num(row.get("Paidin.Capital.NTDollars"))
+        shares_direct = _num(row.get("IssueShares"))
+        par = _par_tw(str(row.get("ParValueOfCommonStock") or ""))
+        shares = shares_direct if shares_direct > 0 else (paid / par if paid > 0 and par > 0 else 0.0)
+        if shares <= 0:
+            continue
+        out.append(
+            {
+                "stock_id": sid,
+                "name": str(row.get("CompanyAbbreviation") or sid).strip(),
+                "market": "TWO",
+                "shares": shares,
+                "source": "tpex_paid_in",
+            }
+        )
+    return out
+
+
+def latest_asof_and_closes(
+    con: sqlite3.Connection,
+) -> Tuple[str, Dict[str, Tuple[float, str, str]]]:
+    """回傳 (as_of, stock_id -> (close, market, name))."""
+    as_of = con.execute(
+        """
+        SELECT date FROM daily_quotes
+        GROUP BY date HAVING COUNT(*) >= 1500
+        ORDER BY date DESC LIMIT 1
+        """
+    ).fetchone()
+    if not as_of:
+        return "", {}
+    day = _ymd(as_of[0])
+    rows = con.execute(
+        """
+        SELECT stock_id, close, market, stock_name FROM daily_quotes
+        WHERE date=? AND close>0
+        """,
+        (day,),
+    ).fetchall()
+    out: Dict[str, Tuple[float, str, str]] = {}
+    for sid, close, market, name in rows:
+        s = str(sid)
+        if _is_etf(s):
+            continue
+        out[s] = (_num(close), str(market or ""), str(name or "").strip())
+    return day, out
+
+
+def build_top300(con: sqlite3.Connection, *, n: int = 300) -> Dict[str, Any]:
+    caps = fetch_mcap_rows()
+    as_of, closes_raw = latest_asof_and_closes(con)
+    scored: List[Dict[str, Any]] = []
+    for row in caps:
+        sid = row["stock_id"]
+        if sid not in closes_raw:
+            continue
+        close, market, name = closes_raw[sid]
+        mcap = row["shares"] * close
+        if mcap <= 0:
+            continue
+        scored.append(
+            {
+                "stock_id": sid,
+                "name": name or row["name"],
+                "market": market or row["market"],
+                "approx_mcap": mcap,
+                "close": close,
+                "shares": row["shares"],
+                "cap_source": row["source"],
+            }
+        )
+    scored.sort(key=lambda x: -x["approx_mcap"])
+    top = scored[: int(n)]
+
+    # 興櫃：無穩定股本 API → 用近20日均成交金額補進「觀察池」但不擠掉真市值前300席；另記 em_pool
+    em_rows = con.execute(
+        """
+        SELECT stock_id, stock_name,
+               AVG(CASE WHEN turnover_k>0 THEN turnover_k ELSE volume*close END) AS avg_tov
+        FROM emerging_quotes
+        WHERE date >= (
+          SELECT date FROM emerging_quotes GROUP BY date
+          ORDER BY date DESC LIMIT 1 OFFSET 40
+        )
+        GROUP BY stock_id
+        HAVING COUNT(*) >= 20 AND avg_tov > 0
+        ORDER BY avg_tov DESC
+        LIMIT 50
+        """
+    ).fetchall()
+    em_pool = [
+        {
+            "stock_id": str(sid),
+            "name": str(nm or sid),
+            "market": "EM",
+            "avg_turnover_k": float(avg),
+            "cap_source": "emerging_turnover_proxy_not_mcap",
+        }
+        for sid, nm, avg in em_rows
+        if str(sid).isdigit() and len(str(sid)) == 4 and not _is_etf(str(sid))
+    ]
+    return {
+        "as_of": as_of,
+        "n": len(top),
+        "rows": top,
+        "emerging_observe_pool": em_pool,
+        "note_zh": "前300＝上市櫃實收資本×收盤近似市值；興櫃另列成交額代理觀察池（不准假裝市值）",
+    }
+
+
+def fractal_pivots(
+    highs: Sequence[float], lows: Sequence[float], *, left: int = 2
+) -> Dict[str, List[int]]:
+    """碎形線代理：左右 left 根更高／更低。"""
+    n = len(highs)
+    hi_i: List[int] = []
+    lo_i: List[int] = []
+    for i in range(left, n - left):
+        h = highs[i]
+        l = lows[i]
+        if h <= 0 or l <= 0:
+            continue
+        if all(h >= highs[i - j] and h >= highs[i + j] for j in range(1, left + 1)):
+            hi_i.append(i)
+        if all(l <= lows[i - j] and l <= lows[i + j] for j in range(1, left + 1)):
+            lo_i.append(i)
+    return {"fractal_hi": hi_i, "fractal_lo": lo_i}
+
+
+def morph_double_bottom(bars: Sequence[Dict[str, float]], *, win: int = 40) -> bool:
+    """形態代理：近窗兩次低點接近（±2%）且中間有反彈。不准標浪號。"""
+    if len(bars) < win:
+        return False
+    sub = list(bars[-win:])
+    lows = [(i, b["low"]) for i, b in enumerate(sub) if b["low"] > 0]
+    if len(lows) < 8:
+        return False
+    lows_sorted = sorted(lows, key=lambda t: t[1])
+    a = lows_sorted[0]
+    # 第二低需隔開 ≥5 根
+    b = None
+    for cand in lows_sorted[1:]:
+        if abs(cand[0] - a[0]) >= 5:
+            b = cand
+            break
+    if b is None:
+        return False
+    lo1, lo2 = a[1], b[1]
+    if lo1 <= 0:
+        return False
+    if abs(lo2 - lo1) / lo1 > 0.02:
+        return False
+    mid_lo = min(a[0], b[0])
+    mid_hi = max(a[0], b[0])
+    mid_max = max(sub[i]["high"] for i in range(mid_lo, mid_hi + 1))
+    return mid_max >= lo1 * 1.03
+
+
+def key_k_on_explode(bars: Sequence[Dict[str, float]], i: int, floor: float) -> Optional[str]:
+    """關鍵K代理：近一年前巨量日的 K 形。"""
+    if i < 0 or i >= len(bars) or floor <= 0:
+        return None
+    b = bars[i]
+    if b["volume"] < floor:
+        return None
+    o, h, l, c = b["open"], b["high"], b["low"], b["close"]
+    if min(o, h, l, c) <= 0:
+        return None
+    body = abs(c - o)
+    rng = h - l
+    if rng <= 0:
+        return None
+    upper = h - max(o, c)
+    lower = min(o, c) - l
+    if c > o and body / rng >= 0.6:
+        return "explode_long_red"
+    if c < o and body / rng >= 0.6:
+        return "explode_long_black"
+    if lower >= body * 1.2 and upper <= body * 0.5:
+        return "explode_hammerish"
+    if upper >= body * 1.2 and lower <= body * 0.5:
+        return "explode_shooting"
+    return "explode_other"
+
+
+def fwd_ret(bars: Sequence[Dict[str, float]], i: int, h: int) -> Optional[float]:
+    if i < 0 or i + h >= len(bars):
+        return None
+    c0, c1 = bars[i]["close"], bars[i + h]["close"]
+    if c0 <= 0 or c1 <= 0:
+        return None
+    return (c1 / c0 - 1.0) * 100.0
+
+
+def scan_stock(bars: Sequence[Dict[str, float]]) -> Dict[str, Any]:
+    """一年窗事件掃：五件代理 × 黃 THRUST-EXTEND。"""
+    if len(bars) < 130:
+        return {"ok": False, "reason": "short"}
+    year = bars[-YEAR_LOOKBACK:] if len(bars) >= YEAR_LOOKBACK else bars
+    floor, ymax = year_grade_floor([b["volume"] for b in year])
+    if floor <= 0:
+        return {"ok": False, "reason": "no_vol_floor"}
+
+    events: List[Dict[str, Any]] = []
+    # 掃近一年內（留 10 日前瞻）
+    start = max(60, len(bars) - YEAR_LOOKBACK)
+    end = len(bars) - 10
+    last_emit = -10**9
+    for i in range(start, end):
+        if bars[i]["volume"] < floor:
+            continue
+        if i - last_emit < 5:
+            continue
+        win60 = bars[max(0, i - 59) : i + 1]
+        win120 = bars[max(0, i - 119) : i + 1]
+        low60 = min(b["low"] for b in win60 if b["low"] > 0)
+        high120 = max(b["high"] for b in win120 if b["high"] > 0)
+        c = bars[i]["close"]
+        if low60 <= 0 or high120 <= 0 or c <= 0:
+            continue
+        dist_lo = (c - low60) / low60 * 100.0
+        dist_hi = (high120 - c) / high120 * 100.0
+        zone = position_zone(dist_lo, dist_hi)
+        keyk = key_k_on_explode(bars, i, floor)
+        # 沉澱：爆後 5–10 日量縮？
+        sediment_ok = False
+        for j in range(i + 5, min(i + 11, len(bars))):
+            if bars[j]["volume"] < bars[i]["volume"] * 0.65:
+                sediment_ok = True
+                break
+        # 黃：隔日 thrust
+        r1 = fwd_ret(bars, i, 1)
+        thrust = r1 is not None and r1 >= THRUST_PCT
+        # ONLY_CHOP 型 miss：低／中位爆量後若只寫震盪會 miss 連推
+        miss_te = bool(thrust and zone in ("low", "mid"))
+        piv = fractal_pivots(
+            [b["high"] for b in bars[max(0, i - 20) : i + 6]],
+            [b["low"] for b in bars[max(0, i - 20) : i + 6]],
+            left=2,
+        )
+        five_stack = {
+            "vol": True,
+            "morph": morph_double_bottom(bars[: i + 1], win=40),
+            "keyk": keyk is not None,
+            "fractal": bool(piv["fractal_hi"] or piv["fractal_lo"]),
+            "wave_stock": False,  # 個股波浪件封鎖
+        }
+        stack_n = sum(1 for k, v in five_stack.items() if k != "wave_stock" and v)
+        events.append(
+            {
+                "date": bars[i]["date"],
+                "zone": zone,
+                "keyk": keyk,
+                "sediment_5_10": sediment_ok,
+                "fwd": {f"h{h}": fwd_ret(bars, i, h) for h in FWD},
+                "thrust_next": thrust,
+                "miss_need_thrust_extend_parallel": miss_te,
+                "five_stack_n": stack_n,
+                "five_stack": five_stack,
+            }
+        )
+        last_emit = i
+
+    # 現況相
+    phase, flags, metrics = classify_phase(bars)
+    return {
+        "ok": True,
+        "n_events": len(events),
+        "phase_now": phase,
+        "flags_now": flags,
+        "floor": floor,
+        "ymax": ymax,
+        "morph_now": morph_double_bottom(bars, win=40),
+        "events": events,
+    }
+
+
+def _summarize_fwd(rows: List[Dict[str, Any]], key: str = "h5") -> Dict[str, Any]:
+    xs = []
+    for r in rows:
+        v = (r.get("fwd") or {}).get(key)
+        if v is not None:
+            xs.append(float(v))
+    if not xs:
+        return {"n": 0}
+    xs.sort()
+    return {
+        "n": len(xs),
+        "med": round(statistics.median(xs), 3),
+        "mean": round(statistics.mean(xs), 3),
+        "p25": round(xs[len(xs) // 4], 3),
+        "p75": round(xs[(3 * len(xs)) // 4], 3),
+    }
+
+
+def run_study(con: sqlite3.Connection, *, top_n: int = 300, include_em: int = 20) -> Dict[str, Any]:
+    uni = build_top300(con, n=top_n)
+    ids = [(r["stock_id"], r["name"], r["market"], "mcap_top") for r in uni["rows"]]
+    for r in uni["emerging_observe_pool"][:include_em]:
+        ids.append((r["stock_id"], r["name"], "EM", "em_proxy"))
+
+    by_zone: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+    by_keyk: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+    te_rows: List[Dict[str, Any]] = []
+    stack_ge3: List[Dict[str, Any]] = []
+    phase_now = Counter()
+    stock_ok = 0
+    stock_fail = 0
+
+    for sid, name, market, tag in ids:
+        bars = load_bars(con, sid, lookback=280)
+        # 興櫃可能在 emerging_quotes
+        if len(bars) < 130 and market == "EM":
+            rows = con.execute(
+                """
+                SELECT date, open, high, low, close, volume, turnover_k
+                FROM emerging_quotes WHERE stock_id=?
+                ORDER BY date DESC LIMIT 280
+                """,
+                (sid,),
+            ).fetchall()
+            bars = [
+                {
+                    "date": _ymd(d),
+                    "open": _num(o),
+                    "high": _num(h),
+                    "low": _num(l),
+                    "close": _num(c),
+                    "volume": _num(v),
+                    "turnover_k": _num(t),
+                }
+                for d, o, h, l, c, v, t in reversed(rows)
+            ]
+        sc = scan_stock(bars)
+        if not sc.get("ok"):
+            stock_fail += 1
+            continue
+        stock_ok += 1
+        phase_now[sc["phase_now"]] += 1
+        for ev in sc["events"]:
+            by_zone[ev["zone"]].append(ev)
+            by_keyk[str(ev.get("keyk") or "none")].append(ev)
+            if ev.get("miss_need_thrust_extend_parallel"):
+                te_rows.append(ev)
+            if int(ev.get("five_stack_n") or 0) >= 3:
+                stack_ge3.append(ev)
+
+    # 低位爆 vs 高位爆（三原則第2）
+    low_sum = _summarize_fwd(by_zone.get("low", []))
+    high_sum = _summarize_fwd(by_zone.get("high", []))
+    mid_sum = _summarize_fwd(by_zone.get("mid", []))
+
+    # 沉澱 vs 未沉澱
+    sed = [e for z in by_zone.values() for e in z if e.get("sediment_5_10")]
+    nosed = [e for z in by_zone.values() for e in z if not e.get("sediment_5_10")]
+
+    # 黃 THRUST-EXTEND：低／中位爆量後隔日連推比例
+    low_mid = by_zone.get("low", []) + by_zone.get("mid", [])
+    te_rate = (
+        sum(1 for e in low_mid if e.get("thrust_next")) / len(low_mid) if low_mid else None
+    )
+
+    verdict = {
+        "lo_hi_split_zh": (
+            "低位爆量後 h5 中位優於高位"
+            if (low_sum.get("n", 0) >= 20 and high_sum.get("n", 0) >= 20 and (low_sum.get("med") or -999) > (high_sum.get("med") or 999))
+            else "低高位分流未過敘事門或樣不足"
+        ),
+        "sediment_helps_zh": (
+            "爆後5–10日量縮組 h5 優於未量縮"
+            if (len(sed) >= 20 and len(nosed) >= 20 and (_summarize_fwd(sed).get("med") or -999) > (_summarize_fwd(nosed).get("med") or 999))
+            else "沉澱分流未過敘事門或樣不足"
+        ),
+        "huang_thrust_extend_zh": (
+            f"低／中位近一年前巨量後隔日≥{THRUST_PCT}% 比例={te_rate:.3f}；震盪高機率必須並列再連推"
+            if te_rate is not None
+            else "無樣"
+        ),
+        "five_stack_zh": (
+            f"五件代理叠≥3（量價＋形態＋關鍵K＋碎形；波浪個股封鎖）事件 n={len(stack_ge3)}；"
+            f"h5={_summarize_fwd(stack_ge3)}"
+        ),
+        "wave_rule_zh": "個股 wave_stock=blocked（他：個股梅用波浪）；碎形線只當撐壓樞軸；波浪主判留大盤／台積錨",
+    }
+
+    return {
+        "as_of_taipei": _now(),
+        "phone_sync": "blocked",
+        "buy_signal": False,
+        "not_buy_signal": True,
+        "WAVE_NEURONS_MATCH": False,
+        "universe": {
+            "as_of_bar": uni["as_of"],
+            "top_n": uni["n"],
+            "emerging_observe_n": len(uni["emerging_observe_pool"][:include_em]),
+            "note_zh": uni["note_zh"],
+            "head10": [
+                {
+                    "rank": i + 1,
+                    "stock_id": r["stock_id"],
+                    "name": r["name"],
+                    "market": r["market"],
+                    "approx_mcap": round(r["approx_mcap"], 0),
+                }
+                for i, r in enumerate(uni["rows"][:10])
+            ],
+        },
+        "scan": {
+            "stocks_ok": stock_ok,
+            "stocks_fail": stock_fail,
+            "phase_now": dict(phase_now),
+            "n_low_events": len(by_zone.get("low", [])),
+            "n_mid_events": len(by_zone.get("mid", [])),
+            "n_high_events": len(by_zone.get("high", [])),
+            "n_te_miss_parallel": len(te_rows),
+            "n_five_stack_ge3": len(stack_ge3),
+        },
+        "fwd_h5": {
+            "low": low_sum,
+            "mid": mid_sum,
+            "high": high_sum,
+            "sediment": _summarize_fwd(sed),
+            "no_sediment": _summarize_fwd(nosed),
+            "five_stack_ge3": _summarize_fwd(stack_ge3),
+            "by_keyk": {k: _summarize_fwd(v) for k, v in by_keyk.items()},
+        },
+        "huang_overlay": {
+            "thrust_pct": THRUST_PCT,
+            "low_mid_next_day_thrust_rate": te_rate,
+            "rule_zh": "ONLY_CHOP／震盪敘事日必須並列 THRUST-EXTEND；量優先",
+        },
+        "biaoke_five": {
+            "tools_zh": ["波浪", "形態", "量價結構", "關鍵K", "碎形線"],
+            "stock_wave": "blocked",
+            "cross_rule_zh": "五件叠同一位才叫交叉；個股以量價為主、碎形＝撐壓",
+        },
+        "verdict_zh": verdict,
+        "learn_try_zh": [
+            "落實：市值前300上重跑低／高位爆量分流＋沉澱＋五件叠≥3",
+            "落實：黃培碩 THRUST-EXTEND — 低中位巨量後隔日連推比例量化",
+            "不准：個股發明5／9；phone_sync 仍 blocked",
+        ],
+    }
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--db", default=str(DB_DEFAULT))
+    ap.add_argument("--top-n", type=int, default=500, help="上市櫃近似市值前 N（可 300／500）")
+    ap.add_argument("--include-em", type=int, default=20)
+    ap.add_argument(
+        "--out-json",
+        default=str(LAB / f"biaoke_huang_top300_five_vol_{datetime.now(TAIPEI).strftime('%Y%m%d')}.json"),
+    )
+    ap.add_argument(
+        "--out-md",
+        default=str(LAB / f"biaoke_huang_top300_five_vol_{datetime.now(TAIPEI).strftime('%Y%m%d')}.md"),
+    )
+    args = ap.parse_args()
+    db = Path(args.db)
+    if not db.is_file():
+        print(f"missing db {db}")
+        return 2
+    con = sqlite3.connect(str(db))
+    try:
+        payload = run_study(con, top_n=args.top_n, include_em=args.include_em)
+    finally:
+        con.close()
+
+    out_json = Path(args.out_json)
+    out_md = Path(args.out_md)
+    out_json.parent.mkdir(parents=True, exist_ok=True)
+    out_json.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    latest = LAB / "biaoke_huang_top300_five_vol_latest.json"
+    latest.write_text(out_json.read_text(encoding="utf-8"), encoding="utf-8")
+
+    v = payload["verdict_zh"]
+    sc = payload["scan"]
+    lines = [
+        "# 市值前300 × 飆大五件 × 黃 THRUST-EXTEND",
+        "",
+        f"- as_of：{payload['as_of_taipei']}",
+        f"- 母體：上市櫃近似市值前 {payload['universe']['top_n']}＋興櫃成交代理觀察 {payload['universe']['emerging_observe_n']}",
+        f"- 掃過 ok={sc['stocks_ok']} fail={sc['stocks_fail']}",
+        "- phone_sync：blocked；非買訊；個股不數浪",
+        "",
+        "## 對質一句",
+        "",
+        f"- 低／高位：{v['lo_hi_split_zh']}",
+        f"- 沉澱：{v['sediment_helps_zh']}",
+        f"- 黃 TE：{v['huang_thrust_extend_zh']}",
+        f"- 五件叠：{v['five_stack_zh']}",
+        f"- 波浪：{v['wave_rule_zh']}",
+        "",
+        "## fwd h5",
+        "",
+        "```json",
+        json.dumps(payload["fwd_h5"], ensure_ascii=False, indent=2),
+        "```",
+        "",
+        "非買訊",
+        "",
+    ]
+    out_md.write_text("\n".join(lines), encoding="utf-8")
+    (LAB / "biaoke_huang_top300_five_vol_latest.md").write_text("\n".join(lines), encoding="utf-8")
+    print(json.dumps({"wrote": str(out_json), "stocks_ok": sc["stocks_ok"], "verdict": v}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
