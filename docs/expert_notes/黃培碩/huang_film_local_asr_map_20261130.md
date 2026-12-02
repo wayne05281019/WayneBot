@@ -17,3 +17,6 @@
 
 ## 更新 2026-11-30T20:22:43+08:00
 - **0520–0528：** 本機 mp4→faster-whisper 已產出 `*_transcript.txt` 並寫入 asr_diff_done
+
+## 更新 2026-12-02T22:59:52+08:00
+- **1130：** Drive 有片（原 absent_open 誤標）→ ASR → `1130_transcript.txt`／oral absorb

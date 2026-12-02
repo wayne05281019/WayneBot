@@ -1,4 +1,50 @@
 {
+  "meta": {
+    "as_of": "20261130",
+    "film_status": "present",
+    "asr_status": "drive_gdown_asr",
+    "phone_sync": "blocked",
+    "buy_signal": false,
+    "note_zh": "Drive 有片；film_index 曾誤標 absent_open，已改正"
+  },
+  "sync": {
+    "twii": {
+      "date": "20261130",
+      "o": 39904.0703125,
+      "h": 41208.26953125,
+      "l": 39904.0703125,
+      "c": 41119.55,
+      "v": 12258192.0,
+      "pct": 4.61
+    },
+    "sox": {
+      "date": "20261130",
+      "c": 9438.71,
+      "pct": 2.74
+    },
+    "te": {
+      "status": "ok",
+      "regular": {
+        "date": "20261130",
+        "o": 2528.0,
+        "h": 2581.35,
+        "l": 2509.8,
+        "c": 2564.1,
+        "pct": 4.53,
+        "source": "taifex"
+      },
+      "night": {
+        "date": "20261130",
+        "o": 2438.05,
+        "h": 2440.8,
+        "l": 2391.85,
+        "c": 2428.75,
+        "pct": -0.79,
+        "source": "taifex"
+      }
+    },
+    "us_session_for_forecast": "SOX 20261130 已收（庫）"
+  },
   "sync_twii": {
     "ohlc": {
       "o": 39904.0703125,
@@ -10,30 +56,40 @@
     "pct": 4.61,
     "status": "ok"
   },
-  "meta": {
-    "as_of": "20261130",
-    "note_zh": "官方柱已入；隔日盲寫下一開市再寫"
+  "sync_te": {
+    "status": "ok",
+    "note_zh": "庫有 TE（taifex futures_daily）；日盤＋夜盤已凍",
+    "regular": {
+      "o": 2528.0,
+      "h": 2581.35,
+      "l": 2509.8,
+      "c": 2564.1,
+      "pct": 4.53
+    },
+    "night": {
+      "o": 2438.05,
+      "h": 2440.8,
+      "l": 2391.85,
+      "c": 2428.75,
+      "pct": -0.79
+    }
   },
-  "phone_sync": "blocked",
+  "oral_absorb_ref": "docs/expert_notes/飆客/decade_lab/huang_oral_absorb_20261130.json",
   "wave_def_draw": {
     "huang_diff": {
-      "status": "pending_film",
-      "deep_status": "shallow_template",
-      "note_zh": "八月後粗模板≠深數／對黃未完"
+      "status": "asr_diff_done",
+      "deep_status": "deep_diff_boxes",
+      "note_zh": "Drive ASR 對黃；盲寫不改；未越線＋記憶體落底窗已吸"
     },
-    "align_with_huang": "unknown"
+    "align_with_huang": "partial"
   },
-  "_honesty_zh": "shallow_template；不准裝做完；對黃／細微深數另補",
-  "_deep_status": "shallow_template",
-  "sync_te": {
-    "status": "missing",
-    "note_zh": "庫無TE；電子代理＝IXIC+SOX（不准假TE數）",
-    "proxy": {
-      "IXIC_pct": null,
-      "SOX_pct": null,
-      "as_of_IXIC": null,
-      "as_of_SOX": null
-    }
+  "_honesty_zh": "deep_diff_boxes；Drive ASR；盲寫不改；phone_sync=blocked",
+  "_deep_status": "deep_diff_boxes",
+  "huang_asr_forecast_for_20261201": {
+    "written_at_taipei": "2026-12-02T22:55:00+08:00",
+    "high_prob": "區間震盪／反彈滿足後分歧；未越線前不追高",
+    "low_prob": "結構未破則再連推／挑戰下降軌道（THRUST-EXTEND）",
+    "source": "huang_oral_absorb_20261130"
   },
   "confront_official": {
     "as_of": "20261201",
@@ -52,8 +108,22 @@
       "levels": "hit"
     },
     "high_prob_won": false,
-    "note_zh": "高機率震盪淺回 miss；實際續推+1.02%；未破35442",
+    "note_zh": "高機率震盪淺回 miss；實際續推+1.02%；未破35442；ASR後補並列 THRUST-EXTEND",
     "confronted_at_taipei": "2026-12-01T18:39:29+08:00"
   },
-  "_live_confront_1130_1201": "miss_high_prob"
+  "_live_confront_1130_1201": "miss_high_prob",
+  "reread_thrust_extend_confront": {
+    "as_of_taipei": "2026-12-02T22:59:52+08:00",
+    "condition": "COND-THRUST-EXTEND-GATE",
+    "detected": "ONLY_CHOP_NO_EXTEND_BRANCH",
+    "from_day": "20261130",
+    "to_day": "20261201",
+    "forecast_target_day": "20261201",
+    "pct_next": 1.02,
+    "verdict": "miss_need_thrust_extend_parallel",
+    "required_form_zh": "高機率若寫震盪／消化／不追，必須並列『結構未破則再連推／續推』＋失效錨",
+    "blind_unchanged": true,
+    "phone_sync": "blocked",
+    "asr_note_zh": "口播確認未越線＋偏震盪；隔日續推＝miss 類型，不改盲寫只補規則"
+  }
 }

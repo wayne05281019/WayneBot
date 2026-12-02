@@ -435,7 +435,7 @@
   "_deep_status": "deep_diff_boxes",
   "_honesty_zh": "deep_diff_boxes；七月ASR四格對黃（strict）；盲寫不改；phone_sync=blocked",
   "reread_thrust_extend_confront": {
-    "as_of_taipei": "2026-12-01T22:04:07+08:00",
+    "as_of_taipei": "2026-12-02T22:59:52+08:00",
     "condition": "COND-THRUST-EXTEND-GATE",
     "detected": "ONLY_CHOP_NO_EXTEND_BRANCH",
     "from_day": "20260724",
