@@ -1,0 +1,41 @@
+{
+  "as_of_taipei": "2026-12-03T00:35:00+08:00",
+  "title_zh": "波浪練習定義（與量價／五件／黃 TE 同步分軌）",
+  "phone_sync": "blocked",
+  "buy_signal": false,
+  "not_buy_signal": true,
+  "WAVE_NEURONS_MATCH": false,
+  "purpose_zh": "試練＝他點過的大盤／台積位→官方柱碰到沒→對／偏／未完；叠五件同位才叫交叉；黃 TE 只叠震盪敘事日",
+  "allow": {
+    "symbols": ["TWII", "TX", "2330"],
+    "why_zh": "波浪主判服務大盤；台積＝量價骨架／他用來刪最差浪形；個股不數浪"
+  },
+  "forbid": [
+    "個股發明 5／9／①～⑤ 上話筒或當買訊",
+    "教科書升浪／沒他點過的新價",
+    "盤中未收當官方收",
+    "五件勝率與波浪勝率混算",
+    "黃培碩練習寫回黃金買點／海選"
+  ],
+  "drill_steps_zh": [
+    "1. 只抽他主文／自回點過的位（數字或已標低／頸線／軌道）",
+    "2. 對質窗＝點名翌開市日起官方高低收；碰到＝hit；偏＝只刺穿未收過／方向反；未完＝窗未走完",
+    "3. 同日若口播叠形態／量價／關鍵K／碎形線 → five_cross=true（仍須柱對）",
+    "4. 若當日敘事偏震盪／ONLY_CHOP → 檢查隔日≥+0.8% 是否 miss_need_thrust_extend_parallel（黃）",
+    "5. n≥20 且贏該軌現況才談替換；WAVE_NEURONS_MATCH 未 true 不准上話筒"
+  ],
+  "five_cross_rule_zh": "波浪＋形態＋量價結構＋關鍵K＋碎形線叠同一他點過的位才叫交叉；缺浪號的個股只用後四件",
+  "huang_overlay_zh": {
+    "thrust_extend": "震盪高機率必須並列再連推；隔日官方≥+0.8%＝miss 類型",
+    "tsmc_skeleton": "大盤最差浪形刪除優先看 2330 量價，不是發明個股浪",
+    "trendline": "他／黃點過的下降軌道越過與否，只對加權／台指官方柱"
+  },
+  "universe_note_zh": "量價前500市值研究＝另一軌；波浪練習不准拿前500個股去數浪",
+  "seed_levels_recent": [
+    {"symbol": "TWII", "level": 35442, "role_zh": "他稱11/23絕對低觀察", "source": "oral_20261130"},
+    {"symbol": "TWII", "level": 37837, "role_zh": "假跌破／守位連鎖", "source": "wave_forward_infer"},
+    {"symbol": "TWII", "level": 41500, "role_zh": "頸線支撐反覆測", "source": "oral_20261202"},
+    {"symbol": "2330", "level": 1970, "role_zh": "他稱11/20～23絕對低觀察", "source": "oral_20261130"},
+    {"symbol": "TWII", "level": 41120, "role_zh": "11/30收附近失守轉弱錨（練習卡）", "source": "huang_practice_20261201"}
+  ]
+}

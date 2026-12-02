@@ -1,0 +1,622 @@
+{
+  "as_of_taipei": "2026-12-03T01:10:00+08:00",
+  "phone_sync": "blocked",
+  "buy_signal": false,
+  "not_buy_signal": true,
+  "db_depth_zh": "daily_quotes 自 20231201（BIAOKE_QUOTE_BACKFILL_START）；中位約522根，無法憑空變出更早柱",
+  "sample_loss_zh": [
+    "近一年前巨量門檻本來就稀 → 有效事件少是設計不是漏跑",
+    "去重≥5：vol_hits 遠大於 emitted",
+    "同檔要同時有低位+高位事件才可比 → 嚴閘幾乎沒樣",
+    "沉澱 0.65× 過寬 → 幾乎全樣 sediment，分流失效",
+    "新上市／興櫃短柱 → short fail；有興櫃史未接上市是可補的洞"
+  ],
+  "raise_n_levers_zh": [
+    "A. 上市短柱接興櫃官方史（不造假）",
+    "B. 掃窗用滿庫深≈520 根（floor 仍用近窗 year_grade／分位）",
+    "C. 去重敏感性：5／3／1 分軌並記，主結論仍報 dedup5",
+    "D. 沉澱改嚴（對近20日中位）才有對照組",
+    "E. 母體可擴到流動性門檻全市場，但市值前500主敘事與流動池分軌",
+    "F. 要 n≫現況：官方回補 20231201 以前日K（TWSE/TPEx）；現腳本預設起點鎖發文日",
+    "G. 波浪練習：從 biaoke_posts／他點名位再抽 TWII／TX／2330 位，往 n≥20 收"
+  ],
+  "missing_data_remedy_zh": [
+    "短柱上市：stitch emerging_quotes→daily_quotes（本 audit 已量化）",
+    "興櫃 short：排程補 emerging_quotes 至≥130 開市日",
+    "更長歷史：另開官方回補 start<20231201（須明確標來源日；與飆大語料窗分開）",
+    "指數／台積波浪位：挖公開文點價＋index_daily／2330 官方柱對質",
+    "不准：均價推成本、未收當收、假柱、改買訊"
+  ],
+  "gate_zh": "分軌對質；n≥20 且贏該軌現況才談替換；WAVE／phone_sync 仍 blocked",
+  "need_backfill_baseline": [
+    {
+      "stock_id": "7856",
+      "name": "漢測",
+      "market": "TWO",
+      "tag": "mcap_top",
+      "reason": "short",
+      "bars_n": 44,
+      "remedy_zh": "接興櫃史再掃"
+    },
+    {
+      "stock_id": "3718",
+      "name": "中光電投控",
+      "market": "TWO",
+      "tag": "mcap_top",
+      "reason": "short",
+      "bars_n": 57,
+      "remedy_zh": "接興櫃史再掃"
+    },
+    {
+      "stock_id": "3644",
+      "name": "凌嘉科",
+      "market": "EM",
+      "tag": "em_proxy",
+      "reason": "short",
+      "bars_n": 116,
+      "remedy_zh": "興櫃官方柱補齊≥130"
+    },
+    {
+      "stock_id": "7942",
+      "name": "東佑達",
+      "market": "EM",
+      "tag": "em_proxy",
+      "reason": "short",
+      "bars_n": 80,
+      "remedy_zh": "興櫃官方柱補齊≥130"
+    },
+    {
+      "stock_id": "7965",
+      "name": "昆桐",
+      "market": "EM",
+      "tag": "em_proxy",
+      "reason": "short",
+      "bars_n": 25,
+      "remedy_zh": "興櫃官方柱補齊≥130"
+    },
+    {
+      "stock_id": "7924",
+      "name": "TLC-KY",
+      "market": "EM",
+      "tag": "em_proxy",
+      "reason": "short",
+      "bars_n": 108,
+      "remedy_zh": "興櫃官方柱補齊≥130"
+    },
+    {
+      "stock_id": "7951",
+      "name": "DYC",
+      "market": "EM",
+      "tag": "em_proxy",
+      "reason": "short",
+      "bars_n": 39,
+      "remedy_zh": "興櫃官方柱補齊≥130"
+    },
+    {
+      "stock_id": "7947",
+      "name": "補丁科",
+      "market": "EM",
+      "tag": "em_proxy",
+      "reason": "short",
+      "bars_n": 51,
+      "remedy_zh": "興櫃官方柱補齊≥130"
+    },
+    {
+      "stock_id": "7934",
+      "name": "鋒霈環境科技",
+      "market": "EM",
+      "tag": "em_proxy",
+      "reason": "short",
+      "bars_n": 55,
+      "remedy_zh": "興櫃官方柱補齊≥130"
+    },
+    {
+      "stock_id": "7686",
+      "name": "捷立康",
+      "market": "EM",
+      "tag": "em_proxy",
+      "reason": "short",
+      "bars_n": 63,
+      "remedy_zh": "興櫃官方柱補齊≥130"
+    },
+    {
+      "stock_id": "7932",
+      "name": "昱鐳應材",
+      "market": "EM",
+      "tag": "em_proxy",
+      "reason": "short",
+      "bars_n": 64,
+      "remedy_zh": "興櫃官方柱補齊≥130"
+    },
+    {
+      "stock_id": "7917",
+      "name": "源傑科技",
+      "market": "EM",
+      "tag": "em_proxy",
+      "reason": "short",
+      "bars_n": 86,
+      "remedy_zh": "興櫃官方柱補齊≥130"
+    },
+    {
+      "stock_id": "7928",
+      "name": "合聖科技*",
+      "market": "EM",
+      "tag": "em_proxy",
+      "reason": "short",
+      "bars_n": 108,
+      "remedy_zh": "興櫃官方柱補齊≥130"
+    }
+  ],
+  "lifts_vs_baseline": {
+    "baseline_y250_dedup5": {
+      "n_events": 1395,
+      "delta_events": 0,
+      "stocks_ok": 517,
+      "n_low": 225,
+      "lo_hi_cmp_ge1": 57,
+      "te_rate_low_mid": 0.3962
+    },
+    "stitch_em_y250_dedup5": {
+      "n_events": 1401,
+      "delta_events": 6,
+      "stocks_ok": 518,
+      "n_low": 226,
+      "lo_hi_cmp_ge1": 57,
+      "te_rate_low_mid": 0.3939
+    },
+    "full_depth_dedup5": {
+      "n_events": 1389,
+      "delta_events": -6,
+      "stocks_ok": 518,
+      "n_low": 157,
+      "lo_hi_cmp_ge1": 47,
+      "te_rate_low_mid": 0.3744
+    },
+    "full_depth_dedup3": {
+      "n_events": 1532,
+      "delta_events": 137,
+      "stocks_ok": 518,
+      "n_low": 166,
+      "lo_hi_cmp_ge1": 47,
+      "te_rate_low_mid": 0.3722
+    },
+    "full_depth_dedup1": {
+      "n_events": 2001,
+      "delta_events": 606,
+      "stocks_ok": 518,
+      "n_low": 197,
+      "lo_hi_cmp_ge1": 50,
+      "te_rate_low_mid": 0.3771
+    },
+    "full_depth_p85_dedup5": {
+      "n_events": 13316,
+      "delta_events": 11921,
+      "stocks_ok": 518,
+      "n_low": 3443,
+      "lo_hi_cmp_ge1": 372,
+      "te_rate_low_mid": 0.3441
+    }
+  },
+  "levers": {
+    "baseline_y250_dedup5": {
+      "lever": "baseline_y250_dedup5",
+      "stocks_ok": 517,
+      "stocks_fail": 13,
+      "stitched_stocks": 0,
+      "zero_event_stocks": 16,
+      "n_events": 1395,
+      "n_low": 225,
+      "n_mid": 454,
+      "n_high": 716,
+      "fwd_h5": {
+        "low": {
+          "n": 225,
+          "med": 0.34,
+          "mean": 0.877,
+          "p25": -1.931,
+          "p75": 3.189
+        },
+        "mid": {
+          "n": 454,
+          "med": -0.526,
+          "mean": 1.601,
+          "p25": -7.025,
+          "p75": 6.349
+        },
+        "high": {
+          "n": 716,
+          "med": -0.939,
+          "mean": 0.214,
+          "p25": -6.497,
+          "p75": 5.159
+        },
+        "sediment_loose": {
+          "n": 1391,
+          "med": -0.394,
+          "mean": 0.728,
+          "p25": -6.011,
+          "p75": 4.923
+        },
+        "sediment_strict": {
+          "n": 857,
+          "med": -1.301,
+          "mean": -0.535,
+          "p25": -6.719,
+          "p75": 3.346
+        },
+        "no_sediment_loose": {
+          "n": 4,
+          "med": 16.026,
+          "mean": 16.26,
+          "p25": 9.164,
+          "p75": 29.449
+        }
+      },
+      "hit_h5": {
+        "low": 0.5244,
+        "mid": 0.4802,
+        "high": 0.4483
+      },
+      "te_rate_low_mid": 0.3962,
+      "stock_lo_vs_hi_ge1": {
+        "comparable_n": 57,
+        "low_beats_rate": 0.6316
+      },
+      "funnel_sum": {
+        "vol_hits": 2064,
+        "dedup_skip": 669,
+        "emitted": 1395
+      }
+    },
+    "stitch_em_y250_dedup5": {
+      "lever": "stitch_em_y250_dedup5",
+      "stocks_ok": 518,
+      "stocks_fail": 12,
+      "stitched_stocks": 4,
+      "zero_event_stocks": 13,
+      "n_events": 1401,
+      "n_low": 226,
+      "n_mid": 457,
+      "n_high": 718,
+      "fwd_h5": {
+        "low": {
+          "n": 226,
+          "med": 0.34,
+          "mean": 0.833,
+          "p25": -1.939,
+          "p75": 3.189
+        },
+        "mid": {
+          "n": 457,
+          "med": -0.533,
+          "mean": 1.569,
+          "p25": -7.025,
+          "p75": 6.19
+        },
+        "high": {
+          "n": 718,
+          "med": -0.924,
+          "mean": 0.251,
+          "p25": -6.497,
+          "p75": 5.204
+        },
+        "sediment_loose": {
+          "n": 1397,
+          "med": -0.394,
+          "mean": 0.731,
+          "p25": -6.011,
+          "p75": 4.923
+        },
+        "sediment_strict": {
+          "n": 862,
+          "med": -1.295,
+          "mean": -0.512,
+          "p25": -6.719,
+          "p75": 3.371
+        },
+        "no_sediment_loose": {
+          "n": 4,
+          "med": 16.026,
+          "mean": 16.26,
+          "p25": 9.164,
+          "p75": 29.449
+        }
+      },
+      "hit_h5": {
+        "low": 0.5221,
+        "mid": 0.4792,
+        "high": 0.4499
+      },
+      "te_rate_low_mid": 0.3939,
+      "stock_lo_vs_hi_ge1": {
+        "comparable_n": 57,
+        "low_beats_rate": 0.6316
+      },
+      "funnel_sum": {
+        "vol_hits": 2072,
+        "dedup_skip": 671,
+        "emitted": 1401
+      }
+    },
+    "full_depth_dedup5": {
+      "lever": "full_depth_dedup5",
+      "stocks_ok": 518,
+      "stocks_fail": 12,
+      "stitched_stocks": 4,
+      "zero_event_stocks": 25,
+      "n_events": 1389,
+      "n_low": 157,
+      "n_mid": 452,
+      "n_high": 780,
+      "fwd_h5": {
+        "low": {
+          "n": 157,
+          "med": 0.876,
+          "mean": 1.081,
+          "p25": -1.436,
+          "p75": 3.125
+        },
+        "mid": {
+          "n": 452,
+          "med": -1.132,
+          "mean": 1.235,
+          "p25": -6.565,
+          "p75": 6.19
+        },
+        "high": {
+          "n": 780,
+          "med": -0.555,
+          "mean": 0.433,
+          "p25": -6.497,
+          "p75": 5.867
+        },
+        "sediment_loose": {
+          "n": 1383,
+          "med": -0.391,
+          "mean": 0.726,
+          "p25": -6.068,
+          "p75": 5.136
+        },
+        "sediment_strict": {
+          "n": 839,
+          "med": -1.735,
+          "mean": -0.766,
+          "p25": -7.141,
+          "p75": 3.436
+        },
+        "no_sediment_loose": {
+          "n": 6,
+          "med": 8.531,
+          "mean": 10.279,
+          "p25": 3.863,
+          "p75": 17.769
+        }
+      },
+      "hit_h5": {
+        "low": 0.5796,
+        "mid": 0.4491,
+        "high": 0.4795
+      },
+      "te_rate_low_mid": 0.3744,
+      "stock_lo_vs_hi_ge1": {
+        "comparable_n": 47,
+        "low_beats_rate": 0.617
+      },
+      "funnel_sum": {
+        "vol_hits": 2001,
+        "dedup_skip": 612,
+        "emitted": 1389
+      }
+    },
+    "full_depth_dedup3": {
+      "lever": "full_depth_dedup3",
+      "stocks_ok": 518,
+      "stocks_fail": 12,
+      "stitched_stocks": 4,
+      "zero_event_stocks": 25,
+      "n_events": 1532,
+      "n_low": 166,
+      "n_mid": 503,
+      "n_high": 863,
+      "fwd_h5": {
+        "low": {
+          "n": 166,
+          "med": 0.776,
+          "mean": 1.072,
+          "p25": -1.557,
+          "p75": 3.275
+        },
+        "mid": {
+          "n": 503,
+          "med": -1.377,
+          "mean": 0.934,
+          "p25": -6.632,
+          "p75": 5.922
+        },
+        "high": {
+          "n": 863,
+          "med": -0.576,
+          "mean": 0.52,
+          "p25": -6.452,
+          "p75": 5.906
+        },
+        "sediment_loose": {
+          "n": 1525,
+          "med": -0.495,
+          "mean": 0.667,
+          "p25": -6.071,
+          "p75": 5.222
+        },
+        "sediment_strict": {
+          "n": 937,
+          "med": -1.808,
+          "mean": -0.694,
+          "p25": -6.955,
+          "p75": 3.403
+        },
+        "no_sediment_loose": {
+          "n": 7,
+          "med": 7.898,
+          "mean": 11.427,
+          "p25": 3.863,
+          "p75": 19.444
+        }
+      },
+      "hit_h5": {
+        "low": 0.5783,
+        "mid": 0.4374,
+        "high": 0.4728
+      },
+      "te_rate_low_mid": 0.3722,
+      "stock_lo_vs_hi_ge1": {
+        "comparable_n": 47,
+        "low_beats_rate": 0.6596
+      },
+      "funnel_sum": {
+        "vol_hits": 2001,
+        "dedup_skip": 469,
+        "emitted": 1532
+      }
+    },
+    "full_depth_dedup1": {
+      "lever": "full_depth_dedup1",
+      "stocks_ok": 518,
+      "stocks_fail": 12,
+      "stitched_stocks": 4,
+      "zero_event_stocks": 25,
+      "n_events": 2001,
+      "n_low": 197,
+      "n_mid": 633,
+      "n_high": 1171,
+      "fwd_h5": {
+        "low": {
+          "n": 197,
+          "med": 1.104,
+          "mean": 1.347,
+          "p25": -1.167,
+          "p75": 3.302
+        },
+        "mid": {
+          "n": 633,
+          "med": -1.263,
+          "mean": 0.935,
+          "p25": -6.601,
+          "p75": 6.198
+        },
+        "high": {
+          "n": 1171,
+          "med": -0.928,
+          "mean": 0.18,
+          "p25": -6.874,
+          "p75": 5.75
+        },
+        "sediment_loose": {
+          "n": 1993,
+          "med": -0.533,
+          "mean": 0.491,
+          "p25": -6.25,
+          "p75": 5.222
+        },
+        "sediment_strict": {
+          "n": 1236,
+          "med": -1.815,
+          "mean": -0.925,
+          "p25": -7.242,
+          "p75": 3.275
+        },
+        "no_sediment_loose": {
+          "n": 8,
+          "med": 8.531,
+          "mean": 11.144,
+          "p25": 4.882,
+          "p75": 19.444
+        }
+      },
+      "hit_h5": {
+        "low": 0.6091,
+        "mid": 0.4423,
+        "high": 0.4577
+      },
+      "te_rate_low_mid": 0.3771,
+      "stock_lo_vs_hi_ge1": {
+        "comparable_n": 50,
+        "low_beats_rate": 0.76
+      },
+      "funnel_sum": {
+        "vol_hits": 2001,
+        "dedup_skip": 0,
+        "emitted": 2001
+      }
+    },
+    "full_depth_p85_dedup5": {
+      "lever": "full_depth_p85_dedup5",
+      "stocks_ok": 518,
+      "stocks_fail": 12,
+      "stitched_stocks": 4,
+      "zero_event_stocks": 0,
+      "n_events": 13316,
+      "n_low": 3443,
+      "n_mid": 5432,
+      "n_high": 4441,
+      "fwd_h5": {
+        "low": {
+          "n": 3443,
+          "med": 0.0,
+          "mean": 0.264,
+          "p25": -2.544,
+          "p75": 2.404
+        },
+        "mid": {
+          "n": 5432,
+          "med": -0.775,
+          "mean": 0.603,
+          "p25": -5.622,
+          "p75": 4.741
+        },
+        "high": {
+          "n": 4441,
+          "med": -0.317,
+          "mean": 1.193,
+          "p25": -4.947,
+          "p75": 5.18
+        },
+        "sediment_loose": {
+          "n": 12299,
+          "med": -0.678,
+          "mean": 0.163,
+          "p25": -4.663,
+          "p75": 3.302
+        },
+        "sediment_strict": {
+          "n": 8972,
+          "med": -1.22,
+          "mean": -0.723,
+          "p25": -5.228,
+          "p75": 2.353
+        },
+        "no_sediment_loose": {
+          "n": 1017,
+          "med": 6.095,
+          "mean": 7.354,
+          "p25": 0.333,
+          "p75": 13.463
+        }
+      },
+      "hit_h5": {
+        "low": 0.4708,
+        "mid": 0.4501,
+        "high": 0.4769
+      },
+      "te_rate_low_mid": 0.3441,
+      "stock_lo_vs_hi_ge1": {
+        "comparable_n": 372,
+        "low_beats_rate": 0.586
+      },
+      "funnel_sum": {
+        "vol_hits": 34568,
+        "dedup_skip": 21252,
+        "emitted": 13316
+      }
+    }
+  }
+}

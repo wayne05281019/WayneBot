@@ -1,0 +1,182 @@
+{
+  "as_of_taipei": "2026-12-03T00:31:29+08:00",
+  "phone_sync": "blocked",
+  "buy_signal": false,
+  "WAVE_NEURONS_MATCH": false,
+  "protocol_ref": "wave_practice_protocol_20261203.json",
+  "n_seeds": 5,
+  "counts": {
+    "hit": 1,
+    "partial": 4,
+    "miss": 0,
+    "pending": 0,
+    "skip": 0
+  },
+  "decided_n": 5,
+  "hit_or_partial_rate": 1.0,
+  "gate_n20": false,
+  "replace": false,
+  "note_zh": "種子練習窗；n≥20 且贏現況才談替換；個股不數浪",
+  "rows": [
+    {
+      "symbol": "TWII",
+      "level": 35442.0,
+      "role_zh": "他稱11/23絕對低觀察",
+      "source": "oral_20261130",
+      "confront": {
+        "verdict": "partial",
+        "first_touch": "20261123",
+        "window_from": "20261120",
+        "window_to": "20261202",
+        "last_close": 41200.0703125,
+        "level": 35442.0,
+        "tol": 53.163
+      },
+      "huang_next_day_pct": 8.9929120218883,
+      "huang_thrust_extend_cue": true,
+      "five_cross": {
+        "bits": {
+          "wave": true,
+          "morph": false,
+          "vol": false,
+          "keyk": false,
+          "fractal": false
+        },
+        "n": 1,
+        "is_cross": false
+      },
+      "stock_wave_blocked": false
+    },
+    {
+      "symbol": "TWII",
+      "level": 37837.0,
+      "role_zh": "假跌破／守位連鎖",
+      "source": "wave_forward_infer",
+      "confront": {
+        "verdict": "partial",
+        "first_touch": "20261125",
+        "window_from": "20261120",
+        "window_to": "20261202",
+        "last_close": 41200.0703125,
+        "level": 37837.0,
+        "tol": 56.7555
+      },
+      "huang_next_day_pct": 2.503912955881704,
+      "huang_thrust_extend_cue": true,
+      "five_cross": {
+        "bits": {
+          "wave": true,
+          "morph": false,
+          "vol": false,
+          "keyk": false,
+          "fractal": false
+        },
+        "n": 1,
+        "is_cross": false
+      },
+      "stock_wave_blocked": false
+    },
+    {
+      "symbol": "TWII",
+      "level": 41500.0,
+      "role_zh": "頸線支撐反覆測",
+      "source": "oral_20261202",
+      "confront": {
+        "verdict": "hit",
+        "first_touch": "20261201",
+        "window_from": "20261201",
+        "window_to": "20261202",
+        "last_close": 41200.0703125,
+        "level": 41500.0,
+        "tol": 62.25
+      },
+      "huang_next_day_pct": -0.8184144442326069,
+      "huang_thrust_extend_cue": false,
+      "five_cross": {
+        "bits": {
+          "wave": true,
+          "morph": false,
+          "vol": false,
+          "keyk": false,
+          "fractal": false
+        },
+        "n": 1,
+        "is_cross": false
+      },
+      "stock_wave_blocked": false
+    },
+    {
+      "symbol": "2330",
+      "level": 1970.0,
+      "role_zh": "他稱11/20～23絕對低觀察",
+      "source": "oral_20261130",
+      "confront": {
+        "verdict": "partial",
+        "first_touch": "20261120",
+        "window_from": "20261120",
+        "window_to": "20261201",
+        "last_close": 2280.0,
+        "level": 1970.0,
+        "tol": 2.955
+      },
+      "huang_next_day_pct": 1.4999999999999902,
+      "huang_thrust_extend_cue": true,
+      "five_cross": {
+        "bits": {
+          "wave": true,
+          "morph": false,
+          "vol": true,
+          "keyk": false,
+          "fractal": false
+        },
+        "n": 2,
+        "is_cross": false
+      },
+      "stock_wave_blocked": false
+    },
+    {
+      "symbol": "TWII",
+      "level": 41120.0,
+      "role_zh": "11/30收附近失守轉弱錨（練習卡）",
+      "source": "huang_practice_20261201",
+      "confront": {
+        "verdict": "partial",
+        "first_touch": "20261201",
+        "window_from": "20261201",
+        "window_to": "20261202",
+        "last_close": 41200.0703125,
+        "level": 41120.0,
+        "tol": 61.68
+      },
+      "huang_next_day_pct": -0.8184144442326069,
+      "huang_thrust_extend_cue": false,
+      "five_cross": {
+        "bits": {
+          "wave": true,
+          "morph": false,
+          "vol": false,
+          "keyk": false,
+          "fractal": false
+        },
+        "n": 1,
+        "is_cross": false
+      },
+      "stock_wave_blocked": false
+    }
+  ],
+  "forbid": [
+    "個股發明 5／9／①～⑤ 上話筒或當買訊",
+    "教科書升浪／沒他點過的新價",
+    "盤中未收當官方收",
+    "五件勝率與波浪勝率混算",
+    "黃培碩練習寫回黃金買點／海選"
+  ],
+  "allow": {
+    "symbols": [
+      "TWII",
+      "TX",
+      "2330"
+    ],
+    "why_zh": "波浪主判服務大盤；台積＝量價骨架／他用來刪最差浪形；個股不數浪"
+  }
+}
