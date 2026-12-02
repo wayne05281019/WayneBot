@@ -1,35 +1,26 @@
 {
-  "generated_at": "2026-11-24 01:14:59",
+  "generated_at": "2026-12-02 13:04:23",
+  "sync": {
+    "ok": true,
+    "db": "data/wayne_market.db",
+    "seeded": 0,
+    "posts_fetched": 6,
+    "posts_upserted": 6,
+    "replies_upserted": 210,
+    "charts_in_posts": 2,
+    "from": "2026-11-23",
+    "to": "2026-12-01",
+    "since": "2026-11-22",
+    "reply_n": 210
+  },
   "delta": {
-    "n": 68,
-    "replies": 2010,
-    "chart_urls_n": 11,
-    "from": "2026-09-10",
-    "to": "2026-11-23"
+    "n": 6,
+    "replies": 215,
+    "chart_urls_n": 4,
+    "from": "2026-11-23",
+    "to": "2026-12-01",
+    "path": "/workspace/docs/expert_notes/飆客/observe_manual/overlay_delta.json.gz"
   },
-  "charts": {
-    "added": 9,
-    "n": 361,
-    "sources": {
-      "public1709": 327,
-      "club20": 2,
-      "club72": 12,
-      "overlay_sync": 20
-    }
-  },
-  "atoms": {
-    "atom_n": 189,
-    "core_n": 149,
-    "merged_n": 5277,
-    "from": "2023-12-04",
-    "to": "2026-11-23",
-    "db_n": 5118,
-    "delta_n": 1871,
-    "catchup_n": 207,
-    "gaps": [
-      "SOX／費半連動原文偏少，需 BK-CHART／後續 overlay 補圖註",
-      "關鍵K 獨立表述少，多夾在形態／細微波句",
-      "碎形專名少，多數是上升／下降軌道用語"
-    ]
-  }
+  "charts": {},
+  "atoms": {}
 }
