@@ -282,7 +282,7 @@ def test_biaoke_page_has_no_inside_menu():
     assert "_show_biaoke_leave_key" in src
     assert "還在飆大" in inspect.getsource(WayneTelegramBot._show_biaoke_leave_key)
     assert "reply_markup" in src
-    assert "_mark_menu_layout_ok" in src
+    assert "_invalidate_menu_layout" in src
     assert "_start_plain_wait" in src
     assert "_stop_plain_wait" in src
     assert "_biaoke_progress_text" in src
@@ -330,7 +330,7 @@ def test_biaoke_page_has_no_inside_menu():
     assert MENU_BTN_BIAOKE_FACE == "飆大"
     assert MENU_BTN_LEAVE_BIAOKE == "離開飆大"
     assert "\u20dd" not in MENU_BTN_BIAOKE_FACE
-    assert MENU_LAYOUT_VERSION == "46"
+    assert MENU_LAYOUT_VERSION == "48"
 
 
 def test_two_uids_both_enter_biaoke_chat_without_submenu():

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """一千種不同角度核對話筒（除飆大按鍵功能以外）。不是同一套重跑一千次。
 
-每一則都是獨立條件：完整兩排、查股兩張圖、海選／興櫃／連買／
+每一則都是獨立條件：完整三排、查股自動四張、海選／興櫃／連買／
 持股／觀察／AI倉／資金／大盤／記買入、空狀態、例外不上話筒、雙人隔離。
 飆大鈕內部（抓文／對價／對話腦）不問。庫沒就標缺，不編。
 """
@@ -31,11 +31,11 @@ FEATURES: Tuple[str, ...] = (
     "AI倉",
     "連買區",
     "記買入",
-    "查股兩張圖",
+    "查股自動四張",
     "圖文",
     "興櫃海選",
     "洞燭先機",
-    "完整十二鈕",
+    "完整三排",
     "語音聽寫",
     "剛脫離零",
 )
@@ -110,11 +110,11 @@ _FEATURE_HELP = {
     "AI倉": ("ai", "AI倉"),
     "連買區": ("streak", "連買"),
     "記買入": ("buy", "記買入"),
-    "查股兩張圖": ("stock", "介紹圖"),
+    "查股自動四張": ("stock", "介紹圖"),
     "圖文": ("guide", "圖文"),
     "興櫃海選": ("screen", "興櫃"),
     "洞燭先機": ("dongzhu", "洞燭先機"),
-    "完整十二鈕": ("menu", "兩排"),
+    "完整三排": ("menu", "三排"),
     "語音聽寫": ("guide", "麥克風"),
     "剛脫離零": ("leave_zero", "剛脫離零"),
 }
@@ -133,11 +133,11 @@ _FEATURE_INTENT = {
     "AI倉": "ai",
     "連買區": "streak",
     "記買入": "buy",
-    "查股兩張圖": "lookup",
+    "查股自動四張": "lookup",
     "圖文": "help",
     "興櫃海選": "emerging_screen",
     "洞燭先機": "dongzhu",
-    "完整十二鈕": None,
+    "完整三排": None,
     "語音聽寫": None,
     "剛脫離零": "leave_zero",
 }
@@ -181,8 +181,8 @@ def _check_lens(feature: str, lens: str, src: str, intent_src: str) -> Dict[str,
     if lens == "first_open_copy":
         if feature == "洞燭先機":
             return _ok("dongzhu") if "MENU_BTN_DONGZHU" in src else _bad("沒洞燭先機")
-        if feature == "完整十二鈕":
-            return _ok("兩排") if "兩排" in src and "start_cmd" in src else _bad("start 沒提兩排")
+        if feature == "完整三排":
+            return _ok("三排") if "三排" in src and "start_cmd" in src else _bad("start 沒提三排")
         if feature == "剛脫離零":
             return _ok("leave-zero") if "MENU_BTN_LEAVE_ZERO" in src else _bad("沒剛脫離零")
         return _ok("open") if help_word in src else _bad(f"源碼沒有 {help_word}")
@@ -199,7 +199,7 @@ def _check_lens(feature: str, lens: str, src: str, intent_src: str) -> Dict[str,
             "剛脫離零": "此刻沒有昨零今離的檔",
             "洞燭先機": "這型此刻沒有可捕捉的次級",
             "興櫃海選": "目前沒有可用的官方日均價",
-            "查股兩張圖": "找不到這檔",
+            "查股自動四張": "找不到這檔",
             "圖文": "圖文說明已取消",
         }
         n = needles.get(feature)
@@ -242,8 +242,8 @@ def _check_lens(feature: str, lens: str, src: str, intent_src: str) -> Dict[str,
         return _ok("ctx")
 
     if lens == "full_kb_persist":
-        if "MENU_ROW1" not in src or "MENU_ROW2" not in src:
-            return _bad("沒有十二鈕列")
+        if "MENU_ROW1" not in src or "MENU_ROW2" not in src or "MENU_ROW3" not in src:
+            return _bad("沒有三排鈕列")
         if "MENU_LAYOUT_VERSION" not in src:
             return _bad("沒版面版號")
         return _ok("full")
@@ -270,7 +270,7 @@ def _check_lens(feature: str, lens: str, src: str, intent_src: str) -> Dict[str,
             "當沖": "查詢逾時",
             "隔日沖": "查詢逾時",
             "興櫃海選": "興櫃海選逾時",
-            "查股兩張圖": "_CARD_BUILD_TIMEOUT",
+            "查股自動四張": "_CARD_BUILD_TIMEOUT",
             "連買區": "timeout=25.0",
             "洞燭先機": "洞燭先機查詢逾時",
         }
@@ -294,8 +294,8 @@ def _check_lens(feature: str, lens: str, src: str, intent_src: str) -> Dict[str,
         if kind is None:
             if feature == "洞燭先機":
                 return _ok("dongzhu") if "MENU_BTN_DONGZHU" in src else _bad("沒洞燭先機")
-            if feature == "完整十二鈕":
-                return _ok("alias") if "MENU_ROW1" in src and "MENU_ROW2" in src else _bad("沒完整兩排")
+            if feature == "完整三排":
+                return _ok("alias") if "MENU_ROW1" in src and "MENU_ROW2" in src and "MENU_ROW3" in src else _bad("沒完整三排")
             if feature == "語音聽寫":
                 return _ok("voice") if "on_voice" in src else _bad("沒聽寫")
             if feature == "剛脫離零":
@@ -310,7 +310,7 @@ def _check_lens(feature: str, lens: str, src: str, intent_src: str) -> Dict[str,
             # 記買入走 buy pending 不是 intent kind
             if feature == "記買入" and ("記買入" in src or 'pending == "buy"' in src):
                 return _ok("buy-pending")
-            if feature == "查股兩張圖" and "lookup" in intent_src:
+            if feature == "查股自動四張" and "lookup" in intent_src:
                 return _ok("lookup")
             return _bad(f"intent 沒有 {kind}")
         return _ok(kind)
@@ -355,7 +355,7 @@ def _check_lens(feature: str, lens: str, src: str, intent_src: str) -> Dict[str,
         return _ok("no-invite")
 
     if lens == "restore_menu":
-        if "已回到兩排主選單" not in src:
+        if "已回到三排主選單" not in src:
             return _bad("完整回主選單文案缺")
         if "已回到主選單（精簡六顆）" in src:
             return _bad("還在講精簡六顆")
@@ -370,17 +370,17 @@ def _check_lens(feature: str, lens: str, src: str, intent_src: str) -> Dict[str,
 
     if lens == "layout_version":
         m = re.search(r'MENU_LAYOUT_VERSION = "(\d+)"', src)
-        # v46：次級四浪十檔／單檔附結構圖；盤中現價；上七下七＋三排七
-        if not m or m.group(1) != "46":
-            return _bad("版面不是 46")
-        return _ok("v46")
+        # v48：空白格先認／死別名／三排文案；上七下七＋三排七
+        if not m or m.group(1) != "48":
+            return _bad("版面不是 48")
+        return _ok("v48")
 
     if lens == "slot_noop":
-        if "MENU_BTN_LEAVE_ZERO" not in src:
-            return _bad("沒剛脫離零鈕")
-        if "leave_zero_cmd" not in src:
-            return _bad("沒剛脫離零處理")
-        return _ok("leave-zero")
+        if "_is_menu_slot_press" not in src:
+            return _bad("沒空白格先認")
+        if "MENU_BTN_SLOT" not in src:
+            return _bad("沒空白格常數")
+        return _ok("slot-noop")
 
     if lens == "dual_concurrent":
         if "concurrent_updates(True)" not in src:
@@ -402,13 +402,15 @@ def _check_lens(feature: str, lens: str, src: str, intent_src: str) -> Dict[str,
         return _ok("actor-ctx")
 
     if lens == "start_copy":
-        block = src.split("async def start_cmd", 1)[-1][:1200]
+        block = src.split("async def start_cmd", 1)[-1][:2400]
         if "精簡選單" in block:
             return _bad("start 還在講精簡")
         if "四格" not in block:
             return _bad("start 沒提四格鍵盤")
-        if "兩排" not in block:
-            return _bad("start 沒提兩排")
+        if "三排" not in block:
+            return _bad("start 沒提三排")
+        if "兩排" in block:
+            return _bad("start 還在講兩排")
         return _ok("start")
 
     if lens == "picture_guide":
@@ -530,14 +532,14 @@ def _check_lens(feature: str, lens: str, src: str, intent_src: str) -> Dict[str,
         return _ok("no-compact")
 
     if lens == "menu_slot_empty":
-        if "MENU_BTN_LEAVE_ZERO" not in src:
-            return _bad("沒剛脫離零常數")
-        if "MENU_ROW2" not in src:
-            return _bad("沒第二排")
-        row2 = src.split("MENU_ROW2 = (", 1)[-1][:500]
-        if "MENU_BTN_DONGZHU" not in row2:
-            return _bad("第二排最右沒洞燭先機")
-        return _ok("dongzhu-slot")
+        if "MENU_BTN_SLOT" not in src or "MENU_ROW3" not in src:
+            return _bad("沒第三排空白格")
+        row3 = src.split("MENU_ROW3 = (", 1)[-1][:500]
+        if row3.count("MENU_BTN_SLOT") < 5:
+            return _bad("第三排空白格不足")
+        if "ACTIVE_MENU_LABELS" not in src:
+            return _bad("沒 ACTIVE_MENU_LABELS")
+        return _ok("slot-row3")
 
     if lens == "phone_busy_const":
         if 'PHONE_BUSY = "這一步暫時沒跑完' not in src:
@@ -624,5 +626,5 @@ def format_angles(rows: Sequence[Dict[str, Any]] | None = None) -> str:
         for name, detail in zip(s["fail_names"], s["fail_details"]):
             lines.append(f"· {name}　{detail}")
     else:
-        lines.append("兩人同一套完整兩排；例外只記後台。")
+        lines.append("兩人同一套完整三排；例外只記後台。")
     return "\n".join(lines)

@@ -1561,7 +1561,7 @@ def test_dongzhu_precursor_store_feeds_notes_and_flags(tmp_path):
     blob = "".join(rotation_notice_lines(db))
     assert "約80%" in blob
     assert "停泊處" in blob or "停車格" in blob
-    assert "細項" in blob
+    assert "產業鏈" in blob
 
 
 def test_dongzhu_elec_pick_skips_shipping_plastic_build():

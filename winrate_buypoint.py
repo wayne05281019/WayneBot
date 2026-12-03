@@ -1177,11 +1177,12 @@ def header_html(as_of: str, total: int, *, mode: str = "full", offset: int = 0) 
     end = min(int(offset) + PAGE_SIZE, total)
     # 話筒臉＝apply_suggest_paint 後（可少於完整 leave_zero）；靜默凍仍是整包。
     if mode == "filter":
-        mode_note = "隔日盤中篩・建議篩後（現價更低）"
+        mode_note = "隔日盤中篩・建議篩後（現價更低）・藍▲紅框還在才動手"
     elif mode == "morning":
-        mode_note = "06:30 早報・大量撐壓圖（藍▲紅框）"
+        mode_note = "06:30 早報・大量撐壓圖（藍▲紅框）・要買看這＋箭頭還在"
     else:
-        mode_note = "剛離零建議篩後（藍▲紅框）"
+        # 話筒執行臉：剛離零母體收成 AI 生態系＋圖上藍▲紅框仍在的子集
+        mode_note = "剛離零可執行子集（AI＋藍▲紅框）・要買看這"
     return (
         f"<b>勝率買點</b>　基準日 {html_escape(day_disp)}　"
         f"{start}–{end}/{total}　<i>{html_escape(mode_note)}</i>"

@@ -51,7 +51,7 @@ def _seed_elec_universe(db: str, rows) -> None:
 
 def test_menu_winrate_first_hai_xuan_second():
     assert MENU_BTN_WINRATE == "勝率買點"
-    assert MENU_LAYOUT_VERSION == "46"
+    assert MENU_LAYOUT_VERSION == "48"
     assert MENU_ROW1[0] == MENU_BTN_WINRATE
     assert MENU_ROW1[1] == "海選"
     assert len(MENU_ROW1) == 7 and len(MENU_ROW2) == 7
@@ -418,7 +418,7 @@ def test_page_slice_and_callback():
     assert EMPTY_MSG in header_html("20260930", 0)
     titled = header_html("20261016", 3, mode="full", offset=0)
     assert "leave_zero" not in titled
-    assert "剛離零建議篩後（藍▲紅框）" in titled
+    assert "剛離零可執行子集（AI＋藍▲紅框）" in titled
     filtered = header_html("20261016", 3, mode="filter", offset=0)
     assert "leave_zero" not in filtered
     assert "隔日盤中篩・建議篩後" in filtered

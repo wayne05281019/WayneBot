@@ -44,7 +44,7 @@ def test_reply_menu_is_two_rows_not_three():
     assert MENU_BTN_AI == "AI倉"
     assert MENU_BTN_WINRATE == "勝率買點"
     assert MENU_BTN_WATCH == "加入觀察"
-    assert MENU_LAYOUT_VERSION == "46"
+    assert MENU_LAYOUT_VERSION == "48"
     from bot_servers import MENU_BTN_CHONG, MENU_BTN_WAVE_STATUS
 
     bot = WayneTelegramBot.__new__(WayneTelegramBot)
@@ -86,7 +86,7 @@ def test_hamburger_only_unique_not_two_row_duplicates():
     from bot_servers import TELEGRAM_BOT_COMMANDS
 
     assert TELEGRAM_BOT_COMMANDS == (
-        ("menu", "回到主選單（下方兩排）"),
+        ("menu", "回到主選單（下方三排）"),
         ("industry", "產業說明（先打代號）"),
         ("code", "現在更新說明"),
         ("start", "開始"),
