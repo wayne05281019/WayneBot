@@ -44,17 +44,23 @@ def test_target_band_painter_wired_on_trio():
     assert "_paint_target_350_355_band" in near
     assert "_paint_target_350_355_band" in micro
     assert "_paint_target_350_355_band" in far
-    # 當令時波浪4帶 paint 必須可跳過
+    # 當令時波浪4帶 paint 必須可跳過（後文橫台第五波也會跳過 35000）
     w4 = inspect.getsource(m._paint_wave4_retest_band)
-    assert "_text_has_target_350_355" in w4
+    assert "_target_350_still_active" in w4 or "_text_has_target_350_355" in w4
 
 
 def test_target_ladder_and_preds_from_live_db():
+    """11/22 題旨日仍當令 35000；查詢日若已滾到橫台第五波則另測。"""
     from datetime import datetime
     from pathlib import Path
     from zoneinfo import ZoneInfo
 
-    from biaoke_level_learn import _active_oral_now_line, _build_live_pack, _wave_now_ladder
+    from biaoke_level_learn import (
+        _active_oral_now_line,
+        _latest_level_thesis,
+        _thesis_pred_levels,
+        _wave_now_ladder,
+    )
     from biaoke_digest import format_teach_brief
 
     db = Path(__file__).resolve().parents[1] / "data" / "wayne_market.db"
@@ -63,13 +69,23 @@ def test_target_ladder_and_preds_from_live_db():
 
         pytest.skip("no local wayne_market.db")
     now = datetime(2026, 11, 22, 17, 30, tzinfo=ZoneInfo("Asia/Taipei"))
-    pack = _build_live_pack(str(db), now=now)
-    thesis = str(pack.get("thesis") or "")
-    wait = str(pack.get("wait_struct") or "")
+    # 鎖 as_of＝11/22，避免 chart 已到 12/3 時被後文橫台第五波蓋掉本測
+    th = _latest_level_thesis(str(db), as_of="20261122", now=now) or {}
+    thesis = str(th.get("thesis") or "")
+    wait = str(th.get("wait_struct") or "")
+    snip = str(th.get("snippet") or "")
     assert "修正目標35000" in thesis or "35000～35500" in thesis
     assert "波浪4帶" not in thesis
+    assert "橫台整理・第五波" not in thesis
     assert "35,000" in wait and "35,500" in wait
     assert "非買訊" in wait
+    pack = {
+        "thesis": thesis,
+        "wait_struct": wait,
+        "snippet": snip,
+        "snippet_full": snip,
+        "pred_levels": _thesis_pred_levels(snip),
+    }
     oral = _active_oral_now_line(pack)
     assert "修正目標" in oral
     assert "絕對不破週五低37837" not in oral
@@ -92,7 +108,6 @@ def test_target_ladder_and_preds_from_live_db():
     assert "35000" in brief and "35500" in brief
     assert "波浪4帶" not in brief
     assert "絕對不破" not in brief
-
 
 def test_focus_skips_stale_pressure_when_target_now():
     from datetime import datetime
