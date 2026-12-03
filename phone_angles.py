@@ -355,7 +355,7 @@ def _check_lens(feature: str, lens: str, src: str, intent_src: str) -> Dict[str,
         return _ok("no-invite")
 
     if lens == "restore_menu":
-        if "已回到兩排主選單" not in src:
+        if "已回到三排主選單" not in src:
             return _bad("完整回主選單文案缺")
         if "已回到主選單（精簡六顆）" in src:
             return _bad("還在講精簡六顆")
@@ -370,10 +370,10 @@ def _check_lens(feature: str, lens: str, src: str, intent_src: str) -> Dict[str,
 
     if lens == "layout_version":
         m = re.search(r'MENU_LAYOUT_VERSION = "(\d+)"', src)
-        # v46：次級四浪十檔／單檔附結構圖；盤中現價；上七下七＋三排七
-        if not m or m.group(1) != "46":
-            return _bad("版面不是 46")
-        return _ok("v46")
+        # v47：巡視加強執行臉／離開鍵；上七下七＋三排七
+        if not m or m.group(1) != "47":
+            return _bad("版面不是 47")
+        return _ok("v47")
 
     if lens == "slot_noop":
         if "MENU_BTN_LEAVE_ZERO" not in src:
