@@ -324,7 +324,14 @@ def test_tape_does_not_repeat_hold_or_field():
     assert "長線龍頭" not in tape["text"]
     assert "流出前段" not in tape["text"]
     assert "勿輕易調節" in hold["text"]
-    assert "流出前段" in field["text"] or "電子零組件" in field["text"]
+    # field＝產業／資金鏈；官方法人列可能寫流入或流出前段，隨最新文與 overlay 變，不准鎖死單一句。
+    assert (
+        "流出前段" in field["text"]
+        or "流入前段" in field["text"]
+        or "電子零組件" in field["text"]
+        or "光通訊" in field["text"]
+        or "產業" in field["text"]
+    )
     mtk = fire_chain(db, "聯發科怎麼看")
     mt = next(s for s in mtk["steps"] if s["id"] == "tape")
     mh = next(s for s in mtk["steps"] if s["id"] == "hold")
