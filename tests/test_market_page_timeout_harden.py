@@ -15,7 +15,7 @@ def test_market_page_us_refresh_timeout_falls_back_to_cache(tmp_path):
     bot.db_path = str(tmp_path / "m.db")
     bot.charts_dir = str(tmp_path)
     bot._uid_from_message = lambda _m: "1"
-    bot._keyboard = lambda: None
+    bot._keyboard = lambda *_a, **_k: None
     bot._start_plain_wait = AsyncMock(return_value=(MagicMock(), MagicMock(), MagicMock()))
     bot._stop_plain_wait = AsyncMock()
     bot._send_market_wave_charts = AsyncMock()
@@ -73,7 +73,7 @@ def test_market_page_total_timeout_points_to_wave_status(tmp_path):
     bot.db_path = str(tmp_path / "m.db")
     bot.charts_dir = str(tmp_path)
     bot._uid_from_message = lambda _m: "1"
-    bot._keyboard = lambda: None
+    bot._keyboard = lambda *_a, **_k: None
     bot._start_plain_wait = AsyncMock(return_value=(MagicMock(), MagicMock(), MagicMock()))
     bot._stop_plain_wait = AsyncMock()
     bot._send_market_wave_charts = AsyncMock()

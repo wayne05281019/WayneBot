@@ -706,7 +706,7 @@ def test_biaoke_entry_has_loading_and_fail_text():
     assert "_begin_actor_op" in src
     assert "current=\"chart\" if q else \"reply\"" in src or 'current="chart" if q else "reply"' in src
     wait_i = src.index("wait_h = await self._start_plain_wait")
-    assert wait_i < src.index("self._mark_menu_layout_ok")
+    assert wait_i < src.index("self._invalidate_menu_layout")
     assert src.index("await self._begin_actor_op") < wait_i
 
     bot = WayneTelegramBot.__new__(WayneTelegramBot)
@@ -718,7 +718,7 @@ def test_biaoke_entry_has_loading_and_fail_text():
     bot._screening_running = set()
     bot._magic_dismiss = AsyncMock()
     bot._enter_biaoke_chat = MagicMock()
-    bot._mark_menu_layout_ok = MagicMock()
+    bot._invalidate_menu_layout = MagicMock()
     bot._actor_key = MagicMock(return_value="u1")
     bot._uid_from_message = MagicMock(return_value="u1")
     bot._biaoke_reply_menu = MagicMock(return_value=None)

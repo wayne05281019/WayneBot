@@ -282,7 +282,7 @@ def test_biaoke_page_has_no_inside_menu():
     assert "_show_biaoke_leave_key" in src
     assert "還在飆大" in inspect.getsource(WayneTelegramBot._show_biaoke_leave_key)
     assert "reply_markup" in src
-    assert "_mark_menu_layout_ok" in src
+    assert "_invalidate_menu_layout" in src
     assert "_start_plain_wait" in src
     assert "_stop_plain_wait" in src
     assert "_biaoke_progress_text" in src
