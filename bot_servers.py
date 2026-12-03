@@ -1,7 +1,7 @@
 """
 WayneBot Telegram 操作層
-- 兩排主選單（輸入列旁邊四格鍵盤圖示）；直立式不再重複主選單按鈕
-- 打股票代號 → 上市／上櫃／興櫃一律高低溫度卡→結構圖→大量撐壓圖→當天走勢（開→收）；一次一張、好了就送。介紹圖改圖下可點（不自動塞）。點開高畫質。完整圖下鈕（介紹圖／產業／報導／籌碼／價值／高低導航圖／K線／觀察／記買入）只掛最後一張當天走勢；中間張不要重複鍵盤。導航不塞進自動相簿、不送合成三合一
+- 三排主選單（輸入列旁邊四格鍵盤圖示；上七下七＋第三排）；直立式不再重複主選單按鈕
+- 打股票代號 → 上市／上櫃／興櫃一律高低溫度卡→結構圖→大量撐壓圖→當天走勢（開→收）；一次一張、好了就送（自動四張）。介紹圖改圖下可點（不自動塞）。點開高畫質。完整圖下鈕（介紹圖／產業／報導／籌碼／價值／高低導航圖／K線／觀察／記買入）只掛最後一張當天走勢；中間張不要重複鍵盤。導航不塞進自動相簿、不送合成三合一
 - 勝率買點 / 海選 / 當沖 / 隔日沖 / 壓撐觀察 / 剛脫離零 / 洞燭先機 / 持股 / 加入觀察 / 資金 / 連買區
 """
 from __future__ import annotations
@@ -209,6 +209,20 @@ def _normalize_menu_text(text: str) -> str:
     except Exception:
         pass
     return t
+
+
+def _is_menu_slot_press(text: str) -> bool:
+    """第三排空白保留格（全形空白）。strip／NFKC 會吞掉，必須在正規化前認。
+
+    有意忽略、不回覆；不准當指令、也不准當「當機」。
+    """
+    s = str(text or "")
+    if s == MENU_BTN_SLOT:
+        return True
+    # 客戶端偶發夾半形空白／只送全形空白
+    if "\u3000" in s and s.replace("\u3000", "").strip() == "":
+        return True
+    return False
 
 
 def _text_escapes_pending(text: str) -> bool:
@@ -696,8 +710,6 @@ MENU_BTN_PIPELINE_ALIASES = (
     MENU_BTN_PIPELINE,
     "流水線觀測",
     "今日流水線",
-    "觀測",
-    "今日觀測",
 )
 # 最終鈕（§9 鎖名）：機構式串節點篩選；第三排第 1 格。
 MENU_BTN_COMBO_SCREEN = "綜合篩選"
@@ -712,7 +724,6 @@ MENU_BTN_WAVE4_ALIASES = (
 MENU_BTN_COMBO_SCREEN_ALIASES = (
     MENU_BTN_COMBO_SCREEN,
     "綜合",
-    "篩選",
     "機構篩選",
     "流水篩選",
 )
@@ -804,6 +815,10 @@ MENU_ROW3 = (
     MENU_BTN_SLOT,
     MENU_BTN_SLOT,
 )
+# 話筒有字主鈕真相（去空白格）；文件／矩陣／selfcheck 對這套。
+ACTIVE_MENU_LABELS = tuple(
+    x for x in (MENU_ROW1 + MENU_ROW2 + MENU_ROW3) if x != MENU_BTN_SLOT
+)
 MENU_COMPACT_ALIASES = ("精簡選單", "精簡鍵盤")
 MENU_FULL_ALIASES = ("完整選單", "完整鍵盤")
 # 版面改版時遞增，讓舊客戶端自動強制刷新一次。
@@ -847,13 +862,14 @@ MENU_FULL_ALIASES = ("完整選單", "完整鍵盤")
 # v44：第三排第 2 格「次級四浪」（五波可畫母體→EPS／股性／AI鏈分級；觀察非買訊）。
 # v45：次級四浪按後兩路＝打代號確認／實質十檔翻頁；盤中距離用現價（B）。
 # v46：次級四浪實質十檔附次級四浪圖；單檔一次兩張（次級四浪圖＋結構圖同路上大量區）；觀察非買訊。
-MENU_LAYOUT_VERSION = "47"  # 三排文案＋離開模式 layout 作廢；強制重掛主鍵盤
+# v48：空白格先認／死別名收斂／start·指令列改三排；鍵盤格位同 v47。
+MENU_LAYOUT_VERSION = "48"
 MAX_PICK_INLINE_ROWS = 8
 
 # 輸入列左邊三條槓（Telegram BotCommand）。跟下方兩排重複的不放，避免兩套入口。
 # 兩排已有海選／持股／加入觀察／大盤／資金，橫槓不再放 screen／portfolio／watch／market／flow。
 TELEGRAM_BOT_COMMANDS = (
-    ("menu", "回到主選單（下方兩排）"),
+    ("menu", "回到主選單（下方三排）"),
     ("industry", "產業說明（先打代號）"),
     ("code", "現在更新說明"),
     ("start", "開始"),
@@ -3925,10 +3941,10 @@ class WayneTelegramBot:
         await update.message.reply_html(
             reflow_telegram_html(
                 "<b>WayneBot</b>\n"
-                "主選單在輸入列旁邊<b>四格鍵盤圖示 ⌨️</b>展開的兩排（不附在訊息最下面）。\n"
+                "主選單在輸入列旁邊<b>四格鍵盤圖示 ⌨️</b>展開的三排（不附在訊息最下面）。\n"
                 "\n"
                 "<b>第一次用，先做這三步</b>\n"
-                "1　點輸入列旁邊四格 ⌨️ 叫出兩排（不見就打 /menu）\n"
+                "1　點輸入列旁邊四格 ⌨️ 叫出三排（不見就打 /menu）\n"
                 "2　直接打代號看圖，例如 "
                 + LOOKUP_CODE_EXAMPLES_HTML
                 + "\n"
@@ -10613,6 +10629,9 @@ class WayneTelegramBot:
         if await self._reject_stranger(update):
             return
         raw_msg = spoken if spoken is not None else (update.message.text or "")
+        # 空白保留格先認：strip 會吞全形空白，否則像當機、也進不到後面 SLOT 分支。
+        if _is_menu_slot_press(raw_msg):
+            return
         raw = raw_msg.strip()
         if not raw:
             return
