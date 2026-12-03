@@ -1,0 +1,74 @@
+{
+  "meta": {
+    "as_of": "20261203",
+    "film_status": "present",
+    "asr_status": "drive_gdown_asr",
+    "phone_sync": "blocked",
+    "buy_signal": false
+  },
+  "sync": {
+    "twii": {
+      "date": "20261203",
+      "o": 41212.15,
+      "h": 42212.98,
+      "l": 41034.21,
+      "c": 42043.09,
+      "v": 0,
+      "pct_change": 1.92,
+      "source": "twse_close+yahoo_ohlc"
+    },
+    "sox": {
+      "date": "20261201",
+      "c": 9883.19,
+      "note": "隔夜／已收庫；1203 美股當日未當收"
+    },
+    "tx_te": "partial_from_futures_daily",
+    "te": {
+      "status": "partial",
+      "night": {
+        "date": "20261203",
+        "o": 2569.95,
+        "h": 2581.55,
+        "l": 2568.2,
+        "c": 2581.55,
+        "pct": 0.11,
+        "source": "taifex"
+      },
+      "regular": {
+        "status": "pending_session",
+        "note_zh": "日盤 TE 尚未入庫（僅夜盤）"
+      }
+    }
+  },
+  "oral_absorb_ref": "docs/expert_notes/飆客/decade_lab/huang_oral_absorb_20261203.json",
+  "huang_asr_forecast_for_20261204": {
+    "written_at_taipei": "2026-12-03T17:12:22+08:00",
+    "high_prob": "壓力附近混整；不追高；等壓回再找有動能＋低本益比",
+    "low_prob": "細微關鍵不破再上；或回馬槍（暫判不易）",
+    "safety_zh": "平常心；紅通通勿躁進",
+    "source": "huang_oral_absorb_20261203"
+  },
+  "learn_from_1202_to_1203": {
+    "huang_said_1202": "壓回／混整消化；個股等拉回；不追高",
+    "official_1203": "高42213後收42043（+1.92%）、低41034",
+    "verdict": "miss_high_prob",
+    "growth_zh": "隔日『壓回』未先走；強彈日改驗『不追高／壓力混整』權重，壓回 downstream 到後續交易日"
+  },
+  "sync_te": {
+    "status": "partial",
+    "note_zh": "庫有 TE 夜盤（taifex futures_daily）",
+    "regular": {
+      "status": "pending_session",
+      "note_zh": "日盤 TE 尚未入庫（僅夜盤）"
+    },
+    "night": {
+      "date": "20261203",
+      "o": 2569.95,
+      "h": 2581.55,
+      "l": 2568.2,
+      "c": 2581.55,
+      "pct": 0.11,
+      "source": "taifex"
+    }
+  }
+}

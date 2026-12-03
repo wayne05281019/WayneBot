@@ -1,0 +1,72 @@
+{
+  "as_of_taipei": "2026-12-03T15:30:00+08:00",
+  "as_of_day": "20261203",
+  "source": "drive_full_asr",
+  "phone_sync": "blocked",
+  "buy_signal": false,
+  "not_buy_signal": true,
+  "youtube": {
+    "title": "1203黃培碩.mp4（Drive）",
+    "drive_file_id": "1t2l0On_7vRV3aHOPxX5cuGyufBdxk9t-",
+    "drive_name": "1203黃培碩.mp4"
+  },
+  "media_evidence": {
+    "mp4": "/tmp/huang-drive-20261203/20261203.mp4",
+    "asr_merged": "/tmp/huang-drive-20261203/asr_full.txt",
+    "asr_model": "faster-whisper small/int8",
+    "asr_chars": 14206,
+    "asr_note_zh": "台語／口播雜訊；點位以口播可對官方柱者為準。會員價差／分段示範≠公開買訊。"
+  },
+  "official_confront_same_day": {
+    "twii": {
+      "date": "20261203",
+      "o": 41212.15,
+      "h": 42212.98,
+      "l": 41034.21,
+      "c": 42043.09,
+      "pct_change": 1.92,
+      "source": "twse_mi_index_close+yahoo_ohlc",
+      "note_zh": "紅通通大漲日；口播「別擔心沒低點／不追高／壓力將近要混」對收盤結構＝強彈後仍盯壓力混整"
+    }
+  },
+  "market_verdict_zh": {
+    "now": "大盤長線結構他仍認沒什麼問題（大級數 ABC 修正結束敘事續抱）；短線多數個股已跟大盤同步強彈到壓力附近＝不是買點，預期區間震盪／混幾天；今天紅通通反而有人擔心沒低點可買＝他勸平常心、勿躁進追高",
+    "how_he_reads_zh": [
+      "上週破底恐慌→這週紅通通怕買不到：典型節奏錯位；操作平常心",
+      "多數個股最後一段與大盤同步強彈後到壓力＝區間震盪、逢高偏賣方、等壓回再談",
+      "大盤壓力區較不易像個股快速 A 彈 B 壓；比較像混一下、個股位階調整",
+      "回馬槍（大幅重作打回）今天／明天（含週一）他判斷不容易；暫 I 要出現",
+      "長線：大盤／費半／台積細微落底＋越線確認後，大反彈或另一推升脈動仍是他遠景（練習層）",
+      "選股：看營運動能；無動能／衰退題材不要碰；低本益比有續航才看"
+    ],
+    "not_zh": [
+      "非買訊；壓回再買／落底觀察≠話筒黃金買點",
+      "不准發明個股浪號進話筒",
+      "南亞科／光聖等會員價差與分段操作＝示範節奏，不是公開推播指令"
+    ]
+  },
+  "tsmc_contrast_zh": {
+    "role": "對照持續",
+    "verdict_zh": "台積電 ADR 細微他續認落底（口播約 3188）；12/1 越線後下跌段完成敘事；現貨休息時相關股較悶",
+    "levels_he_marked_asr": [
+      "3188",
+      "4291（越線敘事）"
+    ]
+  },
+  "memory_chain_zh": {
+    "nanya": "南亞科分段：高出一半／拉回再接；口播昨高約391、市價賣一半示範（會員）",
+    "note_zh": "非買訊"
+  },
+  "forecast_anchor_for_next_zh": {
+    "target": "20261204",
+    "high_prob": "大盤／個股在壓力附近混整；不追高；等壓回再找有動能＋低本益比",
+    "low_prob": "細微關鍵不破再往上；或出現回馬槍式重挫（他暫判不易）",
+    "safety_zh": "平常心；勿因紅通通躁進；空手別躺悶股溫水",
+    "status": "forecast_for_next_open"
+  },
+  "huang_diff_vs_our_1202_forecast": {
+    "our_high_prob": "壓回／混整消化；個股等拉回；不追高",
+    "result": "miss_high_prob",
+    "note_zh": "1203 官方收 42043（+1.92%）延續強彈，未先走「壓回」主路徑；他今日改口權重＝壓力將近＋混整／不追高，把壓回 downstream 到後續交易日"
+  }
+}

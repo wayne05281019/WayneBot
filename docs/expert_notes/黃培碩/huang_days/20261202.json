@@ -68,5 +68,23 @@
       "pct": 1.43,
       "source": "taifex"
     }
+  },
+  "confront_nextday_20261203": {
+    "official_twii": {
+      "o": 41212.15,
+      "h": 42212.98,
+      "l": 41034.21,
+      "c": 42043.09,
+      "pct_change": 1.92
+    },
+    "forecast_was": {
+      "written_at_taipei": "2026-12-02T18:25:00+08:00",
+      "high_prob": "壓回／混整消化；個股等拉回；不追高",
+      "low_prob": "細微拉回位不破再上；或破位轉弱",
+      "safety_zh": "選低本益比續航；無動能題材當區間上檔",
+      "source": "huang_oral_absorb_20261202"
+    },
+    "verdict": "miss_high_prob",
+    "note_zh": "預判壓回未先兌現；強彈延續，壓回／混整權重移到 1204"
   }
 }
