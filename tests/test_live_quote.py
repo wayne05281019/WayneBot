@@ -397,3 +397,61 @@ def test_live_yahoo_decision_card_keeps_official_chinese_name(monkeypatch):
     card = NavigatorEngine(db).get_decision_card("2330", merge_live=True, live_quote=rt)
     assert not card.get("error"), card.get("error")
     assert card["stock_name"] == "台積電"
+
+
+def test_parse_mis_index_rejects_z119_fake_crash():
+    """12/3 09:41 話筒三窗：z=119 → −99.71% 假崩；指數解析必須拒。"""
+    from live_quote import _parse_mis_index_item
+
+    item = {
+        "n": "發行量加權股價指數",
+        "z": "119",
+        "y": "41252.01",
+        "o": "41212.15",
+        "h": "41928.33",
+        "l": "41034.21",
+        "m": "100",
+        "d": "20261203",
+        "t": "09:41:00",
+    }
+    assert _parse_mis_index_item(item, "加權指數") is None
+
+
+def test_parse_mis_index_ignores_stock_bid_book_fallback():
+    """指數沒有委託簿：z 空時不准吃 b/a 五檔（會吐出 119）。"""
+    from live_quote import _mis_index_last_price, _parse_mis_index_item
+
+    item = {
+        "n": "發行量加權股價指數",
+        "z": "-",
+        "y": "41252.01",
+        "o": "41212.15",
+        "h": "41928.33",
+        "l": "41034.21",
+        "b": "0.0000_119.0000_",
+        "a": "-",
+        "m": "100",
+        "d": "20261203",
+    }
+    assert _mis_index_last_price(item) == 0.0
+    assert _parse_mis_index_item(item, "加權指數") is None
+
+
+def test_parse_mis_index_accepts_normal_quote():
+    from live_quote import _parse_mis_index_item
+
+    item = {
+        "n": "發行量加權股價指數",
+        "z": "41870.76",
+        "y": "41252.01",
+        "o": "41212.15",
+        "h": "41928.33",
+        "l": "41034.21",
+        "m": "6838650",
+        "d": "20261203",
+        "t": "11:37:20",
+    }
+    got = _parse_mis_index_item(item, "加權指數")
+    assert got is not None
+    assert abs(float(got["price"]) - 41870.76) < 0.01
+    assert abs(float(got["pct_change"]) - 1.5) < 0.05

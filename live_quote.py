@@ -1317,10 +1317,59 @@ _MIS_INDEX_TIMEOUT = float(os.getenv("WAYNE_MIS_INDEX_TIMEOUT", "1.2"))
 _INDEX_TICKER_TTL_SEC = 4.0
 
 
+# 加權／櫃買單日真實波動遠低於此；99% 崩＝MIS z 錯價或誤吃個股五檔。
+_INDEX_LIVE_MAX_ABS_PCT = 12.0
+
+
+def _mis_index_last_price(item: dict) -> float:
+    """指數現價只認成交 z。不准走個股五檔（b/a）——指數沒有委託簿，誤吃會吐出 119 這種假崩。"""
+    z = _num(item.get("z"))
+    return z if z > 0 else 0.0
+
+
+def _mis_index_price_plausible(
+    px: float,
+    *,
+    yesterday: float = 0.0,
+    open_: float = 0.0,
+    high: float = 0.0,
+    low: float = 0.0,
+) -> bool:
+    """擋 MIS 指數錯價：對昨收超過門檻、或不落在當日高低內。"""
+    if px <= 0:
+        return False
+    if yesterday > 0:
+        pct = abs(px - yesterday) / yesterday * 100.0
+        if pct > _INDEX_LIVE_MAX_ABS_PCT:
+            return False
+    # 當日已有開高低時，現價必須落在［低, 高］（容 1% 跳動／未齊）
+    band_lo = low if low > 0 else open_
+    band_hi = high if high > 0 else open_
+    if band_lo > 0 and px < band_lo * 0.99:
+        return False
+    if band_hi > 0 and px > band_hi * 1.01:
+        return False
+    return True
+
+
 def _parse_mis_index_item(item: dict, fallback_name: str) -> Optional[Dict[str, Any]]:
     y = _num(item.get("y"))
-    px = _last_price(item, y)
+    o = _num(item.get("o"))
+    h = _num(item.get("h"))
+    lo = _num(item.get("l"))
+    px = _mis_index_last_price(item)
     if px <= 0:
+        return None
+    if not _mis_index_price_plausible(px, yesterday=y, open_=o, high=h, low=lo):
+        logger.warning(
+            "MIS 指數錯價已拒 name=%s z=%s y=%s o=%s h=%s l=%s",
+            item.get("n") or fallback_name,
+            item.get("z"),
+            item.get("y"),
+            item.get("o"),
+            item.get("h"),
+            item.get("l"),
+        )
         return None
     pct = round((px - y) / y * 100.0, 2) if y > 0 else _num(item.get("zf") or item.get("ch"))
     # 加權 t00 沒有個股欄 v：成交量在 m（與 index_daily.volume 同量級）；v／tv 當備援
@@ -1335,9 +1384,9 @@ def _parse_mis_index_item(item: dict, fallback_name: str) -> Optional[Dict[str, 
         "price": px,  # 教具疊柱／黃戳同一價
         "pct_change": pct,
         "yesterday_close": y if y > 0 else None,
-        "open": _num(item.get("o")),
-        "high": _num(item.get("h")),
-        "low": _num(item.get("l")),
+        "open": o,
+        "high": h,
+        "low": lo,
         "volume": vol if vol > 0 else 0.0,
         "date": day if len(day) == 8 else "",
         "update_time": item.get("t") or item.get("%") or "",

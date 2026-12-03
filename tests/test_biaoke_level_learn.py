@@ -4572,10 +4572,10 @@ def test_merge_live_twii_display_bar_overlays_today(monkeypatch):
     bars = [
         {
             "date": "20261029",
-            "open": 1,
-            "high": 2,
-            "low": 1,
-            "close": 1.5,
+            "open": 45000,
+            "high": 45200,
+            "low": 44800,
+            "close": 45100.0,
             "volume": 10,
         }
     ]
@@ -4586,6 +4586,7 @@ def test_merge_live_twii_display_bar_overlays_today(monkeypatch):
         "low": 45000.0,
         "volume": 99,
         "date": "20261030",
+        "yesterday_close": 45100.0,
     }
     # 固定牆鐘；日以 live.date 為準
     monkeypatch.setattr(
@@ -4634,6 +4635,7 @@ def test_merge_live_twii_off_hours_when_official_lags(monkeypatch):
         "low": 37800.0,
         "volume": 120,
         "date": "20261106",
+        "yesterday_close": 41575.0,
     }
     out = _merge_live_twii_display_bar(bars, live)
     assert len(out) == 2
@@ -4641,6 +4643,40 @@ def test_merge_live_twii_off_hours_when_official_lags(monkeypatch):
     assert abs(float(out[-1]["close"]) - 39701.64) < 0.01
     assert float(out[-1]["volume"]) == 120.0
     assert int(out[-1].get("live_session") or 0) == 0
+
+
+def test_merge_live_twii_rejects_absurd_119_crash(monkeypatch):
+    """話筒三窗：MIS z=119／−99.71% 不准疊成假崩柱。"""
+    from biaoke_level_learn import _merge_live_twii_display_bar
+
+    monkeypatch.setattr("live_quote.is_live_merge_window", lambda: True)
+    monkeypatch.setattr(
+        "biaoke_level_learn._twii_cash_session_live", lambda _now=None: True
+    )
+    bars = [
+        {
+            "date": "20261202",
+            "open": 42262.0,
+            "high": 42655.0,
+            "low": 41051.0,
+            "close": 41252.01,
+            "volume": 100,
+        }
+    ]
+    live = {
+        "price": 119.0,
+        "close": 119.0,
+        "open": 41212.15,
+        "high": 41928.33,
+        "low": 41034.21,
+        "volume": 50,
+        "date": "20261203",
+        "yesterday_close": 41252.01,
+        "pct_change": -99.71,
+    }
+    out = _merge_live_twii_display_bar(bars, live)
+    assert len(out) == 1
+    assert abs(float(out[-1]["close"]) - 41252.01) < 0.01
 
 
 def test_merge_live_twii_off_hours_skips_when_official_has_today(monkeypatch):

@@ -797,10 +797,43 @@ def _merge_live_index_display_bar(
             or live.get("volume_proxy")
             or 0
         )
+        y_ref = float(
+            live.get("yesterday_close")
+            or live.get("prev_close")
+            or 0
+        )
     except (TypeError, ValueError):
         return out
     if px <= 0:
         return out
+    # 二次拒：MIS 若漏網（或他源塞進 pack），不准把加權疊成 119／−99% 假崩
+    if y_ref <= 0 and out:
+        try:
+            prev = out[-1]
+            prev_d = _ymd(prev.get("date"))
+            if prev_d and prev_d < day:
+                y_ref = float(prev.get("close") or 0)
+            elif len(out) >= 2:
+                y_ref = float(out[-2].get("close") or 0)
+        except (TypeError, ValueError):
+            y_ref = 0.0
+    try:
+        from live_quote import _mis_index_price_plausible
+
+        if not _mis_index_price_plausible(
+            px, yesterday=y_ref, open_=o, high=h, low=lo
+        ):
+            logger.warning(
+                "教具指數即時錯價已拒疊柱 px=%s y=%s o=%s h=%s l=%s",
+                px,
+                y_ref,
+                o,
+                h,
+                lo,
+            )
+            return out
+    except Exception:
+        logger.debug("教具指數即時自檢略過", exc_info=True)
     last = out[-1]
     last_d = _ymd(last.get("date"))
     if last_d == day:
