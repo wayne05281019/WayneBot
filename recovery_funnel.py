@@ -571,14 +571,11 @@ def _collect_signal_maps(
         except Exception:
             return []
 
+    # 真可買只認海選／早報已落官方桶；不准退回 live_judge 雷達當進場（§4）。
     lz = _screen_bucket("leave_zero")
-    if not lz:
-        _, lz = _live_judge_pack(db_path, "leave_zero", desk, limit=24)
     _ingest("leave_zero", lz)
 
     ma = _screen_bucket("ma60_lower")
-    if not ma:
-        _, ma = _live_judge_pack(db_path, "ma60_lower", desk, limit=24)
     # 桶列可能是 dict 或代號；交給 _ingest 正規化，不准 str(dict) 當 sid
     _ingest("ma60_lower", ma)
 

@@ -5078,7 +5078,13 @@ def format_taiwan_market_page_html(
     if len(ref8) == 8:
         md = f"{int(ref8[4:6])}/{int(ref8[6:8])}"
     px_bit = f"{show_px:,.0f}" if show_px else "—"
-    head_line = f"<b>台股大盤</b>　{html_escape(md)}收 {html_escape(px_bit)}　{html_escape(str(short) if short != '—' else regime_lab)}"
+    # 盤中現價不准寫「收」（假收盤戳）；休市／已收才標收。
+    head_when = "盤中" if (cash_open and live_px > 0) else "收"
+    head_line = (
+        f"<b>台股大盤</b>　{html_escape(md)}{html_escape(head_when)} "
+        f"{html_escape(px_bit)}　"
+        f"{html_escape(str(short) if short != '—' else regime_lab)}"
+    )
     concl_bits = [html_escape(str(regime_lab))]
     if fr:
         concl_bits.append(f"下跌風險 {fr}")
@@ -5149,7 +5155,8 @@ def format_taiwan_market_page_html(
     ohlc = _ohlc_from_live_or_snap(snap, live)
     prev_px = ohlc.get("prev_close")
     if show_px:
-        lines.append(_page_kv("收盤", _page_b(f"{show_px:,.2f}")))
+        px_lab = "現價" if (cash_open and live_px > 0) else "收盤"
+        lines.append(_page_kv(px_lab, _page_b(f"{show_px:,.2f}")))
     pts = None
     if show_px and prev_px:
         pts = float(show_px) - float(prev_px)

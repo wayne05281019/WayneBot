@@ -353,23 +353,19 @@ def test_intent_and_menu_label():
     from bot_servers import leave_zero_pick_from_text
 
     assert MENU_BTN_LEAVE_ZERO == "剛脫離零"
-    assert parse_intent("獲利為零").kind == "leave_zero"
     assert parse_intent("剛脫離零").kind == "leave_zero"
     assert parse_intent("剛離零").kind == "leave_zero"
     assert parse_intent("獲利剛剛脫離零").kind == "leave_zero"
-    assert parse_intent("剛離").kind == "leave_zero"
-    assert parse_intent("剛離1").kind == "leave_zero"
-    assert parse_intent("剛離3").kind == "leave_zero"
-    assert parse_intent("獲利為零").kind == "leave_zero"
-    assert parse_intent("脫離1").kind == "leave_zero"
-    assert parse_intent("脫離3").kind == "leave_zero"
-    assert parse_intent("剛為零").kind == "leave_zero"
+    # 舊別名已取消：不准再指 leave_zero
+    def _kind(t: str) -> str:
+        got = parse_intent(t)
+        return str(got.kind) if got is not None else ""
+
+    assert _kind("獲利為零") != "leave_zero"
+    assert _kind("剛離1") != "leave_zero"
+    assert _kind("脫離1") != "leave_zero"
     assert leave_zero_pick_from_text("剛脫離零") == ""
-    assert leave_zero_pick_from_text("剛離") == ""
-    assert leave_zero_pick_from_text("剛離2") == ""
-    assert leave_zero_pick_from_text("脫離2") == ""
     assert leave_zero_pick_from_text("獲利為零") == ""
-    assert leave_zero_pick_from_text("剛為零") == ""
 
 
 def _bare_leave_zero_bot(db: str) -> WayneTelegramBot:

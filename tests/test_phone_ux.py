@@ -81,7 +81,7 @@ def test_restore_main_menu_ignores_old_compact_flag(tmp_path):
     msg.reply_html = AsyncMock()
     asyncio.run(bot._restore_main_menu(msg, "9"))
     html = msg.reply_html.await_args.args[0]
-    assert "兩排主選單" in html
+    assert "三排主選單" in html
     assert "精簡" not in html
     kb = msg.reply_html.await_args.kwargs["reply_markup"]
     labels = [b.text for row in kb.keyboard for b in row]
@@ -97,7 +97,7 @@ def test_restore_main_menu_full_copy(tmp_path):
     msg.reply_html = AsyncMock()
     asyncio.run(bot._restore_main_menu(msg, "9"))
     html = msg.reply_html.await_args.args[0]
-    assert "兩排主選單" in html
+    assert "三排主選單" in html
 
 
 def test_market_error_keeps_full_keyboard_and_hides_exception(tmp_path):
@@ -145,7 +145,7 @@ def test_source_hides_ops_and_tracebacks():
     assert "PHONE_BUSY" in src
     assert "_ACTIVE_PHONE_UID" in src
     assert "self._reply_menu(str(chat_id))" in src
-    assert "已回到兩排主選單" in src
+    assert "已回到三排主選單" in src
     assert "已回到主選單（精簡六顆）" not in src
 
 

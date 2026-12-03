@@ -744,17 +744,7 @@ MENU_BTN_LEAVE_ZERO_ALIASES = (
     "盤中離零",
     "獲利剛離零",
     "獲利剛剛脫離零",
-    "獲利為零",
-    "獲利爲零",
-    "剛為零",
-    "剛爲零",
-    "脫離1",
-    "脫離2",
-    "脫離3",
-    "剛離1",
-    "剛離2",
-    "剛離3",
-    "剛離",
+    # v30 起「獲利為零／脫離1–3」子鍵已取消；不准再當剛脫離零別名（會跟海選還在零撞名）
 )
 LEAVE_ZERO_PICK_LABELS = (("0", "剛脫離零"),)
 LEAVE_ZERO_HUB_KEYS = ()
@@ -857,7 +847,7 @@ MENU_FULL_ALIASES = ("完整選單", "完整鍵盤")
 # v44：第三排第 2 格「次級四浪」（五波可畫母體→EPS／股性／AI鏈分級；觀察非買訊）。
 # v45：次級四浪按後兩路＝打代號確認／實質十檔翻頁；盤中距離用現價（B）。
 # v46：次級四浪實質十檔附次級四浪圖；單檔一次兩張（次級四浪圖＋結構圖同路上大量區）；觀察非買訊。
-MENU_LAYOUT_VERSION = "46"
+MENU_LAYOUT_VERSION = "47"  # 三排文案＋離開模式 layout 作廢；強制重掛主鍵盤
 MAX_PICK_INLINE_ROWS = 8
 
 # 輸入列左邊三條槓（Telegram BotCommand）。跟下方兩排重複的不放，避免兩套入口。
@@ -943,6 +933,8 @@ class WayneTelegramBot:
         # 槽位＝actor::kind；五顆（剛脫離零／當沖／隔日沖／勝率買點／洞燭）各一把，
         # 按人分開。同一顆連按仍擋；不同顆互不卡住。壓撐也走同一套，不准再共用 actor 一把。
         self._trade_running: set[str] = set()
+        # 洞燭頁跑完前使用者已按離開 → 不准再掛離開鍵／把 pending 拉回
+        self._dongzhu_cancel: set[str] = set()
         self._screening_gate = asyncio.Lock()
         # 大盤教具重渲單飛：連按不准疊三輪五張 matplotlib
         self._market_teach_paint_lock = asyncio.Lock()
@@ -1625,10 +1617,31 @@ class WayneTelegramBot:
             return ReplyKeyboardMarkup(rows, resize_keyboard=True)
 
     async def _show_biaoke_leave_key(self, message, uid: str) -> None:
-        """內容／大盤鈕用 Inline；離開鈕必須另發 ReplyKeyboard，edit 換不了兩排。"""
+        """內容／大盤鈕用 Inline；離開鈕必須另發 ReplyKeyboard，edit 換不了兩排。
+
+        掛離開鍵＝主鍵盤暫時不是主選單；必須作廢 layout，否則之後按大盤／資金
+        會因 layout_ok 跳過重掛，畫面卡在「離開飆大」。
+        """
+        if uid:
+            try:
+                self._invalidate_menu_layout(uid)
+            except Exception:
+                pass
         await message.reply_text(
             "還在飆大。同一顆「離開飆大」回主選單。",
             reply_markup=self._biaoke_reply_menu(uid),
+        )
+
+    async def _show_dongzhu_leave_key(self, message, uid: str) -> None:
+        """洞燭離開鍵：與飆大同一套——掛離開鍵就作廢主選單 layout。"""
+        if uid:
+            try:
+                self._invalidate_menu_layout(uid)
+            except Exception:
+                pass
+        await message.reply_text(
+            "還在洞燭。同一顆「離開洞燭先機」回主選單。",
+            reply_markup=self._dongzhu_reply_menu(uid),
         )
 
     def _dongzhu_reply_menu(self, uid: str = ""):
@@ -2308,9 +2321,9 @@ class WayneTelegramBot:
         actor = self._actor_key(message, uid=uid)
         self._unstick_biaoke_when_pinning_main(actor)
         text = (
-            "兩排已更新：第一排勝率買點…資金輪動，第二排波浪位階／沖區…洞燭先機。點輸入列旁邊四格 ⌨️。"
+            "三排已更新：①勝率買點…資金輪動　②波浪位階…洞燭先機　③綜合篩選／次級四浪。點輸入列旁邊四格 ⌨️。"
             if silent
-            else "主選單已掛上（輸入列旁邊四格鍵盤圖示展開兩排；第二排最右洞燭先機）。"
+            else "主選單已掛上（輸入列旁邊四格鍵盤圖示展開三排；第三排有綜合篩選／次級四浪）。"
         )
         try:
             pin = await message.reply_text(text, reply_markup=self._reply_menu(uid))
@@ -2444,6 +2457,7 @@ class WayneTelegramBot:
         await self._streak_send_step(
             message,
             "<b>連買區</b>\n"
+            "<i>只觀察法人連買天數，不是買訊；要買看勝率買點＋藍▲紅框。</i>\n"
             "興櫃沒有官方法人表，這裡只看上市櫃。\n"
             "點訊息下方選哪一種連買。\n"
             "• <b>外資</b>＝外資連續買超\n"
@@ -2466,47 +2480,62 @@ class WayneTelegramBot:
         actor = self._actor_key(message, uid=uid)
         self._clear_actor_menu_state(actor)
         await self._cancel_actor_ops(actor, dismiss=True)
-        text = "已回到兩排主選單。"
+        text = "已回到三排主選單。"
         await message.reply_html(text, reply_markup=self._reply_menu(uid))
+        if uid:
+            try:
+                self._mark_menu_layout_ok(uid)
+            except Exception:
+                pass
 
     async def _leave_biaoke(self, message, uid: str) -> None:
-        """用完飆大：清對話狀態、把鍵盤換回兩排主選單。兩人同一顆。"""
+        """用完飆大：清對話狀態、把鍵盤換回三排主選單。兩人同一顆。"""
         actor = self._actor_key(message, uid=uid)
         self._clear_actor_menu_state(actor)
         await self._cancel_actor_ops(actor, dismiss=True)
+        await message.reply_html(
+            "已離開<b>飆大</b>。下面三排是主選單。打代號會出高低溫度卡＋結構圖＋大量撐壓圖＋當天走勢（介紹圖在圖下可點）。",
+            reply_markup=self._reply_menu(uid),
+        )
         if uid:
             try:
                 self._mark_menu_layout_ok(uid)
             except Exception:
                 pass
-        await message.reply_html(
-            "已離開<b>飆大</b>。下面兩排是主選單。打代號會出高低溫度卡＋結構圖＋大量撐壓圖＋當天走勢（介紹圖在圖下可點）。",
-            reply_markup=self._reply_menu(uid),
-        )
 
     async def _leave_dongzhu(self, message, uid: str) -> None:
-        """用完洞燭先機：清 pending、把鍵盤換回兩排主選單。兩人同一顆。"""
+        """用完洞燭先機：對齊離開飆大——清 pending＋取消進行中、換回三排主選單。"""
         actor = self._actor_key(message, uid=uid)
-        self._pending.pop(actor, None)
+        try:
+            cancel = getattr(self, "_dongzhu_cancel", None)
+            if not isinstance(cancel, set):
+                self._dongzhu_cancel = set()
+                cancel = self._dongzhu_cancel
+            cancel.add(actor)
+        except Exception:
+            pass
+        try:
+            self._trade_slot_end(actor, "dongzhu")
+        except Exception:
+            pass
+        self._clear_actor_menu_state(actor)
+        await self._cancel_actor_ops(actor, dismiss=True)
+        await message.reply_html(
+            "已離開<b>洞燭先機</b>。下面三排是主選單。打代號會出高低溫度卡＋結構圖＋大量撐壓圖＋當天走勢（介紹圖在圖下可點）。",
+            reply_markup=self._reply_menu(uid),
+        )
         if uid:
             try:
                 self._mark_menu_layout_ok(uid)
             except Exception:
                 pass
-        await message.reply_html(
-            "已離開<b>洞燭先機</b>。下面兩排是主選單。打代號會出高低溫度卡＋結構圖＋大量撐壓圖＋當天走勢（介紹圖在圖下可點）。",
-            reply_markup=self._reply_menu(uid),
-        )
 
     async def _keep_dongzhu_shell(self, message, uid: str) -> None:
         """看產業／高低卡／介紹卡後仍留在洞燭，不准跳去查股狀態。"""
         actor = self._actor_key(message, uid=uid)
         if str(self._pending.get(actor) or "") != "dongzhu":
             return
-        await message.reply_text(
-            "還在洞燭。同一顆「離開洞燭先機」回主選單。",
-            reply_markup=self._dongzhu_reply_menu(uid),
-        )
+        await self._show_dongzhu_leave_key(message, uid)
 
     async def _handle_buy_streak(
         self, message, uid: str, pending: str, text: str, *, actor: str
@@ -3324,7 +3353,7 @@ class WayneTelegramBot:
             )
             kb.append(
                 [
-                    InlineKeyboardButton("買入", callback_data=f"b:{c}"),
+                    InlineKeyboardButton("記買入", callback_data=f"b:{c}"),
                     InlineKeyboardButton("刪", callback_data=f"rw:{c}"),
                 ]
             )
@@ -3334,7 +3363,7 @@ class WayneTelegramBot:
         shown = list(rows or [])[: self.WATCH_LIST_LIMIT]
         lines = [
             "<b>觀察清單（自選，還沒買也可以）</b>",
-            "加入：打股名按 ➕，或海選名單旁的 ➕。刪除：按該檔「刪」。",
+            "加入：打股名按 ➕，或海選名單旁的 ➕。刪除：按該檔「刪」。記買入＝手記成本，不是下單。",
             "每檔：加入日→最近官方收　損益％",
         ]
         lag_html = ""
@@ -6472,10 +6501,7 @@ class WayneTelegramBot:
                     disable_web_page_preview=True,
                 )
             # ReplyKeyboard 與 Inline 不能同則；另發離開鈕鍵盤。
-            await message.reply_text(
-                "還在洞燭。同一顆「離開洞燭先機」回主選單。",
-                reply_markup=self._dongzhu_reply_menu(uid),
-            )
+            await self._show_dongzhu_leave_key(message, uid)
         finally:
             await self._stop_plain_wait(*wait_h)
 
@@ -6495,6 +6521,14 @@ class WayneTelegramBot:
                 reply_markup=self._dongzhu_reply_menu(uid),
             )
             return
+        try:
+            cancel = getattr(self, "_dongzhu_cancel", None)
+            if not isinstance(cancel, set):
+                self._dongzhu_cancel = set()
+                cancel = self._dongzhu_cancel
+            cancel.discard(actor)
+        except Exception:
+            pass
         wait_h = (None, None, None)
         try:
             await self._enter_main_menu(message, uid)
@@ -6564,11 +6598,10 @@ class WayneTelegramBot:
                     reply_markup=kb,
                     disable_web_page_preview=True,
                 )
-            # 內容／選檔用 Inline；離開鈕用 ReplyKeyboard 另發（對齊離開飆大）。
-            await message.reply_text(
-                "還在洞燭。同一顆「離開洞燭先機」回主選單。",
-                reply_markup=self._dongzhu_reply_menu(uid),
-            )
+            # 使用者已按離開洞燭：不准再掛離開鍵、不准把 pending 拉回。
+            if actor in (getattr(self, "_dongzhu_cancel", None) or set()):
+                return
+            await self._show_dongzhu_leave_key(message, uid)
             self._pending[actor] = "dongzhu"
             # 靜默落檔：失敗不擋話筒、不准把％講進對話。
             try:
@@ -6652,7 +6685,7 @@ class WayneTelegramBot:
                     pass
             subtitle = (
                 f"{n_rows}檔　★最高{max_star}\n"
-                "滿五星才按表買；沒向上最多兩星。先看名單。"
+                "全市場剛離零母體（先看名單）。要動手：勝率買點＋圖上藍▲紅框還在。"
             )
             # 話筒剛離零＝screen_leave_zero_pick 全市場高低卡掃，不靠海選 screen_sessions。
             # 空名單＝真沒有昨零今離（或基準日缺柱）；不准誤說「請按海選」。
@@ -6673,7 +6706,7 @@ class WayneTelegramBot:
                 await message.reply_html(
                     self._leave_zero_case_html(
                         title,
-                        "0檔　★最高0\n滿五星才按表買；沒向上最多兩星。",
+                        "0檔　★最高0\n全市場剛離零母體。要動手看勝率買點＋藍▲紅框。",
                         f"<i>{empty}</i>\n規則：昨獲利貼零、今天離開 0；只列前8檔；未收不進官方。",
                         extra=extra,
                     ),
@@ -6922,14 +6955,24 @@ class WayneTelegramBot:
             )
             return
         try:
+            uid_m = self._uid_from_message(message)
             for i, part in enumerate(parts):
-                await message.reply_html(part, disable_web_page_preview=True)
+                # 末則掛主鍵盤：從離開飆大／洞燭進來時 layout 可能已作廢，強制還原三排
+                kb = self._keyboard(uid_m) if i == len(parts) - 1 else None
+                await message.reply_html(
+                    part, disable_web_page_preview=True, reply_markup=kb
+                )
+            if uid_m:
+                try:
+                    self._mark_menu_layout_ok(uid_m)
+                except Exception:
+                    pass
             await _end_wait()
             # 遠／近／超近改走「波浪位階」／飆大空白；大盤只留環境文字＋盤後卡
             await self._send_market_session_cards(
                 message,
                 card_bundle,
-                uid=self._uid_from_message(message),
+                uid=uid_m,
                 wait_h=None,
             )
         except Exception as e:
@@ -7962,9 +8005,10 @@ class WayneTelegramBot:
                 gen=gen,
             )
             self._enter_biaoke_chat(message, uid)
+            # 進飆大會掛離開鍵：不准標主選單 layout_ok（否則大盤／資金跳過重掛）
             if uid:
                 try:
-                    self._mark_menu_layout_ok(uid)
+                    self._invalidate_menu_layout(uid)
                 except Exception:
                     pass
             hist = list(self._biaoke_hist.get(actor) or [])
@@ -9847,17 +9891,25 @@ class WayneTelegramBot:
             await self._stop_plain_wait(*wait_h)
             wait_h = (None, None, None)
             parts = chunk_telegram_html(html, reflow=True) or [html or empty_zh]
-            for part in parts:
+            for i, part in enumerate(parts):
                 try:
-                    await message.reply_html(part, disable_web_page_preview=True)
+                    kb = self._keyboard(uid) if i == len(parts) - 1 else None
+                    await message.reply_html(
+                        part, disable_web_page_preview=True, reply_markup=kb
+                    )
                 except Exception:
                     logger.exception("資金輪動 HTML 送出失敗，改純文字")
                     await message.reply_text(
                         "資金輪動內容送出失敗，請稍後再按一次「資金輪動」。",
-                        reply_markup=self._keyboard(),
+                        reply_markup=self._keyboard(uid),
                     )
                     delivered = True
                     return
+            if uid:
+                try:
+                    self._mark_menu_layout_ok(uid)
+                except Exception:
+                    pass
             delivered = True
         except asyncio.TimeoutError:
             logger.warning("資金輪動逾時，改送精簡版")
