@@ -156,4 +156,5 @@ def test_start_does_not_mention_compact():
     src = inspect.getsource(WayneTelegramBot.start_cmd)
     assert "精簡選單" not in src
     assert "完整選單" not in src
-    assert "兩排" in src
+    assert "三排" in src
+    assert "兩排" not in src

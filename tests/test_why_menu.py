@@ -70,7 +70,7 @@ def _bot():
 def test_hamburger_omits_why():
     names = [name for name, _desc in TELEGRAM_BOT_COMMANDS]
     assert TELEGRAM_BOT_COMMANDS == (
-        ("menu", "回到主選單（下方兩排）"),
+        ("menu", "回到主選單（下方三排）"),
         ("industry", "產業說明（先打代號）"),
         ("code", "現在更新說明"),
         ("start", "開始"),
