@@ -1,8 +1,8 @@
 # 現在正在做什麼（畫面標記）
 
-更新：2026-12-02T22:59:52+08:00 Asia/Taipei
+更新：2026-12-03T17:12:22+08:00 Asia/Taipei
 
-**主線：** 1130 缺片誤標已改正並 ASR 吸收；TE 柱補進 1130／1201／1202；ONLY_CHOP×THRUST-EXTEND 重對
+**主線：** 1203 Drive 影音已 gdown＋ASR 吸收（chars=14206）；對質 1202→1203＝miss_high_prob（強彈未先壓回）
 **phone_sync=blocked**
 
 非買訊
