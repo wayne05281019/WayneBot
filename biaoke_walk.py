@@ -71,7 +71,9 @@ CREATE TABLE IF NOT EXISTS quote_month_backfill (
     PRIMARY KEY (stock_id, yyyymm)
 );
 """
-_TWSE_DAY = "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY"
+# rwd 路徑常回 307 HTML（非 JSON）；exchangeReport 才是可解析的官方月表。
+_TWSE_DAY = "https://www.twse.com.tw/exchangeReport/STOCK_DAY"
+_TWSE_DAY_FALLBACK = "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY"
 _TPEX_DAY = "https://www.tpex.org.tw/www/zh-tw/afterTrading/tradingStock"
 _LEVEL = re.compile(
     r"(支撐|壓力|不跌破|不破|頸線|目標|買點|停損)\s*[：: ]?\s*(\d{2,5}(?:\.\d+)?)"
@@ -325,14 +327,17 @@ def _fetch_stock_month_once(
     date_s = ym + "01"
     if which == "TW":
         headers = dict(_UA)
-        resp = sess.get(
-            _TWSE_DAY,
-            params={"response": "json", "date": date_s, "stockNo": sid},
-            headers=headers,
-            timeout=18,
-        )
-        resp.raise_for_status()
-        payload = resp.json() or {}
+        params = {"response": "json", "date": date_s, "stockNo": sid}
+        payload = {}
+        for url in (_TWSE_DAY, _TWSE_DAY_FALLBACK):
+            resp = sess.get(url, params=params, headers=headers, timeout=18)
+            resp.raise_for_status()
+            try:
+                payload = resp.json() or {}
+            except ValueError:
+                payload = {}
+            if str(payload.get("stat") or "") == "OK" and (payload.get("data") or []):
+                break
         if str(payload.get("stat") or "") != "OK":
             return []
         title = str(payload.get("title") or "")

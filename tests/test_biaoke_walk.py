@@ -52,6 +52,53 @@ def test_fetch_stock_month_parses_twse():
     assert rows[0]["volume"] == 23573  # 成交股數÷1000＝張
 
 
+def test_fetch_stock_month_twse_skips_rwd_html_fallback():
+    """rwd 常回 307 HTML；要改打 exchangeReport 才有月表。"""
+    from biaoke_walk import _TWSE_DAY, _TWSE_DAY_FALLBACK
+
+    hits = []
+
+    class _Sess:
+        def get(self, url, params=None, headers=None, timeout=18):
+            hits.append(str(url))
+
+            class R:
+                def raise_for_status(self):
+                    return None
+
+                def json(self):
+                    if "rwd" in str(url):
+                        raise ValueError("html")
+                    return {
+                        "stat": "OK",
+                        "title": "115年12月 2383 台光電 各日成交資訊",
+                        "data": [
+                            [
+                                "115/12/04",
+                                "6,585,987",
+                                "1",
+                                "4790.00",
+                                "4815.00",
+                                "4455.00",
+                                "4470.00",
+                                "-125.00",
+                                "28568",
+                                "",
+                            ]
+                        ],
+                    }
+
+            return R()
+
+    rows = fetch_stock_month("2383", "202612", session=_Sess())
+    assert hits[0] == _TWSE_DAY
+    assert "exchangeReport/STOCK_DAY" in _TWSE_DAY
+    assert _TWSE_DAY_FALLBACK
+    assert len(rows) == 1
+    assert rows[0]["date"] == "20261204"
+    assert rows[0]["close"] == 4470.0
+
+
 def test_fetch_stock_month_parses_tpex_lots_no_div1000():
     """櫃買 tradingStock 欄位是成交張數；不准再÷1000（3081 挖洞根因）。"""
     from biaoke_walk import _TPEX_DAY
