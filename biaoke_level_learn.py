@@ -13941,8 +13941,10 @@ def _micro_attention_key_levels(
             continue
         if any(k in role or k in lab for k in ("橫台", "觀察", "40828", "40884", "頸線")):
             _add(row.get("level"), lab or role)
-    for v in _tw_tip_anchors(pack):
-        _add(v, f"注意 {_px(v)}")
+    # 題旨已夠就不再用 tip 預設湊數（免冒出無關圓數）
+    if len(cands) < max(0, int(max_n or 0)):
+        for v in _tw_tip_anchors(pack):
+            _add(v, f"注意 {_px(v)}")
     cands.sort(key=lambda t: t[2])
     out: List[Tuple[float, str]] = []
     for v, lab, _ in cands:
