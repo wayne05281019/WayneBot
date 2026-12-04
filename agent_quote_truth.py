@@ -234,20 +234,160 @@ def need_heal_for_fuse(
     return str(row[0] or "") < cap
 
 
+def latest_market_t86_date(
+    db_path: str,
+    *,
+    fuse_end: Optional[str] = None,
+    now: Optional[datetime] = None,
+) -> str:
+    """庫內已有「全市場任一檔非 0 法人」的最新交易日（≤ fuse_end）。"""
+    path = str(db_path or "")
+    cap = str(fuse_end or _fuse_cap(now) or "").replace("-", "")[:8]
+    if not path or not os.path.isfile(path) or len(cap) != 8:
+        return ""
+    conn = sqlite3.connect(path, timeout=30.0)
+    try:
+        row = conn.execute(
+            """
+            SELECT date FROM daily_quotes
+            WHERE length(date)=8 AND date<=?
+            GROUP BY date
+            HAVING SUM(
+                ABS(COALESCE(foreign_net,0))
+                + ABS(COALESCE(trust_net,0))
+                + ABS(COALESCE(dealer_net,0))
+            ) > 0
+            ORDER BY date DESC LIMIT 1
+            """,
+            (cap,),
+        ).fetchone()
+    except sqlite3.Error:
+        return ""
+    finally:
+        conn.close()
+    return str((row or [""])[0] or "")
+
+
+def need_chips_for_fuse(
+    db_path: str,
+    *,
+    fuse_end: Optional[str] = None,
+    now: Optional[datetime] = None,
+) -> bool:
+    """全市場 T86 最新日若落後 fuse_end → 要補（不准把舊法人日當最新）。"""
+    cap = str(fuse_end or _fuse_cap(now) or "").replace("-", "")[:8]
+    if not cap:
+        return False
+    last = latest_market_t86_date(db_path, fuse_end=cap, now=now)
+    return (not last) or last < cap
+
+
+def ensure_chips_at_fuse_end(
+    *,
+    db_path: Optional[str] = None,
+    now: Optional[datetime] = None,
+    lookback_open_days: int = 8,
+) -> Dict[str, Any]:
+    """開市日 fuse_end 後：T86／櫃買法人補到最新可收日。
+
+    補日 K 常 INSERT 出 foreign/trust/dealer=0 的新列；若沒接 T86，
+    會把 12/01 舊法人誤報成「最新」。此閘與 STOCK_DAY 同口。
+    """
+    path = db_path or default_db_path()
+    cap = _fuse_cap(now)
+    out: Dict[str, Any] = {
+        "ok": False,
+        "db_path": path,
+        "fuse_end": cap,
+        "before": "",
+        "after": "",
+        "filled": [],
+        "updated_rows": 0,
+        "skipped": "",
+        "missing_zh": "",
+        "tz": "Asia/Taipei",
+    }
+    if not path or not os.path.isfile(path):
+        out["missing_zh"] = f"資料庫不存在：{path}"
+        return out
+    if not cap:
+        out["missing_zh"] = "無 fuse_end"
+        return out
+
+    before = latest_market_t86_date(path, fuse_end=cap, now=now)
+    out["before"] = before
+    if before == cap:
+        out["ok"] = True
+        out["after"] = before
+        out["skipped"] = "already_at_fuse_end"
+        return out
+
+    try:
+        from trading_calendar import iter_tw_open_days, last_open_calendar_day_on_or_before
+    except Exception as exc:
+        out["missing_zh"] = f"無法載入交易日：{exc}"
+        return out
+    try:
+        from chips import update_chips_for_date
+    except Exception as exc:
+        out["missing_zh"] = f"無法載入籌碼模組：{exc}"
+        return out
+
+    # 從「已有法人的次一開市日」補到 fuse_end；若整庫都沒法人，近 lookback 開市日全補。
+    if before:
+        days = [d for d in iter_tw_open_days(before, cap) if d > before]
+    else:
+        probe = last_open_calendar_day_on_or_before(cap)
+        for _ in range(max(0, int(lookback_open_days or 1) - 1)):
+            y = datetime.strptime(probe, "%Y%m%d") - timedelta(days=1)
+            prev = last_open_calendar_day_on_or_before(y.strftime("%Y%m%d"))
+            if not prev or prev >= probe:
+                break
+            probe = prev
+        days = iter_tw_open_days(probe or cap, cap)
+
+    filled: List[Dict[str, Any]] = []
+    total = 0
+    for d in days:
+        try:
+            n = int(update_chips_for_date(path, d) or 0)
+        except Exception as exc:
+            filled.append({"date": d, "updated_rows": 0, "error": str(exc)})
+            continue
+        total += n
+        filled.append({"date": d, "updated_rows": n})
+
+    after = latest_market_t86_date(path, fuse_end=cap, now=now)
+    out.update(
+        {
+            "ok": bool(after) and after == cap,
+            "after": after,
+            "filled": filled,
+            "updated_rows": total,
+        }
+    )
+    if not out["ok"] and not out["missing_zh"]:
+        out["missing_zh"] = (
+            f"T86 補後仍落後（before={before or '無'} after={after or '無'} "
+            f"fuse_end={cap}）；官方未上或寫入 0 列"
+        )
+    return out
+
+
 def ensure_stocks_at_fuse_end(
     stock_ids: List[str],
     *,
     db_path: Optional[str] = None,
     now: Optional[datetime] = None,
 ) -> Dict[str, Any]:
-    """查股／持股／Cursor：落後 fuse_end 的代號先 STOCK_DAY 補洞。
+    """查股／持股／Cursor：落後 fuse_end 的代號先 STOCK_DAY 補洞，再補 T86。
 
     回傳 fuse_end 與各股 heal 結果；整庫卡在舊 as_of 時也會補，
-    不准只因「有舊日列」就跳過。
+    不准只因「有舊日列」就跳過。法人欄同閘，不准停在更早交易日。
     """
     path = db_path or default_db_path()
     cap = _fuse_cap(now)
-    out: Dict[str, Any] = {"fuse_end": cap, "db_path": path, "healed": {}}
+    out: Dict[str, Any] = {"fuse_end": cap, "db_path": path, "healed": {}, "chips": {}}
     seen = set()
     for raw in stock_ids or []:
         sid = str(raw or "").strip()
@@ -263,4 +403,6 @@ def ensure_stocks_at_fuse_end(
                 "as_of": cap,
                 "skipped": "already_at_fuse_end",
             }
+    # 日 K 補完才寫法人：新 INSERT 列的 0,0,0 才會被 T86 蓋上
+    out["chips"] = ensure_chips_at_fuse_end(db_path=path, now=now)
     return out
