@@ -49,28 +49,35 @@ def test_target_band_painter_wired_on_trio():
     assert "_target_350_still_active" in w4 or "_text_has_target_350_355" in w4
 
 
-def test_target_ladder_and_preds_from_live_db():
-    """11/22 題旨日仍當令 35000；查詢日若已滾到橫台第五波則另測。"""
+def test_target_ladder_and_preds_from_oral_snap(tmp_path):
+    """11/22 口頭當令 35000：用隔離庫＋oral snap，不准吃 live 後文橫台第五波。"""
     from datetime import datetime
-    from pathlib import Path
     from zoneinfo import ZoneInfo
 
     from biaoke_level_learn import (
+        _TARGET_350_355_ORAL_SNIP,
         _active_oral_now_line,
         _latest_level_thesis,
         _thesis_pred_levels,
+        _upsert_snap,
         _wave_now_ladder,
+        ensure_tables,
     )
     from biaoke_digest import format_teach_brief
 
-    db = Path(__file__).resolve().parents[1] / "data" / "wayne_market.db"
-    if not db.is_file():
-        import pytest
-
-        pytest.skip("no local wayne_market.db")
+    db = str(tmp_path / "t350.db")
+    ensure_tables(db)
+    _upsert_snap(
+        db,
+        post_id="oral-target-350-355",
+        as_of="20261122",
+        post_date="2026-11-22",
+        post_time="12:00",
+        snippet=_TARGET_350_355_ORAL_SNIP,
+        chart_path="",
+    )
     now = datetime(2026, 11, 22, 17, 30, tzinfo=ZoneInfo("Asia/Taipei"))
-    # 鎖 as_of＝11/22，避免 chart 已到 12/3 時被後文橫台第五波蓋掉本測
-    th = _latest_level_thesis(str(db), as_of="20261122", now=now) or {}
+    th = _latest_level_thesis(db, as_of="20261122", now=now) or {}
     thesis = str(th.get("thesis") or "")
     wait = str(th.get("wait_struct") or "")
     snip = str(th.get("snippet") or "")
@@ -104,7 +111,7 @@ def test_target_ladder_and_preds_from_live_db():
     ladder = _wave_now_ladder(pack)
     assert "修正目標35000～35500" in str(ladder.get("chain") or "")
     assert "波浪4帶" not in str(ladder.get("one_line") or "")
-    brief = format_teach_brief(str(db), pack)
+    brief = format_teach_brief(db, pack)
     assert "35000" in brief and "35500" in brief
     assert "波浪4帶" not in brief
     assert "絕對不破" not in brief
