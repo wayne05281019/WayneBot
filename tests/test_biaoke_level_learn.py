@@ -205,6 +205,11 @@ def test_live_dark_renderer_enforces_fifth_above_b():
             "def _render_us_compare_dark"
         )
     ]
+    micro6030_blk = src[
+        src.index("def _render_twii_micro_60_30_dark") : src.index(
+            "def _render_twii_super_near_dark"
+        )
+    ]
     far_blk = src[src.index("def _render_twii_far_dark") : src.index("def _render_twii_c_wave_60_dark")]
     assert "_paint_window_dual_zones" in c60_blk
     assert "_load_twii60_day_rows" in c60_blk
@@ -212,7 +217,9 @@ def test_live_dark_renderer_enforces_fifth_above_b():
     assert "_paint_huang_c60_structure" in c60_blk
     assert "教具②近窗特寫" in near_blk
     assert "_render_twii_c_wave_60_dark" not in near_blk
-    assert "_render_twii_c_wave_60_dark" in micro_blk
+    assert "_paint_eight_wave_inset" not in near_blk
+    assert "_render_twii_micro_60_30_dark" in micro_blk
+    assert "_render_twii_c_wave_60_dark" in micro6030_blk  # 缺分K才退回
     assert "_far_teach_bars_keeping_vol_sr" in far_blk
     assert "_paint_next_layer_vol_zone" in far_blk
     assert "SOXX" in far_blk and "大量撐壓" in far_blk
@@ -488,7 +495,7 @@ def test_far_yellow_band_is_max_vol_day_hl():
     assert "nudge=True" in c60_src
     assert "教具②近窗特寫" in near_src
     assert "_render_twii_c_wave_60_dark" not in near_src
-    assert "_render_twii_c_wave_60_dark" in micro_src
+    assert "_render_twii_micro_60_30_dark" in micro_src  # 超近走 60/30；缺分K才退回 C波
     # 超近入口不裁 one_line；C波60分有 i_now
     assert 'one_line")[:40]' not in micro_src and "one_line')[:40]" not in micro_src
     assert "i_now" in c60_src
@@ -2209,6 +2216,13 @@ def test_teach_roll_from_floor_and_right_gutter():
     assert clamped is not None
     assert clamped["i_now"] == len(rolled) - 1
     assert clamped["i_alow"] < clamped["i_b_end"] <= clamped["i_c"]
+    # 窗左緣滾過 6/23：⑤起／末都 clamp 到 x=0 → wave5_collapsed，不准再畫垂直假⑤線
+    late = [r for r in real if str(r["date"]) >= "20260625"]
+    assert late and str(late[0]["date"]) >= "20260625"
+    clamped_late = _clamp_macro_wave_to_window(mac, late)
+    assert clamped_late is not None
+    assert clamped_late["wave5_collapsed"] is True
+    assert int(clamped_late["i5_start"]) == int(clamped_late["i5_end"]) == 0
 
 
 def test_teach_vol_sr_title_bit_has_next_layer():
@@ -5258,7 +5272,12 @@ def test_near_micro_right_notes_follow_tip_anchors():
     assert '"y": 44210.0' not in c60
     assert "anchors=tip_anchors" in c60
     assert "教具②近窗特寫" in inspect.getsource(_render_twii_live_dark)
-    assert 'kind="micro"' in inspect.getsource(_render_twii_super_near_dark)
+    assert "_render_twii_micro_60_30_dark" in inspect.getsource(
+        _render_twii_super_near_dark
+    )
+    from biaoke_level_learn import _render_twii_micro_60_30_dark as _m6030
+
+    assert 'kind="micro"' in inspect.getsource(_m6030)
 
 
 def test_near_micro_follow_far_c9_twii_presentation():
@@ -5281,10 +5300,11 @@ def test_near_micro_follow_far_c9_twii_presentation():
     assert 'title="九波擴延"' in far
     assert "scale=0.56" in far and "pin_bottom=True" in far
     assert "nudge=True" in far
-    # 近窗＝原本日K；超近＝60分C波（不含大B）
+    # 近窗＝原本日K（不再塞八浪縮圖）；超近＝60/30（缺分K才退回C波）
     assert "教具②近窗特寫" in near
     assert "_render_twii_c_wave_60_dark" not in near
-    assert "_render_twii_c_wave_60_dark" in micro
+    assert "_paint_eight_wave_inset" not in near
+    assert "_render_twii_micro_60_30_dark" in micro
     assert "不含大B" in c60
     assert "_C_WAVE_60_SINCE_YMD" in c60 or "20261006" in c60
     assert "_paint_huang_c60_structure" in c60
@@ -5332,7 +5352,7 @@ def test_finish_last_twii_used_by_near_and_micro():
     far = inspect.getsource(_render_twii_far_dark)
     assert "教具②近窗特寫" in near
     assert "_render_twii_c_wave_60_dark" not in near
-    assert "_render_twii_c_wave_60_dark" in micro
+    assert "_render_twii_micro_60_30_dark" in micro
     assert "_paint_one_live_candle" in far
     assert "_tw_last_repaint" in far
     assert "_twii_bars_for_teach" in c60  # 日戳對照
@@ -5563,7 +5583,7 @@ def test_far_tx_now_rail_deferred_until_tip_fixed():
     assert "電盤大量壓" not in far and "電盤大量撐" not in far
     assert far.count("電盤下一層") >= 2  # next-layer 仍可留
     assert "_paint_tx_now_price_rail" in far  # 現價軌仍在電盤
-    # 超近走 60分C波；近窗回日K；雙軌青撐壓閘仍在遠／共用區
+    # 超近走 60/30；近窗回日K；雙軌青撐壓閘仍在遠／共用區
     from biaoke_level_learn import (
         _render_twii_c_wave_60_dark,
         _render_twii_live_dark,
@@ -5574,7 +5594,7 @@ def test_far_tx_now_rail_deferred_until_tip_fixed():
     c60 = inspect.getsource(_render_twii_c_wave_60_dark)
     assert "教具②近窗特寫" in near
     assert "_render_twii_c_wave_60_dark" not in near
-    assert "_render_twii_c_wave_60_dark" in micro
+    assert "_render_twii_micro_60_30_dark" in micro
     assert "_paint_window_dual_zones" in c60
 
 

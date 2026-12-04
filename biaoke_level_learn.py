@@ -122,8 +122,12 @@ def teach_kit_reusable_for_phone(
     *,
     db_path: str = "",
     min_bytes: int = 8_000,
+    want_thesis: str = "",
 ) -> Dict[str, Any]:
-    """存檔 tip 同口且遠／近／超近 PNG 都在 → 准跳過活畫（磁碟快取）。"""
+    """存檔 tip 同口且遠／近／超近 PNG 都在 → 准跳過活畫（磁碟快取）。
+
+    題旨改口（例如 35000→橫台第五波）即使 tip 同口也不准 reuse 舊圖。
+    """
     out: Dict[str, Any] = {
         "ok": False,
         "far_path": "",
@@ -135,6 +139,7 @@ def teach_kit_reusable_for_phone(
         "from_mem": False,
     }
     tip_fp = _teach_tip_fingerprint(want_tip if isinstance(want_tip, dict) else None)
+    want_th = str(want_thesis or "").strip()
 
     def _png_ok(path: str) -> bool:
         p = str(path or "").strip()
@@ -191,19 +196,24 @@ def teach_kit_reusable_for_phone(
             near = str(mem_kit.get("near_path") or "")
             micro = str(mem_kit.get("micro_path") or "")
             if (not mem_stale) and _png_ok(far) and _png_ok(near) and _png_ok(micro):
-                out.update(
-                    {
-                        "ok": True,
-                        "far_path": far,
-                        "near_path": near,
-                        "micro_path": micro,
-                        "thesis": str(mem_kit.get("thesis") or ""),
-                        "as_of": str(mem_kit.get("as_of") or ""),
-                        "reason": "mem_hit",
-                        "from_mem": True,
-                    }
-                )
-                return out
+                mem_th = str(mem_kit.get("thesis") or "").strip()
+                if want_th and want_th != mem_th:
+                    # tip 同口但題旨已滾 → 不准送舊三窗
+                    pass
+                else:
+                    out.update(
+                        {
+                            "ok": True,
+                            "far_path": far,
+                            "near_path": near,
+                            "micro_path": micro,
+                            "thesis": str(mem_kit.get("thesis") or ""),
+                            "as_of": str(mem_kit.get("as_of") or ""),
+                            "reason": "mem_hit",
+                            "from_mem": True,
+                        }
+                    )
+                    return out
 
     if not isinstance(stored, dict) or not stored:
         out["reason"] = "no_stored"
@@ -226,6 +236,10 @@ def teach_kit_reusable_for_phone(
             pass
     if not teach_tip_snapshots_match(want_tip, stored.get("teach_tip")):
         out["reason"] = "tip_mismatch"
+        return out
+    stored_th = str(stored.get("thesis") or "").strip()
+    if want_th and want_th != stored_th:
+        out["reason"] = "thesis_mismatch"
         return out
     far = str(stored.get("far_path") or "")
     near = str(stored.get("near_path") or "")
@@ -5902,6 +5916,131 @@ def _load_twii60_day_rows(
     return _attach_twii60_volume_proxy(out, db_path)
 
 
+def _load_twii15_day_rows(
+    db_path: str,
+    *,
+    since_ymd: str = "20261006",
+    until_ymd: str = "",
+) -> List[Dict[str, Any]]:
+    """加權日盤 15 分：09:00–13:30；給 30 分合柱用（不准灌假價）。"""
+    try:
+        from kline_hop import load_minute_bars
+
+        raw = load_minute_bars("TWII", "15", db_path) or []
+    except Exception:
+        return []
+    since = _ymd(since_ymd) or "20261006"
+    until = _ymd(until_ymd)
+    out: List[Dict[str, Any]] = []
+    for b in raw:
+        ts = str(b.get("t") or "")
+        if len(ts) < 12:
+            continue
+        ymd = ts[:8]
+        if ymd < since:
+            continue
+        if until and ymd > until:
+            continue
+        try:
+            hm = int(ts[8:12])
+        except ValueError:
+            continue
+        # 日盤 15 分整點；拒夜盤
+        if hm < 900 or hm > 1330:
+            continue
+        try:
+            out.append(
+                {
+                    "date": ymd,
+                    "ts": ts,
+                    "open": float(b.get("o") or 0),
+                    "high": float(b.get("h") or 0),
+                    "low": float(b.get("l") or 0),
+                    "close": float(b.get("c") or 0),
+                    "volume": float(b.get("v") or 0),
+                }
+            )
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def _aggregate_twii15_to_30(
+    rows15: Sequence[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """15 分官方柱合 30 分：同一日盤內每兩根併一；剩單根仍留（13:30 收盤點）。
+
+    桶起＝HHMM 對到 00／30（09:00／09:30…）；開＝首根開、高＝max、低＝min、收＝末根收。
+    不准發明價；無 15 分列＝空。
+    """
+    buckets: Dict[str, List[Dict[str, Any]]] = {}
+    order: List[str] = []
+    for r in rows15 or []:
+        ts = str(r.get("ts") or "")
+        if len(ts) < 12:
+            continue
+        try:
+            hm = int(ts[8:12])
+        except ValueError:
+            continue
+        hh, mm = divmod(hm, 100)
+        total = hh * 60 + mm
+        # 日盤 09:00=540 → 桶起 30 分對齊
+        bucket_total = (total // 30) * 30
+        b_hh, b_mm = divmod(bucket_total, 60)
+        b_hm = f"{b_hh:02d}{b_mm:02d}"
+        key = f"{ts[:8]}{b_hm}"
+        if key not in buckets:
+            buckets[key] = []
+            order.append(key)
+        buckets[key].append(r)
+    out: List[Dict[str, Any]] = []
+    for key in order:
+        group = buckets.get(key) or []
+        if not group:
+            continue
+        try:
+            o = float(group[0].get("open") or 0)
+            c = float(group[-1].get("close") or 0)
+            hi = max(float(x.get("high") or 0) for x in group)
+            lo = min(
+                float(x.get("low") or 0)
+                for x in group
+                if float(x.get("low") or 0) > 0
+            )
+            vol = sum(float(x.get("volume") or 0) for x in group)
+        except (TypeError, ValueError):
+            continue
+        if not (o > 0 and c > 0 and hi > 0 and lo > 0):
+            continue
+        out.append(
+            {
+                "date": key[:8],
+                "ts": key,
+                "open": o,
+                "high": hi,
+                "low": lo,
+                "close": c,
+                "volume": vol,
+                "interval": "30",
+                "from_15n": len(group),
+            }
+        )
+    return out
+
+
+def _load_twii30_day_rows(
+    db_path: str,
+    *,
+    since_ymd: str = "20261006",
+    until_ymd: str = "",
+) -> List[Dict[str, Any]]:
+    """加權日盤 30 分＝15 分官方合柱（庫無原生 30）。"""
+    return _aggregate_twii15_to_30(
+        _load_twii15_day_rows(db_path, since_ymd=since_ymd, until_ymd=until_ymd)
+    )
+
+
 def _bar_vol_tags(
     opens: Sequence[float],
     highs: Sequence[float],
@@ -7772,18 +7911,26 @@ def _paint_macro_wave_seg_tags(
     y_now: float,
     fp,
     span_y: float,
+    wave5_collapsed: bool = False,
 ) -> None:
     """近窗：⑤／A／B 段中點短標，一眼對上色線（尖點對尖點連）。
 
     不准再貼段中孤「C」：右欄已有大C今、浪名已有 C進行中（多餘會壓K）。
+    ⑤起／末都滾出左緣時不准再貼「⑤」中點（會落在假直柱上）。
     """
     if ax is None or fp is None:
         return
     _ = (i_now, y_now)  # C 段終點仍傳入對齊呼叫端，但不畫孤 C
-    tags = (
-        ((i5s + i5e) * 0.5, (y5s + y5e) * 0.5, "⑤", "#40c4ff", "#01579b"),
-        ((i5e + i_alow) * 0.5, (y5e + y_alow) * 0.5, "A", "#ff8a80", "#b71c1c"),
-        ((i_alow + i_b_end) * 0.5, (y_alow + y_b_end) * 0.5, "B", "#ffd54f", "#f57f17"),
+    tags = []
+    if not wave5_collapsed and int(i5s) != int(i5e):
+        tags.append(
+            ((i5s + i5e) * 0.5, (y5s + y5e) * 0.5, "⑤", "#40c4ff", "#01579b")
+        )
+    tags.extend(
+        (
+            ((i5e + i_alow) * 0.5, (y5e + y_alow) * 0.5, "A", "#ff8a80", "#b71c1c"),
+            ((i_alow + i_b_end) * 0.5, (y_alow + y_b_end) * 0.5, "B", "#ffd54f", "#f57f17"),
+        )
     )
     dy = max(float(span_y) * 0.012, 80.0)
     for x, y, lab, fg, face in tags:
@@ -9049,6 +9196,21 @@ def _text_has_range_fifth_wave_resume(blob: str) -> bool:
         or (has_bottom_done and has_range)
         or (has_bottom_done and has_fifth and "橫台" in s)
     )
+
+
+def _pack_is_range_fifth_resume(pack: Optional[Dict[str, Any]]) -> bool:
+    """三窗臉／快取：當令是否已滾到橫台／第五波（不准再留細c4／c5・大C腳註）。"""
+    pol = resolve_wave_structure_paint_policy(pack)
+    if str(pol.get("oral_mode") or "") == "range_fifth_resume":
+        return True
+    thesis = str((pack or {}).get("thesis") or "")
+    if "橫台整理・第五波" in thesis:
+        return True
+    blob = " ".join(
+        str((pack or {}).get(k) or "")
+        for k in ("snippet", "snippet_full", "wait_struct", "thesis")
+    )
+    return _text_has_range_fifth_wave_resume(blob)
 
 
 def _target_350_still_active(blob: str) -> bool:
@@ -15722,6 +15884,9 @@ def _clamp_macro_wave_to_window(
         i5e = int(i_alow)
     if i5s > i5e:
         i5s = int(i5e)
+    # ⑤起／⑤末都滾出左緣 → x 重疊；若仍用真價連線＝一根超長直柱（像假綠K）
+    wave5_collapsed = int(i5s) == int(i5e)
+    clipped_left = bool(left and str(mac.get("ymd_5_start") or "") < left)
     highs = [float(r.get("high") or 0) for r in bars_window]
     lows = [float(r.get("low") or 0) for r in bars_window]
     closes = [float(r.get("close") or 0) for r in bars_window]
@@ -15740,7 +15905,8 @@ def _clamp_macro_wave_to_window(
             "highs": highs,
             "lows": lows,
             "closes": closes,
-            "clipped_left": bool(left and str(mac.get("ymd_5_start") or "") < left),
+            "clipped_left": clipped_left,
+            "wave5_collapsed": bool(wave5_collapsed),
         }
     )
     return out
@@ -17454,6 +17620,7 @@ def _render_twii_far_dark(db_path: str, save_path: str, pack: Dict[str, Any]) ->
         float(mac["y_b_end"]),
         float(mac["y_now"]),
     )
+    _wave5_collapsed_far = bool(mac.get("wave5_collapsed"))
     # 相容舊變名（預估／雙底色仍用近窗 B 高當 y_ref 時用大B末）
     i5, y5 = i_b_end, y_b_end
     i_bhi, y_bhi = i_b_end, y_b_end
@@ -18506,8 +18673,9 @@ def _render_twii_far_dark(db_path: str, save_path: str, pack: Dict[str, Any]) ->
         fp=_fp,
     )
     # 遠窗不加權浪段大底色（⑤／B／C axvspan）：兩大塊半透底圖擋K，只留折線
-    # 推進⑤：4/1→6/23（藍實線）
-    ax.plot([i5s, i5e], [y5s, y5e], color="#40c4ff", lw=2.6, zorder=7)
+    # 推進⑤：4/1→6/23（藍實線）；起／末都滾出左緣時不准畫成垂直假K
+    if not _wave5_collapsed_far:
+        ax.plot([i5s, i5e], [y5s, y5e], color="#40c4ff", lw=2.6, zorder=7)
     # 大A：6/23→7/29（粉）
     ax.plot([i5e, i_alow], [y5e, y_alow], color="#ff8a80", lw=2.35, zorder=7)
     # 大B：7/29→10/6（金虛線）
@@ -18722,7 +18890,11 @@ def _render_twii_far_dark(db_path: str, save_path: str, pack: Dict[str, Any]) ->
             {
                 "x": i_now,
                 "y": y_now,
-                "text": f"大C今 {_px(y_now)}",
+                "text": (
+                    f"橫台今 {_px(y_now)}"
+                    if _pack_is_range_fifth_resume(pack)
+                    else f"大C今 {_px(y_now)}"
+                ),
                 "color": "#ea80fc",
             },
         ]
@@ -19309,12 +19481,17 @@ def _render_twii_far_dark(db_path: str, save_path: str, pack: Dict[str, Any]) ->
         if _pack_pressure_break_on(pack)
         else ""
     )
+    _far_end_bit = (
+        "橫台整理・第五波1-3-1觀察・≠自動升｜非買訊"
+        if _pack_is_range_fifth_resume(pack)
+        else "C走完≠自動新八浪"
+    )
     fig.text(
         0.05,
         0.961,
         f"{_macro_wave_calendar_line()}｜藍⑤｜粉A｜金虛B｜紫C｜"
         f"{_oral_535_header_bit(pack)}｜費半＋台指電子盤同時段｜"
-        f"C走完≠自動新八浪{sox_bit}{_pb_bit}",
+        f"{_far_end_bit}{sox_bit}{_pb_bit}",
         fontproperties=_fp(9, "bold"),
         color="#ce93d8",
         ha="left",
@@ -19886,15 +20063,21 @@ def _render_twii_c_wave_60_dark(
         )
     else:
         # 說明放標題列下方（figure），不准進主圖壓 K／折線／虛線
+        _howto60 = (
+            "浪線怎麼畫：底色C1–C4＝黃教導層｜粗藍折＝大段高低（C1→C2→C3底→C4高）｜"
+            "細白＝碎浪｜當令＝橫台1-2・第五波1-3-1觀察｜≠自動｜非買訊"
+            if _pack_is_range_fifth_resume(pack)
+            else (
+                "浪線怎麼畫：底色C1–C4＝黃教導層｜粗藍折＝大段高低（C1→C2→C3底→C4高）｜"
+                "細白＝碎浪｜當令細分＝5-3-5 abc（今≈小b近完→下小c五↓）｜"
+                "大房間仍大C・不准叠成大C第幾｜撑完大C→新八浪示意・≠自動｜非買訊"
+            )
+        )
         _paint_wave_draw_howto(
             fig,
             fp=_fp,
             y=0.922,
-            text=(
-                "浪線怎麼畫：底色C1–C4＝黃教導層｜粗藍折＝大段高低（C1→C2→C3底→C4高）｜"
-                "細白＝碎浪｜當令細分＝5-3-5 abc（今≈小b近完→下小c五↓）｜"
-                "大房間仍大C・不准叠成大C第幾｜撑完大C→新八浪示意・≠自動｜非買訊"
-            ),
+            text=_howto60,
         )
     right_notes: List[Dict[str, Any]] = [
         {
@@ -20032,10 +20215,25 @@ def _render_twii_c_wave_60_dark(
         lab.set_fontproperties(_fp(9, "bold"))
         lab.set_color(_LIVE_MUTED)
     which = "近窗" if kind == "near" else "超近窗"
+    _range_fifth_60 = _pack_is_range_fifth_resume(pack)
+    if _range_fifth_60:
+        _title60 = (
+            f"{which}・60分｜定長滾・最新K｜當令＝橫台1-2・第五波1-3-1觀察｜非買訊"
+        )
+        _sub60 = (
+            "軸＝加權日盤60分｜結構底圖仍映C1–C4折｜當令口頭＝橫台／第五波｜≠自動升"
+        )
+    else:
+        _title60 = (
+            f"{which}・60分C波（定長滾・最新K｜不含大B）｜C1–C4映60分｜非買訊"
+        )
+        _sub60 = (
+            "軸＝加權日盤60分｜藍(1)(2)(3)+C3內①～⑤｜C2上下虛框｜C4白細折｜次級4壓≈43135"
+        )
     fig.text(
         0.03,
         0.972,
-        f"{which}・60分C波（定長滾・最新K｜不含大B）｜C1–C4映60分｜非買訊",
+        _title60,
         fontproperties=_fp(12, "bold"),
         color=_LIVE_TEXT,
         ha="left",
@@ -20045,8 +20243,7 @@ def _render_twii_c_wave_60_dark(
     fig.text(
         0.03,
         0.945,
-        "軸＝加權日盤60分｜藍(1)(2)(3)+C3內①～⑤｜C2上下虛框｜C4白細折｜次級4壓≈43135"
-        + vol_note,
+        _sub60 + vol_note,
         fontproperties=_fp(9, "bold"),
         color="#ce93d8",
         ha="left",
@@ -20193,6 +20390,7 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
         float(mac["y_b_end"]),
         float(mac["y_now"]),
     )
+    _wave5_collapsed = bool(mac.get("wave5_collapsed"))
     # 相容舊變名（後段 Fib／預估仍引用）
     i5, y5 = i_b_end, y_b_end
     i_bhi, y_bhi = i_b_end, y_b_end
@@ -20218,7 +20416,11 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
     tw_supports = _tw_support_ladder(pack)
     tip_anchors = _tw_tip_anchors(pack)
     # 上下多留：⑤起／大A 低點浪名要離 x 軸；頂上再加一截給白底戳（主圖框內左上）
-    ymin = min([min(lows), y5s, y_alow] + list(tw_supports)) - 780
+    # ⑤整段已滾出：不准用 y5s（約3.1萬）拉扁整窗，否則左緣假直柱更誇張
+    _ymin_bits = [min(lows), y_alow] + list(tw_supports)
+    if not _wave5_collapsed:
+        _ymin_bits.append(y5s)
+    ymin = min(_ymin_bits) - 780
     ymax = max(highs) + 1180
     ymin, ymax = _teach_ylim_stable(ymin, ymax)
     # 預估端先算：同價只留端點飆預測
@@ -20298,7 +20500,9 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
     )
     # 近窗亦不加權浪段大底色（⑤／A／B／C axvspan）：與遠窗同一套，只留折線，
     # 免跟 C1–C4／黃白大量帶疊成「分布區域亂」。
-    ax.plot([i5s, i5e], [y5s, y5e], color="#40c4ff", lw=2.5, zorder=7)  # 推進⑤
+    # ⑤起／末都滾出左緣：不准畫垂直假⑤線（看起來像突然多一根超長綠K）
+    if not _wave5_collapsed:
+        ax.plot([i5s, i5e], [y5s, y5e], color="#40c4ff", lw=2.5, zorder=7)  # 推進⑤
     ax.plot([i5e, i_alow], [y5e, y_alow], color="#ff8a80", lw=2.5, zorder=7)  # 大A
     ax.plot(
         [i_alow, i_b_end],
@@ -20356,10 +20560,15 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
         y_now=float(y_now),
         fp=_fp,
         span_y=float(max(ymax - ymin, 1.0)),
+        wave5_collapsed=_wave5_collapsed,
     )
     c_sub = _c_subwave_anchors_vs_biaoke60(
         highs, lows, bars, i_c=i_c, i_now=i_now
     )
+    # 題旨已滾橫台／第五波：不准再貼舊細c4／c5（會跟當令打架）
+    _range_fifth_near = _pack_is_range_fifth_resume(pack)
+    if _range_fifth_near:
+        c_sub = {"ok": False}
     # 預估紫／暗虛線＋端點矛圈已刪（使用者 2026-11-11 圈選）；tip 仍算給 xlim／右欄
     tip = _paint_c_forecast(
         ax,
@@ -20375,12 +20584,14 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
         draw=False,
     )
     # 紫虛細 c4→c5 線＋兩端點已刪；今矛圈也不再疊（與預估端點成兩紫點）
-    for ii, yy, col in (
-        (i5s, y5s, "#40c4ff"),
+    _spear_pts = [
         (i5e, y5e, "#40c4ff"),
         (i_alow, y_alow, "#ff8a80"),
         (i_b_end, y_b_end, "#ffd54f"),
-    ):
+    ]
+    if not _wave5_collapsed:
+        _spear_pts.insert(0, (i5s, y5s, "#40c4ff"))
+    for ii, yy, col in _spear_pts:
         _spear_ring(ax, ii, yy, color=col, zorder=8, hot=True)
     span = max(ymax - ymin, 1.0)
     ax.axvline(i_c, color="#ea80fc", lw=0.95, ls=(0, (2, 2)), alpha=0.8, zorder=5)
@@ -20426,56 +20637,77 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
             )
     except Exception:
         pass
-    # ⑤起：尖點右上空檔（附圖二）— 九波已遷量欄，這裡只讓過首根K
-    _w5_lab = f"⑤起 {_md(bars[i5s].get('date'))}"
-    _w5_x = float(i5s) + 7.5
-    _w5_y = float(y5s) + span * 0.105
-    ax.text(
-        _w5_x,
-        _w5_y,
-        _w5_lab,
-        fontproperties=_fp(9, "normal"),
-        color="#40c4ff",
-        ha="left",
-        va="bottom",
-        zorder=10,
-        clip_on=False,
-        bbox=dict(
-            boxstyle="round,pad=0.08",
-            fc="#0b0f14",
-            ec="#40c4ff",
-            lw=0.45,
-            alpha=0.88,
-        ),
-    )
     seats = getattr(ax, "_wayne_pin_seats", None)
     if seats is None:
         ax._wayne_pin_seats = []
         seats = ax._wayne_pin_seats
-    seats.append((_w5_x, _w5_y))
-    # ⑤末：尖點右下方空檔（附圖一）— 讓過左上白底戳＋峰後縮圖K
-    _w5e_lab = f"⑤末＝A起 {_md(bars[i5e].get('date'))}"
-    _w5e_x = float(i5e) + 7.0
-    _w5e_y = float(y5e) - span * 0.028
-    ax.text(
-        _w5e_x,
-        _w5e_y,
-        _w5e_lab,
-        fontproperties=_fp(9, "normal"),
-        color="#40c4ff",
-        ha="left",
-        va="top",
-        zorder=10,
-        clip_on=False,
-        bbox=dict(
-            boxstyle="round,pad=0.08",
-            fc="#0b0f14",
-            ec="#40c4ff",
-            lw=0.45,
-            alpha=0.88,
-        ),
-    )
-    seats.append((_w5e_x, _w5e_y))
+    if not _wave5_collapsed:
+        # ⑤起：尖點右上空檔（附圖二）— 九波已遷量欄，這裡只讓過首根K
+        _w5_lab = f"⑤起 {_md(str(mac.get('ymd_5_start') or bars[i5s].get('date')))}"
+        _w5_x = float(i5s) + 7.5
+        _w5_y = float(y5s) + span * 0.105
+        ax.text(
+            _w5_x,
+            _w5_y,
+            _w5_lab,
+            fontproperties=_fp(9, "normal"),
+            color="#40c4ff",
+            ha="left",
+            va="bottom",
+            zorder=10,
+            clip_on=False,
+            bbox=dict(
+                boxstyle="round,pad=0.08",
+                fc="#0b0f14",
+                ec="#40c4ff",
+                lw=0.45,
+                alpha=0.88,
+            ),
+        )
+        seats.append((_w5_x, _w5_y))
+        # ⑤末：尖點右下方空檔（附圖一）— 讓過左上白底戳＋峰後縮圖K
+        _w5e_lab = f"⑤末＝A起 {_md(str(mac.get('ymd_5_end') or bars[i5e].get('date')))}"
+        _w5e_x = float(i5e) + 7.0
+        _w5e_y = float(y5e) - span * 0.028
+        ax.text(
+            _w5e_x,
+            _w5e_y,
+            _w5e_lab,
+            fontproperties=_fp(9, "normal"),
+            color="#40c4ff",
+            ha="left",
+            va="top",
+            zorder=10,
+            clip_on=False,
+            bbox=dict(
+                boxstyle="round,pad=0.08",
+                fc="#0b0f14",
+                ec="#40c4ff",
+                lw=0.45,
+                alpha=0.88,
+            ),
+        )
+        seats.append((_w5e_x, _w5e_y))
+    else:
+        # ⑤整段已滾出：左緣只留一句日曆，不准再釘假⑤起／⑤末成直柱
+        ax.text(
+            0.8,
+            float(min(ymax - span * 0.08, y5e + span * 0.04)),
+            "⑤＝4/1→6/23（已滾出左緣）",
+            fontproperties=_fp(8.5, "bold"),
+            color="#40c4ff",
+            ha="left",
+            va="bottom",
+            zorder=10,
+            clip_on=False,
+            bbox=dict(
+                boxstyle="round,pad=0.08",
+                fc="#0b0f14",
+                ec="#40c4ff",
+                lw=0.45,
+                alpha=0.88,
+            ),
+        )
     _pin_pivot_name(
         ax,
         i_alow,
@@ -20542,23 +20774,40 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
             },
         ]
     else:
-        right_notes = [
-            {"x": i5s, "y": y5s, "text": f"⑤起 {_px(y5s)}", "color": "#40c4ff"},
-            {"x": i5e, "y": y5e, "text": f"⑤末 {_px(y5e)}", "color": "#40c4ff"},
-            {"x": i_alow, "y": y_alow, "text": rule14_lab, "color": "#ff8a80"},
-            {
-                "x": i_b_end,
-                "y": y_b_end,
-                "text": f"大B末＝假突破 {_px(y_b_end)}",
-                "color": "#ffd54f",
-            },
-            {
-                "x": i_now,
-                "y": y_now,
-                "text": f"大C今 {_px(y_now)}",
-                "color": "#ea80fc",
-            },
-        ]
+        right_notes = []
+        if not _wave5_collapsed:
+            right_notes.append(
+                {"x": i5s, "y": y5s, "text": f"⑤起 {_px(y5s)}", "color": "#40c4ff"}
+            )
+            right_notes.append(
+                {"x": i5e, "y": y5e, "text": f"⑤末 {_px(y5e)}", "color": "#40c4ff"}
+            )
+        else:
+            # ⑤已滾出：右欄只留⑤末價（A 起），不准再塞⑤起把軸拉爆
+            right_notes.append(
+                {"x": i5e, "y": y5e, "text": f"⑤末 {_px(y5e)}", "color": "#40c4ff"}
+            )
+        right_notes.extend(
+            [
+                {"x": i_alow, "y": y_alow, "text": rule14_lab, "color": "#ff8a80"},
+                {
+                    "x": i_b_end,
+                    "y": y_b_end,
+                    "text": f"大B末＝假突破 {_px(y_b_end)}",
+                    "color": "#ffd54f",
+                },
+                {
+                    "x": i_now,
+                    "y": y_now,
+                    "text": (
+                        f"橫台今 {_px(y_now)}"
+                        if _range_fifth_near
+                        else f"大C今 {_px(y_now)}"
+                    ),
+                    "color": "#ea80fc",
+                },
+            ]
+        )
         for y_fib, lab_fib, col_fib in fib_levels:
             right_notes.append(
                 {
@@ -20707,11 +20956,18 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
         c_sub_teach = (
             f"｜C內細c4 {_px(c_sub['y_c4'])}→c5 {_px(c_sub['y_c5'])}（對他60分・同遠窗）"
         )
-    teach = (
-        f"近窗＝大結構特寫｜{_macro_wave_calendar_line()}｜"
-        f"今在大C內震盪（不是新的大A／大B）｜C走完≠新五波升"
-        f"{c_sub_teach}｜黃線Fib＝反彈壓｜型態：{morph_line}｜{intent_line}"
-    )
+    if _range_fifth_near:
+        teach = (
+            f"近窗＝大結構特寫｜{_macro_wave_calendar_line()}｜"
+            f"今＝橫台／1-2整理｜下＝第五波1-3-1觀察｜≠自動升｜非買訊"
+            f"｜黃線Fib＝反彈壓｜型態：{morph_line}｜{intent_line}"
+        )
+    else:
+        teach = (
+            f"近窗＝大結構特寫｜{_macro_wave_calendar_line()}｜"
+            f"今在大C內震盪（不是新的大A／大B）｜C走完≠新五波升"
+            f"{c_sub_teach}｜黃線Fib＝反彈壓｜型態：{morph_line}｜{intent_line}"
+        )
     # 附圖五：sharex 會讓兩欄 tick 字互蓋 → 結構日改畫進價／量欄間空檔；
     # 量底只留更疏刻，不准整排壓迫
     major_ymds = {
@@ -20784,7 +21040,12 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
     ladder = _wave_now_ladder(pack)
     # 標題跟當日層級走：一眼看到大→小走到哪；雙底色與遠窗對齊
     title_bit = str(ladder.get("now") or "").strip() or "現在在C（預估）"
-    if title_bit in ("C-7轉C-8", "C-7走完→C-8", "C-8", "C-7", "C-9") or "9波擴延" in str(
+    if _range_fifth_near:
+        # 橫台第五波當令：不准被 9波擴延標題蓋回去
+        title_bit = str(ladder.get("now") or "").strip() or "橫台整理・第五波1-3-1觀察"
+        if len(title_bit) > 22:
+            title_bit = title_bit[:21] + "…"
+    elif title_bit in ("C-7轉C-8", "C-7走完→C-8", "C-8", "C-7", "C-9") or "9波擴延" in str(
         ladder.get("chain") or ""
     ):
         title_bit = f"{_c9_now_step_label()}→C-9"
@@ -20804,7 +21065,7 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
     fig.text(
         0.03,
         0.972,
-        f"第2張（近窗）：此刻＝{title_bit}　｜　{vz_y}　｜　{vz_c}{c_sub_bit}",
+        f"第2張（近窗・日盤日K＋量）：此刻＝{title_bit}　｜　{vz_y}　｜　{vz_c}{c_sub_bit}",
         fontproperties=_fp(12, "bold"),
         color=_LIVE_TEXT,
         ha="left",
@@ -20823,8 +21084,7 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
     _howto_near = (
         "浪線怎麼畫：尖點對尖點連直線｜藍⑤→粉A→金虛B→紫C（只連官方柱高低）｜"
         "當令＝橫台1-2・第五波1-3-1觀察｜≠自動｜非買訊"
-        if resolve_wave_structure_paint_policy(pack).get("oral_mode")
-        == "range_fifth_resume"
+        if _range_fifth_near
         else (
             "浪線怎麼畫：尖點對尖點連直線｜藍⑤→粉A→金虛B→紫C（只連官方柱高低）｜"
             "當令細分＝5-3-5 abc（不叠大C第幾）｜撑完大C→新八浪示意・≠自動｜非買訊"
@@ -20906,38 +21166,8 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
             )
     except Exception:
         pass
-    # 近窗九波：靠右下讓位給左半區帶兩標（齊頭）；底緣仍貼價欄下框
-    try:
-        _iw0, _ih0 = _teach_eight_wave_inset_wh(fig)
-        _sc = 0.58
-        _iw = min(float(_iw0) * _sc, float(_axpos.width) * 0.30)
-        _ih = min(float(_ih0) * _sc, float(_axpos.height) * 0.24)
-        # 右緣留右欄；左緣須 > 區帶標右緣（fallback 0.10 + 約 0.30 寬）
-        _left = float(_axpos.x0) + float(_axpos.width) * 0.55
-        _max_right = float(_axpos.x0) + float(_axpos.width) * 0.92
-        if _left + _iw > _max_right:
-            _left = max(float(_axpos.x0) + float(_axpos.width) * 0.48, _max_right - _iw)
-        # 下面那條框線＝價欄底緣；底邊貼齊不准再往下
-        _bot = float(_axpos.y0)
-        _, _fy_cap = _fig_xy_from_axes_data(ax, fig, float(i5s) + 28.0, 35500.0)
-        _max_top = float(_fy_cap) - 0.012
-        if _bot + _ih > _max_top:
-            _fit = max(0.40, (_max_top - _bot) / max(_ih, 1e-6))
-            _iw *= _fit
-            _ih *= _fit
-        _near_inset = (_left, _bot, float(_iw), float(_ih))
-    except Exception:
-        _near_inset = _eight_wave_inset_rect_left_of_vmax(
-            ax,
-            fig,
-            i_vmax=int(i_vmax) if i_vmax is not None else None,
-            ymin=float(ymin),
-            ymax=float(ymax),
-            n_bars=n,
-            scale=0.62,
-            pin_bottom=True,
-        )
-    _c9_near = _c9_extension_active(pack)
+    # 近窗＝日K＋量：不再塞八浪／九波縮圖（超近60/30亦無；遠窗才留結構地圖）
+    _near_inset = None
     try:
         _paint_oral_535_status_marks(
             ax,
@@ -20965,18 +21195,7 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
         ymin=float(ymin),
         ymax=float(ymax),
     )
-    _paint_eight_wave_inset(
-        fig,
-        fp=_fp,
-        now_key=_eight_wave_now_key(pack),
-        detail=False,  # 與遠窗同：細線九段，手機縮圖才不糊
-        rect=_near_inset,
-        title="九波擴延" if _c9_near else "八浪",
-        c9_ext=_c9_near,
-        flash_pivots=_c9_pivots_near if _c9_near else None,
-        now_tip=_oral_535_now_tip(short=True, pack=pack),
-    )
-    # 近窗：兩標齊頭；清過九波縮圖，且右挪離開大A底／7/29（區帶後畫會蓋尖點）
+    # 近窗：兩標齊頭；無縮圖後走 fallback，右挪離開大A底／7/29
     _zx_n = _zone_label_x_clear_of_inset(
         ax, fig, _near_inset, fallback=float(_TEACH_ZONE_LABEL_X_NEAR)
     )
@@ -21294,10 +21513,19 @@ def _render_twii_super_near_c9_60m(
                     f"{ts7[8:10]}:{ts7[10:12]}低 {_px(yy)}"
                 )
             break
+    _range_fifth_micro = _pack_is_range_fifth_resume(pack)
+    _micro_title = (
+        "第3張（超近窗・60分）：10/6→日盤收｜橫台1-2・第五波1-3-1觀察（預估）"
+        if _range_fifth_micro
+        else (
+            f"第3張（超近窗・60分）：10/6→日盤收｜"
+            f"{_c9_now_step_label()}→C-9（9波擴延・預估）"
+        )
+    )
     fig.text(
         0.03,
         0.972,
-        f"第3張（超近窗・60分）：10/6→日盤收｜{_c9_now_step_label()}→C-9（9波擴延・預估）",
+        _micro_title,
         fontproperties=_fp(12, "bold"),
         color=_LIVE_TEXT,
         ha="left",
@@ -21362,6 +21590,11 @@ def _render_twii_super_near_c9_60m(
     )
     _oral_m = _active_oral_now_line(pack)
     foot_m = _oral_m.replace(" ", "")
+    _micro_end_bit = (
+        "橫台整理・第五波1-3-1觀察・≠自動升｜非買訊"
+        if _range_fifth_micro
+        else "C走完≠新五波升"
+    )
     fig.text(
         0.03,
         0.028,
@@ -21374,7 +21607,7 @@ def _render_twii_super_near_c9_60m(
     fig.text(
         0.03,
         0.008,
-        f"{foot_m}｜上＝60分K｜中＝量＋日期長條｜左下日K七段分色浪線｜右下九波｜C走完≠新五波升",
+        f"{foot_m}｜上＝60分K｜中＝量＋日期長條｜左下日K七段分色浪線｜右下九波｜{_micro_end_bit}",
         fontproperties=_fp(9, "bold"),
         color=_LIVE_TEXT,
         ha="left",
@@ -21404,9 +21637,312 @@ def _render_twii_super_near_c9_60m(
     return save_path if os.path.isfile(save_path) and os.path.getsize(save_path) > 4000 else ""
 
 
+def _paint_odd_calendar_day_bands(
+    ax: Any,
+    rows: Sequence[Dict[str, Any]],
+    *,
+    face: str = "#ffffff",
+    alpha: float = 0.11,
+) -> None:
+    """同日奇數日曆日（1／3／5…）微白底；偶數日維持面板黑底。上下窗各自對自己的棒列。"""
+    if ax is None or not rows:
+        return
+    spans: List[Tuple[int, int]] = []
+    i0 = 0
+    prev = _ymd(rows[0].get("date")) or ""
+    for i in range(1, len(rows) + 1):
+        d = _ymd(rows[i].get("date")) if i < len(rows) else None
+        if d != prev:
+            spans.append((i0, i - 1))
+            i0 = i
+            prev = d or ""
+    for a, b in spans:
+        d = _ymd(rows[a].get("date")) or ""
+        if len(d) < 8:
+            continue
+        try:
+            day_n = int(d[6:8])
+        except ValueError:
+            continue
+        if day_n % 2 == 0:
+            continue
+        try:
+            ax.axvspan(
+                float(a) - 0.5,
+                float(b) + 0.5,
+                facecolor=face,
+                alpha=float(alpha),
+                zorder=0.2,
+                linewidth=0,
+            )
+        except Exception:
+            continue
+
+
+def _micro_tf_xticks(
+    ax: Any,
+    rows: Sequence[Dict[str, Any]],
+    *,
+    tf: str,
+    fp: Any,
+) -> None:
+    """60分軸＝日界為主；30分軸＝日界＋盤中時刻，兩軸讀起來不一樣。"""
+    if ax is None:
+        return
+    ticks: List[int] = []
+    labs: List[str] = []
+    seen_i: set = set()
+    prev = ""
+    for i, r in enumerate(rows or []):
+        d = _ymd(r.get("date"))
+        if d and d != prev:
+            ticks.append(i)
+            labs.append(f"{int(d[4:6])}/{int(d[6:8])}")
+            seen_i.add(i)
+            prev = d
+    if str(tf) == "30":
+        # 30分更密：補 10:30／12:00／13:30（日界已用 M/D，這裡只寫時刻）
+        want_hm = {"1030", "1200", "1330"}
+        for i, r in enumerate(rows or []):
+            if i in seen_i:
+                continue
+            ts = str(r.get("ts") or "")
+            if len(ts) < 12:
+                continue
+            hm = ts[8:12]
+            if hm not in want_hm:
+                continue
+            ticks.append(i)
+            labs.append(f"{int(hm[:2])}:{hm[2:]}")
+            seen_i.add(i)
+        order = sorted(range(len(ticks)), key=lambda k: ticks[k])
+        ticks = [ticks[k] for k in order]
+        labs = [labs[k] for k in order]
+    if rows:
+        last_i = len(rows) - 1
+        ts = str(rows[-1].get("ts") or "")
+        last_hm = (
+            f"{int(ts[8:10])}:{ts[10:12]}" if len(ts) >= 12 else ""
+        )
+        if last_i not in seen_i:
+            ticks.append(last_i)
+            if str(tf) == "60" and last_hm:
+                d = _ymd(rows[-1].get("date")) or ""
+                labs.append(
+                    f"{int(d[4:6])}/{int(d[6:8])} {last_hm}"
+                    if len(d) >= 8
+                    else last_hm
+                )
+            else:
+                labs.append(last_hm or _md(_ymd(rows[-1].get("date"))))
+        elif last_hm and labs:
+            # 末日界與末棒同位：60寫「日+時」；30改時刻強調細軸
+            if str(tf) == "60":
+                d = _ymd(rows[-1].get("date")) or ""
+                if len(d) >= 8:
+                    labs[-1] = f"{int(d[4:6])}/{int(d[6:8])} {last_hm}"
+            else:
+                labs[-1] = last_hm
+    try:
+        ax.set_xticks(ticks)
+        ax.set_xticklabels(labs, fontproperties=fp(8, "bold"), color=_LIVE_MUTED)
+        for lab in ax.get_yticklabels():
+            lab.set_fontproperties(fp(8, "bold"))
+            lab.set_color(_LIVE_MUTED)
+    except Exception:
+        return
+
+
+def _render_twii_micro_60_30_dark(
+    db_path: str, save_path: str, pack: Dict[str, Any]
+) -> str:
+    """超近窗：上＝加權日盤60分K、下＝30分K（15分官方合柱）；量改放近窗。
+
+    遠窗仍外圍對照；近窗＝日K＋量。非買訊。
+    """
+    pack = _ensure_teach_pack_preds(db_path, pack)
+    try:
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from decision_card_signals import candle_body_up_taiwan
+        from wayne_navigator import NAV_CHART_DPI, _fp
+    except Exception:
+        return ""
+    if not save_path:
+        return ""
+    # 近幾日盤：60／30 同窗日界，手機才讀得完
+    since = "20261120"
+    rows60 = _load_twii60_day_rows(db_path, since_ymd=since) or []
+    rows30 = _load_twii30_day_rows(db_path, since_ymd=since) or []
+    if len(rows60) < 8 or len(rows30) < 8:
+        # 缺分K → 退回舊 60 分 C 波窗，不准空白
+        return _render_twii_c_wave_60_dark(db_path, save_path, pack, kind="micro")
+
+    def _ohlc(rows: Sequence[Dict[str, Any]]):
+        opens = [float(r.get("open") or r.get("close") or 0) for r in rows]
+        highs = [float(r.get("high") or 0) for r in rows]
+        lows = [float(r.get("low") or 0) for r in rows]
+        closes = [float(r.get("close") or 0) for r in rows]
+        return opens, highs, lows, closes
+
+    o60, h60, l60, c60 = _ohlc(rows60)
+    o30, h30, l30, c30 = _ohlc(rows30)
+    n60, n30 = len(rows60), len(rows30)
+    i60 = n60 - 1
+    i30 = n30 - 1
+    y60 = float(c60[i60])
+    y30 = float(c30[i30])
+
+    os.makedirs(os.path.dirname(save_path) or ".", exist_ok=True)
+    fig, (ax60, ax30) = plt.subplots(
+        2,
+        1,
+        figsize=(15.2, 10.2),
+        dpi=NAV_CHART_DPI,
+        gridspec_kw=dict(height_ratios=(1.15, 1.0), hspace=0.18),
+    )
+    fig.patch.set_facecolor(_LIVE_BG)
+    for ax in (ax60, ax30):
+        ax.set_facecolor(_LIVE_PANEL)
+        ax.tick_params(colors=_LIVE_MUTED, labelsize=9)
+        for sp in ax.spines.values():
+            sp.set_color(_LIVE_GRID)
+        ax.grid(True, linestyle=(0, (1.2, 1.6)), linewidth=0.5, color=_LIVE_GRID)
+
+    # 奇數日微白底先鋪，再畫K（上下各自對自己的棒）
+    _paint_odd_calendar_day_bands(ax60, rows60)
+    _paint_odd_calendar_day_bands(ax30, rows30)
+    _paint_live_candles(ax60, None, o60, h60, l60, c60, [0.0] * n60, candle_body_up_taiwan)
+    _paint_live_candles(ax30, None, o30, h30, l30, c30, [0.0] * n30, candle_body_up_taiwan)
+
+    def _ylim(ax, highs, lows, pad_frac: float = 0.06):
+        try:
+            lo = min(x for x in lows if x > 0)
+            hi = max(highs)
+        except ValueError:
+            return
+        pad = max((hi - lo) * pad_frac, 80.0)
+        ax.set_ylim(lo - pad, hi + pad)
+
+    _ylim(ax60, h60, l60)
+    _ylim(ax30, h30, l30)
+    ax60.set_xlim(-0.6, n60 - 0.2)
+    ax30.set_xlim(-0.6, n30 - 0.2)
+
+    # 60 分：黃教導 C 折若對得上就淡畫；對不上不擋 K（ylim 先定）
+    try:
+        _paint_huang_c60_structure(ax60, rows60, fp=_fp, pack=pack)
+    except Exception:
+        logger.debug("超近60分黃折略過", exc_info=True)
+    try:
+        span60 = max(max(h60) - min(l60), 1.0)
+        _paint_oral_535_status_marks(
+            ax60,
+            i_now=int(i60),
+            y_now=float(y60),
+            fp=_fp,
+            span_y=float(span60),
+            n=int(n60),
+            compact=True,
+            high_now=float(h60[i60]),
+            low_now=float(l60[i60]),
+            pack=pack,
+        )
+    except Exception:
+        logger.debug("超近60分535略過", exc_info=True)
+
+    # 兩軸刻度分開：上＝日界；下＝日界＋時刻（棒數本來就不同）
+    _micro_tf_xticks(ax60, rows60, tf="60", fp=_fp)
+    _micro_tf_xticks(ax30, rows30, tf="30", fp=_fp)
+    ax60.set_ylabel("60分", fontproperties=_fp(10, "bold"), color=_LIVE_MUTED)
+    ax30.set_ylabel("30分", fontproperties=_fp(10, "bold"), color=_LIVE_MUTED)
+    ax60.set_xlabel(
+        f"60分軸・日界（{n60}棒）",
+        fontproperties=_fp(8, "bold"),
+        color=_LIVE_MUTED,
+        labelpad=2,
+    )
+    ax30.set_xlabel(
+        f"30分軸・日界＋時刻（{n30}棒・15合）",
+        fontproperties=_fp(8, "bold"),
+        color=_LIVE_MUTED,
+        labelpad=2,
+    )
+
+    oral = _active_oral_now_line(pack)
+    _range_fifth = _pack_is_range_fifth_resume(pack)
+    title = (
+        "第3張（超近窗）：上＝60分K｜下＝30分K（15合）｜當令＝橫台1-2・第五波1-3-1觀察｜非買訊"
+        if _range_fifth
+        else "第3張（超近窗）：上＝60分K｜下＝30分K（15合）｜日盤分K｜非買訊"
+    )
+    fig.text(
+        0.03,
+        0.972,
+        title,
+        fontproperties=_fp(12, "bold"),
+        color=_LIVE_TEXT,
+        ha="left",
+        va="top",
+    )
+    fig.text(
+        0.03,
+        0.945,
+        f"{oral}｜量改看近窗日K｜奇數日微白底｜上下軸刻度不同｜≠自動｜非買訊"[:120],
+        fontproperties=_fp(9, "bold"),
+        color="#ce93d8",
+        ha="left",
+        va="top",
+    )
+    fig.subplots_adjust(left=0.06, right=0.98, top=0.90, bottom=0.08)
+    _paint_teach_query_stamp(
+        fig,
+        rows60,
+        pack=pack,
+        close=y60,
+        fp=_fp,
+        x=0.02,
+        y=0.96,
+        ha="left",
+        va="top",
+        ax=ax60,
+        db_path=db_path,
+    )
+    last_ts = str(rows60[-1].get("ts") or "")
+    last_bit = (
+        f"{int(last_ts[4:6])}/{int(last_ts[6:8])} {last_ts[8:10]}:{last_ts[10:12]}"
+        if len(last_ts) >= 12
+        else ""
+    )
+    fig.text(
+        0.03,
+        0.012,
+        f"{oral}｜末60＝{_px(y60)}｜末30＝{_px(y30)}｜{last_bit}｜非買訊"[:150],
+        fontproperties=_fp(9, "bold"),
+        color=_LIVE_TEXT,
+        ha="left",
+        va="bottom",
+    )
+    try:
+        fig.savefig(save_path, facecolor=_LIVE_BG, bbox_inches="tight", pad_inches=0.22)
+    except Exception:
+        try:
+            plt.close(fig)
+        except Exception:
+            pass
+        return ""
+    plt.close(fig)
+    pack["micro_tf"] = "twii60_30"
+    pack["micro_60_n"] = int(n60)
+    pack["micro_30_n"] = int(n30)
+    return save_path if os.path.isfile(save_path) and os.path.getsize(save_path) > 4000 else ""
+
+
 def _render_twii_super_near_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -> str:
-    """超近窗：加權日盤60分・只顯示大C（C1–C4）；前面大B不進軸。"""
-    return _render_twii_c_wave_60_dark(db_path, save_path, pack, kind="micro")
+    """超近窗：上60分K／下30分K（15合）；缺分K才退回舊60分C波窗。"""
+    return _render_twii_micro_60_30_dark(db_path, save_path, pack)
 
 
 def _nearest_finite_axis_idx(

@@ -7266,7 +7266,7 @@ class WayneTelegramBot:
                     bits.append(q_line)
                     bits.extend(ladder_lines[:2])
             elif i == 1:
-                bits = [f"第2張・近窗・看C段"]
+                bits = [f"第2張・近窗・日盤日K＋量"]
                 if q_line:
                     bits.append(q_line)
                 try:
@@ -7277,7 +7277,7 @@ class WayneTelegramBot:
                     _cap_bit = "試標・非買訊・對質未過閘"
                 bits.append(f"同層級・{_cap_bit}")
             else:
-                bits = [f"第3張・超近窗・細浪"]
+                bits = [f"第3張・超近窗・上60下30"]
                 if q_line:
                     bits.append(q_line)
                 now_bit = ""
@@ -7625,8 +7625,12 @@ class WayneTelegramBot:
             label_by_key = {k: lab for k, lab in trio_caps}
 
             # 加速：tip 同口＋三窗 PNG 齊 → 磁碟／記憶快取直送，跳過 force 活畫
+            # 題旨改口（橫台第五波等）即使 tip 同口也要重畫，不准送舊臉
             reuse = teach_kit_reusable_for_phone(
-                stored, want_tip, db_path=self.db_path
+                stored,
+                want_tip,
+                db_path=self.db_path,
+                want_thesis=str(thesis or ""),
             )
             if reuse.get("ok"):
                 if wait_h and wait_h[0] is not None:

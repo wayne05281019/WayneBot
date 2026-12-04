@@ -80,6 +80,25 @@ def test_teach_kit_reusable_disk_and_mem(tmp_path: Path, monkeypatch):
     assert miss["ok"] is False
     assert miss["reason"] == "tip_mismatch"
 
+    # tip 同口但題旨已滾（35000→橫台第五波）→ 不准复用舊臉
+    clear_wave_phone_caches()
+    th_miss = teach_kit_reusable_for_phone(
+        stored,
+        tip,
+        db_path=str(tmp_path / "x.db"),
+        want_thesis="大A→大B→大C｜橫台整理・第五波1-3-1觀察（預估）",
+    )
+    assert th_miss["ok"] is False
+    assert th_miss["reason"] == "thesis_mismatch"
+    th_hit = teach_kit_reusable_for_phone(
+        stored,
+        tip,
+        db_path=str(tmp_path / "x.db"),
+        want_thesis="測試題旨",
+    )
+    assert th_hit["ok"] is True
+    assert th_hit["reason"] == "disk_hit"
+
 
 def test_send_market_wave_charts_cache_skips_paint(tmp_path: Path, monkeypatch):
     """tip 同口＋三窗齊 → 不准 submit 活畫。"""
