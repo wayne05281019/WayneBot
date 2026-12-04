@@ -7786,18 +7786,26 @@ def _paint_macro_wave_seg_tags(
     y_now: float,
     fp,
     span_y: float,
+    wave5_collapsed: bool = False,
 ) -> None:
     """近窗：⑤／A／B 段中點短標，一眼對上色線（尖點對尖點連）。
 
     不准再貼段中孤「C」：右欄已有大C今、浪名已有 C進行中（多餘會壓K）。
+    ⑤起／末都滾出左緣時不准再貼「⑤」中點（會落在假直柱上）。
     """
     if ax is None or fp is None:
         return
     _ = (i_now, y_now)  # C 段終點仍傳入對齊呼叫端，但不畫孤 C
-    tags = (
-        ((i5s + i5e) * 0.5, (y5s + y5e) * 0.5, "⑤", "#40c4ff", "#01579b"),
-        ((i5e + i_alow) * 0.5, (y5e + y_alow) * 0.5, "A", "#ff8a80", "#b71c1c"),
-        ((i_alow + i_b_end) * 0.5, (y_alow + y_b_end) * 0.5, "B", "#ffd54f", "#f57f17"),
+    tags = []
+    if not wave5_collapsed and int(i5s) != int(i5e):
+        tags.append(
+            ((i5s + i5e) * 0.5, (y5s + y5e) * 0.5, "⑤", "#40c4ff", "#01579b")
+        )
+    tags.extend(
+        (
+            ((i5e + i_alow) * 0.5, (y5e + y_alow) * 0.5, "A", "#ff8a80", "#b71c1c"),
+            ((i_alow + i_b_end) * 0.5, (y_alow + y_b_end) * 0.5, "B", "#ffd54f", "#f57f17"),
+        )
     )
     dy = max(float(span_y) * 0.012, 80.0)
     for x, y, lab, fg, face in tags:
@@ -15751,6 +15759,9 @@ def _clamp_macro_wave_to_window(
         i5e = int(i_alow)
     if i5s > i5e:
         i5s = int(i5e)
+    # ⑤起／⑤末都滾出左緣 → x 重疊；若仍用真價連線＝一根超長直柱（像假綠K）
+    wave5_collapsed = int(i5s) == int(i5e)
+    clipped_left = bool(left and str(mac.get("ymd_5_start") or "") < left)
     highs = [float(r.get("high") or 0) for r in bars_window]
     lows = [float(r.get("low") or 0) for r in bars_window]
     closes = [float(r.get("close") or 0) for r in bars_window]
@@ -15769,7 +15780,8 @@ def _clamp_macro_wave_to_window(
             "highs": highs,
             "lows": lows,
             "closes": closes,
-            "clipped_left": bool(left and str(mac.get("ymd_5_start") or "") < left),
+            "clipped_left": clipped_left,
+            "wave5_collapsed": bool(wave5_collapsed),
         }
     )
     return out
@@ -17483,6 +17495,7 @@ def _render_twii_far_dark(db_path: str, save_path: str, pack: Dict[str, Any]) ->
         float(mac["y_b_end"]),
         float(mac["y_now"]),
     )
+    _wave5_collapsed_far = bool(mac.get("wave5_collapsed"))
     # 相容舊變名（預估／雙底色仍用近窗 B 高當 y_ref 時用大B末）
     i5, y5 = i_b_end, y_b_end
     i_bhi, y_bhi = i_b_end, y_b_end
@@ -18535,8 +18548,9 @@ def _render_twii_far_dark(db_path: str, save_path: str, pack: Dict[str, Any]) ->
         fp=_fp,
     )
     # 遠窗不加權浪段大底色（⑤／B／C axvspan）：兩大塊半透底圖擋K，只留折線
-    # 推進⑤：4/1→6/23（藍實線）
-    ax.plot([i5s, i5e], [y5s, y5e], color="#40c4ff", lw=2.6, zorder=7)
+    # 推進⑤：4/1→6/23（藍實線）；起／末都滾出左緣時不准畫成垂直假K
+    if not _wave5_collapsed_far:
+        ax.plot([i5s, i5e], [y5s, y5e], color="#40c4ff", lw=2.6, zorder=7)
     # 大A：6/23→7/29（粉）
     ax.plot([i5e, i_alow], [y5e, y_alow], color="#ff8a80", lw=2.35, zorder=7)
     # 大B：7/29→10/6（金虛線）
@@ -20251,6 +20265,7 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
         float(mac["y_b_end"]),
         float(mac["y_now"]),
     )
+    _wave5_collapsed = bool(mac.get("wave5_collapsed"))
     # 相容舊變名（後段 Fib／預估仍引用）
     i5, y5 = i_b_end, y_b_end
     i_bhi, y_bhi = i_b_end, y_b_end
@@ -20276,7 +20291,11 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
     tw_supports = _tw_support_ladder(pack)
     tip_anchors = _tw_tip_anchors(pack)
     # 上下多留：⑤起／大A 低點浪名要離 x 軸；頂上再加一截給白底戳（主圖框內左上）
-    ymin = min([min(lows), y5s, y_alow] + list(tw_supports)) - 780
+    # ⑤整段已滾出：不准用 y5s（約3.1萬）拉扁整窗，否則左緣假直柱更誇張
+    _ymin_bits = [min(lows), y_alow] + list(tw_supports)
+    if not _wave5_collapsed:
+        _ymin_bits.append(y5s)
+    ymin = min(_ymin_bits) - 780
     ymax = max(highs) + 1180
     ymin, ymax = _teach_ylim_stable(ymin, ymax)
     # 預估端先算：同價只留端點飆預測
@@ -20356,7 +20375,9 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
     )
     # 近窗亦不加權浪段大底色（⑤／A／B／C axvspan）：與遠窗同一套，只留折線，
     # 免跟 C1–C4／黃白大量帶疊成「分布區域亂」。
-    ax.plot([i5s, i5e], [y5s, y5e], color="#40c4ff", lw=2.5, zorder=7)  # 推進⑤
+    # ⑤起／末都滾出左緣：不准畫垂直假⑤線（看起來像突然多一根超長綠K）
+    if not _wave5_collapsed:
+        ax.plot([i5s, i5e], [y5s, y5e], color="#40c4ff", lw=2.5, zorder=7)  # 推進⑤
     ax.plot([i5e, i_alow], [y5e, y_alow], color="#ff8a80", lw=2.5, zorder=7)  # 大A
     ax.plot(
         [i_alow, i_b_end],
@@ -20414,6 +20435,7 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
         y_now=float(y_now),
         fp=_fp,
         span_y=float(max(ymax - ymin, 1.0)),
+        wave5_collapsed=_wave5_collapsed,
     )
     c_sub = _c_subwave_anchors_vs_biaoke60(
         highs, lows, bars, i_c=i_c, i_now=i_now
@@ -20437,12 +20459,14 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
         draw=False,
     )
     # 紫虛細 c4→c5 線＋兩端點已刪；今矛圈也不再疊（與預估端點成兩紫點）
-    for ii, yy, col in (
-        (i5s, y5s, "#40c4ff"),
+    _spear_pts = [
         (i5e, y5e, "#40c4ff"),
         (i_alow, y_alow, "#ff8a80"),
         (i_b_end, y_b_end, "#ffd54f"),
-    ):
+    ]
+    if not _wave5_collapsed:
+        _spear_pts.insert(0, (i5s, y5s, "#40c4ff"))
+    for ii, yy, col in _spear_pts:
         _spear_ring(ax, ii, yy, color=col, zorder=8, hot=True)
     span = max(ymax - ymin, 1.0)
     ax.axvline(i_c, color="#ea80fc", lw=0.95, ls=(0, (2, 2)), alpha=0.8, zorder=5)
@@ -20488,56 +20512,77 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
             )
     except Exception:
         pass
-    # ⑤起：尖點右上空檔（附圖二）— 九波已遷量欄，這裡只讓過首根K
-    _w5_lab = f"⑤起 {_md(bars[i5s].get('date'))}"
-    _w5_x = float(i5s) + 7.5
-    _w5_y = float(y5s) + span * 0.105
-    ax.text(
-        _w5_x,
-        _w5_y,
-        _w5_lab,
-        fontproperties=_fp(9, "normal"),
-        color="#40c4ff",
-        ha="left",
-        va="bottom",
-        zorder=10,
-        clip_on=False,
-        bbox=dict(
-            boxstyle="round,pad=0.08",
-            fc="#0b0f14",
-            ec="#40c4ff",
-            lw=0.45,
-            alpha=0.88,
-        ),
-    )
     seats = getattr(ax, "_wayne_pin_seats", None)
     if seats is None:
         ax._wayne_pin_seats = []
         seats = ax._wayne_pin_seats
-    seats.append((_w5_x, _w5_y))
-    # ⑤末：尖點右下方空檔（附圖一）— 讓過左上白底戳＋峰後縮圖K
-    _w5e_lab = f"⑤末＝A起 {_md(bars[i5e].get('date'))}"
-    _w5e_x = float(i5e) + 7.0
-    _w5e_y = float(y5e) - span * 0.028
-    ax.text(
-        _w5e_x,
-        _w5e_y,
-        _w5e_lab,
-        fontproperties=_fp(9, "normal"),
-        color="#40c4ff",
-        ha="left",
-        va="top",
-        zorder=10,
-        clip_on=False,
-        bbox=dict(
-            boxstyle="round,pad=0.08",
-            fc="#0b0f14",
-            ec="#40c4ff",
-            lw=0.45,
-            alpha=0.88,
-        ),
-    )
-    seats.append((_w5e_x, _w5e_y))
+    if not _wave5_collapsed:
+        # ⑤起：尖點右上空檔（附圖二）— 九波已遷量欄，這裡只讓過首根K
+        _w5_lab = f"⑤起 {_md(str(mac.get('ymd_5_start') or bars[i5s].get('date')))}"
+        _w5_x = float(i5s) + 7.5
+        _w5_y = float(y5s) + span * 0.105
+        ax.text(
+            _w5_x,
+            _w5_y,
+            _w5_lab,
+            fontproperties=_fp(9, "normal"),
+            color="#40c4ff",
+            ha="left",
+            va="bottom",
+            zorder=10,
+            clip_on=False,
+            bbox=dict(
+                boxstyle="round,pad=0.08",
+                fc="#0b0f14",
+                ec="#40c4ff",
+                lw=0.45,
+                alpha=0.88,
+            ),
+        )
+        seats.append((_w5_x, _w5_y))
+        # ⑤末：尖點右下方空檔（附圖一）— 讓過左上白底戳＋峰後縮圖K
+        _w5e_lab = f"⑤末＝A起 {_md(str(mac.get('ymd_5_end') or bars[i5e].get('date')))}"
+        _w5e_x = float(i5e) + 7.0
+        _w5e_y = float(y5e) - span * 0.028
+        ax.text(
+            _w5e_x,
+            _w5e_y,
+            _w5e_lab,
+            fontproperties=_fp(9, "normal"),
+            color="#40c4ff",
+            ha="left",
+            va="top",
+            zorder=10,
+            clip_on=False,
+            bbox=dict(
+                boxstyle="round,pad=0.08",
+                fc="#0b0f14",
+                ec="#40c4ff",
+                lw=0.45,
+                alpha=0.88,
+            ),
+        )
+        seats.append((_w5e_x, _w5e_y))
+    else:
+        # ⑤整段已滾出：左緣只留一句日曆，不准再釘假⑤起／⑤末成直柱
+        ax.text(
+            0.8,
+            float(min(ymax - span * 0.08, y5e + span * 0.04)),
+            "⑤＝4/1→6/23（已滾出左緣）",
+            fontproperties=_fp(8.5, "bold"),
+            color="#40c4ff",
+            ha="left",
+            va="bottom",
+            zorder=10,
+            clip_on=False,
+            bbox=dict(
+                boxstyle="round,pad=0.08",
+                fc="#0b0f14",
+                ec="#40c4ff",
+                lw=0.45,
+                alpha=0.88,
+            ),
+        )
     _pin_pivot_name(
         ax,
         i_alow,
@@ -20604,27 +20649,40 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
             },
         ]
     else:
-        right_notes = [
-            {"x": i5s, "y": y5s, "text": f"⑤起 {_px(y5s)}", "color": "#40c4ff"},
-            {"x": i5e, "y": y5e, "text": f"⑤末 {_px(y5e)}", "color": "#40c4ff"},
-            {"x": i_alow, "y": y_alow, "text": rule14_lab, "color": "#ff8a80"},
-            {
-                "x": i_b_end,
-                "y": y_b_end,
-                "text": f"大B末＝假突破 {_px(y_b_end)}",
-                "color": "#ffd54f",
-            },
-            {
-                "x": i_now,
-                "y": y_now,
-                "text": (
-                    f"橫台今 {_px(y_now)}"
-                    if _range_fifth_near
-                    else f"大C今 {_px(y_now)}"
-                ),
-                "color": "#ea80fc",
-            },
-        ]
+        right_notes = []
+        if not _wave5_collapsed:
+            right_notes.append(
+                {"x": i5s, "y": y5s, "text": f"⑤起 {_px(y5s)}", "color": "#40c4ff"}
+            )
+            right_notes.append(
+                {"x": i5e, "y": y5e, "text": f"⑤末 {_px(y5e)}", "color": "#40c4ff"}
+            )
+        else:
+            # ⑤已滾出：右欄只留⑤末價（A 起），不准再塞⑤起把軸拉爆
+            right_notes.append(
+                {"x": i5e, "y": y5e, "text": f"⑤末 {_px(y5e)}", "color": "#40c4ff"}
+            )
+        right_notes.extend(
+            [
+                {"x": i_alow, "y": y_alow, "text": rule14_lab, "color": "#ff8a80"},
+                {
+                    "x": i_b_end,
+                    "y": y_b_end,
+                    "text": f"大B末＝假突破 {_px(y_b_end)}",
+                    "color": "#ffd54f",
+                },
+                {
+                    "x": i_now,
+                    "y": y_now,
+                    "text": (
+                        f"橫台今 {_px(y_now)}"
+                        if _range_fifth_near
+                        else f"大C今 {_px(y_now)}"
+                    ),
+                    "color": "#ea80fc",
+                },
+            ]
+        )
         for y_fib, lab_fib, col_fib in fib_levels:
             right_notes.append(
                 {

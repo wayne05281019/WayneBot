@@ -2209,6 +2209,13 @@ def test_teach_roll_from_floor_and_right_gutter():
     assert clamped is not None
     assert clamped["i_now"] == len(rolled) - 1
     assert clamped["i_alow"] < clamped["i_b_end"] <= clamped["i_c"]
+    # 窗左緣滾過 6/23：⑤起／末都 clamp 到 x=0 → wave5_collapsed，不准再畫垂直假⑤線
+    late = [r for r in real if str(r["date"]) >= "20260625"]
+    assert late and str(late[0]["date"]) >= "20260625"
+    clamped_late = _clamp_macro_wave_to_window(mac, late)
+    assert clamped_late is not None
+    assert clamped_late["wave5_collapsed"] is True
+    assert int(clamped_late["i5_start"]) == int(clamped_late["i5_end"]) == 0
 
 
 def test_teach_vol_sr_title_bit_has_next_layer():
