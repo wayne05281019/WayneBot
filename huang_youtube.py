@@ -56,6 +56,8 @@ HUANG_DRIVE_KNOWN_IDS = {
     "20261126": "1fr1IUcRIZChznNsjgNCWEiispfPT-OaL",
     # Drive 已有「1127黃培碩.mp4」（震盪窗盤後續集）
     "20261127": "1h8YP3PCaFy3rbQdwyP8vjZ_l1ufw81MM",
+    # 使用者 2026-12-04 上傳「1204黃培碩.mp4」
+    "20261204": "1_ixfpODxg3W3eILMcXh5i0M3SXFm6nn1",
 
     "20260102": "1wqQ8QJofkpNnZ5BpeF4hhHmdtWGeaM_8",  # Drive 黃培碩每日影音
     "20260105": "1PBZnnU1SB5bQcGdQjt9M5OyGW6T9xFCL",  # Drive 黃培碩每日影音

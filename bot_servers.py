@@ -7266,7 +7266,7 @@ class WayneTelegramBot:
                     bits.append(q_line)
                     bits.extend(ladder_lines[:2])
             elif i == 1:
-                bits = [f"第2張・近窗・看C段"]
+                bits = [f"第2張・近窗・日盤日K＋量"]
                 if q_line:
                     bits.append(q_line)
                 try:
@@ -7277,7 +7277,7 @@ class WayneTelegramBot:
                     _cap_bit = "試標・非買訊・對質未過閘"
                 bits.append(f"同層級・{_cap_bit}")
             else:
-                bits = [f"第3張・超近窗・細浪"]
+                bits = [f"第3張・超近窗・上60下30"]
                 if q_line:
                     bits.append(q_line)
                 now_bit = ""

@@ -5916,6 +5916,131 @@ def _load_twii60_day_rows(
     return _attach_twii60_volume_proxy(out, db_path)
 
 
+def _load_twii15_day_rows(
+    db_path: str,
+    *,
+    since_ymd: str = "20261006",
+    until_ymd: str = "",
+) -> List[Dict[str, Any]]:
+    """加權日盤 15 分：09:00–13:30；給 30 分合柱用（不准灌假價）。"""
+    try:
+        from kline_hop import load_minute_bars
+
+        raw = load_minute_bars("TWII", "15", db_path) or []
+    except Exception:
+        return []
+    since = _ymd(since_ymd) or "20261006"
+    until = _ymd(until_ymd)
+    out: List[Dict[str, Any]] = []
+    for b in raw:
+        ts = str(b.get("t") or "")
+        if len(ts) < 12:
+            continue
+        ymd = ts[:8]
+        if ymd < since:
+            continue
+        if until and ymd > until:
+            continue
+        try:
+            hm = int(ts[8:12])
+        except ValueError:
+            continue
+        # 日盤 15 分整點；拒夜盤
+        if hm < 900 or hm > 1330:
+            continue
+        try:
+            out.append(
+                {
+                    "date": ymd,
+                    "ts": ts,
+                    "open": float(b.get("o") or 0),
+                    "high": float(b.get("h") or 0),
+                    "low": float(b.get("l") or 0),
+                    "close": float(b.get("c") or 0),
+                    "volume": float(b.get("v") or 0),
+                }
+            )
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def _aggregate_twii15_to_30(
+    rows15: Sequence[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """15 分官方柱合 30 分：同一日盤內每兩根併一；剩單根仍留（13:30 收盤點）。
+
+    桶起＝HHMM 對到 00／30（09:00／09:30…）；開＝首根開、高＝max、低＝min、收＝末根收。
+    不准發明價；無 15 分列＝空。
+    """
+    buckets: Dict[str, List[Dict[str, Any]]] = {}
+    order: List[str] = []
+    for r in rows15 or []:
+        ts = str(r.get("ts") or "")
+        if len(ts) < 12:
+            continue
+        try:
+            hm = int(ts[8:12])
+        except ValueError:
+            continue
+        hh, mm = divmod(hm, 100)
+        total = hh * 60 + mm
+        # 日盤 09:00=540 → 桶起 30 分對齊
+        bucket_total = (total // 30) * 30
+        b_hh, b_mm = divmod(bucket_total, 60)
+        b_hm = f"{b_hh:02d}{b_mm:02d}"
+        key = f"{ts[:8]}{b_hm}"
+        if key not in buckets:
+            buckets[key] = []
+            order.append(key)
+        buckets[key].append(r)
+    out: List[Dict[str, Any]] = []
+    for key in order:
+        group = buckets.get(key) or []
+        if not group:
+            continue
+        try:
+            o = float(group[0].get("open") or 0)
+            c = float(group[-1].get("close") or 0)
+            hi = max(float(x.get("high") or 0) for x in group)
+            lo = min(
+                float(x.get("low") or 0)
+                for x in group
+                if float(x.get("low") or 0) > 0
+            )
+            vol = sum(float(x.get("volume") or 0) for x in group)
+        except (TypeError, ValueError):
+            continue
+        if not (o > 0 and c > 0 and hi > 0 and lo > 0):
+            continue
+        out.append(
+            {
+                "date": key[:8],
+                "ts": key,
+                "open": o,
+                "high": hi,
+                "low": lo,
+                "close": c,
+                "volume": vol,
+                "interval": "30",
+                "from_15n": len(group),
+            }
+        )
+    return out
+
+
+def _load_twii30_day_rows(
+    db_path: str,
+    *,
+    since_ymd: str = "20261006",
+    until_ymd: str = "",
+) -> List[Dict[str, Any]]:
+    """加權日盤 30 分＝15 分官方合柱（庫無原生 30）。"""
+    return _aggregate_twii15_to_30(
+        _load_twii15_day_rows(db_path, since_ymd=since_ymd, until_ymd=until_ymd)
+    )
+
+
 def _bar_vol_tags(
     opens: Sequence[float],
     highs: Sequence[float],
@@ -20940,7 +21065,7 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
     fig.text(
         0.03,
         0.972,
-        f"第2張（近窗）：此刻＝{title_bit}　｜　{vz_y}　｜　{vz_c}{c_sub_bit}",
+        f"第2張（近窗・日盤日K＋量）：此刻＝{title_bit}　｜　{vz_y}　｜　{vz_c}{c_sub_bit}",
         fontproperties=_fp(12, "bold"),
         color=_LIVE_TEXT,
         ha="left",
@@ -21553,9 +21678,205 @@ def _render_twii_super_near_c9_60m(
     return save_path if os.path.isfile(save_path) and os.path.getsize(save_path) > 4000 else ""
 
 
+def _render_twii_micro_60_30_dark(
+    db_path: str, save_path: str, pack: Dict[str, Any]
+) -> str:
+    """超近窗：上＝加權日盤60分K、下＝30分K（15分官方合柱）；量改放近窗。
+
+    遠窗仍外圍對照；近窗＝日K＋量。非買訊。
+    """
+    pack = _ensure_teach_pack_preds(db_path, pack)
+    try:
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from decision_card_signals import candle_body_up_taiwan
+        from wayne_navigator import NAV_CHART_DPI, _fp
+    except Exception:
+        return ""
+    if not save_path:
+        return ""
+    # 近幾日盤：60／30 同窗日界，手機才讀得完
+    since = "20261120"
+    rows60 = _load_twii60_day_rows(db_path, since_ymd=since) or []
+    rows30 = _load_twii30_day_rows(db_path, since_ymd=since) or []
+    if len(rows60) < 8 or len(rows30) < 8:
+        # 缺分K → 退回舊 60 分 C 波窗，不准空白
+        return _render_twii_c_wave_60_dark(db_path, save_path, pack, kind="micro")
+
+    def _ohlc(rows: Sequence[Dict[str, Any]]):
+        opens = [float(r.get("open") or r.get("close") or 0) for r in rows]
+        highs = [float(r.get("high") or 0) for r in rows]
+        lows = [float(r.get("low") or 0) for r in rows]
+        closes = [float(r.get("close") or 0) for r in rows]
+        return opens, highs, lows, closes
+
+    o60, h60, l60, c60 = _ohlc(rows60)
+    o30, h30, l30, c30 = _ohlc(rows30)
+    n60, n30 = len(rows60), len(rows30)
+    i60 = n60 - 1
+    i30 = n30 - 1
+    y60 = float(c60[i60])
+    y30 = float(c30[i30])
+
+    os.makedirs(os.path.dirname(save_path) or ".", exist_ok=True)
+    fig, (ax60, ax30) = plt.subplots(
+        2,
+        1,
+        figsize=(15.2, 10.2),
+        dpi=NAV_CHART_DPI,
+        gridspec_kw=dict(height_ratios=(1.15, 1.0), hspace=0.14),
+    )
+    fig.patch.set_facecolor(_LIVE_BG)
+    for ax in (ax60, ax30):
+        ax.set_facecolor(_LIVE_PANEL)
+        ax.tick_params(colors=_LIVE_MUTED, labelsize=9)
+        for sp in ax.spines.values():
+            sp.set_color(_LIVE_GRID)
+        ax.grid(True, linestyle=(0, (1.2, 1.6)), linewidth=0.5, color=_LIVE_GRID)
+
+    _paint_live_candles(ax60, None, o60, h60, l60, c60, [0.0] * n60, candle_body_up_taiwan)
+    _paint_live_candles(ax30, None, o30, h30, l30, c30, [0.0] * n30, candle_body_up_taiwan)
+
+    def _ylim(ax, highs, lows, pad_frac: float = 0.06):
+        try:
+            lo = min(x for x in lows if x > 0)
+            hi = max(highs)
+        except ValueError:
+            return
+        pad = max((hi - lo) * pad_frac, 80.0)
+        ax.set_ylim(lo - pad, hi + pad)
+
+    _ylim(ax60, h60, l60)
+    _ylim(ax30, h30, l30)
+    ax60.set_xlim(-0.6, n60 - 0.2)
+    ax30.set_xlim(-0.6, n30 - 0.2)
+
+    # 60 分：黃教導 C 折若對得上就淡畫；對不上不擋 K（ylim 先定）
+    try:
+        _paint_huang_c60_structure(ax60, rows60, fp=_fp, pack=pack)
+    except Exception:
+        logger.debug("超近60分黃折略過", exc_info=True)
+    try:
+        span60 = max(max(h60) - min(l60), 1.0)
+        _paint_oral_535_status_marks(
+            ax60,
+            i_now=int(i60),
+            y_now=float(y60),
+            fp=_fp,
+            span_y=float(span60),
+            n=int(n60),
+            compact=True,
+            high_now=float(h60[i60]),
+            low_now=float(l60[i60]),
+            pack=pack,
+        )
+    except Exception:
+        logger.debug("超近60分535略過", exc_info=True)
+
+    def _day_xticks(ax, rows: Sequence[Dict[str, Any]]):
+        ticks: List[int] = []
+        labs: List[str] = []
+        prev = ""
+        for i, r in enumerate(rows):
+            d = _ymd(r.get("date"))
+            if d and d != prev:
+                ticks.append(i)
+                labs.append(f"{int(d[4:6])}/{int(d[6:8])}")
+                prev = d
+        if rows:
+            last_i = len(rows) - 1
+            if not ticks or ticks[-1] != last_i:
+                ticks.append(last_i)
+                ts = str(rows[-1].get("ts") or "")
+                if len(ts) >= 12:
+                    labs.append(f"{int(ts[8:10])}:{ts[10:12]}")
+                else:
+                    labs.append(_md(_ymd(rows[-1].get("date"))))
+        ax.set_xticks(ticks)
+        ax.set_xticklabels(labs, fontproperties=_fp(8, "bold"), color=_LIVE_MUTED)
+        for lab in ax.get_yticklabels():
+            lab.set_fontproperties(_fp(8, "bold"))
+            lab.set_color(_LIVE_MUTED)
+
+    _day_xticks(ax60, rows60)
+    _day_xticks(ax30, rows30)
+    ax60.set_ylabel("60分", fontproperties=_fp(10, "bold"), color=_LIVE_MUTED)
+    ax30.set_ylabel("30分", fontproperties=_fp(10, "bold"), color=_LIVE_MUTED)
+
+    oral = _active_oral_now_line(pack)
+    _range_fifth = _pack_is_range_fifth_resume(pack)
+    title = (
+        "第3張（超近窗）：上＝60分K｜下＝30分K（15合）｜當令＝橫台1-2・第五波1-3-1觀察｜非買訊"
+        if _range_fifth
+        else "第3張（超近窗）：上＝60分K｜下＝30分K（15合）｜日盤分K｜非買訊"
+    )
+    fig.text(
+        0.03,
+        0.972,
+        title,
+        fontproperties=_fp(12, "bold"),
+        color=_LIVE_TEXT,
+        ha="left",
+        va="top",
+    )
+    fig.text(
+        0.03,
+        0.945,
+        f"{oral}｜量改看近窗日K｜60／30 同加權日盤｜≠自動｜非買訊"[:120],
+        fontproperties=_fp(9, "bold"),
+        color="#ce93d8",
+        ha="left",
+        va="top",
+    )
+    fig.subplots_adjust(left=0.06, right=0.98, top=0.90, bottom=0.06)
+    _paint_teach_query_stamp(
+        fig,
+        rows60,
+        pack=pack,
+        close=y60,
+        fp=_fp,
+        x=0.02,
+        y=0.96,
+        ha="left",
+        va="top",
+        ax=ax60,
+        db_path=db_path,
+    )
+    last_ts = str(rows60[-1].get("ts") or "")
+    last_bit = (
+        f"{int(last_ts[4:6])}/{int(last_ts[6:8])} {last_ts[8:10]}:{last_ts[10:12]}"
+        if len(last_ts) >= 12
+        else ""
+    )
+    fig.text(
+        0.03,
+        0.012,
+        f"{oral}｜末60＝{_px(y60)}｜末30＝{_px(y30)}｜{last_bit}｜非買訊"[:150],
+        fontproperties=_fp(9, "bold"),
+        color=_LIVE_TEXT,
+        ha="left",
+        va="bottom",
+    )
+    try:
+        fig.savefig(save_path, facecolor=_LIVE_BG, bbox_inches="tight", pad_inches=0.22)
+    except Exception:
+        try:
+            plt.close(fig)
+        except Exception:
+            pass
+        return ""
+    plt.close(fig)
+    pack["micro_tf"] = "twii60_30"
+    pack["micro_60_n"] = int(n60)
+    pack["micro_30_n"] = int(n30)
+    return save_path if os.path.isfile(save_path) and os.path.getsize(save_path) > 4000 else ""
+
+
 def _render_twii_super_near_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -> str:
-    """超近窗：加權日盤60分・只顯示大C（C1–C4）；前面大B不進軸。"""
-    return _render_twii_c_wave_60_dark(db_path, save_path, pack, kind="micro")
+    """超近窗：上60分K／下30分K（15合）；缺分K才退回舊60分C波窗。"""
+    return _render_twii_micro_60_30_dark(db_path, save_path, pack)
 
 
 def _nearest_finite_axis_idx(
