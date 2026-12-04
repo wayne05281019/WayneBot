@@ -21166,38 +21166,8 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
             )
     except Exception:
         pass
-    # 近窗九波：靠右下讓位給左半區帶兩標（齊頭）；底緣仍貼價欄下框
-    try:
-        _iw0, _ih0 = _teach_eight_wave_inset_wh(fig)
-        _sc = 0.58
-        _iw = min(float(_iw0) * _sc, float(_axpos.width) * 0.30)
-        _ih = min(float(_ih0) * _sc, float(_axpos.height) * 0.24)
-        # 右緣留右欄；左緣須 > 區帶標右緣（fallback 0.10 + 約 0.30 寬）
-        _left = float(_axpos.x0) + float(_axpos.width) * 0.55
-        _max_right = float(_axpos.x0) + float(_axpos.width) * 0.92
-        if _left + _iw > _max_right:
-            _left = max(float(_axpos.x0) + float(_axpos.width) * 0.48, _max_right - _iw)
-        # 下面那條框線＝價欄底緣；底邊貼齊不准再往下
-        _bot = float(_axpos.y0)
-        _, _fy_cap = _fig_xy_from_axes_data(ax, fig, float(i5s) + 28.0, 35500.0)
-        _max_top = float(_fy_cap) - 0.012
-        if _bot + _ih > _max_top:
-            _fit = max(0.40, (_max_top - _bot) / max(_ih, 1e-6))
-            _iw *= _fit
-            _ih *= _fit
-        _near_inset = (_left, _bot, float(_iw), float(_ih))
-    except Exception:
-        _near_inset = _eight_wave_inset_rect_left_of_vmax(
-            ax,
-            fig,
-            i_vmax=int(i_vmax) if i_vmax is not None else None,
-            ymin=float(ymin),
-            ymax=float(ymax),
-            n_bars=n,
-            scale=0.62,
-            pin_bottom=True,
-        )
-    _c9_near = _c9_extension_active(pack)
+    # 近窗＝日K＋量：不再塞八浪／九波縮圖（超近60/30亦無；遠窗才留結構地圖）
+    _near_inset = None
     try:
         _paint_oral_535_status_marks(
             ax,
@@ -21225,18 +21195,7 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
         ymin=float(ymin),
         ymax=float(ymax),
     )
-    _paint_eight_wave_inset(
-        fig,
-        fp=_fp,
-        now_key=_eight_wave_now_key(pack),
-        detail=False,  # 與遠窗同：細線九段，手機縮圖才不糊
-        rect=_near_inset,
-        title="九波擴延" if _c9_near else "八浪",
-        c9_ext=_c9_near,
-        flash_pivots=_c9_pivots_near if _c9_near else None,
-        now_tip=_oral_535_now_tip(short=True, pack=pack),
-    )
-    # 近窗：兩標齊頭；清過九波縮圖，且右挪離開大A底／7/29（區帶後畫會蓋尖點）
+    # 近窗：兩標齊頭；無縮圖後走 fallback，右挪離開大A底／7/29
     _zx_n = _zone_label_x_clear_of_inset(
         ax, fig, _near_inset, fallback=float(_TEACH_ZONE_LABEL_X_NEAR)
     )
@@ -21678,6 +21637,122 @@ def _render_twii_super_near_c9_60m(
     return save_path if os.path.isfile(save_path) and os.path.getsize(save_path) > 4000 else ""
 
 
+def _paint_odd_calendar_day_bands(
+    ax: Any,
+    rows: Sequence[Dict[str, Any]],
+    *,
+    face: str = "#ffffff",
+    alpha: float = 0.11,
+) -> None:
+    """同日奇數日曆日（1／3／5…）微白底；偶數日維持面板黑底。上下窗各自對自己的棒列。"""
+    if ax is None or not rows:
+        return
+    spans: List[Tuple[int, int]] = []
+    i0 = 0
+    prev = _ymd(rows[0].get("date")) or ""
+    for i in range(1, len(rows) + 1):
+        d = _ymd(rows[i].get("date")) if i < len(rows) else None
+        if d != prev:
+            spans.append((i0, i - 1))
+            i0 = i
+            prev = d or ""
+    for a, b in spans:
+        d = _ymd(rows[a].get("date")) or ""
+        if len(d) < 8:
+            continue
+        try:
+            day_n = int(d[6:8])
+        except ValueError:
+            continue
+        if day_n % 2 == 0:
+            continue
+        try:
+            ax.axvspan(
+                float(a) - 0.5,
+                float(b) + 0.5,
+                facecolor=face,
+                alpha=float(alpha),
+                zorder=0.2,
+                linewidth=0,
+            )
+        except Exception:
+            continue
+
+
+def _micro_tf_xticks(
+    ax: Any,
+    rows: Sequence[Dict[str, Any]],
+    *,
+    tf: str,
+    fp: Any,
+) -> None:
+    """60分軸＝日界為主；30分軸＝日界＋盤中時刻，兩軸讀起來不一樣。"""
+    if ax is None:
+        return
+    ticks: List[int] = []
+    labs: List[str] = []
+    seen_i: set = set()
+    prev = ""
+    for i, r in enumerate(rows or []):
+        d = _ymd(r.get("date"))
+        if d and d != prev:
+            ticks.append(i)
+            labs.append(f"{int(d[4:6])}/{int(d[6:8])}")
+            seen_i.add(i)
+            prev = d
+    if str(tf) == "30":
+        # 30分更密：補 10:30／12:00／13:30（日界已用 M/D，這裡只寫時刻）
+        want_hm = {"1030", "1200", "1330"}
+        for i, r in enumerate(rows or []):
+            if i in seen_i:
+                continue
+            ts = str(r.get("ts") or "")
+            if len(ts) < 12:
+                continue
+            hm = ts[8:12]
+            if hm not in want_hm:
+                continue
+            ticks.append(i)
+            labs.append(f"{int(hm[:2])}:{hm[2:]}")
+            seen_i.add(i)
+        order = sorted(range(len(ticks)), key=lambda k: ticks[k])
+        ticks = [ticks[k] for k in order]
+        labs = [labs[k] for k in order]
+    if rows:
+        last_i = len(rows) - 1
+        ts = str(rows[-1].get("ts") or "")
+        last_hm = (
+            f"{int(ts[8:10])}:{ts[10:12]}" if len(ts) >= 12 else ""
+        )
+        if last_i not in seen_i:
+            ticks.append(last_i)
+            if str(tf) == "60" and last_hm:
+                d = _ymd(rows[-1].get("date")) or ""
+                labs.append(
+                    f"{int(d[4:6])}/{int(d[6:8])} {last_hm}"
+                    if len(d) >= 8
+                    else last_hm
+                )
+            else:
+                labs.append(last_hm or _md(_ymd(rows[-1].get("date"))))
+        elif last_hm and labs:
+            # 末日界與末棒同位：60寫「日+時」；30改時刻強調細軸
+            if str(tf) == "60":
+                d = _ymd(rows[-1].get("date")) or ""
+                if len(d) >= 8:
+                    labs[-1] = f"{int(d[4:6])}/{int(d[6:8])} {last_hm}"
+            else:
+                labs[-1] = last_hm
+    try:
+        ax.set_xticks(ticks)
+        ax.set_xticklabels(labs, fontproperties=fp(8, "bold"), color=_LIVE_MUTED)
+        for lab in ax.get_yticklabels():
+            lab.set_fontproperties(fp(8, "bold"))
+            lab.set_color(_LIVE_MUTED)
+    except Exception:
+        return
+
+
 def _render_twii_micro_60_30_dark(
     db_path: str, save_path: str, pack: Dict[str, Any]
 ) -> str:
@@ -21726,7 +21801,7 @@ def _render_twii_micro_60_30_dark(
         1,
         figsize=(15.2, 10.2),
         dpi=NAV_CHART_DPI,
-        gridspec_kw=dict(height_ratios=(1.15, 1.0), hspace=0.14),
+        gridspec_kw=dict(height_ratios=(1.15, 1.0), hspace=0.18),
     )
     fig.patch.set_facecolor(_LIVE_BG)
     for ax in (ax60, ax30):
@@ -21736,6 +21811,9 @@ def _render_twii_micro_60_30_dark(
             sp.set_color(_LIVE_GRID)
         ax.grid(True, linestyle=(0, (1.2, 1.6)), linewidth=0.5, color=_LIVE_GRID)
 
+    # 奇數日微白底先鋪，再畫K（上下各自對自己的棒）
+    _paint_odd_calendar_day_bands(ax60, rows60)
+    _paint_odd_calendar_day_bands(ax30, rows30)
     _paint_live_candles(ax60, None, o60, h60, l60, c60, [0.0] * n60, candle_body_up_taiwan)
     _paint_live_candles(ax30, None, o30, h30, l30, c30, [0.0] * n30, candle_body_up_taiwan)
 
@@ -21775,35 +21853,23 @@ def _render_twii_micro_60_30_dark(
     except Exception:
         logger.debug("超近60分535略過", exc_info=True)
 
-    def _day_xticks(ax, rows: Sequence[Dict[str, Any]]):
-        ticks: List[int] = []
-        labs: List[str] = []
-        prev = ""
-        for i, r in enumerate(rows):
-            d = _ymd(r.get("date"))
-            if d and d != prev:
-                ticks.append(i)
-                labs.append(f"{int(d[4:6])}/{int(d[6:8])}")
-                prev = d
-        if rows:
-            last_i = len(rows) - 1
-            if not ticks or ticks[-1] != last_i:
-                ticks.append(last_i)
-                ts = str(rows[-1].get("ts") or "")
-                if len(ts) >= 12:
-                    labs.append(f"{int(ts[8:10])}:{ts[10:12]}")
-                else:
-                    labs.append(_md(_ymd(rows[-1].get("date"))))
-        ax.set_xticks(ticks)
-        ax.set_xticklabels(labs, fontproperties=_fp(8, "bold"), color=_LIVE_MUTED)
-        for lab in ax.get_yticklabels():
-            lab.set_fontproperties(_fp(8, "bold"))
-            lab.set_color(_LIVE_MUTED)
-
-    _day_xticks(ax60, rows60)
-    _day_xticks(ax30, rows30)
+    # 兩軸刻度分開：上＝日界；下＝日界＋時刻（棒數本來就不同）
+    _micro_tf_xticks(ax60, rows60, tf="60", fp=_fp)
+    _micro_tf_xticks(ax30, rows30, tf="30", fp=_fp)
     ax60.set_ylabel("60分", fontproperties=_fp(10, "bold"), color=_LIVE_MUTED)
     ax30.set_ylabel("30分", fontproperties=_fp(10, "bold"), color=_LIVE_MUTED)
+    ax60.set_xlabel(
+        f"60分軸・日界（{n60}棒）",
+        fontproperties=_fp(8, "bold"),
+        color=_LIVE_MUTED,
+        labelpad=2,
+    )
+    ax30.set_xlabel(
+        f"30分軸・日界＋時刻（{n30}棒・15合）",
+        fontproperties=_fp(8, "bold"),
+        color=_LIVE_MUTED,
+        labelpad=2,
+    )
 
     oral = _active_oral_now_line(pack)
     _range_fifth = _pack_is_range_fifth_resume(pack)
@@ -21824,13 +21890,13 @@ def _render_twii_micro_60_30_dark(
     fig.text(
         0.03,
         0.945,
-        f"{oral}｜量改看近窗日K｜60／30 同加權日盤｜≠自動｜非買訊"[:120],
+        f"{oral}｜量改看近窗日K｜奇數日微白底｜上下軸刻度不同｜≠自動｜非買訊"[:120],
         fontproperties=_fp(9, "bold"),
         color="#ce93d8",
         ha="left",
         va="top",
     )
-    fig.subplots_adjust(left=0.06, right=0.98, top=0.90, bottom=0.06)
+    fig.subplots_adjust(left=0.06, right=0.98, top=0.90, bottom=0.08)
     _paint_teach_query_stamp(
         fig,
         rows60,
