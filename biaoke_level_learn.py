@@ -13914,10 +13914,10 @@ def _micro_attention_key_levels(
     hi = float(max(y_lo, y_hi))
     pad = max((hi - lo) * 0.02, 40.0)
     lo_b, hi_b = lo - pad, hi + pad
-    cands: List[Tuple[float, str, float]] = []  # level, label, dist
+    cands: List[Tuple[float, str, float, int]] = []  # level, label, dist, prio
     seen = set()
 
-    def _add(level: Any, label: str) -> None:
+    def _add(level: Any, label: str, *, prio: int = 1) -> None:
         try:
             v = float(level)
         except (TypeError, ValueError):
@@ -13931,23 +13931,61 @@ def _micro_attention_key_levels(
             return
         seen.add(key)
         lab = str(label or "").strip() or f"注意 {_px(v)}"
-        cands.append((v, lab[:22], abs(v - float(y_now))))
+        cands.append((v, lab[:22], abs(v - float(y_now)), int(prio)))
+
+    oral_blob = " ".join(
+        [
+            _active_oral_now_line(pack),
+            str(((pack or {}).get("thesis") or "")),
+            str(((pack or {}).get("oral_now") or "")),
+            " ".join(
+                str(r.get("label") or "")
+                for r in ((pack or {}).get("pred_levels") or {}).get("tw") or []
+            ),
+        ]
+    )
+    # 口頭／標籤裡他點過的整數位（去逗號）
+    for m in re.finditer(r"(?<![\d.])([34]\d{4})(?![\d])", oral_blob.replace(",", "")):
+        try:
+            vv = float(m.group(1))
+        except ValueError:
+            continue
+        if vv in (40828.0, 40884.0) or "橫台" in oral_blob or "40828" in oral_blob.replace(",", ""):
+            lab = f"橫台觀察／{_px(vv)}" if abs(vv - 40828.0) < 0.5 else f"注意 {_px(vv)}"
+            _add(vv, lab, prio=0)
+
+    # 橫台／第五波題旨：他點過的 40828 必納（pred 列被洗掉也要）
+    if _pack_is_range_fifth_resume(pack) or re.search(
+        r"40828", oral_blob.replace(",", "")
+    ):
+        _add(40828.0, f"橫台觀察／{_px(40828)}", prio=0)
 
     for row in ((pack or {}).get("pred_levels") or {}).get("tw") or []:
         role = str(row.get("role") or "")
         lab = str(row.get("label") or role or "")
-        # 橫台／他點觀察位優先；已破不進
-        if str(row.get("tag") or "") == "已破":
+        tag = str(row.get("tag") or "")
+        warn = str(row.get("phone_warning") or "")
+        if tag == "已破":
             continue
-        if any(k in role or k in lab for k in ("橫台", "觀察", "40828", "40884", "頸線")):
-            _add(row.get("level"), lab or role)
-    # 題旨已夠就不再用 tip 預設湊數（免冒出無關圓數）
+        # 試標／非他原文不准進超近注意位
+        if "非他原文" in warn or "試標" in warn:
+            continue
+        lab_digits = re.sub(r"[^\d]", "", lab + role)
+        hit_kw = any(k in role or k in lab for k in ("橫台", "觀察", "頸線"))
+        hit_num = False
+        try:
+            hit_num = str(int(float(row.get("level")))) in lab_digits
+        except (TypeError, ValueError):
+            hit_num = False
+        if tag == "他點" or hit_kw or (hit_num and any(x in lab_digits for x in ("40828", "40884"))):
+            _add(row.get("level"), lab or role, prio=0 if (tag == "他點" or hit_kw) else 1)
+    # 題旨已夠就不再用 tip 預設湊數
     if len(cands) < max(0, int(max_n or 0)):
         for v in _tw_tip_anchors(pack):
-            _add(v, f"注意 {_px(v)}")
-    cands.sort(key=lambda t: t[2])
+            _add(v, f"注意 {_px(v)}", prio=2)
+    cands.sort(key=lambda t: (t[3], t[2]))
     out: List[Tuple[float, str]] = []
-    for v, lab, _ in cands:
+    for v, lab, _, _ in cands:
         out.append((v, lab))
         if len(out) >= max(0, int(max_n or 0)):
             break
