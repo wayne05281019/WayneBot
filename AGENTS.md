@@ -79,7 +79,7 @@ Cursor 帳單「Included in Pro+」紅框裡有兩條：
 - 禁止用均價 × 張數去推「外資／投信／融資／主力成本」。T86 只有股數沒有成本價。
 - 禁止把三大法人叫主力。主力成本＝券商分點表底「平均買超成本」。沒有真分點列就不要畫「主力成本」。
 - 禁止畫「外資成本／投信成本／融資成本」。全市場分點日抓禁止。查股不抓驗證碼頁。
-- **Cursor／本機問股價＝同一套官方真口（2026-12-01 鎖）：** 使用者在 Cursor 軟體裡問某檔／指數價，不准只念本機 `daily_quotes` 舊列。必須先走 `agent_quote_truth.heal_stock_official`／`ensure_stocks_at_fuse_end`（TWSE／TPEx STOCK_DAY 補當月＋上月；整庫 as_of 落後 `fuse_end` 也要補，不准因「有舊日列」跳過）再報；回覆標 `as_of`＋開高低收＋量。缺真數就明講 missing，不准把過期收盤冒充「現在」。查股 hydrate／持股／`live_quote` 昨收同閘。話筒圖文另走 `teach_stored_kit_fresh_for_phone`（費半期望日／假盤中／tip 一口）；兩邊都是「過期＝Bug」，不是兩套價。
+- **Cursor／本機問股價＝同一套官方真口（2026-12-01 鎖；2026-12-04 補獲利）：** 使用者在 Cursor 軟體裡問某檔／指數價／獲利％，不准只念本機 `daily_quotes` 舊列。台北開市日 **16:30（fuse_end）之後**一問就先走 `agent_quote_truth.heal_stock_official`／`ensure_stocks_at_fuse_end`（TWSE／TPEx STOCK_DAY 補當月＋上月；整庫 as_of 落後 `fuse_end` 也要補，不准因「有舊日列」跳過）再報；回覆標 `as_of`＋開高低收＋量，**獲利％用補洞後最新收重算**（60 曆日低）。缺真數就明講 missing，不准把過期收盤／舊獲利冒充「現在」。查股 hydrate／持股／`live_quote` 昨收同閘。話筒圖文另走 `teach_stored_kit_fresh_for_phone`（費半期望日／假盤中／tip 一口）；兩邊都是「過期＝Bug」，不是兩套價。
 - **進場預設**只認高低卡黃金買點：買點（獲利剛離零，內部 `leave_zero`）才切入；還在零（60低超跌，內部 `golden_buy`）只觀察不是買。其他海選欄不是買訊。
 - **紅箭頭可以當買訊，但必須先量化、也回測過關。** 通過 ``ma60_lower`` 確認的紅箭頭代理（#560 過閘、使用者已確認）**可當進場買訊**，與 leave_zero 並列。未過 ``ma60_lower`` 確認的紅箭頭**仍不是買訊**。不准把未確認箭頭當進場；不准改 leave_zero 公式本身。
 - 獲利＝近 **60 曆日收盤低**。2383 永久驗收：收 5295／低 4100 → **29.1%**。
