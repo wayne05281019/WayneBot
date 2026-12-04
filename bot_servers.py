@@ -7625,8 +7625,12 @@ class WayneTelegramBot:
             label_by_key = {k: lab for k, lab in trio_caps}
 
             # 加速：tip 同口＋三窗 PNG 齊 → 磁碟／記憶快取直送，跳過 force 活畫
+            # 題旨改口（橫台第五波等）即使 tip 同口也要重畫，不准送舊臉
             reuse = teach_kit_reusable_for_phone(
-                stored, want_tip, db_path=self.db_path
+                stored,
+                want_tip,
+                db_path=self.db_path,
+                want_thesis=str(thesis or ""),
             )
             if reuse.get("ok"):
                 if wait_h and wait_h[0] is not None:

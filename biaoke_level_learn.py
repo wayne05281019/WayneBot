@@ -122,8 +122,12 @@ def teach_kit_reusable_for_phone(
     *,
     db_path: str = "",
     min_bytes: int = 8_000,
+    want_thesis: str = "",
 ) -> Dict[str, Any]:
-    """存檔 tip 同口且遠／近／超近 PNG 都在 → 准跳過活畫（磁碟快取）。"""
+    """存檔 tip 同口且遠／近／超近 PNG 都在 → 准跳過活畫（磁碟快取）。
+
+    題旨改口（例如 35000→橫台第五波）即使 tip 同口也不准 reuse 舊圖。
+    """
     out: Dict[str, Any] = {
         "ok": False,
         "far_path": "",
@@ -135,6 +139,7 @@ def teach_kit_reusable_for_phone(
         "from_mem": False,
     }
     tip_fp = _teach_tip_fingerprint(want_tip if isinstance(want_tip, dict) else None)
+    want_th = str(want_thesis or "").strip()
 
     def _png_ok(path: str) -> bool:
         p = str(path or "").strip()
@@ -191,19 +196,24 @@ def teach_kit_reusable_for_phone(
             near = str(mem_kit.get("near_path") or "")
             micro = str(mem_kit.get("micro_path") or "")
             if (not mem_stale) and _png_ok(far) and _png_ok(near) and _png_ok(micro):
-                out.update(
-                    {
-                        "ok": True,
-                        "far_path": far,
-                        "near_path": near,
-                        "micro_path": micro,
-                        "thesis": str(mem_kit.get("thesis") or ""),
-                        "as_of": str(mem_kit.get("as_of") or ""),
-                        "reason": "mem_hit",
-                        "from_mem": True,
-                    }
-                )
-                return out
+                mem_th = str(mem_kit.get("thesis") or "").strip()
+                if want_th and want_th != mem_th:
+                    # tip 同口但題旨已滾 → 不准送舊三窗
+                    pass
+                else:
+                    out.update(
+                        {
+                            "ok": True,
+                            "far_path": far,
+                            "near_path": near,
+                            "micro_path": micro,
+                            "thesis": str(mem_kit.get("thesis") or ""),
+                            "as_of": str(mem_kit.get("as_of") or ""),
+                            "reason": "mem_hit",
+                            "from_mem": True,
+                        }
+                    )
+                    return out
 
     if not isinstance(stored, dict) or not stored:
         out["reason"] = "no_stored"
@@ -226,6 +236,10 @@ def teach_kit_reusable_for_phone(
             pass
     if not teach_tip_snapshots_match(want_tip, stored.get("teach_tip")):
         out["reason"] = "tip_mismatch"
+        return out
+    stored_th = str(stored.get("thesis") or "").strip()
+    if want_th and want_th != stored_th:
+        out["reason"] = "thesis_mismatch"
         return out
     far = str(stored.get("far_path") or "")
     near = str(stored.get("near_path") or "")
@@ -9049,6 +9063,21 @@ def _text_has_range_fifth_wave_resume(blob: str) -> bool:
         or (has_bottom_done and has_range)
         or (has_bottom_done and has_fifth and "橫台" in s)
     )
+
+
+def _pack_is_range_fifth_resume(pack: Optional[Dict[str, Any]]) -> bool:
+    """三窗臉／快取：當令是否已滾到橫台／第五波（不准再留細c4／c5・大C腳註）。"""
+    pol = resolve_wave_structure_paint_policy(pack)
+    if str(pol.get("oral_mode") or "") == "range_fifth_resume":
+        return True
+    thesis = str((pack or {}).get("thesis") or "")
+    if "橫台整理・第五波" in thesis:
+        return True
+    blob = " ".join(
+        str((pack or {}).get(k) or "")
+        for k in ("snippet", "snippet_full", "wait_struct", "thesis")
+    )
+    return _text_has_range_fifth_wave_resume(blob)
 
 
 def _target_350_still_active(blob: str) -> bool:
@@ -18722,7 +18751,11 @@ def _render_twii_far_dark(db_path: str, save_path: str, pack: Dict[str, Any]) ->
             {
                 "x": i_now,
                 "y": y_now,
-                "text": f"大C今 {_px(y_now)}",
+                "text": (
+                    f"橫台今 {_px(y_now)}"
+                    if _pack_is_range_fifth_resume(pack)
+                    else f"大C今 {_px(y_now)}"
+                ),
                 "color": "#ea80fc",
             },
         ]
@@ -19309,12 +19342,17 @@ def _render_twii_far_dark(db_path: str, save_path: str, pack: Dict[str, Any]) ->
         if _pack_pressure_break_on(pack)
         else ""
     )
+    _far_end_bit = (
+        "橫台整理・第五波1-3-1觀察・≠自動升｜非買訊"
+        if _pack_is_range_fifth_resume(pack)
+        else "C走完≠自動新八浪"
+    )
     fig.text(
         0.05,
         0.961,
         f"{_macro_wave_calendar_line()}｜藍⑤｜粉A｜金虛B｜紫C｜"
         f"{_oral_535_header_bit(pack)}｜費半＋台指電子盤同時段｜"
-        f"C走完≠自動新八浪{sox_bit}{_pb_bit}",
+        f"{_far_end_bit}{sox_bit}{_pb_bit}",
         fontproperties=_fp(9, "bold"),
         color="#ce93d8",
         ha="left",
@@ -19886,15 +19924,21 @@ def _render_twii_c_wave_60_dark(
         )
     else:
         # 說明放標題列下方（figure），不准進主圖壓 K／折線／虛線
+        _howto60 = (
+            "浪線怎麼畫：底色C1–C4＝黃教導層｜粗藍折＝大段高低（C1→C2→C3底→C4高）｜"
+            "細白＝碎浪｜當令＝橫台1-2・第五波1-3-1觀察｜≠自動｜非買訊"
+            if _pack_is_range_fifth_resume(pack)
+            else (
+                "浪線怎麼畫：底色C1–C4＝黃教導層｜粗藍折＝大段高低（C1→C2→C3底→C4高）｜"
+                "細白＝碎浪｜當令細分＝5-3-5 abc（今≈小b近完→下小c五↓）｜"
+                "大房間仍大C・不准叠成大C第幾｜撑完大C→新八浪示意・≠自動｜非買訊"
+            )
+        )
         _paint_wave_draw_howto(
             fig,
             fp=_fp,
             y=0.922,
-            text=(
-                "浪線怎麼畫：底色C1–C4＝黃教導層｜粗藍折＝大段高低（C1→C2→C3底→C4高）｜"
-                "細白＝碎浪｜當令細分＝5-3-5 abc（今≈小b近完→下小c五↓）｜"
-                "大房間仍大C・不准叠成大C第幾｜撑完大C→新八浪示意・≠自動｜非買訊"
-            ),
+            text=_howto60,
         )
     right_notes: List[Dict[str, Any]] = [
         {
@@ -20032,10 +20076,25 @@ def _render_twii_c_wave_60_dark(
         lab.set_fontproperties(_fp(9, "bold"))
         lab.set_color(_LIVE_MUTED)
     which = "近窗" if kind == "near" else "超近窗"
+    _range_fifth_60 = _pack_is_range_fifth_resume(pack)
+    if _range_fifth_60:
+        _title60 = (
+            f"{which}・60分｜定長滾・最新K｜當令＝橫台1-2・第五波1-3-1觀察｜非買訊"
+        )
+        _sub60 = (
+            "軸＝加權日盤60分｜結構底圖仍映C1–C4折｜當令口頭＝橫台／第五波｜≠自動升"
+        )
+    else:
+        _title60 = (
+            f"{which}・60分C波（定長滾・最新K｜不含大B）｜C1–C4映60分｜非買訊"
+        )
+        _sub60 = (
+            "軸＝加權日盤60分｜藍(1)(2)(3)+C3內①～⑤｜C2上下虛框｜C4白細折｜次級4壓≈43135"
+        )
     fig.text(
         0.03,
         0.972,
-        f"{which}・60分C波（定長滾・最新K｜不含大B）｜C1–C4映60分｜非買訊",
+        _title60,
         fontproperties=_fp(12, "bold"),
         color=_LIVE_TEXT,
         ha="left",
@@ -20045,8 +20104,7 @@ def _render_twii_c_wave_60_dark(
     fig.text(
         0.03,
         0.945,
-        "軸＝加權日盤60分｜藍(1)(2)(3)+C3內①～⑤｜C2上下虛框｜C4白細折｜次級4壓≈43135"
-        + vol_note,
+        _sub60 + vol_note,
         fontproperties=_fp(9, "bold"),
         color="#ce93d8",
         ha="left",
@@ -20360,6 +20418,10 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
     c_sub = _c_subwave_anchors_vs_biaoke60(
         highs, lows, bars, i_c=i_c, i_now=i_now
     )
+    # 題旨已滾橫台／第五波：不准再貼舊細c4／c5（會跟當令打架）
+    _range_fifth_near = _pack_is_range_fifth_resume(pack)
+    if _range_fifth_near:
+        c_sub = {"ok": False}
     # 預估紫／暗虛線＋端點矛圈已刪（使用者 2026-11-11 圈選）；tip 仍算給 xlim／右欄
     tip = _paint_c_forecast(
         ax,
@@ -20555,7 +20617,11 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
             {
                 "x": i_now,
                 "y": y_now,
-                "text": f"大C今 {_px(y_now)}",
+                "text": (
+                    f"橫台今 {_px(y_now)}"
+                    if _range_fifth_near
+                    else f"大C今 {_px(y_now)}"
+                ),
                 "color": "#ea80fc",
             },
         ]
@@ -20707,11 +20773,18 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
         c_sub_teach = (
             f"｜C內細c4 {_px(c_sub['y_c4'])}→c5 {_px(c_sub['y_c5'])}（對他60分・同遠窗）"
         )
-    teach = (
-        f"近窗＝大結構特寫｜{_macro_wave_calendar_line()}｜"
-        f"今在大C內震盪（不是新的大A／大B）｜C走完≠新五波升"
-        f"{c_sub_teach}｜黃線Fib＝反彈壓｜型態：{morph_line}｜{intent_line}"
-    )
+    if _range_fifth_near:
+        teach = (
+            f"近窗＝大結構特寫｜{_macro_wave_calendar_line()}｜"
+            f"今＝橫台／1-2整理｜下＝第五波1-3-1觀察｜≠自動升｜非買訊"
+            f"｜黃線Fib＝反彈壓｜型態：{morph_line}｜{intent_line}"
+        )
+    else:
+        teach = (
+            f"近窗＝大結構特寫｜{_macro_wave_calendar_line()}｜"
+            f"今在大C內震盪（不是新的大A／大B）｜C走完≠新五波升"
+            f"{c_sub_teach}｜黃線Fib＝反彈壓｜型態：{morph_line}｜{intent_line}"
+        )
     # 附圖五：sharex 會讓兩欄 tick 字互蓋 → 結構日改畫進價／量欄間空檔；
     # 量底只留更疏刻，不准整排壓迫
     major_ymds = {
@@ -20784,7 +20857,12 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
     ladder = _wave_now_ladder(pack)
     # 標題跟當日層級走：一眼看到大→小走到哪；雙底色與遠窗對齊
     title_bit = str(ladder.get("now") or "").strip() or "現在在C（預估）"
-    if title_bit in ("C-7轉C-8", "C-7走完→C-8", "C-8", "C-7", "C-9") or "9波擴延" in str(
+    if _range_fifth_near:
+        # 橫台第五波當令：不准被 9波擴延標題蓋回去
+        title_bit = str(ladder.get("now") or "").strip() or "橫台整理・第五波1-3-1觀察"
+        if len(title_bit) > 22:
+            title_bit = title_bit[:21] + "…"
+    elif title_bit in ("C-7轉C-8", "C-7走完→C-8", "C-8", "C-7", "C-9") or "9波擴延" in str(
         ladder.get("chain") or ""
     ):
         title_bit = f"{_c9_now_step_label()}→C-9"
@@ -20823,8 +20901,7 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
     _howto_near = (
         "浪線怎麼畫：尖點對尖點連直線｜藍⑤→粉A→金虛B→紫C（只連官方柱高低）｜"
         "當令＝橫台1-2・第五波1-3-1觀察｜≠自動｜非買訊"
-        if resolve_wave_structure_paint_policy(pack).get("oral_mode")
-        == "range_fifth_resume"
+        if _range_fifth_near
         else (
             "浪線怎麼畫：尖點對尖點連直線｜藍⑤→粉A→金虛B→紫C（只連官方柱高低）｜"
             "當令細分＝5-3-5 abc（不叠大C第幾）｜撑完大C→新八浪示意・≠自動｜非買訊"
@@ -21294,10 +21371,19 @@ def _render_twii_super_near_c9_60m(
                     f"{ts7[8:10]}:{ts7[10:12]}低 {_px(yy)}"
                 )
             break
+    _range_fifth_micro = _pack_is_range_fifth_resume(pack)
+    _micro_title = (
+        "第3張（超近窗・60分）：10/6→日盤收｜橫台1-2・第五波1-3-1觀察（預估）"
+        if _range_fifth_micro
+        else (
+            f"第3張（超近窗・60分）：10/6→日盤收｜"
+            f"{_c9_now_step_label()}→C-9（9波擴延・預估）"
+        )
+    )
     fig.text(
         0.03,
         0.972,
-        f"第3張（超近窗・60分）：10/6→日盤收｜{_c9_now_step_label()}→C-9（9波擴延・預估）",
+        _micro_title,
         fontproperties=_fp(12, "bold"),
         color=_LIVE_TEXT,
         ha="left",
@@ -21362,6 +21448,11 @@ def _render_twii_super_near_c9_60m(
     )
     _oral_m = _active_oral_now_line(pack)
     foot_m = _oral_m.replace(" ", "")
+    _micro_end_bit = (
+        "橫台整理・第五波1-3-1觀察・≠自動升｜非買訊"
+        if _range_fifth_micro
+        else "C走完≠新五波升"
+    )
     fig.text(
         0.03,
         0.028,
@@ -21374,7 +21465,7 @@ def _render_twii_super_near_c9_60m(
     fig.text(
         0.03,
         0.008,
-        f"{foot_m}｜上＝60分K｜中＝量＋日期長條｜左下日K七段分色浪線｜右下九波｜C走完≠新五波升",
+        f"{foot_m}｜上＝60分K｜中＝量＋日期長條｜左下日K七段分色浪線｜右下九波｜{_micro_end_bit}",
         fontproperties=_fp(9, "bold"),
         color=_LIVE_TEXT,
         ha="left",
