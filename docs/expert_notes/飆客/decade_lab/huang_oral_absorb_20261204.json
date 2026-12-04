@@ -1,0 +1,65 @@
+{
+  "as_of_taipei": "2026-12-04T17:23:00+08:00",
+  "as_of_day": "20261204",
+  "source": "drive_full_asr",
+  "phone_sync": "blocked",
+  "buy_signal": false,
+  "not_buy_signal": true,
+  "youtube": {
+    "title": "1204黃培碩.mp4（Drive）",
+    "drive_file_id": "1_ixfpODxg3W3eILMcXh5i0M3SXFm6nn1",
+    "drive_name": "1204黃培碩.mp4"
+  },
+  "media_evidence": {
+    "mp4": "/tmp/huang-drive-20261204/20261204.mp4",
+    "asr_merged": "/tmp/huang-drive-20261204/asr_full.txt",
+    "asr_model": "whisper tiny",
+    "asr_chars": 41213,
+    "asr_note_zh": "tiny ASR 台語／雜訊重；點位以可對官方柱者為準。會員／LINE 價差示範≠公開買訊。"
+  },
+  "official_confront_same_day": {
+    "twii": {
+      "date": "20261204",
+      "o": 42348.64,
+      "h": 42466.63,
+      "l": 40937.9,
+      "c": 40963.46,
+      "pct_change": -2.57,
+      "source": "index_daily",
+      "note_zh": "開高走低約1500點級；口播『低接勿追高／壓力混／耐心』對當日結構＝追高被打"
+    }
+  },
+  "market_verdict_zh": {
+    "now": "昨提醒低接勿追高；今開高後大盤約下1500、高低差約2000點級。壓力附近要混、短線肥股也到壓；不要急著追美光／記憶體連動的開高。下週壓回哪裡才急＝關鍵（各股不同）。",
+    "how_he_reads_zh": [
+      "昨說低接勿追高、要耐心；今開高追高＝完蛋示範",
+      "大盤開高走低約1500；市場高低差提到約2000點級",
+      "第五波附近＝壓力；壓力豐富要混、不是追高點",
+      "個股短線肥股也到壓；南亞科等記憶體開高拉回示範節奏（會員／非公開買訊）",
+      "結構有脈動／邏輯；好的買點常利用恐慌／破底隔日（歷史例：美光破底後隔日）",
+      "下週關鍵：壓回到哪裡才急；有的連接都不要急；週末後續盯"
+    ],
+    "not_zh": [
+      "非買訊；低接／壓回觀察≠話筒黃金買點",
+      "不准發明個股浪號進話筒",
+      "LINE／會員價差示範≠公開推播"
+    ]
+  },
+  "memory_chain_zh": {
+    "nanya": "口播南亞科昨高約391、今早開高約390後拉回示範；非買訊",
+    "note_zh": "記憶體連動美光大漲情緒；他勸不要急"
+  },
+  "forecast_anchor_for_next_zh": {
+    "target": "20261205",
+    "note_zh": "1204 為週五；下一開市日為下週一（休市鍵以台股曆為準）",
+    "high_prob": "壓力後混整／壓回觀察；不追開高；等他說的壓回位再談急不急",
+    "low_prob": "開高再追失敗後的急殺延續；或關鍵不破就急拉（他今強調各股不同、先別急）",
+    "safety_zh": "耐心；週末勿躁；跟上節奏一步一區（練習層）",
+    "status": "forecast_for_next_open"
+  },
+  "huang_diff_vs_our_1203_forecast": {
+    "our_high_prob": "壓力附近混整；不追高；等壓回再找有動能＋低本益比",
+    "result": "hit_high_prob_direction",
+    "note_zh": "1204 官方開高後收 40963（-2.57%）、低 40938；『不追高／壓力混→壓回』方向對上；幅度與『混幾天』細節仍要下周對"
+  }
+}
