@@ -13856,21 +13856,25 @@ def _paint_max_vol_hl_zone(
     labels: bool = True,
     avoid_top_left_stamp: bool = False,
     ts_lab: str = "",
+    thin: bool = False,
 ) -> None:
     """淺黃底＝大量撐壓（爆大量日最高～最低）；底色 zorder 低於K棒。
 
     左標一定帶交易日月日；60分再寫幾點K棒（例 11/5 09:00），跟金K／量柱黃／豎虛線同一根。
     labels=False：只留底色（遠窗電子盤改走右欄疏開，左欄不准再卡一坨）。
     avoid_top_left_stamp：遠窗三白底戳佔左上時，頂部價標右移＋虛線，不准被戳蓋住。
+    thin=True：超近窗薄帶（淡底＋小字），不准搶 K。
     """
     y0, y1 = float(low), float(high)
     if y1 <= y0:
         return
     day_tag = _teach_vol_day_tag(date_lab, ts_lab)
     # 黃帶加醒目：跟量欄黃柱／豎導同一套，一眼對「現在撐壓」
-    ax.axhspan(y0, y1, facecolor="#ffeb3b", alpha=0.28, zorder=0.5)
+    alpha = 0.14 if thin else 0.28
+    ax.axhspan(y0, y1, facecolor="#ffeb3b", alpha=alpha, zorder=0.5)
     if not labels:
         return
+    fs = 9.0 if thin else 10.5
     _paint_left_sr_label(
         ax,
         y1,
@@ -13879,7 +13883,7 @@ def _paint_max_vol_hl_zone(
         color="#fff59d",
         edge="#f9a825",
         va="bottom",
-        fontsize=10.5,
+        fontsize=fs,
         avoid_top_left_stamp=avoid_top_left_stamp,
         x_base=0.01,
     )
@@ -13891,10 +13895,191 @@ def _paint_max_vol_hl_zone(
         color="#fff59d",
         edge="#f9a825",
         va="top",
-        fontsize=10.5,
+        fontsize=fs,
         avoid_top_left_stamp=avoid_top_left_stamp,
         x_base=0.13,  # 與壓錯欄，Y 接近時不准互壓
     )
+
+
+def _micro_attention_key_levels(
+    pack: Optional[Dict[str, Any]],
+    *,
+    y_lo: float,
+    y_hi: float,
+    y_now: float,
+    max_n: int = 2,
+) -> List[Tuple[float, str]]:
+    """超近注意位：最多 1–2 條，只認題旨他點過且落在窗內的價（非買訊）。"""
+    lo = float(min(y_lo, y_hi))
+    hi = float(max(y_lo, y_hi))
+    pad = max((hi - lo) * 0.02, 40.0)
+    lo_b, hi_b = lo - pad, hi + pad
+    cands: List[Tuple[float, str, float, int]] = []  # level, label, dist, prio
+    seen = set()
+
+    def _add(level: Any, label: str, *, prio: int = 1) -> None:
+        try:
+            v = float(level)
+        except (TypeError, ValueError):
+            return
+        if v < 15000 or v > 70000:
+            return
+        if v < lo_b or v > hi_b:
+            return
+        key = round(v, 1)
+        if key in seen:
+            return
+        seen.add(key)
+        lab = str(label or "").strip() or f"注意 {_px(v)}"
+        cands.append((v, lab[:22], abs(v - float(y_now)), int(prio)))
+
+    oral_blob = " ".join(
+        [
+            _active_oral_now_line(pack),
+            str(((pack or {}).get("thesis") or "")),
+            str(((pack or {}).get("oral_now") or "")),
+            " ".join(
+                str(r.get("label") or "")
+                for r in ((pack or {}).get("pred_levels") or {}).get("tw") or []
+            ),
+        ]
+    )
+    # 口頭／標籤裡他點過的整數位（去逗號）
+    for m in re.finditer(r"(?<![\d.])([34]\d{4})(?![\d])", oral_blob.replace(",", "")):
+        try:
+            vv = float(m.group(1))
+        except ValueError:
+            continue
+        if vv in (40828.0, 40884.0) or "橫台" in oral_blob or "40828" in oral_blob.replace(",", ""):
+            lab = f"橫台觀察／{_px(vv)}" if abs(vv - 40828.0) < 0.5 else f"注意 {_px(vv)}"
+            _add(vv, lab, prio=0)
+
+    # 橫台／第五波題旨：他點過的 40828 必納（pred 列被洗掉也要）
+    if _pack_is_range_fifth_resume(pack) or re.search(
+        r"40828", oral_blob.replace(",", "")
+    ):
+        _add(40828.0, f"橫台觀察／{_px(40828)}", prio=0)
+
+    for row in ((pack or {}).get("pred_levels") or {}).get("tw") or []:
+        role = str(row.get("role") or "")
+        lab = str(row.get("label") or role or "")
+        tag = str(row.get("tag") or "")
+        warn = str(row.get("phone_warning") or "")
+        if tag == "已破":
+            continue
+        # 試標／非他原文不准進超近注意位
+        if "非他原文" in warn or "試標" in warn:
+            continue
+        lab_digits = re.sub(r"[^\d]", "", lab + role)
+        hit_kw = any(k in role or k in lab for k in ("橫台", "觀察", "頸線"))
+        hit_num = False
+        try:
+            hit_num = str(int(float(row.get("level")))) in lab_digits
+        except (TypeError, ValueError):
+            hit_num = False
+        if tag == "他點" or hit_kw or (hit_num and any(x in lab_digits for x in ("40828", "40884"))):
+            _add(row.get("level"), lab or role, prio=0 if (tag == "他點" or hit_kw) else 1)
+    # 題旨已夠就不再用 tip 預設湊數
+    if len(cands) < max(0, int(max_n or 0)):
+        for v in _tw_tip_anchors(pack):
+            _add(v, f"注意 {_px(v)}", prio=2)
+    cands.sort(key=lambda t: (t[3], t[2]))
+    out: List[Tuple[float, str]] = []
+    for v, lab, _, _ in cands:
+        out.append((v, lab))
+        if len(out) >= max(0, int(max_n or 0)):
+            break
+    return out
+
+
+def _paint_micro_thin_vol_and_keys(
+    ax60,
+    ax30,
+    *,
+    rows60: Sequence[Dict[str, Any]],
+    highs60: Sequence[float],
+    lows60: Sequence[float],
+    vols60: Sequence[float],
+    y_now: float,
+    pack: Optional[Dict[str, Any]],
+    fp: Any,
+) -> Dict[str, Any]:
+    """超近薄畫：兩軸同一當令大量黃帶＋最多 1–2 注意位；標籤只在上軸。
+
+    不准畫下一層灰帶／青雙軌（那是遠／近的完整臉）；非買訊。
+    """
+    out: Dict[str, Any] = {"primary": {}, "keys": []}
+    n = len(highs60)
+    if n <= 0 or ax60 is None:
+        return out
+    sr = _resolve_teach_vol_sr(list(rows60), lookback=40)
+    primary = (sr or {}).get("primary") or {}
+    if not (primary.get("high") and primary.get("low")):
+        # 備援：窗內最大量那根高低
+        if any(float(v or 0) > 0 for v in vols60):
+            i_vmax = max(range(n), key=lambda i: float(vols60[i] or 0))
+            primary = {
+                "date": _ymd((rows60[i_vmax] or {}).get("date")),
+                "ts": str((rows60[i_vmax] or {}).get("ts") or ""),
+                "high": float(highs60[i_vmax]),
+                "low": float(lows60[i_vmax]),
+            }
+    if primary.get("high") and primary.get("low"):
+        for ax, labels in ((ax60, True), (ax30, False)):
+            if ax is None:
+                continue
+            _paint_max_vol_hl_zone(
+                ax,
+                high=float(primary["high"]),
+                low=float(primary["low"]),
+                date_lab=str(primary.get("date") or ""),
+                ts_lab=str(primary.get("ts") or ""),
+                fp=fp,
+                labels=labels,
+                thin=True,
+            )
+        out["primary"] = primary
+
+    try:
+        y_lo = min(float(x) for x in lows60 if float(x) > 0)
+        y_hi = max(float(x) for x in highs60)
+    except ValueError:
+        y_lo, y_hi = float(y_now) - 500.0, float(y_now) + 500.0
+    keys = _micro_attention_key_levels(
+        pack, y_lo=y_lo, y_hi=y_hi, y_now=float(y_now), max_n=2
+    )
+    out["keys"] = [{"level": v, "label": lab} for v, lab in keys]
+    for v, lab in keys:
+        for ax, do_lab in ((ax60, True), (ax30, False)):
+            if ax is None:
+                continue
+            ax.axhline(
+                float(v),
+                color="#80deea",
+                lw=0.9,
+                ls=(0, (2.2, 1.6)),
+                alpha=0.85,
+                zorder=2.2,
+            )
+            if not do_lab:
+                continue
+            try:
+                ax.text(
+                    0.99,
+                    float(v),
+                    lab,
+                    transform=ax.get_yaxis_transform(),
+                    ha="right",
+                    va="center",
+                    fontsize=8.5,
+                    color="#b2ebf2",
+                    fontproperties=fp(8, "bold") if callable(fp) else None,
+                    zorder=3.0,
+                    clip_on=False,
+                )
+            except Exception:
+                pass
+    return out
 
 
 def _hl_spans_excluding(
@@ -21811,9 +21996,24 @@ def _render_twii_micro_60_30_dark(
             sp.set_color(_LIVE_GRID)
         ax.grid(True, linestyle=(0, (1.2, 1.6)), linewidth=0.5, color=_LIVE_GRID)
 
-    # 奇數日微白底先鋪，再畫K（上下各自對自己的棒）
+    # 奇數日微白底先鋪 → 薄黃帶／注意位（兩軸同價）→ 再畫K
     _paint_odd_calendar_day_bands(ax60, rows60)
     _paint_odd_calendar_day_bands(ax30, rows30)
+    vols60 = [float(r.get("volume") or 0) for r in rows60]
+    try:
+        _paint_micro_thin_vol_and_keys(
+            ax60,
+            ax30,
+            rows60=rows60,
+            highs60=h60,
+            lows60=l60,
+            vols60=vols60,
+            y_now=float(y60),
+            pack=pack,
+            fp=_fp,
+        )
+    except Exception:
+        logger.debug("超近薄黃帶／注意位略過", exc_info=True)
     _paint_live_candles(ax60, None, o60, h60, l60, c60, [0.0] * n60, candle_body_up_taiwan)
     _paint_live_candles(ax30, None, o30, h30, l30, c30, [0.0] * n30, candle_body_up_taiwan)
 
@@ -21890,7 +22090,7 @@ def _render_twii_micro_60_30_dark(
     fig.text(
         0.03,
         0.945,
-        f"{oral}｜量改看近窗日K｜奇數日微白底｜上下軸刻度不同｜≠自動｜非買訊"[:120],
+        f"{oral}｜薄黃帶＋≤2注意位｜量改看近窗｜奇數日微白底｜上下軸不同｜≠自動｜非買訊"[:120],
         fontproperties=_fp(9, "bold"),
         color="#ce93d8",
         ha="left",
