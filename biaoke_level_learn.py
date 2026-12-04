@@ -2365,6 +2365,28 @@ _WAVE_STRUCTURE_PLAYBOOK: Tuple[Dict[str, Any], ...] = (
         "note_zh": "他確認大C走完／新八浪或上升五波開始→鎖C終錨、三窗改新八浪①起示意；個股仍不准發明5/9。",
     },
     {
+        "id": "range_fifth_wave_resume",
+        "triggers": (
+            r"橫台整理.{0,48}第五波",
+            r"第五波.{0,24}1\s*[-–]?\s*3\s*[-–]?\s*1",
+            r"完成築底.{0,40}橫台",
+            r"築底加上反彈.{0,24}橫台",
+            r"橫台整理・第五波",
+            r"頸線橫台",
+            r"波浪位階\s*1\s*[-–]?\s*2\s*整理",
+        ),
+        "paint": {
+            "oral_mode": "range_fifth_resume",
+            "ladder_now": "橫台1-2・第五波觀察",
+            "forbid_invent_stock_waves": True,
+            "suppress_small_c_down": True,
+            "new_motive_sketch": False,
+            "seal_big_c": False,
+            "c_flash_five": False,
+        },
+        "note_zh": "後文築底＋橫台／第五波1-3-1觀察→壓掉舊「止跌未到・小c五段↓」；仍非買訊、不准發明價。",
+    },
+    {
         "id": "c_wave_five_micro",
         "triggers": (
             r"C\s*波.{0,8}五小段",
@@ -5256,7 +5278,11 @@ def _latest_level_thesis(
         logger.debug("C9 題旨覆寫略過", exc_info=True)
     # 後文改口：37000~37500／第二隻腳；但若已有更新的「五波跌完走B-b／九波雙軌」
     # 或更後「止跌／週五低確認」真文，不准用較早第二隻腳整段蓋掉。
+    # 再後文：橫台／第五波 1-3-1 觀察 → 不准再併腳2蓋最新口頭。
     try:
+        range_fifth_now = _text_has_range_fifth_wave_resume(snip) or (
+            _text_has_range_fifth_wave_resume(post_snip or "")
+        )
         stop_now = _text_has_stop_low_confirm(snip) or _text_has_stop_low_confirm(
             post_snip or ""
         )
@@ -5266,7 +5292,10 @@ def _latest_level_thesis(
         if cap >= _FOOT2_ORAL_AS_OF:
             _ensure_foot2_oral_thesis_snap(db_path, as_of=cap)
         foot2_real = _find_foot2_snip(db_path, cap, include_oral=False)
-        if stop_now:
+        if range_fifth_now:
+            # 橫台／第五波後文已定主線：不准再併舊第二隻腳蓋最新盯價
+            pass
+        elif stop_now:
             # 止跌確認後文已定主線：不准再併舊第二隻腳／37000 帶蓋最新盯價
             pass
         elif has_bb_now:
@@ -5361,9 +5390,15 @@ def _latest_level_thesis(
     except Exception:
         logger.debug("41800～42700 波浪4帶口頭題旨覆寫略過", exc_info=True)
     try:
+        # 滾動：最新已是橫台／第五波觀察 → 不准再硬塞 11/20 止跌未到蓋掉
+        range_fifth_now = _text_has_range_fifth_wave_resume(snip) or (
+            _text_has_range_fifth_wave_resume(post_snip or "")
+        )
         if cap >= _TARGET_350_355_ORAL_AS_OF:
             _ensure_target_350_355_oral_thesis_snap(db_path, as_of=cap)
-        if cap >= _TARGET_350_355_ORAL_AS_OF and not _text_has_target_350_355(snip):
+        if range_fifth_now:
+            pass
+        elif cap >= _TARGET_350_355_ORAL_AS_OF and not _text_has_target_350_355(snip):
             snip = f"{snip} {_TARGET_350_355_ORAL_SNIP}".strip()
             post_id = post_id or _TARGET_350_355_ORAL_POST_ID
         elif (
@@ -5438,11 +5473,25 @@ def _latest_level_thesis(
     has_41500 = _text_has_retest_41500(snip) or bool(re.search(r"41500", snip))
     has_low_band = _text_has_low_band_419_427(snip)
     has_wave4_band = _text_has_wave4_band_418_427(snip)
-    has_target_350_355 = _text_has_target_350_355(snip)
+    has_range_fifth = _text_has_range_fifth_wave_resume(snip)
+    has_target_350_355 = _target_350_still_active(snip)
     has_micro_c14 = _text_has_micro_c_14_overlap(snip)
     denies_foot2 = _text_denies_second_foot_38000(snip)
     # 夜盤第二組落底（C3-5完成）優先於舊 C3-3 題旨；後文改口壓前文
-    if has_target_350_355:
+    # 橫台／第五波觀察 ＞ 35000 止跌未到（滾動更新）
+    if has_range_fifth:
+        thesis = "大A→大B→大C｜橫台整理・第五波1-3-1觀察（預估）"
+        wait_bits = ["橫台／1-2整理"]
+        if re.search(r"40828", snip):
+            wait_bits.append("盯40828有效跌破否（他點過）")
+        if re.search(r"完成築底|築底加上反彈|已經完成築底", snip):
+            wait_bits.append("已築底＋反彈（他點過）")
+        wait_bits.append("整理完暫定第五波初升1-3-1（他點過）")
+        if re.search(r"49000", snip):
+            wait_bits.append("49000觀察（他點過・非保證）")
+        wait_bits.append("非買訊")
+        wait = "；".join(wait_bits)
+    elif has_target_350_355:
         # 11/20～22：修正目標 35000～35500；止跌未到；極限 33000／35700 站回（說明・非買訊）
         thesis = "大A→大B→大C｜修正目標35000～35500・止跌未到（預估）"
         wait_bits = [
@@ -8597,7 +8646,7 @@ def _teach_cyan_band_title_bit(
 
 
 def _active_oral_now_line(pack: Optional[Dict[str, Any]] = None) -> str:
-    """話筒／三窗腳註：後文當令優先（35000～35500＞下降壓改口＞止跌確認＞第二隻腳＞C9）。"""
+    """話筒／三窗腳註：後文當令優先（橫台第五波＞35000～35500＞下降壓＞止跌＞腳2＞C9）。"""
     blob = " ".join(
         str(x or "")
         for x in (
@@ -8608,7 +8657,17 @@ def _active_oral_now_line(pack: Optional[Dict[str, Any]] = None) -> str:
         )
     )
     thesis = str((pack or {}).get("thesis") or "")
-    if _text_has_target_350_355(blob) or "修正目標35000" in thesis:
+    if _text_has_range_fifth_wave_resume(blob) or "橫台整理・第五波" in thesis:
+        bits = ["橫台／1-2整理", "第五波1-3-1觀察"]
+        if re.search(r"40828", blob):
+            bits.append("盯40828")
+        if re.search(r"49000", blob):
+            bits.append("49000觀察（非保證）")
+        bits.append("非買訊")
+        return "；".join(bits)
+    if _target_350_still_active(blob) or (
+        "修正目標35000" in thesis and not _text_has_range_fifth_wave_resume(blob)
+    ):
         bits = [
             f"修正目標{_px(_TARGET_350_355_LO)}～{_px(_TARGET_350_355_HI)}",
             "止跌還沒到・走5-5-3",
@@ -8958,6 +9017,45 @@ def _text_has_target_350_355(blob: str) -> bool:
             s,
         )
     )
+
+
+def _text_has_range_fifth_wave_resume(blob: str) -> bool:
+    """後文：築底＋橫台／第五波 1-3-1 觀察（滾動壓掉 35000 止跌未到當令）。
+
+    只認他寫過的橫台整理／築底完成／暫定第五波初升；不准發明價。
+    """
+    s = str(blob or "")
+    if not s.strip():
+        return False
+    has_range = bool(
+        re.search(
+            r"橫台整理|頸線橫台|波浪位階\s*1\s*[-–]?\s*2\s*整理|1\s*[-–]?\s*2\s*整理",
+            s,
+        )
+    )
+    has_fifth = bool(
+        re.search(
+            r"第五波|第\s*5\s*波|暫定第五波|"
+            r"1\s*[-–]?\s*3\s*[-–]?\s*1|"
+            r"初升段",
+            s,
+        )
+    )
+    has_bottom_done = bool(
+        re.search(r"完成築底|已經完成築底|築底加上反彈", s)
+    )
+    return bool(
+        (has_range and has_fifth)
+        or (has_bottom_done and has_range)
+        or (has_bottom_done and has_fifth and "橫台" in s)
+    )
+
+
+def _target_350_still_active(blob: str) -> bool:
+    """35000～35500 修正目標仍當令？後文橫台／第五波觀察出現＝否。"""
+    if _text_has_range_fifth_wave_resume(blob):
+        return False
+    return _text_has_target_350_355(blob)
 
 
 def _text_has_micro_c_14_overlap(blob: str) -> bool:
@@ -10263,8 +10361,12 @@ def _paint_target_350_355_band(
             (pack or {}).get("wait_struct"),
         )
     )
-    if not _text_has_target_350_355(blob):
+    if _text_has_range_fifth_wave_resume(blob) or "橫台整理・第五波" in blob:
+        return None
+    if not _target_350_still_active(blob):
         if "修正目標35000" not in blob and "35000～35500" not in blob:
+            return None
+        if _text_has_range_fifth_wave_resume(blob):
             return None
     lo = float(_TARGET_350_355_LO)
     hi = float(_TARGET_350_355_HI)
@@ -10332,7 +10434,9 @@ def _paint_wave4_retest_band(
             (pack or {}).get("wait_struct"),
         )
     )
-    if _text_has_target_350_355(blob) or "修正目標35000" in blob:
+    if _target_350_still_active(blob) or (
+        "修正目標35000" in blob and not _text_has_range_fifth_wave_resume(blob)
+    ):
         return None
     if not _text_has_wave4_band_418_427(blob):
         # thesis 已寫波浪4帶但 snippet 被截時仍畫
@@ -10746,7 +10850,7 @@ def _thesis_pred_levels(snip: str, db_path: str = "") -> Dict[str, Any]:
     # 回測平均＋回測最低：從最新原文區間／單點重算（後文壓前文；不准鎖死舊價）
     # 11/20 修正目標 35000～35500 當令：不准再掛 41500／波浪4 回測標蓋最新口頭
     _rb = None
-    if not _text_has_target_350_355(s):
+    if not _target_350_still_active(s):
         _rb = _retest_avg_min_from_text(s)
         if _rb is None and (re.search(r"41500", s) or _text_has_retest_41500(s)):
             _rb = {
@@ -10804,16 +10908,17 @@ def _thesis_pred_levels(snip: str, db_path: str = "") -> Dict[str, Any]:
     # 不准還寫成舊雙軌「最佳買點」主標
     # 下降壓／止跌當令但句內沒寫 37837：仍釘週五低官方點（他已點過，不准丟標）
     _pb_or_stop = (
-        (not _text_has_target_350_355(s))
+        (not _target_350_still_active(s))
+        and (not _text_has_range_fifth_wave_resume(s))
         and (_text_has_c3_pressure_break(s) or _text_has_stop_low_confirm(s))
     )
     if _pb_or_stop and not re.search(r"37837", s):
         s = f"{s} 星期五最低點位37837"
     # 修正目標當令仍釘 11/6 低官方點（已測破標），方便三窗對質
-    if _text_has_target_350_355(s) and not re.search(r"37837", s):
+    if _target_350_still_active(s) and not re.search(r"37837", s):
         s = f"{s} 11/6低37837已測破"
     if re.search(r"37837", s):
-        if _text_has_target_350_355(s) or re.search(
+        if _target_350_still_active(s) or re.search(
             r"已測破|測破.?37837|37837已", s
         ):
             # 11/20 官方 L35739 已破；當令改盯 35000～35500，不准再寫絕對不破
@@ -10852,8 +10957,19 @@ def _thesis_pred_levels(snip: str, db_path: str = "") -> Dict[str, Any]:
             tag="近對照",
             label=f"飆預測{_px(37164)}・4/23低",
         )
+    # 後文橫台／第五波：只掛他點過的橫台觀察位（40828），不准再掛 35000 當令帶
+    if _text_has_range_fifth_wave_resume(s) and re.search(r"40828", s):
+        _add(
+            "tw",
+            level=40828.0,
+            ref_ymd="",
+            role="橫台觀察",
+            tag="未到",
+            label=f"橫台觀察／{_px(40828)}（有效跌破否）",
+        )
     # 11/20 修正目標帶 35000～35500（當令；壓舊回測帶／C9 區標）
-    if _text_has_target_350_355(s):
+    # 後文橫台／第五波觀察出現＝不再掛當令修正目標帶
+    elif _target_350_still_active(s):
         _add(
             "tw",
             level=float(_TARGET_350_355_HI),
@@ -10928,7 +11044,7 @@ def _thesis_pred_levels(snip: str, db_path: str = "") -> Dict[str, Any]:
             tag="未到",
             label=f"3天內站回／{_px(35700)}",
         )
-    if re.search(r"35579", s) and not _text_has_target_350_355(s):
+    if re.search(r"35579", s) and not _target_350_still_active(s):
         _add(
             "tw",
             level=35579.0,
@@ -15164,14 +15280,24 @@ def _wave_now_ladder(pack: Optional[Dict[str, Any]] = None, *, blob: str = "") -
             or "備線九波" in thesis
         )
     )
-    has_target_350_ladder = (not pol.get("seal_big_c")) and (
-        _text_has_target_350_355(text)
-        or "修正目標35000" in thesis
-        or "35000～35500" in thesis
+    has_range_fifth_ladder = (not pol.get("seal_big_c")) and (
+        _text_has_range_fifth_wave_resume(text)
+        or "橫台整理・第五波" in thesis
+        or pol.get("oral_mode") == "range_fifth_resume"
+    )
+    has_target_350_ladder = (
+        (not pol.get("seal_big_c"))
+        and (not has_range_fifth_ladder)
+        and (
+            _target_350_still_active(text)
+            or "修正目標35000" in thesis
+            or "35000～35500" in thesis
+        )
     )
     has_wave4_ladder = (
         (not pol.get("seal_big_c"))
         and (not has_target_350_ladder)
+        and (not has_range_fifth_ladder)
         and (
             _text_has_wave4_band_418_427(text)
             or "波浪4帶" in thesis
@@ -15179,7 +15305,11 @@ def _wave_now_ladder(pack: Optional[Dict[str, Any]] = None, *, blob: str = "") -
         )
     )
     if not pol.get("seal_big_c"):
-        if has_target_350_ladder:
+        if has_range_fifth_ladder:
+            steps.append("橫台整理・第五波1-3-1觀察")
+            if re.search(r"40828", text):
+                steps.append("盯40828")
+        elif has_target_350_ladder:
             steps.append("修正目標35000～35500")
             if re.search(r"5\s*[-–]?\s*5\s*[-–]?\s*3", text) or "5-5-3" in thesis:
                 steps.append("走5-5-3・止跌未到")
@@ -15248,8 +15378,28 @@ def _wave_now_ladder(pack: Optional[Dict[str, Any]] = None, *, blob: str = "") -
     else:
         day_zh = ""
         day_bit = ""
-    # 35000～35500／波浪4帶／下降壓改口／止跌確認／雙軌／改口第二隻腳／9波擴延：話筒／超近說明用人話
-    if has_target_350_ladder or "修正目標35000～35500" in steps:
+    # 橫台第五波／35000～35500／波浪4帶／下降壓／止跌／雙軌／腳2／9波：話筒／超近說明用人話
+    if has_range_fifth_ladder or "橫台整理・第五波1-3-1觀察" in steps:
+        oral_now = "橫台／1-2整理；第五波1-3-1觀察"
+        if re.search(r"40828", text):
+            oral_now += "；盯40828有效跌破否"
+        if re.search(r"49000", text):
+            oral_now += "；49000觀察（非保證）"
+        oral_now += "；非買訊"
+        one_line = "現在：橫台整理・第五波1-3-1觀察（預估）"
+        now_line = (
+            oral_now
+            + (f"・{day_bit}" if day_bit else "")
+            + "・預估會改・非買訊"
+        )
+        teach_box = (
+            "現在走到（大→小）\n"
+            f"{chain}\n"
+            f"{oral_now}"
+            + (f"\n{day_bit}" if day_bit else "")
+            + "\n預估・非買訊"
+        )
+    elif has_target_350_ladder or "修正目標35000～35500" in steps:
         oral_now = (
             f"修正目標{_px(_TARGET_350_355_LO)}～{_px(_TARGET_350_355_HI)}；"
             "止跌還沒到・走5-5-3"
@@ -16001,7 +16151,7 @@ def _oral_535_now_tip(
 ) -> str:
     """三窗八浪黃框／題旨共用：當令5-3-5；不准叠大C第幾。
 
-    飆大改口命中 playbook → 換黃框句（C已封／c五小段）；未命中維持現行。
+    飆大改口命中 playbook → 換黃框句（C已封／橫台第五波／c五小段）；未命中維持現行。
     """
     pol = resolve_wave_structure_paint_policy(pack)
     mode = str(pol.get("oral_mode") or "abc_default")
@@ -16011,6 +16161,13 @@ def _oral_535_now_tip(
         return (
             "他確認大C走完｜三窗改新八浪①起示意｜"
             "個股不准發明5/9｜≠自動・非買訊"
+        )
+    if mode == "range_fifth_resume":
+        if short:
+            return "橫台1-2｜第五波1-3-1觀察｜≠自動"
+        return (
+            "此刻＝橫台／1-2整理｜下＝第五波1-3-1觀察｜"
+            "盯他點過位｜≠自動・非買訊"
         )
     if mode == "c_five_micro":
         if short:
@@ -16032,6 +16189,8 @@ def _oral_535_header_bit(pack: Optional[Dict[str, Any]] = None) -> str:
     mode = str(pol.get("oral_mode") or "abc_default")
     if mode == "c_sealed_new_cycle":
         return "大C已封｜新八浪①起示意・≠自動｜個股不准發明5/9"
+    if mode == "range_fifth_resume":
+        return "橫台1-2｜第五波1-3-1觀察・≠自動｜非買訊"
     if mode == "c_five_micro":
         return "細＝c1–c5｜大C未叠第幾｜撑完→新八浪示意・≠自動"
     return "細＝5-3-5｜今≈小b近完｜下＝小c五↓｜撑完大C→新八浪示意・≠自動"
@@ -16051,11 +16210,12 @@ def _paint_oral_535_status_marks(
     include_small_c: bool = True,
     pack: Optional[Dict[str, Any]] = None,
 ) -> None:
-    """三窗釘當令位：今≈小b；下＝小c五段↓示意。
+    """三窗釘當令位：預設今≈小b；下＝小c五段↓示意。
 
-    不准發明 a／b 尖點價位；小c 只畫預估箭，非買訊。
+    後文橫台／第五波觀察 → 改今＝橫台1-2、下＝第五波1-3-1↑（不准再畫小c↓）。
+    不准發明 a／b 尖點價位；箭只畫預估，非買訊。
     字盒／箭不准壓末幾根縮圖K、不准互壓（末根稍後再蓋回）。
-    include_small_c=False：遠窗等只留小b，小c 改看標題。
+    include_small_c=False：遠窗等只留今標，下一箭改看標題。
     pack 命中 seal_big_c → 新八浪註改「大C已封」。
     """
     if ax is None or fp is None:
@@ -16068,6 +16228,11 @@ def _paint_oral_535_status_marks(
         return
     if y0 <= 0:
         return
+    pol = resolve_wave_structure_paint_policy(pack)
+    mode = str(pol.get("oral_mode") or "abc_default")
+    range_fifth = mode == "range_fifth_resume" or bool(
+        pol.get("suppress_small_c_down")
+    )
     dy = sp * (0.062 if compact else 0.078)
     try:
         y_hi = float(high_now) if high_now is not None else float(y0)
@@ -16077,13 +16242,14 @@ def _paint_oral_535_status_marks(
         y_lo = float(low_now) if low_now is not None else float(y0)
     except (TypeError, ValueError):
         y_lo = float(y0)
-    # 今＝小b：末根正上方高空；字盒底緣須明顯離開影線（手機縮圖才不壓K）
+    # 今標：末根正上方高空；字盒底緣須明顯離開影線（手機縮圖才不壓K）
     y_lab = max(float(y0) + dy, float(y_hi) + sp * 0.085, float(y_hi) + 520.0)
+    now_lab = "今＝橫台1-2" if range_fifth else "今≈小b近完"
     try:
         ax.text(
             float(i0) - 0.2,
             float(y_lab),
-            "今≈小b近完",
+            now_lab,
             ha="center",
             va="bottom",
             fontproperties=fp(7.6 if compact else 8.2, "bold"),
@@ -16099,12 +16265,56 @@ def _paint_oral_535_status_marks(
             },
         )
     except Exception:
-        logger.debug("535 小b標略過", exc_info=True)
+        logger.debug("535 今標略過", exc_info=True)
     if not include_small_c:
         return
-    # 下＝小c：箭尖落在未來空檔；字盒在箭尖下方，不准蓋箭頭／已畫K
     x_from = float(i0) + 0.9
     x_arr = min(float(i0) + (2.35 if compact else 2.9), float(n) + 1.8)
+    if range_fifth:
+        # 下＝第五波觀察：向上示意；不准再畫小c↓
+        y_arr = max(float(y0) + max(sp * 0.12, 620.0), float(y_hi) + sp * 0.08)
+        y_box = float(y_arr) + max(sp * 0.02, 160.0)
+        try:
+            ax.annotate(
+                "",
+                xy=(float(x_arr), float(y_arr)),
+                xytext=(float(x_from), float(y0) + dy * 0.1),
+                arrowprops={
+                    "arrowstyle": "-|>",
+                    "color": "#80cbc4",
+                    "lw": 1.55 if compact else 1.85,
+                    "linestyle": (0, (4.0, 2.0)),
+                    "mutation_scale": 12.0 if compact else 15.0,
+                    "shrinkA": 2.0,
+                    "shrinkB": 1.0,
+                    "alpha": 0.9,
+                },
+                zorder=7.8,
+                clip_on=False,
+            )
+            ax.text(
+                float(x_arr),
+                float(y_box),
+                "下＝第五波1-3-1↑\n（觀察・非買訊）",
+                ha="left",
+                va="bottom",
+                fontproperties=fp(7.0 if compact else 7.6, "bold"),
+                color="#80cbc4",
+                zorder=8.0,
+                linespacing=1.05,
+                clip_on=False,
+                bbox={
+                    "boxstyle": "round,pad=0.10",
+                    "facecolor": "#0a1818",
+                    "edgecolor": "#80cbc4",
+                    "linewidth": 0.7,
+                    "alpha": 0.9,
+                },
+            )
+        except Exception:
+            logger.debug("535 第五波示意略過", exc_info=True)
+        return
+    # 下＝小c：箭尖落在未來空檔；字盒在箭尖下方，不准蓋箭頭／已畫K
     y_arr = min(float(y0) - max(sp * 0.12, 620.0), float(y_lo) - sp * 0.06)
     y_box = float(y_arr) - max(sp * 0.028, 220.0)
     try:
@@ -16150,9 +16360,7 @@ def _paint_oral_535_status_marks(
     # pack 命中 seal → 改「大C已封→新八浪①起示意」（仍≠自動・非買訊）
     if not compact:
         try:
-            _seal = bool(
-                resolve_wave_structure_paint_policy(pack).get("seal_big_c")
-            )
+            _seal = bool(pol.get("seal_big_c"))
             ax.text(
                 float(x_arr),
                 float(y_box) - max(sp * 0.045, 200.0),
@@ -20612,14 +20820,21 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
         ha="left",
         va="top",
     )
+    _howto_near = (
+        "浪線怎麼畫：尖點對尖點連直線｜藍⑤→粉A→金虛B→紫C（只連官方柱高低）｜"
+        "當令＝橫台1-2・第五波1-3-1觀察｜≠自動｜非買訊"
+        if resolve_wave_structure_paint_policy(pack).get("oral_mode")
+        == "range_fifth_resume"
+        else (
+            "浪線怎麼畫：尖點對尖點連直線｜藍⑤→粉A→金虛B→紫C（只連官方柱高低）｜"
+            "當令細分＝5-3-5 abc（不叠大C第幾）｜撑完大C→新八浪示意・≠自動｜非買訊"
+        )
+    )
     _paint_wave_draw_howto(
         fig,
         fp=_fp,
         y=0.918,
-        text=(
-            "浪線怎麼畫：尖點對尖點連直線｜藍⑤→粉A→金虛B→紫C（只連官方柱高低）｜"
-            "當令細分＝5-3-5 abc（不叠大C第幾）｜撑完大C→新八浪示意・≠自動｜非買訊"
-        ),
+        text=_howto_near,
     )
     # 近窗白底戳：跟遠窗同一套鎖主圖 axes 框內左上（不准出框、不准擋九波／縮圖K）
     fig.subplots_adjust(left=0.05, right=0.98, top=0.90, bottom=0.07)

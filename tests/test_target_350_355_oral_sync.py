@@ -44,32 +44,55 @@ def test_target_band_painter_wired_on_trio():
     assert "_paint_target_350_355_band" in near
     assert "_paint_target_350_355_band" in micro
     assert "_paint_target_350_355_band" in far
-    # 當令時波浪4帶 paint 必須可跳過
+    # 當令時波浪4帶 paint 必須可跳過（後文橫台第五波也會跳過 35000）
     w4 = inspect.getsource(m._paint_wave4_retest_band)
-    assert "_text_has_target_350_355" in w4
+    assert "_target_350_still_active" in w4 or "_text_has_target_350_355" in w4
 
 
-def test_target_ladder_and_preds_from_live_db():
+def test_target_ladder_and_preds_from_oral_snap(tmp_path):
+    """11/22 口頭當令 35000：用隔離庫＋oral snap，不准吃 live 後文橫台第五波。"""
     from datetime import datetime
-    from pathlib import Path
     from zoneinfo import ZoneInfo
 
-    from biaoke_level_learn import _active_oral_now_line, _build_live_pack, _wave_now_ladder
+    from biaoke_level_learn import (
+        _TARGET_350_355_ORAL_SNIP,
+        _active_oral_now_line,
+        _latest_level_thesis,
+        _thesis_pred_levels,
+        _upsert_snap,
+        _wave_now_ladder,
+        ensure_tables,
+    )
     from biaoke_digest import format_teach_brief
 
-    db = Path(__file__).resolve().parents[1] / "data" / "wayne_market.db"
-    if not db.is_file():
-        import pytest
-
-        pytest.skip("no local wayne_market.db")
+    db = str(tmp_path / "t350.db")
+    ensure_tables(db)
+    _upsert_snap(
+        db,
+        post_id="oral-target-350-355",
+        as_of="20261122",
+        post_date="2026-11-22",
+        post_time="12:00",
+        snippet=_TARGET_350_355_ORAL_SNIP,
+        chart_path="",
+    )
     now = datetime(2026, 11, 22, 17, 30, tzinfo=ZoneInfo("Asia/Taipei"))
-    pack = _build_live_pack(str(db), now=now)
-    thesis = str(pack.get("thesis") or "")
-    wait = str(pack.get("wait_struct") or "")
+    th = _latest_level_thesis(db, as_of="20261122", now=now) or {}
+    thesis = str(th.get("thesis") or "")
+    wait = str(th.get("wait_struct") or "")
+    snip = str(th.get("snippet") or "")
     assert "修正目標35000" in thesis or "35000～35500" in thesis
     assert "波浪4帶" not in thesis
+    assert "橫台整理・第五波" not in thesis
     assert "35,000" in wait and "35,500" in wait
     assert "非買訊" in wait
+    pack = {
+        "thesis": thesis,
+        "wait_struct": wait,
+        "snippet": snip,
+        "snippet_full": snip,
+        "pred_levels": _thesis_pred_levels(snip),
+    }
     oral = _active_oral_now_line(pack)
     assert "修正目標" in oral
     assert "絕對不破週五低37837" not in oral
@@ -88,11 +111,10 @@ def test_target_ladder_and_preds_from_live_db():
     ladder = _wave_now_ladder(pack)
     assert "修正目標35000～35500" in str(ladder.get("chain") or "")
     assert "波浪4帶" not in str(ladder.get("one_line") or "")
-    brief = format_teach_brief(str(db), pack)
+    brief = format_teach_brief(db, pack)
     assert "35000" in brief and "35500" in brief
     assert "波浪4帶" not in brief
     assert "絕對不破" not in brief
-
 
 def test_focus_skips_stale_pressure_when_target_now():
     from datetime import datetime
