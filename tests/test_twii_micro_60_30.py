@@ -67,6 +67,112 @@ def test_super_near_points_to_60_30():
     assert "_micro_tf_xticks" in body
     assert "60分軸" in body and "30分軸" in body
     assert 'kind="micro"' in body
+    assert "_paint_micro_thin_vol_and_keys" in body
+    assert "薄黃帶" in body
+    # 超近不准灌完整 dual_zones（下一層灰／青雙軌）
+    assert "_paint_window_dual_zones" not in body
+
+
+def test_micro_attention_keys_cap_two():
+    from biaoke_level_learn import _micro_attention_key_levels
+
+    pack = {
+        "pred_levels": {
+            "tw": [
+                {"level": 40828.0, "role": "橫台觀察", "label": "橫台觀察／40828", "tag": ""},
+                {"level": 42000.0, "role": "頸線", "label": "頸線約42000", "tag": ""},
+                {"level": 45000.0, "role": "觀察", "label": "遠方", "tag": ""},
+                {"level": 35000.0, "role": "已破底", "label": "舊", "tag": "已破"},
+            ]
+        }
+    }
+    keys = _micro_attention_key_levels(
+        pack, y_lo=40000.0, y_hi=42500.0, y_now=41200.0, max_n=2
+    )
+    assert len(keys) <= 2
+    levels = [k[0] for k in keys]
+    assert 40828.0 in levels
+    assert 35000.0 not in levels
+
+
+def test_paint_micro_thin_vol_labels_only_top_axis():
+    from biaoke_level_learn import _paint_micro_thin_vol_and_keys
+
+    class _Ax:
+        def __init__(self):
+            self.hspans = []
+            self.hlines = []
+            self.texts = []
+
+        def axhspan(self, a, b, **kw):
+            self.hspans.append((a, b, kw.get("alpha")))
+
+        def axhline(self, y, **kw):
+            self.hlines.append(float(y))
+
+        def text(self, *args, **kwargs):
+            self.texts.append((args, kwargs))
+
+        def get_yaxis_transform(self):
+            return None
+
+    rows = [
+        {
+            "date": "20261201",
+            "ts": "202612011000",
+            "open": 41000,
+            "high": 41500,
+            "low": 40800,
+            "close": 41200,
+            "volume": 100,
+        },
+        {
+            "date": "20261202",
+            "ts": "202612021100",
+            "open": 41200,
+            "high": 41800,
+            "low": 41000,
+            "close": 41600,
+            "volume": 500,  # max vol → primary
+        },
+        {
+            "date": "20261203",
+            "ts": "202612031000",
+            "open": 41600,
+            "high": 41700,
+            "low": 41100,
+            "close": 41300,
+            "volume": 80,
+        },
+    ]
+    highs = [float(r["high"]) for r in rows]
+    lows = [float(r["low"]) for r in rows]
+    vols = [float(r["volume"]) for r in rows]
+    ax60, ax30 = _Ax(), _Ax()
+    pack = {
+        "pred_levels": {
+            "tw": [
+                {"level": 40828.0, "role": "橫台觀察", "label": "盯40828", "tag": ""},
+            ]
+        }
+    }
+    out = _paint_micro_thin_vol_and_keys(
+        ax60,
+        ax30,
+        rows60=rows,
+        highs60=highs,
+        lows60=lows,
+        vols60=vols,
+        y_now=41300.0,
+        pack=pack,
+        fp=lambda *_a, **_k: None,
+    )
+    assert out.get("primary")
+    assert len(ax60.hspans) == 1 and len(ax30.hspans) == 1
+    assert ax60.hspans[0][2] == 0.14  # thin
+    assert ax60.texts  # 標籤只在上軸
+    assert not ax30.texts
+    assert 40828.0 in ax60.hlines and 40828.0 in ax30.hlines
 
 
 def test_odd_day_bands_only_odd_calendar():
