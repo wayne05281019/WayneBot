@@ -172,14 +172,100 @@ def test_ensure_stocks_heals_stale_asof_row(tmp_path, monkeypatch):
         "trading_calendar.fuse_end_trading_date", lambda now=None: "20261130"
     )
 
+    called = {"chips": 0}
+
+    def fake_chips(**kwargs):
+        called["chips"] += 1
+        return {"ok": True, "fuse_end": "20261130", "after": "20261130", "skipped": "test"}
+
+    monkeypatch.setattr(aqt, "ensure_chips_at_fuse_end", fake_chips)
+
     ens = aqt.ensure_stocks_at_fuse_end(["2330"], db_path=db)
     assert ens["fuse_end"] == "20261130"
     h = ens["healed"]["2330"]
     assert h.get("ok") is True
     assert float(h.get("close") or 0) == 2280.0
+    assert called["chips"] == 1
+    assert ens.get("chips", {}).get("after") == "20261130"
     con = sqlite3.connect(db)
     row = con.execute(
         "SELECT close FROM daily_quotes WHERE stock_id='2330' AND date='20261130'"
     ).fetchone()
     con.close()
     assert row and float(row[0]) == 2280.0
+
+
+def test_need_chips_when_t86_stuck_before_fuse(tmp_path, monkeypatch):
+    db = tmp_path / "chips.db"
+    con = sqlite3.connect(str(db))
+    con.execute(
+        """
+        CREATE TABLE daily_quotes(
+          stock_id TEXT, date TEXT, open REAL, high REAL, low REAL,
+          close REAL, volume REAL, foreign_net INT, trust_net INT, dealer_net INT
+        )
+        """
+    )
+    # 有 12/04 日K，法人只到 12/01
+    con.execute(
+        "INSERT INTO daily_quotes VALUES ('2313','20261201',1,1,1,1,1,100,0,0)"
+    )
+    con.execute(
+        "INSERT INTO daily_quotes VALUES ('2313','20261204',1,1,1,1,1,0,0,0)"
+    )
+    con.commit()
+    con.close()
+    monkeypatch.setattr(
+        "trading_calendar.fuse_end_trading_date", lambda now=None: "20261204"
+    )
+    assert aqt.latest_market_t86_date(str(db), fuse_end="20261204") == "20261201"
+    assert aqt.need_chips_for_fuse(str(db), fuse_end="20261204") is True
+
+
+def test_ensure_chips_fills_gap_to_fuse(tmp_path, monkeypatch):
+    db = tmp_path / "chips2.db"
+    con = sqlite3.connect(str(db))
+    con.execute(
+        """
+        CREATE TABLE daily_quotes(
+          stock_id TEXT, date TEXT, open REAL, high REAL, low REAL,
+          close REAL, volume REAL, foreign_net INT, trust_net INT, dealer_net INT
+        )
+        """
+    )
+    for d, f in (("20261201", 10), ("20261202", 0), ("20261203", 0), ("20261204", 0)):
+        con.execute(
+            "INSERT INTO daily_quotes VALUES ('2313',?,1,1,1,1,1,?,0,0)",
+            (d, f),
+        )
+    con.commit()
+    con.close()
+    monkeypatch.setattr(
+        "trading_calendar.fuse_end_trading_date", lambda now=None: "20261204"
+    )
+    monkeypatch.setattr(
+        "trading_calendar.iter_tw_open_days",
+        lambda a, b: [x for x in ("20261201", "20261202", "20261203", "20261204") if a <= x <= b],
+    )
+    monkeypatch.setattr(
+        "trading_calendar.last_open_calendar_day_on_or_before",
+        lambda ymd: str(ymd).replace("-", "")[:8],
+    )
+
+    def fake_update(path, day, session=None):
+        con = sqlite3.connect(path)
+        con.execute(
+            "UPDATE daily_quotes SET foreign_net=7, trust_net=1, dealer_net=0 WHERE date=?",
+            (day,),
+        )
+        con.commit()
+        n = con.total_changes
+        con.close()
+        return n
+
+    monkeypatch.setattr("chips.update_chips_for_date", fake_update)
+    out = aqt.ensure_chips_at_fuse_end(db_path=str(db))
+    assert out["ok"] is True
+    assert out["before"] == "20261201"
+    assert out["after"] == "20261204"
+    assert [x["date"] for x in out["filled"]] == ["20261202", "20261203", "20261204"]
