@@ -116,7 +116,10 @@ def test_oral_535_marks_switch_off_small_c_on_range_fifth():
     from biaoke_level_learn import (
         _oral_535_header_bit,
         _oral_535_now_tip,
+        _pack_is_range_fifth_resume,
         _paint_oral_535_status_marks,
+        _render_twii_live_dark,
+        _render_twii_super_near_c9_60m,
     )
 
     pack = {
@@ -129,7 +132,22 @@ def test_oral_535_marks_switch_off_small_c_on_range_fifth():
     assert "小c五段" not in tip
     hdr = _oral_535_header_bit(pack)
     assert "橫台" in hdr and "第五波" in hdr
+    assert _pack_is_range_fifth_resume(pack) is True
     src = inspect.getsource(_paint_oral_535_status_marks)
     assert "今＝橫台1-2" in src
     assert "下＝第五波1-3-1↑" in src
     assert "suppress_small_c_down" in src
+    # 近／超近臉：題旨滾後不准再寫細c4／c5、今在大C、C走完≠新五波升
+    from biaoke_level_learn import _render_twii_c_wave_60_dark
+
+    near_src = inspect.getsource(_render_twii_live_dark)
+    assert "_pack_is_range_fifth_resume" in near_src
+    assert "今＝橫台／1-2整理" in near_src
+    assert "c_sub = {\"ok\": False}" in near_src or 'c_sub = {"ok": False}' in near_src
+    micro_src = inspect.getsource(_render_twii_super_near_c9_60m)
+    assert "橫台1-2・第五波1-3-1觀察" in micro_src
+    assert "橫台整理・第五波1-3-1觀察・≠自動升" in micro_src
+    # 話筒超近實際走 60分C波路徑：標題也要跟橫台／第五波
+    c60_src = inspect.getsource(_render_twii_c_wave_60_dark)
+    assert "當令＝橫台1-2・第五波1-3-1觀察" in c60_src
+    assert "_pack_is_range_fifth_resume" in c60_src

@@ -59,6 +59,12 @@
     "verdict": "miss_high_prob",
     "growth_zh": "隔日『壓回』未先走；強彈日改驗『不追高／壓力混整』權重，壓回 downstream 到後續交易日"
   },
+  "learn_forward_1203_forecast_vs_1204": {
+    "forecast_high_prob": "壓力附近混整；不追高；等壓回",
+    "official_1204": "開42349高42467低40938收40963（-2.57%）",
+    "verdict": "hit_high_prob_direction",
+    "growth_zh": "1204 開高後大跌，『不追高／壓回』方向命中；混整天數下周續對"
+  },
   "sync_te": {
     "status": "ok",
     "note_zh": "庫有 TE 日盤＋夜盤（taifex futures_daily）",

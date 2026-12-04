@@ -1,0 +1,80 @@
+{
+  "meta": {
+    "as_of": "20261204",
+    "film_status": "present",
+    "asr_status": "drive_gdown_asr",
+    "phone_sync": "blocked",
+    "buy_signal": false
+  },
+  "sync": {
+    "twii": {
+      "date": "20261204",
+      "o": 42348.64,
+      "h": 42466.63,
+      "l": 40937.9,
+      "c": 40963.46,
+      "v": 10752045.0,
+      "pct_change": -2.57,
+      "source": "index_daily"
+    },
+    "sox": {
+      "date": "20261203",
+      "c": 10002.29,
+      "note": "隔夜／已收庫；1204 美股當日未當收"
+    },
+    "tx_te": "ok_from_futures_daily",
+    "te": {
+      "status": "ok",
+      "night": {
+        "date": "20261204",
+        "o": 2620.05,
+        "h": 2637.3,
+        "l": 2569.35,
+        "c": 2637.3,
+        "source": "taifex"
+      },
+      "regular": {
+        "date": "20261204",
+        "o": 2653.05,
+        "h": 2665.05,
+        "l": 2545.0,
+        "c": 2545.0,
+        "source": "taifex"
+      }
+    },
+    "tx": {
+      "status": "ok",
+      "night": {
+        "date": "20261204",
+        "o": 41990.0,
+        "h": 42440.0,
+        "l": 41033.0,
+        "c": 42261.0,
+        "source": "taifex"
+      },
+      "regular": {
+        "date": "20261204",
+        "o": 42380.0,
+        "h": 42587.0,
+        "l": 40608.0,
+        "c": 40690.0,
+        "source": "taifex"
+      }
+    }
+  },
+  "oral_absorb_ref": "docs/expert_notes/飆客/decade_lab/huang_oral_absorb_20261204.json",
+  "huang_asr_forecast_for_next_open": {
+    "written_at_taipei": "2026-12-04T17:23:00+08:00",
+    "target_note": "下一開市日（週一；休市鍵以台股曆為準）",
+    "high_prob": "壓力後混整／壓回觀察；不追開高；等壓回位再談急不急",
+    "low_prob": "急殺延續；或關鍵不破急拉（各股不同）",
+    "safety_zh": "耐心；週末勿躁",
+    "source": "huang_oral_absorb_20261204"
+  },
+  "learn_from_1203_to_1204": {
+    "huang_said_1203": "壓力附近混整；不追高；等壓回",
+    "official_1204": "開42349高42467低40938收40963（-2.57%）",
+    "verdict": "hit_high_prob_direction",
+    "growth_zh": "強彈翌日『不追高→壓回』方向兌現；混整天數與下週壓回位繼續對"
+  }
+}
