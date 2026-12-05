@@ -197,9 +197,14 @@ def test_ensure_stocks_heals_stale_asof_row(tmp_path, monkeypatch):
     assert h.get("ok") is True
     assert float(h.get("close") or 0) == 2280.0
     assert called["chips"] == 1
-    assert called["market"] == 1
+    # 查股／單檔預設不准觸發全日 MI_INDEX
+    assert called["market"] == 0
+    assert ens.get("market", {}).get("skipped") == "per_stock_only"
     assert ens.get("chips", {}).get("after") == "20261130"
-    assert ens.get("market", {}).get("ok") is True
+
+    ens2 = aqt.ensure_stocks_at_fuse_end(["2330"], db_path=db, heal_market=True)
+    assert called["market"] == 1
+    assert ens2.get("market", {}).get("ok") is True
     con = sqlite3.connect(db)
     row = con.execute(
         "SELECT close FROM daily_quotes WHERE stock_id='2330' AND date='20261130'"
@@ -353,8 +358,11 @@ def test_ensure_market_quotes_fills_sparse_fuse_days(tmp_path, monkeypatch):
     called = []
 
     class FakeFetcher:
-        def __init__(self, db_path=""):
+        def __init__(self, db_path="", github_release_url=""):
             self.db_path = db_path
+
+        def _ensure_database_ready(self):
+            return None
 
         def fill_historical_market_days(self, **kwargs):
             called.append(kwargs)

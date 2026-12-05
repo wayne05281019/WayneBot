@@ -433,10 +433,18 @@ def ensure_market_quotes_at_fuse_end(
         return out
 
     try:
-        fetcher = DataFetcher(db_path=path)
-        # 略過 DataFetcher 開機拉 Release；這閘只補缺日
-        if hasattr(fetcher, "_ensure_database_ready"):
-            fetcher._ensure_database_ready = lambda: None  # type: ignore[method-assign]
+        # 開機前就關掉 Release 下載：不准把查股／測試庫整顆蓋掉
+        _ready = getattr(DataFetcher, "_ensure_database_ready", None)
+        if callable(_ready):
+            DataFetcher._ensure_database_ready = lambda self: None  # type: ignore[method-assign]
+        try:
+            try:
+                fetcher = DataFetcher(db_path=path, github_release_url="")
+            except TypeError:
+                fetcher = DataFetcher(db_path=path)
+        finally:
+            if callable(_ready):
+                DataFetcher._ensure_database_ready = _ready  # type: ignore[method-assign]
         stats = fetcher.fill_historical_market_days(
             start_date=start,
             end_date=cap,
@@ -578,13 +586,15 @@ def ensure_stocks_at_fuse_end(
     *,
     db_path: Optional[str] = None,
     now: Optional[datetime] = None,
+    heal_market: bool = False,
 ) -> Dict[str, Any]:
     """查股／持股／Cursor：落後 fuse_end 的代號先 STOCK_DAY 補洞，再補 T86。
 
     回傳 fuse_end 與各股 heal 結果；整庫卡在舊 as_of 時也會補，
     不准只因「有舊日列」就跳過。法人欄同閘，不准停在更早交易日。
 
-    整庫 fuse_end 日列數稀疏時，先走 MI_INDEX／櫃買全日補，再單檔 STOCK_DAY。
+    heal_market=True（或 stock_ids 空＝整庫意圖）才走 MI_INDEX 全日補；
+    查股 hydrate 禁止預設全日補，否則會改寫 as_of／名稱目錄、拖垮查名測試。
     """
     path = db_path or default_db_path()
     cap = _fuse_cap(now)
@@ -595,15 +605,19 @@ def ensure_stocks_at_fuse_end(
         "chips": {},
         "market": {},
     }
-    # 整庫洞優先：避免只補查到的幾檔、其餘兩千檔仍停在舊日
-    try:
-        out["market"] = ensure_market_quotes_at_fuse_end(db_path=path, now=now)
-    except Exception as exc:
-        out["market"] = {"ok": False, "missing_zh": str(exc)}
+    ids = [str(x or "").strip() for x in (stock_ids or []) if str(x or "").strip()]
+    # 空名單＝整庫意圖；顯式 heal_market 亦同
+    do_market = bool(heal_market) or not ids
+    if do_market:
+        try:
+            out["market"] = ensure_market_quotes_at_fuse_end(db_path=path, now=now)
+        except Exception as exc:
+            out["market"] = {"ok": False, "missing_zh": str(exc)}
+    else:
+        out["market"] = {"ok": True, "skipped": "per_stock_only"}
     seen = set()
-    for raw in stock_ids or []:
-        sid = str(raw or "").strip()
-        if not sid or sid in seen:
+    for sid in ids:
+        if sid in seen:
             continue
         seen.add(sid)
         if need_heal_for_fuse(path, sid, fuse_end=cap, now=now):
