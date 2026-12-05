@@ -69,7 +69,7 @@ def _seed(db: str, monkeypatch) -> None:
         ("2383", "台光電", 5295.0, 3000),
         ("1301", "台塑", 40.0, 4000),
         ("2330", "台積電", 2410.0, 20000),
-        ("6237", "旺矽", 180.0, 1200),
+        ("6223", "旺矽", 180.0, 1200),
         ("6515", "穎崴", 220.0, 800),
         ("4966", "譜瑞-KY", 1200.0, 900),
         ("6854", "錼創科技-KY", 80.0, 400),
@@ -119,7 +119,7 @@ def test_lookup_typos_suggest_and_skip_unrelated(monkeypatch, tmp_path):
         "影威": "6515",
         "普瑞": "4966",
         "普瑞KY": "4966",
-        "旺夕": "6237",
+            "旺夕": "6223",
         "奈創": "6854",
     }
     for q, sid in cases.items():
@@ -151,7 +151,7 @@ def test_lookup_exact_name_and_ticker_not_fuzzy(monkeypatch, tmp_path):
     assert not tick[0].get("fuzzy")
     wang = lookup_stocks(db, "旺矽")
     assert len(wang) == 1
-    assert wang[0]["stock_id"] == "6237"
+    assert wang[0]["stock_id"] == "6223"
     assert not wang[0].get("fuzzy")
     jian = lookup_stocks(db, "建準")
     assert [h["stock_id"] for h in jian] == ["2421"]

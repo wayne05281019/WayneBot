@@ -172,13 +172,24 @@ def test_ensure_stocks_heals_stale_asof_row(tmp_path, monkeypatch):
         "trading_calendar.fuse_end_trading_date", lambda now=None: "20261130"
     )
 
-    called = {"chips": 0}
+    called = {"chips": 0, "market": 0}
 
     def fake_chips(**kwargs):
         called["chips"] += 1
         return {"ok": True, "fuse_end": "20261130", "after": "20261130", "skipped": "test"}
 
+    def fake_market(**kwargs):
+        called["market"] += 1
+        return {
+            "ok": True,
+            "fuse_end": "20261130",
+            "skipped": "test",
+            "before_rows": 2000,
+            "after_rows": 2000,
+        }
+
     monkeypatch.setattr(aqt, "ensure_chips_at_fuse_end", fake_chips)
+    monkeypatch.setattr(aqt, "ensure_market_quotes_at_fuse_end", fake_market)
 
     ens = aqt.ensure_stocks_at_fuse_end(["2330"], db_path=db)
     assert ens["fuse_end"] == "20261130"
@@ -186,7 +197,14 @@ def test_ensure_stocks_heals_stale_asof_row(tmp_path, monkeypatch):
     assert h.get("ok") is True
     assert float(h.get("close") or 0) == 2280.0
     assert called["chips"] == 1
+    # 查股／單檔預設不准觸發全日 MI_INDEX
+    assert called["market"] == 0
+    assert ens.get("market", {}).get("skipped") == "per_stock_only"
     assert ens.get("chips", {}).get("after") == "20261130"
+
+    ens2 = aqt.ensure_stocks_at_fuse_end(["2330"], db_path=db, heal_market=True)
+    assert called["market"] == 1
+    assert ens2.get("market", {}).get("ok") is True
     con = sqlite3.connect(db)
     row = con.execute(
         "SELECT close FROM daily_quotes WHERE stock_id='2330' AND date='20261130'"
@@ -269,3 +287,111 @@ def test_ensure_chips_fills_gap_to_fuse(tmp_path, monkeypatch):
     assert out["before"] == "20261201"
     assert out["after"] == "20261204"
     assert [x["date"] for x in out["filled"]] == ["20261202", "20261203", "20261204"]
+
+
+def test_need_market_quotes_when_fuse_day_sparse(tmp_path, monkeypatch):
+    db = tmp_path / "sparse.db"
+    con = sqlite3.connect(str(db))
+    con.execute(
+        """
+        CREATE TABLE daily_quotes(
+          stock_id TEXT, date TEXT, open REAL, high REAL, low REAL,
+          close REAL, volume REAL, pct_change REAL, stock_name TEXT
+        )
+        """
+    )
+    # 12/01 全日、12/04 只剩零星
+    for i in range(1600):
+        con.execute(
+            "INSERT INTO daily_quotes VALUES (?,?,1,1,1,1,1,0,'x')",
+            (f"{i:04d}", "20261201"),
+        )
+    for sid in ("2313", "2367", "2330"):
+        con.execute(
+            "INSERT INTO daily_quotes VALUES (?,?,1,1,1,1,1,0,'x')",
+            (sid, "20261204"),
+        )
+    con.commit()
+    con.close()
+    monkeypatch.setattr(
+        "trading_calendar.fuse_end_trading_date", lambda now=None: "20261204"
+    )
+    assert aqt.quote_rows_on_date(str(db), "20261201") == 1600
+    assert aqt.quote_rows_on_date(str(db), "20261204") == 3
+    assert aqt.latest_full_quote_date(str(db), fuse_end="20261204") == "20261201"
+    assert aqt.need_market_quotes_for_fuse(str(db), fuse_end="20261204") is True
+
+
+def test_ensure_market_quotes_fills_sparse_fuse_days(tmp_path, monkeypatch):
+    db = tmp_path / "fill.db"
+    con = sqlite3.connect(str(db))
+    con.execute(
+        """
+        CREATE TABLE daily_quotes(
+          stock_id TEXT, date TEXT, open REAL, high REAL, low REAL,
+          close REAL, volume REAL, pct_change REAL, stock_name TEXT
+        )
+        """
+    )
+    for i in range(1600):
+        con.execute(
+            "INSERT INTO daily_quotes VALUES (?,?,1,1,1,1,1,0,'x')",
+            (f"{i:04d}", "20261201"),
+        )
+    con.execute(
+        "INSERT INTO daily_quotes VALUES ('2330','20261204',1,1,1,1,1,0,'台積電')"
+    )
+    con.commit()
+    con.close()
+    monkeypatch.setattr(
+        "trading_calendar.fuse_end_trading_date", lambda now=None: "20261204"
+    )
+    monkeypatch.setattr(
+        "trading_calendar.iter_tw_open_days",
+        lambda a, b: [x for x in ("20261201", "20261202", "20261203", "20261204") if a <= x <= b],
+    )
+    monkeypatch.setattr(
+        "trading_calendar.last_open_calendar_day_on_or_before",
+        lambda ymd: str(ymd).replace("-", "")[:8],
+    )
+
+    called = []
+
+    class FakeFetcher:
+        def __init__(self, db_path="", github_release_url=""):
+            self.db_path = db_path
+
+        def _ensure_database_ready(self):
+            return None
+
+        def fill_historical_market_days(self, **kwargs):
+            called.append(kwargs)
+            con2 = sqlite3.connect(self.db_path)
+            # 模擬全日寫入 12/02–12/04（先清該日再寫，避免無 PK 重複灌列）
+            for d in ("20261202", "20261203", "20261204"):
+                con2.execute("DELETE FROM daily_quotes WHERE date=?", (d,))
+                for i in range(1600):
+                    con2.execute(
+                        "INSERT INTO daily_quotes VALUES (?,?,1,1,1,1,1,0,'x')",
+                        (f"{i:04d}", d),
+                    )
+            con2.commit()
+            con2.close()
+            return {
+                "from": kwargs.get("start_date"),
+                "to": kwargs.get("end_date"),
+                "filled": ["20261202", "20261203", "20261204"],
+                "already": ["20261201"],
+                "skipped": [],
+                "pending": 0,
+            }
+
+    monkeypatch.setattr("data_fetcher.DataFetcher", FakeFetcher)
+    out = aqt.ensure_market_quotes_at_fuse_end(db_path=str(db), sleep_s=0)
+    assert out["ok"] is True
+    assert out["before_rows"] == 1
+    assert out["after_rows"] >= 1500
+    assert out["start"] == "20261202"
+    assert called and called[0]["start_date"] == "20261202"
+    assert called[0]["end_date"] == "20261204"
+    assert called[0]["skip_chips"] is True
