@@ -143,6 +143,13 @@ def heal_stock_official(
             healed += int(upsert_fetched_quotes(path, rows) or 0)
 
     out["healed_rows"] = healed
+    # STOCK_DAY 漲跌欄空會寫 pct=0：用前收修「有漲跌卻平盤」錯列
+    try:
+        from biaoke_walk import repair_flat_pct_change
+
+        repair_flat_pct_change(path, stock_ids=[sid])
+    except Exception:
+        pass
     conn = sqlite3.connect(path, timeout=30.0)
     try:
         row = conn.execute(
@@ -366,6 +373,16 @@ def ensure_chips_at_fuse_end(
             "updated_rows": total,
         }
     )
+    # 順手修當月「收有動、％=0」錯列（Render 碟與本機同閘）
+    try:
+        from biaoke_walk import repair_flat_pct_change
+
+        since = f"{cap[:6]}01" if len(cap) == 8 else ""
+        out["pct_repaired"] = int(
+            repair_flat_pct_change(path, since_ymd=since) or 0
+        )
+    except Exception:
+        out["pct_repaired"] = 0
     if not out["ok"] and not out["missing_zh"]:
         out["missing_zh"] = (
             f"T86 補後仍落後（before={before or '無'} after={after or '無'} "
@@ -405,4 +422,12 @@ def ensure_stocks_at_fuse_end(
             }
     # 日 K 補完才寫法人：新 INSERT 列的 0,0,0 才會被 T86 蓋上
     out["chips"] = ensure_chips_at_fuse_end(db_path=path, now=now)
+    try:
+        from biaoke_walk import repair_flat_pct_change
+
+        out["pct_repaired"] = int(
+            repair_flat_pct_change(path, stock_ids=list(seen)) or 0
+        )
+    except Exception:
+        out["pct_repaired"] = 0
     return out

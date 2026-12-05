@@ -244,6 +244,8 @@ def _roc_to_ymd(raw: str) -> str:
 
 def _parse_change(raw: str, close: Optional[float]) -> float:
     s = str(raw or "").replace(",", "").replace("＋", "+").strip()
+    if not s or s in {"--", "---", "X", "x"}:
+        return 0.0
     m = re.search(r"([+\-]?\d+(?:\.\d+)?)", s)
     if not m:
         return 0.0
@@ -256,6 +258,62 @@ def _parse_change(raw: str, close: Optional[float]) -> float:
         if prev:
             return round(chg / prev * 100.0, 2)
     return 0.0
+
+
+def _pct_from_prior_close(prev_close: Any, close: Any) -> Optional[float]:
+    """用前一交易日收算漲跌％；缺前收／平盤合理 0 則回對應值。"""
+    try:
+        prev = float(prev_close)
+        cur = float(close)
+    except (TypeError, ValueError):
+        return None
+    if prev <= 0 or cur <= 0:
+        return None
+    if abs(cur - prev) < 1e-12:
+        return 0.0
+    return round((cur / prev - 1.0) * 100.0, 2)
+
+
+def _backfill_pct_change_rows(
+    rows: Sequence[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """官方漲跌欄空／X 時 pct=0 會失真：同批依前收重算（只修「有漲跌卻寫 0」）。"""
+    by_sid: Dict[str, List[Dict[str, Any]]] = {}
+    for raw in rows or []:
+        r = dict(raw)
+        sid = str(r.get("stock_id") or "").strip()
+        ymd = _ymd(r.get("date"))
+        if not sid or not ymd:
+            continue
+        r["date"] = ymd
+        by_sid.setdefault(sid, []).append(r)
+    out: List[Dict[str, Any]] = []
+    for sid in sorted(by_sid.keys()):
+        items = sorted(by_sid[sid], key=lambda x: str(x.get("date") or ""))
+        prev_c: Optional[float] = None
+        for r in items:
+            try:
+                cur = float(r.get("close") or 0)
+            except (TypeError, ValueError):
+                cur = 0.0
+            try:
+                pct = float(r.get("pct_change") or 0)
+            except (TypeError, ValueError):
+                pct = 0.0
+            if (
+                prev_c is not None
+                and prev_c > 0
+                and cur > 0
+                and abs(cur - prev_c) >= 1e-9
+                and abs(pct) < 1e-12
+            ):
+                filled = _pct_from_prior_close(prev_c, cur)
+                if filled is not None:
+                    r["pct_change"] = filled
+            out.append(r)
+            if cur > 0:
+                prev_c = cur
+    return out
 
 
 def _volume_lots_from_row(raw: Any, *, volume_in_lots: bool) -> int:
@@ -314,7 +372,7 @@ def _rows_from_table(
                 "pct_change": chg,
             }
         )
-    return out
+    return _backfill_pct_change_rows(out)
 
 
 def _fetch_stock_month_once(
@@ -451,8 +509,40 @@ def upsert_fetched_quotes(db_path: str, rows: Sequence[Dict[str, Any]]) -> int:
     except Exception:
         cap = ""
     now = datetime.now().isoformat(timespec="seconds")
+    filled = _backfill_pct_change_rows(rows)
+    # 同批第一根若漲跌欄空：用庫內前一交易日收補
+    conn = sqlite3.connect(db_path, timeout=30.0)
+    try:
+        for q in filled:
+            try:
+                pct = float(q.get("pct_change") or 0)
+                close = float(q.get("close") or 0)
+            except (TypeError, ValueError):
+                continue
+            if abs(pct) >= 1e-12 or close <= 0:
+                continue
+            sid = str(q.get("stock_id") or "")
+            ymd = _ymd(q.get("date"))
+            if not sid or not ymd:
+                continue
+            prev = conn.execute(
+                """
+                SELECT close FROM daily_quotes
+                WHERE stock_id=? AND length(date)=8 AND date<? AND close IS NOT NULL AND close>0
+                ORDER BY date DESC LIMIT 1
+                """,
+                (sid, ymd),
+            ).fetchone()
+            if not prev:
+                continue
+            recomputed = _pct_from_prior_close(prev[0], close)
+            if recomputed is not None and abs(recomputed) >= 1e-12:
+                q["pct_change"] = recomputed
+    finally:
+        conn.close()
+
     payload = []
-    for q in rows:
+    for q in filled:
         sid = str(q.get("stock_id") or "")
         ymd = _ymd(q.get("date"))
         if not sid or not ymd:
@@ -510,6 +600,75 @@ def upsert_fetched_quotes(db_path: str, rows: Sequence[Dict[str, Any]]) -> int:
     finally:
         conn.close()
     return len(payload)
+
+
+def repair_flat_pct_change(
+    db_path: str,
+    *,
+    stock_ids: Optional[Sequence[str]] = None,
+    since_ymd: str = "",
+) -> int:
+    """修庫內「收有動、漲跌％卻是 0」的列（例 2345@20261204）。"""
+    if not db_path or not os.path.isfile(db_path):
+        return 0
+    since = _ymd(since_ymd) if since_ymd else ""
+    sids = [str(s).strip() for s in (stock_ids or []) if str(s).strip()]
+    conn = sqlite3.connect(db_path, timeout=30.0)
+    updated = 0
+    try:
+        if sids:
+            ph = ",".join("?" * len(sids))
+            sql = f"""
+                SELECT stock_id, date, close, pct_change FROM daily_quotes
+                WHERE stock_id IN ({ph}) AND length(date)=8 AND close IS NOT NULL AND close>0
+            """
+            params: List[Any] = list(sids)
+        else:
+            sql = """
+                SELECT stock_id, date, close, pct_change FROM daily_quotes
+                WHERE length(date)=8 AND close IS NOT NULL AND close>0
+            """
+            params = []
+        if since:
+            sql += " AND date>=?"
+            params.append(since)
+        sql += " ORDER BY stock_id, date"
+        rows = conn.execute(sql, params).fetchall()
+        prev: Dict[str, float] = {}
+        fixes: List[Tuple[float, str, str]] = []
+        for sid, ymd, close, pct in rows:
+            sid = str(sid)
+            try:
+                c = float(close)
+                p = float(pct or 0)
+            except (TypeError, ValueError):
+                continue
+            prior = prev.get(sid)
+            if (
+                prior is not None
+                and prior > 0
+                and abs(c - prior) >= 1e-9
+                and abs(p) < 1e-12
+            ):
+                filled = _pct_from_prior_close(prior, c)
+                if filled is not None and abs(filled) >= 1e-12:
+                    fixes.append((float(filled), sid, str(ymd)))
+            if c > 0:
+                prev[sid] = c
+        for pct_v, sid, ymd in fixes:
+            cur = conn.execute(
+                """
+                UPDATE daily_quotes SET pct_change=?
+                WHERE stock_id=? AND date=?
+                  AND ABS(COALESCE(pct_change,0)) < 1e-12
+                """,
+                (pct_v, sid, ymd),
+            )
+            updated += int(cur.rowcount or 0)
+        conn.commit()
+    finally:
+        conn.close()
+    return updated
 
 
 def ensure_quote_month_backfill_table(db_path: str) -> None:
