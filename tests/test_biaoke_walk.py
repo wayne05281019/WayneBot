@@ -52,6 +52,67 @@ def test_fetch_stock_month_parses_twse():
     assert rows[0]["volume"] == 23573  # 成交股數÷1000＝張
 
 
+def test_backfill_pct_when_change_column_empty():
+    """STOCK_DAY 漲跌欄空／X → 不准留下「收有動、％=0」（2345 根因）。"""
+    from biaoke_walk import _backfill_pct_change_rows, _rows_from_table
+
+    rows = _rows_from_table(
+        [
+            ["115/12/03", "1,000", "1", "1700.00", "1720.00", "1680.00", "1720.00", "+125.00", "1", ""],
+            ["115/12/04", "1,000", "1", "1740.00", "1770.00", "1565.00", "1565.00", "X", "1", ""],
+        ],
+        sid="2345",
+        name="智邦",
+        market="TW",
+        volume_in_lots=False,
+    )
+    assert len(rows) == 2
+    assert rows[0]["pct_change"] != 0
+    assert rows[1]["close"] == 1565.0
+    assert rows[1]["pct_change"] == -9.01
+
+    filled = _backfill_pct_change_rows(
+        [
+            {"date": "20261203", "stock_id": "2345", "close": 1720.0, "pct_change": 7.84},
+            {"date": "20261204", "stock_id": "2345", "close": 1565.0, "pct_change": 0.0},
+        ]
+    )
+    assert filled[1]["pct_change"] == -9.01
+
+
+def test_repair_flat_pct_change_updates_db(tmp_path):
+    from biaoke_walk import repair_flat_pct_change
+
+    db = tmp_path / "q.db"
+    con = sqlite3.connect(str(db))
+    con.execute(
+        """
+        CREATE TABLE daily_quotes(
+          date TEXT, stock_id TEXT, close REAL, pct_change REAL,
+          PRIMARY KEY(date, stock_id)
+        )
+        """
+    )
+    con.executemany(
+        "INSERT INTO daily_quotes VALUES (?,?,?,?)",
+        [
+            ("20261203", "2345", 1720.0, 7.84),
+            ("20261204", "2345", 1565.0, 0.0),
+            ("20261204", "2330", 2260.0, 0.0),  # 真平盤相對缺前收→不亂改
+        ],
+    )
+    con.commit()
+    con.close()
+    n = repair_flat_pct_change(str(db), stock_ids=["2345", "2330"])
+    assert n == 1
+    con = sqlite3.connect(str(db))
+    pct = con.execute(
+        "SELECT pct_change FROM daily_quotes WHERE stock_id='2345' AND date='20261204'"
+    ).fetchone()[0]
+    con.close()
+    assert float(pct) == -9.01
+
+
 def test_fetch_stock_month_twse_skips_rwd_html_fallback():
     """rwd 常回 307 HTML；要改打 exchangeReport 才有月表。"""
     from biaoke_walk import _TWSE_DAY, _TWSE_DAY_FALLBACK
