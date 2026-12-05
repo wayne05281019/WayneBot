@@ -289,6 +289,184 @@ def need_chips_for_fuse(
     return (not last) or last < cap
 
 
+# 全日上市櫃齊備門檻（對齊 DataFetcher.fill_historical_market_days 預設）
+MARKET_FULL_MIN_ROWS = 1500
+
+
+def quote_rows_on_date(db_path: str, ymd: str) -> int:
+    """某日 daily_quotes 列數（不分上市櫃）。"""
+    path = str(db_path or "").strip()
+    ds = str(ymd or "").replace("-", "")[:8]
+    if not path or not os.path.isfile(path) or len(ds) != 8:
+        return 0
+    con = sqlite3.connect(path)
+    try:
+        row = con.execute(
+            "SELECT COUNT(*) FROM daily_quotes WHERE replace(date,'-','')=?",
+            (ds,),
+        ).fetchone()
+        return int(row[0] or 0) if row else 0
+    except Exception:
+        return 0
+    finally:
+        con.close()
+
+
+def latest_full_quote_date(
+    db_path: str,
+    *,
+    fuse_end: Optional[str] = None,
+    min_rows: int = MARKET_FULL_MIN_ROWS,
+) -> str:
+    """≤ fuse_end 最近一個「列數達全日門檻」的交易日。"""
+    path = str(db_path or "").strip()
+    cap = str(fuse_end or _fuse_cap() or "").replace("-", "")[:8]
+    if not path or not os.path.isfile(path) or len(cap) != 8:
+        return ""
+    thr = max(1, int(min_rows or MARKET_FULL_MIN_ROWS))
+    con = sqlite3.connect(path)
+    try:
+        row = con.execute(
+            """
+            SELECT replace(date,'-','') AS d, COUNT(*) AS n
+            FROM daily_quotes
+            WHERE replace(date,'-','') <= ?
+            GROUP BY replace(date,'-','')
+            HAVING n >= ?
+            ORDER BY d DESC
+            LIMIT 1
+            """,
+            (cap, thr),
+        ).fetchone()
+        return str(row[0] or "") if row else ""
+    except Exception:
+        return ""
+    finally:
+        con.close()
+
+
+def need_market_quotes_for_fuse(
+    db_path: str,
+    *,
+    fuse_end: Optional[str] = None,
+    now: Optional[datetime] = None,
+    min_rows: int = MARKET_FULL_MIN_ROWS,
+) -> bool:
+    """fuse_end 當日列數低於全日門檻 → 要走 MI_INDEX／櫃買全日補。"""
+    cap = str(fuse_end or _fuse_cap(now) or "").replace("-", "")[:8]
+    if len(cap) != 8:
+        return False
+    return quote_rows_on_date(db_path, cap) < max(1, int(min_rows or MARKET_FULL_MIN_ROWS))
+
+
+def ensure_market_quotes_at_fuse_end(
+    *,
+    db_path: Optional[str] = None,
+    now: Optional[datetime] = None,
+    lookback_open_days: int = 6,
+    min_rows: int = MARKET_FULL_MIN_ROWS,
+    sleep_s: float = 0.35,
+) -> Dict[str, Any]:
+    """開市日 fuse_end 後：整庫日 K 若只有零星檔，走 MI_INDEX／櫃買全日表補洞。
+
+    單檔 STOCK_DAY 補得了查股，補不了「12/01 有兩千檔、12/04 只剩二十檔」這種整庫洞。
+    先全日補，再交 ensure_chips／單檔 heal。
+    """
+    path = db_path or default_db_path()
+    cap = _fuse_cap(now)
+    thr = max(1, int(min_rows or MARKET_FULL_MIN_ROWS))
+    out: Dict[str, Any] = {
+        "ok": False,
+        "db_path": path,
+        "fuse_end": cap,
+        "before_rows": 0,
+        "after_rows": 0,
+        "start": "",
+        "filled": [],
+        "already": [],
+        "skipped": "",
+        "missing_zh": "",
+        "min_rows": thr,
+        "tz": "Asia/Taipei",
+    }
+    if not path or not os.path.isfile(path):
+        out["missing_zh"] = f"資料庫不存在：{path}"
+        return out
+    if not cap:
+        out["missing_zh"] = "無 fuse_end"
+        return out
+
+    before = quote_rows_on_date(path, cap)
+    out["before_rows"] = before
+    if before >= thr:
+        out["ok"] = True
+        out["after_rows"] = before
+        out["skipped"] = "already_full_at_fuse_end"
+        return out
+
+    full = latest_full_quote_date(path, fuse_end=cap, min_rows=thr)
+    start = ""
+    try:
+        from trading_calendar import iter_tw_open_days, last_open_calendar_day_on_or_before
+    except Exception as exc:
+        out["missing_zh"] = f"無法載入交易日：{exc}"
+        return out
+
+    if full and full < cap:
+        nxt = [d for d in iter_tw_open_days(full, cap) if d > full]
+        start = nxt[0] if nxt else cap
+    else:
+        probe = last_open_calendar_day_on_or_before(cap)
+        for _ in range(max(0, int(lookback_open_days or 1) - 1)):
+            y = datetime.strptime(probe, "%Y%m%d") - timedelta(days=1)
+            prev = last_open_calendar_day_on_or_before(y.strftime("%Y%m%d"))
+            if not prev or prev >= probe:
+                break
+            probe = prev
+        start = probe or cap
+    out["start"] = start
+
+    try:
+        from data_fetcher import DataFetcher
+    except Exception as exc:
+        out["missing_zh"] = f"無法載入 DataFetcher：{exc}"
+        return out
+
+    try:
+        fetcher = DataFetcher(db_path=path)
+        # 略過 DataFetcher 開機拉 Release；這閘只補缺日
+        if hasattr(fetcher, "_ensure_database_ready"):
+            fetcher._ensure_database_ready = lambda: None  # type: ignore[method-assign]
+        stats = fetcher.fill_historical_market_days(
+            start_date=start,
+            end_date=cap,
+            max_days=max(1, int(lookback_open_days or 6) + 2),
+            sleep_s=float(sleep_s),
+            min_rows=thr,
+            skip_chips=True,
+        )
+        out["filled"] = list(stats.get("filled") or [])
+        out["already"] = list(stats.get("already") or [])
+        out["fill_stats"] = {
+            k: stats.get(k)
+            for k in ("from", "to", "pending", "note", "skipped")
+            if k in stats
+        }
+    except Exception as exc:
+        out["missing_zh"] = f"全日補洞失敗：{exc}"
+        return out
+
+    after = quote_rows_on_date(path, cap)
+    out["after_rows"] = after
+    out["ok"] = after >= thr
+    if not out["ok"] and not out["missing_zh"]:
+        out["missing_zh"] = (
+            f"全日補後仍稀疏（before={before} after={after} "
+            f"min={thr} fuse_end={cap}）；官方未上或寫入被擋"
+        )
+    return out
+
+
 def ensure_chips_at_fuse_end(
     *,
     db_path: Optional[str] = None,
@@ -323,10 +501,22 @@ def ensure_chips_at_fuse_end(
 
     before = latest_market_t86_date(path, fuse_end=cap, now=now)
     out["before"] = before
+
+    def _pct_repair() -> int:
+        try:
+            from biaoke_walk import repair_flat_pct_change
+
+            since = f"{cap[:6]}01" if len(cap) == 8 else ""
+            return int(repair_flat_pct_change(path, since_ymd=since) or 0)
+        except Exception:
+            return 0
+
     if before == cap:
         out["ok"] = True
         out["after"] = before
         out["skipped"] = "already_at_fuse_end"
+        # 法人已齊仍要掃假平盤％（全日補洞後常見）
+        out["pct_repaired"] = _pct_repair()
         return out
 
     try:
@@ -374,15 +564,7 @@ def ensure_chips_at_fuse_end(
         }
     )
     # 順手修當月「收有動、％=0」錯列（Render 碟與本機同閘）
-    try:
-        from biaoke_walk import repair_flat_pct_change
-
-        since = f"{cap[:6]}01" if len(cap) == 8 else ""
-        out["pct_repaired"] = int(
-            repair_flat_pct_change(path, since_ymd=since) or 0
-        )
-    except Exception:
-        out["pct_repaired"] = 0
+    out["pct_repaired"] = _pct_repair()
     if not out["ok"] and not out["missing_zh"]:
         out["missing_zh"] = (
             f"T86 補後仍落後（before={before or '無'} after={after or '無'} "
@@ -401,10 +583,23 @@ def ensure_stocks_at_fuse_end(
 
     回傳 fuse_end 與各股 heal 結果；整庫卡在舊 as_of 時也會補，
     不准只因「有舊日列」就跳過。法人欄同閘，不准停在更早交易日。
+
+    整庫 fuse_end 日列數稀疏時，先走 MI_INDEX／櫃買全日補，再單檔 STOCK_DAY。
     """
     path = db_path or default_db_path()
     cap = _fuse_cap(now)
-    out: Dict[str, Any] = {"fuse_end": cap, "db_path": path, "healed": {}, "chips": {}}
+    out: Dict[str, Any] = {
+        "fuse_end": cap,
+        "db_path": path,
+        "healed": {},
+        "chips": {},
+        "market": {},
+    }
+    # 整庫洞優先：避免只補查到的幾檔、其餘兩千檔仍停在舊日
+    try:
+        out["market"] = ensure_market_quotes_at_fuse_end(db_path=path, now=now)
+    except Exception as exc:
+        out["market"] = {"ok": False, "missing_zh": str(exc)}
     seen = set()
     for raw in stock_ids or []:
         sid = str(raw or "").strip()
