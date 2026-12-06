@@ -693,6 +693,28 @@ def test_schedule_snapshot_inlines_under_pytest(tmp_path, monkeypatch):
     assert calls == [(db, "20260915")]
 
 
+def test_snap_yield_only_in_background(monkeypatch):
+    import judge_tape as jt
+
+    slept = []
+
+    monkeypatch.setattr(jt.time, "sleep", lambda s: slept.append(s))
+    jt._snap_bg_local.on = False
+    jt._snap_yield_to_phone(0.5)
+    assert slept == []
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    jt._snap_bg_local.on = True
+    try:
+        jt._snap_yield_to_phone(0.5)
+        assert slept == [0.5]
+        jt._snap_bg_local.on = False
+        jt._snap_yield_to_phone(0.5)
+        assert slept == [0.5]
+    finally:
+        jt._snap_bg_local.on = False
+
+
+
 def test_schedule_snapshot_single_flight_background(tmp_path, monkeypatch):
     import threading
     import time

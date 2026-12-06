@@ -10,11 +10,25 @@ import logging
 import os
 import sqlite3
 import threading
+import time
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 from zoneinfo import ZoneInfo
 
 logger = logging.getLogger(__name__)
+_snap_bg_local = threading.local()
+
+
+def _snap_yield_to_phone(sec: float = 0.25) -> None:
+    """背景靜默落檔主動讓出 CPU／鎖，降低話筒並發逾時。pytest／同步呼叫不睡。"""
+    if os.getenv("PYTEST_CURRENT_TEST"):
+        return
+    if not getattr(_snap_bg_local, "on", False):
+        return
+    try:
+        time.sleep(max(0.0, float(sec)))
+    except Exception:
+        pass
 
 TAIPEI = ZoneInfo("Asia/Taipei")
 HORIZONS = (1, 5)
@@ -644,11 +658,17 @@ def schedule_snapshot_button_lists(
     key = f"{os.path.abspath(str(market_db))}|{day}"
 
     def _run() -> None:
+        _snap_bg_local.on = True
         try:
+            try:
+                os.nice(5)
+            except Exception:
+                pass
             snapshot_button_lists(market_db, day)
         except Exception:
             logger.exception("背景 snapshot_button_lists 失敗 day=%s", day)
         finally:
+            _snap_bg_local.on = False
             with _SNAP_BG_LOCK:
                 cur = _SNAP_BG_THREADS.get(key)
                 if cur is threading.current_thread():
@@ -706,11 +726,13 @@ def snapshot_button_lists(market_db: str, as_of: str = "") -> Dict[str, int]:
         elif not hit.get("ok"):
             # 失敗戳已寫；stats 記 -1 方便本機對質，不當成功筆數
             target[f"_{track}_error"] = 1
+        _snap_yield_to_phone(0.2)
 
     _merge_ok("screen-buckets", lambda: _freeze_screen_buckets(market_db, day))
     _merge_ok("streak", lambda: _freeze_streak(market_db, day))
     if not os.getenv("PYTEST_CURRENT_TEST"):
         _merge_ok("emerging", lambda: _freeze_emerging(market_db, day))
+        _snap_yield_to_phone(0.4)
     def _freeze_dongzhu() -> Dict[str, int]:
         # 不准吞例外：失敗要蓋 error 戳（空名單仍算本輪跑完＝success）
         from biaoke_field_scan import dongzhu_picks
@@ -793,6 +815,8 @@ def _snapshot_pressure_support(market_db: str, day: str) -> Dict[str, int]:
             out[key] = remember_rows(
                 market_db, key, rows or [], as_of=day, pick=tag, src="radar"
             )
+            # 與話筒壓撐鈕搶同一掃；每標籤後讓出
+            _snap_yield_to_phone(0.35)
         # 名單凍＋四軌對質同件；任一步丟例外＝整軌 error 戳
         pressure_night(market_db, day)
         return out
@@ -804,10 +828,12 @@ def _snapshot_pressure_support(market_db: str, day: str) -> Dict[str, int]:
         stats.update({k: int(v or 0) for k, v in hit["result"].items()})
     else:
         stats["_pressure_error"] = 1
+    _snap_yield_to_phone(0.3)
 
     # 具名別名保留給 hook 測試字串搜尋；呼叫包在 run_tracked 蓋 sv-* 戳。
     def _tracked_night(track: str, fn) -> None:
         run_tracked(market_db, track, day, fn)
+        _snap_yield_to_phone(0.25)
 
     try:
         from volzone_ma60_verify import night_tick as volzone_ma60_night_tick
