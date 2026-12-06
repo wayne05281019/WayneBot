@@ -485,16 +485,15 @@ class PortfolioEngine:
             cost_p = p["cost_price"]
             cost_basis = cost_p * shares
 
-            curr_price = cost_p
+            # Q6：不准用成本冒充現價；缺報價就標缺，浮盈不算假 0%
+            curr_price = None
             if quotes_map and sid in quotes_map:
-                curr_price = float(quotes_map[sid].get("close", cost_p))
-
-            market_val = curr_price * shares
-            unrealized_pnl = market_val - cost_basis
-            pnl_pct = (unrealized_pnl / cost_basis) * 100.0 if cost_basis > 0 else 0.0
-
-            total_market_val += market_val
-            total_cost_basis += cost_basis
+                try:
+                    raw_px = float((quotes_map[sid] or {}).get("close") or 0)
+                    if raw_px > 0:
+                        curr_price = raw_px
+                except (TypeError, ValueError):
+                    curr_price = None
 
             pct_chg = None
             if quotes_map and sid in quotes_map:
@@ -505,15 +504,27 @@ class PortfolioEngine:
                 except (TypeError, ValueError):
                     pct_chg = None
 
+            if curr_price is not None:
+                market_val = curr_price * shares
+                unrealized_pnl = market_val - cost_basis
+                pnl_pct = (unrealized_pnl / cost_basis) * 100.0 if cost_basis > 0 else 0.0
+                total_market_val += market_val
+            else:
+                market_val = None
+                unrealized_pnl = None
+                pnl_pct = None
+            total_cost_basis += cost_basis
+
             positions_detail.append({
                 "stock_id": sid,
                 "stock_name": p["stock_name"],
                 "shares": shares,
                 "cost_price": cost_p,
                 "current_price": curr_price,
-                "market_value": round(market_val, 2),
-                "unrealized_pnl": round(unrealized_pnl, 2),
-                "pnl_pct": round(pnl_pct, 2),
+                "price_missing": curr_price is None,
+                "market_value": round(market_val, 2) if market_val is not None else None,
+                "unrealized_pnl": round(unrealized_pnl, 2) if unrealized_pnl is not None else None,
+                "pnl_pct": round(pnl_pct, 2) if pnl_pct is not None else None,
                 "warning_days": p["warning_days"],
                 "strategy": p["strategy_type"],
                 "buy_date": p.get("buy_date") or "",
@@ -630,6 +641,33 @@ class PortfolioEngine:
                     }
             except Exception:
                 pass
+        # Q6：庫仍缺 → 再試 MIS／興櫃即時；真找不到才留給畫面標缺價
+        still = [
+            sid
+            for sid in need
+            if float((quotes.get(sid) or {}).get("close") or 0) <= 0
+        ]
+        if still:
+            try:
+                from live_quote import fetch_lookup_quote
+
+                for sid in still:
+                    try:
+                        rt = fetch_lookup_quote(sid, db_path=self.db_path)
+                    except Exception:
+                        rt = None
+                    if not rt or float(rt.get("close") or 0) <= 0:
+                        continue
+                    quotes[sid] = {
+                        "stock_name": str(rt.get("stock_name") or (quotes.get(sid) or {}).get("stock_name") or ""),
+                        "close": float(rt["close"]),
+                        "pct_change": float(rt.get("pct_change") or 0),
+                        "is_k20_warning": bool((quotes.get(sid) or {}).get("is_k20_warning")),
+                        "d20": float((quotes.get(sid) or {}).get("d20") or 0),
+                        "is_live": True,
+                    }
+            except Exception:
+                pass
         conn.close()
         return quotes
 
@@ -709,14 +747,24 @@ class PortfolioEngine:
             lots = float(h.get("shares") or 0)
             cost = float(h.get("cost_price") or 0)
             q = (quotes_map or {}).get(code) or {}
-            last = float(q.get("close") or cost or 0)
-            pct = q.get("pct_change")
+            try:
+                last = float(q.get("close") or 0)
+            except (TypeError, ValueError):
+                last = 0.0
+            has_px = last > 0
+            pct = q.get("pct_change") if has_px else None
             shares_n = lots * 1000.0
-            mkt = last * shares_n
             cost_amt = cost * shares_n
-            u_pnl = mkt - cost_amt
-            u_pct = (u_pnl / cost_amt * 100.0) if cost_amt else 0.0
-            chg = price_change(last, pct) if pct is not None else None
+            if has_px:
+                mkt = last * shares_n
+                u_pnl = mkt - cost_amt
+                u_pct = (u_pnl / cost_amt * 100.0) if cost_amt else 0.0
+                chg = price_change(last, pct) if pct is not None else None
+            else:
+                mkt = None
+                u_pnl = None
+                u_pct = None
+                chg = None
             try:
                 from stock_links import html_stock_anchor
 
@@ -742,14 +790,20 @@ class PortfolioEngine:
                 if cost > 0:
                     rel = (cost - float(mc)) / float(mc) * 100.0
                     lines.append(kv_compact("成本對主力", f"{rel:+.1f}%"))
-            if chg is not None and pct is not None:
+            if has_px and chg is not None and pct is not None:
                 lines.append(kv_html_compact("現價", html_last_move(last, chg, pct, compact=True)))
-            else:
+            elif has_px:
                 lines.append(kv_html_compact("現價", html_price(last, compact=True)))
-            lines.append(
-                kv_html_compact("浮盈", html_num_paren(_plain_num(u_pnl, signed=True), u_pct, compact=True))
-            )
-            lines.append(kv_html_compact("市值", html_money(mkt, signed=False, compact=True)))
+            else:
+                lines.append(kv_compact("現價", "—（缺報價）"))
+            if has_px:
+                lines.append(
+                    kv_html_compact("浮盈", html_num_paren(_plain_num(u_pnl, signed=True), u_pct, compact=True))
+                )
+                lines.append(kv_html_compact("市值", html_money(mkt, signed=False, compact=True)))
+            else:
+                lines.append(kv_compact("浮盈", "—（缺報價）"))
+                lines.append(kv_compact("市值", "—（缺報價）"))
             flow = flows.get(code) or ""
             if flow:
                 lines.append(kv_compact("資金", flow.rstrip("。")))

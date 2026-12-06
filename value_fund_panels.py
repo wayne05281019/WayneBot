@@ -1742,8 +1742,16 @@ def render_overview_png(pack: Dict[str, Any], out_path: str) -> str:
         op0 = _finite(q0.get("operating_income"))
         if rev0 and op0 is not None and rev0 != 0:
             opm = op0 / rev0 * 100.0
-    eps0 = _finite(q0.get("eps")) if q0 else None
+    # Q2：總覽 EPS 用單季（與季報圖 pack["single"]["eps"] 同套）；不准用累計季報當單季
     season0 = q0.get("season") if q0 else None
+    year0 = q0.get("year") if q0 else None
+    eps0 = None
+    single_eps = ((pack.get("single") or {}).get("eps") or {})
+    if year0 is not None and season0 is not None:
+        try:
+            eps0 = _finite(single_eps.get((int(year0), int(season0))))
+        except (TypeError, ValueError):
+            eps0 = None
 
     agm_when = "—"
     if agm.get("date"):
@@ -1810,7 +1818,7 @@ def render_overview_png(pack: Dict[str, Any], out_path: str) -> str:
         (
             "每股純益(元)",
             (
-                f"{_fmt_m(eps0)} ({season0}Q)"
+                f"{_fmt_m(eps0)}（單季{int(season0)}Q）"
                 if season0 is not None and eps0 is not None
                 else "—"
             ),

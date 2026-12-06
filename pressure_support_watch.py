@@ -404,12 +404,25 @@ def _bars_from_frame(
         & (~live)
         & (~bad_src)
     )
-    dates, o, h, l, c, v = dates[ok], o[ok], h[ok], l[ok], c[ok], v[ok]
+    if "no_trade_fill" in df.columns:
+        ntf = df["no_trade_fill"].fillna(False).astype(bool).to_numpy()
+    else:
+        ntf = np.zeros(len(df), dtype=bool)
+    dates, o, h, l, c, v, ntf = dates[ok], o[ok], h[ok], l[ok], c[ok], v[ok], ntf[ok]
     if len(c) == 0:
         return None
     order = np.argsort(dates, kind="mergesort")
-    dates, o, h, l, c, v = dates[order], o[order], h[order], l[order], c[order], v[order]
-    halt = (v <= 0) & (np.abs(h - l) <= 1e-8)
+    dates, o, h, l, c, v, ntf = (
+        dates[order],
+        o[order],
+        h[order],
+        l[order],
+        c[order],
+        v[order],
+        ntf[order],
+    )
+    # Q18：停牌＋無成交補洞皆 skippable（對齊 vol_zone_chart._vol_zone_bar_skippable）
+    halt = ((v <= 0) & (np.abs(h - l) <= 1e-8)) | ntf
     return dates, o, h, l, c, v, halt
 
 

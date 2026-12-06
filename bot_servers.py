@@ -2142,7 +2142,11 @@ class WayneTelegramBot:
             live_note = ""
             if isinstance(card, dict) and card.get("is_live"):
                 live_note = "・盤中即時"
-            if vz_path and os.path.isfile(vz_path):
+            if (
+                vz_path
+                and os.path.isfile(vz_path)
+                and self._png_looks_ok(vz_path, min_h=500)
+            ):
                 try:
                     send_path = self._prepare_lookup_album_photo(vz_path)
                     with open(send_path, "rb") as f:
@@ -2156,7 +2160,9 @@ class WayneTelegramBot:
                 except Exception:
                     logger.exception("壓撐三張・壓力區送出失敗")
             else:
-                await message.reply_text(f"{code} 壓力區圖暫無法出。")
+                await message.reply_text(
+                    f"{code} 壓力區圖空白／未畫完，請再按一次。"
+                )
             cpath = ""
             try:
                 if card:
@@ -2166,7 +2172,11 @@ class WayneTelegramBot:
             except Exception:
                 logger.exception("壓撐三張・高低卡產圖失敗 code=%s", code)
                 cpath = ""
-            if cpath and os.path.isfile(cpath):
+            if (
+                cpath
+                and os.path.isfile(cpath)
+                and self._png_looks_ok(cpath, min_h=500)
+            ):
                 try:
                     send_path = self._prepare_lookup_album_photo(cpath)
                     with open(send_path, "rb") as f:
@@ -2177,7 +2187,9 @@ class WayneTelegramBot:
                 except Exception:
                     logger.exception("壓撐三張・高低卡送出失敗")
             else:
-                await message.reply_text(f"{code} 高低溫度卡暫無法出。")
+                await message.reply_text(
+                    f"{code} 高低溫度卡空白／未畫完，請再按一次。"
+                )
             chip_img = ""
             try:
                 if not is_em:
@@ -2189,7 +2201,11 @@ class WayneTelegramBot:
             except Exception:
                 logger.exception("壓撐三張・籌碼產圖失敗 code=%s", code)
                 chip_img = ""
-            if chip_img and os.path.isfile(chip_img):
+            if (
+                chip_img
+                and os.path.isfile(chip_img)
+                and self._png_looks_ok(chip_img, min_h=400)
+            ):
                 try:
                     send_path = self._prepare_lookup_album_photo(chip_img)
                     with open(send_path, "rb") as f:
@@ -2201,7 +2217,11 @@ class WayneTelegramBot:
                 except Exception:
                     await message.reply_text("籌碼圖送出失敗", reply_markup=hub)
             else:
-                note = "興櫃無三大法人籌碼圖。" if is_em else "查無籌碼。"
+                note = (
+                    "興櫃無三大法人籌碼圖。"
+                    if is_em
+                    else "籌碼圖空白／未畫完，請再按一次。"
+                )
                 await message.reply_text(note, reply_markup=hub)
         except Exception:
             logger.exception("壓撐三張失敗 code=%s", code)
@@ -10241,8 +10261,12 @@ class WayneTelegramBot:
             caps = ("價值・總覽", "價值・月營收", "價值・季報")
             tip = "｜點開打橫看"
             sent = 0
+            blank_n = 0
             for i, pth in enumerate(paths):
                 if not pth or not os.path.isfile(pth):
+                    continue
+                if not self._png_looks_ok(pth, min_h=400):
+                    blank_n += 1
                     continue
                 try:
                     send_path = self._prepare_lookup_album_photo(pth)
@@ -10262,6 +10286,12 @@ class WayneTelegramBot:
                 except Exception:
                     logger.exception("價值圖送出失敗 code=%s i=%s", code, i)
             if sent:
+                return
+            if blank_n:
+                await message.reply_text(
+                    f"{code} 價值圖空白／未畫完，請再按一次。",
+                    reply_markup=self._hub_keyboard(code, em=em),
+                )
                 return
             html = await asyncio.to_thread(format_fundamentals_html, code, self.db_path)
             await message.reply_html(
