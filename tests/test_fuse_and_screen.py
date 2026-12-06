@@ -216,7 +216,7 @@ class FuseAndScreenTest(unittest.TestCase):
             "20260828",
         )
         blob = "\n".join(p["html"] for p in payload)
-        self.assertIn("黃金買點", blob)
+        self.assertIn("剛離零", blob)
         self.assertNotIn("＝＝當沖", blob)
         self.assertNotIn("＝＝隔日沖", blob)
         self.assertNotIn("主選單", blob)
@@ -268,7 +268,7 @@ class FuseAndScreenTest(unittest.TestCase):
         self.assertNotIn("select_03", full_keys)
         packs = format_line_share_packs(results, "20260904", morning=True)
         layout = next(p["text"] for p in packs if p["id"] == "layout")
-        self.assertIn("＝＝黃金買點＝＝", layout)
+        self.assertIn("＝＝剛離零＝＝", layout)
         self.assertNotIn("＝＝周帶量＝＝", layout)
         self.assertNotIn("＝＝優先看＝＝", layout)
 
@@ -299,13 +299,13 @@ class FuseAndScreenTest(unittest.TestCase):
         keys = [p.get("mark_key") for p in morning]
         self.assertEqual(keys, ["leave_zero", "ma60_lower"])
         blob = "\n".join(p["html"] for p in morning)
-        self.assertIn("＝＝黃金買點", blob)
+        self.assertIn("＝＝剛離零", blob)
         self.assertIn("＝＝紅箭確認", blob)
         self.assertNotIn("＝＝重點觀察", blob)
         self.assertGreaterEqual(blob.count("今日無符合條件標的"), 2)
         packs = format_line_share_packs(results, "20260907", morning=True)
         layout = next(p["text"] for p in packs if p["id"] == "layout")
-        self.assertIn("＝＝黃金買點＝＝", layout)
+        self.assertIn("＝＝剛離零＝＝", layout)
         self.assertNotIn("＝＝重點觀察＝＝", layout)
         self.assertIn("今日沒有符合高低卡條件的檔", layout)
         self.assertNotIn("＝＝優先看＝＝", layout)
@@ -323,7 +323,7 @@ class FuseAndScreenTest(unittest.TestCase):
             "ma20": 98,
             "ma60": 95,
         }
-        outlook = "<b>WayneBot 海選</b>\n＝＝大盤狀況＝＝\n黃金買點、紅箭確認照表，別追高。"
+        outlook = "<b>WayneBot 海選</b>\n＝＝大盤狀況＝＝\n剛離零、紅箭確認照表，別追高。"
         morning = format_screening_payload(
             {
                 "leave_zero": [item],
@@ -374,7 +374,7 @@ class FuseAndScreenTest(unittest.TestCase):
         keys = [p.get("mark_key") for p in payload]
         self.assertEqual(keys[0], "leave_zero")
         self.assertNotIn("revenue_cross", keys)
-        self.assertIn("黃金買點｜", payload[0]["html"])
+        self.assertIn("剛離零｜", payload[0]["html"])
         self.assertIn("買點 8", payload[0]["html"])
         self.assertEqual(payload[0]["html"].count("<blockquote>"), 8)
         self.assertEqual(payload[0]["picks"][0][0], "2610")
@@ -383,7 +383,7 @@ class FuseAndScreenTest(unittest.TestCase):
             {"leave_zero": [leave], "revenue_cross": [hot]},
             "20260828",
         )
-        self.assertIn("＝＝黃金買點＝＝", line)
+        self.assertIn("＝＝剛離零＝＝", line)
         self.assertNotIn("＝＝優先看＝＝", line)
         from config import scheduled_job_kind
         from screening_engine import format_line_share_packs
@@ -405,7 +405,7 @@ class FuseAndScreenTest(unittest.TestCase):
         ids = [p["id"] for p in packs]
         self.assertEqual(ids, ["night", "layout", "trade"])
         self.assertIn("電子夜盤", packs[0]["text"])
-        self.assertIn("＝＝黃金買點＝＝", packs[1]["text"])
+        self.assertIn("＝＝剛離零＝＝", packs[1]["text"])
         self.assertNotIn("說明：", packs[1]["text"])
         self.assertIn("主選單", packs[2]["text"])
         self.assertNotIn("＝＝當沖＝＝", packs[2]["text"])

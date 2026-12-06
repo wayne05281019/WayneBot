@@ -1025,19 +1025,19 @@ def infer_dc_wave_scenario(
         proj_labs = [c["label"] for c in projected]
         if not bubble:
             if abc and not projected:
-                bubble = "情境預估：完成浪後修正 abc（樞紐重算・不保證・不是買訊）"
+                bubble = "情境預估・試標／推論：完成浪後修正 abc（樞紐重算・不保證・不是買訊）"
                 state = state or "abc"
             elif abc and next_cycle:
-                bubble = "情境預估：abc 後虛線新一輪（不保證・不是買訊）"
+                bubble = "情境預估・試標／推論：abc 後虛線新一輪（不保證・不是買訊）"
                 state = state or "abc_next"
             elif conf_labs and proj_labs:
                 bubble = (
-                    f"情境預估：已標{''.join(conf_labs)}，虛線{''.join(proj_labs)}"
+                    f"情境預估・試標／推論：已標{''.join(conf_labs)}，虛線{''.join(proj_labs)}"
                     f"（不保證・不是買訊）"
                 )
                 state = state or "partial"
             else:
-                bubble = "情境預估：上升浪骨架（不保證・不是買訊）"
+                bubble = "情境預估・試標／推論：上升浪骨架（不保證・不是買訊）"
                 state = state or "partial"
         # 無顯式 future_bars：從投影最遠 x 推（仍非固定 72）
         fut = future_bars
@@ -1961,9 +1961,9 @@ def format_scenario_caption(sid: str, name: str, meta: Dict[str, Any]) -> str:
     name = str(name or "").strip()
     # 代號與股名中間要空格；股名缺／誤成代號時不准黏成 13031303。
     if name and name != sid:
-        head = f"{sid} {name}　情境預估（不保證・不是買訊）"
+        head = f"{sid} {name}　情境預估・試標／推論（不保證・不是買訊）"
     else:
-        head = f"{sid}　情境預估（不保證・不是買訊）"
+        head = f"{sid}　情境預估・試標／推論（不保證・不是買訊）"
     bits = [str(b) for b in (meta or {}).get("caption_bits") or [] if b]
     wave = (meta or {}).get("wave") or {}
     # D.C 日對質寫入的說法模板（dc_sf_rules）；讀不到就用預設。不准當買訊。

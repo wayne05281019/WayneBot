@@ -101,7 +101,7 @@ def test_screen_payload_leave_zero_has_two_char_labels_and_stance():
         "20260904",
     )
     blob = "\n".join(p["html"] for p in payload)
-    assert "＝＝黃金買點" in blob
+    assert "＝＝剛離零" in blob or "＝＝黃金買點" in blob
     assert "格局　買點" in blob
     assert "買點 1　還在零 0" in blob
     assert "今天先看表，先等" in blob

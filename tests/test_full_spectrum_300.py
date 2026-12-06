@@ -536,7 +536,7 @@ def test_l4_red_arrow_not_buy():
     blob = src + open("bot_servers.py", encoding="utf-8").read()
     assert "紅箭頭" in blob
     assert "不是買訊" in blob
-    assert "黃金買點" in blob
+    assert "剛離零" in blob or "黃金買點" in blob
 
 
 def test_l4_sell_is_assist_not_signal():

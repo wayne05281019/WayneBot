@@ -859,12 +859,26 @@ def attach_sync_levels_to_pack(
         )[:48]
         key_levels[f"sync_tw_{int(lv)}"] = float(lv)
         if 30000.0 <= lv <= 60000.0:
+            # Q13：對得上原文價才標他點；否則試標／推論
+            prov_txt = " ".join(
+                str(p.get("text") or p.get("snip") or p.get("quote") or "")
+                for p in (row.get("provenance") or [])
+                if isinstance(p, dict)
+            )
+            lv_s = f"{lv:g}"
+            his_point = bool(prov_txt) and (
+                lv_s in prov_txt
+                or str(int(lv)) in prov_txt
+                or f"{int(lv):,}" in prov_txt
+            )
+            tag = "他點" if his_point else "試標"
+            lab = f"飆預測{lv:g}・他點" if his_point else f"飆預測{lv:g}・試標／推論"
             tw.append(
                 {
                     "level": float(lv),
                     "role": str(row.get("role") or "點位"),
-                    "tag": "他點",
-                    "label": f"飆預測{lv:g}・他點",
+                    "tag": tag,
+                    "label": lab,
                     "sync_levels": True,
                     "provenance_stamp": stamp,
                     "phone_warning": PHONE_WARNING_FIXED,

@@ -214,19 +214,19 @@ def test_help_topics_cancelled():
 
 
 def test_help_bucket_display_names_leave_zero_is_golden_buy():
-    """對外：leave_zero＝黃金買點一欄；golden_buy 計算端仍在，畫面標還在零。"""
+    """對外：leave_zero＝剛離零一欄；golden_buy 計算端仍在，畫面標還在零。"""
     from line_share_format import LINE_BUCKET_META
     from screening_engine import LINE_BUCKET_TITLES, MORNING_PUSH_SPECS, SCREEN_PUSH_SPECS
 
     specs = {k: label for k, _, label, *_ in SCREEN_PUSH_SPECS}
-    assert specs["leave_zero"] == "黃金買點"
+    assert specs["leave_zero"] == "剛離零"
     assert "golden_buy" not in specs
     morning = {k: label for k, _, label, *_ in MORNING_PUSH_SPECS}
-    assert morning["leave_zero"] == "黃金買點"
+    assert morning["leave_zero"] == "剛離零"
     assert "golden_buy" not in morning
-    assert LINE_BUCKET_TITLES["leave_zero"] == "黃金買點"
+    assert LINE_BUCKET_TITLES["leave_zero"] == "剛離零"
     assert LINE_BUCKET_TITLES["golden_buy"] == "還在零"
-    assert LINE_BUCKET_META["leave_zero"][0] == "黃金買點"
+    assert LINE_BUCKET_META["leave_zero"][0] == "剛離零"
     assert LINE_BUCKET_META["golden_buy"][0] == "還在零"
 
 
@@ -478,7 +478,7 @@ def test_screening_progress_text():
 
     start = WayneTelegramBot._screening_progress_text(0)
     assert "海選進行中" in start
-    assert "黃金買點／紅箭確認" in start
+    assert "剛離零／紅箭確認" in start
     assert "還在零" not in start
     assert "□" in start
     assert "＋" not in start
@@ -486,10 +486,10 @@ def test_screening_progress_text():
     body = WayneTelegramBot._screening_progress_text(45)
     assert "1:00" in body or "45" in body or "４５" in body
     assert "■" in body
-    assert "黃金買點／紅箭確認" in body
+    assert "剛離零／紅箭確認" in body
     assert "還在零" not in body
     cache = WayneTelegramBot._screening_progress_text(10, phase="cache")
-    assert "黃金買點／紅箭確認" in cache
+    assert "剛離零／紅箭確認" in cache
     assert "還在零" not in cache
     assert WayneTelegramBot._format_elapsed(95) == "1:35"
     assert "完成" in WayneTelegramBot._screening_progress_text(0, done=True)

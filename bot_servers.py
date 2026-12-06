@@ -4070,10 +4070,10 @@ class WayneTelegramBot:
             return WayneTelegramBot._wait_bubble("海選完成", elapsed_sec, now="推送名單")
         if str(phase or "") == "cache":
             now = "讀取名單快取"
-            rest = "黃金買點／紅箭確認"
+            rest = "剛離零／紅箭確認"
         else:
             now = "掃描全市場"
-            rest = "黃金買點／紅箭確認"
+            rest = "剛離零／紅箭確認"
         return WayneTelegramBot._wait_bubble(
             "海選進行中", elapsed_sec, now=now, rest=rest, fill_sec=300.0
         )
@@ -5682,7 +5682,7 @@ class WayneTelegramBot:
                 "興櫃海選進行中",
                 s,
                 now="櫃買日均價",
-                rest="黃金買點／紅箭確認",
+                rest="剛離零／紅箭確認",
                 fill_sec=120.0,
             ),
         )
@@ -6076,6 +6076,17 @@ class WayneTelegramBot:
                 head = night_line if not phone_html else f"{night_line}\n\n{phone_html}"
             else:
                 head = phone_html
+            # Q28：敘述／位階材料空＝不送空殼圖；講清缺什麼並請再按
+            pred_tw = ((pack.get("pred_levels") or {}).get("tw") or []) if isinstance(pack, dict) else []
+            has_levels = bool(pred_tw) or bool((pack.get("key_levels") or {}) if isinstance(pack, dict) else {})
+            brief_ok = bool(str(brief or "").strip()) or bool(str(phone_html or "").strip())
+            if not brief_ok and not has_levels:
+                await msg.reply_text(
+                    "波浪位階材料這次沒湊齊（缺敘述／位階）。"
+                    "不准送空資料；請稍後再按一次。",
+                    reply_markup=self._keyboard(),
+                )
+                return
             if head:
                 try:
                     await msg.reply_html(
@@ -6089,11 +6100,17 @@ class WayneTelegramBot:
                         "試標・推論／非他原文・非買訊・對質未過閘",
                         reply_markup=self._keyboard(),
                     )
+            elif not has_levels:
+                await msg.reply_text(
+                    "波浪位階敘述這次沒湊齊，位階也缺；請再按一次。",
+                    reply_markup=self._keyboard(),
+                )
+                return
             else:
                 await msg.reply_text(
                     "波浪位階・試標・非買訊\n"
                     "試標・推論／非他原文・非買訊・對質未過閘\n"
-                    "先送遠／近／超近三張；敘述這次沒湊齊。",
+                    "敘述略過；先送有材料的遠／近／超近三張。",
                     reply_markup=self._keyboard(),
                 )
             await self._send_market_wave_charts(
@@ -13931,7 +13948,7 @@ class WayneTelegramBot:
         if data.startswith("cat:") or data.startswith("noop"):
             hints = {
                 "revenue_cross": "優先看：營收轉強 × 量價突破",
-                "leave_zero": "黃金買點：獲利格剛離零且趨勢向上（按表；未確認紅箭頭低點不算）",
+                "leave_zero": "剛離零：獲利格剛離零且趨勢向上（按表；未確認紅箭頭低點不算）",
                 "ma60_lower": "紅箭確認：20／60低首觸＋MA60帶＋振幅下半收（已過關可進場）",
                 "golden_buy": "還在零：60低超跌且趨勢向上（只觀察，不是今天必買）",
                 "select_01": "周帶量：短線轉強且趨勢向上，靠近20日高少追",
