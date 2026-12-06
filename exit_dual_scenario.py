@@ -801,14 +801,33 @@ def render_exit_dual_png(
         except (TypeError, ValueError):
             buy_floor = None
     if buy_floor is not None and buy_floor > 0:
+        # 買點觀察線加粗＋左側內標，跟出場藍／紫線一眼分開
         ax.plot(
             [-0.5, x_line_end],
             [buy_floor, buy_floor],
-            color="#00695c",
-            lw=1.55,
-            ls=(0, (6, 2)),
-            zorder=4,
+            color="#00897b",
+            lw=2.6,
+            ls=(0, (8, 2.5)),
+            zorder=5,
             solid_capstyle="butt",
+        )
+        ax.text(
+            0.02,
+            buy_floor,
+            "買觀察｜獲利地板",
+            transform=ax.get_yaxis_transform(),
+            ha="left",
+            va="bottom",
+            fontsize=9.5,
+            color="#00695c",
+            fontproperties=_fp(9.5, "bold"),
+            zorder=7,
+            bbox=dict(
+                boxstyle="round,pad=0.2",
+                facecolor="#e0f2f1",
+                edgecolor="#00897b",
+                linewidth=1.0,
+            ),
         )
 
     # 頂／底／彈：日期豎線＋下方短標，不准在 K 上打點蓋實體
@@ -880,8 +899,8 @@ def render_exit_dual_png(
         else:
             side_rows.append((px, col, f"{lab} {_fmt_price(px)}"))
     if buy_floor is not None:
-        tag = "買點觸發" if buy.get("leave_zero") else "獲利地板"
-        side_rows.append((buy_floor, "#00695c", f"{tag} {_fmt_price(buy_floor)}"))
+        tag = "買觸發" if buy.get("leave_zero") else "買觀察｜獲利地板"
+        side_rows.append((buy_floor, "#00897b", f"{tag} {_fmt_price(buy_floor)}"))
     seen_p = set()
     cleaned: List[Tuple[float, str, str]] = []
     for px, col, lab in sorted(side_rows, key=lambda t: -t[0]):
@@ -895,13 +914,23 @@ def render_exit_dual_png(
     ax_side.set_ylim(0, 1)
     ax_side.text(
         0.06,
-        0.98,
-        "價標（不蓋K）",
+        0.985,
+        "同圖兩層",
         ha="left",
         va="top",
-        fontsize=8.5,
-        color="#78909c",
-        fontproperties=_fp(8.5),
+        fontsize=9.0,
+        color="#455a64",
+        fontproperties=_fp(9.0, "bold"),
+    )
+    ax_side.text(
+        0.06,
+        0.955,
+        "藍／紫＝出場｜綠＝買觀察",
+        ha="left",
+        va="top",
+        fontsize=8.2,
+        color="#607d8b",
+        fontproperties=_fp(8.2),
     )
     # 等距排，一眼讀完；左側色條對應線色
     row_h = 0.78 / max(len(cleaned), 1)
