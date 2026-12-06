@@ -247,31 +247,76 @@ MARKET_FULL_MIN_ROWS = 1500
 CHIPS_FULL_MIN_ROWS = 500
 
 
-def chips_rows_on_date(db_path: str, ymd: str) -> int:
-    """某日「三大法人任一欄非 0」的列數。"""
+def chips_rows_on_date(db_path: str, ymd: str, *, market: str = "") -> int:
+    """某日「三大法人任一欄非 0」的列數；market 可限 TW／TWO。"""
     path = str(db_path or "").strip()
     ds = str(ymd or "").replace("-", "")[:8]
+    mkt = str(market or "").strip().upper()
     if not path or not os.path.isfile(path) or len(ds) != 8:
+        return 0
+    con = sqlite3.connect(path, timeout=30.0)
+    try:
+        if mkt:
+            row = con.execute(
+                """
+                SELECT COUNT(*) FROM daily_quotes
+                WHERE replace(date,'-','')=?
+                  AND UPPER(COALESCE(market,''))=?
+                  AND (
+                    ABS(COALESCE(foreign_net,0))
+                    + ABS(COALESCE(trust_net,0))
+                    + ABS(COALESCE(dealer_net,0))
+                  ) > 0
+                """,
+                (ds, mkt),
+            ).fetchone()
+        else:
+            row = con.execute(
+                """
+                SELECT COUNT(*) FROM daily_quotes
+                WHERE replace(date,'-','')=?
+                  AND (
+                    ABS(COALESCE(foreign_net,0))
+                    + ABS(COALESCE(trust_net,0))
+                    + ABS(COALESCE(dealer_net,0))
+                  ) > 0
+                """,
+                (ds,),
+            ).fetchone()
+        return int(row[0] or 0) if row else 0
+    except Exception:
+        return 0
+    finally:
+        con.close()
+
+
+def quote_rows_on_date_market(db_path: str, ymd: str, market: str) -> int:
+    path = str(db_path or "").strip()
+    ds = str(ymd or "").replace("-", "")[:8]
+    mkt = str(market or "").strip().upper()
+    if not path or not os.path.isfile(path) or len(ds) != 8 or not mkt:
         return 0
     con = sqlite3.connect(path, timeout=30.0)
     try:
         row = con.execute(
             """
             SELECT COUNT(*) FROM daily_quotes
-            WHERE replace(date,'-','')=?
-              AND (
-                ABS(COALESCE(foreign_net,0))
-                + ABS(COALESCE(trust_net,0))
-                + ABS(COALESCE(dealer_net,0))
-              ) > 0
+            WHERE replace(date,'-','')=? AND UPPER(COALESCE(market,''))=?
             """,
-            (ds,),
+            (ds, mkt),
         ).fetchone()
         return int(row[0] or 0) if row else 0
     except Exception:
         return 0
     finally:
         con.close()
+
+
+# 上市／上櫃分開的齊備門檻（對齊 DataFetcher 約 800／600）
+_CHIPS_SIDE_GATES = (
+    ("TW", 800, 500),
+    ("TWO", 600, 300),
+)
 
 
 def chips_coverage_thin(
@@ -281,12 +326,23 @@ def chips_coverage_thin(
     min_quote_rows: int = MARKET_FULL_MIN_ROWS,
     min_chip_rows: int = CHIPS_FULL_MIN_ROWS,
 ) -> bool:
-    """全日行情已齊、但法人列稀疏 → 假齊，要重跑 T86。"""
+    """全日行情已齊、但法人列稀疏 → 假齊，要重跑 T86。
+
+    上市／上櫃分開看：不准「上市法人齊、櫃買全 0」仍報已齊。
+    """
     qn = quote_rows_on_date(db_path, ymd)
-    if qn < max(1, int(min_quote_rows or MARKET_FULL_MIN_ROWS)):
-        return False
     cn = chips_rows_on_date(db_path, ymd)
-    return cn < max(1, int(min_chip_rows or CHIPS_FULL_MIN_ROWS))
+    if qn >= max(1, int(min_quote_rows or MARKET_FULL_MIN_ROWS)):
+        if cn < max(1, int(min_chip_rows or CHIPS_FULL_MIN_ROWS)):
+            return True
+    for mkt, q_min, c_min in _CHIPS_SIDE_GATES:
+        mq = quote_rows_on_date_market(db_path, ymd, mkt)
+        if mq < q_min:
+            continue
+        mc = chips_rows_on_date(db_path, ymd, market=mkt)
+        if mc < c_min:
+            return True
+    return False
 
 
 def latest_market_t86_date(
@@ -331,11 +387,14 @@ def latest_market_t86_date(
         conn.close()
     for d, qn, cn in rows:
         ds = str(d or "")
-        qn_i = int(qn or 0)
-        cn_i = int(cn or 0)
-        if qn_i >= MARKET_FULL_MIN_ROWS and cn_i < CHIPS_FULL_MIN_ROWS:
+        # 含上市／上櫃分邊：櫃買全空不准當齊備日
+        if chips_coverage_thin(path, ds):
             continue
-        return ds
+        # 小庫／單測：有任一非 0 即可
+        if int(qn or 0) < MARKET_FULL_MIN_ROWS and int(cn or 0) > 0:
+            return ds
+        if int(qn or 0) >= MARKET_FULL_MIN_ROWS and int(cn or 0) > 0:
+            return ds
     return ""
 
 

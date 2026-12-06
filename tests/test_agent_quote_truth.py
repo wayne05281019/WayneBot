@@ -516,3 +516,39 @@ def test_need_chips_when_mid_window_thin(tmp_path, monkeypatch):
         "20261203",
     ]
     assert aqt.need_chips_for_fuse(str(db), fuse_end="20261204") is True
+
+
+def test_need_chips_when_tpex_side_empty(tmp_path, monkeypatch):
+    """上市法人齊、櫃買全日行情但法人近空＝假齊。"""
+    db = tmp_path / "tpex_empty.db"
+    con = sqlite3.connect(str(db))
+    con.execute(
+        """
+        CREATE TABLE daily_quotes(
+          stock_id TEXT, date TEXT, open REAL, high REAL, low REAL,
+          close REAL, volume REAL, foreign_net INT, trust_net INT, dealer_net INT,
+          market TEXT
+        )
+        """
+    )
+    # TW 900 檔有法人；TWO 700 檔法人全 0
+    for i in range(900):
+        con.execute(
+            "INSERT INTO daily_quotes VALUES (?,?,1,1,1,1,1,5,0,0,'TW')",
+            (f"T{i:04d}", "20261204"),
+        )
+    for i in range(700):
+        con.execute(
+            "INSERT INTO daily_quotes VALUES (?,?,1,1,1,1,1,0,0,0,'TWO')",
+            (f"O{i:04d}", "20261204"),
+        )
+    con.commit()
+    con.close()
+    monkeypatch.setattr(
+        "trading_calendar.fuse_end_trading_date", lambda now=None: "20261204"
+    )
+    assert aqt.quote_rows_on_date(str(db), "20261204") == 1600
+    assert aqt.chips_rows_on_date(str(db), "20261204") == 900
+    assert aqt.chips_rows_on_date(str(db), "20261204", market="TWO") == 0
+    assert aqt.chips_coverage_thin(str(db), "20261204") is True
+    assert aqt.need_chips_for_fuse(str(db), fuse_end="20261204") is True
