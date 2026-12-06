@@ -200,3 +200,5 @@ def test_format_exit_dual_caption_has_distance_and_disclaimer(tmp_path):
     assert "出場｜" in cap or "出場" in cap
     assert "不是買訊" in cap or "破位≠買點" in cap
     assert "不自動賣" in cap
+    # 話筒圖說用短句，不准整段 action_zh 長句塞爆
+    assert "浪偏反壓：加速離、不回補追高" not in cap

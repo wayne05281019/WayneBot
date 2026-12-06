@@ -434,10 +434,22 @@ def format_exit_dual_line(snap: Dict[str, Any]) -> str:
     )
 
 
+def _action_zh_short(snap: Dict[str, Any]) -> str:
+    """話筒圖說用短句（約一螢幕行）；完整句仍在 snap['action_zh']。"""
+    act = str(snap.get("action") or "")
+    return {
+        "must_exit_no_catch": "必須離／禁接刀",
+        "exit_tighten": "宜減／離開（偏反壓）",
+        "exit_assist_hi20": "貼近20高：出場協助",
+        "observe_dual": "雙情勢並陳；破防守才升離",
+        "observe": "觀察；進出場看高低卡",
+    }.get(act, str(snap.get("action_zh") or "觀察")[:22])
+
+
 def format_exit_dual_caption(
     snap: Dict[str, Any], *, buy: Optional[Dict[str, Any]] = None
 ) -> str:
-    """Telegram 圖說：出場狀態＋距破位／反壓；非買訊。"""
+    """Telegram 圖說：出場狀態＋距破位／反壓；非買訊。能一行就一行。"""
     if not snap.get("ok"):
         return f"出場雙情勢暫略｜{snap.get('note') or '無狀態'}。不是買訊。"
     a = snap.get("anchors") or {}
@@ -451,27 +463,29 @@ def format_exit_dual_caption(
     vs_g = _vs_level_pct(last, guard)
     vs_r = _vs_level_pct(last, resist)
     broke = bool(a.get("broke_prev_mid_low"))
+    px = _fmt_price_safe
     bits = [
-        f"{snap.get('stock_id')} {snap.get('stock_name') or ''}｜as_of {snap.get('as_of')} 收 {last}",
-        f"出場｜{snap.get('action_zh') or ''}",
-        (
-            f"破位 {guard}（距 {vs_g:+.1f}%｜"
-            f"{'現在下方' if vs_g < 0 else '現在上方'}"
-            f"{'｜中繼曾破' if broke else ''}）"
-            if guard is not None and vs_g is not None
-            else f"破位 {guard or '—'}"
-        ),
+        f"{snap.get('stock_id')} {snap.get('stock_name') or ''}｜{snap.get('as_of')} 收 {px(last)}",
+        f"出場｜{_action_zh_short(snap)}",
     ]
+    if guard is not None and vs_g is not None:
+        bits.append(
+            f"破位 {px(guard)}｜距 {vs_g:+.1f}%｜"
+            f"{'現在下方' if vs_g < 0 else '現在上方'}"
+            f"{'｜中繼曾破' if broke else ''}"
+        )
+    elif guard is not None:
+        bits.append(f"破位 {px(guard)}")
     if resist is not None and vs_r is not None:
-        bits.append(f"反壓 {resist}（距 {vs_r:+.1f}%）")
+        bits.append(f"反壓 {px(resist)}｜距 {vs_r:+.1f}%")
     if buy and buy.get("ok"):
         if buy.get("leave_zero"):
             bits.append(
-                f"買點｜已觸發｜獲利地板 {buy.get('cal60_low')}｜獲利 {buy.get('profit_pct')}%"
+                f"買點｜已觸發｜地板 {px(buy.get('cal60_low'))}｜獲利 {buy.get('profit_pct')}%"
             )
         else:
             bits.append(
-                f"買點｜未觸發｜獲利地板 {buy.get('cal60_low')}｜獲利 {buy.get('profit_pct')}%"
+                f"買點｜未觸發｜地板 {px(buy.get('cal60_low'))}｜獲利 {buy.get('profit_pct')}%"
             )
     bits.append("※破位≠買點；高低卡主判；不自動賣、不報段號。")
     return "\n".join(bits)
@@ -732,7 +746,8 @@ def render_exit_dual_png(
     last = float(a.get("last_close") or closes[-1])
 
     bg = "#f7f5f0"
-    fig = plt.figure(figsize=(12.8, 8.1), dpi=160, facecolor=bg)
+    # 略加像素，話筒縮圖仍能讀距％／左側標
+    fig = plt.figure(figsize=(12.8, 8.2), dpi=180, facecolor=bg)
     gs = GridSpec(
         2,
         2,

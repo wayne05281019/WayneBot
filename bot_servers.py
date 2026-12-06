@@ -120,7 +120,9 @@ _LOOKUP_TG_MAX_BYTES = 10 * 1024 * 1024
 _LOOKUP_JPEG_QUALITY = 95
 _LOOKUP_JPEG_QUALITY_FLOOR = 88
 # 結構／大量撐壓（第3／4張）：PNG→JPEG 或超大檔縮 quality 時不准掉到會糊細 K／灰柱
-_LOOKUP_CHART_KINDS = frozenset({"struct", "vol", "chart", "three", "intraday"})
+_LOOKUP_CHART_KINDS = frozenset(
+    {"struct", "vol", "chart", "three", "intraday", "exitdual", "scenario"}
+)
 _LOOKUP_JPEG_QUALITY_CHART_FLOOR = 92
 # 查股相關圖一律原生像素送出（高低卡／介紹／結構／大量／籌碼／產業／導航）。
 # 不准再 4:5 letterbox 白底外框墊版——會把內容縮成細條（籌碼橫表尤甚）。
