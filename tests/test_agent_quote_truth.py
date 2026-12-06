@@ -395,3 +395,160 @@ def test_ensure_market_quotes_fills_sparse_fuse_days(tmp_path, monkeypatch):
     assert called and called[0]["start_date"] == "20261202"
     assert called[0]["end_date"] == "20261204"
     assert called[0]["skip_chips"] is True
+
+
+def test_need_chips_when_fuse_day_chip_coverage_thin(tmp_path, monkeypatch):
+    """全日行情已齊但法人只剩零星檔＝假齊，要重補 T86。"""
+    db = tmp_path / "thin_chips.db"
+    con = sqlite3.connect(str(db))
+    con.execute(
+        """
+        CREATE TABLE daily_quotes(
+          stock_id TEXT, date TEXT, open REAL, high REAL, low REAL,
+          close REAL, volume REAL, foreign_net INT, trust_net INT, dealer_net INT
+        )
+        """
+    )
+    # 12/04 全日 1600 檔，只有 11 檔有法人
+    for i in range(1600):
+        fn = 100 if i < 11 else 0
+        con.execute(
+            "INSERT INTO daily_quotes VALUES (?,?,1,1,1,1,1,?,0,0)",
+            (f"{i:04d}", "20261204", fn),
+        )
+    con.commit()
+    con.close()
+    monkeypatch.setattr(
+        "trading_calendar.fuse_end_trading_date", lambda now=None: "20261204"
+    )
+    assert aqt.quote_rows_on_date(str(db), "20261204") == 1600
+    assert aqt.chips_rows_on_date(str(db), "20261204") == 11
+    assert aqt.chips_coverage_thin(str(db), "20261204") is True
+    assert aqt.latest_market_t86_date(str(db), fuse_end="20261204") == ""
+    assert aqt.need_chips_for_fuse(str(db), fuse_end="20261204") is True
+
+
+def test_ensure_chips_reruns_when_coverage_thin(tmp_path, monkeypatch):
+    db = tmp_path / "thin_chips2.db"
+    con = sqlite3.connect(str(db))
+    con.execute(
+        """
+        CREATE TABLE daily_quotes(
+          stock_id TEXT, date TEXT, open REAL, high REAL, low REAL,
+          close REAL, volume REAL, foreign_net INT, trust_net INT, dealer_net INT
+        )
+        """
+    )
+    for i in range(1600):
+        fn = 5 if i < 8 else 0
+        con.execute(
+            "INSERT INTO daily_quotes VALUES (?,?,1,1,1,1,1,?,0,0)",
+            (f"{i:04d}", "20261204", fn),
+        )
+    con.commit()
+    con.close()
+    monkeypatch.setattr(
+        "trading_calendar.fuse_end_trading_date", lambda now=None: "20261204"
+    )
+    monkeypatch.setattr(
+        "trading_calendar.iter_tw_open_days",
+        lambda a, b: [x for x in ("20261204",) if a <= x <= b],
+    )
+    monkeypatch.setattr(
+        "trading_calendar.last_open_calendar_day_on_or_before",
+        lambda ymd: str(ymd).replace("-", "")[:8],
+    )
+
+    def fake_update(path, day, session=None):
+        con2 = sqlite3.connect(path)
+        con2.execute(
+            "UPDATE daily_quotes SET foreign_net=3, trust_net=1, dealer_net=0 WHERE date=?",
+            (day,),
+        )
+        con2.commit()
+        n = con2.total_changes
+        con2.close()
+        return n
+
+    monkeypatch.setattr("chips.update_chips_for_date", fake_update)
+    out = aqt.ensure_chips_at_fuse_end(db_path=str(db))
+    assert out.get("thin_coverage") is True
+    assert out["ok"] is True
+    assert out["after"] == "20261204"
+    assert aqt.chips_rows_on_date(str(db), "20261204") >= 500
+
+
+def test_need_chips_when_mid_window_thin(tmp_path, monkeypatch):
+    """fuse 日法人齊、但中間開市日稀疏仍要補。"""
+    db = tmp_path / "mid_thin.db"
+    con = sqlite3.connect(str(db))
+    con.execute(
+        """
+        CREATE TABLE daily_quotes(
+          stock_id TEXT, date TEXT, open REAL, high REAL, low REAL,
+          close REAL, volume REAL, foreign_net INT, trust_net INT, dealer_net INT
+        )
+        """
+    )
+    for d, chip_n in (("20261202", 10), ("20261203", 10), ("20261204", 600)):
+        for i in range(1600):
+            fn = 2 if i < chip_n else 0
+            con.execute(
+                "INSERT INTO daily_quotes VALUES (?,?,1,1,1,1,1,?,0,0)",
+                (f"{i:04d}", d, fn),
+            )
+    con.commit()
+    con.close()
+    monkeypatch.setattr(
+        "trading_calendar.fuse_end_trading_date", lambda now=None: "20261204"
+    )
+    monkeypatch.setattr(
+        "trading_calendar.iter_tw_open_days",
+        lambda a, b: [x for x in ("20261202", "20261203", "20261204") if a <= x <= b],
+    )
+    monkeypatch.setattr(
+        "trading_calendar.last_open_calendar_day_on_or_before",
+        lambda ymd: str(ymd).replace("-", "")[:8],
+    )
+    assert aqt.latest_market_t86_date(str(db), fuse_end="20261204") == "20261204"
+    assert aqt.thin_chip_open_days(str(db), fuse_end="20261204") == [
+        "20261202",
+        "20261203",
+    ]
+    assert aqt.need_chips_for_fuse(str(db), fuse_end="20261204") is True
+
+
+def test_need_chips_when_tpex_side_empty(tmp_path, monkeypatch):
+    """上市法人齊、櫃買全日行情但法人近空＝假齊。"""
+    db = tmp_path / "tpex_empty.db"
+    con = sqlite3.connect(str(db))
+    con.execute(
+        """
+        CREATE TABLE daily_quotes(
+          stock_id TEXT, date TEXT, open REAL, high REAL, low REAL,
+          close REAL, volume REAL, foreign_net INT, trust_net INT, dealer_net INT,
+          market TEXT
+        )
+        """
+    )
+    # TW 900 檔有法人；TWO 700 檔法人全 0
+    for i in range(900):
+        con.execute(
+            "INSERT INTO daily_quotes VALUES (?,?,1,1,1,1,1,5,0,0,'TW')",
+            (f"T{i:04d}", "20261204"),
+        )
+    for i in range(700):
+        con.execute(
+            "INSERT INTO daily_quotes VALUES (?,?,1,1,1,1,1,0,0,0,'TWO')",
+            (f"O{i:04d}", "20261204"),
+        )
+    con.commit()
+    con.close()
+    monkeypatch.setattr(
+        "trading_calendar.fuse_end_trading_date", lambda now=None: "20261204"
+    )
+    assert aqt.quote_rows_on_date(str(db), "20261204") == 1600
+    assert aqt.chips_rows_on_date(str(db), "20261204") == 900
+    assert aqt.chips_rows_on_date(str(db), "20261204", market="TWO") == 0
+    assert aqt.chips_coverage_thin(str(db), "20261204") is True
+    assert aqt.need_chips_for_fuse(str(db), fuse_end="20261204") is True
