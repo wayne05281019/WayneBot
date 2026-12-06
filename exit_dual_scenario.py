@@ -401,6 +401,17 @@ def classify_exit_dual(
     return out
 
 
+def _vs_level_pct(last: Any, level: Any) -> Optional[float]:
+    try:
+        a = float(last)
+        b = float(level)
+    except (TypeError, ValueError):
+        return None
+    if b == 0:
+        return None
+    return round((a - b) / abs(b) * 100.0, 2)
+
+
 def format_exit_dual_line(snap: Dict[str, Any]) -> str:
     """一行話筒可讀摘要。"""
     if not snap.get("ok"):
@@ -421,6 +432,49 @@ def format_exit_dual_line(snap: Dict[str, Any]) -> str:
         f"{snap.get('action_zh')}｜"
         f"回測觀察 {band_s}｜破位升離 {guard if guard else '—'}"
     )
+
+
+def format_exit_dual_caption(
+    snap: Dict[str, Any], *, buy: Optional[Dict[str, Any]] = None
+) -> str:
+    """Telegram 圖說：出場狀態＋距破位／反壓；非買訊。"""
+    if not snap.get("ok"):
+        return f"出場雙情勢暫略｜{snap.get('note') or '無狀態'}。不是買訊。"
+    a = snap.get("anchors") or {}
+    last = a.get("last_close")
+    mid = a.get("mid_box") or {}
+    focus = _exit_dual_focus_levels(snap)
+    guard = next((px for px, _, lab, st in focus if lab.startswith("破位")), None)
+    if guard is None:
+        guard = mid.get("low") if mid.get("ok") else snap.get("guard_price")
+    resist = next((px for px, _, lab, st in focus if lab.startswith("反壓")), None)
+    vs_g = _vs_level_pct(last, guard)
+    vs_r = _vs_level_pct(last, resist)
+    broke = bool(a.get("broke_prev_mid_low"))
+    bits = [
+        f"{snap.get('stock_id')} {snap.get('stock_name') or ''}｜as_of {snap.get('as_of')} 收 {last}",
+        f"出場｜{snap.get('action_zh') or ''}",
+        (
+            f"破位 {guard}（距 {vs_g:+.1f}%｜"
+            f"{'現在下方' if vs_g < 0 else '現在上方'}"
+            f"{'｜中繼曾破' if broke else ''}）"
+            if guard is not None and vs_g is not None
+            else f"破位 {guard or '—'}"
+        ),
+    ]
+    if resist is not None and vs_r is not None:
+        bits.append(f"反壓 {resist}（距 {vs_r:+.1f}%）")
+    if buy and buy.get("ok"):
+        if buy.get("leave_zero"):
+            bits.append(
+                f"買點｜已觸發｜獲利地板 {buy.get('cal60_low')}｜獲利 {buy.get('profit_pct')}%"
+            )
+        else:
+            bits.append(
+                f"買點｜未觸發｜獲利地板 {buy.get('cal60_low')}｜獲利 {buy.get('profit_pct')}%"
+            )
+    bits.append("※破位≠買點；高低卡主判；不自動賣、不報段號。")
+    return "\n".join(bits)
 
 
 def format_exit_dual_block(snap: Dict[str, Any]) -> str:
@@ -714,18 +768,40 @@ def render_exit_dual_png(
         color="#212121",
         fontproperties=_fp(14, "bold"),
     )
+    # 距破位／反壓一眼讀：正＝還在上方，負＝已跌破
+    _guard_lv = None
+    _resist_lv = None
+    for px, _col, lab, style in focus:
+        if lab.startswith("破位") and style != "band_lo":
+            _guard_lv = px
+        if lab.startswith("反壓"):
+            _resist_lv = px
+    mid_broke = bool(a.get("broke_prev_mid_low"))
+    vs_g = _vs_level_pct(last, _guard_lv)
+    vs_r = _vs_level_pct(last, _resist_lv)
+    dist_bits = []
+    if _guard_lv is not None and vs_g is not None:
+        # 現價相對破位 ≠ 歷史曾破中繼；兩件事分開寫，避免「+13% 卻寫已破」
+        now_s = "現在下方" if vs_g < 0 else "現在上方"
+        hist_s = "｜中繼曾破" if mid_broke else ""
+        dist_bits.append(
+            f"破位 {_fmt_price(_guard_lv)}（距 {vs_g:+.1f}%｜{now_s}{hist_s}）"
+        )
+    if _resist_lv is not None and vs_r is not None:
+        dist_bits.append(f"反壓 {_fmt_price(_resist_lv)}（距 {vs_r:+.1f}%）")
+    dist_s = "｜".join(dist_bits) if dist_bits else "※破位≠買點"
     ax_head.text(
         0.0,
         0.48,
         f"出場｜{snap.get('action_zh') or ''}｜頂 {_fmt_price(a.get('peak_high'))}"
         f"→底 {_fmt_price(a.get('trough_low'))}→彈 {_fmt_price(a.get('rebound_high'))}"
-        f"｜※破位≠買點；不自動賣、不報段號",
+        f"｜{dist_s}｜不自動賣、不報段號",
         transform=ax_head.transAxes,
         ha="left",
         va="center",
-        fontsize=10.2,
+        fontsize=10.0,
         color="#37474f",
-        fontproperties=_fp(10.2),
+        fontproperties=_fp(10.0),
     )
     buy_line = "買點｜高低卡資料不足"
     buy_col = "#78909c"
@@ -777,7 +853,7 @@ def render_exit_dual_png(
             linewidth=0,
         )
 
-    # 主線：只畫 focus；線停在右側空白前
+    # 主線：只畫 focus；線停在右側空白前；破位／反壓左側內標（對齊買觀察）
     for px, col, lab, style in focus:
         if style in {"band_lo", "band_hi"}:
             continue
@@ -792,6 +868,26 @@ def render_exit_dual_png(
             zorder=4,
             solid_capstyle="butt",
         )
+        if lab.startswith("破位") or lab.startswith("反壓"):
+            short = "出場｜破位" if lab.startswith("破位") else "出場｜反壓"
+            ax.text(
+                0.02,
+                px,
+                short,
+                transform=ax.get_yaxis_transform(),
+                ha="left",
+                va="bottom" if lab.startswith("破位") else "top",
+                fontsize=9.0,
+                color=col,
+                fontproperties=_fp(9.0, "bold"),
+                zorder=7,
+                bbox=dict(
+                    boxstyle="round,pad=0.18",
+                    facecolor="#e3f2fd" if lab.startswith("破位") else "#f3e5f5",
+                    edgecolor=col,
+                    linewidth=1.0,
+                ),
+            )
 
     # 高低卡買點觀察線（60曆日收低）：綠虛線；≠破位、≠自動買
     buy_floor = None

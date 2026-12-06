@@ -356,6 +356,8 @@ def test_hub_and_callback_wiring_isolated():
     hub = inspect.getsource(WayneTelegramBot._hub_keyboard)
     assert 'callback_data=f"sf:{c}"' in hub
     assert "情境預估" in hub
+    assert 'callback_data=f"ed:{c}"' in hub
+    assert "出場雙情勢" in hub
     src = inspect.getsource(WayneTelegramBot._send_scenario_forecast)
     assert "情境預估進行中" in src
     assert "WAYNE_SCENARIO_FORECAST_TIMEOUT" in src
@@ -370,6 +372,11 @@ def test_hub_and_callback_wiring_isolated():
     cb = inspect.getsource(WayneTelegramBot._on_callback_bound)
     assert 'startswith("sf:")' in cb
     assert "情境預估 callback 失敗" in cb or "情境預估暫略" in cb
+    assert 'startswith("ed:")' in cb
+    ed_src = inspect.getsource(WayneTelegramBot._send_exit_dual_chart)
+    assert "出場雙情勢進行中" in ed_src
+    assert "不是買訊" in ed_src
+    assert "render_exit_dual_png" in ed_src
 
 
 def test_silent_catalog_has_scenario_kind():

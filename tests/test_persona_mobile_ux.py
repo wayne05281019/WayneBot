@@ -37,9 +37,10 @@ def test_em_hub_omits_empty_chip_buttons():
     assert "籌碼" not in texts
     assert "營收" not in texts
     assert "情境預估" in texts
+    assert "出場雙情勢" in texts
     assert len(kb.inline_keyboard) == 3
     assert [b.text for b in kb.inline_keyboard[0]] == ["介紹圖", "高低導航圖", "K線"]
-    assert [b.text for b in kb.inline_keyboard[1]] == ["情境預估"]
+    assert [b.text for b in kb.inline_keyboard[1]] == ["情境預估", "出場雙情勢"]
     assert [b.text for b in kb.inline_keyboard[2]] == ["加入觀察", "記買入"]
 
 

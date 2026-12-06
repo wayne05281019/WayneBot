@@ -124,6 +124,7 @@ def test_em_hub_keeps_nav_kline_and_actions():
     assert "高低導航圖" in labels
     assert "K線" in labels
     assert "情境預估" in labels
+    assert "出場雙情勢" in labels
     assert "產業" not in labels
     assert "加入觀察" in labels
     assert "記買入" in labels
@@ -141,6 +142,7 @@ def test_listed_hub_keeps_nav_kline_and_rest():
     assert "高低導航圖" in labels
     assert "K線" in labels
     assert "情境預估" in labels
+    assert "出場雙情勢" in labels
     assert "產業" in labels
     assert "籌碼" in labels
     assert "價值" in labels
@@ -153,6 +155,8 @@ def test_listed_hub_keeps_nav_kline_and_rest():
     assert k_btns and "technical-analysis" in (k_btns[0].url or "")
     sf = [b for r in kb.inline_keyboard for b in r if b.text == "情境預估"]
     assert sf and sf[0].callback_data == "sf:2330"
+    ed = [b for r in kb.inline_keyboard for b in r if b.text == "出場雙情勢"]
+    assert ed and ed[0].callback_data == "ed:2330"
 
 
 def test_lookup_album_has_no_lecture_caption():
@@ -183,6 +187,8 @@ def test_lookup_album_has_no_lecture_caption():
     assert 'callback_data=f"i:{c}"' in hub
     assert 'InlineKeyboardButton("介紹圖"' in hub
     assert 'callback_data=f"sf:{c}"' in hub
+    assert 'callback_data=f"ed:{c}"' in hub
+    assert "出場雙情勢" in hub
     assert "url=nav_url" not in hub
     assert "span=180" not in hub
 

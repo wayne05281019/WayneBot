@@ -183,3 +183,20 @@ def test_buy_watch_overlay_on_synthetic(tmp_path):
     assert res["ok"] is True
     assert out.exists()
     assert "buy_watch" in res
+
+
+def test_format_exit_dual_caption_has_distance_and_disclaimer(tmp_path):
+    db = str(tmp_path / "wayne_market.db")
+    _seed(db)
+    from exit_dual_scenario import (
+        buy_watch_overlay,
+        classify_exit_dual,
+        format_exit_dual_caption,
+    )
+
+    snap = classify_exit_dual(db, "9999")
+    buy = buy_watch_overlay(db, "9999")
+    cap = format_exit_dual_caption(snap, buy=buy)
+    assert "出場｜" in cap or "出場" in cap
+    assert "不是買訊" in cap or "破位≠買點" in cap
+    assert "不自動賣" in cap
