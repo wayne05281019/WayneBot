@@ -113,12 +113,13 @@ def test_format_recovery_two_columns():
             "punish_n": 0,
         }
     )
-    assert "真可買" in html and "復原觀察" in html
+    assert ("過閘名單" in html or "真可買" in html) and "復原觀察" in html
     assert "6115" in html and "9907" in html
     assert "不准合成總分" in html or "不准總分" in html
     assert "結論" in html
-    # 中等密度：真可買壓一行
-    buy_chunk = html.split("<b>真可買</b>")[1].split("<b>復原觀察")[0]
+    # 中等密度：過閘名單壓一行
+    buy_tag = "<b>過閘名單</b>" if "<b>過閘名單</b>" in html else "<b>真可買</b>"
+    buy_chunk = html.split(buy_tag)[1].split("<b>復原觀察")[0]
     assert "6115" in buy_chunk and "鎰勝" in buy_chunk
 
 

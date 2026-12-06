@@ -305,6 +305,8 @@ def test_fuse_done_message_is_not_a_screen_or_buy_signal():
     assert "官方收盤已寫進庫" in msg
     assert "不是海選" in msg
     assert "不是買訊" in msg
+    assert "勝率買點" in msg and "大量" in msg
+    assert "才寄海選" not in msg
     assert "黃金買點" not in msg
     assert "買進" not in msg
 

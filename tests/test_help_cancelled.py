@@ -114,7 +114,7 @@ def test_old_pg_and_help_callbacks_are_silent():
 def test_typed_help_picture_and_pick_are_silent():
     bot = _bot()
     bot._pending["1:1"] = "x"
-    for text in ("說明", "圖文", "選股", "/help"):
+    for text in ("說明", "圖文", "/help"):
         bot._pending["1:1"] = "x"
         bot._send_picture_guide.reset_mock()
         bot._reply_help_topic.reset_mock()
@@ -138,3 +138,26 @@ def test_typed_help_picture_and_pick_are_silent():
         bot._reply_help_topic.assert_not_awaited()
         bot.help_cmd.assert_not_awaited()
         bot.screen_cmd.assert_not_awaited()
+
+
+def test_typed_pick_points_to_screen_menu():
+    """打「選股」不准靜音：指路主選單海選，也不准偷開 screen_cmd。"""
+    bot = _bot()
+    bot._pending["1:1"] = "x"
+    bot.screen_cmd.reset_mock()
+    msg = _msg("選股")
+    upd = SimpleNamespace(
+        message=msg,
+        effective_user=msg.from_user,
+        effective_chat=msg.chat,
+    )
+
+    async def run():
+        await bot.on_text(upd, MagicMock())
+
+    asyncio.run(run())
+    assert "1:1" not in bot._pending
+    bot.screen_cmd.assert_not_awaited()
+    msg.reply_text.assert_awaited()
+    args, kwargs = msg.reply_text.await_args
+    assert "海選" in str(args[0] if args else kwargs.get("text") or "")
