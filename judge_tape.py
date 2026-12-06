@@ -6,11 +6,15 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sqlite3
+import threading
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 from zoneinfo import ZoneInfo
+
+logger = logging.getLogger(__name__)
 
 TAIPEI = ZoneInfo("Asia/Taipei")
 HORIZONS = (1, 5)
@@ -597,6 +601,71 @@ def _freeze_market_aux(market_db: str, day: str) -> Dict[str, int]:
         "fut": _snapshot_futures(market_db, day),
         "us": _snapshot_us_lead(market_db, day),
     }
+
+
+_SNAP_BG_LOCK = threading.Lock()
+_SNAP_BG_THREADS: Dict[str, threading.Thread] = {}
+
+
+def snapshot_inflight(market_db: str = "", as_of: str = "") -> bool:
+    """同日同庫背景靜默落檔是否還在跑（給對質／測試用）。"""
+    day = _ymd(as_of) or _as_of(market_db, as_of)
+    key = f"{os.path.abspath(str(market_db or ''))}|{day}"
+    with _SNAP_BG_LOCK:
+        th = _SNAP_BG_THREADS.get(key)
+        return bool(th is not None and th.is_alive())
+
+
+def schedule_snapshot_button_lists(
+    market_db: str, as_of: str = ""
+) -> Dict[str, Any]:
+    """靜默落檔丟背景單飛：不准擋海選回覆／話筒並發。
+
+    - pytest：同步 inline，方便單測對質。
+    - 同日同庫已有背景執行中：不重開第二條（單飛）。
+    - 寫入多在 wayne_evolve.db；長跑仍會跟話筒搶 evolve，故不准排進回覆臨界路徑。
+    """
+    out: Dict[str, Any] = {
+        "scheduled": False,
+        "inline": False,
+        "already": False,
+        "day": "",
+    }
+    if not market_db:
+        return out
+    day = _as_of(market_db, as_of)
+    if not day:
+        return out
+    out["day"] = day
+    if os.getenv("PYTEST_CURRENT_TEST"):
+        out["inline"] = True
+        out["stats"] = snapshot_button_lists(market_db, day)
+        return out
+    key = f"{os.path.abspath(str(market_db))}|{day}"
+
+    def _run() -> None:
+        try:
+            snapshot_button_lists(market_db, day)
+        except Exception:
+            logger.exception("背景 snapshot_button_lists 失敗 day=%s", day)
+        finally:
+            with _SNAP_BG_LOCK:
+                cur = _SNAP_BG_THREADS.get(key)
+                if cur is threading.current_thread():
+                    _SNAP_BG_THREADS.pop(key, None)
+
+    with _SNAP_BG_LOCK:
+        th = _SNAP_BG_THREADS.get(key)
+        if th is not None and th.is_alive():
+            out["already"] = True
+            return out
+        th = threading.Thread(
+            target=_run, name=f"silent-snap-{day}", daemon=True
+        )
+        _SNAP_BG_THREADS[key] = th
+        th.start()
+    out["scheduled"] = True
+    return out
 
 
 def snapshot_button_lists(market_db: str, as_of: str = "") -> Dict[str, int]:

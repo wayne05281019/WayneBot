@@ -2191,10 +2191,18 @@ class MainRunner:
         )
         if need_lists:
             try:
-                from judge_tape import snapshot_button_lists
+                # 背景單飛：融合後續軌／話筒不准被靜默落檔鎖死數十分鐘
+                from judge_tape import schedule_snapshot_button_lists
 
-                snapshot_button_lists(self.db_path, day)
-                report["tracks"]["snapshot_button_lists"] = "ran"
+                sched = schedule_snapshot_button_lists(self.db_path, day) or {}
+                if sched.get("scheduled"):
+                    report["tracks"]["snapshot_button_lists"] = "scheduled"
+                elif sched.get("already"):
+                    report["tracks"]["snapshot_button_lists"] = "already"
+                elif sched.get("inline"):
+                    report["tracks"]["snapshot_button_lists"] = "ran"
+                else:
+                    report["tracks"]["snapshot_button_lists"] = "skip-empty"
             except Exception as exc:
                 logger.error("靜默名單總入口失敗: %s", exc, exc_info=True)
                 report["tracks"]["snapshot_button_lists"] = "error"
@@ -2562,9 +2570,9 @@ class MainRunner:
             score_screen_picks(self.db_path, as_of or "")
             score_ai_fills(self.db_path, as_of or "")
             try:
-                from judge_tape import score_live_judges, snapshot_button_lists
+                from judge_tape import schedule_snapshot_button_lists, score_live_judges
 
-                snapshot_button_lists(self.db_path, as_of or "")
+                schedule_snapshot_button_lists(self.db_path, as_of or "")
                 score_live_judges(self.db_path, as_of or "")
             except Exception:
                 pass
