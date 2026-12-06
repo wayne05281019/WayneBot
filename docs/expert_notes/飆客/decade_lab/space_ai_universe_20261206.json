@@ -1,0 +1,83 @@
+{
+  "as_of_note": "2026-12-06 飆大太空AI／低軌／資安對照清單（觀察用，非買訊）",
+  "buy_signal": false,
+  "phone_sync": "blocked",
+  "source_zh": "使用者提供族群＋貼文排除；3～4檔短線他未點名，僅條件對照",
+  "leaders": ["^TWII", "2330"],
+  "groups": {
+    "space_ai_pcb": [
+      { "ticker": "2313", "name": "華通", "nvda_exposure": "low", "note": "核心重疊龍頭" },
+      { "ticker": "2367", "name": "燿華", "nvda_exposure": "low", "note": "衛星板" },
+      { "ticker": "2355", "name": "敬鵬", "nvda_exposure": "low", "note": "航太衛星板" },
+      { "ticker": "4909", "name": "新復興", "nvda_exposure": "low", "note": "高頻微波板" },
+      { "ticker": "2368", "name": "金像電", "nvda_exposure": "high", "note": "老面孔對照" }
+    ],
+    "space_ai_ccl": [
+      { "ticker": "6213", "name": "聯茂", "nvda_exposure": "low", "note": "衛星高頻材料" },
+      { "ticker": "6274", "name": "台燿", "nvda_exposure": "medium", "note": "高頻超低損耗CCL" },
+      { "ticker": "2383", "name": "台光電", "nvda_exposure": "high", "note": "衛星CCL龍頭/老面孔" }
+    ],
+    "space_ai_optical": [
+      { "ticker": "7717", "name": "萊德光電-KY", "nvda_exposure": "low", "note": "衛星雷射通訊新面孔" },
+      { "ticker": "3081", "name": "聯亞", "nvda_exposure": "medium", "note": "矽光子" },
+      { "ticker": "3163", "name": "波若威", "nvda_exposure": "medium", "note": "光通訊/CPO" },
+      { "ticker": "4979", "name": "華星光", "nvda_exposure": "medium", "note": "光收發模組" },
+      { "ticker": "3234", "name": "光環", "nvda_exposure": "low", "note": "光通訊元件" },
+      { "ticker": "3363", "name": "上詮", "nvda_exposure": "medium", "note": "CPO光纖陣列" },
+      { "ticker": "3450", "name": "聯鈞", "nvda_exposure": "medium", "note": "光通訊封測" },
+      { "ticker": "6442", "name": "光聖", "nvda_exposure": "medium", "note": "光通老面孔標竿" },
+      { "ticker": "4977", "name": "眾達-KY", "nvda_exposure": "medium", "note": "光收發模組" },
+      { "ticker": "4971", "name": "IET-KY", "nvda_exposure": "low", "note": "磊晶片" },
+      { "ticker": "4991", "name": "環宇-KY", "nvda_exposure": "low", "note": "光電晶圓代工" },
+      { "ticker": "4908", "name": "前鼎", "nvda_exposure": "low", "note": "光收發模組" },
+      { "ticker": "6426", "name": "統新", "nvda_exposure": "low", "note": "光通訊濾光片" }
+    ],
+    "space_ai_thermal": [
+      { "ticker": "3017", "name": "奇鋐", "nvda_exposure": "high", "note": "龍頭/高NVDA占比" },
+      { "ticker": "3324", "name": "雙鴻", "nvda_exposure": "high", "note": "老面孔對照" },
+      { "ticker": "3653", "name": "健策", "nvda_exposure": "high", "note": "均熱片老面孔" },
+      { "ticker": "2421", "name": "建準", "nvda_exposure": "medium", "note": "散熱風扇模組" },
+      { "ticker": "8996", "name": "高力", "nvda_exposure": "medium", "note": "熱交換器/液冷" },
+      { "ticker": "6230", "name": "尼得科超眾", "nvda_exposure": "low", "note": "散熱模組" },
+      { "ticker": "3483", "name": "力致", "nvda_exposure": "low", "note": "利基散熱模組" },
+      { "ticker": "3338", "name": "泰碩", "nvda_exposure": "low", "note": "散熱模組" },
+      { "ticker": "6805", "name": "富世達", "nvda_exposure": "medium", "note": "水冷快接頭" },
+      { "ticker": "6831", "name": "邁科", "nvda_exposure": "low", "note": "散熱零組件" },
+      { "ticker": "6124", "name": "業強", "nvda_exposure": "low", "note": "熱導管" }
+    ],
+    "leo_satellite_components": [
+      { "ticker": "3105", "name": "穩懋", "nvda_exposure": "low", "note": "衛星PA/光通雙題材" },
+      { "ticker": "6271", "name": "同欣電", "nvda_exposure": "low", "note": "陶瓷基板/RF封測" },
+      { "ticker": "2455", "name": "全新", "nvda_exposure": "low", "note": "砷化鎵/光通磊晶" },
+      { "ticker": "5222", "name": "全訊", "nvda_exposure": "low", "note": "航太軍工PA" },
+      { "ticker": "6282", "name": "康舒", "nvda_exposure": "low", "note": "電源供應" },
+      { "ticker": "6443", "name": "元晶", "nvda_exposure": "low", "note": "太陽能/衛星供電題材" },
+      { "ticker": "2485", "name": "兆赫", "nvda_exposure": "low", "note": "衛星接收元件" },
+      { "ticker": "3178", "name": "公準", "nvda_exposure": "low", "note": "航太精密件" },
+      { "ticker": "2312", "name": "金寶", "nvda_exposure": "low", "note": "多軌衛星/電源代工" },
+      { "ticker": "7965", "name": "昆桐", "nvda_exposure": "low", "note": "低軌衛星零組件" }
+    ],
+    "cybersecurity": [
+      { "ticker": "7765", "name": "中華資安", "nvda_exposure": "low", "note": "資安服務龍頭" },
+      { "ticker": "3029", "name": "零壹", "nvda_exposure": "low", "note": "資安代理/系統整合" },
+      { "ticker": "6214", "name": "精誠", "nvda_exposure": "low", "note": "資服龍頭" },
+      { "ticker": "2480", "name": "敦陽科", "nvda_exposure": "low", "note": "系統整合" },
+      { "ticker": "6245", "name": "立端", "nvda_exposure": "low", "note": "網安硬體" }
+    ]
+  },
+  "benchmark_excluded": [
+    { "ticker": "3491", "name": "昇達科", "reason": "貼文排除(偏發射端/已大跌修正)" },
+    { "ticker": "6285", "name": "啟碁", "reason": "貼文排除(技術面不夠強)" }
+  ],
+  "rank_defaults": {
+    "attack_start": "20261130",
+    "attack_end": "20261203",
+    "settle_day": "20261204",
+    "min_attack_vol_ratio": 2.0,
+    "max_settle_vol_ratio": 0.65,
+    "prefer_nvda_low": true,
+    "disposition_split": true,
+    "settle_chg_band": [-4.0, 3.0],
+    "natural_vol_band": [0.40, 0.65]
+  }
+}
