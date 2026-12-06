@@ -113,3 +113,14 @@ def test_module_guards_in_source():
     assert "不准當買訊" in src or "非買訊" in src
     assert "不自動賣" in src or "auto_sell" in src
     assert "1～5" in src or "段號" in src
+
+
+def test_render_exit_dual_png_writes_file(tmp_path):
+    db = str(tmp_path / "wayne_market.db")
+    _seed(db)
+    out = tmp_path / "exit-dual-9999.png"
+    from exit_dual_scenario import render_exit_dual_png
+
+    res = render_exit_dual_png(db, "9999", str(out))
+    assert res["ok"] is True
+    assert out.exists() and out.stat().st_size > 1000

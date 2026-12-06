@@ -447,3 +447,245 @@ def classify_many(
     db_path: str, stock_ids: Sequence[str]
 ) -> List[Dict[str, Any]]:
     return [classify_exit_dual(db_path, sid) for sid in stock_ids]
+
+
+def _date_idx(bars: Sequence[Dict[str, Any]], ymd: str) -> Optional[int]:
+    want = _ymd(ymd)
+    if not want:
+        return None
+    for i, b in enumerate(bars):
+        if str(b.get("date")) == want:
+            return i
+    return None
+
+
+def render_exit_dual_png(
+    db_path: str,
+    stock_id: str,
+    out_path: str,
+    *,
+    snap: Optional[Dict[str, Any]] = None,
+    max_bars: int = 160,
+) -> Dict[str, Any]:
+    """把頂／底／彈＋費波／中繼箱畫在官方日 K 上（本機對圖用；非買訊）。"""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import numpy as np
+    from wayne_navigator import _fp, _fmt_price, paint_lookup_ohlc_candles
+
+    sid = str(stock_id or "").strip()
+    snap = snap or classify_exit_dual(db_path, sid)
+    if not snap.get("ok"):
+        return {"ok": False, "path": "", "note": snap.get("note") or "無狀態"}
+    bars = load_daily_bars(db_path, sid)
+    if len(bars) < 40:
+        return {"ok": False, "path": "", "note": "官方日K不足"}
+    # 圖窗必須包到頂／底／彈錨點，不准裁掉頂只剩反彈
+    need = max(40, int(max_bars))
+    peak_day = _ymd(str((snap.get("anchors") or {}).get("peak_date") or ""))
+    if peak_day:
+        for i, b in enumerate(bars):
+            if str(b.get("date")) == peak_day:
+                # 頂前再留約 20 根上下文
+                need = max(need, len(bars) - max(0, i - 20))
+                break
+    view = list(bars[-need:]) if len(bars) > need else list(bars)
+    xs = np.arange(len(view), dtype=float)
+    opens = np.array([float(b["open"] or b["close"]) for b in view], dtype=float)
+    highs = np.array([float(b["high"]) for b in view], dtype=float)
+    lows = np.array([float(b["low"]) for b in view], dtype=float)
+    closes = np.array([float(b["close"]) for b in view], dtype=float)
+
+    a = snap.get("anchors") or {}
+    mid = a.get("mid_box") or {}
+    s1 = (snap.get("fib") or {}).get("scenario1_retrace") or {}
+    s2 = (snap.get("fib") or {}).get("scenario2_targets") or {}
+    peak_i = _date_idx(view, str(a.get("peak_date") or ""))
+    trough_i = _date_idx(view, str(a.get("trough_date") or ""))
+    reb_i = _date_idx(view, str(a.get("rebound_date") or ""))
+
+    fig, ax = plt.subplots(figsize=(12.4, 7.2), dpi=160)
+    bg = "#f7f5f0"
+    fig.patch.set_facecolor(bg)
+    ax.set_facecolor(bg)
+    ax.grid(True, color="#e6e2da", lw=0.55, zorder=0)
+    for sp in ax.spines.values():
+        sp.set_color("#bbbbbb")
+    paint_lookup_ohlc_candles(ax, xs, opens, highs, lows, closes)
+
+    # 中繼箱
+    if mid.get("ok") and mid.get("low") is not None and mid.get("high") is not None:
+        ax.axhspan(
+            float(mid["low"]),
+            float(mid["high"]),
+            color="#90caf9",
+            alpha=0.18,
+            zorder=1,
+            label="中繼箱(代理)",
+        )
+        ax.axhline(float(mid["low"]), color="#1565c0", lw=1.35, ls=(0, (4, 2)), zorder=4)
+        ax.axhline(float(mid["high"]), color="#1565c0", lw=1.0, ls=(0, (2, 2)), zorder=4)
+
+    # 情勢一回測帶
+    for key, col, lab in (
+        ("fib_382", "#ef6c00", "回測0.382"),
+        ("fib_500", "#e65100", "回測0.5"),
+        ("fib_618", "#bf360c", "回測0.618"),
+    ):
+        lv = s1.get(key)
+        if lv is None:
+            continue
+        ax.axhline(float(lv), color=col, lw=1.25, ls=(0, (5, 2)), zorder=4, label=lab)
+
+    # 情勢二 0.5 反壓
+    s2_500 = s2.get("rebound_500")
+    if s2_500 is not None:
+        ax.axhline(
+            float(s2_500),
+            color="#6a1b9a",
+            lw=1.55,
+            ls="-",
+            zorder=5,
+            label="反壓0.5跌幅帶",
+        )
+
+    hi20 = snap.get("hi20_close")
+    if hi20 is not None:
+        ax.axhline(float(hi20), color="#c62828", lw=1.1, ls=(0, (1, 1.5)), zorder=4, label="近20高")
+
+    # 頂／底／彈標點（標名不是 1～5 段號）
+    marks = [
+        (peak_i, a.get("peak_high"), "頂", "#b71c1c"),
+        (trough_i, a.get("trough_low"), "底", "#1b5e20"),
+        (reb_i, a.get("rebound_high"), "彈", "#e65100"),
+    ]
+    for ii, px, lab, col in marks:
+        if ii is None or px is None:
+            continue
+        ax.scatter([ii], [float(px)], s=58, c=col, zorder=8, edgecolors="#fff", linewidths=0.8)
+        ax.annotate(
+            f"{lab}\n{_fmt_price(px)}",
+            xy=(ii, float(px)),
+            xytext=(0, 14 if lab != "底" else -28),
+            textcoords="offset points",
+            ha="center",
+            color=col,
+            fontsize=9,
+            fontweight="bold",
+            fontproperties=_fp(9, "bold"),
+            zorder=9,
+        )
+
+    last = float(a.get("last_close") or closes[-1])
+    ax.scatter([xs[-1]], [last], s=42, c="#212121", zorder=8)
+    title = (
+        f"{sid} {snap.get('stock_name') or ''}｜as_of {snap.get('as_of')} 收 {_fmt_price(last)}"
+    )
+    ax.set_title(title, fontproperties=_fp(13, "bold"), color="#212121", pad=10)
+    ax.text(
+        0.01,
+        0.98,
+        f"{snap.get('action_zh') or ''}｜bias={snap.get('bias')}\n"
+        "※高低卡主判；波浪只做出場加嚴。非買訊、不自動賣、不報段號。",
+        transform=ax.transAxes,
+        va="top",
+        ha="left",
+        fontsize=9.5,
+        color="#37474f",
+        fontproperties=_fp(9.5),
+        bbox=dict(boxstyle="round,pad=0.35", facecolor="#ffffffcc", edgecolor="#cfd8dc"),
+        zorder=12,
+    )
+    # 右側價位對齊標
+    right_labs = []
+    if mid.get("ok") and mid.get("low") is not None:
+        right_labs.append((float(mid["low"]), "#1565c0", f"破位 {_fmt_price(mid['low'])}"))
+    for key, col, short in (
+        ("fib_382", "#ef6c00", "0.382"),
+        ("fib_500", "#e65100", "0.5"),
+        ("fib_618", "#bf360c", "0.618"),
+    ):
+        lv = s1.get(key)
+        if lv is not None:
+            right_labs.append((float(lv), col, f"{short} {_fmt_price(lv)}"))
+    if s2_500 is not None:
+        right_labs.append((float(s2_500), "#6a1b9a", f"反壓 {_fmt_price(s2_500)}"))
+    if hi20 is not None:
+        right_labs.append((float(hi20), "#c62828", f"20高 {_fmt_price(hi20)}"))
+    # 防標籤互壓：依價排序後錯開
+    right_labs.sort(key=lambda t: t[0])
+    y0, y1 = ax.get_ylim()
+    span = max(y1 - y0, 1e-6)
+    last_y = None
+    for y, col, lab in right_labs:
+        yy = y
+        if last_y is not None and abs(yy - last_y) < span * 0.035:
+            yy = last_y + span * 0.035
+        last_y = yy
+        ax.text(
+            len(view) - 0.4,
+            yy,
+            lab,
+            ha="right",
+            va="center",
+            fontsize=8.2,
+            color=col,
+            fontproperties=_fp(8.2),
+            zorder=11,
+            bbox=dict(boxstyle="round,pad=0.15", facecolor="#fffffff0", edgecolor="none"),
+        )
+
+    # x 軸日期（稀疏）
+    n = len(view)
+    step = max(1, n // 8)
+    ticks = list(range(0, n, step))
+    if ticks[-1] != n - 1:
+        ticks.append(n - 1)
+    ax.set_xticks(ticks)
+    ax.set_xticklabels(
+        [str(view[i]["date"])[4:6] + "/" + str(view[i]["date"])[6:8] for i in ticks],
+        fontproperties=_fp(8),
+    )
+    ax.set_xlim(-1, n + 0.5)
+    # ylim 含所有水平線
+    ys = list(highs) + list(lows)
+    for _, px, _, _ in marks:
+        if px is not None:
+            ys.append(float(px))
+    for lv in (s1.get("fib_382"), s1.get("fib_500"), s1.get("fib_618"), s2_500, hi20):
+        if lv is not None:
+            ys.append(float(lv))
+    if mid.get("ok"):
+        ys.extend([float(mid["low"]), float(mid["high"])])
+    lo, hi = min(ys), max(ys)
+    pad = (hi - lo) * 0.08 or 1.0
+    ax.set_ylim(lo - pad, hi + pad)
+
+    fig.tight_layout()
+    out_path = str(out_path)
+    fig.savefig(out_path, dpi=160, facecolor=fig.get_facecolor())
+    plt.close(fig)
+    return {
+        "ok": True,
+        "path": out_path,
+        "stock_id": sid,
+        "as_of": snap.get("as_of"),
+        "action": snap.get("action"),
+    }
+
+
+def render_exit_dual_many(
+    db_path: str,
+    stock_ids: Sequence[str],
+    out_dir: str,
+) -> List[Dict[str, Any]]:
+    import os
+
+    os.makedirs(out_dir, exist_ok=True)
+    out: List[Dict[str, Any]] = []
+    for sid in stock_ids:
+        path = os.path.join(out_dir, f"exit-dual-{sid}.png")
+        out.append(render_exit_dual_png(db_path, sid, path))
+    return out
