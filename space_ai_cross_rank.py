@@ -3,11 +3,12 @@
 
 對齊使用者 2026-12-06 族群清單與五欄：
 1. attack_score　攻擊凌厲度（區間最大漲幅＋最大量比）
-2. cool_down_score　沉澱乾淨度（結算日量縮＋價位階）
+2. cool_down_score　沉澱乾淨度（量縮＋漲跌幅／5日／半紅／下影）
 3. overhead_clearance　均線壓力距離（MA60／MA120）
 4. mtf_health　30／60 分動能（缺庫＝null，不准造假）
-5. 過濾：優先 nvda low；跌停硬擋；處置另標 is_disposition
+5. 過濾：優先 nvda low；跌停硬擋；處置分流兩榜
 
+處置防呆：結算日在證交所／櫃買處置窗＝強制縮量，不准進「自然沉澱」榜。
 硬邊界：Asia/Taipei；官方日 K；未收不當收；不准寫回黃金買點／海選；
 phone_sync=blocked；不是他點名的 3～4 檔名單。
 """
@@ -200,13 +201,23 @@ def _is_limit_down_bar(
     return side == "down"
 
 
-def _active_disposition(db_path: str, as_of: str) -> set[str]:
+def _active_disposition_meta(db_path: str, as_of: str) -> Dict[str, Dict[str, str]]:
     try:
-        from recovery_funnel import active_punish_ids
+        from recovery_funnel import active_punish_rows
 
-        return set(active_punish_ids(str(db_path), as_of) or set())
+        return dict(active_punish_rows(str(db_path), as_of) or {})
     except Exception:
-        return set()
+        return {}
+
+
+def refresh_disposition(db_path: str) -> int:
+    """補抓上市 OpenAPI＋櫃買處置；失敗回 0。"""
+    try:
+        from recovery_funnel import fetch_and_store_punish
+
+        return int(fetch_and_store_punish(str(db_path)) or 0)
+    except Exception:
+        return 0
 
 
 def score_attack(
@@ -270,18 +281,27 @@ def score_cool_down(
     bars: Sequence[Dict[str, Any]],
     *,
     settle_day: str,
+    chg_lo: float = -4.0,
+    chg_hi: float = 3.0,
+    forced_shrink: bool = False,
 ) -> Dict[str, Any]:
+    """沉澱分。forced_shrink＝處置強制縮量：量縮不加分，另標。"""
     d = _ymd(settle_day)
     i = _idx_by_date(bars, d)
     empty = {
         "ok": False,
         "cool_down_score": 0.0,
         "vol_shrink": None,
+        "settle_chg_pct": None,
+        "ma5_bias_pct": None,
+        "lower_shadow_ratio": None,
         "above_ma5": None,
         "half_engulf_prev_red": None,
         "big_vol_long_black": None,
+        "healthy_price": False,
         "settle_close": None,
         "prev_close": None,
+        "forced_vol_shrink": bool(forced_shrink),
     }
     if i <= 0:
         return empty
@@ -297,29 +317,48 @@ def score_cool_down(
     o = float(cur.get("open") or c)
     h = float(cur["high"])
     l = float(cur["low"])
+    pc = float(prev.get("close") or 0)
+    settle_chg_pct = ((c / pc) - 1.0) * 100.0 if pc > 0 else None
+    ma5_bias_pct = ((c / ma5) - 1.0) * 100.0 if ma5 and ma5 > 0 else None
     above_ma5 = (ma5 is not None) and (c >= ma5)
+    # 下影比例：低接力道；(min(o,c)-l) / (h-l)
+    span = max(h - l, 1e-9)
+    lower_shadow_ratio = (min(o, c) - l) / span
     # 未吞噬前一根長紅一半：前紅實體中點
-    po, pc = float(prev.get("open") or 0), float(prev.get("close") or 0)
+    po = float(prev.get("open") or 0)
     prev_red = pc > po and (pc - po) / max(po, 1e-9) >= 0.02
     mid = (po + pc) / 2.0 if prev_red else None
     half_engulf = bool(mid is not None and c < mid)
-    # 爆量長黑：收 < 開、實體≥2%、量≥前一日
     body = (o - c) / max(o, 1e-9) if o > c else 0.0
     big_vol_long_black = bool(o > c and body >= 0.02 and v1 >= v0)
-    # 分數：量縮越乾淨越高；破 5 日／吞半紅／爆量長黑扣分
-    if vol_shrink <= 0.35:
-        vol_part = 70.0
-    elif vol_shrink <= 0.60:
-        vol_part = 55.0 + (0.60 - vol_shrink) / 0.25 * 15.0
+    chg_ok = settle_chg_pct is not None and chg_lo <= settle_chg_pct <= chg_hi
+    healthy_price = bool(
+        chg_ok and above_ma5 and not half_engulf and not big_vol_long_black
+    )
+    # 量縮分：處置強制縮量＝不給量縮獎勵（避免霸榜）
+    if forced_shrink:
+        vol_part = 8.0
+    elif 0.40 <= vol_shrink <= 0.65:
+        # 自然沉澱甜蜜帶（使用者補）
+        vol_part = 72.0 - abs(vol_shrink - 0.50) / 0.15 * 8.0
+    elif vol_shrink < 0.40:
+        vol_part = 55.0 + (0.40 - vol_shrink) / 0.40 * 10.0  # 過乾可能處置感，略降
     elif vol_shrink <= 0.85:
-        vol_part = 25.0 + (0.85 - vol_shrink) / 0.25 * 20.0
+        vol_part = 25.0 + (0.85 - vol_shrink) / 0.20 * 25.0
     else:
         vol_part = max(0.0, 25.0 - (vol_shrink - 0.85) * 40.0)
     score = vol_part
+    if settle_chg_pct is not None:
+        if chg_ok:
+            score += 18.0
+        elif settle_chg_pct < chg_lo:
+            score -= min(35.0, abs(settle_chg_pct - chg_lo) * 4.0)
+        else:
+            score -= 8.0
     if above_ma5:
-        score += 15.0
+        score += 14.0
     else:
-        score -= 12.0
+        score -= 16.0
     if half_engulf:
         score -= 18.0
     else:
@@ -328,18 +367,31 @@ def score_cool_down(
         score -= 25.0
     else:
         score += 5.0
+    # 下影：低接
+    if lower_shadow_ratio >= 0.35:
+        score += 10.0
+    elif lower_shadow_ratio >= 0.20:
+        score += 5.0
+    if forced_shrink:
+        score = min(score, 45.0)
     return {
         "ok": True,
         "cool_down_score": round(_clamp(score), 2),
         "vol_shrink": round(vol_shrink, 4),
+        "settle_chg_pct": round(settle_chg_pct, 2) if settle_chg_pct is not None else None,
+        "ma5_bias_pct": round(ma5_bias_pct, 2) if ma5_bias_pct is not None else None,
+        "lower_shadow_ratio": round(lower_shadow_ratio, 3),
         "above_ma5": above_ma5,
         "half_engulf_prev_red": half_engulf,
         "big_vol_long_black": big_vol_long_black,
+        "healthy_price": healthy_price,
+        "chg_band_ok": chg_ok,
         "settle_close": round(c, 4),
         "prev_close": round(pc, 4),
         "ma5": round(ma5, 4) if ma5 is not None else None,
         "high": round(h, 4),
         "low": round(l, 4),
+        "forced_vol_shrink": bool(forced_shrink),
     }
 
 
@@ -544,18 +596,33 @@ class RankRow:
     range_gain_pct: Optional[float]
     max_vol_ratio: Optional[float]
     vol_shrink: Optional[float]
+    settle_chg_pct: Optional[float]
+    ma5_bias_pct: Optional[float]
+    lower_shadow_ratio: Optional[float]
+    above_ma5: Optional[bool]
     above_ma60: Optional[bool]
     dist_ma60_pct: Optional[float]
     new_high_20: bool
     is_limit_down: bool
     is_disposition: bool
+    forced_vol_shrink: bool
+    healthy_price: bool
     pass_attack_vol: bool
     pass_cool_vol: bool
-    pattern_fit: bool
+    pattern_fit_natural: bool
+    pattern_fit_disposition: bool
     excluded: bool
     exclude_reason: str = ""
+    disposition_start: str = ""
+    disposition_end: str = ""
+    disposition_title: str = ""
     mtf_status: str = "missing"
     extras: Dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def pattern_fit(self) -> bool:
+        """相容舊欄：自然沉澱符合。"""
+        return self.pattern_fit_natural
 
 
 def _nvda_adjust(nvda: str) -> float:
@@ -565,6 +632,47 @@ def _nvda_adjust(nvda: str) -> float:
     if n == "high":
         return -12.0
     return 0.0
+
+
+def _row_public(r: RankRow) -> Dict[str, Any]:
+    return {
+        "ticker": r.ticker,
+        "name": r.name,
+        "group": r.group,
+        "nvda_exposure": r.nvda_exposure,
+        "attack_score": r.attack_score,
+        "cool_down_score": r.cool_down_score,
+        "overhead_clearance": r.overhead_clearance,
+        "mtf_health": r.mtf_health,
+        "mtf_status": r.mtf_status,
+        "total_score": r.total_score,
+        "range_gain_pct": r.range_gain_pct,
+        "max_vol_ratio": r.max_vol_ratio,
+        "vol_shrink": r.vol_shrink,
+        "settle_chg_pct": r.settle_chg_pct,
+        "ma5_bias_pct": r.ma5_bias_pct,
+        "lower_shadow_ratio": r.lower_shadow_ratio,
+        "above_ma5": r.above_ma5,
+        "above_ma60": r.above_ma60,
+        "dist_ma60_pct": r.dist_ma60_pct,
+        "new_high_20": r.new_high_20,
+        "is_limit_down": r.is_limit_down,
+        "is_disposition": r.is_disposition,
+        "forced_vol_shrink": r.forced_vol_shrink,
+        "healthy_price": r.healthy_price,
+        "disposition_start": r.disposition_start,
+        "disposition_end": r.disposition_end,
+        "disposition_title": r.disposition_title,
+        "pass_attack_vol": r.pass_attack_vol,
+        "pass_cool_vol": r.pass_cool_vol,
+        "pattern_fit": r.pattern_fit_natural,
+        "pattern_fit_natural": r.pattern_fit_natural,
+        "pattern_fit_disposition": r.pattern_fit_disposition,
+        "excluded": r.excluded,
+        "exclude_reason": r.exclude_reason,
+        "note": r.note,
+        "extras": r.extras,
+    }
 
 
 def rank_universe(
@@ -577,9 +685,14 @@ def rank_universe(
     settle_day: str = "",
     prefer_nvda_low: bool = True,
     min_attack_vol_ratio: float = 2.0,
-    max_settle_vol_ratio: float = 0.6,
+    max_settle_vol_ratio: float = 0.65,
+    natural_vol_lo: float = 0.40,
+    natural_vol_hi: float = 0.65,
+    chg_lo: float = -4.0,
+    chg_hi: float = 3.0,
     include_mtf: bool = True,
-    top_k: int = 4,
+    refresh_punish: bool = True,
+    top_k: int = 10,
 ) -> Dict[str, Any]:
     uni = universe or load_universe(universe_path)
     defaults = uni.get("rank_defaults") or {}
@@ -594,17 +707,17 @@ def rank_universe(
     max_sv = float(
         max_settle_vol_ratio
         if max_settle_vol_ratio is not None
-        else defaults.get("max_settle_vol_ratio") or 0.6
+        else defaults.get("max_settle_vol_ratio") or 0.65
     )
     prefer_low = bool(
         prefer_nvda_low
         if prefer_nvda_low is not None
         else defaults.get("prefer_nvda_low", True)
     )
+    punish_n = refresh_disposition(db_path) if refresh_punish else 0
 
     members = iter_universe_members(uni)
     excl = excluded_tickers(uni)
-    # 排除檔若不在 groups，仍進表當對照列
     member_ids = {m["ticker"] for m in members}
     for sid, reason in excl.items():
         if sid in member_ids:
@@ -623,7 +736,7 @@ def rank_universe(
                 "group": "benchmark_excluded",
             }
         )
-    dispos = _active_disposition(db_path, settle)
+    dispos_meta = _active_disposition_meta(db_path, settle)
     since = "20240101"
     rows: List[RankRow] = []
     missing_bars: List[str] = []
@@ -631,10 +744,12 @@ def rank_universe(
     for m in members:
         sid = m["ticker"]
         is_excl = sid in excl
+        is_disp = sid in dispos_meta
+        dmeta = dispos_meta.get(sid) or {}
         bars = load_daily_bars(db_path, sid, since_ymd=since)
         if not bars or _idx_by_date(bars, settle) < 0:
             missing_bars.append(sid)
-            if is_excl:
+            if is_excl or is_disp:
                 rows.append(
                     RankRow(
                         ticker=sid,
@@ -650,21 +765,37 @@ def rank_universe(
                         range_gain_pct=None,
                         max_vol_ratio=None,
                         vol_shrink=None,
+                        settle_chg_pct=None,
+                        ma5_bias_pct=None,
+                        lower_shadow_ratio=None,
+                        above_ma5=None,
                         above_ma60=None,
                         dist_ma60_pct=None,
                         new_high_20=False,
                         is_limit_down=False,
-                        is_disposition=sid in dispos,
+                        is_disposition=is_disp,
+                        forced_vol_shrink=is_disp,
+                        healthy_price=False,
                         pass_attack_vol=False,
                         pass_cool_vol=False,
-                        pattern_fit=False,
-                        excluded=True,
+                        pattern_fit_natural=False,
+                        pattern_fit_disposition=False,
+                        excluded=is_excl,
                         exclude_reason=excl.get(sid, ""),
+                        disposition_start=str(dmeta.get("start_ymd") or ""),
+                        disposition_end=str(dmeta.get("end_ymd") or ""),
+                        disposition_title=str(dmeta.get("title") or ""),
                     )
                 )
             continue
         atk = score_attack(bars, attack_start=a0, attack_end=a1)
-        cool = score_cool_down(bars, settle_day=settle)
+        cool = score_cool_down(
+            bars,
+            settle_day=settle,
+            chg_lo=chg_lo,
+            chg_hi=chg_hi,
+            forced_shrink=is_disp,
+        )
         over = score_overhead(bars, settle_day=settle)
         mtf = (
             score_mtf(db_path, sid, settle_day=settle)
@@ -684,32 +815,53 @@ def rank_universe(
         shrink = cool.get("vol_shrink")
         pass_atk = bool(max_vr is not None and float(max_vr) >= min_vr)
         pass_cool = bool(shrink is not None and float(shrink) <= max_sv)
-        # 排除檔仍算分對照，但 pattern_fit 永不成立、不准進頂部
-        pattern_fit = (
-            pass_atk and pass_cool and not limit_dn and not is_excl
+        healthy = bool(cool.get("healthy_price"))
+        # 自然榜：非處置＋量縮＋價位健康；處置榜另算（量縮僅供觀察）
+        natural_vol_ok = bool(
+            shrink is not None
+            and (
+                (natural_vol_lo <= float(shrink) <= natural_vol_hi)
+                or float(shrink) <= max_sv
+            )
+        )
+        pattern_natural = (
+            pass_atk
+            and natural_vol_ok
+            and healthy
+            and not limit_dn
+            and not is_excl
+            and not is_disp
+        )
+        pattern_disp = (
+            pass_atk
+            and pass_cool
+            and not limit_dn
+            and not is_excl
+            and is_disp
         )
 
-        parts = [
-            float(atk.get("attack_score") or 0) * 0.35,
-            float(cool.get("cool_down_score") or 0) * 0.35,
-            float(over.get("overhead_clearance") or 0) * 0.20,
-        ]
         mtf_h = mtf.get("mtf_health")
         if mtf_h is not None:
-            parts.append(float(mtf_h) * 0.10)
-        else:
-            # 缺分K不懲罰：把權重回填到日K三欄
             parts = [
-                float(atk.get("attack_score") or 0) * 0.38,
+                float(atk.get("attack_score") or 0) * 0.32,
                 float(cool.get("cool_down_score") or 0) * 0.38,
-                float(over.get("overhead_clearance") or 0) * 0.24,
+                float(over.get("overhead_clearance") or 0) * 0.20,
+                float(mtf_h) * 0.10,
+            ]
+        else:
+            parts = [
+                float(atk.get("attack_score") or 0) * 0.35,
+                float(cool.get("cool_down_score") or 0) * 0.40,
+                float(over.get("overhead_clearance") or 0) * 0.25,
             ]
         total = sum(parts) + (_nvda_adjust(m["nvda_exposure"]) if prefer_low else 0.0)
         if limit_dn:
             total = -500.0
         if is_excl:
             total -= 50.0
-        if not pattern_fit:
+        if is_disp:
+            total -= 15.0  # 處置另榜；總表略降避免混進自然感
+        if not pattern_natural and not pattern_disp:
             total -= 8.0
 
         rows.append(
@@ -727,22 +879,32 @@ def rank_universe(
                 range_gain_pct=atk.get("range_gain_pct"),
                 max_vol_ratio=atk.get("max_vol_ratio"),
                 vol_shrink=cool.get("vol_shrink"),
+                settle_chg_pct=cool.get("settle_chg_pct"),
+                ma5_bias_pct=cool.get("ma5_bias_pct"),
+                lower_shadow_ratio=cool.get("lower_shadow_ratio"),
+                above_ma5=cool.get("above_ma5"),
                 above_ma60=over.get("above_ma60"),
                 dist_ma60_pct=over.get("dist_ma60_pct"),
                 new_high_20=bool(atk.get("new_high_20")),
                 is_limit_down=limit_dn,
-                is_disposition=sid in dispos,
+                is_disposition=is_disp,
+                forced_vol_shrink=bool(cool.get("forced_vol_shrink")),
+                healthy_price=healthy,
                 pass_attack_vol=pass_atk,
                 pass_cool_vol=pass_cool,
-                pattern_fit=pattern_fit,
+                pattern_fit_natural=pattern_natural,
+                pattern_fit_disposition=pattern_disp,
                 excluded=is_excl,
                 exclude_reason=excl.get(sid, ""),
+                disposition_start=str(dmeta.get("start_ymd") or ""),
+                disposition_end=str(dmeta.get("end_ymd") or ""),
+                disposition_title=str(dmeta.get("title") or ""),
                 mtf_status=str(mtf.get("mtf_status") or "missing"),
                 extras={
                     "peak_vol_date": atk.get("peak_vol_date"),
-                    "above_ma5": cool.get("above_ma5"),
                     "half_engulf_prev_red": cool.get("half_engulf_prev_red"),
                     "big_vol_long_black": cool.get("big_vol_long_black"),
+                    "chg_band_ok": cool.get("chg_band_ok"),
                     "above_ma120": over.get("above_ma120"),
                     "dist_ma120_pct": over.get("dist_ma120_pct"),
                     "macd_60_bull_expand": mtf.get("macd_60_bull_expand"),
@@ -751,63 +913,53 @@ def rank_universe(
             )
         )
 
-    # 排序：pattern_fit 優先 → total → nvda low → 量縮更乾
-    def _sort_key(r: RankRow) -> Tuple:
+    def _sort_natural(r: RankRow) -> Tuple:
         return (
             0 if r.excluded else 1,
-            1 if r.pattern_fit else 0,
+            0 if r.is_disposition else 1,
+            1 if r.pattern_fit_natural else 0,
+            1 if r.healthy_price else 0,
             0 if r.is_limit_down else 1,
             r.total_score,
             -NVDA_RANK.get(r.nvda_exposure, 1),
-            -(r.vol_shrink if r.vol_shrink is not None else 9.0),
+            -(abs((r.vol_shrink or 0.5) - 0.5)),
         )
 
-    ranked = sorted(rows, key=_sort_key, reverse=True)
-    # 頂部 3～4：只從 pattern_fit + 非排除 + 非跌停；prefer low nvda 時先 low
-    candidates = [
+    def _sort_disp(r: RankRow) -> Tuple:
+        return (
+            1 if r.pattern_fit_disposition else 0,
+            r.attack_score,
+            r.cool_down_score,
+            -NVDA_RANK.get(r.nvda_exposure, 1),
+        )
+
+    ranked = sorted(rows, key=_sort_natural, reverse=True)
+    natural_board = [
         r
         for r in ranked
-        if r.pattern_fit and not r.excluded and not r.is_limit_down
+        if not r.is_disposition and not r.excluded and not r.is_limit_down
     ]
+    disposition_board = sorted(
+        [r for r in rows if r.is_disposition and not r.excluded],
+        key=_sort_disp,
+        reverse=True,
+    )
+    natural_fit = [r for r in natural_board if r.pattern_fit_natural]
     if prefer_low:
-        lows = [r for r in candidates if r.nvda_exposure == "low"]
-        pick_pool = lows if lows else candidates
+        lows = [r for r in natural_fit if r.nvda_exposure == "low"]
+        pick_pool = lows if lows else natural_fit
     else:
-        pick_pool = candidates
-    top = pick_pool[: max(1, int(top_k))]
+        pick_pool = natural_fit
+    # 自然榜若嚴格 healthy 過少，放寬：爆量＋量縮＋非處置，仍顯示前10觀察
+    observe_pool = pick_pool or [
+        r
+        for r in natural_board
+        if r.pass_attack_vol and r.pass_cool_vol and not r.is_disposition
+    ]
+    top_natural = observe_pool[: max(1, int(top_k))]
+    top10_natural = natural_board[:10]
 
-    table = []
-    for r in ranked:
-        table.append(
-            {
-                "ticker": r.ticker,
-                "name": r.name,
-                "group": r.group,
-                "nvda_exposure": r.nvda_exposure,
-                "attack_score": r.attack_score,
-                "cool_down_score": r.cool_down_score,
-                "overhead_clearance": r.overhead_clearance,
-                "mtf_health": r.mtf_health,
-                "mtf_status": r.mtf_status,
-                "total_score": r.total_score,
-                "range_gain_pct": r.range_gain_pct,
-                "max_vol_ratio": r.max_vol_ratio,
-                "vol_shrink": r.vol_shrink,
-                "above_ma60": r.above_ma60,
-                "dist_ma60_pct": r.dist_ma60_pct,
-                "new_high_20": r.new_high_20,
-                "is_limit_down": r.is_limit_down,
-                "is_disposition": r.is_disposition,
-                "pass_attack_vol": r.pass_attack_vol,
-                "pass_cool_vol": r.pass_cool_vol,
-                "pattern_fit": r.pattern_fit,
-                "excluded": r.excluded,
-                "exclude_reason": r.exclude_reason,
-                "note": r.note,
-                "extras": r.extras,
-            }
-        )
-
+    table = [_row_public(r) for r in ranked]
     return {
         "ok": True,
         "buy_signal": False,
@@ -816,74 +968,71 @@ def rank_universe(
         "as_of_attack": [a0, a1],
         "settle_day": settle,
         "prefer_nvda_low": prefer_low,
+        "punish_fetched": punish_n,
+        "disposition_active": sorted(dispos_meta.keys()),
         "gates": {
             "min_attack_vol_ratio": min_vr,
             "max_settle_vol_ratio": max_sv,
+            "natural_vol_band": [natural_vol_lo, natural_vol_hi],
+            "settle_chg_band": [chg_lo, chg_hi],
         },
         "leaders": uni.get("leaders") or [],
         "n_universe": len(members),
         "n_ranked": len(table),
-        "n_pattern_fit": len(candidates),
+        "n_pattern_fit": len(natural_fit),
+        "n_disposition": len(disposition_board),
         "missing_bars": missing_bars,
-        "top_pattern": [
-            {
-                "ticker": r.ticker,
-                "name": r.name,
-                "group": r.group,
-                "nvda_exposure": r.nvda_exposure,
-                "total_score": r.total_score,
-                "max_vol_ratio": r.max_vol_ratio,
-                "vol_shrink": r.vol_shrink,
-                "range_gain_pct": r.range_gain_pct,
-                "dist_ma60_pct": r.dist_ma60_pct,
-                "is_disposition": r.is_disposition,
-                "note": r.note,
-            }
-            for r in top
-        ],
+        "top_pattern": [_row_public(r) for r in top_natural[:4]],
+        "natural_top10": [_row_public(r) for r in top10_natural],
+        "disposition_board": [_row_public(r) for r in disposition_board],
         "table": table,
         "rule_zh": (
-            "橫向比較：爆量強攻（量比≥門檻＋區間漲幅／近20高）→"
-            "結算日量縮沉澱（≤門檻、守5日、未吞半紅、無爆量長黑）→"
-            "MA60／120壓力距離；30／60分缺庫不造假。"
-            "優先 nvda_exposure=low；跌停硬擋；處置另標。"
-            "頂部僅條件對照，不是他點名的3～4檔，不是買訊。"
+            "兩榜分流：自然沉澱 vs 處置強制縮量。"
+            "自然＝非處置＋爆量＋量縮＋漲跌幅帶＋守5日＋未吞半紅＋非爆量長黑。"
+            "處置＝另榜，量縮不加分。30／60分缺庫不造假。"
+            "優先 nvda=low；不是他點名3～4檔、不是買訊。"
         ),
         "written_at": datetime.now(TAIPEI).strftime("%Y-%m-%dT%H:%M:%S%z"),
     }
 
 
-def format_rank_text(payload: Dict[str, Any], *, limit: int = 12) -> str:
-    """一行一檔，適合話筒／日誌；預設不進話筒。"""
+def format_rank_text(payload: Dict[str, Any], *, limit: int = 10) -> str:
+    """一行一檔；預設不進話筒。先自然前10，再處置榜。"""
+    settle = payload.get("settle_day")
     lines = [
-        f"太空AI橫向排（觀察）攻{payload.get('as_of_attack')}→沉澱{payload.get('settle_day')}",
-        f"條件符合 {payload.get('n_pattern_fit')}／掃描 {payload.get('n_ranked')}",
+        f"太空AI橫向排（觀察）攻{payload.get('as_of_attack')}→沉澱{settle}",
+        f"自然符合 {payload.get('n_pattern_fit')}／掃描 {payload.get('n_ranked')}／處置 {payload.get('n_disposition')}",
+        f"處置活躍：{','.join(payload.get('disposition_active') or []) or '無'}",
     ]
-    top = payload.get("top_pattern") or []
-    if top:
-        bits = [
-            f"{r['ticker']}{r['name']} 量{r.get('max_vol_ratio')}→縮{r.get('vol_shrink')}"
-            for r in top
-        ]
-        lines.append("頂部對照：" + "、".join(bits))
-    lines.append("代號 攻 沉 均壓 總 量比 量縮 NVDA")
-    for r in (payload.get("table") or [])[:limit]:
-        if r.get("excluded"):
-            lines.append(f"{r['ticker']}{r['name']} 排除:{r.get('exclude_reason')}")
+    lines.append(
+        f"【自然沉澱前{limit}】代號 攻/沉/均壓 總 量比 量縮 漲跌% 5日乖離% 下影 健康 NVDA"
+    )
+    for r in (payload.get("natural_top10") or payload.get("table") or [])[:limit]:
+        if r.get("is_disposition"):
             continue
-        mtf = r.get("mtf_health")
-        mtf_s = f"{mtf:.0f}" if isinstance(mtf, (int, float)) else "-"
         lines.append(
             f"{r['ticker']}{r['name']} "
-            f"{r['attack_score']:.0f}/{r['cool_down_score']:.0f}/"
-            f"{r['overhead_clearance']:.0f}/{mtf_s} "
+            f"{r['attack_score']:.0f}/{r['cool_down_score']:.0f}/{r['overhead_clearance']:.0f} "
             f"總{r['total_score']:.1f} "
             f"量{r.get('max_vol_ratio')} 縮{r.get('vol_shrink')} "
+            f"漲跌{r.get('settle_chg_pct')} 5日{r.get('ma5_bias_pct')} "
+            f"影{r.get('lower_shadow_ratio')} "
+            f"{'健' if r.get('healthy_price') else '弱'} "
             f"{r.get('nvda_exposure')}"
-            f"{' 處置' if r.get('is_disposition') else ''}"
-            f"{' 符' if r.get('pattern_fit') else ''}"
+            f"{' 符' if r.get('pattern_fit_natural') or r.get('pattern_fit') else ''}"
         )
-    lines.append("非買訊；3～4檔他未點名＝條件對照而已")
+    disp = payload.get("disposition_board") or []
+    if disp:
+        lines.append("【處置強制縮量另榜】（量縮不作自然沉澱）")
+        for r in disp[:limit]:
+            lines.append(
+                f"{r['ticker']}{r['name']} "
+                f"量{r.get('max_vol_ratio')} 縮{r.get('vol_shrink')} "
+                f"漲跌{r.get('settle_chg_pct')} 5日{r.get('ma5_bias_pct')} "
+                f"{r.get('disposition_start')}~{r.get('disposition_end')} "
+                f"{r.get('nvda_exposure')}"
+            )
+    lines.append("非買訊；處置≠自然窒息量；3～4檔他未點名＝條件對照")
     return "\n".join(lines)
 
 
@@ -896,8 +1045,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--attack-start", default="")
     ap.add_argument("--attack-end", default="")
     ap.add_argument("--settle", default="")
-    ap.add_argument("--top", type=int, default=4)
+    ap.add_argument("--top", type=int, default=10)
     ap.add_argument("--no-mtf", action="store_true")
+    ap.add_argument("--no-refresh-punish", action="store_true")
     ap.add_argument(
         "--out",
         default=str(LAB / "space_ai_cross_rank_latest.json"),
@@ -911,6 +1061,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         attack_end=args.attack_end,
         settle_day=args.settle,
         include_mtf=not args.no_mtf,
+        refresh_punish=not args.no_refresh_punish,
         top_k=int(args.top),
     )
     out = Path(args.out)
@@ -922,10 +1073,49 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     summary = {
         "ok": payload.get("ok"),
         "settle_day": payload.get("settle_day"),
+        "punish_fetched": payload.get("punish_fetched"),
+        "disposition_active": payload.get("disposition_active"),
         "n_ranked": payload.get("n_ranked"),
         "n_pattern_fit": payload.get("n_pattern_fit"),
+        "n_disposition": payload.get("n_disposition"),
         "missing_bars": payload.get("missing_bars"),
-        "top_pattern": payload.get("top_pattern"),
+        "top_pattern": [
+            {
+                "ticker": r.get("ticker"),
+                "name": r.get("name"),
+                "max_vol_ratio": r.get("max_vol_ratio"),
+                "vol_shrink": r.get("vol_shrink"),
+                "settle_chg_pct": r.get("settle_chg_pct"),
+                "ma5_bias_pct": r.get("ma5_bias_pct"),
+                "healthy_price": r.get("healthy_price"),
+            }
+            for r in (payload.get("top_pattern") or [])
+        ],
+        "natural_top10": [
+            {
+                "ticker": r.get("ticker"),
+                "name": r.get("name"),
+                "max_vol_ratio": r.get("max_vol_ratio"),
+                "vol_shrink": r.get("vol_shrink"),
+                "settle_chg_pct": r.get("settle_chg_pct"),
+                "ma5_bias_pct": r.get("ma5_bias_pct"),
+                "healthy_price": r.get("healthy_price"),
+                "is_disposition": r.get("is_disposition"),
+                "total_score": r.get("total_score"),
+            }
+            for r in (payload.get("natural_top10") or [])
+        ],
+        "disposition_board": [
+            {
+                "ticker": r.get("ticker"),
+                "name": r.get("name"),
+                "vol_shrink": r.get("vol_shrink"),
+                "settle_chg_pct": r.get("settle_chg_pct"),
+                "disposition_start": r.get("disposition_start"),
+                "disposition_end": r.get("disposition_end"),
+            }
+            for r in (payload.get("disposition_board") or [])
+        ],
         "buy_signal": False,
         "phone_sync": "blocked",
     }

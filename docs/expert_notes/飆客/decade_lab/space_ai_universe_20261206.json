@@ -74,7 +74,10 @@
     "attack_end": "20261203",
     "settle_day": "20261204",
     "min_attack_vol_ratio": 2.0,
-    "max_settle_vol_ratio": 0.6,
-    "prefer_nvda_low": true
+    "max_settle_vol_ratio": 0.65,
+    "prefer_nvda_low": true,
+    "disposition_split": true,
+    "settle_chg_band": [-4.0, 3.0],
+    "natural_vol_band": [0.40, 0.65]
   }
 }

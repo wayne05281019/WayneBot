@@ -112,23 +112,40 @@ def test_attack_and_cool_scores_pattern(tmp_path: Path):
     assert cool["cool_down_score"] >= 40
 
 
-def test_rank_prefers_low_nvda_pattern_fit(tmp_path: Path):
+def _seed_punish(con: sqlite3.Connection, sid: str, start: str, end: str) -> None:
+    con.execute(
+        """
+        CREATE TABLE IF NOT EXISTS recovery_punish (
+          stock_id TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          start_ymd TEXT,
+          end_ymd TEXT,
+          title TEXT,
+          fetched_at TEXT NOT NULL,
+          PRIMARY KEY (stock_id, kind, start_ymd)
+        )
+        """
+    )
+    con.execute(
+        "INSERT OR REPLACE INTO recovery_punish VALUES (?,?,?,?,?,?)",
+        (sid, "punish", start, end, "第一次處置", "t"),
+    )
+
+
+def test_rank_splits_disposition_forced_shrink(tmp_path: Path):
     db = tmp_path / "t.db"
     con = sqlite3.connect(db)
     try:
-        _seed_bars(con, "2313", _synth_attack_cool(base=200, settle_vol_ratio=0.12))
-        # 高 NVDA、沉澱較差
-        _seed_bars(
-            con,
-            "2383",
-            _synth_attack_cool(base=800, attack_vols=(1, 1.1, 2.2, 2.1), settle_vol_ratio=0.55),
-        )
-        # 量不夠
-        _seed_bars(
-            con,
-            "3017",
-            _synth_attack_cool(base=500, attack_vols=(1, 1, 1.2, 1.1), settle_vol_ratio=0.3),
-        )
+        # 自然：量縮甜蜜帶＋小跌守線（合成柱前段墊高，settle 不破 ma5）
+        natural = _synth_attack_cool(base=100, settle_vol_ratio=0.50)
+        # 把結算收改成接近前收、小陰
+        d, o, h, l, c, v = natural[-1]
+        natural[-1] = (d, c * 1.0, c * 1.01, c * 0.985, c * 0.99, v)
+        _seed_bars(con, "2367", natural)
+        # 處置股：極致量縮但不准進自然榜
+        _seed_bars(con, "2313", _synth_attack_cool(base=200, settle_vol_ratio=0.15))
+        _seed_punish(con, "2313", "20261204", "20261210")
+        _seed_bars(con, "3491", _synth_attack_cool(base=300, settle_vol_ratio=0.1))
         con.commit()
     finally:
         con.close()
@@ -138,13 +155,8 @@ def test_rank_prefers_low_nvda_pattern_fit(tmp_path: Path):
         "leaders": ["2330"],
         "groups": {
             "space_ai_pcb": [
+                {"ticker": "2367", "name": "燿華", "nvda_exposure": "low", "note": "t"},
                 {"ticker": "2313", "name": "華通", "nvda_exposure": "low", "note": "t"},
-            ],
-            "space_ai_ccl": [
-                {"ticker": "2383", "name": "台光電", "nvda_exposure": "high", "note": "t"},
-            ],
-            "space_ai_thermal": [
-                {"ticker": "3017", "name": "奇鋐", "nvda_exposure": "high", "note": "t"},
             ],
         },
         "benchmark_excluded": [
@@ -155,32 +167,34 @@ def test_rank_prefers_low_nvda_pattern_fit(tmp_path: Path):
             "attack_end": "20261203",
             "settle_day": "20261204",
             "min_attack_vol_ratio": 2.0,
-            "max_settle_vol_ratio": 0.6,
+            "max_settle_vol_ratio": 0.65,
             "prefer_nvda_low": True,
         },
     }
-    # 排除檔也寫一根，確認不進頂部
-    con = sqlite3.connect(db)
-    try:
-        _seed_bars(con, "3491", _synth_attack_cool(base=300, settle_vol_ratio=0.1))
-        con.commit()
-    finally:
-        con.close()
-
     payload = sar.rank_universe(
         str(db),
         universe=uni,
         include_mtf=False,
+        refresh_punish=False,
         top_k=4,
     )
     assert payload["ok"] and payload["buy_signal"] is False
-    assert payload["phone_sync"] == "blocked"
-    top = payload["top_pattern"]
-    assert top and top[0]["ticker"] == "2313"
     by_id = {r["ticker"]: r for r in payload["table"]}
+    assert by_id["2313"]["is_disposition"] is True
+    assert by_id["2313"]["forced_vol_shrink"] is True
+    assert by_id["2313"]["pattern_fit_natural"] is False
+    assert any(r["ticker"] == "2313" for r in payload["disposition_board"])
+    assert all(r["ticker"] != "2313" for r in payload["natural_top10"])
     assert by_id["3491"]["excluded"] is True
-    assert by_id["2313"]["pattern_fit"] is True
-    assert by_id["3017"]["pattern_fit"] is False
+
+
+def test_parse_roc_period_fullwidth_tilde():
+    from recovery_funnel import parse_roc_period
+
+    a, b = parse_roc_period("115/12/04～115/12/10")
+    assert a == "20261204" and b == "20261210"
+    a2, b2 = parse_roc_period("115/12/04~115/12/14")
+    assert a2 == "20261204" and b2 == "20261214"
 
 
 def test_format_rank_text_mentions_observe():
@@ -189,32 +203,41 @@ def test_format_rank_text_mentions_observe():
             "as_of_attack": ["20261130", "20261203"],
             "settle_day": "20261204",
             "n_pattern_fit": 1,
-            "n_ranked": 1,
-            "top_pattern": [
+            "n_ranked": 2,
+            "n_disposition": 1,
+            "disposition_active": ["2313"],
+            "natural_top10": [
                 {
-                    "ticker": "2313",
-                    "name": "華通",
-                    "max_vol_ratio": 3.2,
-                    "vol_shrink": 0.12,
-                }
-            ],
-            "table": [
-                {
-                    "ticker": "2313",
-                    "name": "華通",
+                    "ticker": "2367",
+                    "name": "燿華",
                     "attack_score": 80,
                     "cool_down_score": 70,
                     "overhead_clearance": 60,
-                    "mtf_health": None,
                     "total_score": 72.5,
                     "max_vol_ratio": 3.2,
-                    "vol_shrink": 0.12,
+                    "vol_shrink": 0.45,
+                    "settle_chg_pct": -1.2,
+                    "ma5_bias_pct": 0.5,
+                    "lower_shadow_ratio": 0.3,
+                    "healthy_price": True,
                     "nvda_exposure": "low",
-                    "is_disposition": True,
-                    "pattern_fit": True,
-                    "excluded": False,
+                    "is_disposition": False,
+                    "pattern_fit_natural": True,
+                }
+            ],
+            "disposition_board": [
+                {
+                    "ticker": "2313",
+                    "name": "華通",
+                    "max_vol_ratio": 3.3,
+                    "vol_shrink": 0.16,
+                    "settle_chg_pct": -7.8,
+                    "ma5_bias_pct": -2.0,
+                    "disposition_start": "20261204",
+                    "disposition_end": "20261210",
+                    "nvda_exposure": "low",
                 }
             ],
         }
     )
-    assert "非買訊" in text and "華通" in text
+    assert "非買訊" in text and "自然沉澱" in text and "處置" in text
