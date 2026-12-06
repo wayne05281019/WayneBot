@@ -241,38 +241,191 @@ def need_heal_for_fuse(
     return str(row[0] or "") < cap
 
 
+# 全日上市櫃齊備門檻（對齊 DataFetcher.fill_historical_market_days 預設）
+MARKET_FULL_MIN_ROWS = 1500
+# 全日行情下，法人非 0 列至少要到這數才算「T86 齊」（防 MI_INDEX 只留十幾檔舊法人就假齊）
+CHIPS_FULL_MIN_ROWS = 500
+
+
+def chips_rows_on_date(db_path: str, ymd: str, *, market: str = "") -> int:
+    """某日「三大法人任一欄非 0」的列數；market 可限 TW／TWO。"""
+    path = str(db_path or "").strip()
+    ds = str(ymd or "").replace("-", "")[:8]
+    mkt = str(market or "").strip().upper()
+    if not path or not os.path.isfile(path) or len(ds) != 8:
+        return 0
+    con = sqlite3.connect(path, timeout=30.0)
+    try:
+        if mkt:
+            row = con.execute(
+                """
+                SELECT COUNT(*) FROM daily_quotes
+                WHERE replace(date,'-','')=?
+                  AND UPPER(COALESCE(market,''))=?
+                  AND (
+                    ABS(COALESCE(foreign_net,0))
+                    + ABS(COALESCE(trust_net,0))
+                    + ABS(COALESCE(dealer_net,0))
+                  ) > 0
+                """,
+                (ds, mkt),
+            ).fetchone()
+        else:
+            row = con.execute(
+                """
+                SELECT COUNT(*) FROM daily_quotes
+                WHERE replace(date,'-','')=?
+                  AND (
+                    ABS(COALESCE(foreign_net,0))
+                    + ABS(COALESCE(trust_net,0))
+                    + ABS(COALESCE(dealer_net,0))
+                  ) > 0
+                """,
+                (ds,),
+            ).fetchone()
+        return int(row[0] or 0) if row else 0
+    except Exception:
+        return 0
+    finally:
+        con.close()
+
+
+def quote_rows_on_date_market(db_path: str, ymd: str, market: str) -> int:
+    path = str(db_path or "").strip()
+    ds = str(ymd or "").replace("-", "")[:8]
+    mkt = str(market or "").strip().upper()
+    if not path or not os.path.isfile(path) or len(ds) != 8 or not mkt:
+        return 0
+    con = sqlite3.connect(path, timeout=30.0)
+    try:
+        row = con.execute(
+            """
+            SELECT COUNT(*) FROM daily_quotes
+            WHERE replace(date,'-','')=? AND UPPER(COALESCE(market,''))=?
+            """,
+            (ds, mkt),
+        ).fetchone()
+        return int(row[0] or 0) if row else 0
+    except Exception:
+        return 0
+    finally:
+        con.close()
+
+
+# 上市／上櫃分開的齊備門檻（對齊 DataFetcher 約 800／600）
+_CHIPS_SIDE_GATES = (
+    ("TW", 800, 500),
+    ("TWO", 600, 300),
+)
+
+
+def chips_coverage_thin(
+    db_path: str,
+    ymd: str,
+    *,
+    min_quote_rows: int = MARKET_FULL_MIN_ROWS,
+    min_chip_rows: int = CHIPS_FULL_MIN_ROWS,
+) -> bool:
+    """全日行情已齊、但法人列稀疏 → 假齊，要重跑 T86。
+
+    上市／上櫃分開看：不准「上市法人齊、櫃買全 0」仍報已齊。
+    """
+    qn = quote_rows_on_date(db_path, ymd)
+    cn = chips_rows_on_date(db_path, ymd)
+    if qn >= max(1, int(min_quote_rows or MARKET_FULL_MIN_ROWS)):
+        if cn < max(1, int(min_chip_rows or CHIPS_FULL_MIN_ROWS)):
+            return True
+    for mkt, q_min, c_min in _CHIPS_SIDE_GATES:
+        mq = quote_rows_on_date_market(db_path, ymd, mkt)
+        if mq < q_min:
+            continue
+        mc = chips_rows_on_date(db_path, ymd, market=mkt)
+        if mc < c_min:
+            return True
+    return False
+
+
 def latest_market_t86_date(
     db_path: str,
     *,
     fuse_end: Optional[str] = None,
     now: Optional[datetime] = None,
 ) -> str:
-    """庫內已有「全市場任一檔非 0 法人」的最新交易日（≤ fuse_end）。"""
+    """庫內已有「全市場任一檔非 0 法人」的最新交易日（≤ fuse_end）。
+
+    全日行情日另要求法人非 0 列達 CHIPS_FULL_MIN_ROWS，不准 11 檔舊法人冒充整庫齊。
+    小庫／單測（當日行情列 < MARKET_FULL_MIN_ROWS）仍認「有任一非 0」即可。
+    """
     path = str(db_path or "")
     cap = str(fuse_end or _fuse_cap(now) or "").replace("-", "")[:8]
     if not path or not os.path.isfile(path) or len(cap) != 8:
         return ""
     conn = sqlite3.connect(path, timeout=30.0)
     try:
-        row = conn.execute(
+        rows = conn.execute(
             """
-            SELECT date FROM daily_quotes
-            WHERE length(date)=8 AND date<=?
-            GROUP BY date
-            HAVING SUM(
-                ABS(COALESCE(foreign_net,0))
-                + ABS(COALESCE(trust_net,0))
-                + ABS(COALESCE(dealer_net,0))
-            ) > 0
-            ORDER BY date DESC LIMIT 1
+            SELECT replace(date,'-','') AS d,
+                   COUNT(*) AS qn,
+                   SUM(
+                     CASE WHEN (
+                       ABS(COALESCE(foreign_net,0))
+                       + ABS(COALESCE(trust_net,0))
+                       + ABS(COALESCE(dealer_net,0))
+                     ) > 0 THEN 1 ELSE 0 END
+                   ) AS cn
+            FROM daily_quotes
+            WHERE length(replace(date,'-',''))=8 AND replace(date,'-','')<=?
+            GROUP BY replace(date,'-','')
+            HAVING cn > 0
+            ORDER BY d DESC
             """,
             (cap,),
-        ).fetchone()
+        ).fetchall()
     except sqlite3.Error:
         return ""
     finally:
         conn.close()
-    return str((row or [""])[0] or "")
+    for d, qn, cn in rows:
+        ds = str(d or "")
+        # 含上市／上櫃分邊：櫃買全空不准當齊備日
+        if chips_coverage_thin(path, ds):
+            continue
+        # 小庫／單測：有任一非 0 即可
+        if int(qn or 0) < MARKET_FULL_MIN_ROWS and int(cn or 0) > 0:
+            return ds
+        if int(qn or 0) >= MARKET_FULL_MIN_ROWS and int(cn or 0) > 0:
+            return ds
+    return ""
+
+
+def thin_chip_open_days(
+    db_path: str,
+    *,
+    fuse_end: Optional[str] = None,
+    lookback_open_days: int = 8,
+    now: Optional[datetime] = None,
+) -> List[str]:
+    """fuse_end 往回 lookback 開市日中，全日行情但法人稀疏的日期。"""
+    path = str(db_path or "")
+    cap = str(fuse_end or _fuse_cap(now) or "").replace("-", "")[:8]
+    if not path or not os.path.isfile(path) or len(cap) != 8:
+        return []
+    try:
+        from trading_calendar import iter_tw_open_days, last_open_calendar_day_on_or_before
+    except Exception:
+        return []
+    probe = last_open_calendar_day_on_or_before(cap)
+    for _ in range(max(0, int(lookback_open_days or 1) - 1)):
+        y = datetime.strptime(probe, "%Y%m%d") - timedelta(days=1)
+        prev = last_open_calendar_day_on_or_before(y.strftime("%Y%m%d"))
+        if not prev or prev >= probe:
+            break
+        probe = prev
+    out: List[str] = []
+    for d in iter_tw_open_days(probe or cap, cap):
+        if chips_coverage_thin(path, d):
+            out.append(d)
+    return out
 
 
 def need_chips_for_fuse(
@@ -281,16 +434,14 @@ def need_chips_for_fuse(
     fuse_end: Optional[str] = None,
     now: Optional[datetime] = None,
 ) -> bool:
-    """全市場 T86 最新日若落後 fuse_end → 要補（不准把舊法人日當最新）。"""
+    """全市場 T86 最新日若落後 fuse_end、或近窗全日行情日法人稀疏 → 要補。"""
     cap = str(fuse_end or _fuse_cap(now) or "").replace("-", "")[:8]
     if not cap:
         return False
+    if thin_chip_open_days(db_path, fuse_end=cap, now=now):
+        return True
     last = latest_market_t86_date(db_path, fuse_end=cap, now=now)
     return (not last) or last < cap
-
-
-# 全日上市櫃齊備門檻（對齊 DataFetcher.fill_historical_market_days 預設）
-MARKET_FULL_MIN_ROWS = 1500
 
 
 def quote_rows_on_date(db_path: str, ymd: str) -> int:
@@ -467,6 +618,16 @@ def ensure_market_quotes_at_fuse_end(
     after = quote_rows_on_date(path, cap)
     out["after_rows"] = after
     out["ok"] = after >= thr
+    # MI_INDEX 漲跌欄常空 → 寫成假平盤％；全日補完立刻用前收重算
+    try:
+        from biaoke_walk import repair_flat_pct_change
+
+        since = f"{cap[:6]}01" if len(cap) == 8 else ""
+        out["pct_repaired"] = int(
+            repair_flat_pct_change(path, since_ymd=since) or 0
+        )
+    except Exception:
+        out["pct_repaired"] = 0
     if not out["ok"] and not out["missing_zh"]:
         out["missing_zh"] = (
             f"全日補後仍稀疏（before={before} after={after} "
@@ -509,6 +670,12 @@ def ensure_chips_at_fuse_end(
 
     before = latest_market_t86_date(path, fuse_end=cap, now=now)
     out["before"] = before
+    out["before_chip_rows"] = chips_rows_on_date(path, cap)
+    out["thin_coverage"] = chips_coverage_thin(path, cap)
+    thin_days = thin_chip_open_days(
+        path, fuse_end=cap, lookback_open_days=lookback_open_days, now=now
+    )
+    out["thin_days"] = list(thin_days)
 
     def _pct_repair() -> int:
         try:
@@ -518,14 +685,6 @@ def ensure_chips_at_fuse_end(
             return int(repair_flat_pct_change(path, since_ymd=since) or 0)
         except Exception:
             return 0
-
-    if before == cap:
-        out["ok"] = True
-        out["after"] = before
-        out["skipped"] = "already_at_fuse_end"
-        # 法人已齊仍要掃假平盤％（全日補洞後常見）
-        out["pct_repaired"] = _pct_repair()
-        return out
 
     try:
         from trading_calendar import iter_tw_open_days, last_open_calendar_day_on_or_before
@@ -538,7 +697,8 @@ def ensure_chips_at_fuse_end(
         out["missing_zh"] = f"無法載入籌碼模組：{exc}"
         return out
 
-    # 從「已有法人的次一開市日」補到 fuse_end；若整庫都沒法人，近 lookback 開市日全補。
+    # 從「已有齊備法人的次一開市日」補到 fuse_end；並強制重跑近窗稀疏日。
+    days: List[str] = []
     if before:
         days = [d for d in iter_tw_open_days(before, cap) if d > before]
     else:
@@ -549,7 +709,19 @@ def ensure_chips_at_fuse_end(
             if not prev or prev >= probe:
                 break
             probe = prev
-        days = iter_tw_open_days(probe or cap, cap)
+        days = list(iter_tw_open_days(probe or cap, cap))
+    for d in thin_days:
+        if d not in days:
+            days.append(d)
+    days = sorted(set(days))
+
+    # 無缺口日才早退
+    if before == cap and not thin_days:
+        out["ok"] = True
+        out["after"] = before
+        out["skipped"] = "already_at_fuse_end"
+        out["pct_repaired"] = _pct_repair()
+        return out
 
     filled: List[Dict[str, Any]] = []
     total = 0
@@ -563,12 +735,16 @@ def ensure_chips_at_fuse_end(
         filled.append({"date": d, "updated_rows": n})
 
     after = latest_market_t86_date(path, fuse_end=cap, now=now)
+    still_thin = thin_chip_open_days(
+        path, fuse_end=cap, lookback_open_days=lookback_open_days, now=now
+    )
     out.update(
         {
-            "ok": bool(after) and after == cap,
+            "ok": bool(after) and after == cap and not still_thin,
             "after": after,
             "filled": filled,
             "updated_rows": total,
+            "thin_days_after": list(still_thin),
         }
     )
     # 順手修當月「收有動、％=0」錯列（Render 碟與本機同閘）
@@ -576,7 +752,7 @@ def ensure_chips_at_fuse_end(
     if not out["ok"] and not out["missing_zh"]:
         out["missing_zh"] = (
             f"T86 補後仍落後（before={before or '無'} after={after or '無'} "
-            f"fuse_end={cap}）；官方未上或寫入 0 列"
+            f"fuse_end={cap} thin={still_thin or '無'}）；官方未上或寫入 0 列"
         )
     return out
 
