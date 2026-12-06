@@ -155,7 +155,10 @@ def test_star_formula_and_surfaces_unchanged():
     src = Path("screening_engine.py").read_text(encoding="utf-8")
     i_stamp = src.find("results[key] = stamp_entry_stars(rows, key)")
     i_save = src.find("save_screen_picks(engine.db_path, target_date, results)")
+    i_snap = src.find("snapshot_button_lists(engine.db_path, target_date)")
     assert 0 < i_stamp < i_save
+    # 靜默落檔可鎖庫很久：screen_picks 必須先寫完，才准跑 snapshot_button_lists
+    assert 0 < i_save < i_snap
     review = Path("screen_review.py").read_text(encoding="utf-8")
     adapt_i = review.find("def adapt_bucket_weights")
     tape_i = review.find("leave_zero_star_tape")
