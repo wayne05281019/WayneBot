@@ -167,3 +167,19 @@ def test_must_exit_focus_is_sparse():
     assert "破位" in labs[0] and "20高" in labs[0]
     assert "回測帶下" not in "".join(labs)
     assert "反壓" not in "".join(labs)
+
+
+def test_buy_watch_overlay_on_synthetic(tmp_path):
+    db = str(tmp_path / "wayne_market.db")
+    _seed(db)
+    from exit_dual_scenario import buy_watch_overlay, render_exit_dual_png
+
+    bw = buy_watch_overlay(db, "9999")
+    assert bw["ok"] is True
+    assert bw["cal60_low"] is not None
+    assert bw["leave_zero"] in (True, False)
+    out = tmp_path / "exit-dual-buy.png"
+    res = render_exit_dual_png(db, "9999", str(out), show_buy_watch=True)
+    assert res["ok"] is True
+    assert out.exists()
+    assert "buy_watch" in res

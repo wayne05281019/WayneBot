@@ -542,6 +542,89 @@ def _dedupe_focus(
     return [by_px[k] for k in order]
 
 
+def buy_watch_overlay(db_path: str, stock_id: str) -> Dict[str, Any]:
+    """高低卡買點觀察（與出場破位分開）：60曆日收盤低＋剛離零是否觸發。
+
+    只註記觀察線／是否觸發；破位線不是買點。
+    """
+    out: Dict[str, Any] = {
+        "ok": False,
+        "cal60_low": None,
+        "profit_pct": None,
+        "yest_profit_pct": None,
+        "leave_zero": False,
+        "leave_zero_reason": "",
+        "note": "",
+    }
+    try:
+        import pandas as pd
+        from decision_card_signals import (
+            cal60_low_close_at,
+            leave_zero_screen_ok,
+            profit_pct_cal60_series,
+        )
+        from wayne_navigator import frame_for_cal60_profit
+    except Exception as exc:  # pragma: no cover
+        out["note"] = f"買點模組不可用：{exc}"
+        return out
+    bars = load_daily_bars(db_path, stock_id)
+    if len(bars) < 40:
+        out["note"] = "官方日K不足"
+        return out
+    pdf = frame_for_cal60_profit(
+        pd.DataFrame(
+            [
+                {
+                    "date": b["date"],
+                    "open": b["open"],
+                    "high": b["high"],
+                    "low": b["low"],
+                    "close": b["close"],
+                    "volume": b["volume"],
+                }
+                for b in bars
+            ]
+        ),
+        db_path,
+    )
+    profits = profit_pct_cal60_series(pdf)
+    if len(profits) < 2:
+        out["note"] = "獲利欄不足"
+        return out
+    floor = float(cal60_low_close_at(pdf, -1) or 0)
+    pt = float(profits.iloc[-1])
+    py = float(profits.iloc[-2])
+    hit, reason = leave_zero_screen_ok(py, pt)
+    out.update(
+        {
+            "ok": True,
+            "cal60_low": round(floor, 4) if floor else None,
+            "profit_pct": round(pt, 2),
+            "yest_profit_pct": round(py, 2),
+            "leave_zero": bool(hit),
+            "leave_zero_reason": str(reason or ""),
+            "note": (
+                f"黃金買點已觸發｜{reason}"
+                if hit
+                else f"黃金買點未觸發｜獲利 {pt:.1f}%（昨 {py:.1f}%）｜60曆日收低 {_fmt_price_safe(floor)}"
+            ),
+        }
+    )
+    return out
+
+
+def _fmt_price_safe(p: Any) -> str:
+    try:
+        from wayne_navigator import _fmt_price
+
+        return _fmt_price(p)
+    except Exception:
+        try:
+            return f"{float(p):.2f}"
+        except (TypeError, ValueError):
+            return "—"
+
+
 def render_exit_dual_png(
     db_path: str,
     stock_id: str,
@@ -549,10 +632,12 @@ def render_exit_dual_png(
     *,
     snap: Optional[Dict[str, Any]] = None,
     max_bars: int = 160,
+    show_buy_watch: bool = True,
 ) -> Dict[str, Any]:
-    """把頂／底／彈＋當前情勢線畫在官方日 K 上（本機對圖用；非買訊）。
+    """把頂／底／彈＋當前情勢線畫在官方日 K 上（本機對圖用）。
 
-    排版：狀態在圖外、價標在右側專欄；字不准壓 K。
+    show_buy_watch＝同圖加高低卡買點觀察（60曆日收低／剛離零是否觸發）；
+    破位仍只做出場，不准標成買點。字不准壓 K。
     """
     import matplotlib
 
@@ -569,6 +654,7 @@ def render_exit_dual_png(
     bars = load_daily_bars(db_path, sid)
     if len(bars) < 40:
         return {"ok": False, "path": "", "note": "官方日K不足"}
+    buy = buy_watch_overlay(db_path, sid) if show_buy_watch else {"ok": False}
     # 圖窗必須包到頂／底／彈錨點，不准裁掉頂只剩反彈
     need = max(40, int(max_bars))
     peak_day = _ymd(str((snap.get("anchors") or {}).get("peak_date") or ""))
@@ -592,18 +678,18 @@ def render_exit_dual_png(
     last = float(a.get("last_close") or closes[-1])
 
     bg = "#f7f5f0"
-    fig = plt.figure(figsize=(12.8, 7.6), dpi=160, facecolor=bg)
+    fig = plt.figure(figsize=(12.8, 8.1), dpi=160, facecolor=bg)
     gs = GridSpec(
         2,
         2,
         figure=fig,
-        height_ratios=[0.16, 0.84],
+        height_ratios=[0.20, 0.80],
         width_ratios=[0.78, 0.22],
-        hspace=0.08,
+        hspace=0.06,
         wspace=0.02,
         left=0.05,
         right=0.98,
-        top=0.96,
+        top=0.97,
         bottom=0.07,
     )
     ax_head = fig.add_subplot(gs[0, :])
@@ -619,7 +705,7 @@ def render_exit_dual_png(
     as_of = snap.get("as_of") or ""
     ax_head.text(
         0.0,
-        0.72,
+        0.78,
         f"{sid} {name}｜as_of {as_of} 收 {_fmt_price(last)}",
         transform=ax_head.transAxes,
         ha="left",
@@ -630,16 +716,42 @@ def render_exit_dual_png(
     )
     ax_head.text(
         0.0,
-        0.28,
-        f"{snap.get('action_zh') or ''}｜頂 {_fmt_price(a.get('peak_high'))}"
+        0.48,
+        f"出場｜{snap.get('action_zh') or ''}｜頂 {_fmt_price(a.get('peak_high'))}"
         f"→底 {_fmt_price(a.get('trough_low'))}→彈 {_fmt_price(a.get('rebound_high'))}"
-        f"｜※高低卡主判；非買訊、不自動賣、不報段號",
+        f"｜※破位≠買點；不自動賣、不報段號",
         transform=ax_head.transAxes,
         ha="left",
         va="center",
-        fontsize=10.5,
+        fontsize=10.2,
         color="#37474f",
-        fontproperties=_fp(10.5),
+        fontproperties=_fp(10.2),
+    )
+    buy_line = "買點｜高低卡資料不足"
+    buy_col = "#78909c"
+    if buy.get("ok"):
+        if buy.get("leave_zero"):
+            buy_line = (
+                f"買點｜黃金買點已觸發｜60曆日收低 {_fmt_price(buy.get('cal60_low'))}"
+                f"｜獲利 {buy.get('profit_pct')}%"
+            )
+            buy_col = "#2e7d32"
+        else:
+            buy_line = (
+                f"買點｜未觸發（只觀察）｜60曆日收低 {_fmt_price(buy.get('cal60_low'))}"
+                f"｜獲利 {buy.get('profit_pct')}%｜※買只認剛離零／確認紅箭頭"
+            )
+            buy_col = "#00695c"
+    ax_head.text(
+        0.0,
+        0.18,
+        buy_line,
+        transform=ax_head.transAxes,
+        ha="left",
+        va="center",
+        fontsize=10.2,
+        color=buy_col,
+        fontproperties=_fp(10.2),
     )
 
     ax.grid(True, color="#e6e2da", lw=0.5, zorder=0)
@@ -681,6 +793,24 @@ def render_exit_dual_png(
             solid_capstyle="butt",
         )
 
+    # 高低卡買點觀察線（60曆日收低）：綠虛線；≠破位、≠自動買
+    buy_floor = None
+    if buy.get("ok") and buy.get("cal60_low") is not None:
+        try:
+            buy_floor = float(buy["cal60_low"])
+        except (TypeError, ValueError):
+            buy_floor = None
+    if buy_floor is not None and buy_floor > 0:
+        ax.plot(
+            [-0.5, x_line_end],
+            [buy_floor, buy_floor],
+            color="#00695c",
+            lw=1.55,
+            ls=(0, (6, 2)),
+            zorder=4,
+            solid_capstyle="butt",
+        )
+
     # 頂／底／彈：日期豎線＋下方短標，不准在 K 上打點蓋實體
     marks = [
         (peak_i, a.get("peak_high"), "頂", "#b71c1c"),
@@ -693,6 +823,8 @@ def render_exit_dual_png(
             ys.append(float(px))
     for px, _, _, _ in focus:
         ys.append(float(px))
+    if buy_floor is not None:
+        ys.append(buy_floor)
     lo, hi = min(ys), max(ys)
     pad = (hi - lo) * 0.08 or 1.0
     ax.set_ylim(lo - pad, hi + pad)
@@ -747,6 +879,9 @@ def render_exit_dual_png(
             continue
         else:
             side_rows.append((px, col, f"{lab} {_fmt_price(px)}"))
+    if buy_floor is not None:
+        tag = "買點觸發" if buy.get("leave_zero") else "獲利地板"
+        side_rows.append((buy_floor, "#00695c", f"{tag} {_fmt_price(buy_floor)}"))
     seen_p = set()
     cleaned: List[Tuple[float, str, str]] = []
     for px, col, lab in sorted(side_rows, key=lambda t: -t[0]):
@@ -794,6 +929,7 @@ def render_exit_dual_png(
         "stock_id": sid,
         "as_of": snap.get("as_of"),
         "action": snap.get("action"),
+        "buy_watch": buy if show_buy_watch else {},
     }
 
 
@@ -801,6 +937,8 @@ def render_exit_dual_many(
     db_path: str,
     stock_ids: Sequence[str],
     out_dir: str,
+    *,
+    show_buy_watch: bool = True,
 ) -> List[Dict[str, Any]]:
     import os
 
@@ -808,5 +946,9 @@ def render_exit_dual_many(
     out: List[Dict[str, Any]] = []
     for sid in stock_ids:
         path = os.path.join(out_dir, f"exit-dual-{sid}.png")
-        out.append(render_exit_dual_png(db_path, sid, path))
+        out.append(
+            render_exit_dual_png(
+                db_path, sid, path, show_buy_watch=show_buy_watch
+            )
+        )
     return out
