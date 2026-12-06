@@ -165,11 +165,12 @@ def test_format_html_has_buckets():
         }
     )
     assert "次級四浪" in html
-    assert "值得介入" in html
+    assert "實質觀察" in html or "值得介入" in html
     assert "短衝" in html
     assert "非買訊" in html
-    assert "四浪高" in html
-    assert "搶反彈" in html or "被動元件" in html
+    assert "四浪高" in html or "四浪高區" in html
+    assert "試標" in html or "推論" in html
+    assert "搶反彈" in html or "被動元件" in html or "短衝觀察" in html
 
 
 def test_hub_two_paths():

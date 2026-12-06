@@ -249,7 +249,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 
         <div class="d3-cell">
           <div class="cell-k">{{BL_TITLE}}</div>
-          <div class="cell-v mono">今年合理 {{TARGET_CONS}}｜明年 {{TARGET_NORM}}</div>
+          <div class="cell-v mono">推／估 {{TARGET_CONS}}｜明年 {{TARGET_NORM}}</div>
           {{BL_BOTTOM_HTML}}
         </div>
 
@@ -905,8 +905,8 @@ def _strategy_tip(
     s = _fmt_price(support)
     if broke:
         if foreign_selling:
-            return f"等站回大量撐 {s} 或外資賣壓縮手再出手"
-        return f"等站回大量撐 {s} 再出手"
+            return f"等站回大量撐 {s} 或外資賣壓縮手，再看高低卡買點"
+        return f"等站回大量撐 {s}，再看高低卡買點"
     return f"守住大量撐 {s} 再看高低卡買點，跌破先停看"
 
 
@@ -1537,7 +1537,7 @@ def build_flagship_payload(
             ("殖利率", yield_s, yield_tone),
             ("溫度計", temp, temp_tone),
         ]
-        bl_k = "目標價（今年合理／明年）＋近5日"
+        bl_k = "目標價（推／估／明年）＋近5日"
         bl_bottom = (
             f'<div class="chips">'
             f'<div class="chip-row"><span>外資</span><span class="sqs">{_sq(chip_f)}</span></div>'
@@ -2021,7 +2021,7 @@ def fill_flagship_html(d: Dict[str, Any]) -> str:
         footer = "★折價大 ☆等止穩 ⚠️興櫃量小｜興櫃不適用法人與融資指標｜估值≠買訊"
         ruler_title = "興櫃防線與流動性警示"
     else:
-        bl_title = "目標價（今年合理／明年）＋近5日"
+        bl_title = "目標價（推／估／明年）＋近5日"
         f_sq = _render_5day_squares(d.get("foreign_5d", ["N"] * 5))
         t_sq = _render_5day_squares(d.get("trust_5d", ["N"] * 5))
         bl_bottom = (

@@ -140,7 +140,8 @@ def test_focus_levels_not_full_fib_dump():
         },
     }
     labs = [r[2] for r in _exit_dual_focus_levels(snap)]
-    assert "破位" in labs
+    # Q1 B：中繼箱底／真防守分開；情勢二主判仍要有反壓
+    assert "中繼箱底" in labs or "真防守" in labs
     assert "反壓" in labs
     # 情勢二主判：不准一次畫滿 0.382/0.5/0.618 三條，也不搶畫 20高
     assert "回測帶上" not in labs
@@ -162,9 +163,10 @@ def test_must_exit_focus_is_sparse():
         },
     }
     labs = [r[2] for r in _exit_dual_focus_levels(snap)]
-    # 破位價＝20高時合併成一條，不准雙線互蓋
+    # 中繼／真防守與 20高同價時合併成一條，不准雙線互蓋
     assert len(labs) == 1
-    assert "破位" in labs[0] and "20高" in labs[0]
+    blob = labs[0]
+    assert ("中繼" in blob or "真防守" in blob or "破位" in blob) and "20高" in blob
     assert "回測帶下" not in "".join(labs)
     assert "反壓" not in "".join(labs)
 
@@ -198,7 +200,7 @@ def test_format_exit_dual_caption_has_distance_and_disclaimer(tmp_path):
     buy = buy_watch_overlay(db, "9999")
     cap = format_exit_dual_caption(snap, buy=buy)
     assert "出場｜" in cap or "出場" in cap
-    assert "不是買訊" in cap or "破位≠買點" in cap
+    assert "不是買訊" in cap or "破位≠買點" in cap or "真防守≠買點" in cap or "中繼箱底" in cap
     assert "不自動賣" in cap
     # 話筒圖說用短句，不准整段 action_zh 長句塞爆
     assert "浪偏反壓：加速離、不回補追高" not in cap

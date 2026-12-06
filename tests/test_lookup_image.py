@@ -101,8 +101,9 @@ class LookupImageTests(unittest.TestCase):
             {"stock_id": "00706L", "stock_name": "期元大S&P日圓正2", "sell_action": ""},
             "00706L",
         )
-        self.assertIn("S&amp;P", etf)
-        self.assertNotIn("S&P日圓", etf)
+        # Q21：圖說組裝層不預先 escape；送圖時才轉一次，不准變成 S&amp;P
+        self.assertIn("S&P日圓", etf)
+        self.assertNotIn("S&amp;P", etf)
         self.assertNotIn("買訊", out)
         self.assertEqual(_photo_sell_caption("高低決策卡", {"sell_action": ""}, fallback="高低決策卡"), "高低決策卡")
         flow_card = {
@@ -502,9 +503,11 @@ class LookupImageTests(unittest.TestCase):
                 self.assertEqual(im.size, (1080, 2400))
                 self.assertNotEqual(im.size[0] * 5, im.size[1] * 4)
 
-    def test_pending_chips_uses_prepare_lookup_album_photo(self):
+    def test_pending_chips_uses_send_chips_to(self):
+        """pending 籌碼走 _send_chips_to（含逾時句／興櫃擋／uid 暫存）。"""
         src = inspect.getsource(WayneTelegramBot._handle_pending_pick)
-        self.assertIn("_prepare_lookup_album_photo(chip_img", src)
+        self.assertIn("_send_chips_to", src)
+        self.assertIn('pending == "chips"', src)
 
     def test_two_image_album_does_not_upscale(self):
 

@@ -5318,15 +5318,13 @@ def _latest_level_thesis(
                 if not re.search(r"37000\s*[-~～到至\-]\s*37500|37000.{0,8}37500", snip):
                     snip = f"{snip}｜低點區37000~37500（前改口仍參考）".strip()
         elif foot2_real and _text_has_foot2_revision(foot2_real):
+            # Q11：只在庫內真有改口文才併；不准硬灌 FOOT2 口頭稿蓋最新真文
             if not _text_has_foot2_revision(snip):
                 snip = foot2_real
                 post_id = post_id or _FOOT2_ORAL_POST_ID
             elif cap >= _FOOT2_ORAL_AS_OF:
                 snip = f"{foot2_real} {snip}"
-        elif cap >= _FOOT2_ORAL_AS_OF and not _text_has_foot2_revision(snip):
-            # 後文改口壓前文：即使庫內最新是 C3-5 真文，仍併入 37000~37500／第二隻腳
-            snip = f"{_FOOT2_ORAL_SNIP} {snip}".strip()
-            post_id = post_id or _FOOT2_ORAL_POST_ID
+        # 已否決：cap≥as_of 就硬灌 _FOOT2_ORAL_SNIP（無真文也灌）
     except Exception:
         logger.debug("第二隻腳題旨覆寫略過", exc_info=True)
     # 後文改口：夜盤過 C3 下降壓 → 週五低不再假跌破（壓「一定再測／假跌破」）
@@ -18654,25 +18652,42 @@ def _render_twii_far_dark(db_path: str, save_path: str, pack: Dict[str, Any]) ->
         _tx_valid_set2 = set(int(i) for i in tx_valid)
 
         def _tx_snap_anchor(i_prefer: int, *, prefer_high: bool) -> Optional[int]:
-            """日曆錨對到最近真夜盤日；缺柱就近找，不准畫假夜盤。"""
+            """日曆錨對到同日／最近真夜盤；不准用±6根最高價誤釘隔日。"""
             i0 = int(i_prefer)
             if i0 in _tx_valid_set2:
                 return i0
-            # 前後各找 6 根真夜盤
-            cands = [
-                i
-                for i in tx_valid
-                if abs(int(i) - i0) <= 6
-            ]
+            prefer_ymd = ""
+            try:
+                if 0 <= i0 < len(bars):
+                    prefer_ymd = _ymd(bars[i0].get("date"))
+            except Exception:
+                prefer_ymd = ""
+            if prefer_ymd:
+                for i in tx_valid:
+                    try:
+                        if _ymd(bars[int(i)].get("date")) == prefer_ymd:
+                            return int(i)
+                    except Exception:
+                        continue
+            # 前後各找 6 根真夜盤：先比日距，同距再比高低
+            cands = [i for i in tx_valid if abs(int(i) - i0) <= 6]
             if not cands:
                 cands = [i for i in tx_valid if int(i) <= i0][-1:] or [
                     i for i in tx_valid if int(i) >= i0
                 ][:1]
             if not cands:
                 return None
-            if prefer_high:
-                return int(max(cands, key=lambda i: float(tx_h[i])))
-            return int(min(cands, key=lambda i: float(tx_l[i])))
+
+            def _key(i: int):
+                dist = abs(int(i) - i0)
+                try:
+                    px = float(tx_h[i] if prefer_high else tx_l[i])
+                except (TypeError, ValueError, IndexError):
+                    px = 0.0
+                # prefer_high：同距取較高；prefer_low：同距取較低
+                return (dist, -px if prefer_high else px)
+
+            return int(min(cands, key=_key))
 
         try:
             _t5s = _tx_snap_anchor(int(i5s), prefer_high=False)

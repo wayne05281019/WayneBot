@@ -67,7 +67,7 @@ def _brief_snap():
             "volume": 3000,
         },
         "backtest": [
-            {"regime": "neutral", "bucket": "黃金買點", "n": 20, "avg_next_pct": 0.8, "hit_rate": 0.6},
+            {"regime": "neutral", "bucket": "剛離零", "n": 20, "avg_next_pct": 0.8, "hit_rate": 0.6},
             {"regime": "neutral", "bucket": "還在零", "n": 20, "avg_next_pct": 0.2, "hit_rate": 0.5},
         ],
         "backtest_regime_plus": [
@@ -98,9 +98,9 @@ def test_taiwan_market_brief_uses_dashed_phone_lines(monkeypatch):
     assert "當沖" in html
     assert "隔日沖" in html
     assert "還在零" in html
-    assert "黃金買點" in html
-    assert ">黃金買點</a>" in html
-    assert re.search(r"黃金買點.*隔日", _plain(html))
+    assert "剛離零" in html
+    assert ">剛離零</a>" in html
+    assert re.search(r"剛離零.*隔日", _plain(html))
     assert re.search(r"還在零.*隔日", _plain(html))
     assert "重點觀察" not in _plain(html)
     assert "箱型震盪：偏選股，不賭方向。" in html
@@ -117,7 +117,7 @@ def test_taiwan_market_brief_uses_dashed_phone_lines(monkeypatch):
     joined = html.replace("\n", "")
     assert "（勝60%）" in joined
     plain_all = _plain(html)
-    assert "黃金買點　隔日+0.8%（勝60%）" in plain_all
+    assert "剛離零　隔日+0.8%（勝60%）" in plain_all
     assert "當沖　隔日+1.0%（勝55%）" in plain_all
     for ln in html.split("\n"):
         if DASH_LINE in ln or ln.startswith("＝＝"):

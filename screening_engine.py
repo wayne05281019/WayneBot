@@ -2848,16 +2848,16 @@ def _compact_line(item: Dict[str, Any]) -> str:
 _ENTRY_HINT = "買點＝剛離零可切入；還在零＝觀察不是買"
 _MA60_LOWER_HINT = "20／60低首觸＋MA60帶＋振幅下半收（已過關可進場）"
 SCREEN_PUSH_SPECS = (
-    ("leave_zero", "🌱", "黃金買點", _ENTRY_HINT, 8, False),
+    ("leave_zero", "🌱", "剛離零", _ENTRY_HINT, 8, False),
     ("ma60_lower", "🔺", "紅箭確認", _MA60_LOWER_HINT, 8, False),
 )
 MORNING_PUSH_SPECS = (
-    ("leave_zero", "🌱", "黃金買點", _ENTRY_HINT, 8, False),
+    ("leave_zero", "🌱", "剛離零", _ENTRY_HINT, 8, False),
     ("ma60_lower", "🔺", "紅箭確認", _MA60_LOWER_HINT, 8, False),
 )
 MORNING_LAYOUT_KEYS = tuple(s[0] for s in MORNING_PUSH_SPECS)
 EMERGING_PUSH_SPECS = (
-    ("leave_zero", "🌱", "黃金買點", "興櫃官方日均價；買點＝剛離零；還在零＝觀察不是買", 8, False),
+    ("leave_zero", "🌱", "剛離零", "興櫃官方日均價；買點＝剛離零；還在零＝觀察不是買", 8, False),
     ("ma60_lower", "🔺", "紅箭確認", "興櫃官方日均價；" + _MA60_LOWER_HINT, 8, False),
 )
 

@@ -899,7 +899,8 @@ def build_combo_screen(
         ma_source = "radar" if ma else ""
     ma_day = _ymd(ma_as) or ""
     ma_stale = bool(desk and ma_day and ma_day < desk)
-    ma_buy = bool(ma) and not ma_stale
+    # 可進場只認海選正式桶（與剛離零同源）；同日 radar 補缺只觀察
+    ma_buy = bool(ma) and ma_source == "screen" and not ma_stale
     if ma_stale:
         ma_face = "名單舊日・觀察"
     elif ma_buy:
@@ -1057,7 +1058,7 @@ def format_combo_screen_html(
         title_line("節點分欄", desk, "對質") if head else "",
         f"日曆 {escape(today)}｜基準 {escape(desk)}｜fuse {escape(fuse)}",
         f"節點齊 {summ.get('ok_n', 0)}／{summ.get('layer_n', 0)}｜失真 {summ.get('bad_n', 0)}｜問題 {summ.get('issue_n', 0)}",
-        "<i>下方＝節點原名單對質；真可買另過估值硬閘，集合可≠勝率節點。</i>",
+        "<i>下方＝節點原名單對質；過閘名單另過估值硬閘，集合可≠勝率節點。</i>",
     ]
     blocks.append("\n".join(x for x in meta_lines if x))
 
@@ -1084,7 +1085,7 @@ def format_combo_screen_html(
     wr_diff = str(wr_pack.get("vs_screen_lz") or "") == "diff"
     wr_title = "進場｜勝率買點" if wr_buy else "節點｜勝率買點"
     wr_note = (
-        "≠上方真可買；勝率軌≠海選離零"
+        "≠上方過閘名單；勝率軌≠海選離零"
         if wr_diff
         else (
             "與海選離零同集合才標可進場"

@@ -1513,7 +1513,8 @@ def start_watchdog():
                     try:
                         from main_runner import MainRunner
 
-                        MainRunner().send_telegram_message(text)
+                        # Q17：故障／排程告警兩人同一套（對齊早報雙人）
+                        MainRunner()._broadcast_family(text)
                     except Exception:
                         logger.exception("死人開關推播失敗")
             except Exception:

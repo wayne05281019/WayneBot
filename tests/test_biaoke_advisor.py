@@ -436,7 +436,12 @@ def test_intro_asic_then_optical_yahoo_layout(tmp_path):
     assert "上市" not in html and "上櫃" not in html
     assert "<code>龍頭</code>" in html
     assert "該怎麼做" in html
-    assert "可接" in html or "等回測" in html or "偏熱先不追" in html
+    assert (
+        "剛離零" in html
+        or "等回測" in html
+        or "偏熱先不追" in html
+        or "可接" in html
+    )
     assert "tw.stock.yahoo.com/quote/" in html
     assert "3443" in html and "8227" in html and "6526" in html
     assert "3008" in html and "2330" in html and "6451" in html

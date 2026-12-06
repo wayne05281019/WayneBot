@@ -253,6 +253,8 @@ def _text_escapes_pending(text: str) -> bool:
         return True
     if t in MENU_BTN_LEAVE_ZERO_ALIASES or t in MENU_BTN_DONGZHU_ALIASES:
         return True
+    if t in MENU_BTN_UNDERVALUE_ALIASES:
+        return True
     if t in MENU_BTN_PIPELINE_ALIASES or t in MENU_BTN_COMBO_SCREEN_ALIASES:
         return True
     if t in MENU_BTN_WAVE4_ALIASES:
@@ -550,19 +552,19 @@ def _photo_sell_caption(base: str, card: dict | None, *, fallback: str = "當日
         short = ""
         act = ""
     if short:
-        # 出場提醒置頂：查股常看圖說，不准藏在最後。
-        head = f"⚠出場提醒　{html_escape(act + '　' if act else '')}{html_escape(short)}"
+        # 出場提醒置頂：查股常看圖說，不准藏在最後。此層不 escape，交給送圖路徑只轉一次。
+        head = f"⚠出場提醒　{(act + '　') if act else ''}{short}"
         cap = f"{head}\n{cap}" if cap else head
     flow = str((card or {}).get("industry_flow") or "").strip()
     if flow:
-        bit = html_escape(flow)
-        cap = f"{cap}\n{bit}" if cap else bit
+        cap = f"{cap}\n{flow}" if cap else flow
     return cap
 
 
 def _decision_card_photo_caption(card: dict | None, code: str = "", live_note: str = "") -> str:
     title = f"{_stock_caption_name(card, code)}{live_note}"
-    cap = html_escape(_photo_sell_caption(title, card, fallback=title))
+    # 純文字組好；HTML escape 只在送圖時做一次
+    cap = _photo_sell_caption(title, card, fallback=title)
     try:
         from sanchi_clocks import append_sanchi_to_caption
 
@@ -2140,7 +2142,11 @@ class WayneTelegramBot:
             live_note = ""
             if isinstance(card, dict) and card.get("is_live"):
                 live_note = "・盤中即時"
-            if vz_path and os.path.isfile(vz_path):
+            if (
+                vz_path
+                and os.path.isfile(vz_path)
+                and self._png_looks_ok(vz_path, min_h=500)
+            ):
                 try:
                     send_path = self._prepare_lookup_album_photo(vz_path)
                     with open(send_path, "rb") as f:
@@ -2154,7 +2160,9 @@ class WayneTelegramBot:
                 except Exception:
                     logger.exception("壓撐三張・壓力區送出失敗")
             else:
-                await message.reply_text(f"{code} 壓力區圖暫無法出。")
+                await message.reply_text(
+                    f"{code} 壓力區圖空白／未畫完，請再按一次。"
+                )
             cpath = ""
             try:
                 if card:
@@ -2164,7 +2172,11 @@ class WayneTelegramBot:
             except Exception:
                 logger.exception("壓撐三張・高低卡產圖失敗 code=%s", code)
                 cpath = ""
-            if cpath and os.path.isfile(cpath):
+            if (
+                cpath
+                and os.path.isfile(cpath)
+                and self._png_looks_ok(cpath, min_h=500)
+            ):
                 try:
                     send_path = self._prepare_lookup_album_photo(cpath)
                     with open(send_path, "rb") as f:
@@ -2175,7 +2187,9 @@ class WayneTelegramBot:
                 except Exception:
                     logger.exception("壓撐三張・高低卡送出失敗")
             else:
-                await message.reply_text(f"{code} 高低溫度卡暫無法出。")
+                await message.reply_text(
+                    f"{code} 高低溫度卡空白／未畫完，請再按一次。"
+                )
             chip_img = ""
             try:
                 if not is_em:
@@ -2187,7 +2201,11 @@ class WayneTelegramBot:
             except Exception:
                 logger.exception("壓撐三張・籌碼產圖失敗 code=%s", code)
                 chip_img = ""
-            if chip_img and os.path.isfile(chip_img):
+            if (
+                chip_img
+                and os.path.isfile(chip_img)
+                and self._png_looks_ok(chip_img, min_h=400)
+            ):
                 try:
                     send_path = self._prepare_lookup_album_photo(chip_img)
                     with open(send_path, "rb") as f:
@@ -2199,7 +2217,11 @@ class WayneTelegramBot:
                 except Exception:
                     await message.reply_text("籌碼圖送出失敗", reply_markup=hub)
             else:
-                note = "興櫃無三大法人籌碼圖。" if is_em else "查無籌碼。"
+                note = (
+                    "興櫃無三大法人籌碼圖。"
+                    if is_em
+                    else "籌碼圖空白／未畫完，請再按一次。"
+                )
                 await message.reply_text(note, reply_markup=hub)
         except Exception:
             logger.exception("壓撐三張失敗 code=%s", code)
@@ -4048,10 +4070,10 @@ class WayneTelegramBot:
             return WayneTelegramBot._wait_bubble("海選完成", elapsed_sec, now="推送名單")
         if str(phase or "") == "cache":
             now = "讀取名單快取"
-            rest = "黃金買點／紅箭確認"
+            rest = "剛離零／紅箭確認"
         else:
             now = "掃描全市場"
-            rest = "黃金買點／紅箭確認"
+            rest = "剛離零／紅箭確認"
         return WayneTelegramBot._wait_bubble(
             "海選進行中", elapsed_sec, now=now, rest=rest, fill_sec=300.0
         )
@@ -5660,7 +5682,7 @@ class WayneTelegramBot:
                 "興櫃海選進行中",
                 s,
                 now="櫃買日均價",
-                rest="黃金買點／紅箭確認",
+                rest="剛離零／紅箭確認",
                 fill_sec=120.0,
             ),
         )
@@ -6054,6 +6076,17 @@ class WayneTelegramBot:
                 head = night_line if not phone_html else f"{night_line}\n\n{phone_html}"
             else:
                 head = phone_html
+            # Q28：敘述／位階材料空＝不送空殼圖；講清缺什麼並請再按
+            pred_tw = ((pack.get("pred_levels") or {}).get("tw") or []) if isinstance(pack, dict) else []
+            has_levels = bool(pred_tw) or bool((pack.get("key_levels") or {}) if isinstance(pack, dict) else {})
+            brief_ok = bool(str(brief or "").strip()) or bool(str(phone_html or "").strip())
+            if not brief_ok and not has_levels:
+                await msg.reply_text(
+                    "波浪位階材料這次沒湊齊（缺敘述／位階）。"
+                    "不准送空資料；請稍後再按一次。",
+                    reply_markup=self._keyboard(),
+                )
+                return
             if head:
                 try:
                     await msg.reply_html(
@@ -6067,11 +6100,17 @@ class WayneTelegramBot:
                         "試標・推論／非他原文・非買訊・對質未過閘",
                         reply_markup=self._keyboard(),
                     )
+            elif not has_levels:
+                await msg.reply_text(
+                    "波浪位階敘述這次沒湊齊，位階也缺；請再按一次。",
+                    reply_markup=self._keyboard(),
+                )
+                return
             else:
                 await msg.reply_text(
                     "波浪位階・試標・非買訊\n"
                     "試標・推論／非他原文・非買訊・對質未過閘\n"
-                    "先送遠／近／超近三張；敘述這次沒湊齊。",
+                    "敘述略過；先送有材料的遠／近／超近三張。",
                     reply_markup=self._keyboard(),
                 )
             await self._send_market_wave_charts(
@@ -10114,7 +10153,8 @@ class WayneTelegramBot:
         code = str(code or "").strip()
         uid = uid or self._uid_from_message(message)
         hits = lookup_stocks(self.db_path, code)
-        if self._hit_is_emerging(code, hits):
+        em = self._hit_is_emerging(code, hits)
+        if em:
             await message.reply_html(
                 self._em_no_listed_html(code, hits),
                 reply_markup=self._hub_keyboard(code, em=True),
@@ -10138,25 +10178,38 @@ class WayneTelegramBot:
             except Exception:
                 chip_img = ""
             if not chip_img:
-                chip_img = await asyncio.wait_for(
-                    asyncio.wrap_future(
-                        submit_mpl_paint(
-                            generate_chips_image, code, self.db_path, _chips_out
-                        )
-                    ),
-                    timeout=_LOOKUP_PNG_TIMEOUT,
-                )
+                try:
+                    chip_img = await asyncio.wait_for(
+                        asyncio.wrap_future(
+                            submit_mpl_paint(
+                                generate_chips_image, code, self.db_path, _chips_out
+                            )
+                        ),
+                        timeout=_LOOKUP_PNG_TIMEOUT,
+                    )
+                except asyncio.TimeoutError:
+                    await message.reply_text(
+                        "籌碼圖逾時，請再點一次",
+                        reply_markup=self._hub_keyboard(code, em=em),
+                    )
+                    return
             if chip_img:
                 try:
                     send_path = self._prepare_lookup_album_photo(chip_img)
                     with open(send_path, "rb") as f:
                         await message.reply_photo(
-                            photo=f, caption="籌碼（張）", reply_markup=self._hub_keyboard(code)
+                            photo=f,
+                            caption="籌碼（張）",
+                            reply_markup=self._hub_keyboard(code, em=em),
                         )
                 except Exception:
-                    await message.reply_text("籌碼圖送出失敗", reply_markup=self._hub_keyboard(code))
+                    await message.reply_text(
+                        "籌碼圖送出失敗", reply_markup=self._hub_keyboard(code, em=em)
+                    )
             else:
-                await message.reply_html("查無籌碼", reply_markup=self._hub_keyboard(code))
+                await message.reply_html(
+                    "查無籌碼", reply_markup=self._hub_keyboard(code, em=em)
+                )
         finally:
             await self._stop_plain_wait(*wait_h)
 
@@ -10166,21 +10219,22 @@ class WayneTelegramBot:
         if not args:
             last = self._last_card.get(uid)
             if last:
-                await self._send_fund_to(update.message, last)
+                await self._send_fund_to(update.message, last, uid=uid)
                 return
             await self._prompt_pick(update.message, uid, "fund")
             return
-        await self._send_fund_to(update.message, args[0].strip())
+        await self._send_fund_to(update.message, args[0].strip(), uid=uid)
 
-    async def _send_fund_to(self, message, code: str):
+    async def _send_fund_to(self, message, code: str, uid: str = ""):
         from fundamentals import format_fundamentals_html
 
         # 按鈕／指令路徑只讀庫，不跑全市場 sync（那會卡死整機；交給盤後流水線）。
         # 價值三圖＝總覽／月營收／季報；只吃官方欄，不准造假。
         # 三張渲圖偏慢：先出等待泡泡＋同人同鈕防連按（對齊籌碼／產業）。
+        # uid 必須由 callback 的 from_user 傳入；不准吃 bot 身分互蓋圖。
         code = str(code or "").strip()
         hits = lookup_stocks(self.db_path, code)
-        uid = str(self._uid_from_message(message) or "0")
+        uid = str(uid or self._uid_from_message(message) or "0")
         em = self._hit_is_emerging(code, hits)
         if em:
             await message.reply_html(
@@ -10224,8 +10278,12 @@ class WayneTelegramBot:
             caps = ("價值・總覽", "價值・月營收", "價值・季報")
             tip = "｜點開打橫看"
             sent = 0
+            blank_n = 0
             for i, pth in enumerate(paths):
                 if not pth or not os.path.isfile(pth):
+                    continue
+                if not self._png_looks_ok(pth, min_h=400):
+                    blank_n += 1
                     continue
                 try:
                     send_path = self._prepare_lookup_album_photo(pth)
@@ -10245,6 +10303,12 @@ class WayneTelegramBot:
                 except Exception:
                     logger.exception("價值圖送出失敗 code=%s i=%s", code, i)
             if sent:
+                return
+            if blank_n:
+                await message.reply_text(
+                    f"{code} 價值圖空白／未畫完，請再按一次。",
+                    reply_markup=self._hub_keyboard(code, em=em),
+                )
                 return
             html = await asyncio.to_thread(format_fundamentals_html, code, self.db_path)
             await message.reply_html(
@@ -10404,7 +10468,7 @@ class WayneTelegramBot:
             await self._send_industry(message, code, uid)
             return
         if kind == "fund":
-            await self._send_fund_to(message, code)
+            await self._send_fund_to(message, code, uid=uid)
             return
         user = getattr(message, "from_user", None)
         upd = update if update is not None else SimpleNamespace(
@@ -10818,6 +10882,10 @@ class WayneTelegramBot:
             return
         if text == "選股":
             self._pending.pop(actor, None)
+            await update.message.reply_text(
+                "請按主選單的海選。",
+                reply_markup=self._keyboard(uid),
+            )
             return
         if text in MENU_BTN_BIAOKE_ALIASES or text.lower().lstrip("/") in ("biaoke", "biaoda"):
             logger.info("主選單：飆客 uid=%s", uid)
@@ -11223,34 +11291,12 @@ class WayneTelegramBot:
             await self._send_decision_card_quick(message, code, uid)
             return True
         if pending == "chips":
-            from wayne_navigator import submit_mpl_paint
-
-            _chips_out = self._scratch_chart_path(self.charts_dir, code, "chips", uid)
-            chip_img = await asyncio.wait_for(
-                asyncio.wrap_future(
-                    submit_mpl_paint(
-                        generate_chips_image, code, self.db_path, _chips_out
-                    )
-                ),
-                timeout=_LOOKUP_PNG_TIMEOUT,
-            )
-            if chip_img:
-                try:
-                    send_path = self._prepare_lookup_album_photo(chip_img, "chips")
-                    with open(send_path, "rb") as f:
-                        await message.reply_photo(
-                            photo=f, caption="籌碼（張）", reply_markup=self._hub_keyboard(code)
-                        )
-                except Exception:
-                    await message.reply_text("籌碼圖送出失敗", reply_markup=self._hub_keyboard(code))
-            else:
-                await message.reply_html("查無籌碼", reply_markup=self._hub_keyboard(code))
+            # 與圖下「籌碼」同一路：興櫃擋、逾時回句、uid 暫存分開
+            await self._send_chips_to(message, code, uid=uid)
             return True
         if pending == "fund":
-            from fundamentals import format_fundamentals_html
-
-            html = await asyncio.to_thread(format_fundamentals_html, code, self.db_path)
-            await message.reply_html(html, reply_markup=self._hub_keyboard(code), disable_web_page_preview=True)
+            # Q29：價值入口一律三張圖（總覽／月／季），不准只回文字總覽
+            await self._send_fund_to(message, code, uid=uid)
             return True
         if pending == "industry":
             await self._send_industry(message, code, uid)
@@ -11736,7 +11782,8 @@ class WayneTelegramBot:
         if hits and hits[0].get("close") is None:
             await self._send_card_to(message, code, uid)
             return
-        hub = self._hub_keyboard(code)
+        is_em = self._hit_is_emerging(code, hits)
+        hub = self._hub_keyboard(code, em=is_em)
         actor = self._actor_key(message, uid=uid)
         wait_msg = None
         if not skip_wait_msg:
@@ -13901,7 +13948,7 @@ class WayneTelegramBot:
         if data.startswith("cat:") or data.startswith("noop"):
             hints = {
                 "revenue_cross": "優先看：營收轉強 × 量價突破",
-                "leave_zero": "黃金買點：獲利格剛離零且趨勢向上（按表；未確認紅箭頭低點不算）",
+                "leave_zero": "剛離零：獲利格剛離零且趨勢向上（按表；未確認紅箭頭低點不算）",
                 "ma60_lower": "紅箭確認：20／60低首觸＋MA60帶＋振幅下半收（已過關可進場）",
                 "golden_buy": "還在零：60低超跌且趨勢向上（只觀察，不是今天必買）",
                 "select_01": "周帶量：短線轉強且趨勢向上，靠近20日高少追",
@@ -14048,7 +14095,8 @@ class WayneTelegramBot:
             return
         if data.startswith("f:"):
             await q.answer("價值三圖")
-            await self._send_fund_to(q.message, data[2:].strip())
+            uid = str(q.from_user.id)
+            await self._send_fund_to(q.message, data[2:].strip(), uid=uid)
             return
         await q.answer()
         if data == "hx":
@@ -14066,6 +14114,8 @@ class WayneTelegramBot:
             code = data[2:]
             uid = str(q.from_user.id)
             add_to_watchlist(self.db_path, uid, code, code)
+            hits = lookup_stocks(self.db_path, code)
+            em = self._hit_is_emerging(code, hits)
             join_bit = ""
             try:
                 from wayne_db import format_watch_join_md, get_user_watchlist, parse_watch_join_ymd
@@ -14082,7 +14132,7 @@ class WayneTelegramBot:
                 f"已加入<b>觀察</b> {html_escape(code)}（自選，還不是持股）。"
                 + (f"{join_bit}" if join_bit else "")
                 + "要記真實買入請按「記買入」。",
-                reply_markup=self._hub_keyboard(code),
+                reply_markup=self._hub_keyboard(code, em=em),
             )
             return
         if data.startswith("g:"):

@@ -342,7 +342,7 @@ def test_etf_price_nav_beside_close_not_in_fundamentals(tmp_path):
     assert "溢價" in nav_src
     lab_src = inspect.getsource(session_price_label)
     assert "現價" in lab_src
-    assert "收盤" in lab_src
+    assert "已收盤" in lab_src or "收盤" in lab_src
 
 
 def test_etf_div_last_and_next_amount_only_when_announced(tmp_path):

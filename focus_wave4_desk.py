@@ -43,7 +43,7 @@ RS_BENCH_TSMC = "2330"
 # horizon＝他口述遠距位，不是進場價、不是買訊。
 QUALITY_HORIZON_ZH: Dict[str, str] = {
     "2383": "台光電實質收入好：未過四浪低也不排除；12個月內看8000（口述遠距，非買訊）",
-    "6442": "光聖實質臉：未過四浪低也不排除；一定過2500（口述遠距，非買訊）",
+    "6442": "光聖實質臉：未過四浪低也不排除；口述遠距看2500上下（試標／推論・非買訊）",
 }
 # 被動元件這類＝比較是搶反彈／短衝臉，不是台光電那種實質長線臉。
 REBOUND_TAUGHT_TAGS = frozenset({"被動元件"})
@@ -492,12 +492,12 @@ def build_wave4_desk(
 
 def format_wave4_desk_html(payload: Dict[str, Any], *, max_each: int = 12) -> str:
     if not payload or not payload.get("ok"):
-        return "次級四浪目前組不出名單（基準日或庫異常）。觀察非買訊。"
+        return "次級四浪目前組不出名單（基準日或庫異常）。觀察非買訊・浪號試標／推論。"
     asof = str(payload.get("asof") or "")
     lines = [
-        f"<b>次級四浪</b>（{asof[:4]}/{asof[4:6]}/{asof[6:8]} 盤後母體）",
-        "觀察非買訊。要搶＝次級四浪高；連四浪低都過不了／當天下來＝偏沒力。",
-        "實質好（台光電／光聖）不排除；被動元件這類＝搶反彈。",
+        f"<b>次級四浪</b>（{asof[:4]}/{asof[4:6]}/{asof[6:8]} 盤後母體・浪號試標／推論）",
+        "觀察非買訊。四浪高區＝觀察反壓；連四浪低都過不了／當天下來＝偏沒力。",
+        "實質好（台光電／光聖）不排除；被動元件這類＝短衝觀察。",
     ]
     low_d = str(payload.get("rs_low_asof") or "")
     twii_g = payload.get("rs_twii_from_low_pct")
@@ -507,18 +507,18 @@ def format_wave4_desk_html(payload: Dict[str, Any], *, max_each: int = 12) -> st
         bit = f"同比自加權低 {mmdd}：大盤{float(twii_g):+.1f}%"
         if tsmc_g is not None:
             bit += f"　台積{float(tsmc_g):+.1f}%"
-        bit += "；個股弱於大盤不進值得介入"
+        bit += "；個股弱於大盤不進實質觀察"
         lines.append(bit)
     lines.extend(
         [
             (
                 f"可畫 {payload.get('n_hits')}｜"
-                f"值得介入 {payload.get('n_intervene')}｜"
+                f"實質觀察 {payload.get('n_intervene')}｜"
                 f"短衝 {payload.get('n_sprint')}｜"
                 f"觀察 {payload.get('n_watch')}"
             ),
             "",
-            "<b>值得介入</b>（實質EPS＋鏈／籌碼；同比≥大盤）",
+            "<b>實質觀察</b>（實質EPS＋鏈／籌碼；同比≥大盤・試標／推論）",
         ]
     )
     intervene = list(payload.get("intervene") or [])[: int(max_each)]
@@ -535,7 +535,7 @@ def format_wave4_desk_html(payload: Dict[str, Any], *, max_each: int = 12) -> st
             f"EPS{r.get('eps_last') if r.get('eps_last') is not None else '—'} "
             f"{tags}{rs}"
         )
-    lines.extend(["", "<b>短衝搶一波</b>（技術反彈／弱EPS）"])
+    lines.extend(["", "<b>短衝觀察</b>（技術反彈／弱EPS・試標／推論）"])
     sprint = list(payload.get("sprint") or [])[: int(max_each)]
     if not sprint:
         lines.append("（尚無）")
@@ -563,11 +563,11 @@ def format_wave4_hub_html() -> str:
     """按「次級四浪」後第一頁：結論置頂・中等密度（2026-12-02 使用者點頭）。"""
     return "\n".join(
         [
-            "<b>次級四浪</b>（觀察・非買訊）",
+            "<b>次級四浪</b>（觀察・非買訊・浪號試標／推論）",
             "① 打代號：確認後出次級四浪圖＋結構圖",
             "② 實質十檔：有實質獲利優先，可翻頁",
             "盤中距離用現價；圖用已收日K",
-            "同比：同加權近窗低點漲幅≥大盤才進值得介入",
+            "同比：同加權近窗低點漲幅≥大盤才進實質觀察",
             "買訊仍只認剛離零／已過閘紅箭頭",
         ]
     )

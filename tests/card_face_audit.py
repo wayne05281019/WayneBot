@@ -178,8 +178,8 @@ def card_issues(card: dict, texts: Iterable[str] | None = None) -> list[str]:
             if "13:30收盤" in blob and "現價" in texts:
                 out.append("盤中時鐘寫13:30收盤")
     else:
-        if session_price_label(card) != "收盤":
-            out.append("收盤後標籤不是收盤")
+        if session_price_label(card) not in ("已收盤", "收盤"):
+            out.append("收盤後標籤不是已收盤")
         if texts and "現價" in texts:
             out.append("收盤後還寫現價")
     if texts:

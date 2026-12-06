@@ -10,6 +10,10 @@
 - ``phone_sync`` 維持 ``blocked``；過閘 JSON 才准 ``promote_to_lookup_display``
 - 不准改 leave_zero 公式；不准把未確認浪號寫進話筒
 - 掛鉤點見 ``docs/expert_notes/飆客/decade_lab/phone_lookup_mark_hook_map.md``
+
+Q8b／藍底紅框淬煉（多代理）：本檔只留 LAB 腳手架。
+未來靜默對質 n≥20 且贏現況才准換買訊並再生下一版（§13）；
+本輪不准改 ``_paint_nav_buy_arrows``／leave_zero／勝率進場。
 """
 from __future__ import annotations
 

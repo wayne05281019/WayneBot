@@ -1300,7 +1300,9 @@ class MainRunner:
                         WHEN COALESCE(notes, '') LIKE '%gha-sanitize%' THEN notes
                         ELSE trim(COALESCE(notes, '') || ' gha-sanitize-no-send')
                     END
-                WHERE run_date LIKE 'screen-%' AND status = 'success'
+                WHERE run_date LIKE 'screen-%'
+                  AND run_date NOT LIKE 'screen-closed-%'
+                  AND status = 'success'
                 """
             )
             n = int(cur.rowcount or 0)
@@ -1765,7 +1767,7 @@ class MainRunner:
                 logger.warning("匯入今天異常：%s", format_audit_plain(health))
                 if notify:
                     try:
-                        self.send_telegram_message("⚠️ " + format_audit_plain(health))
+                        self._broadcast_family("⚠️ " + format_audit_plain(health))
                     except Exception:
                         pass
             elif health.get("problems"):
@@ -2704,7 +2706,7 @@ class MainRunner:
         return (
             f"📦 官方收盤已寫進庫（{pretty}）\n"
             f"上市 {tw}　上櫃 {two}　興櫃 {em}\n"
-            "不是海選、不是買訊。明早 06:30 才寄海選。"
+            "不是海選、不是買訊。明早 06:30 寄勝率買點＋大量撐壓圖。"
         )
 
     def run_increment_job(self, skip_if_done: bool = False, notify: bool = True) -> bool:
@@ -2898,7 +2900,7 @@ class MainRunner:
                         logger.error("盤後仍待補：%s", note)
                         if notify:
                             try:
-                                self.send_telegram_message(
+                                self._broadcast_family(
                                     "🔁 盤後繼續補齊（下一輪開機／16:30 會再跑）\n" + note
                                 )
                             except Exception:

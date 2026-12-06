@@ -623,23 +623,40 @@ def industry_snapshot(db_path: str, stock_id: str) -> Dict[str, Any]:
 
     conn.close()
 
-    yoy_med = _median([float(r["yoy_pct"] or 0) for r in peers_m])
-    gm_med = _median([float(r["gross_margin_pct"] or 0) for r in peers_q])
-    my_yoy = float(my_m["yoy_pct"]) if my_m else None
-    my_gm = float(my_q["gross_margin_pct"]) if my_q else None
+    # Q4：中位只吃真數；NULL 不准當 0% 拉歪中位
+    yoy_med = _median(
+        [float(r["yoy_pct"]) for r in peers_m if r["yoy_pct"] is not None]
+    )
+    gm_med = _median(
+        [
+            float(r["gross_margin_pct"])
+            for r in peers_q
+            if r["gross_margin_pct"] is not None
+        ]
+    )
+    my_yoy = float(my_m["yoy_pct"]) if my_m and my_m["yoy_pct"] is not None else None
+    my_gm = (
+        float(my_q["gross_margin_pct"])
+        if my_q and my_q["gross_margin_pct"] is not None
+        else None
+    )
 
     stronger, weaker = [], []
-    if my_m and peers_m:
-        my_y = float(my_m["yoy_pct"] or 0)
-        others = [r for r in peers_m if str(r["stock_id"]) != sid]
+    if my_m and my_m["yoy_pct"] is not None and peers_m:
+        my_y = float(my_m["yoy_pct"])
+        others = [
+            r
+            for r in peers_m
+            if str(r["stock_id"]) != sid and r["yoy_pct"] is not None
+        ]
         stronger = sorted(
-            [r for r in others if float(r["yoy_pct"] or 0) > my_y],
-            key=lambda r: float(r["yoy_pct"] or 0),
+            [r for r in others if float(r["yoy_pct"]) > my_y],
+            key=lambda r: float(r["yoy_pct"]),
             reverse=True,
         )[:2]
         weaker = sorted(
-            [r for r in others if float(r["yoy_pct"] or 0) < my_y],
-            key=lambda r: float(r["yoy_pct"] or 0),
+            [r for r in others if float(r["yoy_pct"]) < my_y],
+            key=lambda r: float(r["yoy_pct"]),
         )[:2]
 
     return {
@@ -787,8 +804,11 @@ def _rebuild_peers_from_chain(snap: Dict[str, Any], db_path: str) -> None:
                     (peer_month, *peer_ids),
                 )
             )
-        snap["yoy_med"] = _median([float(r["yoy_pct"] or 0) for r in peers_m])
-        snap["yoy_n"] = len(peers_m)
+        yoy_vals = [
+            float(r["yoy_pct"]) for r in peers_m if r["yoy_pct"] is not None
+        ]
+        snap["yoy_med"] = _median(yoy_vals)
+        snap["yoy_n"] = len(yoy_vals)
 
         peer_year = int(snap.get("year") or 0)
         peer_season = int(snap.get("season") or 0)
@@ -808,7 +828,11 @@ def _rebuild_peers_from_chain(snap: Dict[str, Any], db_path: str) -> None:
                 )
             )
         snap["gm_med"] = _median(
-            [float(r["gross_margin_pct"] or 0) for r in peers_q if r["gross_margin_pct"] is not None]
+            [
+                float(r["gross_margin_pct"])
+                for r in peers_q
+                if r["gross_margin_pct"] is not None
+            ]
         )
 
         as_of = str(snap.get("as_of") or "")
