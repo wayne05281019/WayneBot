@@ -459,6 +459,89 @@ def _date_idx(bars: Sequence[Dict[str, Any]], ymd: str) -> Optional[int]:
     return None
 
 
+def _exit_dual_focus_levels(snap: Dict[str, Any]) -> List[Tuple[float, str, str, str]]:
+    """依當前 bias 只留該看的線：回傳 (價, 色, 短標, 線型)。
+
+    線型：solid／dash／band_lo／band_hi。不准一次畫滿全部費波。
+    """
+    a = snap.get("anchors") or {}
+    mid = a.get("mid_box") or {}
+    s1 = (snap.get("fib") or {}).get("scenario1_retrace") or {}
+    s2 = (snap.get("fib") or {}).get("scenario2_targets") or {}
+    bias = str(snap.get("bias") or "")
+    action = str(snap.get("action") or "")
+    hi20 = snap.get("hi20_close")
+    out: List[Tuple[float, str, str, str]] = []
+
+    def _add(lv: Any, col: str, lab: str, style: str) -> None:
+        if lv is None:
+            return
+        try:
+            out.append((float(lv), col, lab, style))
+        except (TypeError, ValueError):
+            return
+
+    # 必須離：只留破位＋20高（禁接刀），不准再疊回測帶
+    if action == "must_exit_no_catch":
+        if mid.get("ok"):
+            _add(mid.get("low"), "#1565c0", "破位", "solid")
+        _add(hi20, "#c62828", "20高", "dash")
+        return _dedupe_focus(out)
+
+    # 破位＝中繼低：出場加嚴主線
+    if mid.get("ok") and mid.get("low") is not None:
+        if action in {"exit_tighten", "exit_assist_hi20"} or bias in {
+            "scenario2_exit_tighten",
+            "hi20_exit_assist",
+        }:
+            _add(mid["low"], "#1565c0", "破位", "solid")
+
+    # 情勢二加嚴：反壓 0.5 跌幅帶（主線）；不再另畫 20高搶視線
+    if bias == "scenario2_exit_tighten" or action == "exit_tighten":
+        _add(s2.get("rebound_500"), "#6a1b9a", "反壓", "solid")
+
+    # 情勢一／純觀望：回測帶一條色帶（0.382～0.5）
+    if bias in {"scenario1_observe", "observe"} or action in {"observe_dual", "observe"}:
+        lo = s1.get("fib_500")
+        hi = s1.get("fib_382")
+        if lo is not None and hi is not None:
+            _add(min(float(lo), float(hi)), "#ef6c00", "回測帶下", "band_lo")
+            _add(max(float(lo), float(hi)), "#ef6c00", "回測帶上", "band_hi")
+        else:
+            _add(s1.get("fib_500"), "#e65100", "回測0.5", "dash")
+
+    # 20高協助才畫 20高
+    if action == "exit_assist_hi20" or bias == "hi20_exit_assist":
+        _add(hi20, "#c62828", "20高", "dash")
+
+    return _dedupe_focus(out)
+
+
+def _dedupe_focus(
+    rows: List[Tuple[float, str, str, str]],
+) -> List[Tuple[float, str, str, str]]:
+    """同價合併標名（破位＝20高時寫成「破位／20高」），避免雙線互蓋。"""
+    by_px: Dict[float, Tuple[float, str, str, str]] = {}
+    order: List[float] = []
+    for px, col, lab, style in rows:
+        key = round(float(px), 4)
+        if key not in by_px:
+            by_px[key] = (float(px), col, lab, style)
+            order.append(key)
+            continue
+        old_px, old_col, old_lab, old_style = by_px[key]
+        names = []
+        for part in (old_lab, lab):
+            for bit in str(part).split("／"):
+                if bit and bit not in names:
+                    names.append(bit)
+        # solid 優先於 dash
+        new_style = old_style if old_style == "solid" or style != "solid" else style
+        new_col = old_col if new_style == old_style else (col if style == "solid" else old_col)
+        by_px[key] = (old_px, new_col, "／".join(names), new_style)
+    return [by_px[k] for k in order]
+
+
 def render_exit_dual_png(
     db_path: str,
     stock_id: str,
@@ -467,12 +550,16 @@ def render_exit_dual_png(
     snap: Optional[Dict[str, Any]] = None,
     max_bars: int = 160,
 ) -> Dict[str, Any]:
-    """把頂／底／彈＋費波／中繼箱畫在官方日 K 上（本機對圖用；非買訊）。"""
+    """把頂／底／彈＋當前情勢線畫在官方日 K 上（本機對圖用；非買訊）。
+
+    排版：狀態在圖外、價標在右側專欄；字不准壓 K。
+    """
     import matplotlib
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     import numpy as np
+    from matplotlib.gridspec import GridSpec
     from wayne_navigator import _fp, _fmt_price, paint_lookup_ohlc_candles
 
     sid = str(stock_id or "").strip()
@@ -488,7 +575,6 @@ def render_exit_dual_png(
     if peak_day:
         for i, b in enumerate(bars):
             if str(b.get("date")) == peak_day:
-                # 頂前再留約 20 根上下文
                 need = max(need, len(bars) - max(0, i - 20))
                 break
     view = list(bars[-need:]) if len(bars) > need else list(bars)
@@ -499,146 +585,138 @@ def render_exit_dual_png(
     closes = np.array([float(b["close"]) for b in view], dtype=float)
 
     a = snap.get("anchors") or {}
-    mid = a.get("mid_box") or {}
-    s1 = (snap.get("fib") or {}).get("scenario1_retrace") or {}
-    s2 = (snap.get("fib") or {}).get("scenario2_targets") or {}
     peak_i = _date_idx(view, str(a.get("peak_date") or ""))
     trough_i = _date_idx(view, str(a.get("trough_date") or ""))
     reb_i = _date_idx(view, str(a.get("rebound_date") or ""))
+    focus = _exit_dual_focus_levels(snap)
+    last = float(a.get("last_close") or closes[-1])
 
-    fig, ax = plt.subplots(figsize=(12.4, 7.2), dpi=160)
     bg = "#f7f5f0"
-    fig.patch.set_facecolor(bg)
-    ax.set_facecolor(bg)
-    ax.grid(True, color="#e6e2da", lw=0.55, zorder=0)
+    fig = plt.figure(figsize=(12.8, 7.6), dpi=160, facecolor=bg)
+    gs = GridSpec(
+        2,
+        2,
+        figure=fig,
+        height_ratios=[0.16, 0.84],
+        width_ratios=[0.78, 0.22],
+        hspace=0.08,
+        wspace=0.02,
+        left=0.05,
+        right=0.98,
+        top=0.96,
+        bottom=0.07,
+    )
+    ax_head = fig.add_subplot(gs[0, :])
+    ax = fig.add_subplot(gs[1, 0])
+    ax_side = fig.add_subplot(gs[1, 1])
+    for a0 in (ax_head, ax, ax_side):
+        a0.set_facecolor(bg)
+    ax_head.axis("off")
+    ax_side.axis("off")
+
+    # —— 圖外狀態條（不准蓋 K）——
+    name = snap.get("stock_name") or ""
+    as_of = snap.get("as_of") or ""
+    ax_head.text(
+        0.0,
+        0.72,
+        f"{sid} {name}｜as_of {as_of} 收 {_fmt_price(last)}",
+        transform=ax_head.transAxes,
+        ha="left",
+        va="center",
+        fontsize=14,
+        color="#212121",
+        fontproperties=_fp(14, "bold"),
+    )
+    ax_head.text(
+        0.0,
+        0.28,
+        f"{snap.get('action_zh') or ''}｜頂 {_fmt_price(a.get('peak_high'))}"
+        f"→底 {_fmt_price(a.get('trough_low'))}→彈 {_fmt_price(a.get('rebound_high'))}"
+        f"｜※高低卡主判；非買訊、不自動賣、不報段號",
+        transform=ax_head.transAxes,
+        ha="left",
+        va="center",
+        fontsize=10.5,
+        color="#37474f",
+        fontproperties=_fp(10.5),
+    )
+
+    ax.grid(True, color="#e6e2da", lw=0.5, zorder=0)
     for sp in ax.spines.values():
         sp.set_color("#bbbbbb")
     paint_lookup_ohlc_candles(ax, xs, opens, highs, lows, closes)
 
-    # 中繼箱
-    if mid.get("ok") and mid.get("low") is not None and mid.get("high") is not None:
-        ax.axhspan(
-            float(mid["low"]),
-            float(mid["high"]),
-            color="#90caf9",
-            alpha=0.18,
+    n = len(view)
+    # 水平線停在最後一根左側，避免切過最新 K 實體
+    x_line_end = max(0.0, n - 1.6)
+
+    # 回測帶（最多一條色帶）
+    band_lo = next((p for p, _, _, st in focus if st == "band_lo"), None)
+    band_hi = next((p for p, _, _, st in focus if st == "band_hi"), None)
+    if band_lo is not None and band_hi is not None:
+        ax.fill_between(
+            [-0.5, x_line_end],
+            [band_lo, band_lo],
+            [band_hi, band_hi],
+            color="#ffcc80",
+            alpha=0.22,
             zorder=1,
-            label="中繼箱(代理)",
+            linewidth=0,
         )
-        ax.axhline(float(mid["low"]), color="#1565c0", lw=1.35, ls=(0, (4, 2)), zorder=4)
-        ax.axhline(float(mid["high"]), color="#1565c0", lw=1.0, ls=(0, (2, 2)), zorder=4)
 
-    # 情勢一回測帶
-    for key, col, lab in (
-        ("fib_382", "#ef6c00", "回測0.382"),
-        ("fib_500", "#e65100", "回測0.5"),
-        ("fib_618", "#bf360c", "回測0.618"),
-    ):
-        lv = s1.get(key)
-        if lv is None:
+    # 主線：只畫 focus；線停在右側空白前
+    for px, col, lab, style in focus:
+        if style in {"band_lo", "band_hi"}:
             continue
-        ax.axhline(float(lv), color=col, lw=1.25, ls=(0, (5, 2)), zorder=4, label=lab)
-
-    # 情勢二 0.5 反壓
-    s2_500 = s2.get("rebound_500")
-    if s2_500 is not None:
-        ax.axhline(
-            float(s2_500),
-            color="#6a1b9a",
-            lw=1.55,
-            ls="-",
-            zorder=5,
-            label="反壓0.5跌幅帶",
+        ls = "-" if style == "solid" else (0, (4, 2))
+        lw = 2.15 if style == "solid" else 1.3
+        ax.plot(
+            [-0.5, x_line_end],
+            [px, px],
+            color=col,
+            lw=lw,
+            ls=ls,
+            zorder=4,
+            solid_capstyle="butt",
         )
 
-    hi20 = snap.get("hi20_close")
-    if hi20 is not None:
-        ax.axhline(float(hi20), color="#c62828", lw=1.1, ls=(0, (1, 1.5)), zorder=4, label="近20高")
-
-    # 頂／底／彈標點（標名不是 1～5 段號）
+    # 頂／底／彈：日期豎線＋下方短標，不准在 K 上打點蓋實體
     marks = [
         (peak_i, a.get("peak_high"), "頂", "#b71c1c"),
         (trough_i, a.get("trough_low"), "底", "#1b5e20"),
         (reb_i, a.get("rebound_high"), "彈", "#e65100"),
     ]
+    ys = list(highs) + list(lows) + [last]
+    for _, px, _, _ in marks:
+        if px is not None:
+            ys.append(float(px))
+    for px, _, _, _ in focus:
+        ys.append(float(px))
+    lo, hi = min(ys), max(ys)
+    pad = (hi - lo) * 0.08 or 1.0
+    ax.set_ylim(lo - pad, hi + pad)
+    y0, y1 = ax.get_ylim()
+    span = max(y1 - y0, 1e-6)
+
     for ii, px, lab, col in marks:
         if ii is None or px is None:
             continue
-        ax.scatter([ii], [float(px)], s=58, c=col, zorder=8, edgecolors="#fff", linewidths=0.8)
-        ax.annotate(
-            f"{lab}\n{_fmt_price(px)}",
-            xy=(ii, float(px)),
-            xytext=(0, 14 if lab != "底" else -28),
-            textcoords="offset points",
-            ha="center",
-            color=col,
-            fontsize=9,
-            fontweight="bold",
-            fontproperties=_fp(9, "bold"),
-            zorder=9,
-        )
-
-    last = float(a.get("last_close") or closes[-1])
-    ax.scatter([xs[-1]], [last], s=42, c="#212121", zorder=8)
-    title = (
-        f"{sid} {snap.get('stock_name') or ''}｜as_of {snap.get('as_of')} 收 {_fmt_price(last)}"
-    )
-    ax.set_title(title, fontproperties=_fp(13, "bold"), color="#212121", pad=10)
-    ax.text(
-        0.01,
-        0.98,
-        f"{snap.get('action_zh') or ''}｜bias={snap.get('bias')}\n"
-        "※高低卡主判；波浪只做出場加嚴。非買訊、不自動賣、不報段號。",
-        transform=ax.transAxes,
-        va="top",
-        ha="left",
-        fontsize=9.5,
-        color="#37474f",
-        fontproperties=_fp(9.5),
-        bbox=dict(boxstyle="round,pad=0.35", facecolor="#ffffffcc", edgecolor="#cfd8dc"),
-        zorder=12,
-    )
-    # 右側價位對齊標
-    right_labs = []
-    if mid.get("ok") and mid.get("low") is not None:
-        right_labs.append((float(mid["low"]), "#1565c0", f"破位 {_fmt_price(mid['low'])}"))
-    for key, col, short in (
-        ("fib_382", "#ef6c00", "0.382"),
-        ("fib_500", "#e65100", "0.5"),
-        ("fib_618", "#bf360c", "0.618"),
-    ):
-        lv = s1.get(key)
-        if lv is not None:
-            right_labs.append((float(lv), col, f"{short} {_fmt_price(lv)}"))
-    if s2_500 is not None:
-        right_labs.append((float(s2_500), "#6a1b9a", f"反壓 {_fmt_price(s2_500)}"))
-    if hi20 is not None:
-        right_labs.append((float(hi20), "#c62828", f"20高 {_fmt_price(hi20)}"))
-    # 防標籤互壓：依價排序後錯開
-    right_labs.sort(key=lambda t: t[0])
-    y0, y1 = ax.get_ylim()
-    span = max(y1 - y0, 1e-6)
-    last_y = None
-    for y, col, lab in right_labs:
-        yy = y
-        if last_y is not None and abs(yy - last_y) < span * 0.035:
-            yy = last_y + span * 0.035
-        last_y = yy
+        ax.axvline(ii, color=col, lw=0.9, ls=(0, (2, 2)), alpha=0.55, zorder=2)
+        # 標在圖底外側（資料座標略低於 ylim），不進實體
         ax.text(
-            len(view) - 0.4,
-            yy,
+            ii,
+            y0 + span * 0.015,
             lab,
-            ha="right",
-            va="center",
-            fontsize=8.2,
+            ha="center",
+            va="bottom",
+            fontsize=9,
             color=col,
-            fontproperties=_fp(8.2),
-            zorder=11,
-            bbox=dict(boxstyle="round,pad=0.15", facecolor="#fffffff0", edgecolor="none"),
+            fontproperties=_fp(9, "bold"),
+            zorder=6,
+            bbox=dict(boxstyle="round,pad=0.12", facecolor="#fffffff2", edgecolor="none"),
         )
 
-    # x 軸日期（稀疏）
-    n = len(view)
     step = max(1, n // 8)
     ticks = list(range(0, n, step))
     if ticks[-1] != n - 1:
@@ -648,22 +726,65 @@ def render_exit_dual_png(
         [str(view[i]["date"])[4:6] + "/" + str(view[i]["date"])[6:8] for i in ticks],
         fontproperties=_fp(8),
     )
-    ax.set_xlim(-1, n + 0.5)
-    # ylim 含所有水平線
-    ys = list(highs) + list(lows)
-    for _, px, _, _ in marks:
-        if px is not None:
-            ys.append(float(px))
-    for lv in (s1.get("fib_382"), s1.get("fib_500"), s1.get("fib_618"), s2_500, hi20):
-        if lv is not None:
-            ys.append(float(lv))
-    if mid.get("ok"):
-        ys.extend([float(mid["low"]), float(mid["high"])])
-    lo, hi = min(ys), max(ys)
-    pad = (hi - lo) * 0.08 or 1.0
-    ax.set_ylim(lo - pad, hi + pad)
+    ax.set_xlim(-1, n + 0.2)
 
-    fig.tight_layout()
+    # —— 右側專欄：固定清單高→低，單位對齊；近價也不互壓 ——
+    side_rows: List[Tuple[float, str, str]] = [(last, "#212121", f"收 {_fmt_price(last)}")]
+    for ii, px, lab, col in marks:
+        if px is None:
+            continue
+        day = ""
+        if ii is not None and 0 <= ii < n:
+            d = str(view[ii]["date"])
+            day = f" {d[4:6]}/{d[6:8]}"
+        side_rows.append((float(px), col, f"{lab} {_fmt_price(px)}{day}"))
+    for px, col, lab, style in focus:
+        if style == "band_lo":
+            side_rows.append(
+                (px, col, f"回測帶 {_fmt_price(band_lo)}～{_fmt_price(band_hi)}")
+            )
+        elif style == "band_hi":
+            continue
+        else:
+            side_rows.append((px, col, f"{lab} {_fmt_price(px)}"))
+    seen_p = set()
+    cleaned: List[Tuple[float, str, str]] = []
+    for px, col, lab in sorted(side_rows, key=lambda t: -t[0]):
+        key = (round(px, 4), lab.split()[0])
+        if key in seen_p:
+            continue
+        seen_p.add(key)
+        cleaned.append((px, col, lab))
+
+    ax_side.set_xlim(0, 1)
+    ax_side.set_ylim(0, 1)
+    ax_side.text(
+        0.06,
+        0.98,
+        "價標（不蓋K）",
+        ha="left",
+        va="top",
+        fontsize=8.5,
+        color="#78909c",
+        fontproperties=_fp(8.5),
+    )
+    # 等距排，一眼讀完；左側色條對應線色
+    row_h = 0.78 / max(len(cleaned), 1)
+    for i, (px, col, lab) in enumerate(cleaned):
+        y = 0.90 - i * row_h
+        ax_side.plot([0.04, 0.12], [y, y], color=col, lw=3.0, solid_capstyle="butt")
+        ax_side.text(
+            0.16,
+            y,
+            lab,
+            ha="left",
+            va="center",
+            fontsize=10,
+            color=col,
+            fontproperties=_fp(10),
+            clip_on=False,
+        )
+
     out_path = str(out_path)
     fig.savefig(out_path, dpi=160, facecolor=fig.get_facecolor())
     plt.close(fig)

@@ -124,3 +124,46 @@ def test_render_exit_dual_png_writes_file(tmp_path):
     res = render_exit_dual_png(db, "9999", str(out))
     assert res["ok"] is True
     assert out.exists() and out.stat().st_size > 1000
+
+
+def test_focus_levels_not_full_fib_dump():
+    from exit_dual_scenario import _exit_dual_focus_levels
+
+    snap = {
+        "bias": "scenario2_exit_tighten",
+        "action": "exit_tighten",
+        "hi20_close": 100.0,
+        "anchors": {"mid_box": {"ok": True, "low": 80.0, "high": 120.0}},
+        "fib": {
+            "scenario1_retrace": {"fib_382": 90.0, "fib_500": 85.0, "fib_618": 80.0},
+            "scenario2_targets": {"rebound_500": 110.0},
+        },
+    }
+    labs = [r[2] for r in _exit_dual_focus_levels(snap)]
+    assert "破位" in labs
+    assert "反壓" in labs
+    # 情勢二主判：不准一次畫滿 0.382/0.5/0.618 三條，也不搶畫 20高
+    assert "回測帶上" not in labs
+    assert "20高" not in labs
+    assert "0.382" not in "".join(labs)
+
+
+def test_must_exit_focus_is_sparse():
+    from exit_dual_scenario import _exit_dual_focus_levels
+
+    snap = {
+        "bias": "dual_watch",
+        "action": "must_exit_no_catch",
+        "hi20_close": 1200.0,
+        "anchors": {"mid_box": {"ok": True, "low": 1200.0, "high": 1845.0}},
+        "fib": {
+            "scenario1_retrace": {"fib_382": 1057.0, "fib_500": 1004.0, "fib_618": 951.0},
+            "scenario2_targets": {"rebound_500": 1659.0},
+        },
+    }
+    labs = [r[2] for r in _exit_dual_focus_levels(snap)]
+    # 破位價＝20高時合併成一條，不准雙線互蓋
+    assert len(labs) == 1
+    assert "破位" in labs[0] and "20高" in labs[0]
+    assert "回測帶下" not in "".join(labs)
+    assert "反壓" not in "".join(labs)
