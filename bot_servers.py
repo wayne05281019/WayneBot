@@ -120,7 +120,9 @@ _LOOKUP_TG_MAX_BYTES = 10 * 1024 * 1024
 _LOOKUP_JPEG_QUALITY = 95
 _LOOKUP_JPEG_QUALITY_FLOOR = 88
 # 結構／大量撐壓（第3／4張）：PNG→JPEG 或超大檔縮 quality 時不准掉到會糊細 K／灰柱
-_LOOKUP_CHART_KINDS = frozenset({"struct", "vol", "chart", "three", "intraday"})
+_LOOKUP_CHART_KINDS = frozenset(
+    {"struct", "vol", "chart", "three", "intraday", "exitdual", "scenario"}
+)
 _LOOKUP_JPEG_QUALITY_CHART_FLOOR = 92
 # 查股相關圖一律原生像素送出（高低卡／介紹／結構／大量／籌碼／產業／導航）。
 # 不准再 4:5 letterbox 白底外框墊版——會把內容縮成細條（籌碼橫表尤甚）。
@@ -2973,9 +2975,10 @@ class WayneTelegramBot:
         nav_k = [InlineKeyboardButton("高低導航圖", callback_data=f"g:{c}")]
         if k_url:
             nav_k.append(InlineKeyboardButton("K線", url=k_url))
-        # 情境預估＝獨立附加（非買訊）；失敗不擋查股。兩人同一套。
+        # 情境預估／出場雙情勢＝獨立附加（非買訊）；圖下再叫，失敗不擋查股。兩人同一套。
         scenario_row = [
             InlineKeyboardButton("情境預估", callback_data=f"sf:{c}"),
+            InlineKeyboardButton("出場雙情勢", callback_data=f"ed:{c}"),
         ]
         if em:
             # 興櫃：介紹圖可點；介紹卡本身已含月營收／折線／毛利EPS，不再放「產業」
@@ -11881,6 +11884,102 @@ class WayneTelegramBot:
             if not lookup_faded:
                 await self._dismiss_lookup_fades(actor, roles={"ack", "wait"})
 
+    async def _send_exit_dual_chart(self, message, code: str, uid: str = ""):
+        """查股圖下「出場雙情勢」：頂→底→彈＋破位／反壓／買觀察地板。
+
+        永遠不是買訊、不自動賣、不報個股段號。短逾時；失敗只回暫略，不准擋查股。
+        """
+        code = str(code or "").strip()
+        uid = uid or self._uid_from_message(message)
+        hits = lookup_stocks(self.db_path, code)
+        hub = self._hub_keyboard(code, em=self._hit_is_emerging(code, hits))
+        wait_h = await self._start_plain_wait(
+            message,
+            text_fn=lambda s: self._wait_bubble(
+                "出場雙情勢進行中",
+                s,
+                now="破位／反壓／獲利地板",
+                rest="非買訊・不自動賣",
+                fill_sec=30.0,
+            ),
+        )
+        _ed_timeout = float(os.getenv("WAYNE_EXIT_DUAL_TIMEOUT", "40"))
+        path = ""
+        cap = "出場雙情勢暫略。不是買訊。"
+        try:
+            from exit_dual_scenario import (
+                buy_watch_overlay,
+                classify_exit_dual,
+                format_exit_dual_caption,
+                render_exit_dual_png,
+            )
+            from wayne_navigator import submit_mpl_paint
+
+            out = self._scratch_chart_path(self.charts_dir, code, "exitdual", uid)
+
+            def _render():
+                snap = classify_exit_dual(self.db_path, code)
+                buy = buy_watch_overlay(self.db_path, code)
+                res = render_exit_dual_png(
+                    self.db_path,
+                    code,
+                    out,
+                    snap=snap,
+                    show_buy_watch=True,
+                )
+                caption = format_exit_dual_caption(snap, buy=buy)
+                return res, caption
+
+            res, caption = await asyncio.wait_for(
+                asyncio.wrap_future(submit_mpl_paint(_render)),
+                timeout=max(12.0, _ed_timeout),
+            )
+            if isinstance(res, dict) and res.get("ok") and res.get("path"):
+                path = str(res["path"])
+                cap = str(caption or cap)[:900]
+            else:
+                path = ""
+                note = ""
+                if isinstance(res, dict):
+                    note = str(res.get("note") or "")
+                cap = f"出場雙情勢暫略｜{note or '無狀態'}。不是買訊。"
+        except asyncio.TimeoutError:
+            path = ""
+            cap = "出場雙情勢暫略（逾時）。不是買訊。"
+            logger.warning("出場雙情勢逾時 code=%s", code)
+        except Exception:
+            path = ""
+            cap = "出場雙情勢暫略。不是買訊。"
+            logger.exception("出場雙情勢失敗 code=%s", code)
+        try:
+            if path and self._png_looks_ok(path, min_bytes=12_000, min_w=400, min_h=350):
+                send_path = self._prepare_lookup_album_photo(path, "exitdual")
+                ok = await self._reply_lookup_photo(
+                    message,
+                    send_path,
+                    caption=str(cap or "出場雙情勢（非買訊・不自動賣）")[:900],
+                    markup=hub,
+                    kind="exitdual",
+                    code=code,
+                    raw_fallback_path=path,
+                )
+                if not ok:
+                    await message.reply_text(
+                        str(cap or "出場雙情勢暫略。不是買訊。"), reply_markup=hub
+                    )
+            else:
+                await message.reply_text(
+                    str(cap or "出場雙情勢暫略。不是買訊。"), reply_markup=hub
+                )
+        except Exception:
+            logger.exception("出場雙情勢送出失敗 code=%s", code)
+            try:
+                await message.reply_text("出場雙情勢暫略。不是買訊。", reply_markup=hub)
+            except Exception:
+                pass
+        finally:
+            await self._stop_plain_wait(*wait_h)
+
     async def _send_scenario_forecast(self, message, code: str, uid: str = ""):
         """查股圖下「情境預估」：VEGAS／下降壓／前高＋樞紐浪號／虛線(3)(4)(5)。
 
@@ -14000,6 +14099,21 @@ class WayneTelegramBot:
                 try:
                     await q.message.reply_text(
                         "情境預估暫略。不是買訊。",
+                        reply_markup=self._keyboard(),
+                    )
+                except Exception:
+                    pass
+            return
+        if data.startswith("ed:"):
+            # 出場雙情勢：查股圖下再叫；非買訊、不自動賣；失敗只回暫略
+            uid = str(q.from_user.id)
+            try:
+                await self._send_exit_dual_chart(q.message, data[3:].strip(), uid)
+            except Exception:
+                logger.exception("出場雙情勢 callback 失敗")
+                try:
+                    await q.message.reply_text(
+                        "出場雙情勢暫略。不是買訊。",
                         reply_markup=self._keyboard(),
                     )
                 except Exception:
