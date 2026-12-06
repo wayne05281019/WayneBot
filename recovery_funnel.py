@@ -103,15 +103,121 @@ def ensure_recovery_tables(db_path: str) -> None:
         con.close()
 
 
-def fetch_and_store_punish(db_path: str, *, now=None) -> int:
-    """H7：證交所處置公告 → recovery_punish。失敗＝0，不准假名單。"""
+_ROC_PERIOD_RE = re.compile(
+    r"(\d{2,3})/(\d{1,2})/(\d{1,2})\D+(\d{2,3})/(\d{1,2})/(\d{1,2})"
+)
+
+
+def parse_roc_period(period: str) -> Tuple[str, str]:
+    """民國起迄 → YYYYMMDD。分隔用 \\D+，避免全形～吃掉年份首位。"""
+    m = _ROC_PERIOD_RE.search(str(period or ""))
+    if not m:
+        return "", ""
+    y1, mo1, d1, y2, mo2, d2 = m.groups()
+    start_ymd = f"{1911 + int(y1):04d}{int(mo1):02d}{int(d1):02d}"
+    end_ymd = f"{1911 + int(y2):04d}{int(mo2):02d}{int(d2):02d}"
+    return start_ymd, end_ymd
+
+
+def _upsert_punish_row(
+    con: sqlite3.Connection,
+    *,
+    stock_id: str,
+    start_ymd: str,
+    end_ymd: str,
+    title: str,
+    stamp: str,
+) -> None:
+    con.execute(
+        """
+        INSERT OR REPLACE INTO recovery_punish
+        (stock_id, kind, start_ymd, end_ymd, title, fetched_at)
+        VALUES (?,?,?,?,?,?)
+        """,
+        (stock_id, "punish", start_ymd, end_ymd, title[:120], stamp),
+    )
+
+
+def _fetch_punish_twse_openapi() -> List[Dict[str, str]]:
+    """上市處置：OpenAPI（RWD 常 307）。"""
     import urllib.request
 
-    ensure_recovery_tables(db_path)
-    press = _taipei_now(now)
-    end = press.strftime("%Y%m%d")
-    start = (press - timedelta(days=45)).strftime("%Y%m%d")
-    # RWD 用民國年參數常見；API 也收西元 startDate 時用西元試一次
+    url = "https://openapi.twse.com.tw/v1/announcement/punish"
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        raw = json.loads(resp.read().decode("utf-8", errors="replace"))
+    out: List[Dict[str, str]] = []
+    if not isinstance(raw, list):
+        return out
+    for row in raw:
+        if not isinstance(row, dict):
+            continue
+        sid = re.sub(r"\D", "", str(row.get("Code") or ""))
+        if len(sid) != 4:
+            continue
+        start_ymd, end_ymd = parse_roc_period(str(row.get("DispositionPeriod") or ""))
+        title = str(
+            row.get("DispositionMeasures")
+            or row.get("ReasonsOfDisposition")
+            or "處置"
+        )
+        out.append(
+            {
+                "stock_id": sid,
+                "start_ymd": start_ymd,
+                "end_ymd": end_ymd,
+                "title": title,
+            }
+        )
+    return out
+
+
+def _fetch_punish_tpex() -> List[Dict[str, str]]:
+    """上櫃處置名單（含 KY）。"""
+    import urllib.request
+
+    url = "https://www.tpex.org.tw/www/zh-tw/bulletin/disposal?response=json"
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        raw = json.loads(resp.read().decode("utf-8", errors="replace"))
+    out: List[Dict[str, str]] = []
+    tables = raw.get("tables") if isinstance(raw, dict) else None
+    if not isinstance(tables, list):
+        return out
+    for table in tables:
+        if not isinstance(table, dict):
+            continue
+        for row in table.get("data") or []:
+            if not isinstance(row, (list, tuple)) or len(row) < 6:
+                continue
+            m = re.search(r"code=(\d{4,6})", str(row[2] or ""), re.I)
+            if not m:
+                m = re.search(r"(\d{4,6})", str(row[2] or ""))
+            if not m:
+                continue
+            sid = m.group(1)
+            if len(sid) != 4:
+                continue  # 權證／債略過
+            start_ymd, end_ymd = parse_roc_period(str(row[5] or ""))
+            title = str(row[7] if len(row) > 7 else row[6] if len(row) > 6 else "處置")
+            out.append(
+                {
+                    "stock_id": sid,
+                    "start_ymd": start_ymd,
+                    "end_ymd": end_ymd,
+                    "title": title,
+                }
+            )
+    return out
+
+
+def _fetch_punish_twse_rwd(start: str, end: str) -> List[Dict[str, str]]:
+    """舊 RWD（常 307）；成功才用。"""
+    import urllib.request
+
     url = (
         "https://www.twse.com.tw/rwd/zh/announcement/punish"
         f"?response=json&startDate={start}&endDate={end}"
@@ -123,44 +229,73 @@ def fetch_and_store_punish(db_path: str, *, now=None) -> int:
             "Referer": "https://www.twse.com.tw/",
         },
     )
-    try:
-        with urllib.request.urlopen(req, timeout=25) as resp:
-            raw = json.loads(resp.read().decode("utf-8", errors="replace"))
-    except Exception as exc:
-        logger.warning("recovery H7 punish fetch failed: %s", exc)
-        return 0
+    with urllib.request.urlopen(req, timeout=25) as resp:
+        raw = json.loads(resp.read().decode("utf-8", errors="replace"))
     if str(raw.get("stat") or "") != "OK":
+        return []
+    out: List[Dict[str, str]] = []
+    for row in list(raw.get("data") or []):
+        if not isinstance(row, (list, tuple)) or len(row) < 4:
+            continue
+        sid = re.sub(r"\D", "", str(row[2] or ""))
+        if len(sid) != 4:
+            continue
+        start_ymd, end_ymd = parse_roc_period(str(row[6] or ""))
+        title = str(row[7] or row[5] or "處置")
+        out.append(
+            {
+                "stock_id": sid,
+                "start_ymd": start_ymd,
+                "end_ymd": end_ymd,
+                "title": title,
+            }
+        )
+    return out
+
+
+def fetch_and_store_punish(db_path: str, *, now=None) -> int:
+    """H7：證交所／櫃買處置 → recovery_punish。失敗＝0，不准假名單。
+
+    優先 OpenAPI＋櫃買；RWD 作備援（常 307）。
+    """
+    ensure_recovery_tables(db_path)
+    press = _taipei_now(now)
+    end = press.strftime("%Y%m%d")
+    start = (press - timedelta(days=45)).strftime("%Y%m%d")
+    rows: List[Dict[str, str]] = []
+    for fetcher, label in (
+        (_fetch_punish_twse_openapi, "twse_openapi"),
+        (_fetch_punish_tpex, "tpex"),
+    ):
+        try:
+            chunk = fetcher()
+            rows.extend(chunk)
+            logger.info("recovery H7 %s rows=%s", label, len(chunk))
+        except Exception as exc:
+            logger.warning("recovery H7 %s failed: %s", label, exc)
+    if not rows:
+        try:
+            rows = _fetch_punish_twse_rwd(start, end)
+        except Exception as exc:
+            logger.warning("recovery H7 punish fetch failed: %s", exc)
+            return 0
+    if not rows:
         return 0
-    rows = list(raw.get("data") or [])
     stamp = press.isoformat()
     n = 0
     con = sqlite3.connect(str(db_path), timeout=30.0)
     try:
         for row in rows:
-            if not isinstance(row, (list, tuple)) or len(row) < 4:
+            sid = str(row.get("stock_id") or "")
+            if len(sid) != 4 or not sid.isdigit():
                 continue
-            sid = re.sub(r"\D", "", str(row[2] or ""))
-            if len(sid) != 4:
-                continue  # 略過權證等
-            period = str(row[6] or "")
-            # 115/11/09～115/11/13
-            m = re.search(
-                r"(\d{2,3})/(\d{1,2})/(\d{1,2}).{0,3}(\d{2,3})/(\d{1,2})/(\d{1,2})",
-                period,
-            )
-            start_ymd = end_ymd = ""
-            if m:
-                y1, mo1, d1, y2, mo2, d2 = m.groups()
-                start_ymd = f"{1911 + int(y1):04d}{int(mo1):02d}{int(d1):02d}"
-                end_ymd = f"{1911 + int(y2):04d}{int(mo2):02d}{int(d2):02d}"
-            title = str(row[7] or row[5] or "處置")[:120]
-            con.execute(
-                """
-                INSERT OR REPLACE INTO recovery_punish
-                (stock_id, kind, start_ymd, end_ymd, title, fetched_at)
-                VALUES (?,?,?,?,?,?)
-                """,
-                (sid, "punish", start_ymd, end_ymd, title, stamp),
+            _upsert_punish_row(
+                con,
+                stock_id=sid,
+                start_ymd=str(row.get("start_ymd") or ""),
+                end_ymd=str(row.get("end_ymd") or ""),
+                title=str(row.get("title") or "處置"),
+                stamp=stamp,
             )
             n += 1
         con.commit()
@@ -169,32 +304,43 @@ def fetch_and_store_punish(db_path: str, *, now=None) -> int:
     return n
 
 
-def active_punish_ids(db_path: str, as_of: str) -> Set[str]:
+def active_punish_rows(db_path: str, as_of: str) -> Dict[str, Dict[str, str]]:
+    """as_of 當日仍在處置窗的代號 → {start,end,title}。"""
     day = _ymd(as_of)
     if not day:
-        return set()
+        return {}
     ensure_recovery_tables(db_path)
     con = sqlite3.connect(str(db_path), timeout=15.0)
     try:
-        out: Set[str] = set()
-        for sid, start_ymd, end_ymd in con.execute(
-            "SELECT stock_id, start_ymd, end_ymd FROM recovery_punish WHERE kind='punish'"
+        out: Dict[str, Dict[str, str]] = {}
+        for sid, start_ymd, end_ymd, title in con.execute(
+            "SELECT stock_id, start_ymd, end_ymd, title FROM recovery_punish WHERE kind='punish'"
         ):
             s = _ymd(start_ymd)
             e = _ymd(end_ymd)
+            active = False
             if s and e and s <= day <= e:
-                out.add(str(sid))
+                active = True
             elif s and not e and s <= day:
-                # 缺迄日：公布日起算保守擋 10 日曆日
                 try:
                     dt = datetime.strptime(s, "%Y%m%d") + timedelta(days=10)
                     if day <= dt.strftime("%Y%m%d"):
-                        out.add(str(sid))
+                        active = True
                 except Exception:
-                    out.add(str(sid))
+                    active = True
+            if active:
+                out[str(sid)] = {
+                    "start_ymd": s,
+                    "end_ymd": e,
+                    "title": str(title or "處置"),
+                }
         return out
     finally:
         con.close()
+
+
+def active_punish_ids(db_path: str, as_of: str) -> Set[str]:
+    return set(active_punish_rows(db_path, as_of).keys())
 
 
 def _resolve_desk(db_path: str) -> str:
