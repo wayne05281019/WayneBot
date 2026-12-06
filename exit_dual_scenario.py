@@ -556,11 +556,19 @@ def _exit_dual_focus_levels(snap: Dict[str, Any]) -> List[Tuple[float, str, str,
         _add(hi20, "#c62828", "20高", "dash")
         return _dedupe_focus(out)
 
-    # 破位＝中繼低：出場加嚴主線
+    # 破位＝中繼低：加嚴／雙情勢並陳都要畫（跟圖說一致），不准只寫字不畫線
     if mid.get("ok") and mid.get("low") is not None:
-        if action in {"exit_tighten", "exit_assist_hi20"} or bias in {
+        if action in {
+            "exit_tighten",
+            "exit_assist_hi20",
+            "observe_dual",
+            "observe",
+        } or bias in {
             "scenario2_exit_tighten",
             "hi20_exit_assist",
+            "dual_watch",
+            "observe",
+            "scenario1_observe",
         }:
             _add(mid["low"], "#1565c0", "破位", "solid")
 
@@ -568,8 +576,11 @@ def _exit_dual_focus_levels(snap: Dict[str, Any]) -> List[Tuple[float, str, str,
     if bias == "scenario2_exit_tighten" or action == "exit_tighten":
         _add(s2.get("rebound_500"), "#6a1b9a", "反壓", "solid")
 
-    # 情勢一／純觀望：回測帶一條色帶（0.382～0.5）
-    if bias in {"scenario1_observe", "observe"} or action in {"observe_dual", "observe"}:
+    # 情勢一／雙看／純觀望：回測帶一條色帶（0.382～0.5）
+    if bias in {"scenario1_observe", "observe", "dual_watch"} or action in {
+        "observe_dual",
+        "observe",
+    }:
         lo = s1.get("fib_500")
         hi = s1.get("fib_382")
         if lo is not None and hi is not None:
