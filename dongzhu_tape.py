@@ -80,8 +80,10 @@ def ensure_dongzhu_tape_tables(db_path: str) -> None:
     parent = os.path.dirname(store)
     if parent:
         os.makedirs(parent, exist_ok=True)
-    conn = sqlite3.connect(store, timeout=8.0)
+    # 與背景 snapshot 搶 wayne_evolve.db 時，8s 太短會讓話筒壓撐／洞燭直接 locked
+    conn = sqlite3.connect(store, timeout=30.0)
     try:
+        conn.execute("PRAGMA busy_timeout=30000;")
         _create_dongzhu_tables(conn)
         _create_screen_tables(conn)
         _migrate_tape_schema(conn)

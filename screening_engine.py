@@ -3694,8 +3694,8 @@ def execute_full_screening(
     except Exception:
         pass
 
-    # 先落 screen_sessions／screen_picks，再跑 snapshot_button_lists。
-    # 靜默各軌可鎖庫數十分鐘；若先跑會擋住海選名單寫入，話筒並發也會 database is locked。
+    # 先落 screen_sessions／screen_picks，再排程靜默 snapshot（背景單飛）。
+    # 靜默各軌可鎖 evolve／行情數十分鐘；同步跑會擋海選寫入與話筒並發。
     if session in ("evening", "morning"):
         try:
             from screen_sessions import mark_both_sessions, overlap_ids, save_screen_session
@@ -3720,9 +3720,9 @@ def execute_full_screening(
 
     if session in ("evening", "morning"):
         try:
-            from judge_tape import snapshot_button_lists
+            from judge_tape import schedule_snapshot_button_lists
 
-            snapshot_button_lists(engine.db_path, target_date)
+            schedule_snapshot_button_lists(engine.db_path, target_date)
         except Exception:
             pass
 

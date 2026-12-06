@@ -656,6 +656,7 @@ def test_leave_zero_radar_snapshot_remembers_real_sids(tmp_path, monkeypatch):
 def test_snapshot_skips_screenshot_and_telegram():
     src = Path("judge_tape.py").read_text(encoding="utf-8")
     assert "snapshot_button_lists" in src
+    assert "schedule_snapshot_button_lists" in src
     assert "savefig" not in src
     assert "Image.save" not in src
     assert "send_telegram" not in src
@@ -673,6 +674,58 @@ def test_snapshot_skips_screenshot_and_telegram():
     assert "remember_rows" not in silent
     bot = Path("bot_servers.py").read_text(encoding="utf-8")
     assert "judge_tape" not in bot
+
+
+def test_schedule_snapshot_inlines_under_pytest(tmp_path, monkeypatch):
+    from judge_tape import schedule_snapshot_button_lists
+
+    calls = []
+
+    def _fake(db, day=""):
+        calls.append((db, day))
+        return {"ok": 1}
+
+    monkeypatch.setattr("judge_tape.snapshot_button_lists", _fake)
+    db = str(tmp_path / "wayne_market.db")
+    out = schedule_snapshot_button_lists(db, "20260915")
+    assert out.get("inline") is True
+    assert out.get("scheduled") is False
+    assert calls == [(db, "20260915")]
+
+
+def test_schedule_snapshot_single_flight_background(tmp_path, monkeypatch):
+    import threading
+    import time
+
+    from judge_tape import schedule_snapshot_button_lists, snapshot_inflight
+
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    started = threading.Event()
+    release = threading.Event()
+    runs = []
+
+    def _fake(db, day=""):
+        runs.append(day)
+        started.set()
+        release.wait(timeout=2.0)
+        return {"ok": 1}
+
+    monkeypatch.setattr("judge_tape.snapshot_button_lists", _fake)
+    monkeypatch.setattr(
+        "judge_tape._as_of", lambda market_db, as_of="": str(as_of or "")[:8]
+    )
+    db = str(tmp_path / "wayne_market.db")
+    first = schedule_snapshot_button_lists(db, "20261204")
+    assert first.get("scheduled") is True
+    assert started.wait(timeout=1.0)
+    assert snapshot_inflight(db, "20261204") is True
+    second = schedule_snapshot_button_lists(db, "20261204")
+    assert second.get("already") is True
+    release.set()
+    deadline = time.time() + 2.0
+    while snapshot_inflight(db, "20261204") and time.time() < deadline:
+        time.sleep(0.05)
+    assert runs == ["20261204"]
 
 
 def test_ensure_confront_aux_skips_network_under_pytest(tmp_path):
