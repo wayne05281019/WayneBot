@@ -423,24 +423,24 @@ def _tier_row(
     broke: Optional[bool],
     chg5: Optional[float],
 ) -> Dict[str, Any]:
-    """可買／還不能買／偏晚——活用官方柱＋黃金買點，不是猜新聞。"""
+    """對質分層——活用官方柱＋剛離零／還在零；忠於飆大本意，不准自創可買口吻。"""
     action = "族群對、等回測或整理末端"
-    why = "方向對得上雙箭頭／InP，但還沒到剛脫離零買點；歷史上強勢主流常回測才好接。"
+    why = "方向對得上雙箭頭／InP，但還沒到剛脫離零；歷史上強勢主流常回測才好接。不是買訊。"
     if leave_zero or in_buy_bucket:
-        action = "可買（黃金買點）"
-        why = "官方柱對上剛脫離零＝切入只認這一條。"
+        action = "剛離零已過閘"
+        why = "官方柱對上剛脫離零＝切入只認這一條。不是買訊。"
     elif in_watch_bucket:
-        action = "可買但現在還不能買"
+        action = "還在零只觀察"
         why = "還在零／嚴重低估觀察桶＝只觀察不是買；等獲利剛離零。"
     elif broke and vs20 is not None and float(vs20) >= -3.0:
         action = "偏晚、先不追"
-        why = "近窗已攻／贴近20高，追價勝率差；等回測或量縮站上再說。"
+        why = "近窗已攻／贴近20高，追價勝率差；等回測或量縮站上再說。不是買訊。"
     elif vs20 is not None and float(vs20) <= -12.0:
         action = "可看、位階仍低"
-        why = "相對20高還有空間，但沒剛離零就不叫買點；盯整理末端／突破回測。"
+        why = "相對20高還有空間，但沒剛離零就不叫切入；盯整理末端／突破回測。不是買訊。"
     elif vs20 is not None and float(vs20) >= -5.0:
         action = "偏熱、等回測"
-        why = "已靠近前高區；他教過半山腰只隔日沖，中線要等回測。"
+        why = "已靠近前高區；他教過半山腰只隔日沖，中線要等回測。不是買訊。"
     return {
         "sid": sid,
         "name": name,
@@ -758,7 +758,8 @@ def format_advisor_html(db_path: str = "", ask: str = "", *, limit: int = 8) -> 
         return ""
     blocks = ["<b>智囊團活用</b>"]
     for line in (pack.get("lines") or [])[: max(1, int(limit))]:
-        t = str(line).replace("不是買訊", "").replace("非買訊", "").strip(" ；")
+        # Q8：不准剝「不是買訊」
+        t = str(line).strip(" ；")
         if t:
             blocks.append(html_escape(t))
     # 明細：ASIC／InP 各最多三檔，一眼可讀（細項交給「該怎麼做」區塊）
@@ -874,21 +875,30 @@ def _bucket_advice_rows(
             "evidence": _evidence_bit(r),
             "basis": basis,
         }
-        if r.get("leave_zero") or act.startswith("可買（"):
-            item["do"] = "可接"
-            item["how"] = "剛脫離零可接；昨收附近接，半山腰不追。"
+        if (
+            r.get("leave_zero")
+            or act.startswith("剛離零")
+            or act.startswith("可買（")
+        ):
+            item["do"] = "剛離零已過閘"
+            item["how"] = "官方柱對上剛脫離零；半山腰不追。不是買訊。"
             do_now.append(item)
-        elif "還不能買" in act or "位階仍低" in act or "等回測" in act:
-            item["do"] = "等回測再接"
-            item["how"] = "方向對、切入未到；等回測／整理末端或剛離零再接。"
+        elif (
+            "還在零" in act
+            or "還不能買" in act
+            or "位階仍低" in act
+            or "等回測" in act
+        ):
+            item["do"] = "等回測／剛離零"
+            item["how"] = "方向對、切入未到；等回測／整理末端或剛離零。不是買訊。"
             wait.append(item)
         elif "偏晚" in act or "偏熱" in act:
             item["do"] = "偏熱先不追"
-            item["how"] = "已攻／贴近前高，追價差；量縮回測再說。"
+            item["how"] = "已攻／贴近前高，追價差；量縮回測再說。不是買訊。"
             skip.append(item)
         else:
-            item["do"] = "等回測再接"
-            item["how"] = "族群對得上，等官方柱把切入條件走清楚。"
+            item["do"] = "等回測／剛離零"
+            item["how"] = "族群對得上，等官方柱把切入條件走清楚。不是買訊。"
             wait.append(item)
     return do_now, wait, skip
 
@@ -1231,7 +1241,8 @@ def format_action_advice_html(
         added = True
     if not added:
         for line in (pack.get("lines") or [])[:how_n]:
-            t = str(line).replace("不是買訊", "").replace("非買訊", "").strip()
+            # Q8：不准剝「不是買訊」
+            t = str(line).strip()
             # 舊句若夾上市／上櫃標，介紹區一律剝掉
             t = t.replace("上市", "").replace("上櫃", "").strip(" 　｜|")
             if t:
@@ -1239,7 +1250,9 @@ def format_action_advice_html(
                 added = True
     if not added:
         blocks.append(
-            html_escape("近窗方向在，官方柱還沒排出可接檔；等剛脫離零／回測再動。")
+            html_escape(
+                "近窗方向在，官方柱還沒排出剛離零檔；等剛脫離零／回測再動。不是買訊。"
+            )
         )
     # 4) 對質符合：去找低位階可點＋標配＋勿追降調（預設每次重算）
     try:

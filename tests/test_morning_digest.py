@@ -137,7 +137,7 @@ def test_collapse_morning_pick_parts_merges_two_buckets():
             {"mark_key": "market", "html": "環境", "picks": []},
             {
                 "mark_key": "leave_zero",
-                "html": "＝＝黃金買點＝＝\n2330",
+                "html": "＝＝剛離零＝＝\n2330",
                 "picks": [("2330", "台積電")],
             },
             {
@@ -151,7 +151,7 @@ def test_collapse_morning_pick_parts_merges_two_buckets():
     keys = [p["mark_key"] for p in out["payload"]]
     assert keys == ["market", "morning_picks"]
     blob = out["payload"][1]["html"]
-    assert "黃金買點" in blob
+    assert "剛離零" in blob
     assert "紅箭確認" in blob
     assert "早報＝昨收" in blob
     assert "查股藍▲" not in blob
@@ -166,7 +166,7 @@ def test_apply_morning_opening_collapses_to_two_text_parts():
     screening = {
         "payload": [
             {"mark_key": "market", "html": "舊", "picks": []},
-            {"mark_key": "leave_zero", "html": "＝＝黃金買點＝＝\nA", "picks": []},
+            {"mark_key": "leave_zero", "html": "＝＝剛離零＝＝\nA", "picks": []},
             {"mark_key": "ma60_lower", "html": "＝＝紅箭確認＝＝\nB", "picks": []},
         ],
         "message": "舊",

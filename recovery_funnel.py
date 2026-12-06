@@ -1159,7 +1159,7 @@ def format_recovery_funnel_html(payload: Dict[str, Any]) -> str:
     # 中等密度・結論置頂（2026-12-02 點頭）
     punish_n = int(payload.get("punish_n") or 0)
     if buy:
-        concl = f"結論：真可買 {len(buy)}；復原觀察 {len(obs)}"
+        concl = f"結論：過閘名單 {len(buy)}；復原觀察 {len(obs)}"
     elif blocked:
         concl = f"結論：今天沒有過閘可買；先看復原觀察（買訊被擋 {len(blocked)}）"
     elif obs:
@@ -1176,10 +1176,10 @@ def format_recovery_funnel_html(payload: Dict[str, Any]) -> str:
     obs_body = "｜".join(x for x in obs_bits if x) if obs_bits else "（空）"
     head = "\n".join(
         [
-            f"<b>綜合篩選</b>　{escape(desk)}　真可買 {len(buy)}｜觀察 {len(obs)}｜處置擋 {punish_n}",
+            f"<b>綜合篩選</b>　{escape(desk)}　過閘名單 {len(buy)}｜觀察 {len(obs)}｜處置擋 {punish_n}",
             concl,
             f"regime={regime}{escape(tw_bit)}",
-            f"<b>真可買</b>：{buy_body}",
+            f"<b>過閘名單</b>：{buy_body}",
             f"<b>復原觀察前6</b>：{obs_body}",
             "<i>（非買訊；熊市漏斗；不准合成總分）</i>",
         ]

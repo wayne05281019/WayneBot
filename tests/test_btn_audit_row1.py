@@ -142,7 +142,7 @@ def test_listed_screen_buckets_entry_only_two():
 
     keys = [s[0] for s in SCREEN_PUSH_SPECS]
     assert keys == ["leave_zero", "ma60_lower"]
-    assert LINE_BUCKET_TITLES["leave_zero"] == "黃金買點"
+    assert LINE_BUCKET_TITLES["leave_zero"] == "剛離零"
     assert LINE_BUCKET_TITLES["ma60_lower"] == "紅箭確認"
     assert LINE_BUCKET_TITLES["golden_buy"] == "還在零"
     hints = " ".join(str(s[3]) for s in SCREEN_PUSH_SPECS)

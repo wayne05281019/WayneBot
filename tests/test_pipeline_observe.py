@@ -146,7 +146,7 @@ def test_pipeline_observe_builds_layers(tmp_path):
     assert "2317" in combo and "鴻海" in combo
     assert "節點｜勝率買點" in combo
     assert "勝率軌≠海選離零" in combo
-    assert "真可買另過估值硬閘" in combo
+    assert "過閘名單另過估值硬閘" in combo or "真可買另過估值硬閘" in combo
     # 勝率有檔、海選桶空＝產品層差異說明，不准當失真 issues
     gate = next((L for L in payload["layers"] if getattr(L, "id", None) == "gate"), None)
     assert gate is not None
@@ -520,7 +520,7 @@ def test_combo_face_issues_before_nodes_and_no_dup_disclaimer():
     assert "機構式節點" not in html
     assert "節點狀態" not in html
     assert "節點｜勝率買點" in html
-    assert "≠上方真可買" in html
+    assert "≠上方過閘名單" in html or "≠上方真可買" in html
     assert "見連買鈕" in html
     assert "可進場只認" in html
     # 重複長 disclaimer 砍掉

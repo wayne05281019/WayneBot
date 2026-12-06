@@ -456,10 +456,14 @@ def format_exit_dual_caption(
     last = a.get("last_close")
     mid = a.get("mid_box") or {}
     focus = _exit_dual_focus_levels(snap)
-    guard = next((px for px, _, lab, st in focus if lab.startswith("破位")), None)
+    mid_lv = next((px for px, _, lab, _st in focus if lab.startswith("中繼")), None)
+    if mid_lv is None and mid.get("ok"):
+        mid_lv = mid.get("low")
+    guard = next((px for px, _, lab, _st in focus if lab.startswith("真防守")), None)
     if guard is None:
-        guard = mid.get("low") if mid.get("ok") else snap.get("guard_price")
-    resist = next((px for px, _, lab, st in focus if lab.startswith("反壓")), None)
+        guard = snap.get("guard_price")
+    resist = next((px for px, _, lab, _st in focus if lab.startswith("反壓")), None)
+    vs_m = _vs_level_pct(last, mid_lv)
     vs_g = _vs_level_pct(last, guard)
     vs_r = _vs_level_pct(last, resist)
     broke = bool(a.get("broke_prev_mid_low"))
@@ -468,26 +472,31 @@ def format_exit_dual_caption(
         f"{snap.get('stock_id')} {snap.get('stock_name') or ''}｜{snap.get('as_of')} 收 {px(last)}",
         f"出場｜{_action_zh_short(snap)}",
     ]
-    if guard is not None and vs_g is not None:
+    if mid_lv is not None and vs_m is not None:
         bits.append(
-            f"破位 {px(guard)}｜距 {vs_g:+.1f}%｜"
-            f"{'現在下方' if vs_g < 0 else '現在上方'}"
+            f"中繼箱底 {px(mid_lv)}｜距 {vs_m:+.1f}%｜"
+            f"{'現在下方' if vs_m < 0 else '現在上方'}"
             f"{'｜中繼曾破' if broke else ''}"
         )
+    if guard is not None and vs_g is not None:
+        bits.append(
+            f"真防守 {px(guard)}｜距 {vs_g:+.1f}%｜"
+            f"{'現在下方' if vs_g < 0 else '現在上方'}"
+        )
     elif guard is not None:
-        bits.append(f"破位 {px(guard)}")
+        bits.append(f"真防守 {px(guard)}")
     if resist is not None and vs_r is not None:
         bits.append(f"反壓 {px(resist)}｜距 {vs_r:+.1f}%")
     if buy and buy.get("ok"):
         if buy.get("leave_zero"):
             bits.append(
-                f"買點｜已觸發｜地板 {px(buy.get('cal60_low'))}｜獲利 {buy.get('profit_pct')}%"
+                f"買觸發｜地板 {px(buy.get('cal60_low'))}｜獲利 {buy.get('profit_pct')}%"
             )
         else:
             bits.append(
-                f"買點｜未觸發｜地板 {px(buy.get('cal60_low'))}｜獲利 {buy.get('profit_pct')}%"
+                f"獲利地板（觀察）｜{px(buy.get('cal60_low'))}｜獲利 {buy.get('profit_pct')}%"
             )
-    bits.append("※破位≠買點；高低卡主判；不自動賣、不報段號。")
+    bits.append("※中繼箱底／真防守≠買點；高低卡主判；不自動賣、不報段號。")
     return "\n".join(bits)
 
 
@@ -549,28 +558,33 @@ def _exit_dual_focus_levels(snap: Dict[str, Any]) -> List[Tuple[float, str, str,
         except (TypeError, ValueError):
             return
 
-    # 必須離：只留破位＋20高（禁接刀），不准再疊回測帶
+    guard = snap.get("guard_price")
+    # 必須離：中繼箱底＋真防守＋20高（禁接刀），不准再疊回測帶
     if action == "must_exit_no_catch":
         if mid.get("ok"):
-            _add(mid.get("low"), "#1565c0", "破位", "solid")
+            _add(mid.get("low"), "#1565c0", "中繼箱底", "solid")
+        _add(guard, "#0d47a1", "真防守", "solid")
         _add(hi20, "#c62828", "20高", "dash")
         return _dedupe_focus(out)
 
-    # 破位＝中繼低：加嚴／雙情勢並陳都要畫（跟圖說一致），不准只寫字不畫線
-    if mid.get("ok") and mid.get("low") is not None:
-        if action in {
-            "exit_tighten",
-            "exit_assist_hi20",
-            "observe_dual",
-            "observe",
-        } or bias in {
-            "scenario2_exit_tighten",
-            "hi20_exit_assist",
-            "dual_watch",
-            "observe",
-            "scenario1_observe",
-        }:
-            _add(mid["low"], "#1565c0", "破位", "solid")
+    # 決策 B：中繼箱底與真防守分開畫（真防守＝max(fib618, mid低)）
+    show_floor = action in {
+        "exit_tighten",
+        "exit_assist_hi20",
+        "observe_dual",
+        "observe",
+        "must_exit_no_catch",
+    } or bias in {
+        "scenario2_exit_tighten",
+        "hi20_exit_assist",
+        "dual_watch",
+        "observe",
+        "scenario1_observe",
+    }
+    if show_floor:
+        if mid.get("ok") and mid.get("low") is not None:
+            _add(mid["low"], "#1565c0", "中繼箱底", "solid")
+        _add(guard, "#0d47a1", "真防守", "solid")
 
     # 情勢二加嚴：反壓 0.5 跌幅帶（主線）；不再另畫 20高搶視線
     if bias == "scenario2_exit_tighten" or action == "exit_tighten":
@@ -756,16 +770,17 @@ def render_exit_dual_png(
     focus = _exit_dual_focus_levels(snap)
     last = float(a.get("last_close") or closes[-1])
 
+    vols = np.array([float(b.get("volume") or 0) for b in view], dtype=float)
     bg = "#f7f5f0"
-    # 略加像素，話筒縮圖仍能讀距％／左側標
-    fig = plt.figure(figsize=(12.8, 8.2), dpi=180, facecolor=bg)
+    # 頭列＋主K＋日量；話筒縮圖仍能讀距％／左側標／日期區間
+    fig = plt.figure(figsize=(12.8, 9.0), dpi=180, facecolor=bg)
     gs = GridSpec(
-        2,
+        3,
         2,
         figure=fig,
-        height_ratios=[0.20, 0.80],
+        height_ratios=[0.16, 0.62, 0.22],
         width_ratios=[0.78, 0.22],
-        hspace=0.06,
+        hspace=0.08,
         wspace=0.02,
         left=0.05,
         right=0.98,
@@ -774,8 +789,9 @@ def render_exit_dual_png(
     )
     ax_head = fig.add_subplot(gs[0, :])
     ax = fig.add_subplot(gs[1, 0])
-    ax_side = fig.add_subplot(gs[1, 1])
-    for a0 in (ax_head, ax, ax_side):
+    ax_vol = fig.add_subplot(gs[2, 0], sharex=ax)
+    ax_side = fig.add_subplot(gs[1:, 1])
+    for a0 in (ax_head, ax, ax_vol, ax_side):
         a0.set_facecolor(bg)
     ax_head.axis("off")
     ax_side.axis("off")
@@ -794,28 +810,41 @@ def render_exit_dual_png(
         color="#212121",
         fontproperties=_fp(14, "bold"),
     )
-    # 距破位／反壓一眼讀：正＝還在上方，負＝已跌破
+    # 中繼箱底／真防守／反壓一眼讀（兩條分開）
+    _mid_lv = None
     _guard_lv = None
     _resist_lv = None
     for px, _col, lab, style in focus:
-        if lab.startswith("破位") and style != "band_lo":
+        if lab.startswith("中繼"):
+            _mid_lv = px
+        if lab.startswith("真防守"):
             _guard_lv = px
         if lab.startswith("反壓"):
             _resist_lv = px
     mid_broke = bool(a.get("broke_prev_mid_low"))
+    vs_m = _vs_level_pct(last, _mid_lv)
     vs_g = _vs_level_pct(last, _guard_lv)
     vs_r = _vs_level_pct(last, _resist_lv)
     dist_bits = []
-    if _guard_lv is not None and vs_g is not None:
-        # 現價相對破位 ≠ 歷史曾破中繼；兩件事分開寫，避免「+13% 卻寫已破」
-        now_s = "現在下方" if vs_g < 0 else "現在上方"
+    if _mid_lv is not None and vs_m is not None:
+        now_s = "現在下方" if vs_m < 0 else "現在上方"
         hist_s = "｜中繼曾破" if mid_broke else ""
         dist_bits.append(
-            f"破位 {_fmt_price(_guard_lv)}（距 {vs_g:+.1f}%｜{now_s}{hist_s}）"
+            f"中繼箱底 {_fmt_price(_mid_lv)}（距 {vs_m:+.1f}%｜{now_s}{hist_s}）"
+        )
+    if _guard_lv is not None and vs_g is not None:
+        now_s = "現在下方" if vs_g < 0 else "現在上方"
+        dist_bits.append(
+            f"真防守 {_fmt_price(_guard_lv)}（距 {vs_g:+.1f}%｜{now_s}）"
         )
     if _resist_lv is not None and vs_r is not None:
         dist_bits.append(f"反壓 {_fmt_price(_resist_lv)}（距 {vs_r:+.1f}%）")
-    dist_s = "｜".join(dist_bits) if dist_bits else "※破位≠買點"
+    d0 = str(view[0].get("date") or "")
+    d1 = str(view[-1].get("date") or "")
+    date_span = f"圖窗 {d0}～{d1}" if d0 and d1 else ""
+    dist_s = "｜".join(dist_bits) if dist_bits else "※中繼箱底／真防守≠買點"
+    if date_span:
+        dist_s = f"{date_span}｜{dist_s}"
     ax_head.text(
         0.0,
         0.48,
@@ -829,19 +858,19 @@ def render_exit_dual_png(
         color="#37474f",
         fontproperties=_fp(10.0),
     )
-    buy_line = "買點｜高低卡資料不足"
+    buy_line = "獲利地板｜高低卡資料不足"
     buy_col = "#78909c"
     if buy.get("ok"):
         if buy.get("leave_zero"):
             buy_line = (
-                f"買點｜黃金買點已觸發｜60曆日收低 {_fmt_price(buy.get('cal60_low'))}"
+                f"買觸發｜60曆日收低 {_fmt_price(buy.get('cal60_low'))}"
                 f"｜獲利 {buy.get('profit_pct')}%"
             )
             buy_col = "#2e7d32"
         else:
             buy_line = (
-                f"買點｜未觸發（只觀察）｜60曆日收低 {_fmt_price(buy.get('cal60_low'))}"
-                f"｜獲利 {buy.get('profit_pct')}%｜※買只認剛離零／確認紅箭頭"
+                f"獲利地板（觀察）｜{_fmt_price(buy.get('cal60_low'))}"
+                f"｜獲利 {buy.get('profit_pct')}%"
             )
             buy_col = "#00695c"
     ax_head.text(
@@ -894,22 +923,30 @@ def render_exit_dual_png(
             zorder=4,
             solid_capstyle="butt",
         )
-        if lab.startswith("破位") or lab.startswith("反壓"):
-            short = "出場｜破位" if lab.startswith("破位") else "出場｜反壓"
+        if lab.startswith("中繼") or lab.startswith("真防守") or lab.startswith("反壓"):
+            if lab.startswith("中繼"):
+                short, face = "出場｜中繼箱底", "#e3f2fd"
+                va = "bottom"
+            elif lab.startswith("真防守"):
+                short, face = "出場｜真防守", "#bbdefb"
+                va = "top"
+            else:
+                short, face = "出場｜反壓", "#f3e5f5"
+                va = "top"
             ax.text(
                 0.02,
                 px,
                 short,
                 transform=ax.get_yaxis_transform(),
                 ha="left",
-                va="bottom" if lab.startswith("破位") else "top",
+                va=va,
                 fontsize=9.0,
                 color=col,
                 fontproperties=_fp(9.0, "bold"),
                 zorder=7,
                 bbox=dict(
                     boxstyle="round,pad=0.18",
-                    facecolor="#e3f2fd" if lab.startswith("破位") else "#f3e5f5",
+                    facecolor=face,
                     edgecolor=col,
                     linewidth=1.0,
                 ),
@@ -933,10 +970,11 @@ def render_exit_dual_png(
             zorder=5,
             solid_capstyle="butt",
         )
+        floor_lab = "買觸發｜獲利地板" if buy.get("leave_zero") else "獲利地板（觀察）"
         ax.text(
             0.02,
             buy_floor,
-            "買觀察｜獲利地板",
+            floor_lab,
             transform=ax.get_yaxis_transform(),
             ha="left",
             va="bottom",
@@ -995,11 +1033,35 @@ def render_exit_dual_png(
     if ticks[-1] != n - 1:
         ticks.append(n - 1)
     ax.set_xticks(ticks)
-    ax.set_xticklabels(
+    ax.tick_params(labelbottom=False)
+    ax.set_xlim(-1, n + 0.2)
+
+    # 日成交量（官方 volume）；時間軸寫清日期區間
+    vol_colors = [
+        "#ef5350" if closes[i] >= opens[i] else "#42a5f5" for i in range(n)
+    ]
+    ax_vol.bar(xs, vols, width=0.72, color=vol_colors, alpha=0.85, zorder=2)
+    ax_vol.grid(True, color="#e6e2da", lw=0.5, zorder=0)
+    for sp in ax_vol.spines.values():
+        sp.set_color("#bbbbbb")
+    ax_vol.set_xticks(ticks)
+    ax_vol.set_xticklabels(
         [str(view[i]["date"])[4:6] + "/" + str(view[i]["date"])[6:8] for i in ticks],
         fontproperties=_fp(8),
     )
-    ax.set_xlim(-1, n + 0.2)
+    ax_vol.set_xlim(-1, n + 0.2)
+    ax_vol.set_ylabel("量", fontproperties=_fp(8), color="#546e7a")
+    ax_vol.text(
+        0.01,
+        0.92,
+        f"日成交量｜{d0}～{d1}",
+        transform=ax_vol.transAxes,
+        ha="left",
+        va="top",
+        fontsize=8.5,
+        color="#546e7a",
+        fontproperties=_fp(8.5),
+    )
 
     # —— 右側專欄：固定清單高→低，單位對齊；近價也不互壓 ——
     side_rows: List[Tuple[float, str, str]] = [(last, "#212121", f"收 {_fmt_price(last)}")]
@@ -1021,7 +1083,7 @@ def render_exit_dual_png(
         else:
             side_rows.append((px, col, f"{lab} {_fmt_price(px)}"))
     if buy_floor is not None:
-        tag = "買觸發" if buy.get("leave_zero") else "買觀察｜獲利地板"
+        tag = "買觸發" if buy.get("leave_zero") else "獲利地板（觀察）"
         side_rows.append((buy_floor, "#00897b", f"{tag} {_fmt_price(buy_floor)}"))
     seen_p = set()
     cleaned: List[Tuple[float, str, str]] = []
@@ -1047,7 +1109,7 @@ def render_exit_dual_png(
     ax_side.text(
         0.06,
         0.955,
-        "藍／紫＝出場｜綠＝買觀察",
+        "藍＝中繼／防守｜紫＝反壓｜綠＝地板",
         ha="left",
         va="top",
         fontsize=8.2,

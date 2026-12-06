@@ -824,6 +824,12 @@ def _find_vol_zone(
         ]
     )
     try:
+        # Q18：與查股大量撐壓同一套官方過濾
+        from vol_zone_chart import official_work
+
+        work = official_work(work)
+        if work is None or getattr(work, "empty", True):
+            return None
         return find_volume_zone(work)
     except Exception:
         return None

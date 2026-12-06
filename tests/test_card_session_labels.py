@@ -20,9 +20,9 @@ from wayne_navigator import (
 
 def test_session_price_label_live_vs_close():
     assert session_price_label({"is_live": True}) == "現價"
-    assert session_price_label({"is_live": False}) == "收盤"
-    assert session_price_label({}) == "收盤"
-    assert session_price_label(None) == "收盤"
+    assert session_price_label({"is_live": False}) == "已收盤"
+    assert session_price_label({}) == "已收盤"
+    assert session_price_label(None) == "已收盤"
 
 
 def test_ohlc_face_rows_split_today_and_yesterday():

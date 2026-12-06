@@ -2,11 +2,11 @@
 """海選桶內部鍵 ↔ 話筒中文：唯一對照表。
 
 內部鍵保留 leave_zero／golden_buy（庫與測試相容）：
-- leave_zero ＝ 黃金買點（獲利剛離零，才是買點）
+- leave_zero ＝ 剛離零（獲利剛離零，才是買點；舊稱黃金買點只當別名）
 - golden_buy ＝ 還在零（60低超跌，只觀察不是買）
 
 畫面／早報／AI 文案只准讀這裡，不准各檔自創「重點觀察／60低超跌」當主標。
-「重點觀察」僅當舊別名辨識，不寫進新字串。
+「黃金買點／重點觀察」僅當舊別名辨識，不寫進新字串。
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from typing import Dict, Tuple
 
 # 內部鍵 → 話筒主標（短、固定）
 BUCKET_TITLE: Dict[str, str] = {
-    "leave_zero": "黃金買點",
+    "leave_zero": "剛離零",
     "ma60_lower": "紅箭確認",
     "golden_buy": "還在零",
     "revenue_cross": "優先看",

@@ -8,8 +8,9 @@ from screen_buckets import (
 
 
 def test_leave_zero_is_buy_label():
-    assert BUCKET_TITLE["leave_zero"] == "黃金買點"
-    assert bucket_title("leave_zero") == "黃金買點"
+    assert BUCKET_TITLE["leave_zero"] == "剛離零"
+    assert bucket_title("leave_zero") == "剛離零"
+    assert bucket_title("黃金買點") == "剛離零"  # 舊別名仍可辨
 
 
 def test_golden_buy_is_watch_only_label():

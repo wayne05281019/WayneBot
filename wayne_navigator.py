@@ -2722,8 +2722,8 @@ def _fmt_md_tpl(date_val) -> str:
 
 
 def session_price_label(card) -> str:
-    """大字標籤：盤中是現價，收盤後才叫收盤。"""
-    return "現價" if bool(card and card.get("is_live")) else "收盤"
+    """大字標籤：盤中＝現價；盤後／已收＝已收盤（含 13:30後官方收未進庫）。"""
+    return "現價" if bool(card and card.get("is_live")) else "已收盤"
 
 
 def ohlc_line_bits(card, last=None, prev_c=None) -> list:
