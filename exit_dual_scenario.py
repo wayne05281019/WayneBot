@@ -2,7 +2,7 @@
 """出場雙情勢保障層（高低卡主判之上）。
 
 只做出場加嚴／觀望濾網：不准當買訊、不准發明個股 1～5 段號當操作令。
-錨點一律來自官方日 K（開高低收＋量）；盤中未收不當收。
+錨點來自官方日 K。開市日融合前，最後一根用當下開高低收＋量（不寫庫）；已有今日官方收不蓋。
 """
 from __future__ import annotations
 
@@ -39,6 +39,95 @@ def _pct(a: float, b: float) -> Optional[float]:
     if b == 0:
         return None
     return (a - b) / b * 100.0
+
+
+def _apply_session_quote(
+    bars: Sequence[Dict[str, Any]],
+    rt: Optional[Dict[str, Any]],
+    *,
+    today: str = "",
+) -> List[Dict[str, Any]]:
+    """把當下開高低收量貼上最後一根。已有今日官方收就不蓋。不寫庫。"""
+    series = [dict(b) for b in bars]
+    if not series or not rt:
+        return series
+    try:
+        from live_quote import session_bar_from_mis, taipei_today_str
+    except Exception:
+        return series
+    sess = session_bar_from_mis(rt)
+    if not sess or float(sess.get("close") or 0) <= 0:
+        return series
+    day = _ymd(today) or _ymd(taipei_today_str())
+    if not day:
+        return series
+    last = series[-1]
+    if str(last.get("date") or "") > day:
+        return series
+    if str(last.get("date") or "") == day and not last.get("is_live"):
+        return series
+    bar = {
+        "date": day,
+        "open": sess.get("open"),
+        "high": float(sess["high"]),
+        "low": float(sess["low"]),
+        "close": float(sess["close"]),
+        "volume": float(sess.get("volume") or 0),
+        "is_live": True,
+    }
+    if str(last.get("date") or "") == day:
+        return series[:-1] + [bar]
+    return series + [bar]
+
+
+def with_session_bar(
+    db_path: str,
+    stock_id: str,
+    bars: Sequence[Dict[str, Any]],
+    *,
+    merge_session: bool = True,
+) -> List[Dict[str, Any]]:
+    """開市日 08:50 起、庫還沒今天官方收：合併當下 K＋量。失敗維持原柱。"""
+    series = [dict(b) for b in bars]
+    if not merge_session or not series:
+        return series
+    try:
+        from datetime import time as dt_time
+
+        from live_quote import fetch_lookup_quote, taipei_now
+        from trading_calendar import is_tw_open_calendar_day
+    except Exception:
+        return series
+    try:
+        now = taipei_now()
+        today = now.strftime("%Y%m%d")
+        # 08:50 起到當日結束都貼當下。16:30 融合若還沒寫進庫，縮圖不能停在昨日。
+        if (
+            now.weekday() >= 5
+            or now.time() < dt_time(8, 50)
+            or not is_tw_open_calendar_day(today)
+        ):
+            return series
+    except Exception:
+        return series
+    market = ""
+    try:
+        con = sqlite3.connect(str(db_path), timeout=15.0)
+        try:
+            row = con.execute(
+                "SELECT market FROM daily_quotes WHERE stock_id=? ORDER BY date DESC LIMIT 1",
+                (str(stock_id or "").strip(),),
+            ).fetchone()
+            market = str(row[0] or "") if row else ""
+        finally:
+            con.close()
+    except sqlite3.Error:
+        market = ""
+    try:
+        rt = fetch_lookup_quote(str(stock_id or "").strip(), market, db_path)
+    except Exception:
+        return series
+    return _apply_session_quote(series, rt)
 
 
 def load_daily_bars(
@@ -258,6 +347,7 @@ def classify_exit_dual(
     stock_id: str,
     *,
     bars: Optional[Sequence[Dict[str, Any]]] = None,
+    merge_session: bool = True,
 ) -> Dict[str, Any]:
     """產出單檔出場雙情勢狀態（觀察／加嚴，非買訊）。"""
     sid = str(stock_id or "").strip()
@@ -272,7 +362,8 @@ def classify_exit_dual(
         "auto_sell": False,
         "wave_labels_allowed": False,
     }
-    series = list(bars) if bars is not None else load_daily_bars(db_path, sid)
+    raw = list(bars) if bars is not None else load_daily_bars(db_path, sid)
+    series = with_session_bar(db_path, sid, raw, merge_session=merge_session)
     if len(series) < 40:
         out["note"] = "官方日K不足"
         return out
@@ -395,6 +486,8 @@ def classify_exit_dual(
             },
             "rebound_frac_of_drop": round(reb_frac, 3) if reb_frac is not None else None,
             "cooling_from_rebound": cooling,
+            "last_volume": core.get("last_volume"),
+            "session_live": bool(series and series[-1].get("is_live")),
             "note": "非買訊；不自動賣；不准發明段號",
         }
     )
@@ -427,7 +520,9 @@ def format_exit_dual_line(snap: Dict[str, Any]) -> str:
     guard = snap.get("guard_price")
     band_s = f"{band[0]}～{band[1]}" if band else "—"
     return (
-        f"{sid} {name}｜as_of {as_of} 收 {last}｜"
+        f"{sid} {name}｜as_of {as_of} 收 {last}"
+        f"{' 當下' if snap.get('session_live') else ''}｜"
+        f"量 {int(float(snap.get('last_volume') or 0))}｜"
         f"頂 {peak}→底 {trough}→彈 {reb}｜"
         f"{snap.get('action_zh')}｜"
         f"回測觀察 {band_s}｜破位升離 {guard if guard else '—'}"
@@ -469,7 +564,9 @@ def format_exit_dual_caption(
     broke = bool(a.get("broke_prev_mid_low"))
     px = _fmt_price_safe
     bits = [
-        f"{snap.get('stock_id')} {snap.get('stock_name') or ''}｜{snap.get('as_of')} 收 {px(last)}",
+        f"{snap.get('stock_id')} {snap.get('stock_name') or ''}｜{snap.get('as_of')} 收 {px(last)}"
+        f"{' 當下' if snap.get('session_live') else ''}"
+        f"｜量 {int(float(snap.get('last_volume') or 0))}",
         f"出場｜{_action_zh_short(snap)}",
     ]
     if mid_lv is not None and vs_m is not None:
@@ -635,7 +732,12 @@ def _dedupe_focus(
     return [by_px[k] for k in order]
 
 
-def buy_watch_overlay(db_path: str, stock_id: str) -> Dict[str, Any]:
+def buy_watch_overlay(
+    db_path: str,
+    stock_id: str,
+    *,
+    bars: Optional[Sequence[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
     """高低卡買點觀察（與出場破位分開）：60曆日收盤低＋剛離零是否觸發。
 
     只註記觀察線／是否觸發；破位線不是買點。
@@ -660,7 +762,7 @@ def buy_watch_overlay(db_path: str, stock_id: str) -> Dict[str, Any]:
     except Exception as exc:  # pragma: no cover
         out["note"] = f"買點模組不可用：{exc}"
         return out
-    bars = load_daily_bars(db_path, stock_id)
+    bars = list(bars) if bars is not None else load_daily_bars(db_path, stock_id)
     if len(bars) < 40:
         out["note"] = "官方日K不足"
         return out
@@ -724,12 +826,14 @@ def render_exit_dual_png(
     out_path: str,
     *,
     snap: Optional[Dict[str, Any]] = None,
+    bars: Optional[Sequence[Dict[str, Any]]] = None,
     max_bars: int = 160,
     show_buy_watch: bool = True,
+    merge_session: bool = True,
 ) -> Dict[str, Any]:
-    """把頂／底／彈＋當前情勢線畫在官方日 K 上（本機對圖用）。
+    """把頂／底／彈＋當前情勢線畫在日 K 上（本機對圖用）。
 
-    show_buy_watch＝同圖加高低卡買點觀察（60曆日收低／剛離零是否觸發）；
+    開市日融合前最後一根是當下開高低收＋量。show_buy_watch＝同圖加高低卡買點觀察；
     破位仍只做出場，不准標成買點。字不准壓 K。
     """
     import matplotlib
@@ -741,13 +845,28 @@ def render_exit_dual_png(
     from wayne_navigator import _fp, _fmt_price, paint_lookup_ohlc_candles
 
     sid = str(stock_id or "").strip()
-    snap = snap or classify_exit_dual(db_path, sid)
+    raw = list(bars) if bars is not None else load_daily_bars(db_path, sid)
+    series = (
+        list(raw)
+        if bars is not None
+        else with_session_bar(db_path, sid, raw, merge_session=merge_session)
+    )
+    if (
+        snap is None
+        or (
+            series
+            and str(series[-1].get("date") or "") != str(snap.get("as_of") or "")
+        )
+    ):
+        snap = classify_exit_dual(db_path, sid, bars=series, merge_session=False)
     if not snap.get("ok"):
         return {"ok": False, "path": "", "note": snap.get("note") or "無狀態"}
-    bars = load_daily_bars(db_path, sid)
+    bars = series
     if len(bars) < 40:
         return {"ok": False, "path": "", "note": "官方日K不足"}
-    buy = buy_watch_overlay(db_path, sid) if show_buy_watch else {"ok": False}
+    buy = (
+        buy_watch_overlay(db_path, sid, bars=series) if show_buy_watch else {"ok": False}
+    )
     # 圖窗必須包到頂／底／彈錨點，不准裁掉頂只剩反彈
     need = max(40, int(max_bars))
     peak_day = _ymd(str((snap.get("anchors") or {}).get("peak_date") or ""))
@@ -802,7 +921,9 @@ def render_exit_dual_png(
     ax_head.text(
         0.0,
         0.78,
-        f"{sid} {name}｜as_of {as_of} 收 {_fmt_price(last)}",
+        f"{sid} {name}｜as_of {as_of} 收 {_fmt_price(last)}"
+        f"{' 當下' if snap.get('session_live') else ''}"
+        f"｜量 {int(float(snap.get('last_volume') or 0))}",
         transform=ax_head.transAxes,
         ha="left",
         va="center",
@@ -1054,7 +1175,7 @@ def render_exit_dual_png(
     ax_vol.text(
         0.01,
         0.92,
-        f"日成交量｜{d0}～{d1}",
+        f"{'當下量' if (view and view[-1].get('is_live')) else '日成交量'}｜{d0}～{d1}",
         transform=ax_vol.transAxes,
         ha="left",
         va="top",
