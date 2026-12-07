@@ -11959,20 +11959,29 @@ class WayneTelegramBot:
                 classify_exit_dual,
                 format_exit_dual_caption,
                 render_exit_dual_png,
+                with_session_bar,
+                load_daily_bars,
             )
             from wayne_navigator import submit_mpl_paint
 
             out = self._scratch_chart_path(self.charts_dir, code, "exitdual", uid)
 
             def _render():
-                snap = classify_exit_dual(self.db_path, code)
-                buy = buy_watch_overlay(self.db_path, code)
+                bars = with_session_bar(
+                    self.db_path, code, load_daily_bars(self.db_path, code)
+                )
+                snap = classify_exit_dual(
+                    self.db_path, code, bars=bars, merge_session=False
+                )
+                buy = buy_watch_overlay(self.db_path, code, bars=bars)
                 res = render_exit_dual_png(
                     self.db_path,
                     code,
                     out,
                     snap=snap,
+                    bars=bars,
                     show_buy_watch=True,
+                    merge_session=False,
                 )
                 caption = format_exit_dual_caption(snap, buy=buy)
                 return res, caption

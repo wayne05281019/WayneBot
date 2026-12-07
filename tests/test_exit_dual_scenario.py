@@ -3,7 +3,9 @@ import sqlite3
 from pathlib import Path
 
 from exit_dual_scenario import (
+    _apply_session_quote,
     classify_exit_dual,
+    format_exit_dual_caption,
     format_exit_dual_line,
     load_daily_bars,
 )
@@ -76,7 +78,7 @@ def _seed(db: str) -> None:
 def test_classify_exit_dual_synthetic(tmp_path):
     db = str(tmp_path / "wayne_market.db")
     _seed(db)
-    snap = classify_exit_dual(db, "9999")
+    snap = classify_exit_dual(db, "9999", merge_session=False)
     assert snap["ok"] is True
     assert snap["buy_signal"] is False
     assert snap["auto_sell"] is False
@@ -121,7 +123,7 @@ def test_render_exit_dual_png_writes_file(tmp_path):
     out = tmp_path / "exit-dual-9999.png"
     from exit_dual_scenario import render_exit_dual_png
 
-    res = render_exit_dual_png(db, "9999", str(out))
+    res = render_exit_dual_png(db, "9999", str(out), merge_session=False)
     assert res["ok"] is True
     assert out.exists() and out.stat().st_size > 1000
 
@@ -181,7 +183,9 @@ def test_buy_watch_overlay_on_synthetic(tmp_path):
     assert bw["cal60_low"] is not None
     assert bw["leave_zero"] in (True, False)
     out = tmp_path / "exit-dual-buy.png"
-    res = render_exit_dual_png(db, "9999", str(out), show_buy_watch=True)
+    res = render_exit_dual_png(
+        db, "9999", str(out), show_buy_watch=True, merge_session=False
+    )
     assert res["ok"] is True
     assert out.exists()
     assert "buy_watch" in res
@@ -196,7 +200,7 @@ def test_format_exit_dual_caption_has_distance_and_disclaimer(tmp_path):
         format_exit_dual_caption,
     )
 
-    snap = classify_exit_dual(db, "9999")
+    snap = classify_exit_dual(db, "9999", merge_session=False)
     buy = buy_watch_overlay(db, "9999")
     cap = format_exit_dual_caption(snap, buy=buy)
     assert "出場｜" in cap or "出場" in cap
@@ -204,3 +208,67 @@ def test_format_exit_dual_caption_has_distance_and_disclaimer(tmp_path):
     assert "不自動賣" in cap
     # 話筒圖說用短句，不准整段 action_zh 長句塞爆
     assert "浪偏反壓：加速離、不回補追高" not in cap
+    assert "量" in cap
+
+
+def test_session_quote_updates_price_k_and_volume(tmp_path):
+    db = str(tmp_path / "wayne_market.db")
+    _seed(db)
+    base = load_daily_bars(db, "9999")
+    official_close = base[-1]["close"]
+    rt = {
+        "open": 170.0,
+        "high": 176.0,
+        "low": 168.0,
+        "close": 172.5,
+        "volume": 3333,
+        "source": "mis",
+    }
+    bars = _apply_session_quote(base, rt, today="20261207")
+    assert bars[-1]["date"] == "20261207"
+    assert bars[-1]["close"] == 172.5
+    assert bars[-1]["high"] == 176.0
+    assert bars[-1]["volume"] == 3333.0
+    assert bars[-1]["is_live"] is True
+    assert bars[-2]["close"] == official_close
+    kept = _apply_session_quote(
+        base[:-1]
+        + [
+            {
+                "date": "20261207",
+                "open": 1.0,
+                "high": 2.0,
+                "low": 1.0,
+                "close": 1.5,
+                "volume": 9,
+            }
+        ],
+        rt,
+        today="20261207",
+    )
+    assert kept[-1]["close"] == 1.5
+    assert not kept[-1].get("is_live")
+    snap = classify_exit_dual(db, "9999", bars=bars, merge_session=False)
+    assert snap["as_of"] == "20261207"
+    assert snap["anchors"]["last_close"] == 172.5
+    assert snap["last_volume"] == 3333.0
+    assert snap["session_live"] is True
+    assert snap["buy_signal"] is False
+    cap = format_exit_dual_caption(snap)
+    assert "當下" in cap
+    assert "3333" in cap
+    from exit_dual_scenario import render_exit_dual_png
+
+    out = tmp_path / "exit-dual-live.png"
+    res = render_exit_dual_png(
+        db,
+        "9999",
+        str(out),
+        bars=bars,
+        snap=snap,
+        merge_session=False,
+        show_buy_watch=False,
+    )
+    assert res["ok"] is True
+    assert res["as_of"] == "20261207"
+    assert out.exists() and out.stat().st_size > 1000
