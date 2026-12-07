@@ -2360,6 +2360,26 @@ def ensure_teach_tip_preflight(
 # 飆大結構改口→圖面怎麼換（只認他說過；不准發明價／個股浪）
 _WAVE_STRUCTURE_PLAYBOOK: Tuple[Dict[str, Any], ...] = (
     {
+        "id": "b_retest_1207",
+        "triggers": (
+            r"B\s*壓回",
+            r"三段式\s*A\s*反彈結束",
+            r"0\s*\.\s*618\s*[（(]\s*36662",
+            r"40180\s*跌破",
+            r"A反彈結束.{0,40}B壓回",
+        ),
+        "paint": {
+            "oral_mode": "b_retest_1207",
+            "ladder_now": "A結束・現在B壓回再測低",
+            "forbid_invent_stock_waves": True,
+            "suppress_small_c_down": True,
+            "new_motive_sketch": False,
+            "seal_big_c": False,
+            "c_flash_five": False,
+        },
+        "note_zh": "12/7 他寫 A 結束、現在 B 壓回再測低；只畫他寫的價。B 低點與 C 價不補。非買訊。",
+    },
+    {
         "id": "c_complete_new_cycle",
         "triggers": (
             r"確定.{0,6}C\s*波.{0,6}(?:已經)?走完",
@@ -5293,9 +5313,14 @@ def _latest_level_thesis(
     # 後文改口：37000~37500／第二隻腳；但若已有更新的「五波跌完走B-b／九波雙軌」
     # 或更後「止跌／週五低確認」真文，不准用較早第二隻腳整段蓋掉。
     # 再後文：橫台／第五波 1-3-1 觀察 → 不准再併腳2蓋最新口頭。
+    # 12/7 B 壓回更後，同樣不准被舊腳2蓋掉。
     try:
-        range_fifth_now = _text_has_range_fifth_wave_resume(snip) or (
-            _text_has_range_fifth_wave_resume(post_snip or "")
+        b_retest_now = _text_has_b_retest_1207(snip) or _text_has_b_retest_1207(
+            post_snip or ""
+        )
+        range_fifth_now = (not b_retest_now) and (
+            _text_has_range_fifth_wave_resume(snip)
+            or _text_has_range_fifth_wave_resume(post_snip or "")
         )
         stop_now = _text_has_stop_low_confirm(snip) or _text_has_stop_low_confirm(
             post_snip or ""
@@ -5306,7 +5331,7 @@ def _latest_level_thesis(
         if cap >= _FOOT2_ORAL_AS_OF:
             _ensure_foot2_oral_thesis_snap(db_path, as_of=cap)
         foot2_real = _find_foot2_snip(db_path, cap, include_oral=False)
-        if range_fifth_now:
+        if b_retest_now or range_fifth_now:
             # 橫台／第五波後文已定主線：不准再併舊第二隻腳蓋最新盯價
             pass
         elif stop_now:
@@ -5402,13 +5427,17 @@ def _latest_level_thesis(
     except Exception:
         logger.debug("41800～42700 波浪4帶口頭題旨覆寫略過", exc_info=True)
     try:
-        # 滾動：最新已是橫台／第五波觀察 → 不准再硬塞 11/20 止跌未到蓋掉
-        range_fifth_now = _text_has_range_fifth_wave_resume(snip) or (
-            _text_has_range_fifth_wave_resume(post_snip or "")
+        # 滾動：最新已是橫台／第五波或 12/7 B 壓回 → 不准再硬塞 11/20 止跌未到蓋掉
+        b_retest_now = _text_has_b_retest_1207(snip) or _text_has_b_retest_1207(
+            post_snip or ""
+        )
+        range_fifth_now = (not b_retest_now) and (
+            _text_has_range_fifth_wave_resume(snip)
+            or _text_has_range_fifth_wave_resume(post_snip or "")
         )
         if cap >= _TARGET_350_355_ORAL_AS_OF:
             _ensure_target_350_355_oral_thesis_snap(db_path, as_of=cap)
-        if range_fifth_now:
+        if b_retest_now or range_fifth_now:
             pass
         elif cap >= _TARGET_350_355_ORAL_AS_OF and not _text_has_target_350_355(snip):
             snip = f"{snip} {_TARGET_350_355_ORAL_SNIP}".strip()
@@ -5485,13 +5514,33 @@ def _latest_level_thesis(
     has_41500 = _text_has_retest_41500(snip) or bool(re.search(r"41500", snip))
     has_low_band = _text_has_low_band_419_427(snip)
     has_wave4_band = _text_has_wave4_band_418_427(snip)
-    has_range_fifth = _text_has_range_fifth_wave_resume(snip)
-    has_target_350_355 = _target_350_still_active(snip)
+    has_b_retest = _text_has_b_retest_1207(snip)
+    has_range_fifth = _text_has_range_fifth_wave_resume(snip) and not has_b_retest
+    has_target_350_355 = _target_350_still_active(snip) and not has_b_retest
     has_micro_c14 = _text_has_micro_c_14_overlap(snip)
     denies_foot2 = _text_denies_second_foot_38000(snip)
     # 夜盤第二組落底（C3-5完成）優先於舊 C3-3 題旨；後文改口壓前文
     # 橫台／第五波觀察 ＞ 35000 止跌未到（滾動更新）
-    if has_range_fifth:
+    if has_b_retest:
+        thesis = "A反彈結束（11/23～12/2）｜現在B壓回再測低（預估）"
+        wait_bits = [
+            "三段式A已結束（他寫11/23～12/2）",
+            "現在B壓回再測低一次",
+            "測完才是C",
+            "漲完回檔不超過0.5才算初升段確認",
+        ]
+        if re.search(r"36662", snip) and re.search(r"42655", snip):
+            wait_bits.append("0.618帶36662～42655（他寫的）")
+        if re.search(r"40180", snip):
+            wait_bits.append("40180跌破＝B-B（他確認）")
+        if re.search(r"5\s*波跌", snip):
+            wait_bits.append("他寫5波跌完、不能確定是否擴延9波")
+        if re.search(r"48500", snip) and re.search(r"49000", snip):
+            wait_bits.append("元宵後48500～49000（沒有就不是）")
+        wait_bits.append("B低點不補")
+        wait_bits.append("非買訊")
+        wait = "；".join(wait_bits)
+    elif has_range_fifth:
         thesis = "大A→大B→大C｜橫台整理・第五波1-3-1觀察（預估）"
         wait_bits = ["橫台／1-2整理"]
         if re.search(r"40828", snip):
@@ -8802,6 +8851,15 @@ def _active_oral_now_line(pack: Optional[Dict[str, Any]] = None) -> str:
         )
     )
     thesis = str((pack or {}).get("thesis") or "")
+    if _text_has_b_retest_1207(blob) or "現在B壓回" in thesis:
+        bits = ["A反彈結束（11/23～12/2）", "現在B壓回再測低"]
+        if re.search(r"36662", blob) and re.search(r"42655", blob):
+            bits.append("0.618帶36662～42655（他寫的）")
+        if re.search(r"40180", blob):
+            bits.append("40180跌破＝B-B")
+        bits.append("B低點不補")
+        bits.append("非買訊")
+        return "；".join(bits)
     if _text_has_range_fifth_wave_resume(blob) or "橫台整理・第五波" in thesis:
         bits = ["橫台／1-2整理", "第五波1-3-1觀察"]
         if re.search(r"40828", blob):
@@ -9164,6 +9222,33 @@ def _text_has_target_350_355(blob: str) -> bool:
     )
 
 
+def _text_has_b_retest_1207(blob: str) -> bool:
+    """12/7 主文＋樓下：A 結束、現在 B 壓回再測低。只認這幾句，不准拿舊橫台充當。"""
+    s = str(blob or "")
+    if not s.strip():
+        return False
+    return bool(
+        re.search(
+            r"B\s*壓回|三段式\s*A\s*反彈結束|"
+            r"0\s*\.\s*618\s*[（(]\s*36662|40180\s*跌破|"
+            r"A反彈結束.{0,40}B壓回",
+            s,
+        )
+    )
+
+
+def _pack_is_b_retest_1207(pack: Optional[Dict[str, Any]]) -> bool:
+    """三窗當令已滾到 12/7 的 B 壓回。有這句就不再用橫台第五波當現況。"""
+    pol = resolve_wave_structure_paint_policy(pack)
+    if str(pol.get("oral_mode") or "") == "b_retest_1207":
+        return True
+    blob = " ".join(
+        str((pack or {}).get(k) or "")
+        for k in ("snippet", "snippet_full", "wait_struct", "thesis")
+    )
+    return _text_has_b_retest_1207(blob)
+
+
 def _text_has_range_fifth_wave_resume(blob: str) -> bool:
     """後文：築底＋橫台／第五波 1-3-1 觀察（滾動壓掉 35000 止跌未到當令）。
 
@@ -9198,6 +9283,12 @@ def _text_has_range_fifth_wave_resume(blob: str) -> bool:
 
 def _pack_is_range_fifth_resume(pack: Optional[Dict[str, Any]]) -> bool:
     """三窗臉／快取：當令是否已滾到橫台／第五波（不准再留細c4／c5・大C腳註）。"""
+    blob = " ".join(
+        str((pack or {}).get(k) or "")
+        for k in ("snippet", "snippet_full", "wait_struct", "thesis")
+    )
+    if _text_has_b_retest_1207(blob):
+        return False
     pol = resolve_wave_structure_paint_policy(pack)
     if str(pol.get("oral_mode") or "") == "range_fifth_resume":
         return True
@@ -11117,8 +11208,37 @@ def _thesis_pred_levels(snip: str, db_path: str = "") -> Dict[str, Any]:
             tag="近對照",
             label=f"飆預測{_px(37164)}・4/23低",
         )
+    # 12/7：只掛他寫的區間與 40180。B 低點、C 價不補。舊橫台 40828 不再當現況。
+    if _text_has_b_retest_1207(s):
+        if re.search(r"42655", s):
+            _add(
+                "tw",
+                level=42655.0,
+                ref_ymd="20261202",
+                role="A結束高",
+                tag="他寫",
+                label=f"12/2高{_px(42655)}（A結束）",
+            )
+        if re.search(r"40180", s):
+            _add(
+                "tw",
+                level=40180.0,
+                ref_ymd="20261124",
+                role="B-B",
+                tag="他確認",
+                label=f"{_px(40180)}跌破＝B-B",
+            )
+        if re.search(r"36662", s):
+            _add(
+                "tw",
+                level=36662.0,
+                ref_ymd="",
+                role="區間下緣",
+                tag="他寫",
+                label=f"區間下緣{_px(36662)}（他寫）",
+            )
     # 後文橫台／第五波：只掛他點過的橫台觀察位（40828），不准再掛 35000 當令帶
-    if _text_has_range_fifth_wave_resume(s) and re.search(r"40828", s):
+    elif _text_has_range_fifth_wave_resume(s) and re.search(r"40828", s):
         _add(
             "tw",
             level=40828.0,
@@ -15625,7 +15745,12 @@ def _wave_now_ladder(pack: Optional[Dict[str, Any]] = None, *, blob: str = "") -
             or "備線九波" in thesis
         )
     )
-    has_range_fifth_ladder = (not pol.get("seal_big_c")) and (
+    has_b_retest_ladder = (not pol.get("seal_big_c")) and (
+        _text_has_b_retest_1207(text)
+        or "現在B壓回" in thesis
+        or pol.get("oral_mode") == "b_retest_1207"
+    )
+    has_range_fifth_ladder = (not pol.get("seal_big_c")) and (not has_b_retest_ladder) and (
         _text_has_range_fifth_wave_resume(text)
         or "橫台整理・第五波" in thesis
         or pol.get("oral_mode") == "range_fifth_resume"
@@ -15650,7 +15775,9 @@ def _wave_now_ladder(pack: Optional[Dict[str, Any]] = None, *, blob: str = "") -
         )
     )
     if not pol.get("seal_big_c"):
-        if has_range_fifth_ladder:
+        if has_b_retest_ladder:
+            steps.append("A結束・現在B壓回再測低")
+        elif has_range_fifth_ladder:
             steps.append("橫台整理・第五波1-3-1觀察")
             if re.search(r"40828", text):
                 steps.append("盯40828")
@@ -15724,7 +15851,22 @@ def _wave_now_ladder(pack: Optional[Dict[str, Any]] = None, *, blob: str = "") -
         day_zh = ""
         day_bit = ""
     # 橫台第五波／35000～35500／波浪4帶／下降壓／止跌／雙軌／腳2／9波：話筒／超近說明用人話
-    if has_range_fifth_ladder or "橫台整理・第五波1-3-1觀察" in steps:
+    if has_b_retest_ladder or "現在B壓回再測低" in steps:
+        oral_now = "A反彈結束；現在B壓回再測低；測完才是C；B低點不補；非買訊"
+        one_line = "現在：A結束、B壓回再測低（預估）"
+        now_line = (
+            oral_now
+            + (f"・{day_bit}" if day_bit else "")
+            + "・預估會改・非買訊"
+        )
+        teach_box = (
+            "現在走到（大→小）\n"
+            f"{chain}\n"
+            f"{oral_now}"
+            + (f"\n{day_bit}" if day_bit else "")
+            + "\n預估・非買訊"
+        )
+    elif has_range_fifth_ladder or "橫台整理・第五波1-3-1觀察" in steps:
         oral_now = "橫台／1-2整理；第五波1-3-1觀察"
         if re.search(r"40828", text):
             oral_now += "；盯40828有效跌破否"
@@ -16511,6 +16653,13 @@ def _oral_535_now_tip(
             "他確認大C走完｜三窗改新八浪①起示意｜"
             "個股不准發明5/9｜≠自動・非買訊"
         )
+    if mode == "b_retest_1207":
+        if short:
+            return "A結束｜現在B壓回再測低｜不補低點"
+        return (
+            "此刻＝A反彈結束｜現在B壓回再測低｜"
+            "測完才是C｜B低點不補｜≠自動・非買訊"
+        )
     if mode == "range_fifth_resume":
         if short:
             return "橫台1-2｜第五波1-3-1觀察｜≠自動"
@@ -16538,6 +16687,8 @@ def _oral_535_header_bit(pack: Optional[Dict[str, Any]] = None) -> str:
     mode = str(pol.get("oral_mode") or "abc_default")
     if mode == "c_sealed_new_cycle":
         return "大C已封｜新八浪①起示意・≠自動｜個股不准發明5/9"
+    if mode == "b_retest_1207":
+        return "A結束｜現在B壓回再測低・不補低點｜非買訊"
     if mode == "range_fifth_resume":
         return "橫台1-2｜第五波1-3-1觀察・≠自動｜非買訊"
     if mode == "c_five_micro":
@@ -16579,8 +16730,9 @@ def _paint_oral_535_status_marks(
         return
     pol = resolve_wave_structure_paint_policy(pack)
     mode = str(pol.get("oral_mode") or "abc_default")
-    range_fifth = mode == "range_fifth_resume" or bool(
-        pol.get("suppress_small_c_down")
+    b_retest = mode == "b_retest_1207"
+    range_fifth = (not b_retest) and (
+        mode == "range_fifth_resume" or bool(pol.get("suppress_small_c_down"))
     )
     dy = sp * (0.062 if compact else 0.078)
     try:
@@ -16593,7 +16745,11 @@ def _paint_oral_535_status_marks(
         y_lo = float(y0)
     # 今標：末根正上方高空；字盒底緣須明顯離開影線（手機縮圖才不壓K）
     y_lab = max(float(y0) + dy, float(y_hi) + sp * 0.085, float(y_hi) + 520.0)
-    now_lab = "今＝橫台1-2" if range_fifth else "今≈小b近完"
+    now_lab = (
+        "今＝B壓回"
+        if b_retest
+        else ("今＝橫台1-2" if range_fifth else "今≈小b近完")
+    )
     try:
         ax.text(
             float(i0) - 0.2,
@@ -16619,8 +16775,8 @@ def _paint_oral_535_status_marks(
         return
     x_from = float(i0) + 0.9
     x_arr = min(float(i0) + (2.35 if compact else 2.9), float(n) + 1.8)
-    if range_fifth:
-        # 下＝第五波觀察：向上示意；不准再畫小c↓
+    if b_retest or range_fifth:
+        # B壓回：測完才C，不補價。橫台第五波：向上示意。都不畫小c↓。
         y_arr = max(float(y0) + max(sp * 0.12, 620.0), float(y_hi) + sp * 0.08)
         y_box = float(y_arr) + max(sp * 0.02, 160.0)
         try:
@@ -16644,7 +16800,11 @@ def _paint_oral_535_status_marks(
             ax.text(
                 float(x_arr),
                 float(y_box),
-                "下＝第五波1-3-1↑\n（觀察・非買訊）",
+                (
+                    "測完才C\n（不補價・非買訊）"
+                    if b_retest
+                    else "下＝第五波1-3-1↑\n（觀察・非買訊）"
+                ),
                 ha="left",
                 va="bottom",
                 fontproperties=fp(7.0 if compact else 7.6, "bold"),
@@ -19091,9 +19251,13 @@ def _render_twii_far_dark(db_path: str, save_path: str, pack: Dict[str, Any]) ->
                 "x": i_now,
                 "y": y_now,
                 "text": (
-                    f"橫台今 {_px(y_now)}"
-                    if _pack_is_range_fifth_resume(pack)
-                    else f"大C今 {_px(y_now)}"
+                    f"B壓回今 {_px(y_now)}"
+                    if _pack_is_b_retest_1207(pack)
+                    else (
+                        f"橫台今 {_px(y_now)}"
+                        if _pack_is_range_fifth_resume(pack)
+                        else f"大C今 {_px(y_now)}"
+                    )
                 ),
                 "color": "#ea80fc",
             },
@@ -19682,9 +19846,13 @@ def _render_twii_far_dark(db_path: str, save_path: str, pack: Dict[str, Any]) ->
         else ""
     )
     _far_end_bit = (
-        "橫台整理・第五波1-3-1觀察・≠自動升｜非買訊"
-        if _pack_is_range_fifth_resume(pack)
-        else "C走完≠自動新八浪"
+        "A結束｜現在B壓回再測低・不補低點｜非買訊"
+        if _pack_is_b_retest_1207(pack)
+        else (
+            "橫台整理・第五波1-3-1觀察・≠自動升｜非買訊"
+            if _pack_is_range_fifth_resume(pack)
+            else "C走完≠自動新八浪"
+        )
     )
     fig.text(
         0.05,
@@ -20264,6 +20432,10 @@ def _render_twii_c_wave_60_dark(
     else:
         # 說明放標題列下方（figure），不准進主圖壓 K／折線／虛線
         _howto60 = (
+            "浪線怎麼畫：底色仍映舊段｜當令＝A結束・現在B壓回再測低｜"
+            "42655／40180／36662｜B低點不補｜≠自動｜非買訊"
+            if _pack_is_b_retest_1207(pack)
+            else (
             "浪線怎麼畫：底色C1–C4＝黃教導層｜粗藍折＝大段高低（C1→C2→C3底→C4高）｜"
             "細白＝碎浪｜當令＝橫台1-2・第五波1-3-1觀察｜≠自動｜非買訊"
             if _pack_is_range_fifth_resume(pack)
@@ -20271,6 +20443,7 @@ def _render_twii_c_wave_60_dark(
                 "浪線怎麼畫：底色C1–C4＝黃教導層｜粗藍折＝大段高低（C1→C2→C3底→C4高）｜"
                 "細白＝碎浪｜當令細分＝5-3-5 abc（今≈小b近完→下小c五↓）｜"
                 "大房間仍大C・不准叠成大C第幾｜撑完大C→新八浪示意・≠自動｜非買訊"
+            )
             )
         )
         _paint_wave_draw_howto(
@@ -20415,8 +20588,16 @@ def _render_twii_c_wave_60_dark(
         lab.set_fontproperties(_fp(9, "bold"))
         lab.set_color(_LIVE_MUTED)
     which = "近窗" if kind == "near" else "超近窗"
+    _b_retest_60 = _pack_is_b_retest_1207(pack)
     _range_fifth_60 = _pack_is_range_fifth_resume(pack)
-    if _range_fifth_60:
+    if _b_retest_60:
+        _title60 = (
+            f"{which}・60分｜定長滾・最新K｜當令＝A結束・現在B壓回再測低｜非買訊"
+        )
+        _sub60 = (
+            "軸＝加權日盤60分｜當令＝他寫的B壓回｜42655／40180／36662｜B低點不補"
+        )
+    elif _range_fifth_60:
         _title60 = (
             f"{which}・60分｜定長滾・最新K｜當令＝橫台1-2・第五波1-3-1觀察｜非買訊"
         )
@@ -20766,7 +20947,7 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
         highs, lows, bars, i_c=i_c, i_now=i_now
     )
     # 題旨已滾橫台／第五波：不准再貼舊細c4／c5（會跟當令打架）
-    _range_fifth_near = _pack_is_range_fifth_resume(pack)
+    _range_fifth_near = _pack_is_range_fifth_resume(pack) or _pack_is_b_retest_1207(pack)
     if _range_fifth_near:
         c_sub = {"ok": False}
     # 預估紫／暗虛線＋端點矛圈已刪（使用者 2026-11-11 圈選）；tip 仍算給 xlim／右欄
@@ -21713,13 +21894,18 @@ def _render_twii_super_near_c9_60m(
                     f"{ts7[8:10]}:{ts7[10:12]}低 {_px(yy)}"
                 )
             break
+    _b_retest_micro = _pack_is_b_retest_1207(pack)
     _range_fifth_micro = _pack_is_range_fifth_resume(pack)
     _micro_title = (
-        "第3張（超近窗・60分）：10/6→日盤收｜橫台1-2・第五波1-3-1觀察（預估）"
-        if _range_fifth_micro
+        "第3張（超近窗・60分）：10/6→日盤收｜A結束・現在B壓回再測低（預估）"
+        if _b_retest_micro
         else (
-            f"第3張（超近窗・60分）：10/6→日盤收｜"
-            f"{_c9_now_step_label()}→C-9（9波擴延・預估）"
+            "第3張（超近窗・60分）：10/6→日盤收｜橫台1-2・第五波1-3-1觀察（預估）"
+            if _range_fifth_micro
+            else (
+                f"第3張（超近窗・60分）：10/6→日盤收｜"
+                f"{_c9_now_step_label()}→C-9（9波擴延・預估）"
+            )
         )
     )
     fig.text(
@@ -21791,9 +21977,13 @@ def _render_twii_super_near_c9_60m(
     _oral_m = _active_oral_now_line(pack)
     foot_m = _oral_m.replace(" ", "")
     _micro_end_bit = (
-        "橫台整理・第五波1-3-1觀察・≠自動升｜非買訊"
-        if _range_fifth_micro
-        else "C走完≠新五波升"
+        "A結束｜現在B壓回再測低・不補低點｜非買訊"
+        if _b_retest_micro
+        else (
+            "橫台整理・第五波1-3-1觀察・≠自動升｜非買訊"
+            if _range_fifth_micro
+            else "C走完≠新五波升"
+        )
     )
     fig.text(
         0.03,
@@ -22087,11 +22277,16 @@ def _render_twii_micro_60_30_dark(
     )
 
     oral = _active_oral_now_line(pack)
+    _b_retest = _pack_is_b_retest_1207(pack)
     _range_fifth = _pack_is_range_fifth_resume(pack)
     title = (
-        "第3張（超近窗）：上＝60分K｜下＝30分K（15合）｜當令＝橫台1-2・第五波1-3-1觀察｜非買訊"
-        if _range_fifth
-        else "第3張（超近窗）：上＝60分K｜下＝30分K（15合）｜日盤分K｜非買訊"
+        "第3張（超近窗）：上＝60分K｜下＝30分K（15合）｜當令＝A結束・現在B壓回再測低｜非買訊"
+        if _b_retest
+        else (
+            "第3張（超近窗）：上＝60分K｜下＝30分K（15合）｜當令＝橫台1-2・第五波1-3-1觀察｜非買訊"
+            if _range_fifth
+            else "第3張（超近窗）：上＝60分K｜下＝30分K（15合）｜日盤分K｜非買訊"
+        )
     )
     fig.text(
         0.03,
