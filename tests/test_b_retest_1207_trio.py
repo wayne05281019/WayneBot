@@ -15,6 +15,10 @@ def test_b_retest_detector_does_not_eat_range_fifth():
     )
     assert _text_has_range_fifth_wave_resume(old)
     assert not _text_has_b_retest_1207(old)
+    # 單獨 0.618 帶不夠翻頁
+    assert not _text_has_b_retest_1207(
+        "大盤今天回檔低點非常剛好在0.618（36662～42655）附近。"
+    )
     new = old + "三段式A反彈結束，目前B壓回再測低一次。0.618（36662～42655）。40180跌破。"
     assert _text_has_b_retest_1207(new)
 
@@ -135,3 +139,17 @@ def test_latest_thesis_rolls_to_b_retest(tmp_path):
     roles = " ".join(str(r.get("role") or "") + str(r.get("label") or "") for r in tw)
     assert "橫台觀察" not in roles
     assert "40828" not in roles
+    from biaoke_level_learn import _format_tw_pred_note
+
+    th["pred_levels"] = levels
+    for lv, must_not, must in (
+        (42655.0, "飆預測", "A結束"),
+        (40180.0, "飆預測", "B-B"),
+        (36662.0, "飆預測", "區間下緣"),
+    ):
+        lab = _format_tw_pred_note(lv, pack=th)
+        assert must_not not in lab
+        assert must in lab
+    assert "橫台" not in str(th.get("morph_note") or "")
+    assert "橫台" not in str(th.get("wait_struct") or "")
+    assert "12/7" in str(ladder.get("day_bit") or "")

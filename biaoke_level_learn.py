@@ -1530,16 +1530,19 @@ def verify_teach_stamp_preflight(
             night_label = _ymd(night.get("date"))
             night_eve = _tx_night_evening_ymd(night_label) or night_label
             night_c = float(night.get("close") or 0)
-            # tip 缺／落後／日盤殘價 ≠ 夜盤 → 直接覆寫夜盤，不准 tx_*_mismatch 硬擋三窗
+            # tip 缺／落後／同夜盤起日價差 → 覆寫夜盤。
+            # tip 起日已新於夜盤起日（盤中／當夜即時）→ 不准用更舊夜盤蓋掉。
             need_night_heal = False
             if night_eve and night_c > 0:
                 if not tip_tx or tip_tx_c <= 0:
                     need_night_heal = True
                 elif tip_tx < night_eve:
                     need_night_heal = True
-                elif tip_tx != night_eve and tip_tx != night_label:
+                elif tip_tx > night_eve and tip_tx != night_label:
+                    need_night_heal = False
+                elif tip_tx == night_eve and abs(tip_tx_c - night_c) > float(tx_px_tol):
                     need_night_heal = True
-                elif abs(tip_tx_c - night_c) > float(tx_px_tol):
+                elif tip_tx == night_label and abs(tip_tx_c - night_c) > float(tx_px_tol):
                     need_night_heal = True
             if need_night_heal:
                 logger.warning(
@@ -4830,11 +4833,23 @@ def _reply_level_delta(blob: str) -> bool:
     if not s.strip():
         return False
     # 明確大盤／費半數字或改口（含 11/23：33000 防線／31700 崩盤／31500 系統／8336）
+    # 12/7：40180／36662／42655／48500／49000 也是他點過的位
     if re.search(
         r"45546|46292|44210|44042|39384|42000|41000|40000|35000|38000|"
         r"35500|37300|37000|37500|35700|33000|31700|31500|31000|37837|"
+        r"40180|36662|42655|48500|49000|40828|40884|"
         r"9865|10445|8498|8336|47500|41800|41900|42700|43135|41760",
         s,
+    ):
+        return True
+    # 12/7 結構改口：B壓回／三段式A結束／初升段確認（可無整數價，仍要大盤戰場）
+    if re.search(
+        r"B\s*壓回|三段式\s*A\s*反彈結束|A反彈結束.{0,40}B壓回|"
+        r"初升段確認|測完.{0,8}走\s*C|40180\s*跌破",
+        s,
+    ) and (
+        _INDEXISH.search(s)
+        or re.search(r"波浪|大盤|台指|加權", s)
     ):
         return True
     # 防線／系統風險語＋戰場（可不帶「大盤」二字）
@@ -5695,10 +5710,20 @@ def _latest_level_thesis(
     elif "主跌" in snip:
         thesis = "大A→大B→大C｜C內主跌（預估）"
         wait = "細微波完整＋降軌；C走完≠新五波升；再重訂位階"
+    # B壓回當令：型態不准再掛舊橫台中繼／第五波（會跟當令打架）
+    if has_b_retest and morph:
+        morph = "；".join(
+            b
+            for b in str(morph).split("；")
+            if b and ("橫台" not in b) and ("第五波" not in b) and ("1-3-1" not in b)
+        )
     if morph and "楔形" in morph and not (has_stop_confirm or has_pressure_break):
         wait = f"{wait}｜型態：{morph}"
-    elif morph and not (has_stop_confirm or has_pressure_break):
+    elif morph and not (has_stop_confirm or has_pressure_break) and not has_b_retest:
         wait = f"{wait}｜型態觀察：{morph}"
+    elif morph and has_b_retest and "楔形" not in morph:
+        # B 當令只保留非橫台型態；空則不加
+        pass
     if _REVISE_MARK.search(snip):
         if has_pressure_break or has_stop_confirm or has_bb_dual:
             # 下降壓改口／止跌確認／雙軌題旨已帶主線，不准改口警語整段蓋掉
@@ -8469,7 +8494,7 @@ def _paint_huang_c60_structure(
     """
     if ax is None or fp is None or not rows:
         return False
-    _ = pack
+    _b_retest_c60 = _pack_is_b_retest_1207(pack)
     anc = _resolve_huang_c60_anchors(rows)
     if not anc.get("ok"):
         return False
@@ -8777,12 +8802,13 @@ def _paint_huang_c60_structure(
                     dx=0.75,
                 )
     # 次級4壓＝C3④價（≈43135）；水平虛線＋右側標，不准壓折線
+    # B壓回當令：底色／舊折可留，不准再釘次級4壓搶當令（42655／40180／36662）
     y_press = anc.get("c4_press")
     if y_press is None:
         four = next((p for p in c3_seg if p[2] == "④"), None)
         if four is not None:
             y_press = float(four[1])
-    if y_press is not None:
+    if y_press is not None and not _b_retest_c60:
         ax.axhline(
             float(y_press),
             color="#ff1744",
@@ -9223,14 +9249,17 @@ def _text_has_target_350_355(blob: str) -> bool:
 
 
 def _text_has_b_retest_1207(blob: str) -> bool:
-    """12/7 主文＋樓下：A 結束、現在 B 壓回再測低。只認這幾句，不准拿舊橫台充當。"""
+    """12/7 主文＋樓下：A 結束、現在 B 壓回再測低。只認這幾句，不准拿舊橫台充當。
+
+    單獨 0.618(36662 不夠：要有 B壓回／三段式A／40180 跌破才算當令翻頁。
+    """
     s = str(blob or "")
     if not s.strip():
         return False
     return bool(
         re.search(
             r"B\s*壓回|三段式\s*A\s*反彈結束|"
-            r"0\s*\.\s*618\s*[（(]\s*36662|40180\s*跌破|"
+            r"40180\s*跌破|"
             r"A反彈結束.{0,40}B壓回",
             s,
         )
@@ -10845,6 +10874,19 @@ def _format_tw_pred_note(
             if _text_has_retest_41500(_pack_blob) or "至少回測41500" in _pack_blob:
                 lab = f"{lab}｜≠41500回測"
         return lab
+    # 12/7 B壓回當令：不准把 A結束高／B-B／區間下緣標成「飆預測」
+    if role == "A結束高" or (
+        abs(float(level) - 42655.0) < 0.6 and _pack_is_b_retest_1207(pack)
+    ):
+        return f"12/2高／{_px(level)}（A結束）・{br}"
+    if role == "B-B" or (
+        abs(float(level) - 40180.0) < 0.6 and _pack_is_b_retest_1207(pack)
+    ):
+        return f"{_px(level)}跌破＝B-B・{br}"
+    if role == "區間下緣" or (
+        abs(float(level) - 36662.0) < 0.6 and _pack_is_b_retest_1207(pack)
+    ):
+        return f"區間下緣／{_px(level)}・{br}"
     return _biaoke_pred_label(float(level), br)
 
 
@@ -15839,10 +15881,10 @@ def _wave_now_ladder(pack: Optional[Dict[str, Any]] = None, *, blob: str = "") -
             steps.append("C3")
     now = steps[-1]
     chain = " → ".join(steps)
-    # 層級文字對齊他文日（thesis_as_of）；柱日是圖軸，不准蓋題旨日。
+    # 層級文字對齊他文日（thesis_as_of／as_of）；柱日 chart_as_of 不准蓋題旨日。
     # 話筒只用「題旨日 M/D」，不准寫英文 as_of。
     as_of = _ymd(
-        pack.get("thesis_as_of") or pack.get("chart_as_of") or pack.get("as_of") or ""
+        pack.get("thesis_as_of") or pack.get("as_of") or pack.get("chart_as_of") or ""
     )
     if len(as_of) == 8:
         day_zh = f"{int(as_of[4:6])}/{int(as_of[6:8])}"
@@ -20947,8 +20989,10 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
         highs, lows, bars, i_c=i_c, i_now=i_now
     )
     # 題旨已滾橫台／第五波：不准再貼舊細c4／c5（會跟當令打架）
-    _range_fifth_near = _pack_is_range_fifth_resume(pack) or _pack_is_b_retest_1207(pack)
-    if _range_fifth_near:
+    _b_retest_near = _pack_is_b_retest_1207(pack)
+    _range_fifth_near = _pack_is_range_fifth_resume(pack)
+    # B壓回／橫台第五波當令：都不准再貼舊細c4／c5
+    if _b_retest_near or _range_fifth_near:
         c_sub = {"ok": False}
     # 預估紫／暗虛線＋端點矛圈已刪（使用者 2026-11-11 圈選）；tip 仍算給 xlim／右欄
     tip = _paint_c_forecast(
@@ -21181,9 +21225,13 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
                     "x": i_now,
                     "y": y_now,
                     "text": (
-                        f"橫台今 {_px(y_now)}"
-                        if _range_fifth_near
-                        else f"大C今 {_px(y_now)}"
+                        f"B壓回今 {_px(y_now)}"
+                        if _b_retest_near
+                        else (
+                            f"橫台今 {_px(y_now)}"
+                            if _range_fifth_near
+                            else f"大C今 {_px(y_now)}"
+                        )
                     ),
                     "color": "#ea80fc",
                 },
@@ -21337,7 +21385,13 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
         c_sub_teach = (
             f"｜C內細c4 {_px(c_sub['y_c4'])}→c5 {_px(c_sub['y_c5'])}（對他60分・同遠窗）"
         )
-    if _range_fifth_near:
+    if _b_retest_near:
+        teach = (
+            f"近窗＝大結構特寫｜{_macro_wave_calendar_line()}｜"
+            f"今＝A結束・現在B壓回再測低｜42655／40180／36662｜B低點不補｜≠自動｜非買訊"
+            f"｜黃線Fib＝反彈壓｜型態：{morph_line}｜{intent_line}"
+        )
+    elif _range_fifth_near:
         teach = (
             f"近窗＝大結構特寫｜{_macro_wave_calendar_line()}｜"
             f"今＝橫台／1-2整理｜下＝第五波1-3-1觀察｜≠自動升｜非買訊"
@@ -21421,7 +21475,12 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
     ladder = _wave_now_ladder(pack)
     # 標題跟當日層級走：一眼看到大→小走到哪；雙底色與遠窗對齊
     title_bit = str(ladder.get("now") or "").strip() or "現在在C（預估）"
-    if _range_fifth_near:
+    if _b_retest_near:
+        # B壓回當令：不准被 9波擴延／橫台標題蓋回去
+        title_bit = str(ladder.get("now") or "").strip() or "A結束・現在B壓回再測低"
+        if len(title_bit) > 22:
+            title_bit = title_bit[:21] + "…"
+    elif _range_fifth_near:
         # 橫台第五波當令：不准被 9波擴延標題蓋回去
         title_bit = str(ladder.get("now") or "").strip() or "橫台整理・第五波1-3-1觀察"
         if len(title_bit) > 22:
@@ -21464,11 +21523,16 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
     )
     _howto_near = (
         "浪線怎麼畫：尖點對尖點連直線｜藍⑤→粉A→金虛B→紫C（只連官方柱高低）｜"
-        "當令＝橫台1-2・第五波1-3-1觀察｜≠自動｜非買訊"
-        if _range_fifth_near
+        "當令＝A結束・現在B壓回再測低｜42655／40180／36662｜B低點不補｜≠自動｜非買訊"
+        if _b_retest_near
         else (
             "浪線怎麼畫：尖點對尖點連直線｜藍⑤→粉A→金虛B→紫C（只連官方柱高低）｜"
-            "當令細分＝5-3-5 abc（不叠大C第幾）｜撑完大C→新八浪示意・≠自動｜非買訊"
+            "當令＝橫台1-2・第五波1-3-1觀察｜≠自動｜非買訊"
+            if _range_fifth_near
+            else (
+                "浪線怎麼畫：尖點對尖點連直線｜藍⑤→粉A→金虛B→紫C（只連官方柱高低）｜"
+                "當令細分＝5-3-5 abc（不叠大C第幾）｜撑完大C→新八浪示意・≠自動｜非買訊"
+            )
         )
     )
     _paint_wave_draw_howto(
