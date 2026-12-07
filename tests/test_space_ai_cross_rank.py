@@ -188,6 +188,39 @@ def test_rank_splits_disposition_forced_shrink(tmp_path: Path):
     assert by_id["3491"]["excluded"] is True
 
 
+def test_overdry_shrink_is_not_natural_fit(tmp_path: Path):
+    """量縮低於自然帶下限（過乾）不准算自然符合。"""
+    db = tmp_path / "t.db"
+    con = sqlite3.connect(db)
+    try:
+        rows = _synth_attack_cool(base=100, settle_vol_ratio=0.12)
+        d, o, h, l, c, v = rows[-1]
+        rows[-1] = (d, c, c * 1.01, c * 0.99, c * 0.995, v)
+        _seed_bars(con, "2367", rows)
+        con.commit()
+    finally:
+        con.close()
+    uni = {
+        "groups": {
+            "space_ai_pcb": [
+                {"ticker": "2367", "name": "燿華", "nvda_exposure": "low", "note": "t"},
+            ]
+        },
+        "benchmark_excluded": [],
+        "rank_defaults": {
+            "attack_start": "20261130",
+            "attack_end": "20261203",
+            "settle_day": "20261204",
+        },
+    }
+    payload = sar.rank_universe(
+        str(db), universe=uni, include_mtf=False, refresh_punish=False
+    )
+    row = next(r for r in payload["table"] if r["ticker"] == "2367")
+    assert row["pass_cool_vol"] is True
+    assert row["pattern_fit_natural"] is False
+
+
 def test_parse_roc_period_fullwidth_tilde():
     from recovery_funnel import parse_roc_period
 
