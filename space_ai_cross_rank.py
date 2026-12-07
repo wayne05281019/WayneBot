@@ -816,13 +816,10 @@ def rank_universe(
         pass_atk = bool(max_vr is not None and float(max_vr) >= min_vr)
         pass_cool = bool(shrink is not None and float(shrink) <= max_sv)
         healthy = bool(cool.get("healthy_price"))
-        # 自然榜：非處置＋量縮＋價位健康；處置榜另算（量縮僅供觀察）
+        # 自然量縮帶必須含下限。過乾（< lo）不准用「或 ≤上限」混進去。
         natural_vol_ok = bool(
             shrink is not None
-            and (
-                (natural_vol_lo <= float(shrink) <= natural_vol_hi)
-                or float(shrink) <= max_sv
-            )
+            and natural_vol_lo <= float(shrink) <= natural_vol_hi
         )
         pattern_natural = (
             pass_atk
@@ -988,7 +985,8 @@ def rank_universe(
         "table": table,
         "rule_zh": (
             "兩榜分流：自然沉澱 vs 處置強制縮量。"
-            "自然＝非處置＋爆量＋量縮＋漲跌幅帶＋守5日＋未吞半紅＋非爆量長黑。"
+            "自然＝非處置＋爆量＋量縮落在自然帶（含下限，過乾不算）＋漲跌幅帶＋守5日＋未吞半紅＋非爆量長黑。"
+            "價健只代表收盤價位，不是整段符合。量縮不是法人買賣超。"
             "處置＝另榜，量縮不加分。30／60分缺庫不造假。"
             "優先 nvda=low；不是他點名3～4檔、不是買訊。"
         ),
@@ -1017,7 +1015,7 @@ def format_rank_text(payload: Dict[str, Any], *, limit: int = 10) -> str:
             f"量{r.get('max_vol_ratio')} 縮{r.get('vol_shrink')} "
             f"漲跌{r.get('settle_chg_pct')} 5日{r.get('ma5_bias_pct')} "
             f"影{r.get('lower_shadow_ratio')} "
-            f"{'健' if r.get('healthy_price') else '弱'} "
+            f"{'價健' if r.get('healthy_price') else '價弱'} "
             f"{r.get('nvda_exposure')}"
             f"{' 符' if r.get('pattern_fit_natural') or r.get('pattern_fit') else ''}"
         )
