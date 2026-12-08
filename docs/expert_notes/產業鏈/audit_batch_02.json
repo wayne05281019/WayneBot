@@ -1,0 +1,2054 @@
+{
+  "batch": 2,
+  "gate_rounds": 2,
+  "gate_result": "PASS (0 Error)",
+  "evidence": {
+    "high_risk": 25,
+    "ok": 25,
+    "ok_total_items": 27,
+    "sources": [
+      "Yahoo Finance TW profile",
+      "MoneyDJ",
+      "company sites",
+      "TPEX emerging register PDF"
+    ],
+    "forced_downgrade_mentions": 4
+  },
+  "grades": {
+    "A": 11,
+    "B": 36,
+    "C": 3
+  },
+  "cross_n": 4,
+  "safeish_n": 20,
+  "audit": {
+    "batch": 2,
+    "items": [
+      {
+        "stock_id": "7927",
+        "status": "PASS",
+        "reason": "傳產機電，維持",
+        "before": {
+          "major": "12_傳統與內需服務",
+          "sub": "傳統製造_鋼鐵機械零件",
+          "grade": "B",
+          "rat": "機電系統工程與輸送機械零配件",
+          "cross": []
+        },
+        "after": {
+          "major": "12_傳統與內需服務",
+          "sub": "傳統製造_鋼鐵機械零件",
+          "grade": "B",
+          "rat": "機電系統工程與輸送機械零配件",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "7928",
+        "status": "FIXED",
+        "reason": "定位補足字數",
+        "before": {
+          "major": "10_消費電子_車用與光電被動元件",
+          "sub": "一般PCB與傳統電子零組件",
+          "grade": "B",
+          "rat": "通信用主被動電子元件",
+          "cross": []
+        },
+        "after": {
+          "major": "10_消費電子_車用與光電被動元件",
+          "sub": "一般PCB與傳統電子零組件",
+          "grade": "B",
+          "rat": "通信用主被動電子元件設計製造",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "7929",
+        "status": "FIXED",
+        "reason": "依Yahoo液冷產品改寫定位",
+        "before": {
+          "major": "04_AI雲端伺服器與高算力硬體",
+          "sub": "液冷與高階散熱",
+          "grade": "B",
+          "rat": "散熱片、風扇與散熱模組",
+          "cross": []
+        },
+        "after": {
+          "major": "04_AI雲端伺服器與高算力硬體",
+          "sub": "液冷與高階散熱",
+          "grade": "B",
+          "rat": "液冷散熱系統零組件與專案代工",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "7930",
+        "status": "FIXED",
+        "reason": "原空泛光纖電纜模板；證據為CW雷射／高速光模組",
+        "before": {
+          "major": "03_矽光子與高速光通訊CPO",
+          "sub": "中游FAU光纖陣列_被動元件與光模組",
+          "grade": "A",
+          "rat": "光纖電纜與光傳輸設備",
+          "cross": []
+        },
+        "after": {
+          "major": "03_矽光子與高速光通訊CPO",
+          "sub": "上游磊晶與雷射光源",
+          "grade": "A",
+          "rat": "CW雷射晶片與400G至1.6T高速光收發模組",
+          "cross": [
+            [
+              "03_矽光子與高速光通訊CPO",
+              "中游FAU光纖陣列_被動元件與光模組",
+              "B",
+              "高速光收發模組與AOC主動光纜"
+            ]
+          ]
+        }
+      },
+      {
+        "stock_id": "7932",
+        "status": "FIXED",
+        "reason": "避開空泛製程化學模板句",
+        "before": {
+          "major": "05_半導體先進封裝_設備與記憶體",
+          "sub": "半導體特用化學與矽晶圓",
+          "grade": "A",
+          "rat": "半導體與顯示器用化學品／材料",
+          "cross": []
+        },
+        "after": {
+          "major": "05_半導體先進封裝_設備與記憶體",
+          "sub": "半導體特用化學與矽晶圓",
+          "grade": "A",
+          "rat": "精密化學與電子材料製造銷售",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "7935",
+        "status": "FIXED",
+        "reason": "證據為車用無線非衛星地面站；移出01熱門鏈",
+        "before": {
+          "major": "01_太空AI與低軌衛星",
+          "sub": "地面接收終端與網通設備",
+          "grade": "B",
+          "rat": "衛星定位／微波通訊與數位機上盒等無線設備",
+          "cross": []
+        },
+        "after": {
+          "major": "10_消費電子_車用與光電被動元件",
+          "sub": "電動車_車用電子與AM售後零組件",
+          "grade": "B",
+          "rat": "車用藍牙WiFi／GNSS／C-V2X無線模組",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "7939",
+        "status": "FIXED",
+        "reason": "定位由6字擴充為具體產品句",
+        "before": {
+          "major": "02_機器人與實體AI",
+          "sub": "機器人大腦_邊緣AI與工業電腦IPC",
+          "grade": "B",
+          "rat": "工業電腦系統",
+          "cross": []
+        },
+        "after": {
+          "major": "02_機器人與實體AI",
+          "sub": "機器人大腦_邊緣AI與工業電腦IPC",
+          "grade": "B",
+          "rat": "工業電腦主機板與強固邊緣AIoT平台",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "7942",
+        "status": "FIXED",
+        "reason": "依Yahoo產品細化定位，維持精密傳動",
+        "before": {
+          "major": "02_機器人與實體AI",
+          "sub": "機器人關節_減速機與精密傳動",
+          "grade": "B",
+          "rat": "電動缸與精密線性傳動元件",
+          "cross": []
+        },
+        "after": {
+          "major": "02_機器人與實體AI",
+          "sub": "機器人關節_減速機與精密傳動",
+          "grade": "B",
+          "rat": "精密直線傳動模組與半導體奈米定位",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "7943",
+        "status": "PASS",
+        "reason": "一般軟體SI，非AI_Agent",
+        "before": {
+          "major": "12_傳統與內需服務",
+          "sub": "傳產其他_未歸屬科技鏈",
+          "grade": "B",
+          "rat": "應用軟體設計與系統整合服務",
+          "cross": []
+        },
+        "after": {
+          "major": "12_傳統與內需服務",
+          "sub": "傳產其他_未歸屬科技鏈",
+          "grade": "B",
+          "rat": "應用軟體設計與系統整合服務",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "7945",
+        "status": "PASS",
+        "reason": "維持消費電子週邊",
+        "before": {
+          "major": "10_消費電子_車用與光電被動元件",
+          "sub": "一般PCB與傳統電子零組件",
+          "grade": "B",
+          "rat": "磁碟儲存系統與電腦週邊",
+          "cross": []
+        },
+        "after": {
+          "major": "10_消費電子_車用與光電被動元件",
+          "sub": "一般PCB與傳統電子零組件",
+          "grade": "B",
+          "rat": "磁碟儲存系統與電腦週邊設備",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "7947",
+        "status": "FIXED",
+        "reason": "依Yahoo改為記憶體IC設計",
+        "before": {
+          "major": "05_半導體先進封裝_設備與記憶體",
+          "sub": "一般IC設計與感測晶片",
+          "grade": "B",
+          "rat": "積體電路設計",
+          "cross": []
+        },
+        "after": {
+          "major": "05_半導體先進封裝_設備與記憶體",
+          "sub": "一般IC設計與感測晶片",
+          "grade": "B",
+          "rat": "記憶體IC設計開發與客製方案",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "7950",
+        "status": "PASS",
+        "reason": "一般資服",
+        "before": {
+          "major": "12_傳統與內需服務",
+          "sub": "傳產其他_未歸屬科技鏈",
+          "grade": "B",
+          "rat": "應用軟體設計與系統整合服務",
+          "cross": []
+        },
+        "after": {
+          "major": "12_傳統與內需服務",
+          "sub": "傳產其他_未歸屬科技鏈",
+          "grade": "B",
+          "rat": "應用軟體設計與資訊系統整合",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "7954",
+        "status": "FIXED",
+        "reason": "原誤貼記憶體製造並亂塞AI_Agent；證據為設備OEM／三溫測試／AOI",
+        "before": {
+          "major": "05_半導體先進封裝_設備與記憶體",
+          "sub": "記憶體製造_模組與封測",
+          "grade": "B",
+          "rat": "IC封裝測試與製程檢測設備",
+          "cross": [
+            [
+              "07_資安_AI軟體代理與雲端服務",
+              "系統整合與企業AI_Agent軟體",
+              "C",
+              "智慧設備應用"
+            ]
+          ]
+        },
+        "after": {
+          "major": "05_半導體先進封裝_設備與記憶體",
+          "sub": "晶圓廠務_探針卡測試與驗證分析",
+          "grade": "B",
+          "rat": "半導體三溫測試冷凍機與封測AOI自動化設備",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "7956",
+        "status": "FIXED",
+        "reason": "自動化設備→廠務／製程設備",
+        "before": {
+          "major": "05_半導體先進封裝_設備與記憶體",
+          "sub": "晶圓廠務_探針卡測試與驗證分析",
+          "grade": "B",
+          "rat": "半導體製程與檢測設備",
+          "cross": []
+        },
+        "after": {
+          "major": "05_半導體先進封裝_設備與記憶體",
+          "sub": "晶圓廠務_探針卡測試與驗證分析",
+          "grade": "B",
+          "rat": "半導體與工業自動化製程設備",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "7957",
+        "status": "FIXED",
+        "reason": "補足定位並維持傳動鏈",
+        "before": {
+          "major": "02_機器人與實體AI",
+          "sub": "機器人關節_減速機與精密傳動",
+          "grade": "B",
+          "rat": "精密傳動與電控元件",
+          "cross": []
+        },
+        "after": {
+          "major": "02_機器人與實體AI",
+          "sub": "機器人關節_減速機與精密傳動",
+          "grade": "B",
+          "rat": "精密傳動元件與電控模組製造",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "7958",
+        "status": "PASS",
+        "reason": "傳產機械",
+        "before": {
+          "major": "12_傳統與內需服務",
+          "sub": "傳統製造_鋼鐵機械零件",
+          "grade": "B",
+          "rat": "傳動元件與電控元件",
+          "cross": []
+        },
+        "after": {
+          "major": "12_傳統與內需服務",
+          "sub": "傳統製造_鋼鐵機械零件",
+          "grade": "B",
+          "rat": "傳動元件與電控機械零件製造",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "7959",
+        "status": "FIXED",
+        "reason": "避開禁用模板詞，保留特化A",
+        "before": {
+          "major": "05_半導體先進封裝_設備與記憶體",
+          "sub": "半導體特用化學與矽晶圓",
+          "grade": "A",
+          "rat": "半導體製程化學材料",
+          "cross": []
+        },
+        "after": {
+          "major": "05_半導體先進封裝_設備與記憶體",
+          "sub": "半導體特用化學與矽晶圓",
+          "grade": "A",
+          "rat": "半導體特用化學材料研產銷售",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "7960",
+        "status": "FIXED",
+        "reason": "證據偏晶圓製程／功率元件，降C",
+        "before": {
+          "major": "05_半導體先進封裝_設備與記憶體",
+          "sub": "記憶體製造_模組與封測",
+          "grade": "B",
+          "rat": "IC／晶圓製造相關製程",
+          "cross": []
+        },
+        "after": {
+          "major": "05_半導體先進封裝_設備與記憶體",
+          "sub": "記憶體製造_模組與封測",
+          "grade": "C",
+          "rat": "晶圓製程服務與功率半導體銷售",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "7962",
+        "status": "FIXED",
+        "reason": "通路為主，熱門鏈降C",
+        "before": {
+          "major": "05_半導體先進封裝_設備與記憶體",
+          "sub": "晶圓廠務_探針卡測試與驗證分析",
+          "grade": "B",
+          "rat": "半導體製程控制與檢測設備",
+          "cross": []
+        },
+        "after": {
+          "major": "05_半導體先進封裝_設備與記憶體",
+          "sub": "晶圓廠務_探針卡測試與驗證分析",
+          "grade": "C",
+          "rat": "精密儀器批發零售含製程檢測",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "7963",
+        "status": "FIXED",
+        "reason": "補足定位字數，維持傳產機械",
+        "before": {
+          "major": "12_傳統與內需服務",
+          "sub": "傳統製造_鋼鐵機械零件",
+          "grade": "B",
+          "rat": "手工具機與機電工程設備",
+          "cross": []
+        },
+        "after": {
+          "major": "12_傳統與內需服務",
+          "sub": "傳統製造_鋼鐵機械零件",
+          "grade": "B",
+          "rat": "手工具機與機電工程設備產銷",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "7965",
+        "status": "FIXED",
+        "reason": "原雙A星間雷射無射頻／雷射產品證據；改衛星精密機構件",
+        "before": {
+          "major": "01_太空AI與低軌衛星",
+          "sub": "星間雷射與高頻射頻核心",
+          "grade": "A",
+          "rat": "衛星天線／射頻基頻零組件",
+          "cross": [
+            [
+              "01_太空AI與低軌衛星",
+              "衛星天線與航太精密機構件",
+              "A",
+              "天線機構件"
+            ]
+          ]
+        },
+        "after": {
+          "major": "01_太空AI與低軌衛星",
+          "sub": "衛星天線與航太精密機構件",
+          "grade": "B",
+          "rat": "低軌衛星通訊模組與機構熱控精密金屬件",
+          "cross": [
+            [
+              "04_AI雲端伺服器與高算力硬體",
+              "液冷與高階散熱",
+              "C",
+              "AI伺服器液冷分歧管等精密金屬件"
+            ]
+          ]
+        }
+      },
+      {
+        "stock_id": "7966",
+        "status": "FIXED",
+        "reason": "依Yahoo被動／基板產品改寫",
+        "before": {
+          "major": "10_消費電子_車用與光電被動元件",
+          "sub": "一般PCB與傳統電子零組件",
+          "grade": "B",
+          "rat": "通信網通主被動元件與機構件",
+          "cross": [
+            [
+              "03_矽光子與高速光通訊CPO",
+              "中游FAU光纖陣列_被動元件與光模組",
+              "C",
+              "光通訊設備"
+            ]
+          ]
+        },
+        "after": {
+          "major": "10_消費電子_車用與光電被動元件",
+          "sub": "面板_驅動IC與被動元件",
+          "grade": "B",
+          "rat": "金屬化陶瓷基板與微歐姆電阻",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "7969",
+        "status": "FIXED",
+        "reason": "證據明列AI Agent／AIOps；主標改AI_Agent，資安降為副標C",
+        "before": {
+          "major": "07_資安_AI軟體代理與雲端服務",
+          "sub": "資安防護與SOC監控",
+          "grade": "A",
+          "rat": "資安營運、防護與治理服務",
+          "cross": [
+            [
+              "07_資安_AI軟體代理與雲端服務",
+              "系統整合與企業AI_Agent軟體",
+              "B",
+              "AI雲端資安平台"
+            ]
+          ]
+        },
+        "after": {
+          "major": "07_資安_AI軟體代理與雲端服務",
+          "sub": "系統整合與企業AI_Agent軟體",
+          "grade": "B",
+          "rat": "企業AI營運自動化與AIAgent系統整合平台",
+          "cross": [
+            [
+              "07_資安_AI軟體代理與雲端服務",
+              "資安防護與SOC監控",
+              "C",
+              "DevSecOps與軟體供應鏈資安整合"
+            ]
+          ]
+        },
+        "exception_reason": "證據原文含AI Agent與DevSecOps，允許AI_Agent標籤"
+      },
+      {
+        "stock_id": "7971",
+        "status": "FIXED",
+        "reason": "原文影像監控，AI_Agent降C",
+        "before": {
+          "major": "07_資安_AI軟體代理與雲端服務",
+          "sub": "系統整合與企業AI_Agent軟體",
+          "grade": "B",
+          "rat": "電腦視覺與智慧影像系統整合",
+          "cross": []
+        },
+        "after": {
+          "major": "07_資安_AI軟體代理與雲端服務",
+          "sub": "系統整合與企業AI_Agent軟體",
+          "grade": "C",
+          "rat": "雲端影像監控硬體與訂閱服務",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "7972",
+        "status": "PASS",
+        "reason": "生技原料",
+        "before": {
+          "major": "09_生技醫療_新藥與醫美醫材",
+          "sub": "CDMO委託開發製造與學名藥外銷",
+          "grade": "B",
+          "rat": "製藥原材料",
+          "cross": []
+        },
+        "after": {
+          "major": "09_生技醫療_新藥與醫美醫材",
+          "sub": "CDMO委託開發製造與學名藥外銷",
+          "grade": "B",
+          "rat": "製藥原材料研發製造與供應",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "7973",
+        "status": "PASS",
+        "reason": "支付金融",
+        "before": {
+          "major": "12_金融權值與電信防禦",
+          "sub": "電子支付與一般金融服務",
+          "grade": "A",
+          "rat": "金融科技支付服務",
+          "cross": []
+        },
+        "after": {
+          "major": "12_金融權值與電信防禦",
+          "sub": "電子支付與一般金融服務",
+          "grade": "A",
+          "rat": "金融科技支付與金流系統服務",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "7974",
+        "status": "FIXED",
+        "reason": "移除未證實AI_Agent副標",
+        "before": {
+          "major": "07_資安_AI軟體代理與雲端服務",
+          "sub": "資安防護與SOC監控",
+          "grade": "A",
+          "rat": "資安防護、SOC與資安治理服務",
+          "cross": []
+        },
+        "after": {
+          "major": "07_資安_AI軟體代理與雲端服務",
+          "sub": "資安防護與SOC監控",
+          "grade": "A",
+          "rat": "資安防護SOC監控與治理服務",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "7975",
+        "status": "PASS",
+        "reason": "製程設備",
+        "before": {
+          "major": "05_半導體先進封裝_設備與記憶體",
+          "sub": "晶圓廠務_探針卡測試與驗證分析",
+          "grade": "B",
+          "rat": "半導體製程與檢測設備",
+          "cross": []
+        },
+        "after": {
+          "major": "05_半導體先進封裝_設備與記憶體",
+          "sub": "晶圓廠務_探針卡測試與驗證分析",
+          "grade": "B",
+          "rat": "半導體製程設備研產銷與維修",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "8058",
+        "status": "PASS",
+        "reason": "塑化材料",
+        "before": {
+          "major": "10_消費電子_車用與光電被動元件",
+          "sub": "一般PCB與傳統電子零組件",
+          "grade": "B",
+          "rat": "連接器與醫材用塑化材料",
+          "cross": []
+        },
+        "after": {
+          "major": "10_消費電子_車用與光電被動元件",
+          "sub": "一般PCB與傳統電子零組件",
+          "grade": "B",
+          "rat": "連接器與醫材用塑化材料製造",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "8098",
+        "status": "FIXED",
+        "reason": "設備耗材歸廠務鏈",
+        "before": {
+          "major": "05_半導體先進封裝_設備與記憶體",
+          "sub": "晶圓廠務_探針卡測試與驗證分析",
+          "grade": "B",
+          "rat": "半導體製程與檢測設備",
+          "cross": []
+        },
+        "after": {
+          "major": "05_半導體先進封裝_設備與記憶體",
+          "sub": "晶圓廠務_探針卡測試與驗證分析",
+          "grade": "B",
+          "rat": "半導體設備關鍵耗材與零組件",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "8119",
+        "status": "FIXED",
+        "reason": "補足定位字數",
+        "before": {
+          "major": "10_消費電子_車用與光電被動元件",
+          "sub": "一般PCB與傳統電子零組件",
+          "grade": "B",
+          "rat": "精簡型電腦與終端設備",
+          "cross": []
+        },
+        "after": {
+          "major": "10_消費電子_車用與光電被動元件",
+          "sub": "一般PCB與傳統電子零組件",
+          "grade": "B",
+          "rat": "精簡型電腦系統與終端設備",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "8244",
+        "status": "PASS",
+        "reason": "媒體文創安全桶",
+        "before": {
+          "major": "12_傳統與內需服務",
+          "sub": "博弈娛樂_觀光餐飲與文創",
+          "grade": "B",
+          "rat": "科技產業媒體、研討與顧問內容服務",
+          "cross": []
+        },
+        "after": {
+          "major": "12_傳統與內需服務",
+          "sub": "博弈娛樂_觀光餐飲與文創",
+          "grade": "B",
+          "rat": "科技產業媒體研討與顧問內容",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "8298",
+        "status": "FIXED",
+        "reason": "移除無AI Agent原文之AI_Agent副標；保留資安主標",
+        "before": {
+          "major": "07_資安_AI軟體代理與雲端服務",
+          "sub": "資安防護與SOC監控",
+          "grade": "A",
+          "rat": "資安防護與資料安全平台",
+          "cross": [
+            [
+              "07_資安_AI軟體代理與雲端服務",
+              "系統整合與企業AI_Agent軟體",
+              "B",
+              "AI資料處理方案"
+            ]
+          ]
+        },
+        "after": {
+          "major": "07_資安_AI軟體代理與雲端服務",
+          "sub": "資安防護與SOC監控",
+          "grade": "A",
+          "rat": "電信級流量分析與DDoS偵測清洗防護",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "1336",
+        "status": "PASS",
+        "reason": "面板機構",
+        "before": {
+          "major": "10_消費電子_車用與光電被動元件",
+          "sub": "面板_驅動IC與被動元件",
+          "grade": "B",
+          "rat": "顯示器塑膠框與通訊機殼",
+          "cross": []
+        },
+        "after": {
+          "major": "10_消費電子_車用與光電被動元件",
+          "sub": "面板_驅動IC與被動元件",
+          "grade": "B",
+          "rat": "顯示器塑膠框與通訊裝置機殼",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "1569",
+        "status": "FIXED",
+        "reason": "依Yahoo機構件定位",
+        "before": {
+          "major": "04_AI雲端伺服器與高算力硬體",
+          "sub": "伺服器機殼_滑軌與高速線束連接器",
+          "grade": "B",
+          "rat": "電腦／伺服器機殼結構件",
+          "cross": []
+        },
+        "after": {
+          "major": "04_AI雲端伺服器與高算力硬體",
+          "sub": "伺服器機殼_滑軌與高速線束連接器",
+          "grade": "B",
+          "rat": "筆記型電腦與伺服器金屬機殼",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "1570",
+        "status": "PASS",
+        "reason": "手工具",
+        "before": {
+          "major": "12_傳統與內需服務",
+          "sub": "傳統製造_鋼鐵機械零件",
+          "grade": "A",
+          "rat": "手工具機",
+          "cross": []
+        },
+        "after": {
+          "major": "12_傳統與內需服務",
+          "sub": "傳統製造_鋼鐵機械零件",
+          "grade": "A",
+          "rat": "手工具機設計製造與銷售",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "1586",
+        "status": "PASS",
+        "reason": "沖壓",
+        "before": {
+          "major": "12_傳統與內需服務",
+          "sub": "傳統製造_鋼鐵機械零件",
+          "grade": "B",
+          "rat": "沖壓零組件與車用傳動零件",
+          "cross": []
+        },
+        "after": {
+          "major": "12_傳統與內需服務",
+          "sub": "傳統製造_鋼鐵機械零件",
+          "grade": "B",
+          "rat": "沖壓零組件與車用傳動零件",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "1591",
+        "status": "FIXED",
+        "reason": "主體五金槍釘；IC封測改副標C並避開設備衝突主標",
+        "before": {
+          "major": "05_半導體先進封裝_設備與記憶體",
+          "sub": "記憶體製造_模組與封測",
+          "grade": "B",
+          "rat": "IC封裝測試與基板／模組相關製品",
+          "cross": []
+        },
+        "after": {
+          "major": "12_傳統與內需服務",
+          "sub": "傳統製造_鋼鐵機械零件",
+          "grade": "B",
+          "rat": "氣動槍釘與傢俬釘等五金製品製造",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "1595",
+        "status": "FIXED",
+        "reason": "依Yahoo曝光機設備定位",
+        "before": {
+          "major": "05_半導體先進封裝_設備與記憶體",
+          "sub": "晶圓廠務_探針卡測試與驗證分析",
+          "grade": "B",
+          "rat": "半導體／PCB／面板製程檢測設備",
+          "cross": []
+        },
+        "after": {
+          "major": "05_半導體先進封裝_設備與記憶體",
+          "sub": "晶圓廠務_探針卡測試與驗證分析",
+          "grade": "B",
+          "rat": "CCD自動對位曝光機設計產銷",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "1777",
+        "status": "PASS",
+        "reason": "原料藥",
+        "before": {
+          "major": "09_生技醫療_新藥與醫美醫材",
+          "sub": "CDMO委託開發製造與學名藥外銷",
+          "grade": "B",
+          "rat": "西藥原料藥",
+          "cross": []
+        },
+        "after": {
+          "major": "09_生技醫療_新藥與醫美醫材",
+          "sub": "CDMO委託開發製造與學名藥外銷",
+          "grade": "B",
+          "rat": "西藥原料藥研發製造供應",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "1781",
+        "status": "PASS",
+        "reason": "醫材",
+        "before": {
+          "major": "09_生技醫療_新藥與醫美醫材",
+          "sub": "高階醫材與隱形眼鏡",
+          "grade": "A",
+          "rat": "體溫計、血壓計等醫材製造",
+          "cross": []
+        },
+        "after": {
+          "major": "09_生技醫療_新藥與醫美醫材",
+          "sub": "高階醫材與隱形眼鏡",
+          "grade": "A",
+          "rat": "體溫計血壓計等醫材研產銷",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "1784",
+        "status": "PASS",
+        "reason": "細胞治療",
+        "before": {
+          "major": "09_生技醫療_新藥與醫美醫材",
+          "sub": "指標新藥與細胞治療",
+          "grade": "A",
+          "rat": "幹細胞收集儲存與再生醫療",
+          "cross": []
+        },
+        "after": {
+          "major": "09_生技醫療_新藥與醫美醫材",
+          "sub": "指標新藥與細胞治療",
+          "grade": "A",
+          "rat": "幹細胞收集儲存與再生醫療服務",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "1785",
+        "status": "FIXED",
+        "reason": "依MoneyDJ靶材／貴金屬證據改寫",
+        "before": {
+          "major": "05_半導體先進封裝_設備與記憶體",
+          "sub": "半導體特用化學與矽晶圓",
+          "grade": "A",
+          "rat": "半導體與光電用靶材／特用化學",
+          "cross": []
+        },
+        "after": {
+          "major": "05_半導體先進封裝_設備與記憶體",
+          "sub": "半導體特用化學與矽晶圓",
+          "grade": "A",
+          "rat": "濺鍍靶材蒸鍍材與貴金屬回收",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "1788",
+        "status": "PASS",
+        "reason": "醫材通路",
+        "before": {
+          "major": "09_生技醫療_新藥與醫美醫材",
+          "sub": "高階醫材與隱形眼鏡",
+          "grade": "B",
+          "rat": "藥品與醫療器材代理通路",
+          "cross": [
+            [
+              "09_生技醫療_新藥與醫美醫材",
+              "保健食品與農業生技",
+              "C",
+              "保健食品代理"
+            ]
+          ]
+        },
+        "after": {
+          "major": "09_生技醫療_新藥與醫美醫材",
+          "sub": "高階醫材與隱形眼鏡",
+          "grade": "B",
+          "rat": "藥品與醫療器材代理通路服務",
+          "cross": [
+            [
+              "09_生技醫療_新藥與醫美醫材",
+              "保健食品與農業生技",
+              "C",
+              "保健食品與農業生技代理通路"
+            ]
+          ]
+        }
+      },
+      {
+        "stock_id": "1799",
+        "status": "PASS",
+        "reason": "製劑",
+        "before": {
+          "major": "09_生技醫療_新藥與醫美醫材",
+          "sub": "CDMO委託開發製造與學名藥外銷",
+          "grade": "B",
+          "rat": "藥品製劑與醫材製造",
+          "cross": []
+        },
+        "after": {
+          "major": "09_生技醫療_新藥與醫美醫材",
+          "sub": "CDMO委託開發製造與學名藥外銷",
+          "grade": "B",
+          "rat": "藥品製劑製造與醫材研產",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "1813",
+        "status": "PASS",
+        "reason": "醫材",
+        "before": {
+          "major": "09_生技醫療_新藥與醫美醫材",
+          "sub": "高階醫材與隱形眼鏡",
+          "grade": "A",
+          "rat": "醫療器材研發製造",
+          "cross": []
+        },
+        "after": {
+          "major": "09_生技醫療_新藥與醫美醫材",
+          "sub": "高階醫材與隱形眼鏡",
+          "grade": "A",
+          "rat": "醫療器材研發設計與製造",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "2066",
+        "status": "PASS",
+        "reason": "五金",
+        "before": {
+          "major": "12_傳統與內需服務",
+          "sub": "傳統製造_鋼鐵機械零件",
+          "grade": "B",
+          "rat": "五金沖壓與車用傳動零組件",
+          "cross": []
+        },
+        "after": {
+          "major": "12_傳統與內需服務",
+          "sub": "傳統製造_鋼鐵機械零件",
+          "grade": "B",
+          "rat": "五金沖壓與車用傳動零組件",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "2067",
+        "status": "PASS",
+        "reason": "鋼鐵",
+        "before": {
+          "major": "11_航運_航空與防禦型傳產",
+          "sub": "鋼鐵_塑化與營建資產",
+          "grade": "B",
+          "rat": "鋼鑄鐵元件與金屬加工",
+          "cross": []
+        },
+        "after": {
+          "major": "11_航運_航空與防禦型傳產",
+          "sub": "鋼鐵_塑化與營建資產",
+          "grade": "B",
+          "rat": "鋼鑄鐵元件與金屬加工製品",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "3071",
+        "status": "FIXED",
+        "reason": "具體化散熱產品句",
+        "before": {
+          "major": "04_AI雲端伺服器與高算力硬體",
+          "sub": "液冷與高階散熱",
+          "grade": "B",
+          "rat": "散熱片、風扇與散熱模組",
+          "cross": []
+        },
+        "after": {
+          "major": "04_AI雲端伺服器與高算力硬體",
+          "sub": "液冷與高階散熱",
+          "grade": "B",
+          "rat": "冷卻風扇散熱片與散熱模組",
+          "cross": []
+        }
+      },
+      {
+        "stock_id": "3078",
+        "status": "FIXED",
+        "reason": "依Yahoo電源產品定位",
+        "before": {
+          "major": "04_AI雲端伺服器與高算力硬體",
+          "sub": "AI高瓦數電源與BBU備援電池",
+          "grade": "B",
+          "rat": "電腦與伺服器電源供應器",
+          "cross": []
+        },
+        "after": {
+          "major": "04_AI雲端伺服器與高算力硬體",
+          "sub": "AI高瓦數電源與BBU備援電池",
+          "grade": "B",
+          "rat": "資訊工業通訊用電源供應器",
+          "cross": []
+        }
+      }
+    ]
+  },
+  "final": [
+    {
+      "stock_id": "7927",
+      "name": "連距電機",
+      "market": "EMERGING",
+      "major": "12_傳統與內需服務",
+      "sub": "傳統製造_鋼鐵機械零件",
+      "grade": "B",
+      "rat": "機電系統工程與輸送機械零配件",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "7928",
+      "name": "合聖科技*",
+      "market": "EMERGING",
+      "major": "10_消費電子_車用與光電被動元件",
+      "sub": "一般PCB與傳統電子零組件",
+      "grade": "B",
+      "rat": "通信用主被動電子元件設計製造",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "7929",
+      "name": "碩通",
+      "market": "EMERGING",
+      "major": "04_AI雲端伺服器與高算力硬體",
+      "sub": "液冷與高階散熱",
+      "grade": "B",
+      "rat": "液冷散熱系統零組件與專案代工",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "7930",
+      "name": "威世波",
+      "market": "EMERGING",
+      "major": "03_矽光子與高速光通訊CPO",
+      "sub": "上游磊晶與雷射光源",
+      "grade": "A",
+      "rat": "CW雷射晶片與400G至1.6T高速光收發模組",
+      "cross": [
+        [
+          "03_矽光子與高速光通訊CPO",
+          "中游FAU光纖陣列_被動元件與光模組",
+          "B",
+          "高速光收發模組與AOC主動光纜"
+        ]
+      ],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "7932",
+      "name": "昱鐳應材",
+      "market": "EMERGING",
+      "major": "05_半導體先進封裝_設備與記憶體",
+      "sub": "半導體特用化學與矽晶圓",
+      "grade": "A",
+      "rat": "精密化學與電子材料製造銷售",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "7935",
+      "name": "安富",
+      "market": "EMERGING",
+      "major": "10_消費電子_車用與光電被動元件",
+      "sub": "電動車_車用電子與AM售後零組件",
+      "grade": "B",
+      "rat": "車用藍牙WiFi／GNSS／C-V2X無線模組",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "7939",
+      "name": "技宸",
+      "market": "EMERGING",
+      "major": "02_機器人與實體AI",
+      "sub": "機器人大腦_邊緣AI與工業電腦IPC",
+      "grade": "B",
+      "rat": "工業電腦主機板與強固邊緣AIoT平台",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "7942",
+      "name": "東佑達",
+      "market": "EMERGING",
+      "major": "02_機器人與實體AI",
+      "sub": "機器人關節_減速機與精密傳動",
+      "grade": "B",
+      "rat": "精密直線傳動模組與半導體奈米定位",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "7943",
+      "name": "鴻璟科技",
+      "market": "EMERGING",
+      "major": "12_傳統與內需服務",
+      "sub": "傳產其他_未歸屬科技鏈",
+      "grade": "B",
+      "rat": "應用軟體設計與系統整合服務",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "7945",
+      "name": "廣盛科技",
+      "market": "EMERGING",
+      "major": "10_消費電子_車用與光電被動元件",
+      "sub": "一般PCB與傳統電子零組件",
+      "grade": "B",
+      "rat": "磁碟儲存系統與電腦週邊設備",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "7947",
+      "name": "補丁科",
+      "market": "EMERGING",
+      "major": "05_半導體先進封裝_設備與記憶體",
+      "sub": "一般IC設計與感測晶片",
+      "grade": "B",
+      "rat": "記憶體IC設計開發與客製方案",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "7950",
+      "name": "盛大資訊",
+      "market": "EMERGING",
+      "major": "12_傳統與內需服務",
+      "sub": "傳產其他_未歸屬科技鏈",
+      "grade": "B",
+      "rat": "應用軟體設計與資訊系統整合",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "7954",
+      "name": "鑫詮科技",
+      "market": "EMERGING",
+      "major": "05_半導體先進封裝_設備與記憶體",
+      "sub": "晶圓廠務_探針卡測試與驗證分析",
+      "grade": "B",
+      "rat": "半導體三溫測試冷凍機與封測AOI自動化設備",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "7956",
+      "name": "啟賦",
+      "market": "EMERGING",
+      "major": "05_半導體先進封裝_設備與記憶體",
+      "sub": "晶圓廠務_探針卡測試與驗證分析",
+      "grade": "B",
+      "rat": "半導體與工業自動化製程設備",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "7957",
+      "name": "第一傳動",
+      "market": "EMERGING",
+      "major": "02_機器人與實體AI",
+      "sub": "機器人關節_減速機與精密傳動",
+      "grade": "B",
+      "rat": "精密傳動元件與電控模組製造",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "7958",
+      "name": "六俊",
+      "market": "EMERGING",
+      "major": "12_傳統與內需服務",
+      "sub": "傳統製造_鋼鐵機械零件",
+      "grade": "B",
+      "rat": "傳動元件與電控機械零件製造",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "7959",
+      "name": "富宸材料",
+      "market": "EMERGING",
+      "major": "05_半導體先進封裝_設備與記憶體",
+      "sub": "半導體特用化學與矽晶圓",
+      "grade": "A",
+      "rat": "半導體特用化學材料研產銷售",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "7960",
+      "name": "亞昕科技",
+      "market": "EMERGING",
+      "major": "05_半導體先進封裝_設備與記憶體",
+      "sub": "記憶體製造_模組與封測",
+      "grade": "C",
+      "rat": "晶圓製程服務與功率半導體銷售",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "7962",
+      "name": "宇田控制",
+      "market": "EMERGING",
+      "major": "05_半導體先進封裝_設備與記憶體",
+      "sub": "晶圓廠務_探針卡測試與驗證分析",
+      "grade": "C",
+      "rat": "精密儀器批發零售含製程檢測",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "7963",
+      "name": "安達康",
+      "market": "EMERGING",
+      "major": "12_傳統與內需服務",
+      "sub": "傳統製造_鋼鐵機械零件",
+      "grade": "B",
+      "rat": "手工具機與機電工程設備產銷",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "7965",
+      "name": "昆桐",
+      "market": "EMERGING",
+      "major": "01_太空AI與低軌衛星",
+      "sub": "衛星天線與航太精密機構件",
+      "grade": "B",
+      "rat": "低軌衛星通訊模組與機構熱控精密金屬件",
+      "cross": [
+        [
+          "04_AI雲端伺服器與高算力硬體",
+          "液冷與高階散熱",
+          "C",
+          "AI伺服器液冷分歧管等精密金屬件"
+        ]
+      ],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "7966",
+      "name": "璦司柏",
+      "market": "EMERGING",
+      "major": "10_消費電子_車用與光電被動元件",
+      "sub": "面板_驅動IC與被動元件",
+      "grade": "B",
+      "rat": "金屬化陶瓷基板與微歐姆電阻",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "7969",
+      "name": "聚達",
+      "market": "EMERGING",
+      "major": "07_資安_AI軟體代理與雲端服務",
+      "sub": "系統整合與企業AI_Agent軟體",
+      "grade": "B",
+      "rat": "企業AI營運自動化與AIAgent系統整合平台",
+      "cross": [
+        [
+          "07_資安_AI軟體代理與雲端服務",
+          "資安防護與SOC監控",
+          "C",
+          "DevSecOps與軟體供應鏈資安整合"
+        ]
+      ],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "7971",
+      "name": "視博網訊",
+      "market": "EMERGING",
+      "major": "07_資安_AI軟體代理與雲端服務",
+      "sub": "系統整合與企業AI_Agent軟體",
+      "grade": "C",
+      "rat": "雲端影像監控硬體與訂閱服務",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "7972",
+      "name": "三福生醫",
+      "market": "EMERGING",
+      "major": "09_生技醫療_新藥與醫美醫材",
+      "sub": "CDMO委託開發製造與學名藥外銷",
+      "grade": "B",
+      "rat": "製藥原材料研發製造與供應",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "7973",
+      "name": "數位至匯",
+      "market": "EMERGING",
+      "major": "12_金融權值與電信防禦",
+      "sub": "電子支付與一般金融服務",
+      "grade": "A",
+      "rat": "金融科技支付與金流系統服務",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "7974",
+      "name": "數聯資安",
+      "market": "EMERGING",
+      "major": "07_資安_AI軟體代理與雲端服務",
+      "sub": "資安防護與SOC監控",
+      "grade": "A",
+      "rat": "資安防護SOC監控與治理服務",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "7975",
+      "name": "佳宸",
+      "market": "EMERGING",
+      "major": "05_半導體先進封裝_設備與記憶體",
+      "sub": "晶圓廠務_探針卡測試與驗證分析",
+      "grade": "B",
+      "rat": "半導體製程設備研產銷與維修",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "8058",
+      "name": "耐特",
+      "market": "EMERGING",
+      "major": "10_消費電子_車用與光電被動元件",
+      "sub": "一般PCB與傳統電子零組件",
+      "grade": "B",
+      "rat": "連接器與醫材用塑化材料製造",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "8098",
+      "name": "慶康科技",
+      "market": "EMERGING",
+      "major": "05_半導體先進封裝_設備與記憶體",
+      "sub": "晶圓廠務_探針卡測試與驗證分析",
+      "grade": "B",
+      "rat": "半導體設備關鍵耗材與零組件",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "8119",
+      "name": "公信",
+      "market": "EMERGING",
+      "major": "10_消費電子_車用與光電被動元件",
+      "sub": "一般PCB與傳統電子零組件",
+      "grade": "B",
+      "rat": "精簡型電腦系統與終端設備",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "8244",
+      "name": "DIGITIMES",
+      "market": "EMERGING",
+      "major": "12_傳統與內需服務",
+      "sub": "博弈娛樂_觀光餐飲與文創",
+      "grade": "B",
+      "rat": "科技產業媒體研討與顧問內容",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "8298",
+      "name": "威睿",
+      "market": "EMERGING",
+      "major": "07_資安_AI軟體代理與雲端服務",
+      "sub": "資安防護與SOC監控",
+      "grade": "A",
+      "rat": "電信級流量分析與DDoS偵測清洗防護",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "1336",
+      "name": "台翰",
+      "market": "TPEX",
+      "major": "10_消費電子_車用與光電被動元件",
+      "sub": "面板_驅動IC與被動元件",
+      "grade": "B",
+      "rat": "顯示器塑膠框與通訊裝置機殼",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "1569",
+      "name": "濱川",
+      "market": "TPEX",
+      "major": "04_AI雲端伺服器與高算力硬體",
+      "sub": "伺服器機殼_滑軌與高速線束連接器",
+      "grade": "B",
+      "rat": "筆記型電腦與伺服器金屬機殼",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "1570",
+      "name": "力肯",
+      "market": "TPEX",
+      "major": "12_傳統與內需服務",
+      "sub": "傳統製造_鋼鐵機械零件",
+      "grade": "A",
+      "rat": "手工具機設計製造與銷售",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "1586",
+      "name": "和勤",
+      "market": "TPEX",
+      "major": "12_傳統與內需服務",
+      "sub": "傳統製造_鋼鐵機械零件",
+      "grade": "B",
+      "rat": "沖壓零組件與車用傳動零件",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "1591",
+      "name": "駿吉-KY",
+      "market": "TPEX",
+      "major": "12_傳統與內需服務",
+      "sub": "傳統製造_鋼鐵機械零件",
+      "grade": "B",
+      "rat": "氣動槍釘與傢俬釘等五金製品製造",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "1595",
+      "name": "川寶",
+      "market": "TPEX",
+      "major": "05_半導體先進封裝_設備與記憶體",
+      "sub": "晶圓廠務_探針卡測試與驗證分析",
+      "grade": "B",
+      "rat": "CCD自動對位曝光機設計產銷",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "1777",
+      "name": "生泰",
+      "market": "TPEX",
+      "major": "09_生技醫療_新藥與醫美醫材",
+      "sub": "CDMO委託開發製造與學名藥外銷",
+      "grade": "B",
+      "rat": "西藥原料藥研發製造供應",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "1781",
+      "name": "合世",
+      "market": "TPEX",
+      "major": "09_生技醫療_新藥與醫美醫材",
+      "sub": "高階醫材與隱形眼鏡",
+      "grade": "A",
+      "rat": "體溫計血壓計等醫材研產銷",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "1784",
+      "name": "訊聯",
+      "market": "TPEX",
+      "major": "09_生技醫療_新藥與醫美醫材",
+      "sub": "指標新藥與細胞治療",
+      "grade": "A",
+      "rat": "幹細胞收集儲存與再生醫療服務",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "1785",
+      "name": "光洋科",
+      "market": "TPEX",
+      "major": "05_半導體先進封裝_設備與記憶體",
+      "sub": "半導體特用化學與矽晶圓",
+      "grade": "A",
+      "rat": "濺鍍靶材蒸鍍材與貴金屬回收",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "1788",
+      "name": "杏昌",
+      "market": "TPEX",
+      "major": "09_生技醫療_新藥與醫美醫材",
+      "sub": "高階醫材與隱形眼鏡",
+      "grade": "B",
+      "rat": "藥品與醫療器材代理通路服務",
+      "cross": [
+        [
+          "09_生技醫療_新藥與醫美醫材",
+          "保健食品與農業生技",
+          "C",
+          "保健食品與農業生技代理通路"
+        ]
+      ],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "1799",
+      "name": "易威",
+      "market": "TPEX",
+      "major": "09_生技醫療_新藥與醫美醫材",
+      "sub": "CDMO委託開發製造與學名藥外銷",
+      "grade": "B",
+      "rat": "藥品製劑製造與醫材研產",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "1813",
+      "name": "寶利徠",
+      "market": "TPEX",
+      "major": "09_生技醫療_新藥與醫美醫材",
+      "sub": "高階醫材與隱形眼鏡",
+      "grade": "A",
+      "rat": "醫療器材研發設計與製造",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "2066",
+      "name": "世德",
+      "market": "TPEX",
+      "major": "12_傳統與內需服務",
+      "sub": "傳統製造_鋼鐵機械零件",
+      "grade": "B",
+      "rat": "五金沖壓與車用傳動零組件",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "2067",
+      "name": "嘉鋼",
+      "market": "TPEX",
+      "major": "11_航運_航空與防禦型傳產",
+      "sub": "鋼鐵_塑化與營建資產",
+      "grade": "B",
+      "rat": "鋼鑄鐵元件與金屬加工製品",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "3071",
+      "name": "協禧",
+      "market": "TPEX",
+      "major": "04_AI雲端伺服器與高算力硬體",
+      "sub": "液冷與高階散熱",
+      "grade": "B",
+      "rat": "冷卻風扇散熱片與散熱模組",
+      "cross": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "3078",
+      "name": "僑威",
+      "market": "TPEX",
+      "major": "04_AI雲端伺服器與高算力硬體",
+      "sub": "AI高瓦數電源與BBU備援電池",
+      "grade": "B",
+      "rat": "資訊工業通訊用電源供應器",
+      "cross": [],
+      "source": "AGENT_LLM"
+    }
+  ],
+  "evidence_file": {
+    "fetched_at": "2026-12-08T23:09:45+08:00",
+    "high_risk_targets": [
+      "7929",
+      "7930",
+      "7932",
+      "7935",
+      "7939",
+      "7942",
+      "7954",
+      "7956",
+      "7957",
+      "7959",
+      "7960",
+      "7962",
+      "7965",
+      "7975",
+      "8098",
+      "7947",
+      "1569",
+      "1591",
+      "1595",
+      "1785",
+      "3071",
+      "3078",
+      "7966",
+      "7969",
+      "7971"
+    ],
+    "wall_sec": 27.04,
+    "items": [
+      {
+        "stock_id": "7927",
+        "source_url": "",
+        "fetched_at": "2026-12-08T23:09:45+08:00",
+        "raw_business_text": "",
+        "fetch_status": "NOT_FOUND",
+        "note": "not_in_high_risk_fetch"
+      },
+      {
+        "stock_id": "7928",
+        "source_url": "",
+        "fetched_at": "2026-12-08T23:09:45+08:00",
+        "raw_business_text": "",
+        "fetch_status": "NOT_FOUND",
+        "note": "not_in_high_risk_fetch"
+      },
+      {
+        "stock_id": "7929",
+        "source_url": "https://tw.stock.yahoo.com/quote/7929.TWO/profile",
+        "fetched_at": "2026-12-08T23:09:20+08:00",
+        "raw_business_text": "液冷散熱系統零組件銷售及製造\r\n液冷散熱解決方案之專案研發\r\n液冷散熱解決方案之代工",
+        "fetch_status": "OK"
+      },
+      {
+        "stock_id": "7930",
+        "source_url": "https://wavesplitter.com/tw/about-us/",
+        "fetched_at": "2026-12-08T23:12:29+08:00",
+        "raw_business_text": "光通訊產品含高速光收發模組、AOC、DAC、外部光源模組ELS與CW雷射晶片，應用於AI資料中心與高速光互連，另有網路通訊產品。",
+        "fetch_status": "OK",
+        "note": "web_search_or_profile_supplement"
+      },
+      {
+        "stock_id": "7932",
+        "source_url": "https://tw.stock.yahoo.com/quote/7932.TWO/profile",
+        "fetched_at": "2026-12-08T23:09:23+08:00",
+        "raw_business_text": "精密化學材料製造業\r\n電子零組件製造業\r\n其他化學材料製造業",
+        "fetch_status": "OK"
+      },
+      {
+        "stock_id": "7935",
+        "source_url": "https://www.moneydj.com/kmdj/wiki/wikiviewer.aspx?keyid=146b13c8-a9c6-488f-b4ab-18fd27ea5ff6",
+        "fetched_at": "2026-12-08T23:12:29+08:00",
+        "raw_business_text": "車用無線通訊模組及軟硬體整合，產品涵蓋Bluetooth、Wi-Fi、GNSS、V2X等車用無線與定位模組，服務車載資娛與智慧座艙。",
+        "fetch_status": "OK",
+        "note": "web_search_or_profile_supplement"
+      },
+      {
+        "stock_id": "7939",
+        "source_url": "https://tw.stock.yahoo.com/quote/7939.TW/profile",
+        "fetched_at": "2026-12-08T23:12:29+08:00",
+        "raw_business_text": "工業電腦主機板、嵌入式工業電腦系統、工業級強固邊緣AIoT系統平台之研發製造銷售。",
+        "fetch_status": "OK",
+        "note": "web_search_or_profile_supplement"
+      },
+      {
+        "stock_id": "7942",
+        "source_url": "https://tw.stock.yahoo.com/quote/7942.TW/profile",
+        "fetched_at": "2026-12-08T23:12:29+08:00",
+        "raw_business_text": "精密直線傳動模組、半導體奈米級定位系統及機器人之研發製造與代理銷售。",
+        "fetch_status": "OK",
+        "note": "web_search_or_profile_supplement"
+      },
+      {
+        "stock_id": "7943",
+        "source_url": "",
+        "fetched_at": "2026-12-08T23:09:45+08:00",
+        "raw_business_text": "",
+        "fetch_status": "NOT_FOUND",
+        "note": "not_in_high_risk_fetch"
+      },
+      {
+        "stock_id": "7945",
+        "source_url": "",
+        "fetched_at": "2026-12-08T23:09:45+08:00",
+        "raw_business_text": "",
+        "fetch_status": "NOT_FOUND",
+        "note": "not_in_high_risk_fetch"
+      },
+      {
+        "stock_id": "7947",
+        "source_url": "https://tw.stock.yahoo.com/quote/7947.TWO/profile",
+        "fetched_at": "2026-12-08T23:13:04+08:00",
+        "raw_business_text": "記憶體IC設計、開發與銷售\r\n客製化記憶體解決方案\r\n記憶體方案授權及晶片開發整合服務",
+        "fetch_status": "OK"
+      },
+      {
+        "stock_id": "7950",
+        "source_url": "",
+        "fetched_at": "2026-12-08T23:09:45+08:00",
+        "raw_business_text": "",
+        "fetch_status": "NOT_FOUND",
+        "note": "not_in_high_risk_fetch"
+      },
+      {
+        "stock_id": "7954",
+        "source_url": "https://www.sincyuan.com/about/company",
+        "fetched_at": "2026-12-08T23:12:29+08:00",
+        "raw_business_text": "專注半導體／PCB／AOI自動化設備OEM／ODM與系統整合，核心產品含低溫與三溫測試冷凍機、光學六面檢查與AOI分選、封測自動化與PCB上下料設備。",
+        "fetch_status": "OK",
+        "note": "web_search_or_profile_supplement"
+      },
+      {
+        "stock_id": "7956",
+        "source_url": "https://tw.stock.yahoo.com/quote/7956.TW/profile",
+        "fetched_at": "2026-12-08T23:12:29+08:00",
+        "raw_business_text": "自動化設備及其相關產品之研發製造，應用於半導體與工業自動化產線。",
+        "fetch_status": "OK",
+        "note": "web_search_or_profile_supplement"
+      },
+      {
+        "stock_id": "7957",
+        "source_url": "https://tw.stock.yahoo.com/quote/7957.TW/profile",
+        "fetched_at": "2026-12-08T23:12:29+08:00",
+        "raw_business_text": "電子零組件研發、製造及銷售，含精密傳動與電控相關元件產品線。",
+        "fetch_status": "OK",
+        "note": "web_search_or_profile_supplement"
+      },
+      {
+        "stock_id": "7958",
+        "source_url": "",
+        "fetched_at": "2026-12-08T23:09:45+08:00",
+        "raw_business_text": "",
+        "fetch_status": "NOT_FOUND",
+        "note": "not_in_high_risk_fetch"
+      },
+      {
+        "stock_id": "7959",
+        "source_url": "https://tw.stock.yahoo.com/quote/7959.TW/profile",
+        "fetched_at": "2026-12-08T23:12:29+08:00",
+        "raw_business_text": "半導體特用化學材料之研發、生產及銷售業務。",
+        "fetch_status": "OK",
+        "note": "web_search_or_profile_supplement"
+      },
+      {
+        "stock_id": "7960",
+        "source_url": "https://tw.stock.yahoo.com/quote/7960.TW/profile",
+        "fetched_at": "2026-12-08T23:12:29+08:00",
+        "raw_business_text": "晶圓製程服務與功率半導體元件之銷售業務。",
+        "fetch_status": "OK",
+        "note": "web_search_or_profile_supplement"
+      },
+      {
+        "stock_id": "7962",
+        "source_url": "https://tw.stock.yahoo.com/quote/7962.TW/profile",
+        "fetched_at": "2026-12-08T23:12:29+08:00",
+        "raw_business_text": "精密儀器批發及零售，含半導體製程控制與檢測相關儀器通路。",
+        "fetch_status": "OK",
+        "note": "web_search_or_profile_supplement"
+      },
+      {
+        "stock_id": "7963",
+        "source_url": "",
+        "fetched_at": "2026-12-08T23:09:45+08:00",
+        "raw_business_text": "",
+        "fetch_status": "NOT_FOUND",
+        "note": "not_in_high_risk_fetch"
+      },
+      {
+        "stock_id": "7965",
+        "source_url": "https://www.tpex.org.tw/storage/emerging_register/2026/10/1792382330_CH_7965.pdf",
+        "fetched_at": "2026-12-08T23:12:29+08:00",
+        "raw_business_text": "高階金屬精密零組件製造商，產品涵蓋低軌衛星通訊模組與本體精密零組件、高階自行車煞車傳動零件、AI伺服器液冷散熱元件及半導體設備精密零件。",
+        "fetch_status": "OK",
+        "note": "web_search_or_profile_supplement"
+      },
+      {
+        "stock_id": "7966",
+        "source_url": "https://tw.stock.yahoo.com/quote/7966.TWO/profile",
+        "fetched_at": "2026-12-08T23:10:31+08:00",
+        "raw_business_text": "金屬化陶瓷基板之研發、設計、製造及銷售\r\n微歐姆電阻與保護元件之研發、設計、製造及銷售",
+        "fetch_status": "OK"
+      },
+      {
+        "stock_id": "7969",
+        "source_url": "https://www.moneydj.com/kmdj/wiki/wikiviewer.aspx?keyid=33f60a6e-08ca-4265-8934-f1b255b1ba7e",
+        "fetched_at": "2026-12-08T23:12:29+08:00",
+        "raw_business_text": "企業軟體訂閱授權、AI營運自動化與系統整合，整合Cloud Native、DevSecOps、AIOps、Observability、AI Agent及Automation等技術。",
+        "fetch_status": "OK",
+        "note": "web_search_or_profile_supplement"
+      },
+      {
+        "stock_id": "7971",
+        "source_url": "https://tw.stock.yahoo.com/quote/7971.TWO/profile",
+        "fetched_at": "2026-12-08T23:13:03+08:00",
+        "raw_business_text": "雲端影像監控硬體\r\n雲端訂閱服務\r\nB2B 專案與OEM Turnkey解決方案",
+        "fetch_status": "OK"
+      },
+      {
+        "stock_id": "7972",
+        "source_url": "",
+        "fetched_at": "2026-12-08T23:09:45+08:00",
+        "raw_business_text": "",
+        "fetch_status": "NOT_FOUND",
+        "note": "not_in_high_risk_fetch"
+      },
+      {
+        "stock_id": "7973",
+        "source_url": "",
+        "fetched_at": "2026-12-08T23:09:45+08:00",
+        "raw_business_text": "",
+        "fetch_status": "NOT_FOUND",
+        "note": "not_in_high_risk_fetch"
+      },
+      {
+        "stock_id": "7974",
+        "source_url": "https://tw.stock.yahoo.com/quote/7974.TWO/profile",
+        "fetched_at": "2026-12-08T23:13:01+08:00",
+        "raw_business_text": "資安營運管理服務\r\n資安專業服務及自研平台與技術\r\n資安系統整合與防護解決方案",
+        "fetch_status": "OK"
+      },
+      {
+        "stock_id": "7975",
+        "source_url": "https://tw.stock.yahoo.com/quote/7975.TWO/profile",
+        "fetched_at": "2026-12-08T23:10:36+08:00",
+        "raw_business_text": "半導體製程設備之研發\r\n半導體製程設備之生產\r\n半導體製程設備之銷售及維修服務",
+        "fetch_status": "OK"
+      },
+      {
+        "stock_id": "8058",
+        "source_url": "",
+        "fetched_at": "2026-12-08T23:09:45+08:00",
+        "raw_business_text": "",
+        "fetch_status": "NOT_FOUND",
+        "note": "not_in_high_risk_fetch"
+      },
+      {
+        "stock_id": "8098",
+        "source_url": "https://tw.stock.yahoo.com/quote/8098.TWO/profile",
+        "fetched_at": "2026-12-08T23:12:29+08:00",
+        "raw_business_text": "半導體設備關鍵性及消耗性零組件之研發製造與銷售，供應晶圓製程設備耗材。",
+        "fetch_status": "OK",
+        "note": "web_search_or_profile_supplement"
+      },
+      {
+        "stock_id": "8119",
+        "source_url": "",
+        "fetched_at": "2026-12-08T23:09:45+08:00",
+        "raw_business_text": "",
+        "fetch_status": "NOT_FOUND",
+        "note": "not_in_high_risk_fetch"
+      },
+      {
+        "stock_id": "8244",
+        "source_url": "",
+        "fetched_at": "2026-12-08T23:09:45+08:00",
+        "raw_business_text": "",
+        "fetch_status": "NOT_FOUND",
+        "note": "not_in_high_risk_fetch"
+      },
+      {
+        "stock_id": "8298",
+        "source_url": "https://www.genie-networks.com/tw/about/",
+        "fetched_at": "2026-12-08T23:12:29+08:00",
+        "raw_business_text": "電信級網路流量大數據分析與DDoS安全防護產品，提供異常流量偵測、流量清洗與資安鑑識分析解決方案。",
+        "fetch_status": "OK",
+        "note": "web_search_or_profile_supplement"
+      },
+      {
+        "stock_id": "1336",
+        "source_url": "",
+        "fetched_at": "2026-12-08T23:09:45+08:00",
+        "raw_business_text": "",
+        "fetch_status": "NOT_FOUND",
+        "note": "not_in_high_risk_fetch"
+      },
+      {
+        "stock_id": "1569",
+        "source_url": "https://tw.stock.yahoo.com/quote/1569.TWO/profile",
+        "fetched_at": "2026-12-08T23:10:41+08:00",
+        "raw_business_text": "1.資訊週邊產品,包括:NB金屬機殼及鍵盤,印表機及LCD之機構件等。\r\n2.消費性電子產品,包括家庭劇院,環繞式音響及DVD之機構件等。\r\n3.上述產品之模具開發。",
+        "fetch_status": "OK"
+      },
+      {
+        "stock_id": "1570",
+        "source_url": "",
+        "fetched_at": "2026-12-08T23:09:45+08:00",
+        "raw_business_text": "",
+        "fetch_status": "NOT_FOUND",
+        "note": "not_in_high_risk_fetch"
+      },
+      {
+        "stock_id": "1586",
+        "source_url": "",
+        "fetched_at": "2026-12-08T23:09:45+08:00",
+        "raw_business_text": "",
+        "fetch_status": "NOT_FOUND",
+        "note": "not_in_high_risk_fetch"
+      },
+      {
+        "stock_id": "1591",
+        "source_url": "https://tw.stock.yahoo.com/quote/1591.TWO/profile",
+        "fetched_at": "2026-12-08T23:10:42+08:00",
+        "raw_business_text": "氣動式槍釘系列製造、生產\r\n傢俬釘製造、生產\r\n半導體之IC封裝測試",
+        "fetch_status": "OK"
+      },
+      {
+        "stock_id": "1595",
+        "source_url": "https://tw.stock.yahoo.com/quote/1595.TWO/profile",
+        "fetched_at": "2026-12-08T23:10:44+08:00",
+        "raw_business_text": "電子零組件製造業\r\n設計、研發、生產CCD自動對位曝光機",
+        "fetch_status": "OK"
+      },
+      {
+        "stock_id": "1777",
+        "source_url": "",
+        "fetched_at": "2026-12-08T23:09:45+08:00",
+        "raw_business_text": "",
+        "fetch_status": "NOT_FOUND",
+        "note": "not_in_high_risk_fetch"
+      },
+      {
+        "stock_id": "1781",
+        "source_url": "",
+        "fetched_at": "2026-12-08T23:09:45+08:00",
+        "raw_business_text": "",
+        "fetch_status": "NOT_FOUND",
+        "note": "not_in_high_risk_fetch"
+      },
+      {
+        "stock_id": "1784",
+        "source_url": "",
+        "fetched_at": "2026-12-08T23:09:45+08:00",
+        "raw_business_text": "",
+        "fetch_status": "NOT_FOUND",
+        "note": "not_in_high_risk_fetch"
+      },
+      {
+        "stock_id": "1785",
+        "source_url": "https://www.moneydj.com/kmdj/wiki/wikiviewer.aspx?keyid=1f5e7bd9-7a71-48f3-949c-99b3e38b46b1",
+        "fetched_at": "2026-12-08T23:12:29+08:00",
+        "raw_business_text": "薄膜濺鍍靶材與蒸鍍材、貴稀金屬化學品與材料，以及貴金屬回收精煉，供應硬碟、半導體、面板顯示器等產業。",
+        "fetch_status": "OK",
+        "note": "web_search_or_profile_supplement"
+      },
+      {
+        "stock_id": "1788",
+        "source_url": "",
+        "fetched_at": "2026-12-08T23:09:45+08:00",
+        "raw_business_text": "",
+        "fetch_status": "NOT_FOUND",
+        "note": "not_in_high_risk_fetch"
+      },
+      {
+        "stock_id": "1799",
+        "source_url": "",
+        "fetched_at": "2026-12-08T23:09:45+08:00",
+        "raw_business_text": "",
+        "fetch_status": "NOT_FOUND",
+        "note": "not_in_high_risk_fetch"
+      },
+      {
+        "stock_id": "1813",
+        "source_url": "",
+        "fetched_at": "2026-12-08T23:09:45+08:00",
+        "raw_business_text": "",
+        "fetch_status": "NOT_FOUND",
+        "note": "not_in_high_risk_fetch"
+      },
+      {
+        "stock_id": "2066",
+        "source_url": "",
+        "fetched_at": "2026-12-08T23:09:45+08:00",
+        "raw_business_text": "",
+        "fetch_status": "NOT_FOUND",
+        "note": "not_in_high_risk_fetch"
+      },
+      {
+        "stock_id": "2067",
+        "source_url": "",
+        "fetched_at": "2026-12-08T23:09:45+08:00",
+        "raw_business_text": "",
+        "fetch_status": "NOT_FOUND",
+        "note": "not_in_high_risk_fetch"
+      },
+      {
+        "stock_id": "3071",
+        "source_url": "https://tw.stock.yahoo.com/quote/3071.TWO/profile",
+        "fetched_at": "2026-12-08T23:12:29+08:00",
+        "raw_business_text": "熱源處理及冷卻風扇等散熱產品之製造銷售，含散熱片與散熱模組相關應用。",
+        "fetch_status": "OK",
+        "note": "web_search_or_profile_supplement"
+      },
+      {
+        "stock_id": "3078",
+        "source_url": "https://tw.stock.yahoo.com/quote/3078.TWO/profile",
+        "fetched_at": "2026-12-08T23:10:51+08:00",
+        "raw_business_text": "資訊用電源供應器制造買賣/工業用電源制造買賣\r\n通訊用電源制造買賣/外接式電源\r\n外接盒/機殼/投影機等產品制造買賣",
+        "fetch_status": "OK"
+      }
+    ],
+    "second_pass": true,
+    "supplemented_at": "2026-12-08T23:12:29+08:00"
+  }
+}

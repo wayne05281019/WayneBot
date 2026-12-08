@@ -2276,3 +2276,165 @@ def test_dongzhu_fund_ref_lines_seeded_phone_fit(tmp_path, monkeypatch):
     assert "毛利率" not in footer
     assert "證交所本益" not in footer
     assert "營收YoY" not in footer
+
+
+def test_annotate_rotate_metrics_flash_vs_continue():
+    from biaoke_field_scan import _annotate_rotate_metrics, _is_flow_group, _GROUPS
+
+    flash = _annotate_rotate_metrics(
+        {"shares": [0.0, 0.0, 0.0, 0.0, 2.0], "share_chg": 2.0, "share_up": 2.0, "share_last": 2.0, "share_rise_days": 1}
+    )
+    assert flash["flash_suspect"] is True
+    assert flash["continue_rise"] is False
+    assert flash["rotate_horizon"] == "1日升"
+
+    cont = _annotate_rotate_metrics(
+        {
+            "shares": [0.2, 0.5, 0.8, 1.2, 1.8],
+            "share_chg": 0.6,
+            "share_up": 1.6,
+            "share_last": 1.8,
+            "share_rise_days": 4,
+            "flowing_in": True,
+        }
+    )
+    assert cont["continue_rise"] is True
+    assert cont["flash_suspect"] is False
+    assert abs(float(cont["share_chg_3d"]) - 1.0) < 1e-9
+    assert cont["rotate_horizon"] == "3日續升"
+
+    robot = next(g for g in _GROUPS if g["key"] == "robot")
+    sat = next(g for g in _GROUPS if g["key"] == "sat")
+    assert _is_flow_group(robot) is False
+    assert _is_flow_group(sat) is False
+
+
+def test_recent_rotate_board_skips_parking_and_formats():
+    from biaoke_field_scan import _recent_rotate_board, _recent_rotate_rows
+
+    igns = [
+        {
+            "_field": "金控",
+            "fine_tag": "金控",
+            "chain": "金融-金控",
+            "shares": [1.0, 1.2, 1.5, 2.0, 3.0],
+            "share_last": 3.0,
+            "share_chg": 1.0,
+            "share_up": 2.0,
+            "share_rise_days": 4,
+            "flowing_in": True,
+            "layers": ("金融", "金控"),
+        },
+        {
+            "_field": "製造",
+            "fine_tag": "製造",
+            "chain": "電子上游-PCB-製造",
+            "_key": "pcb_mfg",
+            "shares": [0.5, 0.8, 1.2, 2.0, 4.0],
+            "share_last": 4.0,
+            "share_chg": 2.0,
+            "share_up": 3.5,
+            "share_rise_days": 4,
+            "flowing_in": True,
+            "layers": ("電子上游", "PCB", "製造"),
+        },
+    ]
+    rows = _recent_rotate_rows(igns, n=4)
+    assert all(r["field"] != "金控" for r in rows)
+    assert rows and rows[0]["field"] == "製造"
+    board = _recent_rotate_board(igns, n=4)
+    assert "製造" in board and "3日續升" in board
+    assert "金控" not in board
+
+
+def test_dongzhu_page_shows_rotate_board_single_title(tmp_path, monkeypatch):
+    from biaoke_field_scan import dongzhu_page
+
+    data = {
+        "field": "封測",
+        "cap": "20260917",
+        "chip_cap": "20260917",
+        "layers": ["電子上游", "IC", "封測"],
+        "flow": {"share_last": 2.0, "share_up": 1.0, "share_chg": 0.5, "shares": [0.5, 1.0, 1.5, 1.8, 2.0]},
+        "flow_named_hot": {},
+        "inflow_board": "封測 3天",
+        "flow_window": 100,
+        "rotate_board": "製造 3日續升 佔4.0% Δ1+2.0 Δ3+2.8",
+        "rotate_driven": True,
+        "pre_sign": "pre",
+        "pre_ok": True,
+        "pre_vs20": -10.0,
+        "recs": [],
+        "buys": [],
+        "laggards": [],
+        "why": "主判佔比。",
+        "named": [],
+    }
+    html = dongzhu_page(str(tmp_path / "x.db"), data=data)
+    assert html.count("此刻最像") == 1
+    assert "最近輪入（佔比）" in html
+    assert "一日行情嫌疑" not in html or "短窗觀察" in html
+    assert "不是買訊" in html
+    assert "money_flow" not in html.lower()
+
+
+def test_taught_theme_bridge_robot_plain_zh():
+    from biaoke_field_scan import _taught_theme_bridge_lines, dongzhu_page
+
+    group = {
+        "key": "motor",
+        "field": "電機",
+        "layers": ("傳產", "電機"),
+        "leaders": (("2049", "上銀"),),
+        "members": (
+            ("2049", "上銀"),
+            ("4583", "台灣精銳"),
+            ("1597", "直得"),
+            ("2395", "研華"),
+        ),
+    }
+    lines = _taught_theme_bridge_lines("", group, field="電機", layers=("傳產", "電機"))
+    assert lines and lines[0] == "官方叫電機"
+    assert any("機器人" in x and "2049" in x for x in lines)
+    assert any("工業電腦連動" in x and "2395" in x for x in lines)
+
+    # 同理：PCB／製造上的低軌教過檔也要翻譯（不只機器人）
+    pcb = {
+        "key": "pcb",
+        "field": "PCB／製造",
+        "layers": ("電子上游", "PCB", "製造"),
+        "members": (("2313", "華通"), ("2367", "燿華"), ("2368", "金像電")),
+    }
+    pcb_lines = _taught_theme_bridge_lines(
+        "", pcb, field="PCB／製造", layers=("電子上游", "PCB", "製造")
+    )
+    assert pcb_lines and pcb_lines[0].startswith("官方叫")
+    assert any(("低軌衛星" in x) or ("太空AI" in x) or ("低軌" in x) for x in pcb_lines)
+
+    html = dongzhu_page(
+        "",
+        data={
+            "field": "電機",
+            "cap": "20260917",
+            "chip_cap": "20260917",
+            "layers": ["傳產", "電機"],
+            "flow": {"share_last": 0.5, "share_up": 0.2, "share_chg": 0.2, "shares": [0.1, 0.2, 0.3, 0.4, 0.5]},
+            "flow_named_hot": {},
+            "taught_bridge": lines,
+            "pre_sign": "pre",
+            "pre_ok": True,
+            "pre_vs20": -10.0,
+            "recs": [],
+            "buys": [],
+            "laggards": [],
+            "why": "主判佔比。",
+            "named": [],
+            "inflow_board": "",
+            "rotate_board": "",
+        },
+    )
+    assert "跟你眼見主題的對照" in html
+    assert "官方叫電機" in html
+    assert "機器人" in html
+    assert "各主題同理" in html
+    assert html.count("此刻最像") == 1

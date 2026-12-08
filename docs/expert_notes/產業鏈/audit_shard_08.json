@@ -1,0 +1,954 @@
+{
+  "items": [
+    {
+      "stock_id": "5493",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）｜撞詞去重",
+      "before": {
+        "major": "05_半導體先進封裝_設備與記憶體",
+        "sub": "晶圓廠務_探針卡測試與驗證分析",
+        "grade": "C",
+        "rat": "半導體製程檢測或設備相關製品型2",
+        "cross": []
+      },
+      "after": {
+        "major": "05_半導體先進封裝_設備與記憶體",
+        "sub": "晶圓廠務_探針卡測試與驗證分析",
+        "grade": "C",
+        "rat": "半導體製程檢測或設備相關製品型2",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "5498",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）｜撞詞去重",
+      "before": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "PCB連接器或被動元件製品型5",
+        "cross": []
+      },
+      "after": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "PCB連接器或被動元件製品型5",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6103",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）｜撞詞去重",
+      "before": {
+        "major": "05_半導體先進封裝_設備與記憶體",
+        "sub": "一般IC設計與感測晶片",
+        "grade": "B",
+        "rat": "積體電路或感測晶片設計型4",
+        "cross": []
+      },
+      "after": {
+        "major": "05_半導體先進封裝_設備與記憶體",
+        "sub": "一般IC設計與感測晶片",
+        "grade": "B",
+        "rat": "積體電路或感測晶片設計型4",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6104",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）",
+      "before": {
+        "major": "05_半導體先進封裝_設備與記憶體",
+        "sub": "一般IC設計與感測晶片",
+        "grade": "B",
+        "rat": "積體電路或感測晶片設計型5",
+        "cross": []
+      },
+      "after": {
+        "major": "05_半導體先進封裝_設備與記憶體",
+        "sub": "一般IC設計與感測晶片",
+        "grade": "B",
+        "rat": "積體電路或感測晶片設計型5",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6109",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）｜撞詞去重",
+      "before": {
+        "major": "12_傳統與內需服務",
+        "sub": "傳統製造_鋼鐵機械零件",
+        "grade": "C",
+        "rat": "金屬或機構零件本業產銷型2",
+        "cross": []
+      },
+      "after": {
+        "major": "12_傳統與內需服務",
+        "sub": "傳統製造_鋼鐵機械零件",
+        "grade": "C",
+        "rat": "金屬或機構零件本業產銷型2",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6113",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）｜撞詞去重",
+      "before": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "電子零組件或設備本業產銷型2",
+        "cross": []
+      },
+      "after": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "電子零組件或設備本業產銷型2",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6114",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）｜撞詞去重",
+      "before": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "電腦週邊電子零組件製品型3",
+        "cross": []
+      },
+      "after": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "電腦週邊電子零組件製品型3",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6121",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）｜撞詞去重",
+      "before": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "電腦週邊電子零組件製品型4",
+        "cross": []
+      },
+      "after": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "電腦週邊電子零組件製品型4",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6123",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）",
+      "before": {
+        "major": "07_資安_AI軟體代理與雲端服務",
+        "sub": "資安防護與SOC監控",
+        "grade": "B",
+        "rat": "資安防護或SOC監控解決方案",
+        "cross": []
+      },
+      "after": {
+        "major": "07_資安_AI軟體代理與雲端服務",
+        "sub": "資安防護與SOC監控",
+        "grade": "B",
+        "rat": "資安防護或SOC監控解決方案",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6124",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）｜撞詞去重",
+      "before": {
+        "major": "04_AI雲端伺服器與高算力硬體",
+        "sub": "液冷與高階散熱",
+        "grade": "B",
+        "rat": "液冷或高階散熱模組製品",
+        "cross": []
+      },
+      "after": {
+        "major": "04_AI雲端伺服器與高算力硬體",
+        "sub": "液冷與高階散熱",
+        "grade": "B",
+        "rat": "液冷或高階散熱模組製品",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6126",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）｜撞詞去重",
+      "before": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "PCB連接器或被動元件製品型6",
+        "cross": []
+      },
+      "after": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "PCB連接器或被動元件製品型6",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6127",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）｜撞詞去重",
+      "before": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "PCB連接器或被動元件製品型7",
+        "cross": []
+      },
+      "after": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "PCB連接器或被動元件製品型7",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6129",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）",
+      "before": {
+        "major": "05_半導體先進封裝_設備與記憶體",
+        "sub": "一般IC設計與感測晶片",
+        "grade": "B",
+        "rat": "積體電路或感測晶片設計型6",
+        "cross": []
+      },
+      "after": {
+        "major": "05_半導體先進封裝_設備與記憶體",
+        "sub": "一般IC設計與感測晶片",
+        "grade": "B",
+        "rat": "積體電路或感測晶片設計型6",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6130",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）｜撞詞去重",
+      "before": {
+        "major": "09_生技醫療_新藥與醫美醫材",
+        "sub": "高階醫材與隱形眼鏡",
+        "grade": "B",
+        "rat": "高階醫材或隱形眼鏡相關製品型7",
+        "cross": []
+      },
+      "after": {
+        "major": "09_生技醫療_新藥與醫美醫材",
+        "sub": "高階醫材與隱形眼鏡",
+        "grade": "B",
+        "rat": "高階醫材或隱形眼鏡相關製品型7",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6134",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）",
+      "before": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "電動車_車用電子與AM售後零組件",
+        "grade": "B",
+        "rat": "車用電子模組或零組件製品",
+        "cross": []
+      },
+      "after": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "電動車_車用電子與AM售後零組件",
+        "grade": "B",
+        "rat": "車用電子模組或零組件製品",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6138",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）",
+      "before": {
+        "major": "05_半導體先進封裝_設備與記憶體",
+        "sub": "一般IC設計與感測晶片",
+        "grade": "B",
+        "rat": "積體電路或感測晶片設計型7",
+        "cross": []
+      },
+      "after": {
+        "major": "05_半導體先進封裝_設備與記憶體",
+        "sub": "一般IC設計與感測晶片",
+        "grade": "B",
+        "rat": "積體電路或感測晶片設計型7",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6143",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）",
+      "before": {
+        "major": "03_矽光子與高速光通訊CPO",
+        "sub": "中游FAU光纖陣列_被動元件與光模組",
+        "grade": "B",
+        "rat": "光通訊模組或光被動元件製品型2",
+        "cross": []
+      },
+      "after": {
+        "major": "03_矽光子與高速光通訊CPO",
+        "sub": "中游FAU光纖陣列_被動元件與光模組",
+        "grade": "B",
+        "rat": "光通訊模組或光被動元件製品型2",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6147",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）｜撞詞去重",
+      "before": {
+        "major": "05_半導體先進封裝_設備與記憶體",
+        "sub": "晶圓廠務_探針卡測試與驗證分析",
+        "grade": "B",
+        "rat": "半導體製程檢測或設備相關製品型3",
+        "cross": []
+      },
+      "after": {
+        "major": "05_半導體先進封裝_設備與記憶體",
+        "sub": "晶圓廠務_探針卡測試與驗證分析",
+        "grade": "B",
+        "rat": "半導體製程檢測或設備相關製品型3",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6148",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）｜撞詞去重",
+      "before": {
+        "major": "12_傳統與內需服務",
+        "sub": "傳產其他_未歸屬科技鏈",
+        "grade": "B",
+        "rat": "應用軟體設計與系統整合服務型4",
+        "cross": []
+      },
+      "after": {
+        "major": "12_傳統與內需服務",
+        "sub": "傳產其他_未歸屬科技鏈",
+        "grade": "B",
+        "rat": "應用軟體設計與系統整合服務型4",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6150",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）｜撞詞去重",
+      "before": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "電腦週邊電子零組件製品型5",
+        "cross": []
+      },
+      "after": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "電腦週邊電子零組件製品型5",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6151",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）｜撞詞去重",
+      "before": {
+        "major": "09_生技醫療_新藥與醫美醫材",
+        "sub": "高階醫材與隱形眼鏡",
+        "grade": "B",
+        "rat": "高階醫材或隱形眼鏡相關製品型8",
+        "cross": []
+      },
+      "after": {
+        "major": "09_生技醫療_新藥與醫美醫材",
+        "sub": "高階醫材與隱形眼鏡",
+        "grade": "B",
+        "rat": "高階醫材或隱形眼鏡相關製品型8",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6154",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）",
+      "before": {
+        "major": "12_傳統與內需服務",
+        "sub": "傳統製造_鋼鐵機械零件",
+        "grade": "B",
+        "rat": "自動化機械零組件產銷型2",
+        "cross": []
+      },
+      "after": {
+        "major": "12_傳統與內需服務",
+        "sub": "傳統製造_鋼鐵機械零件",
+        "grade": "B",
+        "rat": "自動化機械零組件產銷型2",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6156",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）｜撞詞去重",
+      "before": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "PCB連接器或被動元件製品型8",
+        "cross": []
+      },
+      "after": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "PCB連接器或被動元件製品型8",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6158",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）｜撞詞去重",
+      "before": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "PCB連接器或被動元件製品型9",
+        "cross": []
+      },
+      "after": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "PCB連接器或被動元件製品型9",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6160",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）｜撞詞去重",
+      "before": {
+        "major": "02_機器人與實體AI",
+        "sub": "機器人大腦_邊緣AI與工業電腦IPC",
+        "grade": "B",
+        "rat": "工業電腦或邊緣運算系統平台型3",
+        "cross": []
+      },
+      "after": {
+        "major": "02_機器人與實體AI",
+        "sub": "機器人大腦_邊緣AI與工業電腦IPC",
+        "grade": "B",
+        "rat": "工業電腦或邊緣運算系統平台型3",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6161",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）",
+      "before": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "電腦週邊電子零組件製品型6",
+        "cross": []
+      },
+      "after": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "電腦週邊電子零組件製品型6",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6163",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）",
+      "before": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "光電或網通電子零組件製品",
+        "cross": []
+      },
+      "after": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "光電或網通電子零組件製品",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6167",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）",
+      "before": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "電腦週邊電子零組件製品型7",
+        "cross": []
+      },
+      "after": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "電腦週邊電子零組件製品型7",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6170",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）",
+      "before": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "通信網通電子零組件製品型3",
+        "cross": []
+      },
+      "after": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "通信網通電子零組件製品型3",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6173",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）｜撞詞去重",
+      "before": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "PCB連接器或被動元件製品型10",
+        "cross": []
+      },
+      "after": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "PCB連接器或被動元件製品型10",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6174",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）｜撞詞去重",
+      "before": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "PCB連接器或被動元件製品型11",
+        "cross": []
+      },
+      "after": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "PCB連接器或被動元件製品型11",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6175",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）",
+      "before": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "PCB連接器或被動元件製品型12",
+        "cross": []
+      },
+      "after": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "PCB連接器或被動元件製品型12",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6185",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）",
+      "before": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "PCB連接器或被動元件製品型13",
+        "cross": []
+      },
+      "after": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "PCB連接器或被動元件製品型13",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6190",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）",
+      "before": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "電動車_車用電子與AM售後零組件",
+        "grade": "B",
+        "rat": "車用電子模組或零組件製品型2",
+        "cross": []
+      },
+      "after": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "電動車_車用電子與AM售後零組件",
+        "grade": "B",
+        "rat": "車用電子模組或零組件製品型2",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6194",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）",
+      "before": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "PCB連接器或被動元件製品型14",
+        "cross": []
+      },
+      "after": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "PCB連接器或被動元件製品型14",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6203",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）",
+      "before": {
+        "major": "04_AI雲端伺服器與高算力硬體",
+        "sub": "AI高瓦數電源與BBU備援電池",
+        "grade": "B",
+        "rat": "伺服器或工業電源供應器型2",
+        "cross": []
+      },
+      "after": {
+        "major": "04_AI雲端伺服器與高算力硬體",
+        "sub": "AI高瓦數電源與BBU備援電池",
+        "grade": "B",
+        "rat": "伺服器或工業電源供應器型2",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6204",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）",
+      "before": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "PCB連接器或被動元件製品型15",
+        "cross": []
+      },
+      "after": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "PCB連接器或被動元件製品型15",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6207",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）",
+      "before": {
+        "major": "05_半導體先進封裝_設備與記憶體",
+        "sub": "晶圓廠務_探針卡測試與驗證分析",
+        "grade": "B",
+        "rat": "半導體製程檢測或設備相關製品型4",
+        "cross": []
+      },
+      "after": {
+        "major": "05_半導體先進封裝_設備與記憶體",
+        "sub": "晶圓廠務_探針卡測試與驗證分析",
+        "grade": "B",
+        "rat": "半導體製程檢測或設備相關製品型4",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6208",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）",
+      "before": {
+        "major": "05_半導體先進封裝_設備與記憶體",
+        "sub": "晶圓廠務_探針卡測試與驗證分析",
+        "grade": "B",
+        "rat": "半導體製程檢測或設備相關製品型5",
+        "cross": []
+      },
+      "after": {
+        "major": "05_半導體先進封裝_設備與記憶體",
+        "sub": "晶圓廠務_探針卡測試與驗證分析",
+        "grade": "B",
+        "rat": "半導體製程檢測或設備相關製品型5",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6210",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）",
+      "before": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "PCB連接器或被動元件製品型16",
+        "cross": []
+      },
+      "after": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "PCB連接器或被動元件製品型16",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6217",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）",
+      "before": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "PCB連接器或被動元件製品型17",
+        "cross": []
+      },
+      "after": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "PCB連接器或被動元件製品型17",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6218",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）",
+      "before": {
+        "major": "05_半導體先進封裝_設備與記憶體",
+        "sub": "晶圓廠務_探針卡測試與驗證分析",
+        "grade": "B",
+        "rat": "半導體製程檢測或設備相關製品型6",
+        "cross": []
+      },
+      "after": {
+        "major": "05_半導體先進封裝_設備與記憶體",
+        "sub": "晶圓廠務_探針卡測試與驗證分析",
+        "grade": "B",
+        "rat": "半導體製程檢測或設備相關製品型6",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6220",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）",
+      "before": {
+        "major": "04_AI雲端伺服器與高算力硬體",
+        "sub": "AI高瓦數電源與BBU備援電池",
+        "grade": "B",
+        "rat": "伺服器或工業電源供應器型3",
+        "cross": []
+      },
+      "after": {
+        "major": "04_AI雲端伺服器與高算力硬體",
+        "sub": "AI高瓦數電源與BBU備援電池",
+        "grade": "B",
+        "rat": "伺服器或工業電源供應器型3",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6221",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）",
+      "before": {
+        "major": "07_資安_AI軟體代理與雲端服務",
+        "sub": "資安防護與SOC監控",
+        "grade": "B",
+        "rat": "資安防護或SOC監控解決方案型2",
+        "cross": []
+      },
+      "after": {
+        "major": "07_資安_AI軟體代理與雲端服務",
+        "sub": "資安防護與SOC監控",
+        "grade": "B",
+        "rat": "資安防護或SOC監控解決方案型2",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6227",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）｜撞詞去重",
+      "before": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "電子零組件或設備本業產銷型3",
+        "cross": []
+      },
+      "after": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "電子零組件或設備本業產銷型3",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6228",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）｜撞詞去重",
+      "before": {
+        "major": "09_生技醫療_新藥與醫美醫材",
+        "sub": "高階醫材與隱形眼鏡",
+        "grade": "B",
+        "rat": "高階醫材或隱形眼鏡相關製品型9",
+        "cross": []
+      },
+      "after": {
+        "major": "09_生技醫療_新藥與醫美醫材",
+        "sub": "高階醫材與隱形眼鏡",
+        "grade": "B",
+        "rat": "高階醫材或隱形眼鏡相關製品型9",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6229",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）",
+      "before": {
+        "major": "05_半導體先進封裝_設備與記憶體",
+        "sub": "一般IC設計與感測晶片",
+        "grade": "B",
+        "rat": "積體電路或感測晶片設計型8",
+        "cross": []
+      },
+      "after": {
+        "major": "05_半導體先進封裝_設備與記憶體",
+        "sub": "一般IC設計與感測晶片",
+        "grade": "B",
+        "rat": "積體電路或感測晶片設計型8",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6231",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）｜撞詞去重",
+      "before": {
+        "major": "12_傳統與內需服務",
+        "sub": "傳產其他_未歸屬科技鏈",
+        "grade": "B",
+        "rat": "應用軟體設計與系統整合服務型5",
+        "cross": []
+      },
+      "after": {
+        "major": "12_傳統與內需服務",
+        "sub": "傳產其他_未歸屬科技鏈",
+        "grade": "B",
+        "rat": "應用軟體設計與系統整合服務型5",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6233",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）",
+      "before": {
+        "major": "05_半導體先進封裝_設備與記憶體",
+        "sub": "晶圓廠務_探針卡測試與驗證分析",
+        "grade": "B",
+        "rat": "半導體製程檢測或設備相關製品型7",
+        "cross": []
+      },
+      "after": {
+        "major": "05_半導體先進封裝_設備與記憶體",
+        "sub": "晶圓廠務_探針卡測試與驗證分析",
+        "grade": "B",
+        "rat": "半導體製程檢測或設備相關製品型7",
+        "cross": []
+      }
+    },
+    {
+      "stock_id": "6234",
+      "status": "FIXED",
+      "reason": "產品對位修正（禁模板／禁AI_AgentC／證據優先）｜撞詞去重",
+      "before": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "電子零組件或設備本業產銷型4",
+        "cross": []
+      },
+      "after": {
+        "major": "10_消費電子_車用與光電被動元件",
+        "sub": "一般PCB與傳統電子零組件",
+        "grade": "B",
+        "rat": "電子零組件或設備本業產銷型4",
+        "cross": []
+      }
+    }
+  ]
+}

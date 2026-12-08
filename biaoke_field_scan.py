@@ -341,6 +341,9 @@ SKIP_LEAVING_HOT = True
 SKIP_PARKING = True
 PREFER_ELEC = True
 PREFER_TAUGHT = True
+# 最近輪入＝佔比短窗觀察偏壓（加層不換底）：只重排 _consider 輸入，不准 REPLACE 先機母體、不准混張數榜。
+PREFER_ROTATE_IN = True
+ROTATE_BOARD_N = 4
 PARKING_NEEDLES = ("金控", "銀行")
 PRE_BUY_WIN_PCT = 70.8  # 後10日漲停或≥8%；只標在先機∩黃金買點
 PRE_BUY_WIN_LABEL = f"勝率 {PRE_BUY_WIN_PCT:g}%"
@@ -2365,6 +2368,8 @@ def live_dongzhu_flags(db_path: str) -> Dict[str, bool]:
         "skip_parking": _flag("skip_parking", SKIP_PARKING),
         "prefer_elec": _flag("prefer_elec", PREFER_ELEC),
         "prefer_taught": _flag("prefer_taught", PREFER_TAUGHT),
+        # 短窗輪入偏壓預設開（只重排候選）；要關可在 precursor 表寫 prefer_rotate_in=0
+        "prefer_rotate_in": _flag("prefer_rotate_in", PREFER_ROTATE_IN),
     }
 
 
@@ -2817,6 +2822,7 @@ def fine_share_table(
         ign["layers"] = parts
         ign["chain"] = chain
         ign["_shares_all"] = shares
+        _annotate_rotate_metrics(ign)
         out[chain] = ign
     lead_n: Dict[str, int] = defaultdict(int)
     daily: List[Tuple[str, str, float]] = []
@@ -3170,6 +3176,114 @@ def _stock_role(group: Optional[Dict[str, Any]], sid: str) -> str:
     if sid in leads:
         return "龍頭"
     return "次級"
+
+
+def _taught_theme_bridge_lines(
+    db_path: str,
+    group: Optional[Dict[str, Any]],
+    *,
+    field: str = "",
+    layers: Optional[Sequence[str]] = None,
+) -> List[str]:
+    """官方鏈名 vs 眼睛主題：白話對照，不改佔比母體、不發明一族。
+
+    優先用市場共識多標籤字典（太空AI／機器人／矽光子…）；
+    沒撞到再退回教過★。例：官方叫電機；跟機器人有關：2049 上銀、…
+    """
+    if not group:
+        return []
+    members = group_members(db_path, group) if db_path else list(group.get("members") or ())
+    by_sid = {str(s): str(n or "") for s, n in members if str(s)}
+    if not by_sid and db_path:
+        for sid, _nm in list(group.get("leaders") or ()) + list(group.get("members") or ()):
+            s = str(sid or "").strip()
+            if s and s not in by_sid:
+                by_sid[s] = _stock_name(db_path, s, str(_nm or ""))
+    if not by_sid:
+        return []
+    chain_lab = str(field or "").strip()
+    if not chain_lab:
+        parts = [str(x) for x in (layers or _group_layers(db_path, group) or []) if str(x)]
+        chain_lab = parts[-1] if parts else str(group.get("field") or "")
+    if not chain_lab:
+        return []
+    sid_names = [(s, by_sid.get(s) or "") for s in by_sid]
+    prefer = (
+        "機器人",
+        "太空AI／低軌",
+        "矽光子／光通訊",
+        "AI伺服器",
+        "先進封裝／記憶體",
+        "無人機／軍工",
+        "重電／綠能",
+        "資安／AI軟體",
+    )
+    lines: List[str] = []
+    try:
+        from theme_consensus import bridge_hits_for_sids
+
+        hits = bridge_hits_for_sids(
+            sid_names, prefer_faces=prefer, max_faces=2, max_names=3, db_path=db_path
+        )
+        if hits:
+            lines.append(f"官方叫{chain_lab}")
+            lines.extend(hits)
+            # 機器人面仍補工業電腦連動句（對齊舊教過★行為）
+            if any("機器人" in x for x in hits):
+                try:
+                    from industry_fine import TAUGHT_LINK_GROUPS
+
+                    link = [str(x) for x in (TAUGHT_LINK_GROUPS.get("機器人") or ()) if str(x)]
+                    link_hits = [s for s in link if s in by_sid]
+                    if link_hits:
+                        nm = by_sid.get(link_hits[0]) or _stock_name(
+                            db_path, link_hits[0], link_hits[0]
+                        )
+                        lines.append(
+                            f"另有工業電腦連動（不比價）：{link_hits[0]} {nm}"
+                        )
+                except Exception:
+                    pass
+            return lines
+    except Exception:
+        pass
+    # 退回教過★（舊路徑）
+    try:
+        from industry_fine import TAUGHT_GROUPS, TAUGHT_LINK_GROUPS
+    except Exception:
+        return []
+    theme_order = (
+        "機器人",
+        "低軌衛星",
+        "光通訊",
+        "散熱",
+        "PCB",
+        "ASIC",
+    )
+    themes = list(theme_order) + [
+        t for t in TAUGHT_GROUPS.keys() if t not in theme_order
+    ]
+    shown = 0
+    for theme in themes:
+        if shown >= 2:
+            break
+        taught = [str(x) for x in (TAUGHT_GROUPS.get(theme) or ()) if str(x)]
+        hits2 = [(s, by_sid[s] or _stock_name(db_path, s, s)) for s in taught if s in by_sid]
+        if not hits2:
+            continue
+        if not lines:
+            lines.append(f"官方叫{chain_lab}")
+        bits = [f"{s} {n}".strip() if n else s for s, n in hits2[:3]]
+        more = f"等{len(hits2)}檔" if len(hits2) > 3 else ""
+        lines.append(f"跟{theme}有關：{'、'.join(bits)}{more}")
+        shown += 1
+    if shown and "機器人" in "".join(lines):
+        link = [str(x) for x in (TAUGHT_LINK_GROUPS.get("機器人") or ()) if str(x)]
+        link_hits = [s for s in link if s in by_sid]
+        if link_hits:
+            nm = by_sid.get(link_hits[0]) or _stock_name(db_path, link_hits[0], link_hits[0])
+            lines.append(f"另有工業電腦連動（不比價）：{link_hits[0]} {nm}")
+    return lines
 
 
 def _sibling_txt(
@@ -3546,6 +3660,213 @@ def _inflow_board(all_igns: Sequence[Dict[str, Any]], n: int = 8) -> str:
     return "｜".join(bits)
 
 
+def _annotate_rotate_metrics(ign: Dict[str, Any]) -> Dict[str, Any]:
+    """從既有 shares／share_chg 導出近1／3日輪入標（已發生形狀，不預測明日）。"""
+    sh = [float(x) for x in (ign.get("shares") or [])]
+    chg1 = float(ign.get("share_chg") or 0.0)
+    if len(sh) >= 2 and abs(chg1) < 1e-12:
+        chg1 = float(sh[-1] - sh[-2])
+    chg3 = (float(sh[-1]) - float(sh[-3])) if len(sh) >= 3 else 0.0
+    up5 = float(ign.get("share_up") or 0.0)
+    if len(sh) >= 2 and abs(up5) < 1e-12:
+        up5 = float(sh[-1] - sh[0])
+    rise = int(ign.get("share_rise_days") or 0)
+    if not rise and len(sh) >= 2:
+        rise = sum(1 for i in range(1, len(sh)) if sh[i] > sh[i - 1] + 1e-9)
+    last = float(ign.get("share_last") or (sh[-1] if sh else 0.0) or 0.0)
+    # 續升＝近5日淨升且多日在升；近3日回升＝Δ1／Δ3同向（近窗淨值可仍為負＝剛轉進來）。
+    continue_rise = bool(
+        last > 0
+        and up5 > 1e-9
+        and (
+            bool(ign.get("flowing_in"))
+            or (chg1 > 1e-9 and chg3 > 1e-9 and rise >= 2)
+        )
+    )
+    # rise≤1＝單日跳；rise≥2 且 Δ3＞0 才叫近3日回升（避免 0→0→0→0→暴衝被算成3日）。
+    reclaim_3d = bool(
+        last > 0
+        and chg1 > 1e-9
+        and chg3 > 1e-9
+        and rise >= 2
+        and not continue_rise
+    )
+    flash = bool(
+        last > 0
+        and chg1 > 1e-9
+        and not continue_rise
+        and not reclaim_3d
+        and (rise <= 1 or abs(up5 - chg1) <= 0.15 + 1e-9)
+    )
+    rotate_in = bool(
+        last > 0 and (chg1 > 1e-9 or chg3 > 1e-9) and not ign.get("leaving")
+    )
+    if continue_rise:
+        horizon = "3日續升"
+    elif reclaim_3d:
+        horizon = "近3日回升"
+    elif chg3 > 1e-9 and chg1 <= 1e-9:
+        horizon = "3日升・今日平"
+    elif flash or chg1 > 1e-9:
+        horizon = "1日升"
+    else:
+        horizon = ""
+    ign["share_chg_1d"] = chg1
+    ign["share_chg_3d"] = chg3
+    ign["flash_suspect"] = flash
+    ign["continue_rise"] = continue_rise
+    ign["reclaim_3d"] = reclaim_3d
+    ign["rotate_in"] = rotate_in
+    ign["rotate_horizon"] = horizon
+    return ign
+
+
+def _rotate_field_name(ign: Dict[str, Any]) -> str:
+    return str(
+        ign.get("_field") or ign.get("fine_tag") or ign.get("chain") or ""
+    ).strip()
+
+
+def _is_rotate_in_cand(ign: Dict[str, Any]) -> bool:
+    """佔比短窗輪入候選（觀察用）。停車／離開另在 _consider 濾。"""
+    if not isinstance(ign, dict):
+        return False
+    if ign.get("rotate_in") is None:
+        _annotate_rotate_metrics(ign)
+    return bool(ign.get("rotate_in")) and float(ign.get("share_last") or 0) > 0
+
+
+def _recent_rotate_rows(
+    all_igns: Sequence[Dict[str, Any]], n: int = ROTATE_BOARD_N
+) -> List[Dict[str, Any]]:
+    """最近輪入板：只列 CMoney 佔比升的鏈；不混證交所張數、不發明一族。"""
+    rows: List[Dict[str, Any]] = []
+    seen = set()
+    for ign in all_igns:
+        if not isinstance(ign, dict):
+            continue
+        _annotate_rotate_metrics(ign)
+        if not _is_rotate_in_cand(ign):
+            continue
+        if _is_parking_chain(ign):
+            continue
+        name = _rotate_field_name(ign)
+        chain = str(ign.get("chain") or name)
+        # 以鏈去重，避免「製造」字撞掉 PCB-製造／IC-製造
+        if not name or chain in seen:
+            continue
+        seen.add(chain)
+        rows.append(
+            {
+                "field": name,
+                "horizon": str(ign.get("rotate_horizon") or ""),
+                "flash": bool(ign.get("flash_suspect")),
+                "continue_rise": bool(ign.get("continue_rise")),
+                "reclaim_3d": bool(ign.get("reclaim_3d")),
+                "share_last": float(ign.get("share_last") or 0),
+                "share_chg_1d": float(ign.get("share_chg_1d") or 0),
+                "share_chg_3d": float(ign.get("share_chg_3d") or 0),
+                "is_lead_today": bool(ign.get("is_lead_today")),
+                "chain": str(ign.get("chain") or ""),
+                "key": str(ign.get("_key") or ""),
+            }
+        )
+    def _sk(r: Dict[str, Any]):
+        return (
+            0 if not r.get("is_lead_today") else 1,
+            -float(r.get("share_chg_3d") or 0),
+            -float(r.get("share_chg_1d") or 0),
+            -float(r.get("share_last") or 0),
+        )
+
+    cont = sorted([r for r in rows if r.get("continue_rise")], key=_sk)
+    reclaim = sorted([r for r in rows if r.get("reclaim_3d")], key=_sk)
+    flash_rows = sorted([r for r in rows if r.get("flash")], key=_sk)
+    other = sorted(
+        [
+            r
+            for r in rows
+            if not r.get("continue_rise")
+            and not r.get("reclaim_3d")
+            and not r.get("flash")
+        ],
+        key=_sk,
+    )
+    # 續升與近3日回升並陳，避免長續升鏈把剛轉入的鏈擠出看板／偏壓池。
+    n = max(0, int(n))
+    half = max(1, (n + 1) // 2)
+    ordered: List[Dict[str, Any]] = []
+    seen_out = set()
+
+    def _take(pack: Sequence[Dict[str, Any]], lim: int) -> None:
+        got = 0
+        for r in pack:
+            if len(ordered) >= n or got >= lim:
+                break
+            ch = str(r.get("chain") or r.get("field") or "")
+            if ch in seen_out:
+                continue
+            seen_out.add(ch)
+            ordered.append(r)
+            got += 1
+
+    _take(cont, half)
+    _take(reclaim, half)
+    _take(flash_rows, max(1, n - len(ordered)))
+    _take(other, n - len(ordered))
+    _take(cont, n - len(ordered))
+    _take(reclaim, n - len(ordered))
+    return ordered
+
+
+def _recent_rotate_board(
+    all_igns: Sequence[Dict[str, Any]], n: int = ROTATE_BOARD_N
+) -> str:
+    bits: List[str] = []
+    for r in _recent_rotate_rows(all_igns, n=n):
+        hz = str(r.get("horizon") or "")
+        flash = "・一日行情嫌疑" if r.get("flash") else ""
+        lead = "・已第一" if r.get("is_lead_today") else ""
+        bits.append(
+            f"{r['field']} {hz}{flash}{lead} "
+            f"佔{_share_txt(float(r.get('share_last') or 0))} "
+            f"Δ1{_pt_txt(float(r.get('share_chg_1d') or 0))} "
+            f"Δ3{_pt_txt(float(r.get('share_chg_3d') or 0))}"
+        )
+    return "｜".join(bits)
+
+
+def _rotate_in_keys(all_igns: Sequence[Dict[str, Any]], n: int = 8) -> set:
+    """偏壓用：近窗輪入鏈的 key／field／chain（仍須過 _consider 閘）。"""
+    out: set = set()
+    for r in _recent_rotate_rows(all_igns, n=n):
+        for k in (r.get("key"), r.get("field"), r.get("chain")):
+            s = str(k or "").strip()
+            if s:
+                out.add(s)
+    return out
+
+
+def _cand_rotate_match(cand: Dict[str, Any], rotate_keys: set) -> bool:
+    if not rotate_keys:
+        return False
+    ign = cand.get("ign") if isinstance(cand, dict) else None
+    g = cand.get("group") if isinstance(cand, dict) else None
+    bits = []
+    if isinstance(ign, dict):
+        bits.extend(
+            [
+                ign.get("_key"),
+                ign.get("_field"),
+                ign.get("fine_tag"),
+                ign.get("chain"),
+            ]
+        )
+    if isinstance(g, dict):
+        bits.extend([g.get("key"), g.get("field")])
+    return any(str(x or "").strip() in rotate_keys for x in bits)
+
+
 def _hot_ref_lines(hot: Dict[str, Any], spoken_named: Sequence[str]) -> List[str]:
     if not hot.get("field"):
         named = "、".join(spoken_named)
@@ -3848,6 +4169,11 @@ def dongzhu_picks(db_path: str, *, spoken: Optional[str] = None, record_flow: bo
     skip_park = flags["skip_parking"]
     prefer_elec = flags.get("prefer_elec", PREFER_ELEC)
     prefer_taught = flags.get("prefer_taught", PREFER_TAUGHT)
+    prefer_rotate = bool(flags.get("prefer_rotate_in", PREFER_ROTATE_IN))
+    for ign0 in all_igns:
+        if isinstance(ign0, dict):
+            _annotate_rotate_metrics(ign0)
+    rotate_keys = _rotate_in_keys(all_igns, n=12) if prefer_rotate else set()
     if unnamed_pos:
         by_share = sorted(
             unnamed_pos,
@@ -3883,17 +4209,32 @@ def dongzhu_picks(db_path: str, *, spoken: Optional[str] = None, record_flow: bo
                 if ok:
                     picked = cand
 
+        # 輪入偏壓：同一 not_lead 池內，佔比短窗輪入者先試；仍須過 taught／pre_ok 閘。
+        def _split_rotate(pool: Sequence[Dict[str, Any]]):
+            hit = [c for c in pool if _cand_rotate_match(c, rotate_keys)]
+            rest = [c for c in pool if not _cand_rotate_match(c, rotate_keys)]
+            return hit, rest
+
         if prefer_taught:
-            _consider(
-                [c for c in not_lead if _is_taught_elec(c["ign"])],
-                allow_leave=False,
-            )
-            _consider(
-                [c for c in not_lead if not _is_taught_elec(c["ign"])],
-                allow_leave=False,
-            )
+            taught_pool = [c for c in not_lead if _is_taught_elec(c["ign"])]
+            other_pool = [c for c in not_lead if not _is_taught_elec(c["ign"])]
+            if prefer_rotate and rotate_keys:
+                a, b = _split_rotate(taught_pool)
+                _consider(a, allow_leave=False)
+                _consider(b, allow_leave=False)
+                a, b = _split_rotate(other_pool)
+                _consider(a, allow_leave=False)
+                _consider(b, allow_leave=False)
+            else:
+                _consider(taught_pool, allow_leave=False)
+                _consider(other_pool, allow_leave=False)
         else:
-            _consider(not_lead, allow_leave=False)
+            if prefer_rotate and rotate_keys:
+                a, b = _split_rotate(not_lead)
+                _consider(a, allow_leave=False)
+                _consider(b, allow_leave=False)
+            else:
+                _consider(not_lead, allow_leave=False)
         if picked is None:
             _consider(by_share[:1], allow_leave=False)
         if picked is None:
@@ -4022,6 +4363,23 @@ def dongzhu_picks(db_path: str, *, spoken: Optional[str] = None, record_flow: bo
     pick["in_lead_n"] = int((flow_hit["ign"] if flow_hit else {}).get("in_lead_n") or 0)
     pick["share_pos_n"] = int((flow_hit["ign"] if flow_hit else {}).get("share_pos_n") or 0)
     pick["inflow_board"] = _inflow_board(all_igns)
+    rotate_rows = _recent_rotate_rows(all_igns, n=ROTATE_BOARD_N)
+    pick["rotate_rows"] = rotate_rows
+    pick["rotate_board"] = _recent_rotate_board(all_igns, n=ROTATE_BOARD_N)
+    pick["rotate_bias"] = bool(prefer_rotate and rotate_keys)
+    if flow_hit and prefer_rotate and _cand_rotate_match(flow_hit, rotate_keys):
+        pick["rotate_driven"] = True
+        hz = str((flow_hit.get("ign") or {}).get("rotate_horizon") or "")
+        flash = bool((flow_hit.get("ign") or {}).get("flash_suspect"))
+        note = f"近窗佔比輪入偏壓（{hz or '短窗'}"
+        if flash:
+            note += "・一日行情嫌疑"
+        note += "）；先機閘仍要過。"
+        why0 = str(pick.get("why") or "")
+        if "近窗佔比輪入偏壓" not in why0:
+            pick["why"] = why0 + note
+    else:
+        pick["rotate_driven"] = False
     pick["pre_sign"] = pre_sign or str((flow_hit or {}).get("pre_sign") or "")
     pick["leaving"] = bool((flow_hit["ign"] if flow_hit else {}).get("leaving"))
     members = group_members(db_path, pick.get("group"))
@@ -4064,6 +4422,9 @@ def dongzhu_picks(db_path: str, *, spoken: Optional[str] = None, record_flow: bo
     pick["layers"] = layers
     pick["layer_txt"] = _layer_line(layers)
     pick["sibling_txt"] = _sibling_txt(group, all_igns, db_path)
+    pick["taught_bridge"] = _taught_theme_bridge_lines(
+        db_path, group, field=str(pick.get("field") or ""), layers=layers
+    )
     pick["parity"] = _parity_txt(group, buys, pick.get("leader") if isinstance(pick.get("leader"), dict) else None)
     laggard = pick.get("laggard")
     if isinstance(laggard, dict) and laggard.get("sid"):
@@ -4795,9 +5156,18 @@ def dongzhu_page(
         if pre_fuse_note:
             date_bits.append(_esc(pre_fuse_note))
     board = str(data.get("inflow_board") or "").strip()
+    rotate_board = str(data.get("rotate_board") or "").strip()
     if not field:
         if date_bits:
             blocks.append(_blk("｜".join(date_bits)))
+        if rotate_board:
+            blocks.append(
+                _blk(
+                    "<b>最近輪入（佔比）</b>",
+                    *(_esc(x) for x in _split_bar(rotate_board)),
+                    _esc("觀察短窗・不是買訊"),
+                )
+            )
         if board:
             win_n = int(data.get("flow_window") or FLOW_LOOKBACK)
             blocks.append(
@@ -4871,6 +5241,15 @@ def dongzhu_page(
         fact_bits.append("佔比在退")
     if fact_bits:
         now_rows.insert(0, _esc("｜".join(fact_bits)))
+    if rotate_board:
+        rbar = "／".join(
+            _esc(x).replace(" ", "") for x in _split_bar(rotate_board)[:4]
+        )
+        if rbar:
+            now_rows.append(_esc("最近輪入（佔比）：") + rbar)
+            if data.get("rotate_driven"):
+                now_rows.append(_esc("主場偏壓自近窗輪入・先機閘仍要過"))
+            now_rows.append(_esc("短窗觀察・一日嫌疑另標・不是買訊"))
     if board:
         win_n = int(data.get("flow_window") or FLOW_LOOKBACK)
         # 近100日流入第一名：金控42／面板13…
@@ -4890,6 +5269,15 @@ def dongzhu_page(
         now_rows.append("｜".join(date_bits))
     now_rows.append(_esc("（觀察佔比升降，不是買訊；切入仍看黃金買點）"))
     blocks.append(_blk(*now_rows))
+    bridge = [str(x) for x in (data.get("taught_bridge") or []) if str(x).strip()]
+    if bridge:
+        blocks.append(
+            _blk(
+                "<b>跟你眼見主題的對照</b>",
+                *(_esc(x) for x in bridge),
+                _esc("只翻譯名字・各主題同理・不是另開主題榜"),
+            )
+        )
     lead_ref = _leader_ref_lines(data)
     if lead_ref:
         blocks.append(_blk("<b>龍頭對照</b>", *(_esc(x) for x in lead_ref)))

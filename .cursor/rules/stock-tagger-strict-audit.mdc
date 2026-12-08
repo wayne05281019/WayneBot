@@ -1,0 +1,38 @@
+---
+description: 精標道每批 50 檔強制閉環（證據＋反方審計＋Python 門禁）
+globs:
+  - theme_taxonomy.py
+  - scripts/fetch_evidence.py
+  - scripts/validate_tag_batch.py
+  - scripts/batch_*.py
+  - docs/expert_notes/產業鏈/precision_batch_*.json
+  - tmp/batch_*.json
+alwaysApply: false
+---
+
+# 精標道嚴格審計閉環（永久強制）
+
+之後每一批（50 檔）貼標／重修，**必須**依序跑完下列 5 步；`scripts/validate_tag_batch.py` 未回傳 Exit Code 0 以前，**禁止**寫入正式 DB、**禁止**開下一精標批。
+
+## 5 步閉環
+
+1. **Maker**：產出初稿 `tmp/batch_maker.json`（逐檔判讀；禁關鍵字一刀切；`rationale` 禁 `IC鏈XXX` 模板）。
+2. **Evidence**：執行 `python scripts/fetch_evidence.py`  
+   - 高風險股（主／副標落在熱門鏈 `01～07`，或 `7xxx`／興櫃僅有簡短 IC鏈）抓 Yahoo／MoneyDJ 公開簡介。  
+   - 禁爬 MOPS；每檔 timeout 6 秒、間隔約 0.4 秒、總牆鐘 ≤25 秒。  
+   - 抓不到的少數檔用 Web Search 補真實主力產品，寫進同一份 `tmp/batch_evidence.json`。  
+   - **無證據禁入熱門鏈**：`fetch_status == NOT_FOUND` 且無詳細營業文字 → 嚴禁熱門鏈 `01～07` 的 A／B；改安全桶 C 或 `source=AGENT_LLM_NEEDS_CHECK`。
+3. **Auditor**：獨立反方審查（有 Subagent 則開獨立審查代理，`model` 僅省略或 `inherit`；否則以嚴格反方角色自審）。  
+   - 拿 `raw_business_text` 逐檔挑戰初稿：誤塞熱門鏈、漏接奇兵、小類錯置、純度高估／低估、資安亂綁 AI_Agent。  
+   - 輸出 `tmp/batch_audit.json`（逐檔 `PASS`／`FIXED`＋理由；例外須寫 `exception_reason`）與 `tmp/batch_final.json`。
+4. **Gate**：`python scripts/validate_tag_batch.py`  
+   - 任一違規 → Exit 1，打回修正到 **0 Error**。  
+   - 含：四檔筆數一致、標籤合法、rationale 10～45 字、封殺空泛模板、跨批撞詞（全庫同句 ≤2、單批 ≤1）、熱門 A／B 必須 OK 證據、設備≠記憶體、星間雷射防濫、資安禁無腦綁 AI_Agent、反汙染紅線、細分界線。
+5. **Commit**：僅門禁 Exit 0 才寫入正式 DB；稽核紀錄存 `logs/audit_batch_{N}.json`。  
+   - **嚴禁**覆蓋 `SEED_YAML` 與 `is_manual_override=true`。
+
+## 提醒
+
+- IC鏈沒寫明確產品 → **不准**只看公司名猜測（例如「經貿」≠區塊鏈）。  
+- **禁 AI_Agent(C) 佔位**：凡 Auditor 判定非 AI 本業（證據無 `AI Agent`／生成式AI／大型語言模型／企業AI代理），**直接**改歸對應一般分類或 5 個安全桶；**禁止**以 `系統整合與企業AI_Agent軟體(C)` 佔位。影像監控／物聯網／一般 SI／資安本業同理。  
+- 對話回報用機械化儀表板：硬門禁、證據覆蓋率、分佈、Auditor 抓錯對照。
