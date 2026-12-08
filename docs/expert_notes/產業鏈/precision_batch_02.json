@@ -1,0 +1,548 @@
+{
+  "applied": [
+    {
+      "stock_id": "7927",
+      "name": "連距電機",
+      "market": "EMERGING",
+      "major": "12_傳統與內需服務",
+      "sub": "傳統製造_鋼鐵機械零件",
+      "grade": "B",
+      "rat": "機電系統工程與輸送機械零配件",
+      "cross": []
+    },
+    {
+      "stock_id": "7928",
+      "name": "合聖科技*",
+      "market": "EMERGING",
+      "major": "10_消費電子_車用與光電被動元件",
+      "sub": "一般PCB與傳統電子零組件",
+      "grade": "B",
+      "rat": "通信用主被動電子元件",
+      "cross": []
+    },
+    {
+      "stock_id": "7929",
+      "name": "碩通",
+      "market": "EMERGING",
+      "major": "04_AI雲端伺服器與高算力硬體",
+      "sub": "液冷與高階散熱",
+      "grade": "B",
+      "rat": "散熱片、風扇與散熱模組",
+      "cross": []
+    },
+    {
+      "stock_id": "7930",
+      "name": "威世波",
+      "market": "EMERGING",
+      "major": "03_矽光子與高速光通訊CPO",
+      "sub": "中游FAU光纖陣列_被動元件與光模組",
+      "grade": "A",
+      "rat": "光纖電纜與光傳輸設備",
+      "cross": []
+    },
+    {
+      "stock_id": "7932",
+      "name": "昱鐳應材",
+      "market": "EMERGING",
+      "major": "05_半導體先進封裝_設備與記憶體",
+      "sub": "半導體特用化學與矽晶圓",
+      "grade": "A",
+      "rat": "半導體與顯示器用化學品／材料",
+      "cross": []
+    },
+    {
+      "stock_id": "7935",
+      "name": "安富",
+      "market": "EMERGING",
+      "major": "01_太空AI與低軌衛星",
+      "sub": "地面接收終端與網通設備",
+      "grade": "B",
+      "rat": "衛星定位／微波通訊與數位機上盒等無線設備",
+      "cross": []
+    },
+    {
+      "stock_id": "7939",
+      "name": "技宸",
+      "market": "EMERGING",
+      "major": "02_機器人與實體AI",
+      "sub": "機器人大腦_邊緣AI與工業電腦IPC",
+      "grade": "B",
+      "rat": "工業電腦系統",
+      "cross": []
+    },
+    {
+      "stock_id": "7942",
+      "name": "東佑達",
+      "market": "EMERGING",
+      "major": "02_機器人與實體AI",
+      "sub": "機器人關節_減速機與精密傳動",
+      "grade": "B",
+      "rat": "電動缸與精密線性傳動元件",
+      "cross": []
+    },
+    {
+      "stock_id": "7943",
+      "name": "鴻璟科技",
+      "market": "EMERGING",
+      "major": "12_傳統與內需服務",
+      "sub": "傳產其他_未歸屬科技鏈",
+      "grade": "B",
+      "rat": "應用軟體設計與系統整合服務",
+      "cross": []
+    },
+    {
+      "stock_id": "7945",
+      "name": "廣盛科技",
+      "market": "EMERGING",
+      "major": "10_消費電子_車用與光電被動元件",
+      "sub": "一般PCB與傳統電子零組件",
+      "grade": "B",
+      "rat": "磁碟儲存系統與電腦週邊",
+      "cross": []
+    },
+    {
+      "stock_id": "7947",
+      "name": "補丁科",
+      "market": "EMERGING",
+      "major": "05_半導體先進封裝_設備與記憶體",
+      "sub": "一般IC設計與感測晶片",
+      "grade": "B",
+      "rat": "積體電路設計",
+      "cross": []
+    },
+    {
+      "stock_id": "7950",
+      "name": "盛大資訊",
+      "market": "EMERGING",
+      "major": "12_傳統與內需服務",
+      "sub": "傳產其他_未歸屬科技鏈",
+      "grade": "B",
+      "rat": "應用軟體設計與系統整合服務",
+      "cross": []
+    },
+    {
+      "stock_id": "7954",
+      "name": "鑫詮科技",
+      "market": "EMERGING",
+      "major": "05_半導體先進封裝_設備與記憶體",
+      "sub": "記憶體製造_模組與封測",
+      "grade": "B",
+      "rat": "IC封裝測試與製程檢測設備",
+      "cross": [
+        [
+          "07_資安_AI軟體代理與雲端服務",
+          "系統整合與企業AI_Agent軟體",
+          "C",
+          "智慧設備應用"
+        ]
+      ]
+    },
+    {
+      "stock_id": "7956",
+      "name": "啟賦",
+      "market": "EMERGING",
+      "major": "05_半導體先進封裝_設備與記憶體",
+      "sub": "晶圓廠務_探針卡測試與驗證分析",
+      "grade": "B",
+      "rat": "半導體製程與檢測設備",
+      "cross": []
+    },
+    {
+      "stock_id": "7957",
+      "name": "第一傳動",
+      "market": "EMERGING",
+      "major": "02_機器人與實體AI",
+      "sub": "機器人關節_減速機與精密傳動",
+      "grade": "B",
+      "rat": "精密傳動與電控元件",
+      "cross": []
+    },
+    {
+      "stock_id": "7958",
+      "name": "六俊",
+      "market": "EMERGING",
+      "major": "12_傳統與內需服務",
+      "sub": "傳統製造_鋼鐵機械零件",
+      "grade": "B",
+      "rat": "傳動元件與電控元件",
+      "cross": []
+    },
+    {
+      "stock_id": "7959",
+      "name": "富宸材料",
+      "market": "EMERGING",
+      "major": "05_半導體先進封裝_設備與記憶體",
+      "sub": "半導體特用化學與矽晶圓",
+      "grade": "A",
+      "rat": "半導體製程化學材料",
+      "cross": []
+    },
+    {
+      "stock_id": "7960",
+      "name": "亞昕科技",
+      "market": "EMERGING",
+      "major": "05_半導體先進封裝_設備與記憶體",
+      "sub": "記憶體製造_模組與封測",
+      "grade": "B",
+      "rat": "IC／晶圓製造相關製程",
+      "cross": []
+    },
+    {
+      "stock_id": "7962",
+      "name": "宇田控制",
+      "market": "EMERGING",
+      "major": "05_半導體先進封裝_設備與記憶體",
+      "sub": "晶圓廠務_探針卡測試與驗證分析",
+      "grade": "B",
+      "rat": "半導體製程控制與檢測設備",
+      "cross": []
+    },
+    {
+      "stock_id": "7963",
+      "name": "安達康",
+      "market": "EMERGING",
+      "major": "12_傳統與內需服務",
+      "sub": "傳統製造_鋼鐵機械零件",
+      "grade": "B",
+      "rat": "手工具機與機電工程設備",
+      "cross": []
+    },
+    {
+      "stock_id": "7965",
+      "name": "昆桐",
+      "market": "EMERGING",
+      "major": "01_太空AI與低軌衛星",
+      "sub": "星間雷射與高頻射頻核心",
+      "grade": "A",
+      "rat": "衛星天線／射頻基頻零組件",
+      "cross": [
+        [
+          "01_太空AI與低軌衛星",
+          "衛星天線與航太精密機構件",
+          "A",
+          "天線機構件"
+        ]
+      ]
+    },
+    {
+      "stock_id": "7966",
+      "name": "璦司柏",
+      "market": "EMERGING",
+      "major": "10_消費電子_車用與光電被動元件",
+      "sub": "一般PCB與傳統電子零組件",
+      "grade": "B",
+      "rat": "通信網通主被動元件與機構件",
+      "cross": [
+        [
+          "03_矽光子與高速光通訊CPO",
+          "中游FAU光纖陣列_被動元件與光模組",
+          "C",
+          "光通訊設備"
+        ]
+      ]
+    },
+    {
+      "stock_id": "7969",
+      "name": "聚達",
+      "market": "EMERGING",
+      "major": "07_資安_AI軟體代理與雲端服務",
+      "sub": "資安防護與SOC監控",
+      "grade": "A",
+      "rat": "資安營運、防護與治理服務",
+      "cross": [
+        [
+          "07_資安_AI軟體代理與雲端服務",
+          "系統整合與企業AI_Agent軟體",
+          "B",
+          "AI雲端資安平台"
+        ]
+      ]
+    },
+    {
+      "stock_id": "7971",
+      "name": "視博網訊",
+      "market": "EMERGING",
+      "major": "07_資安_AI軟體代理與雲端服務",
+      "sub": "系統整合與企業AI_Agent軟體",
+      "grade": "B",
+      "rat": "電腦視覺與智慧影像系統整合",
+      "cross": []
+    },
+    {
+      "stock_id": "7972",
+      "name": "三福生醫",
+      "market": "EMERGING",
+      "major": "09_生技醫療_新藥與醫美醫材",
+      "sub": "CDMO委託開發製造與學名藥外銷",
+      "grade": "B",
+      "rat": "製藥原材料",
+      "cross": []
+    },
+    {
+      "stock_id": "7973",
+      "name": "數位至匯",
+      "market": "EMERGING",
+      "major": "12_金融權值與電信防禦",
+      "sub": "電子支付與一般金融服務",
+      "grade": "A",
+      "rat": "金融科技支付服務",
+      "cross": []
+    },
+    {
+      "stock_id": "7974",
+      "name": "數聯資安",
+      "market": "EMERGING",
+      "major": "07_資安_AI軟體代理與雲端服務",
+      "sub": "資安防護與SOC監控",
+      "grade": "A",
+      "rat": "資安防護、SOC與資安治理服務",
+      "cross": []
+    },
+    {
+      "stock_id": "7975",
+      "name": "佳宸",
+      "market": "EMERGING",
+      "major": "05_半導體先進封裝_設備與記憶體",
+      "sub": "晶圓廠務_探針卡測試與驗證分析",
+      "grade": "B",
+      "rat": "半導體製程與檢測設備",
+      "cross": []
+    },
+    {
+      "stock_id": "8058",
+      "name": "耐特",
+      "market": "EMERGING",
+      "major": "10_消費電子_車用與光電被動元件",
+      "sub": "一般PCB與傳統電子零組件",
+      "grade": "B",
+      "rat": "連接器與醫材用塑化材料",
+      "cross": []
+    },
+    {
+      "stock_id": "8098",
+      "name": "慶康科技",
+      "market": "EMERGING",
+      "major": "05_半導體先進封裝_設備與記憶體",
+      "sub": "晶圓廠務_探針卡測試與驗證分析",
+      "grade": "B",
+      "rat": "半導體製程與檢測設備",
+      "cross": []
+    },
+    {
+      "stock_id": "8119",
+      "name": "公信",
+      "market": "EMERGING",
+      "major": "10_消費電子_車用與光電被動元件",
+      "sub": "一般PCB與傳統電子零組件",
+      "grade": "B",
+      "rat": "精簡型電腦與終端設備",
+      "cross": []
+    },
+    {
+      "stock_id": "8244",
+      "name": "DIGITIMES",
+      "market": "EMERGING",
+      "major": "12_傳統與內需服務",
+      "sub": "博弈娛樂_觀光餐飲與文創",
+      "grade": "B",
+      "rat": "科技產業媒體、研討與顧問內容服務",
+      "cross": []
+    },
+    {
+      "stock_id": "8298",
+      "name": "威睿",
+      "market": "EMERGING",
+      "major": "07_資安_AI軟體代理與雲端服務",
+      "sub": "資安防護與SOC監控",
+      "grade": "A",
+      "rat": "資安防護與資料安全平台",
+      "cross": [
+        [
+          "07_資安_AI軟體代理與雲端服務",
+          "系統整合與企業AI_Agent軟體",
+          "B",
+          "AI資料處理方案"
+        ]
+      ]
+    },
+    {
+      "stock_id": "1336",
+      "name": "台翰",
+      "market": "TPEX",
+      "major": "10_消費電子_車用與光電被動元件",
+      "sub": "面板_驅動IC與被動元件",
+      "grade": "B",
+      "rat": "顯示器塑膠框與通訊機殼",
+      "cross": []
+    },
+    {
+      "stock_id": "1569",
+      "name": "濱川",
+      "market": "TPEX",
+      "major": "04_AI雲端伺服器與高算力硬體",
+      "sub": "伺服器機殼_滑軌與高速線束連接器",
+      "grade": "B",
+      "rat": "電腦／伺服器機殼結構件",
+      "cross": []
+    },
+    {
+      "stock_id": "1570",
+      "name": "力肯",
+      "market": "TPEX",
+      "major": "12_傳統與內需服務",
+      "sub": "傳統製造_鋼鐵機械零件",
+      "grade": "A",
+      "rat": "手工具機",
+      "cross": []
+    },
+    {
+      "stock_id": "1586",
+      "name": "和勤",
+      "market": "TPEX",
+      "major": "12_傳統與內需服務",
+      "sub": "傳統製造_鋼鐵機械零件",
+      "grade": "B",
+      "rat": "沖壓零組件與車用傳動零件",
+      "cross": []
+    },
+    {
+      "stock_id": "1591",
+      "name": "駿吉-KY",
+      "market": "TPEX",
+      "major": "05_半導體先進封裝_設備與記憶體",
+      "sub": "記憶體製造_模組與封測",
+      "grade": "B",
+      "rat": "IC封裝測試與基板／模組相關製品",
+      "cross": []
+    },
+    {
+      "stock_id": "1595",
+      "name": "川寶",
+      "market": "TPEX",
+      "major": "05_半導體先進封裝_設備與記憶體",
+      "sub": "晶圓廠務_探針卡測試與驗證分析",
+      "grade": "B",
+      "rat": "半導體／PCB／面板製程檢測設備",
+      "cross": []
+    },
+    {
+      "stock_id": "1777",
+      "name": "生泰",
+      "market": "TPEX",
+      "major": "09_生技醫療_新藥與醫美醫材",
+      "sub": "CDMO委託開發製造與學名藥外銷",
+      "grade": "B",
+      "rat": "西藥原料藥",
+      "cross": []
+    },
+    {
+      "stock_id": "1781",
+      "name": "合世",
+      "market": "TPEX",
+      "major": "09_生技醫療_新藥與醫美醫材",
+      "sub": "高階醫材與隱形眼鏡",
+      "grade": "A",
+      "rat": "體溫計、血壓計等醫材製造",
+      "cross": []
+    },
+    {
+      "stock_id": "1784",
+      "name": "訊聯",
+      "market": "TPEX",
+      "major": "09_生技醫療_新藥與醫美醫材",
+      "sub": "指標新藥與細胞治療",
+      "grade": "A",
+      "rat": "幹細胞收集儲存與再生醫療",
+      "cross": []
+    },
+    {
+      "stock_id": "1785",
+      "name": "光洋科",
+      "market": "TPEX",
+      "major": "05_半導體先進封裝_設備與記憶體",
+      "sub": "半導體特用化學與矽晶圓",
+      "grade": "A",
+      "rat": "半導體與光電用靶材／特用化學",
+      "cross": []
+    },
+    {
+      "stock_id": "1788",
+      "name": "杏昌",
+      "market": "TPEX",
+      "major": "09_生技醫療_新藥與醫美醫材",
+      "sub": "高階醫材與隱形眼鏡",
+      "grade": "B",
+      "rat": "藥品與醫療器材代理通路",
+      "cross": [
+        [
+          "09_生技醫療_新藥與醫美醫材",
+          "保健食品與農業生技",
+          "C",
+          "保健食品代理"
+        ]
+      ]
+    },
+    {
+      "stock_id": "1799",
+      "name": "易威",
+      "market": "TPEX",
+      "major": "09_生技醫療_新藥與醫美醫材",
+      "sub": "CDMO委託開發製造與學名藥外銷",
+      "grade": "B",
+      "rat": "藥品製劑與醫材製造",
+      "cross": []
+    },
+    {
+      "stock_id": "1813",
+      "name": "寶利徠",
+      "market": "TPEX",
+      "major": "09_生技醫療_新藥與醫美醫材",
+      "sub": "高階醫材與隱形眼鏡",
+      "grade": "A",
+      "rat": "醫療器材研發製造",
+      "cross": []
+    },
+    {
+      "stock_id": "2066",
+      "name": "世德",
+      "market": "TPEX",
+      "major": "12_傳統與內需服務",
+      "sub": "傳統製造_鋼鐵機械零件",
+      "grade": "B",
+      "rat": "五金沖壓與車用傳動零組件",
+      "cross": []
+    },
+    {
+      "stock_id": "2067",
+      "name": "嘉鋼",
+      "market": "TPEX",
+      "major": "11_航運_航空與防禦型傳產",
+      "sub": "鋼鐵_塑化與營建資產",
+      "grade": "B",
+      "rat": "鋼鑄鐵元件與金屬加工",
+      "cross": []
+    },
+    {
+      "stock_id": "3071",
+      "name": "協禧",
+      "market": "TPEX",
+      "major": "04_AI雲端伺服器與高算力硬體",
+      "sub": "液冷與高階散熱",
+      "grade": "B",
+      "rat": "散熱片、風扇與散熱模組",
+      "cross": []
+    },
+    {
+      "stock_id": "3078",
+      "name": "僑威",
+      "market": "TPEX",
+      "major": "04_AI雲端伺服器與高算力硬體",
+      "sub": "AI高瓦數電源與BBU備援電池",
+      "grade": "B",
+      "rat": "電腦與伺服器電源供應器",
+      "cross": []
+    }
+  ],
+  "tagged": 1472,
+  "untagged": 910
+}
