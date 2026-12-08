@@ -3178,6 +3178,75 @@ def _stock_role(group: Optional[Dict[str, Any]], sid: str) -> str:
     return "次級"
 
 
+def _taught_theme_bridge_lines(
+    db_path: str,
+    group: Optional[Dict[str, Any]],
+    *,
+    field: str = "",
+    layers: Optional[Sequence[str]] = None,
+) -> List[str]:
+    """官方鏈名 vs 教過主題：白話對照，不改佔比母體、不發明一族。
+
+    例：官方叫電機；跟機器人有關：2049 上銀、…
+    """
+    if not group:
+        return []
+    try:
+        from industry_fine import TAUGHT_GROUPS, TAUGHT_LINK_GROUPS
+    except Exception:
+        return []
+    members = group_members(db_path, group) if db_path else list(group.get("members") or ())
+    by_sid = {str(s): str(n or "") for s, n in members if str(s)}
+    if not by_sid and db_path:
+        for sid, _nm in list(group.get("leaders") or ()) + list(group.get("members") or ()):
+            s = str(sid or "").strip()
+            if s and s not in by_sid:
+                by_sid[s] = _stock_name(db_path, s, str(_nm or ""))
+    if not by_sid:
+        return []
+    chain_lab = str(field or "").strip()
+    if not chain_lab:
+        parts = [str(x) for x in (layers or _group_layers(db_path, group) or []) if str(x)]
+        chain_lab = parts[-1] if parts else str(group.get("field") or "")
+    if not chain_lab:
+        return []
+    lines: List[str] = []
+    # 眼睛常對的主題優先；其餘教過組有撞到再補。
+    theme_order = (
+        "機器人",
+        "低軌衛星",
+        "光通訊",
+        "散熱",
+        "PCB",
+        "ASIC",
+    )
+    themes = list(theme_order) + [
+        t for t in TAUGHT_GROUPS.keys() if t not in theme_order
+    ]
+    shown = 0
+    for theme in themes:
+        if shown >= 2:
+            break
+        taught = [str(x) for x in (TAUGHT_GROUPS.get(theme) or ()) if str(x)]
+        hits = [(s, by_sid[s] or _stock_name(db_path, s, s)) for s in taught if s in by_sid]
+        if not hits:
+            continue
+        if not lines:
+            lines.append(f"官方叫{chain_lab}")
+        bits = [f"{s} {n}".strip() if n else s for s, n in hits[:3]]
+        more = f"等{len(hits)}檔" if len(hits) > 3 else ""
+        lines.append(f"跟{theme}有關：{'、'.join(bits)}{more}")
+        shown += 1
+    # 連動只補一句（工業電腦↔機器人），不進比價。
+    if shown and "機器人" in "".join(lines):
+        link = [str(x) for x in (TAUGHT_LINK_GROUPS.get("機器人") or ()) if str(x)]
+        link_hits = [s for s in link if s in by_sid]
+        if link_hits:
+            nm = by_sid.get(link_hits[0]) or _stock_name(db_path, link_hits[0], link_hits[0])
+            lines.append(f"另有工業電腦連動（不比價）：{link_hits[0]} {nm}")
+    return lines
+
+
 def _sibling_txt(
     group: Optional[Dict[str, Any]],
     all_igns: Sequence[Dict[str, Any]],
@@ -4314,6 +4383,9 @@ def dongzhu_picks(db_path: str, *, spoken: Optional[str] = None, record_flow: bo
     pick["layers"] = layers
     pick["layer_txt"] = _layer_line(layers)
     pick["sibling_txt"] = _sibling_txt(group, all_igns, db_path)
+    pick["taught_bridge"] = _taught_theme_bridge_lines(
+        db_path, group, field=str(pick.get("field") or ""), layers=layers
+    )
     pick["parity"] = _parity_txt(group, buys, pick.get("leader") if isinstance(pick.get("leader"), dict) else None)
     laggard = pick.get("laggard")
     if isinstance(laggard, dict) and laggard.get("sid"):
@@ -5158,6 +5230,15 @@ def dongzhu_page(
         now_rows.append("｜".join(date_bits))
     now_rows.append(_esc("（觀察佔比升降，不是買訊；切入仍看黃金買點）"))
     blocks.append(_blk(*now_rows))
+    bridge = [str(x) for x in (data.get("taught_bridge") or []) if str(x).strip()]
+    if bridge:
+        blocks.append(
+            _blk(
+                "<b>跟你眼見主題的對照</b>",
+                *(_esc(x) for x in bridge),
+                _esc("只翻譯名字・各主題同理・不是另開主題榜"),
+            )
+        )
     lead_ref = _leader_ref_lines(data)
     if lead_ref:
         blocks.append(_blk("<b>龍頭對照</b>", *(_esc(x) for x in lead_ref)))
