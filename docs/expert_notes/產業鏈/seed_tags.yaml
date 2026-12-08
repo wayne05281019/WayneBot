@@ -1,1719 +1,1726 @@
-# 台股多標籤產業鏈種子庫（人工黃金標準）
-# source: theme_consensus_dict_202612 + 傳統內需補面
-# 規則：source=SEED_YAML, is_manual_override=true, purity_grade=A
-version: "2026.12"
+version: '2026.12'
 buy_signal: false
 phone_role: theme_observe_bridge
 taxonomy:
-  - major_sector: "01_太空AI與低軌衛星"
-    tag_type: CORE_CHAIN
-    sub_sectors:
-      - sub_sector: "星間雷射與高頻射頻核心"
-        stocks:
-          - stock_id: "7717"
-            name: "萊德光電-KY"
-            purity_grade: A
-            rationale: "萊德光電-KY｜星間雷射與高頻射頻核心"
-            is_primary: true
-          - stock_id: "3491"
-            name: "昇達科"
-            purity_grade: A
-            rationale: "昇達科｜星間雷射與高頻射頻核心"
-            is_primary: true
-          - stock_id: "3105"
-            name: "穩懋"
-            purity_grade: A
-            rationale: "穩懋｜星間雷射與高頻射頻核心"
-            is_primary: true
-          - stock_id: "6271"
-            name: "同欣電"
-            purity_grade: A
-            rationale: "同欣電｜星間雷射與高頻射頻核心"
-            is_primary: true
-          - stock_id: "4971"
-            name: "IET-KY"
-            purity_grade: A
-            rationale: "IET-KY｜星間雷射與高頻射頻核心"
-            is_primary: true
-          - stock_id: "2455"
-            name: "全新"
-            purity_grade: A
-            rationale: "全新｜星間雷射與高頻射頻核心"
-            is_primary: true
-      - sub_sector: "衛星高階PCB與材料"
-        stocks:
-          - stock_id: "2313"
-            name: "華通"
-            purity_grade: A
-            rationale: "華通｜衛星高階PCB與材料"
-            is_primary: true
-          - stock_id: "2383"
-            name: "台光電"
-            purity_grade: A
-            rationale: "台光電｜衛星高階PCB與材料"
-            is_primary: true
-          - stock_id: "2367"
-            name: "燿華"
-            purity_grade: A
-            rationale: "燿華｜衛星高階PCB與材料"
-            is_primary: true
-          - stock_id: "6274"
-            name: "台燿"
-            purity_grade: A
-            rationale: "台燿｜衛星高階PCB與材料"
-            is_primary: true
-          - stock_id: "4958"
-            name: "臻鼎-KY"
-            purity_grade: A
-            rationale: "臻鼎-KY｜衛星高階PCB與材料"
-            is_primary: true
-          - stock_id: "2355"
-            name: "敬鵬"
-            purity_grade: A
-            rationale: "敬鵬｜衛星高階PCB與材料"
-            is_primary: true
-      - sub_sector: "地面接收終端與網通設備"
-        stocks:
-          - stock_id: "6285"
-            name: "啟碁"
-            purity_grade: A
-            rationale: "啟碁｜地面接收終端與網通設備"
-            is_primary: true
-          - stock_id: "5388"
-            name: "中磊"
-            purity_grade: A
-            rationale: "中磊｜地面接收終端與網通設備"
-            is_primary: true
-          - stock_id: "2312"
-            name: "金寶"
-            purity_grade: A
-            rationale: "金寶｜地面接收終端與網通設備"
-            is_primary: true
-          - stock_id: "2419"
-            name: "仲琦"
-            purity_grade: A
-            rationale: "仲琦｜地面接收終端與網通設備"
-            is_primary: true
-          - stock_id: "2345"
-            name: "智邦"
-            purity_grade: A
-            rationale: "智邦｜地面接收終端與網通設備"
-            is_primary: true
-          - stock_id: "3596"
-            name: "智易"
-            purity_grade: A
-            rationale: "智易｜地面接收終端與網通設備"
-            is_primary: true
-      - sub_sector: "衛星天線與航太精密機構件"
-        stocks:
-          - stock_id: "3138"
-            name: "耀登"
-            purity_grade: A
-            rationale: "耀登｜衛星天線與航太精密機構件"
-            is_primary: true
-          - stock_id: "4912"
-            name: "聯德控股-KY"
-            purity_grade: A
-            rationale: "聯德控股-KY｜衛星天線與航太精密機構件"
-            is_primary: true
-          - stock_id: "3178"
-            name: "公準"
-            purity_grade: A
-            rationale: "公準｜衛星天線與航太精密機構件"
-            is_primary: true
-          - stock_id: "4909"
-            name: "新復興"
-            purity_grade: A
-            rationale: "新復興｜衛星天線與航太精密機構件"
-            is_primary: true
-  - major_sector: "02_機器人與實體AI"
-    tag_type: CORE_CHAIN
-    sub_sectors:
-      - sub_sector: "整機_協作手臂與系統整合"
-        stocks:
-          - stock_id: "4585"
-            name: "達明"
-            purity_grade: A
-            rationale: "達明｜整機_協作手臂與系統整合"
-            is_primary: true
-          - stock_id: "6188"
-            name: "廣明"
-            purity_grade: A
-            rationale: "廣明｜整機_協作手臂與系統整合"
-            is_primary: true
-          - stock_id: "2359"
-            name: "所羅門"
-            purity_grade: A
-            rationale: "所羅門｜整機_協作手臂與系統整合"
-            is_primary: true
-          - stock_id: "2464"
-            name: "盟立"
-            purity_grade: A
-            rationale: "盟立｜整機_協作手臂與系統整合"
-            is_primary: true
-          - stock_id: "6215"
-            name: "和椿"
-            purity_grade: A
-            rationale: "和椿｜整機_協作手臂與系統整合"
-            is_primary: true
-          - stock_id: "8374"
-            name: "羅昇"
-            purity_grade: A
-            rationale: "羅昇｜整機_協作手臂與系統整合"
-            is_primary: true
-          - stock_id: "6125"
-            name: "廣運"
-            purity_grade: A
-            rationale: "廣運｜整機_協作手臂與系統整合"
-            is_primary: true
-          - stock_id: "6658"
-            name: "聯策"
-            purity_grade: A
-            rationale: "聯策｜整機_協作手臂與系統整合"
-            is_primary: true
-          - stock_id: "2317"
-            name: "鴻海"
-            purity_grade: A
-            rationale: "鴻海｜整機_協作手臂與系統整合"
-            is_primary: true
-      - sub_sector: "機器人大腦_邊緣AI與工業電腦IPC"
-        stocks:
-          - stock_id: "2395"
-            name: "研華"
-            purity_grade: A
-            rationale: "研華｜機器人大腦_邊緣AI與工業電腦IPC"
-            is_primary: true
-          - stock_id: "6166"
-            name: "凌華"
-            purity_grade: A
-            rationale: "凌華｜機器人大腦_邊緣AI與工業電腦IPC"
-            is_primary: true
-          - stock_id: "8234"
-            name: "新漢"
-            purity_grade: A
-            rationale: "新漢｜機器人大腦_邊緣AI與工業電腦IPC"
-            is_primary: true
-          - stock_id: "3022"
-            name: "威強電"
-            purity_grade: A
-            rationale: "威強電｜機器人大腦_邊緣AI與工業電腦IPC"
-            is_primary: true
-          - stock_id: "7750"
-            name: "新代"
-            purity_grade: A
-            rationale: "新代｜機器人大腦_邊緣AI與工業電腦IPC"
-            is_primary: true
-          - stock_id: "3577"
-            name: "泓格"
-            purity_grade: A
-            rationale: "泓格｜機器人大腦_邊緣AI與工業電腦IPC"
-            is_primary: true
-          - stock_id: "6414"
-            name: "樺漢"
-            purity_grade: A
-            rationale: "樺漢｜機器人大腦_邊緣AI與工業電腦IPC"
-            is_primary: true
-          - stock_id: "3416"
-            name: "融程電"
-            purity_grade: A
-            rationale: "融程電｜機器人大腦_邊緣AI與工業電腦IPC"
-            is_primary: true
-          - stock_id: "3088"
-            name: "艾訊"
-            purity_grade: A
-            rationale: "艾訊｜機器人大腦_邊緣AI與工業電腦IPC"
-            is_primary: true
-          - stock_id: "6579"
-            name: "研揚"
-            purity_grade: A
-            rationale: "研揚｜機器人大腦_邊緣AI與工業電腦IPC"
-            is_primary: true
-          - stock_id: "2308"
-            name: "台達電"
-            purity_grade: A
-            rationale: "台達電｜機器人大腦_邊緣AI與工業電腦IPC"
-            is_primary: true
-      - sub_sector: "機器人關節_減速機與精密傳動"
-        stocks:
-          - stock_id: "2049"
-            name: "上銀"
-            purity_grade: A
-            rationale: "上銀｜機器人關節_減速機與精密傳動"
-            is_primary: true
-          - stock_id: "4576"
-            name: "大銀微系統"
-            purity_grade: A
-            rationale: "大銀微系統｜機器人關節_減速機與精密傳動"
-            is_primary: true
-          - stock_id: "4583"
-            name: "台灣精銳"
-            purity_grade: A
-            rationale: "台灣精銳｜機器人關節_減速機與精密傳動"
-            is_primary: true
-          - stock_id: "4571"
-            name: "鈞興-KY"
-            purity_grade: A
-            rationale: "鈞興-KY｜機器人關節_減速機與精密傳動"
-            is_primary: true
-          - stock_id: "1597"
-            name: "直得"
-            purity_grade: A
-            rationale: "直得｜機器人關節_減速機與精密傳動"
-            is_primary: true
-          - stock_id: "1590"
-            name: "亞德客-KY"
-            purity_grade: A
-            rationale: "亞德客-KY｜機器人關節_減速機與精密傳動"
-            is_primary: true
-          - stock_id: "1536"
-            name: "和大"
-            purity_grade: A
-            rationale: "和大｜機器人關節_減速機與精密傳動"
-            is_primary: true
-          - stock_id: "4540"
-            name: "全球傳動"
-            purity_grade: A
-            rationale: "全球傳動｜機器人關節_減速機與精密傳動"
-            is_primary: true
-          - stock_id: "4533"
-            name: "協易機"
-            purity_grade: A
-            rationale: "協易機｜機器人關節_減速機與精密傳動"
-            is_primary: true
-      - sub_sector: "機器人眼睛_AI視覺鏡頭與影像擷取"
-        stocks:
-          - stock_id: "3019"
-            name: "亞光"
-            purity_grade: A
-            rationale: "亞光｜機器人眼睛_AI視覺鏡頭與影像擷取"
-            is_primary: true
-          - stock_id: "2374"
-            name: "佳能"
-            purity_grade: A
-            rationale: "佳能｜機器人眼睛_AI視覺鏡頭與影像擷取"
-            is_primary: true
-          - stock_id: "2365"
-            name: "昆盈"
-            purity_grade: A
-            rationale: "昆盈｜機器人眼睛_AI視覺鏡頭與影像擷取"
-            is_primary: true
-          - stock_id: "5474"
-            name: "聰泰"
-            purity_grade: A
-            rationale: "聰泰｜機器人眼睛_AI視覺鏡頭與影像擷取"
-            is_primary: true
-          - stock_id: "2417"
-            name: "圓剛"
-            purity_grade: A
-            rationale: "圓剛｜機器人眼睛_AI視覺鏡頭與影像擷取"
-            is_primary: true
-          - stock_id: "3008"
-            name: "大立光"
-            purity_grade: A
-            rationale: "大立光｜機器人眼睛_AI視覺鏡頭與影像擷取"
-            is_primary: true
-          - stock_id: "3406"
-            name: "玉晶光"
-            purity_grade: A
-            rationale: "玉晶光｜機器人眼睛_AI視覺鏡頭與影像擷取"
-            is_primary: true
-  - major_sector: "03_矽光子與高速光通訊CPO"
-    tag_type: CORE_CHAIN
-    sub_sectors:
-      - sub_sector: "上游磊晶與雷射光源"
-        stocks:
-          - stock_id: "3081"
-            name: "聯亞"
-            purity_grade: A
-            rationale: "聯亞｜上游磊晶與雷射光源"
-            is_primary: true
-          - stock_id: "2455"
-            name: "全新"
-            purity_grade: A
-            rationale: "全新｜上游磊晶與雷射光源"
-            is_primary: true
-          - stock_id: "4971"
-            name: "IET-KY"
-            purity_grade: A
-            rationale: "IET-KY｜上游磊晶與雷射光源"
-            is_primary: true
-          - stock_id: "4991"
-            name: "環宇-KY"
-            purity_grade: A
-            rationale: "環宇-KY｜上游磊晶與雷射光源"
-            is_primary: true
-          - stock_id: "3105"
-            name: "穩懋"
-            purity_grade: A
-            rationale: "穩懋｜上游磊晶與雷射光源"
-            is_primary: true
-      - sub_sector: "中游FAU光纖陣列_被動元件與光模組"
-        stocks:
-          - stock_id: "3363"
-            name: "上詮"
-            purity_grade: A
-            rationale: "上詮｜中游FAU光纖陣列_被動元件與光模組"
-            is_primary: true
-          - stock_id: "3163"
-            name: "波若威"
-            purity_grade: A
-            rationale: "波若威｜中游FAU光纖陣列_被動元件與光模組"
-            is_primary: true
-          - stock_id: "6442"
-            name: "光聖"
-            purity_grade: A
-            rationale: "光聖｜中游FAU光纖陣列_被動元件與光模組"
-            is_primary: true
-          - stock_id: "4979"
-            name: "華星光"
-            purity_grade: A
-            rationale: "華星光｜中游FAU光纖陣列_被動元件與光模組"
-            is_primary: true
-          - stock_id: "4977"
-            name: "眾達-KY"
-            purity_grade: A
-            rationale: "眾達-KY｜中游FAU光纖陣列_被動元件與光模組"
-            is_primary: true
-          - stock_id: "4908"
-            name: "前鼎"
-            purity_grade: A
-            rationale: "前鼎｜中游FAU光纖陣列_被動元件與光模組"
-            is_primary: true
-          - stock_id: "3234"
-            name: "光環"
-            purity_grade: A
-            rationale: "光環｜中游FAU光纖陣列_被動元件與光模組"
-            is_primary: true
-          - stock_id: "6588"
-            name: "東典光電"
-            purity_grade: A
-            rationale: "東典光電｜中游FAU光纖陣列_被動元件與光模組"
-            is_primary: true
-          - stock_id: "6426"
-            name: "統新"
-            purity_grade: A
-            rationale: "統新｜中游FAU光纖陣列_被動元件與光模組"
-            is_primary: true
-      - sub_sector: "下游CPO封裝與高速交換器"
-        stocks:
-          - stock_id: "3711"
-            name: "日月光投控"
-            purity_grade: A
-            rationale: "日月光投控｜下游CPO封裝與高速交換器"
-            is_primary: true
-          - stock_id: "3450"
-            name: "聯鈞"
-            purity_grade: A
-            rationale: "聯鈞｜下游CPO封裝與高速交換器"
-            is_primary: true
-          - stock_id: "6451"
-            name: "訊芯-KY"
-            purity_grade: A
-            rationale: "訊芯-KY｜下游CPO封裝與高速交換器"
-            is_primary: true
-          - stock_id: "2345"
-            name: "智邦"
-            purity_grade: A
-            rationale: "智邦｜下游CPO封裝與高速交換器"
-            is_primary: true
-          - stock_id: "2330"
-            name: "台積電"
-            purity_grade: A
-            rationale: "台積電｜下游CPO封裝與高速交換器"
-            is_primary: true
-          - stock_id: "2399"
-            name: "映泰"
-            purity_grade: A
-            rationale: "映泰｜下游CPO封裝與高速交換器"
-            is_primary: true
-  - major_sector: "04_AI雲端伺服器與高算力硬體"
-    tag_type: CORE_CHAIN
-    sub_sectors:
-      - sub_sector: "晶片代工與ASIC矽智財"
-        stocks:
-          - stock_id: "2330"
-            name: "台積電"
-            purity_grade: A
-            rationale: "台積電｜晶片代工與ASIC矽智財"
-            is_primary: true
-          - stock_id: "2454"
-            name: "聯發科"
-            purity_grade: A
-            rationale: "聯發科｜晶片代工與ASIC矽智財"
-            is_primary: true
-          - stock_id: "3661"
-            name: "世芯-KY"
-            purity_grade: A
-            rationale: "世芯-KY｜晶片代工與ASIC矽智財"
-            is_primary: true
-          - stock_id: "3443"
-            name: "創意"
-            purity_grade: A
-            rationale: "創意｜晶片代工與ASIC矽智財"
-            is_primary: true
-          - stock_id: "3035"
-            name: "智原"
-            purity_grade: A
-            rationale: "智原｜晶片代工與ASIC矽智財"
-            is_primary: true
-          - stock_id: "6643"
-            name: "M31"
-            purity_grade: A
-            rationale: "M31｜晶片代工與ASIC矽智財"
-            is_primary: true
-          - stock_id: "3529"
-            name: "力旺"
-            purity_grade: A
-            rationale: "力旺｜晶片代工與ASIC矽智財"
-            is_primary: true
-          - stock_id: "6531"
-            name: "愛普*"
-            purity_grade: A
-            rationale: "愛普*｜晶片代工與ASIC矽智財"
-            is_primary: true
-      - sub_sector: "AI伺服器系統組裝ODM"
-        stocks:
-          - stock_id: "2317"
-            name: "鴻海"
-            purity_grade: A
-            rationale: "鴻海｜AI伺服器系統組裝ODM"
-            is_primary: true
-          - stock_id: "2382"
-            name: "廣達"
-            purity_grade: A
-            rationale: "廣達｜AI伺服器系統組裝ODM"
-            is_primary: true
-          - stock_id: "3231"
-            name: "緯創"
-            purity_grade: A
-            rationale: "緯創｜AI伺服器系統組裝ODM"
-            is_primary: true
-          - stock_id: "6669"
-            name: "緯穎"
-            purity_grade: A
-            rationale: "緯穎｜AI伺服器系統組裝ODM"
-            is_primary: true
-          - stock_id: "2356"
-            name: "英業達"
-            purity_grade: A
-            rationale: "英業達｜AI伺服器系統組裝ODM"
-            is_primary: true
-          - stock_id: "2376"
-            name: "技嘉"
-            purity_grade: A
-            rationale: "技嘉｜AI伺服器系統組裝ODM"
-            is_primary: true
-          - stock_id: "2357"
-            name: "華碩"
-            purity_grade: A
-            rationale: "華碩｜AI伺服器系統組裝ODM"
-            is_primary: true
-          - stock_id: "2377"
-            name: "微星"
-            purity_grade: A
-            rationale: "微星｜AI伺服器系統組裝ODM"
-            is_primary: true
-          - stock_id: "4938"
-            name: "和碩"
-            purity_grade: A
-            rationale: "和碩｜AI伺服器系統組裝ODM"
-            is_primary: true
-      - sub_sector: "液冷與高階散熱"
-        stocks:
-          - stock_id: "3017"
-            name: "奇鋐"
-            purity_grade: A
-            rationale: "奇鋐｜液冷與高階散熱"
-            is_primary: true
-          - stock_id: "3324"
-            name: "雙鴻"
-            purity_grade: A
-            rationale: "雙鴻｜液冷與高階散熱"
-            is_primary: true
-          - stock_id: "3653"
-            name: "健策"
-            purity_grade: A
-            rationale: "健策｜液冷與高階散熱"
-            is_primary: true
-          - stock_id: "2421"
-            name: "建準"
-            purity_grade: A
-            rationale: "建準｜液冷與高階散熱"
-            is_primary: true
-          - stock_id: "6805"
-            name: "富世達"
-            purity_grade: A
-            rationale: "富世達｜液冷與高階散熱"
-            is_primary: true
-          - stock_id: "3338"
-            name: "泰碩"
-            purity_grade: A
-            rationale: "泰碩｜液冷與高階散熱"
-            is_primary: true
-          - stock_id: "3483"
-            name: "力致"
-            purity_grade: A
-            rationale: "力致｜液冷與高階散熱"
-            is_primary: true
-          - stock_id: "6230"
-            name: "尼得科超眾"
-            purity_grade: A
-            rationale: "尼得科超眾｜液冷與高階散熱"
-            is_primary: true
-          - stock_id: "2486"
-            name: "一詮"
-            purity_grade: A
-            rationale: "一詮｜液冷與高階散熱"
-            is_primary: true
-      - sub_sector: "AI高瓦數電源與BBU備援電池"
-        stocks:
-          - stock_id: "2308"
-            name: "台達電"
-            purity_grade: A
-            rationale: "台達電｜AI高瓦數電源與BBU備援電池"
-            is_primary: true
-          - stock_id: "2301"
-            name: "光寶科"
-            purity_grade: A
-            rationale: "光寶科｜AI高瓦數電源與BBU備援電池"
-            is_primary: true
-          - stock_id: "6781"
-            name: "AES-KY"
-            purity_grade: A
-            rationale: "AES-KY｜AI高瓦數電源與BBU備援電池"
-            is_primary: true
-          - stock_id: "3211"
-            name: "順達"
-            purity_grade: A
-            rationale: "順達｜AI高瓦數電源與BBU備援電池"
-            is_primary: true
-          - stock_id: "4931"
-            name: "新盛力"
-            purity_grade: A
-            rationale: "新盛力｜AI高瓦數電源與BBU備援電池"
-            is_primary: true
-          - stock_id: "3323"
-            name: "加百裕"
-            purity_grade: A
-            rationale: "加百裕｜AI高瓦數電源與BBU備援電池"
-            is_primary: true
-          - stock_id: "6558"
-            name: "興能高"
-            purity_grade: A
-            rationale: "興能高｜AI高瓦數電源與BBU備援電池"
-            is_primary: true
-          - stock_id: "8104"
-            name: "錸寶"
-            purity_grade: A
-            rationale: "錸寶｜AI高瓦數電源與BBU備援電池"
-            is_primary: true
-          - stock_id: "3625"
-            name: "西勝"
-            purity_grade: A
-            rationale: "西勝｜AI高瓦數電源與BBU備援電池"
-            is_primary: true
-          - stock_id: "6282"
-            name: "康舒"
-            purity_grade: A
-            rationale: "康舒｜AI高瓦數電源與BBU備援電池"
-            is_primary: true
-      - sub_sector: "伺服器機殼_滑軌與高速線束連接器"
-        stocks:
-          - stock_id: "2059"
-            name: "川湖"
-            purity_grade: A
-            rationale: "川湖｜伺服器機殼_滑軌與高速線束連接器"
-            is_primary: true
-          - stock_id: "8210"
-            name: "勤誠"
-            purity_grade: A
-            rationale: "勤誠｜伺服器機殼_滑軌與高速線束連接器"
-            is_primary: true
-          - stock_id: "3013"
-            name: "晟銘電"
-            purity_grade: A
-            rationale: "晟銘電｜伺服器機殼_滑軌與高速線束連接器"
-            is_primary: true
-          - stock_id: "6117"
-            name: "迎廣"
-            purity_grade: A
-            rationale: "迎廣｜伺服器機殼_滑軌與高速線束連接器"
-            is_primary: true
-          - stock_id: "3665"
-            name: "貿聯-KY"
-            purity_grade: A
-            rationale: "貿聯-KY｜伺服器機殼_滑軌與高速線束連接器"
-            is_primary: true
-          - stock_id: "3533"
-            name: "嘉澤"
-            purity_grade: A
-            rationale: "嘉澤｜伺服器機殼_滑軌與高速線束連接器"
-            is_primary: true
-          - stock_id: "3526"
-            name: "凡甲"
-            purity_grade: A
-            rationale: "凡甲｜伺服器機殼_滑軌與高速線束連接器"
-            is_primary: true
-          - stock_id: "3023"
-            name: "信邦"
-            purity_grade: A
-            rationale: "信邦｜伺服器機殼_滑軌與高速線束連接器"
-            is_primary: true
-      - sub_sector: "AI高階PCB_CCL與玻纖布材料"
-        stocks:
-          - stock_id: "2383"
-            name: "台光電"
-            purity_grade: A
-            rationale: "台光電｜AI高階PCB_CCL與玻纖布材料"
-            is_primary: true
-          - stock_id: "6274"
-            name: "台燿"
-            purity_grade: A
-            rationale: "台燿｜AI高階PCB_CCL與玻纖布材料"
-            is_primary: true
-          - stock_id: "6213"
-            name: "聯茂"
-            purity_grade: A
-            rationale: "聯茂｜AI高階PCB_CCL與玻纖布材料"
-            is_primary: true
-          - stock_id: "2368"
-            name: "金像電"
-            purity_grade: A
-            rationale: "金像電｜AI高階PCB_CCL與玻纖布材料"
-            is_primary: true
-          - stock_id: "3037"
-            name: "欣興"
-            purity_grade: A
-            rationale: "欣興｜AI高階PCB_CCL與玻纖布材料"
-            is_primary: true
-          - stock_id: "3189"
-            name: "景碩"
-            purity_grade: A
-            rationale: "景碩｜AI高階PCB_CCL與玻纖布材料"
-            is_primary: true
-          - stock_id: "8046"
-            name: "南電"
-            purity_grade: A
-            rationale: "南電｜AI高階PCB_CCL與玻纖布材料"
-            is_primary: true
-          - stock_id: "2313"
-            name: "華通"
-            purity_grade: A
-            rationale: "華通｜AI高階PCB_CCL與玻纖布材料"
-            is_primary: true
-          - stock_id: "4958"
-            name: "臻鼎-KY"
-            purity_grade: A
-            rationale: "臻鼎-KY｜AI高階PCB_CCL與玻纖布材料"
-            is_primary: true
-          - stock_id: "1815"
-            name: "富喬"
-            purity_grade: A
-            rationale: "富喬｜AI高階PCB_CCL與玻纖布材料"
-            is_primary: true
-          - stock_id: "5340"
-            name: "建榮"
-            purity_grade: A
-            rationale: "建榮｜AI高階PCB_CCL與玻纖布材料"
-            is_primary: true
-          - stock_id: "1802"
-            name: "台玻"
-            purity_grade: A
-            rationale: "台玻｜AI高階PCB_CCL與玻纖布材料"
-            is_primary: true
-  - major_sector: "05_半導體先進封裝_設備與記憶體"
-    tag_type: CORE_CHAIN
-    sub_sectors:
-      - sub_sector: "CoWoS濕製程_點膠與挑揀設備"
-        stocks:
-          - stock_id: "3131"
-            name: "弘塑"
-            purity_grade: A
-            rationale: "弘塑｜CoWoS濕製程_點膠與挑揀設備"
-            is_primary: true
-          - stock_id: "3583"
-            name: "辛耘"
-            purity_grade: A
-            rationale: "辛耘｜CoWoS濕製程_點膠與挑揀設備"
-            is_primary: true
-          - stock_id: "6187"
-            name: "萬潤"
-            purity_grade: A
-            rationale: "萬潤｜CoWoS濕製程_點膠與挑揀設備"
-            is_primary: true
-          - stock_id: "6640"
-            name: "均華"
-            purity_grade: A
-            rationale: "均華｜CoWoS濕製程_點膠與挑揀設備"
-            is_primary: true
-          - stock_id: "5443"
-            name: "均豪"
-            purity_grade: A
-            rationale: "均豪｜CoWoS濕製程_點膠與挑揀設備"
-            is_primary: true
-          - stock_id: "2467"
-            name: "志聖"
-            purity_grade: A
-            rationale: "志聖｜CoWoS濕製程_點膠與挑揀設備"
-            is_primary: true
-      - sub_sector: "FOPLP面板級封裝與玻璃基板設備"
-        stocks:
-          - stock_id: "3580"
-            name: "友威科"
-            purity_grade: A
-            rationale: "友威科｜FOPLP面板級封裝與玻璃基板設備"
-            is_primary: true
-          - stock_id: "8064"
-            name: "東捷"
-            purity_grade: A
-            rationale: "東捷｜FOPLP面板級封裝與玻璃基板設備"
-            is_primary: true
-          - stock_id: "3663"
-            name: "鑫科"
-            purity_grade: A
-            rationale: "鑫科｜FOPLP面板級封裝與玻璃基板設備"
-            is_primary: true
-          - stock_id: "6664"
-            name: "群翊"
-            purity_grade: A
-            rationale: "群翊｜FOPLP面板級封裝與玻璃基板設備"
-            is_primary: true
-          - stock_id: "3455"
-            name: "由田"
-            purity_grade: A
-            rationale: "由田｜FOPLP面板級封裝與玻璃基板設備"
-            is_primary: true
-      - sub_sector: "晶圓廠務_探針卡測試與驗證分析"
-        stocks:
-          - stock_id: "3680"
-            name: "家登"
-            purity_grade: A
-            rationale: "家登｜晶圓廠務_探針卡測試與驗證分析"
-            is_primary: true
-          - stock_id: "2360"
-            name: "致茂"
-            purity_grade: A
-            rationale: "致茂｜晶圓廠務_探針卡測試與驗證分析"
-            is_primary: true
-          - stock_id: "6515"
-            name: "穎崴"
-            purity_grade: A
-            rationale: "穎崴｜晶圓廠務_探針卡測試與驗證分析"
-            is_primary: true
-          - stock_id: "6223"
-            name: "旺矽"
-            purity_grade: A
-            rationale: "旺矽｜晶圓廠務_探針卡測試與驗證分析"
-            is_primary: true
-          - stock_id: "6510"
-            name: "精測"
-            purity_grade: A
-            rationale: "精測｜晶圓廠務_探針卡測試與驗證分析"
-            is_primary: true
-          - stock_id: "6683"
-            name: "雍智科技"
-            purity_grade: A
-            rationale: "雍智科技｜晶圓廠務_探針卡測試與驗證分析"
-            is_primary: true
-          - stock_id: "2404"
-            name: "漢唐"
-            purity_grade: A
-            rationale: "漢唐｜晶圓廠務_探針卡測試與驗證分析"
-            is_primary: true
-          - stock_id: "6196"
-            name: "帆宣"
-            purity_grade: A
-            rationale: "帆宣｜晶圓廠務_探針卡測試與驗證分析"
-            is_primary: true
-          - stock_id: "5536"
-            name: "聖暉*"
-            purity_grade: A
-            rationale: "聖暉*｜晶圓廠務_探針卡測試與驗證分析"
-            is_primary: true
-          - stock_id: "6691"
-            name: "洋基工程"
-            purity_grade: A
-            rationale: "洋基工程｜晶圓廠務_探針卡測試與驗證分析"
-            is_primary: true
-          - stock_id: "6139"
-            name: "亞翔"
-            purity_grade: A
-            rationale: "亞翔｜晶圓廠務_探針卡測試與驗證分析"
-            is_primary: true
-          - stock_id: "3413"
-            name: "京鼎"
-            purity_grade: A
-            rationale: "京鼎｜晶圓廠務_探針卡測試與驗證分析"
-            is_primary: true
-          - stock_id: "6667"
-            name: "信紘科"
-            purity_grade: A
-            rationale: "信紘科｜晶圓廠務_探針卡測試與驗證分析"
-            is_primary: true
-          - stock_id: "3587"
-            name: "閎康"
-            purity_grade: A
-            rationale: "閎康｜晶圓廠務_探針卡測試與驗證分析"
-            is_primary: true
-          - stock_id: "3289"
-            name: "宜特"
-            purity_grade: A
-            rationale: "宜特｜晶圓廠務_探針卡測試與驗證分析"
-            is_primary: true
-      - sub_sector: "半導體特用化學與矽晶圓"
-        stocks:
-          - stock_id: "4770"
-            name: "上品"
-            purity_grade: A
-            rationale: "上品｜半導體特用化學與矽晶圓"
-            is_primary: true
-          - stock_id: "4755"
-            name: "三福化"
-            purity_grade: A
-            rationale: "三福化｜半導體特用化學與矽晶圓"
-            is_primary: true
-          - stock_id: "1727"
-            name: "中華化"
-            purity_grade: A
-            rationale: "中華化｜半導體特用化學與矽晶圓"
-            is_primary: true
-          - stock_id: "1773"
-            name: "勝一"
-            purity_grade: A
-            rationale: "勝一｜半導體特用化學與矽晶圓"
-            is_primary: true
-          - stock_id: "1711"
-            name: "永光"
-            purity_grade: A
-            rationale: "永光｜半導體特用化學與矽晶圓"
-            is_primary: true
-          - stock_id: "1717"
-            name: "長興"
-            purity_grade: A
-            rationale: "長興｜半導體特用化學與矽晶圓"
-            is_primary: true
-          - stock_id: "4722"
-            name: "國精化"
-            purity_grade: A
-            rationale: "國精化｜半導體特用化學與矽晶圓"
-            is_primary: true
-          - stock_id: "6488"
-            name: "環球晶"
-            purity_grade: A
-            rationale: "環球晶｜半導體特用化學與矽晶圓"
-            is_primary: true
-          - stock_id: "5483"
-            name: "中美晶"
-            purity_grade: A
-            rationale: "中美晶｜半導體特用化學與矽晶圓"
-            is_primary: true
-          - stock_id: "3532"
-            name: "台勝科"
-            purity_grade: A
-            rationale: "台勝科｜半導體特用化學與矽晶圓"
-            is_primary: true
-          - stock_id: "6182"
-            name: "合晶"
-            purity_grade: A
-            rationale: "合晶｜半導體特用化學與矽晶圓"
-            is_primary: true
-      - sub_sector: "記憶體製造_模組與封測"
-        stocks:
-          - stock_id: "2408"
-            name: "南亞科"
-            purity_grade: A
-            rationale: "南亞科｜記憶體製造_模組與封測"
-            is_primary: true
-          - stock_id: "2344"
-            name: "華邦電"
-            purity_grade: A
-            rationale: "華邦電｜記憶體製造_模組與封測"
-            is_primary: true
-          - stock_id: "2337"
-            name: "旺宏"
-            purity_grade: A
-            rationale: "旺宏｜記憶體製造_模組與封測"
-            is_primary: true
-          - stock_id: "8299"
-            name: "群聯"
-            purity_grade: A
-            rationale: "群聯｜記憶體製造_模組與封測"
-            is_primary: true
-          - stock_id: "3260"
-            name: "威剛"
-            purity_grade: A
-            rationale: "威剛｜記憶體製造_模組與封測"
-            is_primary: true
-          - stock_id: "4967"
-            name: "十銓"
-            purity_grade: A
-            rationale: "十銓｜記憶體製造_模組與封測"
-            is_primary: true
-          - stock_id: "2451"
-            name: "創見"
-            purity_grade: A
-            rationale: "創見｜記憶體製造_模組與封測"
-            is_primary: true
-          - stock_id: "6239"
-            name: "力成"
-            purity_grade: A
-            rationale: "力成｜記憶體製造_模組與封測"
-            is_primary: true
-          - stock_id: "8150"
-            name: "南茂"
-            purity_grade: A
-            rationale: "南茂｜記憶體製造_模組與封測"
-            is_primary: true
-  - major_sector: "06_無人機_反無人機與國防軍工"
-    tag_type: CORE_CHAIN
-    sub_sectors:
-      - sub_sector: "無人機整機與系統整合"
-        stocks:
-          - stock_id: "8033"
-            name: "雷虎"
-            purity_grade: A
-            rationale: "雷虎｜無人機整機與系統整合"
-            is_primary: true
-          - stock_id: "5371"
-            name: "中光電"
-            purity_grade: A
-            rationale: "中光電｜無人機整機與系統整合"
-            is_primary: true
-          - stock_id: "2634"
-            name: "漢翔"
-            purity_grade: A
-            rationale: "漢翔｜無人機整機與系統整合"
-            is_primary: true
-          - stock_id: "2645"
-            name: "長榮航太"
-            purity_grade: A
-            rationale: "長榮航太｜無人機整機與系統整合"
-            is_primary: true
-          - stock_id: "2630"
-            name: "亞航"
-            purity_grade: A
-            rationale: "亞航｜無人機整機與系統整合"
-            is_primary: true
-      - sub_sector: "航太引擎_動力與輕量化結構件"
-        stocks:
-          - stock_id: "4541"
-            name: "晟田"
-            purity_grade: A
-            rationale: "晟田｜航太引擎_動力與輕量化結構件"
-            is_primary: true
-          - stock_id: "6829"
-            name: "千附精密"
-            purity_grade: A
-            rationale: "千附精密｜航太引擎_動力與輕量化結構件"
-            is_primary: true
-          - stock_id: "4572"
-            name: "駐龍"
-            purity_grade: A
-            rationale: "駐龍｜航太引擎_動力與輕量化結構件"
-            is_primary: true
-          - stock_id: "3004"
-            name: "豐達科"
-            purity_grade: A
-            rationale: "豐達科｜航太引擎_動力與輕量化結構件"
-            is_primary: true
-          - stock_id: "4590"
-            name: "富田"
-            purity_grade: A
-            rationale: "富田｜航太引擎_動力與輕量化結構件"
-            is_primary: true
-          - stock_id: "8222"
-            name: "寶一"
-            purity_grade: A
-            rationale: "寶一｜航太引擎_動力與輕量化結構件"
-            is_primary: true
-      - sub_sector: "無人機光電雙光_圖傳與反制雷達"
-        stocks:
-          - stock_id: "7402"
-            name: "邑錡"
-            purity_grade: A
-            rationale: "邑錡｜無人機光電雙光_圖傳與反制雷達"
-            is_primary: true
-          - stock_id: "7714"
-            name: "創泓科技"
-            purity_grade: A
-            rationale: "創泓科技｜無人機光電雙光_圖傳與反制雷達"
-            is_primary: true
-          - stock_id: "2231"
-            name: "為升"
-            purity_grade: A
-            rationale: "為升｜無人機光電雙光_圖傳與反制雷達"
-            is_primary: true
-          - stock_id: "5222"
-            name: "全訊"
-            purity_grade: A
-            rationale: "全訊｜無人機光電雙光_圖傳與反制雷達"
-            is_primary: true
-      - sub_sector: "國艦國造與軍工造船"
-        stocks:
-          - stock_id: "6753"
-            name: "龍德造船"
-            purity_grade: A
-            rationale: "龍德造船｜國艦國造與軍工造船"
-            is_primary: true
-          - stock_id: "2208"
-            name: "台船"
-            purity_grade: A
-            rationale: "台船｜國艦國造與軍工造船"
-            is_primary: true
-  - major_sector: "07_資安_AI軟體代理與雲端服務"
-    tag_type: CORE_CHAIN
-    sub_sectors:
-      - sub_sector: "資安防護與SOC監控"
-        stocks:
-          - stock_id: "6690"
-            name: "安碁資訊"
-            purity_grade: A
-            rationale: "安碁資訊｜資安防護與SOC監控"
-            is_primary: true
-          - stock_id: "6140"
-            name: "訊達"
-            purity_grade: A
-            rationale: "訊達｜資安防護與SOC監控"
-            is_primary: true
-          - stock_id: "6245"
-            name: "立端"
-            purity_grade: A
-            rationale: "立端｜資安防護與SOC監控"
-            is_primary: true
-          - stock_id: "6874"
-            name: "倍力"
-            purity_grade: A
-            rationale: "倍力｜資安防護與SOC監控"
-            is_primary: true
-          - stock_id: "3029"
-            name: "零壹"
-            purity_grade: A
-            rationale: "零壹｜資安防護與SOC監控"
-            is_primary: true
-          - stock_id: "6112"
-            name: "邁達特"
-            purity_grade: A
-            rationale: "邁達特｜資安防護與SOC監控"
-            is_primary: true
-          - stock_id: "2468"
-            name: "華經"
-            purity_grade: A
-            rationale: "華經｜資安防護與SOC監控"
-            is_primary: true
-      - sub_sector: "系統整合與企業AI_Agent軟體"
-        stocks:
-          - stock_id: "6214"
-            name: "精誠"
-            purity_grade: A
-            rationale: "精誠｜系統整合與企業AI_Agent軟體"
-            is_primary: true
-          - stock_id: "2480"
-            name: "敦陽科"
-            purity_grade: A
-            rationale: "敦陽科｜系統整合與企業AI_Agent軟體"
-            is_primary: true
-          - stock_id: "2453"
-            name: "凌群"
-            purity_grade: A
-            rationale: "凌群｜系統整合與企業AI_Agent軟體"
-            is_primary: true
-          - stock_id: "2471"
-            name: "資通"
-            purity_grade: A
-            rationale: "資通｜系統整合與企業AI_Agent軟體"
-            is_primary: true
-          - stock_id: "6752"
-            name: "叡揚"
-            purity_grade: A
-            rationale: "叡揚｜系統整合與企業AI_Agent軟體"
-            is_primary: true
-          - stock_id: "5203"
-            name: "訊連"
-            purity_grade: A
-            rationale: "訊連｜系統整合與企業AI_Agent軟體"
-            is_primary: true
-          - stock_id: "6791"
-            name: "虎門科技"
-            purity_grade: A
-            rationale: "虎門科技｜系統整合與企業AI_Agent軟體"
-            is_primary: true
-          - stock_id: "6689"
-            name: "伊雲谷"
-            purity_grade: A
-            rationale: "伊雲谷｜系統整合與企業AI_Agent軟體"
-            is_primary: true
-  - major_sector: "08_重電_電網升級與綠能儲能"
-    tag_type: CORE_CHAIN
-    sub_sectors:
-      - sub_sector: "重電變壓器與配電設備"
-        stocks:
-          - stock_id: "1519"
-            name: "華城"
-            purity_grade: A
-            rationale: "華城｜重電變壓器與配電設備"
-            is_primary: true
-          - stock_id: "1513"
-            name: "中興電"
-            purity_grade: A
-            rationale: "中興電｜重電變壓器與配電設備"
-            is_primary: true
-          - stock_id: "1503"
-            name: "士電"
-            purity_grade: A
-            rationale: "士電｜重電變壓器與配電設備"
-            is_primary: true
-          - stock_id: "1514"
-            name: "亞力"
-            purity_grade: A
-            rationale: "亞力｜重電變壓器與配電設備"
-            is_primary: true
-          - stock_id: "1504"
-            name: "東元"
-            purity_grade: A
-            rationale: "東元｜重電變壓器與配電設備"
-            is_primary: true
-      - sub_sector: "電線電纜"
-        stocks:
-          - stock_id: "1605"
-            name: "華新"
-            purity_grade: A
-            rationale: "華新｜電線電纜"
-            is_primary: true
-          - stock_id: "1609"
-            name: "大亞"
-            purity_grade: A
-            rationale: "大亞｜電線電纜"
-            is_primary: true
-          - stock_id: "1608"
-            name: "華榮"
-            purity_grade: A
-            rationale: "華榮｜電線電纜"
-            is_primary: true
-          - stock_id: "1612"
-            name: "宏泰"
-            purity_grade: A
-            rationale: "宏泰｜電線電纜"
-            is_primary: true
-          - stock_id: "1618"
-            name: "合機"
-            purity_grade: A
-            rationale: "合機｜電線電纜"
-            is_primary: true
-      - sub_sector: "綠能風電_太陽能與儲能案場"
-        stocks:
-          - stock_id: "6806"
-            name: "森崴能源"
-            purity_grade: A
-            rationale: "森崴能源｜綠能風電_太陽能與儲能案場"
-            is_primary: true
-          - stock_id: "6869"
-            name: "雲豹能源"
-            purity_grade: A
-            rationale: "雲豹能源｜綠能風電_太陽能與儲能案場"
-            is_primary: true
-          - stock_id: "9958"
-            name: "世紀鋼"
-            purity_grade: A
-            rationale: "世紀鋼｜綠能風電_太陽能與儲能案場"
-            is_primary: true
-          - stock_id: "6443"
-            name: "元晶"
-            purity_grade: A
-            rationale: "元晶｜綠能風電_太陽能與儲能案場"
-            is_primary: true
-          - stock_id: "3576"
-            name: "聯合再生"
-            purity_grade: A
-            rationale: "聯合再生｜綠能風電_太陽能與儲能案場"
-            is_primary: true
-          - stock_id: "6244"
-            name: "茂迪"
-            purity_grade: A
-            rationale: "茂迪｜綠能風電_太陽能與儲能案場"
-            is_primary: true
-          - stock_id: "3708"
-            name: "上緯投控"
-            purity_grade: A
-            rationale: "上緯投控｜綠能風電_太陽能與儲能案場"
-            is_primary: true
-  - major_sector: "09_生技醫療_新藥與醫美醫材"
-    tag_type: CORE_CHAIN
-    sub_sectors:
-      - sub_sector: "指標新藥與細胞治療"
-        stocks:
-          - stock_id: "6919"
-            name: "康霈*"
-            purity_grade: A
-            rationale: "康霈*｜指標新藥與細胞治療"
-            is_primary: true
-          - stock_id: "6446"
-            name: "藥華藥"
-            purity_grade: A
-            rationale: "藥華藥｜指標新藥與細胞治療"
-            is_primary: true
-          - stock_id: "6949"
-            name: "沛爾*-創"
-            purity_grade: A
-            rationale: "沛爾*-創｜指標新藥與細胞治療"
-            is_primary: true
-          - stock_id: "4743"
-            name: "合一"
-            purity_grade: A
-            rationale: "合一｜指標新藥與細胞治療"
-            is_primary: true
-          - stock_id: "4128"
-            name: "中天"
-            purity_grade: A
-            rationale: "中天｜指標新藥與細胞治療"
-            is_primary: true
-          - stock_id: "4174"
-            name: "浩鼎"
-            purity_grade: A
-            rationale: "浩鼎｜指標新藥與細胞治療"
-            is_primary: true
-      - sub_sector: "CDMO委託開發製造與學名藥外銷"
-        stocks:
-          - stock_id: "6472"
-            name: "保瑞"
-            purity_grade: A
-            rationale: "保瑞｜CDMO委託開發製造與學名藥外銷"
-            is_primary: true
-          - stock_id: "1795"
-            name: "美時"
-            purity_grade: A
-            rationale: "美時｜CDMO委託開發製造與學名藥外銷"
-            is_primary: true
-          - stock_id: "4105"
-            name: "東洋"
-            purity_grade: A
-            rationale: "東洋｜CDMO委託開發製造與學名藥外銷"
-            is_primary: true
-          - stock_id: "4162"
-            name: "智擎"
-            purity_grade: A
-            rationale: "智擎｜CDMO委託開發製造與學名藥外銷"
-            is_primary: true
-          - stock_id: "1760"
-            name: "寶齡富錦"
-            purity_grade: A
-            rationale: "寶齡富錦｜CDMO委託開發製造與學名藥外銷"
-            is_primary: true
-          - stock_id: "1789"
-            name: "神隆"
-            purity_grade: A
-            rationale: "神隆｜CDMO委託開發製造與學名藥外銷"
-            is_primary: true
-      - sub_sector: "高階醫材與隱形眼鏡"
-        stocks:
-          - stock_id: "4771"
-            name: "望隼"
-            purity_grade: A
-            rationale: "望隼｜高階醫材與隱形眼鏡"
-            is_primary: true
-          - stock_id: "6491"
-            name: "晶碩"
-            purity_grade: A
-            rationale: "晶碩｜高階醫材與隱形眼鏡"
-            is_primary: true
-          - stock_id: "1565"
-            name: "精華"
-            purity_grade: A
-            rationale: "精華｜高階醫材與隱形眼鏡"
-            is_primary: true
-          - stock_id: "4123"
-            name: "晟德"
-            purity_grade: A
-            rationale: "晟德｜高階醫材與隱形眼鏡"
-            is_primary: true
-  - major_sector: "10_消費電子_車用與光電被動元件"
-    tag_type: CORE_CHAIN
-    sub_sectors:
-      - sub_sector: "蘋果與折疊機供應鏈"
-        stocks:
-          - stock_id: "2317"
-            name: "鴻海"
-            purity_grade: A
-            rationale: "鴻海｜蘋果與折疊機供應鏈"
-            is_primary: true
-          - stock_id: "4938"
-            name: "和碩"
-            purity_grade: A
-            rationale: "和碩｜蘋果與折疊機供應鏈"
-            is_primary: true
-          - stock_id: "3008"
-            name: "大立光"
-            purity_grade: A
-            rationale: "大立光｜蘋果與折疊機供應鏈"
-            is_primary: true
-          - stock_id: "3406"
-            name: "玉晶光"
-            purity_grade: A
-            rationale: "玉晶光｜蘋果與折疊機供應鏈"
-            is_primary: true
-          - stock_id: "2313"
-            name: "華通"
-            purity_grade: A
-            rationale: "華通｜蘋果與折疊機供應鏈"
-            is_primary: true
-          - stock_id: "4958"
-            name: "臻鼎-KY"
-            purity_grade: A
-            rationale: "臻鼎-KY｜蘋果與折疊機供應鏈"
-            is_primary: true
-          - stock_id: "6269"
-            name: "台郡"
-            purity_grade: A
-            rationale: "台郡｜蘋果與折疊機供應鏈"
-            is_primary: true
-          - stock_id: "2439"
-            name: "美律"
-            purity_grade: A
-            rationale: "美律｜蘋果與折疊機供應鏈"
-            is_primary: true
-          - stock_id: "3376"
-            name: "新日興"
-            purity_grade: A
-            rationale: "新日興｜蘋果與折疊機供應鏈"
-            is_primary: true
-          - stock_id: "6805"
-            name: "富世達"
-            purity_grade: A
-            rationale: "富世達｜蘋果與折疊機供應鏈"
-            is_primary: true
-      - sub_sector: "電動車_車用電子與AM售後零組件"
-        stocks:
-          - stock_id: "2308"
-            name: "台達電"
-            purity_grade: A
-            rationale: "台達電｜電動車_車用電子與AM售後零組件"
-            is_primary: true
-          - stock_id: "3665"
-            name: "貿聯-KY"
-            purity_grade: A
-            rationale: "貿聯-KY｜電動車_車用電子與AM售後零組件"
-            is_primary: true
-          - stock_id: "2355"
-            name: "敬鵬"
-            purity_grade: A
-            rationale: "敬鵬｜電動車_車用電子與AM售後零組件"
-            is_primary: true
-          - stock_id: "2360"
-            name: "致茂"
-            purity_grade: A
-            rationale: "致茂｜電動車_車用電子與AM售後零組件"
-            is_primary: true
-          - stock_id: "2231"
-            name: "為升"
-            purity_grade: A
-            rationale: "為升｜電動車_車用電子與AM售後零組件"
-            is_primary: true
-          - stock_id: "3552"
-            name: "同致"
-            purity_grade: A
-            rationale: "同致｜電動車_車用電子與AM售後零組件"
-            is_primary: true
-          - stock_id: "6279"
-            name: "胡連"
-            purity_grade: A
-            rationale: "胡連｜電動車_車用電子與AM售後零組件"
-            is_primary: true
-          - stock_id: "2497"
-            name: "怡利電"
-            purity_grade: A
-            rationale: "怡利電｜電動車_車用電子與AM售後零組件"
-            is_primary: true
-          - stock_id: "1319"
-            name: "東陽"
-            purity_grade: A
-            rationale: "東陽｜電動車_車用電子與AM售後零組件"
-            is_primary: true
-          - stock_id: "1522"
-            name: "堤維西"
-            purity_grade: A
-            rationale: "堤維西｜電動車_車用電子與AM售後零組件"
-            is_primary: true
-          - stock_id: "1524"
-            name: "耿鼎"
-            purity_grade: A
-            rationale: "耿鼎｜電動車_車用電子與AM售後零組件"
-            is_primary: true
-      - sub_sector: "面板_驅動IC與被動元件"
-        stocks:
-          - stock_id: "2409"
-            name: "友達"
-            purity_grade: A
-            rationale: "友達｜面板_驅動IC與被動元件"
-            is_primary: true
-          - stock_id: "3481"
-            name: "群創"
-            purity_grade: A
-            rationale: "群創｜面板_驅動IC與被動元件"
-            is_primary: true
-          - stock_id: "3034"
-            name: "聯詠"
-            purity_grade: A
-            rationale: "聯詠｜面板_驅動IC與被動元件"
-            is_primary: true
-          - stock_id: "3545"
-            name: "敦泰"
-            purity_grade: A
-            rationale: "敦泰｜面板_驅動IC與被動元件"
-            is_primary: true
-          - stock_id: "8016"
-            name: "矽創"
-            purity_grade: A
-            rationale: "矽創｜面板_驅動IC與被動元件"
-            is_primary: true
-          - stock_id: "2327"
-            name: "國巨"
-            purity_grade: A
-            rationale: "國巨｜面板_驅動IC與被動元件"
-            is_primary: true
-          - stock_id: "2492"
-            name: "華新科"
-            purity_grade: A
-            rationale: "華新科｜面板_驅動IC與被動元件"
-            is_primary: true
-          - stock_id: "3042"
-            name: "晶技"
-            purity_grade: A
-            rationale: "晶技｜面板_驅動IC與被動元件"
-            is_primary: true
-  - major_sector: "11_航運_航空與防禦型傳產"
-    tag_type: CORE_CHAIN
-    sub_sectors:
-      - sub_sector: "貨櫃與散裝航運"
-        stocks:
-          - stock_id: "2603"
-            name: "長榮"
-            purity_grade: A
-            rationale: "長榮｜貨櫃與散裝航運"
-            is_primary: true
-          - stock_id: "2609"
-            name: "陽明"
-            purity_grade: A
-            rationale: "陽明｜貨櫃與散裝航運"
-            is_primary: true
-          - stock_id: "2615"
-            name: "萬海"
-            purity_grade: A
-            rationale: "萬海｜貨櫃與散裝航運"
-            is_primary: true
-          - stock_id: "2606"
-            name: "裕民"
-            purity_grade: A
-            rationale: "裕民｜貨櫃與散裝航運"
-            is_primary: true
-          - stock_id: "2637"
-            name: "慧洋-KY"
-            purity_grade: A
-            rationale: "慧洋-KY｜貨櫃與散裝航運"
-            is_primary: true
-          - stock_id: "2605"
-            name: "新興"
-            purity_grade: A
-            rationale: "新興｜貨櫃與散裝航運"
-            is_primary: true
-          - stock_id: "2612"
-            name: "中航"
-            purity_grade: A
-            rationale: "中航｜貨櫃與散裝航運"
-            is_primary: true
-      - sub_sector: "航空客貨運"
-        stocks:
-          - stock_id: "2618"
-            name: "長榮航"
-            purity_grade: A
-            rationale: "長榮航｜航空客貨運"
-            is_primary: true
-          - stock_id: "2610"
-            name: "華航"
-            purity_grade: A
-            rationale: "華航｜航空客貨運"
-            is_primary: true
-          - stock_id: "2646"
-            name: "星宇航空"
-            purity_grade: A
-            rationale: "星宇航空｜航空客貨運"
-            is_primary: true
-          - stock_id: "6757"
-            name: "台灣虎航"
-            purity_grade: A
-            rationale: "台灣虎航｜航空客貨運"
-            is_primary: true
-      - sub_sector: "成衣紡織與製鞋出口"
-        stocks:
-          - stock_id: "1476"
-            name: "儒鴻"
-            purity_grade: A
-            rationale: "儒鴻｜成衣紡織與製鞋出口"
-            is_primary: true
-          - stock_id: "1477"
-            name: "聚陽"
-            purity_grade: A
-            rationale: "聚陽｜成衣紡織與製鞋出口"
-            is_primary: true
-          - stock_id: "9910"
-            name: "豐泰"
-            purity_grade: A
-            rationale: "豐泰｜成衣紡織與製鞋出口"
-            is_primary: true
-          - stock_id: "9904"
-            name: "寶成"
-            purity_grade: A
-            rationale: "寶成｜成衣紡織與製鞋出口"
-            is_primary: true
-          - stock_id: "9802"
-            name: "鈺齊-KY"
-            purity_grade: A
-            rationale: "鈺齊-KY｜成衣紡織與製鞋出口"
-            is_primary: true
-          - stock_id: "6768"
-            name: "志強-KY"
-            purity_grade: A
-            rationale: "志強-KY｜成衣紡織與製鞋出口"
-            is_primary: true
-      - sub_sector: "鋼鐵_塑化與營建資產"
-        stocks:
-          - stock_id: "2002"
-            name: "中鋼"
-            purity_grade: A
-            rationale: "中鋼｜鋼鐵_塑化與營建資產"
-            is_primary: true
-          - stock_id: "2027"
-            name: "大成鋼"
-            purity_grade: A
-            rationale: "大成鋼｜鋼鐵_塑化與營建資產"
-            is_primary: true
-          - stock_id: "1301"
-            name: "台塑"
-            purity_grade: A
-            rationale: "台塑｜鋼鐵_塑化與營建資產"
-            is_primary: true
-          - stock_id: "1303"
-            name: "南亞"
-            purity_grade: A
-            rationale: "南亞｜鋼鐵_塑化與營建資產"
-            is_primary: true
-          - stock_id: "1326"
-            name: "台化"
-            purity_grade: A
-            rationale: "台化｜鋼鐵_塑化與營建資產"
-            is_primary: true
-          - stock_id: "6505"
-            name: "台塑化"
-            purity_grade: A
-            rationale: "台塑化｜鋼鐵_塑化與營建資產"
-            is_primary: true
-          - stock_id: "2542"
-            name: "興富發"
-            purity_grade: A
-            rationale: "興富發｜鋼鐵_塑化與營建資產"
-            is_primary: true
-          - stock_id: "2548"
-            name: "華固"
-            purity_grade: A
-            rationale: "華固｜鋼鐵_塑化與營建資產"
-            is_primary: true
-          - stock_id: "5522"
-            name: "遠雄"
-            purity_grade: A
-            rationale: "遠雄｜鋼鐵_塑化與營建資產"
-            is_primary: true
-          - stock_id: "2520"
-            name: "冠德"
-            purity_grade: A
-            rationale: "冠德｜鋼鐵_塑化與營建資產"
-            is_primary: true
-  - major_sector: "12_金融權值與電信防禦"
-    tag_type: CORE_CHAIN
-    sub_sectors:
-      - sub_sector: "金控雙雄與泛壽險銀行"
-        stocks:
-          - stock_id: "2881"
-            name: "富邦金"
-            purity_grade: A
-            rationale: "富邦金｜金控雙雄與泛壽險銀行"
-            is_primary: true
-          - stock_id: "2882"
-            name: "國泰金"
-            purity_grade: A
-            rationale: "國泰金｜金控雙雄與泛壽險銀行"
-            is_primary: true
-          - stock_id: "2883"
-            name: "凱基金"
-            purity_grade: A
-            rationale: "凱基金｜金控雙雄與泛壽險銀行"
-            is_primary: true
-          - stock_id: "2887"
-            name: "台新新光金"
-            purity_grade: A
-            rationale: "台新新光金｜金控雙雄與泛壽險銀行"
-            is_primary: true
-          - stock_id: "2891"
-            name: "中信金"
-            purity_grade: A
-            rationale: "中信金｜金控雙雄與泛壽險銀行"
-            is_primary: true
-          - stock_id: "2886"
-            name: "兆豐金"
-            purity_grade: A
-            rationale: "兆豐金｜金控雙雄與泛壽險銀行"
-            is_primary: true
-          - stock_id: "2884"
-            name: "玉山金"
-            purity_grade: A
-            rationale: "玉山金｜金控雙雄與泛壽險銀行"
-            is_primary: true
-          - stock_id: "2892"
-            name: "第一金"
-            purity_grade: A
-            rationale: "第一金｜金控雙雄與泛壽險銀行"
-            is_primary: true
-          - stock_id: "2880"
-            name: "華南金"
-            purity_grade: A
-            rationale: "華南金｜金控雙雄與泛壽險銀行"
-            is_primary: true
-          - stock_id: "2890"
-            name: "永豐金"
-            purity_grade: A
-            rationale: "永豐金｜金控雙雄與泛壽險銀行"
-            is_primary: true
-          - stock_id: "2885"
-            name: "元大金"
-            purity_grade: A
-            rationale: "元大金｜金控雙雄與泛壽險銀行"
-            is_primary: true
-      - sub_sector: "電信三雄"
-        stocks:
-          - stock_id: "2412"
-            name: "中華電"
-            purity_grade: A
-            rationale: "中華電｜電信三雄"
-            is_primary: true
-          - stock_id: "3045"
-            name: "台灣大"
-            purity_grade: A
-            rationale: "台灣大｜電信三雄"
-            is_primary: true
-          - stock_id: "4904"
-            name: "遠傳"
-            purity_grade: A
-            rationale: "遠傳｜電信三雄"
-            is_primary: true
-  - major_sector: "12_傳統與內需服務"
-    tag_type: CORE_CHAIN
-    sub_sectors:
-      - sub_sector: "傳統內需_食品餐飲"
-        stocks: []
-      - sub_sector: "傳統內需_通路零售"
-        stocks: []
-      - sub_sector: "傳統製造_塑化紡織建材"
-        stocks: []
-      - sub_sector: "傳統製造_鋼鐵機械零件"
-        stocks: []
-      - sub_sector: "金融與一般服務"
-        stocks: []
-      - sub_sector: "傳產其他_未歸屬科技鏈"
-        stocks: []
+- major_sector: 01_太空AI與低軌衛星
+  tag_type: CORE_CHAIN
+  sub_sectors:
+  - sub_sector: 星間雷射與高頻射頻核心
+    stocks:
+    - stock_id: '7717'
+      name: 萊德光電-KY
+      purity_grade: A
+      rationale: 萊德光電-KY｜星間雷射與高頻射頻核心
+      is_primary: true
+    - stock_id: '3491'
+      name: 昇達科
+      purity_grade: A
+      rationale: 昇達科｜星間雷射與高頻射頻核心
+      is_primary: true
+    - stock_id: '3105'
+      name: 穩懋
+      purity_grade: A
+      rationale: 穩懋｜星間雷射與高頻射頻核心
+      is_primary: true
+    - stock_id: '6271'
+      name: 同欣電
+      purity_grade: A
+      rationale: 同欣電｜星間雷射與高頻射頻核心
+      is_primary: true
+    - stock_id: '4971'
+      name: IET-KY
+      purity_grade: A
+      rationale: IET-KY｜星間雷射與高頻射頻核心
+      is_primary: true
+    - stock_id: '2455'
+      name: 全新
+      purity_grade: A
+      rationale: 全新｜星間雷射與高頻射頻核心
+      is_primary: true
+  - sub_sector: 衛星高階PCB與材料
+    stocks:
+    - stock_id: '2313'
+      name: 華通
+      purity_grade: A
+      rationale: 華通｜衛星高階PCB與材料
+      is_primary: true
+    - stock_id: '2383'
+      name: 台光電
+      purity_grade: A
+      rationale: 台光電｜衛星高階PCB與材料
+      is_primary: true
+    - stock_id: '2367'
+      name: 燿華
+      purity_grade: A
+      rationale: 燿華｜衛星高階PCB與材料
+      is_primary: true
+    - stock_id: '6274'
+      name: 台燿
+      purity_grade: A
+      rationale: 台燿｜衛星高階PCB與材料
+      is_primary: true
+    - stock_id: '4958'
+      name: 臻鼎-KY
+      purity_grade: A
+      rationale: 臻鼎-KY｜衛星高階PCB與材料
+      is_primary: true
+    - stock_id: '2355'
+      name: 敬鵬
+      purity_grade: A
+      rationale: 敬鵬｜衛星高階PCB與材料
+      is_primary: true
+  - sub_sector: 地面接收終端與網通設備
+    stocks:
+    - stock_id: '6285'
+      name: 啟碁
+      purity_grade: A
+      rationale: 啟碁｜地面接收終端與網通設備
+      is_primary: true
+    - stock_id: '5388'
+      name: 中磊
+      purity_grade: A
+      rationale: 中磊｜地面接收終端與網通設備
+      is_primary: true
+    - stock_id: '2312'
+      name: 金寶
+      purity_grade: A
+      rationale: 金寶｜地面接收終端與網通設備
+      is_primary: true
+    - stock_id: '2419'
+      name: 仲琦
+      purity_grade: A
+      rationale: 仲琦｜地面接收終端與網通設備
+      is_primary: true
+    - stock_id: '2345'
+      name: 智邦
+      purity_grade: A
+      rationale: 智邦｜地面接收終端與網通設備
+      is_primary: true
+    - stock_id: '3596'
+      name: 智易
+      purity_grade: A
+      rationale: 智易｜地面接收終端與網通設備
+      is_primary: true
+  - sub_sector: 衛星天線與航太精密機構件
+    stocks:
+    - stock_id: '3138'
+      name: 耀登
+      purity_grade: A
+      rationale: 耀登｜衛星天線與航太精密機構件
+      is_primary: true
+    - stock_id: '4912'
+      name: 聯德控股-KY
+      purity_grade: A
+      rationale: 聯德控股-KY｜衛星天線與航太精密機構件
+      is_primary: true
+    - stock_id: '3178'
+      name: 公準
+      purity_grade: A
+      rationale: 公準｜衛星天線與航太精密機構件
+      is_primary: true
+    - stock_id: '4909'
+      name: 新復興
+      purity_grade: A
+      rationale: 新復興｜衛星天線與航太精密機構件
+      is_primary: true
+- major_sector: 02_機器人與實體AI
+  tag_type: CORE_CHAIN
+  sub_sectors:
+  - sub_sector: 整機_協作手臂與系統整合
+    stocks:
+    - stock_id: '4585'
+      name: 達明
+      purity_grade: A
+      rationale: 達明｜整機_協作手臂與系統整合
+      is_primary: true
+    - stock_id: '6188'
+      name: 廣明
+      purity_grade: A
+      rationale: 廣明｜整機_協作手臂與系統整合
+      is_primary: true
+    - stock_id: '2359'
+      name: 所羅門
+      purity_grade: A
+      rationale: 所羅門｜整機_協作手臂與系統整合
+      is_primary: true
+    - stock_id: '2464'
+      name: 盟立
+      purity_grade: A
+      rationale: 盟立｜整機_協作手臂與系統整合
+      is_primary: true
+    - stock_id: '6215'
+      name: 和椿
+      purity_grade: A
+      rationale: 和椿｜整機_協作手臂與系統整合
+      is_primary: true
+    - stock_id: '8374'
+      name: 羅昇
+      purity_grade: A
+      rationale: 羅昇｜整機_協作手臂與系統整合
+      is_primary: true
+    - stock_id: '6125'
+      name: 廣運
+      purity_grade: A
+      rationale: 廣運｜整機_協作手臂與系統整合
+      is_primary: true
+    - stock_id: '6658'
+      name: 聯策
+      purity_grade: A
+      rationale: 聯策｜整機_協作手臂與系統整合
+      is_primary: true
+    - stock_id: '2317'
+      name: 鴻海
+      purity_grade: A
+      rationale: 鴻海｜整機_協作手臂與系統整合
+      is_primary: true
+  - sub_sector: 機器人大腦_邊緣AI與工業電腦IPC
+    stocks:
+    - stock_id: '2395'
+      name: 研華
+      purity_grade: A
+      rationale: 研華｜機器人大腦_邊緣AI與工業電腦IPC
+      is_primary: true
+    - stock_id: '6166'
+      name: 凌華
+      purity_grade: A
+      rationale: 凌華｜機器人大腦_邊緣AI與工業電腦IPC
+      is_primary: true
+    - stock_id: '8234'
+      name: 新漢
+      purity_grade: A
+      rationale: 新漢｜機器人大腦_邊緣AI與工業電腦IPC
+      is_primary: true
+    - stock_id: '3022'
+      name: 威強電
+      purity_grade: A
+      rationale: 威強電｜機器人大腦_邊緣AI與工業電腦IPC
+      is_primary: true
+    - stock_id: '7750'
+      name: 新代
+      purity_grade: A
+      rationale: 新代｜機器人大腦_邊緣AI與工業電腦IPC
+      is_primary: true
+    - stock_id: '3577'
+      name: 泓格
+      purity_grade: A
+      rationale: 泓格｜機器人大腦_邊緣AI與工業電腦IPC
+      is_primary: true
+    - stock_id: '6414'
+      name: 樺漢
+      purity_grade: A
+      rationale: 樺漢｜機器人大腦_邊緣AI與工業電腦IPC
+      is_primary: true
+    - stock_id: '3416'
+      name: 融程電
+      purity_grade: A
+      rationale: 融程電｜機器人大腦_邊緣AI與工業電腦IPC
+      is_primary: true
+    - stock_id: '3088'
+      name: 艾訊
+      purity_grade: A
+      rationale: 艾訊｜機器人大腦_邊緣AI與工業電腦IPC
+      is_primary: true
+    - stock_id: '6579'
+      name: 研揚
+      purity_grade: A
+      rationale: 研揚｜機器人大腦_邊緣AI與工業電腦IPC
+      is_primary: true
+    - stock_id: '2308'
+      name: 台達電
+      purity_grade: A
+      rationale: 台達電｜機器人大腦_邊緣AI與工業電腦IPC
+      is_primary: true
+  - sub_sector: 機器人關節_減速機與精密傳動
+    stocks:
+    - stock_id: '2049'
+      name: 上銀
+      purity_grade: A
+      rationale: 上銀｜機器人關節_減速機與精密傳動
+      is_primary: true
+    - stock_id: '4576'
+      name: 大銀微系統
+      purity_grade: A
+      rationale: 大銀微系統｜機器人關節_減速機與精密傳動
+      is_primary: true
+    - stock_id: '4583'
+      name: 台灣精銳
+      purity_grade: A
+      rationale: 台灣精銳｜機器人關節_減速機與精密傳動
+      is_primary: true
+    - stock_id: '4571'
+      name: 鈞興-KY
+      purity_grade: A
+      rationale: 鈞興-KY｜機器人關節_減速機與精密傳動
+      is_primary: true
+    - stock_id: '1597'
+      name: 直得
+      purity_grade: A
+      rationale: 直得｜機器人關節_減速機與精密傳動
+      is_primary: true
+    - stock_id: '1590'
+      name: 亞德客-KY
+      purity_grade: A
+      rationale: 亞德客-KY｜機器人關節_減速機與精密傳動
+      is_primary: true
+    - stock_id: '1536'
+      name: 和大
+      purity_grade: A
+      rationale: 和大｜機器人關節_減速機與精密傳動
+      is_primary: true
+    - stock_id: '4540'
+      name: 全球傳動
+      purity_grade: A
+      rationale: 全球傳動｜機器人關節_減速機與精密傳動
+      is_primary: true
+    - stock_id: '4533'
+      name: 協易機
+      purity_grade: A
+      rationale: 協易機｜機器人關節_減速機與精密傳動
+      is_primary: true
+  - sub_sector: 機器人眼睛_AI視覺鏡頭與影像擷取
+    stocks:
+    - stock_id: '3019'
+      name: 亞光
+      purity_grade: A
+      rationale: 亞光｜機器人眼睛_AI視覺鏡頭與影像擷取
+      is_primary: true
+    - stock_id: '2374'
+      name: 佳能
+      purity_grade: A
+      rationale: 佳能｜機器人眼睛_AI視覺鏡頭與影像擷取
+      is_primary: true
+    - stock_id: '2365'
+      name: 昆盈
+      purity_grade: A
+      rationale: 昆盈｜機器人眼睛_AI視覺鏡頭與影像擷取
+      is_primary: true
+    - stock_id: '5474'
+      name: 聰泰
+      purity_grade: A
+      rationale: 聰泰｜機器人眼睛_AI視覺鏡頭與影像擷取
+      is_primary: true
+    - stock_id: '2417'
+      name: 圓剛
+      purity_grade: A
+      rationale: 圓剛｜機器人眼睛_AI視覺鏡頭與影像擷取
+      is_primary: true
+    - stock_id: '3008'
+      name: 大立光
+      purity_grade: A
+      rationale: 大立光｜機器人眼睛_AI視覺鏡頭與影像擷取
+      is_primary: true
+    - stock_id: '3406'
+      name: 玉晶光
+      purity_grade: A
+      rationale: 玉晶光｜機器人眼睛_AI視覺鏡頭與影像擷取
+      is_primary: true
+- major_sector: 03_矽光子與高速光通訊CPO
+  tag_type: CORE_CHAIN
+  sub_sectors:
+  - sub_sector: 上游磊晶與雷射光源
+    stocks:
+    - stock_id: '3081'
+      name: 聯亞
+      purity_grade: A
+      rationale: 聯亞｜上游磊晶與雷射光源
+      is_primary: true
+    - stock_id: '2455'
+      name: 全新
+      purity_grade: A
+      rationale: 全新｜上游磊晶與雷射光源
+      is_primary: true
+    - stock_id: '4971'
+      name: IET-KY
+      purity_grade: A
+      rationale: IET-KY｜上游磊晶與雷射光源
+      is_primary: true
+    - stock_id: '4991'
+      name: 環宇-KY
+      purity_grade: A
+      rationale: 環宇-KY｜上游磊晶與雷射光源
+      is_primary: true
+    - stock_id: '3105'
+      name: 穩懋
+      purity_grade: A
+      rationale: 穩懋｜上游磊晶與雷射光源
+      is_primary: true
+  - sub_sector: 中游FAU光纖陣列_被動元件與光模組
+    stocks:
+    - stock_id: '3363'
+      name: 上詮
+      purity_grade: A
+      rationale: 上詮｜中游FAU光纖陣列_被動元件與光模組
+      is_primary: true
+    - stock_id: '3163'
+      name: 波若威
+      purity_grade: A
+      rationale: 波若威｜中游FAU光纖陣列_被動元件與光模組
+      is_primary: true
+    - stock_id: '6442'
+      name: 光聖
+      purity_grade: A
+      rationale: 光聖｜中游FAU光纖陣列_被動元件與光模組
+      is_primary: true
+    - stock_id: '4979'
+      name: 華星光
+      purity_grade: A
+      rationale: 華星光｜中游FAU光纖陣列_被動元件與光模組
+      is_primary: true
+    - stock_id: '4977'
+      name: 眾達-KY
+      purity_grade: A
+      rationale: 眾達-KY｜中游FAU光纖陣列_被動元件與光模組
+      is_primary: true
+    - stock_id: '4908'
+      name: 前鼎
+      purity_grade: A
+      rationale: 前鼎｜中游FAU光纖陣列_被動元件與光模組
+      is_primary: true
+    - stock_id: '3234'
+      name: 光環
+      purity_grade: A
+      rationale: 光環｜中游FAU光纖陣列_被動元件與光模組
+      is_primary: true
+    - stock_id: '6588'
+      name: 東典光電
+      purity_grade: A
+      rationale: 東典光電｜中游FAU光纖陣列_被動元件與光模組
+      is_primary: true
+    - stock_id: '6426'
+      name: 統新
+      purity_grade: A
+      rationale: 統新｜中游FAU光纖陣列_被動元件與光模組
+      is_primary: true
+  - sub_sector: 下游CPO封裝與高速交換器
+    stocks:
+    - stock_id: '3711'
+      name: 日月光投控
+      purity_grade: A
+      rationale: 日月光投控｜下游CPO封裝與高速交換器
+      is_primary: true
+    - stock_id: '3450'
+      name: 聯鈞
+      purity_grade: A
+      rationale: 聯鈞｜下游CPO封裝與高速交換器
+      is_primary: true
+    - stock_id: '6451'
+      name: 訊芯-KY
+      purity_grade: A
+      rationale: 訊芯-KY｜下游CPO封裝與高速交換器
+      is_primary: true
+    - stock_id: '2345'
+      name: 智邦
+      purity_grade: A
+      rationale: 智邦｜下游CPO封裝與高速交換器
+      is_primary: true
+    - stock_id: '2330'
+      name: 台積電
+      purity_grade: A
+      rationale: 台積電｜下游CPO封裝與高速交換器
+      is_primary: true
+    - stock_id: '2399'
+      name: 映泰
+      purity_grade: A
+      rationale: 映泰｜下游CPO封裝與高速交換器
+      is_primary: true
+- major_sector: 04_AI雲端伺服器與高算力硬體
+  tag_type: CORE_CHAIN
+  sub_sectors:
+  - sub_sector: 晶片代工與ASIC矽智財
+    stocks:
+    - stock_id: '2330'
+      name: 台積電
+      purity_grade: A
+      rationale: 台積電｜晶片代工與ASIC矽智財
+      is_primary: true
+    - stock_id: '2454'
+      name: 聯發科
+      purity_grade: A
+      rationale: 聯發科｜晶片代工與ASIC矽智財
+      is_primary: true
+    - stock_id: '3661'
+      name: 世芯-KY
+      purity_grade: A
+      rationale: 世芯-KY｜晶片代工與ASIC矽智財
+      is_primary: true
+    - stock_id: '3443'
+      name: 創意
+      purity_grade: A
+      rationale: 創意｜晶片代工與ASIC矽智財
+      is_primary: true
+    - stock_id: '3035'
+      name: 智原
+      purity_grade: A
+      rationale: 智原｜晶片代工與ASIC矽智財
+      is_primary: true
+    - stock_id: '6643'
+      name: M31
+      purity_grade: A
+      rationale: M31｜晶片代工與ASIC矽智財
+      is_primary: true
+    - stock_id: '3529'
+      name: 力旺
+      purity_grade: A
+      rationale: 力旺｜晶片代工與ASIC矽智財
+      is_primary: true
+    - stock_id: '6531'
+      name: 愛普*
+      purity_grade: A
+      rationale: 愛普*｜晶片代工與ASIC矽智財
+      is_primary: true
+  - sub_sector: AI伺服器系統組裝ODM
+    stocks:
+    - stock_id: '2317'
+      name: 鴻海
+      purity_grade: A
+      rationale: 鴻海｜AI伺服器系統組裝ODM
+      is_primary: true
+    - stock_id: '2382'
+      name: 廣達
+      purity_grade: A
+      rationale: 廣達｜AI伺服器系統組裝ODM
+      is_primary: true
+    - stock_id: '3231'
+      name: 緯創
+      purity_grade: A
+      rationale: 緯創｜AI伺服器系統組裝ODM
+      is_primary: true
+    - stock_id: '6669'
+      name: 緯穎
+      purity_grade: A
+      rationale: 緯穎｜AI伺服器系統組裝ODM
+      is_primary: true
+    - stock_id: '2356'
+      name: 英業達
+      purity_grade: A
+      rationale: 英業達｜AI伺服器系統組裝ODM
+      is_primary: true
+    - stock_id: '2376'
+      name: 技嘉
+      purity_grade: A
+      rationale: 技嘉｜AI伺服器系統組裝ODM
+      is_primary: true
+    - stock_id: '2357'
+      name: 華碩
+      purity_grade: A
+      rationale: 華碩｜AI伺服器系統組裝ODM
+      is_primary: true
+    - stock_id: '2377'
+      name: 微星
+      purity_grade: A
+      rationale: 微星｜AI伺服器系統組裝ODM
+      is_primary: true
+    - stock_id: '4938'
+      name: 和碩
+      purity_grade: A
+      rationale: 和碩｜AI伺服器系統組裝ODM
+      is_primary: true
+  - sub_sector: 液冷與高階散熱
+    stocks:
+    - stock_id: '3017'
+      name: 奇鋐
+      purity_grade: A
+      rationale: 奇鋐｜液冷與高階散熱
+      is_primary: true
+    - stock_id: '3324'
+      name: 雙鴻
+      purity_grade: A
+      rationale: 雙鴻｜液冷與高階散熱
+      is_primary: true
+    - stock_id: '3653'
+      name: 健策
+      purity_grade: A
+      rationale: 健策｜液冷與高階散熱
+      is_primary: true
+    - stock_id: '2421'
+      name: 建準
+      purity_grade: A
+      rationale: 建準｜液冷與高階散熱
+      is_primary: true
+    - stock_id: '6805'
+      name: 富世達
+      purity_grade: A
+      rationale: 富世達｜液冷與高階散熱
+      is_primary: true
+    - stock_id: '3338'
+      name: 泰碩
+      purity_grade: A
+      rationale: 泰碩｜液冷與高階散熱
+      is_primary: true
+    - stock_id: '3483'
+      name: 力致
+      purity_grade: A
+      rationale: 力致｜液冷與高階散熱
+      is_primary: true
+    - stock_id: '6230'
+      name: 尼得科超眾
+      purity_grade: A
+      rationale: 尼得科超眾｜液冷與高階散熱
+      is_primary: true
+    - stock_id: '2486'
+      name: 一詮
+      purity_grade: A
+      rationale: 一詮｜液冷與高階散熱
+      is_primary: true
+  - sub_sector: AI高瓦數電源與BBU備援電池
+    stocks:
+    - stock_id: '2308'
+      name: 台達電
+      purity_grade: A
+      rationale: 台達電｜AI高瓦數電源與BBU備援電池
+      is_primary: true
+    - stock_id: '2301'
+      name: 光寶科
+      purity_grade: A
+      rationale: 光寶科｜AI高瓦數電源與BBU備援電池
+      is_primary: true
+    - stock_id: '6781'
+      name: AES-KY
+      purity_grade: A
+      rationale: AES-KY｜AI高瓦數電源與BBU備援電池
+      is_primary: true
+    - stock_id: '3211'
+      name: 順達
+      purity_grade: A
+      rationale: 順達｜AI高瓦數電源與BBU備援電池
+      is_primary: true
+    - stock_id: '4931'
+      name: 新盛力
+      purity_grade: A
+      rationale: 新盛力｜AI高瓦數電源與BBU備援電池
+      is_primary: true
+    - stock_id: '3323'
+      name: 加百裕
+      purity_grade: A
+      rationale: 加百裕｜AI高瓦數電源與BBU備援電池
+      is_primary: true
+    - stock_id: '6558'
+      name: 興能高
+      purity_grade: A
+      rationale: 興能高｜AI高瓦數電源與BBU備援電池
+      is_primary: true
+    - stock_id: '8104'
+      name: 錸寶
+      purity_grade: A
+      rationale: 錸寶｜AI高瓦數電源與BBU備援電池
+      is_primary: true
+    - stock_id: '3625'
+      name: 西勝
+      purity_grade: A
+      rationale: 西勝｜AI高瓦數電源與BBU備援電池
+      is_primary: true
+    - stock_id: '6282'
+      name: 康舒
+      purity_grade: A
+      rationale: 康舒｜AI高瓦數電源與BBU備援電池
+      is_primary: true
+  - sub_sector: 伺服器機殼_滑軌與高速線束連接器
+    stocks:
+    - stock_id: '2059'
+      name: 川湖
+      purity_grade: A
+      rationale: 川湖｜伺服器機殼_滑軌與高速線束連接器
+      is_primary: true
+    - stock_id: '8210'
+      name: 勤誠
+      purity_grade: A
+      rationale: 勤誠｜伺服器機殼_滑軌與高速線束連接器
+      is_primary: true
+    - stock_id: '3013'
+      name: 晟銘電
+      purity_grade: A
+      rationale: 晟銘電｜伺服器機殼_滑軌與高速線束連接器
+      is_primary: true
+    - stock_id: '6117'
+      name: 迎廣
+      purity_grade: A
+      rationale: 迎廣｜伺服器機殼_滑軌與高速線束連接器
+      is_primary: true
+    - stock_id: '3665'
+      name: 貿聯-KY
+      purity_grade: A
+      rationale: 貿聯-KY｜伺服器機殼_滑軌與高速線束連接器
+      is_primary: true
+    - stock_id: '3533'
+      name: 嘉澤
+      purity_grade: A
+      rationale: 嘉澤｜伺服器機殼_滑軌與高速線束連接器
+      is_primary: true
+    - stock_id: '3526'
+      name: 凡甲
+      purity_grade: A
+      rationale: 凡甲｜伺服器機殼_滑軌與高速線束連接器
+      is_primary: true
+    - stock_id: '3023'
+      name: 信邦
+      purity_grade: A
+      rationale: 信邦｜伺服器機殼_滑軌與高速線束連接器
+      is_primary: true
+  - sub_sector: AI高階PCB_CCL與玻纖布材料
+    stocks:
+    - stock_id: '2383'
+      name: 台光電
+      purity_grade: A
+      rationale: 台光電｜AI高階PCB_CCL與玻纖布材料
+      is_primary: true
+    - stock_id: '6274'
+      name: 台燿
+      purity_grade: A
+      rationale: 台燿｜AI高階PCB_CCL與玻纖布材料
+      is_primary: true
+    - stock_id: '6213'
+      name: 聯茂
+      purity_grade: A
+      rationale: 聯茂｜AI高階PCB_CCL與玻纖布材料
+      is_primary: true
+    - stock_id: '2368'
+      name: 金像電
+      purity_grade: A
+      rationale: 金像電｜AI高階PCB_CCL與玻纖布材料
+      is_primary: true
+    - stock_id: '3037'
+      name: 欣興
+      purity_grade: A
+      rationale: 欣興｜AI高階PCB_CCL與玻纖布材料
+      is_primary: true
+    - stock_id: '3189'
+      name: 景碩
+      purity_grade: A
+      rationale: 景碩｜AI高階PCB_CCL與玻纖布材料
+      is_primary: true
+    - stock_id: '8046'
+      name: 南電
+      purity_grade: A
+      rationale: 南電｜AI高階PCB_CCL與玻纖布材料
+      is_primary: true
+    - stock_id: '2313'
+      name: 華通
+      purity_grade: A
+      rationale: 華通｜AI高階PCB_CCL與玻纖布材料
+      is_primary: true
+    - stock_id: '4958'
+      name: 臻鼎-KY
+      purity_grade: A
+      rationale: 臻鼎-KY｜AI高階PCB_CCL與玻纖布材料
+      is_primary: true
+    - stock_id: '1815'
+      name: 富喬
+      purity_grade: A
+      rationale: 富喬｜AI高階PCB_CCL與玻纖布材料
+      is_primary: true
+    - stock_id: '5340'
+      name: 建榮
+      purity_grade: A
+      rationale: 建榮｜AI高階PCB_CCL與玻纖布材料
+      is_primary: true
+    - stock_id: '1802'
+      name: 台玻
+      purity_grade: A
+      rationale: 台玻｜AI高階PCB_CCL與玻纖布材料
+      is_primary: true
+- major_sector: 05_半導體先進封裝_設備與記憶體
+  tag_type: CORE_CHAIN
+  sub_sectors:
+  - sub_sector: CoWoS濕製程_點膠與挑揀設備
+    stocks:
+    - stock_id: '3131'
+      name: 弘塑
+      purity_grade: A
+      rationale: 弘塑｜CoWoS濕製程_點膠與挑揀設備
+      is_primary: true
+    - stock_id: '3583'
+      name: 辛耘
+      purity_grade: A
+      rationale: 辛耘｜CoWoS濕製程_點膠與挑揀設備
+      is_primary: true
+    - stock_id: '6187'
+      name: 萬潤
+      purity_grade: A
+      rationale: 萬潤｜CoWoS濕製程_點膠與挑揀設備
+      is_primary: true
+    - stock_id: '6640'
+      name: 均華
+      purity_grade: A
+      rationale: 均華｜CoWoS濕製程_點膠與挑揀設備
+      is_primary: true
+    - stock_id: '5443'
+      name: 均豪
+      purity_grade: A
+      rationale: 均豪｜CoWoS濕製程_點膠與挑揀設備
+      is_primary: true
+    - stock_id: '2467'
+      name: 志聖
+      purity_grade: A
+      rationale: 志聖｜CoWoS濕製程_點膠與挑揀設備
+      is_primary: true
+  - sub_sector: FOPLP面板級封裝與玻璃基板設備
+    stocks:
+    - stock_id: '3580'
+      name: 友威科
+      purity_grade: A
+      rationale: 友威科｜FOPLP面板級封裝與玻璃基板設備
+      is_primary: true
+    - stock_id: '8064'
+      name: 東捷
+      purity_grade: A
+      rationale: 東捷｜FOPLP面板級封裝與玻璃基板設備
+      is_primary: true
+    - stock_id: '3663'
+      name: 鑫科
+      purity_grade: A
+      rationale: 鑫科｜FOPLP面板級封裝與玻璃基板設備
+      is_primary: true
+    - stock_id: '6664'
+      name: 群翊
+      purity_grade: A
+      rationale: 群翊｜FOPLP面板級封裝與玻璃基板設備
+      is_primary: true
+    - stock_id: '3455'
+      name: 由田
+      purity_grade: A
+      rationale: 由田｜FOPLP面板級封裝與玻璃基板設備
+      is_primary: true
+  - sub_sector: 晶圓廠務_探針卡測試與驗證分析
+    stocks:
+    - stock_id: '3680'
+      name: 家登
+      purity_grade: A
+      rationale: 家登｜晶圓廠務_探針卡測試與驗證分析
+      is_primary: true
+    - stock_id: '2360'
+      name: 致茂
+      purity_grade: A
+      rationale: 致茂｜晶圓廠務_探針卡測試與驗證分析
+      is_primary: true
+    - stock_id: '6515'
+      name: 穎崴
+      purity_grade: A
+      rationale: 穎崴｜晶圓廠務_探針卡測試與驗證分析
+      is_primary: true
+    - stock_id: '6223'
+      name: 旺矽
+      purity_grade: A
+      rationale: 旺矽｜晶圓廠務_探針卡測試與驗證分析
+      is_primary: true
+    - stock_id: '6510'
+      name: 精測
+      purity_grade: A
+      rationale: 精測｜晶圓廠務_探針卡測試與驗證分析
+      is_primary: true
+    - stock_id: '6683'
+      name: 雍智科技
+      purity_grade: A
+      rationale: 雍智科技｜晶圓廠務_探針卡測試與驗證分析
+      is_primary: true
+    - stock_id: '2404'
+      name: 漢唐
+      purity_grade: A
+      rationale: 漢唐｜晶圓廠務_探針卡測試與驗證分析
+      is_primary: true
+    - stock_id: '6196'
+      name: 帆宣
+      purity_grade: A
+      rationale: 帆宣｜晶圓廠務_探針卡測試與驗證分析
+      is_primary: true
+    - stock_id: '5536'
+      name: 聖暉*
+      purity_grade: A
+      rationale: 聖暉*｜晶圓廠務_探針卡測試與驗證分析
+      is_primary: true
+    - stock_id: '6691'
+      name: 洋基工程
+      purity_grade: A
+      rationale: 洋基工程｜晶圓廠務_探針卡測試與驗證分析
+      is_primary: true
+    - stock_id: '6139'
+      name: 亞翔
+      purity_grade: A
+      rationale: 亞翔｜晶圓廠務_探針卡測試與驗證分析
+      is_primary: true
+    - stock_id: '3413'
+      name: 京鼎
+      purity_grade: A
+      rationale: 京鼎｜晶圓廠務_探針卡測試與驗證分析
+      is_primary: true
+    - stock_id: '6667'
+      name: 信紘科
+      purity_grade: A
+      rationale: 信紘科｜晶圓廠務_探針卡測試與驗證分析
+      is_primary: true
+    - stock_id: '3587'
+      name: 閎康
+      purity_grade: A
+      rationale: 閎康｜晶圓廠務_探針卡測試與驗證分析
+      is_primary: true
+    - stock_id: '3289'
+      name: 宜特
+      purity_grade: A
+      rationale: 宜特｜晶圓廠務_探針卡測試與驗證分析
+      is_primary: true
+  - sub_sector: 半導體特用化學與矽晶圓
+    stocks:
+    - stock_id: '4770'
+      name: 上品
+      purity_grade: A
+      rationale: 上品｜半導體特用化學與矽晶圓
+      is_primary: true
+    - stock_id: '4755'
+      name: 三福化
+      purity_grade: A
+      rationale: 三福化｜半導體特用化學與矽晶圓
+      is_primary: true
+    - stock_id: '1727'
+      name: 中華化
+      purity_grade: A
+      rationale: 中華化｜半導體特用化學與矽晶圓
+      is_primary: true
+    - stock_id: '1773'
+      name: 勝一
+      purity_grade: A
+      rationale: 勝一｜半導體特用化學與矽晶圓
+      is_primary: true
+    - stock_id: '1711'
+      name: 永光
+      purity_grade: A
+      rationale: 永光｜半導體特用化學與矽晶圓
+      is_primary: true
+    - stock_id: '1717'
+      name: 長興
+      purity_grade: A
+      rationale: 長興｜半導體特用化學與矽晶圓
+      is_primary: true
+    - stock_id: '4722'
+      name: 國精化
+      purity_grade: A
+      rationale: 國精化｜半導體特用化學與矽晶圓
+      is_primary: true
+    - stock_id: '6488'
+      name: 環球晶
+      purity_grade: A
+      rationale: 環球晶｜半導體特用化學與矽晶圓
+      is_primary: true
+    - stock_id: '5483'
+      name: 中美晶
+      purity_grade: A
+      rationale: 中美晶｜半導體特用化學與矽晶圓
+      is_primary: true
+    - stock_id: '3532'
+      name: 台勝科
+      purity_grade: A
+      rationale: 台勝科｜半導體特用化學與矽晶圓
+      is_primary: true
+    - stock_id: '6182'
+      name: 合晶
+      purity_grade: A
+      rationale: 合晶｜半導體特用化學與矽晶圓
+      is_primary: true
+  - sub_sector: 記憶體製造_模組與封測
+    stocks:
+    - stock_id: '2408'
+      name: 南亞科
+      purity_grade: A
+      rationale: 南亞科｜記憶體製造_模組與封測
+      is_primary: true
+    - stock_id: '2344'
+      name: 華邦電
+      purity_grade: A
+      rationale: 華邦電｜記憶體製造_模組與封測
+      is_primary: true
+    - stock_id: '2337'
+      name: 旺宏
+      purity_grade: A
+      rationale: 旺宏｜記憶體製造_模組與封測
+      is_primary: true
+    - stock_id: '8299'
+      name: 群聯
+      purity_grade: A
+      rationale: 群聯｜記憶體製造_模組與封測
+      is_primary: true
+    - stock_id: '3260'
+      name: 威剛
+      purity_grade: A
+      rationale: 威剛｜記憶體製造_模組與封測
+      is_primary: true
+    - stock_id: '4967'
+      name: 十銓
+      purity_grade: A
+      rationale: 十銓｜記憶體製造_模組與封測
+      is_primary: true
+    - stock_id: '2451'
+      name: 創見
+      purity_grade: A
+      rationale: 創見｜記憶體製造_模組與封測
+      is_primary: true
+    - stock_id: '6239'
+      name: 力成
+      purity_grade: A
+      rationale: 力成｜記憶體製造_模組與封測
+      is_primary: true
+    - stock_id: '8150'
+      name: 南茂
+      purity_grade: A
+      rationale: 南茂｜記憶體製造_模組與封測
+      is_primary: true
+  - sub_sector: 一般IC設計與感測晶片
+    stocks: []
+- major_sector: 06_無人機_反無人機與國防軍工
+  tag_type: CORE_CHAIN
+  sub_sectors:
+  - sub_sector: 無人機整機與系統整合
+    stocks:
+    - stock_id: '8033'
+      name: 雷虎
+      purity_grade: A
+      rationale: 雷虎｜無人機整機與系統整合
+      is_primary: true
+    - stock_id: '5371'
+      name: 中光電
+      purity_grade: A
+      rationale: 中光電｜無人機整機與系統整合
+      is_primary: true
+    - stock_id: '2634'
+      name: 漢翔
+      purity_grade: A
+      rationale: 漢翔｜無人機整機與系統整合
+      is_primary: true
+    - stock_id: '2645'
+      name: 長榮航太
+      purity_grade: A
+      rationale: 長榮航太｜無人機整機與系統整合
+      is_primary: true
+    - stock_id: '2630'
+      name: 亞航
+      purity_grade: A
+      rationale: 亞航｜無人機整機與系統整合
+      is_primary: true
+  - sub_sector: 航太引擎_動力與輕量化結構件
+    stocks:
+    - stock_id: '4541'
+      name: 晟田
+      purity_grade: A
+      rationale: 晟田｜航太引擎_動力與輕量化結構件
+      is_primary: true
+    - stock_id: '6829'
+      name: 千附精密
+      purity_grade: A
+      rationale: 千附精密｜航太引擎_動力與輕量化結構件
+      is_primary: true
+    - stock_id: '4572'
+      name: 駐龍
+      purity_grade: A
+      rationale: 駐龍｜航太引擎_動力與輕量化結構件
+      is_primary: true
+    - stock_id: '3004'
+      name: 豐達科
+      purity_grade: A
+      rationale: 豐達科｜航太引擎_動力與輕量化結構件
+      is_primary: true
+    - stock_id: '4590'
+      name: 富田
+      purity_grade: A
+      rationale: 富田｜航太引擎_動力與輕量化結構件
+      is_primary: true
+    - stock_id: '8222'
+      name: 寶一
+      purity_grade: A
+      rationale: 寶一｜航太引擎_動力與輕量化結構件
+      is_primary: true
+  - sub_sector: 無人機光電雙光_圖傳與反制雷達
+    stocks:
+    - stock_id: '7402'
+      name: 邑錡
+      purity_grade: A
+      rationale: 邑錡｜無人機光電雙光_圖傳與反制雷達
+      is_primary: true
+    - stock_id: '7714'
+      name: 創泓科技
+      purity_grade: A
+      rationale: 創泓科技｜無人機光電雙光_圖傳與反制雷達
+      is_primary: true
+    - stock_id: '2231'
+      name: 為升
+      purity_grade: A
+      rationale: 為升｜無人機光電雙光_圖傳與反制雷達
+      is_primary: true
+    - stock_id: '5222'
+      name: 全訊
+      purity_grade: A
+      rationale: 全訊｜無人機光電雙光_圖傳與反制雷達
+      is_primary: true
+  - sub_sector: 國艦國造與軍工造船
+    stocks:
+    - stock_id: '6753'
+      name: 龍德造船
+      purity_grade: A
+      rationale: 龍德造船｜國艦國造與軍工造船
+      is_primary: true
+    - stock_id: '2208'
+      name: 台船
+      purity_grade: A
+      rationale: 台船｜國艦國造與軍工造船
+      is_primary: true
+- major_sector: 07_資安_AI軟體代理與雲端服務
+  tag_type: CORE_CHAIN
+  sub_sectors:
+  - sub_sector: 資安防護與SOC監控
+    stocks:
+    - stock_id: '6690'
+      name: 安碁資訊
+      purity_grade: A
+      rationale: 安碁資訊｜資安防護與SOC監控
+      is_primary: true
+    - stock_id: '6140'
+      name: 訊達
+      purity_grade: A
+      rationale: 訊達｜資安防護與SOC監控
+      is_primary: true
+    - stock_id: '6245'
+      name: 立端
+      purity_grade: A
+      rationale: 立端｜資安防護與SOC監控
+      is_primary: true
+    - stock_id: '6874'
+      name: 倍力
+      purity_grade: A
+      rationale: 倍力｜資安防護與SOC監控
+      is_primary: true
+    - stock_id: '3029'
+      name: 零壹
+      purity_grade: A
+      rationale: 零壹｜資安防護與SOC監控
+      is_primary: true
+    - stock_id: '6112'
+      name: 邁達特
+      purity_grade: A
+      rationale: 邁達特｜資安防護與SOC監控
+      is_primary: true
+    - stock_id: '2468'
+      name: 華經
+      purity_grade: A
+      rationale: 華經｜資安防護與SOC監控
+      is_primary: true
+  - sub_sector: 系統整合與企業AI_Agent軟體
+    stocks:
+    - stock_id: '6214'
+      name: 精誠
+      purity_grade: A
+      rationale: 精誠｜系統整合與企業AI_Agent軟體
+      is_primary: true
+    - stock_id: '2480'
+      name: 敦陽科
+      purity_grade: A
+      rationale: 敦陽科｜系統整合與企業AI_Agent軟體
+      is_primary: true
+    - stock_id: '2453'
+      name: 凌群
+      purity_grade: A
+      rationale: 凌群｜系統整合與企業AI_Agent軟體
+      is_primary: true
+    - stock_id: '2471'
+      name: 資通
+      purity_grade: A
+      rationale: 資通｜系統整合與企業AI_Agent軟體
+      is_primary: true
+    - stock_id: '6752'
+      name: 叡揚
+      purity_grade: A
+      rationale: 叡揚｜系統整合與企業AI_Agent軟體
+      is_primary: true
+    - stock_id: '5203'
+      name: 訊連
+      purity_grade: A
+      rationale: 訊連｜系統整合與企業AI_Agent軟體
+      is_primary: true
+    - stock_id: '6791'
+      name: 虎門科技
+      purity_grade: A
+      rationale: 虎門科技｜系統整合與企業AI_Agent軟體
+      is_primary: true
+    - stock_id: '6689'
+      name: 伊雲谷
+      purity_grade: A
+      rationale: 伊雲谷｜系統整合與企業AI_Agent軟體
+      is_primary: true
+- major_sector: 08_重電_電網升級與綠能儲能
+  tag_type: CORE_CHAIN
+  sub_sectors:
+  - sub_sector: 重電變壓器與配電設備
+    stocks:
+    - stock_id: '1519'
+      name: 華城
+      purity_grade: A
+      rationale: 華城｜重電變壓器與配電設備
+      is_primary: true
+    - stock_id: '1513'
+      name: 中興電
+      purity_grade: A
+      rationale: 中興電｜重電變壓器與配電設備
+      is_primary: true
+    - stock_id: '1503'
+      name: 士電
+      purity_grade: A
+      rationale: 士電｜重電變壓器與配電設備
+      is_primary: true
+    - stock_id: '1514'
+      name: 亞力
+      purity_grade: A
+      rationale: 亞力｜重電變壓器與配電設備
+      is_primary: true
+    - stock_id: '1504'
+      name: 東元
+      purity_grade: A
+      rationale: 東元｜重電變壓器與配電設備
+      is_primary: true
+  - sub_sector: 電線電纜
+    stocks:
+    - stock_id: '1605'
+      name: 華新
+      purity_grade: A
+      rationale: 華新｜電線電纜
+      is_primary: true
+    - stock_id: '1609'
+      name: 大亞
+      purity_grade: A
+      rationale: 大亞｜電線電纜
+      is_primary: true
+    - stock_id: '1608'
+      name: 華榮
+      purity_grade: A
+      rationale: 華榮｜電線電纜
+      is_primary: true
+    - stock_id: '1612'
+      name: 宏泰
+      purity_grade: A
+      rationale: 宏泰｜電線電纜
+      is_primary: true
+    - stock_id: '1618'
+      name: 合機
+      purity_grade: A
+      rationale: 合機｜電線電纜
+      is_primary: true
+  - sub_sector: 綠能風電_太陽能與儲能案場
+    stocks:
+    - stock_id: '6806'
+      name: 森崴能源
+      purity_grade: A
+      rationale: 森崴能源｜綠能風電_太陽能與儲能案場
+      is_primary: true
+    - stock_id: '6869'
+      name: 雲豹能源
+      purity_grade: A
+      rationale: 雲豹能源｜綠能風電_太陽能與儲能案場
+      is_primary: true
+    - stock_id: '9958'
+      name: 世紀鋼
+      purity_grade: A
+      rationale: 世紀鋼｜綠能風電_太陽能與儲能案場
+      is_primary: true
+    - stock_id: '6443'
+      name: 元晶
+      purity_grade: A
+      rationale: 元晶｜綠能風電_太陽能與儲能案場
+      is_primary: true
+    - stock_id: '3576'
+      name: 聯合再生
+      purity_grade: A
+      rationale: 聯合再生｜綠能風電_太陽能與儲能案場
+      is_primary: true
+    - stock_id: '6244'
+      name: 茂迪
+      purity_grade: A
+      rationale: 茂迪｜綠能風電_太陽能與儲能案場
+      is_primary: true
+    - stock_id: '3708'
+      name: 上緯投控
+      purity_grade: A
+      rationale: 上緯投控｜綠能風電_太陽能與儲能案場
+      is_primary: true
+- major_sector: 09_生技醫療_新藥與醫美醫材
+  tag_type: CORE_CHAIN
+  sub_sectors:
+  - sub_sector: 指標新藥與細胞治療
+    stocks:
+    - stock_id: '6919'
+      name: 康霈*
+      purity_grade: A
+      rationale: 康霈*｜指標新藥與細胞治療
+      is_primary: true
+    - stock_id: '6446'
+      name: 藥華藥
+      purity_grade: A
+      rationale: 藥華藥｜指標新藥與細胞治療
+      is_primary: true
+    - stock_id: '6949'
+      name: 沛爾*-創
+      purity_grade: A
+      rationale: 沛爾*-創｜指標新藥與細胞治療
+      is_primary: true
+    - stock_id: '4743'
+      name: 合一
+      purity_grade: A
+      rationale: 合一｜指標新藥與細胞治療
+      is_primary: true
+    - stock_id: '4128'
+      name: 中天
+      purity_grade: A
+      rationale: 中天｜指標新藥與細胞治療
+      is_primary: true
+    - stock_id: '4174'
+      name: 浩鼎
+      purity_grade: A
+      rationale: 浩鼎｜指標新藥與細胞治療
+      is_primary: true
+  - sub_sector: CDMO委託開發製造與學名藥外銷
+    stocks:
+    - stock_id: '6472'
+      name: 保瑞
+      purity_grade: A
+      rationale: 保瑞｜CDMO委託開發製造與學名藥外銷
+      is_primary: true
+    - stock_id: '1795'
+      name: 美時
+      purity_grade: A
+      rationale: 美時｜CDMO委託開發製造與學名藥外銷
+      is_primary: true
+    - stock_id: '4105'
+      name: 東洋
+      purity_grade: A
+      rationale: 東洋｜CDMO委託開發製造與學名藥外銷
+      is_primary: true
+    - stock_id: '4162'
+      name: 智擎
+      purity_grade: A
+      rationale: 智擎｜CDMO委託開發製造與學名藥外銷
+      is_primary: true
+    - stock_id: '1760'
+      name: 寶齡富錦
+      purity_grade: A
+      rationale: 寶齡富錦｜CDMO委託開發製造與學名藥外銷
+      is_primary: true
+    - stock_id: '1789'
+      name: 神隆
+      purity_grade: A
+      rationale: 神隆｜CDMO委託開發製造與學名藥外銷
+      is_primary: true
+  - sub_sector: 高階醫材與隱形眼鏡
+    stocks:
+    - stock_id: '4771'
+      name: 望隼
+      purity_grade: A
+      rationale: 望隼｜高階醫材與隱形眼鏡
+      is_primary: true
+    - stock_id: '6491'
+      name: 晶碩
+      purity_grade: A
+      rationale: 晶碩｜高階醫材與隱形眼鏡
+      is_primary: true
+    - stock_id: '1565'
+      name: 精華
+      purity_grade: A
+      rationale: 精華｜高階醫材與隱形眼鏡
+      is_primary: true
+    - stock_id: '4123'
+      name: 晟德
+      purity_grade: A
+      rationale: 晟德｜高階醫材與隱形眼鏡
+      is_primary: true
+  - sub_sector: 保健食品與農業生技
+    stocks: []
+- major_sector: 10_消費電子_車用與光電被動元件
+  tag_type: CORE_CHAIN
+  sub_sectors:
+  - sub_sector: 蘋果與折疊機供應鏈
+    stocks:
+    - stock_id: '2317'
+      name: 鴻海
+      purity_grade: A
+      rationale: 鴻海｜蘋果與折疊機供應鏈
+      is_primary: true
+    - stock_id: '4938'
+      name: 和碩
+      purity_grade: A
+      rationale: 和碩｜蘋果與折疊機供應鏈
+      is_primary: true
+    - stock_id: '3008'
+      name: 大立光
+      purity_grade: A
+      rationale: 大立光｜蘋果與折疊機供應鏈
+      is_primary: true
+    - stock_id: '3406'
+      name: 玉晶光
+      purity_grade: A
+      rationale: 玉晶光｜蘋果與折疊機供應鏈
+      is_primary: true
+    - stock_id: '2313'
+      name: 華通
+      purity_grade: A
+      rationale: 華通｜蘋果與折疊機供應鏈
+      is_primary: true
+    - stock_id: '4958'
+      name: 臻鼎-KY
+      purity_grade: A
+      rationale: 臻鼎-KY｜蘋果與折疊機供應鏈
+      is_primary: true
+    - stock_id: '6269'
+      name: 台郡
+      purity_grade: A
+      rationale: 台郡｜蘋果與折疊機供應鏈
+      is_primary: true
+    - stock_id: '2439'
+      name: 美律
+      purity_grade: A
+      rationale: 美律｜蘋果與折疊機供應鏈
+      is_primary: true
+    - stock_id: '3376'
+      name: 新日興
+      purity_grade: A
+      rationale: 新日興｜蘋果與折疊機供應鏈
+      is_primary: true
+    - stock_id: '6805'
+      name: 富世達
+      purity_grade: A
+      rationale: 富世達｜蘋果與折疊機供應鏈
+      is_primary: true
+  - sub_sector: 電動車_車用電子與AM售後零組件
+    stocks:
+    - stock_id: '2308'
+      name: 台達電
+      purity_grade: A
+      rationale: 台達電｜電動車_車用電子與AM售後零組件
+      is_primary: true
+    - stock_id: '3665'
+      name: 貿聯-KY
+      purity_grade: A
+      rationale: 貿聯-KY｜電動車_車用電子與AM售後零組件
+      is_primary: true
+    - stock_id: '2355'
+      name: 敬鵬
+      purity_grade: A
+      rationale: 敬鵬｜電動車_車用電子與AM售後零組件
+      is_primary: true
+    - stock_id: '2360'
+      name: 致茂
+      purity_grade: A
+      rationale: 致茂｜電動車_車用電子與AM售後零組件
+      is_primary: true
+    - stock_id: '2231'
+      name: 為升
+      purity_grade: A
+      rationale: 為升｜電動車_車用電子與AM售後零組件
+      is_primary: true
+    - stock_id: '3552'
+      name: 同致
+      purity_grade: A
+      rationale: 同致｜電動車_車用電子與AM售後零組件
+      is_primary: true
+    - stock_id: '6279'
+      name: 胡連
+      purity_grade: A
+      rationale: 胡連｜電動車_車用電子與AM售後零組件
+      is_primary: true
+    - stock_id: '2497'
+      name: 怡利電
+      purity_grade: A
+      rationale: 怡利電｜電動車_車用電子與AM售後零組件
+      is_primary: true
+    - stock_id: '1319'
+      name: 東陽
+      purity_grade: A
+      rationale: 東陽｜電動車_車用電子與AM售後零組件
+      is_primary: true
+    - stock_id: '1522'
+      name: 堤維西
+      purity_grade: A
+      rationale: 堤維西｜電動車_車用電子與AM售後零組件
+      is_primary: true
+    - stock_id: '1524'
+      name: 耿鼎
+      purity_grade: A
+      rationale: 耿鼎｜電動車_車用電子與AM售後零組件
+      is_primary: true
+  - sub_sector: 面板_驅動IC與被動元件
+    stocks:
+    - stock_id: '2409'
+      name: 友達
+      purity_grade: A
+      rationale: 友達｜面板_驅動IC與被動元件
+      is_primary: true
+    - stock_id: '3481'
+      name: 群創
+      purity_grade: A
+      rationale: 群創｜面板_驅動IC與被動元件
+      is_primary: true
+    - stock_id: '3034'
+      name: 聯詠
+      purity_grade: A
+      rationale: 聯詠｜面板_驅動IC與被動元件
+      is_primary: true
+    - stock_id: '3545'
+      name: 敦泰
+      purity_grade: A
+      rationale: 敦泰｜面板_驅動IC與被動元件
+      is_primary: true
+    - stock_id: '8016'
+      name: 矽創
+      purity_grade: A
+      rationale: 矽創｜面板_驅動IC與被動元件
+      is_primary: true
+    - stock_id: '2327'
+      name: 國巨
+      purity_grade: A
+      rationale: 國巨｜面板_驅動IC與被動元件
+      is_primary: true
+    - stock_id: '2492'
+      name: 華新科
+      purity_grade: A
+      rationale: 華新科｜面板_驅動IC與被動元件
+      is_primary: true
+    - stock_id: '3042'
+      name: 晶技
+      purity_grade: A
+      rationale: 晶技｜面板_驅動IC與被動元件
+      is_primary: true
+  - sub_sector: 一般PCB與傳統電子零組件
+    stocks: []
+- major_sector: 11_航運_航空與防禦型傳產
+  tag_type: CORE_CHAIN
+  sub_sectors:
+  - sub_sector: 貨櫃與散裝航運
+    stocks:
+    - stock_id: '2603'
+      name: 長榮
+      purity_grade: A
+      rationale: 長榮｜貨櫃與散裝航運
+      is_primary: true
+    - stock_id: '2609'
+      name: 陽明
+      purity_grade: A
+      rationale: 陽明｜貨櫃與散裝航運
+      is_primary: true
+    - stock_id: '2615'
+      name: 萬海
+      purity_grade: A
+      rationale: 萬海｜貨櫃與散裝航運
+      is_primary: true
+    - stock_id: '2606'
+      name: 裕民
+      purity_grade: A
+      rationale: 裕民｜貨櫃與散裝航運
+      is_primary: true
+    - stock_id: '2637'
+      name: 慧洋-KY
+      purity_grade: A
+      rationale: 慧洋-KY｜貨櫃與散裝航運
+      is_primary: true
+    - stock_id: '2605'
+      name: 新興
+      purity_grade: A
+      rationale: 新興｜貨櫃與散裝航運
+      is_primary: true
+    - stock_id: '2612'
+      name: 中航
+      purity_grade: A
+      rationale: 中航｜貨櫃與散裝航運
+      is_primary: true
+  - sub_sector: 航空客貨運
+    stocks:
+    - stock_id: '2618'
+      name: 長榮航
+      purity_grade: A
+      rationale: 長榮航｜航空客貨運
+      is_primary: true
+    - stock_id: '2610'
+      name: 華航
+      purity_grade: A
+      rationale: 華航｜航空客貨運
+      is_primary: true
+    - stock_id: '2646'
+      name: 星宇航空
+      purity_grade: A
+      rationale: 星宇航空｜航空客貨運
+      is_primary: true
+    - stock_id: '6757'
+      name: 台灣虎航
+      purity_grade: A
+      rationale: 台灣虎航｜航空客貨運
+      is_primary: true
+  - sub_sector: 成衣紡織與製鞋出口
+    stocks:
+    - stock_id: '1476'
+      name: 儒鴻
+      purity_grade: A
+      rationale: 儒鴻｜成衣紡織與製鞋出口
+      is_primary: true
+    - stock_id: '1477'
+      name: 聚陽
+      purity_grade: A
+      rationale: 聚陽｜成衣紡織與製鞋出口
+      is_primary: true
+    - stock_id: '9910'
+      name: 豐泰
+      purity_grade: A
+      rationale: 豐泰｜成衣紡織與製鞋出口
+      is_primary: true
+    - stock_id: '9904'
+      name: 寶成
+      purity_grade: A
+      rationale: 寶成｜成衣紡織與製鞋出口
+      is_primary: true
+    - stock_id: '9802'
+      name: 鈺齊-KY
+      purity_grade: A
+      rationale: 鈺齊-KY｜成衣紡織與製鞋出口
+      is_primary: true
+    - stock_id: '6768'
+      name: 志強-KY
+      purity_grade: A
+      rationale: 志強-KY｜成衣紡織與製鞋出口
+      is_primary: true
+  - sub_sector: 鋼鐵_塑化與營建資產
+    stocks:
+    - stock_id: '2002'
+      name: 中鋼
+      purity_grade: A
+      rationale: 中鋼｜鋼鐵_塑化與營建資產
+      is_primary: true
+    - stock_id: '2027'
+      name: 大成鋼
+      purity_grade: A
+      rationale: 大成鋼｜鋼鐵_塑化與營建資產
+      is_primary: true
+    - stock_id: '1301'
+      name: 台塑
+      purity_grade: A
+      rationale: 台塑｜鋼鐵_塑化與營建資產
+      is_primary: true
+    - stock_id: '1303'
+      name: 南亞
+      purity_grade: A
+      rationale: 南亞｜鋼鐵_塑化與營建資產
+      is_primary: true
+    - stock_id: '1326'
+      name: 台化
+      purity_grade: A
+      rationale: 台化｜鋼鐵_塑化與營建資產
+      is_primary: true
+    - stock_id: '6505'
+      name: 台塑化
+      purity_grade: A
+      rationale: 台塑化｜鋼鐵_塑化與營建資產
+      is_primary: true
+    - stock_id: '2542'
+      name: 興富發
+      purity_grade: A
+      rationale: 興富發｜鋼鐵_塑化與營建資產
+      is_primary: true
+    - stock_id: '2548'
+      name: 華固
+      purity_grade: A
+      rationale: 華固｜鋼鐵_塑化與營建資產
+      is_primary: true
+    - stock_id: '5522'
+      name: 遠雄
+      purity_grade: A
+      rationale: 遠雄｜鋼鐵_塑化與營建資產
+      is_primary: true
+    - stock_id: '2520'
+      name: 冠德
+      purity_grade: A
+      rationale: 冠德｜鋼鐵_塑化與營建資產
+      is_primary: true
+- major_sector: 12_金融權值與電信防禦
+  tag_type: CORE_CHAIN
+  sub_sectors:
+  - sub_sector: 金控雙雄與泛壽險銀行
+    stocks:
+    - stock_id: '2881'
+      name: 富邦金
+      purity_grade: A
+      rationale: 富邦金｜金控雙雄與泛壽險銀行
+      is_primary: true
+    - stock_id: '2882'
+      name: 國泰金
+      purity_grade: A
+      rationale: 國泰金｜金控雙雄與泛壽險銀行
+      is_primary: true
+    - stock_id: '2883'
+      name: 凱基金
+      purity_grade: A
+      rationale: 凱基金｜金控雙雄與泛壽險銀行
+      is_primary: true
+    - stock_id: '2887'
+      name: 台新新光金
+      purity_grade: A
+      rationale: 台新新光金｜金控雙雄與泛壽險銀行
+      is_primary: true
+    - stock_id: '2891'
+      name: 中信金
+      purity_grade: A
+      rationale: 中信金｜金控雙雄與泛壽險銀行
+      is_primary: true
+    - stock_id: '2886'
+      name: 兆豐金
+      purity_grade: A
+      rationale: 兆豐金｜金控雙雄與泛壽險銀行
+      is_primary: true
+    - stock_id: '2884'
+      name: 玉山金
+      purity_grade: A
+      rationale: 玉山金｜金控雙雄與泛壽險銀行
+      is_primary: true
+    - stock_id: '2892'
+      name: 第一金
+      purity_grade: A
+      rationale: 第一金｜金控雙雄與泛壽險銀行
+      is_primary: true
+    - stock_id: '2880'
+      name: 華南金
+      purity_grade: A
+      rationale: 華南金｜金控雙雄與泛壽險銀行
+      is_primary: true
+    - stock_id: '2890'
+      name: 永豐金
+      purity_grade: A
+      rationale: 永豐金｜金控雙雄與泛壽險銀行
+      is_primary: true
+    - stock_id: '2885'
+      name: 元大金
+      purity_grade: A
+      rationale: 元大金｜金控雙雄與泛壽險銀行
+      is_primary: true
+  - sub_sector: 電信三雄
+    stocks:
+    - stock_id: '2412'
+      name: 中華電
+      purity_grade: A
+      rationale: 中華電｜電信三雄
+      is_primary: true
+    - stock_id: '3045'
+      name: 台灣大
+      purity_grade: A
+      rationale: 台灣大｜電信三雄
+      is_primary: true
+    - stock_id: '4904'
+      name: 遠傳
+      purity_grade: A
+      rationale: 遠傳｜電信三雄
+      is_primary: true
+  - sub_sector: 電子支付與一般金融服務
+    stocks: []
+- major_sector: 12_傳統與內需服務
+  tag_type: CORE_CHAIN
+  sub_sectors:
+  - sub_sector: 傳統內需_食品餐飲
+    stocks: []
+  - sub_sector: 傳統內需_通路零售
+    stocks: []
+  - sub_sector: 傳統製造_塑化紡織建材
+    stocks: []
+  - sub_sector: 傳統製造_鋼鐵機械零件
+    stocks: []
+  - sub_sector: 金融與一般服務
+    stocks: []
+  - sub_sector: 傳產其他_未歸屬科技鏈
+    stocks: []
+  - sub_sector: 博弈娛樂_觀光餐飲與文創
+    stocks: []

@@ -266,6 +266,15 @@ taxonomy:
     assert out["mode"] in ("heuristic", "llm")
 
 
+def test_safety_bucket_tags_exist(db: str):
+    from theme_taxonomy import ensure_safety_bucket_tags, list_taxonomy, SAFETY_BUCKET_TAGS
+
+    ensure_safety_bucket_tags(db)
+    subs = {t.sub_sector for t in list_taxonomy(db)}
+    for _, sub in SAFETY_BUCKET_TAGS:
+        assert sub in subs
+
+
 def test_agent_llm_import_skips_manual(db: str, tmp_path):
     from theme_taxonomy import sync_stocks_from_universe, import_seed_tags, SRC_SEED
     from scripts.import_agent_tags import import_rows

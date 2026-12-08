@@ -50,6 +50,17 @@ SRC_MANUAL = "MANUAL"
 SRC_HEURISTIC = "HEURISTIC"
 SRC_AGENT = "AGENT_LLM"
 
+NEEDS_WEB_CHECK = "NEEDS_WEB_CHECK"
+
+# 防汙染安全桶（非熱門科技鏈主流股優先歸此）
+SAFETY_BUCKET_TAGS: Tuple[Tuple[str, str], ...] = (
+    ("05_半導體先進封裝_設備與記憶體", "一般IC設計與感測晶片"),
+    ("10_消費電子_車用與光電被動元件", "一般PCB與傳統電子零組件"),
+    ("09_生技醫療_新藥與醫美醫材", "保健食品與農業生技"),
+    ("12_金融權值與電信防禦", "電子支付與一般金融服務"),
+    ("12_傳統與內需服務", "博弈娛樂_觀光餐飲與文創"),
+)
+
 _SEED_CANDIDATES = (
     Path(__file__).resolve().parent / "data" / "seed_tags.yaml",
     Path(__file__).resolve().parent / "docs" / "expert_notes" / "產業鏈" / "seed_tags.yaml",
@@ -480,19 +491,213 @@ def enrich_stocks_from_openapi(db_path: str, *, markets: Optional[Sequence[str]]
     return stats
 
 
+def fetch_mops_business_summary(stock_id: str, *, timeout: float = 25.0) -> Optional[str]:
+    """公開資訊觀測站公司基本資料「主要經營業務」全文。抓不到回 None（不准盲猜）。"""
+    import requests
+
+    sid = str(stock_id or "").strip()
+    if not sid:
+        return None
+    try:
+        r = requests.post(
+            "https://mopsov.twse.com.tw/mops/web/ajax_t05st03",
+            data={
+                "encodeURIComponent": "1",
+                "step": "1",
+                "firstin": "1",
+                "off": "1",
+                "queryName": "co_id",
+                "inpuType": "co_id",
+                "TYPEK": "all",
+                "co_id": sid,
+            },
+            timeout=timeout,
+            headers={
+                "User-Agent": "WayneBot-theme-taxonomy/1.0",
+                "Accept": "text/html,application/xhtml+xml",
+                "Accept-Encoding": "gzip, deflate",
+            },
+        )
+        r.raise_for_status()
+        html = r.text or ""
+    except Exception as e:
+        logger.debug("mops business %s fail: %s", sid, e)
+        return None
+    if "主要經營業務" not in html:
+        return None
+    m = re.search(
+        r"主要經營業務</th>\s*<td[^>]*>(.*?)</td>",
+        html,
+        flags=re.I | re.S,
+    )
+    if not m:
+        return None
+    raw = m.group(1) or ""
+    parts = [
+        re.sub(r"\s+", "", p)
+        for p in re.split(r"<br\s*/?>|\n|、|／|/", raw, flags=re.I)
+        if re.sub(r"<[^>]+>", "", p).strip()
+    ]
+    clean = [re.sub(r"<[^>]+>", "", p).strip() for p in parts if p]
+    clean = [c for c in clean if c and c not in ("-", "--", "—")]
+    if not clean:
+        return None
+    text = "／".join(clean).strip()
+    return text or None
+
+
+def ensure_safety_bucket_tags(db_path: str) -> int:
+    """補齊 5 個防汙染安全桶小面向。"""
+    ensure_theme_taxonomy_tables(db_path)
+    conn = _connect(db_path)
+    n = 0
+    try:
+        for major, sub in SAFETY_BUCKET_TAGS:
+            ensure_tag(conn, major_sector=major, sub_sector=sub, tag_type=TAG_CORE)
+            n += 1
+        conn.commit()
+    finally:
+        conn.close()
+    return n
+
+
+def enrich_business_summaries(
+    db_path: str,
+    *,
+    stock_ids: Optional[Sequence[str]] = None,
+    limit: Optional[int] = None,
+    only_missing: bool = True,
+    sleep_s: float = 0.35,
+) -> Dict[str, int]:
+    """逐檔抓 MOPS 主要經營業務；抓不到標記 NEEDS_WEB_CHECK（不猜）。"""
+    ensure_theme_taxonomy_tables(db_path)
+    conn = _connect(db_path)
+    stats = {"checked": 0, "filled": 0, "needs_web": 0, "kept": 0, "errors": 0}
+    try:
+        if stock_ids:
+            ids = [str(x).strip() for x in stock_ids if str(x).strip()]
+            rows = []
+            for sid in ids:
+                r = conn.execute(
+                    "SELECT stock_id, business_summary FROM stocks WHERE stock_id=?",
+                    (sid,),
+                ).fetchone()
+                if r:
+                    rows.append(r)
+        else:
+            if only_missing:
+                rows = conn.execute(
+                    """
+                    SELECT stock_id, business_summary FROM stocks
+                     WHERE business_summary IS NULL
+                        OR TRIM(business_summary)=''
+                        OR business_summary=?
+                     ORDER BY stock_id
+                    """,
+                    (NEEDS_WEB_CHECK,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT stock_id, business_summary FROM stocks ORDER BY stock_id"
+                ).fetchall()
+        if limit is not None:
+            rows = list(rows)[: int(limit)]
+        for r in rows:
+            sid = str(_row_get(r, "stock_id", 0) or "").strip()
+            old = str(_row_get(r, "business_summary", 1) or "").strip()
+            if only_missing and old and old != NEEDS_WEB_CHECK:
+                stats["kept"] += 1
+                continue
+            stats["checked"] += 1
+            try:
+                text = fetch_mops_business_summary(sid)
+            except Exception:
+                text = None
+                stats["errors"] += 1
+            if text:
+                conn.execute(
+                    "UPDATE stocks SET business_summary=?, updated_at=? WHERE stock_id=?",
+                    (text, _now_iso(), sid),
+                )
+                stats["filled"] += 1
+            else:
+                conn.execute(
+                    "UPDATE stocks SET business_summary=?, updated_at=? WHERE stock_id=?",
+                    (NEEDS_WEB_CHECK, _now_iso(), sid),
+                )
+                stats["needs_web"] += 1
+            if stats["checked"] % 20 == 0:
+                conn.commit()
+            if sleep_s > 0:
+                time.sleep(sleep_s)
+        conn.commit()
+    finally:
+        conn.close()
+    return stats
+
+
+def business_summary_coverage(db_path: str) -> Dict[str, Any]:
+    ensure_theme_taxonomy_tables(db_path)
+    conn = _connect(db_path)
+    try:
+        n = conn.execute("SELECT COUNT(*) FROM stocks").fetchone()[0]
+        empty = conn.execute(
+            """
+            SELECT COUNT(*) FROM stocks
+             WHERE business_summary IS NULL OR TRIM(business_summary)=''
+            """
+        ).fetchone()[0]
+        needs = conn.execute(
+            "SELECT COUNT(*) FROM stocks WHERE business_summary=?",
+            (NEEDS_WEB_CHECK,),
+        ).fetchone()[0]
+        real = conn.execute(
+            """
+            SELECT COUNT(*) FROM stocks
+             WHERE business_summary IS NOT NULL
+               AND TRIM(business_summary)!=''
+               AND business_summary!=?
+            """,
+            (NEEDS_WEB_CHECK,),
+        ).fetchone()[0]
+        return {
+            "stocks_n": n,
+            "filled": real,
+            "empty": empty,
+            "needs_web_check": needs,
+            "filled_pct": round(100.0 * real / n, 1) if n else 0.0,
+        }
+    finally:
+        conn.close()
+
+
 def sync_tw_stocks(
     db_path: str,
     *,
     enrich_openapi: bool = True,
+    enrich_business: bool = False,
+    business_stock_ids: Optional[Sequence[str]] = None,
+    business_limit: Optional[int] = None,
     markets: Optional[Sequence[str]] = None,
 ) -> Dict[str, Any]:
-    """全市場母清單：universe upsert → 可選 OpenAPI 補資本／營業項目。"""
+    """全市場母清單：universe upsert → OpenAPI 資本 → 可選 MOPS 主要經營業務。"""
     out: Dict[str, Any] = {"universe": sync_stocks_from_universe(db_path)}
     if enrich_openapi:
         try:
             out["openapi"] = enrich_stocks_from_openapi(db_path, markets=markets)
         except Exception as e:
             out["openapi_error"] = str(e)
+    if enrich_business:
+        try:
+            out["business"] = enrich_business_summaries(
+                db_path,
+                stock_ids=business_stock_ids,
+                limit=business_limit,
+                only_missing=True,
+            )
+        except Exception as e:
+            out["business_error"] = str(e)
+    out["business_coverage"] = business_summary_coverage(db_path)
     conn = _connect(db_path)
     try:
         out["stocks_n"] = conn.execute("SELECT COUNT(*) FROM stocks").fetchone()[0]
