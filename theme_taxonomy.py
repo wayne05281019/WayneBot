@@ -49,6 +49,8 @@ SRC_LLM = "LLM_AUTO"
 SRC_MANUAL = "MANUAL"
 SRC_HEURISTIC = "HEURISTIC"
 SRC_AGENT = "AGENT_LLM"
+SRC_TRAD = "IC_CHAIN_TRAD"
+SRC_NEEDS = "AGENT_LLM_NEEDS_CHECK"
 
 NEEDS_WEB_CHECK = "NEEDS_WEB_CHECK"
 
@@ -163,7 +165,7 @@ def ensure_theme_taxonomy_tables(db_path: str) -> None:
               is_primary INTEGER NOT NULL DEFAULT 0,
               is_manual_override INTEGER NOT NULL DEFAULT 0,
               rationale TEXT,
-              source TEXT NOT NULL CHECK (source IN ('SEED_YAML','LLM_AUTO','MANUAL','HEURISTIC','AGENT_LLM')),
+              source TEXT NOT NULL CHECK (source IN ('SEED_YAML','LLM_AUTO','MANUAL','HEURISTIC','AGENT_LLM','AGENT_LLM_NEEDS_CHECK','IC_CHAIN_TRAD')),
               updated_at TEXT NOT NULL,
               PRIMARY KEY (stock_id, tag_id),
               FOREIGN KEY (stock_id) REFERENCES stocks(stock_id),
@@ -206,7 +208,7 @@ def _migrate_mapping_source_agent(conn: sqlite3.Connection) -> None:
           is_primary INTEGER NOT NULL DEFAULT 0,
           is_manual_override INTEGER NOT NULL DEFAULT 0,
           rationale TEXT,
-          source TEXT NOT NULL CHECK (source IN ('SEED_YAML','LLM_AUTO','MANUAL','HEURISTIC','AGENT_LLM')),
+          source TEXT NOT NULL CHECK (source IN ('SEED_YAML','LLM_AUTO','MANUAL','HEURISTIC','AGENT_LLM','AGENT_LLM_NEEDS_CHECK','IC_CHAIN_TRAD')),
           updated_at TEXT NOT NULL,
           PRIMARY KEY (stock_id, tag_id),
           FOREIGN KEY (stock_id) REFERENCES stocks(stock_id),
@@ -222,6 +224,7 @@ def _migrate_mapping_source_agent(conn: sqlite3.Connection) -> None:
     )
     conn.execute("PRAGMA foreign_keys=ON")
     conn.commit()
+    # 後續若缺 IC_CHAIN_TRAD／NEEDS_CHECK，同函式可再擴（目前建表已含）
 
 
 def _normalize_market(raw: Any) -> Optional[str]:
