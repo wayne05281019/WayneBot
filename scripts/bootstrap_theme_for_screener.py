@@ -44,7 +44,8 @@ def bootstrap(db_path: str | None = None) -> dict:
     conn.close()
     out["tagged_mid"] = tagged
 
-    if stocks > 1000 and tagged < 1500:
+    # 種子冷啟 stocks 只有約 300，仍要補精標 JSON
+    if tagged < 1500:
         import importlib.util
 
         spec = importlib.util.spec_from_file_location(
@@ -54,15 +55,44 @@ def bootstrap(db_path: str | None = None) -> dict:
         assert spec and spec.loader
         spec.loader.exec_module(mod)
 
+        def _rows(path: Path):
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                data = data.get("rows") or data.get("items") or data.get("applied") or []
+            if not isinstance(data, list):
+                return []
+            norm = []
+            for row in data:
+                if not isinstance(row, dict):
+                    continue
+                item = dict(row)
+                if not item.get("rationale") and item.get("rat"):
+                    item["rationale"] = item["rat"]
+                if not item.get("major_sector") and item.get("major"):
+                    item["major_sector"] = item["major"]
+                if not item.get("sub_sector") and item.get("sub"):
+                    item["sub_sector"] = item["sub"]
+                if not item.get("purity_grade") and item.get("grade"):
+                    item["purity_grade"] = item["grade"]
+                cross = item.get("cross_tags") or item.get("cross") or []
+                if not isinstance(cross, list) or any(not isinstance(c, dict) for c in cross):
+                    item["cross_tags"] = []
+                    item["cross"] = []
+                norm.append(item)
+            return norm
+
         base = ROOT / "docs" / "expert_notes" / "產業鏈"
         batch_stats = []
         for path in sorted(base.glob("precision_batch_*.json")) + sorted(
             base.glob("final_shard_*.json")
         ):
-            rows = mod._load_rows(path)
+            rows = _rows(path)
             st = mod.import_rows(db, rows, skip_existing=True)
-            batch_stats.append({"file": path.name, **st})
-        out["batches"] = batch_stats
+            batch_stats.append({"file": path.name, "n": len(rows), **st})
+        out["batches"] = [
+            {"file": b["file"], "applied": b.get("applied"), "errors": b.get("errors")}
+            for b in batch_stats
+        ]
 
     ensure_concept_tags(db)
     out["concepts"] = apply_concept_overlays(db)
