@@ -90,12 +90,8 @@ def test_send_card_to_acquires_lock_before_await():
     import inspect
 
     src = inspect.getsource(WayneTelegramBot._send_card_to)
-    # 檢查與 acquire 之間不准夾雜 reply_text await（重入雙開）
-    locked_i = src.index("if lock.locked()")
-    acquire_i = src.index("await lock.acquire()")
-    assert acquire_i > locked_i
-    between = src[locked_i:acquire_i]
-    assert "reply_text" in between  # busy 提示在 locked 分支內
-    assert between.count("await ") == 1  # 只有 busy 那條 await，acquire 前無其他 await
-    assert "await lock.acquire()" in src
+    # 原子搶鎖：wait_for(acquire) 失敗才 busy；不准 locked() 後 await 再 acquire
+    assert "wait_for(lock.acquire()" in src
+    assert "if lock.locked()" not in src
+    assert "上一檔還在出圖" in src
     assert "lock.release()" in src
