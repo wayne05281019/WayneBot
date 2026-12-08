@@ -729,10 +729,11 @@ def screen_stocks(
             where.append(f"s.market IN ({','.join('?'*len(markets))})")
             params.extend(markets)
         if min_capital_b is not None:
-            where.append("s.capital_twd >= ?")
+            where.append("(s.capital_twd IS NOT NULL AND s.capital_twd >= ?)")
             params.append(int(min_capital_b * 1e8))
         if max_capital_b is not None:
-            where.append("s.capital_twd <= ?")
+            # 缺股本時不整批剔除（種子冷啟常無 capital_twd）；有值才套上限
+            where.append("(s.capital_twd IS NULL OR s.capital_twd <= ?)")
             params.append(int(max_capital_b * 1e8))
         if keyword:
             where.append("(s.stock_id LIKE ? OR s.name LIKE ? OR IFNULL(s.business_summary,'') LIKE ?)")
