@@ -50,9 +50,39 @@ def handle_screener_get(route: str, path_with_qs: str, db_path: str) -> Optional
     from theme_concepts import ensure_concept_tags, list_concepts, run_preset, screen_stocks
 
     if route.startswith("/api/screener") or route == "/screener":
-        # 便宜：只確保 38 列存在；掛載量大時由 bootstrap 腳本／背景補
+        # 確保 38 列；若全庫 CONCEPT 映射為 0 則同步 bootstrap 一次（Render 冷啟）
         try:
             ensure_concept_tags(db_path)
+            from theme_taxonomy import TAG_CONCEPT, _connect
+
+            conn = _connect(db_path)
+            try:
+                n = int(
+                    conn.execute(
+                        """
+                        SELECT COUNT(*) FROM stock_tag_mapping m
+                          JOIN taxonomy_tags t ON t.tag_id=m.tag_id
+                         WHERE t.tag_type=?
+                        """,
+                        (TAG_CONCEPT,),
+                    ).fetchone()[0]
+                )
+            finally:
+                conn.close()
+            if n == 0:
+                import importlib.util
+                from pathlib import Path as _P
+
+                spec = importlib.util.spec_from_file_location(
+                    "bootstrap_theme_for_screener",
+                    _P(__file__).resolve().parent
+                    / "scripts"
+                    / "bootstrap_theme_for_screener.py",
+                )
+                mod = importlib.util.module_from_spec(spec)
+                assert spec and spec.loader
+                spec.loader.exec_module(mod)
+                mod.bootstrap(db_path)
         except Exception:
             pass
 

@@ -583,6 +583,7 @@ class HealthHandler(BaseHTTPRequestHandler):
         - POST /ops/biaoke-search：只讀正式庫 biaoke_posts（不准外抓 CMoney）
         - POST /ops/ai-desk-status：只讀白名單各人 AI 假錢倉（持倉／現金／近成交）
         - POST /ops/teach-trio-verify：preflight＋force 渲遠／近／超近（不搶 getUpdates）
+        - POST /ops/theme-bootstrap：種子／精標 JSON＋38 CONCEPT（不搶 getUpdates）
         """
         import json
 
@@ -632,6 +633,7 @@ class HealthHandler(BaseHTTPRequestHandler):
             "/ops/biaoke-search",
             "/ops/ai-desk-status",
             "/ops/teach-trio-verify",
+            "/ops/theme-bootstrap",
         ):
             self.send_response(404)
             self.end_headers()
@@ -872,6 +874,26 @@ class HealthHandler(BaseHTTPRequestHandler):
                 result = ops_verify_teach_trio(get_db_path(), panels=panels)
                 body = json.dumps(result, ensure_ascii=False).encode("utf-8")
                 self.send_response(200 if result.get("ok") else 503)
+            elif route == "/ops/theme-bootstrap":
+                # 補種子／精標 JSON＋38 CONCEPT；不擋話筒、不搶 getUpdates
+                import importlib.util
+                from pathlib import Path as _P
+
+                from config import get_db_path
+
+                logger.info("ops /ops/theme-bootstrap")
+                spec = importlib.util.spec_from_file_location(
+                    "bootstrap_theme_for_screener",
+                    _P(__file__).resolve().parent
+                    / "scripts"
+                    / "bootstrap_theme_for_screener.py",
+                )
+                mod = importlib.util.module_from_spec(spec)
+                assert spec and spec.loader
+                spec.loader.exec_module(mod)
+                result = {"ok": True, **(mod.bootstrap(get_db_path()) or {})}
+                body = json.dumps(result, ensure_ascii=False).encode("utf-8")
+                self.send_response(200)
             elif route == "/ops/repair-market-db":
                 # 預設 force_release：過舊完整日／缺表都要換公開 Release
                 force_release = True
@@ -1947,14 +1969,26 @@ def run_web():
     from import_health import db_liveness_ok
 
     def _bg_theme_concepts():
-        """背景補 38 CONCEPT（失敗不擋開機／健檢）。"""
+        """背景補種子／精標 JSON（若缺）＋38 CONCEPT（失敗不擋開機／健檢）。"""
         try:
-            time.sleep(8)
-            from theme_concepts import apply_concept_overlays, ensure_concept_tags
+            time.sleep(12)
+            import importlib.util
+            from pathlib import Path as _P
 
-            ensure_concept_tags(get_db_path())
-            apply_concept_overlays(get_db_path())
-            logger.info("theme CONCEPT 38 看板背景掛載完成")
+            spec = importlib.util.spec_from_file_location(
+                "bootstrap_theme_for_screener",
+                _P(__file__).resolve().parent / "scripts" / "bootstrap_theme_for_screener.py",
+            )
+            mod = importlib.util.module_from_spec(spec)
+            assert spec and spec.loader
+            spec.loader.exec_module(mod)
+            stats = mod.bootstrap(get_db_path())
+            logger.info(
+                "theme bootstrap 完成 seed=%s tagged=%s concepts=%s",
+                stats.get("seed_after"),
+                stats.get("tagged_after"),
+                (stats.get("concepts") or {}).get("seed_n"),
+            )
         except Exception:
             logger.exception("theme CONCEPT 背景掛載失敗（不擋開機）")
 
