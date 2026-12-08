@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>奇兵多標籤選股</title>
+<style>
+  :root {
+    --bg: #0f1419;
+    --panel: #1a222d;
+    --line: #2c3848;
+    --text: #e8eef6;
+    --muted: #93a4b8;
+    --accent: #3dbb8a;
+    --blue: #4d8dff;
+    --warn: #d4a017;
+    --chip: #243041;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+    background: radial-gradient(1200px 600px at 10% -10%, #1c3348 0%, var(--bg) 55%);
+    color: var(--text); min-height: 100vh;
+  }
+  header {
+    padding: 14px 16px 8px; position: sticky; top: 0; z-index: 20;
+    background: rgba(15,20,25,.92); backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--line);
+  }
+  h1 { margin: 0 0 8px; font-size: 1.15rem; letter-spacing: .04em; font-weight: 700; }
+  .presets { display: flex; flex-wrap: wrap; gap: 8px; }
+  .presets button, .cap-btns button, .tool button, .wz-btn {
+    border: 1px solid var(--line); background: var(--panel); color: var(--text);
+    border-radius: 8px; padding: 8px 10px; cursor: pointer; font-size: .86rem;
+  }
+  .presets button.active, .cap-btns button.active, .wz-btn.active {
+    border-color: var(--accent); background: #163528; color: #b7f0d3;
+  }
+  main { padding: 12px 16px 40px; max-width: 1100px; margin: 0 auto; }
+  .adv {
+    border: 1px solid var(--line); border-radius: 12px; background: var(--panel);
+    margin: 12px 0; overflow: hidden;
+  }
+  .adv summary { padding: 10px 12px; cursor: pointer; color: var(--muted); }
+  .adv .body { padding: 0 12px 12px; display: grid; gap: 10px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  label { font-size: .8rem; color: var(--muted); }
+  input[type=search], select {
+    background: #10161e; color: var(--text); border: 1px solid var(--line);
+    border-radius: 8px; padding: 8px 10px; min-width: 140px;
+  }
+  .warzones { display: grid; gap: 10px; }
+  details.wz {
+    border: 1px solid var(--line); border-radius: 12px; background: rgba(26,34,45,.85);
+  }
+  details.wz > summary {
+    list-style: none; padding: 10px 12px; cursor: pointer; font-weight: 600;
+  }
+  details.wz > summary::-webkit-details-marker { display: none; }
+  .wz-grid { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 12px 12px; }
+  .wz-btn small { display: block; color: var(--muted); font-size: .72rem; margin-top: 2px; }
+  .toolbar {
+    display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between;
+    align-items: center; margin: 14px 0 8px;
+  }
+  .tool { display: flex; gap: 8px; flex-wrap: wrap; }
+  .meta { color: var(--muted); font-size: .85rem; }
+  .list { display: grid; gap: 10px; }
+  .card {
+    border: 1px solid var(--line); border-radius: 12px; background: var(--panel);
+    padding: 12px;
+  }
+  .card-top { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+  .sid { font-weight: 700; font-size: 1.05rem; }
+  .badge {
+    font-size: .72rem; border-radius: 999px; padding: 2px 8px; background: var(--chip);
+    color: var(--muted);
+  }
+  .pA { color: #1f8f5f; background: #163528; }
+  .pB { color: #3d74d6; background: #1a2a44; }
+  .pC { color: #9aa7b5; background: #2a313a; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip {
+    font-size: .75rem; background: #222c3a; border: 1px solid var(--line);
+    border-radius: 999px; padding: 3px 8px;
+  }
+  .rat { margin-top: 8px; color: #c5d2e2; font-size: .9rem; line-height: 1.45; }
+  details.more { margin-top: 8px; }
+  details.more > summary { cursor: pointer; color: var(--muted); font-size: .82rem; }
+  textarea {
+    width: 100%; min-height: 90px; margin-top: 8px; background: #10161e; color: var(--text);
+    border: 1px solid var(--line); border-radius: 8px; padding: 8px; font-size: .82rem;
+  }
+  .err { color: #ff8f8f; padding: 12px; }
+  @media (max-width: 640px) {
+    h1 { font-size: 1.02rem; }
+    .presets button { flex: 1 1 42%; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>奇兵多標籤選股 · 6 戰區 × 38 看板</h1>
+  <div class="presets" id="presets"></div>
+</header>
+<main>
+  <details class="adv" open>
+    <summary>進階篩選</summary>
+    <div class="body">
+      <div class="row">
+        <label>純度</label>
+        <label><input type="checkbox" class="pg" value="A" checked/> A</label>
+        <label><input type="checkbox" class="pg" value="B" checked/> B</label>
+        <label><input type="checkbox" class="pg" value="C"/> C</label>
+        <label>市場</label>
+        <label><input type="checkbox" class="mk" value="TWSE" checked/> 上市</label>
+        <label><input type="checkbox" class="mk" value="TPEX" checked/> 上櫃</label>
+        <label><input type="checkbox" class="mk" value="EMERGING" checked/> 興櫃</label>
+      </div>
+      <div class="row cap-btns" id="capBtns">
+        <label>股本上限</label>
+        <button data-cap="" class="active">不限</button>
+        <button data-cap="5">≤5億</button>
+        <button data-cap="10">≤10億</button>
+        <button data-cap="15">≤15億</button>
+        <button data-cap="30">≤30億</button>
+      </div>
+      <div class="row">
+        <label><input type="checkbox" id="useMcap"/> 市值上限 ≤
+          <input type="number" id="mcapMax" value="300" style="width:88px"/> 億
+        </label>
+        <label><input type="checkbox" id="hot2"/> 跨界共振 ≥2</label>
+        <label><input type="checkbox" id="modeAll"/> 看板交集</label>
+        <input type="search" id="keyword" placeholder="關鍵字／代號／名稱"/>
+        <button id="btnSearch">查詢</button>
+      </div>
+    </div>
+  </details>
+
+  <section class="warzones" id="warzones"></section>
+
+  <div class="toolbar">
+    <div class="meta" id="meta">尚未查詢</div>
+    <div class="tool">
+      <button id="btnCopy">複製名單給 AI 覆盤</button>
+      <button id="btnClear">清除看板</button>
+    </div>
+  </div>
+  <div class="list" id="list"></div>
+</main>
+<script>
+const state = {
+  concepts: new Set(),
+  preset: null,
+  maxCap: null,
+};
+
+const presetsEl = document.getElementById('presets');
+const warEl = document.getElementById('warzones');
+const listEl = document.getElementById('list');
+const metaEl = document.getElementById('meta');
+
+async function jget(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
+function purityClass(p) {
+  return p === 'A' ? 'pA' : p === 'B' ? 'pB' : 'pC';
+}
+
+function selected(cls) {
+  return [...document.querySelectorAll(cls + ':checked')].map(x => x.value);
+}
+
+async function loadConcepts() {
+  const data = await jget('/api/screener/concepts');
+  warEl.innerHTML = '';
+  (data.warzones || []).forEach(wz => {
+    const d = document.createElement('details');
+    d.className = 'wz';
+    d.open = wz.warzone <= 2;
+    d.innerHTML = `<summary>${wz.name || ('戰區'+wz.warzone)}</summary>`;
+    const grid = document.createElement('div');
+    grid.className = 'wz-grid';
+    (wz.concepts || []).forEach(c => {
+      const b = document.createElement('button');
+      b.className = 'wz-btn';
+      b.dataset.code = c.code;
+      b.innerHTML = `${c.name}<small>${c.total} 檔 · 小奇兵 ${c.ab_cap10}</small>`;
+      b.onclick = () => {
+        if (state.concepts.has(c.code)) state.concepts.delete(c.code);
+        else state.concepts.add(c.code);
+        state.preset = null;
+        [...presetsEl.querySelectorAll('button')].forEach(x => x.classList.remove('active'));
+        b.classList.toggle('active', state.concepts.has(c.code));
+        runQuery();
+      };
+      grid.appendChild(b);
+    });
+    d.appendChild(grid);
+    warEl.appendChild(d);
+  });
+}
+
+async function loadPresets() {
+  const data = await jget('/api/screener/presets');
+  presetsEl.innerHTML = '';
+  (data.presets || []).forEach(p => {
+    const b = document.createElement('button');
+    b.textContent = p.label;
+    b.onclick = () => {
+      state.preset = p.id;
+      state.concepts.clear();
+      [...warEl.querySelectorAll('.wz-btn')].forEach(x => x.classList.remove('active'));
+      [...presetsEl.querySelectorAll('button')].forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      runQuery();
+    };
+    presetsEl.appendChild(b);
+  });
+}
+
+function qsFromFilters() {
+  const p = new URLSearchParams();
+  const grades = selected('.pg');
+  const markets = selected('.mk');
+  if (grades.length) p.set('purity_grades', grades.join(','));
+  if (markets.length) p.set('markets', markets.join(','));
+  if (state.maxCap != null && state.maxCap !== '') p.set('max_capital_b', state.maxCap);
+  if (document.getElementById('useMcap').checked) {
+    p.set('max_market_cap_b', document.getElementById('mcapMax').value || '300');
+  }
+  if (document.getElementById('hot2').checked) p.set('min_hot_tags', '2');
+  if (document.getElementById('modeAll').checked) p.set('concept_mode', 'all');
+  const kw = document.getElementById('keyword').value.trim();
+  if (kw) p.set('keyword', kw);
+  if (state.concepts.size) p.set('concept_codes', [...state.concepts].join(','));
+  p.set('limit', '200');
+  return p;
+}
+
+async function runQuery() {
+  metaEl.textContent = '查詢中…';
+  listEl.innerHTML = '';
+  try {
+    let url;
+    if (state.preset) {
+      url = `/api/screener/stocks?preset=${encodeURIComponent(state.preset)}&limit=200`;
+    } else {
+      url = '/api/screener/stocks?' + qsFromFilters().toString();
+    }
+    const data = await jget(url);
+    const rows = data.stocks || [];
+    metaEl.textContent = `命中 ${data.count || rows.length} 檔` + (state.preset ? ` · 預設池` : '');
+    listEl.innerHTML = rows.map(renderCard).join('') || '<div class="err">無符合條件</div>';
+    window.__rows = rows;
+  } catch (e) {
+    metaEl.textContent = '查詢失敗';
+    listEl.innerHTML = `<div class="err">${e.message || e}</div>`;
+  }
+}
+
+function renderCard(s) {
+  const chips = (s.concepts || []).map(c =>
+    `<span class="chip">${c.name} (${c.purity})</span>`
+  ).join('');
+  const core = (s.core_tags || []).map(c =>
+    `${c.is_primary ? '★' : ''}${c.sub}(${c.purity})`
+  ).join(' · ');
+  const mcap = s.market_cap_billion != null ? `市值 ${s.market_cap_billion} 億` : '市值 —';
+  const cap = s.capital_billion != null ? `股本 ${s.capital_billion} 億` : '股本 —';
+  return `<article class="card" data-sid="${s.stock_id}">
+    <div class="card-top">
+      <span class="sid">${s.stock_id} ${s.name}</span>
+      <span class="badge">${s.market}</span>
+      <span class="badge ${purityClass(s.purity)}">純度 ${s.purity}</span>
+      <span class="badge">${cap}</span>
+      <span class="badge">${mcap}</span>
+    </div>
+    <div class="chips">${chips || '<span class="chip">無 CONCEPT</span>'}</div>
+    <div class="rat">${s.rationale || ''}</div>
+    <details class="more">
+      <summary>IC鏈／底層標籤／覆寫</summary>
+      <div class="rat">${(s.business_summary || '').replace(/</g,'&lt;')}</div>
+      <div class="rat">底層：${core || '—'}</div>
+      <textarea placeholder='覆寫 CONCEPT JSON：[{"code":"CONCEPT_SPACE_AI","purity":"A","rationale":"..."}]'></textarea>
+      <div class="row" style="margin-top:8px">
+        <button onclick="doOverride('${s.stock_id}', this)">鎖定覆寫</button>
+      </div>
+    </details>
+  </article>`;
+}
+
+async function doOverride(sid, btn) {
+  const card = btn.closest('.card');
+  const ta = card.querySelector('textarea');
+  let concepts = [];
+  try { concepts = JSON.parse(ta.value || '[]'); }
+  catch (e) { alert('JSON 格式錯誤'); return; }
+  const r = await fetch('/api/screener/override', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ stock_id: sid, concepts })
+  });
+  const data = await r.json();
+  if (!data.ok) { alert(data.error || '覆寫失敗'); return; }
+  alert(sid + ' 已鎖定覆寫');
+  runQuery();
+}
+
+document.getElementById('btnCopy').onclick = async () => {
+  const rows = (window.__rows || []).slice(0, 30);
+  const lines = rows.map(s => {
+    const tags = (s.concepts || []).map(c => `${c.name}(${c.purity})`).join('、');
+    return `${s.stock_id}｜${s.name}｜${s.market}｜${s.capital_billion ?? ''}｜${s.purity}｜${tags}｜${s.rationale || ''}`;
+  });
+  await navigator.clipboard.writeText(lines.join('\n'));
+  metaEl.textContent = (metaEl.textContent || '') + ' · 已複製前 ' + lines.length + ' 檔';
+};
+
+document.getElementById('btnClear').onclick = () => {
+  state.concepts.clear();
+  state.preset = null;
+  [...warEl.querySelectorAll('.wz-btn')].forEach(x => x.classList.remove('active'));
+  [...presetsEl.querySelectorAll('button')].forEach(x => x.classList.remove('active'));
+};
+
+document.getElementById('btnSearch').onclick = () => { state.preset = null; runQuery(); };
+document.getElementById('capBtns').onclick = (e) => {
+  const b = e.target.closest('button[data-cap]');
+  if (!b) return;
+  [...document.getElementById('capBtns').querySelectorAll('button')].forEach(x => x.classList.remove('active'));
+  b.classList.add('active');
+  state.maxCap = b.dataset.cap === '' ? null : b.dataset.cap;
+};
+
+(async () => {
+  await loadPresets();
+  await loadConcepts();
+  // 預設先跑太空 AI 奇兵
+  const first = presetsEl.querySelector('button');
+  if (first) first.click();
+})();
+</script>
+</body>
+</html>

@@ -17,6 +17,7 @@ from config import get_db_path  # noqa: E402
 from theme_taxonomy import (  # noqa: E402
     SRC_AGENT,
     SRC_SEED,
+    TAG_CONCEPT,
     TAG_CORE,
     _connect,
     ensure_tag,
@@ -143,6 +144,41 @@ def main() -> int:
 
     if args.fix:
         conn.commit()
+
+    # --- CONCEPT 38 boards ---
+    n_concept = conn.execute(
+        "SELECT COUNT(*) FROM taxonomy_tags WHERE tag_type=? AND concept_code IS NOT NULL",
+        (TAG_CONCEPT,),
+    ).fetchone()[0]
+    if n_concept > 0 and n_concept != 38:
+        errs.append(f"CONCEPT_COUNT {n_concept} != 38")
+    if n_concept == 38:
+        empty = conn.execute(
+            """
+            SELECT t.concept_code FROM taxonomy_tags t
+             WHERE t.tag_type=? AND t.concept_code IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM stock_tag_mapping m WHERE m.tag_id=t.tag_id)
+            """,
+            (TAG_CONCEPT,),
+        ).fetchall()
+        if empty:
+            errs.append("CONCEPT_EMPTY " + ",".join(r[0] for r in empty[:10]))
+        # 創意不得掛 CoWoS 設備看板
+        bad = conn.execute(
+            """
+            SELECT 1 FROM stock_tag_mapping m
+              JOIN taxonomy_tags t ON t.tag_id=m.tag_id
+             WHERE m.stock_id='3443' AND t.concept_code='CONCEPT_COWOS_FOPLP'
+            """
+        ).fetchone()
+        if bad:
+            errs.append("BENCHMARK_3443_COWOS")
+        seed2 = conn.execute(
+            "SELECT COUNT(*) FROM stock_tag_mapping WHERE source=?", (SRC_SEED,)
+        ).fetchone()[0]
+        if seed2 != 315:
+            errs.append(f"SEED_AFTER_CONCEPT {seed2} != 315")
+
         # re-check coverage only message
     conn.close()
     if errs:
