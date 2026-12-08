@@ -3185,15 +3185,12 @@ def _taught_theme_bridge_lines(
     field: str = "",
     layers: Optional[Sequence[str]] = None,
 ) -> List[str]:
-    """官方鏈名 vs 教過主題：白話對照，不改佔比母體、不發明一族。
+    """官方鏈名 vs 眼睛主題：白話對照，不改佔比母體、不發明一族。
 
-    例：官方叫電機；跟機器人有關：2049 上銀、…
+    優先用市場共識多標籤字典（太空AI／機器人／矽光子…）；
+    沒撞到再退回教過★。例：官方叫電機；跟機器人有關：2049 上銀、…
     """
     if not group:
-        return []
-    try:
-        from industry_fine import TAUGHT_GROUPS, TAUGHT_LINK_GROUPS
-    except Exception:
         return []
     members = group_members(db_path, group) if db_path else list(group.get("members") or ())
     by_sid = {str(s): str(n or "") for s, n in members if str(s)}
@@ -3210,8 +3207,51 @@ def _taught_theme_bridge_lines(
         chain_lab = parts[-1] if parts else str(group.get("field") or "")
     if not chain_lab:
         return []
+    sid_names = [(s, by_sid.get(s) or "") for s in by_sid]
+    prefer = (
+        "機器人",
+        "太空AI／低軌",
+        "矽光子／光通訊",
+        "AI伺服器",
+        "先進封裝／記憶體",
+        "無人機／軍工",
+        "重電／綠能",
+        "資安／AI軟體",
+    )
     lines: List[str] = []
-    # 眼睛常對的主題優先；其餘教過組有撞到再補。
+    try:
+        from theme_consensus import bridge_hits_for_sids
+
+        hits = bridge_hits_for_sids(
+            sid_names, prefer_faces=prefer, max_faces=2, max_names=3, db_path=db_path
+        )
+        if hits:
+            lines.append(f"官方叫{chain_lab}")
+            lines.extend(hits)
+            # 機器人面仍補工業電腦連動句（對齊舊教過★行為）
+            if any("機器人" in x for x in hits):
+                try:
+                    from industry_fine import TAUGHT_LINK_GROUPS
+
+                    link = [str(x) for x in (TAUGHT_LINK_GROUPS.get("機器人") or ()) if str(x)]
+                    link_hits = [s for s in link if s in by_sid]
+                    if link_hits:
+                        nm = by_sid.get(link_hits[0]) or _stock_name(
+                            db_path, link_hits[0], link_hits[0]
+                        )
+                        lines.append(
+                            f"另有工業電腦連動（不比價）：{link_hits[0]} {nm}"
+                        )
+                except Exception:
+                    pass
+            return lines
+    except Exception:
+        pass
+    # 退回教過★（舊路徑）
+    try:
+        from industry_fine import TAUGHT_GROUPS, TAUGHT_LINK_GROUPS
+    except Exception:
+        return []
     theme_order = (
         "機器人",
         "低軌衛星",
@@ -3228,16 +3268,15 @@ def _taught_theme_bridge_lines(
         if shown >= 2:
             break
         taught = [str(x) for x in (TAUGHT_GROUPS.get(theme) or ()) if str(x)]
-        hits = [(s, by_sid[s] or _stock_name(db_path, s, s)) for s in taught if s in by_sid]
-        if not hits:
+        hits2 = [(s, by_sid[s] or _stock_name(db_path, s, s)) for s in taught if s in by_sid]
+        if not hits2:
             continue
         if not lines:
             lines.append(f"官方叫{chain_lab}")
-        bits = [f"{s} {n}".strip() if n else s for s, n in hits[:3]]
-        more = f"等{len(hits)}檔" if len(hits) > 3 else ""
+        bits = [f"{s} {n}".strip() if n else s for s, n in hits2[:3]]
+        more = f"等{len(hits2)}檔" if len(hits2) > 3 else ""
         lines.append(f"跟{theme}有關：{'、'.join(bits)}{more}")
         shown += 1
-    # 連動只補一句（工業電腦↔機器人），不進比價。
     if shown and "機器人" in "".join(lines):
         link = [str(x) for x in (TAUGHT_LINK_GROUPS.get("機器人") or ()) if str(x)]
         link_hits = [s for s in link if s in by_sid]

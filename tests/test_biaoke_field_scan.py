@@ -2409,7 +2409,7 @@ def test_taught_theme_bridge_robot_plain_zh():
         "", pcb, field="PCB／製造", layers=("電子上游", "PCB", "製造")
     )
     assert pcb_lines and pcb_lines[0].startswith("官方叫")
-    assert any("低軌衛星" in x for x in pcb_lines)
+    assert any(("低軌衛星" in x) or ("太空AI" in x) or ("低軌" in x) for x in pcb_lines)
 
     html = dongzhu_page(
         "",
