@@ -674,14 +674,18 @@ TECH_WARZONE_CODES = {
 
 
 def _latest_closes(conn: sqlite3.Connection) -> Dict[str, float]:
-    rows = conn.execute(
-        """
-        SELECT d.stock_id, d.close FROM daily_quotes d
-          JOIN (
-            SELECT stock_id, MAX(date) AS md FROM daily_quotes GROUP BY stock_id
-          ) x ON x.stock_id=d.stock_id AND x.md=d.date
-        """
-    ).fetchall()
+    try:
+        rows = conn.execute(
+            """
+            SELECT d.stock_id, d.close FROM daily_quotes d
+              JOIN (
+                SELECT stock_id, MAX(date) AS md FROM daily_quotes GROUP BY stock_id
+              ) x ON x.stock_id=d.stock_id AND x.md=d.date
+            """
+        ).fetchall()
+    except sqlite3.OperationalError:
+        # 單元測／空殼庫可能尚無 daily_quotes；市值篩選改為略過
+        return {}
     out: Dict[str, float] = {}
     for r in rows:
         try:
@@ -725,10 +729,11 @@ def screen_stocks(
             where.append(f"s.market IN ({','.join('?'*len(markets))})")
             params.extend(markets)
         if min_capital_b is not None:
-            where.append("s.capital_twd >= ?")
+            where.append("(s.capital_twd IS NOT NULL AND s.capital_twd >= ?)")
             params.append(int(min_capital_b * 1e8))
         if max_capital_b is not None:
-            where.append("s.capital_twd <= ?")
+            # 缺股本時不整批剔除（種子冷啟常無 capital_twd）；有值才套上限
+            where.append("(s.capital_twd IS NULL OR s.capital_twd <= ?)")
             params.append(int(max_capital_b * 1e8))
         if keyword:
             where.append("(s.stock_id LIKE ? OR s.name LIKE ? OR IFNULL(s.business_summary,'') LIKE ?)")
@@ -795,10 +800,12 @@ def screen_stocks(
             close = closes.get(sid)
             cap_b = capital_yi(s["capital_twd"])
             mcap_b = market_cap_yi(s["capital_twd"], close)
-            if min_market_cap_b is not None and (mcap_b is None or mcap_b < min_market_cap_b):
-                continue
-            if max_market_cap_b is not None and (mcap_b is None or mcap_b > max_market_cap_b):
-                continue
+            # 無收盤價時不因市值條件整批剔除（冷啟／缺表）；有市值才篩
+            if mcap_b is not None:
+                if min_market_cap_b is not None and mcap_b < min_market_cap_b:
+                    continue
+                if max_market_cap_b is not None and mcap_b > max_market_cap_b:
+                    continue
 
             primary = next((m for m in cores if m["is_primary"]), None)
             # best purity among concepts (or primary)
