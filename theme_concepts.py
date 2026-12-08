@@ -674,14 +674,18 @@ TECH_WARZONE_CODES = {
 
 
 def _latest_closes(conn: sqlite3.Connection) -> Dict[str, float]:
-    rows = conn.execute(
-        """
-        SELECT d.stock_id, d.close FROM daily_quotes d
-          JOIN (
-            SELECT stock_id, MAX(date) AS md FROM daily_quotes GROUP BY stock_id
-          ) x ON x.stock_id=d.stock_id AND x.md=d.date
-        """
-    ).fetchall()
+    try:
+        rows = conn.execute(
+            """
+            SELECT d.stock_id, d.close FROM daily_quotes d
+              JOIN (
+                SELECT stock_id, MAX(date) AS md FROM daily_quotes GROUP BY stock_id
+              ) x ON x.stock_id=d.stock_id AND x.md=d.date
+            """
+        ).fetchall()
+    except sqlite3.OperationalError:
+        # 單元測／空殼庫可能尚無 daily_quotes；市值篩選改為略過
+        return {}
     out: Dict[str, float] = {}
     for r in rows:
         try:
