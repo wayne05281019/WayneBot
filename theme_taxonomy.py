@@ -642,7 +642,8 @@ def ensure_tag(
     return int(cur.lastrowid)
 
 
-def _clip_rationale(text: str, n: int = 35) -> str:
+def _clip_rationale(text: str, n: int = 45) -> str:
+    """精標道門禁允許 10～45 字；空白壓縮後截斷。"""
     s = re.sub(r"\s+", "", str(text or "").strip())
     if len(s) <= n:
         return s
@@ -667,7 +668,7 @@ def upsert_mapping(
     if grade not in _PURITIES:
         grade = PURITY_C
     src = str(source or SRC_MANUAL).strip().upper()
-    if src not in (SRC_SEED, SRC_LLM, SRC_MANUAL, SRC_HEURISTIC, SRC_AGENT):
+    if src not in (SRC_SEED, SRC_LLM, SRC_MANUAL, SRC_HEURISTIC, SRC_AGENT, SRC_NEEDS, SRC_TRAD):
         src = SRC_MANUAL
     if not sid or not tag_id:
         return "skipped_invalid"
