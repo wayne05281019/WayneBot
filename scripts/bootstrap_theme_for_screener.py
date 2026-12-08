@@ -33,7 +33,8 @@ def bootstrap(db_path: str | None = None) -> dict:
         conn.close()
 
     out: dict = {"stocks": stocks, "seed_before": seed_n, "tagged_before": tagged}
-    if stocks > 0 and seed_n < 300:
+    # stocks 表空也要匯種子（import_seed_tags 會自建列）；不可用 stocks>0 當閘
+    if seed_n < 300:
         out["seed_import"] = import_seed_tags(db)
 
     conn = _connect(db)
