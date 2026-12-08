@@ -259,24 +259,35 @@ def validate(
                 if not RE_LASER_RF.search(raw):
                     need_exc("跨標星間雷射 A/B 需要雷射／射頻／微波等明確證據")
 
+        # 禁 AI_Agent(C) 佔位：非 AI 本業不得用 C 級佔位
+        agent_tags = []
+        if e["sub"] == "系統整合與企業AI_Agent軟體":
+            agent_tags.append(("primary", e["grade"]))
+        for c in e["cross"]:
+            if c["sub"] == "系統整合與企業AI_Agent軟體":
+                agent_tags.append(("cross", c["grade"]))
+        for where, ag in agent_tags:
+            if ag == "C":
+                need_exc(
+                    f"禁AI_Agent(C)佔位（{where}）：非AI本業應改一般分類／安全桶，不得用C佔位"
+                )
+            if ag in ("A", "B") and not RE_AI_AGENT.search(raw) and not exc:
+                errs.append(
+                    f"{sid}: AI_Agent {where} {ag} 缺 AI Agent／生成式AI／LLM 等證據原文"
+                )
+
         # 資安／影像禁無腦綁 AI_Agent
-        has_agent = e["sub"] == "系統整合與企業AI_Agent軟體" or any(
-            c["sub"] == "系統整合與企業AI_Agent軟體" for c in e["cross"]
-        )
+        has_agent = bool(agent_tags)
         if has_agent:
             primary_sec = e["sub"] == "資安防護與SOC監控"
             monitorish = bool(re.search(r"影像監控|物聯網|IoT|監視", raw, re.I))
             if (primary_sec or monitorish) and not RE_AI_AGENT.search(raw):
-                # 主標是資安且副標 AI_Agent，或原文監控／物聯網卻貼 AI_Agent
-                if primary_sec or any(
+                if primary_sec and any(
                     c["sub"] == "系統整合與企業AI_Agent軟體" for c in e["cross"]
                 ):
-                    if primary_sec and any(
-                        c["sub"] == "系統整合與企業AI_Agent軟體" for c in e["cross"]
-                    ):
-                        need_exc("資安主標禁止無腦副標 AI_Agent（缺 AI Agent／生成式AI 等原文）")
-                    elif monitorish and has_agent:
-                        need_exc("影像監控／物聯網原文禁止無腦貼 AI_Agent")
+                    need_exc("資安主標禁止無腦副標 AI_Agent（缺 AI Agent／生成式AI 等原文）")
+                elif monitorish and has_agent:
+                    need_exc("影像監控／物聯網原文禁止無腦貼 AI_Agent")
 
         if RE_POLLUTE.search(raw):
             bad_subs = {
@@ -332,14 +343,34 @@ def main() -> int:
     ap.add_argument("--evidence", default=str(ROOT / "tmp" / "batch_evidence.json"))
     ap.add_argument("--audit", default=str(ROOT / "tmp" / "batch_audit.json"))
     ap.add_argument("--final", default=str(ROOT / "tmp" / "batch_final.json"))
+    ap.add_argument(
+        "--shard",
+        default="",
+        help="分片編號，如 03 → 讀 tmp/shards/shard_03_{maker,evidence,audit,final}.json",
+    )
     args = ap.parse_args()
 
-    paths = {
-        "maker": Path(args.maker),
-        "evidence": Path(args.evidence),
-        "audit": Path(args.audit),
-        "final": Path(args.final),
-    }
+    if str(args.shard).strip():
+        n = str(args.shard).strip().zfill(2) if str(args.shard).strip().isdigit() else str(args.shard).strip()
+        # support orphan_01 as well when --shard orphan_01
+        base = ROOT / "tmp" / "shards"
+        if n.startswith("orphan") or n.startswith("shard"):
+            prefix = n
+        else:
+            prefix = f"shard_{n}"
+        paths = {
+            "maker": base / f"{prefix}_maker.json",
+            "evidence": base / f"{prefix}_evidence.json",
+            "audit": base / f"{prefix}_audit.json",
+            "final": base / f"{prefix}_final.json",
+        }
+    else:
+        paths = {
+            "maker": Path(args.maker),
+            "evidence": Path(args.evidence),
+            "audit": Path(args.audit),
+            "final": Path(args.final),
+        }
     missing = [k for k, p in paths.items() if not p.is_file()]
     if missing:
         print("FAIL missing files: " + ", ".join(missing))

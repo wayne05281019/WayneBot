@@ -37,6 +37,7 @@ PER_TIMEOUT = 6.0
 GAP_SEC = 0.4
 TARGET_MIN = 15
 TARGET_MAX = 25
+CACHE_PATH_DEFAULT = ROOT / "tmp" / "evidence_cache.json"
 
 
 def _now() -> str:
@@ -240,11 +241,40 @@ def select_targets(maker: List[Dict[str, Any]], conn) -> List[Tuple[str, str]]:
     return out
 
 
+def _load_cache(path: Path) -> Dict[str, Dict[str, Any]]:
+    if not path.is_file():
+        return {}
+    try:
+        obj = json.loads(path.read_text(encoding="utf-8"))
+        items = obj.get("items") if isinstance(obj, dict) else obj
+        out: Dict[str, Dict[str, Any]] = {}
+        for it in items or []:
+            sid = str(it.get("stock_id") or "")
+            if sid and it.get("fetch_status") == "OK" and len(it.get("raw_business_text") or "") >= 20:
+                out[sid] = it
+        return out
+    except Exception:
+        return {}
+
+
+def _save_cache(path: Path, cache: Dict[str, Dict[str, Any]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps({"items": list(cache.values())}, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="精標道外部證據擷取")
     ap.add_argument("--maker", default=str(ROOT / "tmp" / "batch_maker.json"))
     ap.add_argument("--out", default=str(ROOT / "tmp" / "batch_evidence.json"))
     ap.add_argument("--stock-ids", default="", help="逗號分隔；指定則略過自動挑選")
+    ap.add_argument("--cache", default=str(CACHE_PATH_DEFAULT))
+    ap.add_argument("--max-workers", type=int, default=3)
+    ap.add_argument("--wall-sec", type=float, default=MAX_WALL_SEC)
+    ap.add_argument("--all", action="store_true", help="對 maker 全數抓取（孤兒池）")
+    ap.add_argument("--fetch-all-high-risk", action="store_true", help="高風險上限放到 maker 全數")
     args = ap.parse_args()
 
     maker_path = Path(args.maker)
@@ -259,6 +289,7 @@ def main() -> int:
         return 2
 
     conn = _connect(get_db_path())
+    cache = _load_cache(Path(args.cache))
     if args.stock_ids.strip():
         targets = []
         for sid in args.stock_ids.split(","):
@@ -267,43 +298,78 @@ def main() -> int:
                 continue
             market, _ = _db_summary(conn, sid)
             targets.append((sid, market or "EMERGING"))
+    elif args.all:
+        targets = []
+        for e in maker:
+            sid = str(e.get("stock_id") or "").strip()
+            if not sid:
+                continue
+            market, _ = _db_summary(conn, sid)
+            targets.append((sid, market or e.get("market") or "EMERGING"))
     else:
         targets = select_targets(maker, conn)
+        if args.fetch_all_high_risk:
+            # expand: all emerging/7xxx in maker
+            seen = {t[0] for t in targets}
+            for e in maker:
+                sid = str(e.get("stock_id") or "").strip()
+                market, biz = _db_summary(conn, sid)
+                if sid and sid not in seen and (
+                    sid.startswith("7") or market == "EMERGING" or _tag_hot(e)
+                ):
+                    targets.append((sid, market or "EMERGING"))
+                    seen.add(sid)
 
+    # skip cached OK
+    need = [(sid, m) for sid, m in targets if sid not in cache]
     t0 = time.monotonic()
-    results: List[Dict[str, Any]] = []
-    for i, (sid, market) in enumerate(targets):
-        if time.monotonic() - t0 > MAX_WALL_SEC - 1.0:
-            # 剩餘標 NOT_FOUND，留給 Web Search 補
-            results.append(
-                {
-                    "stock_id": sid,
-                    "source_url": "",
-                    "fetched_at": _now(),
-                    "raw_business_text": "",
-                    "fetch_status": "NOT_FOUND",
-                    "error": "wall_clock_budget",
-                }
-            )
-            continue
-        rec = fetch_one(sid, market)
-        results.append(rec)
-        print(
-            f"{sid} {rec['fetch_status']} len={len(rec.get('raw_business_text') or '')}",
-            flush=True,
-        )
-        if i + 1 < len(targets):
-            time.sleep(GAP_SEC)
+    wall = float(args.wall_sec)
+    results: Dict[str, Dict[str, Any]] = dict(cache)
+    workers = max(1, min(3, int(args.max_workers)))
 
-    # 確保整批 50 檔都有列：非高風險用資料庫摘要當證據（若夠長）
-    by_id = {r["stock_id"]: r for r in results}
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    def _job(pair: Tuple[str, str]) -> Dict[str, Any]:
+        sid, market = pair
+        time.sleep(GAP_SEC * 0.5)
+        return fetch_one(sid, market)
+
+    # chunk to respect wall clock
+    i = 0
+    while i < len(need) and (time.monotonic() - t0) < wall - 1.0:
+        batch = need[i : i + workers]
+        i += len(batch)
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            futs = [ex.submit(_job, p) for p in batch]
+            for fut in as_completed(futs):
+                rec = fut.result()
+                results[rec["stock_id"]] = rec
+                if rec.get("fetch_status") == "OK":
+                    cache[rec["stock_id"]] = rec
+                print(
+                    f"{rec['stock_id']} {rec['fetch_status']} len={len(rec.get('raw_business_text') or '')}",
+                    flush=True,
+                )
+        time.sleep(GAP_SEC)
+    for sid, market in need[i:]:
+        results[sid] = {
+            "stock_id": sid,
+            "source_url": "",
+            "fetched_at": _now(),
+            "raw_business_text": "",
+            "fetch_status": "NOT_FOUND",
+            "error": "wall_clock_budget",
+        }
+
+    _save_cache(Path(args.cache), cache)
+
+    by_id = dict(results)
     for e in maker:
         sid = str(e.get("stock_id") or "").strip()
         if not sid or sid in by_id:
             continue
         market, biz = _db_summary(conn, sid)
         biz = (biz or "").strip()
-        # IC鏈模板不算外部證據；僅非 IC鏈且夠長才 OK
         if biz and not biz.startswith("IC鏈") and len(biz) >= 20 and biz != NEEDS_WEB_CHECK:
             by_id[sid] = {
                 "stock_id": sid,

@@ -1,0 +1,18 @@
+{
+  "tagged": 2382,
+  "owners": {
+    "SEED_YAML": 292,
+    "AGENT_LLM": 1260,
+    "IC_CHAIN_TRAD": 830,
+    "AGENT_LLM_NEEDS_CHECK": 0
+  },
+  "maps": {
+    "SEED_YAML": 315,
+    "AGENT_LLM": 1304,
+    "IC_CHAIN_TRAD": 830
+  },
+  "shards": 19,
+  "gate_fix_rounds_total": 16,
+  "auditor_fixes_total": 910,
+  "full_audit": "PASS (0 Error)"
+}
