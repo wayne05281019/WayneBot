@@ -1175,6 +1175,16 @@ class WayneTelegramBot:
                 self._forget_progress_orphan(key, k)
             except Exception:
                 pass
+        # 換鍵／取消：清這人所有 trade slot，不准殘「進行中」黏住
+        try:
+            slots_run = self._ensure_trade_running()
+            prefix = f"{key}::"
+            for sk in list(slots_run):
+                if str(sk).startswith(prefix):
+                    slots_run.discard(sk)
+        except Exception:
+            logger.debug("cancel 清 trade slot 略過", exc_info=True)
+
         if not dismiss or not old_msgs:
             return
 
@@ -1255,8 +1265,14 @@ class WayneTelegramBot:
             self._clear_actor_menu_state(actor)
             await self._cancel_actor_ops(actor, dismiss=True)
         await self._dismiss_menu_transients(actor)
-        if not self._menu_layout_ok(uid):
-            await self._refresh_reply_menu(message, uid=uid, silent=silent_keyboard)
+        # 離開飆大／洞燭後面貌可能 layout_ok 仍殘「離開××」→ 一律釘一次主鍵盤
+        try:
+            await self._pin_reply_menu(message)
+            if uid:
+                self._mark_menu_layout_ok(uid)
+        except Exception:
+            if not self._menu_layout_ok(uid):
+                await self._refresh_reply_menu(message, uid=uid, silent=silent_keyboard)
         return actor
 
     async def _dismiss_help_msgs(self, actor_key: str) -> None:
@@ -4258,6 +4274,12 @@ class WayneTelegramBot:
         # begin 只清已登記的舊等待；本則 status 用 keep_msg 保住。
         gen = await self._begin_actor_op(actor, op_kind, keep_msg=status)
         assigned_gen["n"] = int(gen)
+        # 新開海選：清掉上一輪逾時晚推 expect（舊背景完成不准再灌）
+        late_map0 = getattr(self, "_screening_late_gen", None)
+        if not isinstance(late_map0, dict):
+            self._screening_late_gen = {}
+            late_map0 = self._screening_late_gen
+        late_map0.pop(actor, None)
         # cancel 會清掉同人 owner；建檔期間必須再掛上，雙人閘才有效。
         async with self._screening_gate:
             if self._screening_global_owner and self._screening_global_owner != actor:
@@ -4374,6 +4396,22 @@ class WayneTelegramBot:
                 return
 
             async def _late_push_payload(payload) -> None:
+                # 逾時必推：換鍵後仍准推（使用者不必再按）。
+                # 只有「又開了一輪新海選」蓋掉 expect 才略過舊晚推。
+                alive = self._actor_op_alive(actor, op_kind, gen)
+                late_map = getattr(self, "_screening_late_gen", None)
+                if not isinstance(late_map, dict):
+                    self._screening_late_gen = {}
+                    late_map = self._screening_late_gen
+                expect = late_map.get(actor)
+                expect_ok = expect is not None and int(expect) == int(gen)
+                if not alive and not expect_ok:
+                    logger.info(
+                        "海選晚推略過：已被新海選取代 actor=%s gen=%s",
+                        actor,
+                        gen,
+                    )
+                    return
                 try:
                     await self._deliver_manual_screening_result(
                         message,
@@ -4387,6 +4425,9 @@ class WayneTelegramBot:
                         pass
                 except Exception:
                     logger.exception("海選背景完成後推播失敗")
+                finally:
+                    if expect_ok:
+                        late_map.pop(actor, None)
 
             async def _late_deliver_cache_only():
                 """已有 sessions：只重讀快取推卡，不准再開全掃。"""
@@ -4442,6 +4483,11 @@ class WayneTelegramBot:
                 timeout_spoken = True
                 status_consumed = await self._speak_screen_timeout(status, message, hub)
                 delivered = True
+                late_map = getattr(self, "_screening_late_gen", None)
+                if not isinstance(late_map, dict):
+                    self._screening_late_gen = {}
+                    late_map = self._screening_late_gen
+                late_map[actor] = int(gen)
                 self._screening_late_task = asyncio.create_task(_late_deliver_cache_only())
                 hold_gate = False
                 return
@@ -4536,6 +4582,11 @@ class WayneTelegramBot:
                 timeout_spoken = True
                 status_consumed = await self._speak_screen_timeout(status, message, hub)
                 delivered = True
+                late_map = getattr(self, "_screening_late_gen", None)
+                if not isinstance(late_map, dict):
+                    self._screening_late_gen = {}
+                    late_map = self._screening_late_gen
+                late_map[actor] = int(gen)
                 late = getattr(self, "_screening_late_task", None)
                 if not isinstance(late, asyncio.Task) or late.done():
                     self._screening_late_task = asyncio.create_task(_late_deliver())
@@ -4550,6 +4601,11 @@ class WayneTelegramBot:
                 if self._screen_wait_was_long_enough(elapsed, screen_timeout_s):
                     await _speak_timeout_and_late()
                 else:
+                    late_map = getattr(self, "_screening_late_gen", None)
+                    if not isinstance(late_map, dict):
+                        self._screening_late_gen = {}
+                        late_map = self._screening_late_gen
+                    late_map[actor] = int(gen)
                     late = getattr(self, "_screening_late_task", None)
                     if not isinstance(late, asyncio.Task) or late.done():
                         self._screening_late_task = asyncio.create_task(_late_deliver())
@@ -4631,6 +4687,11 @@ class WayneTelegramBot:
                         screen_timeout_s,
                         actor,
                     )
+                    late_map = getattr(self, "_screening_late_gen", None)
+                    if not isinstance(late_map, dict):
+                        self._screening_late_gen = {}
+                        late_map = self._screening_late_gen
+                    late_map[actor] = int(gen)
                     late = getattr(self, "_screening_late_task", None)
                     if not isinstance(late, asyncio.Task) or late.done():
                         self._screening_late_task = asyncio.create_task(_late_deliver())
@@ -4661,6 +4722,11 @@ class WayneTelegramBot:
                 status_consumed = await self._speak_screen_timeout(status, message, hub)
                 delivered = True
                 if build_task is not None:
+                    late_map = getattr(self, "_screening_late_gen", None)
+                    if not isinstance(late_map, dict):
+                        self._screening_late_gen = {}
+                        late_map = self._screening_late_gen
+                    late_map[actor] = int(gen)
                     late = getattr(self, "_screening_late_task", None)
                     if not isinstance(late, asyncio.Task) or late.done():
 
@@ -4669,12 +4735,7 @@ class WayneTelegramBot:
                                 late = await build_task
                             except Exception:
                                 return
-                            try:
-                                await self._deliver_manual_screening_result(
-                                    message, late, hub=hub, status=None
-                                )
-                            except Exception:
-                                logger.exception("海選外層逾時晚推失敗")
+                            await _late_push_payload(late)
 
                         self._screening_late_task = asyncio.create_task(_late_outer())
             else:
@@ -5772,7 +5833,8 @@ class WayneTelegramBot:
         rows = stamp_entry_stars(list(rows or []), bucket_key)
         cards = [_stock_card_html(r, i + 1, bucket_label=label) for i, r in enumerate(rows)]
         # 當沖／隔日沖空名單＝中等密度結論置頂（2026-12-02 點頭）
-        if not cards and live_bucket in ("day_trade", "overnight"):
+        # live_bucket 實際傳 "daytrade"（見 daytrade_cmd），不准只認 day_trade
+        if not cards and live_bucket in ("day_trade", "daytrade", "overnight"):
             body = (
                 f"<b>{title}</b>　今天沒有\n"
                 f"<i>{subtitle}</i>\n"
@@ -5980,17 +6042,20 @@ class WayneTelegramBot:
         uid = self._uid_from_message(msg)
         actor = self._actor_key(msg, uid=uid)
         wave_lock = self._wave_locks.setdefault(actor, asyncio.Lock())
-        # 檢查與 acquire 之間不准 await：concurrent_updates 重入會雙開 prep／paint
-        if wave_lock.locked():
+        # 原子搶鎖：不准 locked() 後 await 再 acquire（concurrent_updates 會雙開）
+        try:
+            await asyncio.wait_for(wave_lock.acquire(), timeout=0.05)
+        except asyncio.TimeoutError:
             await msg.reply_text(
                 "上一組波浪位階還在出圖，請稍候再按。",
                 reply_markup=self._keyboard(),
             )
             return
-        await wave_lock.acquire()
         # 畫面不能沉默：流水線／敘述可能數十秒，必須先出「進行中」泡泡
         wait_h = (None, None, None)
+        wave_gen = 0
         try:
+            wave_gen = await self._begin_actor_op(actor, "wave_status")
             wait_h = await self._start_plain_wait(
                 msg,
                 text_fn=lambda s: self._wait_bubble(
@@ -6000,6 +6065,9 @@ class WayneTelegramBot:
                     rest="敘述＋三窗",
                     fill_sec=45.0,
                 ),
+                actor=actor,
+                kind="wave_status",
+                gen=wave_gen,
                 max_elapsed=180.0,
                 overtime_keep=True,
             )
@@ -6087,6 +6155,8 @@ class WayneTelegramBot:
                     reply_markup=self._keyboard(),
                 )
                 return
+            if not self._actor_op_alive(actor, "wave_status", wave_gen):
+                return
             if head:
                 try:
                     await msg.reply_html(
@@ -6113,6 +6183,8 @@ class WayneTelegramBot:
                     "敘述略過；先送有材料的遠／近／超近三張。",
                     reply_markup=self._keyboard(),
                 )
+            if not self._actor_op_alive(actor, "wave_status", wave_gen):
+                return
             await self._send_market_wave_charts(
                 msg, uid=uid, pack=pack, wait_title="波浪位階進行中"
             )
@@ -7527,16 +7599,19 @@ class WayneTelegramBot:
                 self._market_teach_paint_lock = paint_lock
 
             async def _paint_panel(panel: str) -> dict:
-                # 排隊不算逾時（與查股 _await_lookup_paint 同契約；治假 120s）
-                fut = submit_mpl_paint(
-                    lambda p=panel: paint_open_day_hypothesis(
-                        self.db_path,
-                        force=True,
-                        panels=p,
-                        pack=pack or None,
+                # 只鎖渲圖；送圖不准持這把鎖（雙人可交錯送、單 worker 仍串畫）
+                async with paint_lock:
+                    fut = submit_mpl_paint(
+                        lambda p=panel: paint_open_day_hypothesis(
+                            self.db_path,
+                            force=True,
+                            panels=p,
+                            pack=pack or None,
+                        )
                     )
-                )
-                return await _await_lookup_paint(fut, float(_CHART_RENDER_TIMEOUT))
+                    return await _await_lookup_paint(
+                        fut, float(_CHART_RENDER_TIMEOUT)
+                    )
 
             kit: dict = {}
             far_painted: dict = {}
@@ -7737,7 +7812,8 @@ class WayneTelegramBot:
                     )
                 return
 
-            async with paint_lock:
+            # paint_lock 只包在 _paint_panel／近超近 await；reply_photo 在鎖外
+            if True:
                 # 1) 先畫遠窗（硬閘）
                 far_timed_out = False
                 try:
@@ -7784,7 +7860,8 @@ class WayneTelegramBot:
                                 parse_mode="HTML",
                             )
                         # 沿用同口 pack，逾時預算給滿，不准再 prep 吃掉時間
-                        far2 = await self._retry_market_far_paint(pack=pack)
+                        async with paint_lock:
+                            far2 = await self._retry_market_far_paint(pack=pack)
                         if self._market_teach_path_ok(far2):
                             far_path = far2
                 if not self._market_teach_path_ok(far_path):
@@ -7799,12 +7876,16 @@ class WayneTelegramBot:
                             "先不送近窗以免順序錯。請稍後再按一次波浪位階。"
                         )
                     return
-                # 2) 開近窗 paint，同時送遠窗
-                near_fut = submit_mpl_paint(
-                    lambda: paint_open_day_hypothesis(
-                        self.db_path, force=True, panels="near", pack=pack or None
+                # 2) 開近窗 paint，同時送遠窗（送圖在 paint_lock 外）
+                async with paint_lock:
+                    near_fut = submit_mpl_paint(
+                        lambda: paint_open_day_hypothesis(
+                            self.db_path,
+                            force=True,
+                            panels="near",
+                            pack=pack or None,
+                        )
                     )
-                )
                 if wait_h and wait_h[0] is not None:
                     await self._safe_edit_text(
                         wait_h[0],
@@ -7833,16 +7914,26 @@ class WayneTelegramBot:
                     )
                     return
 
-                try:
-                    near_painted = await _await_lookup_paint(
-                        near_fut, float(_CHART_RENDER_TIMEOUT)
+                async with paint_lock:
+                    try:
+                        near_painted = await _await_lookup_paint(
+                            near_fut, float(_CHART_RENDER_TIMEOUT)
+                        )
+                    except asyncio.TimeoutError:
+                        logger.warning("大盤近窗活畫逾時")
+                        near_painted = {}
+                    except Exception:
+                        logger.exception("大盤近窗活畫略過")
+                        near_painted = {}
+                    # 3) 開超近 paint（仍在鎖內提交），送近窗在鎖外
+                    micro_fut = submit_mpl_paint(
+                        lambda: paint_open_day_hypothesis(
+                            self.db_path,
+                            force=True,
+                            panels="micro",
+                            pack=pack or None,
+                        )
                     )
-                except asyncio.TimeoutError:
-                    logger.warning("大盤近窗活畫逾時")
-                    near_painted = {}
-                except Exception:
-                    logger.exception("大盤近窗活畫略過")
-                    near_painted = {}
                 near_path = str((near_painted or {}).get("near_path") or "")
                 near_err = str((near_painted or {}).get("error") or "")
                 # stamp 不過＝官方柱戳日／價沒對上；不准默默改送舊圖充當現況
@@ -7851,12 +7942,6 @@ class WayneTelegramBot:
                 elif not self._market_teach_path_ok(near_path) and _stored_reuse_ok():
                     near_path = str(stored.get("near_path") or "")
 
-                # 3) 開超近 paint，同時送近窗
-                micro_fut = submit_mpl_paint(
-                    lambda: paint_open_day_hypothesis(
-                        self.db_path, force=True, panels="micro", pack=pack or None
-                    )
-                )
                 missing = []
                 if self._market_teach_path_ok(near_path):
                     if wait_h and wait_h[0] is not None:
@@ -7895,16 +7980,17 @@ class WayneTelegramBot:
                 else:
                     missing.append(label_by_key.get("near_path", "近窗"))
 
-                try:
-                    micro_painted = await _await_lookup_paint(
-                        micro_fut, float(_CHART_RENDER_TIMEOUT)
-                    )
-                except asyncio.TimeoutError:
-                    logger.warning("大盤超近活畫逾時")
-                    micro_painted = {}
-                except Exception:
-                    logger.exception("大盤超近活畫略過")
-                    micro_painted = {}
+                async with paint_lock:
+                    try:
+                        micro_painted = await _await_lookup_paint(
+                            micro_fut, float(_CHART_RENDER_TIMEOUT)
+                        )
+                    except asyncio.TimeoutError:
+                        logger.warning("大盤超近活畫逾時")
+                        micro_painted = {}
+                    except Exception:
+                        logger.exception("大盤超近活畫略過")
+                        micro_painted = {}
                 micro_path = str((micro_painted or {}).get("micro_path") or "")
                 micro_err = str((micro_painted or {}).get("error") or "")
                 if micro_err.startswith("stamp_preflight"):
@@ -7926,7 +8012,10 @@ class WayneTelegramBot:
                                 ),
                                 parse_mode="HTML",
                             )
-                        retry_micro = await self._retry_market_micro_paint(pack=pack)
+                        async with paint_lock:
+                            retry_micro = await self._retry_market_micro_paint(
+                                pack=pack
+                            )
                         if self._market_teach_path_ok(retry_micro):
                             micro_path = retry_micro
 
@@ -12402,11 +12491,12 @@ class WayneTelegramBot:
         code = str(code).strip()
         actor = self._actor_key(message, uid=uid or self._uid_from_message(message))
         lock = self._lookup_locks.setdefault(actor, asyncio.Lock())
-        # 檢查與 acquire 之間不准 await：否則 concurrent_updates 重入會雙開查股。
-        if lock.locked():
+        # 原子搶鎖：不准 locked() 後 await 再 acquire（concurrent_updates 會雙開查股）
+        try:
+            await asyncio.wait_for(lock.acquire(), timeout=0.05)
+        except asyncio.TimeoutError:
             await message.reply_text("上一檔還在出圖，請稍候再查。")
             return
-        await lock.acquire()
         wait_msg = None
         early_ensure = None
         early_fund = None
@@ -14200,8 +14290,23 @@ class WayneTelegramBot:
             uid = str(q.from_user.id)
             code = data[2:].strip()
             actor = self._actor_key(q.message, uid=uid)
-            if str(self._pending.get(actor) or "") == "dongzhu":
+            pending_k = str(self._pending.get(actor) or "")
+            if pending_k == "dongzhu":
                 await self._send_dongzhu_hold(q.message, code)
+                return
+            # 次級四浪打代號後點舊名單「看這檔」→ 仍走四浪卡，不准跳查股四張
+            if pending_k == "wave4:ask":
+                self._pending.pop(actor, None)
+                try:
+                    await self._wave4_send_one(q.message, uid, code)
+                except Exception:
+                    logger.exception("callback 次級四浪失敗")
+                    try:
+                        await q.message.reply_text(
+                            f"{code} 次級四浪出圖失敗，請再打一次代號。"
+                        )
+                    except Exception:
+                        pass
                 return
             try:
                 await self._send_card_to(q.message, code, uid)

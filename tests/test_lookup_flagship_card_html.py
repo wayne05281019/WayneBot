@@ -211,7 +211,9 @@ def test_flagship_3595_emerging_platform_break():
     assert "興櫃量能與進度" in html
     assert "現增" in html
     assert p["extra_val"].endswith("｜預計上櫃 2027/01")
-    assert p["tip"] == "興櫃量小價差大，緊盯 11–12 月營收過 1.05 億門檻"
+    # tip 月分跟庫內最新營收月滾（10月→11–12；其餘→次月），不准寫死 11–12
+    assert str(p["tip"]).startswith("興櫃量小價差大，緊盯 ")
+    assert "營收過 1.05 億門檻" in str(p["tip"])
     assert 'class="callout-bar is-em"' in html
     assert payload_to_card(p)["m4_tints"][3] == "tint-amber"
 
