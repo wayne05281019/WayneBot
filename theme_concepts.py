@@ -799,10 +799,12 @@ def screen_stocks(
             close = closes.get(sid)
             cap_b = capital_yi(s["capital_twd"])
             mcap_b = market_cap_yi(s["capital_twd"], close)
-            if min_market_cap_b is not None and (mcap_b is None or mcap_b < min_market_cap_b):
-                continue
-            if max_market_cap_b is not None and (mcap_b is None or mcap_b > max_market_cap_b):
-                continue
+            # 無收盤價時不因市值條件整批剔除（冷啟／缺表）；有市值才篩
+            if mcap_b is not None:
+                if min_market_cap_b is not None and mcap_b < min_market_cap_b:
+                    continue
+                if max_market_cap_b is not None and mcap_b > max_market_cap_b:
+                    continue
 
             primary = next((m for m in cores if m["is_primary"]), None)
             # best purity among concepts (or primary)
