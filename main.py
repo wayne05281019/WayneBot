@@ -533,6 +533,43 @@ class HealthHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        # 奇兵選股介面／API（CONCEPT 38 看板）
+        try:
+            from config import get_db_path
+            from theme_screener_http import handle_screener_get
+
+            screener = handle_screener_get(route, self.path, get_db_path())
+        except Exception as exc:
+            screener = None
+            if route.startswith("/api/screener") or route == "/screener":
+                import json as _json
+
+                body = _json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False).encode(
+                    "utf-8"
+                )
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                try:
+                    self.wfile.write(body)
+                except BrokenPipeError:
+                    pass
+                return
+        else:
+            if screener is not None:
+                code, body, ctype = screener
+                self.send_response(code)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                try:
+                    self.wfile.write(body)
+                except BrokenPipeError:
+                    pass
+                return
+
         self.send_response(404)
         self.end_headers()
 
@@ -550,7 +587,43 @@ class HealthHandler(BaseHTTPRequestHandler):
         import json
 
         route = self.path.split("?")[0]
+        if route == "/api/screener/override":
+            try:
+                from config import get_db_path
+                from theme_screener_http import handle_screener_post
+
+                length = int(self.headers.get("Content-Length") or 0)
+                raw = self.rfile.read(length) if length > 0 else b"{}"
+                out = handle_screener_post(route, raw, get_db_path())
+            except Exception as exc:
+                body = json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False).encode(
+                    "utf-8"
+                )
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                try:
+                    self.wfile.write(body)
+                except BrokenPipeError:
+                    pass
+                return
+            if out is None:
+                self.send_response(404)
+                self.end_headers()
+                return
+            code, body, ctype = out
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except BrokenPipeError:
+                pass
+            return
         if route not in (
+
             "/ops/force-morning",
             "/ops/repair-market-db",
             "/ops/disk-audit",
@@ -1873,17 +1946,35 @@ def run_web():
     # 開機閘只用便宜 SELECT 1；完整 quick_check 丟背景，避免卡死 /live（Render 5s）。
     from import_health import db_liveness_ok
 
+    def _bg_theme_concepts():
+        """背景補 38 CONCEPT（失敗不擋開機／健檢）。"""
+        try:
+            time.sleep(8)
+            from theme_concepts import apply_concept_overlays, ensure_concept_tags
+
+            ensure_concept_tags(get_db_path())
+            apply_concept_overlays(get_db_path())
+            logger.info("theme CONCEPT 38 看板背景掛載完成")
+        except Exception:
+            logger.exception("theme CONCEPT 背景掛載失敗（不擋開機）")
+
     if db_liveness_ok(db_path, min_bytes=1):
         logger.info("行情庫已就緒，背景確認／救回日K＋飆大 overlay 後啟動聽筒")
         threading.Thread(target=ensure_market_db, daemon=True, name="db-ensure").start()
         # Release 空表常見：立刻 seed＋corrupt 救回，不准等索引延遲
         start_early_biaoke_seed()
+        threading.Thread(
+            target=_bg_theme_concepts, daemon=True, name="theme-concepts"
+        ).start()
         if not _market_db_ready(db_path):
             start_market_db_recovery_loop()
     elif os.getenv("RENDER") or render_lite_boot():
         logger.info("Render 冷啟：背景下載／救回行情庫，先開聽筒（避免阻塞健檢與 deploy）")
         threading.Thread(target=ensure_market_db, daemon=True, name="db-ensure").start()
         start_early_biaoke_seed()
+        threading.Thread(
+            target=_bg_theme_concepts, daemon=True, name="theme-concepts"
+        ).start()
         # 不准開機一次失敗就永遠 db_ok=false／biaoke 空／缺 daily_quotes（wal 殘留／下載中斷）
         start_market_db_recovery_loop()
     else:
