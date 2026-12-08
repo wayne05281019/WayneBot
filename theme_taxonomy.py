@@ -492,58 +492,10 @@ def enrich_stocks_from_openapi(db_path: str, *, markets: Optional[Sequence[str]]
 
 
 def fetch_mops_business_summary(stock_id: str, *, timeout: float = 25.0) -> Optional[str]:
-    """公開資訊觀測站公司基本資料「主要經營業務」全文。抓不到回 None（不准盲猜）。"""
-    import requests
-
-    sid = str(stock_id or "").strip()
-    if not sid:
-        return None
-    try:
-        r = requests.post(
-            "https://mopsov.twse.com.tw/mops/web/ajax_t05st03",
-            data={
-                "encodeURIComponent": "1",
-                "step": "1",
-                "firstin": "1",
-                "off": "1",
-                "queryName": "co_id",
-                "inpuType": "co_id",
-                "TYPEK": "all",
-                "co_id": sid,
-            },
-            timeout=timeout,
-            headers={
-                "User-Agent": "WayneBot-theme-taxonomy/1.0",
-                "Accept": "text/html,application/xhtml+xml",
-                "Accept-Encoding": "gzip, deflate",
-            },
-        )
-        r.raise_for_status()
-        html = r.text or ""
-    except Exception as e:
-        logger.debug("mops business %s fail: %s", sid, e)
-        return None
-    if "主要經營業務" not in html:
-        return None
-    m = re.search(
-        r"主要經營業務</th>\s*<td[^>]*>(.*?)</td>",
-        html,
-        flags=re.I | re.S,
+    """已停用：禁止逐檔爬 MOPS。業務底稿改走櫃買產業價值鏈（ic.tpex.org.tw）。"""
+    raise RuntimeError(
+        "MOPS per-stock scrape is disabled; use scripts/sync_ic_tpex_chains.py"
     )
-    if not m:
-        return None
-    raw = m.group(1) or ""
-    parts = [
-        re.sub(r"\s+", "", p)
-        for p in re.split(r"<br\s*/?>|\n|、|／|/", raw, flags=re.I)
-        if re.sub(r"<[^>]+>", "", p).strip()
-    ]
-    clean = [re.sub(r"<[^>]+>", "", p).strip() for p in parts if p]
-    clean = [c for c in clean if c and c not in ("-", "--", "—")]
-    if not clean:
-        return None
-    text = "／".join(clean).strip()
-    return text or None
 
 
 def ensure_safety_bucket_tags(db_path: str) -> int:
@@ -569,71 +521,10 @@ def enrich_business_summaries(
     only_missing: bool = True,
     sleep_s: float = 0.35,
 ) -> Dict[str, int]:
-    """逐檔抓 MOPS 主要經營業務；抓不到標記 NEEDS_WEB_CHECK（不猜）。"""
-    ensure_theme_taxonomy_tables(db_path)
-    conn = _connect(db_path)
-    stats = {"checked": 0, "filled": 0, "needs_web": 0, "kept": 0, "errors": 0}
-    try:
-        if stock_ids:
-            ids = [str(x).strip() for x in stock_ids if str(x).strip()]
-            rows = []
-            for sid in ids:
-                r = conn.execute(
-                    "SELECT stock_id, business_summary FROM stocks WHERE stock_id=?",
-                    (sid,),
-                ).fetchone()
-                if r:
-                    rows.append(r)
-        else:
-            if only_missing:
-                rows = conn.execute(
-                    """
-                    SELECT stock_id, business_summary FROM stocks
-                     WHERE business_summary IS NULL
-                        OR TRIM(business_summary)=''
-                        OR business_summary=?
-                     ORDER BY stock_id
-                    """,
-                    (NEEDS_WEB_CHECK,),
-                ).fetchall()
-            else:
-                rows = conn.execute(
-                    "SELECT stock_id, business_summary FROM stocks ORDER BY stock_id"
-                ).fetchall()
-        if limit is not None:
-            rows = list(rows)[: int(limit)]
-        for r in rows:
-            sid = str(_row_get(r, "stock_id", 0) or "").strip()
-            old = str(_row_get(r, "business_summary", 1) or "").strip()
-            if only_missing and old and old != NEEDS_WEB_CHECK:
-                stats["kept"] += 1
-                continue
-            stats["checked"] += 1
-            try:
-                text = fetch_mops_business_summary(sid)
-            except Exception:
-                text = None
-                stats["errors"] += 1
-            if text:
-                conn.execute(
-                    "UPDATE stocks SET business_summary=?, updated_at=? WHERE stock_id=?",
-                    (text, _now_iso(), sid),
-                )
-                stats["filled"] += 1
-            else:
-                conn.execute(
-                    "UPDATE stocks SET business_summary=?, updated_at=? WHERE stock_id=?",
-                    (NEEDS_WEB_CHECK, _now_iso(), sid),
-                )
-                stats["needs_web"] += 1
-            if stats["checked"] % 20 == 0:
-                conn.commit()
-            if sleep_s > 0:
-                time.sleep(sleep_s)
-        conn.commit()
-    finally:
-        conn.close()
-    return stats
+    """已停用逐檔 MOPS。請改跑 scripts/sync_ic_tpex_chains.py。"""
+    raise RuntimeError(
+        "enrich_business_summaries(MOPS) disabled; use scripts/sync_ic_tpex_chains.py"
+    )
 
 
 def business_summary_coverage(db_path: str) -> Dict[str, Any]:
@@ -688,15 +579,10 @@ def sync_tw_stocks(
         except Exception as e:
             out["openapi_error"] = str(e)
     if enrich_business:
-        try:
-            out["business"] = enrich_business_summaries(
-                db_path,
-                stock_ids=business_stock_ids,
-                limit=business_limit,
-                only_missing=True,
-            )
-        except Exception as e:
-            out["business_error"] = str(e)
+        # 禁止 MOPS 逐檔；改提示跑 ic.tpex 產業鏈整批腳本
+        out["business_error"] = (
+            "disabled_mops; run: python3 scripts/sync_ic_tpex_chains.py"
+        )
     out["business_coverage"] = business_summary_coverage(db_path)
     conn = _connect(db_path)
     try:
