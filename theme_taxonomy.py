@@ -48,6 +48,7 @@ SRC_SEED = "SEED_YAML"
 SRC_LLM = "LLM_AUTO"
 SRC_MANUAL = "MANUAL"
 SRC_HEURISTIC = "HEURISTIC"
+SRC_AGENT = "AGENT_LLM"
 
 _SEED_CANDIDATES = (
     Path(__file__).resolve().parent / "data" / "seed_tags.yaml",
@@ -151,7 +152,7 @@ def ensure_theme_taxonomy_tables(db_path: str) -> None:
               is_primary INTEGER NOT NULL DEFAULT 0,
               is_manual_override INTEGER NOT NULL DEFAULT 0,
               rationale TEXT,
-              source TEXT NOT NULL CHECK (source IN ('SEED_YAML','LLM_AUTO','MANUAL','HEURISTIC')),
+              source TEXT NOT NULL CHECK (source IN ('SEED_YAML','LLM_AUTO','MANUAL','HEURISTIC','AGENT_LLM')),
               updated_at TEXT NOT NULL,
               PRIMARY KEY (stock_id, tag_id),
               FOREIGN KEY (stock_id) REFERENCES stocks(stock_id),
@@ -171,8 +172,45 @@ def ensure_theme_taxonomy_tables(db_path: str) -> None:
             """
         )
         conn.commit()
+        _migrate_mapping_source_agent(conn)
     finally:
         conn.close()
+
+
+def _migrate_mapping_source_agent(conn: sqlite3.Connection) -> None:
+    """舊庫 CHECK 無 AGENT_LLM 時重建 mapping 表（資料原樣搬）。"""
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='stock_tag_mapping'"
+    ).fetchone()
+    sql = str(_row_get(row, "sql", 0) or "")
+    if "AGENT_LLM" in sql:
+        return
+    conn.execute("PRAGMA foreign_keys=OFF")
+    conn.executescript(
+        """
+        CREATE TABLE stock_tag_mapping_new (
+          stock_id TEXT NOT NULL,
+          tag_id INTEGER NOT NULL,
+          purity_grade TEXT NOT NULL CHECK (purity_grade IN ('A','B','C')),
+          is_primary INTEGER NOT NULL DEFAULT 0,
+          is_manual_override INTEGER NOT NULL DEFAULT 0,
+          rationale TEXT,
+          source TEXT NOT NULL CHECK (source IN ('SEED_YAML','LLM_AUTO','MANUAL','HEURISTIC','AGENT_LLM')),
+          updated_at TEXT NOT NULL,
+          PRIMARY KEY (stock_id, tag_id),
+          FOREIGN KEY (stock_id) REFERENCES stocks(stock_id),
+          FOREIGN KEY (tag_id) REFERENCES taxonomy_tags(tag_id)
+        );
+        INSERT INTO stock_tag_mapping_new SELECT * FROM stock_tag_mapping;
+        DROP TABLE stock_tag_mapping;
+        ALTER TABLE stock_tag_mapping_new RENAME TO stock_tag_mapping;
+        CREATE INDEX IF NOT EXISTS idx_stm_tag ON stock_tag_mapping(tag_id);
+        CREATE INDEX IF NOT EXISTS idx_stm_primary ON stock_tag_mapping(stock_id, is_primary);
+        CREATE INDEX IF NOT EXISTS idx_stm_override ON stock_tag_mapping(is_manual_override);
+        """
+    )
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.commit()
 
 
 def _normalize_market(raw: Any) -> Optional[str]:
@@ -535,7 +573,7 @@ def upsert_mapping(
     if grade not in _PURITIES:
         grade = PURITY_C
     src = str(source or SRC_MANUAL).strip().upper()
-    if src not in (SRC_SEED, SRC_LLM, SRC_MANUAL, SRC_HEURISTIC):
+    if src not in (SRC_SEED, SRC_LLM, SRC_MANUAL, SRC_HEURISTIC, SRC_AGENT):
         src = SRC_MANUAL
     if not sid or not tag_id:
         return "skipped_invalid"

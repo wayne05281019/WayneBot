@@ -264,3 +264,56 @@ taxonomy:
     out = run_batch_auto_tagger(db, limit=50, dry_run=True)
     assert out["todo"] >= 1
     assert out["mode"] in ("heuristic", "llm")
+
+
+def test_agent_llm_import_skips_manual(db: str, tmp_path):
+    from theme_taxonomy import sync_stocks_from_universe, import_seed_tags, SRC_SEED
+    from scripts.import_agent_tags import import_rows
+    # minimal seed lock 7717
+    seed = tmp_path / "s.yaml"
+    seed.write_text(
+        """
+taxonomy:
+  - major_sector: "01_太空AI與低軌衛星"
+    tag_type: CORE_CHAIN
+    sub_sectors:
+      - sub_sector: "星間雷射與高頻射頻核心"
+        stocks:
+          - stock_id: "7717"
+            name: "萊德光電-KY"
+            purity_grade: A
+            rationale: "seed"
+            is_primary: true
+  - major_sector: "12_傳統與內需服務"
+    tag_type: CORE_CHAIN
+    sub_sectors:
+      - sub_sector: "傳統內需_食品餐飲"
+        stocks: []
+""",
+        encoding="utf-8",
+    )
+    sync_stocks_from_universe(db)
+    import_seed_tags(db, seed_path=seed, ensure_stocks=False)
+    st = import_rows(
+        db,
+        [
+            {
+                "stock_id": "7717",
+                "major_sector": "12_傳統與內需服務",
+                "sub_sector": "傳統內需_食品餐飲",
+                "purity_grade": "A",
+                "rationale": "should skip",
+            },
+            {
+                "stock_id": "1234",
+                "name": "黑松",
+                "market": "TWSE",
+                "major_sector": "12_傳統與內需服務",
+                "sub_sector": "傳統內需_食品餐飲",
+                "purity_grade": "A",
+                "rationale": "飲料本業",
+            },
+        ],
+    )
+    assert st["skipped_manual"] >= 1
+    assert st["applied"] >= 1

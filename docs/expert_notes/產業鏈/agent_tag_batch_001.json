@@ -1,0 +1,1453 @@
+{
+  "batch": 1,
+  "n": 100,
+  "rows": [
+    {
+      "stock_id": "1260",
+      "name": "富味鄉",
+      "market": "EMERGING",
+      "official_industry": "食品工業",
+      "business_summary": null,
+      "major_sector": "12_傳統與內需服務",
+      "sub_sector": "傳統內需_食品餐飲",
+      "purity_grade": "A",
+      "rationale": "醬料食品本業",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "1269",
+      "name": "乾杯",
+      "market": "EMERGING",
+      "official_industry": "觀光餐旅",
+      "business_summary": null,
+      "major_sector": "12_傳統與內需服務",
+      "sub_sector": "傳統內需_通路零售",
+      "purity_grade": "A",
+      "rationale": "連鎖居酒屋餐飲",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "1271",
+      "name": "晨暉生技",
+      "market": "EMERGING",
+      "official_industry": "生技醫療業",
+      "business_summary": null,
+      "major_sector": "09_生技醫療_新藥與醫美醫材",
+      "sub_sector": "CDMO委託開發製造與學名藥外銷",
+      "purity_grade": "B",
+      "rationale": "生技原料與保健配方",
+      "cross_tags": [
+        {
+          "major_sector": "09_生技醫療_新藥與醫美醫材",
+          "sub_sector": "高階醫材與隱形眼鏡",
+          "purity_grade": "C",
+          "rationale": "保健醫材沾邊"
+        }
+      ],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "1293",
+      "name": "利統",
+      "market": "EMERGING",
+      "official_industry": "食品工業",
+      "business_summary": null,
+      "major_sector": "12_傳統與內需服務",
+      "sub_sector": "傳統內需_食品餐飲",
+      "purity_grade": "A",
+      "rationale": "寵物與機能食品",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "1343",
+      "name": "旭東環保",
+      "market": "EMERGING",
+      "official_industry": "綠能環保",
+      "business_summary": null,
+      "major_sector": "08_重電_電網升級與綠能儲能",
+      "sub_sector": "綠能風電_太陽能與儲能案場",
+      "purity_grade": "B",
+      "rationale": "環保綠能工程",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "1480",
+      "name": "東盟開發",
+      "market": "EMERGING",
+      "official_industry": "鋼鐵工業",
+      "business_summary": null,
+      "major_sector": "11_航運_航空與防禦型傳產",
+      "sub_sector": "鋼鐵_塑化與營建資產",
+      "purity_grade": "A",
+      "rationale": "鋼鐵建材開發",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "1594",
+      "name": "日高",
+      "market": "EMERGING",
+      "official_industry": "電機機械",
+      "business_summary": null,
+      "major_sector": "12_傳統與內需服務",
+      "sub_sector": "傳統製造_鋼鐵機械零件",
+      "purity_grade": "B",
+      "rationale": "電機機械零件",
+      "cross_tags": [
+        {
+          "major_sector": "02_機器人與實體AI",
+          "sub_sector": "機器人關節_減速機與精密傳動",
+          "purity_grade": "C",
+          "rationale": "傳動零件題材"
+        }
+      ],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "2071",
+      "name": "震南鐵",
+      "market": "EMERGING",
+      "official_industry": "鋼鐵工業",
+      "business_summary": null,
+      "major_sector": "11_航運_航空與防禦型傳產",
+      "sub_sector": "鋼鐵_塑化與營建資產",
+      "purity_grade": "A",
+      "rationale": "特殊鋼本業",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "2245",
+      "name": "詠勝昌*",
+      "market": "EMERGING",
+      "official_industry": "電機機械",
+      "business_summary": null,
+      "major_sector": "12_傳統與內需服務",
+      "sub_sector": "傳統製造_鋼鐵機械零件",
+      "purity_grade": "B",
+      "rationale": "機械零組件加工",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "2252",
+      "name": "為昇科",
+      "market": "EMERGING",
+      "official_industry": "其他電子業",
+      "business_summary": null,
+      "major_sector": "10_消費電子_車用與光電被動元件",
+      "sub_sector": "電動車_車用電子與AM售後零組件",
+      "purity_grade": "A",
+      "rationale": "車用毫米波雷達",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "2255",
+      "name": "凱銳光電",
+      "market": "EMERGING",
+      "official_industry": "其他電子業",
+      "business_summary": null,
+      "major_sector": "10_消費電子_車用與光電被動元件",
+      "sub_sector": "面板_驅動IC與被動元件",
+      "purity_grade": "B",
+      "rationale": "光電感測元件",
+      "cross_tags": [
+        {
+          "major_sector": "02_機器人與實體AI",
+          "sub_sector": "機器人眼睛_AI視覺鏡頭與影像擷取",
+          "purity_grade": "C",
+          "rationale": "視覺感測跨界"
+        }
+      ],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "2256",
+      "name": "歐特明",
+      "market": "EMERGING",
+      "official_industry": "其他電子業",
+      "business_summary": null,
+      "major_sector": "10_消費電子_車用與光電被動元件",
+      "sub_sector": "電動車_車用電子與AM售後零組件",
+      "purity_grade": "A",
+      "rationale": "車用ADAS鏡頭",
+      "cross_tags": [
+        {
+          "major_sector": "02_機器人與實體AI",
+          "sub_sector": "機器人眼睛_AI視覺鏡頭與影像擷取",
+          "purity_grade": "B",
+          "rationale": "AI視覺同源"
+        }
+      ],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "2644",
+      "name": "中信造船",
+      "market": "EMERGING",
+      "official_industry": "航運業",
+      "business_summary": null,
+      "major_sector": "06_無人機_反無人機與國防軍工",
+      "sub_sector": "國艦國造與軍工造船",
+      "purity_grade": "A",
+      "rationale": "軍民用造船本業",
+      "cross_tags": [
+        {
+          "major_sector": "11_航運_航空與防禦型傳產",
+          "sub_sector": "貨櫃與散裝航運",
+          "purity_grade": "C",
+          "rationale": "船舶產業鏈"
+        }
+      ],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "2741",
+      "name": "老四川",
+      "market": "EMERGING",
+      "official_industry": "觀光餐旅",
+      "business_summary": null,
+      "major_sector": "12_傳統與內需服務",
+      "sub_sector": "傳統內需_通路零售",
+      "purity_grade": "A",
+      "rationale": "麻辣鍋餐飲連鎖",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "2758",
+      "name": "路易莎咖啡",
+      "market": "EMERGING",
+      "official_industry": "觀光餐旅",
+      "business_summary": null,
+      "major_sector": "12_傳統與內需服務",
+      "sub_sector": "傳統內需_通路零售",
+      "purity_grade": "A",
+      "rationale": "連鎖咖啡餐飲",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "2760",
+      "name": "巨宇翔",
+      "market": "EMERGING",
+      "official_industry": "觀光餐旅",
+      "business_summary": null,
+      "major_sector": "12_傳統與內需服務",
+      "sub_sector": "傳統內需_通路零售",
+      "purity_grade": "A",
+      "rationale": "火鍋餐飲連鎖",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "2761",
+      "name": "橘焱胡同",
+      "market": "EMERGING",
+      "official_industry": "觀光餐旅",
+      "business_summary": null,
+      "major_sector": "12_傳統與內需服務",
+      "sub_sector": "傳統內需_通路零售",
+      "purity_grade": "A",
+      "rationale": "餐飲品牌集團",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "2940",
+      "name": "歐都納",
+      "market": "EMERGING",
+      "official_industry": "運動休閒",
+      "business_summary": null,
+      "major_sector": "12_傳統與內需服務",
+      "sub_sector": "傳產其他_未歸屬科技鏈",
+      "purity_grade": "A",
+      "rationale": "戶外運動休閒用品",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "2942",
+      "name": "京站",
+      "market": "EMERGING",
+      "official_industry": "居家生活",
+      "business_summary": null,
+      "major_sector": "12_傳統與內需服務",
+      "sub_sector": "傳統內需_通路零售",
+      "purity_grade": "A",
+      "rationale": "百貨商場零售",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "3097",
+      "name": "拍檔",
+      "market": "EMERGING",
+      "official_industry": "電腦及週邊設備業",
+      "business_summary": null,
+      "major_sector": "10_消費電子_車用與光電被動元件",
+      "sub_sector": "蘋果與折疊機供應鏈",
+      "purity_grade": "B",
+      "rationale": "電腦週邊與配件",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "3117",
+      "name": "年程",
+      "market": "EMERGING",
+      "official_industry": "電子零組件業",
+      "business_summary": null,
+      "major_sector": "10_消費電子_車用與光電被動元件",
+      "sub_sector": "面板_驅動IC與被動元件",
+      "purity_grade": "B",
+      "rationale": "電子零組件代工",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "3184",
+      "name": "微邦",
+      "market": "EMERGING",
+      "official_industry": "生技醫療業",
+      "business_summary": null,
+      "major_sector": "09_生技醫療_新藥與醫美醫材",
+      "sub_sector": "高階醫材與隱形眼鏡",
+      "purity_grade": "B",
+      "rationale": "微霧化醫療器材",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "3194",
+      "name": "圓方科技",
+      "market": "EMERGING",
+      "official_industry": "資訊服務業",
+      "business_summary": null,
+      "major_sector": "07_資安_AI軟體代理與雲端服務",
+      "sub_sector": "系統整合與企業AI_Agent軟體",
+      "purity_grade": "B",
+      "rationale": "資服系統整合",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "3473",
+      "name": "智通聯網",
+      "market": "EMERGING",
+      "official_industry": "通信網路業",
+      "business_summary": null,
+      "major_sector": "01_太空AI與低軌衛星",
+      "sub_sector": "地面接收終端與網通設備",
+      "purity_grade": "B",
+      "rationale": "聯網與網通設備",
+      "cross_tags": [
+        {
+          "major_sector": "07_資安_AI軟體代理與雲端服務",
+          "sub_sector": "系統整合與企業AI_Agent軟體",
+          "purity_grade": "C",
+          "rationale": "聯網整合"
+        }
+      ],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "3585",
+      "name": "聯致",
+      "market": "EMERGING",
+      "official_industry": "電子零組件業",
+      "business_summary": null,
+      "major_sector": "05_半導體先進封裝_設備與記憶體",
+      "sub_sector": "半導體特用化學與矽晶圓",
+      "purity_grade": "B",
+      "rationale": "半導體製程材料",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "3595",
+      "name": "山太士",
+      "market": "EMERGING",
+      "official_industry": "光電業",
+      "business_summary": null,
+      "major_sector": "05_半導體先進封裝_設備與記憶體",
+      "sub_sector": "半導體特用化學與矽晶圓",
+      "purity_grade": "A",
+      "rationale": "先進封裝錫膏材料",
+      "cross_tags": [
+        {
+          "major_sector": "04_AI雲端伺服器與高算力硬體",
+          "sub_sector": "AI高階PCB_CCL與玻纖布材料",
+          "purity_grade": "C",
+          "rationale": "AI封裝材料連動"
+        }
+      ],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "3603",
+      "name": "建祥國際",
+      "market": "EMERGING",
+      "official_industry": "電子通路業",
+      "business_summary": null,
+      "major_sector": "12_傳統與內需服務",
+      "sub_sector": "傳產其他_未歸屬科技鏈",
+      "purity_grade": "B",
+      "rationale": "電子通路貿易",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "3633",
+      "name": "云光",
+      "market": "EMERGING",
+      "official_industry": "光電業",
+      "business_summary": null,
+      "major_sector": "10_消費電子_車用與光電被動元件",
+      "sub_sector": "面板_驅動IC與被動元件",
+      "purity_grade": "B",
+      "rationale": "光電元件",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "3644",
+      "name": "凌嘉科",
+      "market": "EMERGING",
+      "official_industry": "半導體業",
+      "business_summary": null,
+      "major_sector": "05_半導體先進封裝_設備與記憶體",
+      "sub_sector": "半導體特用化學與矽晶圓",
+      "purity_grade": "B",
+      "rationale": "半導體設備耗材",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "3678",
+      "name": "聯享",
+      "market": "EMERGING",
+      "official_industry": "光電業",
+      "business_summary": null,
+      "major_sector": "10_消費電子_車用與光電被動元件",
+      "sub_sector": "面板_驅動IC與被動元件",
+      "purity_grade": "B",
+      "rationale": "光電模組",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "4115",
+      "name": "善德生技",
+      "market": "EMERGING",
+      "official_industry": "生技醫療業",
+      "business_summary": null,
+      "major_sector": "09_生技醫療_新藥與醫美醫材",
+      "sub_sector": "CDMO委託開發製造與學名藥外銷",
+      "purity_grade": "B",
+      "rationale": "生技製劑開發",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "4117",
+      "name": "普生",
+      "market": "EMERGING",
+      "official_industry": "生技醫療業",
+      "business_summary": null,
+      "major_sector": "09_生技醫療_新藥與醫美醫材",
+      "sub_sector": "高階醫材與隱形眼鏡",
+      "purity_grade": "A",
+      "rationale": "體外診斷醫材",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "4170",
+      "name": "鑫品生醫",
+      "market": "EMERGING",
+      "official_industry": "生技醫療業",
+      "business_summary": null,
+      "major_sector": "09_生技醫療_新藥與醫美醫材",
+      "sub_sector": "高階醫材與隱形眼鏡",
+      "purity_grade": "B",
+      "rationale": "生醫材料與醫材",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "4172",
+      "name": "因華",
+      "market": "EMERGING",
+      "official_industry": "生技醫療業",
+      "business_summary": null,
+      "major_sector": "09_生技醫療_新藥與醫美醫材",
+      "sub_sector": "指標新藥與細胞治療",
+      "purity_grade": "B",
+      "rationale": "新藥研發",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "4186",
+      "name": "尖端醫",
+      "market": "EMERGING",
+      "official_industry": "生技醫療業",
+      "business_summary": null,
+      "major_sector": "09_生技醫療_新藥與醫美醫材",
+      "sub_sector": "高階醫材與隱形眼鏡",
+      "purity_grade": "A",
+      "rationale": "醫檢與醫材平台",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "4194",
+      "name": "禾生技",
+      "market": "EMERGING",
+      "official_industry": "生技醫療業",
+      "business_summary": null,
+      "major_sector": "09_生技醫療_新藥與醫美醫材",
+      "sub_sector": "指標新藥與細胞治療",
+      "purity_grade": "B",
+      "rationale": "生技新藥研發",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "4197",
+      "name": "暐世",
+      "market": "EMERGING",
+      "official_industry": "生技醫療業",
+      "business_summary": null,
+      "major_sector": "09_生技醫療_新藥與醫美醫材",
+      "sub_sector": "高階醫材與隱形眼鏡",
+      "purity_grade": "B",
+      "rationale": "醫美檢測儀器",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "4431",
+      "name": "敏成健康",
+      "market": "EMERGING",
+      "official_industry": "其他業",
+      "business_summary": null,
+      "major_sector": "09_生技醫療_新藥與醫美醫材",
+      "sub_sector": "高階醫材與隱形眼鏡",
+      "purity_grade": "B",
+      "rationale": "防護與健康醫材",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "4537",
+      "name": "旭東",
+      "market": "EMERGING",
+      "official_industry": "光電業",
+      "business_summary": null,
+      "major_sector": "10_消費電子_車用與光電被動元件",
+      "sub_sector": "面板_驅動IC與被動元件",
+      "purity_grade": "B",
+      "rationale": "光電設備與模組",
+      "cross_tags": [
+        {
+          "major_sector": "02_機器人與實體AI",
+          "sub_sector": "機器人大腦_邊緣AI與工業電腦IPC",
+          "purity_grade": "C",
+          "rationale": "設備控制跨界"
+        }
+      ],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "4544",
+      "name": "春日",
+      "market": "EMERGING",
+      "official_industry": "電機機械",
+      "business_summary": null,
+      "major_sector": "12_傳統與內需服務",
+      "sub_sector": "傳統製造_鋼鐵機械零件",
+      "purity_grade": "B",
+      "rationale": "工具機與機械",
+      "cross_tags": [
+        {
+          "major_sector": "02_機器人與實體AI",
+          "sub_sector": "整機_協作手臂與系統整合",
+          "purity_grade": "C",
+          "rationale": "自動化設備題材"
+        }
+      ],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "4548",
+      "name": "名超",
+      "market": "EMERGING",
+      "official_industry": null,
+      "business_summary": null,
+      "major_sector": "12_傳統與內需服務",
+      "sub_sector": "傳統製造_鋼鐵機械零件",
+      "purity_grade": "C",
+      "rationale": "興櫃機械相關待驗證",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "4553",
+      "name": "盛復",
+      "market": "EMERGING",
+      "official_industry": "電機機械",
+      "business_summary": null,
+      "major_sector": "12_傳統與內需服務",
+      "sub_sector": "傳統製造_鋼鐵機械零件",
+      "purity_grade": "B",
+      "rationale": "機械結構件",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "4559",
+      "name": "久裕興",
+      "market": "EMERGING",
+      "official_industry": "運動休閒",
+      "business_summary": null,
+      "major_sector": "12_傳統與內需服務",
+      "sub_sector": "傳產其他_未歸屬科技鏈",
+      "purity_grade": "A",
+      "rationale": "運動健身器材",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "4565",
+      "name": "宏偉",
+      "market": "EMERGING",
+      "official_industry": "電機機械",
+      "business_summary": null,
+      "major_sector": "12_傳統與內需服務",
+      "sub_sector": "傳統製造_鋼鐵機械零件",
+      "purity_grade": "B",
+      "rationale": "機械零組件",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "4570",
+      "name": "傑生",
+      "market": "EMERGING",
+      "official_industry": "電機機械",
+      "business_summary": null,
+      "major_sector": "12_傳統與內需服務",
+      "sub_sector": "傳統製造_鋼鐵機械零件",
+      "purity_grade": "B",
+      "rationale": "電機機械零件",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "4573",
+      "name": "高明鐵",
+      "market": "EMERGING",
+      "official_industry": "電機機械",
+      "business_summary": null,
+      "major_sector": "02_機器人與實體AI",
+      "sub_sector": "機器人關節_減速機與精密傳動",
+      "purity_grade": "B",
+      "rationale": "精密傳動與線性元件",
+      "cross_tags": [
+        {
+          "major_sector": "12_傳統與內需服務",
+          "sub_sector": "傳統製造_鋼鐵機械零件",
+          "purity_grade": "B",
+          "rationale": "機械本業底層"
+        }
+      ],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "4575",
+      "name": "銓寶",
+      "market": "EMERGING",
+      "official_industry": "電機機械",
+      "business_summary": null,
+      "major_sector": "12_傳統與內需服務",
+      "sub_sector": "傳統製造_鋼鐵機械零件",
+      "purity_grade": "A",
+      "rationale": "製瓶機械設備",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "4587",
+      "name": "寶元數控",
+      "market": "EMERGING",
+      "official_industry": "電機機械",
+      "business_summary": null,
+      "major_sector": "02_機器人與實體AI",
+      "sub_sector": "機器人大腦_邊緣AI與工業電腦IPC",
+      "purity_grade": "A",
+      "rationale": "CNC數控與運動控制",
+      "cross_tags": [
+        {
+          "major_sector": "02_機器人與實體AI",
+          "sub_sector": "整機_協作手臂與系統整合",
+          "purity_grade": "B",
+          "rationale": "自動化控制核心"
+        }
+      ],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "4589",
+      "name": "碩陽電機",
+      "market": "EMERGING",
+      "official_industry": "電機機械",
+      "business_summary": null,
+      "major_sector": "08_重電_電網升級與綠能儲能",
+      "sub_sector": "重電變壓器與配電設備",
+      "purity_grade": "B",
+      "rationale": "電機與配電相關",
+      "cross_tags": [
+        {
+          "major_sector": "12_傳統與內需服務",
+          "sub_sector": "傳統製造_鋼鐵機械零件",
+          "purity_grade": "C",
+          "rationale": "電機製造底"
+        }
+      ],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "4724",
+      "name": "宣捷幹細胞",
+      "market": "EMERGING",
+      "official_industry": "生技醫療業",
+      "business_summary": null,
+      "major_sector": "09_生技醫療_新藥與醫美醫材",
+      "sub_sector": "指標新藥與細胞治療",
+      "purity_grade": "A",
+      "rationale": "幹細胞治療本業",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "4732",
+      "name": "彥臣",
+      "market": "EMERGING",
+      "official_industry": "生技醫療業",
+      "business_summary": null,
+      "major_sector": "09_生技醫療_新藥與醫美醫材",
+      "sub_sector": "CDMO委託開發製造與學名藥外銷",
+      "purity_grade": "B",
+      "rationale": "原料藥與學名藥",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "4738",
+      "name": "大同精化",
+      "market": "EMERGING",
+      "official_industry": "化學工業",
+      "business_summary": null,
+      "major_sector": "05_半導體先進封裝_設備與記憶體",
+      "sub_sector": "半導體特用化學與矽晶圓",
+      "purity_grade": "B",
+      "rationale": "特用化學",
+      "cross_tags": [
+        {
+          "major_sector": "12_傳統與內需服務",
+          "sub_sector": "傳統製造_塑化紡織建材",
+          "purity_grade": "B",
+          "rationale": "化學本業"
+        }
+      ],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "4765",
+      "name": "磐采",
+      "market": "EMERGING",
+      "official_industry": "化學工業",
+      "business_summary": null,
+      "major_sector": "05_半導體先進封裝_設備與記憶體",
+      "sub_sector": "半導體特用化學與矽晶圓",
+      "purity_grade": "A",
+      "rationale": "光阻與電子化學",
+      "cross_tags": [
+        {
+          "major_sector": "03_矽光子與高速光通訊CPO",
+          "sub_sector": "上游磊晶與雷射光源",
+          "purity_grade": "C",
+          "rationale": "光電化學連動"
+        }
+      ],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "4925",
+      "name": "智微",
+      "market": "EMERGING",
+      "official_industry": "半導體業",
+      "business_summary": null,
+      "major_sector": "10_消費電子_車用與光電被動元件",
+      "sub_sector": "蘋果與折疊機供應鏈",
+      "purity_grade": "B",
+      "rationale": "連接與控制IC",
+      "cross_tags": [
+        {
+          "major_sector": "05_半導體先進封裝_設備與記憶體",
+          "sub_sector": "記憶體製造_模組與封測",
+          "purity_grade": "C",
+          "rationale": "IC設計周邊"
+        }
+      ],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "4980",
+      "name": "佐臻",
+      "market": "EMERGING",
+      "official_industry": "電子零組件業",
+      "business_summary": null,
+      "major_sector": "10_消費電子_車用與光電被動元件",
+      "sub_sector": "蘋果與折疊機供應鏈",
+      "purity_grade": "B",
+      "rationale": "智慧眼鏡與感測模組",
+      "cross_tags": [
+        {
+          "major_sector": "02_機器人與實體AI",
+          "sub_sector": "機器人眼睛_AI視覺鏡頭與影像擷取",
+          "purity_grade": "C",
+          "rationale": "AR視覺模組"
+        }
+      ],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "5235",
+      "name": "金運",
+      "market": "EMERGING",
+      "official_industry": "電腦及週邊設備業",
+      "business_summary": null,
+      "major_sector": "10_消費電子_車用與光電被動元件",
+      "sub_sector": "蘋果與折疊機供應鏈",
+      "purity_grade": "B",
+      "rationale": "藍牙音訊與物聯晶片",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "5240",
+      "name": "建騰",
+      "market": "EMERGING",
+      "official_industry": "光電業",
+      "business_summary": null,
+      "major_sector": "10_消費電子_車用與光電被動元件",
+      "sub_sector": "面板_驅動IC與被動元件",
+      "purity_grade": "B",
+      "rationale": "光電顯示相關",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "5246",
+      "name": "勵威",
+      "market": "EMERGING",
+      "official_industry": "半導體業",
+      "business_summary": null,
+      "major_sector": "05_半導體先進封裝_設備與記憶體",
+      "sub_sector": "晶圓廠務_探針卡測試與驗證分析",
+      "purity_grade": "B",
+      "rationale": "半導體測試介面",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "5248",
+      "name": "景傳",
+      "market": "EMERGING",
+      "official_industry": "光電業",
+      "business_summary": null,
+      "major_sector": "10_消費電子_車用與光電被動元件",
+      "sub_sector": "面板_驅動IC與被動元件",
+      "purity_grade": "B",
+      "rationale": "光電傳輸模組",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "5254",
+      "name": "欣訊科技",
+      "market": "EMERGING",
+      "official_industry": "電子零組件業",
+      "business_summary": null,
+      "major_sector": "10_消費電子_車用與光電被動元件",
+      "sub_sector": "蘋果與折疊機供應鏈",
+      "purity_grade": "B",
+      "rationale": "連接器與電子零件",
+      "cross_tags": [
+        {
+          "major_sector": "04_AI雲端伺服器與高算力硬體",
+          "sub_sector": "伺服器機殼_滑軌與高速線束連接器",
+          "purity_grade": "C",
+          "rationale": "高速連接題材"
+        }
+      ],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "5262",
+      "name": "立達",
+      "market": "EMERGING",
+      "official_industry": "半導體業",
+      "business_summary": null,
+      "major_sector": "05_半導體先進封裝_設備與記憶體",
+      "sub_sector": "半導體特用化學與矽晶圓",
+      "purity_grade": "B",
+      "rationale": "半導體材料設備",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "5267",
+      "name": "龍翩",
+      "market": "EMERGING",
+      "official_industry": "光電業",
+      "business_summary": null,
+      "major_sector": "01_太空AI與低軌衛星",
+      "sub_sector": "衛星天線與航太精密機構件",
+      "purity_grade": "B",
+      "rationale": "航太光電結構",
+      "cross_tags": [
+        {
+          "major_sector": "10_消費電子_車用與光電被動元件",
+          "sub_sector": "面板_驅動IC與被動元件",
+          "purity_grade": "C",
+          "rationale": "光電本業底"
+        }
+      ],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "5271",
+      "name": "紘通",
+      "market": "EMERGING",
+      "official_industry": "電子零組件業",
+      "business_summary": null,
+      "major_sector": "10_消費電子_車用與光電被動元件",
+      "sub_sector": "面板_驅動IC與被動元件",
+      "purity_grade": "B",
+      "rationale": "電子零組件",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "5297",
+      "name": "廣化",
+      "market": "EMERGING",
+      "official_industry": "半導體業",
+      "business_summary": null,
+      "major_sector": "05_半導體先進封裝_設備與記憶體",
+      "sub_sector": "半導體特用化學與矽晶圓",
+      "purity_grade": "B",
+      "rationale": "半導體材料",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "5859",
+      "name": "遠壽",
+      "market": "EMERGING",
+      "official_industry": "金融保險業",
+      "business_summary": null,
+      "major_sector": "12_金融權值與電信防禦",
+      "sub_sector": "金控雙雄與泛壽險銀行",
+      "purity_grade": "B",
+      "rationale": "壽險金融",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "5863",
+      "name": "瑞興銀",
+      "market": "EMERGING",
+      "official_industry": "金融保險業",
+      "business_summary": null,
+      "major_sector": "12_金融權值與電信防禦",
+      "sub_sector": "金控雙雄與泛壽險銀行",
+      "purity_grade": "B",
+      "rationale": "銀行金融",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6027",
+      "name": "德信",
+      "market": "EMERGING",
+      "official_industry": "金融保險業",
+      "business_summary": null,
+      "major_sector": "12_金融權值與電信防禦",
+      "sub_sector": "金控雙雄與泛壽險銀行",
+      "purity_grade": "B",
+      "rationale": "證券金融",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6035",
+      "name": "悠遊卡",
+      "market": "EMERGING",
+      "official_industry": "金融保險業",
+      "business_summary": null,
+      "major_sector": "07_資安_AI軟體代理與雲端服務",
+      "sub_sector": "系統整合與企業AI_Agent軟體",
+      "purity_grade": "B",
+      "rationale": "支付與票證平台",
+      "cross_tags": [
+        {
+          "major_sector": "12_金融權值與電信防禦",
+          "sub_sector": "金控雙雄與泛壽險銀行",
+          "purity_grade": "C",
+          "rationale": "金融支付場景"
+        }
+      ],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6407",
+      "name": "相互",
+      "market": "EMERGING",
+      "official_industry": "電子零組件業",
+      "business_summary": null,
+      "major_sector": "10_消費電子_車用與光電被動元件",
+      "sub_sector": "面板_驅動IC與被動元件",
+      "purity_grade": "B",
+      "rationale": "電子零組件",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6428",
+      "name": "台灣淘米",
+      "market": "EMERGING",
+      "official_industry": "文化創意業",
+      "business_summary": null,
+      "major_sector": "12_傳統與內需服務",
+      "sub_sector": "傳產其他_未歸屬科技鏈",
+      "purity_grade": "A",
+      "rationale": "文創內容與通路",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6434",
+      "name": "達輝光電",
+      "market": "EMERGING",
+      "official_industry": "光電業",
+      "business_summary": null,
+      "major_sector": "10_消費電子_車用與光電被動元件",
+      "sub_sector": "面板_驅動IC與被動元件",
+      "purity_grade": "B",
+      "rationale": "光電面板相關",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6473",
+      "name": "美賣*",
+      "market": "EMERGING",
+      "official_industry": "數位雲端",
+      "business_summary": null,
+      "major_sector": "07_資安_AI軟體代理與雲端服務",
+      "sub_sector": "系統整合與企業AI_Agent軟體",
+      "purity_grade": "B",
+      "rationale": "電商數位雲端",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6475",
+      "name": "智賦科",
+      "market": "EMERGING",
+      "official_industry": null,
+      "business_summary": null,
+      "major_sector": "07_資安_AI軟體代理與雲端服務",
+      "sub_sector": "系統整合與企業AI_Agent軟體",
+      "purity_grade": "C",
+      "rationale": "資訊服務待細分",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6483",
+      "name": "原創生醫",
+      "market": "EMERGING",
+      "official_industry": "生技醫療業",
+      "business_summary": null,
+      "major_sector": "09_生技醫療_新藥與醫美醫材",
+      "sub_sector": "指標新藥與細胞治療",
+      "purity_grade": "B",
+      "rationale": "生醫新藥研發",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6493",
+      "name": "雷虎生",
+      "market": "EMERGING",
+      "official_industry": "生技醫療業",
+      "business_summary": null,
+      "major_sector": "09_生技醫療_新藥與醫美醫材",
+      "sub_sector": "高階醫材與隱形眼鏡",
+      "purity_grade": "B",
+      "rationale": "生技醫材",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6518",
+      "name": "康科特",
+      "market": "EMERGING",
+      "official_industry": "生技醫療業",
+      "business_summary": null,
+      "major_sector": "09_生技醫療_新藥與醫美醫材",
+      "sub_sector": "CDMO委託開發製造與學名藥外銷",
+      "purity_grade": "B",
+      "rationale": "生技製藥服務",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6536",
+      "name": "碩豐",
+      "market": "EMERGING",
+      "official_industry": "資訊服務業",
+      "business_summary": null,
+      "major_sector": "07_資安_AI軟體代理與雲端服務",
+      "sub_sector": "系統整合與企業AI_Agent軟體",
+      "purity_grade": "B",
+      "rationale": "資訊服務軟體",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6539",
+      "name": "麗彤",
+      "market": "EMERGING",
+      "official_industry": "生技醫療業",
+      "business_summary": null,
+      "major_sector": "09_生技醫療_新藥與醫美醫材",
+      "sub_sector": "高階醫材與隱形眼鏡",
+      "purity_grade": "B",
+      "rationale": "醫美與醫材",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6543",
+      "name": "普惠醫工",
+      "market": "EMERGING",
+      "official_industry": "生技醫療業",
+      "business_summary": null,
+      "major_sector": "09_生技醫療_新藥與醫美醫材",
+      "sub_sector": "高階醫材與隱形眼鏡",
+      "purity_grade": "A",
+      "rationale": "醫療工程與醫材",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6549",
+      "name": "景凱",
+      "market": "EMERGING",
+      "official_industry": "生技醫療業",
+      "business_summary": null,
+      "major_sector": "09_生技醫療_新藥與醫美醫材",
+      "sub_sector": "高階醫材與隱形眼鏡",
+      "purity_grade": "B",
+      "rationale": "醫材與醫療設備",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6555",
+      "name": "榮炭",
+      "market": "EMERGING",
+      "official_industry": "電子零組件業",
+      "business_summary": null,
+      "major_sector": "04_AI雲端伺服器與高算力硬體",
+      "sub_sector": "液冷與高階散熱",
+      "purity_grade": "B",
+      "rationale": "導熱與散熱材料",
+      "cross_tags": [
+        {
+          "major_sector": "10_消費電子_車用與光電被動元件",
+          "sub_sector": "面板_驅動IC與被動元件",
+          "purity_grade": "C",
+          "rationale": "電子材料底"
+        }
+      ],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6559",
+      "name": "研晶",
+      "market": "EMERGING",
+      "official_industry": "光電業",
+      "business_summary": null,
+      "major_sector": "10_消費電子_車用與光電被動元件",
+      "sub_sector": "面板_驅動IC與被動元件",
+      "purity_grade": "B",
+      "rationale": "LED光電",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6563",
+      "name": "映智",
+      "market": "EMERGING",
+      "official_industry": "半導體業",
+      "business_summary": null,
+      "major_sector": "05_半導體先進封裝_設備與記憶體",
+      "sub_sector": "記憶體製造_模組與封測",
+      "purity_grade": "B",
+      "rationale": "半導體設計相關",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6564",
+      "name": "安特羅",
+      "market": "EMERGING",
+      "official_industry": "生技醫療業",
+      "business_summary": null,
+      "major_sector": "09_生技醫療_新藥與醫美醫材",
+      "sub_sector": "指標新藥與細胞治療",
+      "purity_grade": "B",
+      "rationale": "生技新藥",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6565",
+      "name": "物聯",
+      "market": "EMERGING",
+      "official_industry": "數位雲端",
+      "business_summary": null,
+      "major_sector": "07_資安_AI軟體代理與雲端服務",
+      "sub_sector": "系統整合與企業AI_Agent軟體",
+      "purity_grade": "B",
+      "rationale": "物聯網雲端平台",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6572",
+      "name": "博錸",
+      "market": "EMERGING",
+      "official_industry": "生技醫療業",
+      "business_summary": null,
+      "major_sector": "09_生技醫療_新藥與醫美醫材",
+      "sub_sector": "高階醫材與隱形眼鏡",
+      "purity_grade": "B",
+      "rationale": "體外診斷試劑",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6580",
+      "name": "台睿",
+      "market": "EMERGING",
+      "official_industry": "生技醫療業",
+      "business_summary": null,
+      "major_sector": "09_生技醫療_新藥與醫美醫材",
+      "sub_sector": "指標新藥與細胞治療",
+      "purity_grade": "A",
+      "rationale": "新藥研發本業",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6583",
+      "name": "友松",
+      "market": "EMERGING",
+      "official_industry": "文化創意業",
+      "business_summary": null,
+      "major_sector": "12_傳統與內需服務",
+      "sub_sector": "傳產其他_未歸屬科技鏈",
+      "purity_grade": "A",
+      "rationale": "影視文創內容",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6586",
+      "name": "醣基",
+      "market": "EMERGING",
+      "official_industry": "生技醫療業",
+      "business_summary": null,
+      "major_sector": "09_生技醫療_新藥與醫美醫材",
+      "sub_sector": "指標新藥與細胞治療",
+      "purity_grade": "B",
+      "rationale": "醣科學新藥平台",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6595",
+      "name": "光禹國際",
+      "market": "EMERGING",
+      "official_industry": "文化創意業",
+      "business_summary": null,
+      "major_sector": "12_傳統與內需服務",
+      "sub_sector": "傳產其他_未歸屬科技鏈",
+      "purity_grade": "A",
+      "rationale": "文創展演內容",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6599",
+      "name": "普達系統",
+      "market": "EMERGING",
+      "official_industry": "電腦及週邊設備業",
+      "business_summary": null,
+      "major_sector": "02_機器人與實體AI",
+      "sub_sector": "機器人大腦_邊緣AI與工業電腦IPC",
+      "purity_grade": "B",
+      "rationale": "工業電腦與系統",
+      "cross_tags": [
+        {
+          "major_sector": "10_消費電子_車用與光電被動元件",
+          "sub_sector": "蘋果與折疊機供應鏈",
+          "purity_grade": "C",
+          "rationale": "電腦週邊底"
+        }
+      ],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6610",
+      "name": "安成生技",
+      "market": "EMERGING",
+      "official_industry": "生技醫療業",
+      "business_summary": null,
+      "major_sector": "09_生技醫療_新藥與醫美醫材",
+      "sub_sector": "CDMO委託開發製造與學名藥外銷",
+      "purity_grade": "A",
+      "rationale": "學名藥與製藥",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6621",
+      "name": "華宇藥",
+      "market": "EMERGING",
+      "official_industry": "生技醫療業",
+      "business_summary": null,
+      "major_sector": "09_生技醫療_新藥與醫美醫材",
+      "sub_sector": "CDMO委託開發製造與學名藥外銷",
+      "purity_grade": "B",
+      "rationale": "藥品開發製造",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6622",
+      "name": "百聿數碼",
+      "market": "EMERGING",
+      "official_industry": "文化創意業",
+      "business_summary": null,
+      "major_sector": "07_資安_AI軟體代理與雲端服務",
+      "sub_sector": "系統整合與企業AI_Agent軟體",
+      "purity_grade": "B",
+      "rationale": "數位內容與軟體",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6623",
+      "name": "施吉生技",
+      "market": "EMERGING",
+      "official_industry": null,
+      "business_summary": null,
+      "major_sector": "09_生技醫療_新藥與醫美醫材",
+      "sub_sector": "高階醫材與隱形眼鏡",
+      "purity_grade": "B",
+      "rationale": "生技醫材相關",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6634",
+      "name": "欣耀",
+      "market": "EMERGING",
+      "official_industry": "生技醫療業",
+      "business_summary": null,
+      "major_sector": "09_生技醫療_新藥與醫美醫材",
+      "sub_sector": "指標新藥與細胞治療",
+      "purity_grade": "B",
+      "rationale": "肝病新藥研發",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6638",
+      "name": "沅聖",
+      "market": "EMERGING",
+      "official_industry": "電腦及週邊設備業",
+      "business_summary": null,
+      "major_sector": "10_消費電子_車用與光電被動元件",
+      "sub_sector": "蘋果與折疊機供應鏈",
+      "purity_grade": "B",
+      "rationale": "電腦週邊設備",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6639",
+      "name": "源大環能",
+      "market": "EMERGING",
+      "official_industry": "油電燃氣業",
+      "business_summary": null,
+      "major_sector": "08_重電_電網升級與綠能儲能",
+      "sub_sector": "綠能風電_太陽能與儲能案場",
+      "purity_grade": "B",
+      "rationale": "再生能源與環能",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6648",
+      "name": "斯其大",
+      "market": "EMERGING",
+      "official_industry": "其他電子業",
+      "business_summary": null,
+      "major_sector": "10_消費電子_車用與光電被動元件",
+      "sub_sector": "面板_驅動IC與被動元件",
+      "purity_grade": "B",
+      "rationale": "其他電子零組件",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    },
+    {
+      "stock_id": "6650",
+      "name": "帝圖",
+      "market": "EMERGING",
+      "official_industry": "文化創意業",
+      "business_summary": null,
+      "major_sector": "12_傳統與內需服務",
+      "sub_sector": "傳產其他_未歸屬科技鏈",
+      "purity_grade": "A",
+      "rationale": "圖文印刷文創",
+      "cross_tags": [],
+      "source": "AGENT_LLM"
+    }
+  ]
+}
