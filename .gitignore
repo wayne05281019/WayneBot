@@ -9,6 +9,7 @@ data/*
 !data/.gitkeep
 !data/cmoney_fine_industry.json
 !data/tpex_industry_chain.json
+!data/screener_full_snapshot.json.gz
 raw_cache/
 logs/
 __pycache__/

@@ -101,13 +101,14 @@ CONCEPTS: Tuple[ConceptDef, ...] = (
     # 戰區 3
     ConceptDef(
         "CONCEPT_ABF_BT", "ABF 與 BT 載板", 3, 12, "fine",
-        include_re=r"ABF|BT載板|IC載板|封裝載板|FC-BGA|載板廠|基板載板",
-        exclude_re=r"僅銅箔基板CCL無載板|純鑽針",
+        # 嚴格允許名單為主（IC鏈「硬板、軟板、IC載板」路徑會誤傷一般 PCB）
+        include_re=r"(?:ABF|BT\s*載板|FC-?BGA\s*載板|封裝載板本業)",
+        exclude_re=r"銅箔基板|CCL|一般PCB|硬板、軟板|鑽針|載板設備",
     ),
     ConceptDef(
         "CONCEPT_CCL", "高頻高速 CCL（銅箔基板）", 3, 13, "fine",
-        include_re=r"銅箔基板|CCL|高頻CCL|高速CCL|台光電|台燿|聯茂|騰輝電子|覆銅板",
-        exclude_re=r"僅ABF載板無CCL|純PCB成型",
+        include_re=r"(?:銅箔基板|高頻\s*CCL|高速\s*CCL|覆銅板本業)",
+        exclude_re=r"僅ABF|IC載板|一般PCB成型|玻纖布|銅箔製造|導電漿",
     ),
     ConceptDef(
         "CONCEPT_AI_PCB", "AI 高階 PCB 與 HDI 主板", 3, 14, "fine",
@@ -128,19 +129,19 @@ CONCEPTS: Tuple[ConceptDef, ...] = (
     ),
     ConceptDef(
         "CONCEPT_AOI_METROLOGY", "AOI 光學檢測與精密量測設備", 4, 17, "fine",
-        include_re=r"AOI|光學檢測|精密量測|三次元|晶圓檢測|缺陷檢測|量測設備|光學檢查|自動光學|螢光檢測|厚度量測",
-        exclude_re=r"僅廠務統包無檢測設備",
+        include_re=r"(?:AOI|自動光學|光學檢測設備|精密量測設備|缺陷檢測機)",
+        exclude_re=r"廠務統包|無塵室|探針卡本業|封測代工",
     ),
     ConceptDef(
         "CONCEPT_FAB_FACILITY", "晶圓廠務工程與無塵室機電", 4, 18, "fine",
-        include_re=r"無塵室|廠務工程|氣體管路|機電統包|廠務自動化|潔淨室|半導體廠建設|特氣配管|廠務系統",
-        exclude_re=r"AOI光學檢測為主且無廠務|探針卡本業",
+        include_re=r"(?:無塵室|廠務工程|氣體管路|機電統包|廠務自動化|潔淨室|特氣配管)",
+        exclude_re=r"AOI光學|探針卡|封測代工|測試座",
     ),
     ConceptDef(
         "CONCEPT_OSAT_PROBE", "先進封測（OSAT）與探針卡測試介面", 4, 19, "fine",
-        include_re=r"封測|OSAT|探針卡|測試座|Probe|測試介面|MA/FA|驗證分析|成品測試|封裝測試服務",
-        exclude_re=r"僅賣濕製程設備機台",
-        boost_subs=("晶圓廠務_探針卡測試與驗證分析",),
+        # 不再 boost「晶圓廠務_探針卡…」以免廠務桶灌進 OSAT
+        include_re=r"(?:封測代工|OSAT|探針卡|測試座|Burn-?in|MA/FA|成品測試|封裝測試服務)",
+        exclude_re=r"無塵室|廠務工程|機電統包|AOI光學|一般精密零件",
     ),
     ConceptDef(
         "CONCEPT_SEMI_CHEM_CONSUMABLE", "半導體特用化學與再生晶圓耗材", 4, 20, "fine",
@@ -176,9 +177,9 @@ CONCEPTS: Tuple[ConceptDef, ...] = (
     # 戰區 5
     ConceptDef(
         "CONCEPT_SOLAR_PEROVSKITE", "太陽能、鈣鈦礦與太空太陽能", 5, 26, "fine",
-        include_re=r"太陽能|光伏|鈣鈦礦|導電漿|太陽光電|太空太陽能|衛星太陽能|PV模組",
-        exclude_re=r"僅火力發電|僅風電葉片",
-        boost_subs=("綠能風電_太陽能與儲能案場",),
+        # 嚴格允許名單；泛提 ESG／屋頂太陽能／導電漿被動元件不進
+        include_re=r"(?:太陽能電池|太陽能模組|鈣鈦礦|太陽光電案場|太空太陽能|太陽能矽晶圓|太陽能導電漿)",
+        exclude_re=r"僅風電|天然氣|瓦斯|僅ESG|屋頂裝設|被動元件導電漿",
     ),
     ConceptDef(
         "CONCEPT_POWER_GRID", "重電變壓器、電網與電線電纜", 5, 27, "direct",
@@ -288,12 +289,137 @@ CONCEPT_ALLOWLIST = {
     "CONCEPT_PASSIVE_QUARTZ": {
         "2327", "2492", "3042", "2375", "2456", "6173", "6286", "3090", "2420", "6438",
     },
-    "CONCEPT_AOI_METROLOGY": {"3579", "7556", "4563", "6640", "6897"},
-    "CONCEPT_FAB_FACILITY": {"2404", "6139", "2467", "6709", "8475"},
+    # ABF／BT 載板本業（約 6 檔；不含一般 PCB／設備）
+    "CONCEPT_ABF_BT": {
+        "3037",  # 欣興
+        "8046",  # 南電
+        "3189",  # 景碩
+        "4958",  # 臻鼎-KY
+        "6552",  # 易華電
+        "6920",  # 恆勁科技
+    },
+    # CCL 銅箔基板本業（約 10 檔；銅箔／玻纖布改留 PCB_MATERIALS）
+    "CONCEPT_CCL": {
+        "2383",  # 台光電
+        "6274",  # 台燿
+        "6213",  # 聯茂
+        "6672",  # 騰輝電子-KY
+        "8291",  # 尚茂
+        "3354",  # 律勝
+        "8039",  # 台虹
+        "4939",  # 亞電
+        "3585",  # 聯致
+        "1303",  # 南亞（CCL／材料）
+    },
+    # OSAT／探針卡／Socket／Burn-in／MA-FA（不含廠務／AOI）
+    "CONCEPT_OSAT_PROBE": {
+        "3711",  # 日月光投控
+        "2449",  # 京元電子
+        "6239",  # 力成
+        "3264",  # 欣銓
+        "6257",  # 矽格
+        "3374",  # 精材
+        "6223",  # 旺矽
+        "6515",  # 穎崴
+        "6510",  # 精測
+        "6683",  # 雍智科技
+        "6217",  # 中探針
+        "3587",  # 閎康
+        "6830",  # 汎銓
+        "3289",  # 宜特
+        "7815",  # 新特
+        "2441",  # 超豐
+        "8131",  # 福懋科
+        "8110",  # 華東
+        "2369",  # 菱生
+        "3372",  # 典範
+        "6147",  # 頎邦
+        "8150",  # 南茂
+        "6525",  # 捷敏-KY
+        "8028",  # 昇陽半導體
+        "3265",  # 台星科
+        "3444",  # 利機
+    },
+    # 無塵室／廠務機電／氣體化學管路
+    "CONCEPT_FAB_FACILITY": {
+        "2404",  # 漢唐
+        "6196",  # 帆宣
+        "6139",  # 亞翔
+        "6691",  # 洋基工程
+        "5536",  # 聖暉*
+        "6613",  # 朋億*
+        "6667",  # 信紘科
+        "7703",  # 銳澤
+        "3402",  # 漢科
+        "7813",  # 宇辰系統
+        "6829",  # 千附精密
+        "8383",  # 千附
+        "2467",  # 志聖（廠務／設備交界，歸廠務機電）
+        "6750",  # 泰創工程
+    },
+    # AOI／量測／測試機台設備
+    "CONCEPT_AOI_METROLOGY": {
+        "3563",  # 牧德
+        "3030",  # 德律
+        "3455",  # 由田
+        "3535",  # 晶彩科
+        "2360",  # 致茂
+        "7822",  # 倍利科
+        "5443",  # 均豪
+        "3167",  # 大量
+        "6640",  # 均華
+        "7556",  # 意德士科技
+        "6812",  # 梭特
+        "7954",  # 鑫詮科技
+    },
+    # 太陽能電池／模組／矽晶圓／EPC／鈣鈦礦／導電漿本業（約 28 檔）
+    "CONCEPT_SOLAR_PEROVSKITE": {
+        "6244",  # 茂迪
+        "6443",  # 元晶
+        "3576",  # 聯合再生
+        "4934",  # 太極
+        "5483",  # 中美晶
+        "6477",  # 安集
+        "6869",  # 雲豹能源
+        "6806",  # 森崴能源
+        "6839",  # 開陽能源
+        "6987",  # 寶晶能源*
+        "7842",  # 天能綠電
+        "7833",  # 綠岩能源
+        "6946",  # 三地能源
+        "8087",  # 麗升能源
+        "8440",  # 綠電
+        "7914",  # 碩明綠能
+        "7931",  # 續升綠能
+        "1529",  # 樂事綠能
+        "3018",  # 隆銘綠能
+        "6729",  # 機光科技（OPV／鈣鈦礦材料）
+        "3713",  # 新晶投控
+        "4760",  # 勤凱科技（導電漿）
+        "4765",  # 磐采（導電漿）
+        "3388",  # 崇越電
+        "3686",  # 達能
+        "1343",  # 旭東環保（浮力太陽能）
+        "7911",  # 阿波羅電力
+        "7921",  # 台普威
+        "7897",  # 禾迅綠電
+        "7859",  # 翰可能源
+        "6639",  # 源大環能
+    },
     "CONCEPT_WATER_RECYCLE": {"8473", "8472", "6803", "7584"},
     "CONCEPT_FLAGSHIP_SOC_AIPC": {"2454", "2379", "3034", "8299", "4966", "5274"},
     "CONCEPT_HIGHSPEED_PMIC": {"5269", "4966", "6104", "6415", "3228", "8081", "3554", "8131"},
     "CONCEPT_AI_GLASSES": {"3362", "3406", "3450", "3135", "6432", "6560"},
+}
+
+# 這幾組只准允許名單（禁止 IC鏈路徑／boost_subs 灌水）
+STRICT_ALLOWLIST_ONLY = {
+    "CONCEPT_ABF_BT",
+    "CONCEPT_CCL",
+    "CONCEPT_OSAT_PROBE",
+    "CONCEPT_FAB_FACILITY",
+    "CONCEPT_AOI_METROLOGY",
+    "CONCEPT_SOLAR_PEROVSKITE",
 }
 
 
@@ -326,6 +452,24 @@ def ensure_concept_columns(conn: sqlite3.Connection) -> None:
     conn.execute(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_taxonomy_concept_code "
         "ON taxonomy_tags(concept_code) WHERE concept_code IS NOT NULL"
+    )
+    # 選股快照欄：最新收盤／總市值（億）／快照版本
+    scols = {r[1] for r in conn.execute("PRAGMA table_info(stocks)")}
+    stock_alters = []
+    if "latest_close" not in scols:
+        stock_alters.append("ALTER TABLE stocks ADD COLUMN latest_close REAL")
+    if "market_cap_billion" not in scols:
+        stock_alters.append("ALTER TABLE stocks ADD COLUMN market_cap_billion REAL")
+    for sql in stock_alters:
+        conn.execute(sql)
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS screener_snapshot_meta (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )
+        """
     )
     conn.commit()
 
@@ -438,6 +582,9 @@ def _match_fine(
 ) -> Optional[Tuple[str, str]]:
     if stock_id and stock_id in CONCEPT_ALLOWLIST.get(cdef.code, ()):
         return "B", cdef.name[:45]
+    # ABF／CCL／OSAT／廠務／AOI／太陽能：禁止關鍵字／boost 灌水，只認允許名單
+    if cdef.code in STRICT_ALLOWLIST_ONLY:
+        return None
     if cdef.block_subs:
         for r in cores:
             if r["sub_sector"] in cdef.block_subs and not cdef.direct_subs:
@@ -720,7 +867,7 @@ def screen_stocks(
         # candidate set
         sql = """
           SELECT DISTINCT s.stock_id, s.name, s.market, s.capital_twd, s.business_summary,
-                 s.official_industry
+                 s.official_industry, s.latest_close, s.market_cap_billion
             FROM stocks s
         """
         where = ["1=1"]
@@ -732,8 +879,8 @@ def screen_stocks(
             where.append("(s.capital_twd IS NOT NULL AND s.capital_twd >= ?)")
             params.append(int(min_capital_b * 1e8))
         if max_capital_b is not None:
-            # 缺股本時不整批剔除（種子冷啟常無 capital_twd）；有值才套上限
-            where.append("(s.capital_twd IS NULL OR s.capital_twd <= ?)")
+            # 嚴格：有設股本上限時，缺股本不可混入（防權值股／鴻海等進奇兵池）
+            where.append("(s.capital_twd IS NOT NULL AND s.capital_twd <= ?)")
             params.append(int(max_capital_b * 1e8))
         if keyword:
             where.append("(s.stock_id LIKE ? OR s.name LIKE ? OR IFNULL(s.business_summary,'') LIKE ?)")
@@ -797,11 +944,28 @@ def screen_stocks(
             if min_hot_tags and hot_n < min_hot_tags:
                 continue
 
-            close = closes.get(sid)
+            # 優先用 stocks.latest_close／market_cap_billion（快照同步欄），再回落 daily_quotes
+            close = None
+            try:
+                if "latest_close" in s.keys() and s["latest_close"] is not None:
+                    close = float(s["latest_close"])
+            except (TypeError, ValueError, IndexError):
+                close = None
+            if close is None:
+                close = closes.get(sid)
             cap_b = capital_yi(s["capital_twd"])
-            mcap_b = market_cap_yi(s["capital_twd"], close)
-            # 無收盤價時不因市值條件整批剔除（冷啟／缺表）；有市值才篩
-            if mcap_b is not None:
+            mcap_b = None
+            try:
+                if "market_cap_billion" in s.keys() and s["market_cap_billion"] is not None:
+                    mcap_b = float(s["market_cap_billion"])
+            except (TypeError, ValueError, IndexError):
+                mcap_b = None
+            if mcap_b is None:
+                mcap_b = market_cap_yi(s["capital_twd"], close)
+            # 有設市值上下限時：缺市值不可混入（與嚴格股本對齊）
+            if min_market_cap_b is not None or max_market_cap_b is not None:
+                if mcap_b is None:
+                    continue
                 if min_market_cap_b is not None and mcap_b < min_market_cap_b:
                     continue
                 if max_market_cap_b is not None and mcap_b > max_market_cap_b:
@@ -928,15 +1092,8 @@ def run_preset(db_path: str, preset: str, limit: int = 200) -> List[Dict[str, An
                 out.append(r)
         return out[:limit]
     kwargs = {k: v for k, v in conf.items() if k not in ("label", "flagship_mode")}
-    # 若無市值資料，max_market_cap_b 會過濾掉 close 缺失者；改為僅在有 close 時套用
+    # 市值／股本上限改由 screen_stocks 嚴格套用（缺值不混入）
     rows = screen_stocks(db_path, limit=1000, **kwargs)
-    if "max_market_cap_b" in conf:
-        capped = []
-        for r in rows:
-            mcap = r.get("market_cap_billion")
-            if mcap is None or mcap <= conf["max_market_cap_b"]:
-                capped.append(r)
-        rows = capped
     return rows[:limit]
 
 
