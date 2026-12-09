@@ -354,7 +354,6 @@ def test_two_users_all_buttons_and_help_topics_interleaved(tmp_path):
         MENU_BTN_LEAVE_ZERO,
         MENU_BTN_DONGZHU,
         "綜合篩選",
-        "次級四浪",
     ]
     assert "流水線" not in ALL_BUTTONS
     assert "啾哈觀盤" not in ALL_BUTTONS
@@ -398,7 +397,6 @@ def test_two_users_all_buttons_and_help_topics_interleaved(tmp_path):
             "剛脫離零",
             MENU_BTN_DONGZHU,
             "綜合篩選",
-            "次級四浪",
         ):
             assert need in names, (uid, need, names)
     assert bot._last_card[WAYNE] == "2330"

@@ -725,6 +725,7 @@ MENU_BTN_WAVE4_ALIASES = (
     "四浪回測",
     "wave4",
 )
+MENU_WAVE4_RETIRED_TEXT = "次級四浪已拿掉。打代號查股後，按圖下「情境預估」看波浪定位。"
 MENU_BTN_COMBO_SCREEN_ALIASES = (
     MENU_BTN_COMBO_SCREEN,
     "綜合",
@@ -809,10 +810,10 @@ MENU_ROW2 = (
     MENU_BTN_LEAVE_ZERO,
     MENU_BTN_DONGZHU,
 )
-# 第三排七格：第 1＝綜合篩選；第 2＝次級四浪；3–7 全形空白保留。
+# 第三排七格：第 1＝綜合篩選；2–7 全形空白保留（v49 撤次級四浪）。
 MENU_ROW3 = (
     MENU_BTN_COMBO_SCREEN,
-    MENU_BTN_WAVE4,
+    MENU_BTN_SLOT,
     MENU_BTN_SLOT,
     MENU_BTN_SLOT,
     MENU_BTN_SLOT,
@@ -867,7 +868,8 @@ MENU_FULL_ALIASES = ("完整選單", "完整鍵盤")
 # v45：次級四浪按後兩路＝打代號確認／實質十檔翻頁；盤中距離用現價（B）。
 # v46：次級四浪實質十檔附次級四浪圖；單檔一次兩張（次級四浪圖＋結構圖同路上大量區）；觀察非買訊。
 # v48：空白格先認／死別名收斂／start·指令列改三排；鍵盤格位同 v47。
-MENU_LAYOUT_VERSION = "48"
+# v49：撤「次級四浪」鍵（2026-12-09 使用者選 B）；波浪定位改看查股圖下「情境預估」。
+MENU_LAYOUT_VERSION = "49"
 MAX_PICK_INLINE_ROWS = 8
 
 # 輸入列左邊三條槓（Telegram BotCommand）。跟下方兩排重複的不放，避免兩套入口。
@@ -2377,9 +2379,9 @@ class WayneTelegramBot:
         actor = self._actor_key(message, uid=uid)
         self._unstick_biaoke_when_pinning_main(actor)
         text = (
-            "三排已更新：①勝率買點…資金輪動　②波浪位階…洞燭先機　③綜合篩選／次級四浪。點輸入列旁邊四格 ⌨️。"
+            "三排已更新：①勝率買點…資金輪動　②波浪位階…洞燭先機　③綜合篩選。點輸入列旁邊四格 ⌨️。"
             if silent
-            else "主選單已掛上（輸入列旁邊四格鍵盤圖示展開三排；第三排有綜合篩選／次級四浪）。"
+            else "主選單已掛上（輸入列旁邊四格鍵盤圖示展開三排；第三排有綜合篩選）。"
         )
         try:
             pin = await message.reply_text(text, reply_markup=self._reply_menu(uid))
@@ -10906,9 +10908,11 @@ class WayneTelegramBot:
             "secondary_w4",
             "w4",
         ):
-            logger.info("主選單：次級四浪 uid=%s", uid)
+            logger.info("主選單：次級四浪（已撤鍵） uid=%s", uid)
             self._pending.pop(actor, None)
-            await self.wave4_cmd(update, context)
+            await update.message.reply_text(
+                MENU_WAVE4_RETIRED_TEXT, reply_markup=self._reply_menu(uid)
+            )
             return
         # 第三排空白保留格＝忽略，不准當指令。
         if (update.message.text or "") == MENU_BTN_SLOT:
