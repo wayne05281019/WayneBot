@@ -20,7 +20,7 @@ import matplotlib.pyplot as plt
 from matplotlib import font_manager as fm
 from matplotlib.patches import Rectangle
 
-ENGINE_VERSION = "ew-v2-20261209"
+ENGINE_VERSION = "ew-v3-20261209"
 _SCALES = ((0.18, 2.0), (0.16, 1.7), (0.14, 1.4), (0.12, 1.2))
 
 
@@ -639,39 +639,57 @@ def _bear_done_abc(
         ("(0)起跌", p0), ("(1)", p1), ("(2)", p2), ("(3)", p3), ("(4)", p4),
         ("(5)見底", p5), ("A", pa),
     ]
+    fibs = {
+        "B回測 0.382": round(pa.price - 0.382 * leg_a, 1),
+        "B回測 0.500": round(pa.price - 0.500 * leg_a, 1),
+        "B回測 0.618": round(pa.price - 0.618 * leg_a, 1),
+    }
+    b_subs, b_desc = decompose_corrective_subwaves(df, pa, pb, "b", bull_trend=True)
     if pb is not None:
         major.append(("B", pb))
         ret_b = (pa.price - pb.price) / leg_a
+        near = min(fibs.items(), key=lambda kv: abs(kv[1] - pb.price))
+        near_note = f"，貼近 {near[0]}（{near[1]:.1f}）" if abs(near[1] - pb.price) <= leg_a * 0.03 else ""
         c_0618 = round(pb.price + 0.618 * leg_a, 1)
         c_1000 = round(pb.price + 1.000 * leg_a, 1)
         targets = {"A波前高": round(pa.price, 1), "C波_0.618x": c_0618, "C波_1.00x": c_1000}
-        inv = pb.price
-        stage = f"B 波回測 {ret_b*100:.1f}%（{pb.date_str} 低 {pb.price:.1f}），觀察 C 波"
+        stage = f"B 波回測 {ret_b*100:.1f}%（{pb.date_str} 低 {pb.price:.1f}{near_note}），觀察 C 波"
+        b_end = pb
     else:
         targets = {"A波前高": round(pa.price, 1)}
-        inv = p5.price
         stage = "A 波反彈中，尚待 B 波回測"
+        b_end = Pivot(n - 1, str(dates_fmt[-1]), float(df["low"].iloc[-1]), "L")
+    inv = p5.price
+    leg_reports = [
+        WaveLegReport("B 波回測(現況)", pa, b_end, b_subs, stage, b_desc),
+    ]
     summary = [
-        "情境預估：空頭五浪走完・底部 A-B-C 反彈結構",
-        f"空頭五浪：{p0.date_str}({p0.price:.0f}) → (1){p1.price:.0f} → (2){p2.price:.0f} → (3){p3.price:.0f} → (4){p4.price:.0f} → (5){p5.price:.0f}",
-        f"反彈結構：(5){p5.price:.0f} → A {pa.price:.0f}｜{stage}",
-        "反彈目標：" + "｜".join(f"{k} {v:.1f}" for k, v in targets.items()) + f"（跌破 {inv:.1f} 失效）",
+        "• 空頭五浪：" + f"{p0.price:.0f} → (1){p1.price:.0f} → (2){p2.price:.0f} → (3){p3.price:.0f} → (4){p4.price:.0f} → (5){p5.price:.0f}",
+        f"• A 波：(5){p5.price:.0f} → A {pa.price:.0f}（+{leg_a:.1f}）",
+        f"• B 波：{b_desc}",
+        "• B 承接：" + "｜".join(f"{k.split(' ')[1]} {v:.1f}" for k, v in fibs.items()),
+        "• C 目標：" + "｜".join(f"{v:.1f}" for v in targets.values()) + f"（破 {inv:.1f} 失效）",
     ]
     report = [
-        f"【{stock_id} {stock_name}｜空頭五浪完成・底部三波段反彈（基準日 {dates_fmt[-1]} 收 {last_close:.1f}）】",
+        f"【{stock_id} {stock_name}｜空頭五浪完成・底部 A-B-C 反彈觀察（基準日 {dates_fmt[-1]} 收 {last_close:.1f}）】",
         f"■ 總體定性：空頭五浪已於 {p5.date_str} 低點 {p5.price:.1f} 走完（第 5 浪破第 3 浪低 {p3.price:.1f}），轉為底部 A-B-C 反彈",
         f"■ 空頭五浪：{p0.date_str}({p0.price:.1f}) → (1){p1.date_str}({p1.price:.1f}) → (2){p2.date_str}({p2.price:.1f}) → (3){p3.date_str}({p3.price:.1f}) → (4){p4.date_str}({p4.price:.1f}) → (5){p5.date_str}({p5.price:.1f})",
         f"■ A 波反彈：{p5.date_str}({p5.price:.1f}) → {pa.date_str}({pa.price:.1f})｜+{leg_a:.1f} 點",
-        f"■ 現況：{stage}",
+        f"■ B 波現況：{stage}",
+        f"  └ 細微波：{b_desc}",
+        "■ B 波承接位：" + "｜".join(f"{k} {v:.1f}" for k, v in fibs.items()),
         "■ C 波目標：" + "｜".join(f"{k} {v:.1f}" for k, v in targets.items()),
-        f"■ 失效線：跌破 {inv:.1f}，反彈結構取消",
+        f"■ 失效線：跌破 (5) 見底低點 {inv:.1f}，底部反彈結構取消",
     ]
     return WaveAnalysisResult(
-        mode="CORRECTIVE_ABC",
-        title_badge="空頭五浪走完・底部 A-B-C 反彈",
-        confidence_note="未見新推動浪｜推論非買訊",
+        mode="BOTTOM_ABC_BOUNCE",
+        title_badge="空頭五浪完成・底部 A-B-C 反彈觀察",
+        confidence_note="反彈觀察｜推論非買訊",
         anchor_start=p5,
         major_pivots=major,
+        active_sub_pivots=b_subs,
+        all_leg_reports=leg_reports,
+        fib_levels=fibs,
         targets=targets,
         invalidation_price=inv,
         vol_zone=_compute_vol_zone(df, 60),
@@ -831,10 +849,19 @@ def analyze_wave_structure(
     for pct_t, atr_m in _SCALES:
         raw = extract_adaptive_zigzag(df, pct_thresh=pct_t, atr_mult=atr_m)
         pivs = collapse_composite_corrections(raw)
-        seq_b = _anchor_seq(pivs, n, "H")
-        bear_res = _try_bear_impulse(df, seq_b, stock_id, stock_name) if seq_b else None
-        if bear_res is not None:
-            return bear_res
+        # 近窗最高點之外，次高點／主跌段起跌點都試；留下最後一個成立的空頭結構。
+        recent_cut = max(0, n - 95)
+        highs_b = [p for p in pivs if p.kind == "H" and p.idx >= recent_cut] or [
+            p for p in pivs if p.kind == "H"
+        ]
+        bear_hit: Optional[WaveAnalysisResult] = None
+        for h0 in sorted(highs_b, key=lambda p: p.idx):
+            seq_b = [p for p in pivs if p.idx >= h0.idx]
+            bear_res = _try_bear_impulse(df, seq_b, stock_id, stock_name)
+            if bear_res is not None:
+                bear_hit = bear_res
+        if bear_hit is not None:
+            return bear_hit
 
     raw_mid = extract_adaptive_zigzag(df, pct_thresh=0.14, atr_mult=1.4)
     pivs_mid = collapse_composite_corrections(raw_mid)
@@ -878,6 +905,22 @@ def _fallback_fib_box(
     lo_idx = int(win["low"].idxmin())
     hi_p = float(df["high"].iloc[hi_idx])
     lo_p = float(df["low"].iloc[lo_idx])
+    n_all = len(df)
+    last_close = float(df["close"].iloc[-1])
+    box_label = "60日"
+    pos = (last_close - lo_p) / max(hi_p - lo_p, 1e-6)
+    # 前高已遠離現況波動：改用見底後活躍波段，不足則近 40 日
+    if pos < 0.382 and hi_idx < lo_idx:
+        if n_all - 1 - lo_idx >= 5:
+            seg = df.iloc[lo_idx:]
+            box_label = "見底後活躍"
+        else:
+            seg = df.tail(min(40, n_all))
+            box_label = "近40日"
+        hi_idx = int(seg["high"].idxmax())
+        lo_idx = int(seg["low"].idxmin())
+        hi_p = float(df["high"].iloc[hi_idx])
+        lo_p = float(df["low"].iloc[lo_idx])
     hi_d = pd.to_datetime(df["date"]).dt.strftime("%m/%d").iloc[hi_idx]
     lo_d = pd.to_datetime(df["date"]).dt.strftime("%m/%d").iloc[lo_idx]
     span = max(hi_p - lo_p, 1e-6)
@@ -900,14 +943,14 @@ def _fallback_fib_box(
     summary = [
         "情境預估：非標準波浪（自動切換：黃金分割箱型＋爆量防線模式）",
         f"判讀說明：{reason}",
-        f"60日區間：{lo_d} 低 {lo_p:.1f} ～ {hi_d} 高 {hi_p:.1f}{vz_txt}",
+        f"{box_label}區間：{lo_d} 低 {lo_p:.1f} ～ {hi_d} 高 {hi_p:.1f}{vz_txt}",
         f"多空分界：中線 {fibs['多空分界 (0.500)']}｜強勢 {fibs['強勢關卡 (0.618)']}｜支撐 {fibs['回測支撐 (0.382)']}",
     ]
     report_text = "\n".join(
         [
             f"【{stock_id} {stock_name}｜結構重疊・黃金分割箱型與量價防線】",
             f"■ 判讀說明：{reason}（不強行標記 1-2-3-4-5 假浪號）",
-            f"■ 60日箱型區間：{lo_d} 低 {lo_p:.1f} ～ {hi_d} 高 {hi_p:.1f}{vz_txt}",
+            f"■ {box_label}箱型區間：{lo_d} 低 {lo_p:.1f} ～ {hi_d} 高 {hi_p:.1f}{vz_txt}",
             (
                 f"■ 關鍵分界位：箱頂 {fibs['箱頂壓力 (1.00)']}｜強勢 {fibs['強勢關卡 (0.618)']}｜"
                 f"中線 {fibs['多空分界 (0.500)']}｜支撐 {fibs['回測支撐 (0.382)']}｜箱底 {fibs['箱底防守 (0.00)']}"
@@ -988,6 +1031,56 @@ def _draw_right_labels(
         )
 
 
+def _major_by_tag(res: WaveAnalysisResult, tag: str) -> Optional[Pivot]:
+    for label, piv in res.major_pivots:
+        if label.startswith(tag):
+            return piv
+    return None
+
+
+def _draw_elliott_channel(ax, res: WaveAnalysisResult, idx_offset: int, n: int, color: str) -> None:
+    """(1)-(3) 主趨勢軌，平行平移過 (2)；半透明通道延到右側推演區。"""
+    p1, p2, p3 = (_major_by_tag(res, t) for t in ("(1)", "(2)", "(3)"))
+    if p1 is None or p2 is None or p3 is None or p3.idx == p1.idx:
+        return
+    slope = (p3.price - p1.price) / (p3.idx - p1.idx)
+    x0 = max(min(p1.idx, p2.idx) - idx_offset, 0)
+    xs = np.linspace(x0, n + 1.2, 40)
+    g = xs + idx_offset
+    rail_13 = p1.price + slope * (g - p1.idx)
+    rail_2 = p2.price + slope * (g - p2.idx)
+    ax.fill_between(xs, rail_13, rail_2, color=color, alpha=0.08, zorder=1, lw=0)
+    ax.plot(xs, rail_13, color=color, lw=1.0, ls="--", alpha=0.6, zorder=2)
+    ax.plot(xs, rail_2, color=color, lw=1.0, ls="--", alpha=0.6, zorder=2)
+
+
+def _draw_dual_paths(
+    ax, res: WaveAnalysisResult, x0: float, y0: float, x_end: float, inv: Optional[float]
+) -> None:
+    """主劇本（橘、實心箭頭）＋破線備用（青綠虛線）兩條分岔推演。"""
+    vals = list(res.targets.values())
+    mid = vals[0]
+    tgt = vals[1] if len(vals) >= 2 else vals[0]
+    xm = x0 + (x_end - x0) * 0.5
+    use_mid = len(vals) >= 2 and min(y0, tgt) < mid < max(y0, tgt)
+    if use_mid:
+        ax.plot([x0, xm], [y0, mid], color="#F97316", lw=2.2, ls="--", zorder=7)
+        start = (xm, mid)
+    else:
+        start = (x0, y0)
+    ax.annotate(
+        "", xy=(x_end, tgt), xytext=start,
+        arrowprops=dict(arrowstyle="-|>", color="#F97316", lw=2.2, ls="--", mutation_scale=16),
+        zorder=7,
+    )
+    if inv is not None:
+        ax.annotate(
+            "", xy=(x_end, inv), xytext=(x0, y0),
+            arrowprops=dict(arrowstyle="->", color="#2DD4BF", lw=1.6, ls=(0, (3, 2)), mutation_scale=13),
+            zorder=7,
+        )
+
+
 def render_wave_forecast_chart(
     df: pd.DataFrame,
     res: Optional[WaveAnalysisResult] = None,
@@ -1049,13 +1142,19 @@ def render_wave_forecast_chart(
             color="#FDBA74", fontsize=8.0, fontweight="bold", va="center", ha="left",
         )
 
-    wave_modes = ("IMPULSE_BULL", "IMPULSE_BEAR", "CORRECTIVE_ABC", "MAJOR_WAVE2_PULLBACK")
+    wave_modes = (
+        "IMPULSE_BULL", "IMPULSE_BEAR", "CORRECTIVE_ABC", "MAJOR_WAVE2_PULLBACK", "BOTTOM_ABC_BOUNCE",
+    )
     if res.mode in wave_modes and len(res.major_pivots) >= 3:
         is_bear = res.mode == "IMPULSE_BEAR"
         main_col = "#F43F5E" if is_bear else "#FBBF24"
         sub_col = "#FDA4AF" if is_bear else "#93C5FD"
+        if res.mode in ("IMPULSE_BULL", "IMPULSE_BEAR"):
+            _draw_elliott_channel(ax, res, idx_offset, n, main_col)
+        last_mp = res.major_pivots[-1][1]
+        # 圖面只畫現況浪級的細微波；走完的 W1～W3 細微波留在摘要框
         for leg in res.all_leg_reports:
-            if not leg.sub_waves:
+            if "現況" not in leg.wave_name or not leg.sub_waves:
                 continue
             sx = [leg.start_piv.idx - idx_offset] + [p.idx - idx_offset for _, p in leg.sub_waves]
             sy = [leg.start_piv.price] + [p.price for _, p in leg.sub_waves]
@@ -1063,46 +1162,34 @@ def render_wave_forecast_chart(
             if len(vis_pairs) >= 2:
                 ax.plot(
                     [p[0] for p in vis_pairs], [p[1] for p in vis_pairs],
-                    color=sub_col, lw=1.3, ls="--", alpha=0.85, zorder=5,
+                    color=sub_col, lw=1.4, ls="--", alpha=0.9, zorder=5,
                 )
-            is_active_leg = "現況" in leg.wave_name
-            last_mp = res.major_pivots[-1][1] if res.major_pivots else None
             for slabel, spiv in leg.sub_waves:
                 srx = spiv.idx - idx_offset
                 if any(spiv.idx == mp.idx for _, mp in res.major_pivots):
                     continue
-                if 0 <= srx < n:
-                    is_h = spiv.kind == "H"
-                    if (
-                        last_mp is not None
-                        and spiv.kind == last_mp.kind
-                        and 0 < last_mp.idx - spiv.idx <= 6
-                        and abs(spiv.price - last_mp.price) < price_span * 0.12
-                    ):
-                        is_h = not is_h
-                    short_lbl = slabel.split("(")[0]
-                    ax.text(
-                        srx - (0.6 if "4-c" in slabel else 0.0),
-                        spiv.price + (price_span * 0.015 if is_h else -price_span * 0.018),
-                        short_lbl,
-                        fontsize=8.3 if is_active_leg else 7.4,
-                        fontweight="bold",
-                        color="#FDE68A" if is_active_leg else sub_col,
-                        ha="right" if "4-c" in slabel else "center",
-                        va="bottom" if is_h else "top",
-                        bbox=dict(
-                            boxstyle="round,pad=0.15",
-                            facecolor="#0F172A",
-                            edgecolor="none",
-                            alpha=0.72,
-                        ),
-                        zorder=9,
-                    )
+                if not 0 <= srx < n:
+                    continue
+                is_h = spiv.kind == "H"
+                if (
+                    spiv.kind == last_mp.kind
+                    and 0 < last_mp.idx - spiv.idx <= 6
+                    and abs(spiv.price - last_mp.price) < price_span * 0.12
+                ):
+                    is_h = not is_h
+                ax.text(
+                    srx,
+                    spiv.price + (price_span * 0.015 if is_h else -price_span * 0.018),
+                    slabel.split("(")[0],
+                    fontsize=8.4, fontweight="bold", color="#FDE68A",
+                    ha="center", va="bottom" if is_h else "top",
+                    bbox=dict(boxstyle="round,pad=0.15", facecolor="#0F172A", edgecolor="none", alpha=0.72),
+                    zorder=9,
+                )
         wx, wy = [], []
-        last_major_idx = res.major_pivots[-1][1].idx if res.major_pivots else -1
         for label, piv in res.major_pivots:
             rx = piv.idx - idx_offset
-            is_last = piv.idx == last_major_idx
+            is_last = piv.idx == last_mp.idx
             if 0 <= rx < n:
                 wx.append(rx)
                 wy.append(piv.price)
@@ -1115,14 +1202,11 @@ def render_wave_forecast_chart(
                     xytext=(rx - (0.8 if is_last else 0.0), piv.price + y_shift),
                     ha="right" if is_last else "center",
                     va="bottom" if is_hi else "top",
-                    fontsize=8.4,
-                    fontweight="bold",
+                    fontsize=8.4, fontweight="bold",
                     color="#FFFFFF" if is_bear else "#111827",
                     bbox=dict(
-                        boxstyle="round,pad=0.24",
-                        facecolor=main_col,
-                        edgecolor="#E11D48" if is_bear else "#F59E0B",
-                        lw=1.0,
+                        boxstyle="round,pad=0.24", facecolor=main_col,
+                        edgecolor="#E11D48" if is_bear else "#F59E0B", lw=1.0,
                     ),
                     zorder=8,
                 )
@@ -1135,23 +1219,19 @@ def render_wave_forecast_chart(
                 ax.axhline(fval, color=col, lw=1.1, ls="--", alpha=0.85, zorder=3)
                 right_labels.append((fval, f"{fname} {fval:.1f}", col))
         else:
-            if wx and res.targets:
-                vals = list(res.targets.values())
-                first_t = vals[1] if len(vals) >= 2 else vals[0]
-                ax.annotate(
-                    "",
-                    xy=(min(n + 1.2, wx[-1] + 8), first_t),
-                    xytext=(wx[-1], wy[-1]),
-                    arrowprops=dict(arrowstyle="->", color="#F97316", lw=2.3, ls="--"),
-                    zorder=7,
-                )
+            if res.mode == "BOTTOM_ABC_BOUNCE":
+                for fname, fval in res.fib_levels.items():
+                    ax.axhline(fval, color="#38BDF8", lw=0.9, ls="--", alpha=0.6, zorder=2)
+                    right_labels.append((fval, f"{fname} {fval:.1f}", "#7DD3FC"))
             for (tname, tval), col in zip(res.targets.items(), ["#F87171", "#FB923C", "#FACC15"]):
                 ax.axhline(tval, color=col, lw=1.0, ls=":", alpha=0.85, zorder=2)
                 right_labels.append((tval, f"{tname} {tval:.1f}", col))
-            if res.invalidation_price:
-                inv = float(res.invalidation_price)
+            inv = float(res.invalidation_price) if res.invalidation_price else None
+            if inv:
                 ax.axhline(inv, color="#34D399", lw=1.3, ls="-.", alpha=0.9, zorder=3)
                 right_labels.append((inv, f"失效線 {inv:.1f}", "#34D399"))
+            if wx and res.targets:
+                _draw_dual_paths(ax, res, float(wx[-1]), float(wy[-1]), n + 1.2, inv)
     else:
         for (fname, fval), col in zip(
             res.fib_levels.items(), ["#F87171", "#FB923C", "#FBBF24", "#38BDF8", "#34D399"]
@@ -1175,20 +1255,24 @@ def render_wave_forecast_chart(
                 color="#E2E8F0", fontsize=7.8, fontweight="bold", ha="center",
                 va="bottom" if is_h else "top", zorder=7,
             )
+        last_close = float(view_df["close"].iloc[-1])
         lows_s = [p for p in vis_swings if p.kind == "L"]
         highs_s = [p for p in vis_swings if p.kind == "H"]
         if len(lows_s) >= 2:
             l1, l2 = lows_s[-2], lows_s[-1]
-            ax.plot(
-                [l1.idx - idx_offset, l2.idx - idx_offset], [l1.price, l2.price],
-                color="#34D399", lw=1.3, ls="-.", alpha=0.85, zorder=5,
-            )
+            # 破底中（l2 低於 l1、或收盤已跌破 l1）不畫上升支撐線
+            if l2.price > l1.price and last_close >= l1.price:
+                ax.plot(
+                    [l1.idx - idx_offset, l2.idx - idx_offset], [l1.price, l2.price],
+                    color="#34D399", lw=1.3, ls="-.", alpha=0.85, zorder=5,
+                )
         if len(highs_s) >= 2:
             h1, h2 = highs_s[-2], highs_s[-1]
-            ax.plot(
-                [h1.idx - idx_offset, h2.idx - idx_offset], [h1.price, h2.price],
-                color="#F87171", lw=1.3, ls="-.", alpha=0.85, zorder=5,
-            )
+            if h2.price < h1.price and last_close <= h1.price:
+                ax.plot(
+                    [h1.idx - idx_offset, h2.idx - idx_offset], [h1.price, h2.price],
+                    color="#F87171", lw=1.3, ls="-.", alpha=0.85, zorder=5,
+                )
 
     step = max(1, n // 6)
     ticks = list(range(0, n, step))
@@ -1218,7 +1302,7 @@ def render_wave_forecast_chart(
         fontsize=12.8, fontweight="bold", color="#F8FAFC", loc="left", pad=12,
     )
     box_lines = []
-    for lr in res.all_leg_reports:
+    for lr in (res.all_leg_reports if res.mode.startswith("IMPULSE") else []):
         parts = lr.wave_name.split(" ")
         short_w = "".join(parts[:2]) if len(parts) >= 2 else lr.wave_name
         box_lines.append(f"• {short_w}：{lr.structure_note}")

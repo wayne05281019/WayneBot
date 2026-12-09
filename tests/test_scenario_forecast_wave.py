@@ -160,7 +160,9 @@ def test_bear_five_done_turns_bottom_abc():
         }
     )
     res = analyze_wave_structure(df, "0001", "空頭走完")
-    assert res.mode == "CORRECTIVE_ABC"
+    assert res.mode == "BOTTOM_ABC_BOUNCE"
+    assert res.invalidation_price == min(p.price for _, p in res.major_pivots)
+    assert "B回測 0.618" in res.fib_levels
     assert "空頭五浪已於" in res.detailed_report_text
     assert any(lbl == "B" for lbl, _ in res.major_pivots)
 
@@ -193,5 +195,30 @@ def test_scenario_memo_includes_engine_version():
     clear_scenario_forecast_memo()
     key = _scenario_memo_key("7717", "/tmp/no.db", None)
     assert _SF_MEMO_TAG in key
-    assert any("ew-v2" in str(x) for x in key)
-    assert "sf-memo-v3" in _SF_MEMO_TAG
+    assert any("ew-v3" in str(x) for x in key)
+    assert "ew-v3" in _SF_MEMO_TAG
+
+
+def test_box_uses_post_bottom_range_when_far_from_old_high():
+    px = (
+        list(np.linspace(100, 102, 20))
+        + list(np.linspace(102, 60, 25))
+        + list(np.linspace(60, 75, 8))
+        + list(np.linspace(75, 66, 6))
+    )
+    dates = pd.bdate_range("2025-06-01", periods=len(px))
+    df = pd.DataFrame(
+        {
+            "date": dates,
+            "open": px,
+            "high": [c * 1.01 for c in px],
+            "low": [c * 0.99 for c in px],
+            "close": px,
+            "volume": [3000.0] * len(px),
+        }
+    )
+    from elliott_wave_engine import _fallback_fib_box
+
+    res = _fallback_fib_box(df, "0002", "破底後", reason="測試")
+    assert "見底後活躍" in res.detailed_report_text
+    assert res.fib_levels["箱頂壓力 (1.00)"] < 80

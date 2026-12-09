@@ -59,7 +59,7 @@ _SF_RENDER_TTL_SEC = 180.0
 _SF_RENDER_LOCK = threading.Lock()
 _SF_RENDER_MEMO: Dict[Tuple[Any, ...], Tuple[float, str, str, Dict[str, Any]]] = {}
 _SF_RENDER_MEMO_MAX = 48
-_SF_MEMO_TAG = "sf-memo-v3-elliott-ew-v2-20261209"
+_SF_MEMO_TAG = "sf-memo-v4-elliott-ew-v3-20261209"
 
 
 def clear_scenario_forecast_memo() -> None:
