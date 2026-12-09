@@ -80,7 +80,7 @@ def test_file_note_matches_this_change():
     ):
         assert junk not in raw
     assert pu._clean_note(raw) == (
-        "次級四浪打代號可試畫（台光電不在十檔名單也能出兩張）"
+        "主選單拿掉「次級四浪」；波浪定位改看查股圖下「情境預估」"
     )
 
 
