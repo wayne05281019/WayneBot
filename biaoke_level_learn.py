@@ -12414,40 +12414,8 @@ def _paint_broken_vol_zone(
             alpha=0.55,
             zorder=1.05,
         )
-    if not labels:
-        return
-    tag = "已破撐" if broke_support else "已破壓"
-    # 淡帶：標貼「這價沒被 K 碰到」的空檔（使用者圈位），不准壓棒
-    _paint_left_sr_label(
-        ax,
-        y1,
-        f"淡帶 {day_tag}{tag}壓 {_px(y1)}",
-        fp=fp,
-        color="#b0bec5",
-        edge="#607d8b",
-        va="bottom",
-        fontsize=9.0,
-        avoid_top_left_stamp=avoid_top_left_stamp,
-        x_base=0.01,
-        x_mode="mid_clear",
-        highs=highs,
-        lows=lows,
-    )
-    _paint_left_sr_label(
-        ax,
-        y0,
-        f"淡帶 {day_tag}{tag}撐 {_px(y0)}",
-        fp=fp,
-        color="#b0bec5",
-        edge="#607d8b",
-        va="top",
-        fontsize=9.0,
-        avoid_top_left_stamp=avoid_top_left_stamp,
-        x_base=0.13,
-        x_mode="mid_clear",
-        highs=highs,
-        lows=lows,
-    )
+    # 已破主帶只留淡底不掛標：已失效的舊位不佔字（滾動版）
+    _ = (labels, date_lab, fp, avoid_top_left_stamp, ts_lab, broke_support, highs, lows)
 
 
 def _paint_window_dual_zones(
@@ -17673,6 +17641,30 @@ def _tw_pred_right_notes(
     bars: Optional[Sequence[Dict[str, Any]]] = None,
     highs: Optional[Sequence[float]] = None,
 ) -> List[Dict[str, Any]]:
+    """加權右欄＝滾動版：已破／已走完、離現價太遠的舊標不畫（wave_status_face）。"""
+    from wave_status_face import roll_right_notes
+
+    notes = _tw_pred_right_notes_raw(
+        pack, n=n, lows=lows, tip_skip=tip_skip, bars=bars, highs=highs
+    )
+    now_px = None
+    if bars:
+        try:
+            now_px = float(bars[-1].get("close"))
+        except (TypeError, ValueError, AttributeError, IndexError):
+            now_px = None
+    return roll_right_notes(notes, now_px)
+
+
+def _tw_pred_right_notes_raw(
+    pack: Dict[str, Any],
+    *,
+    n: int,
+    lows: Sequence[float],
+    tip_skip: Optional[set] = None,
+    bars: Optional[Sequence[Dict[str, Any]]] = None,
+    highs: Optional[Sequence[float]] = None,
+) -> List[Dict[str, Any]]:
     """加權右欄：他最新寫死點（44042／39384…）；有 ref 日則虛線從那根拉。"""
     skip = tip_skip or set()
     out: List[Dict[str, Any]] = []
@@ -17918,6 +17910,24 @@ def _tw_pred_right_notes(
                 out.pop(i)
             out.append(merged)
     return out
+
+
+def _roll_clean_fig_texts(fig) -> None:
+    """三窗圖頭／圖尾：去重複段與教具內部用語（wave_status_face.clean_header_text）。"""
+    try:
+        from wave_status_face import clean_header_text, hide_done_level_artists
+
+        footer_done = False
+        for t in list(getattr(fig, "texts", []) or []):
+            raw = t.get_text()
+            if "｜" in raw:
+                out = clean_header_text(raw, with_footer=not footer_done)
+                footer_done = footer_done or "非買訊" in out
+                t.set_text(out)
+        for ax in list(getattr(fig, "axes", []) or []):
+            hide_done_level_artists(ax)
+    except Exception:
+        logger.debug("圖頭清理略過", exc_info=True)
 
 
 def _render_twii_far_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -> str:
@@ -20121,6 +20131,7 @@ def _render_twii_far_dark(db_path: str, save_path: str, pack: Dict[str, Any]) ->
     _paint_ai_end_zone_band(ax, pack, fp=_fp, label_x=_zx)
     _paint_target_350_355_band(ax, pack, fp=_fp, label_x=_zx)
     _paint_wave4_retest_band(ax, pack, fp=_fp, label_x=_zx)
+    _roll_clean_fig_texts(fig)
     fig.savefig(save_path, facecolor=_LIVE_BG, bbox_inches="tight", pad_inches=0.22)
     plt.close(fig)
     if not (os.path.isfile(save_path) and os.path.getsize(save_path) > 4000):
@@ -21667,6 +21678,7 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
     _paint_ai_end_zone_band(ax, pack, fp=_fp, label_x=_zx_n)
     _paint_target_350_355_band(ax, pack, fp=_fp, label_x=_zx_n)
     _paint_wave4_retest_band(ax, pack, fp=_fp, label_x=_zx_n)
+    _roll_clean_fig_texts(fig)
     fig.savefig(save_path, facecolor=_LIVE_BG, bbox_inches="tight")
     plt.close(fig)
     return save_path if os.path.isfile(save_path) and os.path.getsize(save_path) > 4000 else ""
@@ -22155,10 +22167,11 @@ def _micro_tf_xticks(
             seen_i.add(i)
             prev = d
     if str(tf) == "30":
-        # 30分更密：補 10:30／12:00／13:30（日界已用 M/D，這裡只寫時刻）
-        want_hm = {"1030", "1200", "1330"}
+        # 30分只在最後一個交易日補 10:30／12:00 時刻；每天都補會跟日界擠成一團
+        want_hm = {"1030", "1200"}
+        last_day = _ymd((rows or [{}])[-1].get("date")) if rows else ""
         for i, r in enumerate(rows or []):
-            if i in seen_i:
+            if i in seen_i or _ymd(r.get("date")) != last_day:
                 continue
             ts = str(r.get("ts") or "")
             if len(ts) < 12:
@@ -22197,6 +22210,7 @@ def _micro_tf_xticks(
                     labs[-1] = f"{int(d[4:6])}/{int(d[6:8])} {last_hm}"
             else:
                 labs[-1] = last_hm
+    ticks, labs = _thin_xticks(ticks, labs, n=len(rows or []))
     try:
         ax.set_xticks(ticks)
         ax.set_xticklabels(labs, fontproperties=fp(8, "bold"), color=_LIVE_MUTED)
@@ -22205,6 +22219,25 @@ def _micro_tf_xticks(
             lab.set_color(_LIVE_MUTED)
     except Exception:
         return
+
+
+def _thin_xticks(
+    ticks: List[int], labs: List[str], *, n: int, max_labels: int = 16
+) -> tuple:
+    """刻度太密就抽稀：相鄰間距至少 n/max_labels 棒；末根一定留（擠到就丟前一個）。"""
+    if not ticks:
+        return ticks, labs
+    gap = max(1, int(round(n / float(max_labels)))) if n else 1
+    keep_t: List[int] = []
+    keep_l: List[str] = []
+    for t, l in zip(ticks, labs):
+        if keep_t and t - keep_t[-1] < gap:
+            if t == ticks[-1]:
+                keep_t[-1], keep_l[-1] = t, l
+            continue
+        keep_t.append(t)
+        keep_l.append(l)
+    return keep_t, keep_l
 
 
 def _render_twii_micro_60_30_dark(
@@ -22399,6 +22432,7 @@ def _render_twii_micro_60_30_dark(
         ha="left",
         va="bottom",
     )
+    _roll_clean_fig_texts(fig)
     try:
         fig.savefig(save_path, facecolor=_LIVE_BG, bbox_inches="tight", pad_inches=0.22)
     except Exception:

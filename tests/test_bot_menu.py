@@ -187,7 +187,7 @@ def test_image_surfaces_wait_vanishes_after_photo():
     assert "_send_market_kline" not in page
     assert "_send_market_vol_zone" not in page
     wave_btn = inspect.getsource(WayneTelegramBot.wave_status_cmd)
-    assert "format_teach_brief" in wave_btn
+    assert "format_wave_status_html" in wave_btn
     assert "_send_market_wave_charts" in wave_btn
     # 巡檢 B：流水線前先出泡泡，不准畫面沉默
     assert "_start_plain_wait" in wave_btn
