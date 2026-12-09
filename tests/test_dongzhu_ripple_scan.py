@@ -204,3 +204,115 @@ def test_rel_callback_data_path_and_helpers(tmp_path):
     dzt = f"dzt:CONCEPT_SPACE_AI:{sid}"
     parts = dzt[4:].split(":")
     assert parts[0] == "CONCEPT_SPACE_AI" and parts[-1] == "3491"
+
+
+def test_hub_and_portfolio_have_rel_buttons():
+    from bot_servers import WayneTelegramBot
+
+    bot = WayneTelegramBot.__new__(WayneTelegramBot)
+    hub = bot._hub_keyboard("3491")
+    hub_cbs = [b.callback_data for r in hub.inline_keyboard for b in r]
+    assert "rel:3491" in hub_cbs
+    assert "sf:3491" in hub_cbs
+
+    port = bot._portfolio_keyboard(
+        [{"stock_code": "3491", "stock_name": "昇達科"}]
+    )
+    port_cbs = [b.callback_data for r in port.inline_keyboard for b in r]
+    assert "rel:3491" in port_cbs
+    assert "sf:3491" in port_cbs
+
+
+def test_intersection_concepts_space_ai(tmp_path):
+    """昇達科＋萊德 → CONCEPT_SPACE_AI 交集（對齊口語『昇達科 IET 光聖』路徑）。"""
+    from theme_consensus import intersection_concepts_for_stocks
+
+    db = _seed(tmp_path)
+    # 補 4971 IET／6442 光聖掛 SPACE_AI，模擬多股口語輸入
+    conn = sqlite3.connect(db)
+    try:
+        for sid, name, cap in (
+            ("4971", "IET-KY", 800_000_000),
+            ("6442", "光聖", 900_000_000),
+        ):
+            conn.execute(
+                "INSERT OR REPLACE INTO stocks(stock_id,name,market,capital_twd,"
+                "official_industry,business_summary,latest_close,market_cap_billion,updated_at) "
+                "VALUES (?,?,?,?,?,?,?,?,datetime('now'))",
+                (sid, name, "TPEX", cap, "通信", "低軌", 100.0, 80.0),
+            )
+        conn.commit()
+        row = conn.execute(
+            "SELECT tag_id FROM taxonomy_tags WHERE concept_code=?",
+            ("CONCEPT_SPACE_AI",),
+        ).fetchone()
+        tid = int(row[0])
+        for sid in ("4971", "6442"):
+            upsert_mapping(
+                conn,
+                stock_id=sid,
+                tag_id=tid,
+                purity_grade="A",
+                is_primary=True,
+                is_manual_override=True,
+                rationale="test space peer",
+                source=SRC_MANUAL,
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+    inter = intersection_concepts_for_stocks(db, ["3491", "4971", "6442"])
+    assert inter
+    assert inter[0]["concept_code"] == "CONCEPT_SPACE_AI"
+    assert int(inter[0]["hit_n"]) >= 3
+
+
+def test_theme_scan_funnel_truncates_over_25(tmp_path, monkeypatch):
+    db = _seed(tmp_path)
+    # 灌 40 檔 SPACE_AI 成員
+    conn = sqlite3.connect(db)
+    try:
+        row = conn.execute(
+            "SELECT tag_id FROM taxonomy_tags WHERE concept_code=?",
+            ("CONCEPT_SPACE_AI",),
+        ).fetchone()
+        tid = int(row[0])
+        start = date(2026, 9, 1)
+        for i in range(40):
+            sid = f"9{i:03d}"
+            conn.execute(
+                "INSERT OR REPLACE INTO stocks(stock_id,name,market,capital_twd,"
+                "official_industry,business_summary,latest_close,market_cap_billion,updated_at) "
+                "VALUES (?,?,?,?,?,?,?,?,datetime('now'))",
+                (sid, f"測{i}", "TPEX", 500_000_000, "光電", "測", 50.0, 25.0),
+            )
+            upsert_mapping(
+                conn,
+                stock_id=sid,
+                tag_id=tid,
+                purity_grade="B",
+                is_primary=True,
+                is_manual_override=True,
+                rationale="funnel",
+                source=SRC_MANUAL,
+            )
+            for j in range(40):
+                day = (start + timedelta(days=j)).strftime("%Y%m%d")
+                close = 50 + j * 0.1
+                conn.execute(
+                    "INSERT OR REPLACE INTO daily_quotes("
+                    "date,stock_id,stock_name,market,open,high,low,close,volume,"
+                    "foreign_net,trust_net,dealer_net) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (day, sid, sid, "TPEX", close, close * 1.01, close * 0.99, close, 1500, 0, 0, 0),
+                )
+        conn.commit()
+    finally:
+        conn.close()
+
+    data = dongzhu_theme_scan(db, "CONCEPT_SPACE_AI", trigger_sid="3491")
+    assert data["ok"]
+    assert data["member_n"] > 25
+    assert data.get("funnel_applied") is True
+    assert int(data.get("funnel_n") or 0) == 25
+    assert int(data.get("scored_n") or 0) <= 30  # 25 + trigger/leaders buffer
