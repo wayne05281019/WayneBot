@@ -1827,6 +1827,26 @@ def ensure_market_db(*, force_release: bool = False) -> None:
         )
         # 飆大已夠也要再跑 force（裡面會 ATTACH 救私人）；空 overlay 則 seed＋ingest
         force_seed_biaoke_baseline()
+        # 行情庫復原可能整檔換庫，蓋掉選股快照股本 → 復原後立刻重掛 theme bootstrap
+        try:
+            import importlib.util
+            from pathlib import Path as _P
+
+            spec = importlib.util.spec_from_file_location(
+                "bootstrap_theme_for_screener",
+                _P(__file__).resolve().parent / "scripts" / "bootstrap_theme_for_screener.py",
+            )
+            mod = importlib.util.module_from_spec(spec)
+            assert spec and spec.loader
+            spec.loader.exec_module(mod)
+            stats = mod.bootstrap(path)
+            logger.info(
+                "theme bootstrap after market-db stocks=%s cap=%s",
+                (stats.get("coverage_after") or {}).get("stocks"),
+                (stats.get("coverage_after") or {}).get("with_capital"),
+            )
+        except Exception:
+            logger.exception("行情庫就緒後 theme bootstrap 失敗（不擋開機）")
         return
     logger.error(
         "行情庫仍無法讀取 path=%s actions=%s（將由背景重試）",
