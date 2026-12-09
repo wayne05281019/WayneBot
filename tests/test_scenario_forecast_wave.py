@@ -177,6 +177,11 @@ def test_7717_live_bars_impulse_not_box():
         return
     con = sqlite3.connect(db)
     try:
+        has_tbl = con.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='daily_quotes'"
+        ).fetchone()
+        if not has_tbl:
+            return
         df = pd.read_sql_query(
             "SELECT date, open, high, low, close, volume FROM daily_quotes "
             "WHERE stock_id='7717' ORDER BY date",
