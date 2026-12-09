@@ -1,0 +1,82 @@
+{
+  "meta": {
+    "as_of": "20261209",
+    "film_status": "present",
+    "asr_status": "drive_gdown_asr",
+    "phone_sync": "blocked",
+    "buy_signal": false
+  },
+  "sync": {
+    "twii": {
+      "date": "20261209",
+      "o": 38756.66,
+      "h": 38967.33,
+      "l": 38323.2,
+      "c": 38633.29,
+      "v": 7971122.0,
+      "pct_change": -0.88,
+      "source": "index_daily"
+    },
+    "sox": {
+      "date": "20261208",
+      "c": 8933.82,
+      "note": "隔夜／已收庫；12/9 美股當日未當收"
+    },
+    "tx_te": "ok_from_futures_daily",
+    "te": {
+      "status": "ok",
+      "night": {
+        "date": "20261209",
+        "o": 2413.6,
+        "h": 2427.25,
+        "l": 2395.7,
+        "c": 2409.05,
+        "source": "taifex"
+      },
+      "regular": {
+        "date": "20261209",
+        "o": 2395.95,
+        "h": 2415.8,
+        "l": 2379.05,
+        "c": 2398.15,
+        "source": "taifex"
+      }
+    },
+    "tx": {
+      "status": "ok",
+      "night": {
+        "date": "20261209",
+        "o": 39100.0,
+        "h": 39159.0,
+        "l": 38531.0,
+        "c": 38942.0,
+        "source": "taifex"
+      },
+      "regular": {
+        "date": "20261209",
+        "o": 38880.0,
+        "h": 38981.0,
+        "l": 38281.0,
+        "c": 38633.0,
+        "source": "taifex"
+      }
+    }
+  },
+  "oral_absorb_ref": "docs/expert_notes/飆客/decade_lab/huang_oral_absorb_20261209.json",
+  "huang_asr_forecast_for_next_open": {
+    "written_at_taipei": "2026-12-09T19:40:00+08:00",
+    "target_note": "下一開市日（休市鍵以台股曆為準）",
+    "high_prob": "橫台整理一兩天；未破 12/8 低 38,244 前多半橫盤",
+    "low_prob": "橫台後轉下走 B 波第三段，急跌破 38,244",
+    "safety_zh": "保留實力；不追高",
+    "source": "huang_oral_absorb_20261209"
+  },
+  "learn_from_1204_to_next": {
+    "huang_said_1204": "壓力後混整／壓回觀察；不追開高",
+    "official_1207": "開40,457高40,457低38,886收38,886（-5.07%）",
+    "official_1208": "低38,244收38,977（+0.23%）",
+    "verdict": "hit_high_prob_direction",
+    "growth_zh": "1204『不追高→壓回』隔開市日即大壓回 5%；12/5～12/8 片未入庫，缺口照實標"
+  },
+  "gap_zh": "12/7、12/8 片未入庫；不補假紀錄"
+}
