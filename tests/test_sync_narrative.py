@@ -94,11 +94,11 @@ def test_teach_brief_uses_synced_frame(monkeypatch):
 
 
 def test_market_footer_synced():
+    # 大盤頁只留一句短提示＋圖下鈕；觀盤鏈長文不再灌進大盤
     foot = format_market_observe_footer()
-    assert "觀盤鏈" in foot
-    assert OBSERVE_PHONE_DISCLAIMER in foot
-    assert "波浪位階" in foot
-    assert "費半" in foot or SOX_LINK_ONE_ZH[:4] in foot
+    assert "觀盤鏈" not in foot
+    assert OBSERVE_PHONE_DISCLAIMER not in foot
+    assert "波浪位階" in foot and "非買訊・滾動推論" in foot
 
 
 def test_market_page_wires_footer():
@@ -112,9 +112,9 @@ def test_wave_cmd_text_before_charts_and_disclaimer():
     from bot_servers import WayneTelegramBot
 
     src = inspect.getsource(WayneTelegramBot.wave_status_cmd)
-    assert "merge_wave_phone_html" in src
-    assert OBSERVE_PHONE_DISCLAIMER in src
-    assert src.index("merge_wave_phone_html") < src.index("_send_market_wave_charts")
+    assert "format_wave_status_html" in src
+    assert "非買訊・滾動推論" in src
+    assert src.index("format_wave_status_html") < src.index("_send_market_wave_charts")
 
 
 def test_trio_captions_drop_old_yugu_phrase():

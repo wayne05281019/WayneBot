@@ -47,7 +47,7 @@ def test_wave_status_wait_before_preflight_not_silent():
     assert src.index("_start_plain_wait") < src.index(
         "run_teach_trio_preflight_pipeline"
     )
-    assert src.index("_start_plain_wait") < src.index("format_teach_brief")
+    assert src.index("_start_plain_wait") < src.index("format_wave_status_html")
     assert 'wait_title="波浪位階進行中"' in src
 
 
@@ -271,7 +271,7 @@ def test_wave_status_cmd_starts_wait_before_pipeline():
 
     def _brief(_db, _pack):
         order.append("brief")
-        return "<b>波浪位階（預估・非買訊）</b>"
+        return "<b>波浪位階</b>\n<i>非買訊・滾動推論</i>"
 
     msg = _msg()
     upd = SimpleNamespace(
@@ -281,7 +281,7 @@ def test_wave_status_cmd_starts_wait_before_pipeline():
     )
     with patch(
         "biaoke_level_learn.run_teach_trio_preflight_pipeline", side_effect=_pipe
-    ), patch("biaoke_digest.format_teach_brief", side_effect=_brief):
+    ), patch("wave_status_face.format_wave_status_html", side_effect=_brief):
         asyncio.run(bot.wave_status_cmd(upd, MagicMock()))
 
     assert order[0] == "wait"

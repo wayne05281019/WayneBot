@@ -312,17 +312,9 @@ def caption_disclaimer_bit() -> str:
 
 
 def format_market_observe_footer(*, root: Optional[Path] = None) -> str:
-    """台股大盤頁尾：與位階／三窗同口徑的觀盤鏈＋警語（HTML 片段）。"""
-    lines = [
-        "",
-        "<b>觀盤鏈（試標）</b>",
-        html_escape(f"· {chain_one_liner(root=root)}"),
-        html_escape(f"· {sox_link_one_liner(root=root)}"),
-        html_escape(f"· {PERIOD_SPOT_SPLIT_ZH}"),
-        html_escape(OBSERVE_PHONE_DISCLAIMER),
-        html_escape("細節／三窗請按「波浪位階」（先文後圖）。"),
-    ]
-    return "\n".join(lines)
+    """台股大盤頁尾：只留一句短提示；位階與三張圖走圖下「波浪位階」鈕，不在大盤頁灌長文。"""
+    _ = root
+    return "\n<i>非買訊・滾動推論｜位階與三張圖點下方「看波浪位階」</i>"
 
 
 def format_teach_brief_frame_lines(

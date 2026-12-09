@@ -154,7 +154,7 @@ def test_market_chart_calls_overlay_and_keeps_us_refresh():
     assert "paint_open_day_hypothesis" in wave
     assert "far_path" in wave
     wave_cmd = inspect.getsource(bot_servers.WayneTelegramBot.wave_status_cmd)
-    assert "format_teach_brief" in wave_cmd
+    assert "format_wave_status_html" in wave_cmd
     assert "_wave_locks" in wave_cmd
     assert "上一組波浪位階還在出圖" in wave_cmd
 
