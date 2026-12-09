@@ -353,6 +353,56 @@ def resolve_concept_theme(db_path: str, query: str) -> Optional[Dict[str, Any]]:
     return scored[0][1]
 
 
+def concepts_for_stock(db_path: str, sid: str) -> List[Dict[str, Any]]:
+    """個股 → 所屬 CONCEPT_*（僅 A/B；is_primary DESC、純度 A 優先）。"""
+    stock_id = str(sid or "").strip()
+    if not db_path or not stock_id:
+        return []
+    try:
+        from theme_concepts import ensure_concept_tags
+        from theme_taxonomy import TAG_CONCEPT, _connect
+    except Exception:
+        return []
+
+    ensure_concept_tags(db_path)
+    conn = _connect(db_path)
+    try:
+        rows = conn.execute(
+            """
+            SELECT t.concept_code, t.sub_sector AS concept_name,
+                   m.purity_grade, m.is_primary
+              FROM stock_tag_mapping m
+              JOIN taxonomy_tags t ON t.tag_id = m.tag_id
+             WHERE m.stock_id = ?
+               AND t.tag_type = ?
+               AND t.concept_code IS NOT NULL AND t.concept_code != ''
+               AND m.purity_grade IN ('A', 'B')
+             ORDER BY m.is_primary DESC,
+                      CASE m.purity_grade WHEN 'A' THEN 0 ELSE 1 END,
+                      t.concept_code
+            """,
+            (stock_id, TAG_CONCEPT),
+        ).fetchall()
+        out: List[Dict[str, Any]] = []
+        seen = set()
+        for r in rows:
+            code = str(r["concept_code"] or "").strip()
+            if not code or code in seen:
+                continue
+            seen.add(code)
+            out.append(
+                {
+                    "concept_code": code,
+                    "concept_name": str(r["concept_name"] or ""),
+                    "purity_grade": str(r["purity_grade"] or "").upper(),
+                    "is_primary": int(r["is_primary"] or 0),
+                }
+            )
+        return out
+    finally:
+        conn.close()
+
+
 def concept_members_with_meta(db_path: str, concept_code: str) -> List[Dict[str, Any]]:
     """CONCEPT 下純度 A/B 成員＋股本／收盤／市值。"""
     code = str(concept_code or "").strip()

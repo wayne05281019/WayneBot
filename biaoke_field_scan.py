@@ -5609,21 +5609,104 @@ def _score_theme_member(
     }
 
 
+def _resolve_theme_for_scan(db_path: str, query_or_concept: str) -> Optional[Dict[str, Any]]:
+    from theme_consensus import resolve_concept_theme
+    from theme_taxonomy import TAG_CONCEPT, _connect
+
+    raw = str(query_or_concept or "").strip()
+    if not raw:
+        return None
+    up = raw.upper().replace(" ", "").replace("-", "_")
+    if up.startswith("CONCEPT_"):
+        try:
+            from theme_concepts import ensure_concept_tags
+
+            ensure_concept_tags(db_path)
+            conn = _connect(db_path)
+            try:
+                row = conn.execute(
+                    """
+                    SELECT tag_id, concept_code, sub_sector AS concept_name
+                      FROM taxonomy_tags
+                     WHERE tag_type=? AND concept_code=?
+                    """,
+                    (TAG_CONCEPT, up),
+                ).fetchone()
+            finally:
+                conn.close()
+            if row:
+                return {
+                    "tag_id": int(row["tag_id"]),
+                    "concept_code": str(row["concept_code"] or ""),
+                    "concept_name": str(row["concept_name"] or ""),
+                }
+        except Exception:
+            pass
+    return resolve_concept_theme(db_path, raw)
+
+
+def _trigger_status(db_path: str, sid: str, cap: str) -> Dict[str, Any]:
+    """觸發股當日強弱（對照用）。"""
+    sid = str(sid or "").strip()
+    out: Dict[str, Any] = {"sid": sid, "name": "", "close": None, "chg1d": None, "vs20": None}
+    if not sid:
+        return out
+    rows = _bars(db_path, sid, cap)
+    st = _stats(rows) if rows else None
+    name = ""
+    try:
+        conn = sqlite3.connect(db_path, timeout=8.0)
+        try:
+            r = conn.execute(
+                "SELECT name FROM stocks WHERE stock_id=?", (sid,)
+            ).fetchone()
+            if r:
+                name = str(r[0] or "")
+            if not name:
+                r2 = conn.execute(
+                    "SELECT stock_name FROM daily_quotes WHERE stock_id=? "
+                    "ORDER BY REPLACE(CAST(date AS TEXT),'-','') DESC LIMIT 1",
+                    (sid,),
+                ).fetchone()
+                if r2:
+                    name = str(r2[0] or "")
+        finally:
+            conn.close()
+    except Exception:
+        name = ""
+    out["name"] = name
+    if st:
+        out["close"] = st.get("close")
+        out["vs20"] = st.get("vs20")
+    if rows and len(rows) >= 2:
+        try:
+            prev, last = float(rows[-2][3]), float(rows[-1][3])
+            if prev:
+                out["chg1d"] = (last / prev - 1.0) * 100.0
+        except (TypeError, ValueError, ZeroDivisionError):
+            pass
+    return out
+
+
 def dongzhu_theme_scan(
     db_path: str,
-    query: str,
+    query_or_concept: str,
     *,
+    trigger_sid: str = "",
     held_sids: Sequence[str] = (),
 ) -> Dict[str, Any]:
-    """族群名 → CONCEPT 成員續漲機率排序（觀察用，非買訊）。"""
-    from theme_consensus import concept_members_with_meta, resolve_concept_theme
+    """族群名／CONCEPT 代碼 → 續漲機率排序；可帶 trigger_sid 以股帶族（觀察用，非買訊）。"""
+    from theme_consensus import concept_members_with_meta
 
     held = {str(x) for x in (held_sids or ()) if str(x)}
-    theme = resolve_concept_theme(db_path, query)
+    trig = str(trigger_sid or "").strip()
+    theme = _resolve_theme_for_scan(db_path, query_or_concept)
     empty = {
         "ok": False,
-        "query": str(query or ""),
+        "query": str(query_or_concept or ""),
         "theme": theme,
+        "trigger_sid": trig,
+        "trigger": {},
         "member_n": 0,
         "leader_refs": [],
         "scout_picks": [],
@@ -5644,31 +5727,69 @@ def dongzhu_theme_scan(
             cap = ""
 
     scored: List[Dict[str, Any]] = []
-    # 上限避免話筒逾時；優先 A、再小股本
+    # 上限避免話筒逾時；優先 A、再小股本；觸發股必納入
     ranked_meta = sorted(
         members,
         key=lambda m: (
+            0 if str(m.get("stock_id") or "") == trig else 1,
             0 if str(m.get("purity_grade") or "").upper() == "A" else 1,
             _capital_billion(m.get("capital_twd")) is None,
             _capital_billion(m.get("capital_twd")) or 1e18,
             str(m.get("stock_id") or ""),
         ),
     )[:120]
+    have_trig = any(str(m.get("stock_id") or "") == trig for m in ranked_meta)
+    if trig and not have_trig:
+        # 觸發股若不在 A/B 名單仍讀 stocks 做火車頭對照
+        try:
+            conn = sqlite3.connect(db_path, timeout=8.0)
+            try:
+                r = conn.execute(
+                    "SELECT stock_id, name, market, capital_twd, latest_close, market_cap_billion "
+                    "FROM stocks WHERE stock_id=?",
+                    (trig,),
+                ).fetchone()
+            finally:
+                conn.close()
+            if r:
+                ranked_meta.insert(
+                    0,
+                    {
+                        "stock_id": trig,
+                        "name": str(r[1] or ""),
+                        "market": str(r[2] or ""),
+                        "purity_grade": "A",
+                        "capital_twd": r[3],
+                        "latest_close": r[4],
+                        "market_cap_billion": r[5],
+                        "rationale": "trigger",
+                    },
+                )
+        except Exception:
+            pass
+
     for meta in ranked_meta:
         try:
             row = _score_theme_member(db_path, meta, cap=cap)
         except Exception:
             continue
         row["held"] = row["sid"] in held
+        row["is_trigger"] = row["sid"] == trig
         scored.append(row)
 
     leaders = [x for x in scored if x.get("bucket") == "leader"]
     scouts = [x for x in scored if x.get("bucket") == "scout"]
-    # 無權值／火車頭混入奇兵
+    # 無權值／火車頭混入奇兵；觸發股也不進奇兵榜
     scouts = [
         x
         for x in scouts
-        if (x.get("capital_billion") is None or float(x["capital_billion"]) <= _SCOUT_MAX_CAPITAL_B)
+        if x.get("sid") != trig
+        and (x.get("capital_billion") is None or float(x["capital_billion"]) <= _SCOUT_MAX_CAPITAL_B)
+        and (
+            x.get("capital_billion") is None
+            or float(x.get("capital_billion") or 0) * 1e8 <= 1e9 + 1e-6
+            or float(x["capital_billion"]) <= _SCOUT_MAX_CAPITAL_B
+        )
         and not (
             x.get("market_cap_billion") is not None
             and float(x["market_cap_billion"]) >= _LEADER_MIN_MCAP_B
@@ -5680,13 +5801,32 @@ def dongzhu_theme_scan(
     leaders.sort(key=lambda x: (-float(x.get("score") or 0), x.get("sid") or ""))
     scouts.sort(key=lambda x: (-float(x.get("score") or 0), x.get("sid") or ""))
 
+    # 觸發股置於火車頭對照首位
+    trigger_row = next((x for x in scored if x.get("sid") == trig), None)
+    if trigger_row:
+        leaders = [trigger_row] + [x for x in leaders if x.get("sid") != trig]
+    leaders = leaders[:2]
+
+    trigger = _trigger_status(db_path, trig, cap) if trig else {}
+    if trigger_row:
+        trigger["score"] = trigger_row.get("score")
+        trigger["reason"] = trigger_row.get("reason")
+        if trigger.get("close") is None:
+            trigger["close"] = trigger_row.get("close")
+        if trigger.get("vs20") is None:
+            trigger["vs20"] = trigger_row.get("vs20")
+        if not trigger.get("name"):
+            trigger["name"] = trigger_row.get("name") or ""
+
     return {
         "ok": True,
-        "query": str(query or ""),
+        "query": str(query_or_concept or ""),
         "theme": theme,
+        "trigger_sid": trig,
+        "trigger": trigger,
         "member_n": len(members),
         "scored_n": len(scored),
-        "leader_refs": leaders[:2],
+        "leader_refs": leaders,
         "scout_picks": scouts[:5],
         "cap": cap,
         "note": "續漲機率僅作強弱排序，不作保證；切入仍認黃金買點／量價條件。",
@@ -5699,7 +5839,7 @@ def dongzhu_theme_page(
     *,
     held_sids: Sequence[str] = (),
 ) -> str:
-    """洞燭主題續漲雷達 Telegram HTML。"""
+    """洞燭主題／連動續漲雷達 Telegram HTML。"""
     from tg_layout import join_dashed
 
     _ = db_path
@@ -5707,23 +5847,50 @@ def dongzhu_theme_page(
     theme = (data or {}).get("theme") or {}
     name = str(theme.get("concept_name") or theme.get("concept_code") or "未知族群")
     n = int((data or {}).get("member_n") or 0)
-    blocks: List[str] = [
-        _blk(
-            f"<b>洞燭先機・主題續漲雷達</b>｜{_esc(name)}（共 {n} 檔 A/B 純度）",
-            _esc("觀察排序・非買訊"),
+    trigger = (data or {}).get("trigger") or {}
+    trig_sid = str((data or {}).get("trigger_sid") or trigger.get("sid") or "").strip()
+    if trig_sid:
+        tname = str(trigger.get("name") or "")
+        title = (
+            f"<b>洞燭先機・連動主題雷達</b>｜由 {_esc(trig_sid)}"
+            f"{(' ' + _esc(tname)) if tname else ''} 連動「{_esc(name)}」"
         )
-    ]
+    else:
+        title = f"<b>洞燭先機・主題續漲雷達</b>｜{_esc(name)}（共 {n} 檔 A/B 純度）"
+    blocks: List[str] = [_blk(title, _esc("觀察排序・非買訊"))]
+    if trig_sid and n:
+        blocks[0] = _blk(title, _esc(f"同族 A/B 純度共 {n} 檔"), _esc("觀察排序・非買訊"))
     cap = str((data or {}).get("cap") or "")
     if cap:
         blocks.append(_blk(_esc(f"官方柱基準 {_day_zh(cap)}")))
+
+    if trig_sid and trigger:
+        tbits = [f"{_esc(trig_sid)} {_esc(str(trigger.get('name') or ''))}".strip()]
+        if trigger.get("close") is not None:
+            tbits.append(f"收{_esc(_px(float(trigger['close'])))}")
+        if trigger.get("chg1d") is not None:
+            tbits.append(f"日{_esc(_pct(float(trigger['chg1d'])))}")
+        if trigger.get("vs20") is not None:
+            tbits.append(f"距20高{_esc(_pct(float(trigger['vs20'])))}")
+        if trigger.get("score") is not None:
+            tbits.append(f"分{float(trigger['score']):.0f}")
+        blocks.append(
+            _blk(
+                "<b>觸發火車頭</b>（對照用・非買訊）",
+                "　".join(tbits),
+                _esc(str(trigger.get("reason") or "")),
+            )
+        )
+
     leaders = list((data or {}).get("leader_refs") or [])
     if leaders:
         rows: List[str] = []
         for i, x in enumerate(leaders, 1):
             px = x.get("close")
             vs = x.get("vs20")
+            mark = "★觸發　" if x.get("is_trigger") or str(x.get("sid") or "") == trig_sid else ""
             bits = [
-                f"{i}. {_esc(str(x.get('sid') or ''))} {_esc(str(x.get('name') or ''))}",
+                f"{i}. {mark}{_esc(str(x.get('sid') or ''))} {_esc(str(x.get('name') or ''))}",
                 f"分{float(x.get('score') or 0):.0f}",
             ]
             if px is not None:
@@ -5734,7 +5901,7 @@ def dongzhu_theme_page(
             if x.get("reason"):
                 rows.append(_esc(f"　{x['reason']}"))
         blocks.append(_blk("<b>火車頭對照</b>（只對照強弱）", *rows))
-    else:
+    elif not trig_sid:
         blocks.append(_blk("<b>火車頭對照</b>", _esc("此族群暫無符合高價／大市值對照檔")))
 
     scouts = list((data or {}).get("scout_picks") or [])
