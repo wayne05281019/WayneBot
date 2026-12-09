@@ -67,9 +67,20 @@ def handle_screener_get(route: str, path_with_qs: str, db_path: str) -> Optional
                         (TAG_CONCEPT,),
                     ).fetchone()[0]
                 )
+                stock_n = int(conn.execute("SELECT COUNT(*) FROM stocks").fetchone()[0])
+                cap_n = int(
+                    conn.execute(
+                        "SELECT COUNT(*) FROM stocks WHERE capital_twd IS NOT NULL AND capital_twd > 0"
+                    ).fetchone()[0]
+                )
             finally:
                 conn.close()
-            if n == 0:
+            # CONCEPT 映射空，或已是全市場規模卻股本覆蓋過低（行情庫復原蓋掉快照）→ 重跑
+            # 小測試庫（<1500）不自動全量 bootstrap，避免單元測卡住打官方總表
+            need_boot = n == 0 or (
+                stock_n >= 1500 and stock_n > 0 and (cap_n / stock_n) < 0.95
+            )
+            if need_boot:
                 import importlib.util
                 from pathlib import Path as _P
 
