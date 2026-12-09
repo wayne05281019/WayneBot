@@ -27,8 +27,22 @@ from theme_taxonomy import (
 )
 
 ROOT = Path(__file__).resolve().parent
-SNAPSHOT_PATH = ROOT / "data" / "screener_full_snapshot.json.gz"
+# Render 永久碟掛在 data/，會蓋住 git 版控檔；快照主路徑改放 assets/
+_SNAPSHOT_CANDIDATES = (
+    ROOT / "assets" / "screener_full_snapshot.json.gz",
+    ROOT / "data" / "screener_full_snapshot.json.gz",
+)
 TP = ZoneInfo("Asia/Taipei")
+
+
+def resolve_snapshot_path() -> Path:
+    for p in _SNAPSHOT_CANDIDATES:
+        if p.is_file():
+            return p
+    return _SNAPSHOT_CANDIDATES[0]
+
+
+SNAPSHOT_PATH = resolve_snapshot_path()
 
 
 def _now() -> str:
@@ -36,7 +50,7 @@ def _now() -> str:
 
 
 def load_snapshot(path: Path | None = None) -> Dict[str, Any]:
-    p = path or SNAPSHOT_PATH
+    p = path or resolve_snapshot_path()
     with gzip.open(p, "rb") as f:
         return json.loads(f.read().decode("utf-8"))
 
@@ -78,9 +92,14 @@ def sync_screener_snapshot(
 ) -> Dict[str, Any]:
     """版本不同或空庫 → 單一交易同步全量；保留 manual override。"""
     ensure_theme_taxonomy_tables(db_path)
-    path = snapshot_path or SNAPSHOT_PATH
+    path = snapshot_path or resolve_snapshot_path()
     if not path.is_file():
-        return {"ok": False, "error": "snapshot_missing", "path": str(path)}
+        return {
+            "ok": False,
+            "error": "snapshot_missing",
+            "path": str(path),
+            "tried": [str(p) for p in _SNAPSHOT_CANDIDATES],
+        }
 
     snap = load_snapshot(path)
     version = str(snap.get("snapshot_version") or "")

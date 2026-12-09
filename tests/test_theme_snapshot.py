@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 from theme_concepts import apply_concept_overlays, ensure_concept_tags, screen_stocks
-from theme_snapshot import sync_screener_snapshot
+from theme_snapshot import resolve_snapshot_path, sync_screener_snapshot
 from theme_taxonomy import (
     SRC_HEURISTIC,
     SRC_MANUAL,
