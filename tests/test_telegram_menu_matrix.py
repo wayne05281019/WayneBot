@@ -53,7 +53,6 @@ ACTIVE_MENU_ROUTES = {
     MENU_BTN_LEAVE_ZERO: "leave_zero_cmd",
     MENU_BTN_DONGZHU: "dongzhu_cmd",
     MENU_BTN_COMBO_SCREEN: "combo_screen_cmd",
-    MENU_BTN_WAVE4: "wave4_cmd",
 }
 
 HIDDEN_ALIAS_ROUTES = [
@@ -71,7 +70,6 @@ INSTANT_ACK_BUTTONS = {
     MENU_BTN_MARKET: "大盤進行中",
     MENU_BTN_FLOW: "資金輪動進行中",
     MENU_BTN_COMBO_SCREEN: "綜合篩選進行中",
-    MENU_BTN_WAVE4: "次級四浪進行中",
 }
 
 
@@ -270,3 +268,17 @@ def test_chaos_user_pending_buy_then_market():
     asyncio.run(run())
     assert bot._pending.get("99:9001") == "buy:2330"
     bot.market_cmd.assert_awaited_once()
+
+
+def test_retired_wave4_key_points_to_scenario_forecast():
+    """舊鍵盤還留著「次級四浪」：回撤鍵說明＋新版主選單，不進四浪頁也不當股名查。"""
+    from bot_servers import MENU_WAVE4_RETIRED_TEXT
+
+    bot = _bot()
+    bot.wave4_cmd = AsyncMock()
+    msg = _msg(1001, MENU_BTN_WAVE4)
+    asyncio.run(bot.on_text(_update(msg), MagicMock()))
+    bot.wave4_cmd.assert_not_awaited()
+    texts = [c.args[0] for c in msg.reply_text.await_args_list]
+    assert MENU_WAVE4_RETIRED_TEXT in texts
+    assert "情境預估" in MENU_WAVE4_RETIRED_TEXT
