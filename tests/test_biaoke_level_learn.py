@@ -844,7 +844,8 @@ def test_thesis_pred_c9_band_and_38000_broke():
         pack, n=10, lows=[45000.0], tip_skip=set(), bars=None
     )
     texts = " ".join(str(n.get("text") or "") for n in notes)
-    assert f"{_px(38000)}・已破" in texts or f"{_px(38000)}已破" in texts
+    # 已破舊標滾動清掉，不再掛右標
+    assert _px(38000) not in texts
     assert _px(37300) in texts and _px(35500) in texts
     # 有 C9 區：舊 35000 劇本一下沿不准再出現在右標
     assert _px(35000) not in texts
@@ -940,7 +941,7 @@ def test_thesis_pred_foot2_band_supersedes_c9():
         pack, n=10, lows=[45000.0], tip_skip=set(), bars=None
     )
     texts = " ".join(str(n.get("text") or "") for n in notes)
-    assert f"{_px(38000)}・已破" in texts or f"{_px(38000)}已破" in texts
+    assert _px(38000) not in texts
     assert _px(37500) in texts and _px(37000) in texts
     assert _px(35500) not in texts
     import biaoke_level_learn as bll
@@ -5524,7 +5525,7 @@ def test_paint_left_sr_label_locks_va_center():
 
 
 def test_broken_vol_label_uses_bar_clear_x_not_xlim():
-    """淡帶標：底色常在 set_xlim 前畫；空檔 X 用柱索引，不准被 ±0.05 xlim 推到右密K。"""
+    """淡帶只留底色、不掛字（圖上標籤精簡）；空檔 X 仍用柱索引。"""
     import matplotlib
 
     matplotlib.use("Agg")
@@ -5548,12 +5549,8 @@ def test_broken_vol_label_uses_bar_clear_x_not_xlim():
         highs=highs,
         lows=lows,
     )
-    xs = [
-        float(t.get_position()[0])
-        for t in ax.texts
-        if "淡帶" in str(t.get_text())
-    ]
-    assert xs and all(v > 0.2 for v in xs)
+    assert not [t for t in ax.texts if "淡帶" in str(t.get_text())]
+    assert ax.patches
     plt.close(fig)
 
 

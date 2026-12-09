@@ -136,8 +136,8 @@ def test_wave_status_cmd_wires_observe_slot():
     from bot_servers import WayneTelegramBot
 
     src = inspect.getsource(WayneTelegramBot.wave_status_cmd)
-    assert "merge_wave_phone_html" in src
-    assert "試標・推論／非他原文・非買訊・對質未過閘" in src
-    # 先文後圖：合槽後再送三窗
-    assert src.index("merge_wave_phone_html") < src.index("_send_market_wave_charts")
+    # 滾動位階取代觀盤鏈長槽；先文後圖
+    assert "format_wave_status_html" in src
+    assert "merge_wave_phone_html" not in src
+    assert src.index("format_wave_status_html") < src.index("_send_market_wave_charts")
     assert "leave_zero" not in src.lower() or "黃金" not in src

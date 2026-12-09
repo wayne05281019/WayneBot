@@ -5300,7 +5300,15 @@ def format_taiwan_market_page_html(
             _resolve_outer_snap(us_for_outer if us_outer_fresh else {}, outer_snap)
         )
     )
-    # 觀盤鏈尾：與波浪位階／三窗同口徑（試標；缺 JSON 仍用 playbook／lock）
+    try:
+        from wave_status_face import format_market_stance_html
+
+        stance = format_market_stance_html(db_path)
+        if stance:
+            lines.extend(["", "────────────────", stance])
+    except Exception:
+        logger.debug("大盤頁位階略過", exc_info=True)
+    # 頁尾一句短提示；位階細節／三張圖走圖下「看波浪位階」鈕
     try:
         from observe_manual import format_market_observe_footer
 
