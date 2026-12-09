@@ -2746,6 +2746,9 @@ _TEACH_BIAOKE_FRESH_SEC = 180.0  # 盤中／活畫 3 分內同庫只補一次
 # 話筒波浪不准被 ingest／walk 卡死（否則只出遠窗或第二次全沒）
 # 教具活畫：逾時仍出三窗；12s 常空等，壓到 3.5s（失敗一樣節流 180s）
 _TEACH_BIAOKE_INGEST_TIMEOUT_SEC = 3.5
+# 遠窗夜盤缺日補抓：同庫同日 10 分內只試一次（官方晚出的日不准每按都重下）
+_TX_NIGHT_TRY_AT: Dict[Tuple[str, str], float] = {}
+_TX_NIGHT_RETRY_SEC = 600.0
 
 
 def _ensure_teach_biaoke_posts_fresh(
@@ -7159,8 +7162,20 @@ def _ensure_tx_night_for_teach(
     except Exception:
         pass
     missing = list(dict.fromkeys(missing))
+    # 夜盤進行中 cap 日官方還沒出：同日短時間內不准每按一次就重下期交所整包（~20 秒）
+    import time as _time
+
+    key = os.path.abspath(str(db_path))
+    now_ts = _time.time()
+    missing = [
+        d
+        for d in missing
+        if now_ts - float(_TX_NIGHT_TRY_AT.get((key, d)) or 0.0) >= _TX_NIGHT_RETRY_SEC
+    ]
     if not missing:
         return 0
+    for d in missing:
+        _TX_NIGHT_TRY_AT[(key, d)] = now_ts
     try:
         from taiwan_market import sync_futures_daily
 
