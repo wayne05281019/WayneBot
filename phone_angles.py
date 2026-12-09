@@ -370,10 +370,10 @@ def _check_lens(feature: str, lens: str, src: str, intent_src: str) -> Dict[str,
 
     if lens == "layout_version":
         m = re.search(r'MENU_LAYOUT_VERSION = "(\d+)"', src)
-        # v48：空白格先認／死別名／三排文案；上七下七＋三排七
-        if not m or m.group(1) != "48":
-            return _bad("版面不是 48")
-        return _ok("v48")
+        # v49：撤次級四浪（第三排只留綜合篩選）；上七下七＋三排七
+        if not m or m.group(1) != "49":
+            return _bad("版面不是 49")
+        return _ok("v49")
 
     if lens == "slot_noop":
         if "_is_menu_slot_press" not in src:
