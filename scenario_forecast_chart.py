@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import os
+import zlib
 import shutil
 import threading
 import time
@@ -2865,6 +2866,21 @@ def _paint(
     return None
 
 
+def _clip_caption(text: str, limit: int) -> str:
+    """Telegram 圖說上限 1024；超過時從細微波行開始砍，警語行一定留在最後。"""
+    if len(text) <= limit:
+        return text
+    lines = text.split("\n")
+    tail = lines[-1]
+    body = lines[:-1]
+    while body and len("\n".join(body + [tail])) > limit:
+        drop = next((i for i, l in enumerate(body) if l.lstrip().startswith("└ 細微波")), None)
+        if drop is None:
+            drop = next((i for i, l in enumerate(body) if l.startswith("• ")), len(body) - 1)
+        body.pop(drop)
+    return "\n".join(body + [tail])
+
+
 def render_scenario_forecast(
     stock_id: str,
     db_path: str,
@@ -2967,13 +2983,12 @@ def render_scenario_forecast(
             return None, f"{sid}　情境預估暫略。不是買訊。", empty_meta
         report = str(getattr(res, "detailed_report_text", "") or "")
         badge = str(getattr(res, "title_badge", "") or "")
-        base_cap = report or f"{sid} {name}｜{badge}｜推論非買訊"
-        # 話筒／舊測口徑：明確「不是買訊／不保證」
-        if "不是買訊" not in base_cap:
-            base_cap = f"{base_cap.rstrip()}\n■ 不是買訊。不保證。"
-        elif "不保證" not in base_cap:
-            base_cap = f"{base_cap.rstrip()}\n■ 不保證。"
-        cap = base_cap[:900]
+        from elliott_wave_engine import FOOTER as _EW_FOOTER
+
+        base_cap = report or f"{sid} {name}｜{badge}\n{_EW_FOOTER}"
+        if "非買訊" not in base_cap:
+            base_cap = f"{base_cap.rstrip()}\n{_EW_FOOTER}"
+        cap = _clip_caption(base_cap, 900)
         as_of = ""
         try:
             as_of = str(rows[-1].get("date") or "")[:10]
@@ -2992,9 +3007,9 @@ def render_scenario_forecast(
                 else:
                     fut_bars = 48.0
             elif mode0 == "FALLBACK_FIB_BOX":
-                fut_bars = 28.0 + (abs(hash(sid)) % 17)
+                fut_bars = 28.0 + (zlib.crc32(sid.encode()) % 17)
             else:
-                fut_bars = 22.0 + (abs(hash(sid)) % 11)
+                fut_bars = 22.0 + (zlib.crc32(sid.encode()) % 11)
         except Exception:
             fut_bars = 36.0
         meta_out = {

@@ -168,7 +168,7 @@ def test_scenario_forecast_memo_hits_without_paint(tmp_path):
     warm = try_scenario_forecast_memo("2330", db, b, card=card)
     assert warm and warm[0] and os.path.isfile(warm[0])
     assert time.perf_counter() - t0 < 0.25
-    assert "不是買訊" in str(warm[1] or cap or "")
+    assert "非買訊" in str(warm[1] or cap or "")
 
 
 def test_scenario_try_memo_before_paint_in_bot():

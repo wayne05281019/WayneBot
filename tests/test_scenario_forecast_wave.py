@@ -75,7 +75,8 @@ def test_impulse_bull_micro_report_and_chart(tmp_path: Path):
     assert "細微波" in res.detailed_report_text
     assert res.targets.get("W5_0.618x")
     assert res.invalidation_price is not None
-    assert "推論非買訊" in res.detailed_report_text or "非買訊" in res.confidence_note
+    assert res.detailed_report_text.endswith("滾動推論・非買訊")
+    assert res.detailed_report_text.count("非買訊") == 1
 
     out = str(tmp_path / "7717_sf.png")
     painted = render_wave_forecast_chart(
@@ -222,3 +223,43 @@ def test_box_uses_post_bottom_range_when_far_from_old_high():
     res = _fallback_fib_box(df, "0002", "破底後", reason="測試")
     assert "見底後活躍" in res.detailed_report_text
     assert res.fib_levels["箱頂壓力 (1.00)"] < 80
+
+
+def test_report_three_sections_split_by_close_and_strict_overlap():
+    """文字三段＋依收盤分上下；第4浪回測位低於第1浪高者不列（不重疊鐵律，不加容忍）。"""
+    import pandas as pd
+
+    from elliott_wave_engine import FOOTER, WaveAnalysisResult, compose_report
+
+    df = pd.DataFrame(
+        {
+            "date": pd.date_range("2026-11-01", periods=5).strftime("%Y-%m-%d"),
+            "open": [100] * 5, "high": [101] * 5, "low": [99] * 5,
+            "close": [100, 100, 100, 100, 100], "volume": [1000] * 5,
+        }
+    )
+    res = WaveAnalysisResult(
+        mode="IMPULSE_BULL",
+        title_badge="t",
+        confidence_note="",
+        fib_levels={"W4回測 0.382": 95.0},
+        targets={"前高確認": 110.0, "W5_0.618x": 120.0},
+        invalidation_price=90.0,
+        stage_lines=["多頭推動浪"],
+        flip_lines=["跌破第 1 浪高 90.0 → 推動浪取消"],
+    )
+    txt = compose_report(res, df, "9999", "測試")
+    for sec in ("【目前浪級與位階】", "【回測防守與上方壓力關卡】", "【結構翻轉條件】"):
+        assert sec in txt
+    assert "上方壓力：前高確認 110.0 → W5_0.618x 120.0" in txt
+    assert "回測防守：W4回測 0.382 95.0" in txt
+    assert txt.endswith(FOOTER) and txt.count("非買訊") == 1
+
+
+def test_bull_w4_fibs_never_below_wave1_top():
+    from elliott_wave_engine import analyze_wave_structure
+
+    res = analyze_wave_structure(_impulse_df(), "9999", "測試")
+    assert res.mode == "IMPULSE_BULL"
+    p1 = [p for lbl, p in res.major_pivots if lbl == "(1)"][0]
+    assert all(v > p1.price for v in res.fib_levels.values())
