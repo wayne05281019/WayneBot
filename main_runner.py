@@ -2709,6 +2709,32 @@ class MainRunner:
             "不是海選、不是買訊。明早 06:30 寄勝率買點＋大量撐壓圖。"
         )
 
+    def _refresh_screener_market_fields(self, *, label: str = "fuse") -> None:
+        """盤後用收盤總表刷新 stocks.latest_close／market_cap_billion（不逐檔爬）。"""
+        try:
+            import importlib.util
+            from pathlib import Path as _P
+
+            root = _P(__file__).resolve().parent
+            spec = importlib.util.spec_from_file_location(
+                "fill_screener_market_fields",
+                root / "scripts" / "fill_screener_market_fields.py",
+            )
+            mod = importlib.util.module_from_spec(spec)
+            assert spec and spec.loader
+            spec.loader.exec_module(mod)
+            stats = mod.fill(self.db_path, fetch_remote=True)
+            logger.info(
+                "選股收盤／市值刷新[%s] stocks=%s close=%s mcap=%s cov=%s",
+                label,
+                stats.get("stocks"),
+                stats.get("with_close"),
+                stats.get("with_mcap"),
+                stats.get("capital_coverage"),
+            )
+        except Exception:
+            logger.exception("選股收盤／市值刷新失敗 label=%s（不擋融合）", label)
+
     def run_increment_job(self, skip_if_done: bool = False, notify: bool = True) -> bool:
         from tw_holidays import closed_tw_session, refresh_tw_holiday_calendar, refresh_tw_typhoon_halt
 
@@ -2778,6 +2804,7 @@ class MainRunner:
                 self._run_post_fuse_silent_tracks(cap_closed, skip_ok=True)
             except Exception:
                 logger.exception("休市日靜默各軌補跑失敗")
+            self._refresh_screener_market_fields(label="fuse-closed")
             return True
         if skip_if_done and self.already_completed_today(fuse_key):
             logger.info("ℹ️ %s 盤後融合已成功，仍對官方側車（月營收續補）。", fuse_key)
@@ -2787,6 +2814,7 @@ class MainRunner:
                 self._run_post_fuse_silent_tracks(fuse_end_date(), skip_ok=True)
             except Exception:
                 logger.exception("融合已成功後靜默各軌補跑失敗")
+            self._refresh_screener_market_fields(label="fuse-already")
             return True
         try:
             from import_health import audit_import
@@ -2814,6 +2842,7 @@ class MainRunner:
                 self._run_post_fuse_silent_tracks(cap_ready, skip_ok=True)
             except Exception:
                 logger.exception("柱齊補蓋後靜默各軌補跑失敗")
+            self._refresh_screener_market_fields(label="fuse-ready")
             return True
         if not self.try_claim_pipeline(
             fuse_key,
@@ -2948,6 +2977,7 @@ class MainRunner:
                         logger.warning("台股休市年曆略過：%s", e)
                     # 盤後這份庫會打進 Release zip：模擬倉也要在這裡成交，下次開機才看得到持倉。
                     self.run_evening_screen(skip_if_done=True, notify=False)
+                    self._refresh_screener_market_fields(label="fuse-success")
                     return True
         except Exception as exc:
             logger.exception("盤後融合未捕捉例外 key=%s", key)

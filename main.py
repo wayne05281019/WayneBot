@@ -1427,6 +1427,10 @@ def run_scheduled_job(kind: str) -> None:
                 refresh_after_market_fuse(runner.db_path, kind=kind)
             except Exception:
                 logger.exception("飆大對回主庫略過")
+            try:
+                runner._refresh_screener_market_fields(label="fuse-sched")
+            except Exception:
+                logger.exception("選股收盤／市值刷新略過")
 
 
 def _scheduler_role() -> str:

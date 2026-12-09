@@ -336,11 +336,10 @@ CONCEPT_ALLOWLIST = {
         "6147",  # 頎邦
         "8150",  # 南茂
         "6525",  # 捷敏-KY
-        "8028",  # 昇陽半導體
         "3265",  # 台星科
         "3444",  # 利機
     },
-    # 無塵室／廠務機電／氣體化學管路
+    # 無塵室／廠務機電／氣體化學管路（志聖改掛 CoWoS／先進封裝設備）
     "CONCEPT_FAB_FACILITY": {
         "2404",  # 漢唐
         "6196",  # 帆宣
@@ -354,10 +353,9 @@ CONCEPT_ALLOWLIST = {
         "7813",  # 宇辰系統
         "6829",  # 千附精密
         "8383",  # 千附
-        "2467",  # 志聖（廠務／設備交界，歸廠務機電）
         "6750",  # 泰創工程
     },
-    # AOI／量測／測試機台設備
+    # AOI／量測／測試機台設備（意德士改掛特用化學／密封耗材）
     "CONCEPT_AOI_METROLOGY": {
         "3563",  # 牧德
         "3030",  # 德律
@@ -368,11 +366,10 @@ CONCEPT_ALLOWLIST = {
         "5443",  # 均豪
         "3167",  # 大量
         "6640",  # 均華
-        "7556",  # 意德士科技
         "6812",  # 梭特
         "7954",  # 鑫詮科技
     },
-    # 太陽能電池／模組／矽晶圓／EPC／鈣鈦礦／導電漿本業（約 28 檔）
+    # 太陽能電池／模組／矽晶圓／EPC／鈣鈦礦／導電漿本業（綠電改掛水資源／循環經濟）
     "CONCEPT_SOLAR_PEROVSKITE": {
         "6244",  # 茂迪
         "6443",  # 元晶
@@ -388,7 +385,6 @@ CONCEPT_ALLOWLIST = {
         "7833",  # 綠岩能源
         "6946",  # 三地能源
         "8087",  # 麗升能源
-        "8440",  # 綠電
         "7914",  # 碩明綠能
         "7931",  # 續升綠能
         "1529",  # 樂事綠能
@@ -406,7 +402,20 @@ CONCEPT_ALLOWLIST = {
         "7859",  # 翰可能源
         "6639",  # 源大環能
     },
-    "CONCEPT_WATER_RECYCLE": {"8473", "8472", "6803", "7584"},
+    "CONCEPT_WATER_RECYCLE": {
+        "8473",
+        "8472",
+        "6803",
+        "7584",
+        "8440",  # 綠電｜廢家電與電子廢棄物回收
+    },
+    "CONCEPT_SEMI_CHEM_CONSUMABLE": {
+        "7556",  # 意德士科技｜全氟橡膠密封材與耗材
+        "8028",  # 昇陽半導體｜再生晶圓與晶圓薄化
+    },
+    "CONCEPT_COWOS_FOPLP": {
+        "2467",  # 志聖｜熱處理烤箱與先進封裝壓膜設備
+    },
     "CONCEPT_FLAGSHIP_SOC_AIPC": {"2454", "2379", "3034", "8299", "4966", "5274"},
     "CONCEPT_HIGHSPEED_PMIC": {"5269", "4966", "6104", "6415", "3228", "8081", "3554", "8131"},
     "CONCEPT_AI_GLASSES": {"3362", "3406", "3450", "3135", "6432", "6560"},
@@ -637,7 +646,9 @@ def apply_concept_overlays(db_path: str, *, dry_run: bool = False) -> Dict[str, 
             for cdef in CONCEPTS:
                 tid = code_to_tid[cdef.code]
                 hit: Optional[Tuple[str, str]] = None
-                if cdef.mode == "direct":
+                if sid in CONCEPT_ALLOWLIST.get(cdef.code, ()):
+                    hit = ("B", cdef.name[:45])
+                elif cdef.mode == "direct":
                     hit = _match_direct(cdef, cores)
                     # MEMORY 可額外 keyword
                     if hit is None and cdef.include_re and re.search(cdef.include_re, blob, re.I):
@@ -696,7 +707,9 @@ def apply_concept_overlays(db_path: str, *, dry_run: bool = False) -> Dict[str, 
                 if str(row["source"]) != "HEURISTIC":
                     continue
                 hit = None
-                if cdef.mode == "direct":
+                if sid in CONCEPT_ALLOWLIST.get(cdef.code, ()):
+                    hit = ("B", cdef.name[:45])
+                elif cdef.mode == "direct":
                     hit = _match_direct(cdef, cores)
                     if hit is None and cdef.include_re and re.search(cdef.include_re, blob, re.I):
                         hit = ("B", cdef.name[:45])
