@@ -361,7 +361,7 @@ def decompose_impulse_subwaves(
         )
         return labeled, desc
 
-    return [], ("強勢單邊推動結構（內部回檔極淺）" if bull else "弱勢單邊下殺結構（反彈極淺）")
+    return [], ("單邊急拉推動（延伸直線浪，內部回檔極淺）" if bull else "單邊急殺推動（延伸直線浪，反彈極淺）")
 
 
 def decompose_corrective_subwaves(
@@ -481,6 +481,10 @@ def _try_bull_impulse(
         if p4_done.price > p1.price and p5_done.price > p3.price and p5_done.idx < n - 2:
             tail_after_5 = df.iloc[p5_done.idx + 1 :]
             cur_low = float(tail_after_5["low"].min())
+            # 擴張平台陷阱：b 波僅微幅過第 3 浪高（誘多），隨即殺破第 1 浪高點 → 不承認五浪
+            w5_over = (p5_done.price - p3.price) / max(w3_len, 1e-6)
+            if w5_over < 0.10 and cur_low < p1.price:
+                return None
             if cur_low < p5_done.price * 0.94:
                 maj_span = p5_done.price - p0.price
                 fibs = {
@@ -1139,7 +1143,8 @@ def render_wave_forecast_chart(
         ax.axhline(vlo, color="#FB923C", lw=0.9, ls=":", alpha=0.8)
         ax.text(
             1.0, (vlo + vhi) * 0.5, f"爆量區({vd}) {vlo:.1f}~{vhi:.1f}",
-            color="#FDBA74", fontsize=8.0, fontweight="bold", va="center", ha="left",
+            color="#FDBA74", fontsize=8.0, fontweight="bold", va="center", ha="left", zorder=9,
+            bbox=dict(boxstyle="round,pad=0.2", fc="#0F172A", ec="none", alpha=0.78),
         )
 
     wave_modes = (

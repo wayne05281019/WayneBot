@@ -6796,6 +6796,14 @@ class WayneTelegramBot:
                     inter = await asyncio.to_thread(
                         intersection_concepts_for_stocks, self.db_path, sids
                     )
+                    if not inter:
+                        self._pending[actor] = "dongzhu"
+                        await message.reply_text(
+                            "這幾檔股票目前沒有共同的 A/B 級主題交集，不強行湊對。\n"
+                            "可改打單一代號看連動族群，或直接打族群名。",
+                            reply_markup=self._dongzhu_reply_menu(uid),
+                        )
+                        return
                     if inter:
                         top = inter[0]
                         code = str(top.get("concept_code") or "")

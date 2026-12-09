@@ -5436,6 +5436,7 @@ def _inst_nets(db_path: str, sid: str, cap: str, n: int = 5) -> List[float]:
             SELECT IFNULL(foreign_net,0)+IFNULL(trust_net,0)+IFNULL(dealer_net,0)
               FROM daily_quotes
              WHERE stock_id=? AND REPLACE(CAST(date AS TEXT),'-','') <= ?
+               AND COALESCE(foreign_net, trust_net, dealer_net) IS NOT NULL
              ORDER BY REPLACE(CAST(date AS TEXT),'-','') DESC
              LIMIT ?
             """,
@@ -5604,17 +5605,45 @@ def _apply_live_to_rows(
     return out
 
 
+def _session_elapsed_frac(now: Optional[datetime] = None) -> float:
+    """台股盤中已過比例（09:00～13:30 台北）；盤外回 1.0。"""
+    try:
+        from zoneinfo import ZoneInfo
+
+        t = now or datetime.now(ZoneInfo("Asia/Taipei"))
+        mins = (t.hour * 60 + t.minute) - 9 * 60
+    except Exception:
+        return 1.0
+    if mins <= 0 or mins >= 270:
+        return 1.0
+    return max(0.1, mins / 270.0)
+
+
+def _live_est_volr(st: Dict[str, Any], quote: Optional[Dict[str, Any]]) -> Optional[float]:
+    """盤中預估量比：報價自帶 est_volr 優先；否則已成交量比÷盤中已過比例。"""
+    if not isinstance(quote, dict):
+        return None
+    try:
+        if quote.get("est_volr") is not None:
+            return float(quote["est_volr"])
+        raw = float((st or {}).get("volr") or 0.0)
+    except (TypeError, ValueError):
+        return None
+    if raw <= 0:
+        return None
+    return raw / _session_elapsed_frac()
+
+
 def _live_ignite_adjust(
     st: Dict[str, Any], quote: Optional[Dict[str, Any]]
 ) -> Tuple[float, str]:
-    """盤中剛點火加分／漲停或翻黑扣分。"""
+    """盤中剛點火加分／漲停或翻黑扣分。理由帶漲幅與預估量比。"""
     if not isinstance(quote, dict) or not st:
         return 0.0, ""
     try:
         chg = quote.get("change_pct")
         if chg is None:
             prev = float(st.get("close") or 0)
-            # 疊價後 close 已是即時；用報價漲跌欄或估算
             last = float(quote.get("close") or 0)
             y = float(quote.get("y_close") or quote.get("yesterday") or 0)
             if y > 0 and last > 0:
@@ -5626,13 +5655,15 @@ def _live_ignite_adjust(
         chg = None
     if chg is None:
         return 0.0, ""
-    volr = float(st.get("volr") or 0.0)
+    est = _live_est_volr(st, quote)
+    volr = float(est if est is not None else (st.get("volr") or 0.0))
+    vtxt = f"估量比{volr:.1f}倍"
     if chg >= 9.5:
-        return -8.0, "漲停鎖死扣分"
+        return -8.0, f"盤中漲停鎖死扣分（{chg:+.1f}%｜{vtxt}，追不到）"
     if chg < 0:
-        return -5.0, "開高走低翻黑扣分"
+        return -5.0, f"盤中翻黑扣分（{chg:+.1f}%）"
     if 1.5 <= chg <= 6.5 and volr >= 1.3:
-        return 8.0, "盤中剛點火"
+        return 8.0, f"盤中剛點火（{chg:+.1f}%｜{vtxt}）"
     return 0.0, ""
 
 
@@ -5642,6 +5673,7 @@ def _score_theme_member(
     *,
     cap: str,
     live_quote: Optional[Dict[str, Any]] = None,
+    chip_cap: str = "",
 ) -> Dict[str, Any]:
     sid = str(meta.get("stock_id") or "")
     rows = _bars(db_path, sid, cap)
@@ -5659,6 +5691,10 @@ def _score_theme_member(
 
     s_flow = 8.0
     volr = float(st["volr"]) if st else 0.0
+    if live_quote and st:
+        est = _live_est_volr(st, live_quote)
+        if est is not None:
+            volr = est
     if 1.2 <= volr <= 3.0:
         s_flow += 12.0
     elif 0.8 <= volr < 1.2:
@@ -5667,7 +5703,7 @@ def _score_theme_member(
         s_flow -= 4.0
     elif volr < 0.5:
         s_flow -= 2.0
-    nets = _inst_nets(db_path, sid, cap, n=5)
+    nets = _inst_nets(db_path, sid, chip_cap or cap, n=5)
     if len(nets) >= 3:
         recent = nets[-3:]
         if sum(recent) > 0 and recent[-1] >= recent[0]:
@@ -5841,14 +5877,12 @@ def dongzhu_theme_scan(
     if not theme:
         return empty
     members = concept_members_with_meta(db_path, str(theme.get("concept_code") or ""))
-    cap = ""
+    # 價格柱走最新官方收；法人另用 chip_cap，避免法人晚到拖住收盤基準
     try:
-        cap = _chip_cap(db_path) or _cap(db_path) or ""
+        cap = _cap(db_path) or ""
+        chip_cap = _chip_cap(db_path, cap) if cap else ""
     except Exception:
-        try:
-            cap = _cap(db_path) or ""
-        except Exception:
-            cap = ""
+        cap, chip_cap = "", ""
 
     scored: List[Dict[str, Any]] = []
     # 兩段式快篩：大型族群（>25）先靜態前 25，再只對這批＋觸發／火車頭跑細微波＋盤中報價
@@ -5923,7 +5957,7 @@ def dongzhu_theme_scan(
         try:
             sid_m = str(meta.get("stock_id") or "")
             row = _score_theme_member(
-                db_path, meta, cap=cap, live_quote=live_map.get(sid_m)
+                db_path, meta, cap=cap, live_quote=live_map.get(sid_m), chip_cap=chip_cap
             )
         except Exception:
             continue
@@ -5985,6 +6019,7 @@ def dongzhu_theme_scan(
         "leader_refs": leaders,
         "scout_picks": scouts[:5],
         "cap": cap,
+        "chip_cap": chip_cap,
         "note": "續漲機率僅作強弱排序，不作保證；切入仍認黃金買點／量價條件。",
         "source": "theme_radar",
     }

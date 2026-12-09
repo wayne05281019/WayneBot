@@ -448,6 +448,9 @@ def concept_members_with_meta(db_path: str, concept_code: str) -> List[Dict[str,
         conn.close()
 
 
+_INTERSECTION_SKIP_CONCEPTS = frozenset({"CONCEPT_DEFENSIVE_TRAD"})
+
+
 def intersection_concepts_for_stocks(
     db_path: str, sids: Sequence[str]
 ) -> List[Dict[str, Any]]:
@@ -485,10 +488,13 @@ def intersection_concepts_for_stocks(
             if not row.get("concept_name"):
                 row["concept_name"] = str(c.get("concept_name") or "")
     need = len(ids)
-    out = [v for v in buckets.values() if int(v.get("hit_n") or 0) >= need]
-    # 也收部分重疊（至少 2 檔）供參考，完整交集優先
-    if not out:
-        out = [v for v in buckets.values() if int(v.get("hit_n") or 0) >= 2]
+    # 只認全數命中；部分重疊或大雜燴籃子會硬湊出無關主題
+    out = [
+        v
+        for v in buckets.values()
+        if int(v.get("hit_n") or 0) >= need
+        and v.get("concept_code") not in _INTERSECTION_SKIP_CONCEPTS
+    ]
     out.sort(
         key=lambda x: (-int(x.get("hit_n") or 0), -int(x.get("a_n") or 0), x.get("concept_code") or "")
     )
