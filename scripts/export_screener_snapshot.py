@@ -20,7 +20,9 @@ from config import get_db_path  # noqa: E402
 from theme_concepts import TAG_CONCEPT, ensure_concept_tags  # noqa: E402
 from theme_taxonomy import TAG_CORE, _connect, ensure_theme_taxonomy_tables  # noqa: E402
 
-OUT_PATH = ROOT / "data" / "screener_full_snapshot.json.gz"
+# 主路徑 assets/（Render data/ 永久碟不會蓋住）；並鏡像一份到 data/ 方便本機
+OUT_PATH = ROOT / "assets" / "screener_full_snapshot.json.gz"
+OUT_PATH_MIRROR = ROOT / "data" / "screener_full_snapshot.json.gz"
 TP = ZoneInfo("Asia/Taipei")
 
 
@@ -132,9 +134,19 @@ def export(db_path: str | None = None, out_path: Path | None = None) -> Dict[str
     blob = json.dumps(snap, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     with gzip.open(path, "wb", compresslevel=9) as f:
         f.write(blob)
+    mirror = None
+    if path.resolve() != OUT_PATH_MIRROR.resolve():
+        try:
+            OUT_PATH_MIRROR.parent.mkdir(parents=True, exist_ok=True)
+            with gzip.open(OUT_PATH_MIRROR, "wb", compresslevel=9) as f:
+                f.write(blob)
+            mirror = str(OUT_PATH_MIRROR.relative_to(ROOT))
+        except OSError:
+            mirror = None
     return {
         "ok": True,
         "path": str(path.relative_to(ROOT)),
+        "mirror": mirror,
         "bytes": path.stat().st_size,
         "snapshot_version": snap["snapshot_version"],
         "stock_count": snap["stock_count"],
