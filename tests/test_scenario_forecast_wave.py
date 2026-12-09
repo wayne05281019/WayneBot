@@ -201,8 +201,10 @@ def test_scenario_memo_includes_engine_version():
     clear_scenario_forecast_memo()
     key = _scenario_memo_key("7717", "/tmp/no.db", None)
     assert _SF_MEMO_TAG in key
-    assert any("ew-v3" in str(x) for x in key)
-    assert "ew-v3" in _SF_MEMO_TAG
+    from elliott_wave_engine import ENGINE_VERSION
+
+    assert ENGINE_VERSION in key
+    assert "layout" in _SF_MEMO_TAG
 
 
 def test_box_uses_post_bottom_range_when_far_from_old_high():
