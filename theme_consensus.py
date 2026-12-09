@@ -187,3 +187,221 @@ def bridge_hits_for_sids(
         more = f"等{len(uniq)}檔" if len(uniq) > max_names else ""
         lines.append(f"跟{face}有關：{'、'.join(bits)}{more}")
     return lines
+
+
+# 口語族群 → CONCEPT_*（洞燭主題雷達；非買訊、不與資金輪動合成一榜）
+_CONCEPT_ORAL_ALIASES: Dict[str, str] = {
+    "太空ai": "CONCEPT_SPACE_AI",
+    "太空 a i": "CONCEPT_SPACE_AI",
+    "太空": "CONCEPT_SPACE_AI",
+    "低軌": "CONCEPT_SPACE_AI",
+    "衛星": "CONCEPT_SPACE_AI",
+    "低軌衛星": "CONCEPT_SPACE_AI",
+    "星鏈": "CONCEPT_SPACE_AI",
+    "機器人": "CONCEPT_ROBOTICS",
+    "人形機器人": "CONCEPT_ROBOTICS",
+    "工具機": "CONCEPT_ROBOTICS",
+    "ipc": "CONCEPT_ROBOTICS",
+    "矽光子": "CONCEPT_CPO",
+    "光通訊": "CONCEPT_CPO",
+    "cpo": "CONCEPT_CPO",
+    "高速光": "CONCEPT_CPO",
+    "液冷": "CONCEPT_LIQUID_COOLING",
+    "散熱": "CONCEPT_LIQUID_COOLING",
+    "bbu": "CONCEPT_BBU_HVDC",
+    "備援電池": "CONCEPT_BBU_HVDC",
+    "hvdc": "CONCEPT_BBU_HVDC",
+    "無人機": "CONCEPT_DRONE_DEFENSE",
+    "軍工": "CONCEPT_DRONE_DEFENSE",
+    "國防": "CONCEPT_DRONE_DEFENSE",
+    "abf": "CONCEPT_ABF_BT",
+    "bt載板": "CONCEPT_ABF_BT",
+    "載板": "CONCEPT_ABF_BT",
+    "ccl": "CONCEPT_CCL",
+    "銅箔基板": "CONCEPT_CCL",
+    "ai伺服器": "CONCEPT_AI_SERVER",
+    "伺服器": "CONCEPT_AI_SERVER",
+    "asic": "CONCEPT_ASIC_IP",
+    "矽智財": "CONCEPT_ASIC_IP",
+    "hbm": "CONCEPT_MEMORY_HBM",
+    "記憶體": "CONCEPT_MEMORY_HBM",
+    "cowos": "CONCEPT_COWOS_FOPLP",
+    "先進封裝": "CONCEPT_COWOS_FOPLP",
+    "aoi": "CONCEPT_AOI_METROLOGY",
+    "太陽能": "CONCEPT_SOLAR_PEROVSKITE",
+    "鈣鈦礦": "CONCEPT_SOLAR_PEROVSKITE",
+    "儲能": "CONCEPT_STORAGE_SOFC",
+    "重電": "CONCEPT_POWER_GRID",
+    "電網": "CONCEPT_POWER_GRID",
+    "ai眼鏡": "CONCEPT_AI_GLASSES",
+    "資安": "CONCEPT_CYBER_AI_AGENT",
+    "aec": "CONCEPT_AEC_CONNECTOR",
+    "高速銅纜": "CONCEPT_AEC_CONNECTOR",
+}
+
+
+def _norm_oral(q: str) -> str:
+    s = str(q or "").strip().lower()
+    for a, b in (
+        (" ", ""),
+        ("　", ""),
+        ("-", ""),
+        ("_", ""),
+        ("／", ""),
+        ("/", ""),
+        ("與", ""),
+        ("和", ""),
+        ("的", ""),
+    ):
+        s = s.replace(a, b)
+    return s
+
+
+def resolve_concept_theme(db_path: str, query: str) -> Optional[Dict[str, Any]]:
+    """口語族群名／CONCEPT 代碼 → 命中的 CONCEPT 看板。純數字代號回 None（走個股能不能留）。"""
+    raw = str(query or "").strip()
+    if not raw or not db_path:
+        return None
+    # 台股代號／興櫃：不准當主題名
+    compact = raw.replace(" ", "")
+    if compact.isdigit() and 3 <= len(compact) <= 6:
+        return None
+    if len(compact) <= 6 and compact.upper().isalnum() and any(ch.isdigit() for ch in compact):
+        # 如 00631L ETF／7717 已在上面；其餘含數字短碼偏個股
+        if sum(ch.isdigit() for ch in compact) >= 3:
+            return None
+
+    try:
+        from theme_concepts import CONCEPTS, ensure_concept_tags
+        from theme_taxonomy import TAG_CONCEPT, _connect
+    except Exception:
+        return None
+
+    ensure_concept_tags(db_path)
+    qn = _norm_oral(raw)
+    code_hit = ""
+    alias = _CONCEPT_ORAL_ALIASES.get(qn) or _CONCEPT_ORAL_ALIASES.get(
+        _norm_oral(raw.replace("AI", "ai").replace("Ai", "ai"))
+    )
+    if alias:
+        code_hit = alias
+    else:
+        # CONCEPT_SPACE_AI 直打
+        up = raw.upper().replace(" ", "").replace("-", "_")
+        if up.startswith("CONCEPT_"):
+            code_hit = up
+        else:
+            for c in CONCEPTS:
+                if up == c.code.upper():
+                    code_hit = c.code
+                    break
+
+    conn = _connect(db_path)
+    try:
+        rows = conn.execute(
+            """
+            SELECT tag_id, concept_code, sub_sector AS concept_name
+              FROM taxonomy_tags
+             WHERE tag_type=? AND concept_code IS NOT NULL AND concept_code != ''
+            """,
+            (TAG_CONCEPT,),
+        ).fetchall()
+        catalog = [
+            {
+                "tag_id": int(r["tag_id"]),
+                "concept_code": str(r["concept_code"] or ""),
+                "concept_name": str(r["concept_name"] or ""),
+            }
+            for r in rows
+            if r["concept_code"]
+        ]
+    finally:
+        conn.close()
+    if not catalog:
+        return None
+
+    if code_hit:
+        for row in catalog:
+            if row["concept_code"] == code_hit:
+                return row
+
+    # 模糊：名稱／代碼子字串（較長優先，避免「AI」亂撞）
+    scored: List[Tuple[int, Dict[str, Any]]] = []
+    for row in catalog:
+        code = row["concept_code"]
+        name = row["concept_name"]
+        cn = _norm_oral(name)
+        cc = _norm_oral(code.replace("CONCEPT_", ""))
+        score = 0
+        if qn and (qn == cn or qn == cc):
+            score = 100
+        elif qn and len(qn) >= 2 and (qn in cn or cn in qn):
+            score = 80 + min(len(qn), 10)
+        elif qn and len(qn) >= 3 and (qn in cc or cc in qn):
+            score = 70 + min(len(qn), 10)
+        else:
+            # 口語別名子字串反查
+            for oral, code_a in _CONCEPT_ORAL_ALIASES.items():
+                if oral in qn or qn in oral:
+                    if code_a == code:
+                        score = max(score, 60 + min(len(oral), 10))
+        if score:
+            scored.append((score, row))
+    if not scored:
+        return None
+    scored.sort(key=lambda x: (-x[0], x[1]["concept_code"]))
+    return scored[0][1]
+
+
+def concept_members_with_meta(db_path: str, concept_code: str) -> List[Dict[str, Any]]:
+    """CONCEPT 下純度 A/B 成員＋股本／收盤／市值。"""
+    code = str(concept_code or "").strip()
+    if not db_path or not code:
+        return []
+    try:
+        from theme_concepts import ensure_concept_tags
+        from theme_taxonomy import TAG_CONCEPT, _connect
+    except Exception:
+        return []
+
+    ensure_concept_tags(db_path)
+    conn = _connect(db_path)
+    try:
+        rows = conn.execute(
+            """
+            SELECT s.stock_id, s.name, s.market, m.purity_grade,
+                   s.capital_twd, s.latest_close, s.market_cap_billion, m.rationale
+              FROM stock_tag_mapping m
+              JOIN taxonomy_tags t ON t.tag_id = m.tag_id
+              JOIN stocks s ON s.stock_id = m.stock_id
+             WHERE t.tag_type = ?
+               AND t.concept_code = ?
+               AND m.purity_grade IN ('A', 'B')
+             ORDER BY CASE m.purity_grade WHEN 'A' THEN 0 ELSE 1 END,
+                      CASE WHEN s.capital_twd IS NULL THEN 1 ELSE 0 END,
+                      s.capital_twd ASC, s.stock_id
+            """,
+            (TAG_CONCEPT, code),
+        ).fetchall()
+        out: List[Dict[str, Any]] = []
+        seen = set()
+        for r in rows:
+            sid = str(r["stock_id"] or "").strip()
+            if not sid or sid in seen:
+                continue
+            seen.add(sid)
+            out.append(
+                {
+                    "stock_id": sid,
+                    "name": str(r["name"] or ""),
+                    "market": str(r["market"] or ""),
+                    "purity_grade": str(r["purity_grade"] or "").upper(),
+                    "capital_twd": r["capital_twd"],
+                    "latest_close": r["latest_close"],
+                    "market_cap_billion": r["market_cap_billion"],
+                    "rationale": str(r["rationale"] or ""),
+                }
+            )
+        return out
+    finally:
+        conn.close()

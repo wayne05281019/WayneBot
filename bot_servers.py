@@ -1676,7 +1676,7 @@ class WayneTelegramBot:
             except Exception:
                 pass
         await message.reply_text(
-            "還在洞燭。同一顆「離開洞燭先機」回主選單。",
+            "還在洞燭。打『族群名』（如太空AI、機器人）抓續漲奇兵，或打『代號』看能不能留。同一顆「離開洞燭先機」回主選單。",
             reply_markup=self._dongzhu_reply_menu(uid),
         )
 
@@ -1692,7 +1692,7 @@ class WayneTelegramBot:
             row2,
             [KeyboardButton(t) for t in MENU_ROW3],
         ]
-        placeholder = "還在洞燭。打代號＝能不能留。同一顆「離開洞燭先機」回主選單。"
+        placeholder = "還在洞燭。打『族群名』（如太空AI、機器人）抓續漲奇兵，或打『代號』看能不能留。"
         try:
             return ReplyKeyboardMarkup(
                 rows,
@@ -6558,6 +6558,95 @@ class WayneTelegramBot:
             return
         await self._send_dongzhu_page(update.message)
 
+    async def _send_dongzhu_theme(self, message, query: str) -> bool:
+        """洞燭族群主題續漲雷達。命中回 True；未命中 False（改走能不能留）。"""
+        from biaoke_field_scan import dongzhu_theme_page, dongzhu_theme_scan
+        from theme_consensus import resolve_concept_theme
+
+        uid = str(
+            _ACTIVE_PHONE_UID.get()
+            or getattr(getattr(message, "from_user", None), "id", "")
+            or ""
+        )
+        actor = self._actor_key(message, uid=uid)
+        q = str(query or "").strip()
+        theme = None
+        try:
+            theme = await asyncio.to_thread(resolve_concept_theme, self.db_path, q)
+        except Exception:
+            logger.exception("洞燭主題對照失敗 q=%s", q)
+            theme = None
+        if not theme:
+            return False
+        wait_h = (None, None, None)
+        try:
+            wait_h = await self._start_plain_wait(
+                message,
+                text_fn=lambda s: self._wait_bubble(
+                    "洞燭先機進行中",
+                    s,
+                    now="讀族群多標籤",
+                    rest="續漲奇兵排序",
+                    fill_sec=22.0,
+                ),
+            )
+            held_sids = self._dongzhu_held_sids(uid)
+
+            def _bundle():
+                data = dongzhu_theme_scan(self.db_path, q, held_sids=held_sids)
+                html = dongzhu_theme_page(self.db_path, data, held_sids=held_sids)
+                return html, data
+
+            try:
+                html, data = await asyncio.wait_for(
+                    asyncio.to_thread(_bundle),
+                    timeout=_DONGZHU_TIMEOUT,
+                )
+            except asyncio.TimeoutError:
+                await message.reply_text(
+                    "⚠️ 洞燭主題雷達逾時。請稍後再打一次族群名。",
+                    reply_markup=self._dongzhu_reply_menu(uid),
+                )
+                return True
+            except Exception:
+                logger.exception("洞燭主題雷達失敗")
+                await message.reply_text(
+                    PHONE_BUSY,
+                    reply_markup=self._dongzhu_reply_menu(uid),
+                )
+                return True
+            picks = []
+            try:
+                seen = set()
+                for bucket in (
+                    list((data or {}).get("scout_picks") or []),
+                    list((data or {}).get("leader_refs") or []),
+                ):
+                    for item in bucket:
+                        sid = str((item or {}).get("sid") or "").strip()
+                        if not sid or sid in seen:
+                            continue
+                        seen.add(sid)
+                        picks.append((sid, (item or {}).get("name") or "", ""))
+            except Exception:
+                picks = []
+            await self._stop_plain_wait(*wait_h)
+            wait_h = (None, None, None)
+            self._pending[actor] = "dongzhu"
+            chunks = chunk_telegram_html(html, 3500, reflow=True) or [html]
+            last = len(chunks) - 1
+            for j, chunk in enumerate(chunks):
+                kb = self._dongzhu_picks_keyboard(picks if j == last else None)
+                await message.reply_html(
+                    chunk,
+                    reply_markup=kb,
+                    disable_web_page_preview=True,
+                )
+            await self._show_dongzhu_leave_key(message, uid)
+            return True
+        finally:
+            await self._stop_plain_wait(*wait_h)
+
     async def _send_dongzhu_hold(self, message, query: str) -> None:
         from biaoke_field_scan import dongzhu_hold_page
 
@@ -6568,13 +6657,19 @@ class WayneTelegramBot:
         )
         actor = self._actor_key(message, uid=uid)
         q = str(query or "").strip()
+        # 1) 先族群主題（太空AI／機器人…）→ 續漲奇兵雷達
+        try:
+            if await self._send_dongzhu_theme(message, q):
+                return
+        except Exception:
+            logger.exception("洞燭主題分流失敗，改走能不能留")
         hits = lookup_stocks(self.db_path, q.split()[0].strip() if q else "")
         if not hits and q:
             hits = lookup_stocks(self.db_path, q)
         if not hits:
             self._pending[actor] = "dongzhu"
             await message.reply_text(
-                "找不到這檔。打代號或股名，看這檔自己的產業鏈能不能留（不是整層電子）。",
+                "找不到這檔或族群。打『族群名』（如太空AI、機器人）抓續漲奇兵，或打代號看能不能留。",
                 reply_markup=self._dongzhu_reply_menu(uid),
             )
             return

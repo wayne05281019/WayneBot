@@ -5378,3 +5378,398 @@ def dongzhu_page(
             )
         )
     return join_dashed(*blocks)
+# ---------------------------------------------------------------------------
+# 洞燭主題續漲雷達（CONCEPT 多標籤庫；觀察排序，非買訊）
+# ---------------------------------------------------------------------------
+
+_SCOUT_MAX_CAPITAL_B = 10.0  # 奇兵組股本上限（億）
+_LEADER_MIN_CAPITAL_B = 20.0
+_LEADER_MIN_MCAP_B = 500.0
+_LEADER_MIN_PRICE = 500.0
+
+
+def _capital_billion(capital_twd: Any) -> Optional[float]:
+    if capital_twd is None:
+        return None
+    try:
+        return float(capital_twd) / 1e8
+    except (TypeError, ValueError):
+        return None
+
+
+def _theme_bucket(meta: Dict[str, Any]) -> str:
+    """奇兵 scout / 火車頭 leader / 其餘 other。"""
+    cap_b = _capital_billion(meta.get("capital_twd"))
+    mcap = meta.get("market_cap_billion")
+    try:
+        mcap_f = float(mcap) if mcap is not None else None
+    except (TypeError, ValueError):
+        mcap_f = None
+    try:
+        px = float(meta.get("latest_close")) if meta.get("latest_close") is not None else None
+    except (TypeError, ValueError):
+        px = None
+    is_leader = False
+    if cap_b is not None and cap_b >= _LEADER_MIN_CAPITAL_B:
+        is_leader = True
+    if mcap_f is not None and mcap_f >= _LEADER_MIN_MCAP_B:
+        is_leader = True
+    if px is not None and px >= _LEADER_MIN_PRICE:
+        is_leader = True
+    if is_leader:
+        return "leader"
+    if cap_b is not None and cap_b <= _SCOUT_MAX_CAPITAL_B:
+        return "scout"
+    return "other"
+
+
+def _inst_nets(db_path: str, sid: str, cap: str, n: int = 5) -> List[float]:
+    if not db_path or not sid:
+        return []
+    conn = sqlite3.connect(db_path, timeout=8.0)
+    try:
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(daily_quotes)")}
+        if not {"foreign_net", "trust_net", "dealer_net"} <= cols:
+            return []
+        rows = conn.execute(
+            """
+            SELECT IFNULL(foreign_net,0)+IFNULL(trust_net,0)+IFNULL(dealer_net,0)
+              FROM daily_quotes
+             WHERE stock_id=? AND REPLACE(CAST(date AS TEXT),'-','') <= ?
+             ORDER BY REPLACE(CAST(date AS TEXT),'-','') DESC
+             LIMIT ?
+            """,
+            (sid, cap, max(3, int(n))),
+        ).fetchall()
+    except sqlite3.Error:
+        return []
+    finally:
+        conn.close()
+    out: List[float] = []
+    for (v,) in reversed(rows or []):
+        try:
+            out.append(float(v or 0))
+        except (TypeError, ValueError):
+            out.append(0.0)
+    return out
+
+
+def _vol_support_low(rows: Sequence[Tuple[str, float, float, float, float]]) -> Optional[float]:
+    """近窗爆量區下緣（最大量那根的低）。"""
+    if len(rows) < 10:
+        return None
+    window = rows[-40:] if len(rows) >= 40 else rows
+    best = max(window, key=lambda x: x[4])
+    try:
+        return float(best[2])
+    except (TypeError, ValueError):
+        return None
+
+
+def _wave_bonus(rows: Sequence[Tuple[str, float, float, float, float]], st: Dict[str, Any]) -> Tuple[float, str]:
+    """輕量浪級代理（個股不發明 5／9 段號）；可選掛 elliott 引擎，失敗就用量價代理。"""
+    vs20 = float(st.get("vs20") or 0.0)
+    volr = float(st.get("volr") or 0.0)
+    tag = ""
+    bonus = 0.0
+    try:
+        from scripts.decade_lab_hsiao_wave_engine import ElliottHsiaoEngine  # type: ignore
+
+        eng = ElliottHsiaoEngine()
+        closes = [float(x[3]) for x in rows[-120:]]
+        vols = [float(x[4]) for x in rows[-120:]]
+        state = None
+        for meth in ("classify", "state_from_closes", "infer", "evaluate"):
+            fn = getattr(eng, meth, None)
+            if callable(fn):
+                try:
+                    state = fn(closes, vols)
+                except TypeError:
+                    try:
+                        state = fn(closes)
+                    except Exception:
+                        state = None
+                except Exception:
+                    state = None
+                if state is not None:
+                    break
+        label = ""
+        if isinstance(state, dict):
+            label = str(state.get("label") or state.get("tag") or state.get("wave") or "")
+        else:
+            label = str(getattr(state, "label", "") or getattr(state, "tag", "") or "")
+        if "2" in label and ("浪" in label or "wave" in label.lower()):
+            bonus, tag = 18.0, "第2浪回測止跌代理"
+        elif "4" in label and ("浪" in label or "wave" in label.lower()):
+            bonus, tag = 16.0, "第4浪縮量末端代理"
+    except Exception:
+        pass
+    if not tag:
+        if -25.0 <= vs20 <= -8.0 and volr <= 1.5:
+            bonus, tag = 14.0, "深回測蓄勢（第2浪量價代理）"
+        elif -12.0 <= vs20 <= -2.0 and volr <= 1.25:
+            bonus, tag = 12.0, "第4浪縮量蓄勢代理"
+        elif -15.0 <= vs20 <= -2.0:
+            bonus, tag = 6.0, "蓄勢區"
+    return bonus, tag
+
+
+def _score_theme_member(
+    db_path: str,
+    meta: Dict[str, Any],
+    *,
+    cap: str,
+) -> Dict[str, Any]:
+    sid = str(meta.get("stock_id") or "")
+    rows = _bars(db_path, sid, cap)
+    st = _stats(rows) if rows else None
+    purity = str(meta.get("purity_grade") or "").upper()
+    cap_b = _capital_billion(meta.get("capital_twd"))
+    bucket = _theme_bucket(meta)
+
+    # 1) 純度與股本彈性 25%
+    s_purity = 22.0 if purity == "A" else (14.0 if purity == "B" else 6.0)
+    if bucket == "scout" and cap_b is not None:
+        s_purity += 3.0 if cap_b <= 5.0 else 1.5
+    s_purity = min(25.0, s_purity)
+
+    # 2) 量價與資金動能 30%
+    s_flow = 8.0
+    volr = float(st["volr"]) if st else 0.0
+    if 1.2 <= volr <= 3.0:
+        s_flow += 12.0
+    elif 0.8 <= volr < 1.2:
+        s_flow += 6.0
+    elif volr > 5.0:
+        s_flow -= 4.0  # 單日天量偏出貨風險
+    elif volr < 0.5:
+        s_flow -= 2.0
+    nets = _inst_nets(db_path, sid, cap, n=5)
+    if len(nets) >= 3:
+        recent = nets[-3:]
+        if sum(recent) > 0 and recent[-1] >= recent[0]:
+            s_flow += 10.0
+        elif sum(recent) > 0:
+            s_flow += 5.0
+        elif sum(recent) < 0:
+            s_flow -= 3.0
+    s_flow = max(0.0, min(30.0, s_flow))
+
+    # 3) 位階與空間 25%
+    s_space = 8.0
+    vs20 = float(st["vs20"]) if st else 0.0
+    if -15.0 <= vs20 <= -2.0:
+        s_space += 14.0
+    elif -25.0 <= vs20 < -15.0:
+        s_space += 8.0
+    elif -2.0 < vs20 <= 0.0:
+        s_space += 6.0
+    elif vs20 > 5.0:
+        s_space -= 4.0  # 過熱
+    s_space = max(0.0, min(25.0, s_space))
+
+    # 4) 支撐防守與波浪結構 20%
+    s_def = 4.0
+    support = _vol_support_low(rows) if rows else None
+    close = float(st["close"]) if st else None
+    if support is not None and close is not None and close >= support:
+        s_def += 8.0
+    wave_bonus, wave_tag = _wave_bonus(rows, st or {}) if rows and st else (0.0, "")
+    s_def += min(8.0, wave_bonus * 0.45)
+    s_def = max(0.0, min(20.0, s_def))
+
+    total = round(s_purity + s_flow + s_space + s_def, 1)
+    bits: List[str] = []
+    bits.append(f"純度{purity or '?'}")
+    if cap_b is not None:
+        bits.append(f"股本{cap_b:.1f}億")
+    if support is not None and close is not None and close >= support:
+        bits.append(f"站穩爆量撐{_px(support)}")
+    if wave_tag:
+        bits.append(wave_tag)
+    elif -15.0 <= vs20 <= -2.0:
+        bits.append("蓄勢距20高有空間")
+    reason = "｜".join(bits)
+
+    px = close if close is not None else meta.get("latest_close")
+    return {
+        "sid": sid,
+        "name": str(meta.get("name") or ""),
+        "purity": purity,
+        "bucket": bucket,
+        "score": total,
+        "close": px,
+        "vs20": vs20 if st else None,
+        "volr": volr if st else None,
+        "support": support,
+        "capital_billion": cap_b,
+        "market_cap_billion": meta.get("market_cap_billion"),
+        "reason": reason,
+        "held": False,
+    }
+
+
+def dongzhu_theme_scan(
+    db_path: str,
+    query: str,
+    *,
+    held_sids: Sequence[str] = (),
+) -> Dict[str, Any]:
+    """族群名 → CONCEPT 成員續漲機率排序（觀察用，非買訊）。"""
+    from theme_consensus import concept_members_with_meta, resolve_concept_theme
+
+    held = {str(x) for x in (held_sids or ()) if str(x)}
+    theme = resolve_concept_theme(db_path, query)
+    empty = {
+        "ok": False,
+        "query": str(query or ""),
+        "theme": theme,
+        "member_n": 0,
+        "leader_refs": [],
+        "scout_picks": [],
+        "scored_n": 0,
+        "cap": "",
+        "note": "找不到對應的 CONCEPT 族群。",
+    }
+    if not theme:
+        return empty
+    members = concept_members_with_meta(db_path, str(theme.get("concept_code") or ""))
+    cap = ""
+    try:
+        cap = _chip_cap(db_path) or _cap(db_path) or ""
+    except Exception:
+        try:
+            cap = _cap(db_path) or ""
+        except Exception:
+            cap = ""
+
+    scored: List[Dict[str, Any]] = []
+    # 上限避免話筒逾時；優先 A、再小股本
+    ranked_meta = sorted(
+        members,
+        key=lambda m: (
+            0 if str(m.get("purity_grade") or "").upper() == "A" else 1,
+            _capital_billion(m.get("capital_twd")) is None,
+            _capital_billion(m.get("capital_twd")) or 1e18,
+            str(m.get("stock_id") or ""),
+        ),
+    )[:120]
+    for meta in ranked_meta:
+        try:
+            row = _score_theme_member(db_path, meta, cap=cap)
+        except Exception:
+            continue
+        row["held"] = row["sid"] in held
+        scored.append(row)
+
+    leaders = [x for x in scored if x.get("bucket") == "leader"]
+    scouts = [x for x in scored if x.get("bucket") == "scout"]
+    # 無權值／火車頭混入奇兵
+    scouts = [
+        x
+        for x in scouts
+        if (x.get("capital_billion") is None or float(x["capital_billion"]) <= _SCOUT_MAX_CAPITAL_B)
+        and not (
+            x.get("market_cap_billion") is not None
+            and float(x["market_cap_billion"]) >= _LEADER_MIN_MCAP_B
+        )
+        and not (
+            x.get("close") is not None and float(x["close"]) >= _LEADER_MIN_PRICE
+        )
+    ]
+    leaders.sort(key=lambda x: (-float(x.get("score") or 0), x.get("sid") or ""))
+    scouts.sort(key=lambda x: (-float(x.get("score") or 0), x.get("sid") or ""))
+
+    return {
+        "ok": True,
+        "query": str(query or ""),
+        "theme": theme,
+        "member_n": len(members),
+        "scored_n": len(scored),
+        "leader_refs": leaders[:2],
+        "scout_picks": scouts[:5],
+        "cap": cap,
+        "note": "續漲機率僅作強弱排序，不作保證；切入仍認黃金買點／量價條件。",
+    }
+
+
+def dongzhu_theme_page(
+    db_path: str,
+    data: Dict[str, Any],
+    *,
+    held_sids: Sequence[str] = (),
+) -> str:
+    """洞燭主題續漲雷達 Telegram HTML。"""
+    from tg_layout import join_dashed
+
+    _ = db_path
+    _ = held_sids
+    theme = (data or {}).get("theme") or {}
+    name = str(theme.get("concept_name") or theme.get("concept_code") or "未知族群")
+    n = int((data or {}).get("member_n") or 0)
+    blocks: List[str] = [
+        _blk(
+            f"<b>洞燭先機・主題續漲雷達</b>｜{_esc(name)}（共 {n} 檔 A/B 純度）",
+            _esc("觀察排序・非買訊"),
+        )
+    ]
+    cap = str((data or {}).get("cap") or "")
+    if cap:
+        blocks.append(_blk(_esc(f"官方柱基準 {_day_zh(cap)}")))
+    leaders = list((data or {}).get("leader_refs") or [])
+    if leaders:
+        rows: List[str] = []
+        for i, x in enumerate(leaders, 1):
+            px = x.get("close")
+            vs = x.get("vs20")
+            bits = [
+                f"{i}. {_esc(str(x.get('sid') or ''))} {_esc(str(x.get('name') or ''))}",
+                f"分{float(x.get('score') or 0):.0f}",
+            ]
+            if px is not None:
+                bits.append(f"收{_esc(_px(float(px)))}")
+            if vs is not None:
+                bits.append(f"距20高{_esc(_pct(float(vs)))}")
+            rows.append("　".join(bits))
+            if x.get("reason"):
+                rows.append(_esc(f"　{x['reason']}"))
+        blocks.append(_blk("<b>火車頭對照</b>（只對照強弱）", *rows))
+    else:
+        blocks.append(_blk("<b>火車頭對照</b>", _esc("此族群暫無符合高價／大市值對照檔")))
+
+    scouts = list((data or {}).get("scout_picks") or [])
+    if scouts:
+        rows = []
+        for i, x in enumerate(scouts, 1):
+            px = x.get("close")
+            vs = x.get("vs20")
+            sup = x.get("support")
+            line = [
+                f"<b>{i}. {_esc(str(x.get('sid') or ''))} {_esc(str(x.get('name') or ''))}</b>",
+                f"分{float(x.get('score') or 0):.0f}",
+            ]
+            if px is not None:
+                line.append(f"收{_esc(_px(float(px)))}")
+            if vs is not None:
+                line.append(f"距20高{_esc(_pct(float(vs)))}")
+            if sup is not None:
+                line.append(f"守{_esc(_px(float(sup)))}")
+            rows.append("　".join(line))
+            if x.get("reason"):
+                rows.append(_esc(f"　{x['reason']}"))
+        blocks.append(
+            _blk(
+                "<b>Top5 奇兵續漲評分</b>",
+                *rows,
+                _esc(str((data or {}).get("note") or "切入仍認黃金買點")),
+            )
+        )
+    else:
+        blocks.append(
+            _blk(
+                "<b>Top5 奇兵續漲評分</b>",
+                _esc("此族群暫無股本≤10億且通過純度A/B的奇兵候選"),
+                _esc(str((data or {}).get("note") or "")),
+            )
+        )
+    return join_dashed(*blocks)
