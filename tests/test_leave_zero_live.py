@@ -289,19 +289,19 @@ def test_dongzhu_keyboard_is_industry_temp_intro():
     bot = WayneTelegramBot.__new__(WayneTelegramBot)
     rows = bot._dongzhu_pick_rows("2449", "京元電子", win_btn="勝71%")
     assert len(rows) == 1
-    assert len(rows[0]) == 4
+    assert len(rows[0]) == 5
     texts = [b.text for r in rows for b in r]
     assert any("2449" in t for t in texts)
     assert any("勝71%" in t for t in texts)
     assert "加入觀察" not in texts
     assert "記買入" not in texts
-    assert texts[1:] == ["產業", "高低溫度卡", "介紹卡"]
+    assert texts[1:] == ["產業", "高低溫度卡", "介紹卡", "連動族群"]
     data = [b.callback_data for r in rows for b in r]
-    assert data == ["dzq:2449", "n:2449", "d:2449", "i:2449"]
+    assert data == ["dzq:2449", "n:2449", "d:2449", "i:2449", "rel:2449"]
     kb = bot._dongzhu_picks_keyboard(
         [("2449", "京元電子", "勝71%"), ("6257", "矽格", "")]
     )
-    assert all(len(r) == 4 for r in kb.inline_keyboard)
+    assert all(len(r) == 5 for r in kb.inline_keyboard)
     flat_txt = [b.text for r in kb.inline_keyboard for b in r]
     assert any("勝71%" in t for t in flat_txt)
     assert not any("勝71%" in t and "6257" in t for t in flat_txt)
@@ -309,7 +309,7 @@ def test_dongzhu_keyboard_is_industry_temp_intro():
     assert "i:6257" in flat and "n:6257" in flat and "d:6257" in flat
     hold_kb = bot._dongzhu_hold_keyboard("2449")
     hold_txt = [b.text for r in hold_kb.inline_keyboard for b in r]
-    assert hold_txt == ["產業", "高低溫度卡", "介紹卡"]
+    assert hold_txt == ["產業", "高低溫度卡", "介紹卡", "連動族群"]
 
 
 def test_dongzhu_hits_keyboard_stays_in_dongzhu():

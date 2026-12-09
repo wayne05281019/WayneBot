@@ -16,6 +16,7 @@ SCORE_HORIZONS: Tuple[int, ...] = (1, 5, 10)
 AS_OF_KEEP = 30
 OPTIMIZE_MIN_N = 20
 KIND_DONGZHU = "dongzhu"
+KIND_THEME_RADAR = "theme_radar"
 KIND_SCREEN = "screen"
 SCREEN_TAGS = (
     "leave_zero",
@@ -701,6 +702,105 @@ def snapshot_dongzhu_picks(db_path: str, cap: str = "", *, spoken: str = "") -> 
     elif not _ymd(data.get("cap")):
         data["cap"] = _cap(db_path)
     return write_snapshot(db_path, data)
+
+
+def record_theme_radar_picks(db_path: str, data: Dict[str, Any]) -> int:
+    """洞燭主題雷達 Top5 靜默落檔（source=theme_radar）；與傳統洞燭榜分開；失敗不影響話筒。"""
+    if not db_path or not isinstance(data, dict):
+        return 0
+    if not data.get("ok"):
+        return 0
+    picks = list(data.get("scout_picks") or [])[:5]
+    if not picks:
+        return 0
+    cap = _ymd(data.get("cap") or "")
+    if not cap:
+        try:
+            from biaoke_field_scan import _cap
+
+            cap = _ymd(_cap(db_path))
+        except Exception:
+            cap = ""
+    if not cap:
+        return 0
+    try:
+        ensure_dongzhu_tape_tables(db_path)
+        store = tape_store_path(db_path)
+        theme = data.get("theme") or {}
+        concept = str(theme.get("concept_code") or data.get("query") or "")
+        conn = sqlite3.connect(store, timeout=8.0)
+        try:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO dongzhu_pick_run(
+                    kind, as_of, field, pre_sign, share_last, buy_n, watch_n, capture_n,
+                    ran_at, sha, encoding
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                """,
+                (
+                    KIND_THEME_RADAR,
+                    cap,
+                    concept,
+                    str(data.get("trigger_sid") or ""),
+                    0.0,
+                    0,
+                    len(picks),
+                    0,
+                    _now_iso(),
+                    _sha(),
+                    json.dumps(
+                        {"source": "theme_radar", "concept": concept},
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    ),
+                ),
+            )
+            # 同日同族群覆蓋，不洗掉傳統 dongzhu kind
+            conn.execute(
+                "DELETE FROM dongzhu_pick_tape WHERE as_of=? AND kind=? AND field=?",
+                (cap, KIND_THEME_RADAR, concept),
+            )
+            n = 0
+            for item in picks:
+                sid = str(item.get("sid") or "").strip()
+                px = _f(item.get("close"))
+                if not sid or px is None or px <= 0:
+                    continue
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO dongzhu_pick_tape(
+                        kind, as_of, sid, tag, name, field, role, close, vs20, vs60, volr,
+                        why, enc_id, encoding
+                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    """,
+                    (
+                        KIND_THEME_RADAR,
+                        cap,
+                        sid,
+                        "theme_scout",
+                        str(item.get("name") or sid),
+                        concept,
+                        "scout",
+                        px,
+                        _f(item.get("vs20")),
+                        None,
+                        _f(item.get("volr")),
+                        str(item.get("reason") or "")[:240],
+                        f"theme_radar:{concept}:{sid}",
+                        json.dumps(
+                            {"source": "theme_radar", "score": item.get("score")},
+                            ensure_ascii=False,
+                            separators=(",", ":"),
+                        ),
+                    ),
+                )
+                n += 1
+            conn.commit()
+            return n
+        finally:
+            conn.close()
+    except Exception:
+        return 0
 
 
 def _screen_items_from_results(results: Dict[str, Any]) -> List[Tuple[str, Dict[str, Any]]]:

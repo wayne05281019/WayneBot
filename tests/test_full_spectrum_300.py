@@ -472,7 +472,7 @@ def test_l3_em_hub_omits_chips_fund_industry():
     assert "K線" in labels
     assert "高低導航圖" in labels
     assert [b.text for b in kb.inline_keyboard[0]] == ["介紹圖", "高低導航圖", "K線"]
-    assert [b.text for b in kb.inline_keyboard[1]] == ["情境預估", "出場雙情勢"]
+    assert [b.text for b in kb.inline_keyboard[1]] == ["情境預估", "出場雙情勢", "連動族群"]
     assert [b.text for b in kb.inline_keyboard[2]] == ["加入觀察", "記買入"]
     assert "情境預估" in labels
     assert "出場雙情勢" in labels

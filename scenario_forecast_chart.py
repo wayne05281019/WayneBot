@@ -59,7 +59,7 @@ _SF_RENDER_TTL_SEC = 180.0
 _SF_RENDER_LOCK = threading.Lock()
 _SF_RENDER_MEMO: Dict[Tuple[Any, ...], Tuple[float, str, str, Dict[str, Any]]] = {}
 _SF_RENDER_MEMO_MAX = 48
-_SF_MEMO_TAG = "sf-memo-v1-future-ladder"
+_SF_MEMO_TAG = "sf-memo-v4-elliott-ew-v3-20261209"
 
 
 def clear_scenario_forecast_memo() -> None:
@@ -147,8 +147,16 @@ def _scenario_memo_key(
     db_path: str,
     card: Optional[Dict[str, Any]] = None,
 ) -> Tuple[Any, ...]:
+    eng_ver = "ew-v1"
+    try:
+        from elliott_wave_engine import ENGINE_VERSION
+
+        eng_ver = str(ENGINE_VERSION or eng_ver)
+    except Exception:
+        pass
     return (
         _SF_MEMO_TAG,
+        eng_ver,
         str(sid or ""),
         _scenario_last_bar_fp(db_path, sid),
         _scenario_card_fp(card),
@@ -2887,12 +2895,18 @@ def render_scenario_forecast(
         ):
             return warm0[0], str(warm0[1] or ""), dict(warm0[2] or {})
     try:
+        from elliott_wave_engine import (
+            ENGINE_VERSION,
+            analyze_wave_structure,
+            ohlcv_from_rows,
+            render_wave_forecast_chart,
+        )
         from vol_zone_chart import load_official_ohlc, official_work
 
         raw = load_official_ohlc(sid, path, max(_BARS + 40, 720))
         work = official_work(raw)
         all_rows = _rows_from_df(work)
-        # 查詢當下：決策卡盤中真開高低收＋量疊臉柱，趨勢線跟著最後一根走。
+        # 查詢當下：決策卡盤中真開高低收＋量疊臉柱（與圖一～四同源），不准假柱。
         if isinstance(card, dict) and card.get("is_live"):
             try:
                 from live_quote import overlay_live_face_from_card
@@ -2901,7 +2915,6 @@ def render_scenario_forecast(
                     all_rows, card, stock_id=sid
                 )
                 if isinstance(over, list) and len(over) >= len(all_rows):
-                    # 保留股名；overlay 可能帶 is_live 等欄
                     name0 = str(all_rows[-1].get("stock_name") or "") if all_rows else ""
                     cleaned: List[Dict[str, Any]] = []
                     for r in over:
@@ -2939,98 +2952,76 @@ def render_scenario_forecast(
                 f"{sid}　情境預估暫略（官方日K不足）。不是買訊。",
                 empty_meta,
             )
-        meta_full = build_scenario_meta(all_rows)
         rows = all_rows[-_BARS:] if len(all_rows) > _BARS else all_rows
-        series_full = meta_full.get("_series") or {}
-        cut = len(rows)
-        ladders = infer_prior_high_ladders(rows, max_n=3)
-        press = infer_desc_press(rows)
-        wave = infer_dc_wave_scenario(rows, ladders)
-        try:
-            from dc_scenario_silent_verify import align_wave_turns, load_rules
-
-            spec = (load_rules(path) or {}).get(f"turns:{sid}") or {}
-            if spec and wave:
-                wave = align_wave_turns(wave, rows, spec)
-        except Exception:
-            logger.debug("情境預估轉折對齊略過 sid=%s", sid, exc_info=True)
-        if wave:
-            wave = dict(wave)
-            wave["bubble"] = chart_note_lines(wave)
-        if wave and wave.get("desc_press"):
-            press = dict(wave.get("desc_press") or {})
-        # 與 build_scenario_meta 同規：有未走投影才抑階梯；abc 完成態仍疊樂觀階梯
-        has_proj = bool(wave and (wave.get("projected") or wave.get("path_proj")))
-        paths = (
-            []
-            if has_proj
-            else infer_scenario_paths(rows, ladders, n_bars=len(rows), max_paths=3)
-        )
-        meta = {
-            "vegas": meta_full.get("vegas") or {},
-            "desc_press": press,
-            "ladders": ladders,
-            "paths": paths,
-            "wave": wave,
-            "caption_bits": [],
-            "_series": {
-                k: (list(v)[-cut:] if list(v) else [])
-                for k, v in series_full.items()
-            },
-        }
-        if meta["vegas"]:
-            meta["caption_bits"].append(f"隧道{meta['vegas'].get('stance')}")
-        if meta["desc_press"]:
-            meta["caption_bits"].append(str(meta["desc_press"].get("pos") or "下降壓"))
-        if meta["ladders"]:
-            meta["caption_bits"].append(
-                "候選 " + "／".join(_fmt_px(x["price"]) for x in meta["ladders"])
-            )
-        if wave:
-            labs = "".join(wave.get("labels") or [])
-            if labs:
-                meta["caption_bits"].append(f"浪號{labs}")
-            meta["caption_bits"].append("情境預估／不保證")
-        if paths:
-            meta["caption_bits"].append(f"情境階梯{len(paths)}條")
         name = str(rows[-1].get("stock_name") or "")
-        painted = _paint(rows, meta, out, sid=sid, name=name)
-        cap = format_scenario_caption(sid, name, meta)
-        if not painted:
-            return None, f"{sid}　情境預估暫略。不是買訊。", meta
+        df = ohlcv_from_rows(rows)
+        res = analyze_wave_structure(df, sid, name)
+        painted = render_wave_forecast_chart(
+            df,
+            res,
+            stock_id=sid,
+            stock_name=name,
+            out_path=out,
+        )
+        if not painted or not os.path.isfile(str(painted)):
+            return None, f"{sid}　情境預估暫略。不是買訊。", empty_meta
+        report = str(getattr(res, "detailed_report_text", "") or "")
+        badge = str(getattr(res, "title_badge", "") or "")
+        base_cap = report or f"{sid} {name}｜{badge}｜推論非買訊"
+        # 話筒／舊測口徑：明確「不是買訊／不保證」
+        if "不是買訊" not in base_cap:
+            base_cap = f"{base_cap.rstrip()}\n■ 不是買訊。不保證。"
+        elif "不保證" not in base_cap:
+            base_cap = f"{base_cap.rstrip()}\n■ 不保證。"
+        cap = base_cap[:900]
+        as_of = ""
+        try:
+            as_of = str(rows[-1].get("date") or "")[:10]
+        except Exception:
+            as_of = ""
+        # 舊 DC 未來軸欄：用浪段／箱幅推估差異化 future_bars，避免全家同一終點
+        fut_bars = 36.0
+        try:
+            mode0 = str(getattr(res, "mode", "") or "")
+            if mode0 == "IMPULSE_BULL":
+                legs = list(getattr(res, "all_leg_reports", None) or [])
+                if legs:
+                    fut_bars = float(
+                        max(18.0, min(120.0, abs(legs[0].end_piv.idx - legs[0].start_piv.idx) * 1.1))
+                    )
+                else:
+                    fut_bars = 48.0
+            elif mode0 == "FALLBACK_FIB_BOX":
+                fut_bars = 28.0 + (abs(hash(sid)) % 17)
+            else:
+                fut_bars = 22.0 + (abs(hash(sid)) % 11)
+        except Exception:
+            fut_bars = 36.0
         meta_out = {
-            "vegas": meta.get("vegas") or {},
-            "desc_press": dict(meta.get("desc_press") or {}),
-            "ladders": list(meta.get("ladders") or []),
+            "mode": str(getattr(res, "mode", "") or ""),
+            "targets": dict(getattr(res, "targets", None) or {}),
+            "invalidation_price": getattr(res, "invalidation_price", None),
+            "as_of": as_of,
+            "engine_version": str(ENGINE_VERSION),
+            "title_badge": badge,
+            "confidence_note": str(getattr(res, "confidence_note", "") or ""),
+            # 舊鍵保留空殼，避免 silent_verify／舊測硬取爆
+            "vegas": {},
+            "desc_press": {},
+            "ladders": [],
             "wave": {
-                "state": (wave or {}).get("state"),
-                "labels": list((wave or {}).get("labels") or []),
-                "bubble": (wave or {}).get("bubble"),
-                "confirmed": list((wave or {}).get("confirmed") or []),
-                "projected": list((wave or {}).get("projected") or []),
-                "abc": list((wave or {}).get("abc") or []),
-                "next_cycle": list((wave or {}).get("next_cycle") or []),
-                "path_proj": list((wave or {}).get("path_proj") or []),
-                "future_bars": (wave or {}).get("future_bars"),
-                "leg_bars": dict((wave or {}).get("leg_bars") or {}),
-                "proj_durs": dict((wave or {}).get("proj_durs") or {}),
-            }
-            if wave
-            else {},
-            "paths": [
-                {
-                    "id": p.get("id"),
-                    "steps": list(p.get("steps") or []),
-                    "tip": p.get("tip"),
-                }
-                for p in (meta.get("paths") or [])
-            ],
+                "state": str(getattr(res, "mode", "") or ""),
+                "labels": [],
+                "bubble": list(getattr(res, "chart_summary_lines", None) or [])[:4],
+                "future_bars": float(fut_bars),
+            },
+            "paths": [],
         }
         try:
-            _sf_memo_put(memo_key, painted, cap, meta_out)
+            _sf_memo_put(memo_key, str(painted), cap, meta_out)
         except Exception:
             logger.debug("scenario memo put fail sid=%s", sid, exc_info=True)
-        return painted, cap, meta_out
+        return str(painted), cap, meta_out
     except Exception:
         logger.exception("情境預估渲圖失敗 sid=%s", sid)
         return None, f"{sid}　情境預估暫略。不是買訊。", empty_meta

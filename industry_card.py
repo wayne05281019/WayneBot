@@ -401,6 +401,21 @@ def render_industry_png(
         theme = str(spec.get("theme_layer") or "").strip()
         if theme:
             items.append(("kv", "主題鏈", theme))
+        # CONCEPT 純度徽章（掛在產業鏈旁；不取代 CMoney 三層／同鏈比價）
+        try:
+            from theme_consensus import concepts_for_stock
+
+            concept_badges = []
+            for c in concepts_for_stock(path, sid)[:4]:
+                cname = str(c.get("concept_name") or c.get("concept_code") or "").strip()
+                grade = str(c.get("purity_grade") or "").upper()
+                if not cname:
+                    continue
+                concept_badges.append(f"{cname}({grade})" if grade else cname)
+            if concept_badges:
+                items.append(("kv", "概念主題", "、".join(concept_badges)))
+        except Exception:
+            pass
         items.append(("kv", "同業", spec["peer_lab"]))
         if tags0:
             items.append(("muted", spec["copy_src"]))

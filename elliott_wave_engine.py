@@ -1,0 +1,1347 @@
+# -*- coding: utf-8 -*-
+"""個股情境預估波浪引擎（推論非買訊）。
+
+多尺度 ZigZag＋修正浪複合合併。通過鐵律才標浪；
+否則降級黃金分割箱型／爆量防線，不准假浪號。
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+import pandas as pd
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from matplotlib import font_manager as fm
+from matplotlib.patches import Rectangle
+
+ENGINE_VERSION = "ew-v3-20261209"
+_SCALES = ((0.18, 2.0), (0.16, 1.7), (0.14, 1.4), (0.12, 1.2))
+
+
+@dataclass
+class Pivot:
+    idx: int
+    date_str: str
+    price: float
+    kind: str  # 'H' or 'L'
+
+    @property
+    def index(self) -> int:
+        return int(self.idx)
+
+
+@dataclass
+class WaveLegReport:
+    wave_name: str
+    start_piv: Pivot
+    end_piv: Pivot
+    sub_waves: List[Tuple[str, Pivot]]
+    ratio_note: str
+    structure_note: str
+
+    @property
+    def label(self) -> str:
+        return self.wave_name
+
+    @property
+    def note(self) -> str:
+        return self.structure_note
+
+
+@dataclass
+class WaveAnalysisResult:
+    mode: str
+    title_badge: str
+    confidence_note: str
+    anchor_start: Optional[Pivot] = None
+    major_pivots: List[Tuple[str, Pivot]] = field(default_factory=list)
+    active_sub_pivots: List[Tuple[str, Pivot]] = field(default_factory=list)
+    all_leg_reports: List[WaveLegReport] = field(default_factory=list)
+    fib_levels: Dict[str, float] = field(default_factory=dict)
+    targets: Dict[str, float] = field(default_factory=dict)
+    invalidation_price: Optional[float] = None
+    vol_zone: Optional[Tuple[str, float, float]] = None
+    swing_pivots: List[Pivot] = field(default_factory=list)
+    chart_summary_lines: List[str] = field(default_factory=list)
+    detailed_report_text: str = ""
+    engine_version: str = ENGINE_VERSION
+
+
+def _normalize_ohlcv(df: pd.DataFrame) -> pd.DataFrame:
+    if df is None or not isinstance(df, pd.DataFrame) or df.empty:
+        return pd.DataFrame(columns=["date", "open", "high", "low", "close", "volume"])
+    out = df.copy()
+    if "date" not in out.columns and "Date" not in out.columns:
+        out = out.reset_index()
+    col_map = {}
+    for c in out.columns:
+        cl = str(c).lower()
+        if cl in ("date", "datetime", "trade_date", "index"):
+            col_map[c] = "date"
+        elif cl in ("open", "high", "low", "close"):
+            col_map[c] = cl
+        elif cl in ("volume", "vol", "capacity"):
+            col_map[c] = "volume"
+    out = out.rename(columns=col_map).reset_index(drop=True)
+    for c in ("open", "high", "low", "close", "volume"):
+        if c in out.columns:
+            out[c] = pd.to_numeric(out[c], errors="coerce")
+    need = [c for c in ("high", "low", "close") if c in out.columns]
+    if need:
+        out = out.dropna(subset=need)
+    out = out.reset_index(drop=True)
+    if "open" not in out.columns and "close" in out.columns:
+        out["open"] = out["close"]
+    if "volume" not in out.columns:
+        out["volume"] = 0.0
+    else:
+        out["volume"] = out["volume"].fillna(0.0)
+    return out
+
+
+def ohlcv_from_rows(rows: Sequence[Any]) -> pd.DataFrame:
+    if rows is None:
+        return _normalize_ohlcv(pd.DataFrame())
+    if isinstance(rows, pd.DataFrame):
+        return _normalize_ohlcv(rows)
+    records: List[Dict[str, Any]] = []
+    for r in rows:
+        if isinstance(r, dict):
+            records.append(dict(r))
+    return _normalize_ohlcv(pd.DataFrame(records))
+
+
+def _ensure_cjk_font(font_path: Optional[str] = None) -> None:
+    candidates = [
+        font_path,
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+        "/System/Library/Fonts/PingFang.ttc",
+    ]
+    for path in candidates:
+        if path and os.path.exists(path):
+            try:
+                fm.fontManager.addfont(path)
+                prop = fm.FontProperties(fname=path)
+                plt.rcParams["font.family"] = prop.get_name()
+            except Exception:
+                plt.rcParams["font.sans-serif"] = ["Noto Sans CJK TC", "DejaVu Sans"]
+            break
+    plt.rcParams["axes.unicode_minus"] = False
+
+
+def _compute_atr(df: pd.DataFrame, period: int = 14) -> np.ndarray:
+    high = df["high"].astype(float)
+    low = df["low"].astype(float)
+    prev_close = df["close"].astype(float).shift(1)
+    tr = pd.concat(
+        [high - low, (high - prev_close).abs(), (low - prev_close).abs()], axis=1
+    ).max(axis=1)
+    return tr.rolling(period, min_periods=1).mean().values
+
+
+def extract_adaptive_zigzag(
+    df: pd.DataFrame, pct_thresh: float = 0.14, atr_mult: float = 1.4, start_idx: int = 0
+) -> List[Pivot]:
+    highs = df["high"].astype(float).values
+    lows = df["low"].astype(float).values
+    closes = df["close"].astype(float).values
+    atr = _compute_atr(df, 14)
+    dates = pd.to_datetime(df["date"]).dt.strftime("%m/%d").values
+    n = len(df)
+    if n - start_idx < 4:
+        return []
+
+    pivots: List[Pivot] = []
+    scan_end = min(start_idx + 8, n)
+    init_hi = start_idx + int(np.argmax(highs[start_idx:scan_end]))
+    init_lo = start_idx + int(np.argmin(lows[start_idx:scan_end]))
+    if init_lo <= init_hi:
+        trend = 1
+        last_idx, last_price = init_lo, float(lows[init_lo])
+        pivots.append(Pivot(last_idx, str(dates[last_idx]), last_price, "L"))
+    else:
+        trend = -1
+        last_idx, last_price = init_hi, float(highs[init_hi])
+        pivots.append(Pivot(last_idx, str(dates[last_idx]), last_price, "H"))
+
+    for i in range(last_idx + 1, n):
+        dyn_thresh = max(pct_thresh, (float(atr[i]) * atr_mult) / max(float(closes[i]), 1e-6))
+        if trend == 1:
+            if highs[i] > last_price:
+                last_idx, last_price = i, float(highs[i])
+                if pivots[-1].kind == "H":
+                    pivots[-1] = Pivot(last_idx, str(dates[last_idx]), last_price, "H")
+                else:
+                    pivots.append(Pivot(last_idx, str(dates[last_idx]), last_price, "H"))
+            elif (last_price - lows[i]) / max(last_price, 1e-6) >= dyn_thresh:
+                if pivots[-1].kind == "L":
+                    pivots.append(Pivot(last_idx, str(dates[last_idx]), last_price, "H"))
+                trend = -1
+                last_idx, last_price = i, float(lows[i])
+                pivots.append(Pivot(last_idx, str(dates[last_idx]), last_price, "L"))
+        else:
+            if lows[i] < last_price:
+                last_idx, last_price = i, float(lows[i])
+                if pivots[-1].kind == "L":
+                    pivots[-1] = Pivot(last_idx, str(dates[last_idx]), last_price, "L")
+                else:
+                    pivots.append(Pivot(last_idx, str(dates[last_idx]), last_price, "L"))
+            elif (highs[i] - last_price) / max(last_price, 1e-6) >= dyn_thresh:
+                if pivots[-1].kind == "H":
+                    pivots.append(Pivot(last_idx, str(dates[last_idx]), last_price, "L"))
+                trend = 1
+                last_idx, last_price = i, float(highs[i])
+                pivots.append(Pivot(last_idx, str(dates[last_idx]), last_price, "H"))
+
+    cleaned: List[Pivot] = []
+    for p in pivots:
+        if not cleaned or cleaned[-1].kind != p.kind:
+            cleaned.append(p)
+        elif (p.kind == "H" and p.price > cleaned[-1].price) or (
+            p.kind == "L" and p.price < cleaned[-1].price
+        ):
+            cleaned[-1] = p
+    return cleaned
+
+
+def _shallow_correction(depth: float, prior_leg: float) -> bool:
+    """只收斂相對前一段偏淺的中繼修正，深回檔（第2／第4浪候選）保留。"""
+    if prior_leg <= 0:
+        return depth <= 0
+    return depth < 0.382 * prior_leg
+
+
+def collapse_composite_corrections(pivots: List[Pivot]) -> List[Pivot]:
+    """將修正浪內部的 A-B-C 收斂為單一轉折。
+
+    深回檔不併（否則整段多頭會被收成一個高點）。
+    趨勢已再破前高／前低的淺層 B 波才合併。
+    """
+    pts = list(pivots)
+    changed = True
+    while changed:
+        changed = False
+        i = 0
+        while i <= len(pts) - 4:
+            p0, p1, p2, p3 = pts[i], pts[i + 1], pts[i + 2], pts[i + 3]
+            nxt = pts[i + 4] if i + 4 < len(pts) else None
+            if (
+                p0.kind == "H"
+                and p1.kind == "L"
+                and p2.kind == "H"
+                and p3.kind == "L"
+                and p2.price < p0.price
+            ):
+                prev_ok = True
+                prior = p0.price * 0.5
+                if i >= 1 and pts[i - 1].kind == "L":
+                    if min(p1.price, p3.price) <= pts[i - 1].price:
+                        prev_ok = False
+                    prior = max(p0.price - pts[i - 1].price, 1e-6)
+                depth = p0.price - min(p1.price, p3.price)
+                resumed = nxt is not None and nxt.kind == "H" and nxt.price > p0.price
+                if prev_ok and (resumed or _shallow_correction(depth, prior)):
+                    chosen_low = p3 if p3.price <= p1.price else p1
+                    pts = pts[: i + 1] + [chosen_low] + pts[i + 4 :]
+                    changed = True
+                    break
+            if (
+                p0.kind == "L"
+                and p1.kind == "H"
+                and p2.kind == "L"
+                and p3.kind == "H"
+                and p2.price > p0.price
+            ):
+                prev_ok = True
+                prior = p0.price * 0.5
+                if i >= 1 and pts[i - 1].kind == "H":
+                    if max(p1.price, p3.price) >= pts[i - 1].price:
+                        prev_ok = False
+                    prior = max(pts[i - 1].price - p0.price, 1e-6)
+                depth = max(p1.price, p3.price) - p0.price
+                resumed = nxt is not None and nxt.kind == "L" and nxt.price < p0.price
+                if prev_ok and (resumed or _shallow_correction(depth, prior)):
+                    chosen_high = p3 if p3.price >= p1.price else p1
+                    pts = pts[: i + 1] + [chosen_high] + pts[i + 4 :]
+                    changed = True
+                    break
+            i += 1
+
+    if len(pts) >= 5 and pts[-3].kind == "H" and pts[-2].kind == "L" and pts[-1].kind == "H":
+        if pts[-1].price < pts[-3].price:
+            pts = pts[:-1]
+    if len(pts) >= 5 and pts[-3].kind == "L" and pts[-2].kind == "H" and pts[-1].kind == "L":
+        if pts[-1].price > pts[-3].price:
+            pts = pts[:-1]
+    return pts
+
+
+def _reduce_pivots_to_target(pivots: List[Pivot], target_points: int) -> List[Pivot]:
+    pts = list(pivots)
+    while len(pts) > target_points and len(pts) >= 4:
+        min_span = float("inf")
+        remove_idx = -1
+        for i in range(1, len(pts) - 2):
+            span = abs(pts[i + 1].price - pts[i].price)
+            if span < min_span:
+                min_span = span
+                remove_idx = i
+        if remove_idx == -1:
+            break
+        del pts[remove_idx : remove_idx + 2]
+    return pts
+
+
+def decompose_impulse_subwaves(
+    df: pd.DataFrame, p_start: Pivot, p_end: Pivot, wave_prefix: str, bull: bool = True
+) -> Tuple[List[Tuple[str, Pivot]], str]:
+    bars = p_end.idx - p_start.idx
+    if bars < 4:
+        return [], ("單邊急拉推動（呈延伸直線浪）" if bull else "單邊急殺推動（呈延伸直線浪）")
+
+    sub_df = df.iloc[p_start.idx : p_end.idx + 1].copy().reset_index(drop=True)
+    micro = extract_adaptive_zigzag(sub_df, pct_thresh=0.025, atr_mult=0.50)
+    mapped: List[Pivot] = [p_start]
+    for m in micro:
+        g_idx = p_start.idx + m.idx
+        if p_start.idx < g_idx < p_end.idx:
+            if mapped[-1].kind != m.kind:
+                mapped.append(Pivot(g_idx, m.date_str, m.price, m.kind))
+            elif (m.kind == "H" and m.price > mapped[-1].price) or (
+                m.kind == "L" and m.price < mapped[-1].price
+            ):
+                mapped[-1] = Pivot(g_idx, m.date_str, m.price, m.kind)
+
+    end_kind = "H" if bull else "L"
+    exp_6 = ["L", "H", "L", "H", "L", "H"] if bull else ["H", "L", "H", "L", "H", "L"]
+    exp_4 = ["L", "H", "L", "H"] if bull else ["H", "L", "H", "L"]
+
+    if mapped[-1].kind == end_kind:
+        mapped[-1] = p_end
+    else:
+        mapped.append(p_end)
+
+    if len(mapped) >= 6:
+        pts6 = _reduce_pivots_to_target(mapped, 6)
+        if len(pts6) == 6 and [p.kind for p in pts6] == exp_6:
+            labels = [
+                f"{wave_prefix}-i",
+                f"{wave_prefix}-ii",
+                f"{wave_prefix}-iii",
+                f"{wave_prefix}-iv",
+                f"{wave_prefix}-v",
+            ]
+            labeled = list(zip(labels, pts6[1:]))
+            head = "五細微推進" if bull else "五細微下殺"
+            desc = (
+                f"{head}：{labeled[0][0]}({labeled[0][1].price:.0f}) → "
+                f"{labeled[1][0]}({labeled[1][1].price:.0f}) → "
+                f"{labeled[2][0]}({labeled[2][1].price:.0f}) → "
+                f"{labeled[3][0]}({labeled[3][1].price:.0f}) → "
+                f"{labeled[4][0]}({labeled[4][1].price:.0f})"
+            )
+            return labeled, desc
+
+    if len(mapped) == 4 and [p.kind for p in mapped] == exp_4:
+        labels = [f"{wave_prefix}-i", f"{wave_prefix}-ii", f"{wave_prefix}-iii(延伸)"]
+        labeled = list(zip(labels, mapped[1:]))
+        desc = (
+            f"三段延伸推進：{labeled[0][0]}({labeled[0][1].price:.0f}) → "
+            f"{labeled[1][0]}({labeled[1][1].price:.0f}) → "
+            f"{labeled[2][0]}({labeled[2][1].price:.0f})"
+        )
+        return labeled, desc
+
+    return [], ("單邊急拉推動（延伸直線浪，內部回檔極淺）" if bull else "單邊急殺推動（延伸直線浪，反彈極淺）")
+
+
+def decompose_corrective_subwaves(
+    df: pd.DataFrame,
+    p_start: Pivot,
+    p_end: Optional[Pivot],
+    wave_prefix: str,
+    bull_trend: bool = True,
+) -> Tuple[List[Tuple[str, Pivot]], str]:
+    n = len(df)
+    end_idx = p_end.idx if p_end is not None else n - 1
+    if end_idx - p_start.idx < 2:
+        return [], "修正剛啟動，尚待觀察首波折返"
+
+    sub_df = df.iloc[p_start.idx : end_idx + 1].copy().reset_index(drop=True)
+    micro = extract_adaptive_zigzag(sub_df, pct_thresh=0.025, atr_mult=0.50)
+
+    mapped: List[Pivot] = [p_start]
+    for m in micro:
+        g_idx = p_start.idx + m.idx
+        if p_start.idx < g_idx <= end_idx:
+            if mapped[-1].kind != m.kind:
+                mapped.append(Pivot(g_idx, m.date_str, m.price, m.kind))
+            elif (m.kind == "H" and m.price > mapped[-1].price) or (
+                m.kind == "L" and m.price < mapped[-1].price
+            ):
+                mapped[-1] = Pivot(g_idx, m.date_str, m.price, m.kind)
+
+    target_kind = "L" if bull_trend else "H"
+    if p_end is not None and mapped[-1].idx != p_end.idx:
+        if mapped[-1].kind == target_kind:
+            if (bull_trend and p_end.price <= mapped[-1].price) or (
+                not bull_trend and p_end.price >= mapped[-1].price
+            ):
+                mapped[-1] = p_end
+        else:
+            mapped.append(p_end)
+
+    exp_4 = ["H", "L", "H", "L"] if bull_trend else ["L", "H", "L", "H"]
+    if len(mapped) >= 4:
+        pts4 = _reduce_pivots_to_target(mapped, 4)
+        if len(pts4) == 4 and [p.kind for p in pts4] == exp_4:
+            pa, pb, pc = pts4[1], pts4[2], pts4[3]
+            is_truncated = (pc.price > pa.price) if bull_trend else (pc.price < pa.price)
+            c_tag = f"{wave_prefix}-c(失敗C)" if is_truncated else f"{wave_prefix}-c"
+            labeled = [(f"{wave_prefix}-a", pa), (f"{wave_prefix}-b", pb), (c_tag, pc)]
+            if bull_trend:
+                style = (
+                    "平台型／失敗 C 浪（守穩 a 低點，籌碼惜售）"
+                    if is_truncated
+                    else "標準 A-B-C 鋸齒修正"
+                )
+            else:
+                style = (
+                    "弱勢反彈失敗 C 浪（未過 a 高點）"
+                    if is_truncated
+                    else "標準 A-B-C 反彈修正"
+                )
+            desc = (
+                f"{style}：{wave_prefix}-a({pa.price:.0f}) → "
+                f"{wave_prefix}-b({pb.price:.0f}) → {wave_prefix}-c({pc.price:.0f})"
+            )
+            return labeled, desc
+
+    if len(mapped) >= 2 and mapped[1].kind == target_kind:
+        pa = mapped[1]
+        labeled = [(f"{wave_prefix}-a", pa)]
+        opp_kind = "H" if bull_trend else "L"
+        if len(mapped) >= 3 and mapped[2].kind == opp_kind:
+            pb = mapped[2]
+            labeled.append((f"{wave_prefix}-b", pb))
+            return (
+                labeled,
+                f"走完 {wave_prefix}-a({pa.price:.0f}) 與 {wave_prefix}-b({pb.price:.0f})，觀察 {wave_prefix}-c",
+            )
+        return labeled, f"單波折返 {wave_prefix}-a({pa.price:.0f})"
+
+    return [], "橫向整理結構"
+
+
+def _compute_vol_zone(df: pd.DataFrame, lookback: int = 60) -> Optional[Tuple[str, float, float]]:
+    if "volume" not in df.columns or len(df) == 0:
+        return None
+    win = df.tail(min(lookback, len(df)))
+    if float(win["volume"].sum() or 0) <= 0:
+        return None
+    max_idx = int(win["volume"].idxmax())
+    d_str = pd.to_datetime(df["date"]).dt.strftime("%m/%d").iloc[max_idx]
+    return str(d_str), float(df["low"].iloc[max_idx]), float(df["high"].iloc[max_idx])
+
+
+def _try_bull_impulse(
+    df: pd.DataFrame, seq: List[Pivot], stock_id: str, stock_name: str
+) -> Optional[WaveAnalysisResult]:
+    n = len(df)
+    dates_fmt = pd.to_datetime(df["date"]).dt.strftime("%m/%d").values
+    last_close = float(df["close"].iloc[-1])
+    last_date = dates_fmt[-1]
+    vol_zone = _compute_vol_zone(df, 60)
+
+    if len(seq) < 4 or [p.kind for p in seq[:4]] != ["L", "H", "L", "H"]:
+        return None
+
+    p0, p1, p2, p3 = seq[0], seq[1], seq[2], seq[3]
+    w1_len = p1.price - p0.price
+    if w1_len <= 0:
+        return None
+    w2_retrace = (p1.price - p2.price) / w1_len
+    w3_len = p3.price - p2.price
+    w3_ext = w3_len / w1_len
+
+    if not (0.20 <= w2_retrace < 0.99 and p3.price > p1.price and w3_len >= 0.85 * w1_len):
+        return None
+
+    if len(seq) >= 6 and seq[4].kind == "L" and seq[5].kind == "H":
+        p4_done, p5_done = seq[4], seq[5]
+        if p4_done.price > p1.price and p5_done.price > p3.price and p5_done.idx < n - 2:
+            tail_after_5 = df.iloc[p5_done.idx + 1 :]
+            cur_low = float(tail_after_5["low"].min())
+            # 擴張平台陷阱：b 波僅微幅過第 3 浪高（誘多），隨即殺破第 1 浪高點 → 不承認五浪
+            w5_over = (p5_done.price - p3.price) / max(w3_len, 1e-6)
+            if w5_over < 0.10 and cur_low < p1.price:
+                return None
+            if cur_low < p5_done.price * 0.94:
+                maj_span = p5_done.price - p0.price
+                fibs = {
+                    "大浪(I)頂點 (1.00)": round(p5_done.price, 1),
+                    "大浪(II)淺回 (0.382)": round(p5_done.price - 0.382 * maj_span, 1),
+                    "大浪(II)中回 (0.500)": round(p5_done.price - 0.500 * maj_span, 1),
+                    "大浪(II)深回 (0.618)": round(p5_done.price - 0.618 * maj_span, 1),
+                    "大浪(I)起點 (0.00)": round(p0.price, 1),
+                }
+                major = [
+                    ("(0)起漲", p0),
+                    ("(1)", p1),
+                    ("(2)", p2),
+                    ("(3)", p3),
+                    ("(4)", p4_done),
+                    ("(5)=大浪(I)", p5_done),
+                ]
+                summary = [
+                    "情境預估：五浪走完・浪級升級為「大浪 (I) 完成 → 大浪 (II) 回測」",
+                    f"大浪 (I) 區間：{p0.date_str} 低 {p0.price:.1f} → {p5_done.date_str} 高 {p5_done.price:.1f}（+{maj_span:.1f} 點）",
+                    f"大浪 (II) 承接：0.382位 {fibs['大浪(II)淺回 (0.382)']}｜0.500位 {fibs['大浪(II)中回 (0.500)']}｜0.618位 {fibs['大浪(II)深回 (0.618)']}",
+                    f"波段防守線：守穩大浪 (I) 起點 {p0.price:.1f} 之上，醞釀大浪 (III) 主升",
+                    "■ 推論非買訊",
+                ]
+                return WaveAnalysisResult(
+                    mode="MAJOR_WAVE2_PULLBACK",
+                    title_badge="五浪完成・大浪(I)→(II)回測觀察",
+                    confidence_note="浪級自動升級｜推論非買訊",
+                    anchor_start=p0,
+                    major_pivots=major,
+                    fib_levels=fibs,
+                    targets=dict(fibs),
+                    invalidation_price=p0.price,
+                    vol_zone=vol_zone,
+                    chart_summary_lines=summary,
+                    detailed_report_text="\n".join(summary),
+                )
+
+    p4 = seq[4] if (len(seq) >= 5 and seq[4].kind == "L") else None
+    if p4 is None and p3.idx + 1 < n:
+        tail = df.iloc[p3.idx :]
+        min_rel = int(np.argmin(tail["low"].values))
+        min_idx = p3.idx + min_rel
+        min_val = float(df["low"].iloc[min_idx])
+        if min_val < p3.price * 0.96:
+            p4 = Pivot(min_idx, str(dates_fmt[min_idx]), min_val, "L")
+
+    if p4 is not None and len(seq) < 6 and p3.idx + 1 < n:
+        tail_lo = df["low"].iloc[p3.idx + 1 :].astype(float).values
+        lo_rel = int(np.argmin(tail_lo))
+        if float(tail_lo[lo_rel]) < p4.price:
+            lo_idx = p3.idx + 1 + lo_rel
+            p4 = Pivot(lo_idx, str(dates_fmt[lo_idx]), float(tail_lo[lo_rel]), "L")
+    if p4 is None or p4.price <= p1.price:
+        return None
+
+    w1_subs, w1_desc = decompose_impulse_subwaves(df, p0, p1, "1", bull=True)
+    w2_subs, w2_desc = decompose_corrective_subwaves(df, p1, p2, "2", bull_trend=True)
+    w3_subs, w3_desc = decompose_impulse_subwaves(df, p2, p3, "3", bull=True)
+    w4_end_arg = None if (len(seq) < 6) else p4
+    w4_subs, w4_desc = decompose_corrective_subwaves(df, p3, w4_end_arg, "4", bull_trend=True)
+
+    eff_w4 = w4_subs[-1][1] if (w4_subs and "4-c" in w4_subs[-1][0]) else p4
+    w4_retrace = (p3.price - eff_w4.price) / max(w3_len, 1e-6)
+    w2_deep = w2_retrace >= 0.45
+    w4_shallow = w4_retrace <= 0.45
+    alternation_note = (
+        f"符合交替原則（第2浪深幅回撤 {w2_retrace*100:.1f}%，第4浪改走淺幅橫盤 {w4_retrace*100:.1f}%）"
+        if (w2_deep and w4_shallow)
+        else f"第2浪回撤 {w2_retrace*100:.1f}%、第4浪回撤 {w4_retrace*100:.1f}%"
+    )
+    t_break = round(p3.price, 1)
+    t_0618 = round(eff_w4.price + 0.618 * w1_len, 1)
+    t_1000 = round(eff_w4.price + 1.000 * w1_len, 1)
+    leg_reports = [
+        WaveLegReport("第 1 大浪 (Wave 1)", p0, p1, w1_subs, f"+{w1_len:.1f} 點 (+{w1_len/max(p0.price,1e-6)*100:.1f}%)", w1_desc),
+        WaveLegReport("第 2 大浪 (Wave 2)", p1, p2, w2_subs, f"回撤 W1 的 {w2_retrace*100:.1f}%（守穩起點 {p0.price:.1f}）", w2_desc),
+        WaveLegReport("第 3 大浪 (Wave 3)", p2, p3, w3_subs, f"+{w3_len:.1f} 點（為 W1 的 {w3_ext:.2f} 倍，主升確認）", w3_desc),
+        WaveLegReport(
+            "第 4 大浪 (Wave 4・現況)",
+            p3,
+            eff_w4,
+            w4_subs,
+            f"回撤 W3 的 {w4_retrace*100:.1f}%（距 W1 頂 {p1.price:.1f} 尚有 {eff_w4.price - p1.price:.1f} 元緩衝）",
+            w4_desc,
+        ),
+    ]
+    major = [("(0)起漲", p0), ("(1)", p1), ("(2)", p2), ("(3)", p3), ("(4)測底", eff_w4)]
+    chart_summary = [
+        "情境預估：多頭推動浪（第 4 浪末端／準備第 5 浪）",
+        f"大浪結構：{p0.date_str}({p0.price:.0f}) → (1){p1.price:.0f} → (2){p2.price:.0f} → (3){p3.price:.0f} → (4){eff_w4.price:.0f}",
+        f"當前細微：{w4_desc}",
+        f"第 5 浪目標：過前高 {t_break:.1f} → 0.618倍 {t_0618:.1f} → 等浪 {t_1000:.1f}（失效線 {p1.price:.1f}）",
+    ]
+    report_lines = [
+        f"【{stock_id} {stock_name}｜全浪級與細微波結構拆解（基準日 {last_date} 收 {last_close:.1f}）】",
+        "■ 總體定性：多頭五浪推動結構（通過艾略特三鐵律），目前處於「第 4 浪末端／準備發動第 5 浪」",
+        f"■ 浪理檢核：{alternation_note}",
+        "",
+    ]
+    for lr in leg_reports:
+        report_lines.append(
+            f"• {lr.wave_name}｜{lr.start_piv.date_str}({lr.start_piv.price:.1f}) → {lr.end_piv.date_str}({lr.end_piv.price:.1f})｜{lr.ratio_note}"
+        )
+        report_lines.append(f"  └ 細微波：{lr.structure_note}")
+    report_lines.extend(
+        [
+            "",
+            f"■ 第 5 大浪目標測算（以第 4 浪低點 {eff_w4.price:.1f} 起算）：",
+            f"  1. 前高確認關卡：{t_break:.1f} 元（帶量站穩即確認第 5 浪啟動）",
+            f"  2. 標準滿足區（0.618 × W1）：{t_0618:.1f} 元",
+            f"  3. 等浪延伸區（1.000 × W1）：{t_1000:.1f} 元",
+            f"■ 浪型失效線（Invalidate）：有效跌破第 1 浪高點 {p1.price:.1f} 元（違反不重疊鐵律，推動浪取消）",
+            "■ 推論非買訊。不是買訊。不保證。",
+        ]
+    )
+    return WaveAnalysisResult(
+        mode="IMPULSE_BULL",
+        title_badge="推動浪架構成立（第4浪末端）",
+        confidence_note="全浪級＋細微波拆解｜推論非買訊",
+        anchor_start=p0,
+        major_pivots=major,
+        active_sub_pivots=w4_subs,
+        all_leg_reports=leg_reports,
+        targets={"前高確認": t_break, "W5_0.618x": t_0618, "W5_1.00x": t_1000},
+        invalidation_price=p1.price,
+        vol_zone=vol_zone,
+        chart_summary_lines=chart_summary,
+        detailed_report_text="\n".join(report_lines),
+    )
+
+
+def _bear_done_abc(
+    df: pd.DataFrame, five: List[Pivot], stock_id: str, stock_name: str
+) -> Optional[WaveAnalysisResult]:
+    """空頭五浪走完：自第 5 浪低點起算底部 A-B-C 反彈。"""
+    n = len(df)
+    dates_fmt = pd.to_datetime(df["date"]).dt.strftime("%m/%d").values
+    highs = df["high"].astype(float).values
+    lows = df["low"].astype(float).values
+    p0, p1, p2, p3, p4, p5 = five
+    if p5.idx + 1 >= n:
+        return None
+    a_idx = p5.idx + 1 + int(np.argmax(highs[p5.idx + 1 :]))
+    pa = Pivot(a_idx, str(dates_fmt[a_idx]), float(highs[a_idx]), "H")
+    leg_a = pa.price - p5.price
+    if leg_a <= 0 or pa.price < p5.price * 1.08:
+        return None
+    pb: Optional[Pivot] = None
+    if a_idx + 1 < n:
+        b_idx = a_idx + 1 + int(np.argmin(lows[a_idx + 1 :]))
+        if lows[b_idx] < pa.price * 0.96 and lows[b_idx] > p5.price:
+            pb = Pivot(b_idx, str(dates_fmt[b_idx]), float(lows[b_idx]), "L")
+    last_close = float(df["close"].iloc[-1])
+    major = [
+        ("(0)起跌", p0), ("(1)", p1), ("(2)", p2), ("(3)", p3), ("(4)", p4),
+        ("(5)見底", p5), ("A", pa),
+    ]
+    fibs = {
+        "B回測 0.382": round(pa.price - 0.382 * leg_a, 1),
+        "B回測 0.500": round(pa.price - 0.500 * leg_a, 1),
+        "B回測 0.618": round(pa.price - 0.618 * leg_a, 1),
+    }
+    b_subs, b_desc = decompose_corrective_subwaves(df, pa, pb, "b", bull_trend=True)
+    if pb is not None:
+        major.append(("B", pb))
+        ret_b = (pa.price - pb.price) / leg_a
+        near = min(fibs.items(), key=lambda kv: abs(kv[1] - pb.price))
+        near_note = f"，貼近 {near[0]}（{near[1]:.1f}）" if abs(near[1] - pb.price) <= leg_a * 0.03 else ""
+        c_0618 = round(pb.price + 0.618 * leg_a, 1)
+        c_1000 = round(pb.price + 1.000 * leg_a, 1)
+        targets = {"A波前高": round(pa.price, 1), "C波_0.618x": c_0618, "C波_1.00x": c_1000}
+        stage = f"B 波回測 {ret_b*100:.1f}%（{pb.date_str} 低 {pb.price:.1f}{near_note}），觀察 C 波"
+        b_end = pb
+    else:
+        targets = {"A波前高": round(pa.price, 1)}
+        stage = "A 波反彈中，尚待 B 波回測"
+        b_end = Pivot(n - 1, str(dates_fmt[-1]), float(df["low"].iloc[-1]), "L")
+    inv = p5.price
+    leg_reports = [
+        WaveLegReport("B 波回測(現況)", pa, b_end, b_subs, stage, b_desc),
+    ]
+    summary = [
+        "• 空頭五浪：" + f"{p0.price:.0f} → (1){p1.price:.0f} → (2){p2.price:.0f} → (3){p3.price:.0f} → (4){p4.price:.0f} → (5){p5.price:.0f}",
+        f"• A 波：(5){p5.price:.0f} → A {pa.price:.0f}（+{leg_a:.1f}）",
+        f"• B 波：{b_desc}",
+        "• B 承接：" + "｜".join(f"{k.split(' ')[1]} {v:.1f}" for k, v in fibs.items()),
+        "• C 目標：" + "｜".join(f"{v:.1f}" for v in targets.values()) + f"（破 {inv:.1f} 失效）",
+    ]
+    report = [
+        f"【{stock_id} {stock_name}｜空頭五浪完成・底部 A-B-C 反彈觀察（基準日 {dates_fmt[-1]} 收 {last_close:.1f}）】",
+        f"■ 總體定性：空頭五浪已於 {p5.date_str} 低點 {p5.price:.1f} 走完（第 5 浪破第 3 浪低 {p3.price:.1f}），轉為底部 A-B-C 反彈",
+        f"■ 空頭五浪：{p0.date_str}({p0.price:.1f}) → (1){p1.date_str}({p1.price:.1f}) → (2){p2.date_str}({p2.price:.1f}) → (3){p3.date_str}({p3.price:.1f}) → (4){p4.date_str}({p4.price:.1f}) → (5){p5.date_str}({p5.price:.1f})",
+        f"■ A 波反彈：{p5.date_str}({p5.price:.1f}) → {pa.date_str}({pa.price:.1f})｜+{leg_a:.1f} 點",
+        f"■ B 波現況：{stage}",
+        f"  └ 細微波：{b_desc}",
+        "■ B 波承接位：" + "｜".join(f"{k} {v:.1f}" for k, v in fibs.items()),
+        "■ C 波目標：" + "｜".join(f"{k} {v:.1f}" for k, v in targets.items()),
+        f"■ 失效線：跌破 (5) 見底低點 {inv:.1f}，底部反彈結構取消",
+    ]
+    return WaveAnalysisResult(
+        mode="BOTTOM_ABC_BOUNCE",
+        title_badge="空頭五浪完成・底部 A-B-C 反彈觀察",
+        confidence_note="反彈觀察｜推論非買訊",
+        anchor_start=p5,
+        major_pivots=major,
+        active_sub_pivots=b_subs,
+        all_leg_reports=leg_reports,
+        fib_levels=fibs,
+        targets=targets,
+        invalidation_price=inv,
+        vol_zone=_compute_vol_zone(df, 60),
+        chart_summary_lines=summary,
+        detailed_report_text="\n".join(report),
+    )
+
+
+def _try_bear_impulse(
+    df: pd.DataFrame, seq: List[Pivot], stock_id: str, stock_name: str
+) -> Optional[WaveAnalysisResult]:
+    n = len(df)
+    dates_fmt = pd.to_datetime(df["date"]).dt.strftime("%m/%d").values
+    last_close = float(df["close"].iloc[-1])
+    last_date = dates_fmt[-1]
+    vol_zone = _compute_vol_zone(df, 60)
+    if len(seq) < 4 or [p.kind for p in seq[:4]] != ["H", "L", "H", "L"]:
+        return None
+    p0, p1, p2, p3 = seq[0], seq[1], seq[2], seq[3]
+    w1_drop = p0.price - p1.price
+    if w1_drop <= 0:
+        return None
+    w2_retrace = (p2.price - p1.price) / w1_drop
+    w3_drop = p2.price - p3.price
+    if not (0.20 <= w2_retrace < 0.99 and p3.price < p1.price and w3_drop >= 0.85 * w1_drop):
+        return None
+    if len(seq) >= 6 and seq[4].kind == "H" and seq[5].kind == "L":
+        p4_done, p5_done = seq[4], seq[5]
+        if p4_done.price < p1.price and p5_done.price < p3.price and p5_done.idx < n - 2:
+            return _bear_done_abc(df, [p0, p1, p2, p3, p4_done, p5_done], stock_id, stock_name)
+    p4 = seq[4] if (len(seq) >= 5 and seq[4].kind == "H") else None
+    if p4 is None and p3.idx + 1 < n:
+        tail = df.iloc[p3.idx :]
+        max_rel = int(np.argmax(tail["high"].values))
+        max_idx = p3.idx + max_rel
+        max_val = float(df["high"].iloc[max_idx])
+        if max_val > p3.price * 1.03:
+            p4 = Pivot(max_idx, str(dates_fmt[max_idx]), max_val, "H")
+    if p4 is not None and len(seq) < 6 and p3.idx + 1 < n:
+        tail_hi = df["high"].iloc[p3.idx + 1 :].astype(float).values
+        hi_rel = int(np.argmax(tail_hi))
+        if float(tail_hi[hi_rel]) > p4.price:
+            hi_idx = p3.idx + 1 + hi_rel
+            p4 = Pivot(hi_idx, str(dates_fmt[hi_idx]), float(tail_hi[hi_rel]), "H")
+    if p4 is None or p4.price >= p1.price:
+        return None
+    w1_subs, w1_desc = decompose_impulse_subwaves(df, p0, p1, "1", bull=False)
+    w2_subs, w2_desc = decompose_corrective_subwaves(df, p1, p2, "2", bull_trend=False)
+    w3_subs, w3_desc = decompose_impulse_subwaves(df, p2, p3, "3", bull=False)
+    w4_end_arg = None if (len(seq) < 6) else p4
+    w4_subs, w4_desc = decompose_corrective_subwaves(df, p3, w4_end_arg, "4", bull_trend=False)
+    eff_w4 = w4_subs[-1][1] if (w4_subs and "4-c" in w4_subs[-1][0]) else p4
+    t_low = round(p3.price, 1)
+    t_0618 = round(max(1.0, eff_w4.price - 0.618 * w1_drop), 1)
+    t_1000 = round(max(1.0, eff_w4.price - 1.000 * w1_drop), 1)
+    leg_reports = [
+        WaveLegReport("空頭第 1 浪", p0, p1, w1_subs, f"-{w1_drop:.1f} 點", w1_desc),
+        WaveLegReport("空頭第 2 浪反彈", p1, p2, w2_subs, f"反彈 {w2_retrace*100:.1f}%", w2_desc),
+        WaveLegReport("空頭第 3 浪主跌", p2, p3, w3_subs, f"-{w3_drop:.1f} 點", w3_desc),
+        WaveLegReport("空頭第 4 浪反彈(現況)", p3, eff_w4, w4_subs, f"受制 W1 低點 {p1.price:.1f}", w4_desc),
+    ]
+    major = [("(0)起跌", p0), ("(1)", p1), ("(2)", p2), ("(3)", p3), ("(4)反彈", eff_w4)]
+    chart_summary = [
+        "情境預估：空頭五浪下殺結構（第 4 浪反彈壓力區・防第 5 浪）",
+        f"空頭結構：{p0.date_str}({p0.price:.0f}) → (1){p1.price:.0f} → (2){p2.price:.0f} → (3){p3.price:.0f} → (4){eff_w4.price:.0f}",
+        f"當前細微：{w4_desc}",
+        f"下方風險區：前低 {t_low:.1f} → 0.618倍 {t_0618:.1f}（站回 {p1.price:.1f} 空頭取消）",
+    ]
+    report_lines = [
+        f"【{stock_id} {stock_name}｜空頭五浪結構警示（基準日 {last_date} 收 {last_close:.1f}）】",
+        f"■ 總體定性：空頭五浪推動結構，目前處於「第 4 浪反彈壓力區」，尚未站回空頭第 1 浪低點 {p1.price:.1f} 前仍防末跌第 5 浪",
+        "",
+    ]
+    for lr in leg_reports:
+        report_lines.append(
+            f"• {lr.wave_name}｜{lr.start_piv.date_str}({lr.start_piv.price:.1f}) → {lr.end_piv.date_str}({lr.end_piv.price:.1f})｜{lr.ratio_note}"
+        )
+        report_lines.append(f"  └ 細微波：{lr.structure_note}")
+    report_lines.extend(
+        [
+            "",
+            f"■ 下方支撐與滿足區測算：前低 {t_low:.1f} → 0.618倍 {t_0618:.1f} → 等浪 {t_1000:.1f}",
+            f"■ 空頭失效線：帶量站回 {p1.price:.1f} 元之上，空頭推動浪宣告化解",
+            "■ 推論非買訊。不是買訊。不保證。",
+        ]
+    )
+    return WaveAnalysisResult(
+        mode="IMPULSE_BEAR",
+        title_badge="空頭推動浪警示（第4浪反彈壓）",
+        confidence_note="空頭三鐵律成立｜風險警示非買訊",
+        anchor_start=p0,
+        major_pivots=major,
+        active_sub_pivots=w4_subs,
+        all_leg_reports=leg_reports,
+        targets={"前低測試": t_low, "W5_0.618x": t_0618, "W5_1.00x": t_1000},
+        invalidation_price=p1.price,
+        vol_zone=vol_zone,
+        chart_summary_lines=chart_summary,
+        detailed_report_text="\n".join(report_lines),
+    )
+
+
+def _anchor_seq(pivs: List[Pivot], n: int, kind: str) -> List[Pivot]:
+    recent_cut = max(0, n - 95)
+    pool = [p for p in pivs if p.kind == kind and p.idx >= recent_cut] or [
+        p for p in pivs if p.kind == kind
+    ]
+    if not pool:
+        return []
+    if kind == "L":
+        w0 = min(pool, key=lambda p: p.price)
+    else:
+        w0 = max(pool, key=lambda p: p.price)
+    return [p for p in pivs if p.idx >= w0.idx]
+
+
+def analyze_wave_structure(
+    df: pd.DataFrame, stock_id: str = "", stock_name: str = "", **_kwargs
+) -> WaveAnalysisResult:
+    df = _normalize_ohlcv(df)
+    n = len(df)
+    if n == 0:
+        empty = pd.DataFrame(
+            {"date": ["1970-01-01"], "open": [1], "high": [1], "low": [1], "close": [1], "volume": [0]}
+        )
+        return _fallback_vpa_box(empty, stock_id, stock_name, reason="無日K")
+    avg_vol = float(df["volume"].tail(20).mean()) if "volume" in df.columns else 0.0
+    if n < 30 or avg_vol < 35:
+        return _fallback_vpa_box(
+            df, stock_id, stock_name, reason="近20日均量偏低或波動受限，不強套波浪"
+        )
+
+    # 由粗到細。近窗每個低點都試，留下最後一個成立的推動浪（現況第4浪）。
+    major_hit: Optional[WaveAnalysisResult] = None
+    for pct_t, atr_m in _SCALES:
+        raw = extract_adaptive_zigzag(df, pct_thresh=pct_t, atr_mult=atr_m)
+        pivs = collapse_composite_corrections(raw)
+        recent_cut = max(0, n - 95)
+        lows = [p for p in pivs if p.kind == "L" and p.idx >= recent_cut] or [
+            p for p in pivs if p.kind == "L"
+        ]
+        impulse_hit: Optional[WaveAnalysisResult] = None
+        for w0 in sorted(lows, key=lambda p: p.idx):
+            seq = [p for p in pivs if p.idx >= w0.idx]
+            bull_res = _try_bull_impulse(df, seq, stock_id, stock_name)
+            if bull_res is None:
+                continue
+            if bull_res.mode == "IMPULSE_BULL":
+                impulse_hit = bull_res
+            elif major_hit is None and bull_res.mode == "MAJOR_WAVE2_PULLBACK":
+                major_hit = bull_res
+        if impulse_hit is not None:
+            return impulse_hit
+    if major_hit is not None:
+        return major_hit
+
+    for pct_t, atr_m in _SCALES:
+        raw = extract_adaptive_zigzag(df, pct_thresh=pct_t, atr_mult=atr_m)
+        pivs = collapse_composite_corrections(raw)
+        # 近窗最高點之外，次高點／主跌段起跌點都試；留下最後一個成立的空頭結構。
+        recent_cut = max(0, n - 95)
+        highs_b = [p for p in pivs if p.kind == "H" and p.idx >= recent_cut] or [
+            p for p in pivs if p.kind == "H"
+        ]
+        bear_hit: Optional[WaveAnalysisResult] = None
+        for h0 in sorted(highs_b, key=lambda p: p.idx):
+            seq_b = [p for p in pivs if p.idx >= h0.idx]
+            bear_res = _try_bear_impulse(df, seq_b, stock_id, stock_name)
+            if bear_res is not None:
+                bear_hit = bear_res
+        if bear_hit is not None:
+            return bear_hit
+
+    raw_mid = extract_adaptive_zigzag(df, pct_thresh=0.14, atr_mult=1.4)
+    pivs_mid = collapse_composite_corrections(raw_mid)
+    seq = _anchor_seq(pivs_mid, n, "L")
+    if len(seq) == 3 and [p.kind for p in seq] == ["L", "H", "L"]:
+        pa0, pa1, pa2 = seq[0], seq[1], seq[2]
+        leg_a = pa1.price - pa0.price
+        if leg_a > 0:
+            ret = (pa1.price - pa2.price) / leg_a
+            if 0.30 <= ret <= 0.85:
+                c_target = round(pa2.price + 0.618 * leg_a, 1)
+                summary = [
+                    "情境預估：三波段反彈結構（A-B 完成／觀察 C 波延伸）",
+                    f"波段結構：{pa0.date_str} 低 {pa0.price:.1f} → A頂 {pa1.price:.1f} → B底 {pa2.price:.1f}",
+                    f"C波目標區：前高 {pa1.price:.1f} ～ 0.618延伸 {c_target:.1f}（跌破 {pa2.price:.1f} 失效）",
+                    "■ 推論非買訊。不是買訊。不保證。",
+                ]
+                return WaveAnalysisResult(
+                    mode="CORRECTIVE_ABC",
+                    title_badge="三波段結構（A-B-C 觀察）",
+                    confidence_note="未達五浪延伸｜推論非買訊",
+                    anchor_start=pa0,
+                    major_pivots=[("起點", pa0), ("A", pa1), ("B", pa2)],
+                    targets={"前高壓力": round(pa1.price, 1), "C波_0.618x": c_target},
+                    invalidation_price=pa2.price,
+                    vol_zone=_compute_vol_zone(df, 60),
+                    chart_summary_lines=summary,
+                    detailed_report_text="\n".join(summary),
+                )
+
+    return _fallback_fib_box(
+        df, stock_id, stock_name, reason="波浪重疊或處於箱型洗盤，改以量價箱型與黃金分割觀察"
+    )
+
+
+def _fallback_fib_box(
+    df: pd.DataFrame, stock_id: str, stock_name: str, reason: str
+) -> WaveAnalysisResult:
+    win = df.tail(min(60, len(df)))
+    hi_idx = int(win["high"].idxmax())
+    lo_idx = int(win["low"].idxmin())
+    hi_p = float(df["high"].iloc[hi_idx])
+    lo_p = float(df["low"].iloc[lo_idx])
+    n_all = len(df)
+    last_close = float(df["close"].iloc[-1])
+    box_label = "60日"
+    pos = (last_close - lo_p) / max(hi_p - lo_p, 1e-6)
+    # 前高已遠離現況波動：改用見底後活躍波段，不足則近 40 日
+    if pos < 0.382 and hi_idx < lo_idx:
+        if n_all - 1 - lo_idx >= 5:
+            seg = df.iloc[lo_idx:]
+            box_label = "見底後活躍"
+        else:
+            seg = df.tail(min(40, n_all))
+            box_label = "近40日"
+        hi_idx = int(seg["high"].idxmax())
+        lo_idx = int(seg["low"].idxmin())
+        hi_p = float(df["high"].iloc[hi_idx])
+        lo_p = float(df["low"].iloc[lo_idx])
+    hi_d = pd.to_datetime(df["date"]).dt.strftime("%m/%d").iloc[hi_idx]
+    lo_d = pd.to_datetime(df["date"]).dt.strftime("%m/%d").iloc[lo_idx]
+    span = max(hi_p - lo_p, 1e-6)
+    fibs = {
+        "箱頂壓力 (1.00)": round(hi_p, 1),
+        "強勢關卡 (0.618)": round(lo_p + 0.618 * span, 1),
+        "多空分界 (0.500)": round(lo_p + 0.500 * span, 1),
+        "回測支撐 (0.382)": round(lo_p + 0.382 * span, 1),
+        "箱底防守 (0.00)": round(lo_p, 1),
+    }
+    vol_zone = _compute_vol_zone(df, 60)
+    tail80 = df.tail(80).reset_index(drop=True)
+    swings = extract_adaptive_zigzag(tail80, pct_thresh=0.08, atr_mult=1.0)
+    offset = len(df) - len(tail80)
+    for p in swings:
+        p.idx += offset
+    vz_txt = (
+        f"｜爆量區({vol_zone[0]}) {vol_zone[1]:.1f}～{vol_zone[2]:.1f}" if vol_zone else ""
+    )
+    summary = [
+        "情境預估：非標準波浪（自動切換：黃金分割箱型＋爆量防線模式）",
+        f"判讀說明：{reason}",
+        f"{box_label}區間：{lo_d} 低 {lo_p:.1f} ～ {hi_d} 高 {hi_p:.1f}{vz_txt}",
+        f"多空分界：中線 {fibs['多空分界 (0.500)']}｜強勢 {fibs['強勢關卡 (0.618)']}｜支撐 {fibs['回測支撐 (0.382)']}",
+    ]
+    report_text = "\n".join(
+        [
+            f"【{stock_id} {stock_name}｜結構重疊・黃金分割箱型與量價防線】",
+            f"■ 判讀說明：{reason}（不強行標記 1-2-3-4-5 假浪號）",
+            f"■ {box_label}箱型區間：{lo_d} 低 {lo_p:.1f} ～ {hi_d} 高 {hi_p:.1f}{vz_txt}",
+            (
+                f"■ 關鍵分界位：箱頂 {fibs['箱頂壓力 (1.00)']}｜強勢 {fibs['強勢關卡 (0.618)']}｜"
+                f"中線 {fibs['多空分界 (0.500)']}｜支撐 {fibs['回測支撐 (0.382)']}｜箱底 {fibs['箱底防守 (0.00)']}"
+            ),
+            "■ 推論非買訊。不是買訊。不保證。",
+        ]
+    )
+    return WaveAnalysisResult(
+        mode="FALLBACK_FIB_BOX",
+        title_badge="結構重疊｜黃金分割箱型＋量價防線",
+        confidence_note="不強套波浪・以關鍵價位為準",
+        fib_levels=fibs,
+        targets=dict(fibs),
+        invalidation_price=lo_p,
+        vol_zone=vol_zone,
+        swing_pivots=swings,
+        chart_summary_lines=summary,
+        detailed_report_text=report_text,
+    )
+
+
+def _fallback_vpa_box(
+    df: pd.DataFrame, stock_id: str, stock_name: str, reason: str
+) -> WaveAnalysisResult:
+    vol_zone = _compute_vol_zone(df, 30) if len(df) else None
+    if vol_zone:
+        v_d, v_lo, v_hi = vol_zone
+    else:
+        v_d = ""
+        v_lo = float(df["low"].tail(20).min()) if len(df) else 0.0
+        v_hi = float(df["high"].tail(20).max()) if len(df) else 0.0
+    fibs = {"爆量上緣壓力": round(v_hi, 1), "爆量下緣支撐": round(v_lo, 1)}
+    summary = [
+        f"情境預估：爆量 K 線防線模式（{reason}）",
+        f"最大量日：{v_d} 壓力 {v_hi:.1f} ／ 支撐 {v_lo:.1f}",
+        "■ 推論非買訊。不是買訊。不保證。",
+    ]
+    return WaveAnalysisResult(
+        mode="FALLBACK_VPA",
+        title_badge="波動受限｜爆量區間防線模式",
+        confidence_note="不強套波浪・觀察量價表態",
+        fib_levels=fibs,
+        targets=dict(fibs),
+        invalidation_price=v_lo,
+        vol_zone=vol_zone,
+        chart_summary_lines=summary,
+        detailed_report_text="\n".join(summary),
+    )
+
+
+def _draw_right_labels(
+    ax,
+    labels: List[Tuple[float, str, str]],
+    *,
+    x: float,
+    y_lo: float,
+    y_hi: float,
+) -> None:
+    """右側水平線標籤：同一欄、由下往上推開，最小間距約 3.6% 軸高。"""
+    if not labels:
+        return
+    gap = max((y_hi - y_lo) * 0.036, 1e-6)
+    items = sorted(labels, key=lambda t: t[0])
+    placed: List[float] = []
+    for y, _, _ in items:
+        yy = max(y, placed[-1] + gap) if placed else y
+        placed.append(yy)
+    overflow = placed[-1] - (y_hi - gap * 0.5)
+    if overflow > 0:
+        placed = [p - overflow for p in placed]
+        for i in range(len(placed) - 2, -1, -1):
+            placed[i] = min(placed[i], placed[i + 1] - gap)
+    for (y, text, col), yy in zip(items, placed):
+        ax.text(
+            x, yy, text, color=col, fontsize=8.4, fontweight="bold",
+            va="center", ha="left", clip_on=False, zorder=11,
+            bbox=dict(boxstyle="round,pad=0.18", facecolor="#111827", edgecolor="none", alpha=0.9),
+        )
+
+
+def _major_by_tag(res: WaveAnalysisResult, tag: str) -> Optional[Pivot]:
+    for label, piv in res.major_pivots:
+        if label.startswith(tag):
+            return piv
+    return None
+
+
+def _draw_elliott_channel(ax, res: WaveAnalysisResult, idx_offset: int, n: int, color: str) -> None:
+    """(1)-(3) 主趨勢軌，平行平移過 (2)；半透明通道延到右側推演區。"""
+    p1, p2, p3 = (_major_by_tag(res, t) for t in ("(1)", "(2)", "(3)"))
+    if p1 is None or p2 is None or p3 is None or p3.idx == p1.idx:
+        return
+    slope = (p3.price - p1.price) / (p3.idx - p1.idx)
+    x0 = max(min(p1.idx, p2.idx) - idx_offset, 0)
+    xs = np.linspace(x0, n + 1.2, 40)
+    g = xs + idx_offset
+    rail_13 = p1.price + slope * (g - p1.idx)
+    rail_2 = p2.price + slope * (g - p2.idx)
+    ax.fill_between(xs, rail_13, rail_2, color=color, alpha=0.08, zorder=1, lw=0)
+    ax.plot(xs, rail_13, color=color, lw=1.0, ls="--", alpha=0.6, zorder=2)
+    ax.plot(xs, rail_2, color=color, lw=1.0, ls="--", alpha=0.6, zorder=2)
+
+
+def _draw_dual_paths(
+    ax, res: WaveAnalysisResult, x0: float, y0: float, x_end: float, inv: Optional[float]
+) -> None:
+    """主劇本（橘、實心箭頭）＋破線備用（青綠虛線）兩條分岔推演。"""
+    vals = list(res.targets.values())
+    mid = vals[0]
+    tgt = vals[1] if len(vals) >= 2 else vals[0]
+    xm = x0 + (x_end - x0) * 0.5
+    use_mid = len(vals) >= 2 and min(y0, tgt) < mid < max(y0, tgt)
+    if use_mid:
+        ax.plot([x0, xm], [y0, mid], color="#F97316", lw=2.2, ls="--", zorder=7)
+        start = (xm, mid)
+    else:
+        start = (x0, y0)
+    ax.annotate(
+        "", xy=(x_end, tgt), xytext=start,
+        arrowprops=dict(arrowstyle="-|>", color="#F97316", lw=2.2, ls="--", mutation_scale=16),
+        zorder=7,
+    )
+    if inv is not None:
+        ax.annotate(
+            "", xy=(x_end, inv), xytext=(x0, y0),
+            arrowprops=dict(arrowstyle="->", color="#2DD4BF", lw=1.6, ls=(0, (3, 2)), mutation_scale=13),
+            zorder=7,
+        )
+
+
+def render_wave_forecast_chart(
+    df: pd.DataFrame,
+    res: Optional[WaveAnalysisResult] = None,
+    stock_id: str = "",
+    stock_name: str = "",
+    out_path: str = "",
+    font_path: Optional[str] = None,
+    **_kwargs,
+) -> str:
+    _ensure_cjk_font(font_path)
+    df = _normalize_ohlcv(df)
+    if res is None:
+        res = analyze_wave_structure(df, stock_id, stock_name)
+    if not out_path or len(df) < 5:
+        return ""
+
+    view_df = df.tail(110).copy().reset_index(drop=True)
+    idx_offset = len(df) - len(view_df)
+    n = len(view_df)
+    x = np.arange(n)
+
+    fig, (ax, ax_vol) = plt.subplots(
+        2, 1, figsize=(13.2, 8.0), dpi=180,
+        gridspec_kw={"height_ratios": [3.4, 1.0], "hspace": 0.08}, sharex=True,
+    )
+    fig.patch.set_facecolor("#111827")
+    ax.set_facecolor("#182032")
+    ax_vol.set_facecolor("#182032")
+
+    ema20 = df["close"].ewm(span=20).mean().tail(n).values
+    ema60 = df["close"].ewm(span=60).mean().tail(n).values
+    ax.plot(x, ema20, color="#38BDF8", lw=1.2, alpha=0.80, zorder=2)
+    ax.plot(x, ema60, color="#A78BFA", lw=1.3, alpha=0.75, zorder=2)
+
+    price_span = float(view_df["high"].max() - view_df["low"].min()) or 1.0
+    min_body = max(price_span * 0.004, 0.5)
+    right_labels: List[Tuple[float, str, str]] = []
+
+    for i in range(n):
+        o, h, l, c = view_df.loc[i, ["open", "high", "low", "close"]]
+        color = "#EF4444" if c >= o else "#10B981"
+        ax.plot([i, i], [l, h], color=color, lw=1.0, zorder=3)
+        ax.add_patch(
+            Rectangle(
+                (i - 0.32, min(o, c)), 0.64, max(abs(c - o), min_body),
+                facecolor=color, edgecolor=color, zorder=4,
+            )
+        )
+        if "volume" in view_df.columns:
+            ax_vol.bar(i, view_df.loc[i, "volume"], width=0.65, color=color + "88", zorder=3)
+
+    if res.vol_zone and res.mode in ("FALLBACK_FIB_BOX", "FALLBACK_VPA"):
+        vd, vlo, vhi = res.vol_zone
+        ax.axhspan(vlo, vhi, color="#F97316", alpha=0.14, zorder=1)
+        ax.axhline(vhi, color="#FB923C", lw=0.9, ls=":", alpha=0.8)
+        ax.axhline(vlo, color="#FB923C", lw=0.9, ls=":", alpha=0.8)
+        ax.text(
+            1.0, (vlo + vhi) * 0.5, f"爆量區({vd}) {vlo:.1f}~{vhi:.1f}",
+            color="#FDBA74", fontsize=8.0, fontweight="bold", va="center", ha="left", zorder=9,
+            bbox=dict(boxstyle="round,pad=0.2", fc="#0F172A", ec="none", alpha=0.78),
+        )
+
+    wave_modes = (
+        "IMPULSE_BULL", "IMPULSE_BEAR", "CORRECTIVE_ABC", "MAJOR_WAVE2_PULLBACK", "BOTTOM_ABC_BOUNCE",
+    )
+    if res.mode in wave_modes and len(res.major_pivots) >= 3:
+        is_bear = res.mode == "IMPULSE_BEAR"
+        main_col = "#F43F5E" if is_bear else "#FBBF24"
+        sub_col = "#FDA4AF" if is_bear else "#93C5FD"
+        if res.mode in ("IMPULSE_BULL", "IMPULSE_BEAR"):
+            _draw_elliott_channel(ax, res, idx_offset, n, main_col)
+        last_mp = res.major_pivots[-1][1]
+        # 圖面只畫現況浪級的細微波；走完的 W1～W3 細微波留在摘要框
+        for leg in res.all_leg_reports:
+            if "現況" not in leg.wave_name or not leg.sub_waves:
+                continue
+            sx = [leg.start_piv.idx - idx_offset] + [p.idx - idx_offset for _, p in leg.sub_waves]
+            sy = [leg.start_piv.price] + [p.price for _, p in leg.sub_waves]
+            vis_pairs = [(px, py) for px, py in zip(sx, sy) if 0 <= px < n]
+            if len(vis_pairs) >= 2:
+                ax.plot(
+                    [p[0] for p in vis_pairs], [p[1] for p in vis_pairs],
+                    color=sub_col, lw=1.4, ls="--", alpha=0.9, zorder=5,
+                )
+            for slabel, spiv in leg.sub_waves:
+                srx = spiv.idx - idx_offset
+                if any(spiv.idx == mp.idx for _, mp in res.major_pivots):
+                    continue
+                if not 0 <= srx < n:
+                    continue
+                is_h = spiv.kind == "H"
+                if (
+                    spiv.kind == last_mp.kind
+                    and 0 < last_mp.idx - spiv.idx <= 6
+                    and abs(spiv.price - last_mp.price) < price_span * 0.12
+                ):
+                    is_h = not is_h
+                ax.text(
+                    srx,
+                    spiv.price + (price_span * 0.015 if is_h else -price_span * 0.018),
+                    slabel.split("(")[0],
+                    fontsize=8.4, fontweight="bold", color="#FDE68A",
+                    ha="center", va="bottom" if is_h else "top",
+                    bbox=dict(boxstyle="round,pad=0.15", facecolor="#0F172A", edgecolor="none", alpha=0.72),
+                    zorder=9,
+                )
+        wx, wy = [], []
+        for label, piv in res.major_pivots:
+            rx = piv.idx - idx_offset
+            is_last = piv.idx == last_mp.idx
+            if 0 <= rx < n:
+                wx.append(rx)
+                wy.append(piv.price)
+                is_hi = piv.kind == "H"
+                y_shift = price_span * 0.036 if is_hi else -price_span * 0.052
+                ax.scatter([rx], [piv.price], color=main_col, s=58, zorder=7, edgecolors="#111827", lw=1.2)
+                ax.annotate(
+                    f"{label}\n{piv.price:.0f}",
+                    xy=(rx, piv.price),
+                    xytext=(rx - (0.8 if is_last else 0.0), piv.price + y_shift),
+                    ha="right" if is_last else "center",
+                    va="bottom" if is_hi else "top",
+                    fontsize=8.4, fontweight="bold",
+                    color="#FFFFFF" if is_bear else "#111827",
+                    bbox=dict(
+                        boxstyle="round,pad=0.24", facecolor=main_col,
+                        edgecolor="#E11D48" if is_bear else "#F59E0B", lw=1.0,
+                    ),
+                    zorder=8,
+                )
+        if len(wx) >= 2:
+            ax.plot(wx, wy, color=main_col, lw=2.4, zorder=6)
+        if res.mode == "MAJOR_WAVE2_PULLBACK":
+            for (fname, fval), col in zip(
+                res.fib_levels.items(), ["#F87171", "#FB923C", "#FBBF24", "#38BDF8", "#34D399"]
+            ):
+                ax.axhline(fval, color=col, lw=1.1, ls="--", alpha=0.85, zorder=3)
+                right_labels.append((fval, f"{fname} {fval:.1f}", col))
+        else:
+            if res.mode == "BOTTOM_ABC_BOUNCE":
+                for fname, fval in res.fib_levels.items():
+                    ax.axhline(fval, color="#38BDF8", lw=0.9, ls="--", alpha=0.6, zorder=2)
+                    right_labels.append((fval, f"{fname} {fval:.1f}", "#7DD3FC"))
+            for (tname, tval), col in zip(res.targets.items(), ["#F87171", "#FB923C", "#FACC15"]):
+                ax.axhline(tval, color=col, lw=1.0, ls=":", alpha=0.85, zorder=2)
+                right_labels.append((tval, f"{tname} {tval:.1f}", col))
+            inv = float(res.invalidation_price) if res.invalidation_price else None
+            if inv:
+                ax.axhline(inv, color="#34D399", lw=1.3, ls="-.", alpha=0.9, zorder=3)
+                right_labels.append((inv, f"失效線 {inv:.1f}", "#34D399"))
+            if wx and res.targets:
+                _draw_dual_paths(ax, res, float(wx[-1]), float(wy[-1]), n + 1.2, inv)
+    else:
+        for (fname, fval), col in zip(
+            res.fib_levels.items(), ["#F87171", "#FB923C", "#FBBF24", "#38BDF8", "#34D399"]
+        ):
+            ax.axhline(fval, color=col, lw=1.2, ls="--", alpha=0.88, zorder=3)
+            right_labels.append((fval, f"{fname} {fval:.1f}", col))
+        vis_swings = [p for p in res.swing_pivots if 0 <= (p.idx - idx_offset) < n]
+        last_lbl: Dict[str, Tuple[int, float]] = {}
+        for sp in vis_swings[-6:]:
+            rx = sp.idx - idx_offset
+            is_h = sp.kind == "H"
+            ax.scatter([rx], [sp.price], color="#E2E8F0", s=26, zorder=6)
+            prev = last_lbl.get(sp.kind)
+            if prev and rx - prev[0] <= 4 and abs(sp.price - prev[1]) < price_span * 0.04:
+                continue
+            last_lbl[sp.kind] = (rx, sp.price)
+            ax.text(
+                rx,
+                sp.price + (price_span * 0.018 if is_h else -price_span * 0.022),
+                f"{sp.price:.0f}",
+                color="#E2E8F0", fontsize=7.8, fontweight="bold", ha="center",
+                va="bottom" if is_h else "top", zorder=7,
+            )
+        last_close = float(view_df["close"].iloc[-1])
+        lows_s = [p for p in vis_swings if p.kind == "L"]
+        highs_s = [p for p in vis_swings if p.kind == "H"]
+        if len(lows_s) >= 2:
+            l1, l2 = lows_s[-2], lows_s[-1]
+            # 破底中（l2 低於 l1、或收盤已跌破 l1）不畫上升支撐線
+            if l2.price > l1.price and last_close >= l1.price:
+                ax.plot(
+                    [l1.idx - idx_offset, l2.idx - idx_offset], [l1.price, l2.price],
+                    color="#34D399", lw=1.3, ls="-.", alpha=0.85, zorder=5,
+                )
+        if len(highs_s) >= 2:
+            h1, h2 = highs_s[-2], highs_s[-1]
+            if h2.price < h1.price and last_close <= h1.price:
+                ax.plot(
+                    [h1.idx - idx_offset, h2.idx - idx_offset], [h1.price, h2.price],
+                    color="#F87171", lw=1.3, ls="-.", alpha=0.85, zorder=5,
+                )
+
+    step = max(1, n // 6)
+    ticks = list(range(0, n, step))
+    if not ticks:
+        ticks = [0]
+    if (n - 1) - ticks[-1] > step // 2:
+        ticks.append(n - 1)
+    elif ticks[-1] != n - 1 and (n - 1) - ticks[-1] <= step // 2:
+        ticks[-1] = n - 1
+    ticks = sorted(set(t for t in ticks if 0 <= t < n))[:7]
+    ax_vol.set_xticks(ticks)
+    ax_vol.set_xticklabels(
+        [pd.to_datetime(view_df["date"].iloc[t]).strftime("%Y/%m/%d") for t in ticks],
+        fontsize=8.8, color="#CBD5E1", fontweight="bold",
+    )
+    ax_vol.set_xlim(-1.5, n + 18)
+    all_y_max = [float(view_df["high"].max()) * 1.15]
+    all_y_min = [float(view_df["low"].min()) * 0.86]
+    if res.targets:
+        all_y_max.append(max(res.targets.values()) * 1.05)
+        all_y_min.append(min(res.targets.values()) * 0.92)
+    y_lo, y_hi = min(all_y_min), max(all_y_max)
+    ax.set_ylim(y_lo, y_hi)
+    _draw_right_labels(ax, right_labels, x=n + 2.5, y_lo=y_lo, y_hi=y_hi)
+    ax.set_title(
+        f"{stock_id} {stock_name}｜{res.title_badge}（{res.confidence_note}）",
+        fontsize=12.8, fontweight="bold", color="#F8FAFC", loc="left", pad=12,
+    )
+    box_lines = []
+    for lr in (res.all_leg_reports if res.mode.startswith("IMPULSE") else []):
+        parts = lr.wave_name.split(" ")
+        short_w = "".join(parts[:2]) if len(parts) >= 2 else lr.wave_name
+        box_lines.append(f"• {short_w}：{lr.structure_note}")
+    if not box_lines:
+        box_lines = res.chart_summary_lines[:4]
+    left_n = max(1, int(n * 0.45))
+    left_hi = float(view_df["high"].iloc[:left_n].max())
+    left_lo = float(view_df["low"].iloc[:left_n].min())
+    for _, mp in res.major_pivots:
+        if 0 <= mp.idx - idx_offset < left_n:
+            left_hi = max(left_hi, mp.price + price_span * 0.09)
+            left_lo = min(left_lo, mp.price - price_span * 0.11)
+    room_top = (y_hi - left_hi) / max(y_hi - y_lo, 1e-6)
+    room_bot = (left_lo - y_lo) / max(y_hi - y_lo, 1e-6)
+    box_top = room_top >= room_bot
+    ax.text(
+        0.012, 0.96 if box_top else 0.03, "\n".join(box_lines[:5]), transform=ax.transAxes,
+        va="top" if box_top else "bottom", ha="left", fontsize=8.2, color="#F1F5F9",
+        bbox=dict(boxstyle="round,pad=0.45", facecolor="#0F172A", edgecolor="#475569", alpha=0.92),
+        zorder=10,
+    )
+    for a in (ax, ax_vol):
+        a.grid(True, color="#334155", lw=0.6, alpha=0.55)
+        a.tick_params(axis="y", colors="#CBD5E1", labelsize=9)
+        for sp in ("top", "right"):
+            a.spines[sp].set_visible(False)
+        for sp in ("left", "bottom"):
+            a.spines[sp].set_color("#475569")
+    ax.set_ylabel("價格 (元)", color="#CBD5E1", fontweight="bold", fontsize=9.5)
+    ax_vol.set_ylabel("成交量", color="#CBD5E1", fontweight="bold", fontsize=9.5)
+    fig.subplots_adjust(left=0.07, right=0.87, top=0.92, bottom=0.08)
+    parent = os.path.dirname(out_path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    fig.savefig(out_path, dpi=180, facecolor=fig.get_facecolor())
+    plt.close(fig)
+    return out_path
