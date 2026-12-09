@@ -2800,6 +2800,8 @@ def refresh_index_daily_regime(
 
 
 def _breadth_from_db(db_path: str, as_of: str) -> Dict[str, float]:
+    # 每檔只要 as_of 以前最近 20 根收盤：走 (stock_id, date) 索引逐檔取，
+    # 不撈全市場整段歷史（舊寫法每次數百萬列，大盤頁一次要叫十幾回）。
     conn = sqlite3.connect(db_path)
     try:
         rows = conn.execute(
@@ -2811,25 +2813,23 @@ def _breadth_from_db(db_path: str, as_of: str) -> Dict[str, float]:
             """,
             (as_of,),
         ).fetchall()
-        hist = conn.execute(
-            """
-            SELECT stock_id, close FROM daily_quotes
-            WHERE date <= ? AND stock_id IN (
-                SELECT stock_id FROM stock_universe WHERE is_active = 1 AND LENGTH(stock_id) = 4
-            )
-            ORDER BY stock_id, date DESC
-            """,
-            (as_of,),
-        ).fetchall()
+        by_sid: Dict[str, List[float]] = {}
+        for sid, _cl in rows:
+            key = str(sid)
+            if key in by_sid:
+                continue
+            by_sid[key] = [
+                float(r[0] or 0)
+                for r in conn.execute(
+                    "SELECT close FROM daily_quotes WHERE stock_id = ? AND date <= ? "
+                    "ORDER BY date DESC LIMIT 20",
+                    (key, as_of),
+                )
+            ]
     finally:
         conn.close()
     if not rows:
         return {"above_ma20_pct": 0.0, "sample_n": 0}
-    by_sid: Dict[str, List[float]] = {}
-    for sid, cl in hist:
-        lst = by_sid.setdefault(str(sid), [])
-        if len(lst) < 25:
-            lst.append(float(cl or 0))
     above = total = 0
     for sid, cl in rows:
         seq = by_sid.get(str(sid), [])
