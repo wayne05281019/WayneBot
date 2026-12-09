@@ -1680,7 +1680,7 @@ class WayneTelegramBot:
             except Exception:
                 pass
         await message.reply_text(
-            "還在洞燭。同一顆「離開洞燭先機」回主選單。",
+            "還在洞燭。打『昇達科』自動連動太空AI奇兵，或直接打『族群名』。同一顆「離開洞燭先機」回主選單。",
             reply_markup=self._dongzhu_reply_menu(uid),
         )
 
@@ -1696,7 +1696,7 @@ class WayneTelegramBot:
             row2,
             [KeyboardButton(t) for t in MENU_ROW3],
         ]
-        placeholder = "還在洞燭。打代號＝能不能留。同一顆「離開洞燭先機」回主選單。"
+        placeholder = "還在洞燭。打『昇達科』自動連動太空AI奇兵，或直接打『族群名』。"
         try:
             return ReplyKeyboardMarkup(
                 rows,
@@ -3017,10 +3017,11 @@ class WayneTelegramBot:
         nav_k = [InlineKeyboardButton("高低導航圖", callback_data=f"g:{c}")]
         if k_url:
             nav_k.append(InlineKeyboardButton("K線", url=k_url))
-        # 情境預估／出場雙情勢＝獨立附加（非買訊）；圖下再叫，失敗不擋查股。兩人同一套。
+        # 情境預估／出場雙情勢／連動族群＝獨立附加（非買訊）；圖下再叫，失敗不擋查股。兩人同一套。
         scenario_row = [
             InlineKeyboardButton("情境預估", callback_data=f"sf:{c}"),
             InlineKeyboardButton("出場雙情勢", callback_data=f"ed:{c}"),
+            InlineKeyboardButton("連動族群", callback_data=f"rel:{c}"),
         ]
         if em:
             # 興櫃：介紹圖可點；介紹卡本身已含月營收／折線／毛利EPS，不再放「產業」
@@ -3066,13 +3067,42 @@ class WayneTelegramBot:
         ]
 
     def _dongzhu_card_row(self, code: str):
-        """產業／高低溫度卡／介紹卡。不是觀察、不是記買入。"""
+        """產業／高低溫度卡／介紹卡／連動族群。不是觀察、不是記買入。"""
         c = str(code or "").strip()[:6]
         return [
             InlineKeyboardButton("產業", callback_data=f"n:{c}"),
             InlineKeyboardButton("高低溫度卡", callback_data=f"d:{c}"),
             InlineKeyboardButton("介紹卡", callback_data=f"i:{c}"),
+            InlineKeyboardButton("連動族群", callback_data=f"rel:{c}"),
         ]
+
+    def _dongzhu_theme_switch_keyboard(
+        self, concepts, trigger_sid: str, picks=None
+    ):
+        """多主題切換列（A 級）＋奇兵選股列。"""
+        rows = []
+        trig = str(trigger_sid or "").strip()[:6]
+        for c in list(concepts or [])[:4]:
+            code = str((c or {}).get("concept_code") or "").strip()
+            if not code or not trig:
+                continue
+            label = str((c or {}).get("concept_name") or code).strip()
+            if len(label) > 14:
+                label = label[:14]
+            rows.append(
+                [
+                    InlineKeyboardButton(
+                        f"切{label}",
+                        callback_data=f"dzt:{code}:{trig}",
+                    )
+                ]
+            )
+        pick_kb = self._dongzhu_picks_keyboard(picks)
+        if pick_kb is not None:
+            rows.extend(list(pick_kb.inline_keyboard or []))
+        if not rows:
+            return None
+        return InlineKeyboardMarkup(rows)
 
     def _dongzhu_pick_rows(self, code: str, name: str = "", *, win_btn: str = ""):
         """一行四鈕：代號股名（買點可加勝％）｜產業｜高低溫度卡｜介紹卡。"""
@@ -3513,6 +3543,12 @@ class WayneTelegramBot:
                 [
                     InlineKeyboardButton(stock_btn_label(c, n), callback_data=f"k:{c}"),
                     InlineKeyboardButton("賣出", callback_data=f"x:{c}"),
+                ]
+            )
+            kb.append(
+                [
+                    InlineKeyboardButton("情境預估", callback_data=f"sf:{c}"),
+                    InlineKeyboardButton("連動族群", callback_data=f"rel:{c}"),
                 ]
             )
         kb.append(
@@ -6531,6 +6567,178 @@ class WayneTelegramBot:
             return
         await self._send_dongzhu_page(update.message)
 
+    async def _send_dongzhu_theme(
+        self,
+        message,
+        query: str = "",
+        *,
+        concept_code: str = "",
+        trigger_sid: str = "",
+        alt_concepts=None,
+        show_leave: bool = True,
+    ) -> bool:
+        """洞燭族群／連動主題續漲雷達。命中回 True；未命中 False。"""
+        from biaoke_field_scan import dongzhu_theme_page, dongzhu_theme_scan
+        from theme_consensus import resolve_concept_theme
+
+        uid = str(
+            _ACTIVE_PHONE_UID.get()
+            or getattr(getattr(message, "from_user", None), "id", "")
+            or ""
+        )
+        actor = self._actor_key(message, uid=uid)
+        q = str(query or "").strip()
+        code = str(concept_code or "").strip()
+        trig = str(trigger_sid or "").strip()
+        theme = None
+        try:
+            if code:
+                theme = {"concept_code": code}
+            elif q:
+                theme = await asyncio.to_thread(resolve_concept_theme, self.db_path, q)
+        except Exception:
+            logger.exception("洞燭主題對照失敗 q=%s code=%s", q, code)
+            theme = None
+        if not theme and not code:
+            return False
+        scan_key = code or q or str((theme or {}).get("concept_code") or "")
+        if not scan_key:
+            return False
+        wait_h = (None, None, None)
+        try:
+            wait_h = await self._start_plain_wait(
+                message,
+                text_fn=lambda s: self._wait_bubble(
+                    "洞燭先機進行中",
+                    s,
+                    now="讀族群多標籤" if not trig else "以股帶族連動",
+                    rest="續漲奇兵排序",
+                    fill_sec=22.0,
+                ),
+            )
+            held_sids = self._dongzhu_held_sids(uid)
+
+            def _bundle():
+                data = dongzhu_theme_scan(
+                    self.db_path,
+                    scan_key,
+                    trigger_sid=trig,
+                    held_sids=held_sids,
+                )
+                html = dongzhu_theme_page(self.db_path, data, held_sids=held_sids)
+                return html, data
+
+            try:
+                html, data = await asyncio.wait_for(
+                    asyncio.to_thread(_bundle),
+                    timeout=_DONGZHU_TIMEOUT,
+                )
+            except asyncio.TimeoutError:
+                await message.reply_text(
+                    "⚠️ 洞燭主題雷達逾時。請稍後再打一次族群名或連動族群。",
+                    reply_markup=self._dongzhu_reply_menu(uid),
+                )
+                return True
+            except Exception:
+                logger.exception("洞燭主題雷達失敗")
+                await message.reply_text(
+                    PHONE_BUSY,
+                    reply_markup=self._dongzhu_reply_menu(uid),
+                )
+                return True
+            if not (data or {}).get("ok"):
+                return False
+            picks = []
+            try:
+                seen = set()
+                for bucket in (
+                    list((data or {}).get("scout_picks") or []),
+                    list((data or {}).get("leader_refs") or []),
+                ):
+                    for item in bucket:
+                        sid = str((item or {}).get("sid") or "").strip()
+                        if not sid or sid in seen:
+                            continue
+                        seen.add(sid)
+                        picks.append((sid, (item or {}).get("name") or "", ""))
+            except Exception:
+                picks = []
+            await self._stop_plain_wait(*wait_h)
+            wait_h = (None, None, None)
+            self._pending[actor] = "dongzhu"
+            chunks = chunk_telegram_html(html, 3500, reflow=True) or [html]
+            last = len(chunks) - 1
+            alts = list(alt_concepts or [])
+            for j, chunk in enumerate(chunks):
+                if j == last and alts and trig:
+                    kb = self._dongzhu_theme_switch_keyboard(alts, trig, picks)
+                else:
+                    kb = self._dongzhu_picks_keyboard(picks if j == last else None)
+                await message.reply_html(
+                    chunk,
+                    reply_markup=kb,
+                    disable_web_page_preview=True,
+                )
+            if show_leave:
+                await self._show_dongzhu_leave_key(message, uid)
+            return True
+        finally:
+            await self._stop_plain_wait(*wait_h)
+
+    async def _send_dongzhu_ripple(
+        self,
+        message,
+        sid: str,
+        *,
+        concept_code: str = "",
+        show_leave: bool = True,
+    ) -> bool:
+        """以股帶族：反查 CONCEPT → 同族續漲奇兵。"""
+        from theme_consensus import concepts_for_stock
+
+        stock_id = str(sid or "").strip()
+        if not stock_id:
+            return False
+        try:
+            concepts = await asyncio.to_thread(
+                concepts_for_stock, self.db_path, stock_id
+            )
+        except Exception:
+            logger.exception("concepts_for_stock 失敗 sid=%s", stock_id)
+            return False
+        if not concepts:
+            return False
+        forced = str(concept_code or "").strip()
+        primary = None
+        if forced:
+            primary = next(
+                (c for c in concepts if c.get("concept_code") == forced), None
+            )
+            if primary is None:
+                primary = {
+                    "concept_code": forced,
+                    "concept_name": forced,
+                    "purity_grade": "A",
+                    "is_primary": 1,
+                }
+        else:
+            primary = concepts[0]
+        code = str(primary.get("concept_code") or "")
+        # 其他 A 級主題可切換
+        alts = [
+            c
+            for c in concepts
+            if str(c.get("purity_grade") or "").upper() == "A"
+            and str(c.get("concept_code") or "") != code
+        ]
+        return await self._send_dongzhu_theme(
+            message,
+            concept_code=code,
+            trigger_sid=stock_id,
+            alt_concepts=alts,
+            show_leave=show_leave,
+        )
+
     async def _send_dongzhu_hold(self, message, query: str) -> None:
         from biaoke_field_scan import dongzhu_hold_page
 
@@ -6541,20 +6749,120 @@ class WayneTelegramBot:
         )
         actor = self._actor_key(message, uid=uid)
         q = str(query or "").strip()
+        # 0) 多股空白分隔（2～4 檔）→ CONCEPT 交集反推主戰場
+        tokens = [t for t in q.split() if t.strip()]
+        if 2 <= len(tokens) <= 4:
+            try:
+                from theme_consensus import intersection_concepts_for_stocks
+
+                sids: list[str] = []
+                seen = set()
+                for tok in tokens:
+                    hits_i = lookup_stocks(self.db_path, tok)
+                    if not hits_i:
+                        continue
+                    sid_i = str(hits_i[0].get("stock_id") or "").strip()
+                    if sid_i and sid_i not in seen:
+                        seen.add(sid_i)
+                        sids.append(sid_i)
+                if len(sids) >= 2:
+                    inter = await asyncio.to_thread(
+                        intersection_concepts_for_stocks, self.db_path, sids
+                    )
+                    if not inter:
+                        self._pending[actor] = "dongzhu"
+                        await message.reply_text(
+                            "這幾檔股票目前沒有共同的 A/B 級主題交集，不強行湊對。\n"
+                            "可改打單一代號看連動族群，或直接打族群名。",
+                            reply_markup=self._dongzhu_reply_menu(uid),
+                        )
+                        return
+                    if inter:
+                        top = inter[0]
+                        code = str(top.get("concept_code") or "")
+                        if code:
+                            # 借用 theme scan 頁面並標註交集鎖定
+                            from biaoke_field_scan import (
+                                dongzhu_theme_page,
+                                dongzhu_theme_scan,
+                            )
+
+                            wait_h = await self._start_plain_wait(
+                                message,
+                                text_fn=lambda s: self._wait_bubble(
+                                    "洞燭先機進行中",
+                                    s,
+                                    now="多股交集鎖定主戰場",
+                                    rest="續漲奇兵排序",
+                                    fill_sec=18.0,
+                                ),
+                            )
+                            try:
+                                held_sids = self._dongzhu_held_sids(uid)
+
+                                def _bundle():
+                                    data = dongzhu_theme_scan(
+                                        self.db_path,
+                                        code,
+                                        trigger_sid=sids[0],
+                                        held_sids=held_sids,
+                                    )
+                                    data["intersection_note"] = (
+                                        "由多股交集鎖定主戰場："
+                                        + "、".join(sids)
+                                        + f" → {top.get('concept_name') or code}"
+                                    )
+                                    html = dongzhu_theme_page(
+                                        self.db_path, data, held_sids=held_sids
+                                    )
+                                    return html, data
+
+                                html, data = await asyncio.wait_for(
+                                    asyncio.to_thread(_bundle),
+                                    timeout=_DONGZHU_TIMEOUT,
+                                )
+                            finally:
+                                await self._stop_plain_wait(*wait_h)
+                            if (data or {}).get("ok"):
+                                self._pending[actor] = "dongzhu"
+                                chunks = chunk_telegram_html(html, 3500, reflow=True) or [
+                                    html
+                                ]
+                                picks = list((data or {}).get("scout_picks") or [])
+                                kb = self._dongzhu_theme_switch_keyboard(
+                                    inter[1:4], sids[0], picks=picks
+                                )
+                                last = len(chunks) - 1
+                                for j, chunk in enumerate(chunks):
+                                    await message.reply_html(
+                                        chunk,
+                                        reply_markup=kb if j == last else None,
+                                        disable_web_page_preview=True,
+                                    )
+                                await self._show_dongzhu_leave_key(message, uid)
+                                return
+            except Exception:
+                logger.exception("洞燭多股交集分流失敗 q=%s", q)
+        # 1) 先族群主題（太空AI／機器人…）→ 續漲奇兵雷達
+        try:
+            if await self._send_dongzhu_theme(message, q):
+                return
+        except Exception:
+            logger.exception("洞燭主題分流失敗，改走能不能留")
         hits = lookup_stocks(self.db_path, q.split()[0].strip() if q else "")
         if not hits and q:
             hits = lookup_stocks(self.db_path, q)
         if not hits:
             self._pending[actor] = "dongzhu"
             await message.reply_text(
-                "找不到這檔。打代號或股名，看這檔自己的產業鏈能不能留（不是整層電子）。",
+                "找不到這檔或族群。打『昇達科』自動連動太空AI奇兵，或直接打『族群名』。",
                 reply_markup=self._dongzhu_reply_menu(uid),
             )
             return
         if hits_need_picker(hits):
             self._pending[actor] = "dongzhu"
             await message.reply_html(
-                self._hits_list_html(hits, lead="打股名沒打準。點下面選這檔能不能留。"),
+                self._hits_list_html(hits, lead="打股名沒打準。點下面選這檔能不能留／連動族群。"),
                 reply_markup=self._dongzhu_hits_keyboard(hits),
                 disable_web_page_preview=True,
             )
@@ -6603,8 +6911,18 @@ class WayneTelegramBot:
                     reply_markup=kb if j == last else None,
                     disable_web_page_preview=True,
                 )
+            # 2) 能不能留之後：若有 A/B CONCEPT，自動以股帶族推連動奇兵
+            rippled = False
+            try:
+                rippled = await self._send_dongzhu_ripple(
+                    message, sid, show_leave=False
+                )
+            except Exception:
+                logger.exception("洞燭以股帶族失敗 sid=%s", sid)
             # ReplyKeyboard 與 Inline 不能同則；另發離開鈕鍵盤。
             await self._show_dongzhu_leave_key(message, uid)
+            if rippled:
+                self._pending[actor] = "dongzhu"
         finally:
             await self._stop_plain_wait(*wait_h)
 
@@ -14257,6 +14575,37 @@ class WayneTelegramBot:
             actor = self._actor_key(q.message, uid=uid)
             self._pending[actor] = "dongzhu"
             await self._send_dongzhu_hold(q.message, sid)
+            return
+        if data.startswith("rel:"):
+            sid = data[4:].strip()
+            await q.answer("連動族群")
+            if not sid:
+                return
+            actor = self._actor_key(q.message, uid=uid)
+            self._pending[actor] = "dongzhu"
+            ok = await self._send_dongzhu_ripple(q.message, sid)
+            if not ok:
+                await q.message.reply_text(
+                    f"{sid} 還沒掛 A/B 級 CONCEPT 主題，無法連動族群。",
+                    reply_markup=self._dongzhu_reply_menu(uid),
+                )
+            return
+        if data.startswith("dzt:"):
+            # dzt:CONCEPT_CODE:sid
+            rest = data[4:].strip()
+            await q.answer("切換主題")
+            parts = rest.split(":")
+            if len(parts) < 2:
+                return
+            concept_code = parts[0].strip()
+            sid = parts[-1].strip()
+            if not concept_code or not sid:
+                return
+            actor = self._actor_key(q.message, uid=uid)
+            self._pending[actor] = "dongzhu"
+            await self._send_dongzhu_ripple(
+                q.message, sid, concept_code=concept_code
+            )
             return
         if data.startswith("k:"):
             uid = str(q.from_user.id)
