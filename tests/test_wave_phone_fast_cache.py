@@ -297,5 +297,5 @@ def test_remember_then_reuse_speed(tmp_path: Path, reason: str, monkeypatch):
         hit = teach_kit_reusable_for_phone({}, tip, db_path=db)
         dt = time.perf_counter() - t0
     assert hit["ok"] and hit["reason"] == reason
-    # CI runner 偶發 >50ms；記憶命中仍須遠快於重算（放寬到 150ms）
-    assert dt < 0.15, f"{reason} 應 <150ms，實際 {dt:.4f}s"
+    # CI runner 偶發卡頓（曾見 mem_hit 0.53s）；記憶命中仍須遠快於重算（秒～分鐘級）
+    assert dt < 1.0, f"{reason} 應 <1s，實際 {dt:.4f}s"
