@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """波浪位階話筒面：每次查詢以最新官方柱（盤中疊最新柱）滾動重算。
 
-只講三件事：目前位階、關鍵上下關卡、下一步／翻轉條件。
+只講三件事：目前浪級與位階、回測防守與上方壓力關卡、結構翻轉條件。
 價位只取他點過的位、試標位、官方柱算得出的近窗高低與月線；不補新價。
 離現價太遠的舊位自動不列；他的題旨落後開市日時降成「僅供對照」。非買訊。
 """
@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional, Sequence
 LEVEL_BAND = 0.12
 # 兩個位相差在這個比例內視為同一關，留來源較可信者
 _DEDUPE_PCT = 0.003
-FOOTER = "非買訊・滾動推論"
+FOOTER = "滾動推論・非買訊"
 
 _SRC_RANK = {"他點": 0, "官方": 1, "試標": 2}
 
@@ -225,13 +225,13 @@ def format_wave_status_html(
         now_bits.append(f"下方近窗無關卡，上關 {_px(r1['level'])}")
     if st["thesis_line"]:
         now_bits.append(st["thesis_line"])
-    blocks = [head, "", "<b>目前位階</b>", *now_bits]
+    blocks = [head, "", "<b>【目前浪級與位階】</b>", *now_bits]
     ladder = _ladder_lines(st)
     if len(ladder) > 1:
-        blocks += ["", "<b>關鍵上下關卡</b>", *ladder]
+        blocks += ["", "<b>【回測防守與上方壓力關卡】</b>", *ladder]
     flips = _flip_lines(st)
     if flips:
-        blocks += ["", "<b>下一步／翻轉條件</b>", *flips]
+        blocks += ["", "<b>【結構翻轉條件】</b>", *flips]
     blocks += ["", f"<i>{FOOTER}</i>"]
     return "\n".join(blocks)
 
@@ -307,15 +307,19 @@ def hide_done_level_artists(ax) -> int:
     return hidden
 
 
-def clean_header_text(s: str) -> str:
-    """圖頭／圖尾說明列：去重複段、去教具內部用語，結尾只留一次「非買訊・滾動推論」。"""
+def clean_header_text(s: str, *, with_footer: bool = True) -> str:
+    """圖頭／圖尾說明列：去重複段、去教具內部用語，結尾只留一次「滾動推論・非買訊」。"""
     raw = str(s or "")
     if "｜" not in raw:
         return raw
     segs: List[str] = []
     seen = set()
     for seg in raw.split("｜"):
-        t = re.sub(r"[；;、]\s*(非買訊|≠自動)(?=[；;、]|$)", "", seg.strip()).strip("；; ")
+        if seg.strip() in (FOOTER, "非買訊・滾動推論"):
+            continue
+        t = re.sub(
+            r"[；;、]\s*(非買訊|≠自動|B低點不補|不補低點)(?=[；;、]|$)", "", seg.strip()
+        ).strip("；; ")
         t = re.sub(r"[：:]\s*(此刻|當令|現在)＝.*$", "", t).strip()
         if not t or _HEADER_DROP_RE.match(t):
             continue
@@ -324,7 +328,7 @@ def clean_header_text(s: str) -> str:
             continue
         seen.add(key)
         segs.append(t)
-    had_disclaimer = "非買訊" in raw
+    had_disclaimer = "非買訊" in raw and with_footer
     if not segs:
         return FOOTER if had_disclaimer else ""
     return "｜".join(segs + ([FOOTER] if had_disclaimer else []))

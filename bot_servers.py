@@ -6142,7 +6142,7 @@ class WayneTelegramBot:
                     )
                 except Exception:
                     await msg.reply_text(
-                        "波浪位階文字這次送不出，先送三張圖。非買訊・滾動推論",
+                        "波浪位階文字這次送不出，先送三張圖。滾動推論・非買訊",
                         reply_markup=self._keyboard(),
                     )
             elif not has_levels:
@@ -6153,7 +6153,7 @@ class WayneTelegramBot:
                 return
             else:
                 await msg.reply_text(
-                    "波浪位階文字這次沒湊齊，先送遠／近／超近三張。非買訊・滾動推論",
+                    "波浪位階文字這次沒湊齊，先送遠／近／超近三張。滾動推論・非買訊",
                     reply_markup=self._keyboard(),
                 )
             if not self._actor_op_alive(actor, "wave_status", wave_gen):
@@ -7497,6 +7497,8 @@ class WayneTelegramBot:
         pack：波浪鍵流水線已過關的同口包；有傳就用，不准再另抓漂價。
         wait_title：波浪位階鍵傳「波浪位階進行中」；其他入口維持「大盤圖進行中」。
         """
+        from wave_status_face import FOOTER as _WS_FOOTER
+
         from config import skip_chart_warmup
 
         if skip_chart_warmup():
@@ -7700,23 +7702,8 @@ class WayneTelegramBot:
             intro_bits: list = []
             if q_wall:
                 intro_bits.append(f"查詢 {q_wall}（台北）")
-            try:
-                from observe_manual import caption_disclaimer_bit
-
-                _far_bit = caption_disclaimer_bit()
-            except Exception:
-                _far_bit = "試標・非買訊・對質未過閘"
-            intro_bits.append(_far_bit)
-            if ladder_line:
-                intro_bits.extend(
-                    [
-                        ln.strip()
-                        for ln in str(ladder_line).splitlines()
-                        if ln.strip()
-                    ][:2]
-                )
-            elif thesis:
-                intro_bits.append(str(thesis)[:120])
+            # 位階／題旨已在文字頁；圖說只留查詢戳＋一行警語，不重複灌字
+            intro_bits.append(_WS_FOOTER)
             trio_cap = "\n".join(intro_bits)[:900]
             trio_caps = self._market_teach_trio_caps()
             label_by_key = {k: lab for k, lab in trio_caps}
@@ -7936,15 +7923,10 @@ class WayneTelegramBot:
                             ),
                             parse_mode="HTML",
                         )
-                    near_bits = [f"第2張・近窗・看C段"]
+                    near_bits = ["第2張・近窗日K"]
                     if q_wall:
                         near_bits.append(f"查詢 {q_wall}（台北）")
-                    try:
-                        from observe_manual import caption_disclaimer_bit
-
-                        near_bits.append(f"同層級・{caption_disclaimer_bit()}")
-                    except Exception:
-                        near_bits.append("同層級・試標・非買訊・對質未過閘")
+                    near_bits.append(_WS_FOOTER)
                     ok_near = await self._send_market_teach_one(
                         message,
                         near_path,
@@ -8000,19 +7982,10 @@ class WayneTelegramBot:
                             micro_path = retry_micro
 
                 if self._market_teach_path_ok(micro_path):
-                    micro_bits = [f"第3張・超近窗・細浪"]
+                    micro_bits = ["第3張・超近窗 60分／30分"]
                     if q_wall:
                         micro_bits.append(f"查詢 {q_wall}（台北）")
-                    try:
-                        from observe_manual import caption_disclaimer_bit
-
-                        _mbit = caption_disclaimer_bit()
-                    except Exception:
-                        _mbit = "試標・非買訊・對質未過閘"
-                    if ladder_now:
-                        micro_bits.append(f"落在「{ladder_now}」・細浪①～⑤・{_mbit}")
-                    else:
-                        micro_bits.append(f"細浪①～⑤・對齊縮圖閃折・{_mbit}")
+                    micro_bits.append(_WS_FOOTER)
                     ok_micro = await self._send_market_teach_one(
                         message,
                         micro_path,

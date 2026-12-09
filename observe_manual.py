@@ -314,7 +314,7 @@ def caption_disclaimer_bit() -> str:
 def format_market_observe_footer(*, root: Optional[Path] = None) -> str:
     """台股大盤頁尾：只留一句短提示；位階與三張圖走圖下「波浪位階」鈕，不在大盤頁灌長文。"""
     _ = root
-    return "\n<i>非買訊・滾動推論｜位階與三張圖點下方「看波浪位階」</i>"
+    return "\n<i>滾動推論・非買訊｜位階與三張圖點下方「看波浪位階」</i>"
 
 
 def format_teach_brief_frame_lines(

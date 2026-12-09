@@ -17917,10 +17917,13 @@ def _roll_clean_fig_texts(fig) -> None:
     try:
         from wave_status_face import clean_header_text, hide_done_level_artists
 
+        footer_done = False
         for t in list(getattr(fig, "texts", []) or []):
             raw = t.get_text()
             if "｜" in raw:
-                t.set_text(clean_header_text(raw))
+                out = clean_header_text(raw, with_footer=not footer_done)
+                footer_done = footer_done or "非買訊" in out
+                t.set_text(out)
         for ax in list(getattr(fig, "axes", []) or []):
             hide_done_level_artists(ax)
     except Exception:

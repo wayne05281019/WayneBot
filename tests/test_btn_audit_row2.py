@@ -271,7 +271,7 @@ def test_wave_status_cmd_starts_wait_before_pipeline():
 
     def _brief(_db, _pack):
         order.append("brief")
-        return "<b>波浪位階</b>\n<i>非買訊・滾動推論</i>"
+        return "<b>波浪位階</b>\n<i>滾動推論・非買訊</i>"
 
     msg = _msg()
     upd = SimpleNamespace(

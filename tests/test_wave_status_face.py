@@ -78,7 +78,7 @@ def test_dedupe_keeps_his_level_over_trial():
 
 def test_face_has_only_three_sections_and_one_footer():
     html = format_wave_status_html("", _PACK, bars=_down_bars())
-    for need in ("<b>目前位階</b>", "<b>關鍵上下關卡</b>", "<b>下一步／翻轉條件</b>"):
+    for need in ("<b>【目前浪級與位階】</b>", "<b>【回測防守與上方壓力關卡】</b>", "<b>【結構翻轉條件】</b>"):
         assert need in html
     for junk in ("觀盤鏈", "三層鏈", "觀測原子", "對質未過閘", "試標・推論／非他原文"):
         assert junk not in html
@@ -116,6 +116,8 @@ def test_header_dedupes_and_keeps_one_footer():
     assert out.count("A反彈結束") == 1
     assert "≠自動" not in out
     assert clean_header_text("第1張：費半｜加權") == "第1張：費半｜加權"
+    assert clean_header_text("A｜B；B低點不補｜" + FOOTER) == "A｜B｜" + FOOTER
+    assert clean_header_text("A｜B；非買訊", with_footer=False) == "A｜B"
     assert clean_header_text("第3張：上＝60分K｜當令＝A結束・B壓回｜非買訊") == "第3張：上＝60分K｜" + FOOTER
 
 

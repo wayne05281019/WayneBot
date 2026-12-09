@@ -98,7 +98,7 @@ def test_market_footer_synced():
     foot = format_market_observe_footer()
     assert "觀盤鏈" not in foot
     assert OBSERVE_PHONE_DISCLAIMER not in foot
-    assert "波浪位階" in foot and "非買訊・滾動推論" in foot
+    assert "波浪位階" in foot and "滾動推論・非買訊" in foot
 
 
 def test_market_page_wires_footer():
@@ -113,7 +113,7 @@ def test_wave_cmd_text_before_charts_and_disclaimer():
 
     src = inspect.getsource(WayneTelegramBot.wave_status_cmd)
     assert "format_wave_status_html" in src
-    assert "非買訊・滾動推論" in src
+    assert "滾動推論・非買訊" in src
     assert src.index("format_wave_status_html") < src.index("_send_market_wave_charts")
 
 
