@@ -102,10 +102,68 @@ def test_sideways_fallback_fib_box():
     assert res.mode == "FALLBACK_FIB_BOX"
     assert "箱" in res.title_badge or "黃金分割" in res.detailed_report_text
     assert "1-2-3-4-5" in res.detailed_report_text or "不強" in res.detailed_report_text
+    assert res.vol_zone is not None
+    assert "爆量" in res.detailed_report_text
+
+
+def _bear_df() -> pd.DataFrame:
+    px = (
+        list(np.linspace(120, 90, 16))
+        + list(np.linspace(90, 110, 12))
+        + list(np.linspace(110, 60, 22))
+        + list(np.linspace(60, 78, 14))
+        + list(np.linspace(78, 74, 8))
+    )
+    dates = pd.bdate_range("2025-06-01", periods=len(px))
+    rows = []
+    for c in px:
+        rows.append(
+            {
+                "date": dates[len(rows)],
+                "open": float(c),
+                "high": float(c) * 1.01,
+                "low": float(c) * 0.99,
+                "close": float(c),
+                "volume": 3000.0,
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def test_bear_impulse_mode():
+    res = analyze_wave_structure(_bear_df(), "0000", "空頭樣本")
+    assert res.mode == "IMPULSE_BEAR"
+    assert "空頭" in res.detailed_report_text
+    assert res.invalidation_price is not None
+
+
+def test_7717_live_bars_impulse_not_box():
+    """實盤 7717 必須推進浪，不可降級箱型。庫不在時跳過。"""
+    import sqlite3
+
+    db = "data/wayne_market.db"
+    if not os.path.isfile(db):
+        return
+    con = sqlite3.connect(db)
+    try:
+        df = pd.read_sql_query(
+            "SELECT date, open, high, low, close, volume FROM daily_quotes "
+            "WHERE stock_id='7717' ORDER BY date",
+            con,
+        )
+    finally:
+        con.close()
+    if len(df) < 80:
+        return
+    res = analyze_wave_structure(df, "7717", "萊德光電")
+    assert res.mode == "IMPULSE_BULL"
+    assert "第 4" in res.detailed_report_text
+    assert "細微波" in res.detailed_report_text
 
 
 def test_scenario_memo_includes_engine_version():
     clear_scenario_forecast_memo()
     key = _scenario_memo_key("7717", "/tmp/no.db", None)
     assert _SF_MEMO_TAG in key
-    assert any(ENGINE_VERSION in str(x) or "ew-v1" in str(x) for x in key)
+    assert any("ew-v2" in str(x) for x in key)
+    assert "sf-memo-v3" in _SF_MEMO_TAG

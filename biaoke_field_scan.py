@@ -5496,8 +5496,10 @@ def _wave_bonus(
             report = str(getattr(res, "detailed_report_text", "") or "")
             active = list(getattr(res, "active_sub_pivots", None) or [])
             micro = str(active[-1][0]) if active else ""
-            if mode == "IMPULSE_BULL":
-                if "第 4" in report or "Wave 4" in report or "4-c" in micro:
+            if mode == "MAJOR_WAVE2_PULLBACK":
+                bonus, tag = 18.0, "大浪(II)回測承接"
+            elif mode == "IMPULSE_BULL":
+                if "第 4" in report or "Wave 4" in report or "4-c" in micro or "4-a" in micro:
                     label = f"第4浪縮量蓄勢({micro})" if micro else "第4浪縮量蓄勢"
                     bonus, tag = 16.0, label
                 elif "第 2" in report or "Wave 2" in report:
