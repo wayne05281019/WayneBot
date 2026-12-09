@@ -137,6 +137,34 @@ def test_bear_impulse_mode():
     assert res.invalidation_price is not None
 
 
+def test_bear_five_done_turns_bottom_abc():
+    px = (
+        list(np.linspace(200, 150, 16))
+        + list(np.linspace(150, 180, 10))
+        + list(np.linspace(180, 100, 20))
+        + list(np.linspace(100, 125, 8))
+        + list(np.linspace(125, 80, 12))
+        + list(np.linspace(80, 120, 10))
+        + list(np.linspace(120, 98, 8))
+        + [100.0, 101.0]
+    )
+    dates = pd.bdate_range("2025-06-01", periods=len(px))
+    df = pd.DataFrame(
+        {
+            "date": dates,
+            "open": px,
+            "high": [c * 1.01 for c in px],
+            "low": [c * 0.99 for c in px],
+            "close": px,
+            "volume": [3000.0] * len(px),
+        }
+    )
+    res = analyze_wave_structure(df, "0001", "空頭走完")
+    assert res.mode == "CORRECTIVE_ABC"
+    assert "空頭五浪已於" in res.detailed_report_text
+    assert any(lbl == "B" for lbl, _ in res.major_pivots)
+
+
 def test_7717_live_bars_impulse_not_box():
     """實盤 7717 必須推進浪，不可降級箱型。庫不在時跳過。"""
     import sqlite3

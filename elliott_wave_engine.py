@@ -528,6 +528,12 @@ def _try_bull_impulse(
         if min_val < p3.price * 0.96:
             p4 = Pivot(min_idx, str(dates_fmt[min_idx]), min_val, "L")
 
+    if p4 is not None and len(seq) < 6 and p3.idx + 1 < n:
+        tail_lo = df["low"].iloc[p3.idx + 1 :].astype(float).values
+        lo_rel = int(np.argmin(tail_lo))
+        if float(tail_lo[lo_rel]) < p4.price:
+            lo_idx = p3.idx + 1 + lo_rel
+            p4 = Pivot(lo_idx, str(dates_fmt[lo_idx]), float(tail_lo[lo_rel]), "L")
     if p4 is None or p4.price <= p1.price:
         return None
 
@@ -607,6 +613,73 @@ def _try_bull_impulse(
     )
 
 
+def _bear_done_abc(
+    df: pd.DataFrame, five: List[Pivot], stock_id: str, stock_name: str
+) -> Optional[WaveAnalysisResult]:
+    """空頭五浪走完：自第 5 浪低點起算底部 A-B-C 反彈。"""
+    n = len(df)
+    dates_fmt = pd.to_datetime(df["date"]).dt.strftime("%m/%d").values
+    highs = df["high"].astype(float).values
+    lows = df["low"].astype(float).values
+    p0, p1, p2, p3, p4, p5 = five
+    if p5.idx + 1 >= n:
+        return None
+    a_idx = p5.idx + 1 + int(np.argmax(highs[p5.idx + 1 :]))
+    pa = Pivot(a_idx, str(dates_fmt[a_idx]), float(highs[a_idx]), "H")
+    leg_a = pa.price - p5.price
+    if leg_a <= 0 or pa.price < p5.price * 1.08:
+        return None
+    pb: Optional[Pivot] = None
+    if a_idx + 1 < n:
+        b_idx = a_idx + 1 + int(np.argmin(lows[a_idx + 1 :]))
+        if lows[b_idx] < pa.price * 0.96 and lows[b_idx] > p5.price:
+            pb = Pivot(b_idx, str(dates_fmt[b_idx]), float(lows[b_idx]), "L")
+    last_close = float(df["close"].iloc[-1])
+    major = [
+        ("(0)起跌", p0), ("(1)", p1), ("(2)", p2), ("(3)", p3), ("(4)", p4),
+        ("(5)見底", p5), ("A", pa),
+    ]
+    if pb is not None:
+        major.append(("B", pb))
+        ret_b = (pa.price - pb.price) / leg_a
+        c_0618 = round(pb.price + 0.618 * leg_a, 1)
+        c_1000 = round(pb.price + 1.000 * leg_a, 1)
+        targets = {"A波前高": round(pa.price, 1), "C波_0.618x": c_0618, "C波_1.00x": c_1000}
+        inv = pb.price
+        stage = f"B 波回測 {ret_b*100:.1f}%（{pb.date_str} 低 {pb.price:.1f}），觀察 C 波"
+    else:
+        targets = {"A波前高": round(pa.price, 1)}
+        inv = p5.price
+        stage = "A 波反彈中，尚待 B 波回測"
+    summary = [
+        "情境預估：空頭五浪走完・底部 A-B-C 反彈結構",
+        f"空頭五浪：{p0.date_str}({p0.price:.0f}) → (1){p1.price:.0f} → (2){p2.price:.0f} → (3){p3.price:.0f} → (4){p4.price:.0f} → (5){p5.price:.0f}",
+        f"反彈結構：(5){p5.price:.0f} → A {pa.price:.0f}｜{stage}",
+        "反彈目標：" + "｜".join(f"{k} {v:.1f}" for k, v in targets.items()) + f"（跌破 {inv:.1f} 失效）",
+    ]
+    report = [
+        f"【{stock_id} {stock_name}｜空頭五浪完成・底部三波段反彈（基準日 {dates_fmt[-1]} 收 {last_close:.1f}）】",
+        f"■ 總體定性：空頭五浪已於 {p5.date_str} 低點 {p5.price:.1f} 走完（第 5 浪破第 3 浪低 {p3.price:.1f}），轉為底部 A-B-C 反彈",
+        f"■ 空頭五浪：{p0.date_str}({p0.price:.1f}) → (1){p1.date_str}({p1.price:.1f}) → (2){p2.date_str}({p2.price:.1f}) → (3){p3.date_str}({p3.price:.1f}) → (4){p4.date_str}({p4.price:.1f}) → (5){p5.date_str}({p5.price:.1f})",
+        f"■ A 波反彈：{p5.date_str}({p5.price:.1f}) → {pa.date_str}({pa.price:.1f})｜+{leg_a:.1f} 點",
+        f"■ 現況：{stage}",
+        "■ C 波目標：" + "｜".join(f"{k} {v:.1f}" for k, v in targets.items()),
+        f"■ 失效線：跌破 {inv:.1f}，反彈結構取消",
+    ]
+    return WaveAnalysisResult(
+        mode="CORRECTIVE_ABC",
+        title_badge="空頭五浪走完・底部 A-B-C 反彈",
+        confidence_note="未見新推動浪｜推論非買訊",
+        anchor_start=p5,
+        major_pivots=major,
+        targets=targets,
+        invalidation_price=inv,
+        vol_zone=_compute_vol_zone(df, 60),
+        chart_summary_lines=summary,
+        detailed_report_text="\n".join(report),
+    )
+
+
 def _try_bear_impulse(
     df: pd.DataFrame, seq: List[Pivot], stock_id: str, stock_name: str
 ) -> Optional[WaveAnalysisResult]:
@@ -625,6 +698,10 @@ def _try_bear_impulse(
     w3_drop = p2.price - p3.price
     if not (0.20 <= w2_retrace < 0.99 and p3.price < p1.price and w3_drop >= 0.85 * w1_drop):
         return None
+    if len(seq) >= 6 and seq[4].kind == "H" and seq[5].kind == "L":
+        p4_done, p5_done = seq[4], seq[5]
+        if p4_done.price < p1.price and p5_done.price < p3.price and p5_done.idx < n - 2:
+            return _bear_done_abc(df, [p0, p1, p2, p3, p4_done, p5_done], stock_id, stock_name)
     p4 = seq[4] if (len(seq) >= 5 and seq[4].kind == "H") else None
     if p4 is None and p3.idx + 1 < n:
         tail = df.iloc[p3.idx :]
@@ -633,6 +710,12 @@ def _try_bear_impulse(
         max_val = float(df["high"].iloc[max_idx])
         if max_val > p3.price * 1.03:
             p4 = Pivot(max_idx, str(dates_fmt[max_idx]), max_val, "H")
+    if p4 is not None and len(seq) < 6 and p3.idx + 1 < n:
+        tail_hi = df["high"].iloc[p3.idx + 1 :].astype(float).values
+        hi_rel = int(np.argmax(tail_hi))
+        if float(tail_hi[hi_rel]) > p4.price:
+            hi_idx = p3.idx + 1 + hi_rel
+            p4 = Pivot(hi_idx, str(dates_fmt[hi_idx]), float(tail_hi[hi_rel]), "H")
     if p4 is None or p4.price >= p1.price:
         return None
     w1_subs, w1_desc = decompose_impulse_subwaves(df, p0, p1, "1", bull=False)
@@ -875,6 +958,36 @@ def _fallback_vpa_box(
     )
 
 
+def _draw_right_labels(
+    ax,
+    labels: List[Tuple[float, str, str]],
+    *,
+    x: float,
+    y_lo: float,
+    y_hi: float,
+) -> None:
+    """右側水平線標籤：同一欄、由下往上推開，最小間距約 3.6% 軸高。"""
+    if not labels:
+        return
+    gap = max((y_hi - y_lo) * 0.036, 1e-6)
+    items = sorted(labels, key=lambda t: t[0])
+    placed: List[float] = []
+    for y, _, _ in items:
+        yy = max(y, placed[-1] + gap) if placed else y
+        placed.append(yy)
+    overflow = placed[-1] - (y_hi - gap * 0.5)
+    if overflow > 0:
+        placed = [p - overflow for p in placed]
+        for i in range(len(placed) - 2, -1, -1):
+            placed[i] = min(placed[i], placed[i + 1] - gap)
+    for (y, text, col), yy in zip(items, placed):
+        ax.text(
+            x, yy, text, color=col, fontsize=8.4, fontweight="bold",
+            va="center", ha="left", clip_on=False, zorder=11,
+            bbox=dict(boxstyle="round,pad=0.18", facecolor="#111827", edgecolor="none", alpha=0.9),
+        )
+
+
 def render_wave_forecast_chart(
     df: pd.DataFrame,
     res: Optional[WaveAnalysisResult] = None,
@@ -911,6 +1024,7 @@ def render_wave_forecast_chart(
 
     price_span = float(view_df["high"].max() - view_df["low"].min()) or 1.0
     min_body = max(price_span * 0.004, 0.5)
+    right_labels: List[Tuple[float, str, str]] = []
 
     for i in range(n):
         o, h, l, c = view_df.loc[i, ["open", "high", "low", "close"]]
@@ -952,12 +1066,20 @@ def render_wave_forecast_chart(
                     color=sub_col, lw=1.3, ls="--", alpha=0.85, zorder=5,
                 )
             is_active_leg = "現況" in leg.wave_name
+            last_mp = res.major_pivots[-1][1] if res.major_pivots else None
             for slabel, spiv in leg.sub_waves:
                 srx = spiv.idx - idx_offset
                 if any(spiv.idx == mp.idx for _, mp in res.major_pivots):
                     continue
                 if 0 <= srx < n:
                     is_h = spiv.kind == "H"
+                    if (
+                        last_mp is not None
+                        and spiv.kind == last_mp.kind
+                        and 0 < last_mp.idx - spiv.idx <= 6
+                        and abs(spiv.price - last_mp.price) < price_span * 0.12
+                    ):
+                        is_h = not is_h
                     short_lbl = slabel.split("(")[0]
                     ax.text(
                         srx - (0.6 if "4-c" in slabel else 0.0),
@@ -968,11 +1090,19 @@ def render_wave_forecast_chart(
                         color="#FDE68A" if is_active_leg else sub_col,
                         ha="right" if "4-c" in slabel else "center",
                         va="bottom" if is_h else "top",
+                        bbox=dict(
+                            boxstyle="round,pad=0.15",
+                            facecolor="#0F172A",
+                            edgecolor="none",
+                            alpha=0.72,
+                        ),
                         zorder=9,
                     )
         wx, wy = [], []
+        last_major_idx = res.major_pivots[-1][1].idx if res.major_pivots else -1
         for label, piv in res.major_pivots:
             rx = piv.idx - idx_offset
+            is_last = piv.idx == last_major_idx
             if 0 <= rx < n:
                 wx.append(rx)
                 wy.append(piv.price)
@@ -982,8 +1112,8 @@ def render_wave_forecast_chart(
                 ax.annotate(
                     f"{label}\n{piv.price:.0f}",
                     xy=(rx, piv.price),
-                    xytext=(rx, piv.price + y_shift),
-                    ha="center",
+                    xytext=(rx - (0.8 if is_last else 0.0), piv.price + y_shift),
+                    ha="right" if is_last else "center",
                     va="bottom" if is_hi else "top",
                     fontsize=8.4,
                     fontweight="bold",
@@ -1003,36 +1133,41 @@ def render_wave_forecast_chart(
                 res.fib_levels.items(), ["#F87171", "#FB923C", "#FBBF24", "#38BDF8", "#34D399"]
             ):
                 ax.axhline(fval, color=col, lw=1.1, ls="--", alpha=0.85, zorder=3)
-                ax.text(n + 0.8, fval, f"{fname} {fval:.1f}", color=col, fontsize=8.2, fontweight="bold", va="center")
+                right_labels.append((fval, f"{fname} {fval:.1f}", col))
         else:
             if wx and res.targets:
                 vals = list(res.targets.values())
                 first_t = vals[1] if len(vals) >= 2 else vals[0]
                 ax.annotate(
                     "",
-                    xy=(min(n + 5, wx[-1] + 8), first_t),
+                    xy=(min(n + 1.2, wx[-1] + 8), first_t),
                     xytext=(wx[-1], wy[-1]),
                     arrowprops=dict(arrowstyle="->", color="#F97316", lw=2.3, ls="--"),
                     zorder=7,
                 )
             for (tname, tval), col in zip(res.targets.items(), ["#F87171", "#FB923C", "#FACC15"]):
                 ax.axhline(tval, color=col, lw=1.0, ls=":", alpha=0.85, zorder=2)
-                ax.text(n + 0.8, tval, f"{tname} {tval:.1f}", color=col, fontsize=8.4, fontweight="bold", va="center")
+                right_labels.append((tval, f"{tname} {tval:.1f}", col))
             if res.invalidation_price:
                 inv = float(res.invalidation_price)
                 ax.axhline(inv, color="#34D399", lw=1.3, ls="-.", alpha=0.9, zorder=3)
-                ax.text(n + 0.8, inv, f"失效線 {inv:.1f}", color="#34D399", fontsize=8.4, fontweight="bold", va="center")
+                right_labels.append((inv, f"失效線 {inv:.1f}", "#34D399"))
     else:
         for (fname, fval), col in zip(
             res.fib_levels.items(), ["#F87171", "#FB923C", "#FBBF24", "#38BDF8", "#34D399"]
         ):
             ax.axhline(fval, color=col, lw=1.2, ls="--", alpha=0.88, zorder=3)
-            ax.text(n + 0.8, fval, f"{fname} {fval:.1f}", color=col, fontsize=8.4, fontweight="bold", va="center")
+            right_labels.append((fval, f"{fname} {fval:.1f}", col))
         vis_swings = [p for p in res.swing_pivots if 0 <= (p.idx - idx_offset) < n]
+        last_lbl: Dict[str, Tuple[int, float]] = {}
         for sp in vis_swings[-6:]:
             rx = sp.idx - idx_offset
             is_h = sp.kind == "H"
             ax.scatter([rx], [sp.price], color="#E2E8F0", s=26, zorder=6)
+            prev = last_lbl.get(sp.kind)
+            if prev and rx - prev[0] <= 4 and abs(sp.price - prev[1]) < price_span * 0.04:
+                continue
+            last_lbl[sp.kind] = (rx, sp.price)
             ax.text(
                 rx,
                 sp.price + (price_span * 0.018 if is_h else -price_span * 0.022),
@@ -1069,13 +1204,15 @@ def render_wave_forecast_chart(
         [pd.to_datetime(view_df["date"].iloc[t]).strftime("%Y/%m/%d") for t in ticks],
         fontsize=8.8, color="#CBD5E1", fontweight="bold",
     )
-    ax_vol.set_xlim(-1.5, n + 15)
+    ax_vol.set_xlim(-1.5, n + 18)
     all_y_max = [float(view_df["high"].max()) * 1.15]
     all_y_min = [float(view_df["low"].min()) * 0.86]
     if res.targets:
         all_y_max.append(max(res.targets.values()) * 1.05)
         all_y_min.append(min(res.targets.values()) * 0.92)
-    ax.set_ylim(min(all_y_min), max(all_y_max))
+    y_lo, y_hi = min(all_y_min), max(all_y_max)
+    ax.set_ylim(y_lo, y_hi)
+    _draw_right_labels(ax, right_labels, x=n + 2.5, y_lo=y_lo, y_hi=y_hi)
     ax.set_title(
         f"{stock_id} {stock_name}｜{res.title_badge}（{res.confidence_note}）",
         fontsize=12.8, fontweight="bold", color="#F8FAFC", loc="left", pad=12,
@@ -1087,9 +1224,19 @@ def render_wave_forecast_chart(
         box_lines.append(f"• {short_w}：{lr.structure_note}")
     if not box_lines:
         box_lines = res.chart_summary_lines[:4]
+    left_n = max(1, int(n * 0.45))
+    left_hi = float(view_df["high"].iloc[:left_n].max())
+    left_lo = float(view_df["low"].iloc[:left_n].min())
+    for _, mp in res.major_pivots:
+        if 0 <= mp.idx - idx_offset < left_n:
+            left_hi = max(left_hi, mp.price + price_span * 0.09)
+            left_lo = min(left_lo, mp.price - price_span * 0.11)
+    room_top = (y_hi - left_hi) / max(y_hi - y_lo, 1e-6)
+    room_bot = (left_lo - y_lo) / max(y_hi - y_lo, 1e-6)
+    box_top = room_top >= room_bot
     ax.text(
-        0.012, 0.96, "\n".join(box_lines[:5]), transform=ax.transAxes,
-        va="top", ha="left", fontsize=8.2, color="#F1F5F9",
+        0.012, 0.96 if box_top else 0.03, "\n".join(box_lines[:5]), transform=ax.transAxes,
+        va="top" if box_top else "bottom", ha="left", fontsize=8.2, color="#F1F5F9",
         bbox=dict(boxstyle="round,pad=0.45", facecolor="#0F172A", edgecolor="#475569", alpha=0.92),
         zorder=10,
     )
