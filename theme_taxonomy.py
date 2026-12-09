@@ -143,10 +143,18 @@ def ensure_theme_taxonomy_tables(db_path: str) -> None:
               capital_twd INTEGER,
               official_industry TEXT,
               business_summary TEXT,
+              latest_close REAL,
+              market_cap_billion REAL,
               updated_at TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_stocks_market ON stocks(market);
             CREATE INDEX IF NOT EXISTS idx_stocks_capital ON stocks(capital_twd);
+
+            CREATE TABLE IF NOT EXISTS screener_snapshot_meta (
+              key TEXT PRIMARY KEY,
+              value TEXT NOT NULL,
+              updated_at TEXT NOT NULL
+            );
 
             CREATE TABLE IF NOT EXISTS taxonomy_tags (
               tag_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -185,9 +193,29 @@ def ensure_theme_taxonomy_tables(db_path: str) -> None:
             """
         )
         conn.commit()
+        _migrate_stocks_screener_columns(conn)
         _migrate_mapping_source_agent(conn)
     finally:
         conn.close()
+
+
+def _migrate_stocks_screener_columns(conn: sqlite3.Connection) -> None:
+    """舊 stocks 表補 latest_close／market_cap_billion。"""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(stocks)")}
+    if "latest_close" not in cols:
+        conn.execute("ALTER TABLE stocks ADD COLUMN latest_close REAL")
+    if "market_cap_billion" not in cols:
+        conn.execute("ALTER TABLE stocks ADD COLUMN market_cap_billion REAL")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS screener_snapshot_meta (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.commit()
 
 
 def _migrate_mapping_source_agent(conn: sqlite3.Connection) -> None:

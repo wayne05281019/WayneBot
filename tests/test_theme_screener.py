@@ -86,6 +86,9 @@ def _mem_db(tmp_path: Path) -> str:
         ("3443", "創意", "TWSE", 6460),
         ("2454", "聯發科", "TWSE", 1200),
         ("7717", "萊德光電-KY", "EMERGING", 660),
+        ("4587", "寶元數控", "EMERGING", 85),
+        ("2313", "華通", "TWSE", 95),
+        ("3661", "世芯-KY", "TWSE", 3200),
     ):
         conn.execute(
             "INSERT OR REPLACE INTO daily_quotes(date,stock_id,stock_name,market,close) VALUES (?,?,?,?,?)",
@@ -121,10 +124,18 @@ def test_concept_count_and_benchmarks(tmp_path):
 
     gems = run_preset(db, "space_ai")
     assert any(r["stock_id"] == "7717" for r in gems)
+    # 嚴格股本：華通 123 億不得進太空 AI 奇兵（即便概念命中）
+    assert all(r["stock_id"] != "2313" for r in gems)
 
     # 市值：創意股本小但市值極大，火車頭池應能撈到
     flags = run_preset(db, "flagship")
     assert any(r["stock_id"] == "3443" for r in flags)
+
+    # ABF 嚴格允許名單：只掛載板本業
+    from theme_concepts import CONCEPT_ALLOWLIST
+
+    abf = screen_stocks(db, concept_codes=["CONCEPT_ABF_BT"], limit=50)
+    assert all(r["stock_id"] in CONCEPT_ALLOWLIST["CONCEPT_ABF_BT"] for r in abf)
 
 
 def test_screener_http_endpoints(tmp_path, monkeypatch):

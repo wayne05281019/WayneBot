@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""補種子／精標 JSON（若覆蓋不足）後掛 38 CONCEPT。不覆寫 SEED／manual。"""
+"""Render／本機冷啟：優先以全量快照同步 2382 檔；否則退回種子＋JSON。
+
+不覆寫 is_manual_override／MANUAL。
+"""
 from __future__ import annotations
 
 import json
@@ -12,6 +15,7 @@ sys.path.insert(0, str(ROOT))
 
 from config import get_db_path  # noqa: E402
 from theme_concepts import apply_concept_overlays, ensure_concept_tags  # noqa: E402
+from theme_snapshot import SNAPSHOT_PATH, sync_screener_snapshot  # noqa: E402
 from theme_taxonomy import SRC_SEED, _connect, ensure_theme_taxonomy_tables, import_seed_tags  # noqa: E402
 
 
@@ -32,8 +36,33 @@ def bootstrap(db_path: str | None = None) -> dict:
     finally:
         conn.close()
 
-    out: dict = {"stocks": stocks, "seed_before": seed_n, "tagged_before": tagged}
-    # stocks 表空也要匯種子（import_seed_tags 會自建列）；不可用 stocks>0 當閘
+    out: dict = {
+        "stocks": stocks,
+        "seed_before": seed_n,
+        "tagged_before": tagged,
+        "snapshot_path": str(SNAPSHOT_PATH.relative_to(ROOT)) if SNAPSHOT_PATH.is_file() else None,
+    }
+
+    # 標準路徑：全量壓縮快照（版本不同或空庫 → 冪等同步）
+    if SNAPSHOT_PATH.is_file():
+        out["snapshot_sync"] = sync_screener_snapshot(db)
+        ensure_concept_tags(db)
+        # 快照已含 CONCEPT；再跑 overlays 冪等對齊允許名單清洗
+        out["concepts"] = apply_concept_overlays(db)
+        conn = _connect(db)
+        out["seed_after"] = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM stock_tag_mapping WHERE source=?", (SRC_SEED,)
+            ).fetchone()[0]
+        )
+        out["tagged_after"] = int(
+            conn.execute("SELECT COUNT(DISTINCT stock_id) FROM stock_tag_mapping").fetchone()[0]
+        )
+        out["stocks_after"] = int(conn.execute("SELECT COUNT(*) FROM stocks").fetchone()[0])
+        conn.close()
+        return out
+
+    # 後備：無快照檔時才走舊種子＋JSON 碎片
     if seed_n < 300:
         out["seed_import"] = import_seed_tags(db)
 
@@ -44,7 +73,6 @@ def bootstrap(db_path: str | None = None) -> dict:
     conn.close()
     out["tagged_mid"] = tagged
 
-    # 種子冷啟 stocks 只有約 300，仍要補精標 JSON
     if tagged < 1500:
         import importlib.util
 
@@ -105,6 +133,7 @@ def bootstrap(db_path: str | None = None) -> dict:
     out["tagged_after"] = int(
         conn.execute("SELECT COUNT(DISTINCT stock_id) FROM stock_tag_mapping").fetchone()[0]
     )
+    out["stocks_after"] = int(conn.execute("SELECT COUNT(*) FROM stocks").fetchone()[0])
     conn.close()
     return out
 
