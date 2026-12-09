@@ -67,23 +67,18 @@ def _tags_from_db(sid: str, db_path: str) -> List[Dict[str, str]]:
 
 
 def theme_tags_for(sid: str, *, path: str = "", db_path: str = "") -> List[Dict[str, str]]:
+    """只讀 SQLite 多標籤；切斷舊 JSON 備援（全市場 CONCEPT／CORE 已進庫）。"""
     sid = str(sid or "").strip()
     if not sid:
         return []
-    db_tags = _tags_from_db(sid, db_path)
-    if db_tags:
-        return db_tags
-    row = (load_theme_consensus(path).get("by_sid") or {}).get(sid) or {}
-    tags = row.get("tags") or []
-    out: List[Dict[str, str]] = []
-    for t in tags:
-        if not isinstance(t, dict):
-            continue
-        major = str(t.get("major") or "").strip()
-        minor = str(t.get("minor") or "").strip()
-        if major:
-            out.append({"major": major, "minor": minor})
-    return out
+    if not db_path:
+        try:
+            from config import get_db_path
+
+            db_path = str(get_db_path() or "")
+        except Exception:
+            db_path = ""
+    return _tags_from_db(sid, db_path)
 
 
 def theme_faces_for(sid: str, *, path: str = "", db_path: str = "") -> List[str]:
@@ -112,30 +107,26 @@ def theme_faces_for(sid: str, *, path: str = "", db_path: str = "") -> List[str]
 
 
 def sids_for_face(face: str, *, path: str = "", db_path: str = "") -> List[str]:
+    """只讀 SQLite；切斷舊 JSON 備援。"""
+    _ = path
     face = str(face or "").strip()
     if not face:
         return []
-    # 優先讀 SQLite 多標籤表（種子＋批次）；失敗再退 JSON 字典
-    if db_path:
+    if not db_path:
         try:
-            from theme_taxonomy import theme_members_for_face
+            from config import get_db_path
 
-            db_hits = theme_members_for_face(db_path, face)
-            if db_hits:
-                return db_hits
+            db_path = str(get_db_path() or "")
         except Exception:
-            pass
-    out: List[str] = []
-    seen = set()
-    for sid, row in (load_theme_consensus(path).get("by_sid") or {}).items():
-        for t in row.get("tags") or []:
-            major = str((t or {}).get("major") or "").strip()
-            minor = str((t or {}).get("minor") or "").strip()
-            if (major == face or face in major or face in minor) and sid not in seen:
-                seen.add(sid)
-                out.append(str(sid))
-                break
-    return out
+            db_path = ""
+    if not db_path:
+        return []
+    try:
+        from theme_taxonomy import theme_members_for_face
+
+        return list(theme_members_for_face(db_path, face) or [])
+    except Exception:
+        return []
 
 
 def bridge_hits_for_sids(
@@ -455,3 +446,50 @@ def concept_members_with_meta(db_path: str, concept_code: str) -> List[Dict[str,
         return out
     finally:
         conn.close()
+
+
+def intersection_concepts_for_stocks(
+    db_path: str, sids: Sequence[str]
+) -> List[Dict[str, Any]]:
+    """2～4 檔個股 → 共同 CONCEPT_* 交集（命中檔數／純度排序）。"""
+    ids = []
+    seen = set()
+    for s in list(sids or [])[:4]:
+        sid = str(s or "").strip()
+        if not sid or sid in seen:
+            continue
+        seen.add(sid)
+        ids.append(sid)
+    if len(ids) < 2 or not db_path:
+        return []
+    buckets: Dict[str, Dict[str, Any]] = {}
+    for sid in ids:
+        for c in concepts_for_stock(db_path, sid):
+            code = str(c.get("concept_code") or "")
+            if not code:
+                continue
+            row = buckets.setdefault(
+                code,
+                {
+                    "concept_code": code,
+                    "concept_name": str(c.get("concept_name") or ""),
+                    "hit_n": 0,
+                    "a_n": 0,
+                    "sids": [],
+                },
+            )
+            row["hit_n"] += 1
+            row["sids"].append(sid)
+            if str(c.get("purity_grade") or "").upper() == "A":
+                row["a_n"] += 1
+            if not row.get("concept_name"):
+                row["concept_name"] = str(c.get("concept_name") or "")
+    need = len(ids)
+    out = [v for v in buckets.values() if int(v.get("hit_n") or 0) >= need]
+    # 也收部分重疊（至少 2 檔）供參考，完整交集優先
+    if not out:
+        out = [v for v in buckets.values() if int(v.get("hit_n") or 0) >= 2]
+    out.sort(
+        key=lambda x: (-int(x.get("hit_n") or 0), -int(x.get("a_n") or 0), x.get("concept_code") or "")
+    )
+    return out

@@ -5466,42 +5466,47 @@ def _vol_support_low(rows: Sequence[Tuple[str, float, float, float, float]]) -> 
         return None
 
 
-def _wave_bonus(rows: Sequence[Tuple[str, float, float, float, float]], st: Dict[str, Any]) -> Tuple[float, str]:
-    """輕量浪級代理（個股不發明 5／9 段號）；可選掛 elliott 引擎，失敗就用量價代理。"""
+_THEME_FUNNEL_N = 25
+
+
+def _wave_bonus(
+    rows: Sequence[Tuple[str, float, float, float, float]], st: Dict[str, Any]
+) -> Tuple[float, str]:
+    """統一 elliott_wave_engine 口徑；失敗退回量價代理。個股不發明 5／9。"""
     vs20 = float(st.get("vs20") or 0.0)
     volr = float(st.get("volr") or 0.0)
     tag = ""
     bonus = 0.0
     try:
-        from scripts.decade_lab_hsiao_wave_engine import ElliottHsiaoEngine  # type: ignore
+        from elliott_wave_engine import analyze_wave_structure, ohlcv_from_rows
 
-        eng = ElliottHsiaoEngine()
-        closes = [float(x[3]) for x in rows[-120:]]
-        vols = [float(x[4]) for x in rows[-120:]]
-        state = None
-        for meth in ("classify", "state_from_closes", "infer", "evaluate"):
-            fn = getattr(eng, meth, None)
-            if callable(fn):
-                try:
-                    state = fn(closes, vols)
-                except TypeError:
-                    try:
-                        state = fn(closes)
-                    except Exception:
-                        state = None
-                except Exception:
-                    state = None
-                if state is not None:
-                    break
-        label = ""
-        if isinstance(state, dict):
-            label = str(state.get("label") or state.get("tag") or state.get("wave") or "")
-        else:
-            label = str(getattr(state, "label", "") or getattr(state, "tag", "") or "")
-        if "2" in label and ("浪" in label or "wave" in label.lower()):
-            bonus, tag = 18.0, "第2浪回測止跌代理"
-        elif "4" in label and ("浪" in label or "wave" in label.lower()):
-            bonus, tag = 16.0, "第4浪縮量末端代理"
+        # _bars 形狀：(date, high, low, close, volume)
+        recs = []
+        for r in list(rows)[-120:]:
+            if len(r) < 5:
+                continue
+            h, lo, c, v = float(r[1]), float(r[2]), float(r[3]), float(r[4] or 0)
+            o = c  # 無開盤欄時用收代替
+            recs.append(
+                {"date": r[0], "open": o, "high": h, "low": lo, "close": c, "volume": max(v, 1.0)}
+            )
+        if len(recs) >= 40:
+            res = analyze_wave_structure(ohlcv_from_rows(recs))
+            mode = str(getattr(res, "mode", "") or "")
+            report = str(getattr(res, "detailed_report_text", "") or "")
+            active = list(getattr(res, "active_sub_pivots", None) or [])
+            micro = str(active[-1][0]) if active else ""
+            if mode == "IMPULSE_BULL":
+                if "第 4" in report or "Wave 4" in report or "4-c" in micro:
+                    label = f"第4浪縮量蓄勢({micro})" if micro else "第4浪縮量蓄勢"
+                    bonus, tag = 16.0, label
+                elif "第 2" in report or "Wave 2" in report:
+                    label = f"第2浪回測止跌({micro})" if micro else "第2浪回測止跌"
+                    bonus, tag = 18.0, label
+                else:
+                    bonus, tag = 10.0, "推動浪結構觀察"
+            elif mode == "FALLBACK_FIB_BOX" and -15.0 <= vs20 <= -2.0:
+                bonus, tag = 6.0, "箱型蓄勢區"
     except Exception:
         pass
     if not tag:
@@ -5514,26 +5519,142 @@ def _wave_bonus(rows: Sequence[Tuple[str, float, float, float, float]], st: Dict
     return bonus, tag
 
 
+def _static_funnel_key(meta: Dict[str, Any], db_path: str, cap: str) -> Tuple:
+    """靜態快篩鍵：純度 A/B、股本≤10億、距20高空間、量比（不抓盤中）。"""
+    sid = str(meta.get("stock_id") or "")
+    purity = str(meta.get("purity_grade") or "").upper()
+    cap_b = _capital_billion(meta.get("capital_twd"))
+    rows = _bars(db_path, sid, cap) if sid else []
+    st = _stats(rows) if rows else None
+    vs20 = float(st["vs20"]) if st and st.get("vs20") is not None else 0.0
+    volr = float(st["volr"]) if st and st.get("volr") is not None else 0.0
+    score = 0.0
+    score += 30.0 if purity == "A" else (18.0 if purity == "B" else 0.0)
+    if cap_b is not None and cap_b <= _SCOUT_MAX_CAPITAL_B:
+        score += 20.0 - min(cap_b, 10.0)
+    if -25.0 <= vs20 <= -2.0:
+        score += 15.0 + min(10.0, abs(vs20) * 0.3)
+    elif -2.0 < vs20 <= 0:
+        score += 6.0
+    if 0.8 <= volr <= 3.0:
+        score += 8.0
+    return (-score, 0 if purity == "A" else 1, cap_b if cap_b is not None else 1e18, sid)
+
+
+def _batch_live_quotes(db_path: str, sids: Sequence[str]) -> Dict[str, Dict[str, Any]]:
+    """盤中批次抓即時報價；失敗略過單檔。"""
+    out: Dict[str, Dict[str, Any]] = {}
+    ids = [str(s).strip() for s in sids if str(s).strip()]
+    if not ids:
+        return out
+    try:
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        from live_quote import fetch_lookup_quote
+        from trading_calendar import is_tw_equity_session
+
+        if not is_tw_equity_session():
+            return out
+    except Exception:
+        return out
+
+    def _one(sid: str):
+        try:
+            return sid, fetch_lookup_quote(sid, db_path=db_path)
+        except Exception:
+            return sid, None
+
+    try:
+        with ThreadPoolExecutor(max_workers=min(8, len(ids))) as ex:
+            futs = [ex.submit(_one, s) for s in ids]
+            for fut in as_completed(futs, timeout=1.6):
+                try:
+                    sid, q = fut.result()
+                    if isinstance(q, dict) and float(q.get("close") or 0) > 0:
+                        out[sid] = q
+                except Exception:
+                    continue
+    except Exception:
+        pass
+    return out
+
+
+def _apply_live_to_rows(
+    rows: List[Tuple[str, float, float, float, float]],
+    quote: Optional[Dict[str, Any]],
+) -> List[Tuple[str, float, float, float, float]]:
+    """末端 K 疊盤中報價。_bars：(date, high, low, close, volume)。"""
+    if not rows or not isinstance(quote, dict):
+        return rows
+    try:
+        c = float(quote.get("close") or quote.get("last") or 0)
+        h = float(quote.get("high") or max(float(rows[-1][1]), c))
+        lo = float(quote.get("low") or min(float(rows[-1][2]), c))
+        v = float(quote.get("volume") or quote.get("vol") or rows[-1][4] or 0)
+    except (TypeError, ValueError):
+        return rows
+    if c <= 0:
+        return rows
+    h = max(h, c)
+    lo = min(lo, c) if min(lo, c) > 0 else min(h, c)
+    day = str(quote.get("date") or rows[-1][0] or "")
+    out = list(rows)
+    out[-1] = (day, h, lo, c, v)
+    return out
+
+
+def _live_ignite_adjust(
+    st: Dict[str, Any], quote: Optional[Dict[str, Any]]
+) -> Tuple[float, str]:
+    """盤中剛點火加分／漲停或翻黑扣分。"""
+    if not isinstance(quote, dict) or not st:
+        return 0.0, ""
+    try:
+        chg = quote.get("change_pct")
+        if chg is None:
+            prev = float(st.get("close") or 0)
+            # 疊價後 close 已是即時；用報價漲跌欄或估算
+            last = float(quote.get("close") or 0)
+            y = float(quote.get("y_close") or quote.get("yesterday") or 0)
+            if y > 0 and last > 0:
+                chg = (last / y - 1.0) * 100.0
+            elif prev > 0 and last > 0:
+                chg = (last / prev - 1.0) * 100.0
+        chg = float(chg) if chg is not None else None
+    except (TypeError, ValueError):
+        chg = None
+    if chg is None:
+        return 0.0, ""
+    volr = float(st.get("volr") or 0.0)
+    if chg >= 9.5:
+        return -8.0, "漲停鎖死扣分"
+    if chg < 0:
+        return -5.0, "開高走低翻黑扣分"
+    if 1.5 <= chg <= 6.5 and volr >= 1.3:
+        return 8.0, "盤中剛點火"
+    return 0.0, ""
+
+
 def _score_theme_member(
     db_path: str,
     meta: Dict[str, Any],
     *,
     cap: str,
+    live_quote: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     sid = str(meta.get("stock_id") or "")
     rows = _bars(db_path, sid, cap)
+    if live_quote:
+        rows = _apply_live_to_rows(rows, live_quote)
     st = _stats(rows) if rows else None
     purity = str(meta.get("purity_grade") or "").upper()
     cap_b = _capital_billion(meta.get("capital_twd"))
     bucket = _theme_bucket(meta)
 
-    # 1) 純度與股本彈性 25%
     s_purity = 22.0 if purity == "A" else (14.0 if purity == "B" else 6.0)
     if bucket == "scout" and cap_b is not None:
         s_purity += 3.0 if cap_b <= 5.0 else 1.5
     s_purity = min(25.0, s_purity)
 
-    # 2) 量價與資金動能 30%
     s_flow = 8.0
     volr = float(st["volr"]) if st else 0.0
     if 1.2 <= volr <= 3.0:
@@ -5541,7 +5662,7 @@ def _score_theme_member(
     elif 0.8 <= volr < 1.2:
         s_flow += 6.0
     elif volr > 5.0:
-        s_flow -= 4.0  # 單日天量偏出貨風險
+        s_flow -= 4.0
     elif volr < 0.5:
         s_flow -= 2.0
     nets = _inst_nets(db_path, sid, cap, n=5)
@@ -5553,9 +5674,10 @@ def _score_theme_member(
             s_flow += 5.0
         elif sum(recent) < 0:
             s_flow -= 3.0
+    ignite_adj, ignite_tag = _live_ignite_adjust(st or {}, live_quote)
+    s_flow += ignite_adj
     s_flow = max(0.0, min(30.0, s_flow))
 
-    # 3) 位階與空間 25%
     s_space = 8.0
     vs20 = float(st["vs20"]) if st else 0.0
     if -15.0 <= vs20 <= -2.0:
@@ -5565,10 +5687,9 @@ def _score_theme_member(
     elif -2.0 < vs20 <= 0.0:
         s_space += 6.0
     elif vs20 > 5.0:
-        s_space -= 4.0  # 過熱
+        s_space -= 4.0
     s_space = max(0.0, min(25.0, s_space))
 
-    # 4) 支撐防守與波浪結構 20%
     s_def = 4.0
     support = _vol_support_low(rows) if rows else None
     close = float(st["close"]) if st else None
@@ -5579,8 +5700,7 @@ def _score_theme_member(
     s_def = max(0.0, min(20.0, s_def))
 
     total = round(s_purity + s_flow + s_space + s_def, 1)
-    bits: List[str] = []
-    bits.append(f"純度{purity or '?'}")
+    bits: List[str] = [f"純度{purity or '?'}"]
     if cap_b is not None:
         bits.append(f"股本{cap_b:.1f}億")
     if support is not None and close is not None and close >= support:
@@ -5589,6 +5709,8 @@ def _score_theme_member(
         bits.append(wave_tag)
     elif -15.0 <= vs20 <= -2.0:
         bits.append("蓄勢距20高有空間")
+    if ignite_tag:
+        bits.append(ignite_tag)
     reason = "｜".join(bits)
 
     px = close if close is not None else meta.get("latest_close")
@@ -5727,20 +5849,43 @@ def dongzhu_theme_scan(
             cap = ""
 
     scored: List[Dict[str, Any]] = []
-    # 上限避免話筒逾時；優先 A、再小股本；觸發股必納入
-    ranked_meta = sorted(
-        members,
+    # 兩段式快篩：大型族群（>25）先靜態前 25，再只對這批＋觸發／火車頭跑細微波＋盤中報價
+    funnel_applied = False
+    if len(members) > _THEME_FUNNEL_N:
+        ranked_meta = sorted(
+            members, key=lambda m: _static_funnel_key(m, db_path, cap)
+        )[:_THEME_FUNNEL_N]
+        funnel_applied = True
+    else:
+        ranked_meta = sorted(
+            members,
+            key=lambda m: (
+                0 if str(m.get("stock_id") or "") == trig else 1,
+                0 if str(m.get("purity_grade") or "").upper() == "A" else 1,
+                _capital_billion(m.get("capital_twd")) is None,
+                _capital_billion(m.get("capital_twd")) or 1e18,
+                str(m.get("stock_id") or ""),
+            ),
+        )
+
+    # 火車頭對照候選（大市值／高價）即使沒進漏斗也帶 1～2 檔
+    leader_metas = [m for m in members if _theme_bucket(m) == "leader"]
+    leader_metas = sorted(
+        leader_metas,
         key=lambda m: (
-            0 if str(m.get("stock_id") or "") == trig else 1,
-            0 if str(m.get("purity_grade") or "").upper() == "A" else 1,
-            _capital_billion(m.get("capital_twd")) is None,
-            _capital_billion(m.get("capital_twd")) or 1e18,
+            -(float(m.get("market_cap_billion") or 0) or 0),
             str(m.get("stock_id") or ""),
         ),
-    )[:120]
+    )[:2]
+    by_sid = {str(m.get("stock_id") or ""): m for m in ranked_meta}
+    for lm in leader_metas:
+        sid_l = str(lm.get("stock_id") or "")
+        if sid_l and sid_l not in by_sid:
+            ranked_meta.append(lm)
+            by_sid[sid_l] = lm
+
     have_trig = any(str(m.get("stock_id") or "") == trig for m in ranked_meta)
     if trig and not have_trig:
-        # 觸發股若不在 A/B 名單仍讀 stocks 做火車頭對照
         try:
             conn = sqlite3.connect(db_path, timeout=8.0)
             try:
@@ -5768,9 +5913,16 @@ def dongzhu_theme_scan(
         except Exception:
             pass
 
+    live_map = _batch_live_quotes(
+        db_path, [str(m.get("stock_id") or "") for m in ranked_meta] + ([trig] if trig else [])
+    )
+
     for meta in ranked_meta:
         try:
-            row = _score_theme_member(db_path, meta, cap=cap)
+            sid_m = str(meta.get("stock_id") or "")
+            row = _score_theme_member(
+                db_path, meta, cap=cap, live_quote=live_map.get(sid_m)
+            )
         except Exception:
             continue
         row["held"] = row["sid"] in held
@@ -5818,7 +5970,7 @@ def dongzhu_theme_scan(
         if not trigger.get("name"):
             trigger["name"] = trigger_row.get("name") or ""
 
-    return {
+    out = {
         "ok": True,
         "query": str(query_or_concept or ""),
         "theme": theme,
@@ -5826,11 +5978,21 @@ def dongzhu_theme_scan(
         "trigger": trigger,
         "member_n": len(members),
         "scored_n": len(scored),
+        "funnel_n": _THEME_FUNNEL_N if funnel_applied else len(members),
+        "funnel_applied": funnel_applied,
         "leader_refs": leaders,
         "scout_picks": scouts[:5],
         "cap": cap,
         "note": "續漲機率僅作強弱排序，不作保證；切入仍認黃金買點／量價條件。",
+        "source": "theme_radar",
     }
+    try:
+        from dongzhu_tape import record_theme_radar_picks
+
+        record_theme_radar_picks(db_path, out)
+    except Exception:
+        pass
+    return out
 
 
 def dongzhu_theme_page(
@@ -5860,6 +6022,9 @@ def dongzhu_theme_page(
     blocks: List[str] = [_blk(title, _esc("觀察排序・非買訊"))]
     if trig_sid and n:
         blocks[0] = _blk(title, _esc(f"同族 A/B 純度共 {n} 檔"), _esc("觀察排序・非買訊"))
+    inter_note = str((data or {}).get("intersection_note") or "").strip()
+    if inter_note:
+        blocks.append(_blk(_esc(inter_note)))
     cap = str((data or {}).get("cap") or "")
     if cap:
         blocks.append(_blk(_esc(f"官方柱基準 {_day_zh(cap)}")))

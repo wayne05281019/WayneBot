@@ -3013,10 +3013,11 @@ class WayneTelegramBot:
         nav_k = [InlineKeyboardButton("高低導航圖", callback_data=f"g:{c}")]
         if k_url:
             nav_k.append(InlineKeyboardButton("K線", url=k_url))
-        # 情境預估／出場雙情勢＝獨立附加（非買訊）；圖下再叫，失敗不擋查股。兩人同一套。
+        # 情境預估／出場雙情勢／連動族群＝獨立附加（非買訊）；圖下再叫，失敗不擋查股。兩人同一套。
         scenario_row = [
             InlineKeyboardButton("情境預估", callback_data=f"sf:{c}"),
             InlineKeyboardButton("出場雙情勢", callback_data=f"ed:{c}"),
+            InlineKeyboardButton("連動族群", callback_data=f"rel:{c}"),
         ]
         if em:
             # 興櫃：介紹圖可點；介紹卡本身已含月營收／折線／毛利EPS，不再放「產業」
@@ -3538,6 +3539,12 @@ class WayneTelegramBot:
                 [
                     InlineKeyboardButton(stock_btn_label(c, n), callback_data=f"k:{c}"),
                     InlineKeyboardButton("賣出", callback_data=f"x:{c}"),
+                ]
+            )
+            kb.append(
+                [
+                    InlineKeyboardButton("情境預估", callback_data=f"sf:{c}"),
+                    InlineKeyboardButton("連動族群", callback_data=f"rel:{c}"),
                 ]
             )
         kb.append(
@@ -6769,6 +6776,92 @@ class WayneTelegramBot:
         )
         actor = self._actor_key(message, uid=uid)
         q = str(query or "").strip()
+        # 0) 多股空白分隔（2～4 檔）→ CONCEPT 交集反推主戰場
+        tokens = [t for t in q.split() if t.strip()]
+        if 2 <= len(tokens) <= 4:
+            try:
+                from theme_consensus import intersection_concepts_for_stocks
+
+                sids: list[str] = []
+                seen = set()
+                for tok in tokens:
+                    hits_i = lookup_stocks(self.db_path, tok)
+                    if not hits_i:
+                        continue
+                    sid_i = str(hits_i[0].get("stock_id") or "").strip()
+                    if sid_i and sid_i not in seen:
+                        seen.add(sid_i)
+                        sids.append(sid_i)
+                if len(sids) >= 2:
+                    inter = await asyncio.to_thread(
+                        intersection_concepts_for_stocks, self.db_path, sids
+                    )
+                    if inter:
+                        top = inter[0]
+                        code = str(top.get("concept_code") or "")
+                        if code:
+                            # 借用 theme scan 頁面並標註交集鎖定
+                            from biaoke_field_scan import (
+                                dongzhu_theme_page,
+                                dongzhu_theme_scan,
+                            )
+
+                            wait_h = await self._start_plain_wait(
+                                message,
+                                text_fn=lambda s: self._wait_bubble(
+                                    "洞燭先機進行中",
+                                    s,
+                                    now="多股交集鎖定主戰場",
+                                    rest="續漲奇兵排序",
+                                    fill_sec=18.0,
+                                ),
+                            )
+                            try:
+                                held_sids = self._dongzhu_held_sids(uid)
+
+                                def _bundle():
+                                    data = dongzhu_theme_scan(
+                                        self.db_path,
+                                        code,
+                                        trigger_sid=sids[0],
+                                        held_sids=held_sids,
+                                    )
+                                    data["intersection_note"] = (
+                                        "由多股交集鎖定主戰場："
+                                        + "、".join(sids)
+                                        + f" → {top.get('concept_name') or code}"
+                                    )
+                                    html = dongzhu_theme_page(
+                                        self.db_path, data, held_sids=held_sids
+                                    )
+                                    return html, data
+
+                                html, data = await asyncio.wait_for(
+                                    asyncio.to_thread(_bundle),
+                                    timeout=_DONGZHU_TIMEOUT,
+                                )
+                            finally:
+                                await self._stop_plain_wait(*wait_h)
+                            if (data or {}).get("ok"):
+                                self._pending[actor] = "dongzhu"
+                                chunks = chunk_telegram_html(html, 3500, reflow=True) or [
+                                    html
+                                ]
+                                picks = list((data or {}).get("scout_picks") or [])
+                                kb = self._dongzhu_theme_switch_keyboard(
+                                    inter[1:4], sids[0], picks=picks
+                                )
+                                last = len(chunks) - 1
+                                for j, chunk in enumerate(chunks):
+                                    await message.reply_html(
+                                        chunk,
+                                        reply_markup=kb if j == last else None,
+                                        disable_web_page_preview=True,
+                                    )
+                                await self._show_dongzhu_leave_key(message, uid)
+                                return
+            except Exception:
+                logger.exception("洞燭多股交集分流失敗 q=%s", q)
         # 1) 先族群主題（太空AI／機器人…）→ 續漲奇兵雷達
         try:
             if await self._send_dongzhu_theme(message, q):
