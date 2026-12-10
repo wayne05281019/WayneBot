@@ -726,6 +726,15 @@ def load_stock_bars(db_path: str, stock_id: str, limit: int = 520):
             conn,
             params=(sid, int(limit)),
         )
+        if not df.empty:
+            # 櫃買英文日表 CSV 名稱欄是英文簡稱（6696 → LBS）；顯示一律用 OpenAPI 寫過的中文名
+            row = conn.execute(
+                "SELECT stock_name FROM emerging_quotes WHERE stock_id=? AND stock_name GLOB '*[^ -~]*' "
+                "ORDER BY date DESC LIMIT 1",
+                (sid,),
+            ).fetchone()
+            if row and row[0]:
+                df["stock_name"] = str(row[0])
     finally:
         conn.close()
     return df
