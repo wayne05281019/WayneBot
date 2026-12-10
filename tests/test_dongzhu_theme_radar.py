@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import sqlite3
+
+import pytest
 from pathlib import Path
 
 from biaoke_field_scan import dongzhu_theme_page, dongzhu_theme_scan
@@ -16,6 +18,14 @@ from theme_taxonomy import (
     ensure_theme_taxonomy_tables,
     upsert_mapping,
 )
+
+
+@pytest.fixture(autouse=True)
+def _no_live_quotes(monkeypatch):
+    """盤中跑測試不准打真即時報價（否則開盤時段排序漂移）。"""
+    import biaoke_field_scan as bfs
+
+    monkeypatch.setattr(bfs, "_batch_live_quotes", lambda _db, _sids: {})
 
 
 def _seed_db(tmp_path: Path) -> str:
@@ -172,3 +182,54 @@ def test_stock_code_skips_theme_route(tmp_path):
     # 主題掃描對代號應失敗（ok=False）
     bad = dongzhu_theme_scan(db, "7717")
     assert bad["ok"] is False
+
+
+def _block(html: str, title: str) -> str:
+    return next(b for b in html.split("\n\n") if title in b)
+
+
+def test_trigger_and_leader_same_price_live(tmp_path, monkeypatch):
+    """觸發火車頭／火車頭對照同一檔同一個價（盤中同吃即時價，標「現」）。"""
+    import biaoke_field_scan as bfs
+
+    db = _seed_db(tmp_path)
+    quote = {"close": 692.5, "high": 695.0, "low": 678.0, "date": "20261031", "update_time": "10:05:12"}
+    monkeypatch.setattr(
+        bfs, "_batch_live_quotes", lambda _db, sids: {"7717": dict(quote)} if "7717" in sids else {}
+    )
+    data = dongzhu_theme_scan(db, "太空AI", trigger_sid="7717")
+    assert data["trigger"]["close"] == 692.5
+    lead = next(x for x in data["leader_refs"] if x["sid"] == "7717")
+    assert lead["close"] == data["trigger"]["close"]
+    assert data["trigger"]["px_basis"] == lead["px_basis"] == "live"
+    html = dongzhu_theme_page(db, data)
+    assert "現692.5" in _block(html, "觸發火車頭")
+    assert "現692.5" in _block(html, "火車頭對照")
+    assert "收680" not in html
+    assert "盤中即時 10:05:12" in html
+
+
+def test_trigger_and_leader_same_price_official(tmp_path, monkeypatch):
+    import biaoke_field_scan as bfs
+
+    db = _seed_db(tmp_path)
+    monkeypatch.setattr(bfs, "_batch_live_quotes", lambda _db, sids: {})
+    data = dongzhu_theme_scan(db, "太空AI", trigger_sid="7717")
+    lead = next(x for x in data["leader_refs"] if x["sid"] == "7717")
+    assert lead["close"] == data["trigger"]["close"]
+    assert data["px_basis"] == "official"
+    html = dongzhu_theme_page(db, data)
+    px = bfs._px(float(lead["close"]))
+    assert f"收{px}" in _block(html, "觸發火車頭")
+    assert f"收{px}" in _block(html, "火車頭對照")
+    assert "現" not in _block(html, "火車頭對照")
+
+
+def test_live_bar_appends_after_official_day():
+    from biaoke_field_scan import _apply_live_to_rows
+
+    rows = [("20261208", 10.0, 9.0, 9.5, 100.0), ("20261209", 11.0, 9.5, 10.0, 120.0)]
+    out = _apply_live_to_rows(rows, {"close": 10.5, "date": "20261210"})
+    assert out[:2] == rows and out[-1][0] == "20261210" and out[-1][3] == 10.5
+    same = _apply_live_to_rows(rows, {"close": 10.2, "date": "2026-12-09"})
+    assert len(same) == 2 and same[-1][3] == 10.2

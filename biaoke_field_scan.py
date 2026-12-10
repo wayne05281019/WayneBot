@@ -5599,10 +5599,34 @@ def _apply_live_to_rows(
         return rows
     h = max(h, c)
     lo = min(lo, c) if min(lo, c) > 0 else min(h, c)
-    day = str(quote.get("date") or rows[-1][0] or "")
+    day = _ymd(quote.get("date") or "") or _taipei_today_ymd() or _ymd(rows[-1][0])
     out = list(rows)
-    out[-1] = (day, h, lo, c, v)
+    # 盤中官方柱停在昨日：即時價是今天新的一根，不准蓋掉昨日官方柱
+    if day > _ymd(rows[-1][0]):
+        out.append((day, h, lo, c, v))
+    else:
+        out[-1] = (day, h, lo, c, v)
     return out
+
+
+def _taipei_today_ymd() -> str:
+    try:
+        from zoneinfo import ZoneInfo
+
+        return datetime.now(ZoneInfo("Asia/Taipei")).strftime("%Y%m%d")
+    except Exception:
+        return ""
+
+
+def _px_basis(quote: Optional[Dict[str, Any]]) -> Tuple[str, str]:
+    """報價基準：('live', 'HH:MM:SS') 或 ('official', '')。"""
+    if isinstance(quote, dict):
+        try:
+            if float(quote.get("close") or quote.get("last") or 0) > 0:
+                return "live", str(quote.get("update_time") or quote.get("_live_time") or "")
+        except (TypeError, ValueError):
+            pass
+    return "official", ""
 
 
 def _session_elapsed_frac(now: Optional[datetime] = None) -> float:
@@ -5752,6 +5776,7 @@ def _score_theme_member(
     reason = "｜".join(bits)
 
     px = close if close is not None else meta.get("latest_close")
+    basis, basis_time = _px_basis(live_quote) if st else ("official", "")
     return {
         "sid": sid,
         "name": str(meta.get("name") or ""),
@@ -5759,6 +5784,8 @@ def _score_theme_member(
         "bucket": bucket,
         "score": total,
         "close": px,
+        "px_basis": basis,
+        "px_time": basis_time,
         "vs20": vs20 if st else None,
         "volr": volr if st else None,
         "support": support,
@@ -5805,13 +5832,29 @@ def _resolve_theme_for_scan(db_path: str, query_or_concept: str) -> Optional[Dic
     return resolve_concept_theme(db_path, raw)
 
 
-def _trigger_status(db_path: str, sid: str, cap: str) -> Dict[str, Any]:
-    """觸發股當日強弱（對照用）。"""
+def _trigger_status(
+    db_path: str,
+    sid: str,
+    cap: str,
+    live_quote: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """觸發股當日強弱（對照用）。報價基準與火車頭對照同一套（盤中疊同一筆即時價）。"""
     sid = str(sid or "").strip()
-    out: Dict[str, Any] = {"sid": sid, "name": "", "close": None, "chg1d": None, "vs20": None}
+    out: Dict[str, Any] = {
+        "sid": sid,
+        "name": "",
+        "close": None,
+        "chg1d": None,
+        "vs20": None,
+        "px_basis": "official",
+        "px_time": "",
+    }
     if not sid:
         return out
     rows = _bars(db_path, sid, cap)
+    if rows and live_quote:
+        rows = _apply_live_to_rows(rows, live_quote)
+        out["px_basis"], out["px_time"] = _px_basis(live_quote)
     st = _stats(rows) if rows else None
     name = ""
     try:
@@ -5995,16 +6038,29 @@ def dongzhu_theme_scan(
         leaders = [trigger_row] + [x for x in leaders if x.get("sid") != trig]
     leaders = leaders[:2]
 
-    trigger = _trigger_status(db_path, trig, cap) if trig else {}
+    trigger = (
+        _trigger_status(db_path, trig, cap, live_quote=live_map.get(trig)) if trig else {}
+    )
     if trigger_row:
         trigger["score"] = trigger_row.get("score")
         trigger["reason"] = trigger_row.get("reason")
-        if trigger.get("close") is None:
-            trigger["close"] = trigger_row.get("close")
-        if trigger.get("vs20") is None:
-            trigger["vs20"] = trigger_row.get("vs20")
+        # 同畫面同一檔只准一個價：觸發區與火車頭對照同吃 trigger_row 那套柱
+        for k in ("close", "vs20", "px_basis", "px_time"):
+            if trigger_row.get(k) is not None:
+                trigger[k] = trigger_row.get(k)
         if not trigger.get("name"):
             trigger["name"] = trigger_row.get("name") or ""
+
+    shown = [trigger] if trigger else []
+    shown += list(leaders) + list(scouts[:5])
+    live_times = sorted(
+        str(x.get("px_time") or "") for x in shown if x.get("px_basis") == "live"
+    )
+    px_basis = "live" if any(x.get("px_basis") == "live" for x in shown) else "official"
+    if px_basis == "live" and any(
+        x.get("px_basis") != "live" and x.get("close") is not None for x in shown
+    ):
+        px_basis = "mixed"
 
     out = {
         "ok": True,
@@ -6020,6 +6076,8 @@ def dongzhu_theme_scan(
         "scout_picks": scouts[:5],
         "cap": cap,
         "chip_cap": chip_cap,
+        "px_basis": px_basis,
+        "px_time": live_times[-1] if live_times else "",
         "note": "續漲機率僅作強弱排序，不作保證；切入仍認黃金買點／量價條件。",
         "source": "theme_radar",
     }
@@ -6063,13 +6121,26 @@ def dongzhu_theme_page(
     if inter_note:
         blocks.append(_blk(_esc(inter_note)))
     cap = str((data or {}).get("cap") or "")
-    if cap:
+    basis = str((data or {}).get("px_basis") or "official")
+    if basis in ("live", "mixed"):
+        t = str((data or {}).get("px_time") or "").strip()
+        head = f"價＝盤中即時{(' ' + t) if t else ''}（標「現」）"
+        if basis == "mixed":
+            head += "；沒取到即時的標「收」＝官方收"
+        lines = [_esc(head)]
+        if cap:
+            lines.append(_esc(f"官方柱基準 {_day_zh(cap)}"))
+        blocks.append(_blk(*lines))
+    elif cap:
         blocks.append(_blk(_esc(f"官方柱基準 {_day_zh(cap)}")))
+
+    def _px_tag(x: Dict[str, Any]) -> str:
+        return "現" if str(x.get("px_basis") or "") == "live" else "收"
 
     if trig_sid and trigger:
         tbits = [f"{_esc(trig_sid)} {_esc(str(trigger.get('name') or ''))}".strip()]
         if trigger.get("close") is not None:
-            tbits.append(f"收{_esc(_px(float(trigger['close'])))}")
+            tbits.append(f"{_px_tag(trigger)}{_esc(_px(float(trigger['close'])))}")
         if trigger.get("chg1d") is not None:
             tbits.append(f"日{_esc(_pct(float(trigger['chg1d'])))}")
         if trigger.get("vs20") is not None:
@@ -6096,7 +6167,7 @@ def dongzhu_theme_page(
                 f"分{float(x.get('score') or 0):.0f}",
             ]
             if px is not None:
-                bits.append(f"收{_esc(_px(float(px)))}")
+                bits.append(f"{_px_tag(x)}{_esc(_px(float(px)))}")
             if vs is not None:
                 bits.append(f"距20高{_esc(_pct(float(vs)))}")
             rows.append("　".join(bits))
@@ -6118,7 +6189,7 @@ def dongzhu_theme_page(
                 f"分{float(x.get('score') or 0):.0f}",
             ]
             if px is not None:
-                line.append(f"收{_esc(_px(float(px)))}")
+                line.append(f"{_px_tag(x)}{_esc(_px(float(px)))}")
             if vs is not None:
                 line.append(f"距20高{_esc(_pct(float(vs)))}")
             if sup is not None:
