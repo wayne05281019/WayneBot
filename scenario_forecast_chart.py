@@ -60,7 +60,7 @@ _SF_RENDER_TTL_SEC = 180.0
 _SF_RENDER_LOCK = threading.Lock()
 _SF_RENDER_MEMO: Dict[Tuple[Any, ...], Tuple[float, str, str, Dict[str, Any]]] = {}
 _SF_RENDER_MEMO_MAX = 48
-_SF_MEMO_TAG = "sf-memo-v6-layout-ew-v6-20261210"
+_SF_MEMO_TAG = "sf-memo-v7-layout-badge-ew-v7-20261210"
 
 
 def clear_scenario_forecast_memo() -> None:
@@ -2884,12 +2884,27 @@ def _clip_caption(text: str, limit: int) -> str:
     lines = text.split("\n")
     tail = lines[-1]
     body = lines[:-1]
-    while body and len("\n".join(body + [tail])) > limit:
-        drop = next((i for i, l in enumerate(body) if l.lstrip().startswith("└ 細微波")), None)
+    plan_at = next((i for i, l in enumerate(body) if l.startswith("【持股週期")), len(body))
+    keep_tail = body[plan_at:]
+    body = body[:plan_at]
+    order = ("└ 細微波", "• ", "爆量區", "加分驗證", "前空否定", "起點確認", "交替原則", "· ")
+    while len("\n".join(body + keep_tail + [tail])) > limit:
+        drop = None
+        for pre in order:
+            drop = next((i for i, l in enumerate(body) if l.lstrip().startswith(pre)), None)
+            if drop is not None:
+                break
         if drop is None:
-            drop = next((i for i, l in enumerate(body) if l.startswith("• ")), len(body) - 1)
+            if not body:
+                keep_tail.pop()
+                if not keep_tail:
+                    break
+                continue
+            drop = len(body) - 1
         body.pop(drop)
-    return "\n".join(body + [tail])
+        if body and body[-1].startswith("【結構翻轉"):
+            body.pop()
+    return "\n".join(body + keep_tail + [tail])
 
 
 _SUB_TF_LABEL = {"1D": "日K", "60m": "60分K", "30m": "30分K"}
@@ -3031,7 +3046,7 @@ def _wrap_cjk(text: str, width: float, indent: str = "   ") -> List[str]:
     """按全形寬折行；只在箭頭／標點／空白後斷，不把數字或浪號切開。"""
     import re
 
-    tokens = re.findall(r"[^\s→：，、]+[：，、]?|\s*→\s*|\s+", str(text))
+    tokens = re.findall(r"[^\s→：，、；]+[：，、；]?|\s*→\s*|\s+", str(text))
     out: List[str] = []
     line = ""
     for tok in tokens:
@@ -3223,6 +3238,14 @@ def render_scenario_layout(
         ax.plot(range(n), s, color=col, lw=1.1, alpha=0.75, zorder=2)
 
     span = (max(h_) - min(l_)) or 1.0
+    pat = getattr(res, "pattern", None)
+    over = pat[1] if pat else None
+    if over is not None and over.upper_line and over.lower_line:
+        for (p0, p1), col in ((over.upper_line, "#fb923c"), (over.lower_line, "#38bdf8")):
+            x0, x1 = p0[0] - crop, p1[0] - crop
+            if x1 > 0:
+                ax.plot([x0, x1 + 3], [p0[1], p1[1] + (p1[1] - p0[1]) / max(x1 - x0, 1) * 3],
+                        color=col, lw=1.3, ls="-.", alpha=0.9, zorder=5)
     levels: List[Tuple[float, str, str]] = []
     leader: List[Tuple[float, float, float, float, str]] = []
     if is_wave:
@@ -3304,6 +3327,33 @@ def render_scenario_layout(
             y_hi = y_lo + (left_hi - y_lo) / (1 - frac)
         elif not top and (y_hi - left_lo) > (1 - frac) * (y_hi - y_lo):
             y_lo = y_hi - (y_hi - left_lo) / (1 - frac)
+    try:
+        from wave_plan_v7 import badge_spec
+
+        badge = badge_spec(res)
+    except Exception:
+        badge = None
+    if badge:
+        # 右上徽章區（軸寬右 30%、軸高上 15%）不准壓 K 棒／浪點標：不夠就撐高 y 軸
+        x_cut = -1.5 + (1 - _BADGE_W_FRAC) * (x_max + 1.5)
+        hi_in = [h_[i] for i in range(n) if i >= x_cut]
+        hi_in += [t[3] + span * 0.04 for t in leader if t[2] >= x_cut]
+        for ln in ax.lines:
+            if ln.get_transform() != ax.transData:
+                continue
+            try:
+                hi_in += [float(y) for x, y in zip(ln.get_xdata(), ln.get_ydata()) if float(x) >= x_cut]
+            except (TypeError, ValueError):
+                continue
+        for t in ax.texts:
+            if t.get_transform() == ax.transData and t.get_text().strip():
+                x_t, y_t = t.get_position()
+                if float(x_t) >= x_cut:
+                    hi_in.append(float(y_t) + span * 0.05)
+        if hi_in:
+            room = 1 - _BADGE_H_FRAC - 0.02
+            if (max(hi_in) - y_lo) > room * (y_hi - y_lo):
+                y_hi = y_lo + (max(hi_in) - y_lo) / room
     ax.set_ylim(y_lo, y_hi)
     ax.set_xlim(-1.5, x_max)
 
@@ -3342,6 +3392,8 @@ def render_scenario_layout(
             bbox=dict(boxstyle="round,pad=0.55", facecolor="#1a1e29", edgecolor="#434651", alpha=0.93),
             zorder=12,
         )
+    if badge:
+        _paint_status_badge(fig, ax, badge)
 
     ax_vol.bar(range(n), v_, color=[_LAYOUT_UP if c >= o else _LAYOUT_DN for o, c in zip(o_, c_)], width=0.6, alpha=0.8)
     for a in (ax, ax_vol):
@@ -3396,8 +3448,49 @@ def render_scenario_layout(
     return out_path
 
 
+_BADGE_W_FRAC = 0.30
+_BADGE_H_FRAC = 0.15
+
+
+def _paint_status_badge(fig, ax, badge: Tuple[str, str, str, str]) -> None:
+    """圖框內右上獨立狀態徽章：大字狀態名＋一行防守價／極短警示；壓到的資料標往下挪。"""
+    title, sub, bg, fg = badge
+    t1 = ax.text(
+        0.985, 0.975, title, transform=ax.transAxes, ha="right", va="top",
+        fontsize=17, fontweight="bold", color=fg, zorder=30,
+        bbox=dict(boxstyle="round,pad=0.42", facecolor=bg, edgecolor="#ffffff", lw=1.4, alpha=0.97),
+    )
+    fig.canvas.draw()
+    rend = fig.canvas.get_renderer()
+    bb = t1.get_window_extent(rend)
+    boxes = [t1]
+    if sub:
+        y_sub = ax.transAxes.inverted().transform((0, bb.y0 - 6))[1]
+        boxes.append(ax.text(
+            0.985, y_sub, sub, transform=ax.transAxes, ha="right", va="top",
+            fontsize=12, fontweight="bold", color=bg, zorder=30,
+            bbox=dict(boxstyle="round,pad=0.32", facecolor="#0b0e14", edgecolor=bg, lw=1.2, alpha=0.96),
+        ))
+        fig.canvas.draw()
+    regions = [(b.get_bbox_patch() or b).get_window_extent(rend) for b in boxes]
+    for t in list(ax.texts):
+        if t in boxes or t.get_transform() != ax.transData or not t.get_text().strip():
+            continue
+        tb = t.get_window_extent(rend)
+        for rb in regions:
+            if tb.overlaps(rb):
+                x_d, y_d = t.get_position()
+                _, y_px = ax.transData.transform((x_d, y_d))
+                _, y_new = ax.transData.inverted().transform((0.0, y_px - (tb.y1 - rb.y0 + 4)))
+                t.set_y(float(y_new))
+                tb = t.get_window_extent(rend)
+
+
 def _summary_box_lines(res: Any, is_wave: bool) -> List[str]:
-    """左上摘要固定五項：起點定錨／交替原則／第4浪狀態／主力心態與量價裸K／防守與目標。"""
+    """左上摘要固定五項：起點定錨／交替原則／第4浪狀態／主力心態與量價裸K／結構波型。
+
+    防守與目標改由右欄「持股週期與上下雙向防守」呈現，這裡不重複；無 v7 計畫時退回防守與目標。
+    """
     w = 34
     anchor = str(getattr(res, "anchor_note", "") or "") or "未過起點三階段，不定 (0)"
     alt = str(getattr(res, "alternation_note", "") or "") or (
@@ -3418,13 +3511,19 @@ def _summary_box_lines(res: Any, is_wave: bool) -> List[str]:
         guard = "箱 " + " / ".join(fibs[:5]) if fibs else ""
         aim = ""
     dt = "；".join(x for x in (guard, aim) if x) + (f"；破 {float(inv):.0f} 失效" if inv else "")
+    pat = getattr(res, "pattern", None)
+    if pat and getattr(res, "plan", None) is not None:
+        base, over = pat
+        fifth = ("結構波型", base.label + (f"｜{over.label}：{over.note}" if over is not None else ""))
+    else:
+        fifth = ("防守與目標", dt or "—")
     out: List[str] = []
     for head, body in (
         ("起點定錨", anchor),
         ("交替原則", alt),
         ("第4浪狀態", w4_txt),
         ("主力心態與量價裸K", mf_txt),
-        ("防守與目標", dt or "—"),
+        fifth,
     ):
         out.extend(_wrap_cjk(f"• {head}：{body}", w))
     return out
@@ -3560,20 +3659,44 @@ def _paint_subwave_inset(
     disp = getattr(res, "disposition", None)
     lock = "（處置分盤鎖 60分K 下限）" if getattr(disp, "is_disposition", False) and want_tf == "60m" and days < 5 else ""
     lines = [f"週期：現況 {days} 根日K → {tf_label}（{m} 根）{fb}{lock}"]
-    alt = str(getattr(res, "alternation_note", "") or "")
-    if alt:
-        lines.extend(_wrap_cjk(f"交替：{alt}", 34, indent="  "))
-    w4s = getattr(res, "wave4_state", None)
-    if w4s is not None:
-        lines.extend(_wrap_cjk(f"狀態：{w4s.label}｜{w4s.note}", 34, indent="  "))
-    elif note:
-        lines.extend(_wrap_cjk(note, 34, indent="  "))
+    try:
+        from wave_plan_v7 import plan_panel_rows
+
+        rows = plan_panel_rows(res)
+    except Exception:
+        rows = []
+    alert_rows: List[int] = []
+    if rows:
+        for key, body in rows:
+            wrapped = _wrap_cjk(f"{key}：{body}", 33, indent="      ")
+            if key == "警戒":
+                alert_rows.extend(range(len(lines), len(lines) + len(wrapped)))
+            lines.extend(wrapped)
+    else:
+        alt = str(getattr(res, "alternation_note", "") or "")
+        if alt:
+            lines.extend(_wrap_cjk(f"交替：{alt}", 34, indent="  "))
+        w4s = getattr(res, "wave4_state", None)
+        if w4s is not None:
+            lines.extend(_wrap_cjk(f"狀態：{w4s.label}｜{w4s.note}", 34, indent="  "))
+        elif note:
+            lines.extend(_wrap_cjk(note, 34, indent="  "))
     x_in = _INSET_RECT[0]
     fig.text(x_in, 0.885, head, color=_LAYOUT_GOLD, fontsize=11, fontweight="bold", va="top")
+    cap = 11
+    if len(lines) > cap:
+        # 進場提醒行固定留最後；多出的提醒先砍
+        tail = lines[-1]
+        lines = lines[: cap - 1] + [tail]
+    fs = 9.2 if len(lines) <= 9 else 8.6
     fig.text(
-        x_in, 0.845, "\n".join(lines[:8]), color=_LAYOUT_TXT, fontsize=9.2, va="top", linespacing=1.45,
+        x_in, 0.845, "\n".join(lines), color=_LAYOUT_TXT, fontsize=fs, va="top", linespacing=1.42,
         bbox=dict(boxstyle="round,pad=0.5", facecolor="#1a1e29", edgecolor="#434651", alpha=0.93),
     )
+    if alert_rows:
+        red = ["" if i not in alert_rows else ln for i, ln in enumerate(lines)]
+        fig.text(x_in, 0.845, "\n".join(red), color="#f87171", fontsize=fs, va="top", linespacing=1.42,
+                 bbox=dict(boxstyle="round,pad=0.5", facecolor="none", edgecolor="none"))
 
 
 def render_scenario_forecast(
