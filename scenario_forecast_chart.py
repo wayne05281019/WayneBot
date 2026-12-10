@@ -60,7 +60,7 @@ _SF_RENDER_TTL_SEC = 180.0
 _SF_RENDER_LOCK = threading.Lock()
 _SF_RENDER_MEMO: Dict[Tuple[Any, ...], Tuple[float, str, str, Dict[str, Any]]] = {}
 _SF_RENDER_MEMO_MAX = 48
-_SF_MEMO_TAG = "sf-memo-v5-layout-ew-v4-20261209"
+_SF_MEMO_TAG = "sf-memo-v6-layout-ew-v6-20261210"
 
 
 def clear_scenario_forecast_memo() -> None:
@@ -164,7 +164,17 @@ def _scenario_memo_key(
         _scenario_rules_fp(db_path, sid),
         int(_DPI),
         int(_BARS),
+        _scenario_disp_fp(sid, db_path),
     )
+
+
+def _scenario_disp_fp(sid: str, db_path: str) -> str:
+    try:
+        from disposition_status import disposition_for
+
+        return disposition_for(sid, db_path).tag
+    except Exception:
+        return ""
 
 
 def _sf_memo_get(key: Tuple[Any, ...], save_path: str) -> Optional[Tuple[str, str, Dict[str, Any]]]:
@@ -2892,18 +2902,25 @@ _LAYOUT_MUTED = "#9598a1"
 _LAYOUT_UP = "#ef5350"
 _LAYOUT_DN = "#26a69a"
 _LAYOUT_GOLD = "#f5c542"
+_MAIN_W = 0.50
+_INV_COL = "#ef4444"
+_INSET_RECT = (0.675, 0.07, 0.295, 0.53)
 
 
-def select_subwave_timeframe(active_wave_days: int, avg_vol_5d_lots: float) -> str:
-    """細微波放大鏡週期：N≥15 日K；5≤N<15 60分K；N<5 30分K。
+def select_subwave_timeframe(
+    active_wave_days: int, avg_vol_5d_lots: float, disp: Any = None
+) -> str:
+    """細微波放大鏡週期：N≥15 日K；5≤N<15 60分K；N<5 僅高量正常股 30分K。
 
-    近 5 日均量 <1000 張時下限鎖 60分K，避免 30 分無量斷層。
+    近 5 日均量 <1000 張或處置分盤中（撮合間隔拉長、分K斷層）下限鎖 60分K，絕不給 30分K。
     """
     if active_wave_days >= 15:
         return "1D"
     if active_wave_days >= 5:
         return "60m"
-    return "60m" if avg_vol_5d_lots < 1000 else "30m"
+    if bool(getattr(disp, "is_disposition", False)) or avg_vol_5d_lots < 1000:
+        return "60m"
+    return "30m"
 
 
 def _ymd8(v: Any) -> str:
@@ -3042,7 +3059,8 @@ def _stagger_levels(
             def _nm(s: str) -> str:
                 return re.sub(r"\s*\([^)]*\)", "", s.rsplit(" ", 1)[0]).replace("失效線", "失效")
 
-            merged[-1] = (py, f"{_nm(pt)}／{_nm(text)} {pt.rsplit(' ', 1)[-1]}", pc)
+            keep_col = col if col == _INV_COL else pc
+            merged[-1] = (py, f"{_nm(pt)}／{_nm(text)} {pt.rsplit(' ', 1)[-1]}", keep_col)
             continue
         merged.append((y, text, col))
     placed: List[float] = []
@@ -3055,6 +3073,20 @@ def _stagger_levels(
             for i in range(len(placed) - 2, -1, -1):
                 placed[i] = min(placed[i], placed[i + 1] - gap)
     return [(y, yy, t, c) for (y, t, c), yy in zip(merged, placed)]
+
+
+def _leg_role(label: str) -> str:
+    """終點標籤決定該段是推動或修正：(1)(3)(5)／A／C／i iii v／a c e＝推動向，其餘＝修正向。"""
+    import re
+
+    lab = str(label)
+    m = re.match(r"\((\d)\)", lab)
+    if m:
+        return "impulse" if m.group(1) in "135" else "corrective"
+    tail = lab.split("(")[0].split("-")[-1].strip()
+    if tail in ("A", "C", "a", "c", "e", "i", "iii", "v"):
+        return "impulse"
+    return "corrective"
 
 
 def _major_text(label: str, price: float) -> str:
@@ -3101,6 +3133,7 @@ def render_scenario_layout(
     sub_bars: Optional[Sequence[Dict[str, Any]]] = None,
     sub_tf: str = "1D",
     is_live: bool = False,
+    want_tf: str = "",
 ) -> str:
     """日K主圖（動態裁切）＋右欄價位＋右下細微波放大鏡（自適應週期）。
 
@@ -3108,6 +3141,7 @@ def render_scenario_layout(
     """
     from elliott_wave_engine import (
         FOOTER,
+        WAVE_COLORS,
         _draw_dual_paths,
         _draw_elliott_channel,
         _ensure_cjk_font,
@@ -3136,8 +3170,8 @@ def render_scenario_layout(
     x_max = n + 14
 
     fig = plt.figure(figsize=(16, 9), dpi=160, facecolor=_LAYOUT_BG)
-    ax = fig.add_axes([0.055, 0.30, 0.645, 0.575], facecolor=_LAYOUT_BG)
-    ax_vol = fig.add_axes([0.055, 0.07, 0.645, 0.20], facecolor=_LAYOUT_BG, sharex=ax)
+    ax = fig.add_axes([0.055, 0.30, _MAIN_W, 0.575], facecolor=_LAYOUT_BG)
+    ax_vol = fig.add_axes([0.055, 0.07, _MAIN_W, 0.20], facecolor=_LAYOUT_BG, sharex=ax)
 
     last_c = c_[-1]
     prev_c = c_[-2] if n > 1 else o_[-1]
@@ -3153,14 +3187,21 @@ def render_scenario_layout(
     )
     px_word = "盤中價" if is_live else "最新收盤"
     chg_col = _LAYOUT_UP if chg >= 0 else _LAYOUT_DN
+    disp = getattr(res, "disposition", None)
+    sub_x = 0.055
+    fig.canvas.draw()
+    if disp is not None and getattr(disp, "is_disposition", False):
+        fig.text(sub_x, 0.912, f"[{disp.tag}] ", color="#f87171", fontsize=10.5, fontweight="bold")
+        sub_x = fig.texts[-1].get_window_extent(fig.canvas.get_renderer()).transformed(
+            fig.transFigure.inverted()
+        ).x1
     fig.text(
-        0.055, 0.912,
+        sub_x, 0.912,
         f"[{res.title_badge}・日K主圖＋{tf_label}細浪放大鏡]　{px_word} ",
         color=_LAYOUT_MUTED, fontsize=10.5,
     )
     sub_t = fig.texts[-1]
-    fig.canvas.draw()
-    bb = sub_t.get_window_extent().transformed(fig.transFigure.inverted())
+    bb = sub_t.get_window_extent(fig.canvas.get_renderer()).transformed(fig.transFigure.inverted())
     fig.text(bb.x1, 0.912, f"{last_c:.1f} ({chg:+.2f}%)", color=chg_col, fontsize=10.5, fontweight="bold")
     bb2 = fig.texts[-1].get_window_extent(fig.canvas.get_renderer()).transformed(fig.transFigure.inverted())
     fig.text(
@@ -3188,8 +3229,12 @@ def render_scenario_layout(
             rx = piv.idx - crop
             if 0 <= rx < n:
                 pts.append((float(rx), float(piv.price), piv.kind, _major_text(lab, piv.price)))
-        if len(pts) >= 2:
-            ax.plot([p[0] for p in pts], [p[1] for p in pts], color=main_col, lw=1.7, alpha=0.88, zorder=6)
+        vis_majors = [(lab, piv) for lab, piv in majors if 0 <= piv.idx - crop < n]
+        for (_, pa), (lab_b, pb) in zip(vis_majors, vis_majors[1:]):
+            role = "main_impulse" if _leg_role(lab_b) == "impulse" else "main_corrective"
+            col, lw = WAVE_COLORS[role]
+            ax.plot([pa.idx - crop, pb.idx - crop], [pa.price, pb.price], color=col, lw=lw, alpha=0.95, zorder=6)
+        if pts:
             ax.scatter([p[0] for p in pts], [p[1] for p in pts], color=main_col, s=28, zorder=7)
         leader = _place_leader_labels(pts, span, n)
         fib_items = list((res.fib_levels or {}).items())
@@ -3203,10 +3248,10 @@ def render_scenario_layout(
             levels.append((float(tval), f"{tname} {float(tval):.1f}", col))
         inv = float(res.invalidation_price) if res.invalidation_price else None
         if inv:
-            levels.append((inv, f"失效線 {inv:.1f}", "#34D399"))
+            levels.append((inv, f"失效線 {inv:.1f}", _INV_COL))
         if pts and res.targets and res.mode != "MAJOR_WAVE2_PULLBACK":
             x_end = n + 9.0
-            _draw_dual_paths(ax, res, pts[-1][0], pts[-1][1], x_end, inv)
+            _draw_dual_paths(ax, res, float(n - 1), float(c_[-1]), x_end, inv)
             tgt_vals = list(res.targets.values())
             tgt = float(tgt_vals[1] if len(tgt_vals) >= 2 else tgt_vals[0])
             last_tag = str(majors[-1][0])
@@ -3222,7 +3267,7 @@ def render_scenario_layout(
             if inv:
                 ax.text(
                     x_end, inv + span * (0.03 if is_bear else -0.03), f"破 {inv:.0f} 失效",
-                    color="#5EEAD4", fontsize=9, ha="center", va="bottom" if is_bear else "top", zorder=9,
+                    color=_INV_COL, fontsize=9, ha="center", va="bottom" if is_bear else "top", zorder=9,
                 )
     else:
         for (fname, fval), col in zip(
@@ -3231,7 +3276,7 @@ def render_scenario_layout(
             levels.append((float(fval), f"{fname} {float(fval):.1f}", col))
         inv = float(res.invalidation_price) if res.invalidation_price else None
         if inv:
-            levels.append((inv, f"失效線 {inv:.1f}", "#34D399"))
+            levels.append((inv, f"失效線 {inv:.1f}", _INV_COL))
     if res.vol_zone and not is_wave:
         vd, vlo, vhi = res.vol_zone
         ax.axhspan(vlo, vhi, color="#F97316", alpha=0.10, zorder=1, lw=0)
@@ -3240,11 +3285,27 @@ def render_scenario_layout(
     y_cands_lo = [min(l_), *[lv[0] for lv in levels]] + [t[3] for t in leader]
     y_hi = max(y_cands_hi) + span * 0.07
     y_lo = min(y_cands_lo) - span * 0.07
+    box_lines = _summary_box_lines(res, is_wave)[:13]
+    left_n = max(1, int(n * 0.55))
+    left_hi = max(h_[:left_n] + [t[3] + span * 0.04 for t in leader if t[2] < left_n])
+    left_lo = min(l_[:left_n] + [t[3] - span * 0.04 for t in leader if t[2] < left_n])
+    top = (y_hi - left_hi) >= (left_lo - y_lo)
+    if box_lines:
+        # 摘要框高度（軸高比例）；不夠放就撐開 y 軸，框不准壓 K 棒
+        ax_h_pt = 0.575 * 9 * 72
+        frac = min(0.62, (len(box_lines) * 8.8 * 1.4 + 16) / ax_h_pt + 0.035)
+        if top and (left_hi - y_lo) > (1 - frac) * (y_hi - y_lo):
+            y_hi = y_lo + (left_hi - y_lo) / (1 - frac)
+        elif not top and (y_hi - left_lo) > (1 - frac) * (y_hi - y_lo):
+            y_lo = y_hi - (y_hi - left_lo) / (1 - frac)
     ax.set_ylim(y_lo, y_hi)
     ax.set_xlim(-1.5, x_max)
 
     for lv_y, _, col in levels:
-        ax.axhline(lv_y, color=col, ls="--", lw=0.9, alpha=0.6, zorder=1)
+        if col == _INV_COL:
+            ax.axhline(lv_y, color=col, ls="--", lw=WAVE_COLORS["invalidation"][1], alpha=0.95, zorder=2)
+        else:
+            ax.axhline(lv_y, color=col, ls="--", lw=0.9, alpha=0.6, zorder=1)
     ax.axhline(last_c, color="#e0e3eb", ls="-.", lw=0.9, alpha=0.7, zorder=2)
     tag_bg = "#7f1d1d" if chg >= 0 else "#14532d"
     tf_y = ax.get_yaxis_transform()
@@ -3268,36 +3329,10 @@ def render_scenario_layout(
             arrowprops=dict(arrowstyle="-", color=_LAYOUT_GOLD, lw=0.9, alpha=0.8),
         )
 
-    box_lines: List[str] = []
-    if is_wave:
-        stage = res.title_badge
-        box_lines.append(f"• 當前位階：{stage}")
-        path_s = " → ".join(
-            (f"{lab.split(')')[0]})" if lab.startswith("(") else lab) + f" {p.price:.0f}" for lab, p in majors
-        )
-        box_lines.extend(_wrap_cjk(f"• 主浪路徑：{path_s}", 40))
-        if active is not None:
-            days = max(1, n_all - 1 - active.start_piv.idx)
-            box_lines.append(f"• 週期判定：現況浪 {days} 根日K → 放大鏡切 {tf_label}")
-        fibs = [f"{v:.0f}" for v in (res.fib_levels or {}).values()]
-        inv = res.invalidation_price
-        tg = [f"{v:.0f}" if float(v) >= 100 else f"{v:.1f}" for v in (res.targets or {}).values()]
-        guard = " / ".join(fibs) + (f"（失效 {inv:.0f}）" if inv else "")
-        if guard.strip():
-            box_lines.append(f"• 回測防守：{guard}")
-        if tg:
-            box_lines.append(f"• 向上目標：{' / '.join(tg)}" if res.mode != "IMPULSE_BEAR" else f"• 下方目標：{' / '.join(tg)}")
-    else:
-        for ln in list(getattr(res, "chart_summary_lines", None) or [])[:4]:
-            box_lines.extend(_wrap_cjk(f"• {ln}", 40))
     if box_lines:
-        left_n = max(1, int(n * 0.5))
-        left_hi = max(h_[:left_n] + [t[3] + span * 0.04 for t in leader if t[2] < left_n])
-        left_lo = min(l_[:left_n] + [t[3] - span * 0.04 for t in leader if t[2] < left_n])
-        top = (y_hi - left_hi) >= (left_lo - y_lo)
         ax.text(
-            0.012, 0.975 if top else 0.025, "\n".join(box_lines[:7]), transform=ax.transAxes,
-            va="top" if top else "bottom", ha="left", fontsize=9.4, color=_LAYOUT_TXT, linespacing=1.45,
+            0.012, 0.975 if top else 0.025, "\n".join(box_lines[:13]), transform=ax.transAxes,
+            va="top" if top else "bottom", ha="left", fontsize=8.8, color=_LAYOUT_TXT, linespacing=1.4,
             bbox=dict(boxstyle="round,pad=0.55", facecolor="#1a1e29", edgecolor="#434651", alpha=0.93),
             zorder=12,
         )
@@ -3327,7 +3362,25 @@ def render_scenario_layout(
 
     ax_vol.set_xticklabels([_d(i) for i in ticks], color=_LAYOUT_MUTED, fontsize=9)
 
-    _paint_subwave_inset(fig, df, res, active, sub_bars, sub_tf, n_all)
+    from matplotlib.lines import Line2D
+
+    legend_items = [
+        ("主推動浪", "main_impulse", "-"),
+        ("主修正浪", "main_corrective", "-"),
+        ("子推動", "sub_impulse", "-"),
+        ("子修正", "sub_corrective", "-"),
+        ("失效線", "invalidation", "--"),
+    ]
+    fig.legend(
+        handles=[
+            Line2D([0], [0], color=WAVE_COLORS[k][0], lw=max(WAVE_COLORS[k][1], 1.6), ls=ls)
+            for _, k, ls in legend_items
+        ],
+        labels=[t for t, _, _ in legend_items],
+        loc="center", bbox_to_anchor=(0.055 + _MAIN_W / 2, 0.287), ncol=5, frameon=False,
+        fontsize=8.6, labelcolor=_LAYOUT_TXT, handlelength=2.2, columnspacing=1.6,
+    )
+    _paint_subwave_inset(fig, df, res, active, sub_bars, sub_tf, n_all, want_tf=want_tf)
 
     parent = os.path.dirname(out_path)
     if parent:
@@ -3337,8 +3390,45 @@ def render_scenario_layout(
     return out_path
 
 
-def _paint_subwave_inset(fig, df, res, active, sub_bars, sub_tf: str, n_all: int) -> None:
+def _summary_box_lines(res: Any, is_wave: bool) -> List[str]:
+    """左上摘要固定五項：起點定錨／交替原則／第4浪狀態／主力心態與量價裸K／防守與目標。"""
+    w = 34
+    anchor = str(getattr(res, "anchor_note", "") or "") or "未過起點三階段，不定 (0)"
+    alt = str(getattr(res, "alternation_note", "") or "") or (
+        "非推動浪，不適用" if not is_wave else "未走完浪2／浪4，暫不判"
+    )
+    w4 = getattr(res, "wave4_state", None)
+    w4_txt = f"{w4.label}｜{w4.note}" if w4 is not None else "非多頭第4浪，不適用"
+    mf = getattr(res, "main_force", None)
+    mf_txt = f"{mf.tag}｜{mf.detail}" if mf is not None else "日K不足，不判"
+    fibs = [f"{float(v):.0f}" if float(v) >= 100 else f"{float(v):.1f}" for v in (res.fib_levels or {}).values()]
+    tg = [f"{float(v):.0f}" if float(v) >= 100 else f"{float(v):.1f}" for v in (res.targets or {}).values()]
+    inv = res.invalidation_price
+    if is_wave:
+        guard = "防 " + " / ".join(fibs[:3]) if fibs else ""
+        aim = ("下看 " if res.mode == "IMPULSE_BEAR" else "上看 ") + " / ".join(tg[:4]) if tg else ""
+    else:
+        guard = "箱 " + " / ".join(fibs[:5]) if fibs else ""
+        aim = ""
+    dt = "；".join(x for x in (guard, aim) if x) + (f"；破 {float(inv):.0f} 失效" if inv else "")
+    out: List[str] = []
+    for head, body in (
+        ("起點定錨", anchor),
+        ("交替原則", alt),
+        ("第4浪狀態", w4_txt),
+        ("主力心態與量價裸K", mf_txt),
+        ("防守與目標", dt or "—"),
+    ):
+        out.extend(_wrap_cjk(f"• {head}：{body}", w))
+    return out
+
+
+def _paint_subwave_inset(
+    fig, df, res, active, sub_bars, sub_tf: str, n_all: int, *, want_tf: str = ""
+) -> None:
     """右欄下：現況浪細微波放大鏡；右欄上：週期判定＋細浪結構說明（不壓 K 棒）。"""
+    from elliott_wave_engine import WAVE_COLORS
+
     tf_label = _SUB_TF_LABEL.get(sub_tf, "日K")
     if active is not None:
         start_idx = int(active.start_piv.idx)
@@ -3357,7 +3447,7 @@ def _paint_subwave_inset(fig, df, res, active, sub_bars, sub_tf: str, n_all: int
         ]
     if len(bars) < 2:
         return
-    ax_in = fig.add_axes([0.80, 0.07, 0.17, 0.53], facecolor="#181c27")
+    ax_in = fig.add_axes(list(_INSET_RECT), facecolor="#181c27")
     for sp in ax_in.spines.values():
         sp.set_edgecolor("#434651")
         sp.set_linewidth(1.1)
@@ -3397,9 +3487,38 @@ def _paint_subwave_inset(fig, df, res, active, sub_bars, sub_tf: str, n_all: int
                 k = min(cand, key=lambda i: bars[i][3])
                 y = bars[k][3]
             pts.append((k, y, piv.kind, f"{str(lab).split('(')[0] if not str(lab).startswith('(') else lab}\n{piv.price:.0f}"))
-        if len(pts) >= 2:
-            ax_in.plot([p[0] for p in pts], [p[1] for p in pts], color="#4fc3f7", lw=1.4, zorder=5)
-            ax_in.scatter([p[0] for p in pts], [p[1] for p in pts], color="#4fc3f7", s=18, zorder=6)
+        for (ka, ya, _, _), (kb, yb, _, tb) in zip(pts, pts[1:]):
+            role = "sub_impulse" if _leg_role(tb.split("\n")[0]) == "impulse" else "sub_corrective"
+            col, lw = WAVE_COLORS[role]
+            ax_in.plot([ka, kb], [ya, yb], color=col, lw=lw + 0.5, zorder=5)
+        if pts:
+            ax_in.scatter([p[0] for p in pts], [p[1] for p in pts], color="#e5e7eb", s=16, zorder=6)
+        w4 = getattr(res, "wave4_state", None)
+        if w4 is not None and "現況" in str(active.wave_name) and "4" in wave_no:
+            def _k_of(idx: int, want_hi: bool) -> Optional[int]:
+                day = _ymd8(df["date"].iloc[idx]) if 0 <= idx < n_all else ""
+                cand = [i for i, b in enumerate(bars) if b[0][:8] == day]
+                if not cand:
+                    return None
+                return max(cand, key=lambda i: bars[i][2]) if want_hi else min(cand, key=lambda i: bars[i][3])
+
+            if w4.state == "STATE_B_TRUNCATED_C" and w4.confirm_price:
+                ax_in.axhline(w4.confirm_price, color="#facc15", ls="--", lw=1.1, zorder=4)
+                ax_in.text(
+                    0.985, w4.confirm_price, f"4-b確認 {w4.confirm_price:.1f}", color="#facc15",
+                    fontsize=8.4, fontweight="bold", va="bottom", ha="right",
+                    transform=ax_in.get_yaxis_transform(), zorder=8,
+                    bbox=dict(boxstyle="round,pad=0.15", facecolor="#181c27", edgecolor="none", alpha=0.9),
+                )
+            elif w4.state == "STATE_C_TRIANGLE" and w4.upper_line and w4.lower_line:
+                for line, hi_side in ((w4.upper_line, True), (w4.lower_line, False)):
+                    (i0, y0), (i1, y1) = line
+                    k0, k1 = _k_of(i0, hi_side), _k_of(i1, hi_side)
+                    if k0 is None or k1 is None or k1 == k0:
+                        continue
+                    slope = (y1 - y0) / (k1 - k0)
+                    xs = [k0, m - 1]
+                    ax_in.plot(xs, [y0, y0 + slope * (m - 1 - k0)], color="#facc15", ls="--", lw=1.0, zorder=4)
         for k, y, kind, text in pts:
             up = kind == "H"
             ax_in.text(
@@ -3427,12 +3546,23 @@ def _paint_subwave_inset(fig, df, res, active, sub_bars, sub_tf: str, n_all: int
 
     head = f"【關鍵第{wave_no}浪細微波放大：{tf_label}】" if wave_no else f"【近端細微結構：{tf_label}】"
     days = max(1, n_all - 1 - start_idx)
-    lines = [f"自適應週期：現況 {days} 根日K → {tf_label}（{m} 根）"]
-    if note:
-        lines.extend(_wrap_cjk(note, 19, indent="  "))
-    fig.text(0.80, 0.885, head, color=_LAYOUT_GOLD, fontsize=11, fontweight="bold", va="top")
+    want_label = _SUB_TF_LABEL.get(want_tf, "")
+    fb = f"（{want_label}缺，退{tf_label}）" if want_label and want_tf != sub_tf and want_tf != "1D" else ""
+    disp = getattr(res, "disposition", None)
+    lock = "（處置分盤鎖 60分K 下限）" if getattr(disp, "is_disposition", False) and want_tf == "60m" and days < 5 else ""
+    lines = [f"週期：現況 {days} 根日K → {tf_label}（{m} 根）{fb}{lock}"]
+    alt = str(getattr(res, "alternation_note", "") or "")
+    if alt:
+        lines.extend(_wrap_cjk(f"交替：{alt}", 34, indent="  "))
+    w4s = getattr(res, "wave4_state", None)
+    if w4s is not None:
+        lines.extend(_wrap_cjk(f"狀態：{w4s.label}｜{w4s.note}", 34, indent="  "))
+    elif note:
+        lines.extend(_wrap_cjk(note, 34, indent="  "))
+    x_in = _INSET_RECT[0]
+    fig.text(x_in, 0.885, head, color=_LAYOUT_GOLD, fontsize=11, fontweight="bold", va="top")
     fig.text(
-        0.80, 0.845, "\n".join(lines[:7]), color=_LAYOUT_TXT, fontsize=9.4, va="top", linespacing=1.5,
+        x_in, 0.845, "\n".join(lines[:8]), color=_LAYOUT_TXT, fontsize=9.2, va="top", linespacing=1.45,
         bbox=dict(boxstyle="round,pad=0.5", facecolor="#1a1e29", edgecolor="#434651", alpha=0.93),
     )
 
@@ -3527,15 +3657,23 @@ def render_scenario_forecast(
         rows = all_rows[-_BARS:] if len(all_rows) > _BARS else all_rows
         name = str(rows[-1].get("stock_name") or "")
         df = ohlcv_from_rows(rows)
-        res = analyze_wave_structure(df, sid, name)
+        disp = None
+        try:
+            from disposition_status import disposition_for
+
+            disp = disposition_for(sid, path, _ymd8(df["date"].iloc[-1]))
+        except Exception:
+            logger.debug("處置狀態略過 sid=%s", sid, exc_info=True)
+        res = analyze_wave_structure(df, sid, name, disposition=disp)
         sub_tf = "1D"
+        want_tf = "1D"
         sub_bars: List[Dict[str, Any]] = []
         leg = _active_leg(res)
         if leg is not None and len(df) > 1:
             n_df = len(df)
             act_days = max(1, n_df - 1 - int(leg.start_piv.idx))
             avg5 = float(df["volume"].tail(5).mean() or 0.0)
-            want_tf = select_subwave_timeframe(act_days, avg5)
+            want_tf = select_subwave_timeframe(act_days, avg5, disp)
             if want_tf != "1D":
                 start_ymd = _ymd8(df["date"].iloc[int(leg.start_piv.idx)])
                 last_ymd = _ymd8(df["date"].iloc[-1])
@@ -3555,6 +3693,7 @@ def render_scenario_forecast(
                 sub_bars=sub_bars,
                 sub_tf=sub_tf,
                 is_live=is_live_bar,
+                want_tf=want_tf,
             )
         except Exception:
             logger.exception("情境預估新版面失敗、退回引擎圖 sid=%s", sid)
@@ -3605,6 +3744,10 @@ def render_scenario_forecast(
             "as_of": as_of,
             "engine_version": str(ENGINE_VERSION),
             "subwave_tf": sub_tf,
+            "subwave_tf_want": want_tf,
+            "disposition": (disp.tag if disp is not None else ""),
+            "main_force": (res.main_force.tag if getattr(res, "main_force", None) else ""),
+            "wave4_state": (res.wave4_state.state if getattr(res, "wave4_state", None) else ""),
             "title_badge": badge,
             "confidence_note": str(getattr(res, "confidence_note", "") or ""),
             # 舊鍵保留空殼，避免 silent_verify／舊測硬取爆
