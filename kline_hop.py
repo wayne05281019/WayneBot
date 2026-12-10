@@ -454,7 +454,7 @@ def yahoo_chart_symbol(stock_id: str, db_path: Optional[str] = None) -> str:
 
 
 def _download_yahoo_minutes(
-    stock_id: str, interval: str, db_path: Optional[str] = None
+    stock_id: str, interval: str, db_path: Optional[str] = None, *, ranges: Optional[tuple] = None
 ) -> List[Dict[str, Any]]:
     """Yahoo 分 K：長 range 失敗再縮；query1 不通改 query2。不寫庫。"""
     import requests
@@ -475,7 +475,7 @@ def _download_yahoo_minutes(
         "https://query1.finance.yahoo.com",
         "https://query2.finance.yahoo.com",
     )
-    for rng in _yahoo_minute_ranges(yahoo_iv):
+    for rng in ranges or _yahoo_minute_ranges(yahoo_iv):
         for host in hosts:
             url = (
                 f"{host}/v8/finance/chart/{yid}"
