@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -20,10 +21,38 @@ import matplotlib.pyplot as plt
 from matplotlib import font_manager as fm
 from matplotlib.patches import Rectangle
 
-ENGINE_VERSION = "ew-v5-20261209"
+from disposition_status import DispositionInfo
+
+ENGINE_VERSION = "ew-v6-20261210"
 FOOTER = "滾動推論・非買訊"
 _RETRACE = (0.382, 0.500, 0.618)
 _SCALES = ((0.18, 2.0), (0.16, 1.7), (0.14, 1.4), (0.12, 1.2))
+
+WAVE_COLORS = {
+    "main_impulse": ("#f5c542", 2.0),
+    "main_corrective": ("#38bdf8", 2.0),
+    "sub_impulse": ("#fb923c", 1.1),
+    "sub_corrective": ("#c084fc", 1.1),
+    "invalidation": ("#ef4444", 1.6),
+}
+
+
+@dataclass
+class MainForceReadout:
+    tag: str
+    detail: str
+    bias: str  # bullish／bearish_warn／neutral（口語判讀，不是買訊）
+
+
+@dataclass
+class Wave4State:
+    state: str  # STATE_A_STANDARD／STATE_B_TRUNCATED_C／STATE_C_TRIANGLE／PENDING
+    label: str
+    note: str
+    confirm_price: Optional[float] = None
+    upper_line: Optional[Tuple[Tuple[int, float], Tuple[int, float]]] = None
+    lower_line: Optional[Tuple[Tuple[int, float], Tuple[int, float]]] = None
+    subs: List[Tuple[str, "Pivot"]] = field(default_factory=list)
 
 
 @dataclass
@@ -75,6 +104,11 @@ class WaveAnalysisResult:
     engine_version: str = ENGINE_VERSION
     stage_lines: List[str] = field(default_factory=list)
     flip_lines: List[str] = field(default_factory=list)
+    anchor_note: str = ""
+    alternation_note: str = ""
+    wave4_state: Optional[Wave4State] = None
+    main_force: Optional[MainForceReadout] = None
+    disposition: Optional[DispositionInfo] = None
 
 
 def _normalize_ohlcv(df: pd.DataFrame) -> pd.DataFrame:
@@ -469,6 +503,324 @@ def _compute_vol_zone(df: pd.DataFrame, lookback: int = 60) -> Optional[Tuple[st
     return str(d_str), float(df["low"].iloc[max_idx]), float(df["high"].iloc[max_idx])
 
 
+@lru_cache(maxsize=8192)
+def _ymd8_s(s: str) -> str:
+    try:
+        return pd.to_datetime(s).strftime("%Y%m%d")
+    except Exception:
+        return "".join(ch for ch in s if ch.isdigit())[:8]
+
+
+def _ymd8(v: Any) -> str:
+    return _ymd8_s(str(v))
+
+
+def _disp_live(disp: Optional[DispositionInfo]) -> bool:
+    return bool(disp is not None and disp.is_disposition and disp.start_ymd and disp.end_ymd)
+
+
+def _in_disp_window(df: pd.DataFrame, i: int, disp: Optional[DispositionInfo]) -> bool:
+    if not _disp_live(disp) or not (0 <= i < len(df)):
+        return False
+    return disp.start_ymd <= _ymd8(df["date"].iloc[i]) <= disp.end_ymd
+
+
+def naked_k_features(df: pd.DataFrame, i: int = -1) -> Dict[str, float]:
+    """單根裸K：實體比、上下影比、跳空％、收盤位置（0＝收最低、1＝收最高）。"""
+    n = len(df)
+    i = i if i >= 0 else n + i
+    o, h, lo, c = (float(df[k].iloc[i]) for k in ("open", "high", "low", "close"))
+    rng = max(h - lo, 1e-6)
+    prev_c = float(df["close"].iloc[i - 1]) if i >= 1 else o
+    return {
+        "body": c - o,
+        "body_ratio": abs(c - o) / rng,
+        "upper_wick": (h - max(o, c)) / rng,
+        "lower_wick": (min(o, c) - lo) / rng,
+        "gap_pct": (o - prev_c) / max(prev_c, 1e-6) * 100.0,
+        "close_pos": (c - lo) / rng,
+    }
+
+
+def _w5_targets(
+    w4: float, p0: float, p3: float, w1_len: float, w3_len: float, bull: bool = True
+) -> List[Tuple[str, float, str, str]]:
+    """第 5 浪目標 (key, 價, 短名, 說明)，由近到遠。
+
+    以 W1 幅度推算若沒越過 (3)，改用 (0)→(3) 總幅度 0.382／0.618；仍沒越過的濾掉。
+    (3) 不可最短：W3 短於 W1 時 W5 以 W3 長度封頂。
+    """
+    sign = 1.0 if bull else -1.0
+    cap = 0.999 * w3_len if w3_len < w1_len else float("inf")
+
+    def _px(dist: float) -> float:
+        return round(max(1.0, w4 + sign * dist), 1)
+
+    def _beyond(v: float) -> bool:
+        return v > p3 + 1e-6 if bull else v < p3 - 1e-6
+
+    out = [
+        ("W5_0.618x", _px(0.618 * w1_len), "0.618倍", "標準滿足區（0.618 × W1）"),
+        ("W5_1.00x", _px(min(1.000 * w1_len, cap) if bull else w1_len), "等浪", "等浪延伸區（1.000 × W1）"),
+    ]
+    if not all(_beyond(v) for _, v, _, _ in out):
+        span = abs(p3 - p0)
+        out = [
+            ("W5_0.382×(0→3)", _px(min(0.382 * span, cap)), "0.382×(0→3)",
+             "延伸區（0.382 × (0)→(3) 總幅度；W1 推算未越前高）"),
+            ("W5_0.618×(0→3)", _px(min(0.618 * span, cap)), "0.618×(0→3)",
+             "延伸區（0.618 × (0)→(3) 總幅度；W1 推算未越前高）"),
+        ]
+    seen: set = set()
+    kept = []
+    for row in sorted(out, key=lambda r: r[1], reverse=not bull):
+        if _beyond(row[1]) and row[1] not in seen:
+            seen.add(row[1])
+            kept.append(row)
+    return kept
+
+
+def _key_support(df: pd.DataFrame, levels: Any) -> Tuple[float, str]:
+    """前一根收盤之下最近的下檔防守位（第4浪回測／失效線／前 5 日低）；只收防守位，不收目標價。"""
+    prev_c = float(df["close"].iloc[-2])
+    items = list(levels.items()) if isinstance(levels, dict) else [("關鍵支撐", v) for v in (levels or [])]
+    cands = [(float(v), str(k)) for k, v in items if v and 0 < float(v) < prev_c]
+    if not cands:
+        return float(df["low"].iloc[-6:-1].min()), "前5日低"
+    v, name = max(cands, key=lambda t: t[0])
+    name = name.replace("壓力", "").replace("  ", " ").strip()
+    return v, f"{name}支撐" if "支撐" not in name and "低" not in name else name
+
+
+def _red_k_word(df: pd.DataFrame) -> str:
+    """實體紅K但收盤低於昨收＝開低收紅K，避免和負漲跌幅打架。"""
+    c, o = float(df["close"].iloc[-1]), float(df["open"].iloc[-1])
+    prev_c = float(df["close"].iloc[-2]) if len(df) >= 2 else o
+    if c < o:
+        return "收黑"
+    return "開低收紅K" if c < prev_c else "收紅"
+
+
+def analyze_main_force_and_naked_k(
+    df: pd.DataFrame,
+    disp: Optional[DispositionInfo] = None,
+    support_levels: Optional[Sequence[float]] = None,
+) -> MainForceReadout:
+    """主力心態 × 成交量 × 裸K（最新一根＋近 3 根）。處置期量能改比處置期自身均量／處置前均量。
+
+    出關後 1～3 個交易日：恢復逐筆撮合放量屬常態，不以量判出貨，只看收盤＋實體。
+    """
+    df = _normalize_ohlcv(df)
+    if len(df) < 6:
+        return MainForceReadout("資料不足", "日K不足 6 根，不判主力心態", "neutral")
+    vols = df["volume"].astype(float).values
+    closes = df["close"].astype(float).values
+    f = naked_k_features(df, -1)
+    post = int(getattr(disp, "post_disposition_days", 0) or 0) if disp is not None else 0
+    if 1 <= post <= 3:
+        key, key_name = _key_support(df, support_levels or {})
+        c = float(closes[-1])
+        if f["body"] < 0 and f["body_ratio"] >= 0.55 and c < key:
+            return MainForceReadout(
+                "出關爆量倒貨警戒",
+                f"出關第{post}日收長黑實體 {f['body_ratio'] * 100:.0f}% 且收破{key_name} {key:.1f}，提防主力趁解禁出貨",
+                "bearish_warn",
+            )
+        held = c >= key
+        kept = f["body"] >= 0 or (f["lower_wick"] >= 0.35 and f["lower_wick"] > f["upper_wick"])
+        why = (
+            f"收盤 {c:.1f} 守住{key_name} {key:.1f}" if held else f"收盤 {c:.1f} 暫在{key_name} {key:.1f} 下但無長黑實體"
+        )
+        return MainForceReadout(
+            "出關換手洗盤觀察",
+            f"出關第{post}日恢復逐筆撮合放量震盪，{why}，屬換手洗盤（以收盤為準，不看盤中假跌破）",
+            "bullish" if (kept and held) else "neutral",
+        )
+    v = float(vols[-1])
+    ma5 = float(vols[-6:-1].mean())
+    vol_ratio = v / ma5 if ma5 > 0 else 0.0
+    feats3 = [naked_k_features(df, -k) for k in (1, 2, 3)]
+    upper_run = sum(
+        1 for x in feats3 if x["upper_wick"] >= 0.45 and x["upper_wick"] >= 2.0 * x["lower_wick"]
+    )
+    ma20 = float(pd.Series(closes).tail(20).mean())
+
+    if _in_disp_window(df, len(df) - 1, disp):
+        idx_in = [i for i in range(len(df) - 1) if _in_disp_window(df, i, disp)]
+        base = vols[idx_in] if len(idx_in) >= 2 else vols[-6:-1]
+        disp_avg = float(base.mean()) if len(base) else 0.0
+        first = idx_in[0] if idx_in else len(df) - 1
+        pre = vols[max(0, first - 20):first]
+        pre_avg = float(pre.mean()) if len(pre) >= 5 else 0.0
+        dvr = v / disp_avg if disp_avg > 0 else 0.0
+        shrink = v / pre_avg if pre_avg > 0 else 0.0
+        mins = f"{disp.match_interval_min}分盤" if disp.match_interval_min else "分盤"
+        if dvr >= 1.6 and (f["body"] < 0 or f["upper_wick"] >= 0.45):
+            return MainForceReadout(
+                "處置爆量倒貨警戒",
+                f"{mins}處置中量為處置期均量 {dvr:.1f} 倍且{'收黑' if f['body'] < 0 else '留長上影'}，防主力調節",
+                "bearish_warn",
+            )
+        chg = (float(closes[-1]) / float(closes[-2]) - 1.0) * 100.0 if closes[-2] > 0 else 0.0
+        if chg >= 3.0 and f["body"] > 0 and f["body_ratio"] >= 0.50 and f["upper_wick"] < 0.30:
+            return MainForceReadout(
+                "處置實體紅K表態",
+                f"{mins}處置中漲 {chg:.2f}%、實體紅K佔 {f['body_ratio'] * 100:.0f}%（上影 {f['upper_wick'] * 100:.0f}%），"
+                "分盤下仍有買盤表態",
+                "bullish",
+            )
+        held = f["body"] >= 0 or (f["lower_wick"] >= 0.35 and f["lower_wick"] > f["upper_wick"])
+        if held and (shrink == 0.0 or shrink <= 0.8):
+            shrink_txt = f"量為處置前均量 {shrink * 100:.0f}%" if shrink else "量縮"
+            return MainForceReadout(
+                "處置縮量鎖碼",
+                f"{mins}處置中{shrink_txt}，{_red_k_word(df) if f['body'] >= 0 else '長下影守住'}，籌碼未鬆",
+                "bullish",
+            )
+        why = "裸K無明確表態"
+        if chg >= 3.0 and f["body"] > 0:
+            why = (
+                f"漲 {chg:.2f}% 但實體僅 {f['body_ratio'] * 100:.0f}%、上影 {f['upper_wick'] * 100:.0f}%，"
+                "未達實體紅K表態"
+            )
+        return MainForceReadout("處置盤整觀望", f"{mins}處置中量為處置期均量 {dvr:.1f} 倍，{why}", "neutral")
+
+    long_upper = f["upper_wick"] >= 0.45 and f["upper_wick"] >= 2.0 * f["lower_wick"]
+    if vol_ratio >= 1.5 and (long_upper or (f["body"] < 0 and f["body_ratio"] >= 0.55)):
+        return MainForceReadout(
+            "無量反彈／上影線出貨",
+            f"爆量 {vol_ratio:.1f} 倍{'留長上影' if long_upper else '收長黑'}，防主力出貨",
+            "bearish_warn",
+        )
+    if vol_ratio >= 1.3 and f["body"] > 0 and f["body_ratio"] >= 0.55:
+        return MainForceReadout(
+            "帶量裸K表態",
+            f"量增 {vol_ratio:.1f} 倍、實體紅K佔 {f['body_ratio'] * 100:.0f}%，收在高檔 {f['close_pos'] * 100:.0f}%",
+            "bullish",
+        )
+    if upper_run >= 2:
+        return MainForceReadout(
+            "無量反彈／上影線出貨", f"近 3 根有 {upper_run} 根長上影，上檔賣壓沉重", "bearish_warn"
+        )
+    if (
+        f["lower_wick"] >= 0.45
+        and f["lower_wick"] >= 2.0 * f["upper_wick"]
+        and closes[-1] >= float(df["open"].iloc[-1]) * 0.99
+    ):
+        tag = "帶量裸K表態" if vol_ratio >= 1.3 else "裸K長下影承接"
+        return MainForceReadout(tag, f"長下影佔 {f['lower_wick'] * 100:.0f}%（量 {vol_ratio:.1f} 倍），低檔有承接", "bullish")
+    if f["body"] > 0 and vol_ratio < 0.6 and closes[-1] < ma20:
+        return MainForceReadout(
+            "無量反彈／上影線出貨", f"量僅 5 日均量 {vol_ratio * 100:.0f}% 的反彈、仍在 20 日均線下", "bearish_warn"
+        )
+    return MainForceReadout("裸K中性整理", f"量為 5 日均量 {vol_ratio:.1f} 倍，K 棒無明確表態", "neutral")
+
+
+def extract_confirmed_subwaves(
+    df: pd.DataFrame, p_start: Pivot, p_end: Pivot, prefix: str, kind: str, bull: bool = True
+) -> Tuple[List[Tuple[str, Pivot]], str]:
+    """只拆已走完的大浪：終點必須釘在大浪端點；K 棒不足或規則不合回 []，不畫未來細浪。"""
+    if p_end.idx >= len(df) - 1 or p_end.idx - p_start.idx < 4:
+        return [], "K 棒不足或尚未走完，不拆細浪"
+    if kind == "impulse":
+        subs, desc = decompose_impulse_subwaves(df, p_start, p_end, prefix, bull=bull)
+    else:
+        subs, desc = decompose_corrective_subwaves(df, p_start, p_end, prefix, bull_trend=bull)
+        if len(subs) < 3:
+            return [], "修正內部不足 a-b-c，不拆細浪"
+    if not subs:
+        return [], desc
+    if subs[-1][1].idx != p_end.idx or abs(subs[-1][1].price - p_end.price) > 1e-6:
+        return [], "細浪終點未釘在大浪端點，不拆細浪"
+    seq = [p_start] + [p for _, p in subs]
+    if any(b.idx <= a.idx for a, b in zip(seq, seq[1:])):
+        return [], "細浪時間序不合，不拆細浪"
+    if kind == "impulse" and len(subs) == 5:
+        i_, ii, iii, iv, v_ = (p.price for _, p in subs)
+        s = p_start.price
+        if bull:
+            ok = ii > s and iv > i_ and (iii - ii) > 0 and not (
+                (iii - ii) < (i_ - s) and (iii - ii) < (v_ - iv)
+            )
+        else:
+            ok = ii < s and iv < i_ and (ii - iii) > 0 and not (
+                (ii - iii) < (s - i_) and (ii - iii) < (iv - v_)
+            )
+        if not ok:
+            return [], "細浪違反推動鐵律，不拆細浪"
+    return subs, desc
+
+
+def evaluate_alternation(w2_retrace: float, w2_bars: int, w1_bars: int) -> str:
+    """交替原則：浪2急殺深回測 → 浪4偏橫盤；浪2緩跌橫盤 → 浪4提防急殺。"""
+    quick = w2_bars <= max(1, int(round(w1_bars * 0.6)))
+    if w2_retrace >= 0.50 and quick:
+        return f"浪2急殺深回測（回撤 {w2_retrace * 100:.0f}%、{w2_bars} 根）→ 浪4偏橫盤複雜整理"
+    if w2_retrace >= 0.50:
+        return f"浪2深回測但走得慢（回撤 {w2_retrace * 100:.0f}%、{w2_bars} 根）→ 浪4型態未定，看量價"
+    return f"浪2緩跌橫盤（回撤 {w2_retrace * 100:.0f}%、{w2_bars} 根）→ 浪4須提防急殺回測"
+
+
+def classify_wave4_state(
+    df: pd.DataFrame, p1: Pivot, p3: Pivot, end_idx: Optional[int] = None
+) -> Wave4State:
+    """多頭第 4 浪內部：A 標準／B 失敗C（c 高於 a 1.5% 以上）／C 收斂三角（c>a 且 d<b）。"""
+    n = len(df)
+    end = n - 1 if end_idx is None else min(end_idx, n - 1)
+    if end - p3.idx < 2:
+        return Wave4State("PENDING", "4-a 進行中", "第 4 浪剛啟動，尚待首波折返")
+    sub_df = df.iloc[p3.idx: end + 1].reset_index(drop=True)
+    micro = extract_adaptive_zigzag(sub_df, pct_thresh=0.025, atr_mult=0.50)
+    mapped: List[Pivot] = [p3]
+    for m in micro:
+        g = p3.idx + m.idx
+        if not (p3.idx < g <= end):
+            continue
+        if mapped[-1].kind != m.kind:
+            mapped.append(Pivot(g, m.date_str, m.price, m.kind))
+        elif (m.kind == "H" and m.price > mapped[-1].price) or (m.kind == "L" and m.price < mapped[-1].price):
+            mapped[-1] = Pivot(g, m.date_str, m.price, m.kind)
+    if len(mapped) > 6:
+        mapped = _reduce_pivots_to_target(mapped, 6)
+    pts = mapped[1:]
+    if not pts or pts[0].kind != "L":
+        return Wave4State("PENDING", "4-a 進行中", "第 4 浪剛啟動，尚待首波折返")
+    letters = "abcde"
+    subs = [(f"4-{letters[i]}", p) for i, p in enumerate(pts[:5])]
+    pa = pts[0]
+    if len(pts) == 1:
+        return Wave4State("PENDING", "4-a 走完", f"4-a {pa.price:.1f}，觀察 4-b", subs=subs)
+    pb = pts[1]
+    if len(pts) == 2:
+        return Wave4State("PENDING", "4-b 進行中", f"4-a {pa.price:.1f}、4-b {pb.price:.1f}，觀察 4-c", subs=subs)
+    pc = pts[2]
+    if len(pts) >= 4:
+        pd_ = pts[3]
+        if pc.price > pa.price and pd_.price < pb.price:
+            return Wave4State(
+                "STATE_C_TRIANGLE",
+                "收斂三角",
+                f"4-c {pc.price:.1f} 墊高、4-d {pd_.price:.1f} 降低：高點 b→d 與低點 a→c 兩線收斂，等突破上緣",
+                upper_line=((pb.idx, pb.price), (pd_.idx, pd_.price)),
+                lower_line=((pa.idx, pa.price), (pc.idx, pc.price)),
+                subs=subs,
+            )
+    if pc.price > pa.price * 1.015:
+        return Wave4State(
+            "STATE_B_TRUNCATED_C",
+            "失敗C",
+            f"4-c {pc.price:.1f} 高於 4-a {pa.price:.1f}，賣壓衰竭；帶量站上 4-b {pb.price:.1f} 才確認第 5 浪",
+            confirm_price=round(pb.price, 1),
+            subs=subs[:3],
+        )
+    return Wave4State(
+        "STATE_A_STANDARD",
+        "標準 A-B-C",
+        f"4-c {pc.price:.1f} 逼近／微破 4-a {pa.price:.1f}，守 (1) {p1.price:.1f} 不重疊",
+        subs=subs[:3],
+    )
+
+
 def _bull_start_gate(
     df: pd.DataFrame,
     prior: Sequence[Pivot],
@@ -476,6 +828,7 @@ def _bull_start_gate(
     p1: Pivot,
     p2: Pivot,
     p3: Pivot,
+    disp: Optional[DispositionInfo] = None,
 ) -> Tuple[bool, List[str], str]:
     """新波段起點三階段升級（不准跳級）。回 (成立, 確認行, 不成立原因)。
 
@@ -494,14 +847,30 @@ def _bull_start_gate(
     if brk is None:
         return False, [], f"尚未收盤站上 (1) 高 {p1.price:.1f}（只到初期反彈）"
     lines: List[str] = []
-    if float(vols.sum()) > 0:
+    brk_d = pd.to_datetime(df["date"].iloc[brk]).strftime("%m/%d")
+    if float(vols.sum()) > 0 and _in_disp_window(df, brk, disp):
+        # 處置分盤量能天生萎縮：改比處置期自身均量，或看裸K實體＋收高
+        in_win = [i for i in range(brk) if _in_disp_window(df, i, disp)]
+        base_avg = float(vols[in_win].mean()) if len(in_win) >= 2 else 0.0
+        win_max = float(vols[brk:min(brk + 3, p3.idx + 1)].max())
+        f = naked_k_features(df, brk)
+        strong_k = f["body"] > 0 and f["body_ratio"] >= 0.5 and f["close_pos"] >= 0.6
+        if not ((base_avg > 0 and win_max >= base_avg) or strong_k):
+            return False, [], f"處置期突破 (1) 高 {p1.price:.1f} 量未過處置期均量、K 棒無實體"
+        why = (
+            f"量 {win_max / base_avg:.1f} 倍處置期均量" if base_avg > 0 and win_max >= base_avg
+            else f"裸K實體 {f['body_ratio'] * 100:.0f}%、收高 {f['close_pos'] * 100:.0f}%"
+        )
+        lines.append(
+            f"起點確認：(2) {p2.price:.0f} 守穩 (0) {p0.price:.0f}，{brk_d} 處置期收破 (1) {p1.price:.0f}（{why}）"
+        )
+    elif float(vols.sum()) > 0:
         base = vols[max(0, brk - 20):brk]
         base_avg = float(base.mean()) if len(base) >= 5 else 0.0
         win_max = float(vols[brk:min(brk + 3, p3.idx + 1)].max())
         if base_avg > 0 and win_max < base_avg:
             return False, [], f"突破 (1) 高 {p1.price:.1f} 未帶量（量縮突破）"
         vr = win_max / base_avg if base_avg > 0 else 0.0
-        brk_d = pd.to_datetime(df["date"].iloc[brk]).strftime("%m/%d")
         lines.append(
             f"起點確認：(2) {p2.price:.0f} 守穩 (0) {p0.price:.0f}，{brk_d} 帶量收破 (1) {p1.price:.0f}"
             + (f"（量 {vr:.1f} 倍）" if vr else "")
@@ -545,6 +914,8 @@ def _try_bull_impulse(
     stock_id: str,
     stock_name: str,
     prior: Optional[Sequence[Pivot]] = None,
+    disp: Optional[DispositionInfo] = None,
+    why_out: Optional[List[str]] = None,
 ) -> Optional[WaveAnalysisResult]:
     n = len(df)
     dates_fmt = pd.to_datetime(df["date"]).dt.strftime("%m/%d").values
@@ -565,9 +936,17 @@ def _try_bull_impulse(
 
     if not (0.20 <= w2_retrace < 0.99 and p3.price > p1.price and w3_len >= 0.85 * w1_len):
         return None
-    gate_ok, gate_lines, _gate_why = _bull_start_gate(df, prior or [], p0, p1, p2, p3)
+    gate_ok, gate_lines, gate_why = _bull_start_gate(df, prior or [], p0, p1, p2, p3, disp)
     if not gate_ok:
+        if why_out is not None and gate_why:
+            why_out.append(gate_why)
         return None
+    stage3 = (
+        f"(3) {p3.price:.0f} 越前段末跌高"
+        if any(s.startswith("前空否定") for s in gate_lines)
+        else "前段無空頭待否定"
+    )
+    anchor_note = f"(0) {p0.date_str} {p0.price:.1f}｜回測守穩 → 站上 (1) {p1.price:.0f} → {stage3}"
     # 即時失效：最新收盤跌破 (0) 起點 → 整段推動浪撤銷
     if last_close < p0.price:
         return None
@@ -610,6 +989,7 @@ def _try_bull_impulse(
                     title_badge="五浪完成・大浪(I)→(II)回測觀察",
                     confidence_note="浪級自動升級",
                     anchor_start=p0,
+                    anchor_note=anchor_note,
                     major_pivots=major,
                     fib_levels=fibs,
                     targets=dict(fibs),
@@ -646,25 +1026,28 @@ def _try_bull_impulse(
     if p4 is None or p4.price <= p1.price or last_close <= p1.price:
         return None
 
-    w1_subs, w1_desc = decompose_impulse_subwaves(df, p0, p1, "1", bull=True)
-    w2_subs, w2_desc = decompose_corrective_subwaves(df, p1, p2, "2", bull_trend=True)
-    w3_subs, w3_desc = decompose_impulse_subwaves(df, p2, p3, "3", bull=True)
+    w1_subs, w1_desc = extract_confirmed_subwaves(df, p0, p1, "1", "impulse", bull=True)
+    w2_subs, w2_desc = extract_confirmed_subwaves(df, p1, p2, "2", "corrective", bull=True)
+    w3_subs, w3_desc = extract_confirmed_subwaves(df, p2, p3, "3", "impulse", bull=True)
     w4_end_arg = None if (len(seq) < 6) else p4
-    w4_subs, w4_desc = decompose_corrective_subwaves(df, p3, w4_end_arg, "4", bull_trend=True)
+    w4_state = classify_wave4_state(df, p1, p3, None if w4_end_arg is None else w4_end_arg.idx)
+    if w4_state.state != "PENDING" or w4_state.subs:
+        w4_subs = list(w4_state.subs)
+        w4_desc = f"{w4_state.label}：{w4_state.note}"
+    else:
+        w4_subs, w4_desc = decompose_corrective_subwaves(df, p3, w4_end_arg, "4", bull_trend=True)
+    # 第4浪內部任何點跌破 (1) 高＝違反不重疊，零容忍
+    if any(p.price <= p1.price for _, p in w4_subs):
+        if why_out is not None:
+            why_out.append(f"第 4 浪內部跌破 (1) 高 {p1.price:.1f}（不重疊鐵律）")
+        return None
 
-    eff_w4 = w4_subs[-1][1] if (w4_subs and "4-c" in w4_subs[-1][0]) else p4
+    w4_lows = [p for _, p in w4_subs if p.kind == "L"]
+    eff_w4 = w4_lows[-1] if w4_lows else p4
     w4_retrace = (p3.price - eff_w4.price) / max(w3_len, 1e-6)
-    w2_deep = w2_retrace >= 0.45
-    w4_shallow = w4_retrace <= 0.45
-    alternation_note = (
-        f"符合交替原則（第2浪深幅回撤 {w2_retrace*100:.1f}%，第4浪改走淺幅橫盤 {w4_retrace*100:.1f}%）"
-        if (w2_deep and w4_shallow)
-        else f"第2浪回撤 {w2_retrace*100:.1f}%、第4浪回撤 {w4_retrace*100:.1f}%"
-    )
+    alternation_note = evaluate_alternation(w2_retrace, p2.idx - p1.idx, p1.idx - p0.idx)
     t_break = round(p3.price, 1)
-    t_0618 = round(eff_w4.price + 0.618 * w1_len, 1)
-    # (3) 不可最短：W3 短於 W1 時，W5 必須短於 W3，等浪目標改以 W3 長度封頂
-    t_1000 = round(eff_w4.price + min(1.000 * w1_len, 0.999 * w3_len), 1)
+    w5 = _w5_targets(eff_w4.price, p0.price, p3.price, w1_len, w3_len, bull=True)
     # 第4浪回測 W3 的黃金分割；落在第1浪高之下＝已違反不重疊，不列
     w4_fibs = {
         f"W4回測 {r:.3f}": round(p3.price - r * w3_len, 1)
@@ -689,7 +1072,9 @@ def _try_bull_impulse(
         "情境預估：多頭推動浪（第 4 浪末端／準備第 5 浪）",
         f"大浪結構：{p0.date_str}({p0.price:.0f}) → (1){p1.price:.0f} → (2){p2.price:.0f} → (3){p3.price:.0f} → (4){eff_w4.price:.0f}",
         f"當前細微：{w4_desc}",
-        f"第 5 浪目標：過前高 {t_break:.1f} → 0.618倍 {t_0618:.1f} → 等浪 {t_1000:.1f}（失效線 {p1.price:.1f}）",
+        f"第 5 浪目標：過前高 {t_break:.1f}"
+        + "".join(f" → {short} {v:.1f}" for _, v, short, _ in w5)
+        + f"（失效線 {p1.price:.1f}）",
     ]
     report_lines = [
         f"【{stock_id} {stock_name}｜全浪級與細微波結構拆解（基準日 {last_date} 收 {last_close:.1f}）】",
@@ -707,12 +1092,21 @@ def _try_bull_impulse(
             "",
             f"■ 第 5 大浪目標測算（以第 4 浪低點 {eff_w4.price:.1f} 起算）：",
             f"  1. 前高確認關卡：{t_break:.1f} 元（帶量站穩即確認第 5 浪啟動）",
-            f"  2. 標準滿足區（0.618 × W1）：{t_0618:.1f} 元",
-            f"  3. 等浪延伸區（1.000 × W1）：{t_1000:.1f} 元",
+            *(f"  {k}. {desc}：{v:.1f} 元" for k, (_, v, _, desc) in enumerate(w5, start=2)),
             f"■ 浪型失效線（Invalidate）：有效跌破第 1 浪高點 {p1.price:.1f} 元（違反不重疊鐵律，推動浪取消）",
             FOOTER,
         ]
     )
+    targets = {"前高確認": t_break, **{key: v for key, v, _, _ in w5}}
+    flips = [
+        f"守住第 4 浪低 {eff_w4.price:.1f} 且帶量站上前高 {t_break:.1f} → 確認第 5 浪",
+        f"跌破第 1 浪高 {p1.price:.1f} → 違反不重疊鐵律，推動浪取消，改看箱型",
+    ]
+    if w4_state.state == "STATE_B_TRUNCATED_C" and w4_state.confirm_price:
+        targets = {"4-b確認": w4_state.confirm_price, **targets}
+        flips.insert(0, f"帶量站上 4-b 高 {w4_state.confirm_price:.1f} → 失敗C 確認、第 5 浪啟動")
+    elif w4_state.state == "STATE_C_TRIANGLE" and w4_state.upper_line:
+        flips.insert(0, "收斂三角：帶量突破 b→d 上緣 → 第 5 浪啟動；跌破 a→c 下緣 → 三角失效")
     return WaveAnalysisResult(
         mode="IMPULSE_BULL",
         title_badge="推動浪架構成立（第4浪末端）",
@@ -722,20 +1116,21 @@ def _try_bull_impulse(
         active_sub_pivots=w4_subs,
         all_leg_reports=leg_reports,
         fib_levels=w4_fibs,
-        targets={"前高確認": t_break, "W5_0.618x": t_0618, "W5_1.00x": t_1000},
+        targets=targets,
         invalidation_price=p1.price,
         vol_zone=vol_zone,
         chart_summary_lines=chart_summary,
         detailed_report_text="\n".join(report_lines),
         stage_lines=[
             "多頭推動浪（通過艾略特三鐵律）・現況第 4 浪末端／準備第 5 浪",
-            f"浪理檢核：{alternation_note}",
+            f"交替原則：{alternation_note}",
+            f"第4浪狀態：{w4_state.label}｜{w4_state.note}",
             *gate_lines,
         ],
-        flip_lines=[
-            f"守住第 4 浪低 {eff_w4.price:.1f} 且帶量站上前高 {t_break:.1f} → 確認第 5 浪",
-            f"跌破第 1 浪高 {p1.price:.1f} → 違反不重疊鐵律，推動浪取消，改看箱型",
-        ],
+        flip_lines=flips,
+        anchor_note=anchor_note,
+        alternation_note=alternation_note,
+        wave4_state=w4_state,
     )
 
 
@@ -825,6 +1220,7 @@ def _bear_done_abc(
             f"空頭五浪已於 {p5.date_str} 低點 {p5.price:.1f} 走完，轉底部 A-B-C 反彈",
             f"A 波：{p5.price:.1f} → {pa.price:.1f}（+{leg_a:.1f}）",
         ],
+        anchor_note=f"空頭 (5) 見底 {p5.date_str} {p5.price:.1f}｜反彈 A-B-C，非新多頭起點",
         flip_lines=[
             f"B 守住回測位、帶量過 A 波高 {pa.price:.1f} → C 波展開",
             f"跌破 (5) 見底低點 {inv:.1f} → 底部反彈結構取消",
@@ -870,9 +1266,9 @@ def _try_bear_impulse(
             p4 = Pivot(hi_idx, str(dates_fmt[hi_idx]), float(tail_hi[hi_rel]), "H")
     if p4 is None or p4.price >= p1.price:
         return None
-    w1_subs, w1_desc = decompose_impulse_subwaves(df, p0, p1, "1", bull=False)
-    w2_subs, w2_desc = decompose_corrective_subwaves(df, p1, p2, "2", bull_trend=False)
-    w3_subs, w3_desc = decompose_impulse_subwaves(df, p2, p3, "3", bull=False)
+    w1_subs, w1_desc = extract_confirmed_subwaves(df, p0, p1, "1", "impulse", bull=False)
+    w2_subs, w2_desc = extract_confirmed_subwaves(df, p1, p2, "2", "corrective", bull=False)
+    w3_subs, w3_desc = extract_confirmed_subwaves(df, p2, p3, "3", "impulse", bull=False)
     w4_end_arg = None if (len(seq) < 6) else p4
     w4_subs, w4_desc = decompose_corrective_subwaves(df, p3, w4_end_arg, "4", bull_trend=False)
     eff_w4 = w4_subs[-1][1] if (w4_subs and "4-c" in w4_subs[-1][0]) else p4
@@ -883,8 +1279,7 @@ def _try_bear_impulse(
         for r in _RETRACE
         if p3.price + r * w3_drop < p1.price
     }
-    t_0618 = round(max(1.0, eff_w4.price - 0.618 * w1_drop), 1)
-    t_1000 = round(max(1.0, eff_w4.price - 1.000 * w1_drop), 1)
+    w5 = _w5_targets(eff_w4.price, p0.price, p3.price, w1_drop, w3_drop, bull=False)
     leg_reports = [
         WaveLegReport("空頭第 1 浪", p0, p1, w1_subs, f"-{w1_drop:.1f} 點", w1_desc),
         WaveLegReport("空頭第 2 浪反彈", p1, p2, w2_subs, f"反彈 {w2_retrace*100:.1f}%", w2_desc),
@@ -896,7 +1291,9 @@ def _try_bear_impulse(
         "情境預估：空頭五浪下殺結構（第 4 浪反彈壓力區・防第 5 浪）",
         f"空頭結構：{p0.date_str}({p0.price:.0f}) → (1){p1.price:.0f} → (2){p2.price:.0f} → (3){p3.price:.0f} → (4){eff_w4.price:.0f}",
         f"當前細微：{w4_desc}",
-        f"下方風險區：前低 {t_low:.1f} → 0.618倍 {t_0618:.1f}（站回 {p1.price:.1f} 空頭取消）",
+        f"下方風險區：前低 {t_low:.1f}"
+        + "".join(f" → {short} {v:.1f}" for _, v, short, _ in w5[:1])
+        + f"（站回 {p1.price:.1f} 空頭取消）",
     ]
     report_lines = [
         f"【{stock_id} {stock_name}｜空頭五浪結構警示（基準日 {last_date} 收 {last_close:.1f}）】",
@@ -911,7 +1308,7 @@ def _try_bear_impulse(
     report_lines.extend(
         [
             "",
-            f"■ 下方支撐與滿足區測算：前低 {t_low:.1f} → 0.618倍 {t_0618:.1f} → 等浪 {t_1000:.1f}",
+            f"■ 下方支撐與滿足區測算：前低 {t_low:.1f}" + "".join(f" → {short} {v:.1f}" for _, v, short, _ in w5),
             f"■ 空頭失效線：帶量站回 {p1.price:.1f} 元之上，空頭推動浪宣告化解",
             FOOTER,
         ]
@@ -925,7 +1322,7 @@ def _try_bear_impulse(
         active_sub_pivots=w4_subs,
         all_leg_reports=leg_reports,
         fib_levels=w4_press,
-        targets={"前低測試": t_low, "W5_0.618x": t_0618, "W5_1.00x": t_1000},
+        targets={"前低測試": t_low, **{key: v for key, v, _, _ in w5}},
         invalidation_price=p1.price,
         vol_zone=vol_zone,
         chart_summary_lines=chart_summary,
@@ -933,6 +1330,7 @@ def _try_bear_impulse(
         stage_lines=[
             "空頭推動浪（三鐵律成立）・現況第 4 浪反彈壓力區，防末跌第 5 浪",
         ],
+        anchor_note=f"(0) 起跌 {p0.date_str} {p0.price:.1f}｜W3 跌破 W1 低 {p1.price:.0f}",
         flip_lines=[
             f"反彈受壓、再破前低 {t_low:.1f} → 第 5 浪下殺展開",
             f"帶量站回第 1 浪低 {p1.price:.1f} → 空頭推動浪化解",
@@ -955,10 +1353,40 @@ def _anchor_seq(pivs: List[Pivot], n: int, kind: str) -> List[Pivot]:
 
 
 def analyze_wave_structure(
-    df: pd.DataFrame, stock_id: str = "", stock_name: str = "", **_kwargs
+    df: pd.DataFrame,
+    stock_id: str = "",
+    stock_name: str = "",
+    disposition: Optional[DispositionInfo] = None,
+    **_kwargs,
 ) -> WaveAnalysisResult:
     df = _normalize_ohlcv(df)
-    res = _analyze_core(df, stock_id, stock_name)
+    res = _analyze_core(df, stock_id, stock_name, disposition)
+    res.disposition = disposition
+    if disposition is not None and disposition.post_tag:
+        res.stage_lines.insert(
+            1 if res.stage_lines else 0,
+            f"處置狀態：{disposition.post_tag}（{disposition.period_str} 處置已結束；放量屬常態，以收盤＋實體判讀）",
+        )
+    if _disp_live(disposition):
+        res.stage_lines.insert(
+            1 if res.stage_lines else 0,
+            f"處置狀態：{disposition.tag}（{disposition.measure or '處置'}；量能改比處置期均量，不以量縮判弱）",
+        )
+    if len(df) >= 6:
+        lv: Dict[str, float] = dict(res.fib_levels or {})
+        if res.invalidation_price:
+            lv["失效線"] = float(res.invalidation_price)
+        res.main_force = analyze_main_force_and_naked_k(df, disposition, support_levels=lv)
+        mf = res.main_force
+        res.stage_lines.append(f"主力心態：{mf.tag}｜{mf.detail}")
+        if mf.bias == "bearish_warn":
+            res.flip_lines.append(f"{mf.tag}未解除前 → 量價先以防守看待")
+    if not res.anchor_note:
+        res.anchor_note = (
+            f"(0) {res.anchor_start.date_str} {res.anchor_start.price:.1f}"
+            if res.anchor_start is not None
+            else "未過起點三階段，不定 (0)"
+        )
     try:
         res.detailed_report_text = compose_report(res, df, stock_id, stock_name)
     except Exception:
@@ -1016,7 +1444,10 @@ def compose_report(
 
 
 def _analyze_core(
-    df: pd.DataFrame, stock_id: str = "", stock_name: str = ""
+    df: pd.DataFrame,
+    stock_id: str = "",
+    stock_name: str = "",
+    disp: Optional[DispositionInfo] = None,
 ) -> WaveAnalysisResult:
     n = len(df)
     if n == 0:
@@ -1024,7 +1455,14 @@ def _analyze_core(
             {"date": ["1970-01-01"], "open": [1], "high": [1], "low": [1], "close": [1], "volume": [0]}
         )
         return _fallback_vpa_box(empty, stock_id, stock_name, reason="無日K")
-    avg_vol = float(df["volume"].tail(20).mean()) if "volume" in df.columns else 0.0
+    vol_s = df["volume"].astype(float) if "volume" in df.columns else pd.Series(np.zeros(n))
+    in_disp = [i for i in range(n) if _in_disp_window(df, i, disp)]
+    if in_disp:
+        # 處置分盤量縮不是沒人要：流動性改看處置前 20 日
+        pre = vol_s.iloc[max(0, in_disp[0] - 20):in_disp[0]]
+        avg_vol = float(pre.mean()) if len(pre) >= 5 else float(vol_s.tail(20).mean())
+    else:
+        avg_vol = float(vol_s.tail(20).mean())
     if n < 30 or avg_vol < 35:
         return _fallback_vpa_box(
             df, stock_id, stock_name, reason="近20日均量偏低或波動受限，不強套波浪"
@@ -1032,6 +1470,7 @@ def _analyze_core(
 
     # 由粗到細。近窗每個低點都試，留下最後一個成立的推動浪（現況第4浪）。
     major_hit: Optional[WaveAnalysisResult] = None
+    gate_why: List[str] = []
     for pct_t, atr_m in _SCALES:
         raw = extract_adaptive_zigzag(df, pct_thresh=pct_t, atr_mult=atr_m)
         pivs = collapse_composite_corrections(raw)
@@ -1043,7 +1482,9 @@ def _analyze_core(
         for w0 in sorted(lows, key=lambda p: p.idx):
             seq = [p for p in pivs if p.idx >= w0.idx]
             prior = [p for p in pivs if p.idx < w0.idx]
-            bull_res = _try_bull_impulse(df, seq, stock_id, stock_name, prior=prior)
+            bull_res = _try_bull_impulse(
+                df, seq, stock_id, stock_name, prior=prior, disp=disp, why_out=gate_why
+            )
             if bull_res is None:
                 continue
             if bull_res.mode == "IMPULSE_BULL":
@@ -1118,9 +1559,15 @@ def _analyze_core(
                     ],
                 )
 
-    return _fallback_fib_box(
-        df, stock_id, stock_name, reason="波浪重疊或處於箱型洗盤，改以量價箱型與黃金分割觀察"
+    bear_why = next((w for w in reversed(gate_why) if "空頭修正反彈" in w), "")
+    reason = (
+        f"起點未過三階段：{bear_why}" if bear_why
+        else "波浪重疊或處於箱型洗盤，改以量價箱型與黃金分割觀察"
     )
+    box = _fallback_fib_box(df, stock_id, stock_name, reason=reason)
+    if gate_why:
+        box.anchor_note = f"未定 (0)：{(bear_why or gate_why[-1])}"
+    return box
 
 
 def _fallback_fib_box(
@@ -1304,26 +1751,26 @@ def _draw_elliott_channel(ax, res: WaveAnalysisResult, idx_offset: int, n: int, 
 def _draw_dual_paths(
     ax, res: WaveAnalysisResult, x0: float, y0: float, x_end: float, inv: Optional[float]
 ) -> None:
-    """主劇本（橘、實心箭頭）＋破線備用（青綠虛線）兩條分岔推演。"""
+    """主劇本（金、箭頭）＋失效路徑（紅虛線）兩條分岔推演，起點＝最後一根K。"""
     vals = list(res.targets.values())
     mid = vals[0]
     tgt = vals[1] if len(vals) >= 2 else vals[0]
     xm = x0 + (x_end - x0) * 0.5
     use_mid = len(vals) >= 2 and min(y0, tgt) < mid < max(y0, tgt)
     if use_mid:
-        ax.plot([x0, xm], [y0, mid], color="#F97316", lw=2.2, ls="--", zorder=7)
+        ax.plot([x0, xm], [y0, mid], color=WAVE_COLORS["main_impulse"][0], lw=2.2, ls="--", zorder=7)
         start = (xm, mid)
     else:
         start = (x0, y0)
     ax.annotate(
         "", xy=(x_end, tgt), xytext=start,
-        arrowprops=dict(arrowstyle="-|>", color="#F97316", lw=2.2, ls="--", mutation_scale=16),
+        arrowprops=dict(arrowstyle="-|>", color=WAVE_COLORS["main_impulse"][0], lw=2.2, ls="--", mutation_scale=16),
         zorder=7,
     )
     if inv is not None:
         ax.annotate(
             "", xy=(x_end, inv), xytext=(x0, y0),
-            arrowprops=dict(arrowstyle="->", color="#2DD4BF", lw=1.6, ls=(0, (3, 2)), mutation_scale=13),
+            arrowprops=dict(arrowstyle="->", color=WAVE_COLORS["invalidation"][0], lw=WAVE_COLORS["invalidation"][1], ls=(0, (3, 2)), mutation_scale=13),
             zorder=7,
         )
 
@@ -1476,10 +1923,11 @@ def render_wave_forecast_chart(
                 right_labels.append((tval, f"{tname} {tval:.1f}", col))
             inv = float(res.invalidation_price) if res.invalidation_price else None
             if inv:
-                ax.axhline(inv, color="#34D399", lw=1.3, ls="-.", alpha=0.9, zorder=3)
-                right_labels.append((inv, f"失效線 {inv:.1f}", "#34D399"))
+                inv_c, inv_w = WAVE_COLORS["invalidation"]
+                ax.axhline(inv, color=inv_c, lw=inv_w, ls="--", alpha=0.9, zorder=3)
+                right_labels.append((inv, f"失效線 {inv:.1f}", inv_c))
             if wx and res.targets:
-                _draw_dual_paths(ax, res, float(wx[-1]), float(wy[-1]), n + 1.2, inv)
+                _draw_dual_paths(ax, res, float(n - 1), float(view_df["close"].iloc[-1]), n + 1.2, inv)
     else:
         for (fname, fval), col in zip(
             res.fib_levels.items(), ["#F87171", "#FB923C", "#FBBF24", "#38BDF8", "#34D399"]

@@ -13968,7 +13968,7 @@ def _paint_left_sr_label(
             solid_capstyle="butt",
             clip_on=False,
         )
-    ax.text(
+    return ax.text(
         float(x),
         float(y),
         str(text),
@@ -13987,6 +13987,26 @@ def _paint_left_sr_label(
         ),
         clip_on=False,
     )
+
+
+def _push_label_right_of(ax, left: Any, right: Any, gap_px: float = 6.0) -> bool:
+    """兩個左欄價標字盒互壓 → 右邊那個推到左邊字盒右緣之後（價位 Y 不動）。"""
+    if ax is None or left is None or right is None:
+        return False
+    try:
+        fig = ax.figure
+        rend = fig.canvas.get_renderer()
+        b0 = left.get_window_extent(renderer=rend)
+        b1 = right.get_window_extent(renderer=rend)
+        pad = 4.0
+        if b0.y1 + pad < b1.y0 or b1.y1 + pad < b0.y0 or b1.x0 >= b0.x1 + gap_px:
+            return False
+        axb = ax.get_window_extent(renderer=rend)
+        new_x = (b0.x1 + gap_px - axb.x0) / max(axb.width, 1.0)
+        right.set_x(float(new_x))
+        return True
+    except Exception:
+        return False
 
 
 def _paint_max_vol_hl_zone(
@@ -14018,7 +14038,7 @@ def _paint_max_vol_hl_zone(
     if not labels:
         return
     fs = 9.0 if thin else 10.5
-    _paint_left_sr_label(
+    t_hi = _paint_left_sr_label(
         ax,
         y1,
         f"黃帶 {day_tag}大量壓 {_px(y1)}",
@@ -14030,7 +14050,7 @@ def _paint_max_vol_hl_zone(
         avoid_top_left_stamp=avoid_top_left_stamp,
         x_base=0.01,
     )
-    _paint_left_sr_label(
+    t_lo = _paint_left_sr_label(
         ax,
         y0,
         f"黃帶 {day_tag}大量撐 {_px(y0)}",
@@ -14042,6 +14062,7 @@ def _paint_max_vol_hl_zone(
         avoid_top_left_stamp=avoid_top_left_stamp,
         x_base=0.13,  # 與壓錯欄，Y 接近時不准互壓
     )
+    _push_label_right_of(ax, t_hi, t_lo)
 
 
 def _micro_attention_key_levels(
@@ -14419,13 +14440,22 @@ def _sparse_xticks(
     last_i, last_lab = pairs[-1]
     must.add(first_i)
     must.add(last_i)
+    def _need(a: str, b: str) -> float:
+        # 長標（10/6大B末假突破）字寬約兩個短日期：間距按兩標平均字寬放大
+        w = sum(1.0 if ord(ch) > 0x2E80 else 0.6 for ch in a + b)
+        return float(min_gap) * max(1.0, w / 6.0)
+
+    def _has_tag(s: str) -> bool:
+        return any(ord(ch) > 0x2E80 for ch in s)
+
     for i, lab in pairs:
         if i == last_i:
             continue  # 末日最後強制補
-        close = bool(out_i and i - last < int(min_gap))
-        if close and i not in must:
+        close = bool(out_i and i - last < _need(out_l[-1], lab))
+        tagged = _has_tag(lab) and not _has_tag(out_l[-1]) if out_i else False
+        if close and i not in must and not tagged:
             continue
-        if close and i in must and out_i and out_i[-1] not in must:
+        if close and (i in must or tagged) and out_i and out_i[-1] not in must:
             # 必留錨蓋掉可丟的前一刻度
             out_i[-1] = i
             out_l[-1] = lab
