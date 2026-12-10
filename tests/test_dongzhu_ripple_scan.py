@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import sqlite3
+
+import pytest
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -19,6 +21,14 @@ from theme_taxonomy import (
     ensure_theme_taxonomy_tables,
     upsert_mapping,
 )
+
+
+@pytest.fixture(autouse=True)
+def _no_live_quotes(monkeypatch):
+    """盤中跑測試不准打真即時報價（否則開盤時段排序漂移）。"""
+    import biaoke_field_scan as bfs
+
+    monkeypatch.setattr(bfs, "_batch_live_quotes", lambda _db, _sids: {})
 
 
 def _seed(tmp_path: Path) -> str:
