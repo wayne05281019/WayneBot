@@ -783,6 +783,8 @@ def _quote_from_tpex_live_board(stock_id: str) -> Optional[Dict[str, Any]]:
     pct = round((avg - prev) / prev * 100.0, 2) if prev > 0 else 0.0
     chg = round(avg - prev, 2) if prev > 0 else 0.0
     return {
+        "last_price": _num(row[10]),
+        "halted": bool(str(row[12] or "").strip()),
         "stock_id": sid,
         "stock_name": str(row[1] or "").strip(),
         "open": open_px,
@@ -859,6 +861,7 @@ def fetch_emerging_tpex_quote(stock_id: str) -> Optional[Dict[str, Any]]:
         "avg_price": avg,
         "update_time": _format_tpex_esb_time(item.get("Time") or ""),
         "is_realtime": True,
+        "last_price": last,
         "source": "tpex_esb",
         "emerging": True,
         "as_of": as_of,
@@ -1181,6 +1184,7 @@ def fetch_mis_quote(stock_id: str, market: str = "") -> Optional[Dict[str, Any]]
                 "yesterday_close": y,
                 "update_time": item.get("t") or "",
                 "is_realtime": True,
+                "last_trade": _num(item.get("z")),
             }
         except requests.Timeout:
             logger.debug("MIS 逾時 %s", ch)
