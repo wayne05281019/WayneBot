@@ -80,11 +80,6 @@ def zigzag(bars: Sequence[Dict[str, Any]], pct: float) -> List[Tuple[int, float,
     return piv
 
 
-def _adaptive_pct(bars: Sequence[Dict[str, Any]]) -> float:
-    rng = [(float(b["h"]) - float(b["l"])) / max(float(b["c"]), 1e-6) for b in bars]
-    return float(max(0.012, 1.2 * float(np.median(rng)) if rng else 0.012))
-
-
 def zz60(bars60: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """近 36～60 根 60分K 唯一一組 ZigZag 轉折；文字「60分K確認」與放大鏡標註共用這一組。
 

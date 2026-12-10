@@ -178,7 +178,6 @@ def unify_bottom_abc(res: Any, df: pd.DataFrame) -> None:
     floor, pa, pb = _abc_pivots(res)
     if floor is None or pa is None:
         return
-    md = _md(df)
     leg_a = pa.price - floor.price
     prior = getattr(res, "bottom_prior", "")
     if not prior:
@@ -229,7 +228,6 @@ def unify_bottom_abc(res: Any, df: pd.DataFrame) -> None:
         flips.append(f"跌破反彈結構失效線 {fmt_px(floor.price)} → 底部反彈結構取消")
     flips.insert(1, up)
     res.flip_lines = flips
-    del md
 
 
 def _bb_stall(df: pd.DataFrame, pa: Pivot, pb: Pivot) -> str:
@@ -308,7 +306,7 @@ def correction_note(res: Any, bars60: Sequence[Dict[str, Any]], df: pd.DataFrame
     line = f"修正型態（{src}・浪{pos}）：{info.name}｜{info.detail}"
     res.stage_lines.append(line)
     if info.thrust_target and pos in ("4", "B"):
-        res.targets[f"三角噴出目標"] = _rp(info.thrust_target)
+        res.targets["三角噴出目標"] = _rp(info.thrust_target)
     elif info.code.startswith("TRI") and info.in_progress and pos in ("4", "B") and len(pts) >= 4:
         width = abs(pts[1][1] - pts[0][1])
         c_end = pts[3][1]
