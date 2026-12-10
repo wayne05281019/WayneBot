@@ -156,3 +156,66 @@ def test_clip_caption_keeps_plan_section():
     assert out.endswith("滾動推論・非買訊")
     for ln in plan:
         assert ln in out
+
+
+def _plan_res(period, trail=705.0, alert="", over=None, inv=575.0):
+    plan = wp.HoldingPlan(period=period, period_note="", trail_stop=trail, trail_name="x", alert=alert)
+    return SimpleNamespace(plan=plan, pattern=(wp.PatternTag("B", "b"), over), invalidation_price=inv)
+
+
+def test_badge_colors_follow_period_and_alert():
+    t = wp.badge_spec(_plan_res(wp.PERIOD_TREND))
+    assert t == (wp.PERIOD_TREND, "防守 705", *wp.BADGE_TREND)
+    w = wp.badge_spec(_plan_res(wp.PERIOD_WASH, trail=99.1))
+    assert w == (wp.PERIOD_WASH, "防守 99.1", *wp.BADGE_WASH)
+    r = wp.badge_spec(_plan_res(wp.PERIOD_RANGE, trail=2897.7))
+    assert r[0] == wp.PERIOD_RANGE and r[1] == "防守 2,898" and r[2:] == wp.BADGE_ALERT
+    a = wp.badge_spec(_plan_res(wp.PERIOD_WASH, alert="量價異常降級：放量 2.0 倍長黑收破前日低 → 減碼／停損防守"))
+    assert a[1] == "放量長黑降級・防守 705" and a[2:] == wp.BADGE_ALERT
+    e = wp.badge_spec(_plan_res(wp.PERIOD_TREND, over=wp.PatternTag("ENDING_DIVERGENCE", "x")))
+    assert e[1].startswith("動能鈍化") and e[2:] == wp.BADGE_ALERT
+    for spec in (t, w, r, a, e):
+        assert "加碼" not in "".join(spec[:2]) and "\n" not in spec[1]
+
+
+def test_badge_painted_top_right_without_overlapping_texts(tmp_path):
+    import matplotlib
+
+    matplotlib.use("Agg")
+    from elliott_wave_engine import analyze_wave_structure
+    from scenario_forecast_chart import render_scenario_layout
+
+    df = _uptrend(60, last_vol=3500.0)
+    res = analyze_wave_structure(df, "T7", "測試")
+    assert res.plan is not None
+    import matplotlib.pyplot as plt
+
+    captured = {}
+    orig_close = plt.close
+
+    def _grab(fig=None):
+        captured["fig"] = fig
+        return orig_close(fig)
+
+    plt.close = _grab
+    try:
+        out = render_scenario_layout(df, res, stock_id="T7", stock_name="測試", out_path=str(tmp_path / "x.png"))
+    finally:
+        plt.close = orig_close
+    assert out
+    fig = captured["fig"]
+    ax = fig.axes[0]
+    badge = [t for t in ax.texts if t.get_text() == res.plan.period]
+    assert len(badge) == 1 and badge[0].get_fontsize() >= 16
+    x, y = badge[0].get_position()
+    assert x > 0.9 and y > 0.9
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    canvas = FigureCanvasAgg(fig)
+    canvas.draw()
+    rend = canvas.get_renderer()
+    bb = badge[0].get_bbox_patch().get_window_extent(rend)
+    for t in ax.texts:
+        if t is badge[0] or t.get_transform() != ax.transData or not t.get_text().strip():
+            continue
+        assert not t.get_window_extent(rend).overlaps(bb), t.get_text()

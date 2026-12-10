@@ -60,7 +60,7 @@ _SF_RENDER_TTL_SEC = 180.0
 _SF_RENDER_LOCK = threading.Lock()
 _SF_RENDER_MEMO: Dict[Tuple[Any, ...], Tuple[float, str, str, Dict[str, Any]]] = {}
 _SF_RENDER_MEMO_MAX = 48
-_SF_MEMO_TAG = "sf-memo-v7-plan-ew-v7-20261210"
+_SF_MEMO_TAG = "sf-memo-v7-layout-badge-ew-v7-20261210"
 
 
 def clear_scenario_forecast_memo() -> None:
@@ -3327,6 +3327,33 @@ def render_scenario_layout(
             y_hi = y_lo + (left_hi - y_lo) / (1 - frac)
         elif not top and (y_hi - left_lo) > (1 - frac) * (y_hi - y_lo):
             y_lo = y_hi - (y_hi - left_lo) / (1 - frac)
+    try:
+        from wave_plan_v7 import badge_spec
+
+        badge = badge_spec(res)
+    except Exception:
+        badge = None
+    if badge:
+        # 右上徽章區（軸寬右 30%、軸高上 15%）不准壓 K 棒／浪點標：不夠就撐高 y 軸
+        x_cut = -1.5 + (1 - _BADGE_W_FRAC) * (x_max + 1.5)
+        hi_in = [h_[i] for i in range(n) if i >= x_cut]
+        hi_in += [t[3] + span * 0.04 for t in leader if t[2] >= x_cut]
+        for ln in ax.lines:
+            if ln.get_transform() != ax.transData:
+                continue
+            try:
+                hi_in += [float(y) for x, y in zip(ln.get_xdata(), ln.get_ydata()) if float(x) >= x_cut]
+            except (TypeError, ValueError):
+                continue
+        for t in ax.texts:
+            if t.get_transform() == ax.transData and t.get_text().strip():
+                x_t, y_t = t.get_position()
+                if float(x_t) >= x_cut:
+                    hi_in.append(float(y_t) + span * 0.05)
+        if hi_in:
+            room = 1 - _BADGE_H_FRAC - 0.02
+            if (max(hi_in) - y_lo) > room * (y_hi - y_lo):
+                y_hi = y_lo + (max(hi_in) - y_lo) / room
     ax.set_ylim(y_lo, y_hi)
     ax.set_xlim(-1.5, x_max)
 
@@ -3365,6 +3392,8 @@ def render_scenario_layout(
             bbox=dict(boxstyle="round,pad=0.55", facecolor="#1a1e29", edgecolor="#434651", alpha=0.93),
             zorder=12,
         )
+    if badge:
+        _paint_status_badge(fig, ax, badge)
 
     ax_vol.bar(range(n), v_, color=[_LAYOUT_UP if c >= o else _LAYOUT_DN for o, c in zip(o_, c_)], width=0.6, alpha=0.8)
     for a in (ax, ax_vol):
@@ -3417,6 +3446,44 @@ def render_scenario_layout(
     fig.savefig(out_path, dpi=160, facecolor=_LAYOUT_BG)
     plt.close(fig)
     return out_path
+
+
+_BADGE_W_FRAC = 0.30
+_BADGE_H_FRAC = 0.15
+
+
+def _paint_status_badge(fig, ax, badge: Tuple[str, str, str, str]) -> None:
+    """圖框內右上獨立狀態徽章：大字狀態名＋一行防守價／極短警示；壓到的資料標往下挪。"""
+    title, sub, bg, fg = badge
+    t1 = ax.text(
+        0.985, 0.975, title, transform=ax.transAxes, ha="right", va="top",
+        fontsize=17, fontweight="bold", color=fg, zorder=30,
+        bbox=dict(boxstyle="round,pad=0.42", facecolor=bg, edgecolor="#ffffff", lw=1.4, alpha=0.97),
+    )
+    fig.canvas.draw()
+    rend = fig.canvas.get_renderer()
+    bb = t1.get_window_extent(rend)
+    boxes = [t1]
+    if sub:
+        y_sub = ax.transAxes.inverted().transform((0, bb.y0 - 6))[1]
+        boxes.append(ax.text(
+            0.985, y_sub, sub, transform=ax.transAxes, ha="right", va="top",
+            fontsize=12, fontweight="bold", color=bg, zorder=30,
+            bbox=dict(boxstyle="round,pad=0.32", facecolor="#0b0e14", edgecolor=bg, lw=1.2, alpha=0.96),
+        ))
+        fig.canvas.draw()
+    regions = [(b.get_bbox_patch() or b).get_window_extent(rend) for b in boxes]
+    for t in list(ax.texts):
+        if t in boxes or t.get_transform() != ax.transData or not t.get_text().strip():
+            continue
+        tb = t.get_window_extent(rend)
+        for rb in regions:
+            if tb.overlaps(rb):
+                x_d, y_d = t.get_position()
+                _, y_px = ax.transData.transform((x_d, y_d))
+                _, y_new = ax.transData.inverted().transform((0.0, y_px - (tb.y1 - rb.y0 + 4)))
+                t.set_y(float(y_new))
+                tb = t.get_window_extent(rend)
 
 
 def _summary_box_lines(res: Any, is_wave: bool) -> List[str]:

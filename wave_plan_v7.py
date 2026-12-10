@@ -86,7 +86,7 @@ def merge_close_targets(targets: Dict[str, float], pct: float = _MERGE_PCT) -> D
     for v, k in items:
         if out and abs(v - out[-1][0]) <= max(out[-1][0], 1e-6) * pct:
             pv, pk = out[-1]
-            out[-1] = (pv, f"{pk}／{k}重疊")
+            out[-1] = (pv, pk if pk.endswith("（重疊）") else f"{pk}（重疊）")
             continue
         out.append((v, k))
     return {k: v for v, k in out}
@@ -391,6 +391,46 @@ def plan_panel_rows(res: Any) -> List[Tuple[str, str]]:
         rows.append(("提醒", t))
     rows.append(("進場", ENTRY_NOTE))
     return rows
+
+
+BADGE_TREND = ("#00d4aa", "#03221c")
+BADGE_WASH = ("#f59e0b", "#1f1400")
+BADGE_ALERT = ("#ef4444", "#ffffff")
+
+_ALERT_SHORT = (
+    ("量價異常降級", "放量長黑降級"),
+    ("出關警戒", "出關倒貨警戒"),
+    ("量價警戒", "量價警戒"),
+)
+
+
+def badge_spec(res: Any) -> Optional[Tuple[str, str, str, str]]:
+    """圖框右上狀態徽章：(狀態名, 單一防守價或極短警示, 底色, 字色)。只放核心，不放完整條件。"""
+    plan: Optional[HoldingPlan] = getattr(res, "plan", None)
+    if plan is None:
+        return None
+    over = (getattr(res, "pattern", None) or (None, None))[1]
+    trail = f"防守 {_px(plan.trail_stop)}" if plan.trail_stop else ""
+    inv = getattr(res, "invalidation_price", None)
+    if not trail and inv:
+        trail = f"破 {_px(float(inv))} 失效"
+    warn = ""
+    if plan.alert:
+        warn = next((short for key, short in _ALERT_SHORT if plan.alert.startswith(key)), "量價警戒")
+    elif over is not None and over.code == "ENDING_DIVERGENCE":
+        warn = "動能鈍化"
+    elif over is not None and over.code == "BEAR_BOUNCE_RESISTANCE":
+        warn = "反彈遇壓"
+    elif over is not None and over.code == "CONSOLIDATION_BREAK_DOWN":
+        warn = "帶量跌破"
+    sub = "・".join(x for x in (warn, trail) if x)
+    if warn or plan.period == PERIOD_RANGE:
+        bg, fg = BADGE_ALERT
+    elif plan.period == PERIOD_TREND:
+        bg, fg = BADGE_TREND
+    else:
+        bg, fg = BADGE_WASH
+    return plan.period, sub, bg, fg
 
 
 def plan_text_lines(res: Any) -> List[str]:
