@@ -108,7 +108,7 @@ def test_summary_targets_sorted_ascending_and_deduped():
         targets={"前高確認": 114.0, "a": 107.3, "b": 112.4, "c": 112.4},
     )
     txt = "".join(_summary_box_lines(res, True))
-    assert "上看 107 / 112 / 114" in txt
+    assert "上看 107.3 / 112.4 / 114.0" in txt
 
 
 # ---------- 2 開低收紅K ----------
