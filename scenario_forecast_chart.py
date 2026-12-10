@@ -3408,7 +3408,8 @@ def _summary_box_lines(res: Any, is_wave: bool) -> List[str]:
     mf = getattr(res, "main_force", None)
     mf_txt = f"{mf.tag}｜{mf.detail}" if mf is not None else "日K不足，不判"
     fibs = [f"{float(v):.0f}" if float(v) >= 100 else f"{float(v):.1f}" for v in (res.fib_levels or {}).values()]
-    tg = [f"{float(v):.0f}" if float(v) >= 100 else f"{float(v):.1f}" for v in (res.targets or {}).values()]
+    tg_raw = sorted({float(v) for v in (res.targets or {}).values() if v}, reverse=res.mode == "IMPULSE_BEAR")
+    tg = list(dict.fromkeys(f"{v:.0f}" if v >= 100 else f"{v:.1f}" for v in tg_raw))
     inv = res.invalidation_price
     if is_wave:
         guard = "防 " + " / ".join(fibs[:3]) if fibs else ""

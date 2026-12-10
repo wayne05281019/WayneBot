@@ -73,7 +73,8 @@ def test_impulse_bull_micro_report_and_chart(tmp_path: Path):
     assert res.mode == "IMPULSE_BULL"
     assert "第 1 大浪" in res.detailed_report_text
     assert "細微波" in res.detailed_report_text
-    assert res.targets.get("W5_0.618x")
+    w5 = [v for k, v in res.targets.items() if k.startswith("W5")]
+    assert w5 and all(v > res.targets["前高確認"] for v in w5)
     assert res.invalidation_price is not None
     assert res.detailed_report_text.endswith("滾動推論・非買訊")
     assert res.detailed_report_text.count("非買訊") == 1
