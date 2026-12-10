@@ -50,7 +50,9 @@ class HoldingPlan:
 
 
 def _px(v: float) -> str:
-    return f"{v:,.0f}" if abs(v) >= 1000 else (f"{v:.0f}" if abs(v) >= 100 else f"{v:.1f}")
+    from elliott_wave_engine import fmt_px
+
+    return fmt_px(v)
 
 
 def _bar_ctx(df: pd.DataFrame) -> Dict[str, float]:
@@ -140,7 +142,7 @@ def detect_ending_divergence(
     if not (vol_thin or long_up >= 2):
         return None
     cands = [x for x in (ctx["pl"], ctx["ma5"]) if x < ctx["c"]]
-    trail = round(max(cands), 1) if cands else round(ctx["pl"], 1)
+    trail = round(max(cands), 2) if cands else round(ctx["pl"], 2)
     why = f"量僅 5 日均量 {ctx['vr']:.1f} 倍" if vol_thin else f"近 3 根 {long_up} 根長上影"
     return PatternTag(
         "ENDING_DIVERGENCE",
@@ -242,8 +244,8 @@ def detect_bear_bounce_resistance(df: pd.DataFrame, res: Any, base: PatternTag) 
     if not weak:
         return None
     why = "吞噬黑K" if engulf else (f"長上影 {ctx['upper'] * 100:.0f}%" if ctx["upper"] >= 0.35 else f"量僅 {ctx['vr']:.1f} 倍")
-    ups = sorted({round(t[0], 1) for t in res_cands if t[0] >= c * 0.995})[:2]
-    downs = [round(v, 1) for v, _ in below[:2]]
+    ups = sorted({round(t[0], 2) for t in res_cands if t[0] >= c * 0.995})[:2]
+    downs = [round(v, 2) for v, _ in below[:2]]
     return PatternTag(
         "BEAR_BOUNCE_RESISTANCE",
         "反彈壓力測試（非新多頭起點）",
@@ -334,6 +336,9 @@ def build_plan(df: pd.DataFrame, res: Any, disp: Any = None) -> HoldingPlan:
             up.append("再上目標 " + " / ".join(rest))
     else:
         up.append("上方無已知關卡，沿移動防守續觀察")
+    inv_above = bool(inv and inv > c)
+    if inv_above:
+        up.append(f"帶量站回 {_px(inv)}（失效線）→ 空頭結構化解")
     up.append(ENTRY_NOTE)
     down: List[str] = []
     if below:
@@ -341,13 +346,13 @@ def build_plan(df: pd.DataFrame, res: Any, disp: Any = None) -> HoldingPlan:
         down.append(f"收破 {_px(s1v)}（{s1k}）→ 減碼防守")
         if len(below) >= 2:
             s2v, s2k = below[1]
-            down.append(f"再破 {_px(s2v)} → 再降部位")
-    if inv:
+            down.append(f"再破 {_px(s2v)} → " + ("停損" if inv_above else "再降部位"))
+    if inv and not inv_above:
         down.append(f"破 {_px(inv)} 失效線 → 停損")
     if not down:
         down.append("下方無已知支撐，以前日低防守")
     return HoldingPlan(
-        period=period, period_note=note, trail_stop=round(trail_v, 1) if trail_v else None,
+        period=period, period_note=note, trail_stop=round(trail_v, 2) if trail_v else None,
         trail_name=trail_n, up_lines=up, down_lines=down, alert=alert, extra=extra,
     )
 

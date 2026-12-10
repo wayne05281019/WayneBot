@@ -441,6 +441,12 @@ def _fmt_px(v: float) -> str:
         return f"{x:.2f}".rstrip("0").rstrip(".")
 
 
+def fmt_px(v: float) -> str:
+    from elliott_wave_engine import fmt_px as _ew_fmt_px
+
+    return _ew_fmt_px(v)
+
+
 def _alternating_zigzag(
     highs: Sequence[float],
     lows: Sequence[float],
@@ -3067,7 +3073,11 @@ def _stagger_levels(
     gap = max((y_hi - y_lo) * 0.036, 1e-6)
     merged: List[Tuple[float, str, str]] = []
     for y, text, col in sorted(items, key=lambda t: t[0]):
-        if merged and abs(y - merged[-1][0]) <= max(abs(y), 1e-6) * 0.003:
+        if (
+            merged
+            and abs(y - merged[-1][0]) <= max(abs(y), 1e-6) * 0.003
+            and merged[-1][1].rsplit(" ", 1)[-1] == text.rsplit(" ", 1)[-1]
+        ):
             import re
 
             py, pt, pc = merged[-1]
@@ -3223,7 +3233,7 @@ def render_scenario_layout(
     )
     sub_t = fig.texts[-1]
     bb = sub_t.get_window_extent(fig.canvas.get_renderer()).transformed(fig.transFigure.inverted())
-    fig.text(bb.x1, 0.912, f"{last_c:.1f} ({chg:+.2f}%)", color=chg_col, fontsize=10.5, fontweight="bold")
+    fig.text(bb.x1, 0.912, f"{fmt_px(last_c)} ({chg:+.2f}%)", color=chg_col, fontsize=10.5, fontweight="bold")
     bb2 = fig.texts[-1].get_window_extent(fig.canvas.get_renderer()).transformed(fig.transFigure.inverted())
     fig.text(
         bb2.x1, 0.912, f"｜成交量 {v_[-1]:,.0f} 張｜觀測日期 {as_of}",
@@ -3272,12 +3282,12 @@ def render_scenario_layout(
             if res.mode == "MAJOR_WAVE2_PULLBACK" else ["#7DD3FC"] * len(fib_items)
         )
         for (fname, fval), col in zip(fib_items, fib_cols):
-            levels.append((float(fval), f"{fname} {float(fval):.1f}", col))
+            levels.append((float(fval), f"{fname} {fmt_px(fval)}", col))
         for (tname, tval), col in zip((res.targets or {}).items(), ["#F87171", "#FB923C", "#FACC15"]):
-            levels.append((float(tval), f"{tname} {float(tval):.1f}", col))
+            levels.append((float(tval), f"{tname} {fmt_px(tval)}", col))
         inv = float(res.invalidation_price) if res.invalidation_price else None
         if inv:
-            levels.append((inv, f"失效線 {inv:.1f}", _INV_COL))
+            levels.append((inv, f"失效線 {fmt_px(inv)}", _INV_COL))
         if pts and res.targets and res.mode != "MAJOR_WAVE2_PULLBACK":
             x_end = n + 9.0
             _draw_dual_paths(ax, res, float(n - 1), float(c_[-1]), x_end, inv)
@@ -3295,17 +3305,17 @@ def render_scenario_layout(
             )
             if inv:
                 ax.text(
-                    x_end, inv + span * (0.03 if is_bear else -0.03), f"破 {inv:.0f} 失效",
-                    color=_INV_COL, fontsize=9, ha="center", va="bottom" if is_bear else "top", zorder=9,
+                    x_end, inv + span * (0.03 if is_bear else -0.03), f"{'站回' if is_bear else '破'} {fmt_px(inv)} 失效",
+                    color=_INV_COL, fontsize=9, ha="right", va="bottom" if is_bear else "top", zorder=9,
                 )
     else:
         for (fname, fval), col in zip(
             (res.fib_levels or {}).items(), ["#F87171", "#FB923C", "#FBBF24", "#38BDF8", "#34D399"]
         ):
-            levels.append((float(fval), f"{fname} {float(fval):.1f}", col))
+            levels.append((float(fval), f"{fname} {fmt_px(fval)}", col))
         inv = float(res.invalidation_price) if res.invalidation_price else None
         if inv:
-            levels.append((inv, f"失效線 {inv:.1f}", _INV_COL))
+            levels.append((inv, f"失效線 {fmt_px(inv)}", _INV_COL))
     if res.vol_zone and not is_wave:
         vd, vlo, vhi = res.vol_zone
         ax.axhspan(vlo, vhi, color="#F97316", alpha=0.10, zorder=1, lw=0)
@@ -3365,7 +3375,7 @@ def render_scenario_layout(
     ax.axhline(last_c, color="#e0e3eb", ls="-.", lw=0.9, alpha=0.7, zorder=2)
     tag_bg = "#7f1d1d" if chg >= 0 else "#14532d"
     tf_y = ax.get_yaxis_transform()
-    placed = _stagger_levels(levels + [(last_c, f"{'盤中' if is_live else '當前收盤'} {last_c:.1f}", "#ffffff")], y_lo, y_hi)
+    placed = _stagger_levels(levels + [(last_c, f"{'盤中' if is_live else '當前收盤'} {fmt_px(last_c)}", "#ffffff")], y_lo, y_hi)
     for y0, yy, text, col in placed:
         is_close = col == "#ffffff"
         ax.text(
