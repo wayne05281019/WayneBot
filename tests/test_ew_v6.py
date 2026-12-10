@@ -349,3 +349,75 @@ def test_report_footer_once_and_disposition_line():
     assert txt.endswith("滾動推論・非買訊") and txt.count("非買訊") == 1
     assert "處置狀態：2分盤處置 12/04~12/10" in txt
     assert res.main_force is not None and "主力心態：" in txt
+
+
+# ---------- 出關後 1～3 日換手震盪期 ----------
+
+_ENDED = [{"stock_id": "7717", "start_ymd": "20261127", "end_ymd": "20261203",
+           "interval_min": 5, "measure": "第一次處置", "market": "TPEX"}]
+
+
+def test_post_disposition_days_counts_open_days():
+    # 12/03（四）結束 → 12/04 第1日、12/07（一）第2日、12/08 第3日、12/09 已超過
+    assert disposition_from_rows(_ENDED, "7717", "20261204").post_disposition_days == 1
+    d2 = disposition_from_rows(_ENDED, "7717", "20261207")
+    assert d2.post_disposition_days == 2 and not d2.is_disposition
+    assert d2.post_tag == "出關第2日・換手震盪期"
+    assert disposition_from_rows(_ENDED, "7717", "20261208").post_disposition_days == 3
+    d4 = disposition_from_rows(_ENDED, "7717", "20261209")
+    assert d4.post_disposition_days == 0 and d4.post_tag == ""
+    assert disposition_from_rows(_ENDED, "7717", "20261203").is_disposition
+
+
+def _post_df(last):
+    rows = _base_rows(30, 800.0, end="2026-12-07")
+    rows[-1] = (rows[-1][0], *last)
+    return _df(rows)
+
+
+_POST2 = DispositionInfo(post_disposition_days=2, period_str="11/27~12/03", start_ymd="20261127",
+                         end_ymd="20261203", checked=True)
+
+
+def test_post_release_heavy_volume_long_wicks_is_washout_not_dump():
+    # 放量 5 倍、上下影都長、收紅守住 → 換手洗盤觀察，不准判出貨
+    mf = analyze_main_force_and_naked_k(_post_df((100.0, 108.0, 93.0, 101.0, 4000.0)), _POST2, [98.0])
+    assert mf.tag == "出關換手洗盤觀察" and mf.bias == "bullish"
+    assert "出關第2日" in mf.detail and "以收盤為準" in mf.detail
+    # 同一根在沒有出關旗標時，舊邏輯會判上影出貨／爆量警戒
+    assert analyze_main_force_and_naked_k(_post_df((100.0, 108.0, 99.0, 100.5, 4000.0))).bias == "bearish_warn"
+
+
+def test_post_release_long_black_without_break_stays_observe():
+    mf = analyze_main_force_and_naked_k(_post_df((104.0, 104.5, 98.5, 99.0, 4000.0)), _POST2, [97.0])
+    assert mf.tag == "出關換手洗盤觀察" and mf.bias == "neutral"
+
+
+def test_post_release_long_black_breaking_support_warns():
+    mf = analyze_main_force_and_naked_k(_post_df((104.0, 104.5, 95.5, 96.0, 4000.0)), _POST2, [98.0])
+    assert mf.tag == "出關爆量倒貨警戒" and mf.bias == "bearish_warn"
+    assert "收破關鍵支撐 98.0" in mf.detail
+
+
+def test_post_release_subtitle_tag_and_report(tmp_path: Path):
+    df = _impulse_like_df()
+    df["date"] = _days(len(df), "2026-12-07")
+    res = analyze_wave_structure(df, "T8", "測試", disposition=_POST2)
+    assert "出關第2日・換手震盪期" in res.detailed_report_text
+    assert res.main_force.tag.startswith("出關")
+    out = str(tmp_path / "t8.png")
+    import matplotlib.pyplot as plt
+
+    captured = []
+    orig = plt.Figure.text
+
+    def _spy(self, x, y, s, *a, **k):
+        captured.append(str(s))
+        return orig(self, x, y, s, *a, **k)
+
+    plt.Figure.text = _spy
+    try:
+        render_scenario_layout(df, res, stock_id="T8", stock_name="測試", out_path=out)
+    finally:
+        plt.Figure.text = orig
+    assert any("[出關第2日・換手震盪期]" in t for t in captured)

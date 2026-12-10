@@ -172,7 +172,8 @@ def _scenario_disp_fp(sid: str, db_path: str) -> str:
     try:
         from disposition_status import disposition_for
 
-        return disposition_for(sid, db_path).tag
+        info = disposition_for(sid, db_path)
+        return info.tag or info.post_tag
     except Exception:
         return ""
 
@@ -3190,8 +3191,13 @@ def render_scenario_layout(
     disp = getattr(res, "disposition", None)
     sub_x = 0.055
     fig.canvas.draw()
+    disp_tag = ""
     if disp is not None and getattr(disp, "is_disposition", False):
-        fig.text(sub_x, 0.912, f"[{disp.tag}] ", color="#f87171", fontsize=10.5, fontweight="bold")
+        disp_tag = disp.tag
+    elif disp is not None and getattr(disp, "post_tag", ""):
+        disp_tag = disp.post_tag
+    if disp_tag:
+        fig.text(sub_x, 0.912, f"[{disp_tag}] ", color="#f87171", fontsize=10.5, fontweight="bold")
         sub_x = fig.texts[-1].get_window_extent(fig.canvas.get_renderer()).transformed(
             fig.transFigure.inverted()
         ).x1
@@ -3745,7 +3751,7 @@ def render_scenario_forecast(
             "engine_version": str(ENGINE_VERSION),
             "subwave_tf": sub_tf,
             "subwave_tf_want": want_tf,
-            "disposition": (disp.tag if disp is not None else ""),
+            "disposition": ((disp.tag or disp.post_tag) if disp is not None else ""),
             "main_force": (res.main_force.tag if getattr(res, "main_force", None) else ""),
             "wave4_state": (res.wave4_state.state if getattr(res, "wave4_state", None) else ""),
             "title_badge": badge,

@@ -542,16 +542,50 @@ def naked_k_features(df: pd.DataFrame, i: int = -1) -> Dict[str, float]:
     }
 
 
+def _key_support(df: pd.DataFrame, levels: Sequence[float]) -> Tuple[float, str]:
+    """前一根收盤之下最近的結構位（防守／確認位）；沒有就用前 5 根最低。"""
+    prev_c = float(df["close"].iloc[-2])
+    below = [float(v) for v in levels if v and 0 < float(v) < prev_c]
+    if below:
+        return max(below), "關鍵支撐"
+    return float(df["low"].iloc[-6:-1].min()), "前5日低"
+
+
 def analyze_main_force_and_naked_k(
-    df: pd.DataFrame, disp: Optional[DispositionInfo] = None
+    df: pd.DataFrame,
+    disp: Optional[DispositionInfo] = None,
+    support_levels: Optional[Sequence[float]] = None,
 ) -> MainForceReadout:
-    """主力心態 × 成交量 × 裸K（最新一根＋近 3 根）。處置期量能改比處置期自身均量／處置前均量。"""
+    """主力心態 × 成交量 × 裸K（最新一根＋近 3 根）。處置期量能改比處置期自身均量／處置前均量。
+
+    出關後 1～3 個交易日：恢復逐筆撮合放量屬常態，不以量判出貨，只看收盤＋實體。
+    """
     df = _normalize_ohlcv(df)
     if len(df) < 6:
         return MainForceReadout("資料不足", "日K不足 6 根，不判主力心態", "neutral")
     vols = df["volume"].astype(float).values
     closes = df["close"].astype(float).values
     f = naked_k_features(df, -1)
+    post = int(getattr(disp, "post_disposition_days", 0) or 0) if disp is not None else 0
+    if 1 <= post <= 3:
+        key, key_name = _key_support(df, list(support_levels or []))
+        c = float(closes[-1])
+        if f["body"] < 0 and f["body_ratio"] >= 0.55 and c < key:
+            return MainForceReadout(
+                "出關爆量倒貨警戒",
+                f"出關第{post}日收長黑實體 {f['body_ratio'] * 100:.0f}% 且收破{key_name} {key:.1f}，提防主力趁解禁出貨",
+                "bearish_warn",
+            )
+        held = c >= key
+        kept = f["body"] >= 0 or (f["lower_wick"] >= 0.35 and f["lower_wick"] > f["upper_wick"])
+        why = (
+            f"收盤 {c:.1f} 守住{key_name} {key:.1f}" if held else f"收盤 {c:.1f} 暫在{key_name} {key:.1f} 下但無長黑實體"
+        )
+        return MainForceReadout(
+            "出關換手洗盤觀察",
+            f"出關第{post}日恢復逐筆撮合放量震盪，{why}，屬換手洗盤（以收盤為準，不看盤中假跌破）",
+            "bullish" if (kept and held) else "neutral",
+        )
     v = float(vols[-1])
     ma5 = float(vols[-6:-1].mean())
     vol_ratio = v / ma5 if ma5 > 0 else 0.0
@@ -1266,13 +1300,21 @@ def analyze_wave_structure(
     df = _normalize_ohlcv(df)
     res = _analyze_core(df, stock_id, stock_name, disposition)
     res.disposition = disposition
+    if disposition is not None and disposition.post_tag:
+        res.stage_lines.insert(
+            1 if res.stage_lines else 0,
+            f"處置狀態：{disposition.post_tag}（{disposition.period_str} 處置已結束；放量屬常態，以收盤＋實體判讀）",
+        )
     if _disp_live(disposition):
         res.stage_lines.insert(
             1 if res.stage_lines else 0,
             f"處置狀態：{disposition.tag}（{disposition.measure or '處置'}；量能改比處置期均量，不以量縮判弱）",
         )
     if len(df) >= 6:
-        res.main_force = analyze_main_force_and_naked_k(df, disposition)
+        lv = [*res.fib_levels.values(), *res.targets.values()]
+        if res.invalidation_price:
+            lv.append(float(res.invalidation_price))
+        res.main_force = analyze_main_force_and_naked_k(df, disposition, support_levels=lv)
         mf = res.main_force
         res.stage_lines.append(f"主力心態：{mf.tag}｜{mf.detail}")
         if mf.bias == "bearish_warn":

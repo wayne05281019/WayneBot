@@ -46,6 +46,12 @@ class DispositionInfo:
     measure: str = ""  # 第一次處置／第二次處置／再次處置
     market: str = ""  # TWSE／TPEX
     checked: bool = False  # 名單有成功取得（含庫內落檔）才算有查
+    post_disposition_days: int = 0  # 出關後第 1～3 個交易日；超過 3 日或未曾處置＝0
+
+    @property
+    def post_tag(self) -> str:
+        n = int(self.post_disposition_days or 0)
+        return f"出關第{n}日・換手震盪期" if 1 <= n <= 3 else ""
 
     @property
     def tag(self) -> str:
@@ -209,11 +215,23 @@ def _load_stored(db_path: str) -> List[Dict[str, Any]]:
             cur = con.execute(
                 "SELECT stock_id, start_ymd, end_ymd, interval_min, measure, market FROM disposition_notices"
             )
-            return [
+            out = [
                 {"stock_id": a, "start_ymd": b, "end_ymd": c, "interval_min": int(d or 0),
                  "measure": e or "", "market": f or ""}
                 for a, b, c, d, e, f in cur.fetchall()
             ]
+            # 處置結束後交易所名單就不列了；出關後 1～3 日要靠 recovery_punish 的歷史窗
+            have = {(r["stock_id"], r["start_ymd"], r["end_ymd"]) for r in out}
+            try:
+                for a, b, c, t in con.execute(
+                    "SELECT stock_id, start_ymd, end_ymd, title FROM recovery_punish WHERE kind='punish'"
+                ):
+                    if (a, b, c) not in have:
+                        out.append({"stock_id": a, "start_ymd": b, "end_ymd": c, "interval_min": 0,
+                                    "measure": t or "", "market": ""})
+            except sqlite3.Error:
+                pass
+            return out
         finally:
             con.close()
     except sqlite3.Error:
@@ -302,16 +320,54 @@ def _load_blocking(db_path: str) -> Tuple[List[Dict[str, Any]], bool]:
     return out, checked
 
 
+def _open_days_after(end_ymd: str, as_of: str, cap: int = 4) -> int:
+    """end_ymd 之後到 as_of（含）共有幾個台股開市日；最多數到 cap。"""
+    from datetime import timedelta
+
+    try:
+        from trading_calendar import is_tw_open_calendar_day
+    except Exception:  # pragma: no cover
+        is_tw_open_calendar_day = None
+    d = datetime.strptime(end_ymd, "%Y%m%d")
+    stop = datetime.strptime(as_of, "%Y%m%d")
+    n = 0
+    while d < stop and n < cap:
+        d += timedelta(days=1)
+        ymd = d.strftime("%Y%m%d")
+        is_open = is_tw_open_calendar_day(ymd) if is_tw_open_calendar_day else d.weekday() < 5
+        if is_open:
+            n += 1
+    return n
+
+
 def disposition_from_rows(
     rows: List[Dict[str, Any]], stock_id: str, as_of: str, *, checked: bool = True
 ) -> DispositionInfo:
     sid = str(stock_id or "").strip()
     day = re.sub(r"\D", "", str(as_of or ""))[:8] or _today()
-    hits = [
-        r for r in rows
-        if r.get("stock_id") == sid and r.get("start_ymd", "") <= day <= r.get("end_ymd", "")
-    ]
+    mine = [r for r in rows if r.get("stock_id") == sid]
+    hits = [r for r in mine if r.get("start_ymd", "") <= day <= r.get("end_ymd", "")]
     if not hits:
+        ended = [r for r in mine if str(r.get("end_ymd", "")) and str(r["end_ymd"]) < day]
+        if ended:
+            r = max(ended, key=lambda x: str(x["end_ymd"]))
+            try:
+                post = _open_days_after(str(r["end_ymd"]), day)
+            except ValueError:
+                post = 0
+            if 1 <= post <= 3:
+                s, e = str(r["start_ymd"]), str(r["end_ymd"])
+                return DispositionInfo(
+                    is_disposition=False,
+                    match_interval_min=int(r.get("interval_min") or 0),
+                    period_str=f"{s[4:6]}/{s[6:8]}~{e[4:6]}/{e[6:8]}",
+                    start_ymd=s,
+                    end_ymd=e,
+                    measure=str(r.get("measure") or ""),
+                    market=str(r.get("market") or ""),
+                    checked=True,
+                    post_disposition_days=post,
+                )
         return DispositionInfo(checked=checked)
     r = max(hits, key=lambda x: (int(x.get("interval_min") or 0), x.get("start_ymd", "")))
     s, e = str(r["start_ymd"]), str(r["end_ymd"])
