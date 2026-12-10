@@ -111,6 +111,20 @@ def _base_pattern(res: Any) -> PatternTag:
         return PatternTag("BOTTOM_ABC", "底部ABC反彈")
     if mode == "CORRECTIVE_ABC":
         return PatternTag("CORRECTIVE_ABC", "三波段反彈（A-B-C 觀察）")
+    if mode == "DIAGONAL":
+        if str(getattr(res, "confidence_note", "")) == "ENDING":
+            return PatternTag("DIAGONAL_END", "終結楔形・趨勢竭盡")
+        return PatternTag("DIAGONAL_LEAD", "引導楔形・第1浪完成")
+    if mode == "CHART_PATTERN":
+        cp = getattr(res, "chart_pattern", None)
+        name = getattr(cp, "name", "經典型態")
+        if cp is None or not cp.confirmed:
+            return PatternTag("PATTERN_WATCH", f"{name}醞釀")
+        if cp.side == "bear":
+            if cp.code.startswith(("HS_TOP", "DOUBLE_TOP", "TRIPLE_TOP")):
+                return PatternTag("PATTERN_BEAR", f"{name}跌破頸線")
+            return PatternTag("PATTERN_BREAKDOWN", f"{name}跌破")
+        return PatternTag("PATTERN_BULL", f"{name}站穩頸線")
     if mode == "FALLBACK_FIB_BOX" and "空頭修正反彈" in anchor:
         return PatternTag("BEAR_REBOUND_BOX", "空頭修正反彈・黃金比例箱型")
     if mode == "FALLBACK_FIB_BOX":
@@ -269,11 +283,13 @@ def classify_pattern(df: pd.DataFrame, res: Any, disp: Any = None) -> Tuple[Patt
 
 
 def _period_for(base: PatternTag, over: Optional[PatternTag]) -> str:
+    if base.code == "BOTTOM_ABC":
+        return PERIOD_WASH
     if over is not None and over.code in ("CONSOLIDATION_TRIANGLE", "BEAR_BOUNCE_RESISTANCE", "CONSOLIDATION_BREAK_DOWN"):
         return PERIOD_RANGE
     if base.code == "IMPULSE_W5":
         return PERIOD_TREND
-    if base.code in ("IMPULSE_W4", "MAJOR_W2"):
+    if base.code in ("IMPULSE_W4", "MAJOR_W2", "PATTERN_BULL", "DIAGONAL_LEAD"):
         return PERIOD_WASH
     if over is not None and over.code == "CONSOLIDATION_BREAK_UP":
         return PERIOD_WASH
@@ -414,7 +430,15 @@ _ALERT_SHORT = (
     ("量價異常降級", "放量長黑降級"),
     ("出關警戒", "出關倒貨警戒"),
     ("量價警戒", "量價警戒"),
+    ("主力棄守", "破線殺盤"),
 )
+
+_RED_TITLES = {
+    "IMPULSE_BEAR": "空頭反彈遇壓期",
+    "PATTERN_BEAR": "頭部型態跌破警戒",
+    "PATTERN_BREAKDOWN": "型態跌破警戒",
+    "DIAGONAL_END": "終結楔形・反轉警戒",
+}
 
 
 def badge_spec(res: Any) -> Optional[Tuple[str, str, str, str]]:
@@ -422,7 +446,7 @@ def badge_spec(res: Any) -> Optional[Tuple[str, str, str, str]]:
     plan: Optional[HoldingPlan] = getattr(res, "plan", None)
     if plan is None:
         return None
-    over = (getattr(res, "pattern", None) or (None, None))[1]
+    base, over = getattr(res, "pattern", None) or (None, None)
     trail = f"防守 {_px(plan.trail_stop)}" if plan.trail_stop else ""
     inv = getattr(res, "invalidation_price", None)
     if not trail and inv:
@@ -434,11 +458,16 @@ def badge_spec(res: Any) -> Optional[Tuple[str, str, str, str]]:
         warn = "動能鈍化"
     elif over is not None and over.code == "CONSOLIDATION_BREAK_DOWN":
         warn = "帶量跌破"
-    elif over is not None and over.code == "BEAR_BOUNCE_RESISTANCE":
+    elif over is not None and over.code == "BEAR_BOUNCE_RESISTANCE" and (base is None or base.code != "BOTTOM_ABC"):
         bg, fg = BADGE_ALERT
         return "空頭反彈遇壓期", trail, bg, fg
+    if base is not None and base.code in _RED_TITLES:
+        bg, fg = BADGE_ALERT
+        return _RED_TITLES[base.code], "・".join(x for x in (warn, trail) if x), bg, fg
     sub = "・".join(x for x in (warn, trail) if x)
     title = plan.period
+    if base is not None and base.code == "PATTERN_WATCH" and plan.period == PERIOD_RANGE:
+        title = "型態醞釀觀察期"
     if plan.period == PERIOD_RANGE and any("高檔箱型震盪" in str(x) for x in getattr(res, "stage_lines", None) or []):
         title = "高檔箱型・短打紀律期"
     if warn:

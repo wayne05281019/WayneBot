@@ -52,7 +52,7 @@ def _days(n: int, end: str = "2026-12-10"):
 
 
 def test_engine_version_and_colors():
-    assert ENGINE_VERSION.startswith("ew-v7")
+    assert ENGINE_VERSION.startswith("ew-v8")
     assert WAVE_COLORS["main_impulse"] == ("#f5c542", 2.0)
     assert WAVE_COLORS["main_corrective"] == ("#38bdf8", 2.0)
     assert WAVE_COLORS["sub_impulse"] == ("#fb923c", 1.1)

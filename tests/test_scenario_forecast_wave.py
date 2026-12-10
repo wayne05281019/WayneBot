@@ -165,7 +165,8 @@ def test_bear_five_done_turns_bottom_abc():
     assert res.mode == "BOTTOM_ABC_BOUNCE"
     assert res.invalidation_price == min(p.price for _, p in res.major_pivots)
     assert "B回測 0.618" in res.fib_levels
-    assert "前段空頭五浪已結束，不當現況主波" in res.detailed_report_text
+    assert "空頭五浪下殺完成" in res.detailed_report_text
+    assert "現況：底部 A-B-C 反彈（B 波回測・觀察 C 波）" in res.detailed_report_text
     assert "反彈結構失效線" in res.detailed_report_text
     assert any(lbl == "B" for lbl, _ in res.major_pivots)
 

@@ -80,22 +80,35 @@ def zigzag(bars: Sequence[Dict[str, Any]], pct: float) -> List[Tuple[int, float,
     return piv
 
 
-def _adaptive_pct(bars: Sequence[Dict[str, Any]]) -> float:
-    rng = [(float(b["h"]) - float(b["l"])) / max(float(b["c"]), 1e-6) for b in bars]
-    return float(max(0.012, 1.2 * float(np.median(rng)) if rng else 0.012))
+def zz60(bars60: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """近 36～60 根 60分K 唯一一組 ZigZag 轉折；文字「60分K確認」與放大鏡標註共用這一組。
 
-
-def recent_structure(bars60: Sequence[Dict[str, Any]], fmt) -> Tuple[str, str]:
-    """近 36～60 根 60分K：回 (上升/下降/整理, 說明行)。不足 36 根回 ("", "")。"""
+    k＝在近窗（最後 ≤60 根）內的位置；不足 36 根回空陣列。
+    """
     seg = list(bars60)[-RECENT_MAX:]
     if len(seg) < RECENT_MIN:
-        return "", ""
-    pv = zigzag(seg, _adaptive_pct(seg))
-    hs = [p for p in pv if p[2] == "H"][-2:]
-    ls = [p for p in pv if p[2] == "L"][-2:]
+        return []
+    rng = [(float(b["h"]) - float(b["l"])) / max(float(b["c"]), 1e-6) for b in seg]
+    pct = float(max(0.015, 1.5 * float(np.median(rng))))
+    return [
+        {"k": i, "t": str(seg[i]["t"]), "price": float(p), "kind": kd}
+        for i, p, kd in zigzag(seg, pct)
+    ]
+
+
+def recent_structure(
+    bars60: Sequence[Dict[str, Any]], fmt, zz: Optional[List[Dict[str, Any]]] = None
+) -> Tuple[str, str, List[Dict[str, Any]]]:
+    """回 (上升/下降/整理, 說明行, 說明行用到的轉折)。不足 36 根回 ("", "", [])。"""
+    seg = list(bars60)[-RECENT_MAX:]
+    if len(seg) < RECENT_MIN:
+        return "", "", []
+    pv = zz if zz is not None else zz60(seg)
+    hs = [p for p in pv if p["kind"] == "H"][-2:]
+    ls = [p for p in pv if p["kind"] == "L"][-2:]
     if len(hs) < 2 or len(ls) < 2:
-        return "整理", f"60分K確認（近 {len(seg)} 根）：轉折不足兩高兩低 → 區間整理，不判細浪"
-    hh, hl = hs[1][1] > hs[0][1], ls[1][1] > ls[0][1]
+        return "整理", f"60分K確認（近 {len(seg)} 根）：轉折不足兩高兩低 → 區間整理，不判細浪", []
+    hh, hl = hs[1]["price"] > hs[0]["price"], ls[1]["price"] > ls[0]["price"]
     if hh and hl:
         kind, tail = "上升", "短線高低點同步墊高"
     elif not hh and not hl:
@@ -103,10 +116,10 @@ def recent_structure(bars60: Sequence[Dict[str, Any]], fmt) -> Tuple[str, str]:
     else:
         kind, tail = "整理", "高低點一升一降 → 區間整理"
     line = (
-        f"60分K確認（近 {len(seg)} 根）：高點 {fmt(hs[0][1])}→{fmt(hs[1][1])}"
-        f"{'墊高' if hh else '降低'}、低點 {fmt(ls[0][1])}→{fmt(ls[1][1])}{'墊高' if hl else '降低'} → {tail}"
+        f"60分K確認（近 {len(seg)} 根）：高點 {fmt(hs[0]['price'])}→{fmt(hs[1]['price'])}"
+        f"{'墊高' if hh else '降低'}、低點 {fmt(ls[0]['price'])}→{fmt(ls[1]['price'])}{'墊高' if hl else '降低'} → {tail}"
     )
-    return kind, line
+    return kind, line, sorted(hs + ls, key=lambda p: p["k"])
 
 
 def find_five_up(seg: Sequence[Dict[str, Any]]) -> Optional[List[Tuple[int, float]]]:
@@ -295,21 +308,3 @@ def promote_major_wave2(
         anchor_note=f"大一級起點 {md[l_idx]} 低 {fmt(l_px)}｜60分K五波走完 → 大(2)修正",
         defense_level=(_rp(p_px), "大(2)低點"),
     )
-
-
-def apply_two_stage(res: Any, df: pd.DataFrame, bars60: Sequence[Dict[str, Any]], stock_id: str = "", stock_name: str = "") -> Any:
-    from elliott_wave_engine import fmt_px
-
-    bars = clean_60m(bars60)
-    promoted = promote_major_wave2(res, df, bars, fmt_px)
-    if promoted is not None:
-        res = promoted
-    res.bars60 = bars
-    kind, line = recent_structure(bars, fmt_px)
-    if line:
-        res.stage_lines.append(line)
-    trending_up = str(getattr(res, "mode", "")) == "IMPULSE_BULL" and "第5浪啟動" in str(getattr(res, "title_badge", ""))
-    if kind == "下降" and trending_up:
-        res.conf60_conflict = True
-        res.stage_lines.append("日K與60分K矛盾（日K第5浪、60分K高低點同步降低）→ 以修正級別保守看待")
-    return res

@@ -23,7 +23,7 @@ from matplotlib.patches import Rectangle
 
 from disposition_status import DispositionInfo
 
-ENGINE_VERSION = "ew-v7-20261210"
+ENGINE_VERSION = "ew-v8-pipeline-20261210"
 FOOTER = "滾動推論・非買訊"
 _RETRACE = (0.382, 0.500, 0.618)
 _SCALES = ((0.18, 2.0), (0.16, 1.7), (0.14, 1.4), (0.12, 1.2))
@@ -114,6 +114,12 @@ class WaveAnalysisResult:
     defense_level: Optional[Tuple[float, str]] = None
     conf60_conflict: bool = False
     bars60: List[Dict[str, Any]] = field(default_factory=list)
+    layer: int = 0
+    zz60: List[Dict[str, Any]] = field(default_factory=list)
+    zz60_used: List[Dict[str, Any]] = field(default_factory=list)
+    bottom_prior: str = ""
+    chart_pattern: Optional[Any] = None  # chart_patterns.ChartPattern
+    intent: Optional[Any] = None  # main_force_intent.IntentReadout
 
 
 def _rp(v: float) -> float:
@@ -1442,14 +1448,12 @@ def analyze_wave_structure(
 ) -> WaveAnalysisResult:
     df = _normalize_ohlcv(df)
     res = _analyze_core(df, stock_id, stock_name, disposition)
-    bars60 = _kwargs.get("bars60")
-    if bars60:
-        try:
-            from wave_confirm_60m import apply_two_stage
+    try:
+        from wave_pipeline import route_layers
 
-            res = apply_two_stage(res, df, bars60, stock_id, stock_name)
-        except Exception:
-            pass
+        res = route_layers(res, df, _kwargs.get("bars60"), stock_id, stock_name, disposition)
+    except Exception:
+        pass
     res.disposition = disposition
     if disposition is not None and disposition.post_tag:
         res.stage_lines.insert(
@@ -1474,6 +1478,12 @@ def analyze_wave_structure(
         from wave_plan_v7 import apply_v7
 
         apply_v7(res, df, disposition)
+    except Exception:
+        pass
+    try:
+        from main_force_intent import apply_intent
+
+        apply_intent(res, df, disposition)
     except Exception:
         pass
     if not res.anchor_note:
@@ -1515,6 +1525,10 @@ def compose_report(
     last_c = float(df["close"].iloc[-1]) if len(df) else 0.0
     head = f"【{stock_id} {stock_name}｜{last_d} 收 {fmt_px(last_c)}】".replace("  ", " ")
     lines = [head, "【目前浪級與位階】", *res.stage_lines, *_leg_lines(res)]
+    intent = getattr(res, "intent", None)
+    if intent is not None and intent.lines:
+        lines.append("【主力意圖判讀（裸K＋價量）】")
+        lines.extend(intent.lines)
     lines.append("【回測防守與上方壓力關卡】")
     # 依最新收盤滾動分上下：上＝壓力／目標，下＝回測防守；同價只列一次
     seen: List[float] = []
