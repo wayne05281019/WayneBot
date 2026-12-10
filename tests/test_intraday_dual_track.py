@@ -180,6 +180,8 @@ def test_b_non_trading_preopen_typhoon_force_official():
     assert sat.mode == idt.MODE_OFFICIAL and "非交易日" in sat.reason
     pre = _mode(8, 45)
     assert pre.mode == idt.MODE_OFFICIAL and "試撮價排除" in pre.reason
+    night = _mode(0, 37)
+    assert night.mode == idt.MODE_OFFICIAL and "尚未開盤" in night.reason and "試撮" not in night.reason
     typ = _mode(9, 30, index_traded=False)
     assert typ.mode == idt.MODE_OFFICIAL and "颱風" in typ.reason
     assert _mode(9, 3, index_traded=False).mode == idt.MODE_LIVE  # 09:05 前不判颱風
