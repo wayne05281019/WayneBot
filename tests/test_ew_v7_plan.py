@@ -165,13 +165,13 @@ def _plan_res(period, trail=705.0, alert="", over=None, inv=575.0):
 
 def test_badge_colors_follow_period_and_alert():
     t = wp.badge_spec(_plan_res(wp.PERIOD_TREND))
-    assert t == (wp.PERIOD_TREND, "防守 705", *wp.BADGE_TREND)
+    assert t == (wp.PERIOD_TREND, "防守 705.0", *wp.BADGE_TREND)
     w = wp.badge_spec(_plan_res(wp.PERIOD_WASH, trail=99.1))
     assert w == (wp.PERIOD_WASH, "防守 99.1", *wp.BADGE_WASH)
     r = wp.badge_spec(_plan_res(wp.PERIOD_RANGE, trail=2897.7))
-    assert r[0] == wp.PERIOD_RANGE and r[1] == "防守 2,898" and r[2:] == wp.BADGE_ALERT
+    assert r[0] == wp.PERIOD_RANGE and r[1] == "防守 2897.7" and r[2:] == wp.BADGE_ALERT
     a = wp.badge_spec(_plan_res(wp.PERIOD_WASH, alert="量價異常降級：放量 2.0 倍長黑收破前日低 → 減碼／停損防守"))
-    assert a[1] == "放量長黑降級・防守 705" and a[2:] == wp.BADGE_ALERT
+    assert a[1] == "放量長黑降級・防守 705.0" and a[2:] == wp.BADGE_ALERT
     e = wp.badge_spec(_plan_res(wp.PERIOD_TREND, over=wp.PatternTag("ENDING_DIVERGENCE", "x")))
     assert e[1].startswith("動能鈍化") and e[2:] == wp.BADGE_ALERT
     for spec in (t, w, r, a, e):
@@ -219,3 +219,25 @@ def test_badge_painted_top_right_without_overlapping_texts(tmp_path):
         if t is badge[0] or t.get_transform() != ax.transData or not t.get_text().strip():
             continue
         assert not t.get_window_extent(rend).overlaps(bb), t.get_text()
+
+
+def test_fmt_px_keeps_official_tick():
+    from elliott_wave_engine import _rp, fmt_px
+
+    assert fmt_px(25.15) == "25.15" and fmt_px(44.25) == "44.25" and fmt_px(24.3) == "24.3"
+    assert fmt_px(36.55) == "36.55" and fmt_px(325.0) == "325.0" and fmt_px(57.0) == "57.0"
+    assert _rp(44.25) == 44.25 and _rp(323.24) == 323.2
+
+
+def test_bear_structure_plan_has_no_stop_above_price():
+    plan_res = SimpleNamespace(
+        pattern=(wp.PatternTag("IMPULSE_BEAR", "空頭推動・第4浪反彈壓"), None),
+        fib_levels={}, targets={"W5_1.00x": 115.0, "W5_0.618x": 135.6, "前低測試": 155.0},
+        invalidation_price=181.5, mode="IMPULSE_BEAR",
+    )
+    df = _uptrend(40)
+    df["close"] = 167.5
+    plan = wp.build_plan(df, plan_res)
+    assert not any("181.5 失效線 → 停損" in t for t in plan.down_lines)
+    assert any("站回 181.5" in t for t in plan.up_lines)
+    assert plan.down_lines[-1].endswith("停損")
