@@ -234,7 +234,7 @@ def detect_bear_bounce_resistance(df: pd.DataFrame, res: Any, base: PatternTag) 
     if m:
         res_cands.append((float(m.group(1)), "前段末跌高"))
     if ctx["ma20_down"] and ctx["ma20"] > c * 0.995:
-        res_cands.append((round(ctx["ma20"], 1), "下彎月線"))
+        res_cands.append((round(ctx["ma20"], 2), "下彎月線（MA20）"))
     near = [t for t in res_cands if t[0] >= c * 0.995 and (t[0] <= c * 1.03 or ctx["h"] >= t[0] * 0.995)]
     if not near:
         return None
@@ -244,12 +244,13 @@ def detect_bear_bounce_resistance(df: pd.DataFrame, res: Any, base: PatternTag) 
     if not weak:
         return None
     why = "吞噬黑K" if engulf else (f"長上影 {ctx['upper'] * 100:.0f}%" if ctx["upper"] >= 0.35 else f"量僅 {ctx['vr']:.1f} 倍")
-    ups = sorted({round(t[0], 2) for t in res_cands if t[0] >= c * 0.995})[:2]
+    ups = sorted({round(v, 2) for v, _ in above if v >= c * 0.995})[:2]
     downs = [round(v, 2) for v, _ in below[:2]]
     return PatternTag(
         "BEAR_BOUNCE_RESISTANCE",
         "反彈壓力測試（非新多頭起點）",
-        f"逼近{r[1]} {_px(r[0])} 但{why}；上方解套壓力 {' / '.join(_px(x) for x in ups)}"
+        f"逼近{r[1]} {_px(r[0])} 但{why}"
+        + (f"；上方解套壓力 {' / '.join(_px(x) for x in ups)}" if ups else "")
         + (f"，下方回測支撐 {' / '.join(_px(x) for x in downs)}" if downs else ""),
     )
 
@@ -303,6 +304,9 @@ def build_plan(df: pd.DataFrame, res: Any, disp: Any = None) -> HoldingPlan:
     inv = getattr(res, "invalidation_price", None)
     inv = float(inv) if inv else None
     below = [t for t in below if inv is None or abs(t[0] - inv) > max(inv, 1e-6) * 0.002]
+    dfn = getattr(res, "defense_level", None)
+    if dfn and dfn[0] < c:
+        below = [(float(dfn[0]), str(dfn[1]))] + [t for t in below if t[0] < float(dfn[0]) * 0.998]
     trail_v = below[0][0] if below else (inv if inv and inv < c else None)
     trail_n = below[0][1] if below else "失效線"
     extra: List[str] = []
@@ -314,6 +318,8 @@ def build_plan(df: pd.DataFrame, res: Any, disp: Any = None) -> HoldingPlan:
         note = "動能鈍化：縮短持股週期，移動防守收緊至前日低／5日線"
     if alert and period == PERIOD_TREND:
         period, note = PERIOD_WASH, "量價異常降級：主升暫停，先守下檔支撐"
+    if getattr(res, "conf60_conflict", False) and period == PERIOD_TREND:
+        period, note = PERIOD_WASH, "日K與60分K矛盾：以修正級別保守看待，先守下檔支撐"
     post = int(getattr(disp, "post_disposition_days", 0) or 0) if disp is not None else 0
     if disp is not None and getattr(disp, "is_disposition", False):
         extra.append("處置分盤疊加：看收盤不看盤中")
@@ -400,7 +406,9 @@ def plan_panel_rows(res: Any) -> List[Tuple[str, str]]:
 
 BADGE_TREND = ("#00d4aa", "#03221c")
 BADGE_WASH = ("#f59e0b", "#1f1400")
+BADGE_RANGE = ("#f97316", "#1a0a00")
 BADGE_ALERT = ("#ef4444", "#ffffff")
+DEFENSE_YELLOW = "#FFE600"
 
 _ALERT_SHORT = (
     ("量價異常降級", "放量長黑降級"),
@@ -424,18 +432,24 @@ def badge_spec(res: Any) -> Optional[Tuple[str, str, str, str]]:
         warn = next((short for key, short in _ALERT_SHORT if plan.alert.startswith(key)), "量價警戒")
     elif over is not None and over.code == "ENDING_DIVERGENCE":
         warn = "動能鈍化"
-    elif over is not None and over.code == "BEAR_BOUNCE_RESISTANCE":
-        warn = "反彈遇壓"
     elif over is not None and over.code == "CONSOLIDATION_BREAK_DOWN":
         warn = "帶量跌破"
-    sub = "・".join(x for x in (warn, trail) if x)
-    if warn or plan.period == PERIOD_RANGE:
+    elif over is not None and over.code == "BEAR_BOUNCE_RESISTANCE":
         bg, fg = BADGE_ALERT
+        return "空頭反彈遇壓期", trail, bg, fg
+    sub = "・".join(x for x in (warn, trail) if x)
+    title = plan.period
+    if plan.period == PERIOD_RANGE and any("高檔箱型震盪" in str(x) for x in getattr(res, "stage_lines", None) or []):
+        title = "高檔箱型・短打紀律期"
+    if warn:
+        bg, fg = BADGE_ALERT
+    elif plan.period == PERIOD_RANGE:
+        bg, fg = BADGE_RANGE
     elif plan.period == PERIOD_TREND:
         bg, fg = BADGE_TREND
     else:
         bg, fg = BADGE_WASH
-    return plan.period, sub, bg, fg
+    return title, sub, bg, fg
 
 
 def plan_text_lines(res: Any) -> List[str]:

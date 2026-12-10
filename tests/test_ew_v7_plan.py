@@ -169,12 +169,15 @@ def test_badge_colors_follow_period_and_alert():
     w = wp.badge_spec(_plan_res(wp.PERIOD_WASH, trail=99.1))
     assert w == (wp.PERIOD_WASH, "防守 99.1", *wp.BADGE_WASH)
     r = wp.badge_spec(_plan_res(wp.PERIOD_RANGE, trail=2897.7))
-    assert r[0] == wp.PERIOD_RANGE and r[1] == "防守 2897.7" and r[2:] == wp.BADGE_ALERT
+    assert r[0] == wp.PERIOD_RANGE and r[1] == "防守 2897.7" and r[2:] == wp.BADGE_RANGE
+    b = wp.badge_spec(_plan_res(wp.PERIOD_RANGE, trail=373.4, over=wp.PatternTag("BEAR_BOUNCE_RESISTANCE", "x")))
+    assert b == ("空頭反彈遇壓期", "防守 373.4", *wp.BADGE_ALERT)
+    assert wp.BADGE_RANGE != wp.BADGE_ALERT
     a = wp.badge_spec(_plan_res(wp.PERIOD_WASH, alert="量價異常降級：放量 2.0 倍長黑收破前日低 → 減碼／停損防守"))
     assert a[1] == "放量長黑降級・防守 705.0" and a[2:] == wp.BADGE_ALERT
     e = wp.badge_spec(_plan_res(wp.PERIOD_TREND, over=wp.PatternTag("ENDING_DIVERGENCE", "x")))
     assert e[1].startswith("動能鈍化") and e[2:] == wp.BADGE_ALERT
-    for spec in (t, w, r, a, e):
+    for spec in (t, w, r, a, e, b):
         assert "加碼" not in "".join(spec[:2]) and "\n" not in spec[1]
 
 
@@ -205,7 +208,7 @@ def test_badge_painted_top_right_without_overlapping_texts(tmp_path):
     assert out
     fig = captured["fig"]
     ax = fig.axes[0]
-    badge = [t for t in ax.texts if t.get_text() == res.plan.period]
+    badge = [t for t in ax.texts if t.get_text() == wp.badge_spec(res)[0]]
     assert len(badge) == 1 and badge[0].get_fontsize() >= 16
     x, y = badge[0].get_position()
     assert x > 0.9 and y > 0.9
