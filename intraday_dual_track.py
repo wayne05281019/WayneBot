@@ -106,7 +106,8 @@ def market_mode(
     if not trading_day:
         return MarketMode(MODE_OFFICIAL, "非交易日（週末／國定假日）", market)
     if m < _OPEN:
-        return MarketMode(MODE_OFFICIAL, "盤前（08:30～09:00 試撮價排除）", market)
+        why = "盤前（08:30～09:00 試撮價排除）" if m >= 8 * 60 + 30 else "尚未開盤（沿用前一交易日官方收盤）"
+        return MarketMode(MODE_OFFICIAL, why, market)
     if m >= _HALT_CHECK and index_traded is False:
         return MarketMode(MODE_OFFICIAL, "颱風假／臨時休市（09:05 後大盤仍無今日成交）", market)
     if m < session_close(market):
