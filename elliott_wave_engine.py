@@ -137,6 +137,12 @@ def fmt_px(v: float) -> str:
     return f"{x:.1f}"
 
 
+def fmt_close(v: float) -> str:
+    """官方收盤原值：落在跳動上同 fmt_px；興櫃收盤＝官方均價（如 310.05）不准被跳動四捨五入。"""
+    s = fmt_px(v)
+    return s if abs(float(s) - float(v)) < 1e-6 else f"{float(v):.2f}"
+
+
 def _normalize_ohlcv(df: pd.DataFrame) -> pd.DataFrame:
     if df is None or not isinstance(df, pd.DataFrame) or df.empty:
         return pd.DataFrame(columns=["date", "open", "high", "low", "close", "volume"])
@@ -631,6 +637,7 @@ def analyze_main_force_and_naked_k(
     df: pd.DataFrame,
     disp: Optional[DispositionInfo] = None,
     support_levels: Optional[Sequence[float]] = None,
+    open_is_ref: bool = False,
 ) -> MainForceReadout:
     """主力心態 × 成交量 × 裸K（最新一根＋近 3 根）。處置期量能改比處置期自身均量／處置前均量。
 
@@ -732,6 +739,15 @@ def analyze_main_force_and_naked_k(
             )
         return MainForceReadout("處置盤整觀望", f"{mins}處置中量為處置期均量 {dvr:.1f} 倍，{why}", "neutral")
 
+    if open_is_ref:
+        # 興櫃開盤欄＝前日均價：body 只等於當日漲跌，實體比／影線不判
+        if f["body"] > 0 and vol_ratio < 0.6 and closes[-1] < ma20:
+            return MainForceReadout(
+                "無量反彈／上影線出貨", f"量僅 5 日均量 {vol_ratio * 100:.0f}% 的反彈、仍在 20 日均線下", "bearish_warn"
+            )
+        return MainForceReadout(
+            "裸K中性整理", f"興櫃無官方開盤價、影線不判；量為 5 日均量 {vol_ratio:.1f} 倍", "neutral"
+        )
     long_upper = f["upper_wick"] >= 0.45 and f["upper_wick"] >= 2.0 * f["lower_wick"]
     if vol_ratio >= 1.5 and (long_upper or (f["body"] < 0 and f["body_ratio"] >= 0.55)):
         return MainForceReadout(
@@ -1240,7 +1256,9 @@ def _bear_done_abc(
     pb: Optional[Pivot] = None
     if a_idx + 1 < n:
         b_idx = a_idx + 1 + int(np.argmin(lows[a_idx + 1 :]))
-        if lows[b_idx] < pa.price * 0.96 and lows[b_idx] > p5.price:
+        if lows[b_idx] <= p5.price:
+            return None
+        if lows[b_idx] < pa.price * 0.96:
             pb = Pivot(b_idx, str(dates_fmt[b_idx]), float(lows[b_idx]), "L")
     last_close = float(df["close"].iloc[-1])
     major = [
@@ -1469,7 +1487,8 @@ def analyze_wave_structure(
         lv: Dict[str, float] = dict(res.fib_levels or {})
         if res.invalidation_price:
             lv["失效線"] = float(res.invalidation_price)
-        res.main_force = analyze_main_force_and_naked_k(df, disposition, support_levels=lv)
+        mf_kw = {"open_is_ref": True} if _kwargs.get("open_is_ref") else {}
+        res.main_force = analyze_main_force_and_naked_k(df, disposition, support_levels=lv, **mf_kw)
         mf = res.main_force
         res.stage_lines.append(f"主力心態：{mf.tag}｜{mf.detail}")
         if mf.bias == "bearish_warn":
@@ -1483,7 +1502,7 @@ def analyze_wave_structure(
     try:
         from main_force_intent import apply_intent
 
-        apply_intent(res, df, disposition)
+        apply_intent(res, df, disposition, bool(_kwargs.get("open_is_ref")))
     except Exception:
         pass
     if not res.anchor_note:
@@ -1523,7 +1542,7 @@ def compose_report(
     df = _normalize_ohlcv(df)
     last_d = pd.to_datetime(df["date"]).dt.strftime("%m/%d").iloc[-1] if len(df) else ""
     last_c = float(df["close"].iloc[-1]) if len(df) else 0.0
-    head = f"【{stock_id} {stock_name}｜{last_d} 收 {fmt_px(last_c)}】".replace("  ", " ")
+    head = f"【{stock_id} {stock_name}｜{last_d} 收 {fmt_close(last_c)}】".replace("  ", " ")
     lines = [head, "【目前浪級與位階】", *res.stage_lines, *_leg_lines(res)]
     intent = getattr(res, "intent", None)
     if intent is not None and intent.lines:

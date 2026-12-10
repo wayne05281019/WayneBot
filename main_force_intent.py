@@ -56,7 +56,8 @@ def _levels(res: Any, ref: float) -> Tuple[List[Tuple[float, str]], List[Tuple[f
     return above, below
 
 
-def read_intent(df: pd.DataFrame, res: Any, disp: Any = None) -> IntentReadout:
+def read_intent(df: pd.DataFrame, res: Any, disp: Any = None, open_is_ref: bool = False) -> IntentReadout:
+    """open_is_ref：開盤欄只是參考價（興櫃＝前日均價），實體／影線／開高走低一律不判。"""
     out = IntentReadout()
     n = len(df)
     if n < 8:
@@ -74,33 +75,35 @@ def read_intent(df: pd.DataFrame, res: Any, disp: Any = None) -> IntentReadout:
         above = sorted(above + [(float(ma20[-1]), "下彎月線（MA20）")], key=lambda t: t[0])
     prior_hi = float(h[-21:-1].max())
     k_txt = f"實體 {f['body_ratio'] * 100:.0f}%、上影 {f['upper_wick'] * 100:.0f}%、下影 {f['lower_wick'] * 100:.0f}%、收在 K 棒 {f['close_pos'] * 100:.0f}% 處"
+    if open_is_ref:
+        k_txt = f"興櫃無官方開盤價，實體／影線不判讀；收在當日高低區間 {f['close_pos'] * 100:.0f}% 處"
     out.lines.append(f"當日裸K：{k_txt}；量為{base_name} {vr:.2f} 倍")
 
     hit_res = [t for t in above if h[-1] >= t[0] * 0.995] or ([(prior_hi, "前高")] if h[-1] >= prior_hi * 0.995 else [])
     hit_sup = [t for t in below if lo[-1] <= t[0] * 1.01]
 
-    if hit_res and vr >= 1.3 and f["body"] > 0 and f["body_ratio"] >= 0.6 and f["close_pos"] >= 0.75 and c[-1] >= hit_res[0][0]:
+    if not open_is_ref and hit_res and vr >= 1.3 and f["body"] > 0 and f["body_ratio"] >= 0.6 and f["close_pos"] >= 0.75 and c[-1] >= hit_res[0][0]:
         out.attack = True
         out.lines.append(
             f"主力攻擊吃貨（真突破）：{hit_res[0][1]} {fmt_px(hit_res[0][0])} 帶量 {vr:.2f} 倍實體長紅收高檔 → 突破有效，可上移移動防守"
         )
     gap_fade = o[-1] > pc and c[-1] < o[-1] and c[-1] < pc
-    if hit_res and vr >= 1.5 and (f["upper_wick"] >= 0.35 or gap_fade):
+    if not open_is_ref and hit_res and vr >= 1.5 and (f["upper_wick"] >= 0.35 or gap_fade):
         out.veto_green = True
         why = f"留長上影 {f['upper_wick'] * 100:.0f}%" if f["upper_wick"] >= 0.35 else "開高走低收黑"
         out.lines.append(
             f"高檔派發／誘多：{hit_res[0][1]} {fmt_px(hit_res[0][0])} 爆量 {vr:.2f} 倍卻{why} → 主力逢高倒貨／假突破疑慮（一票否決，不亮趨勢綠徽章）"
         )
-    if hit_sup and c[-1] > hit_sup[0][0] and vr >= 1.2 and f["lower_wick"] >= 0.4 and f["close_pos"] >= 0.5:
+    if not open_is_ref and hit_sup and c[-1] > hit_sup[0][0] and vr >= 1.2 and f["lower_wick"] >= 0.4 and f["close_pos"] >= 0.5:
         out.absorb_level = hit_sup[0][0]
         out.lines.append(
             f"低檔承接／甩轎洗盤：測 {hit_sup[0][1]} {fmt_px(hit_sup[0][0])} 破線拉回、帶量 {vr:.2f} 倍長下影 {f['lower_wick'] * 100:.0f}% → 低檔有買盤承接，強化該低點防守"
         )
     pull = str(getattr(res, "mode", "")) in _PULLBACK_MODES and c[-1] <= float(c[-6:-1].max())
-    if pull and vr <= 0.7 and f["body_ratio"] <= 0.35:
+    if not open_is_ref and pull and vr <= 0.7 and f["body_ratio"] <= 0.35:
         out.lines.append(f"籌碼鎖定洗盤：拉回量急縮至 {vr:.2f} 倍＋小實體／十字星止穩 → 健康回測，非出貨結構")
     broke = [t for t in below if pc >= t[0] > c[-1]]
-    if broke and f["body"] < 0 and f["body_ratio"] >= 0.6 and f["close_pos"] <= 0.15 and f["lower_wick"] <= 0.1 and vr >= 1.3:
+    if not open_is_ref and broke and f["body"] < 0 and f["body_ratio"] >= 0.6 and f["close_pos"] <= 0.15 and f["lower_wick"] <= 0.1 and vr >= 1.3:
         out.abandon = f"主力棄守：帶量 {vr:.2f} 倍長黑貫破{broke[0][1]} {fmt_px(broke[0][0])} → 減碼／停損防守"
         out.lines.append(f"破線殺盤（最高優先）：{out.abandon}")
 
@@ -127,14 +130,19 @@ def read_intent(df: pd.DataFrame, res: Any, disp: Any = None) -> IntentReadout:
         out.veto_green = True
     out.lines.append(f"近 {k} 日量價：{div}")
     if len(out.lines) == 2:
-        out.lines.insert(1, "六大判別：今日未觸發攻擊／派發／承接／鎖碼／棄守條件，維持結構判讀")
+        out.lines.insert(
+            1,
+            "六大判別：興櫃無開盤價，攻擊／派發／承接／鎖碼／棄守（需實體／影線）不判，只看量價背離"
+            if open_is_ref
+            else "六大判別：今日未觸發攻擊／派發／承接／鎖碼／棄守條件，維持結構判讀",
+        )
     return out
 
 
-def recent_true_breakout(df: pd.DataFrame, look: int = 10) -> bool:
+def recent_true_breakout(df: pd.DataFrame, look: int = 10, open_is_ref: bool = False) -> bool:
     """近 look 根內是否有一根「帶量（>5日均量1.3倍）＋實體≥60%＋收在 K 棒 75% 以上＋收創 20 日新高」的真突破K。"""
     n = len(df)
-    if n < 26:
+    if n < 26 or open_is_ref:
         return False
     c = df["close"].astype(float).values
     v = df["volume"].astype(float).values
@@ -149,10 +157,10 @@ def recent_true_breakout(df: pd.DataFrame, look: int = 10) -> bool:
     return False
 
 
-def apply_intent(res: Any, df: pd.DataFrame, disp: Any = None) -> None:
+def apply_intent(res: Any, df: pd.DataFrame, disp: Any = None, open_is_ref: bool = False) -> None:
     from wave_plan_v7 import PERIOD_TREND, PERIOD_WASH
 
-    it = read_intent(df, res, disp)
+    it = read_intent(df, res, disp, open_is_ref)
     res.intent = it
     plan = getattr(res, "plan", None)
     if plan is None:
@@ -166,7 +174,7 @@ def apply_intent(res: Any, df: pd.DataFrame, disp: Any = None) -> None:
     if it.veto_green and plan.period == PERIOD_TREND:
         plan.period = PERIOD_WASH
         plan.period_note = "主力派發／爆量不漲疑慮：一票否決趨勢續抱，先守下檔支撐"
-    elif plan.period == PERIOD_TREND and not it.attack and not recent_true_breakout(df):
+    elif plan.period == PERIOD_TREND and not it.attack and not recent_true_breakout(df, open_is_ref=open_is_ref):
         plan.period = PERIOD_WASH
         plan.period_note = "近 10 日未見帶量真突破K：趨勢綠燈暫不點亮，以回測防守看待"
     if it.absorb_level and plan.trail_stop and it.absorb_level < float(df["close"].iloc[-1]):

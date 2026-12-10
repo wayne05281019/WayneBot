@@ -123,6 +123,45 @@ def test_stagger_merges_same_price_short():
     assert len(out) == 1 and out[0][2] == "箱底防守／失效 255.5"
 
 
+def test_stagger_merge_drops_repeated_names():
+    out = _stagger_levels(
+        [
+            (24.3, "箱底防守 (0.00) 24.3", "#fff"),
+            (24.3, "箱底防守 24.3", "#fff"),
+            (24.3, "失效線 24.3", "#0f0"),
+            (29.82, "回測支撐 (0.382) 29.82", "#fff"),
+            (29.82, "回測支撐 29.82", "#fff"),
+        ],
+        20,
+        40,
+    )
+    assert [t for _, _, t, _ in out] == ["箱底防守／失效 24.3", "回測支撐 29.82"]
+
+
+def test_inv_note_dodges_wave_label_box():
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.text import Text
+
+    from scenario_forecast_chart import _dodge_inv_note
+
+    fig, ax = plt.subplots(figsize=(8, 4), dpi=100)
+    ax.set_xlim(0, 20)
+    ax.set_ylim(0, 100)
+    note = ax.text(15, 42, "破 40.0 失效", fontsize=9, ha="right", va="top")
+    ann = ax.annotate(
+        "B 45.7", xy=(12, 50), xytext=(12, 40), fontsize=10, ha="center", va="center",
+        bbox=dict(boxstyle="round,pad=0.35"),
+    )
+    _dodge_inv_note(fig, ax, note, [ann])
+    r = fig.canvas.get_renderer()
+    ann.update_positions(r)
+    assert not note.get_window_extent(r).overlaps(Text.get_window_extent(ann, r))
+    plt.close(fig)
+
+
 def test_layout_renders_impulse(tmp_path):
     closes = _base_path()
     closes += list(np.linspace(190, 172, 5))[1:]
