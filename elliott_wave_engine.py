@@ -1256,7 +1256,9 @@ def _bear_done_abc(
     pb: Optional[Pivot] = None
     if a_idx + 1 < n:
         b_idx = a_idx + 1 + int(np.argmin(lows[a_idx + 1 :]))
-        if lows[b_idx] < pa.price * 0.96 and lows[b_idx] > p5.price:
+        if lows[b_idx] <= p5.price:
+            return None
+        if lows[b_idx] < pa.price * 0.96:
             pb = Pivot(b_idx, str(dates_fmt[b_idx]), float(lows[b_idx]), "L")
     last_close = float(df["close"].iloc[-1])
     major = [

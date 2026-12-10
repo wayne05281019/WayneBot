@@ -110,3 +110,28 @@ def test_emerging_name_prefers_chinese_over_csv_short_name(tmp_path):
     con.close()
     df = load_stock_bars(db, "6696")
     assert set(df["stock_name"]) == {"仁新*"}
+
+
+def _bear_five_df(after):
+    lows = [100, 80, 90, 60, 70, 40]
+    piv_idx = [0, 10, 15, 25, 30, 40]
+    closes = np.interp(range(41), piv_idx, lows).tolist() + list(after)
+    c = np.asarray(closes, dtype=float)
+    return pd.DataFrame(
+        {
+            "date": pd.bdate_range("2026-08-03", periods=len(c)).strftime("%Y%m%d"),
+            "open": c, "high": c * 1.005, "low": c * 0.995, "close": c, "volume": [1000.0] * len(c),
+        }
+    )
+
+
+def test_bear_done_abc_cancelled_when_b_breaks_wave5_low():
+    from elliott_wave_engine import Pivot, _bear_done_abc
+
+    piv = lambda i, p, k: Pivot(i, "", p, k)  # noqa: E731
+    five = [piv(0, 100.5, "H"), piv(10, 79.6, "L"), piv(15, 90.45, "H"), piv(25, 59.7, "L"), piv(30, 70.35, "H"), piv(40, 39.8, "L")]
+    held = _bear_five_df([44, 50, 56, 60, 55, 50, 47, 49, 52])
+    res = _bear_done_abc(held, five, "T", "測試")
+    assert res is not None and [k for k, _ in res.major_pivots][-1] == "B"
+    broke = _bear_five_df([44, 50, 56, 60, 50, 42, 36, 40, 45])
+    assert _bear_done_abc(broke, five, "T", "測試") is None
