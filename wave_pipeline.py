@@ -203,10 +203,11 @@ def unify_bottom_abc(res: Any, df: pd.DataFrame) -> None:
     if pb is not None:
         ret = (pa.price - pb.price) / leg_a if leg_a > 0 else 0.0
         b_line = f"B 波（進行中）：{pa.date_str} 高 {fmt_px(pa.price)} → {pb.date_str} 低 {fmt_px(pb.price)}（回撤 A 波 {ret * 100:.1f}%）"
-        bb = _bb_stall(df, pa, pb)
+        bb, bb_piv = _bb_stall(df, pa, pb)
         if bb:
             b_line += f"；{bb}"
         lines.append(b_line)
+        _sync_b_micro(res, pb, bb_piv, "提防 b-c" in bb)
         c618, c100 = res.targets.get("C波_0.618x"), res.targets.get("C波_1.00x")
         if c618 and c100:
             lines.append(f"預期 C：0.618x {fmt_px(c618)}／1.00x {fmt_px(c100)}（自 B 低起算 A 波等幅）")
@@ -230,23 +231,50 @@ def unify_bottom_abc(res: Any, df: pd.DataFrame) -> None:
     res.flip_lines = flips
 
 
-def _bb_stall(df: pd.DataFrame, pa: Pivot, pb: Pivot) -> str:
+def _bb_stall(df: pd.DataFrame, pa: Pivot, pb: Pivot) -> Tuple[str, Optional[Pivot]]:
     """B 波內 b-b 反彈量縮、受阻 0.618 關卡（b-a 跌幅的 0.618 反彈位）→ 提防 b-c 再探底。"""
     n = len(df)
     if pb.idx >= n - 1:
-        return "B 低剛出現，b-b 反彈未展開"
+        return "B 低剛出現，b-b 反彈未展開", None
     hi = df["high"].astype(float).values
     v = df["volume"].astype(float).values
     k = pb.idx + 1 + int(np.argmax(hi[pb.idx + 1:]))
     bb_hi = float(hi[k])
+    bb_piv = Pivot(idx=k, date_str=_md(df)[k], price=bb_hi, kind="H")
     gate = pb.price + 0.618 * (pa.price - pb.price)
     v_bb = float(v[pb.idx + 1: k + 1].mean())
     v_ref = float(v[max(0, pb.idx - 5): pb.idx + 1].mean())
     if bb_hi < gate and v_ref > 0 and v_bb <= 0.8 * v_ref:
         return (
-            f"b-b 反彈 {fmt_px(bb_hi)} 量縮（{v_bb / v_ref:.2f} 倍）受阻 0.618 關卡 {fmt_px(gate)} → 提防 b-c 再探底"
+            f"b-b 反彈 {fmt_px(bb_hi)} 量縮（{v_bb / v_ref:.2f} 倍）受阻 0.618 關卡 {fmt_px(gate)} → 提防 b-c 再探底",
+            bb_piv,
         )
-    return f"b-b 反彈高 {fmt_px(bb_hi)}（0.618 關卡 {fmt_px(gate)}）"
+    return f"b-b 反彈高 {fmt_px(bb_hi)}（0.618 關卡 {fmt_px(gate)}）", bb_piv
+
+
+def _sync_b_micro(res: Any, pb: Pivot, bb_piv: Optional[Pivot], stall: bool) -> None:
+    """B 波現況腳的細微波改用第 2 層同一組 b-a／b-b／b-c 定義（b-a＝B 低、b-b＝其後反彈）。"""
+    leg = next(
+        (
+            lr
+            for lr in getattr(res, "all_leg_reports", None) or []
+            if "現況" in str(lr.wave_name) and "B" in str(lr.wave_name)
+        ),
+        None,
+    )
+    if leg is None:
+        return
+    parts = [f"b-a {pb.date_str} 低 {fmt_px(pb.price)}"]
+    subs: List[Tuple[str, Pivot]] = [("b-a", pb)]
+    if bb_piv is None:
+        parts.append("b-b 反彈未展開")
+    else:
+        parts.append(f"b-b 反彈 {bb_piv.date_str} 高 {fmt_px(bb_piv.price)}" + ("（量縮受阻）" if stall else ""))
+        parts.append("b-c 待確認（提防再探底）" if stall else "b-c 待確認")
+        subs.append(("b-b", bb_piv))
+    leg.structure_note = "B 波內部（同第 2 層口徑）：" + " → ".join(parts)
+    leg.sub_waves = subs
+    res.active_sub_pivots = list(subs)
 
 
 # ---------------------------------------------------------------- 第一層補判

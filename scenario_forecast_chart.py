@@ -3087,7 +3087,11 @@ def _stagger_levels(
                 return "失效" if nm == "失效線" else nm
 
             keep_col = col if col == _INV_COL else pc
-            merged[-1] = (py, f"{_nm(pt)}／{_nm(text)} {pt.rsplit(' ', 1)[-1]}", keep_col)
+            names: List[str] = []
+            for nm in (*_nm(pt).split("／"), *_nm(text).split("／")):
+                if nm and nm not in names:
+                    names.append(nm)
+            merged[-1] = (py, f"{'／'.join(names)} {pt.rsplit(' ', 1)[-1]}", keep_col)
             continue
         merged.append((y, text, col))
     placed: List[float] = []
@@ -3100,6 +3104,35 @@ def _stagger_levels(
             for i in range(len(placed) - 2, -1, -1):
                 placed[i] = min(placed[i], placed[i + 1] - gap)
     return [(y, yy, t, c) for (y, t, c), yy in zip(merged, placed)]
+
+
+def _dodge_inv_note(fig: Any, ax: Any, note: Any, anns: Sequence[Any], pad_px: float = 3.0) -> None:
+    """「破 X 失效」小字被浪點標框蓋到時：先往遠離失效線方向推開，推出軸外再改貼到標框左側。"""
+    try:
+        r = fig.canvas.get_renderer()
+    except Exception:
+        return
+    to_data = ax.transData.inverted()
+    ax_box = ax.get_window_extent(r)
+    from matplotlib.text import Text
+
+    for ann in anns:
+        ann.update_positions(r)
+        box_pad = ann.get_bbox_patch().get_boxstyle().pad * ann.get_fontsize() * fig.dpi / 72.0
+        nb, ab = note.get_window_extent(r), Text.get_window_extent(ann, r).expanded(1.0, 1.0)
+        ab = ab.from_extents(ab.x0 - box_pad, ab.y0 - box_pad, ab.x1 + box_pad, ab.y1 + box_pad)
+        if not nb.overlaps(ab):
+            continue
+        x, y = note.get_position()
+        down = note.get_va() == "top"
+        shift = (nb.y1 - ab.y0 + pad_px) if down else -(ab.y1 - nb.y0 + pad_px)
+        y_px = ax.transData.transform((x, y))[1] - shift
+        if (y_px - nb.height >= ax_box.y0) if down else (y_px + nb.height <= ax_box.y1):
+            note.set_y(float(to_data.transform((0.0, y_px))[1]))
+            continue
+        x_px = ab.x0 - pad_px
+        note.set_x(float(to_data.transform((x_px, 0.0))[0]))
+        note.set_ha("right")
 
 
 def _leg_role(label: str) -> str:
@@ -3258,6 +3291,7 @@ def render_scenario_layout(
                 ax.plot([x0, x1 + 3], [p0[1], p1[1] + (p1[1] - p0[1]) / max(x1 - x0, 1) * 3],
                         color=col, lw=1.3, ls="-.", alpha=0.9, zorder=5)
     levels: List[Tuple[float, str, str]] = []
+    inv_note = None
     leader: List[Tuple[float, float, float, float, str]] = []
     if is_wave:
         is_bear = res.mode == "IMPULSE_BEAR"
@@ -3327,7 +3361,7 @@ def render_scenario_layout(
                 va="top" if is_bear else "bottom", zorder=9,
             )
             if inv:
-                ax.text(
+                inv_note = ax.text(
                     x_end, inv + span * (0.03 if is_bear else -0.03), f"{'站回' if is_bear else '破'} {fmt_px(inv)} 失效",
                     color=_INV_COL, fontsize=9, ha="right", va="bottom" if is_bear else "top", zorder=9,
                 )
@@ -3424,13 +3458,16 @@ def render_scenario_layout(
             ),
         )
 
+    leader_anns = []
     for x0, y0, tx, ty, text in leader:
-        ax.annotate(
+        leader_anns.append(ax.annotate(
             text, xy=(x0, y0), xytext=(tx, ty), color=_LAYOUT_GOLD, fontsize=10,
             fontweight="bold", ha="center", va="center", zorder=10,
             bbox=dict(boxstyle="round,pad=0.35", facecolor="#1e222d", edgecolor=_LAYOUT_GOLD, lw=1.0, alpha=0.94),
             arrowprops=dict(arrowstyle="-", color=_LAYOUT_GOLD, lw=0.9, alpha=0.8),
-        )
+        ))
+    if inv_note is not None and leader_anns:
+        _dodge_inv_note(fig, ax, inv_note, leader_anns)
 
     if box_lines:
         ax.text(
