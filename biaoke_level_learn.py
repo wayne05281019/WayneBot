@@ -17975,6 +17975,113 @@ def _roll_clean_fig_texts(fig) -> None:
         logger.debug("圖頭清理略過", exc_info=True)
 
 
+_WAVE8_STATE_FILE = "wave8_inset_state.json"
+
+
+def wave8_inset_should_show(db_path: str, key: str, *, as_of: str = "") -> bool:
+    """八浪／九波縮圖事件觸發：結構鍵變了才顯示（當天整天都顯示）；沒變就收起。
+
+    WAYNE_WAVE8_THUMB=on 永遠顯示、off 永遠收起、auto（預設）＝事件觸發。
+    狀態記在 db 同目錄 json（Render 永久碟），兩支話筒共用同一套。
+    """
+    mode = str(os.environ.get("WAYNE_WAVE8_THUMB", "auto") or "auto").strip().lower()
+    if mode == "on":
+        return True
+    if mode == "off":
+        return False
+    import json
+
+    day = _ymd(as_of) or datetime.now(ZoneInfo("Asia/Taipei")).strftime("%Y%m%d")
+    path = os.path.join(os.path.dirname(os.path.abspath(db_path or ".")) or ".", _WAVE8_STATE_FILE)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            st = json.load(fh) or {}
+    except Exception:
+        st = {}
+    if st.get("key") == key:
+        return str(st.get("changed_on") or "") == day
+    try:
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump({"key": key, "changed_on": day}, fh, ensure_ascii=False)
+    except Exception:
+        logger.debug("八浪縮圖狀態寫檔略過", exc_info=True)
+    return True
+
+
+def _far_linkage_lines(
+    *,
+    tw_r1: Optional[float],
+    tw_s1: Optional[float],
+    sox_now: Optional[float],
+    sox_sup: Optional[float],
+    sox_res: Optional[float],
+    tx_now: Optional[float],
+    tx_sup: Optional[float],
+    tx_res: Optional[float],
+) -> Dict[str, str]:
+    """費半／夜盤 → 加權的連動條件；只用圖上已有的撐壓位，不補新價。"""
+    out: Dict[str, str] = {}
+
+    def _bits(name: str, now: Optional[float], sup: Optional[float], res: Optional[float]) -> str:
+        parts: List[str] = []
+        if res and tw_r1:
+            parts.append(f"收站上 {_px(res)} → 加權挑戰 {_px(tw_r1)}")
+        if sup and tw_s1:
+            parts.append(f"收破 {_px(sup)} → 加權先防 {_px(tw_s1)}")
+        if not parts:
+            return ""
+        head = f"{name}連動加權（現 {_px(now)}）" if now else f"{name}連動加權"
+        return f"{head}｜" + "；".join(parts)
+
+    sox = _bits("費半", sox_now, sox_sup, sox_res)
+    tx = _bits("夜盤", tx_now, tx_sup, tx_res)
+    if sox:
+        out["sox"] = sox
+    if tx:
+        out["tx"] = tx
+    return out
+
+
+def _paint_far_linkage_notes(
+    axu: Any,
+    axt: Any,
+    *,
+    db_path: str,
+    pack: Dict[str, Any],
+    bars: Sequence[Dict[str, Any]],
+    sox_now: Optional[float],
+    sox_vol_sr: Dict[str, Any],
+    tx_now: Optional[float],
+    tx_sr: Dict[str, Any],
+    fp: Any,
+) -> None:
+    from wave_status_face import rolling_wave_status
+
+    st = rolling_wave_status(db_path, pack, bars=bars)
+    if not st.get("ok"):
+        return
+    tw_r1 = (st.get("r1") or {}).get("level")
+    tw_s1 = (st.get("s1") or {}).get("level")
+    sox_sr: Dict[str, Optional[float]] = {}
+    if sox_now:
+        sups = [float(r["low"]) for r in (sox_vol_sr.get("primary"), sox_vol_sr.get("next")) if r and r.get("low")]
+        ress = [float(r["high"]) for r in (sox_vol_sr.get("primary"), sox_vol_sr.get("next")) if r and r.get("high")]
+        sox_sr = _next_support_resist(float(sox_now), supports=sups, resists=ress)
+    lines = _far_linkage_lines(
+        tw_r1=tw_r1, tw_s1=tw_s1,
+        sox_now=sox_now, sox_sup=sox_sr.get("support"), sox_res=sox_sr.get("resist"),
+        tx_now=tx_now, tx_sup=(tx_sr or {}).get("support"), tx_res=(tx_sr or {}).get("resist"),
+    )
+    box = {"boxstyle": "round,pad=0.25", "facecolor": "#10141d", "edgecolor": "#ce93d8", "alpha": 0.92}
+    for axx, key in ((axu, "sox"), (axt, "tx")):
+        if axx is None or not lines.get(key):
+            continue
+        axx.text(
+            0.58, 0.035, lines[key], transform=axx.transAxes, ha="center", va="bottom",
+            fontproperties=fp(8.4, "bold"), color="#ce93d8", zorder=30, bbox=box,
+        )
+
+
 def _render_twii_far_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -> str:
     """教具①遠窗四欄：上費半 → 台指電子盤 → 加權日K推進⑤／大ABC → 下加權日量。
 
@@ -20149,17 +20256,21 @@ def _render_twii_far_dark(db_path: str, save_path: str, pack: Dict[str, Any]) ->
         ymin=float(ax.get_ylim()[0]),
         ymax=float(ax.get_ylim()[1]),
     )
-    _paint_eight_wave_inset(
-        fig,
-        fp=_fp,
-        now_key=_eight_wave_now_key(pack),
-        detail=False,
-        rect=_far_ins,
-        title="九波擴延" if _c9_far else "八浪",
-        c9_ext=_c9_far,
-        flash_pivots=_c9_pivots_far if _c9_far else None,
-        now_tip=_oral_535_now_tip(short=True, pack=pack),
-    )
+    _w8_key = f"{'c9' if _c9_far else 'w8'}:{_eight_wave_now_key(pack)}"
+    if wave8_inset_should_show(db_path, _w8_key, as_of=_ymd(bars[-1].get("date")) if bars else ""):
+        _paint_eight_wave_inset(
+            fig,
+            fp=_fp,
+            now_key=_eight_wave_now_key(pack),
+            detail=False,
+            rect=_far_ins,
+            title="九波擴延" if _c9_far else "八浪",
+            c9_ext=_c9_far,
+            flash_pivots=_c9_pivots_far if _c9_far else None,
+            now_tip=_oral_535_now_tip(short=True, pack=pack),
+        )
+    else:
+        _far_ins = None
     # 黃標／AI標：同一 x，貼縮圖右外側；再右挪離開大A底尖點（區帶後畫會蓋）
     _zx = _zone_label_x_clear_of_inset(
         ax, fig, _far_ins, fallback=float(_TEACH_ZONE_LABEL_X)
@@ -20176,6 +20287,26 @@ def _render_twii_far_dark(db_path: str, save_path: str, pack: Dict[str, Any]) ->
     _paint_ai_end_zone_band(ax, pack, fp=_fp, label_x=_zx)
     _paint_target_350_355_band(ax, pack, fp=_fp, label_x=_zx)
     _paint_wave4_retest_band(ax, pack, fp=_fp, label_x=_zx)
+    try:
+        _sox_tip = locals().get("_sox_chg_tip") or {}
+        _sox_now_v = float(_sox_tip.get("close") or 0) or None
+        if not _sox_now_v:
+            _sv = [float(x) for x in sox_c if x == x]
+            _sox_now_v = _sv[-1] if _sv else None
+        _paint_far_linkage_notes(
+            axu,
+            axt,
+            db_path=db_path,
+            pack=pack,
+            bars=bars,
+            sox_now=_sox_now_v,
+            sox_vol_sr=sox_vol_sr,
+            tx_now=locals().get("tx_now"),
+            tx_sr=locals().get("tx_sr") or {},
+            fp=_fp,
+        )
+    except Exception:
+        logger.debug("遠窗連動條件略過", exc_info=True)
     _roll_clean_fig_texts(fig)
     fig.savefig(save_path, facecolor=_LIVE_BG, bbox_inches="tight", pad_inches=0.22)
     plt.close(fig)
@@ -21723,10 +21854,103 @@ def _render_twii_live_dark(db_path: str, save_path: str, pack: Dict[str, Any]) -
     _paint_ai_end_zone_band(ax, pack, fp=_fp, label_x=_zx_n)
     _paint_target_350_355_band(ax, pack, fp=_fp, label_x=_zx_n)
     _paint_wave4_retest_band(ax, pack, fp=_fp, label_x=_zx_n)
+    try:
+        _paint_near_turn_box(ax, db_path, pack, bars, fp=_fp, title_bit=title_bit, vol_bit=vz_y)
+    except Exception:
+        logger.debug("近窗扭轉框略過", exc_info=True)
     _roll_clean_fig_texts(fig)
+    _nudge_ax_texts_off_stamp(fig, ax)
     fig.savefig(save_path, facecolor=_LIVE_BG, bbox_inches="tight")
     plt.close(fig)
     return save_path if os.path.isfile(save_path) and os.path.getsize(save_path) > 4000 else ""
+
+
+def _near_turn_lines(
+    db_path: str,
+    pack: Dict[str, Any],
+    bars: Sequence[Dict[str, Any]],
+    *,
+    title_bit: str = "",
+    vol_bit: str = "",
+) -> List[str]:
+    """近窗左下框：結構／量能帶／均線方向／站上何價扭轉／跌破何價下看（無 1–5 浪號）。"""
+    from wave_status_face import rolling_wave_status
+
+    st = rolling_wave_status(db_path, pack, bars=bars)
+    if not st.get("ok"):
+        return []
+    out: List[str] = []
+    if title_bit:
+        out.append(f"結構：{title_bit}")
+    vb = re.sub(r"^[黃青]＝", "", str(vol_bit or "")).strip()
+    if vb:
+        out.append(f"量能帶：{vb}")
+    if st.get("trend"):
+        out.append(f"均線：{st['trend']}")
+    r1, s1, s2 = st.get("r1"), st.get("s1"), st.get("s2")
+    if r1:
+        out.append(f"扭轉：收盤站上 {_px(r1['level'])} 才算轉強")
+    if s1:
+        tail = f" → 下看 {_px(s2['level'])}" if s2 else " → 再找下一層"
+        out.append(f"下看：收盤跌破 {_px(s1['level'])}{tail}")
+    return out
+
+
+def _paint_near_turn_box(
+    ax: Any,
+    db_path: str,
+    pack: Dict[str, Any],
+    bars: Sequence[Dict[str, Any]],
+    *,
+    fp: Any,
+    title_bit: str = "",
+    vol_bit: str = "",
+) -> None:
+    lines = _near_turn_lines(db_path, pack, bars, title_bit=title_bit, vol_bit=vol_bit)
+    if not lines:
+        return
+    ax.text(
+        0.012, 0.025, "\n".join(lines),
+        transform=ax.transAxes, ha="left", va="bottom",
+        fontproperties=fp(8.6, "bold"), color=_LIVE_TEXT, linespacing=1.35, zorder=30,
+        bbox={"boxstyle": "round,pad=0.35", "facecolor": "#10141d", "edgecolor": "#434651", "alpha": 0.92},
+    )
+
+
+def _nudge_ax_texts_off_stamp(fig: Any, ax: Any, *, gap_px: float = 4.0) -> int:
+    """白底收盤戳（zorder 40 的 offsetbox）下方被蓋住的資料座標字，往下挪出戳框。"""
+    if fig is None or ax is None:
+        return 0
+    try:
+        from matplotlib.offsetbox import AnchoredOffsetbox, AnnotationBbox
+
+        fig.canvas.draw()
+        rend = fig.canvas.get_renderer()
+        boxes = [
+            a.get_window_extent(rend)
+            for a in list(ax.artists) + list(ax.get_children())
+            if isinstance(a, (AnchoredOffsetbox, AnnotationBbox)) and a.get_zorder() >= 40
+        ]
+    except Exception:
+        return 0
+    moved = 0
+    for bb in boxes:
+        for t in list(ax.texts):
+            if t.get_transform() != ax.transData or not t.get_visible() or not t.get_text().strip():
+                continue
+            try:
+                tb = t.get_window_extent(rend)
+            except Exception:
+                continue
+            if not tb.overlaps(bb):
+                continue
+            dy_px = tb.y1 - bb.y0 + gap_px
+            x_d, y_d = t.get_position()
+            _, y_px = ax.transData.transform((x_d, y_d))
+            _, y_new = ax.transData.inverted().transform((0.0, y_px - dy_px))
+            t.set_y(float(y_new))
+            moved += 1
+    return moved
 
 
 def _render_twii_super_near_c9_60m(
@@ -22285,6 +22509,68 @@ def _thin_xticks(
     return keep_t, keep_l
 
 
+def _micro_split_windows(
+    rows60: Sequence[Dict[str, Any]],
+    rows30: Sequence[Dict[str, Any]],
+    *,
+    d30: int = 2,
+    d60: int = 6,
+) -> tuple:
+    """30分＝最後 d30 個交易日；60分＝其前 d60 個交易日。兩窗日期不重疊。"""
+    days30 = sorted({_ymd(r.get("date")) for r in rows30 or [] if _ymd(r.get("date"))})
+    keep30 = set(days30[-d30:])
+    cut = min(keep30) if keep30 else ""
+    days60 = sorted({_ymd(r.get("date")) for r in rows60 or [] if _ymd(r.get("date")) and _ymd(r.get("date")) < cut})
+    keep60 = set(days60[-d60:])
+    w30 = [r for r in rows30 or [] if _ymd(r.get("date")) in keep30]
+    w60 = [r for r in rows60 or [] if _ymd(r.get("date")) in keep60]
+    return w60, w30
+
+
+def _short_swing_pivots(highs: Sequence[float], lows: Sequence[float], pct: float) -> List[tuple]:
+    """簡易 zigzag：反向幅度 ≥ pct 才換腳；回 [(i, price, 'H'|'L')]，只畫線不標浪號。"""
+    n = len(highs)
+    if n < 3:
+        return []
+    piv: List[tuple] = []
+    trend = 0
+    hi_i = lo_i = 0
+    for i in range(1, n):
+        if trend >= 0 and highs[i] >= highs[hi_i]:
+            hi_i = i
+        if trend <= 0 and lows[i] <= lows[lo_i]:
+            lo_i = i
+        if trend >= 0 and hi_i < i and lows[i] <= highs[hi_i] * (1 - pct):
+            piv.append((hi_i, float(highs[hi_i]), "H"))
+            trend, lo_i = -1, i
+        elif trend <= 0 and lo_i < i and highs[i] >= lows[lo_i] * (1 + pct):
+            piv.append((lo_i, float(lows[lo_i]), "L"))
+            trend, hi_i = 1, i
+    if trend > 0:
+        piv.append((hi_i, float(highs[hi_i]), "H"))
+    elif trend < 0:
+        piv.append((lo_i, float(lows[lo_i]), "L"))
+    out: List[tuple] = []
+    for p in sorted(piv, key=lambda t: t[0]):
+        if not out or p[0] != out[-1][0]:
+            out.append(p)
+    return out
+
+
+def _paint_short_swing_lines(ax: Any, highs: Sequence[float], lows: Sequence[float], *, pct: float) -> None:
+    """短波段連線（無浪號、無價標，避免標籤碰撞）。"""
+    if ax is None:
+        return
+    pv = _short_swing_pivots([float(x) for x in highs], [float(x) for x in lows], pct)
+    if len(pv) < 2:
+        return
+    try:
+        ax.plot([p[0] for p in pv], [p[1] for p in pv], color="#90caf9", lw=1.25, alpha=0.85, zorder=6.5)
+        ax.scatter([p[0] for p in pv], [p[1] for p in pv], s=10, color="#90caf9", zorder=6.6)
+    except Exception:
+        logger.debug("短波段連線略過", exc_info=True)
+
+
 def _render_twii_micro_60_30_dark(
     db_path: str, save_path: str, pack: Dict[str, Any]
 ) -> str:
@@ -22304,10 +22590,12 @@ def _render_twii_micro_60_30_dark(
         return ""
     if not save_path:
         return ""
-    # 近幾日盤：60／30 同窗日界，手機才讀得完
-    since = "20261120"
-    rows60 = _load_twii60_day_rows(db_path, since_ymd=since) or []
-    rows30 = _load_twii30_day_rows(db_path, since_ymd=since) or []
+    # 60分＝前段數日短波段；30分＝最近 2 個交易日；兩窗時間不重疊（上接下讀成一條時間線）
+    since = "20261106"
+    rows60, rows30 = _micro_split_windows(
+        _load_twii60_day_rows(db_path, since_ymd=since) or [],
+        _load_twii30_day_rows(db_path, since_ymd=since) or [],
+    )
     if len(rows60) < 8 or len(rows30) < 8:
         # 缺分K → 退回舊 60 分 C 波窗，不准空白
         return _render_twii_c_wave_60_dark(db_path, save_path, pack, kind="micro")
@@ -22376,7 +22664,10 @@ def _render_twii_micro_60_30_dark(
     _ylim(ax60, h60, l60)
     _ylim(ax30, h30, l30)
     ax60.set_xlim(-0.6, n60 - 0.2)
-    ax30.set_xlim(-0.6, n30 - 0.2)
+    # 右側留未來空檔給「今／下」標，標籤不准出框
+    ax30.set_xlim(-0.6, n30 + max(4.0, n30 * 0.16))
+    _paint_short_swing_lines(ax60, h60, l60, pct=0.006)
+    _paint_short_swing_lines(ax30, h30, l30, pct=0.0035)
 
     # 60 分：黃教導 C 折若對得上就淡畫；對不上不擋 K（ylim 先定）
     try:
@@ -22384,21 +22675,27 @@ def _render_twii_micro_60_30_dark(
     except Exception:
         logger.debug("超近60分黃折略過", exc_info=True)
     try:
-        span60 = max(max(h60) - min(l60), 1.0)
+        span30 = max(max(h30) - min(l30), 1.0)
         _paint_oral_535_status_marks(
-            ax60,
-            i_now=int(i60),
-            y_now=float(y60),
+            ax30,
+            i_now=int(i30),
+            y_now=float(y30),
             fp=_fp,
-            span_y=float(span60),
-            n=int(n60),
+            span_y=float(span30),
+            n=int(n30),
             compact=True,
-            high_now=float(h60[i60]),
-            low_now=float(l60[i60]),
+            high_now=float(h30[i30]),
+            low_now=float(l30[i30]),
             pack=pack,
         )
+        lo30, hi30 = ax30.get_ylim()
+        # 與 _paint_oral_535_status_marks 的箭尖／字盒位置同式，字盒整顆留在框內
+        y_arr = max(float(y30) + max(span30 * 0.12, 620.0), float(h30[i30]) + span30 * 0.08)
+        need = y_arr + max(span30 * 0.02, 160.0) + span30 * 0.22 + 150.0
+        if need > hi30:
+            ax30.set_ylim(lo30, need)
     except Exception:
-        logger.debug("超近60分535略過", exc_info=True)
+        logger.debug("超近30分535略過", exc_info=True)
 
     # 兩軸刻度分開：上＝日界；下＝日界＋時刻（棒數本來就不同）
     _micro_tf_xticks(ax60, rows60, tf="60", fp=_fp)
@@ -22406,13 +22703,13 @@ def _render_twii_micro_60_30_dark(
     ax60.set_ylabel("60分", fontproperties=_fp(10, "bold"), color=_LIVE_MUTED)
     ax30.set_ylabel("30分", fontproperties=_fp(10, "bold"), color=_LIVE_MUTED)
     ax60.set_xlabel(
-        f"60分軸・日界（{n60}棒）",
+        f"60分軸・{_md(_ymd(rows60[0].get('date')))}～{_md(_ymd(rows60[-1].get('date')))} 數日短波段（{n60}棒）",
         fontproperties=_fp(8, "bold"),
         color=_LIVE_MUTED,
         labelpad=2,
     )
     ax30.set_xlabel(
-        f"30分軸・日界＋時刻（{n30}棒・15合）",
+        f"30分軸・{_md(_ymd(rows30[0].get('date')))}～{_md(_ymd(rows30[-1].get('date')))} 最近2日（{n30}棒・15合）",
         fontproperties=_fp(8, "bold"),
         color=_LIVE_MUTED,
         labelpad=2,
@@ -22422,12 +22719,12 @@ def _render_twii_micro_60_30_dark(
     _b_retest = _pack_is_b_retest_1207(pack)
     _range_fifth = _pack_is_range_fifth_resume(pack)
     title = (
-        "第3張（超近窗）：上＝60分K｜下＝30分K（15合）｜當令＝A結束・現在B壓回再測低｜非買訊"
+        "第3張（超近窗）：上＝60分K前段數日｜下＝30分K最近2日｜當令＝A結束・現在B壓回再測低｜非買訊"
         if _b_retest
         else (
-            "第3張（超近窗）：上＝60分K｜下＝30分K（15合）｜當令＝橫台1-2・第五波1-3-1觀察｜非買訊"
+            "第3張（超近窗）：上＝60分K前段數日｜下＝30分K最近2日｜當令＝橫台1-2・第五波1-3-1觀察｜非買訊"
             if _range_fifth
-            else "第3張（超近窗）：上＝60分K｜下＝30分K（15合）｜日盤分K｜非買訊"
+            else "第3張（超近窗）：上＝60分K前段數日｜下＝30分K最近2日｜日盤分K｜非買訊"
         )
     )
     fig.text(
@@ -22451,9 +22748,9 @@ def _render_twii_micro_60_30_dark(
     fig.subplots_adjust(left=0.06, right=0.98, top=0.90, bottom=0.08)
     _paint_teach_query_stamp(
         fig,
-        rows60,
+        rows30,
         pack=pack,
-        close=y60,
+        close=y30,
         fp=_fp,
         x=0.02,
         y=0.96,
@@ -22462,7 +22759,7 @@ def _render_twii_micro_60_30_dark(
         ax=ax60,
         db_path=db_path,
     )
-    last_ts = str(rows60[-1].get("ts") or "")
+    last_ts = str(rows30[-1].get("ts") or "")
     last_bit = (
         f"{int(last_ts[4:6])}/{int(last_ts[6:8])} {last_ts[8:10]}:{last_ts[10:12]}"
         if len(last_ts) >= 12
@@ -22471,7 +22768,7 @@ def _render_twii_micro_60_30_dark(
     fig.text(
         0.03,
         0.012,
-        f"{oral}｜末60＝{_px(y60)}｜末30＝{_px(y30)}｜{last_bit}｜非買訊"[:150],
+        f"{oral}｜60分止於 {_md(_ymd(rows60[-1].get('date')))} 收 {_px(y60)}｜末30＝{_px(y30)}｜{last_bit}｜非買訊"[:150],
         fontproperties=_fp(9, "bold"),
         color=_LIVE_TEXT,
         ha="left",
