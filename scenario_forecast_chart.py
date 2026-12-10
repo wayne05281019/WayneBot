@@ -60,7 +60,7 @@ _SF_RENDER_TTL_SEC = 180.0
 _SF_RENDER_LOCK = threading.Lock()
 _SF_RENDER_MEMO: Dict[Tuple[Any, ...], Tuple[float, str, str, Dict[str, Any]]] = {}
 _SF_RENDER_MEMO_MAX = 48
-_SF_MEMO_TAG = "sf-memo-v7-two-stage-60m-ew-v7-20261210"
+_SF_MEMO_TAG = "sf-memo-v8-layout-pipeline-ew-v8-pipeline-20261210"
 
 
 def clear_scenario_forecast_memo() -> None:
@@ -2915,7 +2915,7 @@ def _clip_caption(text: str, limit: int) -> str:
 
 _SUB_TF_LABEL = {"1D": "日K", "60m": "60分K", "30m": "30分K"}
 _WAVE_MODES = (
-    "IMPULSE_BULL", "IMPULSE_BEAR", "CORRECTIVE_ABC", "MAJOR_WAVE2_PULLBACK", "BOTTOM_ABC_BOUNCE",
+    "IMPULSE_BULL", "IMPULSE_BEAR", "CORRECTIVE_ABC", "MAJOR_WAVE2_PULLBACK", "BOTTOM_ABC_BOUNCE", "DIAGONAL",
 )
 _LAYOUT_BG = "#131722"
 _LAYOUT_GRID = "#2a2e39"
@@ -3083,7 +3083,8 @@ def _stagger_levels(
             py, pt, pc = merged[-1]
 
             def _nm(s: str) -> str:
-                return re.sub(r"\s*\([^)]*\)", "", s.rsplit(" ", 1)[0]).replace("失效線", "失效")
+                nm = re.sub(r"\s*\([^)]*\)", "", s.rsplit(" ", 1)[0])
+                return "失效" if nm == "失效線" else nm
 
             keep_col = col if col == _INV_COL else pc
             merged[-1] = (py, f"{_nm(pt)}／{_nm(text)} {pt.rsplit(' ', 1)[-1]}", keep_col)
@@ -3264,14 +3265,15 @@ def render_scenario_layout(
         if res.mode in ("IMPULSE_BULL", "IMPULSE_BEAR"):
             _draw_elliott_channel(ax, res, crop, n, main_col)
         is_bounce = res.mode == "BOTTOM_ABC_BOUNCE"
+        floor_key = _bounce_floor_key(majors) if is_bounce else None
         pts = []
         for lab, piv in majors:
             rx = piv.idx - crop
             if not 0 <= rx < n:
                 continue
-            if is_bounce and str(lab).startswith("(") and not str(lab).startswith("(5)"):
+            if is_bounce and str(lab).startswith("(") and str(lab) != floor_key:
                 continue
-            if is_bounce and str(lab).startswith("(5)"):
+            if is_bounce and str(lab) == floor_key:
                 text = f"反彈結構失效線 {fmt_px(piv.price)}"
             else:
                 text = _major_text(lab, piv.price)
@@ -3298,7 +3300,7 @@ def render_scenario_layout(
             levels.append((float(tval), f"{tname} {fmt_px(tval)}", col))
         inv = float(res.invalidation_price) if res.invalidation_price else None
         if inv:
-            levels.append((inv, f"失效線 {fmt_px(inv)}", _INV_COL))
+            levels.append((inv, f"{'反彈結構失效線' if is_bounce else '失效線'} {fmt_px(inv)}", _INV_COL))
         if pts and res.targets and res.mode != "MAJOR_WAVE2_PULLBACK":
             x_end = n + 9.0
             _draw_dual_paths(ax, res, float(n - 1), float(c_[-1]), x_end, inv)
@@ -3334,9 +3336,14 @@ def render_scenario_layout(
             (res.fib_levels or {}).items(), ["#F87171", "#FB923C", "#FBBF24", "#38BDF8", "#34D399"]
         ):
             levels.append((float(fval), f"{fname} {fmt_px(fval)}", col))
+        for (tname, tval), col in zip((res.targets or {}).items(), ["#F87171", "#FB923C"]):
+            levels.append((float(tval), f"{tname} {fmt_px(tval)}", col))
         inv = float(res.invalidation_price) if res.invalidation_price else None
         if inv:
             levels.append((inv, f"失效線 {fmt_px(inv)}", _INV_COL))
+        cp = getattr(res, "chart_pattern", None)
+        if cp is not None:
+            _draw_chart_pattern(ax, cp, crop, n, span)
     if res.vol_zone and not is_wave:
         vd, vlo, vhi = res.vol_zone
         ax.axhspan(vlo, vhi, color="#F97316", alpha=0.10, zorder=1, lw=0)
@@ -3570,12 +3577,41 @@ def _summary_box_lines(res: Any, is_wave: bool) -> List[str]:
     return out
 
 
+def _draw_chart_pattern(ax, cp: Any, crop: int, n: int, span: float) -> None:
+    """經典型態：頸線／收斂上下軌（斜線延伸到最新）＋型態轉折點標示。"""
+    for ((x0, y0), (x1, y1)), name in cp.lines:
+        a0, a1 = x0 - crop, x1 - crop
+        if a1 < 0:
+            continue
+        slope = (y1 - y0) / max(a1 - a0, 1)
+        xe = n + 2
+        ax.plot([max(a0, 0), xe], [y0 + slope * (max(a0, 0) - a0), y0 + slope * (xe - a0)],
+                color="#f97316", lw=1.4, ls="--", alpha=0.95, zorder=5)
+    vis = [(i - crop, y, lab) for i, y, lab in cp.points if 0 <= i - crop < n]
+    if len(vis) >= 2:
+        ax.plot([v[0] for v in vis], [v[1] for v in vis], color="#fdba74", lw=1.1, alpha=0.7, zorder=5)
+    hi_side = {lab: y >= max(v[1] for v in vis) - span * 0.25 for _, y, lab in vis} if vis else {}
+    for x, y, lab in vis:
+        up = hi_side.get(lab, False)
+        ax.scatter([x], [y], color="#fdba74", s=24, zorder=7)
+        ax.text(x, y + span * (0.03 if up else -0.03), f"{lab} {fmt_px(y)}", color="#fdba74", fontsize=9,
+                fontweight="bold", ha="center", va="bottom" if up else "top", zorder=8,
+                bbox=dict(boxstyle="round,pad=0.12", facecolor="#131722", edgecolor="none", alpha=0.85))
+
+
+def _bounce_floor_key(majors: Any) -> Optional[str]:
+    """底部 A-B-C：A 前一個轉折＝前段修正落底點（反彈結構失效線）。"""
+    keys = [str(k) for k, _ in (majors or [])]
+    if "A" in keys and keys.index("A") >= 1:
+        return keys[keys.index("A") - 1]
+    return None
+
+
 def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
     """60分K放大鏡：現況浪子浪（日K轉折對到 60分K極值）；無現況浪改畫 60分K 高低轉折（只標價、不編浪號）。"""
     import re
 
     from elliott_wave_engine import WAVE_COLORS
-    from wave_confirm_60m import zigzag
 
     _layout_candles(
         ax_in, [b[1] for b in bars], [b[2] for b in bars], [b[3] for b in bars], [b[4] for b in bars],
@@ -3596,7 +3632,7 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
     is_bounce = res.mode == "BOTTOM_ABC_BOUNCE"
     if is_bounce:
         majors = dict((str(lab), p) for lab, p in (res.major_pivots or []))
-        for key, lab in (("(5)見底", "反彈起點"), ("A", "A"), ("B", "B")):
+        for key, lab in ((_bounce_floor_key(res.major_pivots), "反彈起點"), ("A", "A"), ("B", "B")):
             piv = majors.get(key)
             if piv is None:
                 continue
@@ -3630,13 +3666,13 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
             )
             ax_in.text(m - 1.5, y_end + (hi - lo) * 0.04, "預期C", color="#a5b4fc", fontsize=8.8,
                        fontweight="bold", ha="right", va="bottom", zorder=7)
-    else:
-        rng = [(b[2] - b[3]) / max(b[4], 1e-6) for b in bars]
-        pct = max(0.02, 2.0 * float(np.median(rng)))
-        sw = zigzag([{"h": b[2], "l": b[3]} for b in bars], pct)[-5:]
-        for (ka, ya, _), (kb, yb, _) in zip(sw, sw[1:]):
-            ax_in.plot([ka, kb], [ya, yb], color="#94a3b8", lw=1.3, alpha=0.9, zorder=5)
-        pts = [(k, y, kind, fmt_px(y)) for k, y, kind in sw]
+    t_idx = {b[0]: i for i, b in enumerate(bars)}
+    zz = [(t_idx[z["t"]], float(z["price"]), z["kind"]) for z in (getattr(res, "zz60", None) or []) if z["t"] in t_idx]
+    used = [(t_idx[z["t"]], float(z["price"]), z["kind"]) for z in (getattr(res, "zz60_used", None) or []) if z["t"] in t_idx]
+    if zz:
+        ax_in.plot([z[0] for z in zz], [z[1] for z in zz], color="#94a3b8", lw=1.1 if pts else 1.3,
+                   alpha=0.55 if pts else 0.9, zorder=4)
+    zz_pts = [(k, y, kind, fmt_px(y)) for k, y, kind in used]
     if pts:
         ax_in.scatter([p[0] for p in pts], [p[1] for p in pts], color="#e5e7eb", s=16, zorder=6)
     span = (hi - lo) or 1.0
@@ -3660,15 +3696,24 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
                     continue
                 slope = (y1 - y0) / (k1 - k0)
                 ax_in.plot([k0, m - 1], [y0, y0 + slope * (m - 1 - k0)], color="#facc15", ls="--", lw=1.0, zorder=4)
-    shown: List[Tuple[int, float]] = []
-    for k, y, kind, text in pts:
-        if any(abs(k - k0) < 4 and abs(y - y0) < span * 0.12 for k0, y0 in shown):
-            continue
-        shown.append((k, y))
+    if zz_pts:
+        ax_in.scatter([p[0] for p in zz_pts], [p[1] for p in zz_pts], color="#cbd5e1", s=12, zorder=6)
+    shown: List[Tuple[int, float, str]] = []
+    for k, y, kind, text in pts + zz_pts:
+        struct = "\n" in text
+        price_txt = text.split("\n")[-1]
         up = kind == "H"
+        clash = [t0 for k0, y0, t0 in shown if abs(k - k0) < 4 and abs(y - y0) < span * 0.12]
+        if clash and (struct or price_txt in clash):
+            continue
+        if not struct and price_txt in [t0 for _, _, t0 in shown]:
+            continue
+        off = (0.04 + (0.13 if clash else 0.0)) * (1 if up else -1)
+        shown.append((k, y, price_txt))
         ax_in.text(
-            k, y + span * (0.04 if up else -0.04), text, color="#81d4fa", fontsize=8.6,
-            fontweight="bold", ha="center", va="bottom" if up else "top", zorder=7, linespacing=1.1,
+            k, y + span * off, text, color="#81d4fa" if struct else "#cbd5e1",
+            fontsize=8.6 if struct else 8.0, fontweight="bold", ha="center", va="bottom" if up else "top",
+            zorder=7, linespacing=1.1,
         )
     y_lo, y_hi = lo - span * 0.22, hi + span * 0.22
     plan = getattr(res, "plan", None)

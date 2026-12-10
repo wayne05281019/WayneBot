@@ -1,0 +1,389 @@
+"""經典技術型態庫（第三層路由）：只在日K找不到標準波浪、也不屬底部 A-B-C 反彈時才啟動。
+
+11 類：W底／三重底／頭肩底／碗公底（圓弧底）／杯柄、M頭／三重頂／頭肩頂、
+三角收斂（對稱／上升／下降）、多空旗型、上升／下降楔形。
+每一型都給頸線（或軌道線）、1.0x 等幅測距目標、防守、失效線與兩階段狀態（醞釀中／已確認）。
+只描述結構，不產生買訊。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import List, Optional, Sequence, Tuple
+
+import numpy as np
+import pandas as pd
+
+from elliott_wave_engine import fmt_px
+from wave_confirm_60m import zigzag
+
+Line = Tuple[Tuple[int, float], Tuple[int, float]]
+
+BOTTOM_NOTE = "底部型態：右腳／柄部須量縮；突破頸線須帶量（>5日均量1.3倍）；突破後防回測頸線洗盤，收盤不破才算站穩，跌破右腳／柄底則型態失效"
+TOP_NOTE = "頂部型態：右頭／右肩量價背離；跌破頸線不需放量即成立；反抽頸線不過須嚴格減碼或停損"
+MID_NOTE = "收斂／旗型／楔形：整理期量能應遞減；三角於總長 2/3～3/4 處表態最佳，拖至尖端防假突破"
+
+
+@dataclass
+class ChartPattern:
+    code: str
+    name: str
+    side: str  # bull / bear / both
+    confirmed: bool
+    neck: float
+    target: float
+    defense: Tuple[float, str]
+    invalidation: float
+    points: List[Tuple[int, float, str]] = field(default_factory=list)
+    lines: List[Tuple[Line, str]] = field(default_factory=list)
+    notes: List[str] = field(default_factory=list)
+    last_idx: int = 0
+    alt_target: Optional[float] = None
+
+
+def _pv(df: pd.DataFrame, look: int = 120) -> Tuple[List[Tuple[int, float, str]], int]:
+    seg = df.tail(look)
+    off = len(df) - len(seg)
+    rows = [{"h": float(h), "l": float(lo)} for h, lo in zip(seg["high"], seg["low"])]
+    rng = [(r["h"] - r["l"]) / max(float(c), 1e-6) for r, c in zip(rows, seg["close"])]
+    pct = max(0.05, 2.5 * float(np.median(rng)))
+    return [(i + off, p, k) for i, p, k in zigzag(rows, pct)], off
+
+
+def _near(a: float, b: float, tol: float) -> bool:
+    return abs(a - b) <= tol * max(abs(a), abs(b), 1e-6)
+
+
+def _line_at(line: Line, x: float) -> float:
+    (x0, y0), (x1, y1) = line
+    return y0 + (y1 - y0) * (x - x0) / max(x1 - x0, 1)
+
+
+def _vol(df: pd.DataFrame, i0: int, i1: int) -> float:
+    v = df["volume"].astype(float).values[max(0, i0): max(i0 + 1, i1)]
+    return float(v.mean()) if len(v) else 0.0
+
+
+def _mk_reversal(df, code, name, bull, neck, extreme, right, pts, last_idx, neck_line=None) -> ChartPattern:
+    c = float(df["close"].iloc[-1])
+    n = len(df)
+    neck_now = _line_at(neck_line, n - 1) if neck_line else neck
+    height = (neck - extreme) if bull else (extreme - neck)
+    target = neck_now + height if bull else neck_now - height
+    confirmed = c > neck_now if bull else c < neck_now
+    if bull:
+        defense = (neck_now, "頸線") if confirmed else (right[1], right[0])
+    else:
+        defense = (neck_now, "頸線")
+    lines = [((neck_line or ((pts[0][0], neck), (n - 1, neck))), "頸線")]
+    return ChartPattern(
+        code, name, "bull" if bull else "bear", confirmed, round(neck_now, 2), round(target, 2),
+        (round(defense[0], 2), defense[1]), round(extreme, 2), pts, lines,
+        [BOTTOM_NOTE if bull else TOP_NOTE], last_idx,
+    )
+
+
+def _at_extreme(df: pd.DataFrame, extreme: float, bull: bool, look: int = 120) -> bool:
+    """底部型態須在前段低檔區、頭部型態須在前段高檔區（距 120 日極值 10% 內）。"""
+    seg = df.tail(look)
+    if bull:
+        return extreme <= float(seg["low"].min()) * 1.10
+    return extreme >= float(seg["high"].max()) * 0.90
+
+
+def _double_triple(df, pv, bull: bool) -> Optional[ChartPattern]:
+    kind_ext, kind_mid = ("L", "H") if bull else ("H", "L")
+    n = len(df)
+    ext = [p for p in pv if p[2] == kind_ext]
+    if len(ext) < 2 or ext[-1][0] < n - 25:
+        return None
+    for count in (3, 2):
+        if len(ext) < count:
+            continue
+        legs = ext[-count:]
+        if not all(_near(legs[0][1], x[1], 0.03) for x in legs[1:]):
+            continue
+        if any(b[0] - a[0] < 6 for a, b in zip(legs, legs[1:])):
+            continue
+        if (bull and legs[-1][1] < legs[0][1] * 0.99) or (not bull and legs[-1][1] > legs[0][1] * 1.01):
+            continue
+        mids = [p for p in pv if p[2] == kind_mid and legs[0][0] < p[0] < legs[-1][0]]
+        if len(mids) < count - 1:
+            continue
+        neck = max(m[1] for m in mids) if bull else min(m[1] for m in mids)
+        extreme = min(x[1] for x in legs) if bull else max(x[1] for x in legs)
+        depth = (neck - extreme) / max(extreme, 1e-6) if bull else (extreme - neck) / max(neck, 1e-6)
+        if depth < 0.06 or not _at_extreme(df, extreme, bull):
+            continue
+        if bull:
+            code, name = ("TRIPLE_BOTTOM", "三重底") if count == 3 else ("DOUBLE_BOTTOM", "W底（雙重底）")
+            labs = ["左腳", "中腳", "右腳"][-count:] if count == 3 else ["左腳", "右腳"]
+        else:
+            code, name = ("TRIPLE_TOP", "三重頂") if count == 3 else ("DOUBLE_TOP", "M頭（雙重頂）")
+            labs = ["左頭", "中頭", "右頭"][-count:] if count == 3 else ["左頭", "右頭"]
+        pts = [(p[0], p[1], f"{lab} {fmt_px(p[1])}") for p, lab in zip(legs, labs)]
+        right = ("右腳低點" if bull else "右頭高點", legs[-1][1])
+        return _mk_reversal(df, code, name, bull, neck, extreme, right, pts, legs[-1][0])
+    return None
+
+
+def _head_shoulders(df, pv, bull: bool) -> Optional[ChartPattern]:
+    kind_ext, kind_mid = ("L", "H") if bull else ("H", "L")
+    n = len(df)
+    ext = [p for p in pv if p[2] == kind_ext]
+    if len(ext) < 3 or ext[-1][0] < n - 25:
+        return None
+    ls, hd, rs = ext[-3:]
+    s = 1.0 if bull else -1.0
+    if not (s * hd[1] < s * ls[1] * (0.97 if bull else 1.03) and s * hd[1] < s * rs[1] * (0.97 if bull else 1.03)):
+        return None
+    if not _near(ls[1], rs[1], 0.08):
+        return None
+    m1 = [p for p in pv if p[2] == kind_mid and ls[0] < p[0] < hd[0]]
+    m2 = [p for p in pv if p[2] == kind_mid and hd[0] < p[0] < rs[0]]
+    if not m1 or not m2 or not _at_extreme(df, hd[1], bull):
+        return None
+    a = max(m1, key=lambda p: s * p[1])
+    b = max(m2, key=lambda p: s * p[1])
+    neck_line: Line = ((a[0], a[1]), (b[0], b[1]))
+    neck_head = _line_at(neck_line, hd[0])
+    code, name = ("HS_BOTTOM", "頭肩底") if bull else ("HS_TOP", "頭肩頂")
+    pts = [
+        (ls[0], ls[1], f"左肩 {fmt_px(ls[1])}"),
+        (hd[0], hd[1], f"頭 {fmt_px(hd[1])}"),
+        (rs[0], rs[1], f"右肩 {fmt_px(rs[1])}"),
+    ]
+    right = ("右肩低點" if bull else "右肩高點", rs[1])
+    return _mk_reversal(df, code, name, bull, neck_head, hd[1], right, pts, rs[0], neck_line=neck_line)
+
+
+def _rounding_bottom(df) -> Optional[ChartPattern]:
+    n = len(df)
+    for win in (80, 60, 45):
+        if n < win + 2:
+            continue
+        seg = df.tail(win)
+        lo = seg["low"].astype(float).values
+        hi = seg["high"].astype(float).values
+        cl = seg["close"].astype(float).values
+        v = seg["volume"].astype(float).values
+        k = int(np.argmin(lo))
+        if not 0.3 * win <= k <= 0.7 * win:
+            continue
+        rim = float(hi[: max(3, win // 5)].max())
+        bottom = float(lo[k])
+        if (rim - bottom) / rim < 0.12 or cl[-1] < rim * 0.92:
+            continue
+        xs = np.arange(win, dtype=float)
+        coef = np.polyfit(xs, cl, 2)
+        fit = np.polyval(coef, xs)
+        ss_res = float(((cl - fit) ** 2).sum())
+        ss_tot = float(((cl - cl.mean()) ** 2).sum()) or 1.0
+        if coef[0] <= 0 or 1 - ss_res / ss_tot < 0.6:
+            continue
+        t = win // 3
+        vl, vm, vr = v[:t].mean(), v[t: 2 * t].mean(), v[2 * t:].mean()
+        if not (vl > vm * 1.2 and vr > vm * 1.05):
+            continue
+        off = n - win
+        rim_i = off + int(np.argmax(hi[: max(3, win // 5)]))
+        pts = [(rim_i, rim, f"碗緣 {fmt_px(rim)}"), (off + k, bottom, f"碗底 {fmt_px(bottom)}")]
+        c = float(cl[-1])
+        confirmed = c > rim
+        right_lo = float(lo[-10:].min())
+        defense = (rim, "頸線") if confirmed else (right_lo, "右側低點")
+        return ChartPattern(
+            "ROUNDING_BOTTOM", "碗公底（圓弧底）", "bull", confirmed, round(rim, 2), round(rim + (rim - bottom), 2),
+            (round(defense[0], 2), defense[1]), round(bottom, 2), pts, [(((rim_i, rim), (n - 1, rim)), "碗緣頸線")],
+            [BOTTOM_NOTE, f"量能左高 {vl:,.0f}／中縮 {vm:,.0f}／右溫和放大 {vr:,.0f}（張）"], n - 1,
+        )
+    return None
+
+
+def _cup_handle(df, pv) -> Optional[ChartPattern]:
+    n = len(df)
+    hs = [p for p in pv if p[2] == "H"]
+    if len(hs) < 2:
+        return None
+    for j in range(len(hs) - 1, 0, -1):
+        hr = hs[j]
+        if hr[0] < n - 20:
+            break
+        for i in range(j - 1, -1, -1):
+            hl = hs[i]
+            if hr[0] - hl[0] < 15 or not _near(hl[1], hr[1], 0.05):
+                continue
+            lows = df["low"].astype(float).values
+            b_i = hl[0] + int(np.argmin(lows[hl[0]: hr[0] + 1]))
+            bottom = float(lows[b_i])
+            rim = max(hl[1], hr[1])
+            depth = (rim - bottom) / rim
+            if not 0.12 <= depth <= 0.5:
+                continue
+            if hr[0] >= n - 3:
+                continue
+            h_lo_i = hr[0] + 1 + int(np.argmin(lows[hr[0] + 1:]))
+            h_lo = float(lows[h_lo_i])
+            if (hr[1] - h_lo) > 0.5 * (hr[1] - bottom) or n - 1 - hr[0] > 15:
+                continue
+            if _vol(df, hr[0] + 1, n) >= _vol(df, b_i, hr[0] + 1):
+                continue
+            c = float(df["close"].iloc[-1])
+            confirmed = c > rim
+            pts = [
+                (hl[0], hl[1], f"左杯緣 {fmt_px(hl[1])}"), (b_i, bottom, f"杯底 {fmt_px(bottom)}"),
+                (hr[0], hr[1], f"右杯緣 {fmt_px(hr[1])}"), (h_lo_i, h_lo, f"柄底 {fmt_px(h_lo)}"),
+            ]
+            defense = (rim, "頸線") if confirmed else (h_lo, "柄底")
+            return ChartPattern(
+                "CUP_HANDLE", "杯柄型態", "bull", confirmed, round(rim, 2), round(rim + (rim - bottom), 2),
+                (round(defense[0], 2), defense[1]), round(bottom, 2), pts,
+                [(((hl[0], rim), (n - 1, rim)), "杯緣頸線")],
+                [BOTTOM_NOTE, "柄部回檔未深於杯身漲幅 50% 且量縮"], h_lo_i,
+            )
+    return None
+
+
+def _fit_line(pts: Sequence[Tuple[int, float, str]]) -> Line:
+    xs = np.array([p[0] for p in pts], dtype=float)
+    ys = np.array([p[1] for p in pts], dtype=float)
+    k, b = np.polyfit(xs, ys, 1)
+    return ((int(xs[0]), float(k * xs[0] + b)), (int(xs[-1]), float(k * xs[-1] + b)))
+
+
+def _converging(df, pv) -> Optional[ChartPattern]:
+    """三角收斂（對稱／上升／下降）與上升／下降楔形：最後 5 個轉折、兩軌收斂。"""
+    n = len(df)
+    tail = pv[-5:]
+    if len(tail) < 5 or tail[0][0] < n - 60 or tail[-1][0] < n - 15:
+        return None
+    hs = [p for p in tail if p[2] == "H"]
+    ls = [p for p in tail if p[2] == "L"]
+    if len(hs) < 2 or len(ls) < 2:
+        return None
+    up, lo = _fit_line(hs), _fit_line(ls)
+    x0 = tail[0][0]
+    w0 = _line_at(up, x0) - _line_at(lo, x0)
+    w1 = _line_at(up, n - 1) - _line_at(lo, n - 1)
+    if w0 <= 0 or w1 <= 0 or w1 > 0.65 * w0:
+        return None
+    mid = float(df["close"].iloc[-1]) or 1.0
+    ku = (up[1][1] - up[0][1]) / max(up[1][0] - up[0][0], 1) / mid
+    kl = (lo[1][1] - lo[0][1]) / max(lo[1][0] - lo[0][0], 1) / mid
+    flat = 0.0008
+    c = float(df["close"].iloc[-1])
+    u_now, l_now = _line_at(up, n - 1), _line_at(lo, n - 1)
+    apex_den = (ku - kl) * mid
+    apex = x0 + w0 / -apex_den if apex_den < 0 else n + 60
+    prog = (n - 1 - x0) / max(apex - x0, 1)
+    when = f"目前在總長 {prog * 100:.0f}% 處" + ("（2/3～3/4 最佳表態區）" if 0.66 <= prog <= 0.75 else "")
+    lines = [(up, "上軌"), (lo, "下軌")]
+    pts = [(p[0], p[1], fmt_px(p[1])) for p in tail]
+    if ku < -flat and kl < -flat:
+        start_hi = max(p[1] for p in hs)
+        confirmed = c > u_now
+        return ChartPattern(
+            "WEDGE_FALLING", "下降楔形", "bull", confirmed, round(u_now, 2), round(start_hi, 2),
+            (round(u_now if confirmed else l_now, 2), "上軌" if confirmed else "下軌"), round(min(p[1] for p in ls), 2),
+            pts, lines, [MID_NOTE, f"突破上緣看漲，目標回測楔形起跌高點 {fmt_px(start_hi)}；{when}"], tail[-1][0],
+        )
+    if ku > flat and kl > flat:
+        start_lo = min(p[1] for p in ls)
+        confirmed = c < l_now
+        return ChartPattern(
+            "WEDGE_RISING", "上升楔形", "bear", confirmed, round(l_now, 2), round(start_lo, 2),
+            (round(l_now, 2), "下軌"), round(max(p[1] for p in hs), 2),
+            pts, lines, [MID_NOTE, f"跌破下緣看跌，目標回測楔形起漲低點 {fmt_px(start_lo)}；{when}"], tail[-1][0],
+        )
+    if abs(ku) <= flat and kl > flat:
+        code, name = "TRI_ASC", "上升三角收斂"
+    elif abs(kl) <= flat and ku < -flat:
+        code, name = "TRI_DESC", "下降三角收斂"
+    elif ku < -flat and kl > flat:
+        code, name = "TRI_SYM", "對稱三角收斂"
+    else:
+        return None
+    if c > u_now:
+        conf, side, neck, tgt, dfn = True, "bull", u_now, u_now + w0, (u_now, "上軌")
+    elif c < l_now:
+        conf, side, neck, tgt, dfn = True, "bear", l_now, l_now - w0, (l_now, "下軌")
+    else:
+        conf, side, neck, tgt, dfn = False, "both", u_now, u_now + w0, (l_now, "下軌")
+    cp = ChartPattern(
+        code, name, side, conf, round(neck, 2), round(tgt, 2), (round(dfn[0], 2), dfn[1]),
+        round(min(p[1] for p in ls), 2), pts, lines,
+        [MID_NOTE, f"三角最寬處 {fmt_px(w0)}；{when}"], tail[-1][0],
+    )
+    if not conf:
+        cp.alt_target = round(l_now - w0, 2)
+    return cp
+
+
+def _flag(df) -> Optional[ChartPattern]:
+    n = len(df)
+    if n < 30:
+        return None
+    c = df["close"].astype(float).values
+    h = df["high"].astype(float).values
+    lo = df["low"].astype(float).values
+    for bull in (True, False):
+        win = range(max(10, n - 16), n - 5)
+        j = max(win, key=lambda k: c[k]) if bull else min(win, key=lambda k: c[k])
+        base = range(max(0, j - 10), j - 2)
+        if not base:
+            continue
+        i = min(base, key=lambda k: c[k]) if bull else max(base, key=lambda k: c[k])
+        mv = (c[j] - c[i]) / c[i]
+        if (mv < 0.15) if bull else (mv > -0.15):
+            continue
+        pole = abs(c[j] - c[i])
+        fh, fl = float(h[j + 1:].max()), float(lo[j + 1:].min())
+        retr = (c[j] - fl) / pole if bull else (fh - c[j]) / pole
+        if retr > 0.5 or retr < 0:
+            continue
+        if (bull and fh > float(h[j]) * 1.02) or (not bull and fl < float(lo[j]) * 0.98):
+            continue
+        if _vol(df, j + 1, n) >= 0.8 * _vol(df, i, j + 1):
+            continue
+        cl = float(c[-1])
+        brk = float(h[j + 1: n - 1].max()) if bull else float(lo[j + 1: n - 1].min())
+        confirmed = cl > brk if bull else cl < brk
+        tgt = brk + pole if bull else brk - pole
+        name = "多頭旗型" if bull else "空頭旗型"
+        pts = [(i, float(c[i]), f"旗桿起 {fmt_px(float(c[i]))}"), (j, float(c[j]), f"旗桿頂 {fmt_px(float(c[j]))}" if bull else f"旗桿底 {fmt_px(float(c[j]))}")]
+        dfn = (brk, "旗面突破點") if confirmed else ((fl, "旗面低點") if bull else (fh, "旗面高點"))
+        return ChartPattern(
+            "FLAG_BULL" if bull else "FLAG_BEAR", name, "bull" if bull else "bear", confirmed, round(brk, 2), round(tgt, 2),
+            (round(dfn[0], 2), dfn[1]), round(fl if bull else fh, 2), pts,
+            [(((j + 1, brk), (n - 1, brk)), "旗面突破點")],
+            [MID_NOTE, f"旗面量縮、回撤旗桿 {retr * 100:.0f}%（≤50%）；目標＝突破點 ± 旗桿 {fmt_px(pole)}"], n - 1,
+        )
+    return None
+
+
+def detect_chart_pattern(df: pd.DataFrame, vol_reliable: bool = True) -> Optional[ChartPattern]:
+    """回最近、最完整的一個型態；全部不符回 None（交給第四層黃金比例箱型）。
+
+    vol_reliable=False（處置分盤中）：量縮是撮合制度造成，旗型／杯柄／圓弧底這類以量縮為要件的型態不判。
+    """
+    if df is None or len(df) < 40:
+        return None
+    pv, _ = _pv(df)
+    found: List[ChartPattern] = []
+    fns = [
+        lambda: _head_shoulders(df, pv, True), lambda: _head_shoulders(df, pv, False),
+        lambda: _double_triple(df, pv, True), lambda: _double_triple(df, pv, False),
+        lambda: _converging(df, pv),
+    ]
+    if vol_reliable:
+        fns += [lambda: _cup_handle(df, pv), lambda: _rounding_bottom(df), lambda: _flag(df)]
+    for fn in fns:
+        try:
+            cp = fn()
+        except (ValueError, IndexError, np.linalg.LinAlgError):
+            cp = None
+        if cp is not None:
+            found.append(cp)
+    if not found:
+        return None
+    return max(found, key=lambda p: (p.confirmed, p.last_idx))
