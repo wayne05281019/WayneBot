@@ -762,7 +762,11 @@ def evaluate_alternation(w2_retrace: float, w2_bars: int, w1_bars: int) -> str:
 
 
 def classify_wave4_state(
-    df: pd.DataFrame, p1: Pivot, p3: Pivot, end_idx: Optional[int] = None
+    df: pd.DataFrame,
+    p1: Pivot,
+    p3: Pivot,
+    end_idx: Optional[int] = None,
+    disp: Optional[DispositionInfo] = None,
 ) -> Wave4State:
     """多頭第 4 浪內部：A 標準／B 失敗C（c 高於 a 1.5% 以上）／C 收斂三角（c>a 且 d<b）。"""
     n = len(df)
@@ -806,10 +810,33 @@ def classify_wave4_state(
                 subs=subs,
             )
     if pc.price > pa.price * 1.015:
+        label = "失敗C"
+        note = f"4-c {pc.price:.1f} 高於 4-a {pa.price:.1f}，賣壓衰竭；帶量站上 4-b {pb.price:.1f} 才確認第 5 浪"
+        closes = df["close"].astype(float).values
+        vols = df["volume"].astype(float).values if "volume" in df.columns else np.zeros(n)
+        above = [i for i in range(pc.idx + 1, n) if closes[i] > pb.price]
+        if above:
+            i = above[0]
+            in_win = [k for k in range(i) if _in_disp_window(df, k, disp)] if _in_disp_window(df, i, disp) else []
+            base = vols[in_win[-5:]] if len(in_win) >= 2 else vols[max(0, i - 5):i]
+            basis = "處置期均量" if len(in_win) >= 2 else "前5日均量"
+            ratio = float(vols[i] / base.mean()) if len(base) and base.mean() > 0 else 0.0
+            d = pd.to_datetime(df["date"].iloc[i]).strftime("%m/%d")
+            if ratio >= 1.2:
+                label = "失敗C確認"
+                note = (
+                    f"4-c {pc.price:.1f} 高於 4-a {pa.price:.1f}；{d} 收 {closes[i]:.1f} 帶量（{basis} {ratio:.1f} 倍）"
+                    f"站上 4-b {pb.price:.1f} → 第 5 浪啟動"
+                )
+            else:
+                note = (
+                    f"4-c {pc.price:.1f} 高於 4-a {pa.price:.1f}；{d} 收 {closes[i]:.1f} 站上 4-b {pb.price:.1f}"
+                    f"，但量僅{basis} {ratio:.1f} 倍，待帶量確認"
+                )
         return Wave4State(
             "STATE_B_TRUNCATED_C",
-            "失敗C",
-            f"4-c {pc.price:.1f} 高於 4-a {pa.price:.1f}，賣壓衰竭；帶量站上 4-b {pb.price:.1f} 才確認第 5 浪",
+            label,
+            note,
             confirm_price=round(pb.price, 1),
             subs=subs[:3],
         )
@@ -1030,7 +1057,7 @@ def _try_bull_impulse(
     w2_subs, w2_desc = extract_confirmed_subwaves(df, p1, p2, "2", "corrective", bull=True)
     w3_subs, w3_desc = extract_confirmed_subwaves(df, p2, p3, "3", "impulse", bull=True)
     w4_end_arg = None if (len(seq) < 6) else p4
-    w4_state = classify_wave4_state(df, p1, p3, None if w4_end_arg is None else w4_end_arg.idx)
+    w4_state = classify_wave4_state(df, p1, p3, None if w4_end_arg is None else w4_end_arg.idx, disp)
     if w4_state.state != "PENDING" or w4_state.subs:
         w4_subs = list(w4_state.subs)
         w4_desc = f"{w4_state.label}：{w4_state.note}"
@@ -1068,8 +1095,10 @@ def _try_bull_impulse(
         ),
     ]
     major = [("(0)起漲", p0), ("(1)", p1), ("(2)", p2), ("(3)", p3), ("(4)測底", eff_w4)]
+    w5_live = w4_state.label == "失敗C確認"
+    phase = "第 5 浪啟動（失敗C確認）" if w5_live else "第 4 浪末端／準備第 5 浪"
     chart_summary = [
-        "情境預估：多頭推動浪（第 4 浪末端／準備第 5 浪）",
+        f"情境預估：多頭推動浪（{phase}）",
         f"大浪結構：{p0.date_str}({p0.price:.0f}) → (1){p1.price:.0f} → (2){p2.price:.0f} → (3){p3.price:.0f} → (4){eff_w4.price:.0f}",
         f"當前細微：{w4_desc}",
         f"第 5 浪目標：過前高 {t_break:.1f}"
@@ -1078,7 +1107,7 @@ def _try_bull_impulse(
     ]
     report_lines = [
         f"【{stock_id} {stock_name}｜全浪級與細微波結構拆解（基準日 {last_date} 收 {last_close:.1f}）】",
-        "■ 總體定性：多頭五浪推動結構（通過艾略特三鐵律），目前處於「第 4 浪末端／準備發動第 5 浪」",
+        "■ 總體定性：多頭五浪推動結構（通過艾略特三鐵律），目前處於「" + ("第 5 浪啟動（失敗C確認）" if w5_live else "第 4 浪末端／準備發動第 5 浪") + "」",
         f"■ 浪理檢核：{alternation_note}",
         "",
     ]
@@ -1103,13 +1132,19 @@ def _try_bull_impulse(
         f"跌破第 1 浪高 {p1.price:.1f} → 違反不重疊鐵律，推動浪取消，改看箱型",
     ]
     if w4_state.state == "STATE_B_TRUNCATED_C" and w4_state.confirm_price:
-        targets = {"4-b確認": w4_state.confirm_price, **targets}
-        flips.insert(0, f"帶量站上 4-b 高 {w4_state.confirm_price:.1f} → 失敗C 確認、第 5 浪啟動")
+        if w5_live:
+            w4_fibs = {"4-b確認": w4_state.confirm_price, **w4_fibs}
+        else:
+            targets = {"4-b確認": w4_state.confirm_price, **targets}
+        if w5_live:
+            flips.insert(0, f"已帶量站上 4-b 高 {w4_state.confirm_price:.1f}（失敗C確認）→ 收回 4-b 之下先降回第 4 浪整理")
+        else:
+            flips.insert(0, f"帶量站上 4-b 高 {w4_state.confirm_price:.1f} → 失敗C 確認、第 5 浪啟動")
     elif w4_state.state == "STATE_C_TRIANGLE" and w4_state.upper_line:
         flips.insert(0, "收斂三角：帶量突破 b→d 上緣 → 第 5 浪啟動；跌破 a→c 下緣 → 三角失效")
     return WaveAnalysisResult(
         mode="IMPULSE_BULL",
-        title_badge="推動浪架構成立（第4浪末端）",
+        title_badge="推動浪架構成立（第5浪啟動）" if w5_live else "推動浪架構成立（第4浪末端）",
         confidence_note="全浪級＋細微波拆解",
         anchor_start=p0,
         major_pivots=major,
@@ -1122,7 +1157,7 @@ def _try_bull_impulse(
         chart_summary_lines=chart_summary,
         detailed_report_text="\n".join(report_lines),
         stage_lines=[
-            "多頭推動浪（通過艾略特三鐵律）・現況第 4 浪末端／準備第 5 浪",
+            f"多頭推動浪（通過艾略特三鐵律）・現況{phase}",
             f"交替原則：{alternation_note}",
             f"第4浪狀態：{w4_state.label}｜{w4_state.note}",
             *gate_lines,
