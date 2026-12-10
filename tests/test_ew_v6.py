@@ -52,7 +52,7 @@ def _days(n: int, end: str = "2026-12-10"):
 
 
 def test_engine_version_and_colors():
-    assert ENGINE_VERSION.startswith("ew-v6")
+    assert ENGINE_VERSION.startswith("ew-v7")
     assert WAVE_COLORS["main_impulse"] == ("#f5c542", 2.0)
     assert WAVE_COLORS["main_corrective"] == ("#38bdf8", 2.0)
     assert WAVE_COLORS["sub_impulse"] == ("#fb923c", 1.1)
@@ -360,7 +360,7 @@ def test_summary_box_has_five_fixed_items(tmp_path: Path):
     df = _impulse_like_df()
     res = analyze_wave_structure(df, "T6", "測試", disposition=_DISP)
     lines = "\n".join(_summary_box_lines(res, True))
-    for head in ("起點定錨", "交替原則", "第4浪狀態", "主力心態與量價裸K", "防守與目標"):
+    for head in ("起點定錨", "交替原則", "第4浪狀態", "主力心態與量價裸K", "結構波型"):
         assert f"• {head}：" in lines
     out = str(tmp_path / "t6.png")
     assert render_scenario_layout(df, res, stock_id="T6", stock_name="測試", out_path=out) == out

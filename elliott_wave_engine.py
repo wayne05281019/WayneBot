@@ -23,7 +23,7 @@ from matplotlib.patches import Rectangle
 
 from disposition_status import DispositionInfo
 
-ENGINE_VERSION = "ew-v6-20261210"
+ENGINE_VERSION = "ew-v7-20261210"
 FOOTER = "滾動推論・非買訊"
 _RETRACE = (0.382, 0.500, 0.618)
 _SCALES = ((0.18, 2.0), (0.16, 1.7), (0.14, 1.4), (0.12, 1.2))
@@ -109,6 +109,8 @@ class WaveAnalysisResult:
     wave4_state: Optional[Wave4State] = None
     main_force: Optional[MainForceReadout] = None
     disposition: Optional[DispositionInfo] = None
+    pattern: Optional[Any] = None  # wave_plan_v7.PatternTag
+    plan: Optional[Any] = None  # wave_plan_v7.HoldingPlan
 
 
 def _normalize_ohlcv(df: pd.DataFrame) -> pd.DataFrame:
@@ -624,6 +626,27 @@ def analyze_main_force_and_naked_k(
             return MainForceReadout(
                 "出關爆量倒貨警戒",
                 f"出關第{post}日收長黑實體 {f['body_ratio'] * 100:.0f}% 且收破{key_name} {key:.1f}，提防主力趁解禁出貨",
+                "bearish_warn",
+            )
+        highs = df["high"].astype(float).values
+        prev5 = float(vols[-6:-1].mean())
+        surge_wick = (
+            f["upper_wick"] >= 0.35
+            and f["upper_wick"] >= 1.5 * f["lower_wick"]
+            and prev5 > 0
+            and float(vols[-1]) >= 1.5 * prev5
+            and float(highs[-1]) >= float(highs[-6:-1].max())
+        )
+        thin_high = c >= float(highs[-21:-1].max()) * 0.995 and float(vols[-1]) < 0.8 * float(vols[-2])
+        if surge_wick or thin_high:
+            why = (
+                f"衝高後爆量留長上影 {f['upper_wick'] * 100:.0f}%"
+                if surge_wick
+                else f"收 {c:.1f} 創近 20 日高但量縮至前日 {float(vols[-1]) / max(float(vols[-2]), 1e-6):.1f} 倍"
+            )
+            return MainForceReadout(
+                "出關派發警戒",
+                f"出關第{post}日{why}，防解禁獲利盤派發、勿盲目追高",
                 "bearish_warn",
             )
         held = c >= key
@@ -1416,6 +1439,12 @@ def analyze_wave_structure(
         res.stage_lines.append(f"主力心態：{mf.tag}｜{mf.detail}")
         if mf.bias == "bearish_warn":
             res.flip_lines.append(f"{mf.tag}未解除前 → 量價先以防守看待")
+    try:
+        from wave_plan_v7 import apply_v7
+
+        apply_v7(res, df, disposition)
+    except Exception:
+        pass
     if not res.anchor_note:
         res.anchor_note = (
             f"(0) {res.anchor_start.date_str} {res.anchor_start.price:.1f}"
@@ -1474,6 +1503,15 @@ def compose_report(
     if res.flip_lines:
         lines.append("【結構翻轉條件】")
         lines.extend(f"· {t}" for t in res.flip_lines)
+    try:
+        from wave_plan_v7 import plan_text_lines
+
+        plan_lines = plan_text_lines(res)
+    except Exception:
+        plan_lines = []
+    if plan_lines:
+        lines.append("【持股週期與上下雙向防守】")
+        lines.extend(f"· {t}" for t in plan_lines)
     lines.append(FOOTER)
     return "\n".join(lines)
 
