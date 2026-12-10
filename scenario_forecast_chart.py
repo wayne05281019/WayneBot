@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import zlib
 import shutil
 import threading
@@ -60,7 +61,7 @@ _SF_RENDER_TTL_SEC = 180.0
 _SF_RENDER_LOCK = threading.Lock()
 _SF_RENDER_MEMO: Dict[Tuple[Any, ...], Tuple[float, str, str, Dict[str, Any]]] = {}
 _SF_RENDER_MEMO_MAX = 48
-_SF_MEMO_TAG = "sf-memo-v8-layout-pipeline-ew-v8-pipeline-20261210"
+_SF_MEMO_TAG = "sf-memo-v9-layout-intraday-dual-track-20261210"
 
 
 def clear_scenario_forecast_memo() -> None:
@@ -2905,7 +2906,7 @@ def _clip_caption(text: str, limit: int) -> str:
     lines = text.split("\n")
     tail = lines[-1]
     body = lines[:-1]
-    plan_at = next((i for i, l in enumerate(body) if l.startswith("【持股週期")), len(body))
+    plan_at = next((i for i, l in enumerate(body) if l.startswith(("【持股週期", "【盤中即時盯盤"))), len(body))
     keep_tail = body[plan_at:]
     body = body[:plan_at]
     order = ("└ 細微波", "• ", "爆量區", "加分驗證", "前空否定", "起點確認", "交替原則", "· ")
@@ -3163,6 +3164,23 @@ def _price_break_cut(rows: Sequence[Dict[str, Any]], ratio: float = 3.0) -> int:
     return cut
 
 
+def _crop_price_break(rows: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], str]:
+    """未還原價位斷層（面額變更／減資）：只取斷層後判讀並回說明行；斷層後不足 _MIN_BARS 就不裁。"""
+    cut = _price_break_cut(rows)
+    if not cut or len(rows) - cut < _MIN_BARS:
+        return rows, ""
+    p = cut - 1
+    while p > 0 and not float(rows[p].get("volume") or 0):
+        p -= 1
+    d0, d1 = _ymd8(rows[p].get("date")), _ymd8(rows[cut].get("date"))
+    note = (
+        f"資料口徑：{d0[4:6]}/{d0[6:]} 收 {fmt_close(float(rows[p]['close']))} → "
+        f"{d1[4:6]}/{d1[6:]} 收 {fmt_close(float(rows[cut]['close']))} 價位斷層（疑面額變更／減資，官方日K未還原）"
+        f"→ 只取斷層後 {len(rows) - cut} 根判讀"
+    )
+    return rows[cut:], note
+
+
 def _fit_axis_label(fig: Any, lab: Any, right_frac: float) -> None:
     """右軸價位標不准伸進放大鏡／切邊：先拿掉名稱內括號說明，仍太長再截名稱；價位永遠保留。"""
     import re
@@ -3220,6 +3238,32 @@ def _dodge_text_clear(ax: Any, txt: Any, others: Sequence[Any], pad_px: float = 
     x_px = min(b.x0 for b in clash) - pad_px
     txt.set_x(float(inv.transform((x_px, 0.0))[0]))
     txt.set_ha("right")
+
+
+def _dodge_text_bars(ax: Any, txt: Any, bars: Sequence[Tuple[str, float, float, float, float]]) -> None:
+    """說明字橫跨到的 K 棒高低區間若與字框重疊：先移到那幾根最高價之上，放不下改到最低價之下。"""
+    try:
+        r = ax.figure.canvas.get_renderer()
+        inv = ax.transData.inverted()
+        tb = txt.get_window_extent(r)
+        (x0, y0), (x1, y1) = inv.transform((tb.x0, tb.y0)), inv.transform((tb.x1, tb.y1))
+    except Exception:
+        return
+    ks = [k for k in range(len(bars)) if x0 - 0.5 <= k <= x1 + 0.5]
+    if not ks or not any(bars[k][3] <= y1 and bars[k][2] >= y0 for k in ks):
+        return
+    lo_ax, hi_ax = ax.get_ylim()
+    h = y1 - y0
+    pad = (hi_ax - lo_ax) * 0.012
+    top = max(bars[k][2] for k in ks) + pad
+    if top + h <= hi_ax:
+        txt.set_va("bottom")
+        txt.set_y(top)
+        return
+    bot = min(bars[k][3] for k in ks) - pad
+    if bot - h >= lo_ax:
+        txt.set_va("top")
+        txt.set_y(bot)
 
 
 def _leg_role(label: str) -> str:
@@ -3281,8 +3325,13 @@ def render_scenario_layout(
     sub_tf: str = "1D",
     is_live: bool = False,
     want_tf: str = "",
+    intraday: Optional[Dict[str, Any]] = None,
+    notice: str = "",
 ) -> str:
     """日K主圖（動態裁切）＋右欄價位＋右下細微波放大鏡（自適應週期）。
+
+    intraday（模式 A／B）：副標、右軸「盤中現價」、▲越過／▼已破短標、放大鏡週期與右欄盯盤列改用盤中視圖；
+    結構線段全來自 T-1 的 res，只有末根進行中 K 棒與預期路徑跟著現價。
 
     浪點／防守／目標全取 `elliott_wave_engine` 結果；不畫推演用的未來細浪號。
     """
@@ -3328,6 +3377,7 @@ def render_scenario_layout(
 
     active = _active_leg(res) if is_wave else None
     tf_label = "60分K（暫缺）" if sub_tf == "none" else _SUB_TF_LABEL.get(sub_tf, "日K")
+    iv = intraday or {}
     fig.text(
         0.055, 0.945, f"{stock_id} {stock_name}｜艾略特波浪位階與 {tf_label} 細微波推演",
         color="#ffffff", fontsize=17, fontweight="bold",
@@ -3344,24 +3394,36 @@ def render_scenario_layout(
         disp_tag = disp.tag
     elif disp is not None and getattr(disp, "post_tag", ""):
         disp_tag = disp.post_tag
+    r0 = fig.canvas.get_renderer()
+
+    def _after(t) -> float:
+        return t.get_window_extent(r0).transformed(fig.transFigure.inverted()).x1
+
     if disp_tag:
         fig.text(sub_x, 0.912, f"[{disp_tag}] ", color="#f87171", fontsize=10.5, fontweight="bold")
-        sub_x = fig.texts[-1].get_window_extent(fig.canvas.get_renderer()).transformed(
-            fig.transFigure.inverted()
-        ).x1
-    fig.text(
-        sub_x, 0.912,
-        f"[{res.title_badge}・日K主圖＋{tf_label}細浪放大鏡]　{px_word} ",
-        color=_LAYOUT_MUTED, fontsize=10.5,
-    )
-    sub_t = fig.texts[-1]
-    bb = sub_t.get_window_extent(fig.canvas.get_renderer()).transformed(fig.transFigure.inverted())
-    fig.text(bb.x1, 0.912, f"{fmt_close(last_c)} ({chg:+.2f}%)", color=chg_col, fontsize=10.5, fontweight="bold")
-    bb2 = fig.texts[-1].get_window_extent(fig.canvas.get_renderer()).transformed(fig.transFigure.inverted())
-    fig.text(
-        bb2.x1, 0.912, f"｜成交量 {v_[-1]:,.0f} 張｜觀測日期 {as_of}",
-        color=_LAYOUT_MUTED, fontsize=10.5,
-    )
+        sub_x = _after(fig.texts[-1])
+    if notice:
+        fig.text(sub_x, 0.912, f"{notice}　", color="#f87171", fontsize=10.5, fontweight="bold")
+        sub_x = _after(fig.texts[-1])
+    if iv:
+        chg_col = _LAYOUT_UP if float(iv.get("chg") or 0) >= 0 else _LAYOUT_DN
+        fig.text(sub_x, 0.912, f"{iv['tag']}　{iv['price_word']} ", color=_LAYOUT_MUTED, fontsize=10.5)
+        fig.text(_after(fig.texts[-1]), 0.912, f"{iv['price_txt']} ({float(iv.get('chg') or 0):+.2f}%)",
+                 color=chg_col, fontsize=10.5, fontweight="bold")
+        fig.text(_after(fig.texts[-1]), 0.912, iv["rest"], color=_LAYOUT_MUTED, fontsize=10.5)
+        if iv.get("warn"):
+            fig.text(_after(fig.texts[-1]), 0.912, f"　{iv['warn']}", color="#f87171", fontsize=10.5, fontweight="bold")
+    else:
+        fig.text(
+            sub_x, 0.912,
+            f"[{res.title_badge}・日K主圖＋{tf_label}細浪放大鏡]　{px_word} ",
+            color=_LAYOUT_MUTED, fontsize=10.5,
+        )
+        fig.text(_after(fig.texts[-1]), 0.912, f"{fmt_close(last_c)} ({chg:+.2f}%)", color=chg_col, fontsize=10.5, fontweight="bold")
+        fig.text(
+            _after(fig.texts[-1]), 0.912, f"｜成交量 {v_[-1]:,.0f} 張｜觀測日期 {as_of}",
+            color=_LAYOUT_MUTED, fontsize=10.5,
+        )
     fig.text(0.985, 0.945, FOOTER, color=_LAYOUT_MUTED, fontsize=10.5, ha="right")
 
     _layout_candles(ax, o_, h_, l_, c_)
@@ -3531,12 +3593,20 @@ def render_scenario_layout(
     ax.axhline(last_c, color="#e0e3eb", ls="-.", lw=0.9, alpha=0.7, zorder=2)
     tag_bg = "#7f1d1d" if chg >= 0 else "#14532d"
     tf_y = ax.get_yaxis_transform()
-    placed = _stagger_levels(levels + [(last_c, f"{'盤中' if is_live else '當前收盤'} {fmt_close(last_c)}", "#ffffff")], y_lo, y_hi)
+    marks = dict(iv.get("marks") or {})
+    if marks:
+        levels = [
+            (y, next((f"{mk} {fmt_px(y)}" for mv, mk in marks.items() if abs(mv - y) <= max(abs(y), 1e-6) * 0.002), t), c)
+            for y, t, c in levels
+        ]
+    cur_txt = iv.get("price_label") or f"{'盤中' if is_live else '當前收盤'} {fmt_close(last_c)}"
+    placed = _stagger_levels(levels + [(last_c, cur_txt, "#ffffff")], y_lo, y_hi)
     plan = getattr(res, "plan", None)
     trail_txt = fmt_px(plan.trail_stop) if plan is not None and plan.trail_stop else ""
     for y0, yy, text, col in placed:
         is_close = col == "#ffffff"
-        is_trail = bool(trail_txt) and not is_close and text.rsplit(" ", 1)[-1] == trail_txt
+        is_mark = text.startswith(("▲", "▼"))
+        is_trail = bool(trail_txt) and not is_close and not is_mark and text.rsplit(" ", 1)[-1] == trail_txt
         is_inv = col == _INV_COL and not is_trail
         face, edge, fcol = (tag_bg if is_close else "#131722"), "none", col
         if is_trail:
@@ -3617,7 +3687,7 @@ def render_scenario_layout(
         loc="center", bbox_to_anchor=(0.055 + _MAIN_W / 2, 0.287), ncol=5, frameon=False,
         fontsize=8.6, labelcolor=_LAYOUT_TXT, handlelength=2.2, columnspacing=1.6,
     )
-    _paint_subwave_inset(fig, df, res, active, sub_bars, sub_tf, n_all, want_tf=want_tf)
+    _paint_subwave_inset(fig, df, res, active, sub_bars, sub_tf, n_all, want_tf=want_tf, panel=iv.get("panel"))
 
     parent = os.path.dirname(out_path)
     if parent:
@@ -3880,6 +3950,8 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
     for i, t in enumerate(price_labels):
         if "\n" not in t.get_text():
             _dodge_text_clear(ax_in, t, price_labels[:i], down=t.get_va() == "top")
+    if exp_c is not None:
+        _dodge_text_bars(ax_in, exp_c, bars)
     if exp_c is not None and price_labels:
         _dodge_text_clear(ax_in, exp_c, price_labels)
     day_first: List[int] = []
@@ -3900,17 +3972,18 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
 
 
 def _paint_subwave_inset(
-    fig, df, res, active, sub_bars, sub_tf: str, n_all: int, *, want_tf: str = ""
+    fig, df, res, active, sub_bars, sub_tf: str, n_all: int, *, want_tf: str = "",
+    panel: Optional[Sequence[Tuple[str, str]]] = None,
 ) -> None:
     """右欄下：現況浪細微波放大鏡；右欄上：週期判定＋細浪結構說明（不壓 K 棒）。"""
     from elliott_wave_engine import WAVE_COLORS
 
-    tf_label = "60分K"
+    tf_label = "30分K" if sub_tf == "30m" else "60分K"
     start_idx = int(active.start_piv.idx) if active is not None else max(0, n_all - 12)
     bars = [
         (str(b["t"]), float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]))
         for b in (sub_bars or [])[-60:]
-    ] if sub_tf == "60m" else []
+    ] if sub_tf in ("60m", "30m") else []
     ax_in = fig.add_axes(list(_INSET_RECT), facecolor="#181c27")
     for sp in ax_in.spines.values():
         sp.set_edgecolor("#434651")
@@ -3927,18 +4000,21 @@ def _paint_subwave_inset(
     else:
         ax_in.set_xticks([])
         ax_in.set_yticks([])
-        ax_in.text(0.5, 0.5, "60分K資料暫缺\n不以日K冒充細微波", transform=ax_in.transAxes,
+        ax_in.text(0.5, 0.5, f"{tf_label}資料暫缺\n不以日K冒充細微波", transform=ax_in.transAxes,
                    ha="center", va="center", color=_LAYOUT_MUTED, fontsize=11, fontweight="bold")
     if res.mode == "BOTTOM_ABC_BOUNCE":
         wave_no = ""
     head = f"【關鍵第{wave_no}浪細微波放大：{tf_label}】" if wave_no else f"【近端細微結構：{tf_label}】"
-    lines = [f"週期：日K定大級別 → 60分K近 {m} 根確認轉折" if m else "週期：日K定大級別（60分K暫缺）"]
-    try:
-        from wave_plan_v7 import plan_panel_rows
+    lines = [f"週期：日K定大級別 → {tf_label}近 {m} 根確認轉折" if m else f"週期：日K定大級別（{tf_label}暫缺）"]
+    if panel is not None:
+        rows = list(panel)
+    else:
+        try:
+            from wave_plan_v7 import plan_panel_rows
 
-        rows = plan_panel_rows(res)
-    except Exception:
-        rows = []
+            rows = plan_panel_rows(res)
+        except Exception:
+            rows = []
     alert_rows: List[int] = []
     if rows:
         for key, body in rows:
@@ -3973,14 +4049,280 @@ def _paint_subwave_inset(
                  bbox=dict(boxstyle="round,pad=0.5", facecolor="none", edgecolor="none"))
 
 
+_SF_LIVE_MEMO: Dict[Tuple[Any, ...], Tuple[float, float, str, str, Dict[str, Any]]] = {}
+
+
+def _live_memo_get(key: Tuple[Any, ...], out: str) -> Optional[Tuple[str, str, Dict[str, Any]]]:
+    with _SF_RENDER_LOCK:
+        hit = _SF_LIVE_MEMO.get(key)
+    if not hit:
+        return None
+    ts, ttl, src, cap, meta = hit
+    if time.monotonic() - ts > ttl or not os.path.isfile(src):
+        with _SF_RENDER_LOCK:
+            _SF_LIVE_MEMO.pop(key, None)
+        return None
+    try:
+        if os.path.abspath(src) != os.path.abspath(out):
+            shutil.copy2(src, out)
+        return out, cap, dict(meta)
+    except Exception:
+        return None
+
+
+def _intraday_caption_only(sid: str, name: str, snap: Any, lines: List[str]) -> Tuple[None, str, Dict[str, Any]]:
+    from elliott_wave_engine import FOOTER
+
+    d = snap.today
+    head = f"【{sid} {name}｜{d[4:6]}/{d[6:]} {snap.quote_ts} {snap.price_word} {fmt_close(snap.price)}】"
+    cap = "\n".join([head, *lines, FOOTER])
+    return None, _clip_caption(cap, 900), {"mode": "INTRADAY_LITE", "market_mode": snap.mode.mode}
+
+
+def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional[str], str, Dict[str, Any]]:
+    """模式 A／B：結構全鎖 T-1；今日只 upsert 一根進行中日K、放大鏡分K、盯盤區塊。全程只吃同一份 snapshot。"""
+    import intraday_dual_track as idt
+    from elliott_wave_engine import (
+        ENGINE_VERSION,
+        FOOTER,
+        analyze_main_force_and_naked_k,
+        analyze_wave_structure,
+        compose_report,
+        ohlcv_from_rows,
+    )
+    from main_force_intent import read_intent
+    from vol_zone_chart import load_official_ohlc, official_work
+    from wave_confirm_60m import clean_60m, recent_structure, zz60
+
+    mm = snap.mode
+    tfm = snap.magnifier_tf
+    key = ("sf-live", _SF_MEMO_TAG, idt.cache_key(sid, mm.mode, tfm, idt.time_bucket(time.time(), mm.mode)),
+           snap.quote_ts, round(snap.price, 4), round(snap.cum_lots, 0))
+    warm = _live_memo_get(key, out)
+    if warm:
+        return warm
+    raw = load_official_ohlc(sid, path, max(_BARS + 40, 720))
+    work = official_work(raw)
+    rows_t1 = [r for r in _rows_from_df(work) if _ymd8(r.get("date")) < snap.today]
+    name = str((rows_t1[-1].get("stock_name") if rows_t1 else "") or snap.name)
+    is_em = snap.market == idt.MKT_EM
+    vol_lots = f"累計量 {snap.cum_lots:,.0f} 張"
+    lite = [
+        f"報價時間 {snap.today[4:6]}/{snap.today[6:]} {snap.quote_ts}｜{snap.price_word} {fmt_close(snap.price)}"
+        f"（{snap.chg_pct:+.2f}%）｜今高 {fmt_px(snap.high)}／今低 {fmt_px(snap.low)}｜{vol_lots}",
+    ]
+    if snap.halt_note:
+        lite.append(f"{snap.halt_note}（沿用參考價 {fmt_px(snap.ref_price)}，不以 0 畫K）")
+    if len(rows_t1) < 20:
+        lite.append("日K不足 20 根（新上市櫃／新換股）：跳過波浪／MA20／型態引擎，只列即時價位、今高／今低與量能")
+        return _intraday_caption_only(sid, name, snap, lite)
+    gap = idt.resume_gap_note(snap.ref_price, float(rows_t1[-1]["close"]))
+    rows = rows_t1[-_BARS:] if len(rows_t1) > _BARS else rows_t1
+    rows, break_note = _crop_price_break(rows)
+    if len(rows) < _MIN_BARS:
+        lite.append("官方日K不足，結構引擎暫略；只列即時價位與量能")
+        return _intraday_caption_only(sid, name, snap, lite)
+    df_t1 = ohlcv_from_rows(rows)
+    disp = None
+    try:
+        from disposition_status import disposition_for
+
+        disp = disposition_for(sid, path, snap.today)
+    except Exception:
+        logger.debug("處置狀態略過 sid=%s", sid, exc_info=True)
+    disp_live = bool(disp is not None and getattr(disp, "is_disposition", False))
+    bars60_t1 = [b for b in snap.bars60 if str(b["t"])[:8] < snap.today]
+    res = analyze_wave_structure(df_t1, sid, name, disposition=disp, bars60=bars60_t1, open_is_ref=is_em)
+    t1_res_badge = res.title_badge
+    live_rows = idt.upsert_daily(rows, snap)
+    df_live = ohlcv_from_rows(live_rows)
+
+    mag = clean_60m(snap.mag_bars) if tfm in ("60m", "30m") else []
+    res.bars60 = mag
+    res.zz60 = zz60(mag)
+    _k, line60, used = recent_structure(mag, fmt_px, res.zz60)
+    res.zz60_used = used
+    res.stage_lines = [ln for ln in res.stage_lines if not ln.startswith("60分K確認")]
+    if line60:
+        res.stage_lines.append(line60.replace("60分K確認", idt.confirm_prefix(tfm), 1))
+    else:
+        res.stage_lines.append(f"{idt.confirm_prefix(tfm if mag else '60m')}：資料暫缺（不以日K充數，僅日K單段判讀）")
+
+    vol5 = idt.avg_volume_t1(df_t1["volume"].astype(float).tolist(), 5)
+    proj = idt.projected_volume(snap.cum_lots, snap.quote_min, snap.market, disposition=disp_live)
+    vol_line = ""
+    if mm.early or proj is None:
+        vol_line = f"量能：{idt.EARLY_NOTE}，{vol_lots}；第 3 階段量能倍數不判、今日K不納入近 4 日量價背離"
+    elif mm.mode == idt.MODE_FROZEN:
+        ratio = snap.cum_lots / vol5 if vol5 > 0 else 0.0
+        vol_line = f"量能：全日累計量 {snap.cum_lots:,.0f} 張（官方量待落地）｜為 5 日均量 {ratio:.1f} 倍（均量只取 T-5～T-1）"
+    elif disp_live:
+        vol_line = f"量能：處置股{vol_lots}，比對處置期均量（不套用一般 U 型預估量公式）"
+    else:
+        ratio = proj / vol5 if vol5 > 0 else 0.0
+        vol_line = f"量能：{vol_lots}（預估 {proj:,.0f} 張）｜預估量為 5 日均量 {ratio:.1f} 倍（均量只取 T-5～T-1）"
+    lock = idt.limit_lock_note(snap)
+    if lock:
+        vol_line += f"｜{lock}"
+    if not mm.early and proj is not None:
+        df_proj = df_live.copy()
+        df_proj.loc[df_proj.index[-1], "volume"] = float(proj)
+        lv_mf = dict(res.fib_levels or {})
+        if res.invalidation_price:
+            lv_mf["失效線"] = float(res.invalidation_price)
+        mf_kw = {"open_is_ref": True} if is_em else {}
+        mf = analyze_main_force_and_naked_k(df_proj, disp, support_levels=lv_mf, **mf_kw)
+        res.stage_lines = [
+            (f"主力心態（盤中暫判・預估量）：{mf.tag}｜{mf.detail}" if ln.startswith("主力心態：") else ln)
+            for ln in res.stage_lines
+        ]
+        it = read_intent(df_proj, res, disp, open_is_ref=is_em)
+        it.lines.insert(0, "盤中暫判（今日量用預估全日量；待收盤確認）")
+        res.intent = it
+    elif getattr(res, "intent", None) is not None:
+        res.intent.lines.insert(0, f"{idt.EARLY_NOTE}：沿用 T-1 已收盤判讀，今日K不納入")
+
+    lv = idt.t1_levels(res, float(df_t1["close"].iloc[-1]))
+    watch = idt.four_quadrant(snap, lv) if not gap else idt.IntradayWatch(scenario="GAP", lines=[gap])
+    w_lines = idt.coord_lines(snap, watch)
+    if mm.auction:
+        w_lines.append(
+            f"尾盤試撮中：以 13:25 最後實際成交 {fmt_close(snap.price)} 判讀"
+            + (f"（模擬試撮價 {fmt_px(snap.sim_price)} 僅供參考，不觸發越線／破線警報）" if snap.sim_price else "")
+        )
+    w_lines += watch.lines
+    if not gap:
+        w_lines += idt.wick_gap_notes(snap, lv)
+    w_lines.append(idt.DISCIPLINE)
+    bad = idt.self_check(snap, watch)
+
+    d = snap.today
+    t1d = _ymd8(df_t1["date"].iloc[-1])
+    head = f"【{sid} {name}｜{d[4:6]}/{d[6:]} {snap.quote_ts} {snap.price_word} {fmt_close(snap.price)}】"
+    basis = [
+        f"資料口徑：{'盤中即時' if mm.mode == idt.MODE_LIVE else '盤後定格（待官方資料落地）'}｜"
+        f"結構邊界、轉折、頸線、防守、失效線鎖定 T-1 {t1d[4:6]}/{t1d[6:]} 收盤；今日只動進行中K棒與預期路徑"
+    ]
+    if mm.mode == idt.MODE_FROZEN:
+        basis.append(
+            f"盤後定格：沿用 {snap.quote_ts} 最後盤中報價，不倒退昨收"
+            + ("（最後成交價，待櫃買官方均價落地）" if is_em else "（待官方日K落地自動切回盤後官方）")
+        )
+    if is_em:
+        basis.append("興櫃口徑：盤中＝即時最後成交價；無官方開盤價，實體／影線不判；收盤後改櫃買官方當日均價")
+        circ = idt.em_circuit_note(snap.avg_price, snap.ref_price)
+        if circ:
+            basis.append(circ)
+    if break_note:
+        basis.append(break_note)
+    delay = (
+        idt.quote_delay_note(snap.built_min, snap.quote_min, snap.market, snap.disp_interval)
+        if mm.mode == idt.MODE_LIVE else ""
+    )
+    if delay:
+        basis.append(delay)
+    if snap.halt_note:
+        basis.append(f"{snap.halt_note}（沿用參考價 {fmt_px(snap.ref_price)}，不以 0 畫K）")
+    basis.append(vol_line)
+    rep = compose_report(res, df_live, sid, name).split("\n")
+    rep[0] = head
+    rep[1:1] = basis
+    rep = [
+        ("【主力意圖判讀（盤中暫判・裸K＋預估量）】" if ln == "【主力意圖判讀（裸K＋價量）】" else ln) for ln in rep
+    ]
+    if "【持股週期與上下雙向防守】" in rep:
+        i0 = rep.index("【持股週期與上下雙向防守】")
+        rep = rep[:i0]
+    elif rep and rep[-1] == FOOTER:
+        rep = rep[:-1]
+    rep += ["【盤中即時盯盤與後續關卡注意】", *[f"· {t}" for t in w_lines], FOOTER]
+    report = "\n".join(rep)
+    res.detailed_report_text = report
+    key_stage = [
+        ln for ln in res.stage_lines
+        if ln.startswith(("結構路由", "處置狀態", idt.confirm_prefix(tfm), idt.confirm_prefix("60m")))
+    ]
+    lead = [ln for ln in res.stage_lines if ln not in key_stage][:1]
+    cap_src = [
+        head, *basis, *key_stage[:1], *lead, *key_stage[1:],
+        "【盤中即時盯盤與後續關卡注意】", *[f"· {t}" for t in w_lines], FOOTER,
+    ]
+    caption = _clip_caption("\n".join(cap_src), 900)
+
+    panel: List[Tuple[str, str]] = []
+    first = watch.lines[0] if watch.lines else ""
+    first = re.sub(r"^警戒(（最高級）)?：", "", re.sub(r"（[^（）]*）", "", first))
+    panel.append(("警戒" if watch.scenario in ("S3", "S4", "B-DOWN", "GAP") else "盤中", first))
+    for ln in watch.lines[1:]:
+        if ln.startswith("等等往上注意："):
+            panel.append(("往上", re.sub(r"（[^（）]*）", "", ln.split("：", 1)[1])))
+        elif ln.startswith("等等往下注意："):
+            panel.append(("往下", re.sub(r"（[^（）]*）", "", ln.split("：", 1)[1])))
+    panel.append(("紀律", "看收盤不看盤中洗盤；待收盤確認"))
+    panel.append(("進場", idt.ENTRY_NOTE))
+    rest = f"｜今高 {fmt_px(snap.high)}／今低 {fmt_px(snap.low)}｜{vol_lots}" + (
+        f"（預估 {proj:,.0f} 張）" if proj is not None and mm.mode == idt.MODE_LIVE and not mm.early and not disp_live else ""
+    )
+    view = {
+        "tag": f"[{'盤中即時' if mm.mode == idt.MODE_LIVE else '盤後定格'} {snap.quote_ts}]"
+        + ("｜尾盤試撮中" if mm.auction else ""),
+        "price_word": snap.price_word,
+        "price_txt": fmt_close(snap.price),
+        "chg": snap.chg_pct,
+        "rest": rest,
+        "warn": delay,
+        "price_label": f"{'盤後定格' if mm.mode == idt.MODE_FROZEN else '盤中現價'} {fmt_close(snap.price)}",
+        "marks": {} if gap else watch.marks,
+        "panel": panel,
+    }
+    painted = render_scenario_layout(
+        df_live, res, stock_id=sid, stock_name=name, out_path=out,
+        sub_bars=mag, sub_tf=tfm if mag else "none", is_live=True, want_tf=tfm, intraday=view,
+    )
+    if not painted or not os.path.isfile(str(painted)):
+        return None, caption, {}
+    meta = {
+        "mode": str(getattr(res, "mode", "") or ""),
+        "market_mode": mm.mode,
+        "market_mode_reason": mm.reason,
+        "magnifier_tf": tfm,
+        "subwave_tf": tfm,
+        "quote_ts": snap.quote_ts,
+        "price": snap.price,
+        "scenario": watch.scenario,
+        "self_check_bad": bad,
+        "title_badge": t1_res_badge,
+        "targets": dict(getattr(res, "targets", None) or {}),
+        "invalidation_price": getattr(res, "invalidation_price", None),
+        "as_of": snap.today,
+        "engine_version": str(ENGINE_VERSION),
+        "up_watch": watch.up_watch,
+        "down_watch": watch.down_watch,
+        "marks": watch.marks,
+    }
+    meta["report"] = report
+    cap = caption
+    if os.path.isfile(str(painted)):
+        with _SF_RENDER_LOCK:
+            if len(_SF_LIVE_MEMO) >= _SF_RENDER_MEMO_MAX:
+                _SF_LIVE_MEMO.clear()
+            _SF_LIVE_MEMO[key] = (time.monotonic(), idt.ttl_for(mm.mode), str(painted), cap, dict(meta))
+    return str(painted), cap, meta
+
+
 def render_scenario_forecast(
     stock_id: str,
     db_path: str,
     out_path: str,
     *,
     card: Optional[Dict[str, Any]] = None,
+    snapshot: Any = None,
+    notice: str = "",
 ) -> Tuple[Optional[str], str, Dict[str, Any]]:
     """渲情境預估圖。回 (path|None, caption, meta)。失敗 path=None，不准拋到查股主路徑。
+
+    snapshot（intraday_dual_track.IntradaySnapshot，模式 A／B）：走盤中雙軌，結構鎖 T-1；
+    notice：即時抓不到而降級回官方時，標頭醒目提示。
 
     官方原柱選點／浪階；盤中有決策卡真報價時，縮圖末日 K／量與趨勢（隧道／浪）
     疊同卡（與圖一～四同源 `overlay_live_face_from_card`），不准假柱。
@@ -3992,8 +4334,10 @@ def render_scenario_forecast(
     if not sid or not path or not out:
         return None, "情境預估暫略（參數不足）。不是買訊。", empty_meta
     # 進函式先查短 TTL：命中就不載整窗／不推浪／不進 Agg（指紋含末日柱＋卡＋規則）
+    if snapshot is not None and getattr(getattr(snapshot, "mode", None), "live", False):
+        return _render_intraday(sid, path, out, snapshot)
     memo_key = _scenario_memo_key(sid, path, card if isinstance(card, dict) else None)
-    if memo_key[2]:
+    if memo_key[2] and not notice:
         warm0 = _sf_memo_get(memo_key, out)
         if (
             warm0
@@ -4061,19 +4405,7 @@ def render_scenario_forecast(
                 empty_meta,
             )
         rows = all_rows[-_BARS:] if len(all_rows) > _BARS else all_rows
-        break_note = ""
-        cut = _price_break_cut(rows)
-        if cut and len(rows) - cut >= _MIN_BARS:
-            p = cut - 1
-            while p > 0 and not float(rows[p].get("volume") or 0):
-                p -= 1
-            d0, d1 = _ymd8(rows[p].get("date")), _ymd8(rows[cut].get("date"))
-            break_note = (
-                f"資料口徑：{d0[4:6]}/{d0[6:]} 收 {fmt_close(float(rows[p]['close']))} → "
-                f"{d1[4:6]}/{d1[6:]} 收 {fmt_close(float(rows[cut]['close']))} 價位斷層（疑面額變更／減資，官方日K未還原）"
-                f"→ 只取斷層後 {len(rows) - cut} 根判讀"
-            )
-            rows = rows[cut:]
+        rows, break_note = _crop_price_break(rows)
         name = str(rows[-1].get("stock_name") or "")
         df = ohlcv_from_rows(rows)
         disp = None
@@ -4101,9 +4433,11 @@ def render_scenario_forecast(
             basis_lines.append("資料口徑：興櫃日K（收盤＝櫃買官方當日均價；開盤欄＝前日均價）")
         if break_note:
             basis_lines.append(break_note)
-        if basis_lines:
+        if basis_lines or notice:
             rep_lines = str(res.detailed_report_text or "").split("\n")
             rep_lines[1:1] = basis_lines
+            if notice:
+                rep_lines.insert(0, f"⚠️ {notice}")
             res.detailed_report_text = "\n".join(rep_lines)
         want_tf = "60m"
         sub_bars: List[Dict[str, Any]] = list(getattr(res, "bars60", None) or [])[-60:]
@@ -4120,6 +4454,7 @@ def render_scenario_forecast(
                 sub_tf=sub_tf,
                 is_live=is_live_bar,
                 want_tf=want_tf,
+                notice=notice,
             )
         except Exception:
             logger.exception("情境預估新版面失敗、退回引擎圖 sid=%s", sid)
@@ -4189,7 +4524,8 @@ def render_scenario_forecast(
             "paths": [],
         }
         try:
-            _sf_memo_put(memo_key, str(painted), cap, meta_out)
+            if not notice:
+                _sf_memo_put(memo_key, str(painted), cap, meta_out)
         except Exception:
             logger.debug("scenario memo put fail sid=%s", sid, exc_info=True)
         return str(painted), cap, meta_out

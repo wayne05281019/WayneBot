@@ -12451,11 +12451,28 @@ class WayneTelegramBot:
                 except Exception:
                     return None
 
+            # 盤中／盤後雙軌：同一次查詢只抓一份快照，文字、圖、自檢共用；結構鎖 T-1
+            snap = None
+            sf_notice = ""
+            try:
+                from intraday_dual_track import build_snapshot
+
+                is_em_sf = self._hit_is_emerging(code, hits)
+                sf_mode, snap = await asyncio.to_thread(
+                    build_snapshot, code, self.db_path, emerging=is_em_sf
+                )
+                if sf_mode.live and snap is None:
+                    from intraday_dual_track import fallback_notice
+
+                    sf_notice = fallback_notice(self.db_path, code)
+            except Exception:
+                snap = None
+                logger.debug("盤中快照略過 code=%s", code, exc_info=True)
             # 建卡在 paint 外：暖 memo 命中就不佔單一 paint worker（重活日少互搶）
-            card = await asyncio.to_thread(_build_card)
+            card = None if snap is not None else await asyncio.to_thread(_build_card)
             from scenario_forecast_chart import try_scenario_forecast_memo
 
-            warm = try_scenario_forecast_memo(
+            warm = None if (snap is not None or sf_notice) else try_scenario_forecast_memo(
                 code, self.db_path, out, card=card
             )
             if warm and warm[0] and self._png_looks_ok(
@@ -12466,7 +12483,7 @@ class WayneTelegramBot:
 
                 def _render():
                     return render_scenario_forecast(
-                        code, self.db_path, out, card=card
+                        code, self.db_path, out, card=card, snapshot=snap, notice=sf_notice
                     )
 
                 path, cap, meta = await asyncio.wait_for(
