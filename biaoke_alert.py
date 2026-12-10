@@ -1744,9 +1744,9 @@ def _last_official_twii(db_path: str) -> Optional[Dict[str, Any]]:
 
 
 def _load_marked_index_posts(
-    db_path: str, *, lookback_days: int = 90
+    db_path: str, *, lookback_days: int = 90, anchor_ymd: str = ""
 ) -> List[Dict[str, Any]]:
-    """他點過的大盤位＋原文。路人／社團不算。"""
+    """他點過的大盤位＋原文。路人／社團不算。回看窗以被對質的官方柱日（anchor_ymd）起算。"""
     if not db_path:
         return []
     try:
@@ -1756,9 +1756,11 @@ def _load_marked_index_posts(
     from datetime import datetime, timedelta
     from zoneinfo import ZoneInfo
 
-    floor = (datetime.now(ZoneInfo("Asia/Taipei")) - timedelta(days=lookback_days)).strftime(
-        "%Y-%m-%d"
-    )
+    try:
+        anchor = datetime.strptime(str(anchor_ymd).replace("-", "")[:8], "%Y%m%d")
+    except ValueError:
+        anchor = datetime.now(ZoneInfo("Asia/Taipei"))
+    floor = (anchor - timedelta(days=lookback_days)).strftime("%Y-%m-%d")
     conn = sqlite3.connect(db_path, timeout=15.0)
     try:
         rows = conn.execute(
@@ -1830,7 +1832,7 @@ def maybe_push_marked_level_hits(
         return stats
     hi = float(bar["high"])
     lo = float(bar["low"])
-    posts = _load_marked_index_posts(db_path)
+    posts = _load_marked_index_posts(db_path, anchor_ymd=bar_ymd)
     # 同一點位併源，最近文優先進判斷
     by_lv: Dict[float, List[Dict[str, Any]]] = {}
     for post in posts:
