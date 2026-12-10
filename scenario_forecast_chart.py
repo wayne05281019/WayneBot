@@ -3512,7 +3512,9 @@ def _paint_subwave_inset(
             if w4.state == "STATE_B_TRUNCATED_C" and w4.confirm_price:
                 ax_in.axhline(w4.confirm_price, color="#facc15", ls="--", lw=1.1, zorder=4)
                 ax_in.text(
-                    0.985, w4.confirm_price, f"4-b確認 {w4.confirm_price:.1f}", color="#facc15",
+                    0.985, w4.confirm_price,
+                    f"{'4-b已帶量站上' if w4.label == '失敗C確認' else '4-b確認'} {w4.confirm_price:.1f}",
+                    color="#facc15",
                     fontsize=8.4, fontweight="bold", va="bottom", ha="right",
                     transform=ax_in.get_yaxis_transform(), zorder=8,
                     bbox=dict(boxstyle="round,pad=0.15", facecolor="#181c27", edgecolor="none", alpha=0.9),

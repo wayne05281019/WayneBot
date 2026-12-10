@@ -9,6 +9,17 @@ from config import get_db_path
 from decision_card_signals import resolve_daily_change_pct
 
 
+def _card_day(db: str, raw_max: str) -> str:
+    """決策卡只用到庫內最後完整收盤日（16:30 前不含今日）；CI 庫可能已先寫今日列。"""
+    try:
+        from quote_integrity import db_as_of_trading_date
+
+        cap = str(db_as_of_trading_date(db) or "").replace("-", "")[:8]
+    except Exception:
+        cap = ""
+    return min(raw_max, cap) if len(cap) == 8 else raw_max
+
+
 class CardDataAccuracyTests(unittest.TestCase):
     def test_dist_from_n_high_divides_by_high_not_close(self):
         """2383 範本：收 4215、60高 6350 → 自高 −33.6%，舊式÷收會錯成 −50.7%。"""
@@ -120,7 +131,7 @@ class CardDataAccuracyTests(unittest.TestCase):
         conn.close()
         if not row:
             self.skipTest("no 2454 quotes")
-        latest = str(row[0])
+        latest = _card_day(db, str(row[0]))
         eng = NavigatorEngine(db)
         card = eng.get_decision_card("2454", merge_live=False)
         again = eng.get_decision_card("2454", merge_live=False)
@@ -155,11 +166,17 @@ class CardDataAccuracyTests(unittest.TestCase):
             "update_time": "12:00:00",
         }
         conn = sqlite3.connect(db)
+        top = conn.execute(
+            "SELECT max(replace(date,'-','')) FROM daily_quotes WHERE stock_id='2454'"
+        ).fetchone()
+        day = _card_day(db, str((top or [""])[0] or ""))
         official = conn.execute(
             """
             SELECT close, replace(date,'-','') FROM daily_quotes
-            WHERE stock_id='2454' ORDER BY replace(date,'-','') DESC LIMIT 1
-            """
+            WHERE stock_id='2454' AND replace(date,'-','') <= ?
+            ORDER BY replace(date,'-','') DESC LIMIT 1
+            """,
+            (day,),
         ).fetchone()
         conn.close()
         self.assertIsNotNone(official)

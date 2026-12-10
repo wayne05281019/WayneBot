@@ -227,6 +227,33 @@ def test_wave4_state_truncated_c():
     assert st.state == "STATE_B_TRUNCATED_C"
     assert st.confirm_price == pytest.approx(114.2, abs=0.01)
     assert [lab for lab, _ in st.subs] == ["4-a", "4-b", "4-c"]
+    assert st.label == "失敗C" and "才確認" in st.note
+
+
+def _confirm_df(last_vol):
+    df = _path_df([100, 120, 105, 114, 108, 109.5])
+    last = df.iloc[-1]
+    extra = pd.DataFrame([{
+        "date": (pd.to_datetime(last["date"]) + pd.offsets.BDay(1)).strftime("%Y-%m-%d"),
+        "open": 110.0, "high": 116.5, "low": 109.8, "close": 116.0, "volume": last_vol,
+    }])
+    return pd.concat([df, extra], ignore_index=True)
+
+
+def test_wave4_truncated_c_confirmed_when_close_above_4b_with_volume():
+    df = _confirm_df(2500.0)
+    p3 = _p3_pivot(df.iloc[:-1])
+    st = classify_wave4_state(df.iloc[:-1], Pivot(0, "", 100.0, "H"), p3)
+    assert st.label == "失敗C"
+    st2 = classify_wave4_state(df, Pivot(0, "", 100.0, "H"), p3, end_idx=len(df) - 2)
+    assert st2.state == "STATE_B_TRUNCATED_C" and st2.label == "失敗C確認"
+    assert "帶量（前5日均量 2.5 倍）站上 4-b 114.2 → 第 5 浪啟動" in st2.note
+
+
+def test_wave4_truncated_c_above_4b_without_volume_waits():
+    df = _confirm_df(900.0)
+    st = classify_wave4_state(df, Pivot(0, "", 100.0, "H"), _p3_pivot(df.iloc[:-1]), end_idx=len(df) - 2)
+    assert st.label == "失敗C" and "待帶量確認" in st.note
 
 
 def test_wave4_state_standard():
