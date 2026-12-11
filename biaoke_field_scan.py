@@ -511,9 +511,11 @@ def _stats(rows: Sequence[Tuple[str, float, float, float, float]]) -> Optional[D
     w60 = rows[-60:] if len(rows) >= 60 else rows
     from rolling_hl import compute_rolling_high_low
 
-    # 距20高與溫度表／空間卡同一套：近 20 根收盤高，不准用日內高（會混進 60 日高）
+    # 洞燭捕捉門檻維持日內高（次級距20高≤−8% 是這套）。
+    # 溫度表／空間卡／連動雷達顯示改走 vs20_close（近 20 根收盤高）。
+    h20_bar = max(x[1] for x in w20)
     hl20 = compute_rolling_high_low(w20, window=20, include_today=True)
-    h20 = hl20["high"] if hl20["high"] is not None else max(x[3] for x in w20)
+    h20_close = hl20["high"] if hl20["high"] is not None else max(x[3] for x in w20)
     h60 = max(x[1] for x in w60)
     avg_v = sum(x[4] for x in w20) / 20.0
     prior = rows[-45:-5] if len(rows) >= 25 else rows[:-5]
@@ -529,7 +531,8 @@ def _stats(rows: Sequence[Tuple[str, float, float, float, float]]) -> Optional[D
     return {
         "date": last[0],
         "close": last[3],
-        "vs20": (last[3] / h20 - 1.0) * 100.0 if h20 else 0.0,
+        "vs20": (last[3] / h20_bar - 1.0) * 100.0 if h20_bar else 0.0,
+        "vs20_close": (last[3] / h20_close - 1.0) * 100.0 if h20_close else 0.0,
         "vs60": (last[3] / h60 - 1.0) * 100.0 if h60 else 0.0,
         "volr": (last[4] / avg_v) if avg_v else 0.0,
         "broke": last5_h > prior_h,
@@ -5791,6 +5794,7 @@ def _score_theme_member(
         "px_basis": basis,
         "px_time": basis_time,
         "vs20": vs20 if st else None,
+        "vs20_close": (st.get("vs20_close") if st else None),
         "volr": volr if st else None,
         "support": support,
         "capital_billion": cap_b,
@@ -5885,6 +5889,7 @@ def _trigger_status(
     if st:
         out["close"] = st.get("close")
         out["vs20"] = st.get("vs20")
+        out["vs20_close"] = st.get("vs20_close")
     if rows and len(rows) >= 2:
         try:
             prev, last = float(rows[-2][3]), float(rows[-1][3])
@@ -6147,8 +6152,11 @@ def dongzhu_theme_page(
             tbits.append(f"{_px_tag(trigger)}{_esc(_px(float(trigger['close'])))}")
         if trigger.get("chg1d") is not None:
             tbits.append(f"日{_esc(_pct(float(trigger['chg1d'])))}")
-        if trigger.get("vs20") is not None:
-            tbits.append(f"距20高{_esc(_pct(float(trigger['vs20'])))}")
+        shown_vs = trigger.get("vs20_close")
+        if shown_vs is None:
+            shown_vs = trigger.get("vs20")
+        if shown_vs is not None:
+            tbits.append(f"距20高{_esc(_pct(float(shown_vs)))}")
         if trigger.get("score") is not None:
             tbits.append(f"分{float(trigger['score']):.0f}")
         blocks.append(
@@ -6164,7 +6172,9 @@ def dongzhu_theme_page(
         rows: List[str] = []
         for i, x in enumerate(leaders, 1):
             px = x.get("close")
-            vs = x.get("vs20")
+            vs = x.get("vs20_close")
+            if vs is None:
+                vs = x.get("vs20")
             mark = "★觸發　" if x.get("is_trigger") or str(x.get("sid") or "") == trig_sid else ""
             bits = [
                 f"{i}. {mark}{_esc(str(x.get('sid') or ''))} {_esc(str(x.get('name') or ''))}",
@@ -6186,7 +6196,9 @@ def dongzhu_theme_page(
         rows = []
         for i, x in enumerate(scouts, 1):
             px = x.get("close")
-            vs = x.get("vs20")
+            vs = x.get("vs20_close")
+            if vs is None:
+                vs = x.get("vs20")
             sup = x.get("support")
             line = [
                 f"<b>{i}. {_esc(str(x.get('sid') or ''))} {_esc(str(x.get('name') or ''))}</b>",

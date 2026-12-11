@@ -76,8 +76,9 @@ def test_rolling_20_matches_temperature_not_bar_high():
     assert hl["high"] == 726.0
     assert round(hl["dist_high_pct"], 1) == -6.1
     st = _stats(rows)
-    assert round(st["vs20"], 1) == round(hl["dist_high_pct"], 1)
-    assert round(st["vs20"], 1) != -7.7
+    # 顯示用收盤高；洞燭捕捉門檻仍用日內高，兩套不准混。
+    assert round(st["vs20_close"], 1) == round(hl["dist_high_pct"], 1)
+    assert round(st["vs20"], 1) == -7.7
 
 
 def test_pct_gap_uses_pt_not_percent():
