@@ -10,6 +10,7 @@ from PIL import Image
 
 from ui_theme import (
     CANVAS,
+    CANVAS_EXEMPT,
     DEBUG_PHRASES,
     DPI,
     LANDSCAPE_MIN,
@@ -31,6 +32,17 @@ def _png(fig) -> Image.Image:
     fig.savefig(buf, format="png", dpi=DPI, facecolor=fig.get_facecolor())
     buf.seek(0)
     return Image.open(buf)
+
+
+def test_wave_chart_is_exempt():
+    import inspect
+
+    import elliott_wave_engine
+
+    assert CANVAS_EXEMPT == ("elliott_wave_engine.render_wave_forecast_chart",)
+    src = inspect.getsource(elliott_wave_engine.render_wave_forecast_chart)
+    assert "ui_theme" not in src
+    assert "standard_figure" not in src
 
 
 def test_only_two_canvas_sizes():

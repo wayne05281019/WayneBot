@@ -47,6 +47,8 @@ LANDSCAPE_ROW_PX = 46
 PORTRAIT_MARGIN_PX = 36
 PORTRAIT_GAP_PX = 24
 FOOTER_MAX_CHARS = 40
+# 艾略特波浪位階與 60 分 K 細微波推演圖不套這套畫布、頂欄、圖例與文字框。
+CANVAS_EXEMPT = ("elliott_wave_engine.render_wave_forecast_chart",)
 
 DEBUG_PHRASES = (
     "單季=累計差分",
