@@ -185,7 +185,13 @@ def test_stock_code_skips_theme_route(tmp_path):
 
 
 def _block(html: str, title: str) -> str:
-    return next(b for b in html.split("\n\n") if title in b)
+    parts = html.split(title, 1)
+    if len(parts) < 2:
+        raise AssertionError(title)
+    rest = parts[1]
+    if "<b>" in rest:
+        rest = rest.split("<b>", 1)[0]
+    return rest
 
 
 def test_trigger_and_leader_same_price_live(tmp_path, monkeypatch):
@@ -199,12 +205,12 @@ def test_trigger_and_leader_same_price_live(tmp_path, monkeypatch):
     )
     data = dongzhu_theme_scan(db, "太空AI", trigger_sid="7717")
     assert data["trigger"]["close"] == 692.5
-    lead = next(x for x in data["leader_refs"] if x["sid"] == "7717")
-    assert lead["close"] == data["trigger"]["close"]
-    assert data["trigger"]["px_basis"] == lead["px_basis"] == "live"
+    assert all(x["sid"] != "7717" for x in data["leader_refs"])
+    assert data["trigger"]["px_basis"] == "live"
     html = dongzhu_theme_page(db, data)
     assert "現692.5" in _block(html, "觸發火車頭")
-    assert "現692.5" in _block(html, "火車頭對照")
+    bench = _block(html, "同族強勢標竿對照")
+    assert "7717" not in bench
     assert "收680" not in html
     assert "盤中即時 10:05:12" in html
 
@@ -215,14 +221,12 @@ def test_trigger_and_leader_same_price_official(tmp_path, monkeypatch):
     db = _seed_db(tmp_path)
     monkeypatch.setattr(bfs, "_batch_live_quotes", lambda _db, sids: {})
     data = dongzhu_theme_scan(db, "太空AI", trigger_sid="7717")
-    lead = next(x for x in data["leader_refs"] if x["sid"] == "7717")
-    assert lead["close"] == data["trigger"]["close"]
+    assert all(x["sid"] != "7717" for x in data["leader_refs"])
     assert data["px_basis"] == "official"
     html = dongzhu_theme_page(db, data)
-    px = bfs._px(float(lead["close"]))
+    px = bfs._px(float(data["trigger"]["close"]))
     assert f"收{px}" in _block(html, "觸發火車頭")
-    assert f"收{px}" in _block(html, "火車頭對照")
-    assert "現" not in _block(html, "火車頭對照")
+    assert "7717" not in _block(html, "同族強勢標竿對照")
 
 
 def test_live_bar_appends_after_official_day():
