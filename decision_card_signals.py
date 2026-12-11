@@ -514,6 +514,25 @@ def compute_card_temperature(
     return round(max(0.0, min(99.9, t)), 1)
 
 
+def card_bias_and_temperature(closes: Sequence[float]) -> Tuple[Optional[float], Optional[float]]:
+    """高低卡口徑的月線乖離％與溫度計（°C），各卡共用。
+
+    ``closes`` 末根＝現價（盤中就是今日即時價，已併入月線）。20／60 高低與季均都取收盤，
+    對齊高低卡 ``hl_src`` 滾動窗。少於 20 根回 (None, None)。
+    """
+    cs = [float(c) for c in (closes or []) if c is not None and float(c) == float(c) and float(c) > 0]
+    if len(cs) < 20:
+        return None, None
+    c = cs[-1]
+    w20, w60 = cs[-20:], cs[-60:]
+    ma20 = sum(w20) / len(w20)
+    bias = round((c - ma20) / ma20 * 100.0, 1) if ma20 > 0 else 0.0
+    temp = compute_card_temperature(
+        c, max(w20), min(w20), bias, high60=max(w60), low60=min(w60), ma60=sum(w60) / len(w60),
+    )
+    return bias, temp
+
+
 def card_regime_label(
     close: float,
     ma20: float,
