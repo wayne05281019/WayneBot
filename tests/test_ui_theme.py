@@ -11,6 +11,7 @@ from PIL import Image
 from ui_theme import (
     CANVAS,
     CANVAS_EXEMPT,
+    NAV_LEGEND_KEEP_ALL,
     SKIN_ONLY,
     DEBUG_PHRASES,
     DPI,
@@ -45,6 +46,7 @@ def test_wave_chart_is_exempt():
     assert "ui_theme" not in src
     assert "standard_figure" not in src
     assert SKIN_ONLY is True
+    assert NAV_LEGEND_KEEP_ALL is True
 
 
 def test_only_two_canvas_sizes():

@@ -51,6 +51,8 @@ FOOTER_MAX_CHARS = 40
 CANVAS_EXEMPT = ("elliott_wave_engine.render_wave_forecast_chart",)
 # 其餘圖卡只換深色與頂欄。符號、均線、價位帶、欄位與數字不重寫。
 SKIN_ONLY = True
+# 180 日高低點導航圖頂部圖例：符號與文字全部留下，不依本張有沒有觸發而隱藏。
+NAV_LEGEND_KEEP_ALL = True
 
 DEBUG_PHRASES = (
     "單季=累計差分",
