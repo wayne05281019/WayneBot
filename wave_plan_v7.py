@@ -106,7 +106,8 @@ def _base_pattern(res: Any) -> PatternTag:
     if mode == "MAJOR_WAVE2_PULLBACK":
         return PatternTag("MAJOR_W2", "大浪第2浪回測")
     if mode == "IMPULSE_BEAR":
-        return PatternTag("IMPULSE_BEAR", "空頭推動・第4浪反彈壓")
+        w5 = "第5浪" in str(getattr(res, "title_badge", ""))
+        return PatternTag("IMPULSE_BEAR", "空頭推動・第5浪測底" if w5 else "空頭推動・第4浪反彈壓")
     if mode == "BOTTOM_ABC_BOUNCE":
         return PatternTag("BOTTOM_ABC", "底部ABC反彈")
     if mode == "CORRECTIVE_ABC":
@@ -402,6 +403,13 @@ def _strip_names(s: str) -> str:
     return re.sub(r"（[^（）]*）", "", s)
 
 
+def _dual_rows(res: Any) -> Optional[List[Tuple[str, str]]]:
+    dual = getattr(res, "dual_scenario", None)
+    if dual is None:
+        return None
+    return [("主劇本", dual.primary.condition_text), ("備用", dual.alternate.condition_text)]
+
+
 def plan_panel_rows(res: Any) -> List[Tuple[str, str]]:
     """圖右欄用：(欄名, 內容) 精簡版；價位名稱括號去掉，避免手機縮圖擠字。"""
     plan: Optional[HoldingPlan] = getattr(res, "plan", None)
@@ -409,9 +417,13 @@ def plan_panel_rows(res: Any) -> List[Tuple[str, str]]:
         return []
     trail = f"｜移動防守 {_px(plan.trail_stop)}（{plan.trail_name}）" if plan.trail_stop else ""
     rows = [("持股", f"{plan.period}{trail}")]
-    ups = [_strip_names(t) for t in plan.up_lines if t != ENTRY_NOTE]
-    rows.append(("往上", "；".join(ups) or "—"))
-    rows.append(("往下", "；".join(_strip_names(t) for t in plan.down_lines)))
+    dual_rows = _dual_rows(res)
+    if dual_rows:
+        rows.extend(dual_rows)
+    else:
+        ups = [_strip_names(t) for t in plan.up_lines if t != ENTRY_NOTE]
+        rows.append(("往上", "；".join(ups) or "—"))
+        rows.append(("往下", "；".join(_strip_names(t) for t in plan.down_lines)))
     if plan.alert:
         rows.append(("警戒", plan.alert))
     for t in plan.extra:
@@ -488,8 +500,14 @@ def plan_text_lines(res: Any) -> List[str]:
     out = [f"持股週期：{plan.period}｜{plan.period_note}"]
     if plan.trail_stop:
         out.append(f"移動防守：{_px(plan.trail_stop)}（{plan.trail_name}）")
-    out.append("往上：" + "；".join(plan.up_lines))
-    out.append("往下：" + "；".join(plan.down_lines))
+    dual_rows = _dual_rows(res)
+    if dual_rows:
+        (_, p_txt), (_, a_txt) = dual_rows
+        out.append(f"主劇本：{p_txt}" + (f"；{ENTRY_NOTE}" if ENTRY_NOTE in plan.up_lines else ""))
+        out.append(f"備用劇本：{a_txt}")
+    else:
+        out.append("往上：" + "；".join(plan.up_lines))
+        out.append("往下：" + "；".join(plan.down_lines))
     if plan.alert:
         out.append(f"警戒：{plan.alert}")
     out.extend(f"提醒：{t}" for t in plan.extra)

@@ -95,3 +95,14 @@ def test_dual_scenario_pivot_emphasized():
     cap = build_wave_html_caption("7717", "萊德", _res(dual_scenario=dual), price=682.0, chg_pct=0.0, vol_lots=1)
     assert "<b><code> 654.0</code> ── 劇本分界 ◀</b>" in cap
     assert "主劇本</b>：守穩 654.0 續看 705.0" in cap
+
+
+def test_ladder_marks_reached_bear_targets():
+    from types import SimpleNamespace
+
+    from wave_caption_html import ladder_items
+
+    res = SimpleNamespace(mode="IMPULSE_BEAR", targets={"前低測試": 29.3, "W5延伸": 22.39}, fib_levels={},
+                          plan=None, dual_scenario=None, invalidation_price=37.9, vol_support_price=None)
+    labs = dict((v, lab) for v, lab, _ in ladder_items(res, 24.2))
+    assert labs[29.3] == "▼已破 前低測試" and labs[22.39] == "W5延伸"

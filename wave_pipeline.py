@@ -24,10 +24,18 @@ from elliott_wave_engine import (
     fmt_px,
 )
 from ew_patterns import classify_correction, detect_diagonal, detect_extension, detect_truncation, is_bear_five
-from wave_confirm_60m import clean_60m, promote_major_wave2, recent_structure, zigzag, zz60
+from wave_confirm_60m import (
+    clean_60m,
+    macd_divergence_note,
+    promote_major_wave2,
+    recent_structure,
+    upgrade_failed_c_triangle,
+    zigzag,
+    zz60,
+)
 
 _BOX_MODES = ("FALLBACK_FIB_BOX", "FALLBACK_VPA", "CORRECTIVE_ABC")
-_LAYER_NAME = {1: "完整艾略特波浪", 2: "底部 A-B-C 反彈", 3: "經典技術型態", 4: "純黃金比例箱型"}
+_LAYER_NAME = {1: "完整艾略特波浪", 2: "A-B-C 修正／反彈", 3: "經典技術型態", 4: "純黃金比例箱型"}
 
 
 def _md(df: pd.DataFrame) -> List[str]:
@@ -463,6 +471,25 @@ def pattern_result(df: pd.DataFrame, cp: Any) -> WaveAnalysisResult:
     return res
 
 
+def _w4_triangle_upgrade(res: Any, df: pd.DataFrame, bars: Sequence[Dict[str, Any]], zz: Sequence[Dict[str, Any]]) -> None:
+    """失敗C → 60分K 收斂三角 4-a～4-e：寫回第4浪狀態、現況腿子浪與狀態行（主浪 (0)～(3) 不動）。"""
+    p3 = next((float(p.price) for lab, p in res.major_pivots if str(lab).startswith("(3)")), None)
+    if p3 is None or not bars:
+        return
+    up = upgrade_failed_c_triangle(getattr(res, "wave4_state", None), df, bars, zz, p3)
+    if up is None:
+        return
+    res.wave4_state = up
+    res.active_sub_pivots = list(up.subs)
+    for leg in getattr(res, "all_leg_reports", None) or []:
+        if "現況" in str(leg.wave_name) and "4" in str(leg.wave_name):
+            leg.sub_waves = list(up.subs)
+            leg.structure_note = f"{up.label}：{up.note}"
+    res.stage_lines = [
+        f"第4浪狀態：{up.label}｜{up.note}" if ln.startswith("第4浪狀態：") else ln for ln in res.stage_lines
+    ]
+
+
 # ---------------------------------------------------------------- 主控
 
 
@@ -491,6 +518,8 @@ def route_layers(
     if res.mode == "BOTTOM_ABC_BOUNCE":
         unify_bottom_abc(res, df)
         layer = 2
+    elif res.mode == "CORRECTIVE_ABC":
+        layer = 2
     elif res.mode in ("FALLBACK_FIB_BOX", "FALLBACK_VPA"):
         from chart_patterns import detect_chart_pattern
 
@@ -511,6 +540,13 @@ def route_layers(
     res.zz60 = zz
     kind, line, used = recent_structure(bars, fmt_px, zz)
     res.zz60_used = used
+    if res.mode == "IMPULSE_BULL":
+        _w4_triangle_upgrade(res, df, bars, zz)
+        p3 = next((float(p.price) for lab, p in res.major_pivots if str(lab).startswith("(3)")), None)
+        top = "第5浪" in str(res.title_badge) or (p3 is not None and float(df["close"].iloc[-1]) > p3)
+        div = macd_divergence_note(bars, zz, top, fmt_px)
+        if div:
+            res.stage_lines.append(div)
     if line:
         res.stage_lines.append(line)
     elif not bars:

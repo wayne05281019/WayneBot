@@ -2945,22 +2945,6 @@ _INV_COL = "#ef4444"
 _INSET_RECT = (0.675, 0.07, 0.295, 0.53)
 
 
-def select_subwave_timeframe(
-    active_wave_days: int, avg_vol_5d_lots: float, disp: Any = None
-) -> str:
-    """細微波放大鏡週期：N≥15 日K；5≤N<15 60分K；N<5 僅高量正常股 30分K。
-
-    近 5 日均量 <1000 張或處置分盤中（撮合間隔拉長、分K斷層）下限鎖 60分K，絕不給 30分K。
-    """
-    if active_wave_days >= 15:
-        return "1D"
-    if active_wave_days >= 5:
-        return "60m"
-    if bool(getattr(disp, "is_disposition", False)) or avg_vol_5d_lots < 1000:
-        return "60m"
-    return "30m"
-
-
 def _ymd8(v: Any) -> str:
     return "".join(ch for ch in str(v or "") if ch.isdigit())[:8]
 
@@ -3091,6 +3075,43 @@ _AXIS_LEADER_DY = 0.004
 _VOL_SUP_COL = "#A78BFA"
 
 
+_PIVOT_COL = "#E879F9"
+
+
+def _scenario_arrow_text(br: Any, pivot: float, tgts: List[float]) -> str:
+    verb = "上看" if br.rising else "下看"
+    if br.role == "PRIMARY":
+        head = f"主劇本 {'壓' if not br.rising else '守'}{fmt_px(pivot)}"
+    else:
+        head = f"備用 {'站回' if br.rising else '破'}{fmt_px(pivot)}"
+    return f"{head}\n{verb} {'/'.join(fmt_px(t) for t in tgts[:2])}"
+
+
+def draw_scenario_arrows(ax: Any, dual: Any, n: int, price: float, x_max: float) -> List[Any]:
+    """主圖雙劇本：金色虛線主劇本從現價指向第一目標；橘色虛線備用從劇本分界指向備用第一目標。
+    目標在畫圖當下再過一次方向防護（已越過的不畫）。回傳文字物件給排版檢查。"""
+    from dual_scenario import live_targets
+
+    out: List[Any] = []
+    x0 = float(n - 1)
+    for br, x_end in ((dual.primary, x_max - 2.0), (dual.alternate, x_max - 5.5)):
+        tgts = live_targets(br, price)
+        if not tgts:
+            continue
+        y0 = float(price) if br.role == "PRIMARY" else float(dual.pivot_price)
+        ax.annotate(
+            "", xy=(x_end, tgts[0]), xytext=(x0, y0), zorder=9,
+            arrowprops=dict(arrowstyle="-|>", color=br.arrow_color, lw=1.8, ls="--", mutation_scale=15),
+        )
+        out.append(ax.text(
+            x_max - 0.4, tgts[0], _scenario_arrow_text(br, dual.pivot_price, tgts),
+            color=br.arrow_color, fontsize=9, fontweight="bold", ha="right",
+            va="bottom" if br.rising else "top", linespacing=1.15, zorder=10,
+            bbox=dict(boxstyle="round,pad=0.2", facecolor="#131722", edgecolor="none", alpha=0.85),
+        ))
+    return out
+
+
 def vol_support_level(res: Any, price: float) -> Optional[Tuple[float, str]]:
     """近 60 日爆量 K 低點線：在現價下叫「爆量撐」、在上叫「爆量壓」（不把頭上的價說成撐）。"""
     v = getattr(res, "vol_support_price", None)
@@ -3143,7 +3164,9 @@ def merge_axis_labels(
             for nm in _nm(text).split("／"):
                 if nm and nm not in names:
                     names.append(nm)
-        txt = "／".join(f"{'／'.join(nms)} {px}" for px, nms in by_px.items())
+        lead = best[1].rsplit(" ", 1)[-1]
+        order = [lead] + [px for px in by_px if px != lead]
+        txt = "｜".join(f"{'／'.join(by_px[px])} {px}" for px in order)
         out.append((best[0], txt, best[2]))
     return out
 
@@ -3230,6 +3253,40 @@ def _dodge_inv_note(fig: Any, ax: Any, note: Any, anns: Sequence[Any], pad_px: f
         x_px = ab.x0 - pad_px
         note.set_x(float(to_data.transform((x_px, 0.0))[0]))
         note.set_ha("right")
+
+
+def _dodge_scenario_labels(fig: Any, ax: Any, labels: Sequence[Any], anns: Sequence[Any], pad_px: float = 4.0) -> None:
+    """雙劇本箭頭字被浪點標框或另一支劇本字蓋到：沿遠離現價方向推開，推出軸外就反向。"""
+    try:
+        r = fig.canvas.get_renderer()
+    except Exception:
+        return
+    from matplotlib.text import Text
+
+    to_data = ax.transData.inverted()
+    ax_box = ax.get_window_extent(r)
+    obst = []
+    for ann in anns:
+        ann.update_positions(r)
+        bp = ann.get_bbox_patch().get_boxstyle().pad * ann.get_fontsize() * fig.dpi / 72.0
+        ab = Text.get_window_extent(ann, r)
+        obst.append(ab.from_extents(ab.x0 - bp, ab.y0 - bp, ab.x1 + bp, ab.y1 + bp))
+    for lab in labels:
+        up = lab.get_va() == "bottom"
+        for _ in range(8):
+            nb = lab.get_window_extent(r)
+            hit = next((ob for ob in obst if nb.overlaps(ob)), None)
+            if hit is None:
+                break
+            x, y = lab.get_position()
+            y_px = ax.transData.transform((x, y))[1]
+            y_new = y_px + (hit.y1 - nb.y0 + pad_px) if up else y_px - (nb.y1 - hit.y0 + pad_px)
+            if (y_new + nb.height > ax_box.y1) if up else (y_new - nb.height < ax_box.y0):
+                up = not up
+                lab.set_va("bottom" if up else "top")
+                continue
+            lab.set_y(float(to_data.transform((0.0, y_new))[1]))
+        obst.append(lab.get_window_extent(r))
 
 
 def _price_break_cut(rows: Sequence[Dict[str, Any]], ratio: float = 3.0) -> int:
@@ -3630,7 +3687,7 @@ def render_scenario_layout(
     span = (max(h_) - min(l_)) or 1.0
     pat = getattr(res, "pattern", None)
     over = pat[1] if pat else None
-    if over is not None and over.upper_line and over.lower_line:
+    if over is not None and over.upper_line and over.lower_line and not is_wave:
         for (p0, p1), col in ((over.upper_line, "#fb923c"), (over.lower_line, "#38bdf8")):
             x0, x1 = p0[0] - crop, p1[0] - crop
             if x1 > 0:
@@ -3638,6 +3695,7 @@ def render_scenario_layout(
                         color=col, lw=1.3, ls="-.", alpha=0.9, zorder=5)
     levels: List[Tuple[float, str, str]] = []
     inv_note = None
+    scen_labels: List[Any] = []
     leader: List[Tuple[float, float, float, float, str]] = []
     if is_wave:
         is_bear = res.mode == "IMPULSE_BEAR"
@@ -3685,7 +3743,12 @@ def render_scenario_layout(
         vsp = vol_support_level(res, float(c_[-1]))
         if vsp is not None:
             levels.append((vsp[0], vsp[1], _VOL_SUP_COL))
-        if pts and res.targets and res.mode != "MAJOR_WAVE2_PULLBACK":
+        dual = getattr(res, "dual_scenario", None)
+        if dual is not None:
+            levels.append((float(dual.pivot_price), f"劇本分界 {fmt_px(dual.pivot_price)}", _PIVOT_COL))
+        if dual is not None and pts:
+            scen_labels = draw_scenario_arrows(ax, dual, n, float(c_[-1]), float(x_max))
+        elif pts and res.targets and res.mode != "MAJOR_WAVE2_PULLBACK":
             x_end = n + 9.0
             _draw_dual_paths(ax, res, float(n - 1), float(c_[-1]), x_end, inv)
             tgt_vals = list(res.targets.values())
@@ -3802,6 +3865,8 @@ def render_scenario_layout(
     for lv_y, _, col in levels:
         if col == _VOL_SUP_COL:
             ax.axhline(lv_y, color=col, ls=":", lw=1.0, alpha=0.85, zorder=1)
+        elif col == _PIVOT_COL:
+            ax.axhline(lv_y, color=col, ls="-.", lw=1.1, alpha=0.85, zorder=2)
         elif col == _INV_COL:
             ax.axhline(lv_y, color=col, ls="--", lw=WAVE_COLORS["invalidation"][1], alpha=0.95, zorder=2)
         else:
@@ -3810,9 +3875,22 @@ def render_scenario_layout(
     tag_bg = "#7f1d1d" if chg >= 0 else "#14532d"
     tf_y = ax.get_yaxis_transform()
     marks = dict(iv.get("marks") or {})
+    if is_wave:
+        from dual_scenario import reached_marks
+
+        dual = getattr(res, "dual_scenario", None)
+        piv = float(dual.pivot_price) if dual is not None else None
+        reached = {
+            v: m for v, m in reached_marks(res, float(last_c)).items()
+            if piv is None or abs(v - piv) > max(abs(piv), 1e-6) * _AXIS_MERGE_PCT
+        }
+        marks = {**reached, **marks}
     if marks:
         levels = [
-            (y, next((f"{mk} {fmt_px(y)}" for mv, mk in marks.items() if abs(mv - y) <= max(abs(y), 1e-6) * 0.002), t), c)
+            (y, next((
+                (f"{mk} {t}" if mk in ("已達標", "▼已破") else f"{mk} {fmt_px(y)}")
+                for mv, mk in marks.items() if abs(mv - y) <= max(abs(y), 1e-6) * 0.002
+            ), t) if c not in (_PIVOT_COL, _INV_COL, _VOL_SUP_COL) else t, c)
             for y, t, c in levels
         ]
     cur_txt = iv.get("price_label") or f"{'盤中' if is_live else '當前收盤'} {fmt_close(last_c)}"
@@ -3855,6 +3933,8 @@ def render_scenario_layout(
         ))
     if inv_note is not None and leader_anns:
         _dodge_inv_note(fig, ax, inv_note, leader_anns)
+    if scen_labels:
+        _dodge_scenario_labels(fig, ax, scen_labels, leader_anns)
 
     if box_lines:
         ax.text(
@@ -4035,6 +4115,28 @@ def _bounce_floor_key(majors: Any) -> Optional[str]:
     return None
 
 
+_INSET_EXT = 3
+
+
+def _inset_scenario_arrows(ax_in: Any, dual: Any, price: float, m: int, y_lo: float, y_hi: float) -> None:
+    """放大鏡右側留白畫短箭頭：金＝主劇本（現價→第一目標）、橘＝備用（劇本分界→備用第一目標）；目標出框就貼框指向。"""
+    from dual_scenario import live_targets
+
+    pad = (y_hi - y_lo) * 0.03
+    for br, x1 in ((dual.primary, m + _INSET_EXT + 1.6), (dual.alternate, m + _INSET_EXT + 0.4)):
+        tgts = live_targets(br, price)
+        if not tgts:
+            continue
+        y0 = price if br.role == "PRIMARY" else float(dual.pivot_price)
+        y1 = min(max(tgts[0], y_lo + pad), y_hi - pad)
+        if not (y_lo <= y0 <= y_hi):
+            continue
+        ax_in.annotate(
+            "", xy=(x1, y1), xytext=(m - 0.6, y0), zorder=8,
+            arrowprops=dict(arrowstyle="-|>", color=br.arrow_color, lw=1.6, ls="--", mutation_scale=12),
+        )
+
+
 def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
     """60分K放大鏡：現況浪子浪（日K轉折對到 60分K極值）；無現況浪改畫 60分K 高低轉折（只標價、不編浪號）。"""
     import re
@@ -4086,7 +4188,7 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
             role = "sub_impulse" if _leg_role(tb.split("\n")[0]) == "impulse" else "sub_corrective"
             col, lw = WAVE_COLORS[role]
             ax_in.plot([ka, kb], [ya, yb], color=col, lw=lw + 0.5, zorder=5)
-        if is_bounce:
+        if is_bounce and getattr(res, "dual_scenario", None) is None:
             kb, yb = pts[-1][0], pts[-1][1]
             y_end = yb + (hi - yb) * 0.55
             ax_in.annotate(
@@ -4123,6 +4225,15 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
                 transform=ax_in.get_yaxis_transform(), zorder=8,
                 bbox=dict(boxstyle="round,pad=0.15", facecolor="#181c27", edgecolor="none", alpha=0.9),
             ))
+        elif w4.state == "STATE_C_TRIANGLE" and getattr(w4, "upper60", None) and getattr(w4, "lower60", None):
+            t_pos = {b[0]: i for i, b in enumerate(bars)}
+            for (t0, y0), (t1, y1) in (w4.upper60, w4.lower60):
+                k0, k1 = t_pos.get(t0), t_pos.get(t1)
+                if k0 is None or k1 is None or k1 == k0:
+                    continue
+                slope = (y1 - y0) / (k1 - k0)
+                x_end = m - 1 + _INSET_EXT
+                ax_in.plot([k0, x_end], [y0, y0 + slope * (x_end - k0)], color="#facc15", ls="--", lw=1.0, zorder=4)
         elif w4.state == "STATE_C_TRIANGLE" and w4.upper_line and w4.lower_line:
             for line, hi_side in ((w4.upper_line, True), (w4.lower_line, False)):
                 (i0, y0), (i1, y1) = line
@@ -4130,7 +4241,8 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
                 if k0 is None or k1 is None or k1 == k0:
                     continue
                 slope = (y1 - y0) / (k1 - k0)
-                ax_in.plot([k0, m - 1], [y0, y0 + slope * (m - 1 - k0)], color="#facc15", ls="--", lw=1.0, zorder=4)
+                x_end = m - 1 + _INSET_EXT
+                ax_in.plot([k0, x_end], [y0, y0 + slope * (x_end - k0)], color="#facc15", ls="--", lw=1.0, zorder=4)
     if zz_pts:
         ax_in.scatter([p[0] for p in zz_pts], [p[1] for p in zz_pts], color="#cbd5e1", s=12, zorder=6)
     shown: List[Tuple[int, float, str]] = []
@@ -4176,7 +4288,10 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
             bbox=dict(boxstyle="round,pad=0.15", facecolor="#0b0e14", edgecolor=col, lw=0.8, alpha=0.92),
         ))
     ax_in.set_ylim(y_lo, y_hi)
-    ax_in.set_xlim(-1, m)
+    dual = getattr(res, "dual_scenario", None)
+    ax_in.set_xlim(-1, m + (_INSET_EXT + 3 if dual is not None else 0))
+    if dual is not None:
+        _inset_scenario_arrows(ax_in, dual, float(bars[-1][4]), m, y_lo, y_hi)
     for i, t in enumerate(line_labels):
         _seat_line_label(ax_in, t, bars, price_labels + line_labels[:i])
     for i, t in enumerate(price_labels):

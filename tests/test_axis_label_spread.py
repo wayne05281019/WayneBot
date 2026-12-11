@@ -66,3 +66,11 @@ def test_stagger_levels_uses_box_height_gap():
     assert len(out) == 3
     ys = sorted(yy for _, yy, _, _ in out)
     assert min(b - a for a, b in zip(ys, ys[1:])) >= (49.0 - 14.0) * 0.044 - 1e-9
+
+
+def test_merge_keeps_close_price_first_when_prices_differ():
+    out = merge_axis_labels([
+        (24.13, "W5_0.618×(0→3) 24.13", "#F87171"),
+        (24.2, "當前收盤 24.2", "#ffffff"),
+    ])
+    assert out == [(24.2, "當前收盤 24.2｜W5_0.618×(0→3) 24.13", "#ffffff")]
