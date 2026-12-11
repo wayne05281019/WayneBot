@@ -520,6 +520,6 @@ def route_layers(
     ) == "bull"
     if kind == "下降" and trending:
         res.conf60_conflict = True
-        res.stage_lines.append("日K與60分K矛盾（日K偏多、60分K高低點同步降低）→ 以修正級別保守看待")
+        res.stage_lines.append("日K與60分K矛盾（日K偏多、60分K高低點轉弱）→ 以修正級別保守看待")
     res.stage_lines.insert(0, f"結構路由：第{layer}層・{_LAYER_NAME[layer]}")
     return res

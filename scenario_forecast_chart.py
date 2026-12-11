@@ -3266,6 +3266,48 @@ def _dodge_text_bars(ax: Any, txt: Any, bars: Sequence[Tuple[str, float, float, 
         txt.set_y(bot)
 
 
+_SAME_LEVEL_PCT = 0.003
+
+
+def _seat_line_label(ax: Any, txt: Any, bars: Sequence[Tuple[str, float, float, float, float]],
+                     others: Sequence[Any]) -> None:
+    """水平線標籤（x 用軸座標）不蓋 K 棒、不壓其他標：從本側沿線往對側滑，每格試線上／線下；
+    找不到全空的位置就取壓到最少的（壓到別的標比壓到 K 棒更不行）。"""
+    try:
+        r = ax.figure.canvas.get_renderer()
+    except Exception:
+        return
+    inv = ax.transData.inverted()
+
+    def _score() -> int:
+        tb = txt.get_window_extent(r)
+        (x0, y0), (x1, y1) = inv.transform((tb.x0, tb.y0)), inv.transform((tb.x1, tb.y1))
+        k_hits = sum(1 for k in range(len(bars)) if x0 - 0.5 <= k <= x1 + 0.5 and bars[k][3] <= y1 and bars[k][2] >= y0)
+        t_hits = sum(1 for o in others if o is not txt and o.get_text().strip() and o.get_window_extent(r).overlaps(tb))
+        return t_hits * 100 + k_hits
+
+    x0, va0 = txt.get_position()[0], txt.get_va()
+    flip = {"bottom": "top", "top": "bottom"}
+    steps = 19
+    best: Optional[Tuple[int, float, str, str]] = None
+    for i in range(steps):
+        x = x0 + (1.0 - 2.0 * x0) * i / (steps - 1)
+        ha = "right" if x > 0.5 else "left"
+        for va in (va0, flip.get(va0, va0)):
+            txt.set_x(x)
+            txt.set_ha(ha)
+            txt.set_va(va)
+            s = _score()
+            if s == 0:
+                return
+            if best is None or s < best[0]:
+                best = (s, x, ha, va)
+    if best is not None:
+        txt.set_x(best[1])
+        txt.set_ha(best[2])
+        txt.set_va(best[3])
+
+
 def _leg_role(label: str) -> str:
     """終點標籤決定該段是推動或修正：(1)(3)(5)／A／C／i iii v／a c e＝推動向，其餘＝修正向。"""
     import re
@@ -3822,6 +3864,9 @@ def _summary_box_lines(res: Any, is_wave: bool) -> List[str]:
     w4_txt = f"{w4.label}｜{w4.note}" if w4 is not None else "非多頭第4浪，不適用"
     mf = getattr(res, "main_force", None)
     mf_txt = f"{mf.tag}｜{mf.detail}" if mf is not None else "日K不足，不判"
+    asof = str(getattr(res, "main_force_asof", "") or "")
+    if mf is not None and asof:
+        mf_txt = f"{asof}：{mf_txt}"
     fibs = [fmt_px(v) for v in (res.fib_levels or {}).values()]
     tg_raw = sorted({float(v) for v in (res.targets or {}).values() if v}, reverse=res.mode == "IMPULSE_BEAR")
     tg = list(dict.fromkeys(fmt_px(v) for v in tg_raw))
@@ -3954,16 +3999,22 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
     span = (hi - lo) or 1.0
     w4 = getattr(res, "wave4_state", None)
     wave_no = str(getattr(active, "wave_name", "") or "")
+    plan = getattr(res, "plan", None)
+    trail = float(plan.trail_stop) if plan is not None and plan.trail_stop else None
+    def_merged = False
+    line_labels: List[Any] = []
     if w4 is not None and active is not None and "現況" in wave_no and "4" in wave_no and not is_bounce:
         if w4.state == "STATE_B_TRUNCATED_C" and w4.confirm_price:
-            ax_in.axhline(w4.confirm_price, color="#facc15", ls="--", lw=1.1, zorder=4)
-            ax_in.text(
-                0.985, w4.confirm_price,
-                f"{'4-b已帶量站上' if w4.label == '失敗C確認' else '4-b確認'} {fmt_px(w4.confirm_price)}",
+            cp = float(w4.confirm_price)
+            def_merged = trail is not None and abs(trail - cp) <= cp * _SAME_LEVEL_PCT
+            head = "4-b已帶量站上" if w4.label == "失敗C確認" else "4-b確認"
+            ax_in.axhline(cp, color="#facc15", ls="--", lw=1.1, zorder=4)
+            line_labels.append(ax_in.text(
+                0.985, cp, f"4-b＝防守 {fmt_px(cp)}" if def_merged else f"{head} {fmt_px(cp)}",
                 color="#facc15", fontsize=8.4, fontweight="bold", va="bottom", ha="right",
                 transform=ax_in.get_yaxis_transform(), zorder=8,
                 bbox=dict(boxstyle="round,pad=0.15", facecolor="#181c27", edgecolor="none", alpha=0.9),
-            )
+            ))
         elif w4.state == "STATE_C_TRIANGLE" and w4.upper_line and w4.lower_line:
             for line, hi_side in ((w4.upper_line, True), (w4.lower_line, False)):
                 (i0, y0), (i1, y1) = line
@@ -4000,10 +4051,9 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
             zorder=7, linespacing=1.1,
         ))
     y_lo, y_hi = lo - span * 0.22, hi + span * 0.22
-    plan = getattr(res, "plan", None)
     guides: List[Tuple[float, str, str]] = []
-    if plan is not None and plan.trail_stop:
-        guides.append((float(plan.trail_stop), f"防守 {fmt_px(plan.trail_stop)}", _DEF_YELLOW))
+    if trail is not None and not def_merged:
+        guides.append((trail, f"防守 {fmt_px(trail)}", _DEF_YELLOW))
     turn = (res.targets or {}).get("轉強確認")
     if turn:
         guides.append((float(turn), f"轉強 {fmt_px(turn)}", "#22d3ee"))
@@ -4012,13 +4062,15 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
             continue
         y_lo, y_hi = min(y_lo, yv - span * 0.08), max(y_hi, yv + span * 0.08)
         ax_in.axhline(yv, color=col, ls="--", lw=1.2, zorder=4)
-        ax_in.text(
+        line_labels.append(ax_in.text(
             0.015, yv, txt, color=col, fontsize=8.6, fontweight="bold", va="bottom", ha="left",
             transform=ax_in.get_yaxis_transform(), zorder=8,
             bbox=dict(boxstyle="round,pad=0.15", facecolor="#0b0e14", edgecolor=col, lw=0.8, alpha=0.92),
-        )
+        ))
     ax_in.set_ylim(y_lo, y_hi)
     ax_in.set_xlim(-1, m)
+    for i, t in enumerate(line_labels):
+        _seat_line_label(ax_in, t, bars, price_labels + line_labels[:i])
     for i, t in enumerate(price_labels):
         if "\n" not in t.get_text():
             _dodge_text_clear(ax_in, t, price_labels[:i], down=t.get_va() == "top")
@@ -4043,6 +4095,23 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
     ax_in.grid(True, color=_LAYOUT_GRID, ls=":", alpha=0.45)
 
 
+_INSET_MAX_BARS = 60
+_INSET_MIN_BARS = 20
+
+
+def _inset_window(sub_bars, df, res, active, n_all: int) -> List[Dict[str, Any]]:
+    """放大鏡取窗：現況第4浪從主浪(3)當日第一根起裁（至少 20 根、最多 60 根）；其餘取最後 60 根。"""
+    src = list(sub_bars or [])
+    wn = str(getattr(active, "wave_name", "") or "") if active is not None else ""
+    if "現況" in wn and "4" in wn and res.mode != "BOTTOM_ABC_BOUNCE":
+        idx = int(active.start_piv.idx)
+        if 0 <= idx < n_all:
+            day = _ymd8(df["date"].iloc[idx])
+            first = next((i for i, b in enumerate(src) if str(b["t"])[:8] >= day), len(src))
+            src = src[max(0, min(first, len(src) - _INSET_MIN_BARS)):]
+    return src[-_INSET_MAX_BARS:]
+
+
 def _paint_subwave_inset(
     fig, df, res, active, sub_bars, sub_tf: str, n_all: int, *, want_tf: str = "",
     panel: Optional[Sequence[Tuple[str, str]]] = None,
@@ -4051,10 +4120,9 @@ def _paint_subwave_inset(
     from elliott_wave_engine import WAVE_COLORS
 
     tf_label = "30分K" if sub_tf == "30m" else "60分K"
-    start_idx = int(active.start_piv.idx) if active is not None else max(0, n_all - 12)
     bars = [
         (str(b["t"]), float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]))
-        for b in (sub_bars or [])[-60:]
+        for b in _inset_window(sub_bars, df, res, active, n_all)
     ] if sub_tf in ("60m", "30m") else []
     ax_in = fig.add_axes(list(_INSET_RECT), facecolor="#181c27")
     for sp in ax_in.spines.values():
@@ -4160,6 +4228,7 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
         analyze_main_force_and_naked_k,
         analyze_wave_structure,
         compose_report,
+        disposition_stage_lines,
         ohlcv_from_rows,
     )
     from main_force_intent import read_intent
@@ -4195,16 +4264,23 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
         lite.append("官方日K不足，結構引擎暫略；只列即時價位與量能")
         return _intraday_caption_only(sid, name, snap, lite)
     df_t1 = ohlcv_from_rows(rows)
-    disp = None
+    t1_ymd = _ymd8(df_t1["date"].iloc[-1])
+    # 今日處置狀態只管盤中層（分盤、預估量、出關第N日）；T-1 結構與量比基準用 T-1 當天的處置狀態。
+    disp = disp_t1 = None
     try:
         from disposition_status import disposition_for
 
         disp = disposition_for(sid, path, snap.today)
+        disp_t1 = disposition_for(sid, path, t1_ymd)
     except Exception:
         logger.debug("處置狀態略過 sid=%s", sid, exc_info=True)
     disp_live = bool(disp is not None and getattr(disp, "is_disposition", False))
     bars60_t1 = [b for b in snap.bars60 if str(b["t"])[:8] < snap.today]
-    res = analyze_wave_structure(df_t1, sid, name, disposition=disp, bars60=bars60_t1, open_is_ref=is_em)
+    res = analyze_wave_structure(df_t1, sid, name, disposition=disp_t1, bars60=bars60_t1, open_is_ref=is_em)
+    res.main_force_asof = f"前日（{t1_ymd[4:6]}/{t1_ymd[6:]}）收盤"
+    res.disposition = disp
+    keep = [ln for ln in res.stage_lines if not ln.startswith("處置狀態：")]
+    res.stage_lines = keep[:1] + list(reversed(disposition_stage_lines(disp))) + keep[1:]
     t1_res_badge = res.title_badge
     live_rows = idt.upsert_daily(rows, snap)
     df_live = ohlcv_from_rows(live_rows)

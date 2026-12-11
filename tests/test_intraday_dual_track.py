@@ -462,6 +462,43 @@ def test_p_five_digit_right_axis_and_self_check(monkeypatch, tmp_path):
         assert idt.self_check(snap, idt.four_quadrant(snap, lv)) == []
 
 
+# (q) 出關第1日盤中：T-1 結構／量比基準用 T-1 當天處置狀態；今日出關標只在盤中層
+def test_q_t1_disposition_split_from_today(env, monkeypatch):
+    import disposition_status as ds
+    import elliott_wave_engine as ewe
+    from disposition_status import DispositionInfo
+
+    t1d = env.t1["date"]
+    start = env.rows[-5]["date"]
+    period = f"{start[4:6]}/{start[6:]}~{t1d[4:6]}/{t1d[6:]}"
+    on_t1 = DispositionInfo(is_disposition=True, match_interval_min=5, period_str=period,
+                            start_ymd=start, end_ymd=t1d, checked=True)
+    today = DispositionInfo(is_disposition=False, match_interval_min=5, period_str=period,
+                            start_ymd=start, end_ymd=t1d, checked=True, post_disposition_days=1)
+    monkeypatch.setattr(ds, "disposition_for", lambda sid, path, as_of="": on_t1 if as_of == t1d else today)
+    seen = []
+    orig = ewe.analyze_wave_structure
+
+    def spy(*a, **k):
+        seen.append(k.get("disposition"))
+        return orig(*a, **k)
+
+    monkeypatch.setattr(ewe, "analyze_wave_structure", spy)
+    p, cap, meta = _render(env, _env_snap(env, float(env.t1["close"]) * 0.99), "q")
+    assert p and meta["self_check_bad"] == []
+    assert seen and seen[0] is on_t1
+    texts = env.grab["all"]
+    assert any(t.startswith("[出關第1日・換手震盪期]") for t in texts)
+    assert not any(t.startswith("[5分盤處置") for t in texts)
+    summary = next(t for t in texts if "主力心態與量價裸K" in t)
+    mf_part = summary.split("主力心態與量價裸K", 1)[1].split("•", 1)[0]
+    assert f"前日（{t1d[4:6]}/{t1d[6:]}）收盤" in mf_part
+    assert "出關" not in mf_part
+    assert "處置狀態：出關第1日・換手震盪期" in cap
+    assert "處置狀態：5分盤處置" not in cap
+    assert env.grab["layout"][0] == []
+
+
 def _bot_and_msg():
     import os
     import tempfile

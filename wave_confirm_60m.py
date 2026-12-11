@@ -96,6 +96,19 @@ def zz60(bars60: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
     ]
 
 
+_CMP_WORD = {1: "墊高", 0: "持平", -1: "降低"}
+
+
+def _cmp_px(a: float, b: float) -> int:
+    """b 相對 a：差在一個升降單位以內算持平（0），否則 1 墊高／-1 降低。"""
+    from intraday_dual_track import tick_size
+
+    d = float(b) - float(a)
+    if abs(d) <= tick_size(max(float(a), float(b))) + 1e-9:
+        return 0
+    return 1 if d > 0 else -1
+
+
 def recent_structure(
     bars60: Sequence[Dict[str, Any]], fmt, zz: Optional[List[Dict[str, Any]]] = None
 ) -> Tuple[str, str, List[Dict[str, Any]]]:
@@ -108,16 +121,22 @@ def recent_structure(
     ls = [p for p in pv if p["kind"] == "L"][-2:]
     if len(hs) < 2 or len(ls) < 2:
         return "整理", f"60分K確認（近 {len(seg)} 根）：轉折不足兩高兩低 → 區間整理，不判細浪", []
-    hh, hl = hs[1]["price"] > hs[0]["price"], ls[1]["price"] > ls[0]["price"]
-    if hh and hl:
+    h, lo = _cmp_px(hs[0]["price"], hs[1]["price"]), _cmp_px(ls[0]["price"], ls[1]["price"])
+    if h > 0 and lo > 0:
         kind, tail = "上升", "短線高低點同步墊高"
-    elif not hh and not hl:
+    elif h < 0 and lo < 0:
         kind, tail = "下降", "短線高低點同步降低（修正級別）"
+    elif h >= 0 and lo >= 0 and (h or lo):
+        kind, tail = "上升", "上升（偏多整理）"
+    elif h <= 0 and lo <= 0 and (h or lo):
+        kind, tail = "下降", "下降（偏空整理）"
+    elif h == 0 and lo == 0:
+        kind, tail = "整理", "高低點持平 → 區間整理"
     else:
         kind, tail = "整理", "高低點一升一降 → 區間整理"
     line = (
         f"60分K確認（近 {len(seg)} 根）：高點 {fmt(hs[0]['price'])}→{fmt(hs[1]['price'])}"
-        f"{'墊高' if hh else '降低'}、低點 {fmt(ls[0]['price'])}→{fmt(ls[1]['price'])}{'墊高' if hl else '降低'} → {tail}"
+        f"{_CMP_WORD[h]}、低點 {fmt(ls[0]['price'])}→{fmt(ls[1]['price'])}{_CMP_WORD[lo]} → {tail}"
     )
     return kind, line, sorted(hs + ls, key=lambda p: p["k"])
 

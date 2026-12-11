@@ -551,6 +551,16 @@ def _disp_live(disp: Optional[DispositionInfo]) -> bool:
     return bool(disp is not None and disp.is_disposition and disp.start_ymd and disp.end_ymd)
 
 
+def disposition_stage_lines(disp: Optional[DispositionInfo]) -> List[str]:
+    """「處置狀態：」說明行（依插入順序；處置中那行最後插、排最前）。"""
+    out: List[str] = []
+    if disp is not None and disp.post_tag:
+        out.append(f"處置狀態：{disp.post_tag}（{disp.period_str} 處置已結束；放量屬常態，以收盤＋實體判讀）")
+    if _disp_live(disp):
+        out.append(f"處置狀態：{disp.tag}（{disp.measure or '處置'}；量能改比處置期均量，不以量縮判弱）")
+    return out
+
+
 def _in_disp_window(df: pd.DataFrame, i: int, disp: Optional[DispositionInfo]) -> bool:
     if not _disp_live(disp) or not (0 <= i < len(df)):
         return False
@@ -1473,16 +1483,8 @@ def analyze_wave_structure(
     except Exception:
         pass
     res.disposition = disposition
-    if disposition is not None and disposition.post_tag:
-        res.stage_lines.insert(
-            1 if res.stage_lines else 0,
-            f"處置狀態：{disposition.post_tag}（{disposition.period_str} 處置已結束；放量屬常態，以收盤＋實體判讀）",
-        )
-    if _disp_live(disposition):
-        res.stage_lines.insert(
-            1 if res.stage_lines else 0,
-            f"處置狀態：{disposition.tag}（{disposition.measure or '處置'}；量能改比處置期均量，不以量縮判弱）",
-        )
+    for ln in disposition_stage_lines(disposition):
+        res.stage_lines.insert(1 if res.stage_lines else 0, ln)
     if len(df) >= 6:
         lv: Dict[str, float] = dict(res.fib_levels or {})
         if res.invalidation_price:
