@@ -324,35 +324,6 @@ def _fmt_num(v: Any, digits: int = 1) -> str:
     return s.rstrip("0").rstrip(".") if "." in s else s
 
 
-def _target_consensus_face(
-    price: Any,
-    target: Any,
-    *,
-    n_houses: Any = None,
-    age_days: Any = None,
-) -> str:
-    """法人目標價：家數<3、報告超過 90 天、或與現價偏離超過 ±50% → 不當共識。"""
-    stale = False
-    try:
-        if n_houses is not None and int(n_houses) < 3:
-            stale = True
-    except (TypeError, ValueError):
-        pass
-    try:
-        if age_days is not None and int(age_days) > 90:
-            stale = True
-    except (TypeError, ValueError):
-        pass
-    px = _finite(price)
-    tg = _finite(target)
-    if px is not None and tg is not None and px > 0 and tg > 0:
-        if abs(tg / px - 1.0) > 0.50:
-            stale = True
-    if stale:
-        return "樣本不足／舊估"
-    return _fmt_price(target)
-
-
 def _fmt_price(v: Any) -> str:
     x = _finite(v)
     if x is None:
@@ -1735,8 +1706,6 @@ def build_flagship_payload(
     else:
         eps_k = "今年賺錢進度"
 
-    target_houses = None
-    target_age_days = None
     return {
         "emerging": emerging,
         "chip_f": chip_f,
@@ -1768,12 +1737,8 @@ def build_flagship_payload(
         "pe_dot": pe_dot,
         "pe_hot": bool(pe_fwd is not None and fair_hi is not None and pe_fwd > fair_hi),
         "bl_k": bl_k,
-        "tgt_n": _target_consensus_face(
-            close, tgt_hi, n_houses=target_houses, age_days=target_age_days
-        ),
-        "tgt_c": _target_consensus_face(
-            close, tgt_lo, n_houses=target_houses, age_days=target_age_days
-        ),
+        "tgt_n": _fmt_price(tgt_hi),
+        "tgt_c": _fmt_price(tgt_lo),
         "bl_bottom": bl_bottom,
         "rev_line": rev_line,
         "rev_pct": max(0, min(999, rev_pct)),

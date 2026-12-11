@@ -7,7 +7,7 @@ import sqlite3
 from biaoke_field_scan import _stats
 from industry_brief import _vs_peer, format_ytd_card_label
 from intraday_open_close_chart import OfficialDay, _level_anchors, overlay_official_day_with_live
-from lookup_flagship_card_html import _target_consensus_face
+from lookup_flagship_card_html import build_flagship_payload
 from rolling_hl import compute_rolling_high_low
 from value_fund_panels import format_official_pe
 
@@ -97,13 +97,13 @@ def test_ytd_card_label_and_ttm_pe():
     assert "(TTM 近四季)" in pe
 
 
-def test_stale_target_not_shown_as_consensus():
-    assert _target_consensus_face(682, 253.5) == "樣本不足／舊估"
-    assert _target_consensus_face(100, 80, n_houses=2) == "樣本不足／舊估"
-    assert _target_consensus_face(100, 90, age_days=120) == "樣本不足／舊估"
-    fresh = _target_consensus_face(100, 110, n_houses=5, age_days=10)
-    assert fresh != "樣本不足／舊估"
-    assert "110" in fresh
+def test_target_price_keeps_the_number():
+    import inspect
+
+    src = inspect.getsource(build_flagship_payload)
+    assert '"tgt_n": _fmt_price(tgt_hi)' in src
+    assert '"tgt_c": _fmt_price(tgt_lo)' in src
+    assert "樣本不足／舊估" not in src
 
 
 def test_2383_false_absent_reopens_and_fills(tmp_path, monkeypatch):
