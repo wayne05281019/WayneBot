@@ -39,10 +39,11 @@ WARN_WASH = (251 / 255, 191 / 255, 36 / 255, 0.14)
 INFO = "#38BDF8"
 INFO_WASH = (56 / 255, 189 / 255, 248 / 255, 0.14)
 
-# 直立卡字級下限（像素）。橫向另計。
-PORTRAIT_MIN = {"kpi": 48, "title": 34, "section": 26, "body": 24, "foot": 20}
-LANDSCAPE_MIN = {"title": 32, "axis": 20, "body": 22}
+# 直立卡字級下限（像素）。內文不可低於 22，標準列用 24。橫向表格不可低於 21。
+PORTRAIT_MIN = {"kpi": 48, "title": 34, "section": 26, "body": 22, "body_std": 24, "foot": 20}
+LANDSCAPE_MIN = {"title": 32, "axis": 20, "body": 21}
 PORTRAIT_ROW_PX = 56
+LANDSCAPE_ROW_PX = 46
 PORTRAIT_MARGIN_PX = 36
 PORTRAIT_GAP_PX = 24
 FOOTER_MAX_CHARS = 40

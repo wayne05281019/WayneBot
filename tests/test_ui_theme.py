@@ -41,10 +41,12 @@ def test_only_two_canvas_sizes():
     assert port.dpi == land.dpi == 150
     assert port.figsize == (7.2, 12.8)
     assert land.figsize == (12.8, 7.2)
-    assert PORTRAIT_MIN["body"] >= 24
+    assert PORTRAIT_MIN["body"] >= 22
+    assert PORTRAIT_MIN["body_std"] == 24
     assert PORTRAIT_MIN["foot"] >= 20
     assert LANDSCAPE_MIN["title"] >= 32
     assert LANDSCAPE_MIN["axis"] >= 20
+    assert LANDSCAPE_MIN["body"] >= 21
     assert pixels_ok(1080, 1920) and pixels_ok(1920, 1080)
     assert not pixels_ok(1920, 2400)
 
