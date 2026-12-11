@@ -112,6 +112,7 @@ def mono_font(bold: bool = False):
 
     weight = "Bold" if bold else "Regular"
     candidates = [
+        os.path.join(_HERE, "fonts", f"JetBrainsMono-{weight}.ttf"),
         f"/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-{weight}.ttf",
         f"/usr/share/fonts/truetype/macos/JetBrainsMono-{weight}.ttf",
     ]
