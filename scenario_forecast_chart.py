@@ -3082,44 +3082,113 @@ def _wrap_cjk(text: str, width: float, indent: str = "   ") -> List[str]:
     return out
 
 
-def _stagger_levels(
-    items: Sequence[Tuple[float, str, str]], y_lo: float, y_hi: float
-) -> List[Tuple[float, float, str, str]]:
-    """同價（差 ≤0.3%）併一行；由下往上推開，最小間距 4.4% 軸高（9.2pt 標框實高約 4.1%）。回 (原價, 放置價, 字, 色)。"""
-    gap = max((y_hi - y_lo) * 0.044, 1e-6)
-    merged: List[Tuple[float, str, str]] = []
-    for y, text, col in sorted(items, key=lambda t: t[0]):
-        if (
-            merged
-            and abs(y - merged[-1][0]) <= max(abs(y), 1e-6) * 0.003
-            and merged[-1][1].rsplit(" ", 1)[-1] == text.rsplit(" ", 1)[-1]
-        ):
-            import re
+_AXIS_MERGE_PCT = 0.003
+_AXIS_MIN_DY = 0.032
+_AXIS_Y_LO, _AXIS_Y_HI = 0.02, 0.96
+_AXIS_LEADER_DY = 0.004
 
-            py, pt, pc = merged[-1]
 
-            def _nm(s: str) -> str:
-                nm = re.sub(r"\s*\([^)]*\)", "", s.rsplit(" ", 1)[0])
-                return "失效" if nm == "失效線" else nm
+def _axis_label_rank(text: str, col: str) -> int:
+    """右軸標合併時留誰的樣式：失效線 > 最新收盤 > 劇本分界 > 爆量撐 > 原防守 > 目標關卡。"""
+    if col == _INV_COL or "失效" in text.split(" ", 1)[0]:
+        return 0
+    if col == "#ffffff":
+        return 1
+    if text.startswith("劇本分界"):
+        return 2
+    if text.startswith("爆量撐"):
+        return 3
+    if "防守" in text or "回測" in text:
+        return 4
+    return 5
 
-            keep_col = col if col == _INV_COL else pc
-            names: List[str] = []
-            for nm in (*_nm(pt).split("／"), *_nm(text).split("／")):
+
+def merge_axis_labels(
+    items: Sequence[Tuple[float, str, str]], pct: float = _AXIS_MERGE_PCT
+) -> List[Tuple[float, str, str]]:
+    """價差 ≤pct 的右軸標併一個；同價只寫一次價、名稱去重，不同價各自留價；樣式取優先序最高者。"""
+    import re
+
+    def _nm(s: str) -> str:
+        nm = re.sub(r"\s*\(\d*\.\d+[^)]*\)", "", s.rsplit(" ", 1)[0])
+        return "失效" if nm == "失效線" else nm
+
+    groups: List[List[Tuple[float, str, str]]] = []
+    for it in sorted(items, key=lambda t: t[0]):
+        if groups and abs(it[0] - groups[-1][0][0]) <= max(abs(it[0]), 1e-6) * pct:
+            groups[-1].append(it)
+        else:
+            groups.append([it])
+    out: List[Tuple[float, str, str]] = []
+    for g in groups:
+        if len(g) == 1:
+            out.append(g[0])
+            continue
+        best = min(g, key=lambda t: _axis_label_rank(t[1], t[2]))
+        by_px: Dict[str, List[str]] = {}
+        for _, text, _ in g:
+            names = by_px.setdefault(text.rsplit(" ", 1)[-1], [])
+            for nm in _nm(text).split("／"):
                 if nm and nm not in names:
                     names.append(nm)
-            merged[-1] = (py, f"{'／'.join(names)} {pt.rsplit(' ', 1)[-1]}", keep_col)
-            continue
-        merged.append((y, text, col))
-    placed: List[float] = []
-    for y, _, _ in merged:
-        placed.append(max(y, placed[-1] + gap) if placed else y)
-    if placed:
-        overflow = placed[-1] - (y_hi - gap * 0.5)
-        if overflow > 0:
-            placed = [p - overflow for p in placed]
-            for i in range(len(placed) - 2, -1, -1):
-                placed[i] = min(placed[i], placed[i + 1] - gap)
-    return [(y, yy, t, c) for (y, t, c), yy in zip(merged, placed)]
+        txt = "／".join(f"{'／'.join(nms)} {px}" for px, nms in by_px.items())
+        out.append((best[0], txt, best[2]))
+    return out
+
+
+def spread_label_ys(
+    orig: Sequence[float], min_dy: float = _AXIS_MIN_DY,
+    lo: float = _AXIS_Y_LO, hi: float = _AXIS_Y_HI, iters: int = 12, pull: float = 0.2,
+) -> List[float]:
+    """右軸標一維防碰撞（軸歸一化 0～1）：前推、頂端夾緊回推、往原位彈性拉回，間距恆 ≥min_dy、落在 [lo, hi]。
+
+    回傳順序同輸入。標太多塞不下時把間距壓到剛好塞滿。
+    """
+    n = len(orig)
+    if n == 0:
+        return []
+    order = sorted(range(n), key=lambda i: orig[i])
+    o = [float(orig[i]) for i in order]
+    gap = min(float(min_dy), (hi - lo) / (n - 1)) if n > 1 else float(min_dy)
+    y = [min(max(v, lo), hi) for v in o]
+
+    def _push() -> None:
+        y[0] = max(y[0], lo)
+        for i in range(1, n):
+            if y[i] - y[i - 1] < gap:
+                y[i] = y[i - 1] + gap
+        if y[-1] > hi:
+            y[-1] = hi
+            for i in range(n - 2, -1, -1):
+                if y[i + 1] - y[i] < gap:
+                    y[i] = y[i + 1] - gap
+
+    for _ in range(iters):
+        _push()
+        for i in range(n):
+            t = y[i] + pull * (o[i] - y[i])
+            low = y[i - 1] + gap if i else lo
+            up = y[i + 1] - gap if i < n - 1 else hi
+            if low <= up:
+                y[i] = min(max(t, low), up)
+    _push()
+    out = [0.0] * n
+    for k, i in enumerate(order):
+        out[i] = y[k]
+    return out
+
+
+def _stagger_levels(
+    items: Sequence[Tuple[float, str, str]], y_lo: float, y_hi: float, min_dy: float = 0.044
+) -> List[Tuple[float, float, str, str]]:
+    """右軸價位標：同價（差 ≤0.3%）併一個，再用 spread_label_ys 推開（預設間距 4.4% 軸高≥9.2pt 標框實高）。
+
+    回 (原價, 放置價, 字, 色)。
+    """
+    merged = merge_axis_labels(items)
+    rng = max(y_hi - y_lo, 1e-9)
+    ys = spread_label_ys([(y - y_lo) / rng for y, _, _ in merged], min_dy=max(min_dy, _AXIS_MIN_DY))
+    return [(y, y_lo + yy * rng, t, c) for (y, t, c), yy in zip(merged, ys)]
 
 
 def _dodge_inv_note(fig: Any, ax: Any, note: Any, anns: Sequence[Any], pad_px: float = 3.0) -> None:
@@ -3595,8 +3664,9 @@ def render_scenario_layout(
         )
         for (fname, fval), col in zip(fib_items, fib_cols):
             levels.append((float(fval), f"{fname} {fmt_px(fval)}", col))
-        for (tname, tval), col in zip((res.targets or {}).items(), ["#F87171", "#FB923C", "#FACC15"]):
-            levels.append((float(tval), f"{tname} {fmt_px(tval)}", col))
+        tgt_cols = ["#F87171", "#FB923C", "#FACC15"]
+        for k, (tname, tval) in enumerate((res.targets or {}).items()):
+            levels.append((float(tval), f"{tname} {fmt_px(tval)}", tgt_cols[k % len(tgt_cols)]))
         inv = float(res.invalidation_price) if res.invalidation_price else None
         if inv:
             levels.append((inv, f"{'反彈結構失效線' if is_bounce else '失效線'} {fmt_px(inv)}", _INV_COL))
@@ -3615,7 +3685,15 @@ def render_scenario_layout(
                 elif w5_live or p3_px is None:
                     path_txt = "預期主(5)浪"
                 else:
-                    path_txt = f"帶量站穩 {fmt_px(p3_px)} 才認(5)"
+                    hit = next((k for k, lv in enumerate(levels)
+                                if abs(lv[0] - p3_px) <= max(abs(p3_px), 1e-6) * _AXIS_MERGE_PCT), None)
+                    if hit is None:
+                        path_txt = f"帶量站穩 {fmt_px(p3_px)} 才認(5)"
+                    else:
+                        lv_y, lv_t, lv_c = levels[hit]
+                        head, _, px = lv_t.rpartition(" ")
+                        levels[hit] = (lv_y, f"{head}／站穩認(5) {px}", lv_c)
+                        path_txt = "帶量待確認(5)"
             elif is_bounce:
                 path_txt = "預期C"
             else:
@@ -3635,8 +3713,8 @@ def render_scenario_layout(
             (res.fib_levels or {}).items(), ["#F87171", "#FB923C", "#FBBF24", "#38BDF8", "#34D399"]
         ):
             levels.append((float(fval), f"{fname} {fmt_px(fval)}", col))
-        for (tname, tval), col in zip((res.targets or {}).items(), ["#F87171", "#FB923C"]):
-            levels.append((float(tval), f"{tname} {fmt_px(tval)}", col))
+        for k, (tname, tval) in enumerate((res.targets or {}).items()):
+            levels.append((float(tval), f"{tname} {fmt_px(tval)}", ("#F87171", "#FB923C")[k % 2]))
         inv = float(res.invalidation_price) if res.invalidation_price else None
         if inv:
             levels.append((inv, f"失效線 {fmt_px(inv)}", _INV_COL))
@@ -3649,8 +3727,15 @@ def render_scenario_layout(
 
     y_cands_hi = [max(h_), *[lv[0] for lv in levels]] + [t[3] for t in leader]
     y_cands_lo = [min(l_), *[lv[0] for lv in levels]] + [t[3] for t in leader]
-    y_hi = max(y_cands_hi) + span * 0.07
-    y_lo = min(y_cands_lo) - span * 0.07
+    dual = getattr(res, "dual_scenario", None)
+    if dual is not None and getattr(dual, "enabled", False):
+        y_cands_hi += [float(v) for v in list(getattr(dual.primary, "target_prices", None) or [])[:1]]
+        y_cands_lo += [float(v) for v in list(getattr(dual.alternate, "target_prices", None) or [])[:1]]
+        if getattr(dual, "hard_invalidation", None):
+            y_cands_lo.append(float(dual.hard_invalidation))
+    y_pad = max(max(y_cands_hi) - min(y_cands_lo), 1e-6) * 0.07
+    y_hi = max(y_cands_hi) + y_pad
+    y_lo = min(y_cands_lo) - y_pad
     box_lines = _summary_box_lines(res, is_wave)[:13]
     left_n = max(1, int(n * 0.55))
     bars_per_in = (x_max + 1.5) / (16 * _MAIN_W)
@@ -3717,7 +3802,13 @@ def render_scenario_layout(
     placed = _stagger_levels(levels + [(last_c, cur_txt, "#ffffff")], y_lo, y_hi)
     plan = getattr(res, "plan", None)
     trail_txt = fmt_px(plan.trail_stop) if plan is not None and plan.trail_stop else ""
-    for y0, yy, text, col in placed:
+    y_rng = max(y_hi - y_lo, 1e-9)
+    led = [abs(yy - y0) / y_rng > _AXIS_LEADER_DY for y0, yy, _, _ in placed]
+    lab_x = 1.008
+    for (y0, yy, text, col), bent in zip(placed, led):
+        if bent:
+            ax.plot([0.982, 0.992, 1.002, lab_x], [y0, y0, yy, yy], transform=tf_y, color=col,
+                    lw=0.9, alpha=0.9, clip_on=False, zorder=10)
         is_close = col == "#ffffff"
         is_mark = text.startswith(("▲", "▼"))
         is_trail = bool(trail_txt) and not is_close and not is_mark and text.rsplit(" ", 1)[-1] == trail_txt
@@ -3728,7 +3819,7 @@ def render_scenario_layout(
         elif is_inv:
             face, edge, fcol = "#b91c1c", "#fecaca", "#ffffff"
         lab = ax.text(
-            1.008, yy, text, transform=tf_y, color=fcol, fontsize=9.2, fontweight="bold",
+            lab_x, yy, text, transform=tf_y, color=fcol, fontsize=9.2, fontweight="bold",
             va="center", ha="left", clip_on=False, zorder=11,
             bbox=dict(
                 boxstyle="round,pad=0.22", facecolor=face,
