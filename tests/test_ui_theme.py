@@ -46,6 +46,7 @@ def test_wave_chart_is_exempt():
     assert "ui_theme" not in src
     assert "standard_figure" not in src
     assert SKIN_ONLY is True
+    # 導航圖頂部圖例維持全部符號與文字，不准改成用到才顯示。
     assert NAV_LEGEND_KEEP_ALL is True
 
 
