@@ -205,7 +205,8 @@ def test_trigger_and_leader_same_price_live(tmp_path, monkeypatch):
     )
     data = dongzhu_theme_scan(db, "太空AI", trigger_sid="7717")
     assert data["trigger"]["close"] == 692.5
-    assert all(x["sid"] != "7717" for x in data["leader_refs"])
+    assert data["leader_refs"][0]["sid"] == "7717"
+    assert data["leader_refs"][0]["close"] == 692.5
     assert data["trigger"]["px_basis"] == "live"
     html = dongzhu_theme_page(db, data)
     assert "現692.5" in _block(html, "觸發火車頭")
@@ -221,7 +222,7 @@ def test_trigger_and_leader_same_price_official(tmp_path, monkeypatch):
     db = _seed_db(tmp_path)
     monkeypatch.setattr(bfs, "_batch_live_quotes", lambda _db, sids: {})
     data = dongzhu_theme_scan(db, "太空AI", trigger_sid="7717")
-    assert all(x["sid"] != "7717" for x in data["leader_refs"])
+    assert data["leader_refs"][0]["sid"] == "7717"
     assert data["px_basis"] == "official"
     html = dongzhu_theme_page(db, data)
     px = bfs._px(float(data["trigger"]["close"]))

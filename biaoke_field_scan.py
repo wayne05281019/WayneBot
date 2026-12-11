@@ -6054,9 +6054,11 @@ def dongzhu_theme_scan(
         )
     )
 
-    # 同族強勢標竿不重複印觸發股
+    # 資料列仍把觸發股放在火車頭首位（既有排序）；畫面上的標竿對照另排除它
     trigger_row = next((x for x in scored if x.get("sid") == trig), None)
-    leaders = [x for x in leaders if x.get("sid") != trig][:2]
+    if trigger_row:
+        leaders = [trigger_row] + [x for x in leaders if x.get("sid") != trig]
+    leaders = leaders[:2]
 
     trigger = (
         _trigger_status(db_path, trig, cap, live_quote=live_map.get(trig)) if trig else {}
@@ -6180,7 +6182,10 @@ def dongzhu_theme_page(
             )
         )
 
-    leaders = list((data or {}).get("leader_refs") or [])
+    leaders = [
+        x for x in list((data or {}).get("leader_refs") or [])
+        if str(x.get("sid") or "") != trig_sid and not x.get("is_trigger")
+    ]
     if leaders:
         rows: List[str] = []
         for i, x in enumerate(leaders, 1):
