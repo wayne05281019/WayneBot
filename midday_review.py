@@ -42,14 +42,9 @@ def _num(val, default: float = 0.0) -> float:
 
 
 def _live_px(item: dict) -> float:
-    z = _num(item.get("z"))
-    if z > 0:
-        return z
-    bid = _num(str(item.get("b") or "").split("_")[0])
-    ask = _num(str(item.get("a") or "").split("_")[0])
-    if bid > 0 and ask > 0:
-        return round((bid + ask) / 2.0, 2)
-    return ask or bid or 0.0
+    from live_quote import _last_price
+
+    return _last_price(item, _num(item.get("y")))
 
 
 def fetch_mis_batch(

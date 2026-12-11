@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
 import sqlite3
 import threading
@@ -50,18 +51,50 @@ def _first_book(side: str) -> float:
     return 0.0
 
 
+_STOCK_TICKS = ((10.0, 0.01), (50.0, 0.05), (100.0, 0.1), (500.0, 0.5), (1000.0, 1.0))
+_ETF_TICKS = ((50.0, 0.01),)
+
+
+def tw_tick_size(price: float, *, etf: bool = False) -> float:
+    """台股升降單位：股票 0.01／0.05／0.1／0.5／1／5；ETF 50 元以下 0.01、以上 0.05。"""
+    p = float(price or 0)
+    for bound, tick in _ETF_TICKS if etf else _STOCK_TICKS:
+        if p < bound:
+            return tick
+    return 0.05 if etf else 5.0
+
+
+def snap_tw_tick(price: float, *, etf: bool = False) -> float:
+    """對齊最近合法檔位；本來就合法的價不變。"""
+    p = float(price or 0)
+    if p <= 0:
+        return 0.0
+    tick = tw_tick_size(p, etf=etf)
+    return round(math.floor(p / tick + 0.5 + 1e-9) * tick, 2)
+
+
+# MIS z 偶爾回 '-'（只有委託更新）：記住同一交易日最後一筆有效成交價，下一輪沿用。
+_LAST_TRADE: Dict[Tuple[str, str], float] = {}
+_LAST_TRADE_LOCK = threading.Lock()
+
+
 def _last_price(item: dict, yesterday: float) -> float:
+    """z 空時依序：上一筆有效成交 → 委買一 → 委賣一 → 昨收；不准取委買賣中價（會出半檔 299.75）。"""
+    sid = str(item.get("c") or "").strip()
+    key = (sid, str(item.get("d") or "").strip())
+    etf = sid.startswith("00")
     z = _num(item.get("z"))
     if z > 0:
-        return z
-    bid, ask = _first_book(item.get("b")), _first_book(item.get("a"))
-    if bid > 0 and ask > 0:
-        return round((bid + ask) / 2.0, 2)
-    if ask > 0:
-        return ask
-    if bid > 0:
-        return bid
-    # 漲停 z='-'、賣盤空：不要用（高+低）/2 當現價（3443 會變成 6830 而不是 7150）。
+        if sid:
+            with _LAST_TRADE_LOCK:
+                _LAST_TRADE[key] = z
+        return snap_tw_tick(z, etf=etf)
+    with _LAST_TRADE_LOCK:
+        prev = _LAST_TRADE.get(key, 0.0) if sid else 0.0
+    # 漲停 z='-'、賣盤空走委買一；跌停鎖死買盤空走委賣一。不要用（高+低）/2（3443 會變 6830 不是 7150）。
+    for px in (prev, _first_book(item.get("b")), _first_book(item.get("a")), _num(yesterday)):
+        if px > 0:
+            return snap_tw_tick(px, etf=etf)
     return 0.0
 
 

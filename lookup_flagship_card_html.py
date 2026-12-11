@@ -105,6 +105,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     font-size: 11.5px; font-weight: 700; padding: 6px 10px; border-radius: 9px;
     background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.4); color: #E0F2FE;
   }
+  .tip-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #FACC15; margin-right: 6px; vertical-align: 1px; }
   .callout-bar.is-em {
     background: rgba(167, 139, 250, 0.13); border-color: rgba(167, 139, 250, 0.42); color: #EDE9FE;
   }
@@ -228,7 +229,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       </div>
 
       <!-- ACTION CALLOUT -->
-      <div class="callout-bar {{CALLOUT_CLS}}">💡 策略提示：{{ACTION_CALLOUT}}</div>
+      <div class="callout-bar {{CALLOUT_CLS}}"><span class="tip-dot"></span>策略提示：{{ACTION_CALLOUT}}</div>
 
       <!-- 2x2 CORE MATRIX -->
       <div class="d3-grid">
@@ -530,13 +531,13 @@ def _regime(con: sqlite3.Connection, day: str) -> dict:
     if fx >= 32.8 and streak >= 2 and not above:
         return {
             "cls": "banner-fx",
-            "text": "⚠️ 資金偏緊（台幣偏弱・外資賣超）｜多因素並存",
+            "text": "⚠ 資金偏緊（台幣偏弱・外資賣超）｜多因素並存",
             "right": f"USD/TWD {fx:.2f}",
         }
     if not above and streak >= 3:
         return {
             "cls": "banner-bear",
-            "text": "⚠️ 大盤偏弱（站下 MA20・外資連賣）｜多因素並存",
+            "text": "⚠ 大盤偏弱（站下 MA20・外資連賣）｜多因素並存",
             "right": f"USD/TWD {fx:.2f}",
         }
     return {
@@ -1157,7 +1158,7 @@ def build_flagship_payload(
         regime = (
             {
                 "cls": "banner-em",
-                "text": "⚠️ 興櫃透明度較低｜無每日法人進出與融資數據",
+                "text": "⚠ 興櫃透明度較低｜無每日法人進出與融資數據",
                 "right": listing_note,
             }
             if emerging
@@ -1314,7 +1315,7 @@ def build_flagship_payload(
 
     buy_sig = None if emerging else _buy_signal(db_path, sid, day)
     if emerging:
-        status, icon, status_label = "risk", "⚠️", "興櫃量小"
+        status, icon, status_label = "risk", "⚠", "興櫃量小"
     elif buy_sig:
         status, icon, status_label = "buy", "★", "可買"
     elif broke:
@@ -1445,7 +1446,7 @@ def build_flagship_payload(
             ("現增股數", shares_s, "cold" if place_shares is not None else ""),
             (gm_lab, f"{gm:.1f}%" if gm is not None else "—", "good" if (gm or 0) >= 40 else ""),
             (f"{month_lab or '近月'}MoM", mom_s, mom_tone),
-            ("⚠️ 價差大", "難出脫", "warn"),
+            ("⚠ 價差大", "難出脫", "warn"),
         ]
         bl_k = "目標價與現增防線"
         if placement is None and dilute_yi is None:
@@ -1457,7 +1458,7 @@ def build_flagship_payload(
                 f'<div class="sub amber">現增暫定 {html.escape(place_s)}｜'
                 f"稀釋股本 {html.escape(dilute_s)}</div>"
             )
-        foot = "★折價大 ☆等止穩 ⚠️興櫃量小｜興櫃不適用法人與融資指標｜估值≠買訊"
+        foot = "★折價大 ☆等止穩 ⚠興櫃量小｜興櫃不適用法人與融資指標｜估值≠買訊"
     else:
         mid_title = "股價位置與防線（還原權息）"
         marks = []
@@ -1544,7 +1545,7 @@ def build_flagship_payload(
             f'<div class="chip-row"><span>投信</span><span class="sqs">{_sq(chip_t)}</span></div>'
             f"</div>"
         )
-        foot = "★折價大 ☆等止穩 ⚠️興櫃量小｜5日籌碼(左→右)：🟥買 🟩賣｜估值≠買訊"
+        foot = '★折價大 ☆等止穩 ⚠興櫃量小｜5日籌碼(左→右)：<span class="sq sq-b"></span>買 <span class="sq sq-s"></span>賣｜估值≠買訊'
 
     # peers html（對齊 mock：名 + 倍數）
     peer_lines = []
@@ -1917,7 +1918,7 @@ def payload_to_card(p: Dict[str, Any]) -> Dict[str, Any]:
 
     status = "risk" if emerging else ("wait" if p.get("broke") else "buy")
     # icon already on payload
-    icon = str(p.get("icon") or ("⚠️" if emerging else ("☆" if p.get("broke") else "★")))
+    icon = str(p.get("icon") or ("⚠" if emerging else ("☆" if p.get("broke") else "★")))
 
     pct = p.get("pct")
     if pct is None:
@@ -2018,7 +2019,7 @@ def fill_flagship_html(d: Dict[str, Any]) -> str:
         bl_bottom = (
             f'<div class="cell-sub amber">{html.escape(d.get("emerging_note", "現增與流動性待補"))}</div>'
         )
-        footer = "★折價大 ☆等止穩 ⚠️興櫃量小｜興櫃不適用法人與融資指標｜估值≠買訊"
+        footer = "★折價大 ☆等止穩 ⚠興櫃量小｜興櫃不適用法人與融資指標｜估值≠買訊"
         ruler_title = "興櫃防線與流動性警示"
     else:
         bl_title = "目標價（推／估／明年）＋近5日"
@@ -2030,7 +2031,7 @@ def fill_flagship_html(d: Dict[str, Any]) -> str:
             f'<span>投信</span><span class="sq-group">{t_sq}</span>'
             f"</div>"
         )
-        footer = "★折價大 ☆等止穩 ⚠️興櫃量小｜5日籌碼(左→右)：🟥買 🟩賣｜估值≠買訊"
+        footer = '★折價大 ☆等止穩 ⚠興櫃量小｜5日籌碼(左→右)：<span class="sq sq-b"></span>買 <span class="sq sq-s"></span>賣｜估值≠買訊'
         ruler_title = "股價位置與防線 (還原權息)"
 
     peers_html = "\n".join(
