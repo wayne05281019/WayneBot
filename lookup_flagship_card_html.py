@@ -1067,6 +1067,17 @@ def build_flagship_payload(
         if _finite(live_close) is not None and float(live_close) > 0:
             close = float(live_close)
             pct = _finite(live_pct)
+        # 月線乖離／溫度計＝高低卡口徑：月線含今日盤中價（今日官方柱已在就換掉末根，不重複算）
+        cur_closes = [float(b[3]) for b in bars] if bars else []
+        if cur_closes and _finite(live_close) is not None and float(live_close) > 0:
+            from datetime import datetime
+            from zoneinfo import ZoneInfo
+
+            today = datetime.now(ZoneInfo("Asia/Taipei")).strftime("%Y%m%d")
+            if str(bars[-1][0]).replace("-", "")[:8] >= today:
+                cur_closes[-1] = float(live_close)
+            else:
+                cur_closes.append(float(live_close))
 
         # 興櫃：前波平台／前高壓取上一根官方柱；上市：大量區
         if emerging:
@@ -1479,27 +1490,23 @@ def build_flagship_payload(
             if close is not None and high60 not in (None, 0)
             else None
         )
-        # 月線＝20 日均
-        bias = (
-            (close - ma20) / ma20 * 100.0
-            if close is not None and ma20 not in (None, 0)
-            else None
-        )
+        from decision_card_signals import card_bias_and_temperature
+
+        bias, temp_n = card_bias_and_temperature(cur_closes)
         temp = "—"
         temp_tone = ""
-        if close is not None and half_low is not None and high60 is not None and high60 > half_low:
-            deg = (close - half_low) / (high60 - half_low) * 100
-            if deg < 15:
+        if temp_n is not None:
+            if temp_n < 15:
                 temp_tag, temp_tone = "極冷", "cold"
-            elif deg < 35:
+            elif temp_n < 35:
                 temp_tag, temp_tone = "偏冷", "cold"
-            elif deg <= 65:
+            elif temp_n <= 65:
                 temp_tag = "中性"
-            elif deg <= 85:
+            elif temp_n <= 85:
                 temp_tag, temp_tone = "偏熱", "hot"
             else:
                 temp_tag, temp_tone = "過熱", "hot"
-            temp = f"{deg:.0f}°C（{temp_tag}）"
+            temp = f"{temp_n:.1f}°C（{temp_tag}）"
         # 官方殖利率（daily_valuation）；沒有就標無底，不准假造
         dy = None
         try:
