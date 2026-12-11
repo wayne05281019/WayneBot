@@ -61,7 +61,7 @@ _SF_RENDER_TTL_SEC = 180.0
 _SF_RENDER_LOCK = threading.Lock()
 _SF_RENDER_MEMO: Dict[Tuple[Any, ...], Tuple[float, str, str, Dict[str, Any]]] = {}
 _SF_RENDER_MEMO_MAX = 48
-_SF_MEMO_TAG = "sf-memo-v9-layout-intraday-dual-track-20261210"
+_SF_MEMO_TAG = "sf-memo-v10-layout-industry-tags-20261211"
 
 
 def clear_scenario_forecast_memo() -> None:
@@ -3314,6 +3314,68 @@ def _place_leader_labels(
     return out
 
 
+_INDUSTRY_TAG_MAX = 3
+_INDUSTRY_TAG_SKIP = {"興櫃", "ETF"}
+
+
+def industry_tags_for(sid: str, db_path: str) -> List[str]:
+    """標題列產業標籤：與查股產業圖同一套細產業鏈；沒有才退官方產業別；都沒有回空。"""
+    sid = str(sid or "").strip()
+    if not sid or not db_path:
+        return []
+    tags: List[str] = []
+    try:
+        from industry_fine import display_tags, load_cached_fine_industry
+
+        rec = load_cached_fine_industry(db_path, [sid], max_age_days=3650).get(sid) or {}
+        tags = display_tags(list(rec.get("tags") or []), sid)
+    except Exception:
+        tags = []
+    if not tags:
+        try:
+            from universe import card_industry_label
+
+            lab = str(card_industry_label(sid, db_path) or "").strip()
+            tags = [lab] if lab else []
+        except Exception:
+            tags = []
+    out = [t for t in dict.fromkeys(str(x).strip() for x in tags) if t and t not in _INDUSTRY_TAG_SKIP]
+    return out[-_INDUSTRY_TAG_MAX:]
+
+
+def _paint_industry_tags(fig, tags: Sequence[str], *, left_x: float, right_x: float, y: float) -> List[Any]:
+    """右上產業膠囊：靠右貼在免責字左側；放不下先縮字、再從最粗的那層刪，全放不下就不畫。"""
+    tags = [str(t).strip() for t in tags if str(t).strip()][-_INDUSTRY_TAG_MAX:]
+    if not tags or right_x <= left_x:
+        return []
+    r = fig.canvas.get_renderer()
+    inv = fig.transFigure.inverted()
+
+    def _x0(t) -> float:
+        e = t.get_window_extent(r)
+        pad = 0.32 * t.get_fontsize() * fig.dpi / 72
+        return inv.transform((e.x0 - pad, e.y0))[0]
+
+    for k in range(len(tags), 0, -1):
+        pick = tags[-k:]
+        for fs in (10.5, 9.5):
+            made: List[Any] = []
+            x = right_x
+            for tag in reversed(pick):
+                t = fig.text(
+                    x, y, tag, ha="right", va="baseline", fontsize=fs, color="#F8FAFC", fontweight="bold",
+                    bbox=dict(boxstyle="round,pad=0.32", fc="#0f172a", ec="#94a3b8", lw=0.7, alpha=0.75),
+                    zorder=5,
+                )
+                made.append(t)
+                x = _x0(t) - 0.006
+            if _x0(made[-1]) >= left_x:
+                return made
+            for t in made:
+                t.remove()
+    return []
+
+
 def render_scenario_layout(
     df,
     res: Any,
@@ -3327,6 +3389,7 @@ def render_scenario_layout(
     want_tf: str = "",
     intraday: Optional[Dict[str, Any]] = None,
     notice: str = "",
+    industry_tags: Sequence[str] = (),
 ) -> str:
     """日K主圖（動態裁切）＋右欄價位＋右下細微波放大鏡（自適應週期）。
 
@@ -3424,7 +3487,16 @@ def render_scenario_layout(
             _after(fig.texts[-1]), 0.912, f"｜成交量 {v_[-1]:,.0f} 張｜觀測日期 {as_of}",
             color=_LAYOUT_MUTED, fontsize=10.5,
         )
-    fig.text(0.985, 0.945, FOOTER, color=_LAYOUT_MUTED, fontsize=10.5, ha="right")
+    foot = fig.text(0.985, 0.945, FOOTER, color=_LAYOUT_MUTED, fontsize=10.5, ha="right")
+    if industry_tags:
+        title_t = next(t for t in fig.texts if "艾略特波浪位階" in t.get_text())
+        inv = fig.transFigure.inverted()
+        _paint_industry_tags(
+            fig, industry_tags,
+            left_x=inv.transform((title_t.get_window_extent(r0).x1, 0))[0] + 0.012,
+            right_x=inv.transform((foot.get_window_extent(r0).x0, 0))[0] - 0.012,
+            y=0.945,
+        )
 
     _layout_candles(ax, o_, h_, l_, c_)
     full_close = df["close"].astype(float)
@@ -4278,6 +4350,7 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
     painted = render_scenario_layout(
         df_live, res, stock_id=sid, stock_name=name, out_path=out,
         sub_bars=mag, sub_tf=tfm if mag else "none", is_live=True, want_tf=tfm, intraday=view,
+        industry_tags=industry_tags_for(sid, path),
     )
     if not painted or not os.path.isfile(str(painted)):
         return None, caption, {}
@@ -4455,6 +4528,7 @@ def render_scenario_forecast(
                 is_live=is_live_bar,
                 want_tf=want_tf,
                 notice=notice,
+                industry_tags=industry_tags_for(sid, path),
             )
         except Exception:
             logger.exception("情境預估新版面失敗、退回引擎圖 sid=%s", sid)
