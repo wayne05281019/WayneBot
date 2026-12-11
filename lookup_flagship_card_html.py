@@ -1325,8 +1325,19 @@ def build_flagship_payload(
             qty60 = sum(vols) / len(vols) / 1000.0
 
     buy_sig = None if emerging else _buy_signal(db_path, sid, day)
+    from market_face import (
+        RISK_GATE_LABEL,
+        market_zh,
+        render_market_industry_badges,
+        risk_gate_active,
+        risk_gate_tip,
+    )
+
+    gate_on = (not emerging) and risk_gate_active(pct)
     if emerging:
         status, icon, status_label = "risk", "⚠", "興櫃量小"
+    elif gate_on:
+        status, icon, status_label = "risk", "⚠", RISK_GATE_LABEL
     elif buy_sig:
         status, icon, status_label = "buy", "★", "可買"
     elif broke:
@@ -1346,7 +1357,7 @@ def build_flagship_payload(
             )
         )
     else:
-        mkt_lab = "上市" if market.upper() in ("TW", "TSE", "") else (market or "上市")
+        mkt_lab = market_zh(market) or "上市"
         pills.append(("", mkt_lab))
         if short_ind and short_ind != "—":
             pills.append(("", short_ind))
@@ -1674,7 +1685,7 @@ def build_flagship_payload(
         )
         extra_val = f"外資10日 {f_s}｜投信 {t_s}｜{m_s}｜{ev}"
 
-    tip = _strategy_tip(
+    tip = risk_gate_tip(support) if gate_on else _strategy_tip(
         emerging=emerging,
         broke=broke,
         buy_sig=buy_sig,
@@ -1720,6 +1731,9 @@ def build_flagship_payload(
         "chg_cls": chg_cls,
         "chg_txt": chg_txt,
         "pills": pills,
+        "market_badges": render_market_industry_badges(
+            {"market": market, "industry": industry}
+        ),
         "regime": regime,
         "eps_k": eps_k,
         "eps_e": eps_e,
@@ -1870,12 +1884,15 @@ def payload_to_card(p: Dict[str, Any]) -> Dict[str, Any]:
             flow_pill = t
             break
 
-    # market_sector from pills / peer
-    market_sector = str(p.get("peer_k") or "").replace("同族群對照（", "").replace("）", "")
-    if emerging:
+    # market_sector：有共用徽章就用徽章，否則退回同族標
+    market_sector = str(p.get("market_badges") or "").strip()
+    if not market_sector:
+        market_sector = str(p.get("peer_k") or "").replace("同族群對照（", "").replace("）", "")
+    if p.get("market_badges"):
+        market_sector = str(p.get("market_badges"))
+    elif emerging:
         market_sector = f"興櫃・{market_sector}" if market_sector else "興櫃"
     else:
-        # prefer short industry from pills
         bits = [str(t) for _, t in (p.get("pills") or []) if t and "興櫃" not in str(t) and "投信" not in str(t) and "外資" not in str(t)]
         if bits:
             market_sector = "・".join(bits[:2])

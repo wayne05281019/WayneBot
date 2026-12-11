@@ -6038,10 +6038,23 @@ def dongzhu_theme_scan(
             x.get("close") is not None and float(x["close"]) >= _LEADER_MIN_PRICE
         )
     ]
-    leaders.sort(key=lambda x: (-float(x.get("score") or 0), x.get("sid") or ""))
-    scouts.sort(key=lambda x: (-float(x.get("score") or 0), x.get("sid") or ""))
+    def _broke_defense(row: Dict[str, Any]) -> bool:
+        try:
+            return float(row.get("close")) < float(row.get("support"))
+        except (TypeError, ValueError):
+            return False
 
-    # 觸發股置於火車頭對照首位
+    leaders.sort(key=lambda x: (-float(x.get("score") or 0), x.get("sid") or ""))
+    # 未破守優先；破守仍留在榜上，但權重放後面
+    scouts.sort(
+        key=lambda x: (
+            1 if _broke_defense(x) else 0,
+            -float(x.get("score") or 0),
+            x.get("sid") or "",
+        )
+    )
+
+    # 資料列仍把觸發股放在火車頭首位（既有排序）；畫面上的標竿對照另排除它
     trigger_row = next((x for x in scored if x.get("sid") == trig), None)
     if trigger_row:
         leaders = [trigger_row] + [x for x in leaders if x.get("sid") != trig]
@@ -6150,13 +6163,15 @@ def dongzhu_theme_page(
         tbits = [f"{_esc(trig_sid)} {_esc(str(trigger.get('name') or ''))}".strip()]
         if trigger.get("close") is not None:
             tbits.append(f"{_px_tag(trigger)}{_esc(_px(float(trigger['close'])))}")
+        from market_face import glue_pct
+
         if trigger.get("chg1d") is not None:
-            tbits.append(f"日{_esc(_pct(float(trigger['chg1d'])))}")
+            tbits.append(glue_pct(f"日{_esc(_pct(float(trigger['chg1d'])))}"))
         shown_vs = trigger.get("vs20_close")
         if shown_vs is None:
             shown_vs = trigger.get("vs20")
         if shown_vs is not None:
-            tbits.append(f"距20高{_esc(_pct(float(shown_vs)))}")
+            tbits.append(glue_pct(f"距20高{_esc(_pct(float(shown_vs)))}"))
         if trigger.get("score") is not None:
             tbits.append(f"分{float(trigger['score']):.0f}")
         blocks.append(
@@ -6167,7 +6182,10 @@ def dongzhu_theme_page(
             )
         )
 
-    leaders = list((data or {}).get("leader_refs") or [])
+    leaders = [
+        x for x in list((data or {}).get("leader_refs") or [])
+        if str(x.get("sid") or "") != trig_sid and not x.get("is_trigger")
+    ]
     if leaders:
         rows: List[str] = []
         for i, x in enumerate(leaders, 1):
@@ -6183,15 +6201,31 @@ def dongzhu_theme_page(
             if px is not None:
                 bits.append(f"{_px_tag(x)}{_esc(_px(float(px)))}")
             if vs is not None:
-                bits.append(f"距20高{_esc(_pct(float(vs)))}")
+                from market_face import glue_pct
+
+                bits.append(glue_pct(f"距20高{_esc(_pct(float(vs)))}"))
             rows.append("　".join(bits))
             if x.get("reason"):
                 rows.append(_esc(f"　{x['reason']}"))
-        blocks.append(_blk("<b>火車頭對照</b>（只對照強弱）", *rows))
-    elif not trig_sid:
-        blocks.append(_blk("<b>火車頭對照</b>", _esc("此族群暫無符合高價／大市值對照檔")))
+        blocks.append(_blk("<b>同族強勢標竿對照</b>（不含觸發股）", *rows))
+    else:
+        blocks.append(_blk("<b>同族強勢標竿對照</b>", _esc("此族群暫無其他高價／大市值對照檔")))
 
     scouts = list((data or {}).get("scout_picks") or [])
+
+    def _broke_def(row: Dict[str, Any]) -> bool:
+        try:
+            return float(row.get("close")) < float(row.get("support"))
+        except (TypeError, ValueError):
+            return False
+
+    scouts.sort(
+        key=lambda x: (
+            1 if _broke_def(x) else 0,
+            -float(x.get("score") or 0),
+            str(x.get("sid") or ""),
+        )
+    )
     if scouts:
         rows = []
         for i, x in enumerate(scouts, 1):
@@ -6206,10 +6240,17 @@ def dongzhu_theme_page(
             ]
             if px is not None:
                 line.append(f"{_px_tag(x)}{_esc(_px(float(px)))}")
+            from market_face import glue_pct
+
             if vs is not None:
-                line.append(f"距20高{_esc(_pct(float(vs)))}")
+                line.append(glue_pct(f"距20高{_esc(_pct(float(vs)))}"))
             if sup is not None:
                 line.append(f"守{_esc(_px(float(sup)))}")
+            try:
+                if px is not None and sup is not None and float(px) < float(sup):
+                    line.append("⚠️已破守")
+            except (TypeError, ValueError):
+                pass
             rows.append("　".join(line))
             if x.get("reason"):
                 rows.append(_esc(f"　{x['reason']}"))
