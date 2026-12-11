@@ -901,6 +901,35 @@ _ENSURE_VOL_MEMO_MAX = 64
 # (sid, yyyymm) → 上次成功 STOCK_DAY 的日期集合（空 frozenset＝月表確認無列）
 _ENSURE_MONTH_DATES: Dict[Tuple[str, str], frozenset] = {}
 _ABSENT_TABLE = "official_quote_absent"
+# 正式庫曾把有交易的日子標成 absent（其他檔有柱、這檔沒有）。下次補洞要重抓，不准沿用舊缺席。
+_REOPEN_ABSENT = (("2383", "20260731"),)
+
+
+def drop_reopen_absent(stock_id: str, db_path: str) -> int:
+    """清掉已知誤標缺席，讓 ensure 再向官方月表要那一根。"""
+    sid = str(stock_id or "").strip()
+    path = str(db_path or "").strip()
+    days = [d for s, d in _REOPEN_ABSENT if s == sid]
+    if not sid or not path or not days:
+        return 0
+    n = 0
+    try:
+        conn = sqlite3.connect(path, timeout=15.0)
+        try:
+            _ensure_absent_table(conn)
+            for d in days:
+                cur = conn.execute(
+                    f"DELETE FROM {_ABSENT_TABLE} WHERE stock_id=? AND ymd=?",
+                    (sid, d),
+                )
+                n += int(cur.rowcount or 0)
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception:
+        logger.debug("drop_reopen_absent fail sid=%s", sid, exc_info=True)
+        return 0
+    return n
 
 
 def clear_ensure_official_volume_cache() -> None:
@@ -1100,6 +1129,10 @@ def ensure_official_volume_window(
 
     start_dt = datetime.strptime(end, "%Y%m%d") - timedelta(days=int(need * 1.7) + 20)
     start = start_dt.strftime("%Y%m%d")
+    try:
+        drop_reopen_absent(sid, path)
+    except Exception:
+        logger.debug("reopen absent skip sid=%s", sid, exc_info=True)
     missing = missing_open_quote_days(sid, path, start, end)
     out["missing_before"] = list(missing)
     if not missing:

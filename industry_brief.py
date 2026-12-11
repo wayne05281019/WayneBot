@@ -212,6 +212,9 @@ def industry_card_spec(snap: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _vs_peer(mine: Optional[float], med: Optional[float], unit: str = "pt") -> str:
+    # 兩個百分比相減（年增、月增、毛利率、營益率）差額一律 pt，不准寫成 %
+    if str(unit or "").strip() in ("", "%", "％"):
+        unit = "pt"
     if mine is None or med is None:
         return "同業數字不夠，先看這檔自己的。"
     diff = float(mine) - float(med)
@@ -374,6 +377,19 @@ def format_season_zh(year, season) -> str:
     if s == 4:
         return f"{y}年全年"
     return f"{y}年第{s}季"
+
+
+def format_ytd_card_label(year, season) -> str:
+    """空間卡／介紹卡累計營收：2026 Q1–Q3 累計。與單季營收分開，不准再寫「前三季」。"""
+    try:
+        y, s = int(year), int(season)
+    except (TypeError, ValueError):
+        return "—"
+    spans = {1: "Q1", 2: "Q1–Q2", 3: "Q1–Q3", 4: "Q1–Q4"}
+    span = spans.get(s)
+    if y <= 0 or not span:
+        return format_season_zh(year, season)
+    return f"{y} {span} 累計"
 
 
 def month_display(my_month: str, latest_month: str) -> str:

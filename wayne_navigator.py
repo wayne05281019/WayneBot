@@ -1031,12 +1031,16 @@ class NavigatorEngine:
         # 高低點／溫度／預警：仍用除權前收盤對齊作者卡；高點資訊盒子若跟還原現價
         # 差超過一倍（除權後 7800／-204% 那種），後面改用還原序列顯示。
         hl_src = close_raw.where(~df["is_halt"]) if "is_halt" in df.columns else close_raw
+        from rolling_hl import close_rolling_high_low
+
         df["high_5"] = hl_src.rolling(5, min_periods=1).max()
         df["low_5"] = hl_src.rolling(5, min_periods=1).min()
         df["high_10"] = hl_src.rolling(10, min_periods=1).max()
         df["low_10"] = hl_src.rolling(10, min_periods=1).min()
-        df["high_20"] = hl_src.rolling(20, min_periods=1).max()
-        df["low_20"] = hl_src.rolling(20, min_periods=1).min()
+        # 20 日高／低與連動雷達同一函式（收盤窗，含今日）
+        hi20_s, lo20_s = close_rolling_high_low(hl_src, window=20, include_today=True)
+        df["high_20"] = hi20_s
+        df["low_20"] = lo20_s
         df["high_60"] = hl_src.rolling(60, min_periods=1).max()
         df["low_60"] = hl_src.rolling(60, min_periods=1).min()
         df["ma60_hl"] = hl_src.rolling(60, min_periods=1).mean()

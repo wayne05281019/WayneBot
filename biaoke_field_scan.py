@@ -509,7 +509,11 @@ def _stats(rows: Sequence[Tuple[str, float, float, float, float]]) -> Optional[D
     last = rows[-1]
     w20 = rows[-20:]
     w60 = rows[-60:] if len(rows) >= 60 else rows
-    h20 = max(x[1] for x in w20)
+    from rolling_hl import compute_rolling_high_low
+
+    # 距20高與溫度表／空間卡同一套：近 20 根收盤高，不准用日內高（會混進 60 日高）
+    hl20 = compute_rolling_high_low(w20, window=20, include_today=True)
+    h20 = hl20["high"] if hl20["high"] is not None else max(x[3] for x in w20)
     h60 = max(x[1] for x in w60)
     avg_v = sum(x[4] for x in w20) / 20.0
     prior = rows[-45:-5] if len(rows) >= 25 else rows[:-5]
