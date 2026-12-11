@@ -3088,6 +3088,18 @@ _AXIS_Y_LO, _AXIS_Y_HI = 0.02, 0.96
 _AXIS_LEADER_DY = 0.004
 
 
+_VOL_SUP_COL = "#A78BFA"
+
+
+def vol_support_level(res: Any, price: float) -> Optional[Tuple[float, str]]:
+    """近 60 日爆量 K 低點線：在現價下叫「爆量撐」、在上叫「爆量壓」（不把頭上的價說成撐）。"""
+    v = getattr(res, "vol_support_price", None)
+    if not v:
+        return None
+    word = "爆量撐" if float(v) <= float(price) else "爆量壓"
+    return float(v), f"{word} ({res.vol_support_date}) {fmt_px(v)}"
+
+
 def _axis_label_rank(text: str, col: str) -> int:
     """右軸標合併時留誰的樣式：失效線 > 最新收盤 > 劇本分界 > 爆量撐 > 原防守 > 目標關卡。"""
     if col == _INV_COL or "失效" in text.split(" ", 1)[0]:
@@ -3096,7 +3108,7 @@ def _axis_label_rank(text: str, col: str) -> int:
         return 1
     if text.startswith("劇本分界"):
         return 2
-    if text.startswith("爆量撐"):
+    if text.startswith("爆量"):
         return 3
     if "防守" in text or "回測" in text:
         return 4
@@ -3670,6 +3682,9 @@ def render_scenario_layout(
         inv = float(res.invalidation_price) if res.invalidation_price else None
         if inv:
             levels.append((inv, f"{'反彈結構失效線' if is_bounce else '失效線'} {fmt_px(inv)}", _INV_COL))
+        vsp = vol_support_level(res, float(c_[-1]))
+        if vsp is not None:
+            levels.append((vsp[0], vsp[1], _VOL_SUP_COL))
         if pts and res.targets and res.mode != "MAJOR_WAVE2_PULLBACK":
             x_end = n + 9.0
             _draw_dual_paths(ax, res, float(n - 1), float(c_[-1]), x_end, inv)
@@ -3785,7 +3800,9 @@ def render_scenario_layout(
     ax.set_xlim(-1.5, x_max)
 
     for lv_y, _, col in levels:
-        if col == _INV_COL:
+        if col == _VOL_SUP_COL:
+            ax.axhline(lv_y, color=col, ls=":", lw=1.0, alpha=0.85, zorder=1)
+        elif col == _INV_COL:
             ax.axhline(lv_y, color=col, ls="--", lw=WAVE_COLORS["invalidation"][1], alpha=0.95, zorder=2)
         else:
             ax.axhline(lv_y, color=col, ls="--", lw=0.9, alpha=0.6, zorder=1)
@@ -4541,6 +4558,19 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
         "marks": watch.marks,
     }
     meta["report"] = report
+    try:
+        from wave_caption_html import build_wave_html_caption
+
+        frozen = mm.mode == idt.MODE_FROZEN
+        meta["caption_html"] = build_wave_html_caption(
+            sid, name, res, price=float(snap.price), chg_pct=float(snap.chg_pct or 0.0),
+            vol_lots=float(snap.cum_lots or 0) or None,
+            price_word=f"{'盤後定格' if frozen else '盤中'} {snap.quote_ts}",
+            ladder_word="盤後定格" if frozen else "盤中現價",
+            head_note=f"關卡鎖 T-1 {t1d[4:6]}/{t1d[6:]} 收盤；今日只看現價位置",
+        )
+    except Exception:
+        logger.debug("盤中 HTML 階梯說明略過 sid=%s", sid, exc_info=True)
     cap = caption
     if os.path.isfile(str(painted)):
         with _SF_RENDER_LOCK:
@@ -4764,6 +4794,21 @@ def render_scenario_forecast(
             },
             "paths": [],
         }
+        try:
+            from wave_caption_html import build_wave_html_caption
+
+            c_last = float(df["close"].iloc[-1])
+            c_prev = float(df["close"].iloc[-2]) if len(df) > 1 else c_last
+            meta_out["caption_html"] = build_wave_html_caption(
+                sid, name, res, price=c_last,
+                chg_pct=(c_last - c_prev) / c_prev * 100.0 if c_prev else 0.0,
+                vol_lots=float(df["volume"].iloc[-1]),
+                price_word="盤中" if is_live_bar else ("收盤（櫃買均價）" if is_em else "收盤"),
+                ladder_word="盤中現價" if is_live_bar else "當前收盤",
+                head_note=f"⚠️ {notice}" if notice else "",
+            )
+        except Exception:
+            logger.debug("HTML 階梯說明略過 sid=%s", sid, exc_info=True)
         try:
             if not notice:
                 _sf_memo_put(memo_key, str(painted), cap, meta_out)

@@ -121,6 +121,17 @@ class WaveAnalysisResult:
     chart_pattern: Optional[Any] = None  # chart_patterns.ChartPattern
     intent: Optional[Any] = None  # main_force_intent.IntentReadout
 
+    @property
+    def vol_support_price(self) -> Optional[float]:
+        """近 60 日最大量 K 棒的低點（只供顯示；FALLBACK_VPA 本身就是量區箱，不另標）。"""
+        if not self.vol_zone or self.mode == "FALLBACK_VPA":
+            return None
+        return float(self.vol_zone[1])
+
+    @property
+    def vol_support_date(self) -> str:
+        return str(self.vol_zone[0]) if self.vol_support_price is not None else ""
+
 
 def _rp(v: float) -> float:
     """價位存值：50 元以下留兩位（0.05 跳動），其餘一位。"""

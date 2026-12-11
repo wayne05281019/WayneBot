@@ -95,3 +95,28 @@ def test_send_card_to_acquires_lock_before_await():
     assert "if lock.locked()" not in src
     assert "上一檔還在出圖" in src
     assert "lock.release()" in src
+
+
+def test_html_caption_sent_unescaped_then_plain_fallback():
+    bot = _bot()
+    msg = _message()
+    path = _png(os.path.join(bot.charts_dir, "sf.jpg"))
+
+    class BadRequest(Exception):
+        pass
+
+    calls = []
+
+    async def _rp(**kw):
+        calls.append((kw.get("caption"), kw.get("parse_mode")))
+        if kw.get("parse_mode") == "HTML":
+            raise BadRequest("can't parse entities")
+
+    msg.reply_photo = AsyncMock(side_effect=_rp)
+    cap = "<b>7717 A&amp;B</b>\n<code> 682.0</code> ── 當前收盤"
+    ok = asyncio.run(
+        bot._reply_lookup_photo(msg, path, caption=cap, kind="scenario", code="7717", caption_is_html=True)
+    )
+    assert ok is True
+    assert calls[0] == (cap, "HTML")
+    assert calls[1] == ("7717 A&B\n 682.0 ── 當前收盤", None)
