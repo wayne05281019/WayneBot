@@ -29,10 +29,14 @@ def ladder_items(
     res: Any, price: float, *, price_word: str = "當前收盤"
 ) -> List[Tuple[float, str, bool]]:
     """(價, 說明, 醒目) 由高到低；同價（顯示字相同）併說明，爆量撐離結構關卡 0.2% 內就讓位。"""
+    from dual_scenario import reached_marks
+
+    marks = reached_marks(res, float(price))
     struct: List[Tuple[float, str, bool]] = []
     for k, v in (getattr(res, "targets", None) or {}).items():
         if v:
-            struct.append((float(v), str(k), False))
+            mk = marks.get(float(v))
+            struct.append((float(v), f"{mk} {k}" if mk else str(k), False))
     for k, v in (getattr(res, "fib_levels", None) or {}).items():
         if v:
             struct.append((float(v), str(k), False))

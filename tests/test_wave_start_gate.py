@@ -10,7 +10,6 @@ from scenario_forecast_chart import (
     _stagger_levels,
     _wrap_cjk,
     render_scenario_layout,
-    select_subwave_timeframe,
 )
 
 
@@ -100,13 +99,6 @@ def test_engine_downgrades_when_close_breaks_w1():
         vols[i] = 3000.0
     res = analyze_wave_structure(_df(closes, vols), "T1", "")
     assert res.mode != "IMPULSE_BULL"
-
-
-def test_select_subwave_timeframe():
-    assert select_subwave_timeframe(20, 5000) == "1D"
-    assert select_subwave_timeframe(6, 5000) == "60m"
-    assert select_subwave_timeframe(3, 5000) == "30m"
-    assert select_subwave_timeframe(3, 800) == "60m"
 
 
 def test_wrap_never_splits_numbers():

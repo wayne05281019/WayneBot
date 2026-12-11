@@ -327,3 +327,87 @@ def promote_major_wave2(
         anchor_note=f"大一級起點 {md[l_idx]} 低 {fmt(l_px)}｜60分K五波走完 → 大(2)修正",
         defense_level=(_rp(p_px), "大(2)低點"),
     )
+
+
+def _day_extreme_t(bars: Sequence[Dict[str, Any]], day: str, want_hi: bool) -> Optional[str]:
+    cand = [b for b in bars if str(b["t"])[:8] == day]
+    if not cand:
+        return None
+    b = max(cand, key=lambda x: float(x["h"])) if want_hi else min(cand, key=lambda x: float(x["l"]))
+    return str(b["t"])
+
+
+def upgrade_failed_c_triangle(
+    w4: Any, df: pd.DataFrame, bars: Sequence[Dict[str, Any]], zz: Sequence[Dict[str, Any]], p3_price: float
+) -> Optional[Any]:
+    """失敗C（4-c 高於 4-a）之後，60分K 再走出 4-d（低於 4-b 高）、4-e（高於 4-a 低），
+    且 4-c 之後收盤不過 (3)、不破 4-a → 升級為收斂三角 4-a～4-e，回新的 Wave4State；不成立回 None。"""
+    from elliott_wave_engine import Pivot, Wave4State, fmt_px
+
+    if w4 is None or getattr(w4, "label", "") != "失敗C":
+        return None
+    subs = dict(getattr(w4, "subs", None) or [])
+    pa, pb, pc = subs.get("4-a"), subs.get("4-b"), subs.get("4-c")
+    if pa is None or pb is None or pc is None or pc.price <= pa.price:
+        return None
+    ymd = [pd.to_datetime(d).strftime("%Y%m%d") for d in df["date"]]
+    t_a, t_b, t_c = (
+        _day_extreme_t(bars, ymd[p.idx], hi) for p, hi in ((pa, False), (pb, True), (pc, False))
+    )
+    if t_c is None or t_b is None:
+        return None
+    after = [z for z in zz if str(z["t"]) > t_c]
+    hs = [z for z in after if z["kind"] == "H"]
+    if not hs:
+        return None
+    zd = hs[0]
+    ls = [z for z in after if z["kind"] == "L" and str(z["t"]) > str(zd["t"])]
+    if not ls:
+        return None
+    ze = ls[0]
+    if not (float(zd["price"]) < pb.price and float(ze["price"]) > pa.price):
+        return None
+    closes = [float(b["c"]) for b in bars if str(b["t"]) > t_c]
+    if not closes or max(closes) > p3_price or min(closes) < pa.price:
+        return None
+    idx_of = {d: i for i, d in enumerate(ymd)}
+    pd_ = Pivot(idx_of.get(str(zd["t"])[:8], pc.idx), f"{str(zd['t'])[4:6]}/{str(zd['t'])[6:8]}", float(zd["price"]), "H")
+    pe = Pivot(idx_of.get(str(ze["t"])[:8], pc.idx), f"{str(ze['t'])[4:6]}/{str(ze['t'])[6:8]}", float(ze["price"]), "L")
+    return Wave4State(
+        "STATE_C_TRIANGLE",
+        "收斂三角",
+        f"失敗C 後 60分K 4-d {fmt_px(pd_.price)} 低於 4-b {fmt_px(pb.price)}、4-e {fmt_px(pe.price)} 高於 4-a {fmt_px(pa.price)}"
+        "：升級收斂三角 4-a～4-e，等帶量突破上緣",
+        confirm_price=getattr(w4, "confirm_price", None),
+        subs=[("4-a", pa), ("4-b", pb), ("4-c", pc), ("4-d", pd_), ("4-e", pe)],
+        upper60=((t_b, float(pb.price)), (str(zd["t"]), float(zd["price"]))),
+        lower60=((t_c, float(pc.price)), (str(ze["t"]), float(ze["price"]))),
+    )
+
+
+def macd_hist(closes: Sequence[float]) -> List[float]:
+    s = pd.Series([float(c) for c in closes])
+    dif = s.ewm(span=12, adjust=False).mean() - s.ewm(span=26, adjust=False).mean()
+    return (dif - dif.ewm(span=9, adjust=False).mean()).tolist()
+
+
+def macd_divergence_note(bars: Sequence[Dict[str, Any]], zz: Sequence[Dict[str, Any]], top: bool, fmt) -> str:
+    """60分K MACD 柱狀體背離（純輔助）：top＝第5浪創高看頂背離；否則第4浪測底看底背離。"""
+    if len(bars) < 35:
+        return ""
+    hist = macd_hist([b["c"] for b in bars])
+    t_idx = {str(b["t"]): i for i, b in enumerate(bars)}
+    kind = "H" if top else "L"
+    pv = [z for z in zz if z["kind"] == kind and str(z["t"]) in t_idx][-2:]
+    if len(pv) < 2:
+        return ""
+    (p0, h0), (p1, h1) = ((float(z["price"]), hist[t_idx[str(z["t"])]]) for z in pv)
+    if top and p1 > p0 and 0 < h1 < h0:
+        return (
+            f"60分K MACD 頂背離（輔助）：高點 {fmt(p0)}→{fmt(p1)} 墊高、紅柱縮小 → 第5浪動能鈍化，只當輔助、非賣訊"
+        )
+    if not top and p1 < p0 and h0 < h1 < 0:
+        return (
+            f"60分K MACD 底背離（輔助）：低點 {fmt(p0)}→{fmt(p1)} 降低、綠柱縮小 → 第4浪下殺動能減弱，只當輔助、非買訊"
+        )
+    return ""

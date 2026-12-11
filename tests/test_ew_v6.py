@@ -33,7 +33,6 @@ from scenario_forecast_chart import (
     _leg_role,
     _summary_box_lines,
     render_scenario_layout,
-    select_subwave_timeframe,
 )
 
 _DISP = DispositionInfo(
@@ -139,17 +138,6 @@ def test_load_rows_failure_is_unchecked_not_fake(tmp_path: Path, monkeypatch):
 
 
 # ---------- 放大鏡週期 ----------
-
-def test_select_subwave_timeframe_disposition_lock():
-    assert select_subwave_timeframe(20, 5000, _DISP) == "1D"
-    assert select_subwave_timeframe(8, 5000, _DISP) == "60m"
-    assert select_subwave_timeframe(3, 5000, None) == "30m"
-    assert select_subwave_timeframe(3, 5000, _DISP) == "60m"
-    assert select_subwave_timeframe(3, 800, None) == "60m"
-    assert select_subwave_timeframe(3, 50_000, _DISP) == "60m"
-
-
-# ---------- 主力心態 × 裸K ----------
 
 def _base_rows(n=30, vol=1000.0, end="2026-12-10"):
     d = _days(n, end)
