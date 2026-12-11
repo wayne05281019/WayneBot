@@ -108,6 +108,7 @@ class OfficialDay:
     trade_count: Optional[int] = None  # 保留欄；v12 格改昨額，畫面不用
     limit_up: Optional[float] = None  # v12 取消停板格
     limit_down: Optional[float] = None
+    quote_clock: str = ""  # 盤中疊 live 的報價時間 HH:MM；頭欄時間戳跟報價走，不跟分時末點
 
 
 @dataclass
@@ -1291,7 +1292,36 @@ def overlay_official_day_with_live(
         close_label=lab,
         prev_volume_lots=prev_vol,
         prev_turnover_k=prev_to,
+        quote_clock=_live_clock(live),
     )
+
+
+def _live_clock(live: Optional[Dict[str, Any]]) -> str:
+    """即時報價時間 HH:MM（MIS／Yahoo update_time）；沒有就空。"""
+    if not isinstance(live, dict):
+        return ""
+    t = str(live.get("update_time") or live.get("time") or "").strip()
+    if len(t) >= 5 and t[2] == ":" and t[:2].isdigit() and t[3:5].isdigit():
+        return t[:5]
+    return ""
+
+
+PATH_LAG_NOTE_MIN = 5
+
+
+def path_lag_note(path_end: Optional[datetime], quote_clock: str) -> str:
+    """分時線末點落後報價 ≥5 分：標「分時線資料至 HH:MM（延遲）」。"""
+    if path_end is None or not quote_clock:
+        return ""
+    try:
+        qh, qm = int(quote_clock[:2]), int(quote_clock[3:5])
+    except (TypeError, ValueError):
+        return ""
+    pe = path_end.astimezone(TZ) if getattr(path_end, "tzinfo", None) else path_end
+    lag = (qh * 60 + qm) - (pe.hour * 60 + pe.minute)
+    if lag < PATH_LAG_NOTE_MIN:
+        return ""
+    return f"分時線資料至 {pe.strftime('%H:%M')}（延遲）"
 
 
 def apply_live_quote_to_series(
@@ -1392,6 +1422,7 @@ def official_day_from_live(
         close_label=lab,
         prev_volume_lots=prev_vol,
         prev_turnover_k=prev_to,
+        quote_clock=_live_clock(live),
     )
 
 
@@ -3298,13 +3329,15 @@ def render_path(series: PathSeries, out_path: str, *, db_path: str = "") -> Tupl
     is_live_off = (
         off.close_label == "現價" or "+live" in str(off.source or "")
     )
+    lag_note = ""
     if is_live_off and times:
         _pe = times[-1]
         if getattr(_pe, "tzinfo", None) is None:
             _pe = _pe.replace(tzinfo=TZ)
         else:
             _pe = _pe.astimezone(TZ)
-        stamp = f"{date_part} 盤中 {_pe.strftime('%H:%M')}".strip()
+        stamp = f"{date_part} 盤中 {off.quote_clock or _pe.strftime('%H:%M')}".strip()
+        lag_note = path_lag_note(_pe, off.quote_clock)
     else:
         stamp = f"{date_part} {board_close_clock_label(emerging=is_em)}".strip()
     stamp_x = float(chip_end) + 1.35
@@ -3316,6 +3349,13 @@ def render_path(series: PathSeries, out_path: str, *, db_path: str = "") -> Tupl
         fontproperties=_fp(max(11, int(_STRUCTURE_SPOT_STAMP_FS) - 3), "bold"),
         va="center", ha="left", zorder=22, clip_on=False,
     )
+    if lag_note:
+        ov.text(
+            stamp_x, float(name_y) - float(_STRUCTURE_SPOT_ROW_GAP), lag_note,
+            color="#B45309",
+            fontproperties=_fp(max(10, int(_STRUCTURE_SPOT_STAMP_FS) - 5), "bold"),
+            va="center", ha="left", zorder=22, clip_on=False,
+        )
 
     quote = {
         "open": off.open,
