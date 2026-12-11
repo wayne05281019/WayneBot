@@ -12045,6 +12045,7 @@ class WayneTelegramBot:
         code: str = "",
         raw_fallback_path: str = "",
         parse_mode: str | None = "HTML",
+        caption_is_html: bool = False,
     ) -> bool:
         """查股送圖：TimedOut 當已送達，不准再重送（假逾時會連出多張高低卡）。
 
@@ -12052,7 +12053,10 @@ class WayneTelegramBot:
         """
         if not send_path or not os.path.exists(send_path):
             return False
-        html_cap = html_escape(caption) if caption and parse_mode == "HTML" else (caption or "")
+        if caption_is_html and parse_mode == "HTML":
+            html_cap = caption or ""
+        else:
+            html_cap = html_escape(caption) if caption and parse_mode == "HTML" else (caption or "")
         raw_path = raw_fallback_path or send_path
 
         async def _once(path: str, cap: str, *, mode: str | None, mk) -> str:
@@ -12120,7 +12124,12 @@ class WayneTelegramBot:
                 return False
 
         # 只有明確內容／鍵盤錯誤才降級；TimedOut／Network 不准走這條。
-        plain = str(caption or "")[:200]
+        if caption_is_html:
+            from wave_caption_html import html_to_plain
+
+            plain = html_to_plain(caption)[:1024]
+        else:
+            plain = str(caption or "")[:200]
         for path, cap, mk in (
             (raw_path, plain, markup),
             (raw_path, str(code or kind or "")[:64], None),
@@ -12510,14 +12519,16 @@ class WayneTelegramBot:
                 pass
             if path and self._png_looks_ok(path, min_bytes=18_000, min_w=400, min_h=400):
                 send_path = self._prepare_lookup_album_photo(path, "scenario")
+                cap_html = str((meta or {}).get("caption_html") or "") if isinstance(meta, dict) else ""
                 ok = await self._reply_lookup_photo(
                     message,
                     send_path,
-                    caption=str(cap or "情境預估（不保證・不是買訊）")[:900],
+                    caption=cap_html or str(cap or "情境預估（不保證・不是買訊）")[:900],
                     markup=hub,
                     kind="scenario",
                     code=code,
                     raw_fallback_path=path,
+                    caption_is_html=bool(cap_html),
                 )
                 if not ok:
                     await message.reply_text(str(cap or "情境預估暫略。不是買訊。"), reply_markup=hub)
