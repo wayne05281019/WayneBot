@@ -156,6 +156,10 @@ def test_main_chart_excludes_subwave_triangle_lines(tmp_path: Path, monkeypatch)
     main_ax = grab["fig"].axes[0]
     tri_lines = [ln for ln in main_ax.lines if ln.get_linestyle() == "-." and ln.get_color() in ("#fb923c", "#38bdf8")]
     assert tri_lines == []
+    import re
+
+    main_txt = " ".join(t.get_text() for t in main_ax.texts)
+    assert not re.search(r"4-[a-e]", main_txt)
     cols = [a.arrow_patch.get_edgecolor() for a in main_ax.texts if getattr(a, "arrow_patch", None) is not None]
     assert any(matplotlib.colors.same_color(c, PRIMARY_COL) for c in cols)
 
@@ -168,3 +172,62 @@ def test_break_vol_confirmed_needs_volume_on_first_close_above():
     df.loc[5, "volume"] = 130
     assert _break_vol_confirmed(df, 10.5, 0, 6)
     assert not _break_vol_confirmed(df, 11.0, 0, 6)
+
+
+def _impulse_frame(knots, n=60, tail_low=None):
+    """knots: (idx, price) 線性收盤；量能全滿，讓突破 (1) 過量能閘。"""
+    import numpy as np
+
+    close = np.zeros(n)
+    for (i0, p0), (i1, p1) in zip(knots, knots[1:]):
+        for i in range(i0, i1 + 1):
+            close[i] = p0 + (p1 - p0) * (i - i0) / (i1 - i0)
+    low = close - 1.0
+    if tail_low is not None:
+        idx, px = tail_low
+        low[idx] = px
+    dates = pd.bdate_range("2026-01-05", periods=n).strftime("%Y-%m-%d")
+    return pd.DataFrame({
+        "date": dates, "open": close, "high": close + 1.0, "low": low, "close": close, "volume": 1000.0,
+    })
+
+
+def _piv(df, idx, price, kind):
+    return Pivot(idx, pd.to_datetime(df["date"].iloc[idx]).strftime("%m/%d"), price, kind)
+
+
+def test_w3_not_shortest_blocks_five_done():
+    """W3 同時短於 W1 與 W5（仍 ≥ W1 的 85%，才進得了五浪完成分支）→ 不升級大浪(II)，退回第 4 浪。"""
+    from elliott_wave_engine import _try_bull_impulse
+
+    knots = [(0, 100), (4, 100), (12, 200), (18, 150), (28, 240), (34, 210), (44, 330), (50, 300), (59, 250)]
+    df = _impulse_frame(knots, tail_low=(50, 250))
+    seq = [
+        _piv(df, 4, 100, "L"), _piv(df, 12, 200, "H"), _piv(df, 18, 150, "L"),
+        _piv(df, 28, 240, "H"), _piv(df, 34, 210, "L"), _piv(df, 44, 330, "H"),
+    ]
+    res = _try_bull_impulse(df, seq, "T3", "鐵律")
+    assert res is not None and res.mode == "IMPULSE_BULL"
+    assert any("違反鐵律" in ln and "不認第 5 浪" in ln for ln in res.stage_lines)
+
+    df2 = _impulse_frame(
+        [(0, 100), (4, 100), (12, 200), (18, 150), (28, 360), (34, 300), (44, 400), (50, 340), (59, 360)],
+        tail_low=(50, 340),
+    )
+    done = _try_bull_impulse(df2, [
+        _piv(df2, i, p, k) for (i, p, k) in (
+            (4, 100, "L"), (12, 200, "H"), (18, 150, "L"), (28, 360, "H"), (34, 300, "L"), (44, 400, "H"),
+        )
+    ], "T3", "鐵律")
+    assert done is not None and done.mode == "MAJOR_WAVE2_PULLBACK"
+
+    df3 = _impulse_frame(
+        [(0, 100), (4, 100), (12, 200), (18, 150), (28, 240), (34, 210), (44, 270), (50, 230), (59, 250)],
+        tail_low=(50, 230),
+    )
+    shorter_w5 = _try_bull_impulse(df3, [
+        _piv(df3, i, p, k) for (i, p, k) in (
+            (4, 100, "L"), (12, 200, "H"), (18, 150, "L"), (28, 240, "H"), (34, 210, "L"), (44, 270, "H"),
+        )
+    ], "T3", "鐵律")
+    assert shorter_w5 is not None and shorter_w5.mode == "MAJOR_WAVE2_PULLBACK"
