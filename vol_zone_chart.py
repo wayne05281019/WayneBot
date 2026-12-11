@@ -1571,7 +1571,11 @@ def pick_vol_zone_core(
         return None
     if len(skippable) != n:
         return None
+    # 「不含最後一根」錨在最後一根官方可交易柱：尾端盤中／停牌柱不准把近窗往後推一天
+    # （2408 12/11 盤中：帶今日柱 → 10/13 被擠出窗跳 10/15；不帶 → 10/13）。
     end = n - 1
+    while end > 0 and bool(skippable[end]):
+        end -= 1
     lb = max(int(lookback or 0), 1)
     tradable: List[int] = []
     for i in range(end - 1, -1, -1):
