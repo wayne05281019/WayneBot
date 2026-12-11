@@ -851,12 +851,14 @@ def test_2383_4915_stance_note_matches_latest_row():
     不准假設永遠講長線低。
     """
     from config import get_db_path
+
+    from tests._pinned_market import PIN_YMD
     from decision_card_signals import stance_explain, table_reads_as_low
     from sell_discipline import attach_sell, sell_note_short
     from wayne_navigator import NavigatorEngine
 
     eng = NavigatorEngine(get_db_path())
-    up = eng.get_decision_card("2383", merge_live=False)
+    up = eng.get_decision_card("2383", merge_live=False, as_of=PIN_YMD)
     attach_sell(up)
     note = stance_explain(
         str(up.get("stance_kind") or "wait"),
@@ -884,7 +886,7 @@ def test_2383_4915_stance_note_matches_latest_row():
             or "先看" in note
         )
 
-    down = eng.get_decision_card("4915", merge_live=False)
+    down = eng.get_decision_card("4915", merge_live=False, as_of=PIN_YMD)
     attach_sell(down)
     note = stance_explain(
         str(down.get("stance_kind") or "wait"),

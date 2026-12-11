@@ -70,11 +70,12 @@ def test_infer_vol_zone_parallel_channel_twii_production(production_db):
     from vol_zone_chart import (
         clear_vol_zone_render_cache,
         infer_vol_zone_parallel_channel,
-        prepare_volume_zone,
     )
 
+    from tests._pinned_market import pinned_twii_pack
+
     clear_vol_zone_render_cache()
-    pack = prepare_volume_zone("TWII", "加權", production_db, "/tmp/twii-ch-prep.png")
+    pack = pinned_twii_pack(production_db, "/tmp/twii-ch-prep.png")
     assert pack is not None
     ch = infer_vol_zone_parallel_channel(pack["view"], bars_face=pack.get("bars"))
     assert ch
@@ -89,11 +90,12 @@ def test_infer_vol_zone_parallel_channel_twii_production(production_db):
 @pytest.mark.production_db
 def test_market_vol_zone_paints_parallel_channel(tmp_path, production_db):
     from vol_zone_chart import clear_vol_zone_render_cache
-    from index_kline_chart import build_market_vol_zone_chart
+
+    from tests._pinned_market import render_pinned_market_vol_zone
 
     clear_vol_zone_render_cache()
     out = str(tmp_path / "twii-parallel.jpg")
-    path, cap = build_market_vol_zone_chart(out, db_path=production_db)
+    path, cap = render_pinned_market_vol_zone(production_db, out)
     assert path and os.path.isfile(path)
     assert os.path.getsize(path) > 20000
     # D4 破撐下一撐刻意標「（非買訊）」；不准當舊禁令掃掉產品免責

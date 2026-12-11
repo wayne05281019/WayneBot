@@ -220,7 +220,18 @@ class CaryBotUserFixtureTests(unittest.TestCase):
         self.assertIn("價未新低", str(row.get("升降註") or ""))
         # as_of 釘 9/3 後溫度格為 11.6（近窗對齊後）；不准跟尖端庫滾成別的數
         self.assertEqual(str(row["溫度計"]), "11.6 °C")
-        self.assertEqual(str(row["120日量"]), "第99名")
+        # 120 日窗含 7/31：正式庫該日 2383 缺柱（其他千餘檔有）→ 窗多吃一根更早的柱，排名差 1
+        import sqlite3
+
+        con = sqlite3.connect(get_db_path())
+        try:
+            has_0731 = con.execute(
+                "SELECT 1 FROM daily_quotes WHERE stock_id='2383' "
+                "AND replace(date,'-','')='20260731' LIMIT 1"
+            ).fetchone()
+        finally:
+            con.close()
+        self.assertEqual(str(row["120日量"]), "第98名" if has_0731 else "第99名")
         self.assertEqual(self._shown_alert(row), "10低")
 
     def test_3105_20260901_peak_temp_vol(self):

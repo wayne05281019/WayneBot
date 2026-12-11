@@ -123,11 +123,12 @@ def test_paint_ma5_ma10_only_when_flag(tmp_path):
 @pytest.mark.production_db
 def test_market_vol_zone_paints_ma5_ma10(tmp_path, production_db):
     from vol_zone_chart import clear_vol_zone_render_cache
-    from index_kline_chart import build_market_vol_zone_chart
+
+    from tests._pinned_market import render_pinned_market_vol_zone
 
     clear_vol_zone_render_cache()
     out = str(tmp_path / "twii-ma5-ma10.jpg")
-    path, cap = build_market_vol_zone_chart(out, db_path=production_db)
+    path, cap = render_pinned_market_vol_zone(production_db, out)
     assert path and os.path.isfile(path)
     assert os.path.getsize(path) > 20000
     # D4 破撐下一撐刻意標「（非買訊）」；不准當舊禁令掃掉產品免責
