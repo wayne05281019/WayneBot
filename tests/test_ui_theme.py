@@ -11,6 +11,7 @@ from PIL import Image
 from ui_theme import (
     CANVAS,
     CANVAS_EXEMPT,
+    SKIN_ONLY,
     DEBUG_PHRASES,
     DPI,
     LANDSCAPE_MIN,
@@ -43,6 +44,7 @@ def test_wave_chart_is_exempt():
     src = inspect.getsource(elliott_wave_engine.render_wave_forecast_chart)
     assert "ui_theme" not in src
     assert "standard_figure" not in src
+    assert SKIN_ONLY is True
 
 
 def test_only_two_canvas_sizes():
