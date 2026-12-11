@@ -341,19 +341,9 @@ class DataFetcher:
                     sid = item.get("c")
                     sname = item.get("n")
                     yesterday_close = self.clean_num(item.get("y"))
-                    current_price = self.clean_num(item.get("z"))
-                    if current_price <= 0:
-                        def _book(side):
-                            return self.clean_num(str(side or "").split("_")[0])
-                        bid, ask = _book(item.get("b")), _book(item.get("a"))
-                        if bid > 0 and ask > 0:
-                            current_price = round((bid + ask) / 2.0, 2)
-                        elif ask > 0:
-                            current_price = ask
-                        elif bid > 0:
-                            current_price = bid
-                        else:
-                            current_price = yesterday_close
+                    from live_quote import _last_price
+
+                    current_price = _last_price(item, yesterday_close)
 
                     open_p = self.clean_num(item.get("o")) or current_price
                     high_p = self.clean_num(item.get("h")) or current_price
