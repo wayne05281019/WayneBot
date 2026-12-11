@@ -54,7 +54,7 @@ def test_flagship_2383_listed_shape():
     assert "外資10日" in html
     # 事件日：官方未來法說，否則法定財報期限（不准發明日期）
     assert re.search(r"｜(法說 |股東會 |年報 |財報 |Q\d財報 )\d{4}/\d{2}/\d{2}", p["extra_val"])
-    assert "💡 策略提示：" in html
+    assert "策略提示：" in html and 'class="tip-dot"' in html
     assert "大量撐" in p["tip"]
     # 4 格微光膠囊：回檔為負 → 綠（跌）色塊
     assert p["stat4"][0][2] == "dn"
@@ -386,3 +386,52 @@ def test_chip_capsule_note_counts_beyond_five(tmp_path):
     con.close()
     assert cap["foreign_streak"] == 20
     assert "外資連買20日" in cap["capsule"]
+
+
+_CJK_TTC = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
+
+
+def _visible_text(page: str) -> str:
+    import re
+
+    page = re.sub(r"<style.*?</style>|<script.*?</script>", "", page, flags=re.S)
+    page = re.sub(r"<[^>]+>|\{\{[A-Z0-9_]+\}\}", "", page)
+    import html as _h
+
+    return _h.unescape(page)
+
+
+@pytest.mark.parametrize("emerging", [False, True])
+def test_flagship_html_has_no_tofu_glyphs(emerging):
+    """Render 只裝 fonts-noto-cjk：💡／🟥／🟩 這類彩色 Emoji 會變豆腐方框。"""
+    import re
+
+    from lookup_flagship_card_html import HTML_TEMPLATE, fill_flagship_html
+
+    card = {
+        "status": "wait", "icon": "☆", "status_label": "等買點", "ticker": "2408", "name": "南亞科",
+        "market_sector": "上市 · 半導體", "price": "299.5", "change_pct": "▼ 7.85%", "is_up": False,
+        "flow_pill": "籌碼中性", "regime_text": "資金水位中性", "regime_right": "USD/TWD 32.93",
+        "eps_k": "今年賺錢進度", "eps_ytd": "1.8", "eps_est_yr": "2.5", "eps_pct": 71,
+        "q4_progress": "10月✓ 11 12待補", "eps_latest_q": "0.72元", "pe_fwd12m": "8.4", "pe_note": "偏低",
+        "pe_dot_pct": 14, "pe_min": "5x", "pe_mid": "17x", "pe_max": "29x", "target_norm": "63",
+        "target_cons": "56.7", "foreign_5d": ["B", "S", "N", "B", "S"], "trust_5d": ["N"] * 5,
+        "is_emerging": emerging, "emerging_note": "現增與流動性待補", "rev_now": "10月 221.6",
+        "rev_gate": "239億", "rev_pct": 93, "support_ok": True, "support_text": "撐 481.5｜壓 510",
+        "ruler_markers": [], "m4": [("月線乖離", "-6.7%", "dn")] * 4, "peer_chain": "記憶體",
+        "peers": [{"name": "華邦電", "val": "12x"}], "moat_text": "記憶體", "risk_text": "景氣",
+        "extra_title": "融資", "extra_val": "—", "action_callout": "等待站回大量支撐",
+        "m4_tints": ["tint-green"] * 4,
+    }
+    page = fill_flagship_html(card)
+    assert "策略提示" in page and 'class="tip-dot"' in page
+    if not emerging:
+        assert '<span class="sq sq-b"></span>買' in page and '<span class="sq sq-s"></span>賣' in page
+    text = _visible_text(page) + _visible_text(HTML_TEMPLATE)
+    assert not re.findall(r"[\U0001F000-\U0001FFFF\uFE0F]", page)
+    if os.path.exists(_CJK_TTC):
+        from fontTools.ttLib import TTCollection
+
+        cmap = TTCollection(_CJK_TTC).fonts[0].getBestCmap()
+        missing = sorted({ch for ch in text if not ch.isspace() and ord(ch) not in cmap})
+        assert missing == []
