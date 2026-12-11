@@ -937,6 +937,11 @@ def lookup_price_label(rt: Optional[Dict[str, Any]], *, emerging: bool = False, 
     if src == "yahoo":
         return "收盤"
     t = str(rt.get("update_time") or "")
+    if not t:
+        # 沒有報價鐘點時用台北現在時間：13:30 後不准再標現價
+        from decision_card_signals import _in_board_session
+
+        return "現價" if _in_board_session(now or taipei_now(), emerging=False) else "收盤"
     return "現價" if board_session_label(t, emerging=False) == "盤中" else "收盤"
 
 

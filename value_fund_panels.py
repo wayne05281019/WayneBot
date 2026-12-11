@@ -341,6 +341,13 @@ def _fmt_m(v: Optional[float], *, digits: int = 2) -> str:
     return f"{v:,.{digits}f}"
 
 
+def format_official_pe(pe: Optional[float]) -> str:
+    """官方本益比標明 TTM（近四季），不准只寫倍數。"""
+    if pe is None:
+        return "—"
+    return f"{_fmt_m(pe)}倍 (TTM 近四季)"
+
+
 def _fmt_pct(v: Optional[float], *, signed: bool = False, digits: int = 2) -> str:
     if v is None:
         return "—"
@@ -1814,7 +1821,7 @@ def render_overview_png(pack: Dict[str, Any], out_path: str) -> str:
     right_bot = [
         ("毛利率", f"{_fmt_pct(gm)}%" if gm is not None else "—", YELLOW),
         ("營益率", f"{_fmt_pct(opm)}%" if opm is not None else "—", YELLOW),
-        ("本益比", _fmt_m(val.get("pe")), YELLOW),
+        ("本益比", format_official_pe(val.get("pe")), YELLOW),
         (
             "每股純益(元)",
             (
@@ -2025,7 +2032,7 @@ def render_monthly_png(pack: Dict[str, Any], out_path: str) -> str:
 
     # 底：季營收累計（標題獨立一列，不准壓期別）
     yq = table_bot + 4
-    _draw_center(draw, W // 2, yq + title_h // 2, "季營收 (Q1-Q4 累計)", f_c, WHITE)
+    _draw_center(draw, W // 2, yq + title_h // 2, "累計營收（年初至今 YTD 累計）", f_c, WHITE)
     qs = _rolling_quarterly(pack.get("quarterly") or [], 4)
     row_labs = ["期別", "營業收入", "營益率", "業外比率", "每股盈餘"]
     label_w = max(HT_LABEL_W, _kv_label_w(f_c, row_labs))

@@ -2398,12 +2398,12 @@ def glance_fundamentals_plain(
             opm = round(float(q.get("operating_income") or 0) / rev * 100.0, 1) if rev else 0.0
             npm = round(float(q.get("net_income") or 0) / rev * 100.0, 1) if rev else 0.0
             try:
-                from industry_brief import format_season_zh
+                from industry_brief import format_ytd_card_label
 
-                q_lab = format_season_zh(q["year"], q["season"])
+                q_lab = format_ytd_card_label(q["year"], q["season"])
             except Exception:
-                q_lab = f"{q['year']}Q{q['season']}"
-            # 季營收＝綜合損益營業收入；與毛利／毛利率／EPS 同一列來源
+                q_lab = f"{q['year']}Q{q['season']} 累計"
+            # 季營收＝綜合損益年初至今累計；與毛利／毛利率／EPS 同一列來源
             rows.append(("季營收", f"{q_lab}　{format_yi(rev)}"))
             if dense:
                 if float(q.get("gross_profit") or 0) or float(q.get("gross_margin_pct") or 0):

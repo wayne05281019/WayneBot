@@ -63,7 +63,8 @@ def test_listed_qrev_uses_income_not_short_monthly(tmp_path, monkeypatch):
     # 必須是損益表 1412.27億，不准月彙 608.85
     assert format_yi(141226994.0) in by["季營收"]
     assert "608.85" not in by["季營收"]
-    assert "前三季" in by["季營收"]
+    assert "Q1–Q3 累計" in by["季營收"]
+    assert "前三季" not in by["季營收"]
     # slim 介紹卡：毛利率＋營益率（毛利金額改走價值三圖 dense）
     assert "毛利" not in by
     assert "34.5%" in (by.get("毛利率") or "")

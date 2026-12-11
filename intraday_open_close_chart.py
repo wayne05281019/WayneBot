@@ -1247,6 +1247,11 @@ def overlay_official_day_with_live(
         lab = lookup_price_label(live) or "現價"
     except Exception:
         lab = "現價"
+    # 盤後或已是官方收：量／額認日 K，不准留盤中最後一筆累加
+    keep_official_vol = lab in ("收盤", "興櫃收") and not stale_yest and float(off.volume_lots) > 0
+    if keep_official_vol:
+        vol_lots = float(off.volume_lots)
+    turnover_k = off.turnover_k if keep_official_vol else None
     w52h = off.w52_high
     w52l = off.w52_low
     if w52h is not None:
@@ -1281,7 +1286,7 @@ def overlay_official_day_with_live(
         close=close,
         prev_close=prev,
         volume_lots=vol_lots,
-        turnover_k=None,  # 盤中即時常無額；不准留昨額假冒今額
+        turnover_k=turnover_k,  # 盤中無額；盤後留官方日 K 成交金額
         avg_price=None,
         pct_change=pct,
         change=chg,
@@ -1678,10 +1683,13 @@ def _level_anchors(
     merge_avg_close = (
         avg is not None and _fmt_face(avg) == _fmt_face(close_px)
     )
+    end_full = "收盤" if str(off.close_label or "") in ("收盤", "興櫃收") else "現價"
+    end_short = "收" if end_full == "收盤" else "現"
     if merge_avg_close:
-        out.append(("均", "均＝現", float(xa[-1]), float(ya[-1]), "close", close_px))
+        merged = "均＝收" if end_full == "收盤" else "均＝現"
+        out.append(("均", merged, float(xa[-1]), float(ya[-1]), "close", close_px))
     else:
-        out.append(("現", "現價", float(xa[-1]), float(ya[-1]), "close", close_px))
+        out.append((end_short, end_full, float(xa[-1]), float(ya[-1]), "close", close_px))
         if avg is not None:
             i_avg = int(np.argmin(np.abs(ya - avg)))
             # 錨貼走線該分；標文仍寫官方今日均價（可與該分收略差）
@@ -2230,8 +2238,13 @@ def _paint_smart_level_labels(
         return None
 
     i_open = _by_full("開盤")
-    i_avg = _by_full("均") or _by_full("均＝現")
-    i_close = _by_full("現價") or (_by_full("均＝現") if i_avg is None else None)
+    i_avg = _by_full("均") or _by_full("均＝現") or _by_full("均＝收")
+    i_close = (
+        _by_full("現價")
+        or _by_full("收盤")
+        or (_by_full("均＝現") if i_avg is None else None)
+        or (_by_full("均＝收") if i_avg is None else None)
+    )
     i_press = _by_full("當日高")
     # 價極近：左開／中均／右現
     if i_open is not None and i_avg is not None and i_close is not None and i_open != i_close:
@@ -2968,7 +2981,7 @@ def _paint_range_bars(fig, off: OfficialDay, *, y_bot: float, left: float, right
     y = y_bot + 2 * row_pitch + 0.006
     if off.close_label == "興櫃收":
         last_lab = "日均"
-    elif off.close_label == "現價" or "+live" in str(off.source or ""):
+    elif off.close_label == "現價":
         last_lab = "現價"
     else:
         last_lab = "收盤"
@@ -3326,9 +3339,7 @@ def render_path(series: PathSeries, out_path: str, *, db_path: str = "") -> Tupl
     except Exception:
         _fb = _stamp_ymd if "_stamp_ymd" in locals() and _stamp_ymd else ASOF_YMD
         date_part = f"{_fb[:4]}/{_fb[4:6]}/{_fb[6:8]}" if len(_fb) == 8 else str(_fb)
-    is_live_off = (
-        off.close_label == "現價" or "+live" in str(off.source or "")
-    )
+    is_live_off = off.close_label == "現價"
     lag_note = ""
     if is_live_off and times:
         _pe = times[-1]
