@@ -30,6 +30,21 @@ def test_industry_headers_renamed_rows_keep_listing_words():
     assert "listing" in src
 
 
+def test_range_bands_use_intraday_high_low():
+    from portrait_cards import range_bands_from_bars
+
+    bars = [(100 + i, 90 + i) for i in range(60)]
+    # newest high 159, newest low 149; window of 10 is the last 10
+    bands = range_bands_from_bars(bars, 150)
+    assert [b["n"] for b in bands] == [10, 20, 30, 60]
+    ten = bands[0]
+    assert ten["hi"] == 159
+    assert ten["lo"] == 140
+    assert abs(ten["hi_pct"] - (150 / 159 - 1) * 100) < 1e-9
+    assert abs(ten["lo_pct"] - (150 / 140 - 1) * 100) < 1e-9
+    assert range_bands_from_bars(bars[:9], 150) == []
+
+
 def test_wave_painter_is_not_skinned():
     import elliott_wave_engine
 

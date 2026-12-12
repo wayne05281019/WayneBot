@@ -232,6 +232,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   .extra-strip .cell-k, .extra-strip .cell-v { font-size: 26px; font-weight: 800; line-height: 1.35; white-space: normal; }
   .pos-mark { color: #38BDF8; white-space: normal; }
   .cell-v, .m4-v { font-size: 28px; }
+  .m4-v { white-space: normal; line-height: 1.15; }
+  .m4-sub { display: block; font-size: 22px; font-weight: 700; color: #E2E8F0; line-height: 1.2; }
   .prog-track { height: 16px; }
   .sq { width: 16px; height: 16px; }
 </style>
@@ -468,6 +470,7 @@ _INDUSTRY_SHORT_FORCE = {
 _PEER_PREF = {
     "2383": ("6274", "6213"),  # 台燿、聯茂（不准混設備股）
     "3595": ("5434", "3010"),  # 崇越、華立（封裝材料對照）
+    "7717": ("2340", "2393", "6168", "6789"),  # 台亞、億光、宏齊、采鈺
 }
 # 官方季報／現增尚未入庫時，旗艦卡用已核定數字補缺（有庫優先；不准發明 OHLC）
 # 只補財報／現增事實；合理 PE／目標價一律市場共識滾動中位，不准寫死灌水。
@@ -1207,7 +1210,7 @@ def build_flagship_payload(
                 chip_t_streak = _streak(chip_t, "B")
 
         peers_raw = _load_peers(
-            con, sid, industry, day, emerging=emerging, limit=2 if emerging else 3
+            con, sid, industry, day, emerging=emerging, limit=2 if emerging else 4
         )
 
         regime = (
@@ -1568,7 +1571,13 @@ def build_flagship_payload(
                 temp_tag, temp_tone = "偏熱", "hot"
             else:
                 temp_tag, temp_tone = "過熱", "hot"
-            temp = f"{temp_n:.1f}°C（{temp_tag}）"
+            if _finite(live_close) is not None and len(day) == 8:
+                temp = (
+                    f"{temp_n:.1f}°C<br><span class=\"m4-sub\">"
+                    f"{int(day[4:6])}/{int(day[6:8])}即時</span>"
+                )
+            else:
+                temp = f"{temp_n:.1f}°C（{temp_tag}）"
         # 官方殖利率（daily_valuation）；沒有就標無底，不准假造
         dy = None
         try:
@@ -1629,7 +1638,7 @@ def build_flagship_payload(
         peer_lines.append(
             f'<div class="peer mono">{html.escape(name)} {html.escape(self_pe)}x</div>'
         )
-    for p in peers_raw[: 2 if emerging else 2]:
+    for p in peers_raw[: 2 if emerging else 4]:
         if p.get("pe") is not None:
             ppe = f"{_fmt_num(p.get('pe'), 1)}x"
         elif p.get("close") is not None:
@@ -2146,7 +2155,7 @@ def payload_to_card(p: Dict[str, Any]) -> Dict[str, Any]:
         "ruler_markers": ruler,
         "m4": m4,
         "peer_chain": peer_chain or "—",
-        "peers": peers[:3],
+        "peers": peers[:5],
         "moat_text": moat_text,
         "risk_text": risk_text,
         "extra_title": str(
@@ -2185,7 +2194,7 @@ def fill_flagship_html(d: Dict[str, Any]) -> str:
     peers_html = "\n".join(
         f'<div class="peer-row"><span>{html.escape(p["name"])}</span>'
         f'<span class="mono">{html.escape(p["val"])}</span></div>'
-        for p in (d.get("peers") or [])[:3]
+        for p in (d.get("peers") or [])[:5]
     )
     tints = (list(d.get("m4_tints") or []) + [""] * 4)[:4]
 

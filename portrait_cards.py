@@ -58,8 +58,33 @@ def _soft(kind: str) -> tuple:
     return SURFACE, INK
 
 
+def range_bands_from_bars(bars, price: float, windows=(10, 20, 30, 60)):
+    """bars 由舊到新，每根 (high, low)。距高＝現價／高−1，距低＝現價／低−1。"""
+    px = float(price)
+    out = []
+    for n in windows:
+        w = list(bars)[-int(n):]
+        if len(w) < int(n):
+            continue
+        hi = max(float(h) for h, _lo in w)
+        lo = min(float(lo) for _h, lo in w)
+        out.append({
+            "n": int(n),
+            "hi": hi,
+            "hi_pct": (px / hi - 1.0) * 100.0 if hi else None,
+            "lo": lo,
+            "lo_pct": (px / lo - 1.0) * 100.0 if lo else None,
+        })
+    return out
+
+
+def _px_txt(n: float) -> str:
+    return str(int(round(n))) if abs(n - round(n)) < 0.05 else f"{n:.1f}"
+
+
 def render_temp_portrait(
-    rows: list, save_path: str, *, price: float, change: float, pct: float, footer: str = ""
+    rows: list, save_path: str, *, price: float, change: float, pct: float, footer: str = "",
+    bands: list | None = None,
 ) -> str:
     """20 列溫度表。整張深底，標題列與表頭不再留白。"""
     import matplotlib.pyplot as plt
@@ -79,14 +104,46 @@ def render_temp_portrait(
     total = sum(weights)
     for w in weights:
         xs.append(xs[-1] + span * w / total)
-    title_y = 97
-    ax.add_patch(Rectangle((0, title_y - 7.6), 100, 8.4, facecolor="#0F172A", edgecolor="none", zorder=2))
+    title_y = 98.4
+    ax.add_patch(Rectangle((0, title_y - 3.15), 100, 4.6, facecolor="#0F172A", edgecolor="none", zorder=2))
     ax.text(1.2, title_y, "過去 20 天記錄", fontproperties=cjk_font(True), fontsize=13,
             color=INK, va="center", zorder=3)
-    ax.text(1.2, title_y - 2.8, "預警＝20高／10低；升降＝溫度升降（非股價）；最右欄＝480日量",
+    ax.text(1.2, title_y - 2.15, "預警＝20高／10低；升降＝溫度升降（非股價）；最右欄＝480日量",
             fontproperties=cjk_font(False), fontsize=_pt(21),
             color=LABEL, va="center", zorder=3)
-    hdr_top = title_y - 8.2
+    hdr_top = title_y - 3.5
+    if bands:
+        gap = 1.05
+        box_h = 7.15
+        box_w = (100.0 - gap * (len(bands) - 1)) / len(bands)
+        box_top = hdr_top - box_h
+        for i, band in enumerate(bands):
+            x = i * (box_w + gap)
+            ax.add_patch(FancyBboxPatch(
+                (x, box_top), box_w, box_h,
+                boxstyle="round,pad=0,rounding_size=0.45",
+                facecolor="#1E293B", edgecolor=(148 / 255, 163 / 255, 184 / 255, 0.25),
+                linewidth=0.48, zorder=2,
+            ))
+            cx = x + box_w / 2
+            ax.text(cx, box_top + box_h * 0.82, str(band.get("title") or ""),
+                    fontproperties=cjk_font(True), fontsize=_pt(21),
+                    color="#E2E8F0", ha="center", va="center", zorder=4)
+            hi_c = "#34D399" if (band.get("hi_pct") or 0) < 0 else "#FB7185"
+            lo_c = "#FB7185" if (band.get("lo_pct") or 0) > 0 else "#34D399"
+            ax.text(
+                cx, box_top + box_h * 0.50,
+                f"{band.get('hi_label') or '高'} {_px_txt(float(band['hi']))} ({band['hi_pct']:+.1f}%)",
+                fontproperties=cjk_font(True), fontsize=_pt(21),
+                color=hi_c, ha="center", va="center", zorder=4,
+            )
+            ax.text(
+                cx, box_top + box_h * 0.20,
+                f"{band.get('lo_label') or '低'} {_px_txt(float(band['lo']))} ({band['lo_pct']:+.1f}%)",
+                fontproperties=cjk_font(True), fontsize=_pt(21),
+                color=lo_c, ha="center", va="center", zorder=4,
+            )
+        hdr_top = box_top - 0.35
     hdr_h = 3.4
     for i, name in enumerate(headers):
         ax.add_patch(Rectangle((xs[i], hdr_top - hdr_h), xs[i + 1] - xs[i], hdr_h,
@@ -237,7 +294,7 @@ def render_space_portrait(
     matrix_bot = foot_h + 12
     rh = (matrix_top - matrix_bot) / 7
     pairs = [
-        (("量比", "0.2倍", INK, "12/09 170張 (均量1,155張)"),
+        (("量比", "1.7倍", INK, "12/11 成交 2,014張（均量1,155張）\n12/09 170張（0.2倍）"),
          ("月乖離", "+19.6%", INK, "20日均")),
         (("外資", "-30張", "#34D399", "佔比 -17.6%"),
          ("投信／自營", "0張／+17張", INK, "佔比 0%／+10.0%")),
@@ -259,9 +316,14 @@ def render_space_portrait(
         for side, (lab, val, colr, note) in enumerate(pair):
             x = 18 if side == 0 else bw + gap + 18
             right = (bw - 16) if side == 0 else (W - 16)
-            txt(x, y + rh * 0.68, lab, 24, "#CBD5E1")
-            txt(right, y + rh * 0.68, val, 32, colr, bold=True, ha="right")
-            txt(x, y + rh * 0.30, note, 23, "#E2E8F0")
+            txt(x, y + rh * 0.72, lab, 24, "#CBD5E1")
+            txt(right, y + rh * 0.72, val, 32, colr, bold=True, ha="right")
+            lines = str(note).split("\n")
+            if len(lines) == 1:
+                txt(x, y + rh * 0.32, lines[0], 23, "#E2E8F0")
+            else:
+                txt(x, y + rh * 0.42, lines[0], 21, "#E2E8F0")
+                txt(x, y + rh * 0.18, lines[1], 21, "#E2E8F0")
     card(0, 0, W, foot_h)
     if footer:
         txt(W / 2, foot_h / 2, footer, 24, INK, bold=True, ha="center")
