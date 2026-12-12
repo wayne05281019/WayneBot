@@ -1689,16 +1689,18 @@ def _level_anchors(
         merged = "均＝收" if end_full == "收盤" else "均＝現"
         out.append(("均", merged, float(xa[-1]), float(ya[-1]), "close", close_px))
     else:
-        # 頭頂已印收盤／現價，路徑末端不再重複整句
         if avg is not None:
+            # 有均價：路徑只留均收距。收盤已在頂欄，不再在線上重複一顆。
             i_avg = int(np.argmin(np.abs(ya - avg)))
-            # 錨貼走線該分；標文仍寫官方今日均價（可與該分收略差）
             bias = (close_px / avg - 1.0) * 100.0
             out.append((
                 "均",
                 f"均 {_fmt_face(avg)} 收距{bias:+.1f}%",
                 float(xa[i_avg]), float(ya[i_avg]), "avg", avg,
             ))
+        else:
+            # 盤後疊價會清掉均價：線末端仍要標收盤／現價。
+            out.append((end_short, end_full, float(xa[-1]), float(ya[-1]), "close", close_px))
     return out
 
 

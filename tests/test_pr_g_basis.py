@@ -61,6 +61,15 @@ def test_after_close_intraday_keeps_official_volume_and_label():
     fulls = [a[1] for a in anchors]
     assert "收盤" in fulls or "均＝收" in fulls
     assert "現價" not in fulls
+    with_avg = _day(avg_price=675.1, close=682.0)
+    fulls_avg = [
+        a[1]
+        for a in _level_anchors(
+            [0.0, 1.0], [700.0, 682.0], [710.0, 700.0], [690.0, 670.0], [700.0, 680.0], with_avg
+        )
+    ]
+    assert any(s.startswith("均 ") and "收距" in s for s in fulls_avg)
+    assert "收盤" not in fulls_avg
 
 
 def test_rolling_20_matches_temperature_not_bar_high():
