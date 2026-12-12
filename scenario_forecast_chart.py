@@ -3169,10 +3169,6 @@ def merge_axis_labels(
         if len(g) == 1:
             out.append(g[0])
             continue
-        prices = {text.rsplit(" ", 1)[-1] for _, text, _ in g}
-        if len(prices) > 1:
-            out.extend(g)
-            continue
         best = min(g, key=lambda t: _axis_label_rank(t[1], t[2]))
         by_px: Dict[str, List[str]] = {}
         for _, text, _ in g:
