@@ -53,6 +53,14 @@ from ex_rights import (
 
 logger = logging.getLogger("WayneBot.VolZone")
 
+
+def zone_dist_pct(mid: float, close: float) -> float:
+    """大量區中價距現價％。高於現價為正、低於現價為負，分母是現價。"""
+    spot = float(close)
+    if spot == 0:
+        return 0.0
+    return (float(mid) / spot - 1.0) * 100.0
+
 # paint 220（少 Agg）；大量 save 238、結構 save 220（#724）；JPEG q95 subsampling=0。
 VOL_ZONE_DPI = 220
 VOL_ZONE_SAVE_DPI = 238
@@ -4868,7 +4876,7 @@ def _paint_key_zone_smart_tags(
     x_lo = float(xmin)
     x_hi = float(xmax)
     box_right_limit = x_hi - 0.12
-    box_left_limit = x_lo - 0.35
+    box_left_limit = x_lo + 0.55
     n_bars = min(len(highs), len(lows))
 
     def _box_for(cx: float, ha: str, half_w: float, y_px: float) -> Tuple[float, float, float, float]:
@@ -6381,7 +6389,7 @@ def _paint_volume_zone(
             close_now = float(last_bar.get("close") or last_cl or 0)
             if float(hi) > 0 and float(lo) > 0 and close_now > 0:
                 mid_z = (float(hi) + float(lo)) / 2.0
-                dist_z = (close_now / mid_z - 1.0) * 100.0
+                dist_z = zone_dist_pct(mid_z, close_now)
                 path_shown = (
                     f"{path_shown}\n最大量帶 {_fmt_price(lo)}～{_fmt_price(hi)}"
                     f"　距現價 {dist_z:+.1f}%"

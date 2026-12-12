@@ -1689,12 +1689,16 @@ def _level_anchors(
         merged = "均＝收" if end_full == "收盤" else "均＝現"
         out.append(("均", merged, float(xa[-1]), float(ya[-1]), "close", close_px))
     else:
-        out.append((end_short, end_full, float(xa[-1]), float(ya[-1]), "close", close_px))
+        # 頭頂已印收盤／現價，路徑末端不再重複整句
         if avg is not None:
             i_avg = int(np.argmin(np.abs(ya - avg)))
             # 錨貼走線該分；標文仍寫官方今日均價（可與該分收略差）
             bias = (close_px / avg - 1.0) * 100.0
-            out.append(("均", f"均 收距{bias:+.1f}%", float(xa[i_avg]), float(ya[i_avg]), "avg", avg))
+            out.append((
+                "均",
+                f"均 {_fmt_face(avg)} 收距{bias:+.1f}%",
+                float(xa[i_avg]), float(ya[i_avg]), "avg", avg,
+            ))
     return out
 
 
@@ -1860,7 +1864,7 @@ def _paint_smart_level_labels(
         col = color_map.get(ck, ink)
         px = _fmt_face(label_price)
         chip_txt = ""
-        full_txt = f"{full} {px}"
+        full_txt = str(full) if (ck == "avg" or (px and px in str(full))) else f"{full} {px}"
         chip_ay = float(ayp)
         chip_rect = _estimate_label_rect(
             axp, chip_ay, "·", fs=6.0, x_span=x_span, y_span=y_span, kind="dot"
@@ -3104,14 +3108,14 @@ def _paint_range_bars(fig, off: OfficialDay, *, y_bot: float, left: float, right
     if open_f is not None and mid_lo <= open_f <= mid_hi:
         marks.append((open_f, f"開 {_fmt_face(off.open)}"))
     if mid_lo <= last_f <= mid_hi:
-        marks.append((last_f, f"{last_lab} {_fmt_face(off.close)}"))
+        marks.append((last_f, _fmt_face(off.close)))
     elif abs(last_f - 0.5) < abs((open_f or 0.5) - 0.5):
-        marks.append((max(mid_lo, min(mid_hi, last_f)), f"{last_lab} {_fmt_face(off.close)}"))
+        marks.append((max(mid_lo, min(mid_hi, last_f)), _fmt_face(off.close)))
     # 兩標過近只留收／日均
     if len(marks) == 2 and abs(marks[0][0] - marks[1][0]) < 0.12:
         marks = [m for m in marks if last_lab in m[1] or m[1].startswith(last_lab)]
         if not marks:
-            marks = [(last_f, f"{last_lab} {_fmt_face(off.close)}")]
+            marks = [(last_f, _fmt_face(off.close))]
     for mf, txt in marks:
         ha = "left" if mf <= 0.3 else ("right" if mf >= 0.7 else "center")
         _inline_mark(_tick(mf, y), y, txt, ha=ha)
@@ -3156,11 +3160,11 @@ def _paint_range_bars(fig, off: OfficialDay, *, y_bot: float, left: float, right
     tick_x = _tick(last_f52, y)
     if 0.18 < last_f52 < 0.82:
         ha = "center"
-        _inline_mark(tick_x, y, f"{last_lab} {_fmt_face(off.close)}", ha=ha)
+        _inline_mark(tick_x, y, _fmt_face(off.close), ha=ha)
     elif last_f52 <= 0.18:
         fig.text(
             min(tick_x + 0.012, left + width * 0.28), y + bar_h + 0.003,
-            f"收 {_fmt_face(off.close)}",
+            _fmt_face(off.close),
             fontproperties=fp(_grid_fs(9.5), True), color=INK, ha="left", va="bottom",
             transform=fig.transFigure, zorder=z + 1,
             bbox=dict(boxstyle="square,pad=0.12", facecolor=PAPER, edgecolor="#9AA0A6", linewidth=0.7),
@@ -3168,7 +3172,7 @@ def _paint_range_bars(fig, off: OfficialDay, *, y_bot: float, left: float, right
     else:
         fig.text(
             max(tick_x - 0.012, left + width * 0.72), y + bar_h + 0.003,
-            f"收 {_fmt_face(off.close)}",
+            _fmt_face(off.close),
             fontproperties=fp(_grid_fs(9.5), True), color=INK, ha="right", va="bottom",
             transform=fig.transFigure, zorder=z + 1,
             bbox=dict(boxstyle="square,pad=0.12", facecolor=PAPER, edgecolor="#9AA0A6", linewidth=0.7),
@@ -3176,6 +3180,36 @@ def _paint_range_bars(fig, off: OfficialDay, *, y_bot: float, left: float, right
 
     return vol_ratio
 
+
+
+def _display_name(sid: str, name: str, db_path: str = "") -> str:
+    """股名不含代號。名稱空了或等於代號，改查 stock_universe。"""
+    code = str(sid or "").strip()
+    nm = str(name or "").strip()
+    if code and nm.startswith(code):
+        rest = nm[len(code):].strip(" 　-|｜")
+        nm = rest
+    if nm and nm != code:
+        return nm
+    if not code or not db_path:
+        return nm or code
+    try:
+        import sqlite3
+
+        con = sqlite3.connect(db_path)
+        row = con.execute(
+            "SELECT stock_name FROM stock_universe WHERE stock_id=?",
+            (code,),
+        ).fetchone()
+        con.close()
+        got = str(row[0]).strip() if row and row[0] else ""
+        if code and got.startswith(code):
+            got = got[len(code):].strip(" 　-|｜")
+        if got and got != code:
+            return got
+    except Exception:
+        pass
+    return nm or code
 
 
 def render_path(series: PathSeries, out_path: str, *, db_path: str = "") -> Tuple[str, Dict[str, Any]]:
@@ -3320,7 +3354,7 @@ def render_path(series: PathSeries, out_path: str, *, db_path: str = "") -> Tupl
             )
         )
 
-    plate = stock_nameplate(series.stock_id, series.name, db_path)
+    plate = stock_nameplate(series.stock_id, _display_name(series.stock_id, series.name, db_path), db_path)
     header_x = float(_HEADER_X_FB)
     name_y = 95.6
     # v14：名牌自畫產業晶片 → 時間戳貼黑標右側同一列（不准獨占下一整行）

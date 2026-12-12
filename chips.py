@@ -636,7 +636,8 @@ def render_chips_png(
         chg = float(quote_change) if quote_change is not None else (newest - older if older else 0.0)
         pct = float(quote_pct) if quote_pct is not None else ((newest / older - 1.0) * 100.0 if older else 0.0)
         as_of = str(show[0].get("date") or "").replace("-", "")[:8]
-        head_day = str(quote_day or as_of).replace("-", "")[:8]
+        # 抬頭跟表列最新日走。報價日比法人列新時，不准把表標成還沒進列的日子。
+        head_day = as_of if len(as_of) == 8 else str(quote_day or "").replace("-", "")[:8]
         when = None
         if len(head_day) == 8 and head_day.isdigit():
             from datetime import datetime

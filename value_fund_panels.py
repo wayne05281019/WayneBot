@@ -324,7 +324,9 @@ def _fmt_phone(raw: Any) -> str:
 
 
 def _roc_season(year: int, season: int) -> str:
-    return f"{int(year) - 1911}年 Q{int(season)}"
+    y = int(year)
+    roc = y - 1911 if y >= 1911 else y
+    return f"{roc} Q{int(season)}"
 
 
 def _million_from_k(amount_k: Optional[float]) -> Optional[float]:
@@ -1640,8 +1642,8 @@ def _header_bar(
     brand = "WayneBot"
     y = 6
     _draw_left(draw, (8, y), brand, f_brand, YELLOW, anchor="lt")
-    bx = 8 + _text_w(f_brand, brand) + 6
-    _draw_left(draw, (bx, y), f"{name}{sid}", f, WHITE, anchor="lt")
+    bx = 8 + _text_w(f_brand, brand) + 18
+    _draw_left(draw, (bx, y), f"{sid} {name}".strip(), f, WHITE, anchor="lt")
     _draw_center(draw, canvas_w // 2, y, title, f, WHITE, anchor="mt")
     unit_s = f"單位：{unit}"
     page_s = str(page)

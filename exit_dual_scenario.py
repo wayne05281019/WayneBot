@@ -495,14 +495,15 @@ def classify_exit_dual(
 
 
 def _vs_level_pct(last: Any, level: Any) -> Optional[float]:
+    """距現價％。高於現價為正、低於現價為負，分母是現價。"""
     try:
-        a = float(last)
-        b = float(level)
+        spot = float(last)
+        level_px = float(level)
     except (TypeError, ValueError):
         return None
-    if b == 0:
+    if spot == 0:
         return None
-    return round((a - b) / abs(b) * 100.0, 2)
+    return round((level_px - spot) / abs(spot) * 100.0, 1)
 
 
 def format_exit_dual_line(snap: Dict[str, Any]) -> str:
@@ -820,6 +821,25 @@ def _fmt_price_safe(p: Any) -> str:
             return "—"
 
 
+def _wrap_head(text: str, width: int = 34) -> str:
+    """副標依字數換行，避免蓋住下一行圖窗。"""
+    raw = " ".join(str(text or "").split())
+    if len(raw) <= width:
+        return raw
+    lines: List[str] = []
+    buf = ""
+    for ch in raw:
+        buf += ch
+        if len(buf) >= width and ch in "，、；。｜":
+            lines.append(buf)
+            buf = ""
+            if len(lines) >= 2:
+                break
+    if buf and len(lines) < 3:
+        lines.append(buf)
+    return "\n".join(lines)
+
+
 def render_exit_dual_png(
     db_path: str,
     stock_id: str,
@@ -897,7 +917,7 @@ def render_exit_dual_png(
         3,
         2,
         figure=fig,
-        height_ratios=[0.16, 0.62, 0.22],
+        height_ratios=[0.22, 0.58, 0.20],
         width_ratios=[0.78, 0.22],
         hspace=0.08,
         wspace=0.02,
@@ -968,18 +988,31 @@ def render_exit_dual_png(
     dist_s = "｜".join(dist_bits) if dist_bits else "※中繼箱底／真防守≠買點"
     if date_span:
         dist_s = f"{date_span}｜{dist_s}"
+    action_line = (
+        f"出場｜{snap.get('action_zh') or ''}｜頂 {_fmt_price(a.get('peak_high'))}"
+        f"→底 {_fmt_price(a.get('trough_low'))}→彈 {_fmt_price(a.get('rebound_high'))}"
+    )
     ax_head.text(
         0.0,
-        0.42,
-        f"出場｜{snap.get('action_zh') or ''}｜頂 {_fmt_price(a.get('peak_high'))}"
-        f"→底 {_fmt_price(a.get('trough_low'))}→彈 {_fmt_price(a.get('rebound_high'))}\n"
-        f"{dist_s}｜不自動賣、不報段號",
+        0.55,
+        _wrap_head(action_line, 34),
+        transform=ax_head.transAxes,
+        ha="left",
+        va="top",
+        fontsize=10.0,
+        color="#CBD5E1",
+        fontproperties=_fp(10.0),
+    )
+    ax_head.text(
+        0.0,
+        0.18,
+        _wrap_head(f"{dist_s}｜不自動賣、不報段號", 42),
         transform=ax_head.transAxes,
         ha="left",
         va="center",
-        fontsize=11.0,
-        color="#CBD5E1",
-        fontproperties=_fp(11.0),
+        fontsize=10.0,
+        color="#94A3B8",
+        fontproperties=_fp(10.0),
     )
     buy_line = "獲利地板｜高低卡資料不足"
     buy_col = "#78909c"
@@ -1257,21 +1290,22 @@ def render_exit_dual_png(
             lab,
             ha="left",
             va="center",
-            fontsize=10,
+            fontsize=9,
             color=col,
-            fontproperties=_fp(10),
+            fontproperties=_fp(9),
             clip_on=False,
         )
 
     mid = a.get("mid_box") or {}
     shrink_txt = "箱型量縮比 —"
     if mid.get("ok"):
-        lo_i = _date_idx(view, str(mid.get("low_date") or ""))
-        hi_i = _date_idx(view, str(mid.get("high_date") or ""))
+        full_vols = np.array([float(b.get("volume") or 0) for b in bars], dtype=float)
+        lo_i = _date_idx(bars, str(mid.get("low_date") or ""))
+        hi_i = _date_idx(bars, str(mid.get("high_date") or ""))
         if lo_i is not None and hi_i is not None:
             a0i, a1i = sorted((int(lo_i), int(hi_i)))
-            box_v = vols[a0i : a1i + 1]
-            pre_v = vols[max(0, a0i - max(len(box_v), 1)) : a0i]
+            box_v = full_vols[a0i : a1i + 1]
+            pre_v = full_vols[max(0, a0i - max(len(box_v), 1)) : a0i]
             if len(box_v) and len(pre_v) and float(pre_v.mean()) > 0:
                 shrink_txt = f"箱型量縮比 {float(box_v.mean()) / float(pre_v.mean()):.2f}x"
     conv_txt = "均線收斂度 —"
