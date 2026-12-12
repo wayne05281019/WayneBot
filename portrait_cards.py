@@ -142,76 +142,143 @@ def render_temp_portrait(
     return save_path
 
 
-_TONE = {"up": "#FB7185", "dn": "#34D399", "warn": "#FBBF24", "ink": INK}
-
-
-def _tone(name: str) -> str:
-    return _TONE.get(name or "ink", INK)
+def _pt(px: float) -> float:
+    """150dpi 下的字級：px → pt。"""
+    return px * 72.0 / 150.0
 
 
 def render_space_portrait(
     blocks: list, rows: list, save_path: str, *, price: float, change: float, pct: float, footer: str = ""
 ) -> str:
-    """上半 2×2，下半 7 列雙欄。每格主數字加附註。"""
-    from matplotlib.patches import FancyBboxPatch, Rectangle
+    """三層戰情：頂部空間、中段溫度／籌碼、下段財務，再加結論條。"""
+    from matplotlib.patches import FancyBboxPatch
 
     fig = standard_figure("portrait")
     _header(fig, "空間位置與基本面", price, change, pct)
-    ax = fig.add_axes((0.04, 0.02, 0.92, 0.90))
-    ax.set_xlim(0, 100)
-    ax.set_ylim(0, 100)
+    rim = (148 / 255, 163 / 255, 184 / 255, 0.25)
+    left = 28 / 1080
+    bot = 16 / 1920
+    width = (1080 - 56) / 1080
+    height = (1920 - 130 - 32) / 1920
+    ax = fig.add_axes((left, bot, width, height))
+    W, H = 1024.0, 1758.0
+    ax.set_xlim(0, W)
+    ax.set_ylim(0, H)
     ax.axis("off")
     ax.set_facecolor(CANVAS)
-    gap = 2.0
-    bw = (100 - gap) / 2
-    bh = 15.2
-    top = 98
-    for i, block in enumerate(blocks[:4]):
-        col = i % 2
-        row = i // 2
-        x = col * (bw + gap)
-        y = top - (row + 1) * (bh + gap)
+    gap = 16.0
+    h1, h2, h4 = 300.0, 500.0, 124.0
+    h3 = H - h1 - h2 - h4 - 3 * gap
+    y4 = 0.0
+    y3 = h4 + gap
+    y2 = y3 + h3 + gap
+    y1 = y2 + h2 + gap
+
+    def card(x, y, w, h):
         ax.add_patch(FancyBboxPatch(
-            (x, y), bw, bh, boxstyle="round,pad=0.15,rounding_size=0.6",
-            facecolor=SURFACE, edgecolor=SURFACE_RIM, lw=0.48, zorder=2,
+            (x, y), w, h, boxstyle="round,pad=0,rounding_size=16",
+            facecolor=SURFACE, edgecolor=rim, linewidth=0.48, zorder=2,
         ))
-        ax.text(x + 1.6, y + bh - 2.6, str(block.get("k") or ""),
-                fontproperties=cjk_font(False), fontsize=11, color=LABEL, va="center", zorder=3)
-        ax.text(x + 1.6, y + bh * 0.50, str(block.get("v") or "—"),
-                fontproperties=cjk_font(True), fontsize=13, color=_tone(block.get("tone")),
-                va="center", zorder=3)
-        if block.get("sub"):
-            ax.text(x + 1.6, y + 2.2, str(block["sub"]),
-                    fontproperties=cjk_font(False), fontsize=11,
-                    color=_tone(block.get("sub_tone")) if block.get("sub_tone") else LABEL,
-                    va="center", zorder=3)
-    foot = 5.2 if footer else 1.2
-    y0 = top - 2 * (bh + gap) - 1.2
-    rh = (y0 - foot) / 7
-    for i, row in enumerate(rows[:7]):
-        y = y0 - (i + 1) * rh
-        bg = ZEBRA_EVEN if i % 2 == 0 else ZEBRA_ODD
-        ax.add_patch(Rectangle((0, y), 100, rh - 0.35, facecolor=bg, edgecolor=SURFACE_RIM, lw=0.48, zorder=2))
-        for side, cell in ((0, row[0]), (1, row[1])):
-            x = 1.4 if side == 0 else 51.4
-            w = 47
-            ax.text(x, y + rh * 0.68, str(cell.get("k") or ""),
-                    fontproperties=cjk_font(False), fontsize=11, color=LABEL, va="center", ha="left", zorder=3)
-            ax.text(x + w, y + rh * 0.68, str(cell.get("v") or "—"),
-                    fontproperties=cjk_font(True), fontsize=12, color=_tone(cell.get("tone")),
-                    va="center", ha="right", zorder=3)
-            if cell.get("note"):
-                ax.text(x, y + rh * 0.28, str(cell["note"]),
-                        fontproperties=cjk_font(False), fontsize=11,
-                        color=_tone(cell.get("note_tone")) if cell.get("note_tone") else LABEL,
-                        va="center", ha="left", zorder=3)
-    if footer:
-        ax.add_patch(FancyBboxPatch(
-            (0, 0.3), 100, 3.8, boxstyle="round,pad=0.1,rounding_size=0.4",
-            facecolor=SURFACE, edgecolor=SURFACE_RIM, lw=0.48, zorder=2,
-        ))
-        ax.text(50, 2.2, footer, fontproperties=cjk_font(False), fontsize=11,
-                color=LABEL, ha="center", va="center", zorder=4)
+
+    def txt(x, y, s, px, color, *, bold=False, ha="left", va="center"):
+        ax.text(x, y, s, fontproperties=cjk_font(bold), fontsize=_pt(px),
+                color=color, ha=ha, va=va, zorder=4)
+
+    cw = (W - 2 * gap) / 3
+    card(0, y1, cw, h1)
+    card(cw + gap, y1, cw, h1)
+    card(2 * (cw + gap), y1, cw, h1)
+    x0 = 22
+    txt(x0, y1 + h1 - 42, "20日高", 22, LABEL)
+    txt(x0, y1 + h1 - 110, "726", 40, INK, bold=True)
+    cap_y = y1 + 78
+    ax.add_patch(FancyBboxPatch(
+        (x0, cap_y), 168, 44, boxstyle="round,pad=0,rounding_size=12",
+        facecolor="#063E34", edgecolor="none", zorder=3,
+    ))
+    txt(x0 + 84, cap_y + 22, "距高 -6.1%", 22, "#34D399", bold=True, ha="center")
+    txt(x0, y1 + 36, "12/10 收盤高", 22, LABEL)
+
+    xm = cw + gap + 22
+    txt(xm, y1 + h1 - 48, "月空間", 22, LABEL)
+    txt(xm, y1 + h1 - 118, "57%", 34, "#FBBF24", bold=True)
+    txt(xm, y1 + 118, "季空間", 22, LABEL)
+    txt(xm, y1 + 52, "116%", 34, "#FB7185", bold=True)
+
+    xr = 2 * (cw + gap) + 22
+    txt(xr, y1 + h1 - 48, "120低", 22, LABEL)
+    txt(xr, y1 + h1 - 130, "+110.8%", 36, "#FB7185", bold=True)
+    txt(xr, y1 + 48, "240低 +188.5%", 24, LABEL)
+
+    hw = (W - gap) / 2
+    card(0, y2, hw, h2)
+    card(hw + gap, y2, hw, h2)
+    txt(22, y2 + h2 - 40, "溫度與量能", 22, LABEL)
+    txt(22, y2 + h2 - 108, "73.4°C 偏熱", 38, "#FB7185", bold=True)
+    left_rows = [
+        ("120日量", "第70名", INK),
+        ("480日量", "第174名", INK),
+        ("量比", "0.2倍", "#34D399"),
+        ("月乖離", "+19.6%", "#FB7185"),
+    ]
+    for i, (lab, val, colr) in enumerate(left_rows):
+        yy = y2 + h2 - 190 - i * 72
+        txt(22, yy, lab, 22, LABEL)
+        txt(hw - 22, yy, val, 28, colr, bold=True, ha="right")
+    txt(22, y2 + 28, "量排名截至 12/09", 22, MUTED)
+
+    rx = hw + gap + 22
+    txt(rx, y2 + h2 - 40, "法人與資券", 22, LABEL)
+    txt(rx, y2 + h2 - 100, "外資 -30張", 34, "#34D399", bold=True)
+    txt(rx, y2 + h2 - 148, "佔比 -7.6%", 22, "#34D399")
+    right_rows = [
+        ("投信", "0張", INK),
+        ("自營", "+17張", "#FB7185"),
+        ("法人合計", "-13張", "#34D399"),
+        ("融資", "841張（13.54%）", INK),
+        ("融券", "17張（0.27%）", INK),
+    ]
+    for i, (lab, val, colr) in enumerate(right_rows):
+        yy = y2 + h2 - 210 - i * 52
+        txt(rx, yy, lab, 22, LABEL)
+        txt(W - 22, yy, val, 26, colr, bold=True, ha="right")
+
+    inner_gap = 14.0
+    ch = (h3 - 2 * inner_gap) / 3
+    cy_a = y3 + 2 * (ch + inner_gap)
+    cy_b = y3 + (ch + inner_gap)
+    cy_c = y3
+    card(0, cy_a, W, ch)
+    txt(22, cy_a + ch - 32, "營收動能", 22, LABEL)
+    txt(22, cy_a + ch - 84, "10月營收", 22, LABEL)
+    txt(22, cy_a + ch - 136, "1.34億", 32, INK, bold=True)
+    txt(22, cy_a + ch - 184, "年增 +168.8%｜月增 +25.7%", 24, "#FB7185", bold=True)
+    txt(22, cy_a + 28, "9月 1.07億　月增 -13.1%｜年增 +80.3%　　Q1–Q3 9.28億　年增 +36.8%", 22, LABEL)
+
+    card(0, cy_b, W, ch)
+    txt(22, cy_b + ch - 32, "獲利與同業", 22, LABEL)
+    txt(22, cy_b + ch - 84, "毛利率", 22, LABEL)
+    txt(22, cy_b + ch - 140, "63.9%", 34, "#FB7185", bold=True)
+    txt(W / 2, cy_b + ch - 84, "累計EPS", 22, LABEL)
+    txt(W / 2, cy_b + ch - 140, "6.68元", 34, INK, bold=True)
+    txt(22, cy_b + 64, "營益率 24.3%", 24, LABEL)
+    txt(22, cy_b + 28, "同業28家　年增差 +154.6pt｜毛利差 +42.3pt", 22, "#FB7185")
+
+    card(0, cy_c, W, ch)
+    txt(22, cy_c + ch - 32, "估值與同鏈", 22, LABEL)
+    txt(22, cy_c + ch - 84, "官方PE（TTM）", 22, LABEL)
+    txt(22, cy_c + ch - 140, "56.83", 32, INK, bold=True)
+    txt(22, cy_c + 36, "淨值 10.36｜殖利率 0.71%", 22, LABEL)
+    txt(W / 2 + 40, cy_c + ch - 84, "同鏈年化PE", 22, LABEL)
+    txt(W / 2 + 40, cy_c + ch - 150, "291倍", 36, "#FBBF24", bold=True)
+    txt(W / 2 + 40, cy_c + 36, "同業中位 144倍", 24, LABEL)
+
+    ax.add_patch(FancyBboxPatch(
+        (0, y4), W, h4, boxstyle="round,pad=0,rounding_size=16",
+        facecolor="#0B2744", edgecolor=rim, linewidth=0.48, zorder=2,
+    ))
+    line = footer or "收682距20高-6.1%，外資賣超，同鏈291倍偏貴。"
+    txt(W / 2, y4 + h4 / 2, line, 24, INK, bold=True, ha="center")
     fig.savefig(save_path, dpi=150)
     import matplotlib.pyplot as plt
     plt.close(fig)
