@@ -628,8 +628,10 @@ def render_industry_png(
     bijia_nf = bijia_lay["font"]
     x_listing_b = x_name_b + bijia_lay["name_w"] + bijia_lay["gap"]
     peer_names = [str(it[2] or "") for it in items if it[0] == "peer_inline"]
-    peer_lay = name_listing_layout(body_f, peer_names)
-    peer_nf = _card_font(ipx(28), bold=True) if hide_banner else peer_lay["font"]
+    peer_nf = _card_font(ipx(28), bold=True) if hide_banner else body_f
+    peer_lay = name_listing_layout(peer_nf if hide_banner else body_f, peer_names)
+    if not hide_banner:
+        peer_nf = peer_lay["font"]
     sid_w = body_f.getlength("0000") + peer_lay["gap"]
     peer_list_x = pad_x + sid_w + peer_lay["name_w"] + peer_lay["gap"]
     peer_chip_x = peer_list_x + peer_lay["listing_w"] + peer_lay["gap"]
@@ -687,25 +689,72 @@ def render_industry_png(
             measured.append((kind, item, h))
             y += h
 
+    if hide_banner:
+        BG = (15, 23, 42)
+        padded: List[tuple] = []
+        seen_h = False
+        for kind, item, h in measured:
+            if kind == "h" and seen_h:
+                padded.append(("secgap", None, ipx(18)))
+            if kind == "h":
+                seen_h = True
+            padded.append((kind, item, h + (ipx(8) if kind == "peer_inline" else 0)))
+        measured = padded
+        y = ipx(16) + sum(h for _k, _i, h in measured) + ipx(36)
     H = y + ipx(64)
     im = Image.new("RGBA", (W, H), BG + (255,))
     dr = ImageDraw.Draw(im)
-    dr.rounded_rectangle(
-        (ipx(18), ipx(14), W - ipx(18), H - ipx(14)), radius=ipx(30), fill=CARD + (255,)
-    )
-    dr.rounded_rectangle(
-        (ipx(18), ipx(14), W - ipx(18), H - ipx(14)),
-        radius=ipx(30),
-        outline=CARD_EDGE + (255,),
-        width=max(1, ipx(2)),
-    )
-    dr.rounded_rectangle(
-        (ipx(22), ipx(18), W - ipx(22), H - ipx(18)),
-        radius=ipx(26),
-        outline=CARD_INNER + (180,),
-        width=max(1, ipx(1)),
-    )
-    cy = ipx(42)
+    cy = ipx(16 if hide_banner else 42)
+    if hide_banner:
+        sim = cy
+        box = None
+        boxes = []
+        for kind, _item, h in measured:
+            if kind == "secgap":
+                if box:
+                    box[1] = sim + ipx(10)
+                    boxes.append(box)
+                    box = None
+                sim += h
+                continue
+            if kind == "h":
+                if box:
+                    box[1] = sim + ipx(8)
+                    boxes.append(box)
+                box = [sim - ipx(4), None]
+            sim += h
+        if box:
+            box[1] = sim + ipx(12)
+            boxes.append(box)
+        edge = (148, 163, 184, 255)
+        for y0, y1 in boxes:
+            dr.rounded_rectangle(
+                (ipx(12), max(0, y0), W - ipx(12), y1),
+                radius=ipx(16),
+                fill=(30, 41, 59, 255),
+            )
+            dr.rounded_rectangle(
+                (ipx(12), max(0, y0), W - ipx(12), y1),
+                radius=ipx(16),
+                outline=edge,
+                width=1,
+            )
+    else:
+        dr.rounded_rectangle(
+            (ipx(18), ipx(14), W - ipx(18), H - ipx(14)), radius=ipx(30), fill=CARD + (255,)
+        )
+        dr.rounded_rectangle(
+            (ipx(18), ipx(14), W - ipx(18), H - ipx(14)),
+            radius=ipx(30),
+            outline=CARD_EDGE + (255,),
+            width=max(1, ipx(2)),
+        )
+        dr.rounded_rectangle(
+            (ipx(22), ipx(18), W - ipx(22), H - ipx(18)),
+            radius=ipx(26),
+            outline=CARD_INNER + (180,),
+            width=max(1, ipx(1)),
+        )
 
     def _chips_at(x0: float, mid_y: float, tags: List[str], max_right: float) -> float:
         """mid_y＝列的垂直中線；小框貼齊這條中線。太長先縮字再換行。"""
@@ -719,7 +768,10 @@ def render_industry_png(
             if x > x0 and x + w > max_right:
                 x = x0
                 y = row_bottom + ipx(10)
-            bg, bd, fg = chip_color(tag)
+            if hide_banner and str(tag).startswith("★"):
+                bg, bd, fg = (8, 47, 73), (56, 189, 248), (125, 211, 252)
+            else:
+                bg, bd, fg = chip_color(tag)
             draw_fine_chip(im, (x, y, x + w, y + h), tag, bg, bd, fg, font)
             x += w + CHIP_GAP
             row_bottom = max(row_bottom, y + h)
@@ -730,6 +782,9 @@ def render_industry_png(
         return y_top + (t + b) / 2.0
 
     for kind, item, _h in measured:
+        if kind == "secgap":
+            cy += _h
+            continue
         if kind == "banner":
             kicker = "產業說明"
             tx, ty = centered_text_xy(head_f, kicker, (pad_x, cy, W - pad_x, cy + ipx(48)))

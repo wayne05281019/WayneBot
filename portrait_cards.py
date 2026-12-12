@@ -53,6 +53,8 @@ def _soft(kind: str) -> tuple:
         return "#063E34", "#34D399"
     if kind == "warn":
         return "#3F3208", "#FBBF24"
+    if kind == "flat":
+        return "#64748B", "#F8FAFC"
     return SURFACE, INK
 
 
@@ -71,7 +73,7 @@ def render_temp_portrait(
     ax.axis("off")
     ax.set_facecolor(CANVAS)
     headers = ["日期", "收盤", "漲跌%", "獲利", "預警", "升降", "溫度計", "月乖離", "120日量", "480日量"]
-    weights = [10, 9, 10, 10, 10, 11, 10, 9, 10.5, 10.5]
+    weights = [14, 8.5, 9.5, 9.5, 9.5, 10, 9.5, 9, 10, 10]
     span = 100.0
     xs = [0.0]
     total = sum(weights)
@@ -81,8 +83,8 @@ def render_temp_portrait(
     ax.add_patch(Rectangle((0, title_y - 7.6), 100, 8.4, facecolor="#0F172A", edgecolor="none", zorder=2))
     ax.text(1.2, title_y, "過去 20 天記錄", fontproperties=cjk_font(True), fontsize=13,
             color=INK, va="center", zorder=3)
-    ax.text(1.2, title_y - 4.8, "預警＝20高／10低；升降＝溫度升降（非股價）；最右欄＝480日量",
-            fontproperties=cjk_font(False), fontsize=_pt(22),
+    ax.text(1.2, title_y - 2.8, "預警＝20高／10低；升降＝溫度升降（非股價）；最右欄＝480日量",
+            fontproperties=cjk_font(False), fontsize=_pt(21),
             color=LABEL, va="center", zorder=3)
     hdr_top = title_y - 8.2
     hdr_h = 3.4
@@ -121,6 +123,13 @@ def render_temp_portrait(
             kind = kinds[i] if i < len(kinds) else ""
             text = str(val or "—")
             color = INK
+            if text == "No":
+                kind = "flat"
+            elif i == 2 and text not in ("—", ""):
+                if text.startswith(("+", "▲")):
+                    kind = "up"
+                elif text.startswith(("-", "▼")):
+                    kind = "down"
             if kind:
                 bg, color = _soft(kind)
                 pad_x = (xs[i + 1] - xs[i]) * 0.1
@@ -132,9 +141,18 @@ def render_temp_portrait(
                     boxstyle="round,pad=0.08",
                     facecolor=bg, edgecolor="none", zorder=3,
                 ))
-            ax.text((xs[i] + xs[i + 1]) / 2, y1 + body_h / 2, text,
-                    fontproperties=cjk_font(True),
-                    fontsize=_pt(23), color=color, ha="center", va="center", zorder=4)
+            vol = str(row.get("vol_txt") or "") if i == 0 else ""
+            if vol:
+                ax.text((xs[i] + xs[i + 1]) / 2, y1 + body_h * 0.66, text,
+                        fontproperties=cjk_font(True),
+                        fontsize=_pt(21), color=color, ha="center", va="center", zorder=4)
+                ax.text((xs[i] + xs[i + 1]) / 2, y1 + body_h * 0.30, vol,
+                        fontproperties=cjk_font(True),
+                        fontsize=_pt(21), color="#E2E8F0", ha="center", va="center", zorder=4)
+            else:
+                ax.text((xs[i] + xs[i + 1]) / 2, y1 + body_h / 2, text,
+                        fontproperties=cjk_font(True),
+                        fontsize=_pt(23), color=color, ha="center", va="center", zorder=4)
     if footer:
         ax.text(50, 1.6, footer, fontproperties=cjk_font(False), fontsize=_pt(22),
                 color=LABEL, ha="center", va="center", zorder=4)
@@ -166,8 +184,10 @@ def render_space_portrait(
     ax.set_facecolor(CANVAS)
     gap = 14.0
     bw = (W - gap) / 2
-    bh = 268.0
-    yb = H - bh
+    cw = (W - 2 * gap) / 3
+    top_h = 248.0
+    low_h = 168.0
+    y_top = H - top_h
 
     def card(x, y, w, h):
         ax.add_patch(FancyBboxPatch(
@@ -181,57 +201,56 @@ def render_space_portrait(
             color=color, ha=ha, va="center", zorder=4,
         )
 
-    card(0, yb, bw, bh)
-    card(bw + gap, yb, bw, bh)
-    card(0, yb - bh - gap, bw, bh)
-    card(bw + gap, yb - bh - gap, bw, bh)
-    x1, y1 = 20, yb
-    txt(x1, y1 + bh - 36, "20日高", 24, "#E2E8F0")
-    txt(x1, y1 + bh - 100, "726", 44, INK, bold=True)
+    card(0, y_top, cw, top_h)
+    card(cw + gap, y_top, cw, top_h)
+    card(2 * (cw + gap), y_top, cw, top_h)
+    txt(18, y_top + top_h - 32, "20日高", 24, "#E2E8F0")
+    txt(18, y_top + top_h - 96, "726", 44, INK, bold=True)
     ax.add_patch(FancyBboxPatch(
-        (x1, y1 + 78), 176, 46, boxstyle="round,pad=0,rounding_size=12",
+        (16, y_top + 28), cw - 32, 46, boxstyle="round,pad=0,rounding_size=12",
         facecolor="#063E34", edgecolor="none", zorder=3,
     ))
-    txt(x1 + 88, y1 + 101, "距高 -6.1%", 24, "#34D399", bold=True, ha="center")
-    txt(x1, y1 + 36, "12/10 收盤高", 24, "#E2E8F0")
+    txt(16 + (cw - 32) / 2, y_top + 51, "距20高 -6.1%", 24, "#34D399", bold=True, ha="center")
 
-    x2 = bw + gap + 20
-    txt(x2, yb + bh - 36, "月空間", 24, "#E2E8F0")
-    txt(x2, yb + bh - 96, "57%", 42, "#FBBF24", bold=True)
-    txt(x2 + 150, yb + bh - 96, "月高 739", 24, "#E2E8F0")
-    txt(x2, yb + 108, "季空間", 24, "#E2E8F0")
-    txt(x2, yb + 48, "116%", 42, "#FB7185", bold=True)
-    txt(x2 + 170, yb + 48, "季高 739", 24, "#E2E8F0")
+    xm = cw + gap + 16
+    txt(xm, y_top + top_h - 32, "月空間", 24, "#E2E8F0")
+    txt(xm, y_top + top_h - 84, "57%", 40, INK, bold=True)
+    txt(xm, y_top + top_h - 124, "(月高739)", 24, "#E2E8F0")
+    txt(xm, y_top + 86, "季空間", 24, "#E2E8F0")
+    txt(xm, y_top + 44, "116%", 36, INK, bold=True)
+    txt(xm, y_top + 14, "(季高739)", 24, "#E2E8F0")
 
-    y2 = yb - bh - gap
-    txt(x1, y2 + bh - 36, "120／240低", 24, "#E2E8F0")
-    txt(x1, y2 + bh - 108, "323.5／236.43", 40, INK, bold=True)
-    txt(x1, y2 + 40, "距120低 +110.8%｜距240低 +188.5%", 24, "#FB7185")
+    xr = 2 * (cw + gap) + 16
+    txt(xr, y_top + top_h - 32, "溫度計", 24, "#E2E8F0")
+    txt(xr, y_top + top_h - 100, "73.4°C", 44, "#FB7185", bold=True)
+    txt(xr, y_top + 62, "120第70名", 23, "#E2E8F0")
+    txt(xr, y_top + 28, "480第174名｜截至12/09", 23, "#E2E8F0")
 
-    txt(x2, y2 + bh - 36, "溫度計／量排名", 24, "#E2E8F0")
-    txt(x2, y2 + bh - 108, "73.4°C", 44, "#FB7185", bold=True)
-    txt(x2, y2 + 72, "120第70名｜480第174名", 24, "#E2E8F0")
-    txt(x2, y2 + 34, "截至 12/09", 23, "#E2E8F0")
+    y_low = y_top - gap - low_h
+    card(0, y_low, W, low_h)
+    txt(18, y_low + low_h - 36, "120／240低", 24, "#E2E8F0")
+    txt(18, y_low + low_h - 96, "323.5／236.43", 40, INK, bold=True)
+    txt(18, y_low + 28, "距120低 +110.8%｜距240低 +188.5%", 24, "#FB7185")
 
-    foot_h = 100.0
-    matrix_top = y2 - 12
+    foot_h = 118.0
+    matrix_top = y_low - 12
     matrix_bot = foot_h + 12
     rh = (matrix_top - matrix_bot) / 7
     pairs = [
-        (("量比", "0.2倍", "#34D399", "12/09 成交 170張／均量 1,155張"),
-         ("月乖離", "+19.6%", "#FB7185", "20日均")),
+        (("量比", "0.2倍", INK, "12/09 170張 (均量1,155張)"),
+         ("月乖離", "+19.6%", INK, "20日均")),
         (("外資", "-30張", "#34D399", "佔比 -17.6%"),
          ("投信／自營", "0張／+17張", INK, "佔比 0%／+10.0%")),
         (("法人合計", "-13張", "#34D399", "佔比 -7.6%"),
          ("估值", "PE 56.83", INK, "淨值 10.36｜殖利率 0.71%")),
         (("融資餘額", "841張", INK, "使用率 13.54%"),
-         ("融券餘額", "17張", INK, "使用率 0.27%｜券資比 2.0%")),
+         ("融券餘額", "17張", INK, "券資比 2.0%｜使用率 0.27%")),
         (("10月營收", "1.34億", "#FB7185", "年增 +168.8%｜月增 +25.7%"),
-         ("11月營收", "尚未公告", "#FBBF24", "9月 1.07億　月增 -13.1%｜年增 +80.3%")),
+         ("11月營收", "尚未公告", "#E2E8F0", "9月 1.07億　月增 -13.1%｜年增 +80.3%")),
         (("Q1–Q3累計", "9.28億", "#FB7185", "年增 +36.8%"),
-         ("三率與EPS", "毛利 63.9%", "#FB7185", "營益 24.3%｜EPS 6.68")),
+         ("三率與EPS", "毛利 63.9%", INK, "營益 24.3%｜EPS 6.68")),
         (("同業28家", "年增差 +154.6pt", "#FB7185", "毛利差 +42.3pt"),
-         ("同鏈年化PE", "291倍", "#FBBF24", "中位 144倍")),
+         ("同鏈年化PE", "291倍 (近季×4)", "#FBBF24", "中位 144倍｜官方PE 56.83")),
     ]
     for i, pair in enumerate(pairs):
         y = matrix_top - (i + 1) * rh
@@ -244,8 +263,11 @@ def render_space_portrait(
             txt(right, y + rh * 0.68, val, 32, colr, bold=True, ha="right")
             txt(x, y + rh * 0.30, note, 23, "#E2E8F0")
     card(0, 0, W, foot_h)
-    line = footer or "收682距20高-6.1%，外資賣超，同鏈291倍偏貴。"
-    txt(W / 2, foot_h / 2, line, 24, INK, bold=True, ha="center")
+    if footer:
+        txt(W / 2, foot_h / 2, footer, 24, INK, bold=True, ha="center")
+    else:
+        txt(W / 2, foot_h * 0.66, "距大量撐677僅0.7%，短線73.4°C偏熱且同鏈年化偏貴，", 24, INK, bold=True, ha="center")
+        txt(W / 2, foot_h * 0.30, "守穩677方有止跌契機。", 24, INK, bold=True, ha="center")
     fig.savefig(save_path, dpi=150)
     import matplotlib.pyplot as plt
     plt.close(fig)

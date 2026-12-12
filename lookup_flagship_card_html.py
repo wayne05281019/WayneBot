@@ -100,9 +100,12 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   .price-main { font-size: 32px; font-weight: 800; line-height: 1.1; }
   .price-chg { font-size: 15px; font-weight: 700; margin-top: 4px; }
   .flow-pill {
-    display: inline-block; margin-top: 6px; font-size: 13px; font-weight: 700;
-    padding: 3px 10px; border-radius: 999px;
-    background: rgba(52, 211, 153, 0.14); color: var(--tw-down); border: 1px solid rgba(52, 211, 153, 0.3);
+    display: inline-block; margin-top: 6px; font-size: 22px; font-weight: 800;
+    padding: 4px 12px; border-radius: 999px;
+    background: #334155; color: #FFFFFF; border: 1px solid rgba(148, 163, 184, 0.45);
+  }
+  .flow-pill.is-warn {
+    background: rgba(251, 191, 36, 0.16); color: #FBBF24; border-color: rgba(251, 191, 36, 0.55);
   }
   .up { color: var(--tw-up); } .down { color: var(--tw-down); }
   .cyan { color: var(--cyan); } .amber { color: var(--amber); }
@@ -225,8 +228,9 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   .moat-text { font-size: 24px; line-height: 1.45; color: #E2E8F0; word-break: keep-all; }
   .tgt-gap { white-space: normal; line-height: 1.35; }
   .bottom-split .d3-cell { justify-content: flex-start; }
-  .extra-strip { padding: 6px 16px !important; justify-content: center; gap: 2px; }
-  .extra-strip .cell-k, .extra-strip .cell-v { font-size: 28px; font-weight: 800; line-height: 1.2; }
+  .extra-strip { padding: 8px 16px !important; justify-content: center; gap: 4px; }
+  .extra-strip .cell-k, .extra-strip .cell-v { font-size: 26px; font-weight: 800; line-height: 1.35; white-space: normal; }
+  .pos-mark { color: #38BDF8; white-space: normal; }
   .cell-v, .m4-v { font-size: 28px; }
   .prog-track { height: 16px; }
   .sq { width: 16px; height: 16px; }
@@ -249,7 +253,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       <!-- HEADER -->
       <div class="header-top">
         <div class="stock-title">{{ICON}} {{STATUS_LABEL}}</div>
-        <span class="flow-pill">{{FLOW_PILL}}</span>
+        <span class="flow-pill {{FLOW_PILL_CLS}}">{{FLOW_PILL}}</span>
       </div>
 
       <!-- REGIME STRIP -->
@@ -281,7 +285,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         <div class="d3-cell">
           <div class="cell-k">{{BL_TITLE}}</div>
           <div class="cell-v mono">推／估 {{TARGET_CONS}}｜明年 {{TARGET_NORM}}</div>
-          <div class="cell-sub tgt-gap">距現價 推／估 {{TGT_GAP_C}}｜明年 {{TGT_GAP_N}}<br>同鏈本益樣本 {{PEER_N}}家</div>
+          <div class="cell-sub tgt-gap">距現價 {{TGT_GAP_C}}｜傳統LED同業估值(n={{PEER_N}})</div>
           {{BL_BOTTOM_HTML}}
         </div>
 
@@ -289,7 +293,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
           <div class="cell-k">營收達標進度＋撐壓</div>
           <div class="cell-v mono">{{REV_NOW}} / {{REV_GATE}} ({{REV_PCT}}%)</div>
           <div class="prog-track"><div class="prog-fill {{BAR_CLS}}" style="width: {{REV_PCT_CLAMP}}%;"></div></div>
-          <div class="cell-sub mono {{SUPPORT_CLASS}}">{{SUPPORT_TEXT}}</div>
+          <div class="cell-sub mono pos-mark">{{SUPPORT_TEXT}}</div>
         </div>
       </div>
 
@@ -323,7 +327,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         </div>
         <div class="d3-cell">
           <div class="cell-k">護城河與最大風險</div>
-          <div class="moat-text"><strong>優勢：</strong>{{MOAT_TEXT}}<br><span class="up"><strong>風險：</strong>{{RISK_TEXT}}</span></div>
+          <div class="moat-text"><strong>優勢：</strong>{{MOAT_TEXT}}<br><span class="amber"><strong>風險：</strong>{{RISK_TEXT}}</span></div>
         </div>
       </div>
     </div>
@@ -1466,10 +1470,15 @@ def build_flagship_payload(
         rev_pct = 0
         rev_line = "—"
 
+    def _vs_close(px: Any) -> str:
+        if _finite(px) is None or _finite(close) is None or float(close) == 0:
+            return ""
+        return f" ({(float(px) / float(close) - 1.0) * 100:+.1f}%)"
+
     sr_text = (
-        f"▲破撐 {_fmt_price(support)}｜壓 {_fmt_price(resist)}"
+        f"▲破撐 {_fmt_price(support)}{_vs_close(support)}｜壓 {_fmt_price(resist)}{_vs_close(resist)}"
         if broke
-        else f"撐 {_fmt_price(support)}｜壓 {_fmt_price(resist)}"
+        else f"撐 {_fmt_price(support)}{_vs_close(support)}｜壓 {_fmt_price(resist)}{_vs_close(resist)}"
     )
 
     # 對齊低估卡語意：今年合理＝fair_year、明年＝target_next（不准用大小對調年標）
@@ -1669,9 +1678,9 @@ def build_flagship_payload(
 
                     names = []
                     for c in concepts_for_stock(db_path, sid)[:2]:
-                        name = str(c.get("concept_name") or "").strip()
-                        if name and name not in names:
-                            names.append(name)
+                        cname = str(c.get("concept_name") or "").strip()
+                        if cname and cname not in names:
+                            names.append(cname)
                     if names:
                         bits.append(html.escape("、".join(names)))
                 except Exception:
@@ -1714,6 +1723,7 @@ def build_flagship_payload(
         extra_title = "融資・10日籌碼與關鍵日"
         f10 = t10 = None
         m5 = None
+        ratio_row = None
         try:
             con_x = sqlite3.connect(db_path)
             try:
@@ -1743,6 +1753,15 @@ def build_flagship_payload(
                     newest = float(mrows[0][0])
                     older = float(mrows[min(5, len(mrows) - 1)][0])
                     m5 = newest - older
+                ratio_row = con_x.execute(
+                    """
+                    SELECT margin_bal, short_bal FROM daily_margin
+                    WHERE stock_id=? AND REPLACE(CAST(date AS TEXT),'-','')<=?
+                      AND margin_bal IS NOT NULL AND margin_bal>0
+                    ORDER BY date DESC LIMIT 1
+                    """,
+                    (sid, day),
+                ).fetchone()
             finally:
                 con_x.close()
         except Exception:
@@ -1756,7 +1775,13 @@ def build_flagship_payload(
 
         f_s = _lot(f10)
         t_s = _lot(t10)
-        m_s = "融資 —" if m5 is None else f"融資 {_lot(m5)}"
+        ratio_s = ""
+        try:
+            if ratio_row and ratio_row[1] is not None and float(ratio_row[0]) > 0:
+                ratio_s = f" (券資比{float(ratio_row[1]) / float(ratio_row[0]) * 100:.1f}%)"
+        except (TypeError, ValueError, ZeroDivisionError):
+            ratio_s = ""
+        m_s = "融資 —" if m5 is None else f"融資 {_lot(m5)}{ratio_s}"
         ev = _next_event_label(db_path, sid, day)
         # 法定期限是「最晚」日，不是公司公告日，標「前」；年報不准縮成泛稱「財報」
         ev = re.sub(
@@ -2180,6 +2205,7 @@ def fill_flagship_html(d: Dict[str, Any]) -> str:
         "ASOF_LINE": d.get("asof_line") or "",
         "PRICE_CLASS": "up" if d.get("is_up") else "down",
         "FLOW_PILL": d["flow_pill"],
+        "FLOW_PILL_CLS": "" if d.get("flow_pill") == "籌碼中性" else "is-warn",
         "REGIME_TEXT": d["regime_text"],
         "REGIME_RIGHT": d["regime_right"],
         "EPS_K": d.get("eps_k") or "今年賺錢進度",
