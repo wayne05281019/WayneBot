@@ -87,7 +87,12 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   .outer-card.is-buy  { border-color: rgba(52, 211, 153, 0.5); }
 
   /* Header */
-  .header-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; min-height: 0; }
+  .header-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 0; }
+  .outer-card.is-risk .header-top {
+    background: #3F2A12; border: 1px solid rgba(251, 191, 36, 0.7);
+    border-radius: 12px; padding: 10px 16px;
+  }
+  .outer-card.is-risk .stock-title { font-size: 26px; font-weight: 900; color: #FBBF24; }
   .header-top > div:first-child { min-width: 0; flex: 1; }
   .stock-title { font-size: 28px; font-weight: 900; line-height: 1.2; white-space: nowrap; overflow: hidden; }
   .stock-sub { font-size: 15px; color: #CBD5E1; margin-top: 5px; white-space: nowrap; overflow: hidden; }
@@ -123,7 +128,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   /* 2x2 Core Matrix */
   .d3-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; flex: 1.5; min-height: 0; }
   .d3-cell {
-    background: var(--bg-cell); border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 10px;
+    background: var(--bg-cell); border: 1px solid rgba(148, 163, 184, 0.25); border-radius: 10px;
     min-width: 0; padding: 16px 16px; display: flex; flex-direction: column; justify-content: space-evenly; gap: 8px; min-height: 0;
   }
   .cell-k { font-size: 12px; font-weight: 700; color: #CBD5E1; letter-spacing: 0.2px; }
@@ -169,7 +174,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 
   /* Price Ruler Section (固定高度，絕對不會壓到下面4格) */
   .pos-card {
-    background: var(--bg-cell); border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 10px;
+    background: var(--bg-cell); border: 1px solid rgba(148, 163, 184, 0.25); border-radius: 10px;
     padding: 16px 16px; display: flex; flex-direction: column; gap: 10px; flex: 1;
   }
   .pos-ruler-box {
@@ -188,8 +193,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     width: 11px; height: 11px; border-radius: 50%; background: #38BDF8;
     border: 2px solid #FFF; box-shadow: 0 0 8px rgba(56, 189, 248, 0.9);
   }
-  .pm-top { position: absolute; bottom: 16px; white-space: nowrap; font-size: 20px; color: #E2E8F0; }
-  .pm-bot { position: absolute; top: 14px; white-space: nowrap; font-size: 20px; font-weight: 700; color: #FFFFFF; }
+  .pm-top { position: absolute; bottom: 16px; white-space: nowrap; font-size: 22px; font-weight: 800; color: #E2E8F0; }
+  .pm-bot { position: absolute; top: 14px; white-space: nowrap; font-size: 22px; font-weight: 800; color: #FFFFFF; }
 
   .metrics-4 {
     display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px;
@@ -215,10 +220,13 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   .moat-text { font-size: 12.5px; color: #E2E8F0; line-height: 1.45; }
   .moat-text strong { color: var(--text-primary); }
 
-  .footer-legend { text-align: center; font-size: 20px; color: #94A3B8; padding: 8px 20px 16px; }
-  .cell-k, .cell-sub, .peer-row, .moat-text, .flow-blocks-row, .ruler-labels, .m4-k, .regime-banner, .callout-bar { font-size: 22px; }
-  .extra-strip { padding: 8px 16px !important; justify-content: center; gap: 2px; }
-  .extra-strip .cell-k, .extra-strip .cell-v { font-size: 26px; line-height: 1.25; }
+  .footer-legend { text-align: center; font-size: 22px; color: #E2E8F0; padding: 8px 20px 12px; }
+  .cell-k, .cell-sub, .peer-row, .flow-blocks-row, .ruler-labels, .m4-k, .regime-banner, .callout-bar { font-size: 24px; }
+  .moat-text { font-size: 24px; line-height: 1.45; color: #E2E8F0; }
+  .tgt-gap { white-space: normal; line-height: 1.35; }
+  .bottom-split .d3-cell { justify-content: flex-start; }
+  .extra-strip { padding: 6px 16px !important; justify-content: center; gap: 2px; }
+  .extra-strip .cell-k, .extra-strip .cell-v { font-size: 28px; font-weight: 800; line-height: 1.2; }
   .cell-v, .m4-v { font-size: 28px; }
   .prog-track { height: 16px; }
   .sq { width: 16px; height: 16px; }
@@ -273,6 +281,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         <div class="d3-cell">
           <div class="cell-k">{{BL_TITLE}}</div>
           <div class="cell-v mono">推／估 {{TARGET_CONS}}｜明年 {{TARGET_NORM}}</div>
+          <div class="cell-sub tgt-gap">距現價 推／估 {{TGT_GAP_C}}｜明年 {{TGT_GAP_N}}<br>同鏈本益樣本 {{PEER_N}}家</div>
           {{BL_BOTTOM_HTML}}
         </div>
 
@@ -324,6 +333,15 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 </body>
 </html>
 """
+
+
+def _prem_vs(raw: Any, close: Any) -> str:
+    """目標價對現價的折溢價。沒有兩邊真數就空白，不編券商家數。"""
+    px = _finite(raw)
+    c = _finite(close)
+    if px is None or c is None or c <= 0:
+        return "—"
+    return f"{(px / c - 1.0) * 100:+.1f}%"
 
 
 def _finite(v: Any) -> Optional[float]:
@@ -1206,6 +1224,7 @@ def build_flagship_payload(
     placement = dilute_yi = place_shares = None
     season_used = None
     pe_source = ""
+    peer_n = 0
     peer_label = _short_industry(sid, industry, emerging)
     moat_html = ""
 
@@ -1229,6 +1248,7 @@ def build_flagship_payload(
                 if peer_med_raw is not None
                 else float("nan")
             )
+            peer_n = int(peer_info.get("n") or 0)
             if peer_med_raw is not None:
                 pe_source = str(peer_info.get("label") or "")
             else:
@@ -1628,9 +1648,48 @@ def build_flagship_payload(
                 f"｜<span class=\"risk\">風險：興櫃量小折價、價差大</span>"
             )
         else:
+            bits = [html.escape(short_ind or industry or "本業")]
+            if gm is not None:
+                bits.append(f"毛利 {gm:.1f}%")
+            risk_pe = "景氣／客戶集中與估值波動"
+            try:
+                from industry_brief import attach_fine_industry, industry_snapshot
+
+                snap = attach_fine_industry(
+                    industry_snapshot(db_path, sid), db_path, allow_fetch=False
+                )
+                if gm is not None and snap.get("gm_med") is not None:
+                    diff = float(gm) - float(snap["gm_med"])
+                    bits.append(f"同業中位 {float(snap['gm_med']):.1f}%（{diff:+.1f}pt）")
+                theme = "、".join(str(t) for t in (snap.get("extra_tags") or []) if str(t))
+                if theme:
+                    bits.append(html.escape(theme))
+                try:
+                    from theme_consensus import concepts_for_stock
+
+                    names = []
+                    for c in concepts_for_stock(db_path, sid)[:2]:
+                        name = str(c.get("concept_name") or "").strip()
+                        if name and name not in names:
+                            names.append(name)
+                    if names:
+                        bits.append(html.escape("、".join(names)))
+                except Exception:
+                    pass
+                bij = snap.get("bijia") or {}
+                mine = bij.get("mine") or {}
+                if mine.get("mult") and bij.get("mult_med") is not None:
+                    risk_pe = (
+                        f"同鏈年化 {float(mine['mult']):.0f}倍，"
+                        f"中位 {float(bij['mult_med']):.0f}倍"
+                    )
+            except Exception:
+                pass
+            if pct is not None and float(pct) <= -5:
+                risk_pe = f"單日 {float(pct):+.2f}% 觸發減碼。" + risk_pe
             moat_html = (
-                f"<b>{html.escape(short_ind or industry or '本業')}</b>"
-                f"｜<span class=\"risk\">風險：景氣／客戶集中與估值波動</span>"
+                f"<b>{'。'.join(bits)}</b>"
+                f"｜<span class=\"risk\">風險：{risk_pe}</span>"
             )
 
     # EXTRA 條：上市＝10日籌碼＋融資；興櫃＝量能／現增／上櫃
@@ -1769,6 +1828,7 @@ def build_flagship_payload(
         "pe_line": pe_line,
         "pe_note": pe_note,
         "pe_source": pe_source or "—",
+        "peer_n": int(peer_n or 0),
         "pe_min": pe_min,
         "pe_mid": pe_mid,
         "pe_max": pe_max,
@@ -2046,6 +2106,9 @@ def payload_to_card(p: Dict[str, Any]) -> Dict[str, Any]:
         "pe_max": str(p.get("pe_max") or "—"),
         "target_norm": tgt_n,
         "target_cons": tgt_c,
+        "tgt_gap_n": _prem_vs(tgt_n, p.get("close")),
+        "tgt_gap_c": _prem_vs(tgt_c, p.get("close")),
+        "peer_n": int(p.get("peer_n") or 0),
         "foreign_5d": foreign_5d,
         "trust_5d": trust_5d,
         "is_emerging": emerging,
@@ -2138,6 +2201,9 @@ def fill_flagship_html(d: Dict[str, Any]) -> str:
         "BL_BOTTOM_HTML": bl_bottom,
         "TARGET_NORM": d["target_norm"],
         "TARGET_CONS": d["target_cons"],
+        "TGT_GAP_N": d.get("tgt_gap_n") or "—",
+        "TGT_GAP_C": d.get("tgt_gap_c") or "—",
+        "PEER_N": str(int(d.get("peer_n") or 0)),
         "REV_NOW": d["rev_now"],
         "REV_GATE": d["rev_gate"],
         "REV_PCT": str(int(d["rev_pct"])),

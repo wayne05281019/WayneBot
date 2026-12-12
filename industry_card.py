@@ -298,6 +298,32 @@ def left_mid_xy(font, text: str, x: float, y0: float, y1: float) -> tuple:
     return x - l, ty
 
 
+def _concept_star_tags(db_path: str, row: Dict[str, Any]) -> List[str]:
+    """同業列只留概念星號。鏈上的「電子上游／LED」不每列再印一次。"""
+    out: List[str] = []
+    sid = str(row.get("stock_id") or "")
+    try:
+        from theme_consensus import concepts_for_stock
+
+        for c in concepts_for_stock(db_path, sid)[:2]:
+            name = str(c.get("concept_name") or c.get("concept_code") or "").strip()
+            if not name:
+                continue
+            star = name if name.startswith("★") else f"★{name}"
+            if star not in out:
+                out.append(star)
+    except Exception:
+        pass
+    for raw in list(row.get("extra_tags") or []):
+        name = str(raw or "").strip()
+        if not name:
+            continue
+        star = name if name.startswith("★") else f"★{name}"
+        if star not in out:
+            out.append(star)
+    return out
+
+
 def _overlay_close(snap: Dict[str, Any], close: float, asof: str) -> None:
     """直立卡把這檔收盤對到指定日，倍數跟著同一季 EPS 重算。"""
     bij = snap.get("bijia") or {}
@@ -544,12 +570,7 @@ def render_industry_png(
                     return
                 items.append(("p", label))
                 for r in rows:
-                    tags = peer_chip_tags(
-                        list(r.get("fine_tags") or []) + list(r.get("extra_tags") or [])
-                    )
-                    if not tags:
-                        tag = str(r.get("fine_finest") or "").strip()
-                        tags = [tag] if tag else []
+                    tags = _concept_star_tags(path, r)
                     items.append(
                         (
                             "peer_inline",
@@ -608,7 +629,7 @@ def render_industry_png(
     x_listing_b = x_name_b + bijia_lay["name_w"] + bijia_lay["gap"]
     peer_names = [str(it[2] or "") for it in items if it[0] == "peer_inline"]
     peer_lay = name_listing_layout(body_f, peer_names)
-    peer_nf = peer_lay["font"]
+    peer_nf = _card_font(ipx(28), bold=True) if hide_banner else peer_lay["font"]
     sid_w = body_f.getlength("0000") + peer_lay["gap"]
     peer_list_x = pad_x + sid_w + peer_lay["name_w"] + peer_lay["gap"]
     peer_chip_x = peer_list_x + peer_lay["listing_w"] + peer_lay["gap"]
@@ -759,8 +780,13 @@ def render_industry_png(
             if listing:
                 lx2, ly2 = left_mid_xy(peer_nf, listing, peer_list_x, y0, y1)
                 dr.text((lx2, ly2), listing, font=peer_nf, fill=MUTED + (255,))
-            pct_w = body_f.getlength(pct)
-            px, py = left_mid_xy(body_f, pct, pad_x + max_w - pct_w, y0, y1)
+            pct_font = _card_font(ipx(30), bold=True) if hide_banner else body_f
+            pct_w = pct_font.getlength(pct)
+            px, py = left_mid_xy(pct_font, pct, pad_x + max_w - pct_w, y0, y1)
+            try:
+                pct_color = ((251, 113, 133) if float(item[4]) >= 0 else (52, 211, 153)) + (255,)
+            except (TypeError, ValueError):
+                pct_color = TEXT + (255,)
             if tags:
                 mid = (y0 + y1) / 2.0
                 end_y = _chips_at(
@@ -769,10 +795,10 @@ def render_industry_png(
                     tags,
                     pad_x + max_w - pct_w - ipx(16),
                 )
-                dr.text((px, py), pct, font=body_f, fill=TEXT + (255,))
-                cy = max(cy + line_h, end_y + ipx(4 if hide_banner else 10))
+                dr.text((px, py), pct, font=pct_font, fill=pct_color)
+                cy = max(cy + line_h, end_y + ipx(8 if hide_banner else 10))
             else:
-                dr.text((px, py), pct, font=body_f, fill=TEXT + (255,))
+                dr.text((px, py), pct, font=pct_font, fill=pct_color)
                 cy += line_h
         elif kind == "bijia_head":
             # 欄：標記 | 代號 | 名稱 | 上市／上櫃 | 收盤 | EPS | 價/近季EPS（≠證交所本益）
