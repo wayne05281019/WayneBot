@@ -3014,9 +3014,9 @@ def _paint_range_bars(fig, off: OfficialDay, *, y_bot: float, left: float, right
         """收／開標貼在條**上方標題帶**，不垂到下一列。"""
         fig.text(
             mx, yb + bar_h + 0.003, text,
-            fontproperties=fp(_grid_fs(10), True), color=INK, ha=ha, va="bottom",
+            fontproperties=fp(_grid_fs(10), True), color="#0F172A", ha=ha, va="bottom",
             transform=fig.transFigure, zorder=z + 1,
-            bbox=dict(boxstyle="square,pad=0.14", facecolor=PAPER, edgecolor="#9AA0A6", linewidth=0.8),
+            bbox=dict(boxstyle="square,pad=0.14", facecolor="#FFFFFF", edgecolor="#9AA0A6", linewidth=0.8),
         )
 
     # —— 1) 量能：標題＋季均／當日全在條上方；條下空白給列縫（FAIL#1/#3） ——
@@ -3167,17 +3167,17 @@ def _paint_range_bars(fig, off: OfficialDay, *, y_bot: float, left: float, right
         fig.text(
             min(tick_x + 0.012, left + width * 0.28), y + bar_h + 0.003,
             _fmt_face(off.close),
-            fontproperties=fp(_grid_fs(9.5), True), color=INK, ha="left", va="bottom",
+            fontproperties=fp(_grid_fs(9.5), True), color="#0F172A", ha="left", va="bottom",
             transform=fig.transFigure, zorder=z + 1,
-            bbox=dict(boxstyle="square,pad=0.12", facecolor=PAPER, edgecolor="#9AA0A6", linewidth=0.7),
+            bbox=dict(boxstyle="square,pad=0.12", facecolor="#FFFFFF", edgecolor="#9AA0A6", linewidth=0.7),
         )
     else:
         fig.text(
             max(tick_x - 0.012, left + width * 0.72), y + bar_h + 0.003,
             _fmt_face(off.close),
-            fontproperties=fp(_grid_fs(9.5), True), color=INK, ha="right", va="bottom",
+            fontproperties=fp(_grid_fs(9.5), True), color="#0F172A", ha="right", va="bottom",
             transform=fig.transFigure, zorder=z + 1,
-            bbox=dict(boxstyle="square,pad=0.12", facecolor=PAPER, edgecolor="#9AA0A6", linewidth=0.7),
+            bbox=dict(boxstyle="square,pad=0.12", facecolor="#FFFFFF", edgecolor="#9AA0A6", linewidth=0.7),
         )
 
     return vol_ratio
