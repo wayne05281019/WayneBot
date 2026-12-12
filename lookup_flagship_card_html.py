@@ -222,7 +222,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 
   .footer-legend { text-align: center; font-size: 22px; color: #E2E8F0; padding: 8px 20px 12px; }
   .cell-k, .cell-sub, .peer-row, .flow-blocks-row, .ruler-labels, .m4-k, .regime-banner, .callout-bar { font-size: 24px; }
-  .moat-text { font-size: 24px; line-height: 1.45; color: #E2E8F0; }
+  .moat-text { font-size: 24px; line-height: 1.45; color: #E2E8F0; word-break: keep-all; }
   .tgt-gap { white-space: normal; line-height: 1.35; }
   .bottom-split .d3-cell { justify-content: flex-start; }
   .extra-strip { padding: 6px 16px !important; justify-content: center; gap: 2px; }
