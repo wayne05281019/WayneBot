@@ -170,10 +170,7 @@ def test_value_panels_render_6416(tmp_path, monkeypatch):
     for p in out["paths"]:
         assert os.path.isfile(p) and os.path.getsize(p) > 1000
         im = Image.open(p)
-        assert im.size[0] == W
-        assert im.size[0] > im.size[1]  # 橫向：點開打橫看
-        # Pro Max 橫拿 ≈2.17；允許內容略矮
-        assert im.size[0] / float(im.size[1]) >= 2.0
+        assert im.size == (1920, 1080)
         im.close()
     assert H_MONTHLY >= 1000
 

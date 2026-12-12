@@ -1693,7 +1693,8 @@ def _level_anchors(
         if avg is not None:
             i_avg = int(np.argmin(np.abs(ya - avg)))
             # 錨貼走線該分；標文仍寫官方今日均價（可與該分收略差）
-            out.append(("均", "均", float(xa[i_avg]), float(ya[i_avg]), "avg", avg))
+            bias = (close_px / avg - 1.0) * 100.0
+            out.append(("均", f"均 收距{bias:+.1f}%", float(xa[i_avg]), float(ya[i_avg]), "avg", avg))
     return out
 
 
@@ -1782,7 +1783,7 @@ def _paint_smart_level_labels(
         "dn": dn,
         "open": "#5C5C5C",
         "close": close_col,
-        "avg": "#5C6BC0",
+        "avg": "#FBBF24",
         "ink": ink,
     }
 
@@ -2838,6 +2839,8 @@ def _paint_quote_grid(quote_ax, off: OfficialDay) -> Dict[str, Any]:
     """v17：12 格；第三排一格寫全日對均量；另一格留白。不准假停板。"""
     from ink_chart_theme import DN, INK, MUTE, PAPER, UP, fp
     from matplotlib.patches import FancyBboxPatch
+    INK = "#F8FAFC"
+    MUTE = "#94A3B8"
 
     quote_ax.set_xlim(0, 1)
     quote_ax.set_ylim(0, 1)
@@ -2892,8 +2895,9 @@ def _paint_quote_grid(quote_ax, off: OfficialDay) -> Dict[str, Any]:
     cell_h = (usable_h - gap_y * (rows_n - 1)) / float(rows_n)
     width = 1.0 - 2 * pad_x
     cell_w = (width - gap_x * (cols - 1)) / cols
-    edge = "#9AA0A6"
-    lab_col = "#3A3A3A"
+    edge = "#94A3B8"
+    lab_col = "#CBD5E1"
+    PAPER = "#1E293B"
     # 格框尺寸不變；只放大格內國字／數字（頭欄不准吃這條）
     lab_fs, val_fs, sub_fs = _grid_fs(9.5), _grid_fs(13.0), _grid_fs(9.0)
     for i, (lab, val, col, sub, side) in enumerate(cells):
@@ -2972,6 +2976,7 @@ def _paint_range_bars(fig, off: OfficialDay, *, y_bot: float, left: float, right
     收／開小標貼條內側短劃旁（不垂降到下一列）。回傳量／季均比。
     """
     from ink_chart_theme import DN, INK, PAPER, RULE, UP, YELLOW, fp
+    INK = "#F8FAFC"
     from matplotlib.patches import Rectangle
 
     bar_h = 0.020
@@ -3221,6 +3226,11 @@ def render_path(series: PathSeries, out_path: str, *, db_path: str = "") -> Tupl
         struct_frames,
         struct_header,
     )
+    # 這張分時改深石板。只改本函式用到的底與字，不改共用主題（波浪圖不讀這份）。
+    PAPER = "#0F172A"
+    INK = "#F8FAFC"
+    MUTE = "#94A3B8"
+    RULE = "#334155"
 
     off = series.official
     is_em = str(series.market).upper() == "EM"
@@ -3238,9 +3248,7 @@ def render_path(series: PathSeries, out_path: str, *, db_path: str = "") -> Tupl
     # v12：畫布＝大量區 NAV 12.4×9.35；外框共線維持 v9；報價帶 3×4＝12 格
     from vol_zone_chart import VOL_ZONE_FIG_H_NAV, VOL_ZONE_FIG_W
 
-    fig_w = float(VOL_ZONE_FIG_W)  # 12.4
-    fig_h = float(VOL_ZONE_FIG_H_NAV)  # 9.35＝圖四同系列；不准自成 10.85
-    dpi = int(BIAOKE_CHART_DPI)  # 200
+    fig_w, fig_h, dpi = 12.8, 7.2, 150  # 1920×1080
     fig = plt.figure(figsize=(fig_w, fig_h), dpi=dpi, facecolor=PAPER)
 
     # 外框：結構圖 `_STRUCTURE_BOX_*`（頭欄／報價格／價／量同一 left＋同一 width）
@@ -3277,6 +3285,10 @@ def render_path(series: PathSeries, out_path: str, *, db_path: str = "") -> Tupl
     vol_ax = fig.add_axes([left_f, vol_bot, right_f - left_f, vol_h], sharex=ax, zorder=2)
     ax.set_facecolor(PAPER)
     vol_ax.set_facecolor(PAPER)
+    ax.tick_params(colors="#CBD5E1", labelsize=11)
+    vol_ax.tick_params(colors="#CBD5E1", labelsize=11)
+    for spine in list(ax.spines.values()) + list(vol_ax.spines.values()):
+        spine.set_color("#64748B")
     # quote_ax 等頭欄 ov 建完再加（mpl 常依建立序後蓋前；見下方 zorder=25）
 
     ov = fig.add_axes([0, 0, 1, 1], facecolor="none", zorder=12)
@@ -3743,7 +3755,7 @@ def _paint_sparse_marks(ax, series: PathSeries, xs, ys, prev: float) -> None:
         ax.annotate(
             lab, xy=(x, y), xytext=(ox, oy), textcoords="offset points",
             fontproperties=fp(_chart_label_fs(12), True), color=INK,
-            bbox=dict(boxstyle="square,pad=0.32", facecolor="#FFF8E7", edgecolor=col, linewidth=1.15),
+            bbox=dict(boxstyle="round,pad=0.32", facecolor="#1E293B", edgecolor=col, linewidth=1.0),
             arrowprops=dict(arrowstyle="-", color=col, lw=0.85, shrinkA=0, shrinkB=2),
             zorder=7,
             annotation_clip=False,
@@ -3947,6 +3959,21 @@ def render_lookup_intraday_result(
     name = str(stock_name or "").strip()
     if not name and isinstance(card, dict):
         name = str(card.get("stock_name") or card.get("name") or "").strip()
+    if not name or name == sid:
+        try:
+            import sqlite3
+
+            con = sqlite3.connect(path_db)
+            row = con.execute(
+                "SELECT stock_name FROM stock_universe WHERE stock_id=?",
+                (sid,),
+            ).fetchone()
+            con.close()
+            got = str(row[0]).strip() if row and row[0] else ""
+            if got and got != sid:
+                name = got
+        except Exception:
+            pass
     if not name:
         name = sid
     ymd = str(series_ymd or "").strip().replace("-", "")[:8]

@@ -8234,16 +8234,16 @@ def draw_from_ohlc(
         int(len(work)),
         int(NAV_CHART_DPI),
         bool(already_normalized),
-        "vol-min-v1-fs-observe-v1",
+        "vol-min-v1-fs-observe-v1-slate",
     )
     hit = _lookup_render_memo_get(memo_key, save_path)
     if hit:
         return hit
     os.makedirs(os.path.dirname(save_path) or ".", exist_ok=True)
     fig, (ax1, ax_sig, ax2) = plt.subplots(
-        3, 1, figsize=(12.8, 8.85), dpi=NAV_CHART_DPI, sharex=True,
+        3, 1, figsize=(12.8, 7.2), dpi=150, sharex=True,
         gridspec_kw=dict(height_ratios=(5.15, 0.42, 1.45), hspace=0.05),
-        facecolor="#ffffff",
+        facecolor="#0F172A",
     )
     _paint_nav_on_axes(
         ax1,
@@ -8255,6 +8255,11 @@ def draw_from_ohlc(
         compact=False,
         db_path=str(db_path or ""),
     )
+    for _ax in (ax1, ax_sig, ax2):
+        _ax.set_facecolor("#0F172A")
+        _ax.tick_params(colors="#CBD5E1")
+        for _sp in _ax.spines.values():
+            _sp.set_color("#64748B")
     # 上緣留給兩行標題＋三列圖例；下緣留給錯開月標＋兩行腳註
     fig.subplots_adjust(left=0.04, right=0.96, top=0.70, bottom=0.16)
     # 查詢時間：整圖右上（台北）；不塞進標題、不壓 K
@@ -8281,18 +8286,17 @@ def draw_from_ohlc(
             ha="right",
             va="top",
             fontproperties=_fp(10, "bold"),
-            color="#455a64",
+            color="#CBD5E1",
             zorder=12,
         )
     except Exception:
         pass
     fig.text(
-        0.50, 0.045,
-        "K 線陽紅陰綠＝收相對開（對齊籌碼K線）；漲跌幅仍相對昨收；價格列見上方圖例："
-        "實心＝當日觸發、空心＝接近、灰藍半透明＝殘影（仍貼高低不當新觸發）；高紫／脫離橙／低綠／脫離青／60低藍；"
-        "20低／60低＝紅箭頭代理；過 ma60_lower 確認才當買訊（藍▲紅框，與 leave_zero 並列）；未確認仍不當買；"
-        "止穩◆＝觀察非買；橘六角「觀察」＝外資預警（還在測試・非買）",
-        ha="center", va="bottom", fontproperties=_fp(8.2, "bold"), color="#263238",
+        0.04, 0.062,
+        "K 線陽紅陰綠＝收相對開（對齊籌碼K線）；漲跌幅仍相對昨收。\n"
+        "價格列：實心＝當日觸發、空心＝接近、灰藍半透明＝殘影；高紫／脫離橙／低綠／脫離青／60低藍。\n"
+        "20低／60低＝紅箭頭代理；過 ma60_lower 確認才當買訊。未確認仍不當買。止穩◆＝觀察非買。",
+        ha="left", va="bottom", fontproperties=_fp(11, "bold"), color="#CBD5E1",
     )
     halt_n = int(work["is_halt"].fillna(False).astype(bool).sum()) if "is_halt" in work.columns else 0
     fill_n = 0
@@ -8312,9 +8316,17 @@ def draw_from_ohlc(
         "量能列：紫↑量能異常　紅↑警告（粉底）　藍↑月波動低（藍底＝同義，非裝飾）　"
         "開市日軸連續；週末假日不進軸。"
         f"{no_trade_note}",
-        ha="center", va="bottom", fontproperties=_fp(8.2, "bold"), color="#263238",
+        ha="center", va="bottom", fontproperties=_fp(11, "bold"), color="#CBD5E1",
     )
-    _savefig_lookup_png(fig, save_path, NAV_CHART_DPI)
+    _dark_ink = {
+        "#000000", "#111111", "#212121", "#263238", "#333333",
+        "#37474f", "#455a64", "#546e7a", "k", "black",
+    }
+    for _ax in (ax1, ax_sig, ax2):
+        for _t in _ax.texts:
+            if str(_t.get_color()).lower() in _dark_ink:
+                _t.set_color("#E2E8F0")
+    _savefig_lookup_png(fig, save_path, 150)
     plt.close()
     _lookup_render_memo_put(memo_key, save_path)
     return save_path

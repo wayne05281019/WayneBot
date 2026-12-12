@@ -576,6 +576,10 @@ def render_chips_png(
     stock_id: str = "",
     *,
     generated_at=None,
+    quote_price: float = None,
+    quote_change: float = None,
+    quote_pct: float = None,
+    quote_day: str = "",
 ) -> str:
     """籌碼表：色票與決策卡同一套，欄寬依真實字寬算，同一張表共用字級。"""
     if not rows:
@@ -592,70 +596,103 @@ def render_chips_png(
 
     with mpl_render():
         import matplotlib.pyplot as plt
-        import matplotlib.patches as patches
+        from matplotlib.patches import FancyBboxPatch, Rectangle
 
-        C = _CARD
-        n = max(len(rows), 1)
-        sid = str(stock_id or rows[0].get("stock_id") or "").strip()
-        name = str(rows[0].get("stock_name") or sid)
-        face = ""
+        from ui_theme import (
+            CANVAS,
+            DN,
+            DPI,
+            INK,
+            LABEL,
+            SURFACE,
+            UP,
+            ZEBRA_EVEN,
+            ZEBRA_ODD,
+            cjk_font,
+            mono_font,
+            render_unified_header,
+            standard_figure,
+        )
+
+        def _pt(px: float) -> float:
+            return px * 72.0 / 150.0
+
+        def _sign_color(v) -> str:
+            try:
+                n = float(v)
+            except (TypeError, ValueError):
+                return INK
+            if n > 0:
+                return UP
+            if n < 0:
+                return DN
+            return "#E2E8F0"
+
+        show = list(rows)[:15]
+        sid = str(stock_id or show[0].get("stock_id") or "").strip()
+        name = str(show[0].get("stock_name") or sid)
+        newest = float(quote_price) if quote_price else float(show[0].get("close") or 0)
+        older = float(show[1].get("close") or 0) if len(show) > 1 else 0
+        chg = float(quote_change) if quote_change is not None else (newest - older if older else 0.0)
+        pct = float(quote_pct) if quote_pct is not None else ((newest / older - 1.0) * 100.0 if older else 0.0)
+        as_of = str(show[0].get("date") or "").replace("-", "")[:8]
+        head_day = str(quote_day or as_of).replace("-", "")[:8]
+        when = None
+        if len(head_day) == 8 and head_day.isdigit():
+            from datetime import datetime
+            from zoneinfo import ZoneInfo
+
+            when = datetime(int(head_day[:4]), int(head_day[4:6]), int(head_day[6:8]), 13, 30, tzinfo=ZoneInfo("Asia/Taipei"))
+        fig = standard_figure("landscape")
+        face_parts = []
         try:
-            from universe import listing_industry_face
             from config import get_db_path
+            from universe import listing_industry_face
 
-            face = listing_industry_face(sid, get_db_path())
+            face_parts = [p.strip() for p in (listing_industry_face(sid, get_db_path()) or "").split("｜") if p.strip()]
         except Exception:
-            face = ""
-        head_title = f"{sid}　{name}"
-        if face:
-            head_title = f"{head_title}　{face}"
-        pad_x, m_top, m_bot = 2.4, 1.0, 1.2
-        head_h, sub_h, hdr_h, body_h = 8.6, 3.4, 3.4, 3.25
-        gap = 1.15
-        H = m_top + head_h + gap + sub_h + hdr_h + n * body_h + m_bot
-        fig_w = 7.2
-        fig, ax = plt.subplots(figsize=(fig_w, H * 0.078), dpi=CARD_PNG_DPI, facecolor=C["page"])
+            face_parts = []
+        stock = {"sid": sid, "name": name}
+        for key, part in zip(("market", "chain", "fine"), face_parts):
+            stock[key] = part
+        render_unified_header(
+            fig,
+            stock=stock,
+            module="三大法人買賣超",
+            price=newest,
+            change=chg,
+            pct=pct,
+            when=when,
+            closed=True,
+        )
+        ax = fig.add_axes((0.018, 0.04, 0.58, 0.80))
         ax.set_xlim(0, 100)
-        ax.set_ylim(0, H)
+        ax.set_ylim(0, 100)
         ax.axis("off")
-        fig.subplots_adjust(left=0.022, right=0.978, top=0.99, bottom=0.012)
-
-        y = H - m_top - head_h
-        ax.add_patch(patches.FancyBboxPatch(
-            (pad_x, y), 100 - 2 * pad_x, head_h, boxstyle="round,pad=0,rounding_size=0.95",
-            facecolor=C["navy"], edgecolor="none", zorder=2))
-        title_fs = 15 if len(head_title) > 28 else 18
-        ax.text(pad_x + 2.6, y + head_h - 2.9, head_title,
-                fontproperties=_fp(title_fs, "bold"), color="#FFFFFF", va="center", zorder=3)
-        tag = "三大法人買賣超（張）"
-        tag_w = _text_w(tag, 11.2, fig_w, 900) + 3.2
-        ax.add_patch(patches.FancyBboxPatch(
-            (pad_x + 2.6, y + 1.35), tag_w, 2.85, boxstyle="round,pad=0,rounding_size=0.5",
-            facecolor=C["tag"], edgecolor="none", zorder=3))
-        ax.text(pad_x + 2.6 + tag_w / 2, y + 2.78, tag, fontproperties=_fp(11.2, "heavy"),
-                color="#FFFFFF", ha="center", va="center", zorder=4)
-        ax.text(100 - pad_x - 2.6, y + head_h - 2.9, "WayneBot", fontproperties=_fp(11.5, "bold"),
-                color=C["navy_soft"], ha="right", va="center", zorder=3)
-        ax.text(100 - pad_x - 2.6, y + 2.78, _chips_header_stamp(rows[0].get("date"), generated_at=generated_at, stock_id=sid),
-                fontproperties=_fp(10.4, "bold"), color="#C5D0E8", ha="right", va="center", zorder=3)
-
-        y -= gap + sub_h
-        ax.text(pad_x + 0.4, y + sub_h / 2, "法人超＝本檔三大法人合計　超比＝法人／成交量　單位：張（不是季營收）",
-                fontproperties=_fp(10), color=C["ink_soft"], va="center", zorder=3)
-
-        headers = ["日期", "收盤", "量", "外資", "投信", "自營", "法人超", "超比", "10日累"]
-        numeric = {1, 2, 3, 4, 5, 6, 7, 8}
+        ax.set_facecolor(CANVAS)
+        rim = (148 / 255, 163 / 255, 184 / 255, 0.25)
+        ax.add_patch(FancyBboxPatch(
+            (0.4, 0.6), 99.2, 98.6, boxstyle="round,pad=0,rounding_size=1.2",
+            facecolor=SURFACE, edgecolor=rim, linewidth=0.48, zorder=1,
+        ))
+        headers = ["日期", "收盤", "漲跌%", "量", "外資", "投信", "自營", "法人超", "超比%", "10日累"]
         table = []
         signed = []
-        for r in rows:
-            d = _fmt_ymd_short(r.get("date"))
+        for i, r in enumerate(show):
+            prev = show[i + 1] if i + 1 < len(show) else None
+            c = float(r.get("close") or 0)
+            p = float(prev.get("close") or 0) if prev else 0
+            day_pct = (c / p - 1.0) * 100.0 if p else None
+            f_n = int(r.get("foreign_net") or 0)
+            t_n = int(r.get("trust_net") or 0)
+            d_n = int(r.get("dealer_net") or 0)
             three = int(r.get("three_net") or 0)
-            f_n, t_n, d_n = int(r.get("foreign_net") or 0), int(r.get("trust_net") or 0), int(r.get("dealer_net") or 0)
             ratio = float(r.get("ratio_pct") or 0)
             acc = int(r.get("acc_10d") or 0)
             table.append([
-                d,
-                f"{float(r.get('close') or 0):,.2f}",
+                _fmt_ymd_short(r.get("date")),
+                f"{c:,.2f}",
+                "—" if day_pct is None else f"{day_pct:+.1f}%",
                 f"{int(r.get('volume') or 0):,}",
                 f"{f_n:+,d}",
                 f"{t_n:+,d}",
@@ -664,47 +701,83 @@ def render_chips_png(
                 f"{ratio:+.1f}%",
                 f"{acc:+,d}",
             ])
-            signed.append([None, None, None, f_n, t_n, d_n, three, ratio, acc])
+            signed.append([None, None, day_pct, None, f_n, t_n, d_n, three, ratio, acc])
+        top_n = show[:10]
+        sum_f = sum(int(r.get("foreign_net") or 0) for r in top_n)
+        sum_t = sum(int(r.get("trust_net") or 0) for r in top_n)
+        sum_d = sum(int(r.get("dealer_net") or 0) for r in top_n)
+        def _net(n: int) -> int:
+            return sum(int(r.get("three_net") or 0) for r in show[:n])
 
-        span = 100 - 2 * pad_x
-        col_vals = list(zip(*table)) if table else [[] for _ in headers]
-        xs_rel, body_fs, head_fs = fit_table_cols(headers, col_vals, fig_w, span)
-        xs = [pad_x + x for x in xs_rel]
-
-        tbl_top = y
+        nets = [(5, _net(5)), (10, _net(10)), (15, _net(min(15, len(show))))]
+        net_txt = "　".join(f"{n}日 {v:+,d}" for n, v in nets)
+        day_tag = f"{as_of[4:6]}/{as_of[6:8]}" if len(as_of) == 8 else ""
+        note = f"近{len(top_n)}日　外資 {sum_f:+,d}　投信 {sum_t:+,d}　自營 {sum_d:+,d}張　截至 {day_tag}".rstrip()
+        ax.text(2.2, 96.2, note, fontproperties=cjk_font(True), fontsize=_pt(21), color="#E2E8F0", va="center", zorder=4)
+        n = max(len(table), 1)
+        hdr_top, hdr_h = 92.4, 4.2
+        body_h = (hdr_top - hdr_h - 2.0) / n
+        weights = [11, 12, 10, 11, 11, 10, 11, 12, 10, 12]
+        span = 96.0
+        xs = [2.0]
+        total_w = sum(weights)
+        for w in weights:
+            xs.append(xs[-1] + span * w / total_w)
         for i, h in enumerate(headers):
-            ax.add_patch(patches.Rectangle(
-                (xs[i], tbl_top - hdr_h), xs[i + 1] - xs[i], hdr_h,
-                facecolor=C["tbl_hdr"], edgecolor=C["tbl_line"], lw=0.7, zorder=2))
-            ax.text((xs[i] + xs[i + 1]) / 2, tbl_top - hdr_h / 2, h,
-                    fontproperties=_fp(head_fs, "bold"), ha="center", va="center",
-                    color=C["tbl_ink"], zorder=3)
-
-        ry = tbl_top - hdr_h
-        right_pad = 0.85
+            ax.add_patch(Rectangle((xs[i], hdr_top - hdr_h), xs[i + 1] - xs[i], hdr_h, facecolor="#334155", edgecolor="#1E293B", lw=0.3, zorder=2))
+            ax.text((xs[i] + xs[i + 1]) / 2, hdr_top - hdr_h / 2, h, fontproperties=cjk_font(True), fontsize=_pt(21), color=INK, ha="center", va="center", zorder=3)
+        ry = hdr_top - hdr_h
         for row_i, vals in enumerate(table):
             y1 = ry - body_h
+            zebra = ZEBRA_EVEN if row_i % 2 == 0 else ZEBRA_ODD
             for i, val in enumerate(vals):
-                if i >= 3:
-                    fc, color = _chips_signed_style(signed[row_i][i], C)
-                else:
-                    fc = C["white"]
-                    color = C["ink"]
-                ax.add_patch(patches.Rectangle(
-                    (xs[i], y1), xs[i + 1] - xs[i], body_h,
-                    facecolor=fc, edgecolor="#E6EBF2", lw=0.5, zorder=2))
-                cy = (ry + y1) / 2
-                if i in numeric:
-                    ax.text(xs[i + 1] - right_pad, cy, val, fontproperties=_fp(body_fs, "heavy"),
-                            ha="right", va="center", color=color, zorder=3)
-                else:
-                    ax.text((xs[i] + xs[i + 1]) / 2, cy, val, fontproperties=_fp(body_fs, "bold"),
-                            ha="center", va="center", color=color, zorder=3)
+                ax.add_patch(Rectangle((xs[i], y1), xs[i + 1] - xs[i], body_h, facecolor=zebra, edgecolor="#334155", lw=0.2, zorder=2))
+                raw = signed[row_i][i]
+                color = _sign_color(raw) if raw is not None else INK
+                ax.text(xs[i + 1] - 0.35, y1 + body_h / 2, val, fontproperties=mono_font(True), fontsize=_pt(21), color=color, ha="right", va="center", zorder=3)
             ry = y1
-        ax.add_patch(patches.Rectangle(
-            (pad_x, ry), span, tbl_top - ry, facecolor="none",
-            edgecolor=C["tbl_line"], lw=1.1, zorder=4))
-        _savefig_lookup_png(fig, save_path, CARD_PNG_DPI)
+        bx = fig.add_axes((0.62, 0.18, 0.35, 0.58))
+        bx.set_facecolor(SURFACE)
+        for sp in bx.spines.values():
+            sp.set_color((148 / 255, 163 / 255, 184 / 255, 0.25))
+        order = list(reversed(show))
+        import numpy as np
+
+        x = np.arange(len(order))
+        series = [
+            ("外資", [int(r.get("foreign_net") or 0) for r in order]),
+            ("投信", [int(r.get("trust_net") or 0) for r in order]),
+            ("自營", [int(r.get("dealer_net") or 0) for r in order]),
+        ]
+        pos_bottom = np.zeros(len(order))
+        neg_bottom = np.zeros(len(order))
+        hatches = {"外資": "", "投信": "//", "自營": ".."}
+        for lab, vals in series:
+            arr = np.array(vals, dtype=float)
+            pos = np.clip(arr, 0, None)
+            neg = np.clip(arr, None, 0)
+            bx.bar(x, pos, bottom=pos_bottom, color=UP, width=0.72, hatch=hatches[lab], edgecolor="#0F172A", linewidth=0.4, zorder=3)
+            bx.bar(x, neg, bottom=neg_bottom, color=DN, width=0.72, hatch=hatches[lab], edgecolor="#0F172A", linewidth=0.4, zorder=3)
+            pos_bottom += pos
+            neg_bottom += neg
+        bx.axhline(0, color="#94A3B8", lw=0.6)
+        bx.set_xticks(x)
+        bx.set_xticklabels(
+            [
+                _fmt_ymd_short(r.get("date")) if i % 2 == 0 else ""
+                for i, r in enumerate(order)
+            ],
+            fontproperties=cjk_font(False),
+            fontsize=_pt(20),
+            color=LABEL,
+            rotation=0,
+            ha="center",
+        )
+        bx.tick_params(axis="y", labelsize=_pt(20), colors=LABEL)
+        bx.set_title("近15日堆疊　實心外資　斜線投信　點紋自營", fontproperties=cjk_font(True), fontsize=_pt(21), color="#E2E8F0", pad=8)
+        fig.text(0.62, 0.105, f"法人累計 {net_txt} 張", fontproperties=cjk_font(True), fontsize=_pt(21), color="#E2E8F0")
+        fig.text(0.62, 0.045, "買超珊瑚、賣超薄荷。柱是當日張數，不是累計成本。", fontproperties=cjk_font(False), fontsize=_pt(20), color=LABEL)
+        _savefig_lookup_png(fig, save_path, DPI)
         plt.close(fig)
     return save_path
 

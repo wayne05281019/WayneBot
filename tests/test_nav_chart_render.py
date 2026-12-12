@@ -42,7 +42,7 @@ class NavChartRenderTests(unittest.TestCase):
             path = generate_chart("2330", "", db, out)
             self.assertTrue(path)
             with Image.open(path) as im:
-                self.assertGreaterEqual(im.size[0], 2400)
+                self.assertEqual(im.size, (1920, 1080))
 
     def test_nav_arrows_are_short_markers_without_outline(self):
         import inspect

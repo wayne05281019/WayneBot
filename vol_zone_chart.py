@@ -6378,6 +6378,14 @@ def _paint_volume_zone(
                 path_shown = f"{bits[0]}  {bits[1]}\n{'  '.join(bits[2:])}"
             else:
                 path_shown = "\n".join(bits) if bits else path_msg
+            close_now = float(last_bar.get("close") or last_cl or 0)
+            if float(hi) > 0 and float(lo) > 0 and close_now > 0:
+                mid_z = (float(hi) + float(lo)) / 2.0
+                dist_z = (close_now / mid_z - 1.0) * 100.0
+                path_shown = (
+                    f"{path_shown}\n最大量帶 {_fmt_price(lo)}～{_fmt_price(hi)}"
+                    f"　距現價 {dist_z:+.1f}%"
+                )
     except Exception:
         logger.exception("大量撐壓當日走勢標失敗 sid=%s", sid)
         path_shown = ""
@@ -6965,9 +6973,9 @@ def _paint_volume_zone(
                 if y0b < float(y0_ax) + y_sp * 0.02:
                     continue
                 for x1b, ha in (
+                    (x_left + box_w + 0.4, "left"),
                     (x_right - 0.15, "right"),
                     (x_right - box_w * 0.35, "right"),
-                    (x_left + box_w + 0.4, "left"),
                     (0.5 * float(n), "center"),
                 ):
                     x0b = x1b - box_w if ha != "left" else x1b
@@ -7022,14 +7030,14 @@ def _paint_volume_zone(
                 ha=str(pha),
                 va=str(pva),
                 fontproperties=_fp(8.2, "bold"),
-                color=_CALL,
+                color="#E2E8F0",
                 zorder=int(_KEY_Z),
                 clip_on=False,
                 linespacing=1.08,
                 bbox=dict(
                     boxstyle="round,pad=0.16",
-                    facecolor="#fff8e1",
-                    edgecolor="#ef6c00",
+                    facecolor="#1E293B",
+                    edgecolor="#FBBF24",
                     linewidth=0.75,
                     alpha=0.98,
                 ),
