@@ -4012,6 +4012,7 @@ def _draw_chip(
     size: int = 10,
     pad: float = 0.22,
     lw: float = 1.15,
+    gid: str = "",
 ) -> float:
     """頭欄藍標：緊湊 text-bbox（對齊 12-v4／使用者附圖）；clip_on=False 保四邊完整。"""
     label = str(text or "").strip()
@@ -4036,6 +4037,8 @@ def _draw_chip(
             alpha=0.97,
         ),
     )
+    if gid:
+        ax.texts[-1].set_gid(gid)
     # pad＞預設時 bbox 左右膨脹；間距要跟，否則×1.5 單列會邊壓邊
     pad_extra = max(0.0, float(pad) - 0.22) * (float(size) / 11.0) * 4.8
     return float(x) + float(_ow(s, size)) + 1.15 + pad_extra
@@ -5677,9 +5680,16 @@ def render_biaoke_structure_png(
         status_max = max(status_max, float(spot_x) - 3.5)
     for bit, ec, tc, sz in status_row:
         x_before = float(chip_x)
+        if "通道" in bit:
+            face, border, word = "#0F172A", "#38BDF8", "#F8FAFC"
+        elif bit.startswith("過") or "靠近" in bit:
+            face, border, word = "#0F172A", "#C084FC", "#F8FAFC"
+        else:
+            face, border, word = "#0F172A", "#FF7A85", "#F8FAFC"
         chip_x = _draw_chip(
-            ov, chip_x, chip_y, bit, fc="#ffffff", ec=ec, tc=tc,
-            size=sz, pad=status_pad, lw=status_lw,
+            ov, chip_x, chip_y, bit, fc=face, ec=border, tc=word,
+            size=max(int(sz), 12), pad=status_pad, lw=1.35,
+            gid="ink:status-chip",
         )
         # _draw_chip 前進寬低估長中文盒 → 補補償，橘標與坡道標才有空格
         drawn = max(0.0, float(chip_x) - x_before)

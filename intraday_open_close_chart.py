@@ -2345,15 +2345,15 @@ def _paint_smart_level_labels(
     if i_burst is not None and i_open is not None:
         _bx, by = pending[i_burst]["label"]
         oy = float(pending[i_open]["label"][1])
-        if abs(float(by) - oy) < y_span * 0.11:
+        if abs(float(by) - oy) < y_span * 0.16:
             y_lo, y_hi = ax.get_ylim()
-            head = oy + y_span * 0.13
+            head = oy + y_span * 0.22
             if head > y_hi:
                 ax.set_ylim(y_lo, head)
                 y_lo, y_hi = ax.get_ylim()
                 y_span = max(float(y_hi - y_lo), 1.0)
                 y0, y1 = y_lo, y_hi
-            ty = min(oy + y_span * 0.08, y_hi - y_span * 0.015)
+            ty = min(oy + y_span * 0.16, y_hi - y_span * 0.012)
             lx0 = float(_bx)
             rect = _estimate_label_rect(
                 lx0, ty, pending[i_burst]["full_txt"],
@@ -3565,6 +3565,8 @@ def render_path(series: PathSeries, out_path: str, *, db_path: str = "") -> Tupl
         off.change, close=off.close, prev=off.prev_close, pct=off.pct_change,
         up=UP, down=DN, flat=INK,
     )
+    if off.change is not None and float(off.change) > 0:
+        close_col = "#FF7A85"
     for t in ov.texts:
         s = str(t.get_text() or "").strip()
         if re.fullmatch(r"[\d,.]+", s) and float(t.get_fontsize() or 0) >= 24:

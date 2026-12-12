@@ -6052,7 +6052,7 @@ def _paint_volume_zone(
     else:
         fig_size = (VOL_ZONE_FIG_W, VOL_ZONE_FIG_H_NAV)
         head_ratios = [1.28, 3.38, 0.40, 0.98]
-        head_bottom = 0.072
+        head_bottom = 0.118
 
     # 大盤大量區（平行軌、無導航、橫式）：畫布與右緣對齊加權日K。
     # 個股／直式不准走這組 figsize。平行軌標一律軸內智能定位，
@@ -6951,7 +6951,7 @@ def _paint_volume_zone(
             line_n = max(1, str(path_shown).count("\n") + 1)
             box_h = y_sp * (0.055 + 0.038 * float(line_n))
             box_w = min(max(14.0, 0.22 * float(n)), 32.0)
-            x_right = float(n) + 1.85
+            x_right = float(n) - 2.4
             x_left = -0.05
             highs_arr = np.asarray(highs, dtype=float)
             lows_arr = np.asarray(lows, dtype=float)
@@ -7037,16 +7037,16 @@ def _paint_volume_zone(
                 path_shown,
                 ha=str(pha),
                 va=str(pva),
-                fontproperties=_fp(8.2, "bold"),
-                color="#E2E8F0",
+                fontproperties=_fp(12.0, "bold"),
+                color="#F8FAFC",
                 zorder=int(_KEY_Z),
                 clip_on=False,
                 linespacing=1.08,
                 bbox=dict(
-                    boxstyle="round,pad=0.16",
+                    boxstyle="round,pad=0.28",
                     facecolor="#1E293B",
                     edgecolor="#FBBF24",
-                    linewidth=0.75,
+                    linewidth=1.15,
                     alpha=0.98,
                 ),
             )
@@ -7622,33 +7622,48 @@ def _paint_volume_zone(
         foot2 = str(_rail_bits.get("foot2") or "")
     # 有 quiet 短行時三行；否則維持兩行（不准左右裁切）
     if quiet_bit:
-        fig.text(
-            0.5,
-            0.030,
-            foot1,
-            ha="center",
-            va="bottom",
-            fontproperties=_fp(8.0, "bold"),
-            color=_MUTED,
-        )
-        fig.text(
-            0.5,
-            0.016,
-            quiet_bit,
-            ha="center",
-            va="bottom",
-            fontproperties=_fp(8.0, "bold"),
-            color=_MUTED,
-        )
-        fig.text(
-            0.5,
-            0.003,
-            foot2,
-            ha="center",
-            va="bottom",
-            fontproperties=_fp(8.0, "bold"),
-            color=_MUTED,
-        )
+        def _wrap_foot(text, width):
+            raw = str(text or "").strip()
+            if not raw:
+                return []
+            lines, buf = [], ""
+            for ch in raw:
+                buf += ch
+                if len(buf) >= width and ch in "。；，、":
+                    lines.append(buf)
+                    buf = ""
+            if buf:
+                lines.append(buf)
+            return lines
+
+        if with_nav_signals:
+            _foot_lines = (
+                _wrap_foot(foot1, 42)
+                + _wrap_foot(quiet_bit, 42)
+                + _wrap_foot(foot2, 42)
+            )
+            _lo, _top_cap = 0.014, 0.100
+            _n = max(len(_foot_lines), 1)
+            _step = 0.016
+            if _lo + _step * (_n - 1) > _top_cap:
+                _step = (_top_cap - _lo) / max(_n - 1, 1)
+            _y = _lo + _step * (_n - 1)
+            for _line in _foot_lines:
+                fig.text(
+                    0.5, _y, _line,
+                    ha="center", va="bottom",
+                    fontproperties=_fp(11.0, "bold"),
+                    color="#CBD5E1",
+                )
+                _y -= _step
+        else:
+            for _y, _line in ((0.030, foot1), (0.016, quiet_bit), (0.003, foot2)):
+                fig.text(
+                    0.5, _y, _line,
+                    ha="center", va="bottom",
+                    fontproperties=_fp(8.0, "bold"),
+                    color=_MUTED,
+                )
     else:
         fig.text(
             0.5,
@@ -7672,6 +7687,16 @@ def _paint_volume_zone(
     try:
         from ink_chart_theme import apply_lookup_slate, maybe_apply_ink
 
+        if with_nav_signals:
+            try:
+                from biaoke_chart import stock_nameplate
+
+                fig._wayne_nameplate = stock_nameplate(  # type: ignore[attr-defined]
+                    str(sid or ""), str(name or ""), str(db_path or "")
+                )
+            except Exception:
+                pass
+            fig._wayne_lookup_slate = True  # type: ignore[attr-defined]
         maybe_apply_ink(fig, "vol")
         if with_nav_signals:
             apply_lookup_slate(fig)

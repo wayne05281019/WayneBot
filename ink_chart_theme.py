@@ -1178,6 +1178,8 @@ def struct_chips(ink: Ink, ov) -> None:
             continue
         if t.get_fontsize() >= 12:
             continue
+        if str(t.get_gid() or "").startswith("ink:status"):
+            continue
         col = _hex(t.get_color())
         fc = PRESS if col == "#ad1457" else (VIOLET if col == "#6a1b9a" else (HOLD if col in ("#1b5e20", "#0a4d1c") else INK))
         ink.sticker(t, fc=fc, tc=PAPER, pad=0.26, shadow=False, role="chip")
@@ -1701,7 +1703,25 @@ def vol_masthead(ink: Ink, header, legends: List[Legend], panel_left: float) -> 
             chip_padx, chip_pady = ink.pt(5.5), ink.pt(3.2)
             # 黑板上：股名＋黃籤（結構同款），再斜切
             name_x = panel_left + ink.pt(6)
-            chip_x0 = name_x + w1 + ink.pt(10)
+            plate = getattr(fig, "_wayne_nameplate", None) or {}
+            ind = str(plate.get("industry") or "").strip()
+            is_leader = str(plate.get("leader") or "").strip() == "龍頭"
+            badge_prop = fp(max(12.0, CHIP_FS - 1.0), heavy=True)
+            badge_gap = ink.pt(6)
+            badge_padx = ink.pt(4.4)
+            badge_pady = ink.pt(2.8)
+            badges = []
+            if ind:
+                badges.append((ind, YELLOW, INK, INK))
+            if is_leader:
+                badges.append(("龍頭", CALL, INK, PAPER))
+            measured = []
+            badge_w = 0.0
+            for text, fc, ec, tc in badges:
+                tw, th, td = ink.measure(text, badge_prop)
+                measured.append((text, fc, ec, tc, tw, th, td))
+                badge_w += tw + 2 * badge_padx + badge_gap
+            chip_x0 = name_x + w1 + ink.pt(10) + badge_w
             chip_x1 = chip_x0 + wa + 2 * chip_padx
             tab_x0 = panel_left - ink.pt(2)
             tab_x1 = chip_x1 + ink.pt(10)
@@ -1715,6 +1735,19 @@ def vol_masthead(ink: Ink, header, legends: List[Legend], panel_left: float) -> 
             base = cy - h1 / 2 + d1
             ink.text(fig, name_x, base, name, prop=p1, color=PAPER, ha="left", z=26)
             parts.append(name)
+            bx = name_x + w1 + ink.pt(8)
+            for text, fc, ec, tc, tw, th, td in measured:
+                x1b = bx + tw + 2 * badge_padx
+                ink.rect(
+                    fig, bx, cy - th / 2 - badge_pady, x1b, cy + th / 2 + badge_pady,
+                    fc=fc, ec=ec, lw=1.05, z=25.6, gid="ink:industry-chip",
+                )
+                ink.text(
+                    fig, bx + badge_padx, cy - th / 2 + td, text,
+                    prop=badge_prop, color=tc, ha="left", z=26, gid="ink:industry-chip",
+                )
+                bx = x1b + badge_gap
+                parts.append(text)
             # 黃籤在黑板上（結構產業籤同級）
             ink.rect(
                 fig,
@@ -1801,7 +1834,8 @@ def vol_masthead(ink: Ink, header, legends: List[Legend], panel_left: float) -> 
             return ink.measure(lab0, lab_prop)[0] + ink.pt(6)
 
         lead_w = max(_lead_w(row1), _lead_w(row2), ink.pt(52))
-        date_w = ink.pt(78)  # 08/25／10/27 欄寬對齊
+        _slate_head = bool(getattr(fig, "_wayne_lookup_slate", False))
+        date_w = ink.pt(58 if _slate_head else 78)
 
         def _paint_aligned(prs: List[Tuple[str, str]], cy: float) -> Tuple[float, List[str]]:
             x = x_data0
@@ -1821,7 +1855,22 @@ def vol_masthead(ink: Ink, header, legends: List[Legend], panel_left: float) -> 
                 )
                 ink.text(header, x + ink.pt(4), cy - htab / 2 + dtab, lab0, prop=tab_prop, color=INK, ha="left", z=22)
             else:
-                ink.text(header, x, base, lab0, prop=lab_prop, color=MUTE, ha="left", z=22)
+                slate = bool(getattr(fig, "_wayne_lookup_slate", False))
+                lead_col = "#CBD5E1" if slate else MUTE
+                if lab0 == "最近" and slate:
+                    wtab, htab, dtab = ink.measure(lab0, tab_prop)
+                    ink.rect(
+                        header,
+                        x, cy - htab / 2 - ink.pt(2.4),
+                        x + wtab + ink.pt(8), cy + htab / 2 + ink.pt(2.4),
+                        fc="#1E293B", ec="#334155", lw=0.95, z=21,
+                    )
+                    ink.text(
+                        header, x + ink.pt(4), cy - htab / 2 + dtab, lab0,
+                        prop=tab_prop, color="#F8FAFC", ha="left", z=22,
+                    )
+                else:
+                    ink.text(header, x, base, lab0, prop=lab_prop, color=lead_col, ha="left", z=22)
             parts += [lab0, val0]
             # 日期對齊欄
             x_date = x_data0 + lead_w
@@ -1839,9 +1888,10 @@ def vol_masthead(ink: Ink, header, legends: List[Legend], panel_left: float) -> 
                     )
                     x += ink.pt(4)
                 else:
-                    x += ink.pt(14)
+                    x += ink.pt(6 if _slate_head else 14)
                 wl, _, _ = ink.measure(lab, lab_prop)
-                ink.text(header, x, base, lab, prop=lab_prop, color=MUTE, ha="left", z=22)
+                lab_col = "#CBD5E1" if getattr(fig, "_wayne_lookup_slate", False) else MUTE
+                ink.text(header, x, base, lab, prop=lab_prop, color=lab_col, ha="left", z=22)
                 x += wl + ink.pt(3.0)
                 col = INK
                 if lab.endswith("壓"):
@@ -1961,7 +2011,17 @@ def vol_masthead(ink: Ink, header, legends: List[Legend], panel_left: float) -> 
                     wc, hc, dc = ink.measure(label, pc)
                     badge_w = wc + ink.pt(4)
                     tc = move_tc
+                if getattr(ink.fig, "_wayne_lookup_slate", False) and tc == UP:
+                    tc = "#FF7A85"
                 x_badge = x_low_end + MIN_LOW_CLOSE_GAP
+                if getattr(ink.fig, "_wayne_lookup_slate", False) and move_pts and move_pct_s:
+                    _mp = fp(14.5, heavy=True)
+                    _wp, _, _ = ink.measure(str(move_pts), _mp)
+                    _wc, _, _ = ink.measure(str(move_pct_s), _mp)
+                    _need = ink.pt(16) + max(_wp, _wc) + ink.pt(8)
+                    _limit = right_px - ink.pt(4) - float(badge_w) - _need
+                    if x_badge > _limit:
+                        x_badge = max(x_low_end + ink.pt(6), _limit)
                 # 時間戳微讓：先按「收」右緣讓位（原本邏輯）；昨比再吃收右剩餘
                 stamp_w = 0.0
                 stamp_gap = ink.pt(10)
@@ -2019,7 +2079,8 @@ def vol_masthead(ink: Ink, header, legends: List[Legend], panel_left: float) -> 
                 if move_pts and move_pct_s:
                     # 上下並排加大字（仍 < CLOSE_FS）；寬度吃收右剩餘，只縮昨比不縮收
                     close_right = x_badge + float(wc)
-                    room = max(0.0, (right_px - ink.pt(4)) - close_right - ink.pt(3))
+                    _move_gap = ink.pt(16) if getattr(ink.fig, "_wayne_lookup_slate", False) else ink.pt(4)
+                    room = max(0.0, (right_px - ink.pt(4)) - close_right - _move_gap)
                     # 手機縮圖可讀：起點約 15.5（收＝20）
                     move_fs = min(15.5, float(CLOSE_FS) - 4.0)
                     move_prop = fp(move_fs, heavy=True)
@@ -2032,8 +2093,15 @@ def vol_masthead(ink: Ink, header, legends: List[Legend], panel_left: float) -> 
                         if max(wp, wc2) <= room or move_fs <= 11.0:
                             break
                         move_fs -= 0.5
+                    if not (room > 0 and max(wp, wc2) <= room) and getattr(ink.fig, "_wayne_lookup_slate", False):
+                        _move_gap = ink.pt(8)
+                        room = max(0.0, (right_px - ink.pt(4)) - close_right - _move_gap)
+                        move_fs = 11.0
+                        move_prop = fp(move_fs, heavy=True)
+                        wp, hp, dp = ink.measure(move_pts, move_prop)
+                        wc2, hc2, dc2 = ink.measure(move_pct_s, move_prop)
                     if room > 0 and max(wp, wc2) <= room:
-                        mx = close_right + ink.pt(4)
+                        mx = close_right + _move_gap
                         if limit_side == "up":
                             move_col = UP
                         elif limit_side == "down":
@@ -2732,7 +2800,11 @@ def maybe_apply_ink(fig, kind: str) -> bool:
 
 
 def apply_lookup_slate(fig) -> None:
-    """查股大量區／破線洗盤出圖後改深石板。不改籌碼圖，也不改墨線以外的圖。"""
+    """查股大量區／破線洗盤出圖後改深石板。不改籌碼圖，也不改墨線以外的圖。
+
+    全幅透明遮罩（結構圖 overlay）不准塗成不透明色蓋住 K 線與量柱。
+    大面積白／黑底改沉到最底當畫布；小標籤盒才改卡片色。
+    """
     if fig is None:
         return
     slate, card, edge = "#0F172A", "#1E293B", "#334155"
@@ -2747,6 +2819,7 @@ def apply_lookup_slate(fig) -> None:
         "#d32f2f": "#FF7A85",
         "#e53935": "#FF7A85",
         "#ef5350": "#FF7A85",
+        "#fb7185": "#FF7A85",
         "#0a4d1c": "#4ADE80",
         "#1b5e20": "#4ADE80",
         "#2e7d32": "#4ADE80",
@@ -2758,15 +2831,32 @@ def apply_lookup_slate(fig) -> None:
 
     def _lum(c) -> float:
         try:
-            r, g, b, _a = mcolors.to_rgba(c)
+            r, g, b, a = mcolors.to_rgba(c)
         except Exception:
             return 0.5
+        if a < 0.12:
+            return 1.0
         return 0.299 * r + 0.587 * g + 0.114 * b
 
-    def _near_white(c) -> bool:
+    def _sat(c) -> float:
         try:
             r, g, b, _a = mcolors.to_rgba(c)
         except Exception:
+            return 0.0
+        return max(r, g, b) - min(r, g, b)
+
+    def _alpha(c) -> float:
+        try:
+            return float(mcolors.to_rgba(c)[3])
+        except Exception:
+            return 1.0
+
+    def _near_white(c) -> bool:
+        try:
+            r, g, b, a = mcolors.to_rgba(c)
+        except Exception:
+            return False
+        if a < 0.12:
             return False
         return min(r, g, b) > 0.90 and (max(r, g, b) - min(r, g, b)) < 0.08
 
@@ -2775,51 +2865,146 @@ def apply_lookup_slate(fig) -> None:
         if h in {
             "#0b0b0b", "#000000", "#000", "#1f2933", "#212121", "#111111",
             "#3a3a3a", "#4a4a4a", "#37474f", "#455a64", "#546e7a", "#607d8b",
-            "#78909c", "#9e9e9e", "#616161", "#424242",
+            "#78909c", "#9e9e9e", "#616161", "#424242", "#7a7a7a", "#757575",
         }:
             return True
-        return _lum(c) < 0.28
+        return _lum(c) < 0.55 and _sat(c) < 0.18
+
+    def _gid(a) -> str:
+        try:
+            return str(a.get_gid() or "")
+        except Exception:
+            return ""
+
+    def _skip(a) -> bool:
+        g = _gid(a)
+        return g.startswith("ink:industry") or g.startswith("ink:status") or g.startswith("ink:masthead")
 
     def _paint_text(t) -> None:
+        if _skip(t):
+            return
+        bp = t.get_bbox_patch()
+        if bp is not None and _skip(bp):
+            return
+        # 黃底產業籤／橘底龍頭：黑字或白字維持原樣
+        if bp is not None:
+            try:
+                bfc = bp.get_facecolor()
+                if _alpha(bfc) > 0.4 and _lum(bfc) > 0.40 and _sat(bfc) > 0.22:
+                    return
+            except Exception:
+                pass
         mapped = bright.get(_hex(t.get_color()))
         if mapped:
             t.set_color(mapped)
-            return
-        bp = t.get_bbox_patch()
-        if bp is not None:
-            if _near_white(bp.get_facecolor()):
-                bp.set_facecolor(card)
-                bp.set_edgecolor(edge)
-                if _dark_ink(t.get_color()):
-                    t.set_color(ink)
-            elif _lum(bp.get_facecolor()) > 0.55 and _dark_ink(t.get_color()):
-                t.set_color(slate)
-            elif _dark_ink(t.get_color()):
-                t.set_color(ink)
         elif _dark_ink(t.get_color()):
+            t.set_color(ink if bp is not None else muted)
+        if bp is None:
+            return
+        try:
+            bfc = bp.get_facecolor()
+        except Exception:
+            return
+        if _alpha(bfc) < 0.12:
+            return
+        if _near_white(bfc) or (_lum(bfc) < 0.10 and _sat(bfc) < 0.12):
+            bp.set_facecolor(card)
+            bp.set_edgecolor(edge)
+            bp.set_alpha(0.96)
+            if _lum(t.get_color()) < 0.65:
+                t.set_color(ink)
+
+    def _lift_handle(h) -> None:
+        try:
+            fc = h.get_markerfacecolor()
+        except Exception:
+            return
+        if fc is None or fc in ("none", "None"):
+            return
+        if _lum(fc) < 0.42:
+            try:
+                r, g, b, a = mcolors.to_rgba(fc)
+                h.set_markerfacecolor((
+                    r + (1 - r) * 0.42,
+                    g + (1 - g) * 0.42,
+                    b + (1 - b) * 0.42,
+                    a,
+                ))
+                h.set_markeredgecolor("#F8FAFC")
+                h.set_markeredgewidth(max(float(h.get_markeredgewidth() or 0), 0.9))
+            except Exception:
+                pass
+
+    def _style_legend(leg) -> None:
+        fr = leg.get_frame()
+        fr.set_facecolor(card)
+        fr.set_edgecolor(edge)
+        fr.set_linewidth(1.0)
+        fr.set_alpha(1.0)
+        for t in leg.get_texts():
             t.set_color(ink)
+        for h in list(getattr(leg, "legend_handles", None) or []):
+            _lift_handle(h)
 
     fig.set_facecolor(slate)
     for ax in list(getattr(fig, "axes", []) or []):
-        if _near_white(ax.get_facecolor()) or _lum(ax.get_facecolor()) > 0.85:
+        try:
+            rgba = mcolors.to_rgba(ax.get_facecolor())
+        except Exception:
+            rgba = (1, 1, 1, 1)
+        # 透明全幅遮罩維持透明，否則會蓋住底下的 K 線與量柱
+        if rgba[3] < 0.15:
+            ax.patch.set_alpha(0)
+        elif _near_white(ax.get_facecolor()) or _lum(ax.get_facecolor()) > 0.85:
             ax.set_facecolor(slate)
         for sp in ax.spines.values():
-            if _near_white(sp.get_edgecolor()) or _hex(sp.get_edgecolor()) in {"#cfd8dc", "#eceef1", "#bbbbbb"}:
-                sp.set_edgecolor(edge)
+            if _near_white(sp.get_edgecolor()) or _hex(sp.get_edgecolor()) in {"#cfd8dc", "#eceef1", "#bbbbbb", "#000000", "#0b0b0b"}:
+                sp.set_edgecolor("#64748B")
         for lab in list(ax.get_xticklabels()) + list(ax.get_yticklabels()):
-            if _dark_ink(lab.get_color()):
+            if _dark_ink(lab.get_color()) or _lum(lab.get_color()) < 0.55:
                 lab.set_color(muted)
         for t in list(getattr(ax, "texts", []) or []):
             _paint_text(t)
         for p in list(getattr(ax, "patches", []) or []):
-            mapped = bright.get(_hex(p.get_facecolor()))
+            if _skip(p):
+                continue
+            try:
+                fc = p.get_facecolor()
+            except Exception:
+                continue
+            if _alpha(fc) < 0.12:
+                continue
+            mapped = bright.get(_hex(fc))
             if mapped:
                 p.set_facecolor(mapped)
-            elif _near_white(p.get_facecolor()) or _lum(p.get_facecolor()) < 0.08:
+                ecol = bright.get(_hex(p.get_edgecolor()))
+                if ecol:
+                    try:
+                        p.set_edgecolor(ecol)
+                    except Exception:
+                        pass
+                continue
+            big = False
+            try:
+                bb = p.get_window_extent()
+                ab = ax.patch.get_window_extent()
+                ww = float(bb.width) / max(float(ab.width), 1.0)
+                hh = float(bb.height) / max(float(ab.height), 1.0)
+                big = ww > 0.50 and hh > 0.40
+            except Exception:
+                big = False
+            if big and (_near_white(fc) or _lum(fc) < 0.12):
+                p.set_facecolor(slate)
+                p.set_alpha(1.0)
+                try:
+                    p.set_zorder(0)
+                except Exception:
+                    pass
+                continue
+            if (_near_white(fc) or (_lum(fc) < 0.10 and _sat(fc) < 0.12)) and not big:
                 p.set_facecolor(card)
                 try:
-                    if _near_white(p.get_edgecolor()) or _lum(p.get_edgecolor()) < 0.12:
-                        p.set_edgecolor(edge)
+                    p.set_edgecolor(edge)
                 except Exception:
                     pass
             ecol = bright.get(_hex(p.get_edgecolor()))
@@ -2829,26 +3014,148 @@ def apply_lookup_slate(fig) -> None:
                 except Exception:
                     pass
         for ln in list(getattr(ax, "lines", []) or []):
+            if _skip(ln):
+                continue
             mapped = bright.get(_hex(ln.get_color()))
             if mapped:
                 ln.set_color(mapped)
-            elif _lum(ln.get_color()) < 0.18:
-                ln.set_color("#94A3B8")
             elif _near_white(ln.get_color()) and float(ln.get_linewidth() or 1) <= 1.3:
                 ln.set_color(edge)
+        legs = []
         leg = ax.get_legend()
         if leg is not None:
-            fr = leg.get_frame()
-            fr.set_facecolor(card)
-            fr.set_edgecolor(edge)
-            for t in leg.get_texts():
-                _paint_text(t)
+            legs.append(leg)
+        for art in list(getattr(ax, "artists", []) or []):
+            if isinstance(art, Legend) and art not in legs:
+                legs.append(art)
+        for leg in legs:
+            _style_legend(leg)
     for t in list(getattr(fig, "texts", []) or []):
         _paint_text(t)
     for p in list(getattr(fig, "patches", []) or []):
-        if _near_white(p.get_facecolor()):
+        if _skip(p):
+            continue
+        try:
+            fc = p.get_facecolor()
+        except Exception:
+            continue
+        if _alpha(fc) < 0.12:
+            continue
+        if _near_white(fc):
             p.set_facecolor(card)
             try:
                 p.set_edgecolor(edge)
             except Exception:
                 pass
+    # 大量區專圖才放大軌道／下一層小標。結構圖沿用原字級，避免灰帶上兩標互壓。
+    if getattr(fig, "_wayne_lookup_slate", False):
+        _brighten_level_tags(fig)
+
+
+def _brighten_level_tags(fig) -> None:
+    _layer_words = []
+    _layer_nums = []
+    for ax in list(getattr(fig, "axes", []) or []):
+        for t in list(getattr(ax, "texts", []) or []):
+            s = str(t.get_text() or "").strip()
+            if not s:
+                continue
+            gid = str(t.get_gid() or "")
+            level = (
+                (s.startswith(("下一層壓", "下一層撐", "下降壓", "平行撐", "平行壓", "上升軌")) and "為" not in s)
+                or gid == "ink:label" and s.startswith("下一層")
+                or gid == "ink:value" and s.replace(".", "").replace(",", "").isdigit() and float(t.get_fontsize() or 99) < 12
+            )
+            if gid == "ink:label" and s.startswith("下一層"):
+                _layer_words.append(t)
+                continue
+            if gid == "ink:value" and s.replace(".", "").replace(",", "").isdigit() and float(t.get_fontsize() or 99) < 12:
+                _layer_nums.append(t)
+                continue
+            if level:
+                try:
+                    t.set_fontproperties(fp(13, heavy=True))
+                except Exception:
+                    t.set_fontsize(13)
+                t.set_color("#F8FAFC")
+                t.set_clip_on(False)
+                t.set_zorder(24)
+                bp = t.get_bbox_patch()
+                if bp is not None:
+                    bp.set_facecolor("#0F172A")
+                    bp.set_edgecolor("#38BDF8")
+                    bp.set_linewidth(1.15)
+                    bp.set_alpha(0.94)
+                t.set_gid("ink:level-tag")
+            if "下一層壓為" in s or "最大量帶" in s:
+                t.set_color("#F8FAFC")
+                try:
+                    t.set_fontsize(max(float(t.get_fontsize() or 8), 12))
+                except Exception:
+                    pass
+                try:
+                    x, y = t.get_position()
+                    x0, x1 = t.axes.get_xlim()
+                    span = max(float(x1) - float(x0), 1.0)
+                    if str(t.get_ha()) == "right" and float(x) > float(x1) - span * 0.04:
+                        t.set_position((float(x1) - span * 0.08, float(y)))
+                except Exception:
+                    pass
+
+    for word in _layer_words:
+        wy = float(word.get_position()[1])
+        sib = None
+        best = 1e9
+        for num in _layer_nums:
+            dy = abs(float(num.get_position()[1]) - wy)
+            if dy < best:
+                best, sib = dy, num
+        label = str(word.get_text() or "").strip()
+        host = word
+        if sib is not None and best < 0.04:
+            label = f"{label} {str(sib.get_text() or '').strip()}"
+            host = sib
+            word.set_visible(False)
+        ax = host.axes
+        host.set_visible(False)
+        ax.text(
+            float(host.get_position()[0]),
+            float(host.get_position()[1]),
+            label,
+            transform=host.get_transform(),
+            ha="center", va="center",
+            fontproperties=fp(14, heavy=True),
+            color="#F8FAFC",
+            zorder=40,
+            clip_on=False,
+            bbox=dict(
+                boxstyle="round,pad=0.32",
+                facecolor="#0F172A",
+                edgecolor="#38BDF8",
+                linewidth=1.3,
+                alpha=0.96,
+            ),
+        )
+    for ax in list(getattr(fig, "axes", []) or []):
+        tags = [
+            t for t in list(getattr(ax, "texts", []) or [])
+            if str(t.get_gid() or "") == "ink:level-tag"
+            and str(t.get_text() or "").strip().startswith("下一層")
+        ]
+        if len(tags) < 2:
+            continue
+        tags.sort(key=lambda t: float(t.get_position()[1]))
+        try:
+            y0, y1 = ax.get_ylim()
+        except Exception:
+            continue
+        gap = max(float(y1) - float(y0), 1.0) * 0.055
+        for i in range(1, len(tags)):
+            lo, hi = tags[i - 1], tags[i]
+            y_lo = float(lo.get_position()[1])
+            y_hi = float(hi.get_position()[1])
+            if y_hi - y_lo >= gap:
+                continue
+            mid = 0.5 * (y_lo + y_hi)
+            lo.set_position((float(lo.get_position()[0]), mid - gap / 2.0))
+            hi.set_position((float(hi.get_position()[0]), mid + gap / 2.0))
