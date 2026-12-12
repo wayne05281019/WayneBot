@@ -3079,7 +3079,7 @@ def _wrap_cjk(text: str, width: float, indent: str = "   ") -> List[str]:
 
 
 _AXIS_MERGE_PCT = 0.003
-_AXIS_MIN_DY = 0.032
+_AXIS_MIN_DY = 0.048
 _AXIS_Y_LO, _AXIS_Y_HI = 0.02, 0.96
 _AXIS_LEADER_DY = 0.004
 
@@ -3093,9 +3093,9 @@ _PIVOT_COL = "#E879F9"
 def _scenario_arrow_text(br: Any, pivot: float, tgts: List[float]) -> str:
     verb = "上看" if br.rising else "下看"
     if br.role == "PRIMARY":
-        head = f"主劇本 {'壓' if not br.rising else '守'}{fmt_px(pivot)}"
+        head = f"主劇本 {'壓' if not br.rising else '守'} {fmt_px(pivot)}"
     else:
-        head = f"備用 {'站回' if br.rising else '破'}{fmt_px(pivot)}"
+        head = f"備用 {'站回' if br.rising else '破'} {fmt_px(pivot)}"
     return f"{head}\n{verb} {'/'.join(fmt_px(t) for t in tgts[:2])}"
 
 
@@ -3168,6 +3168,10 @@ def merge_axis_labels(
     for g in groups:
         if len(g) == 1:
             out.append(g[0])
+            continue
+        prices = {text.rsplit(" ", 1)[-1] for _, text, _ in g}
+        if len(prices) > 1:
+            out.extend(g)
             continue
         best = min(g, key=lambda t: _axis_label_rank(t[1], t[2]))
         by_px: Dict[str, List[str]] = {}
@@ -3348,16 +3352,37 @@ def _fit_axis_label(fig: Any, lab: Any, right_frac: float) -> None:
     if not _over():
         return
     full = lab.get_text()
-    head, _, px = full.rpartition(" ")
-    pre, sep, name = head.rpartition("｜")
-    pre = pre + sep
+    parts = re.split(r"(\d[\d,]*\.?\d*)", full)
+    # 奇數段是說明、偶數段是價。縮字只動說明，每一個價位原樣留著。
+
+    def _paint() -> None:
+        lab.set_text("".join(parts))
+
     for pat in (r"（[^（）]*）", r"\s*\([^()]*\)"):
-        while re.search(pat, name) and _over():
-            name = re.sub(pat, "", name, count=1).strip().rstrip("×_")
-            lab.set_text(f"{pre}{name} {px}")
-    while _over() and len(name) > 1:
-        name = name[:-1]
-        lab.set_text(f"{pre}{name.rstrip()}… {px}")
+        while _over():
+            hit = False
+            for i, seg in enumerate(parts):
+                if i % 2 == 0 and re.search(pat, seg):
+                    parts[i] = re.sub(pat, "", seg, count=1)
+                    hit = True
+                    break
+            if not hit:
+                break
+            _paint()
+    guard = 0
+    while _over() and guard < 80:
+        guard += 1
+        idxs = [i for i, seg in enumerate(parts) if i % 2 == 0 and len(seg.strip(" ｜／…")) > 1]
+        if not idxs:
+            break
+        i = max(idxs, key=lambda k: len(parts[k]))
+        seg = parts[i].rstrip()
+        if seg.endswith("…"):
+            seg = seg[:-1].rstrip()
+        if len(seg) <= 1:
+            break
+        parts[i] = seg[:-1].rstrip() + "…"
+        _paint()
 
 
 def _dodge_text_clear(ax: Any, txt: Any, others: Sequence[Any], pad_px: float = 3.0, down: bool = False) -> None:

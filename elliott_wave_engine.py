@@ -1596,6 +1596,9 @@ def analyze_wave_structure(
         close = float(df["close"].iloc[-1])
         res.dual_scenario = build_dual_scenario(res, close)
         res.reached_marks = reached_marks(res, close)
+        from wave_plan_v7 import refresh_midline
+
+        refresh_midline(res, close)
     except Exception:
         pass
     if not res.anchor_note:

@@ -343,7 +343,7 @@ def _apply_ma60_guard(df: pd.DataFrame, res: Any, box: Dict[str, Any]) -> None:
         intent.lines.append(warn)
 
 
-def _dual_switch_lines(res: Any, close: float) -> List[str]:
+def _dual_switch_lines(res: Any, close: float, trail: Any = None) -> List[str]:
     """三道劇本切換價。缺哪一道就略過，不准補假價。"""
     if str(getattr(res, "mode", "") or "") != "IMPULSE_BULL":
         return []
@@ -352,26 +352,50 @@ def _dual_switch_lines(res: Any, close: float) -> List[str]:
     confirm = float(getattr(w4, "confirm_price", 0) or 0) if w4 is not None else 0.0
     if confirm > 0:
         lines.append(f"①向上確認價 {_px(confirm)}{_pct_from(confirm, close)}：帶量突破啟動第5浪主升")
-    poc = 0.0
+    inv = getattr(res, "invalidation_price", None)
+    try:
+        inv_px = float(inv) if inv else 0.0
+    except (TypeError, ValueError):
+        inv_px = 0.0
+    cands: List[float] = []
     zone = getattr(res, "vol_zone", None)
     if zone and len(zone) >= 3:
-        try:
-            poc = float(zone[2])
-        except (TypeError, ValueError):
-            poc = 0.0
-    sup = 0.0
+        for raw in (zone[1], zone[2]):
+            try:
+                cands.append(float(raw))
+            except (TypeError, ValueError):
+                pass
     dfn = getattr(res, "defense_level", None)
     if dfn:
         try:
-            sup = float(dfn[0])
+            cands.append(float(dfn[0]))
         except (TypeError, ValueError):
-            sup = 0.0
-    mid = max(poc, sup)
-    if mid > 0:
+            pass
+    plan = getattr(res, "plan", None)
+    dual = getattr(res, "dual_scenario", None)
+    for raw in (
+        trail,
+        getattr(plan, "trail_stop", None),
+        getattr(dual, "pivot_price", None),
+    ):
+        try:
+            if raw:
+                cands.append(float(raw))
+        except (TypeError, ValueError):
+            pass
+    eps = max(abs(close) * 0.002, 0.01)
+    below = [
+        v for v in cands
+        if v < close - eps and (inv_px <= 0 or v > inv_px + eps)
+    ]
+    if below:
+        mid = max(below)
         lines.append(
             f"②中線警戒分界價 {_px(mid)}{_pct_from(mid, close)}："
             "跌破但未破失效線 → 主劇本延後，切換備用劇本"
         )
+    else:
+        lines.append("②中線警戒：現價下方已無高於失效線的中間支撐，緊盯最終失效線防衛")
     inv = getattr(res, "invalidation_price", None)
     if inv:
         lines.append(
@@ -449,11 +473,26 @@ def build_plan(df: pd.DataFrame, res: Any, disp: Any = None) -> HoldingPlan:
     period = period_box["period"]
     note = period_box["note"]
     extra.extend(period_box["extra"])
-    extra.extend(_dual_switch_lines(res, c))
+    extra.extend(_dual_switch_lines(res, c, trail=trail_v))
     return HoldingPlan(
         period=period, period_note=note, trail_stop=round(trail_v, 2) if trail_v else None,
         trail_name=trail_n, up_lines=up, down_lines=down, alert=alert, extra=extra,
     )
+
+
+def refresh_midline(res: Any, close: float) -> None:
+    """雙劇本分界掛上之後，用現價下的最高支撐重寫中線警戒。"""
+    plan = getattr(res, "plan", None)
+    if plan is None or not getattr(plan, "extra", None):
+        return
+    lines = _dual_switch_lines(res, close, trail=getattr(plan, "trail_stop", None))
+    mid = next((s for s in lines if s.startswith("②")), "")
+    if not mid:
+        return
+    extra = [s for s in plan.extra if not str(s).startswith("②")]
+    insert_at = next((i for i, s in enumerate(extra) if str(s).startswith("③")), len(extra))
+    extra.insert(insert_at, mid)
+    plan.extra = extra
 
 
 def apply_v7(res: Any, df: pd.DataFrame, disp: Any = None) -> None:
