@@ -3322,9 +3322,9 @@ def render_path(series: PathSeries, out_path: str, *, db_path: str = "") -> Tupl
     vol_h = 0.090
     band_gap = 0.011
     main_bot = vol_bot + vol_h + band_gap
-    main_top = 0.578  # 表頭讓出較昨日整行
+    main_top = 0.548  # 表頭再加高，較昨日離表格一截
     quote_band_bot = main_top + band_gap
-    quote_top = 0.838  # 表頭高到能放下較昨日整行
+    quote_top = 0.808  # 表頭底緣再往下，較昨日整句在表格之上
     assert quote_band_bot >= main_top + 0.010, "報價格底緣必須在價圖頂之上（不准疊進主題區）"
     assert xlab_bot >= bars_top + 0.008, "時軸專帶必須在底三條之上（09 不准被量能削）"
     assert abs(frame_right - frame_left - frame_w / 100.0) < 1e-9
@@ -3509,7 +3509,7 @@ def render_path(series: PathSeries, out_path: str, *, db_path: str = "") -> Tupl
     try:
         fig.canvas.draw()
         _ren = fig.canvas.get_renderer()
-        _floor = float(quote_top) * float(fig.bbox.height) + 10.0
+        _floor = float(quote_top) * float(fig.bbox.height) + 28.0
         for t in ov.texts:
             raw_mv = str(t.get_text() or "")
             if not raw_mv.startswith("較昨日"):
@@ -3517,7 +3517,7 @@ def render_path(series: PathSeries, out_path: str, *, db_path: str = "") -> Tupl
             bb = t.get_window_extent(renderer=_ren)
             if bb.y0 < _floor:
                 x_mv, y_mv = t.get_position()
-                dy_mv = (_floor - bb.y0 + 6.0) / float(fig.bbox.height) * 100.0
+                dy_mv = (_floor - bb.y0 + 18.0) / float(fig.bbox.height) * 100.0
                 t.set_position((x_mv, float(y_mv) + dy_mv))
     except Exception:
         pass
