@@ -70,6 +70,22 @@ def test_intraday_grid_is_slate_and_range_tick_stays_in_bar():
     assert "#38BDF8" in bars
 
 
+def test_face_1279_followup_contrast():
+    import exit_dual_scenario
+    import intraday_open_close_chart as ioc
+    import inspect
+
+    ex = inspect.getsource(exit_dual_scenario.render_exit_dual_png)
+    assert "括號＝距現價%" in ex
+    assert 'f" ({vs_m:+.1f}%)"' in ex
+    grid = inspect.getsource(ioc._paint_quote_grid)
+    assert 'qavg_col = "#38BDF8"' in grid
+    bars = inspect.getsource(ioc._paint_range_bars)
+    assert 'RULE = "#334155"' in bars
+    labels = inspect.getsource(ioc._paint_smart_level_labels)
+    assert '"open": "#E2E8F0"' in labels
+
+
 def test_exit_close_legend_and_range_thumbs_stay_readable():
     import exit_dual_scenario
 

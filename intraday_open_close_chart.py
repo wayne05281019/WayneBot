@@ -1787,7 +1787,7 @@ def _paint_smart_level_labels(
     color_map = {
         "up": up,
         "dn": dn,
-        "open": "#5C5C5C",
+        "open": "#E2E8F0",
         "close": close_col,
         "avg": "#FBBF24",
         "ink": ink,
@@ -2882,6 +2882,9 @@ def _paint_quote_grid(quote_ax, off: OfficialDay) -> Dict[str, Any]:
     qavg_lab, qavg_val, qavg_col, qavg_ratio = _vol_vs_qavg_cell(
         off, up=UP, dn=DN, ink=INK, mute=MUTE
     )
+    # 量縮不是爆量。低於季均改青藍，不准跟漲紅走。
+    if qavg_ratio and 0 < float(qavg_ratio) < 1.0:
+        qavg_col = "#38BDF8"
     # (lab, main, color, sub_or_None, side_by_side)；lab="" 且 main=""＝留白格
     cells: List[Tuple[str, str, str, Optional[str], bool]] = [
         ("今開盤價", _fmt_face(off.open), INK, None, False),
@@ -2992,6 +2995,7 @@ def _paint_range_bars(fig, off: OfficialDay, *, y_bot: float, left: float, right
     DN = "#34D399"
     UP = "#FB7185"
     LO52 = "#38BDF8"
+    RULE = "#334155"
     from matplotlib.patches import Rectangle
 
     bar_h = 0.020
@@ -3315,12 +3319,12 @@ def render_path(series: PathSeries, out_path: str, *, db_path: str = "") -> Tupl
     xlab_top = 0.238
     vol_bot = 0.245
     # v16：量框略拉高，量％標不卡外框／頂線（使用者傾向拉高框）
-    vol_h = 0.108
+    vol_h = 0.090
     band_gap = 0.011
     main_bot = vol_bot + vol_h + band_gap
-    main_top = 0.648  # 十二格加高，價圖仍留標位
+    main_top = 0.578  # 表頭讓出較昨日整行
     quote_band_bot = main_top + band_gap
-    quote_top = 0.905  # 十二格加高，標題與數字不再疊
+    quote_top = 0.838  # 表頭高到能放下較昨日整行
     assert quote_band_bot >= main_top + 0.010, "報價格底緣必須在價圖頂之上（不准疊進主題區）"
     assert xlab_bot >= bars_top + 0.008, "時軸專帶必須在底三條之上（09 不准被量能削）"
     assert abs(frame_right - frame_left - frame_w / 100.0) < 1e-9
@@ -3367,7 +3371,7 @@ def render_path(series: PathSeries, out_path: str, *, db_path: str = "") -> Tupl
 
     plate = stock_nameplate(series.stock_id, _display_name(series.stock_id, series.name, db_path), db_path)
     header_x = float(_HEADER_X_FB)
-    name_y = 95.6
+    name_y = 96.8
     # v14：名牌自畫產業晶片 → 時間戳貼黑標右側同一列（不准獨占下一整行）
     from biaoke_chart import _ow, _paint_industry_chips
 
@@ -3478,6 +3482,22 @@ def render_path(series: PathSeries, out_path: str, *, db_path: str = "") -> Tupl
     ink.redraw()
     frames = struct_frames(ink, ov)
     struct_header(ink, ov, frames)
+    # 名牌黑梯形與黃底線拿掉，表頭整條深石板。
+    for art in list(getattr(ov, "patches", [])) + list(getattr(ov, "lines", [])) + list(getattr(ov, "artists", [])):
+        gid = ""
+        try:
+            gid = str(art.get_gid() or "")
+        except Exception:
+            gid = ""
+        if gid == "ink:masthead":
+            art.set_visible(False)
+            continue
+        try:
+            col = str(art.get_color()).lower()
+        except Exception:
+            col = ""
+        if col in {"#f5c518", "#ffd54f", "#ffeb3b"}:
+            art.set_visible(False)
     for t in ov.texts:
         if not t.get_visible():
             continue
@@ -3486,6 +3506,21 @@ def render_path(series: PathSeries, out_path: str, *, db_path: str = "") -> Tupl
             t.set_color("#CBD5E1")
         elif raw.strip() in {"今", "K", "收", "盤"}:
             t.set_color("#CBD5E1")
+    try:
+        fig.canvas.draw()
+        _ren = fig.canvas.get_renderer()
+        _floor = float(quote_top) * float(fig.bbox.height) + 10.0
+        for t in ov.texts:
+            raw_mv = str(t.get_text() or "")
+            if not raw_mv.startswith("較昨日"):
+                continue
+            bb = t.get_window_extent(renderer=_ren)
+            if bb.y0 < _floor:
+                x_mv, y_mv = t.get_position()
+                dy_mv = (_floor - bb.y0 + 6.0) / float(fig.bbox.height) * 100.0
+                t.set_position((x_mv, float(y_mv) + dy_mv))
+    except Exception:
+        pass
     for fr in frames:
         fc = str(fr.get_facecolor())
         # struct_frames 會把非純白填成透明；頭欄改回深石板，避免上半部露白。

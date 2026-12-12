@@ -1040,7 +1040,7 @@ def render_exit_dual_png(
         ha="left",
         va="center",
         fontsize=9.5,
-        color="#CBD5E1",
+        color="#E2E8F0",
         fontproperties=_fp(9.5),
         clip_on=True,
     )
@@ -1052,7 +1052,7 @@ def render_exit_dual_png(
         ha="left",
         va="center",
         fontsize=9.0,
-        color="#94A3B8",
+        color="#E2E8F0",
         fontproperties=_fp(9.0),
         clip_on=True,
     )
@@ -1117,7 +1117,7 @@ def render_exit_dual_png(
         ax.plot(
             [-0.5, x_line_end],
             [px, px],
-            color=col,
+            color=("#38BDF8" if str(lab).startswith(("中繼", "真防守")) else col),
             lw=lw,
             ls=ls,
             zorder=4,
@@ -1231,7 +1231,7 @@ def render_exit_dual_png(
             d = str(view[ii]["date"])
             day = f" {d[4:6]}/{d[6:8]}"
         vs_m = _vs_level_pct(last, px)
-        dist = f" 距現價 {vs_m:+.1f}%" if vs_m is not None else ""
+        dist = f" ({vs_m:+.1f}%)" if vs_m is not None else ""
         side_rows.append((float(px), col, f"{lab} {_fmt_price(px)}{day}{dist}"))
     for px, col, lab, style in focus:
         if style == "band_lo":
@@ -1242,12 +1242,12 @@ def render_exit_dual_png(
             continue
         else:
             vs_lv = _vs_level_pct(last, px)
-            dist = f" 距現價 {vs_lv:+.1f}%" if vs_lv is not None else ""
-            side_rows.append((px, col, f"{lab} {_fmt_price(px)}{dist}"))
+            dist = f" ({vs_lv:+.1f}%)" if vs_lv is not None else ""
+            side_rows.append((px, "#38BDF8" if ("中繼" in lab or "真防守" in lab) else col, f"{lab} {_fmt_price(px)}{dist}"))
     if buy_floor is not None:
         tag = "買觸發" if buy.get("leave_zero") else "獲利地板（觀察）"
         vs_f = _vs_level_pct(last, buy_floor)
-        dist = f" 距現價 {vs_f:+.1f}%" if vs_f is not None else ""
+        dist = f" ({vs_f:+.1f}%)" if vs_f is not None else ""
         side_rows.append((buy_floor, "#34D399", f"{tag} {_fmt_price(buy_floor)}{dist}"))
     shown_px = {round(float(px), 4) for px, _c, _lab in side_rows}
     hi20_px = snap.get("hi20_close")
@@ -1257,7 +1257,7 @@ def render_exit_dual_png(
         hi20_f = None
     if hi20_f and round(hi20_f, 4) not in shown_px:
         vs_h2 = _vs_level_pct(last, hi20_f)
-        dist = f" 距現價 {vs_h2:+.1f}%" if vs_h2 is not None else ""
+        dist = f" ({vs_h2:+.1f}%)" if vs_h2 is not None else ""
         ax.plot(
             [-0.5, x_line_end],
             [hi20_f, hi20_f],
@@ -1282,12 +1282,12 @@ def render_exit_dual_png(
     ax_side.text(
         0.06,
         0.985,
-        "同圖兩層",
+        "同圖兩層　括號＝距現價%",
         ha="left",
         va="top",
-        fontsize=9.0,
+        fontsize=11,
         color="#E2E8F0",
-        fontproperties=_fp(9.0, "bold"),
+        fontproperties=_fp(11, "bold"),
     )
     ax_side.text(
         0.06,
@@ -1310,9 +1310,9 @@ def render_exit_dual_png(
             lab,
             ha="left",
             va="center",
-            fontsize=9,
-            color=col,
-            fontproperties=_fp(9),
+            fontsize=11,
+            color=("#38BDF8" if ("中繼" in lab or "真防守" in lab) else col),
+            fontproperties=_fp(11),
             clip_on=False,
         )
 
