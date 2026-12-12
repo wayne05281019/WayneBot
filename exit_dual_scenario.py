@@ -184,16 +184,38 @@ def load_daily_bars(
     return out
 
 
+def _usable_name(sid: str, raw: str) -> str:
+    """股名。空的、或只剩代號，不當名字。"""
+    code = str(sid or "").strip()
+    nm = str(raw or "").strip()
+    if code and nm.startswith(code):
+        nm = nm[len(code):].strip(" 　-|｜")
+    if not nm or nm == code:
+        return ""
+    return nm
+
+
 def _stock_name(db_path: str, stock_id: str) -> str:
     sid = str(stock_id or "").strip()
+    if not sid:
+        return ""
+    try:
+        from universe import official_stock_name
+
+        got = _usable_name(sid, official_stock_name(sid, db_path))
+        if got:
+            return got
+    except Exception:
+        pass
     conn = sqlite3.connect(str(db_path), timeout=15.0)
     try:
         row = conn.execute(
             "SELECT stock_name FROM stock_directory WHERE stock_id=? LIMIT 1",
             (sid,),
         ).fetchone()
-        if row and row[0]:
-            return str(row[0])
+        got = _usable_name(sid, str(row[0]) if row and row[0] else "")
+        if got:
+            return got
         row = conn.execute(
             """
             SELECT stock_name FROM daily_quotes
@@ -202,11 +224,20 @@ def _stock_name(db_path: str, stock_id: str) -> str:
             """,
             (sid,),
         ).fetchone()
-        return str(row[0]) if row and row[0] else sid
+        return _usable_name(sid, str(row[0]) if row and row[0] else "")
     except sqlite3.Error:
-        return sid
+        return ""
     finally:
         conn.close()
+
+
+def _header_identity(sid: str, name: str, db_path: str = "") -> str:
+    """頂欄「代號 股名」。名稱空了或等於代號，再查一次。"""
+    code = str(sid or "").strip()
+    nm = _usable_name(code, name)
+    if not nm and db_path:
+        nm = _stock_name(db_path, code)
+    return f"{code} {nm}".strip()
 
 
 def _hi20_close(bars: Sequence[Dict[str, Any]]) -> Optional[float]:
@@ -936,14 +967,14 @@ def render_exit_dual_png(
     ax_side.axis("off")
 
     # —— 圖外狀態條（不准蓋 K）——
-    name = snap.get("stock_name") or ""
+    name = _header_identity(sid, str(snap.get("stock_name") or ""), db_path)
     as_of = str(snap.get("as_of") or "")
     if len(as_of) == 8 and as_of.isdigit():
         as_of = f"{as_of[:4]}/{as_of[4:6]}/{as_of[6:]}"
     ax_head.text(
         0.0,
         0.84,
-        f"{sid} {name}｜as_of {as_of} 收 {_fmt_price(last)}"
+        f"{name}｜as_of {as_of} 收 {_fmt_price(last)}"
         f"{' 當下' if snap.get('session_live') else ''}"
         f"｜量 {int(float(snap.get('last_volume') or 0))}",
         transform=ax_head.transAxes,
@@ -1231,7 +1262,7 @@ def render_exit_dual_png(
     )
 
     # —— 右側專欄：固定清單高→低，單位對齊；近價也不互壓 ——
-    side_rows: List[Tuple[float, str, str]] = [(last, "#212121", f"收 {_fmt_price(last)}")]
+    side_rows: List[Tuple[float, str, str]] = [(last, "#F8FAFC", f"收 {_fmt_price(last)}")]
     for ii, px, lab, col in marks:
         if px is None:
             continue
