@@ -448,15 +448,15 @@ class LookupImageTests(unittest.TestCase):
             self.assertTrue(render_decision_card_png(card, cpath))
             self.assertTrue(render_first_glance_png("3081", card, {}, gpath, db))
             with Image.open(cpath) as ci, Image.open(gpath) as gi:
-                self.assertEqual(ci.size, gi.size)
-                self.assertGreater(ci.size[1], ci.size[0])
-                # 聯亞約 1562×2977；寬=7.1*220
-                self.assertEqual(ci.size[0], 1562)
+                # 滿 20 列的溫度表收成 900×1560。介紹卡維持勝率卡寬 1562。
+                self.assertEqual(ci.size, (900, 1560))
+                self.assertGreater(gi.size[1], gi.size[0])
+                self.assertEqual(gi.size[0], 1562)
             cs = WayneTelegramBot._prepare_lookup_album_photo(cpath, "card")
             gs = WayneTelegramBot._prepare_lookup_album_photo(gpath, "glance")
-            with Image.open(cs) as a, Image.open(gs) as b, Image.open(cpath) as ci:
+            with Image.open(cs) as a, Image.open(gs) as b, Image.open(cpath) as ci, Image.open(gpath) as gi:
                 self.assertEqual(a.size, ci.size)
-                self.assertEqual(b.size, ci.size)
+                self.assertEqual(b.size, gi.size)
                 self.assertNotEqual(a.size[0] * 5, a.size[1] * 4)
 
     def test_card_glance_native_vol_stays_landscape(self):

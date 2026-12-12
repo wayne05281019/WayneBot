@@ -304,8 +304,9 @@ def test_close_paint_uses_triangle_and_color(tmp_path, monkeypatch):
     texts = [t for t, _c in seen]
     assert any("▲ 13.00（+10.00%）" in t for t in texts)
     assert any("上櫃" in t for t in texts)
-    assert any(c == _CARD["up"] for t, c in seen if "▲" in t)
-    assert any(t.strip() == "143" and c == _CARD["limit_fg"] for t, c in seen)
+    # 溫度表是深石板：漲用亮珊瑚，不再用淺色卡的 _CARD["up"]。
+    assert any(c == "#FF7A85" for t, c in seen if "▲" in t)
+    assert any(t.strip() == "143" and c in (_CARD["limit_fg"], "#FF7A85") for t, c in seen)
 
     seen.clear()
     down = _mini_card_for_png(prev_close=150.0, close=143.0, change_pct=-4.67, listing="上市")

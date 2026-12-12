@@ -1787,7 +1787,7 @@ def _paint_smart_level_labels(
     color_map = {
         "up": up,
         "dn": dn,
-        "open": "#5C5C5C",
+        "open": "#E2E8F0",
         "close": close_col,
         "avg": "#FBBF24",
         "ink": ink,
@@ -2340,11 +2340,40 @@ def _paint_smart_level_labels(
         if not fixed:
             break
 
+    # 爆量與開盤垂直拉開，兩條引線不要貼在一起。
+    i_burst = next((i for i, p in enumerate(pending) if p.get("full") == "爆量"), None)
+    if i_burst is not None and i_open is not None:
+        _bx, by = pending[i_burst]["label"]
+        oy = float(pending[i_open]["label"][1])
+        if abs(float(by) - oy) < y_span * 0.16:
+            y_lo, y_hi = ax.get_ylim()
+            head = oy + y_span * 0.22
+            if head > y_hi:
+                ax.set_ylim(y_lo, head)
+                y_lo, y_hi = ax.get_ylim()
+                y_span = max(float(y_hi - y_lo), 1.0)
+                y0, y1 = y_lo, y_hi
+            ty = min(oy + y_span * 0.16, y_hi - y_span * 0.012)
+            lx0 = float(_bx)
+            rect = _estimate_label_rect(
+                lx0, ty, pending[i_burst]["full_txt"],
+                fs=pending[i_burst]["fs"], x_span=x_span, y_span=y_span, kind="full",
+            )
+            pending[i_burst]["label"] = (lx0, float(ty))
+            pending[i_burst]["full_rect"] = rect
+
     # 下筆：實心原點 → 短虛線 → 淨空完整標；事件降權（淺底細框小字）
     for p in pending:
         axp, ayp = p["anchor"]
         lx, ly = p["label"]
         col = p["col"]
+        if str(p.get("full") or "").startswith("當日高"):
+            col = "#FF7A85"
+            p["col"] = col
+        # 左 gutter 只留刻度。爆量白底若落在刻度欄，會變成「340」白方塊。
+        if float(lx) < 0:
+            lx = 18.0
+            p["label"] = (float(lx), float(ly))
         ax.plot(
             [axp, lx], [ayp, ly],
             linestyle=(0, (2, 2)), color=col, linewidth=0.75, alpha=0.80, zorder=9,
@@ -2356,7 +2385,7 @@ def _paint_smart_level_labels(
             markeredgecolor=paper, markeredgewidth=0.7, zorder=11, clip_on=False,
         )
         if p.get("kind") == "event":
-            face, edge, tc = "#FFFEF8", "#9AA0A6", ink
+            face, edge, tc = "#1E293B", "#64748B", "#F8FAFC"
             lw, pad = 0.65, 0.14
             fs = min(float(p["fs"]), 8.5)
         else:
@@ -2846,7 +2875,10 @@ def _paint_quote_grid(quote_ax, off: OfficialDay) -> Dict[str, Any]:
     from ink_chart_theme import DN, INK, MUTE, PAPER, UP, fp
     from matplotlib.patches import FancyBboxPatch
     INK = "#F8FAFC"
-    MUTE = "#94A3B8"
+    MUTE = "#CBD5E1"
+    DN = "#34D399"
+    PAPER = "#0F172A"
+    CARD = "#1E293B"
 
     quote_ax.set_xlim(0, 1)
     quote_ax.set_ylim(0, 1)
@@ -2875,6 +2907,9 @@ def _paint_quote_grid(quote_ax, off: OfficialDay) -> Dict[str, Any]:
     qavg_lab, qavg_val, qavg_col, qavg_ratio = _vol_vs_qavg_cell(
         off, up=UP, dn=DN, ink=INK, mute=MUTE
     )
+    # 量縮不是爆量。低於季均改青藍，不准跟漲紅走。
+    if qavg_ratio and 0 < float(qavg_ratio) < 1.0:
+        qavg_col = "#38BDF8"
     # (lab, main, color, sub_or_None, side_by_side)；lab="" 且 main=""＝留白格
     cells: List[Tuple[str, str, str, Optional[str], bool]] = [
         ("今開盤價", _fmt_face(off.open), INK, None, False),
@@ -2888,23 +2923,28 @@ def _paint_quote_grid(quote_ax, off: OfficialDay) -> Dict[str, Any]:
         (avg_lab, avg_val, INK, None, False),
         ("今日振幅", amp_val, INK, None, False),
         (qavg_lab, qavg_val, qavg_col, None, False),  # v17：全日對均量
-        ("", "", MUTE, None, False),  # 另一格留白
+        (
+            "季均量",
+            _fmt_lots(off.q_avg_vol_lots) if off.q_avg_vol_lots and off.q_avg_vol_lots > 0 else "—",
+            "#E2E8F0",
+            None,
+            False,
+        ),
     ]
 
     cols = 4
     rows_n = 3
     has_note = off.close_label == "興櫃收" and not (off.low <= off.open <= off.high)
-    pad_x, pad_top = 0.010, 0.028
-    pad_bot = 0.12 if has_note else 0.022
-    gap_x, gap_y = 0.008, 0.020
+    pad_x, pad_top = 0.012, 0.018
+    pad_bot = 0.10 if has_note else 0.016
+    gap_x, gap_y = 0.010, 0.036
     usable_h = 1.0 - pad_top - pad_bot
     cell_h = (usable_h - gap_y * (rows_n - 1)) / float(rows_n)
     width = 1.0 - 2 * pad_x
     cell_w = (width - gap_x * (cols - 1)) / cols
-    edge = "#94A3B8"
-    lab_col = "#CBD5E1"
-    PAPER = "#1E293B"
-    # 格框尺寸不變；只放大格內國字／數字（頭欄不准吃這條）
+    edge = "#64748B"
+    lab_col = "#F8FAFC"
+    # 格加高後，標題靠上、數字靠下，兩行中間留白。
     lab_fs, val_fs, sub_fs = _grid_fs(9.5), _grid_fs(13.0), _grid_fs(9.0)
     for i, (lab, val, col, sub, side) in enumerate(cells):
         r, c = divmod(i, cols)
@@ -2914,14 +2954,14 @@ def _paint_quote_grid(quote_ax, off: OfficialDay) -> Dict[str, Any]:
             FancyBboxPatch(
                 (x, y), cell_w, cell_h,
                 boxstyle="square,pad=0.003",
-                facecolor=PAPER, edgecolor=edge, linewidth=1.15,
+                facecolor=CARD, edgecolor=edge, linewidth=1.15,
                 clip_on=False, zorder=2,
             )
         )
         if not lab and not val:
             continue  # 留白格：只留框
         quote_ax.text(
-            x + cell_w * 0.5, y + cell_h * 0.70, lab,
+            x + cell_w * 0.5, y + cell_h * 0.84, lab,
             fontproperties=fp(lab_fs, True), color=lab_col, ha="center", va="center",
             zorder=3, clip_on=False,
         )
@@ -2930,18 +2970,18 @@ def _paint_quote_grid(quote_ax, off: OfficialDay) -> Dict[str, Any]:
             line = f"{val}  {sub}"
             fs = val_fs if len(line) <= 16 else max(_grid_fs(8.5), val_fs - _grid_fs(1.5))
             quote_ax.text(
-                x + cell_w * 0.5, y + cell_h * 0.30, line,
+                x + cell_w * 0.5, y + cell_h * 0.24, line,
                 fontproperties=fp(fs, True), color=col, ha="center", va="center",
                 zorder=3, clip_on=False,
             )
         elif sub:
             quote_ax.text(
-                x + cell_w * 0.5, y + cell_h * 0.40, val,
+                x + cell_w * 0.5, y + cell_h * 0.36, val,
                 fontproperties=fp(val_fs, True), color=col, ha="center", va="center",
                 zorder=3, clip_on=False,
             )
             quote_ax.text(
-                x + cell_w * 0.5, y + cell_h * 0.16, sub,
+                x + cell_w * 0.5, y + cell_h * 0.12, sub,
                 fontproperties=fp(sub_fs, True), color=col, ha="center", va="center",
                 zorder=3, clip_on=False,
             )
@@ -2949,7 +2989,7 @@ def _paint_quote_grid(quote_ax, off: OfficialDay) -> Dict[str, Any]:
             # 長主文（如「約7.0倍均量」）略縮字，免頂格
             vfs = val_fs if len(str(val)) <= 8 else max(_grid_fs(9.5), val_fs - _grid_fs(2.5))
             quote_ax.text(
-                x + cell_w * 0.5, y + cell_h * 0.30, val,
+                x + cell_w * 0.5, y + cell_h * 0.24, val,
                 fontproperties=fp(vfs, True), color=col, ha="center", va="center",
                 zorder=3, clip_on=False,
             )
@@ -2983,6 +3023,10 @@ def _paint_range_bars(fig, off: OfficialDay, *, y_bot: float, left: float, right
     """
     from ink_chart_theme import DN, INK, PAPER, RULE, UP, YELLOW, fp
     INK = "#F8FAFC"
+    DN = "#34D399"
+    UP = "#FB7185"
+    LO52 = "#38BDF8"
+    RULE = "#1E293B"
     from matplotlib.patches import Rectangle
 
     bar_h = 0.020
@@ -3004,7 +3048,7 @@ def _paint_range_bars(fig, off: OfficialDay, *, y_bot: float, left: float, right
         mx = left + width * mf
         fig.patches.append(
             Rectangle(
-                (mx - 0.0015, yb - 0.002), 0.0030, bar_h + 0.004,
+                (mx - 0.0012, yb + 0.0015), 0.0024, max(bar_h - 0.003, 0.008),
                 transform=fig.transFigure, facecolor=INK, edgecolor="none", clip_on=False, zorder=z,
             )
         )
@@ -3023,16 +3067,6 @@ def _paint_range_bars(fig, off: OfficialDay, *, y_bot: float, left: float, right
     fig.text(
         left, y + bar_h + 0.003, "量能",
         fontproperties=fp(_grid_fs(11), True), color=INK, ha="left", va="bottom",
-        transform=fig.transFigure, zorder=z,
-    )
-    q_txt = (
-        f"季均 {_fmt_lots(off.q_avg_vol_lots)}"
-        if off.q_avg_vol_lots and off.q_avg_vol_lots > 0
-        else "季均 —"
-    )
-    fig.text(
-        left + 0.055, y + bar_h + 0.003, q_txt,
-        fontproperties=fp(_grid_fs(10), False), color="#3A3A3A", ha="left", va="bottom",
         transform=fig.transFigure, zorder=z,
     )
     fig.text(
@@ -3137,7 +3171,7 @@ def _paint_range_bars(fig, off: OfficialDay, *, y_bot: float, left: float, right
     )
     fig.text(
         left + 0.048, y + bar_h + 0.003, f"低 {_fmt_face(w_lo)}",
-        fontproperties=fp(_grid_fs(11), True), color=DN, ha="left", va="bottom",
+        fontproperties=fp(_grid_fs(11), True), color=LO52, ha="left", va="bottom",
         transform=fig.transFigure, zorder=z,
     )
     fig.text(
@@ -3154,7 +3188,7 @@ def _paint_range_bars(fig, off: OfficialDay, *, y_bot: float, left: float, right
     lf = max(0.0, min(1.0, last_f52))
     fig.patches.append(
         Rectangle(
-            (left + width * lf - 0.005, y), 0.010, bar_h,
+            (left + width * lf - 0.0025, y + 0.0015), 0.005, max(bar_h - 0.003, 0.008),
             transform=fig.transFigure, facecolor=YELLOW, edgecolor="none", alpha=0.95, clip_on=False, zorder=z,
         )
     )
@@ -3306,12 +3340,12 @@ def render_path(series: PathSeries, out_path: str, *, db_path: str = "") -> Tupl
     xlab_top = 0.238
     vol_bot = 0.245
     # v16：量框略拉高，量％標不卡外框／頂線（使用者傾向拉高框）
-    vol_h = 0.108
+    vol_h = 0.090
     band_gap = 0.011
     main_bot = vol_bot + vol_h + band_gap
-    main_top = 0.668  # v13 0.545 → 價圖加高
+    main_top = 0.618  # 表頭收緊，較昨日貼在十二格之上
     quote_band_bot = main_top + band_gap
-    quote_top = 0.858  # v13 0.755 → 格子頂進原頭欄空白
+    quote_top = 0.872  # 表頭收到較昨日底下，不再留一大片空底
     assert quote_band_bot >= main_top + 0.010, "報價格底緣必須在價圖頂之上（不准疊進主題區）"
     assert xlab_bot >= bars_top + 0.008, "時軸專帶必須在底三條之上（09 不准被量能削）"
     assert abs(frame_right - frame_left - frame_w / 100.0) < 1e-9
@@ -3347,7 +3381,7 @@ def render_path(series: PathSeries, out_path: str, *, db_path: str = "") -> Tupl
                 frame_w,
                 max(0.4, y1 - y0),
                 boxstyle=_STRUCTURE_BOX_STYLE,
-                facecolor="#ffffff" if fill else "none",
+                facecolor="#0F172A" if fill else "none",
                 edgecolor=_STRUCTURE_BOX_EC,
                 linewidth=_STRUCTURE_BOX_LW,
                 alpha=1.0 if fill else 0.98,
@@ -3358,7 +3392,7 @@ def render_path(series: PathSeries, out_path: str, *, db_path: str = "") -> Tupl
 
     plate = stock_nameplate(series.stock_id, _display_name(series.stock_id, series.name, db_path), db_path)
     header_x = float(_HEADER_X_FB)
-    name_y = 95.6
+    name_y = 96.8
     # v14：名牌自畫產業晶片 → 時間戳貼黑標右側同一列（不准獨占下一整行）
     from biaoke_chart import _ow, _paint_industry_chips
 
@@ -3404,7 +3438,7 @@ def render_path(series: PathSeries, out_path: str, *, db_path: str = "") -> Tupl
     stamp_x = min(stamp_x, float(_SPOT_X_NO_LOCATOR) - 28.0)
     ov.text(
         stamp_x, float(name_y), stamp,
-        color="#5C5C5C",
+        color="#CBD5E1",
         fontproperties=_fp(max(11, int(_STRUCTURE_SPOT_STAMP_FS) - 3), "bold"),
         va="center", ha="left", zorder=22, clip_on=False,
     )
@@ -3469,6 +3503,55 @@ def render_path(series: PathSeries, out_path: str, *, db_path: str = "") -> Tupl
     ink.redraw()
     frames = struct_frames(ink, ov)
     struct_header(ink, ov, frames)
+    # 名牌黑梯形與黃底線拿掉，表頭整條深石板。
+    for art in list(getattr(ov, "patches", [])) + list(getattr(ov, "lines", [])) + list(getattr(ov, "artists", [])):
+        gid = ""
+        try:
+            gid = str(art.get_gid() or "")
+        except Exception:
+            gid = ""
+        if gid == "ink:masthead":
+            art.set_visible(False)
+            continue
+        try:
+            col = str(art.get_color()).lower()
+        except Exception:
+            col = ""
+        if col in {"#f5c518", "#ffd54f", "#ffeb3b"}:
+            art.set_visible(False)
+    for t in ov.texts:
+        if not t.get_visible():
+            continue
+        raw = str(t.get_text() or "")
+        if "20" in raw and "/" in raw:
+            t.set_color("#CBD5E1")
+        elif raw.strip() in {"今", "K", "收", "盤"}:
+            t.set_color("#CBD5E1")
+    try:
+        fig.canvas.draw()
+        _ren = fig.canvas.get_renderer()
+        _floor = float(quote_top) * float(fig.bbox.height) + 8.0
+        for t in ov.texts:
+            raw_mv = str(t.get_text() or "")
+            if not raw_mv.startswith("較昨日"):
+                continue
+            bb = t.get_window_extent(renderer=_ren)
+            if bb.y0 < _floor:
+                x_mv, y_mv = t.get_position()
+                dy_mv = (_floor - bb.y0 + 4.0) / float(fig.bbox.height) * 100.0
+                t.set_position((x_mv, float(y_mv) + dy_mv))
+    except Exception:
+        pass
+    for fr in frames:
+        fc = str(fr.get_facecolor())
+        # struct_frames 會把非純白填成透明；頭欄改回深石板，避免上半部露白。
+        try:
+            y0 = float(fr.get_y())
+        except Exception:
+            y0 = 0.0
+        if y0 >= 80:
+            fr.set_facecolor("#0F172A")
+            fr.set_edgecolor("#64748B")
     if is_em:
         # 興櫃：struct_header 可能因大％誤上停板底 → 強制透明底＋漲跌字色
         _scrub_em_limit_labels(fig, move_color=move_col)
@@ -3482,11 +3565,17 @@ def render_path(series: PathSeries, out_path: str, *, db_path: str = "") -> Tupl
         off.change, close=off.close, prev=off.prev_close, pct=off.pct_change,
         up=UP, down=DN, flat=INK,
     )
+    if off.change is not None and float(off.change) > 0:
+        close_col = "#FF7A85"
     for t in ov.texts:
         s = str(t.get_text() or "").strip()
         if re.fullmatch(r"[\d,.]+", s) and float(t.get_fontsize() or 0) >= 24:
             if t.get_bbox_patch() is None:
                 t.set_color(close_col)
+    if off.change is not None and float(off.change) > 0:
+        for t in ov.texts:
+            if str(t.get_text() or "").startswith("較昨日"):
+                t.set_color("#FF7A85")
 
     # 12 格：獨立 axes；鋪滿共線外框內緣（與頭欄白底同寬），不畫進價圖 ax
     # 價／量 axes 維持 FIG_LEFT～STRUCTURE_FIG_RIGHT（略窄＝框內右標／Y 刻度；外框仍共線）
@@ -3674,7 +3763,7 @@ def render_path(series: PathSeries, out_path: str, *, db_path: str = "") -> Tupl
         ax.text(
             tick_x, float(yv), txt,
             ha="left", va="center",
-            fontproperties=fp(_grid_fs(10), False), color=MUTE,
+            fontproperties=fp(_grid_fs(10), False), color="#CBD5E1",
             zorder=36, clip_on=False,
         )
     vol_ax.set_yticks([])
@@ -3712,7 +3801,7 @@ def render_path(series: PathSeries, out_path: str, *, db_path: str = "") -> Tupl
             ha = "center"
         fig.text(
             xf, xlab_y, tlab,
-            fontproperties=fp(_chart_label_fs(11 if ":" in tlab else 12), True), color="#3A3A3A",
+            fontproperties=fp(_chart_label_fs(11 if ":" in tlab else 12), True), color="#CBD5E1",
             ha=ha, va="center",
             transform=fig.transFigure, clip_on=False, zorder=35,
         )

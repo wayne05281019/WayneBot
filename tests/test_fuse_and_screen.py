@@ -2150,13 +2150,16 @@ class LookupCardTest(unittest.TestCase):
                 with Image.open(path) as im:
                     heights.append(im.size[1])
             h1, h8, h20 = heights
-            # 列高固定：加幾列就長幾列的高度，1 列不會被拉滿整頁。上限跟繪圖 DPI 走，不准為了過測把畫質拉低。
+            # 1 列、8 列仍按列長高，不准把短表拉滿整頁。
             per_row = (h8 - h1) / 7.0
             self.assertGreater(per_row, 20)
             self.assertLess(per_row, CARD_PNG_DPI * 0.5)
-            self.assertAlmostEqual((h20 - h8) / 12.0, per_row, delta=2.0)
             overhead = h1 - per_row
             self.assertGreater(overhead, per_row * 8)
+            # 滿 20 列對齊基本面直立卡，消 Telegram 左右白邊。
+            with Image.open(paths[2]) as im20:
+                self.assertEqual(im20.size, (900, 1560))
+            # 20 列收進 1560，可以比未封頂的 8 列短；短表仍不准被拉滿。
         finally:
             for path in paths:
                 if os.path.exists(path):

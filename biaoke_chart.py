@@ -152,8 +152,8 @@ _SPOT_Y = 97.35
 # 左上頭牌可佔到縮圖左側空白前（今K已移走）；橫式無迷你圖時拉寬晶片列
 _HEADER_CHIP_MAX = 48.5
 _HEADER_CHIP_MAX_FB = 82.0
-# 查股結構圖橫式長寬比對齊範本五（約 1.52）；大量撐壓 figsize 不动
-_STRUCTURE_LOOKUP_FIG = (12.4, 12.4 / 1.52)
+# 查股結構圖橫式 16:9（1600×900）。大量撐壓常數 figsize 不动，查股這張另送。
+_STRUCTURE_LOOKUP_FIG = (1600 / 129, 900 / 129)
 # 右溝／通道／壓撐／昨收今收／最可能：同一字級＋同一盒 pad（不准忽大忽小）
 _STRUCTURE_TAG_SIZE = 11
 _STRUCTURE_TAG_PAD = 0.22
@@ -4012,6 +4012,7 @@ def _draw_chip(
     size: int = 10,
     pad: float = 0.22,
     lw: float = 1.15,
+    gid: str = "",
 ) -> float:
     """頭欄藍標：緊湊 text-bbox（對齊 12-v4／使用者附圖）；clip_on=False 保四邊完整。"""
     label = str(text or "").strip()
@@ -4036,6 +4037,8 @@ def _draw_chip(
             alpha=0.97,
         ),
     )
+    if gid:
+        ax.texts[-1].set_gid(gid)
     # pad＞預設時 bbox 左右膨脹；間距要跟，否則×1.5 單列會邊壓邊
     pad_extra = max(0.0, float(pad) - 0.22) * (float(size) / 11.0) * 4.8
     return float(x) + float(_ow(s, size)) + 1.15 + pad_extra
@@ -5364,6 +5367,8 @@ def render_biaoke_structure_png(
     if _prev_ns and _today_ns:
         x_floor = max(x_floor, need_by_close_pair)
     x_right = min(max(float(x_right), x_floor), x_cap)
+    if fullbleed:
+        x_right += 2.4
     ax1.set_xlim(-0.55, x_right)
     # 字落標籤欄內偏右，右側留邊框＋右軸；左緣離末日 K 有空隙
     gutter = float(x_right) - content_right
@@ -5610,16 +5615,36 @@ def render_biaoke_structure_png(
         spike_bits = "　".join(
             f"{lab} {val}".strip() for lab, val in spike_cells if str(val or "").strip()
         )
+        # 整列仍是這一行；畫的時候拆開，壓／撐才能各自上色。
+        _spike_line = f"{spike_1}　{spike_bits}"
+        del _spike_line
+        cursor = float(header_x)
         ov.text(
-            header_x,
-            spike_y1,
-            f"{spike_1}　{spike_bits}",
-            color=_PRESS,
+            cursor, spike_y1, spike_1,
+            color="#F8FAFC",
             fontproperties=_fp(ohlc_fs, "bold"),
-            va="center",
-            ha="left",
-            clip_on=False,
+            va="center", ha="left", clip_on=False,
+            gid="ink:spike-date",
         )
+        cursor += _ow(spike_1, ohlc_fs) + 1.5
+        for lab, val in spike_cells:
+            bit = f"{lab} {val}".strip()
+            if not str(val or "").strip():
+                continue
+            if "＝壓" in str(val):
+                col = "#FF7A85"
+            elif "＝撐" in str(val):
+                col = "#4ADE80"
+            else:
+                col = "#F8FAFC"
+            ov.text(
+                cursor, spike_y1, bit,
+                color=col,
+                fontproperties=_fp(ohlc_fs, "bold"),
+                va="center", ha="left", clip_on=False,
+                gid="ink:spike-bit",
+            )
+            cursor += _ow(bit, ohlc_fs) + 1.6
     else:
         ov.text(
             header_x, spike_y1, spike_1, color=_PRESS,
@@ -5677,9 +5702,16 @@ def render_biaoke_structure_png(
         status_max = max(status_max, float(spot_x) - 3.5)
     for bit, ec, tc, sz in status_row:
         x_before = float(chip_x)
+        if "通道" in bit:
+            face, border, word = "#0F172A", "#38BDF8", "#F8FAFC"
+        elif bit.startswith("過") or "靠近" in bit:
+            face, border, word = "#0F172A", "#C084FC", "#F8FAFC"
+        else:
+            face, border, word = "#0F172A", "#FF7A85", "#F8FAFC"
         chip_x = _draw_chip(
-            ov, chip_x, chip_y, bit, fc="#ffffff", ec=ec, tc=tc,
-            size=sz, pad=status_pad, lw=status_lw,
+            ov, chip_x, chip_y, bit, fc=face, ec=border, tc=word,
+            size=max(int(sz), 12), pad=status_pad, lw=1.35,
+            gid="ink:status-chip",
         )
         # _draw_chip 前進寬低估長中文盒 → 補補償，橘標與坡道標才有空格
         drawn = max(0.0, float(chip_x) - x_before)
@@ -6230,9 +6262,19 @@ def render_biaoke_structure_png(
 
     # 查股順序三／飆大結構：墨線定稿套皮；失敗略過不准炸出圖
     try:
-        from ink_chart_theme import maybe_apply_ink
+        from ink_chart_theme import apply_lookup_slate, maybe_apply_ink
 
+        fig._wayne_soft_bands = True  # type: ignore[attr-defined]
+        try:
+            if last_c > 0 and prev_c_axis > 0 and last_c != prev_c_axis:
+                fig._wayne_close_up = last_c > prev_c_axis
+            else:
+                fig._wayne_close_up = None
+        except Exception:
+            fig._wayne_close_up = None
         maybe_apply_ink(fig, "struct")
+        apply_lookup_slate(fig)
+        _polish_structure_lookup_face(fig, info if isinstance(info, dict) else {})
     except Exception:
         logger.debug("結構圖墨線套皮略過", exc_info=True)
 
@@ -6242,6 +6284,163 @@ def render_biaoke_structure_png(
         _lookup_render_memo_put(memo_key, save_path)
         return save_path
     return ""
+
+
+def _polish_structure_lookup_face(fig, info: dict) -> None:
+    """破線洗盤圖：下一層補齊價位、軌道與今收放大，頂欄壓撐用亮色。"""
+    import re
+
+    layer = {}
+    try:
+        ns = dict((info or {}).get("next_support") or (info or {}).get("next_support_chart") or {})
+        layer = dict(ns.get("layer") or {})
+    except Exception:
+        layer = {}
+
+    def _tail(v) -> str:
+        try:
+            f = float(v or 0)
+        except (TypeError, ValueError):
+            return ""
+        if f <= 0:
+            return ""
+        return _px_quote(f)
+
+    press_px = _tail(layer.get("high") or layer.get("pressure"))
+    hold_px = _tail(layer.get("low") or layer.get("support"))
+
+    def _nums(s: str):
+        return re.findall(r"\d[\d,]*(?:\.\d+)?", str(s or ""))
+
+    texts = []
+    for ax in list(getattr(fig, "axes", []) or []):
+        texts.extend(list(getattr(ax, "texts", []) or []))
+    texts.extend(list(getattr(fig, "texts", []) or []))
+
+    prev_n = today_n = None
+    for t in texts:
+        s = str(t.get_text() or "")
+        if s.startswith("昨收"):
+            found = _nums(s)
+            if found:
+                prev_n = float(found[-1].replace(",", ""))
+        elif s.startswith("今收") or s.startswith("現價"):
+            found = _nums(s)
+            if found:
+                today_n = float(found[-1].replace(",", ""))
+    up = None
+    if prev_n and today_n and prev_n != today_n:
+        up = today_n > prev_n
+    if up is None:
+        flag = getattr(fig, "_wayne_close_up", None)
+        if flag is True or flag is False:
+            up = flag
+
+    values = []
+    for t in texts:
+        s = str(t.get_text() or "").strip()
+        gid = str(t.get_gid() or "")
+        if gid == "ink:value" and re.fullmatch(r"\d[\d,]*(?:\.\d+)?", s):
+            values.append(t)
+
+    def _cy(t) -> float:
+        try:
+            bb = t.get_window_extent()
+            return 0.5 * (float(bb.y0) + float(bb.y1))
+        except Exception:
+            try:
+                return float(t.get_position()[1])
+            except Exception:
+                return 0.0
+
+    try:
+        fig.canvas.draw()
+    except Exception:
+        pass
+
+    level_fs = []
+    for t in texts:
+        s = str(t.get_text() or "").strip()
+        if not s:
+            continue
+        gid = str(t.get_gid() or "")
+        if gid == "ink:spike-bit":
+            if "＝壓" in s:
+                t.set_color("#FF7A85")
+            elif "＝撐" in s:
+                t.set_color("#4ADE80")
+            else:
+                t.set_color("#F8FAFC")
+            continue
+        if s.startswith("下一層壓") or s.startswith("下一層撐"):
+            kind = "壓" if s.startswith("下一層壓") else "撐"
+            num = (_nums(s) or [None])[-1]
+            if not num:
+                best, gap = None, 1e9
+                y = _cy(t)
+                for v in values:
+                    dy = abs(_cy(v) - y)
+                    if dy < gap:
+                        gap, best = dy, v
+                if best is not None and gap < 28:
+                    num = str(best.get_text()).strip()
+                    best.set_visible(False)
+            if not num:
+                num = press_px if kind == "壓" else hold_px
+            if num:
+                t.set_text(f"下一層{kind} {num}")
+            t.set_color("#111827")
+            try:
+                t.set_fontproperties(_fp(max(float(t.get_fontsize() or 11), 12.0), "bold"))
+            except Exception:
+                pass
+            t.set_bbox(dict(
+                boxstyle="round,pad=0.28",
+                facecolor="#FF7A85" if kind == "壓" else "#4ADE80",
+                edgecolor="#0F172A",
+                linewidth=0.6,
+            ))
+            t.set_zorder(30)
+            t.set_visible(True)
+            continue
+        if s.startswith(("下降壓", "平行撐", "平行壓", "上升軌", "上升撐")):
+            try:
+                t.set_fontsize(max(float(t.get_fontsize() or 11) + 1.6, 12.2))
+            except Exception:
+                pass
+            t.set_color("#F8FAFC")
+            continue
+        if s.startswith("昨收"):
+            try:
+                t.set_fontsize(max(float(t.get_fontsize() or 11) + 1.6, 12.2))
+            except Exception:
+                pass
+            t.set_color("#CBD5E1")
+            continue
+        if s.startswith("今收") or s.startswith("現價"):
+            try:
+                t.set_fontsize(max(float(t.get_fontsize() or 11) + 1.6, 12.2))
+            except Exception:
+                pass
+            if up is True:
+                t.set_color("#FF7A85")
+            elif up is False:
+                t.set_color("#4ADE80")
+            else:
+                t.set_color("#F8FAFC")
+            continue
+        if s.startswith("壓 ") or s.startswith("撐 "):
+            level_fs.append(t)
+    if level_fs:
+        size = max(float(t.get_fontsize() or 11) for t in level_fs)
+        size = max(size, 12.0)
+        for t in level_fs:
+            try:
+                t.set_fontsize(size)
+            except Exception:
+                pass
+            s = str(t.get_text() or "")
+            t.set_color("#FF7A85" if s.startswith("壓") else "#4ADE80")
 
 
 def _short(text: str, n: int) -> str:
@@ -6477,9 +6676,12 @@ def build_biaoke_structure_chart(
     quote = _spot_quote(sid, last, prev, db_path)
     # 使用者定案：不畫 next-press；press_band 忽略（只留大量壓／撐）
     _ = press_band
-    # 74 核准：飆大／查股結構圖同一橫式滿版＋同一 DPI（不准殘留舊直式／舊 dpi）
+    # 74 核准：飆大／查股結構圖同一橫式滿版。VOL_ZONE_DPI＝220 配這張 figsize 不會落在 1600×900，改用能整除的 129。
     try:
-        from vol_zone_chart import VOL_ZONE_DPI as _struct_dpi
+        from vol_zone_chart import VOL_ZONE_DPI
+
+        _px_w = float(_STRUCTURE_LOOKUP_FIG[0]) * float(VOL_ZONE_DPI)
+        _struct_dpi = int(VOL_ZONE_DPI) if abs(_px_w - 1600.0) < 1.0 else 129
     except Exception:
         _struct_dpi = BIAOKE_CHART_DPI
     path = render_biaoke_structure_png(
