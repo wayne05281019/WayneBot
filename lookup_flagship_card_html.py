@@ -1859,6 +1859,8 @@ def build_flagship_payload(
         "q4": _q4(rev_ym),
         "eps_q_line": season_note or "最新單季 —",
         "pe_fwd": pe_fwd,
+        "fair_lo": fair_lo,
+        "fair_hi": fair_hi,
         "pe_line": pe_line,
         "pe_note": pe_note,
         "pe_source": pe_source or "—",

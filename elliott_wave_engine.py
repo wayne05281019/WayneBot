@@ -23,7 +23,7 @@ from matplotlib.patches import Rectangle
 
 from disposition_status import DispositionInfo
 
-ENGINE_VERSION = "ew-v8-pipeline-20261210"
+ENGINE_VERSION = "ew-v9-pipeline-20261212"
 FOOTER = "滾動推論・非買訊"
 _RETRACE = (0.382, 0.500, 0.618)
 _SCALES = ((0.18, 2.0), (0.16, 1.7), (0.14, 1.4), (0.12, 1.2))
@@ -1596,6 +1596,9 @@ def analyze_wave_structure(
         close = float(df["close"].iloc[-1])
         res.dual_scenario = build_dual_scenario(res, close)
         res.reached_marks = reached_marks(res, close)
+        from wave_plan_v7 import refresh_midline
+
+        refresh_midline(res, close)
     except Exception:
         pass
     if not res.anchor_note:
@@ -1624,6 +1627,22 @@ def _leg_lines(res: WaveAnalysisResult) -> List[str]:
         )
         out.append(f"  └ 細微波：{lr.structure_note}")
     return out
+
+
+def ma60_umbrella(df: pd.DataFrame) -> Optional[bool]:
+    """收盤站上 MA60 且季線高於 5 根前。日 K 不足 65 根回 None，不報錯。"""
+    try:
+        close = df["close"].astype(float)
+    except Exception:
+        return None
+    if len(close) < 65:
+        return None
+    ma = close.rolling(60).mean()
+    last = float(ma.iloc[-1])
+    prev = float(ma.iloc[-6])
+    if last != last or prev != prev:
+        return None
+    return bool(float(close.iloc[-1]) > last and last > prev)
 
 
 def compose_report(
@@ -1673,6 +1692,14 @@ def compose_report(
     if plan_lines:
         lines.append("【持股週期與上下雙向防守】")
         lines.extend(f"· {t}" for t in plan_lines)
+    try:
+        from main_force_intent import forward_pe_line
+
+        pe_line = forward_pe_line(str(stock_id or ""), str(getattr(res, "mode", "") or ""))
+    except Exception:
+        pe_line = ""
+    if pe_line:
+        lines.append(pe_line)
     lines.append(FOOTER)
     return "\n".join(lines)
 

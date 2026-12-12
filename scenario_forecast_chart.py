@@ -2910,19 +2910,31 @@ def _clip_caption(text: str, limit: int) -> str:
     keep_tail = body[plan_at:]
     body = body[:plan_at]
     order = ("└ 細微波", "• ", "爆量區", "加分驗證", "前空否定", "起點確認", "交替原則", "· ")
+    keep_marks = ("MA60", "季線", "Forward PE", "前瞻", "向上確認", "中線警戒", "最終失效", "護城河", "高估值")
+
+    def _keep(line: str) -> bool:
+        return any(mark in line for mark in keep_marks)
+
     while len("\n".join(body + keep_tail + [tail])) > limit:
         drop = None
         for pre in order:
-            drop = next((i for i, l in enumerate(body) if l.lstrip().startswith(pre)), None)
+            drop = next((i for i, l in enumerate(body) if l.lstrip().startswith(pre) and not _keep(l)), None)
             if drop is not None:
                 break
         if drop is None:
             if not body:
-                keep_tail.pop()
-                if not keep_tail:
+                idx = next((i for i in range(len(keep_tail) - 1, -1, -1) if not _keep(keep_tail[i])), None)
+                if idx is None:
                     break
+                keep_tail.pop(idx)
                 continue
-            drop = len(body) - 1
+            drop = next((i for i in range(len(body) - 1, -1, -1) if not _keep(body[i])), None)
+            if drop is None:
+                idx = next((i for i in range(len(keep_tail) - 1, -1, -1) if not _keep(keep_tail[i])), None)
+                if idx is None:
+                    break
+                keep_tail.pop(idx)
+                continue
         body.pop(drop)
         if body and body[-1].startswith("【結構翻轉"):
             body.pop()
@@ -3067,7 +3079,7 @@ def _wrap_cjk(text: str, width: float, indent: str = "   ") -> List[str]:
 
 
 _AXIS_MERGE_PCT = 0.003
-_AXIS_MIN_DY = 0.032
+_AXIS_MIN_DY = 0.048
 _AXIS_Y_LO, _AXIS_Y_HI = 0.02, 0.96
 _AXIS_LEADER_DY = 0.004
 
@@ -3081,9 +3093,9 @@ _PIVOT_COL = "#E879F9"
 def _scenario_arrow_text(br: Any, pivot: float, tgts: List[float]) -> str:
     verb = "上看" if br.rising else "下看"
     if br.role == "PRIMARY":
-        head = f"主劇本 {'壓' if not br.rising else '守'}{fmt_px(pivot)}"
+        head = f"主劇本 {'壓' if not br.rising else '守'} {fmt_px(pivot)}"
     else:
-        head = f"備用 {'站回' if br.rising else '破'}{fmt_px(pivot)}"
+        head = f"備用 {'站回' if br.rising else '破'} {fmt_px(pivot)}"
     return f"{head}\n{verb} {'/'.join(fmt_px(t) for t in tgts[:2])}"
 
 
@@ -3336,16 +3348,37 @@ def _fit_axis_label(fig: Any, lab: Any, right_frac: float) -> None:
     if not _over():
         return
     full = lab.get_text()
-    head, _, px = full.rpartition(" ")
-    pre, sep, name = head.rpartition("｜")
-    pre = pre + sep
+    parts = re.split(r"(\d[\d,]*\.?\d*)", full)
+    # 奇數段是說明、偶數段是價。縮字只動說明，每一個價位原樣留著。
+
+    def _paint() -> None:
+        lab.set_text("".join(parts))
+
     for pat in (r"（[^（）]*）", r"\s*\([^()]*\)"):
-        while re.search(pat, name) and _over():
-            name = re.sub(pat, "", name, count=1).strip().rstrip("×_")
-            lab.set_text(f"{pre}{name} {px}")
-    while _over() and len(name) > 1:
-        name = name[:-1]
-        lab.set_text(f"{pre}{name.rstrip()}… {px}")
+        while _over():
+            hit = False
+            for i, seg in enumerate(parts):
+                if i % 2 == 0 and re.search(pat, seg):
+                    parts[i] = re.sub(pat, "", seg, count=1)
+                    hit = True
+                    break
+            if not hit:
+                break
+            _paint()
+    guard = 0
+    while _over() and guard < 80:
+        guard += 1
+        idxs = [i for i, seg in enumerate(parts) if i % 2 == 0 and len(seg.strip(" ｜／…")) > 1]
+        if not idxs:
+            break
+        i = max(idxs, key=lambda k: len(parts[k]))
+        seg = parts[i].rstrip()
+        if seg.endswith("…"):
+            seg = seg[:-1].rstrip()
+        if len(seg) <= 1:
+            break
+        parts[i] = seg[:-1].rstrip() + "…"
+        _paint()
 
 
 def _dodge_text_clear(ax: Any, txt: Any, others: Sequence[Any], pad_px: float = 3.0, down: bool = False) -> None:
@@ -4318,21 +4351,25 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
     ax_in.grid(True, color=_LAYOUT_GRID, ls=":", alpha=0.45)
 
 
-_INSET_MAX_BARS = 60
+_INSET_TAIL_BARS = 60
+_INSET_FROM_START_MAX = 120
 _INSET_MIN_BARS = 20
+_INSET_MAX_BARS = _INSET_TAIL_BARS
 
 
 def _inset_window(sub_bars, df, res, active, n_all: int) -> List[Dict[str, Any]]:
-    """放大鏡取窗：現況第4浪從主浪(3)當日第一根起裁（至少 20 根、最多 60 根）；其餘取最後 60 根。"""
+    """現況第4浪從起點當日往後最多 120 根；不足 20 根就往前補。其餘模式仍取最後 60 根。"""
     src = list(sub_bars or [])
     wn = str(getattr(active, "wave_name", "") or "") if active is not None else ""
-    if "現況" in wn and "4" in wn and res.mode != "BOTTOM_ABC_BOUNCE":
+    if "現況" in wn and "4" in wn and getattr(res, "mode", "") != "BOTTOM_ABC_BOUNCE":
         idx = int(active.start_piv.idx)
         if 0 <= idx < n_all:
             day = _ymd8(df["date"].iloc[idx])
             first = next((i for i, b in enumerate(src) if str(b["t"])[:8] >= day), len(src))
-            src = src[max(0, min(first, len(src) - _INSET_MIN_BARS)):]
-    return src[-_INSET_MAX_BARS:]
+            if first >= len(src) or len(src) - first < _INSET_MIN_BARS:
+                first = max(0, len(src) - _INSET_MIN_BARS)
+            return src[first:first + _INSET_FROM_START_MAX]
+    return src[-_INSET_TAIL_BARS:]
 
 
 def _paint_subwave_inset(
