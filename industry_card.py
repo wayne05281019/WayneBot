@@ -325,7 +325,7 @@ def _flow_lines(snap: Dict[str, Any]) -> List[str]:
     lines.extend(
         [
             f"本鏈法人超：{sign}{three:,}張",
-            "同鏈加總張數，不是本檔成交量／不是季營收",
+            "這是同鏈加總，不是這檔成交量",
             overlay or flow_story,
         ]
     )
@@ -554,7 +554,7 @@ def render_industry_png(
     BIJIA_CLOSE_W = ipx(100)
     BIJIA_EPS_W = ipx(120)
     # 「價/近季EPS」比舊「價/EPS」長，右欄加寬免得表頭裁切／疊字
-    BIJIA_MULT_W = ipx(168)
+    BIJIA_MULT_W = ipx(248)
     BIJIA_ROW_H = ipx(52)
     x0_b = pad_x
     x_sid_b = x0_b + BIJIA_MARK_W
@@ -758,10 +758,19 @@ def render_industry_png(
             _col("", x0, x_sid)
             _col("代號", x_sid, x_name)
             _col("名稱", x_name, x_listing_b, font=bijia_nf)
-            _col("上市", x_listing_b, x_listing_b + bijia_lay["listing_w"], font=bijia_nf)
+            _col("市場", x_listing_b, x_listing_b + bijia_lay["listing_w"], font=bijia_nf)
             _col("收盤", x_close_r - BIJIA_CLOSE_W, x_close_r, right=True)
             _col("EPS", x_eps_r - BIJIA_EPS_W, x_eps_r, right=True)
-            _col("價/近季EPS", x_mult_r - BIJIA_MULT_W, x_mult_r, right=True)
+            # 表頭：同鏈年化本益比（近季×4），拆兩行避免壓到收盤／EPS
+            hdr_f = _card_font(ipx(22))
+            for i, lab in enumerate(("同鏈年化本益比", "（近季×4）")):
+                tw = hdr_f.getlength(lab)
+                dr.text(
+                    (x_mult_r - tw, cy + ipx(6) + i * ipx(24)),
+                    lab,
+                    font=hdr_f,
+                    fill=MUTED + (255,),
+                )
             dr.line(
                 [(pad_x, cy + BIJIA_ROW_H - ipx(6)), (pad_x + max_w, cy + BIJIA_ROW_H - ipx(6))],
                 fill=CARD_INNER + (255,),

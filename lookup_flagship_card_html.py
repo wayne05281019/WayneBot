@@ -2,7 +2,7 @@
 # ==============================================================================
 # 【給 AI 開發者的強制施工規範（必讀）】
 # 1. 嚴禁使用 Pillow (PIL) 或 matplotlib 畫圖！
-# 2. 必須直接使用本檔內建的 HTML_TEMPLATE + Playwright (viewport 430x932, DPR=3)
+# 2. 必須直接使用本檔內建的 HTML_TEMPLATE + Playwright (viewport 1080x1920, DPR=1)
 #    截圖輸出 1290x2796 滿版 PNG 後，透過 Telegram sendPhoto 發送。
 # 3. 本檔已修正「尺規數字重疊下面 4 格」與「底部卡片過度拉長空白」問題，
 #    切勿自行改寫 CSS 結構；只需將即時數據填入 render_single_card() 即可。
@@ -29,9 +29,9 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-VIEW_W = 430
-VIEW_H = 932
-DPR = 3
+VIEW_W = 1080
+VIEW_H = 1920
+DPR = 1
 
 HTML_TEMPLATE = """<!DOCTYPE html>
 <html lang="zh-Hant">
@@ -40,7 +40,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=JetBrains+Mono:wght@500;700&display=swap');
   :root {
-    --bg-canvas: #0B1120;
+    --bg-canvas: #0F172A;
     --bg-card: linear-gradient(180deg, rgba(19, 28, 49, 0.96) 0%, rgba(15, 23, 42, 0.98) 100%);
     --bg-cell: rgba(21, 30, 50, 0.88);
     --border-subtle: #1E293B;
@@ -62,7 +62,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   }
   /* 430x932 @3x = 1290x2796，預留上 144px / 下 180px Telegram 安全邊距 */
   .phone-frame {
-    width: 430px; height: 932px; background: var(--bg-canvas);
+    width: 1080px; height: 1920px; background: var(--bg-canvas);
     padding: 28px 6px 38px 6px;
     display: flex; flex-direction: column; justify-content: space-between; gap: 8px; overflow: hidden;
   }
@@ -77,7 +77,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   .outer-card.is-buy  { border-color: rgba(52, 211, 153, 0.5); }
 
   /* Header */
-  .header-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .header-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; min-height: 130px; }
   .header-top > div:first-child { min-width: 0; flex: 1; }
   .stock-title { font-size: 26px; font-weight: 900; line-height: 1.15; white-space: nowrap; overflow: hidden; }
   .stock-sub { font-size: 15px; color: #CBD5E1; margin-top: 5px; white-space: nowrap; overflow: hidden; }
@@ -203,7 +203,9 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   .moat-text { font-size: 12.5px; color: #E2E8F0; line-height: 1.45; }
   .moat-text strong { color: var(--text-primary); }
 
-  .footer-legend { text-align: center; font-size: 10.5px; color: #CBD5E1; padding-top: 2px; }
+  .footer-legend { text-align: center; font-size: 20px; color: #94A3B8; padding-top: 2px; }
+  .cell-k, .cell-sub, .peer-row, .moat-text, .flow-blocks-row, .ruler-labels { font-size: 22px; }
+  .cell-v { font-size: 24px; }
 </style>
 </head>
 <body>
@@ -2161,7 +2163,7 @@ _AUTOFIT_JS = """async () => {
   }
   for (const el of document.querySelectorAll('.stock-title, .stock-sub, .cell-v, .cell-sub, .m4-v, .callout-bar')) {
     let fs = parseFloat(getComputedStyle(el).fontSize);
-    while (el.scrollWidth > el.clientWidth + 0.5 && fs > 9.5) {
+    while (el.scrollWidth > el.clientWidth + 0.5 && fs > 22) {
       fs -= 0.5;
       el.style.fontSize = fs + 'px';
     }

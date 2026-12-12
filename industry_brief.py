@@ -1356,19 +1356,19 @@ def attach_price_eps_bijia(snap: Dict[str, Any], db_path: str) -> Dict[str, Any]
         chain_label = f"{chain}；主題鏈 {theme}" if chain else f"主題鏈 {theme}"
 
     if mult_med is not None and my_mult <= float(mult_med) * 0.92:
-        read = f"價／近季EPS {my_mult:.0f}　中位 {float(mult_med):.0f}　相對便宜"
+        read = f"同鏈年化本益比（近季×4） {my_mult:.0f}倍　中位 {float(mult_med):.0f}　相對便宜"
         flag = "lag"
         flag_text = "落後補漲對照"
         top = max((float(r["mult"]) for r in rows_out if not r["is_mine"]), default=0.0)
         if top >= my_mult * 1.8 and my_mult > 0:
             flag_text = "落後補漲對照　遠低同鏈高檔"
     elif mult_med is not None and my_mult >= float(mult_med) * 1.08:
-        read = f"價／近季EPS {my_mult:.0f}　中位 {float(mult_med):.0f}　相對貴"
+        read = f"同鏈年化本益比（近季×4） {my_mult:.0f}倍　中位 {float(mult_med):.0f}　相對貴"
         flag = "dear"
         flag_text = "已偏貴"
     else:
         med_s = f"{float(mult_med):.0f}" if mult_med is not None else "—"
-        read = f"價／近季EPS {my_mult:.0f}　中位 {med_s}"
+        read = f"同鏈年化本益比（近季×4） {my_mult:.0f}倍　中位 {med_s}"
         flag = ""
         flag_text = ""
 
@@ -1564,7 +1564,7 @@ def format_industry_html(stock_id: str, db_path: str = None, *, allow_fetch: boo
                 f"{html_escape(name_bit)}{html_escape(list_bit)}　"
                 f"{html_escape(c['close'])}　"
                 f"EPS {html_escape(c['eps'])}　"
-                f"價/近季EPS <b>{html_escape(c['mult'])}</b>"
+                f"同鏈年化本益比（近季×4） <b>{html_escape(c['mult'])}</b>"
             )
         if bijia.get("read"):
             bj_lines.append(html_escape(str(bijia["read"])))

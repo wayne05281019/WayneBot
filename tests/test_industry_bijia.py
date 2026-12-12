@@ -107,7 +107,7 @@ def test_bijia_ranks_and_skips_cross_chain(tmp_path):
     assert "勝率／報酬" not in html
     assert "已偏貴" in html
     assert "3081" in html and "2455" in html
-    assert "價/近季EPS" in html
+    assert "同鏈年化本益比（近季×4）" in html
     assert "2330" not in html
     assert "細項" not in html
 
