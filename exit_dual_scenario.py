@@ -917,7 +917,7 @@ def render_exit_dual_png(
         3,
         2,
         figure=fig,
-        height_ratios=[0.22, 0.58, 0.20],
+        height_ratios=[0.28, 0.52, 0.20],
         width_ratios=[0.78, 0.22],
         hspace=0.08,
         wspace=0.02,
@@ -942,16 +942,17 @@ def render_exit_dual_png(
         as_of = f"{as_of[:4]}/{as_of[4:6]}/{as_of[6:]}"
     ax_head.text(
         0.0,
-        0.78,
+        0.84,
         f"{sid} {name}｜as_of {as_of} 收 {_fmt_price(last)}"
         f"{' 當下' if snap.get('session_live') else ''}"
         f"｜量 {int(float(snap.get('last_volume') or 0))}",
         transform=ax_head.transAxes,
         ha="left",
         va="center",
-        fontsize=16,
+        fontsize=15,
         color="#F8FAFC",
         fontproperties=_fp(14, "bold"),
+        clip_on=True,
     )
     # 中繼箱底／真防守／反壓一眼讀（兩條分開）
     _mid_lv = None
@@ -994,25 +995,27 @@ def render_exit_dual_png(
     )
     ax_head.text(
         0.0,
-        0.55,
-        _wrap_head(action_line, 34),
-        transform=ax_head.transAxes,
-        ha="left",
-        va="top",
-        fontsize=10.0,
-        color="#CBD5E1",
-        fontproperties=_fp(10.0),
-    )
-    ax_head.text(
-        0.0,
-        0.18,
-        _wrap_head(f"{dist_s}｜不自動賣、不報段號", 42),
+        0.58,
+        _wrap_head(action_line, 46),
         transform=ax_head.transAxes,
         ha="left",
         va="center",
-        fontsize=10.0,
+        fontsize=9.5,
+        color="#CBD5E1",
+        fontproperties=_fp(9.5),
+        clip_on=True,
+    )
+    ax_head.text(
+        0.0,
+        0.22,
+        _wrap_head(f"{dist_s}｜不自動賣、不報段號", 52),
+        transform=ax_head.transAxes,
+        ha="left",
+        va="center",
+        fontsize=9.0,
         color="#94A3B8",
-        fontproperties=_fp(10.0),
+        fontproperties=_fp(9.0),
+        clip_on=True,
     )
     buy_line = "獲利地板｜高低卡資料不足"
     buy_col = "#78909c"
@@ -1030,15 +1033,16 @@ def render_exit_dual_png(
             )
             buy_col = "#00695c"
     ax_head.text(
-        0.0,
-        0.18,
+        0.99,
+        0.84,
         buy_line,
         transform=ax_head.transAxes,
-        ha="left",
+        ha="right",
         va="center",
-        fontsize=10.2,
+        fontsize=9.5,
         color=buy_col,
-        fontproperties=_fp(10.2),
+        fontproperties=_fp(9.5),
+        clip_on=True,
     )
 
     ax.grid(True, color="#334155", lw=0.5, zorder=0)
