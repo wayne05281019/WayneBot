@@ -974,8 +974,8 @@ def render_exit_dual_png(
     ax_head.text(
         0.0,
         0.84,
-        f"{name}｜as_of {as_of} 收 {_fmt_price(last)}"
-        f"{' 當下' if snap.get('session_live') else ''}"
+        f"{name}｜{as_of} "
+        f"{'現價' if snap.get('session_live') else '收盤'} {_fmt_price(last)}"
         f"｜量 {int(float(snap.get('last_volume') or 0))}",
         transform=ax_head.transAxes,
         ha="left",
@@ -1005,15 +1005,23 @@ def render_exit_dual_png(
         now_s = "現在下方" if vs_m < 0 else "現在上方"
         hist_s = "｜中繼曾破" if mid_broke else ""
         dist_bits.append(
-            f"中繼箱底 {_fmt_price(_mid_lv)}（距 {vs_m:+.1f}%｜{now_s}{hist_s}）"
+            f"中繼箱底 {_fmt_price(_mid_lv)}（距現價 {vs_m:+.1f}%｜{now_s}{hist_s}）"
         )
     if _guard_lv is not None and vs_g is not None:
         now_s = "現在下方" if vs_g < 0 else "現在上方"
         dist_bits.append(
-            f"真防守 {_fmt_price(_guard_lv)}（距 {vs_g:+.1f}%｜{now_s}）"
+            f"真防守 {_fmt_price(_guard_lv)}（距現價 {vs_g:+.1f}%｜{now_s}）"
         )
     if _resist_lv is not None and vs_r is not None:
-        dist_bits.append(f"反壓 {_fmt_price(_resist_lv)}（距 {vs_r:+.1f}%）")
+        dist_bits.append(f"反壓 {_fmt_price(_resist_lv)}（距現價 {vs_r:+.1f}%）")
+    hi20 = snap.get("hi20_close")
+    vs_h = _vs_level_pct(last, hi20)
+    if hi20 is not None and vs_h is not None:
+        dist_bits.append(f"20高 {_fmt_price(hi20)}（距現價 {vs_h:+.1f}%）")
+    reb_px = a.get("rebound_high")
+    vs_reb = _vs_level_pct(last, reb_px)
+    if reb_px is not None and vs_reb is not None:
+        dist_bits.append(f"彈 {_fmt_price(reb_px)}（距現價 {vs_reb:+.1f}%）")
     d0 = str(view[0].get("date") or "")
     d1 = str(view[-1].get("date") or "")
     date_span = f"圖窗 {d0}～{d1}" if d0 and d1 else ""
@@ -1062,7 +1070,7 @@ def render_exit_dual_png(
                 f"獲利地板（觀察）｜{_fmt_price(buy.get('cal60_low'))}"
                 f"｜獲利 {buy.get('profit_pct')}%"
             )
-            buy_col = "#00695c"
+            buy_col = "#CBD5E1"
     ax_head.text(
         0.99,
         0.84,
@@ -1071,7 +1079,7 @@ def render_exit_dual_png(
         ha="right",
         va="center",
         fontsize=9.5,
-        color=buy_col,
+        color="#CBD5E1",
         fontproperties=_fp(9.5),
         clip_on=True,
     )
@@ -1115,37 +1123,7 @@ def render_exit_dual_png(
             zorder=4,
             solid_capstyle="butt",
         )
-        if lab.startswith("中繼") or lab.startswith("真防守") or lab.startswith("反壓"):
-            vs = _vs_level_pct(last, px)
-            px_s = _fmt_price(px)
-            dist = f" {px_s}（距{vs:+.1f}%）" if vs is not None else f" {px_s}"
-            if lab.startswith("中繼"):
-                short, face = "出場｜中繼箱底" + dist, "#1E293B"
-                va = "bottom"
-            elif lab.startswith("真防守"):
-                short, face = "出場｜真防守" + dist, "#1E293B"
-                va = "top"
-            else:
-                short, face = "出場｜反壓" + dist, "#1E293B"
-                va = "top"
-            ax.text(
-                0.02,
-                px,
-                short,
-                transform=ax.get_yaxis_transform(),
-                ha="left",
-                va=va,
-                fontsize=9.0,
-                color=col,
-                fontproperties=_fp(9.0, "bold"),
-                zorder=7,
-                bbox=dict(
-                    boxstyle="round,pad=0.18",
-                    facecolor=face,
-                    edgecolor=col,
-                    linewidth=1.0,
-                ),
-            )
+        # 價位膠囊改放右側圖例，不准壓在左側 K 線上。
 
     # 高低卡買點觀察線（60曆日收低）：綠虛線；≠破位、≠自動買
     buy_floor = None
@@ -1165,25 +1143,7 @@ def render_exit_dual_png(
             zorder=5,
             solid_capstyle="butt",
         )
-        floor_lab = "買觸發｜獲利地板" if buy.get("leave_zero") else "獲利地板（觀察）"
-        ax.text(
-            0.02,
-            buy_floor,
-            floor_lab,
-            transform=ax.get_yaxis_transform(),
-            ha="left",
-            va="bottom",
-            fontsize=9.5,
-            color="#00695c",
-            fontproperties=_fp(9.5, "bold"),
-            zorder=7,
-            bbox=dict(
-                boxstyle="round,pad=0.2",
-                facecolor="#e0f2f1",
-                edgecolor="#00897b",
-                linewidth=1.0,
-            ),
-        )
+        # 獲利地板只留右側圖例，不在 K 線左側再蓋一顆膠囊。
 
     # 頂／底／彈：日期豎線＋下方短標，不准在 K 上打點蓋實體
     marks = [
@@ -1237,7 +1197,7 @@ def render_exit_dual_png(
     vol_colors = [
         "#FB7185" if closes[i] >= opens[i] else "#34D399" for i in range(n)
     ]
-    ax_vol.bar(xs, vols, width=0.72, color=vol_colors, alpha=0.85, zorder=2)
+    ax_vol.bar(xs, vols, width=0.72, color=vol_colors, alpha=1.0, zorder=2)
     ax_vol.grid(True, color="#334155", lw=0.5, zorder=0)
     for sp in ax_vol.spines.values():
         sp.set_color("#64748B")
@@ -1257,7 +1217,7 @@ def render_exit_dual_png(
         ha="left",
         va="top",
         fontsize=8.5,
-        color="#546e7a",
+        color="#CBD5E1",
         fontproperties=_fp(8.5),
     )
 
@@ -1270,7 +1230,9 @@ def render_exit_dual_png(
         if ii is not None and 0 <= ii < n:
             d = str(view[ii]["date"])
             day = f" {d[4:6]}/{d[6:8]}"
-        side_rows.append((float(px), col, f"{lab} {_fmt_price(px)}{day}"))
+        vs_m = _vs_level_pct(last, px)
+        dist = f" 距現價 {vs_m:+.1f}%" if vs_m is not None else ""
+        side_rows.append((float(px), col, f"{lab} {_fmt_price(px)}{day}{dist}"))
     for px, col, lab, style in focus:
         if style == "band_lo":
             side_rows.append(
@@ -1279,10 +1241,33 @@ def render_exit_dual_png(
         elif style == "band_hi":
             continue
         else:
-            side_rows.append((px, col, f"{lab} {_fmt_price(px)}"))
+            vs_lv = _vs_level_pct(last, px)
+            dist = f" 距現價 {vs_lv:+.1f}%" if vs_lv is not None else ""
+            side_rows.append((px, col, f"{lab} {_fmt_price(px)}{dist}"))
     if buy_floor is not None:
         tag = "買觸發" if buy.get("leave_zero") else "獲利地板（觀察）"
-        side_rows.append((buy_floor, "#00897b", f"{tag} {_fmt_price(buy_floor)}"))
+        vs_f = _vs_level_pct(last, buy_floor)
+        dist = f" 距現價 {vs_f:+.1f}%" if vs_f is not None else ""
+        side_rows.append((buy_floor, "#34D399", f"{tag} {_fmt_price(buy_floor)}{dist}"))
+    shown_px = {round(float(px), 4) for px, _c, _lab in side_rows}
+    hi20_px = snap.get("hi20_close")
+    try:
+        hi20_f = float(hi20_px) if hi20_px is not None else None
+    except (TypeError, ValueError):
+        hi20_f = None
+    if hi20_f and round(hi20_f, 4) not in shown_px:
+        vs_h2 = _vs_level_pct(last, hi20_f)
+        dist = f" 距現價 {vs_h2:+.1f}%" if vs_h2 is not None else ""
+        ax.plot(
+            [-0.5, x_line_end],
+            [hi20_f, hi20_f],
+            color="#FB7185",
+            lw=1.15,
+            ls=(0, (4, 2)),
+            zorder=3,
+            solid_capstyle="butt",
+        )
+        side_rows.append((hi20_f, "#FB7185", f"20高 {_fmt_price(hi20_f)}{dist}"))
     seen_p = set()
     cleaned: List[Tuple[float, str, str]] = []
     for px, col, lab in sorted(side_rows, key=lambda t: -t[0]):
@@ -1347,15 +1332,32 @@ def render_exit_dual_png(
     if len(closes) >= 60 and last > 0:
         mas = [float(np.mean(closes[-w:])) for w in (5, 10, 20, 60)]
         conv_txt = f"均線收斂度 {(max(mas) - min(mas)) / last * 100:.1f}%"
+    from matplotlib.patches import FancyBboxPatch
+
+    fig.patches.append(
+        FancyBboxPatch(
+            (0.782, 0.012),
+            0.198,
+            0.078,
+            boxstyle="round,pad=0.004,rounding_size=0.012",
+            facecolor="#1E293B",
+            edgecolor="#94A3B8",
+            linewidth=0.9,
+            transform=fig.transFigure,
+            clip_on=False,
+            zorder=5,
+        )
+    )
     fig.text(
         0.80,
-        0.035,
+        0.024,
         f"{shrink_txt}\n{conv_txt}",
         ha="left",
         va="bottom",
         fontsize=11,
         color="#E2E8F0",
         fontproperties=_fp(11),
+        zorder=6,
     )
 
     out_path = str(out_path)
