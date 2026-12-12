@@ -35,7 +35,7 @@ from wave_confirm_60m import (
 )
 
 _BOX_MODES = ("FALLBACK_FIB_BOX", "FALLBACK_VPA", "CORRECTIVE_ABC")
-_LAYER_NAME = {1: "完整艾略特波浪", 2: "A-B-C 修正／反彈", 3: "經典技術型態", 4: "純黃金比例箱型"}
+_LAYER_NAME = {1: "完整艾略特波浪", 2: "ABC 修正推演", 3: "經典技術型態", 4: "純黃金比例箱型"}
 
 
 def _md(df: pd.DataFrame) -> List[str]:

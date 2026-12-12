@@ -2910,19 +2910,31 @@ def _clip_caption(text: str, limit: int) -> str:
     keep_tail = body[plan_at:]
     body = body[:plan_at]
     order = ("└ 細微波", "• ", "爆量區", "加分驗證", "前空否定", "起點確認", "交替原則", "· ")
+    keep_marks = ("MA60", "季線", "Forward PE", "前瞻", "向上確認", "中線警戒", "最終失效", "護城河", "高估值")
+
+    def _keep(line: str) -> bool:
+        return any(mark in line for mark in keep_marks)
+
     while len("\n".join(body + keep_tail + [tail])) > limit:
         drop = None
         for pre in order:
-            drop = next((i for i, l in enumerate(body) if l.lstrip().startswith(pre)), None)
+            drop = next((i for i, l in enumerate(body) if l.lstrip().startswith(pre) and not _keep(l)), None)
             if drop is not None:
                 break
         if drop is None:
             if not body:
-                keep_tail.pop()
-                if not keep_tail:
+                idx = next((i for i in range(len(keep_tail) - 1, -1, -1) if not _keep(keep_tail[i])), None)
+                if idx is None:
                     break
+                keep_tail.pop(idx)
                 continue
-            drop = len(body) - 1
+            drop = next((i for i in range(len(body) - 1, -1, -1) if not _keep(body[i])), None)
+            if drop is None:
+                idx = next((i for i in range(len(keep_tail) - 1, -1, -1) if not _keep(keep_tail[i])), None)
+                if idx is None:
+                    break
+                keep_tail.pop(idx)
+                continue
         body.pop(drop)
         if body and body[-1].startswith("【結構翻轉"):
             body.pop()
@@ -4318,12 +4330,12 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
     ax_in.grid(True, color=_LAYOUT_GRID, ls=":", alpha=0.45)
 
 
-_INSET_MAX_BARS = 60
+_INSET_MAX_BARS = 120
 _INSET_MIN_BARS = 20
 
 
 def _inset_window(sub_bars, df, res, active, n_all: int) -> List[Dict[str, Any]]:
-    """放大鏡取窗：現況第4浪從主浪(3)當日第一根起裁（至少 20 根、最多 60 根）；其餘取最後 60 根。"""
+    """放大鏡取窗：現況第4浪從起點當日第一根起裁，最多 120 根；其餘取最後 120 根。"""
     src = list(sub_bars or [])
     wn = str(getattr(active, "wave_name", "") or "") if active is not None else ""
     if "現況" in wn and "4" in wn and res.mode != "BOTTOM_ABC_BOUNCE":
@@ -4331,7 +4343,9 @@ def _inset_window(sub_bars, df, res, active, n_all: int) -> List[Dict[str, Any]]
         if 0 <= idx < n_all:
             day = _ymd8(df["date"].iloc[idx])
             first = next((i for i, b in enumerate(src) if str(b["t"])[:8] >= day), len(src))
-            src = src[max(0, min(first, len(src) - _INSET_MIN_BARS)):]
+            if first >= len(src):
+                return src[-_INSET_MAX_BARS:]
+            return src[first:first + _INSET_MAX_BARS]
     return src[-_INSET_MAX_BARS:]
 
 

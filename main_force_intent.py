@@ -56,6 +56,49 @@ def _levels(res: Any, ref: float) -> Tuple[List[Tuple[float, str]], List[Tuple[f
     return above, below
 
 
+def forward_pe_guard(fwd: Optional[float], median: Optional[float], mode: str) -> str:
+    """前瞻本益比對細鏈中位。缺數字就空白，不准填假倍數。"""
+    try:
+        f = float(fwd) if fwd is not None else None
+        m = float(median) if median is not None else None
+    except (TypeError, ValueError):
+        return ""
+    if f is None or m is None or m <= 0 or f != f or m != m:
+        return ""
+    if f <= m * 0.85 and mode in ("IMPULSE_BULL", "CORRECTIVE_ABC", "BOTTOM_ABC_BOUNCE"):
+        return "🛡️ 具前瞻低估值護城河（Forward PE 偏低，下檔支撐較強）"
+    if f > m * 1.8:
+        return "⚠️ 高估值溢價區（嚴守移動防守，防第4浪急殺）"
+    return ""
+
+
+def forward_pe_line(stock_id: str, mode: str) -> str:
+    """單元測試不打庫。正式庫才讀旗艦卡同一套未來 12 個月本益比。"""
+    import os
+
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return ""
+    sid = str(stock_id or "").strip()
+    if not sid:
+        return ""
+    try:
+        from config import get_db_path
+        from lookup_flagship_card_html import build_flagship_payload
+
+        path = get_db_path()
+        if not path or os.path.getsize(path) < 5_000_000:
+            return ""
+        payload = build_flagship_payload(path, sid) or {}
+        lo = payload.get("fair_lo")
+        hi = payload.get("fair_hi")
+        median = None
+        if lo is not None and hi is not None:
+            median = (float(lo) + float(hi)) / 2.0
+        return forward_pe_guard(payload.get("pe_fwd"), median, mode)
+    except Exception:
+        return ""
+
+
 def read_intent(df: pd.DataFrame, res: Any, disp: Any = None, open_is_ref: bool = False) -> IntentReadout:
     """open_is_ref：開盤欄只是參考價（興櫃＝前日均價），實體／影線／開高走低一律不判。"""
     out = IntentReadout()

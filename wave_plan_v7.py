@@ -311,6 +311,76 @@ def _downgrade(df: pd.DataFrame, res: Any, disp: Any) -> str:
     return ""
 
 
+def _pct_from(px: float, close: float) -> str:
+    if not px or not close:
+        return ""
+    return f"（{(float(px) / float(close) - 1.0) * 100:+.1f}%）"
+
+
+def _apply_ma60_guard(df: pd.DataFrame, res: Any, box: Dict[str, Any]) -> None:
+    """季線蓋頭時，多頭推動的續抱期降成洗盤觀察。幾何數浪不改。"""
+    try:
+        from elliott_wave_engine import ma60_umbrella
+
+        flag = ma60_umbrella(df)
+    except Exception:
+        return
+    if flag is None:
+        return
+    mode = str(getattr(res, "mode", "") or "")
+    if flag:
+        box["extra"] = ["✅ 站穩MA60季線保護傘"]
+        return
+    if mode != "IMPULSE_BULL":
+        return
+    warn = "⚠️ 季線MA60蓋頭反壓（暫視反彈，非完整多頭格局）"
+    box["extra"] = [warn]
+    if box.get("period") == PERIOD_TREND:
+        box["period"] = PERIOD_WASH
+        box["note"] = "季線未站穩，主升先降為洗盤／換手觀察"
+    intent = getattr(res, "intent", None)
+    if intent is not None and getattr(intent, "lines", None) is not None:
+        intent.lines.append(warn)
+
+
+def _dual_switch_lines(res: Any, close: float) -> List[str]:
+    """三道劇本切換價。缺哪一道就略過，不准補假價。"""
+    if str(getattr(res, "mode", "") or "") != "IMPULSE_BULL":
+        return []
+    lines: List[str] = []
+    w4 = getattr(res, "wave4_state", None)
+    confirm = float(getattr(w4, "confirm_price", 0) or 0) if w4 is not None else 0.0
+    if confirm > 0:
+        lines.append(f"①向上確認價 {_px(confirm)}{_pct_from(confirm, close)}：帶量突破啟動第5浪主升")
+    poc = 0.0
+    zone = getattr(res, "vol_zone", None)
+    if zone and len(zone) >= 3:
+        try:
+            poc = float(zone[2])
+        except (TypeError, ValueError):
+            poc = 0.0
+    sup = 0.0
+    dfn = getattr(res, "defense_level", None)
+    if dfn:
+        try:
+            sup = float(dfn[0])
+        except (TypeError, ValueError):
+            sup = 0.0
+    mid = max(poc, sup)
+    if mid > 0:
+        lines.append(
+            f"②中線警戒分界價 {_px(mid)}{_pct_from(mid, close)}："
+            "跌破但未破失效線 → 主劇本延後，切換備用劇本"
+        )
+    inv = getattr(res, "invalidation_price", None)
+    if inv:
+        lines.append(
+            f"③最終失效線 {_px(float(inv))}{_pct_from(float(inv), close)}："
+            "跌破(1)高，多頭五浪劇本作廢"
+        )
+    return lines
+
+
 def build_plan(df: pd.DataFrame, res: Any, disp: Any = None) -> HoldingPlan:
     base: PatternTag = res.pattern[0]
     over: Optional[PatternTag] = res.pattern[1]
@@ -374,6 +444,12 @@ def build_plan(df: pd.DataFrame, res: Any, disp: Any = None) -> HoldingPlan:
         down.append(f"破 {_px(inv)} 失效線 → 停損")
     if not down:
         down.append("下方無已知支撐，以前日低防守")
+    period_box = {"period": period, "note": note, "extra": []}
+    _apply_ma60_guard(df, res, period_box)
+    period = period_box["period"]
+    note = period_box["note"]
+    extra.extend(period_box["extra"])
+    extra.extend(_dual_switch_lines(res, c))
     return HoldingPlan(
         period=period, period_note=note, trail_stop=round(trail_v, 2) if trail_v else None,
         trail_name=trail_n, up_lines=up, down_lines=down, alert=alert, extra=extra,

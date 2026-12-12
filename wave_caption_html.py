@@ -143,7 +143,13 @@ def build_wave_html_caption(
         tail.append(f"🟢 <b>主劇本</b>：{_e(main)}")
     if alt:
         tail.append(f"🟠 <b>備用劇本</b>：{_e(alt)}")
+    protected: List[str] = []
+    for raw in list(getattr(plan, "extra", None) or []):
+        text = str(raw)
+        if any(k in text for k in ("MA60", "季線", "Forward", "前瞻", "向上確認", "中線警戒", "最終失效", "護城河", "高估值")):
+            protected.append(f"• {_e(text)}")
     tail.append(f"{_e(FOOTER)}｜{_e(ENTRY_NOTE)}")
+    tail = protected + tail
 
     items = ladder_items(res, price, price_word=ladder_word)
     keep = _MAX_LADDER
@@ -154,6 +160,12 @@ def build_wave_html_caption(
             break
         keep -= 1
     while len(text) > limit and len(tail) > 1:
-        tail = tail[:-2] + tail[-1:]
+        foot = tail[-1]
+        mid = tail[:-1]
+        drop_at = next((i for i, line in enumerate(mid) if not line.startswith("• ")), None)
+        if drop_at is None:
+            break
+        mid.pop(drop_at)
+        tail = mid + [foot]
         text = "\n".join([*head, "<b>【關鍵價位階梯（由高至低）】</b>", *_ladder_lines(cur), *tail])
     return text

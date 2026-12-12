@@ -104,7 +104,7 @@ def _cmp_px(a: float, b: float) -> int:
     from intraday_dual_track import tick_size
 
     d = float(b) - float(a)
-    if abs(d) <= tick_size(max(float(a), float(b))) + 1e-9:
+    if a == b or abs(d) <= 1e-6 or abs(d) <= tick_size(max(float(a), float(b))) + 1e-9:
         return 0
     return 1 if d > 0 else -1
 
