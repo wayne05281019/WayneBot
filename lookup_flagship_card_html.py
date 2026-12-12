@@ -62,27 +62,37 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   }
   /* 430x932 @3x = 1290x2796，預留上 144px / 下 180px Telegram 安全邊距 */
   .phone-frame {
-    width: 1080px; height: 1920px; background: var(--bg-canvas);
-    padding: 28px 6px 38px 6px;
-    display: flex; flex-direction: column; justify-content: space-between; gap: 8px; overflow: hidden;
+    width: 1080px; height: 1920px; background: #0F172A;
+    padding: 0; margin: 0;
+    display: flex; flex-direction: column; justify-content: flex-start; gap: 0; overflow: hidden;
   }
+  .uni-head {
+    height: 130px; flex: 0 0 130px; box-sizing: border-box;
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 14px 28px; background: #0F172A; border-bottom: 1px solid #334155;
+  }
+  .uni-title { font-size: 32px; font-weight: 900; line-height: 1.15; color: #F8FAFC; }
+  .uni-badge, .uni-when { font-size: 22px; line-height: 1.3; color: #CBD5E1; margin-top: 2px; }
+  .uni-px { font-size: 32px; font-weight: 800; text-align: right; line-height: 1.1; }
+  .uni-chg { font-size: 22px; font-weight: 700; text-align: right; margin-top: 4px; }
   .mono { font-family: 'JetBrains Mono', 'Noto Sans TC', monospace; font-variant-numeric: tabular-nums; }
 
   .outer-card {
     background: var(--bg-card); border: 1px solid rgba(56, 189, 248, 0.35);
-    border-radius: 16px; padding: 10px 10px; display: flex; flex-direction: column; justify-content: space-between; flex: 1; gap: 5px;
+    border-radius: 16px; margin: 12px 16px 8px; padding: 16px 16px;
+    display: flex; flex-direction: column; justify-content: flex-start; flex: 1; min-height: 0; gap: 14px;
   }
   .outer-card.is-wait { border-color: rgba(251, 191, 36, 0.45); }
   .outer-card.is-risk { border-color: rgba(167, 139, 250, 0.5); }
   .outer-card.is-buy  { border-color: rgba(52, 211, 153, 0.5); }
 
   /* Header */
-  .header-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; min-height: 130px; }
+  .header-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; min-height: 0; }
   .header-top > div:first-child { min-width: 0; flex: 1; }
-  .stock-title { font-size: 26px; font-weight: 900; line-height: 1.15; white-space: nowrap; overflow: hidden; }
+  .stock-title { font-size: 28px; font-weight: 900; line-height: 1.2; white-space: nowrap; overflow: hidden; }
   .stock-sub { font-size: 15px; color: #CBD5E1; margin-top: 5px; white-space: nowrap; overflow: hidden; }
   .header-right { text-align: right; flex-shrink: 0; }
-  .price-main { font-size: 26px; font-weight: 800; line-height: 1.1; }
+  .price-main { font-size: 32px; font-weight: 800; line-height: 1.1; }
   .price-chg { font-size: 15px; font-weight: 700; margin-top: 4px; }
   .flow-pill {
     display: inline-block; margin-top: 6px; font-size: 13px; font-weight: 700;
@@ -111,10 +121,10 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   }
 
   /* 2x2 Core Matrix */
-  .d3-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 7px; }
+  .d3-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; flex: 1.5; min-height: 0; }
   .d3-cell {
     background: var(--bg-cell); border: 1px solid #1E293B; border-radius: 10px;
-    min-width: 0; padding: 8px 9px; display: flex; flex-direction: column; justify-content: flex-start; gap: 5px;
+    min-width: 0; padding: 16px 16px; display: flex; flex-direction: column; justify-content: space-evenly; gap: 8px; min-height: 0;
   }
   .cell-k { font-size: 12px; font-weight: 700; color: #CBD5E1; letter-spacing: 0.2px; }
   .cell-v { font-size: 13.5px; font-weight: 800; color: #FFFFFF; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -160,7 +170,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   /* Price Ruler Section (固定高度，絕對不會壓到下面4格) */
   .pos-card {
     background: var(--bg-cell); border: 1px solid #1E293B; border-radius: 10px;
-    padding: 9px 10px; display: flex; flex-direction: column; gap: 8px;
+    padding: 16px 16px; display: flex; flex-direction: column; gap: 10px; flex: 1;
   }
   .pos-ruler-box {
     position: relative; height: 46px; padding: 18px 0 20px 0; margin: 0 6px;
@@ -198,18 +208,33 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   .m4-v { font-size: 13px; font-weight: 800; color: #FFFFFF; }
 
   /* Bottom Split (固定緊湊高度，不留大塊黑底) */
-  .bottom-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 7px; }
+  .bottom-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; flex: 1; min-height: 0; }
+  .extra-strip { flex: 0 0 auto; }
+  .peer-row { padding: 8px 0; }
   .peer-row { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; padding: 3px 0; }
   .moat-text { font-size: 12.5px; color: #E2E8F0; line-height: 1.45; }
   .moat-text strong { color: var(--text-primary); }
 
-  .footer-legend { text-align: center; font-size: 20px; color: #94A3B8; padding-top: 2px; }
-  .cell-k, .cell-sub, .peer-row, .moat-text, .flow-blocks-row, .ruler-labels { font-size: 22px; }
-  .cell-v { font-size: 24px; }
+  .footer-legend { text-align: center; font-size: 20px; color: #94A3B8; padding: 8px 20px 16px; }
+  .cell-k, .cell-sub, .peer-row, .moat-text, .flow-blocks-row, .ruler-labels, .m4-k, .regime-banner, .callout-bar { font-size: 22px; }
+  .cell-v, .m4-v { font-size: 28px; }
+  .prog-track { height: 16px; }
+  .sq { width: 16px; height: 16px; }
 </style>
 </head>
 <body>
   <div class="phone-frame">
+    <div class="uni-head">
+      <div>
+        <div class="uni-title">{{TICKER}} {{NAME}}</div>
+        <div class="uni-badge">{{UNI_BADGE}}</div>
+        <div class="uni-when">基本面健檢｜{{ASOF_LINE}}</div>
+      </div>
+      <div>
+        <div class="uni-px mono {{PRICE_CLASS}}">{{PRICE}}</div>
+        <div class="uni-chg mono {{PRICE_CLASS}}">{{UNI_CHG}}</div>
+      </div>
+    </div>
     <div class="outer-card {{CARD_STATUS_CLS}}">
       <!-- HEADER -->
       <div class="header-top">
@@ -281,9 +306,9 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       </div>
 
       <!-- EXTRA DEPTH STRIP (利用統整後的空間補上融資/10日累計/關鍵事件) -->
-      <div class="d3-cell" style="padding: 6px 9px;">
+      <div class="d3-cell extra-strip" style="padding: 14px 16px;">
         <div class="cell-k">{{EXTRA_STRIP_TITLE}}</div>
-        <div class="cell-v mono" style="font-size: 11.5px;">{{EXTRA_STRIP_VAL}}</div>
+        <div class="cell-v mono">{{EXTRA_STRIP_VAL}}</div>
       </div>
 
       <!-- BOTTOM SPLIT -->
@@ -1725,7 +1750,9 @@ def build_flagship_payload(
         "chip_t": chip_t,
         "peers_raw": peers_raw,
         "icon": icon,
+        "status": status,
         "status_label": status_label,
+        "asof_line": f"{day[0:4]}/{day[4:6]}/{day[6:8]} 收盤" if len(day) == 8 else "",
         "stock_id": sid,
         "name": name,
         "close": close,
@@ -1942,11 +1969,14 @@ def payload_to_card(p: Dict[str, Any]) -> Dict[str, Any]:
         if plain:
             emerging_note = plain
 
-    status = "risk" if emerging else ("wait" if p.get("broke") else "buy")
+    status = str(p.get("status") or "")
+    if not status:
+        status = "risk" if emerging else ("wait" if p.get("broke") else "buy")
     # icon already on payload
     icon = str(p.get("icon") or ("⚠" if emerging else ("☆" if p.get("broke") else "★")))
 
     pct = p.get("pct")
+    uni_chg = ""
     if pct is None:
         chg = ""
         is_up = False
@@ -1954,8 +1984,14 @@ def payload_to_card(p: Dict[str, Any]) -> Dict[str, Any]:
         arrow = "▲" if float(pct) >= 0 else "▼"
         chg = f"{arrow} {abs(float(pct)):.2f}%"
         is_up = float(pct) >= 0
+        try:
+            prev = float(close) / (1.0 + float(pct) / 100.0)
+            delta = float(close) - prev
+            uni_chg = f"{arrow} {abs(delta):.2f} ({float(pct):+.2f}%)"
+        except (TypeError, ValueError, ZeroDivisionError):
+            uni_chg = chg
 
-    price = f"{float(close):,.2f}" if close is not None else "—"
+    price = f"{float(close):.1f}" if close is not None else "—"
 
     # ensure target_norm >= target_cons numerically when both parse
     tgt_n = str(p.get("tgt_n") or "—")
@@ -1989,6 +2025,9 @@ def payload_to_card(p: Dict[str, Any]) -> Dict[str, Any]:
         "market_sector": market_sector,
         "price": price,
         "change_pct": chg,
+        "uni_chg": uni_chg or chg,
+        "uni_badge": str(p.get("market_badges") or market_sector or ""),
+        "asof_line": str(p.get("asof_line") or ""),
         "is_up": is_up,
         "flow_pill": flow_pill,
         "regime_text": str((p.get("regime") or {}).get("text") or ""),
@@ -2078,6 +2117,9 @@ def fill_flagship_html(d: Dict[str, Any]) -> str:
         "MARKET_SECTOR": d["market_sector"],
         "PRICE": d["price"],
         "CHANGE_PCT": d["change_pct"],
+        "UNI_CHG": d.get("uni_chg") or d["change_pct"],
+        "UNI_BADGE": d.get("uni_badge") or d.get("market_sector") or "",
+        "ASOF_LINE": d.get("asof_line") or "",
         "PRICE_CLASS": "up" if d.get("is_up") else "down",
         "FLOW_PILL": d["flow_pill"],
         "REGIME_TEXT": d["regime_text"],

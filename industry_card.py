@@ -344,6 +344,7 @@ def render_industry_png(
     *,
     allow_fetch: bool = False,
     max_fetch: int = 1,
+    px_scale: int = None,
 ) -> str:
     from PIL import Image, ImageDraw
 
@@ -359,8 +360,10 @@ def render_industry_png(
     os.makedirs(charts, exist_ok=True)
     out = save_path or os.path.join(charts, f"{sid}_industry.png")
 
+    scale = INDUSTRY_PX_SCALE if px_scale is None else int(px_scale)
+
     def ipx(n: float) -> int:
-        return int(round(n * INDUSTRY_PX_SCALE))
+        return int(round(n * scale))
 
     W = ipx(INDUSTRY_BASE_W)
     pad_x = ipx(48)

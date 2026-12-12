@@ -1767,9 +1767,8 @@ class LookupCardTest(unittest.TestCase):
             out = render_decision_card_png(card, path)
             with Image.open(out) as im:
                 im = im.convert("RGB")
-                self.assertGreater(count_near(im, rgb(_CARD["lo_hit_fill"])), 80)
-                # 貼零 0.0% 用 pill_lo 深綠（深底白字），不是淺 lo_fill
-                self.assertGreater(count_near(im, rgb(_CARD["pill_lo"])), 40)
+                # 貼零改暗綠底亮字，不再用高飽和 pill_lo 整格
+                self.assertGreater(count_near(im, (6, 62, 52)), 40)
         finally:
             if os.path.exists(path):
                 os.remove(path)

@@ -3244,6 +3244,27 @@ def _pack_badge_rows(pairs, limit: float = 50.0, gap: float = 1.7):
     return rows
 
 
+def _soft_capsule(wash) -> tuple:
+    """高飽和實心方塊改成暗底亮字。回傳 (底色, 字色)。"""
+    raw = str(wash or "").strip()
+    hx = raw.lstrip("#")
+    if len(hx) < 6:
+        return "#1E293B", "#F8FAFC"
+    try:
+        r = int(hx[0:2], 16)
+        g = int(hx[2:4], 16)
+        b = int(hx[4:6], 16)
+    except ValueError:
+        return "#1E293B", "#F8FAFC"
+    if g >= r + 12 and g >= b:
+        return "#063E34", "#34D399"
+    if r >= g + 8 and r >= 140:
+        return "#3F1D2E", "#FB7185"
+    if r > 170 and g > 140:
+        return "#3F3208", "#FBBF24"
+    return "#1E293B", "#F8FAFC"
+
+
 def _cell_wash(ax, x, y, w, h, color, edge):
     """整格同一底色。不要上淺下深兩截，溫度計／獲利／量看起來會像破圖。"""
     C = _CARD
@@ -4808,24 +4829,36 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
     # 過去 20 天：欄序跟作者卡同一套（預警→升降→溫度計）。升降＝溫度趨勢，不是股價漲跌。
     # 有色＝整格洗底＋字置中；不准半高 pill／方塊露白（見 docs 視覺準則）。
     y -= gap + tbl_title_h
-    sec_title(pad_x + 0.6, y + tbl_title_h / 2, "過去 20 天記錄", "#37474F",
-              "預警會露出 20高／10低；升降＝溫度升降（不是股價）；右兩欄＝120／480日量")
+    span = 100 - 2 * pad_x
+    ax.add_patch(patches.Rectangle(
+        (pad_x, y), span, tbl_title_h,
+        facecolor="#0F172A", edgecolor="none", lw=0, zorder=2,
+    ))
+    ax.text(pad_x + 1.4, y + tbl_title_h / 2, "過去 20 天記錄",
+            fontproperties=_fp(13.5, "bold"), color="#F8FAFC", va="center", zorder=3)
+    ax.text(pad_x + 28.0, y + tbl_title_h / 2,
+            "預警會露出 20高／10低；升降＝溫度升降（不是股價）；最右欄＝480日量",
+            fontproperties=_fp(9.2), color="#CBD5E1", va="center", zorder=3)
     headers = ["日期", "收盤", "漲跌%", "獲利", "預警", "升降", "溫度計", "月乖離", "120日量", "480日量"]
     # 收盤加寬（萬元股）。月乖離留著。漲跌／480 是補上的欄，不拿掉既有欄。
     weights = [10.4, 8.4, 9.8, 9.2, 8.8, 13.6, 9.6, 7.8, 11.2, 11.2]
     wash_signal_cols = {3, 4, 5, 6}  # 獲利／預警／升降／溫度：柔光膠囊，底用斑馬紋
-    span = 100 - 2 * pad_x
     xs = [pad_x]
     for wgt in weights:
         xs.append(xs[-1] + span * wgt / sum(weights))
     tbl_top = y
     for i, h in enumerate(headers):
         ax.add_patch(patches.Rectangle((xs[i], tbl_top - hdr_h), xs[i + 1] - xs[i], hdr_h,
-                                       facecolor=C["tbl_hdr"], edgecolor=C["tbl_line"], lw=0.7, zorder=2))
-        ax.text((xs[i] + xs[i + 1]) / 2, tbl_top - hdr_h / 2, h, fontproperties=_fp(11.2, "bold"),
-                ha="center", va="center", color=C["tbl_ink"], zorder=3)
+                                       facecolor="#1E293B", edgecolor="#334155", lw=0.7, zorder=2))
+        ax.text((xs[i] + xs[i + 1]) / 2, tbl_top - hdr_h / 2, h, fontproperties=_fp(10.4, "bold"),
+                ha="center", va="center", color="#F8FAFC", zorder=3)
     ry = tbl_top - hdr_h
     from decision_card_signals import display_alert_cell
+    peak_close = None
+    try:
+        peak_close = float(pd.to_numeric(table["close"], errors="coerce").max())
+    except Exception:
+        peak_close = None
     _ = profit_cell_style, vol_rank_cell_style, temp_cell_style
 
     for row_i, (_, r) in enumerate(table.iterrows()):
@@ -4890,6 +4923,11 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
             date_lab = f"{int(draw[4:6])}/{int(draw[6:8])}"
         else:
             date_lab = _fmt_md_tpl(r["date"])
+        try:
+            if float(r["close"]) == peak_close:
+                date_lab = "★" + date_lab
+        except (TypeError, ValueError):
+            pass
         vals = [
             date_lab,
             _fmt_price(r["close"]),
@@ -4938,6 +4976,7 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
             elif i == 8 and vbg not in whites:
                 wash = vbg
             _cell_wash(ax, xs[i], y1, col_w, body_h, zebra, C["line"])
+            cap_bg, cap_ink = _soft_capsule(wash)
             if wash not in whites:
                 cap_x = col_w * 0.14
                 cap_y = body_h * 0.22
@@ -4946,7 +4985,7 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
                     max(col_w - 2 * cap_x, 0.3),
                     max(body_h - 2 * cap_y, 0.3),
                     boxstyle="round,pad=0.15",
-                    facecolor=wash,
+                    facecolor=cap_bg,
                     edgecolor="none",
                     lw=0,
                     zorder=2.6,
@@ -4962,16 +5001,17 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
             if i == 5 and dual_trend and not row_peak:
                 note = _trend_note_short(trend_note)
                 nbg, nfg = temp_trend_note_cell_style(trend_note, base)
-                nfg = cell_ink_on_wash(nbg, nfg)
                 main_lab = "壓縮" if trend == "溫度壓縮" else trend
                 halves = dual_trend_half_boxes(xs[i], y1, col_w, body_h)
+                sbg, sfg = _soft_capsule(tr_bg)
+                nbg2, nfg2 = _soft_capsule(nbg)
                 _draw_trend_half(
                     ax, halves["main_box"], halves["main_xy"],
-                    main_lab, tr_bg, cell_ink_on_wash(tr_bg, tr_fg), halves["main_fs"],
+                    main_lab, sbg, sfg, halves["main_fs"],
                 )
                 _draw_trend_half(
                     ax, halves["note_box"], halves["note_xy"],
-                    note, nbg, nfg, halves["note_fs"],
+                    note, nbg2, nfg2, halves["note_fs"],
                 )
                 ax.add_patch(patches.Rectangle(
                     (xs[i], y1), col_w, body_h, facecolor="none",
@@ -4989,8 +5029,11 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
             elif i == 1:
                 ink = "#F8FAFC"
             else:
-                ink_bg = zebra if wash in whites else wash
-                ink = cell_ink_on_wash(ink_bg, fgs[i])
+                if wash not in whites:
+                    ink = cap_ink
+                else:
+                    ink_bg = zebra
+                    ink = cell_ink_on_wash(ink_bg, fgs[i])
             weight = "bold" if i != 0 else "normal"
             ax.text(cx, cy, val, fontproperties=_fp(px_fs, weight),
                     ha="center", va="center", color=ink, zorder=3)
