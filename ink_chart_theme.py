@@ -450,6 +450,7 @@ def restyle_candles_and_bars(ax, *, volume: bool = False) -> None:
 
 
 def restyle_bands(ax) -> None:
+    _soft_band_edges = []
     for p in list(ax.patches):
         if not isinstance(p, Rectangle):
             continue
@@ -458,29 +459,36 @@ def restyle_bands(ax) -> None:
             wide = p.get_width() >= 0.9 and p.get_transform() != ax.transData
         except Exception:
             wide = False
+        soft = bool(getattr(ax.figure, "_wayne_soft_bands", False))
         if fc in ("#ffe0b2", "#ffcc80", "#ffd7a8", "#ffb74d") and wide:
-            # v2d 加深桃底＋細斜線；右端不准出現白塊假影
-            p.set_facecolor(SKIN)
-            p.set_alpha(0.60)
-            p.set_hatch("////")
-            p.set_hatchcolor(SKIN_HATCH)
+            # 查股：純色柔光，不要斜線眩光。其餘圖維持原桃帶。
+            p.set_facecolor("#FF7A85" if soft else SKIN)
+            p.set_alpha(0.14 if soft else 0.60)
+            p.set_hatch("" if soft else "////")
+            if not soft:
+                p.set_hatchcolor(SKIN_HATCH)
             p.set_edgecolor("none")
             p.set_linewidth(0)
             try:
                 p.set_antialiased(False)
             except Exception:
                 pass
+            if soft:
+                _soft_band_edges.append((float(p.get_y()), float(p.get_y() + p.get_height()), "#FF7A85"))
         elif fc in ("#9e9e9e", "#78909c", "#90a4ae", "#607d8b") and wide:
-            # 下一層深灰價帶（v2c α≈0.38）；點紋略留層次
-            p.set_facecolor(LAYER_FACE if fc == "#9e9e9e" else fc)
-            p.set_alpha(0.38 if fc != "#9e9e9e" else 0.45)
-            p.set_hatch("..")
-            p.set_hatchcolor(LAYER_HATCH)
+            # 下一層：查股改純色柔光，拿掉灰色點紋。
+            p.set_facecolor("#38BDF8" if soft else (LAYER_FACE if fc == "#9e9e9e" else fc))
+            p.set_alpha(0.13 if soft else (0.38 if fc != "#9e9e9e" else 0.45))
+            p.set_hatch("" if soft else "..")
+            if not soft:
+                p.set_hatchcolor(LAYER_HATCH)
             p.set_edgecolor("none")
             try:
                 p.set_antialiased(False)
             except Exception:
                 pass
+            if soft:
+                _soft_band_edges.append((float(p.get_y()), float(p.get_y() + p.get_height()), "#38BDF8"))
         # 資料座標的壓／撐色帶：消右端白截斷（裁到 xlim 內側）
         try:
             in_data = p.get_transform() == ax.transData
@@ -496,6 +504,14 @@ def restyle_bands(ax) -> None:
                 if right > left + 1e-9:
                     p.set_x(left)
                     p.set_width(right - left)
+    if _soft_band_edges:
+        x0, x1 = ax.get_xlim()
+        for y0, y1, col in _soft_band_edges:
+            ax.hlines(
+                [y0, y1], x0, x1,
+                colors=col, linestyles=(0, (2.2, 2.0)),
+                linewidth=0.7, alpha=0.9, zorder=1,
+            )
 
 
 def restyle_levels(ax) -> None:
@@ -555,16 +571,18 @@ def restyle_levels(ax) -> None:
 
 def restyle_grid_ticks(ax, *, ylab_size: float = 11.0, xlab_size: float = 11.0, heavy_y: bool = True) -> None:
     # 升階：格線退成髮絲，呼吸感留給 K／徽章
+    soft_grid = bool(getattr(ax.figure, "_wayne_soft_bands", False))
+    grid_c = "#1E293B" if soft_grid else RULE
     for g in ax.get_ygridlines():
-        g.set_color(RULE)
+        g.set_color(grid_c)
         g.set_linestyle("-")
-        g.set_linewidth(0.35)
-        g.set_alpha(0.9)
+        g.set_linewidth(0.28 if soft_grid else 0.35)
+        g.set_alpha(0.95 if soft_grid else 0.9)
     for g in ax.get_xgridlines():
-        g.set_color(RULE_V)
+        g.set_color(grid_c if soft_grid else RULE_V)
         g.set_linestyle((0, (1.0, 2.2)))
-        g.set_linewidth(0.35)
-        g.set_alpha(0.85)
+        g.set_linewidth(0.28 if soft_grid else 0.35)
+        g.set_alpha(0.95 if soft_grid else 0.85)
     ax.tick_params(colors=INK, width=1.05)
     for lab in ax.get_yticklabels():
         lab.set_fontproperties(fp(ylab_size, heavy=heavy_y))
@@ -865,11 +883,21 @@ def ma_badges(ink: Ink, ax) -> None:
             continue
         col, tc = _ma_stamp_colors(t)
         t.set_color(tc)
-        # 圓章：實心底＋墨邊；描邊用對比色，白描邊不准吞白字
-        t.set_fontproperties(fp(max(11.0, float(t.get_fontsize()) + 0.8), heavy=True))
-        t.set_bbox(dict(boxstyle="circle,pad=0.28", facecolor=col, edgecolor=INK, linewidth=1.45))
-        halo = PAPER if tc == INK else INK
-        t.set_path_effects([pe.withStroke(linewidth=1.35, foreground=halo)])
+        soft = bool(getattr(ink.fig, "_wayne_soft_bands", False))
+        # 查股：圓章縮小一號、半透明，不蓋 K 棒轉折
+        if soft:
+            t.set_fontproperties(fp(9.0, heavy=True))
+            t.set_bbox(dict(
+                boxstyle="circle,pad=0.14",
+                facecolor=mcolors.to_rgba(col, 0.55),
+                edgecolor="none", linewidth=0,
+            ))
+            t.set_path_effects([])
+        else:
+            t.set_fontproperties(fp(max(11.0, float(t.get_fontsize()) + 0.8), heavy=True))
+            t.set_bbox(dict(boxstyle="circle,pad=0.28", facecolor=col, edgecolor=INK, linewidth=1.45))
+            halo = PAPER if tc == INK else INK
+            t.set_path_effects([pe.withStroke(linewidth=1.35, foreground=halo)])
         t.set_zorder(12.5)
         t.set_clip_on(False)
         t.set_gid(f"ink:ma:{s}")
@@ -1467,6 +1495,8 @@ def _vol_axes(fig):
     header = None
     rest = []
     for ax in fig.axes:
+        if str(getattr(ax, "get_gid", lambda: "")() or "") == "vol:side":
+            continue
         if not ax.axison:
             header = ax
         else:
@@ -1675,7 +1705,7 @@ def vol_masthead(ink: Ink, header, legends: List[Legend], panel_left: float) -> 
     NAME_FS = 30.0
     CHIP_FS = 14.5
     MAST_H = ink.pt(45.5)
-    data_left = panel_left + ink.pt(280)
+    data_left = panel_left + ink.pt(200 if getattr(fig, "_wayne_lookup_slate", False) else 280)
     mast_cy = H - ink.pt(22)
     mast_y0 = H - MAST_H
     if title is not None:
@@ -1763,9 +1793,13 @@ def vol_masthead(ink: Ink, header, legends: List[Legend], panel_left: float) -> 
             title.set_gid("ink:replaced")
             ink.record(s, parts, "title", Bbox.from_extents(tab_x0, tab_y0, tab_x1 + ink.pt(12), tab_y1))
         if stamp is not None:
+            _slate_stamp = bool(getattr(fig, "_wayne_lookup_slate", False))
             stamp.set_fontproperties(fp(10.5, heavy=False))
-            stamp.set_color(INK2)
-            stamp.set_bbox(dict(boxstyle="square,pad=0.28", facecolor=PAPER, edgecolor=RULE, linewidth=0.85))
+            stamp.set_color("#CBD5E1" if _slate_stamp else INK2)
+            if _slate_stamp:
+                stamp.set_bbox(dict(boxstyle="square,pad=0", facecolor="none", edgecolor="none", linewidth=0))
+            else:
+                stamp.set_bbox(dict(boxstyle="square,pad=0.28", facecolor=PAPER, edgecolor=RULE, linewidth=0.85))
             stamp.set_zorder(27)
             stamp.set_position((right_px / W - ink.pt(2) / W, cy / H))
             stamp.set_va("center")
@@ -1775,10 +1809,11 @@ def vol_masthead(ink: Ink, header, legends: List[Legend], panel_left: float) -> 
     if sub is not None:
         s = str(sub.get_text())
         # 固定大字級（原 sub≈13 太渺小）；行距加寬、用滿右側白底
-        VAL_FS = 20.0
-        LAB_FS = 15.0
-        TAB_FS = 15.0
-        CLOSE_FS = 20.0
+        _slate_fs = bool(getattr(fig, "_wayne_lookup_slate", False))
+        VAL_FS = 15.5 if _slate_fs else 20.0
+        LAB_FS = 14.0 if _slate_fs else 15.0
+        TAB_FS = 15.5 if _slate_fs else 15.0
+        CLOSE_FS = 15.5 if _slate_fs else 20.0
         lab_prop = fp(LAB_FS, heavy=False)
         val_prop = fp(VAL_FS, heavy=True)
         tab_prop = fp(TAB_FS, heavy=True)
@@ -1836,6 +1871,53 @@ def vol_masthead(ink: Ink, header, legends: List[Legend], panel_left: float) -> 
         lead_w = max(_lead_w(row1), _lead_w(row2), ink.pt(52))
         _slate_head = bool(getattr(fig, "_wayne_lookup_slate", False))
         date_w = ink.pt(58 if _slate_head else 78)
+        if _slate_head:
+            # 兩列同一字級，第一列讓出時間戳，第二列把昨比放在同一行右側。
+            stamp_s = str(stamp.get_text()) if stamp is not None else ""
+            stamp_w = (ink.measure(stamp_s, fp(8.5, heavy=False))[0] + ink.pt(28)) if stamp_s else 0.0
+            move_one = ""
+            _mp = str(getattr(fig, "_wayne_close_move_pts", "") or "").strip()
+            _mc = str(getattr(fig, "_wayne_close_move_pct", "") or "").strip()
+            if _mp and _mc:
+                move_one = f"{_mp} {_mc}"
+            close_s = str(close_t.get_text()) if close_t is not None else ""
+
+            def _row_px(prs, fs_val, fs_lab, fs_tab, date_col):
+                if not prs:
+                    return 0.0
+                lab0, _val0 = prs[0]
+                prop_l = fp(fs_tab if lab0 in ("爆大量", "最近") else fs_lab, heavy=lab0 in ("爆大量", "最近"))
+                # 日期欄是固定寬 date_w，不是日期文字寬。估窄了會讓時間戳蓋住撐、昨比被切掉。
+                w = ink.measure(lab0, prop_l)[0] + ink.pt(12) + float(date_col)
+                for lab, val in prs[1:]:
+                    w += ink.pt(10) + ink.measure(lab, fp(fs_lab, heavy=False))[0] + ink.pt(4)
+                    w += ink.measure(val, fp(fs_val, heavy=True))[0] + ink.pt(6)
+                return w
+
+            avail = right_px - x_data0
+            for _ in range(14):
+                date_col = ink.pt(max(44.0, 58.0 - (15.5 - VAL_FS) * 4))
+                w1 = _row_px(row1, VAL_FS, LAB_FS, TAB_FS, date_col)
+                w2 = _row_px(row2, VAL_FS, LAB_FS, TAB_FS, date_col)
+                if close_s:
+                    w2 += ink.pt(12) + ink.measure(close_s, fp(CLOSE_FS, heavy=True))[0]
+                if move_one:
+                    w2 += ink.pt(8) + ink.measure(move_one, fp(VAL_FS, heavy=True))[0]
+                row1_ok = w1 <= max(40.0, avail - stamp_w - ink.pt(8))
+                row2_ok = w2 <= avail - ink.pt(22)
+                if row1_ok and row2_ok:
+                    break
+                if VAL_FS <= 9.0:
+                    break
+                VAL_FS -= 0.5
+                LAB_FS = max(11.0, VAL_FS - 1.0)
+                TAB_FS = VAL_FS
+                CLOSE_FS = VAL_FS
+                date_w = ink.pt(max(44.0, 58.0 - (15.5 - VAL_FS) * 4))
+            lab_prop = fp(LAB_FS, heavy=False)
+            val_prop = fp(VAL_FS, heavy=True)
+            tab_prop = fp(TAB_FS, heavy=True)
+            _w, href, dref = ink.measure("撐9", val_prop)
 
         def _paint_aligned(prs: List[Tuple[str, str]], cy: float) -> Tuple[float, List[str]]:
             x = x_data0
@@ -1891,13 +1973,17 @@ def vol_masthead(ink: Ink, header, legends: List[Legend], panel_left: float) -> 
                     x += ink.pt(6 if _slate_head else 14)
                 wl, _, _ = ink.measure(lab, lab_prop)
                 lab_col = "#CBD5E1" if getattr(fig, "_wayne_lookup_slate", False) else MUTE
+                if getattr(fig, "_wayne_lookup_slate", False) and lab.endswith("壓"):
+                    lab_col = "#FF7A85"
+                elif getattr(fig, "_wayne_lookup_slate", False) and lab.endswith("撐"):
+                    lab_col = "#4ADE80"
                 ink.text(header, x, base, lab, prop=lab_prop, color=lab_col, ha="left", z=22)
                 x += wl + ink.pt(3.0)
                 col = INK
                 if lab.endswith("壓"):
-                    col = PRESS
+                    col = "#FF7A85" if getattr(fig, "_wayne_lookup_slate", False) else PRESS
                 elif lab.endswith("撐"):
-                    col = HOLD
+                    col = "#4ADE80" if getattr(fig, "_wayne_lookup_slate", False) else HOLD
                 wv, _, _ = ink.measure(val, val_prop)
                 ink.text(header, x, base, val, prop=val_prop, color=col, ha="left", z=22)
                 # 字寬量測略偏窄時末位會貼紅底；欄尾多留一點呼吸
@@ -2014,14 +2100,7 @@ def vol_masthead(ink: Ink, header, legends: List[Legend], panel_left: float) -> 
                 if getattr(ink.fig, "_wayne_lookup_slate", False) and tc == UP:
                     tc = "#FF7A85"
                 x_badge = x_low_end + MIN_LOW_CLOSE_GAP
-                if getattr(ink.fig, "_wayne_lookup_slate", False) and move_pts and move_pct_s:
-                    _mp = fp(14.5, heavy=True)
-                    _wp, _, _ = ink.measure(str(move_pts), _mp)
-                    _wc, _, _ = ink.measure(str(move_pct_s), _mp)
-                    _need = ink.pt(16) + max(_wp, _wc) + ink.pt(8)
-                    _limit = right_px - ink.pt(4) - float(badge_w) - _need
-                    if x_badge > _limit:
-                        x_badge = max(x_low_end + ink.pt(6), _limit)
+                # 深色查股：收價留在「低」右側，不為昨比往左壓進開高低收。
                 # 時間戳微讓：先按「收」右緣讓位（原本邏輯）；昨比再吃收右剩餘
                 stamp_w = 0.0
                 stamp_gap = ink.pt(10)
@@ -2033,13 +2112,19 @@ def vol_masthead(ink: Ink, header, legends: List[Legend], panel_left: float) -> 
                         stamp_left_need = x_badge + badge_w + stamp_gap
                         if stamp_left_need + stamp_w > stamp_right:
                             stamp_right = right_px - ink.pt(1)
-                        stamp.set_fontproperties(fp(10.5, heavy=False))
-                        stamp.set_color(INK2)
-                        stamp.set_bbox(
-                            dict(boxstyle="square,pad=0.28", facecolor=PAPER, edgecolor=RULE, linewidth=0.85)
-                        )
+                        _slate_stamp = bool(getattr(ink.fig, "_wayne_lookup_slate", False))
+                        stamp.set_fontproperties(fp(8.5 if _slate_stamp else 10.5, heavy=False))
+                        stamp.set_color("#CBD5E1" if _slate_stamp else INK2)
+                        if _slate_stamp:
+                            stamp.set_bbox(dict(boxstyle="square,pad=0", facecolor="none", edgecolor="none", linewidth=0))
+                        else:
+                            stamp.set_bbox(
+                                dict(boxstyle="square,pad=0.28", facecolor=PAPER, edgecolor=RULE, linewidth=0.85)
+                            )
                         stamp.set_zorder(27)
-                        stamp.set_position((stamp_right / W, mast_cy / H))
+                        # 深色查股：時間戳只佔第一列右側，第二列開高低收＋昨比用滿右緣。
+                        stamp_y = (cy1 / H) if _slate_stamp else (mast_cy / H)
+                        stamp.set_position((stamp_right / W, stamp_y))
                         stamp.set_va("center")
                         stamp.set_ha("right")
                         ink.record(str(stamp.get_text()), [str(stamp.get_text())], "stamp", ink.shell_ext(stamp))
@@ -2100,7 +2185,36 @@ def vol_masthead(ink: Ink, header, legends: List[Legend], panel_left: float) -> 
                         move_prop = fp(move_fs, heavy=True)
                         wp, hp, dp = ink.measure(move_pts, move_prop)
                         wc2, hc2, dc2 = ink.measure(move_pct_s, move_prop)
-                    if room > 0 and max(wp, wc2) <= room:
+                    _slate_move = bool(getattr(ink.fig, "_wayne_lookup_slate", False))
+                    if _slate_move and move_pts and move_pct_s and room > 0:
+                        one = f"{move_pts} {move_pct_s}"
+                        one_prop = val_prop
+                        w1, h1, d1 = ink.measure(one, one_prop)
+                        fit_fs = float(VAL_FS)
+                        while w1 > room and fit_fs > 9.0:
+                            fit_fs -= 0.5
+                            one_prop = fp(fit_fs, heavy=True)
+                            w1, h1, d1 = ink.measure(one, one_prop)
+                        mx = close_right + ink.pt(6)
+                        if mx + w1 > right_px - ink.pt(2):
+                            mx = max(close_right + ink.pt(2), right_px - ink.pt(2) - w1)
+                        if limit_side == "up" or tc in (UP, "#FF7A85"):
+                            move_col = "#FF7A85"
+                        elif limit_side == "down":
+                            move_col = "#4ADE80"
+                        else:
+                            move_col = "#4ADE80" if str(move_pts).startswith("▼") else "#FF7A85"
+                        y_bot = cy_close - h1 / 2
+                        y_top = cy_close + h1 / 2
+                        ink.text(
+                            header, mx, cy_close - h1 / 2 + d1, one,
+                            prop=one_prop, color=move_col, ha="left", z=22,
+                        )
+                        ink.record(
+                            one, [one], "close_move",
+                            Bbox.from_extents(mx, y_bot, mx + w1, y_top),
+                        )
+                    elif room > 0 and max(wp, wc2) <= room:
                         mx = close_right + _move_gap
                         if limit_side == "up":
                             move_col = UP
@@ -2108,7 +2222,6 @@ def vol_masthead(ink: Ink, header, legends: List[Legend], panel_left: float) -> 
                             move_col = DN
                         else:
                             move_col = tc
-                        # 兩行總高對齊收字垂直中心；行距略緊仍可讀
                         gap = ink.pt(1.2)
                         block_h = hp + hc2 + gap
                         y_top = cy_close + block_h / 2 - hp
@@ -2133,7 +2246,6 @@ def vol_masthead(ink: Ink, header, legends: List[Legend], panel_left: float) -> 
                             ha="left",
                             z=22,
                         )
-                        move_right = mx + max(wp, wc2) + ink.pt(2)
                         ink.record(
                             f"{move_pts}\n{move_pct_s}",
                             [move_pts, move_pct_s],
@@ -2698,18 +2810,48 @@ def force_ma_badges(ink: Ink, main) -> None:
             tc = INK
         elif lab == "5":
             tc = PAPER
+        soft = bool(getattr(ink.fig, "_wayne_soft_bands", False))
         t = main.text(
             x, y, lab,
             color=tc,
-            fontproperties=fp(12.0, heavy=True),
+            fontproperties=fp(9.0 if soft else 12.0, heavy=True),
             ha="center", va="center", zorder=12.5, clip_on=False,
-            bbox=dict(boxstyle="circle,pad=0.28", facecolor=face, edgecolor=INK, linewidth=1.45),
+            bbox=dict(
+                boxstyle="circle,pad=0.14" if soft else "circle,pad=0.28",
+                facecolor=mcolors.to_rgba(face, 0.55) if soft else face,
+                edgecolor="none" if soft else INK,
+                linewidth=0 if soft else 1.45,
+            ),
         )
-        halo = PAPER if tc == INK else INK
-        t.set_path_effects([pe.withStroke(linewidth=1.35, foreground=halo)])
+        if not soft:
+            halo = PAPER if tc == INK else INK
+            t.set_path_effects([pe.withStroke(linewidth=1.35, foreground=halo)])
         t.set_gid(f"ink:ma:{lab}")
         ink.record(lab, [lab], "ma_badge", ink.shell_ext(t))
         have.add(lab)
+
+
+def _soften_signal_marks(sig) -> None:
+    """量能訊號列：去掉白外框，三角改亮珊瑚／亮薰衣草。"""
+    if sig is None:
+        return
+    for p in list(getattr(sig, "patches", []) or []):
+        if not isinstance(p, Polygon):
+            continue
+        p.set_path_effects([])
+        try:
+            r, g, b, _a = mcolors.to_rgba(p.get_facecolor())
+        except Exception:
+            continue
+        if b >= r and b >= 0.25:
+            col = "#C084FC"
+        elif r >= 0.25:
+            col = "#FF7A85"
+        else:
+            col = "#C084FC"
+        p.set_facecolor(col)
+        p.set_edgecolor(col)
+        p.set_linewidth(0.4)
 
 
 def knockout_halos(main, sig) -> None:
@@ -2758,7 +2900,10 @@ def apply_vol(fig) -> Ink:
         ink.redraw()  # 開縫／觀察列 sep 後一次，給 KEY 面板量盒
         vol_key_panel(ink, header, legends, panel_left)
     ma_under_candles(main)
-    knockout_halos(main, sig)
+    if getattr(fig, "_wayne_soft_bands", False):
+        _soften_signal_marks(sig)
+    else:
+        knockout_halos(main, sig)
     ma_badges(ink, main)
     force_ma_badges(ink, main)
     vol_labels(ink, header, main, sig, volume)
@@ -2930,19 +3075,19 @@ def apply_lookup_slate(fig) -> None:
                     b + (1 - b) * 0.42,
                     a,
                 ))
-                h.set_markeredgecolor("#F8FAFC")
-                h.set_markeredgewidth(max(float(h.get_markeredgewidth() or 0), 0.9))
+                h.set_markeredgewidth(0.0)
             except Exception:
                 pass
 
     def _style_legend(leg) -> None:
         fr = leg.get_frame()
-        fr.set_facecolor(card)
-        fr.set_edgecolor(edge)
-        fr.set_linewidth(1.0)
-        fr.set_alpha(1.0)
+        # 三列圖例只留外層一張卡片；每一項不再各自框線
+        fr.set_facecolor("none")
+        fr.set_edgecolor("none")
+        fr.set_linewidth(0.0)
+        fr.set_alpha(0.0)
         for t in leg.get_texts():
-            t.set_color(ink)
+            t.set_color("#E2E8F0")
         for h in list(getattr(leg, "legend_handles", None) or []):
             _lift_handle(h)
 
@@ -3048,7 +3193,7 @@ def apply_lookup_slate(fig) -> None:
             except Exception:
                 pass
     # 大量區專圖才放大軌道／下一層小標。結構圖沿用原字級，避免灰帶上兩標互壓。
-    if getattr(fig, "_wayne_lookup_slate", False):
+    if getattr(fig, "_wayne_lookup_slate", False) and not getattr(fig, "_wayne_side_payload", None):
         _brighten_level_tags(fig)
 
 

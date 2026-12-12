@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 import math
 import os
+import re
 import shutil
 import sqlite3
 import threading
@@ -5861,6 +5862,207 @@ def render_volume_zone_png(
     return path
 
 
+def _lookup_vol_side_payload(*, hi, lo, last_px, path_shown, next_pack, channel) -> dict:
+    """右側情報欄用的價位列。數字都從當次計算來，不准寫死某一檔。"""
+    pack = next_pack if isinstance(next_pack, dict) else {}
+    ch = channel if isinstance(channel, dict) else {}
+    rows = []
+
+    def add(name, px, color, note=""):
+        try:
+            val = float(px or 0)
+        except (TypeError, ValueError):
+            return
+        if val <= 0:
+            return
+        rows.append((str(name), _fmt_price(val), str(color), str(note or "")))
+
+    add("大量區壓", hi, "#FF7A85", "（已過）" if pack.get("over") else "")
+    add("大量區撐", lo, "#4ADE80", "（已破）" if pack.get("broke") else "")
+    layer = dict(pack.get("layer") or {})
+    add("下一層壓", layer.get("high") or layer.get("pressure"), "#FF7A85")
+    add("下一層撐", layer.get("low") or layer.get("support"), "#4ADE80")
+    name_u = str(ch.get("name_u") or "")
+    name_l = str(ch.get("name_l") or "")
+    if name_u:
+        add(name_u, ch.get("rail_now"), "#FF7A85" if "壓" in name_u else "#38BDF8")
+    if name_l:
+        add(name_l, ch.get("base_now"), "#4ADE80" if "撐" in name_l else "#38BDF8")
+
+    def _num(item) -> float:
+        try:
+            return float(str(item[1]).replace(",", ""))
+        except (TypeError, ValueError):
+            return 0.0
+
+    rows.sort(key=_num, reverse=True)
+    spot_px = _fmt_price(last_px) if float(last_px or 0) > 0 else ""
+    if spot_px:
+        spot = ("現價", spot_px, "#111827", "capsule")
+        spot_n = _num(spot)
+        out = []
+        placed = False
+        for row in rows:
+            if not placed and spot_n >= _num(row):
+                out.append(spot)
+                placed = True
+            out.append(row)
+        if not placed:
+            out.append(spot)
+        rows = out
+    return {"rows": rows, "status": str(path_shown or "").strip()}
+
+
+def _strip_lookup_vol_captions(fig) -> None:
+    """K 線區只留價位數字。中文框改到右側欄。"""
+    axes = [
+        ax for ax in fig.axes
+        if ax.axison and str(getattr(ax, "get_gid", lambda: "")() or "") != "vol:side"
+    ]
+    if not axes:
+        return
+    main = max(axes, key=lambda a: a.get_position().height)
+    heads = ("大量區", "下一層", "下降壓", "平行撐", "平行壓", "上升軌", "上升撐")
+    for p in list(main.patches):
+        gid = str(p.get_gid() or "")
+        if gid.startswith("ink:"):
+            p.set_visible(False)
+    for t in list(main.texts):
+        s = str(t.get_text() or "").strip()
+        if not s:
+            continue
+        gid = str(t.get_gid() or "")
+        if "最大量帶" in s or "下一層壓為" in s or "收盤未過" in s:
+            t.set_visible(False)
+            continue
+        if gid == "ink:label" or any(s.startswith(k) for k in heads):
+            m = re.search(r"(\d[\d,]*(?:\.\d+)?)\s*$", s)
+            if m and gid != "ink:label":
+                t.set_text(m.group(1))
+                t.set_fontsize(8.5)
+                t.set_color("#F8FAFC")
+                bp = t.get_bbox_patch()
+                if bp is not None:
+                    bp.set_facecolor("#0F172A")
+                    bp.set_edgecolor("#334155")
+                    bp.set_linewidth(0.6)
+            else:
+                t.set_visible(False)
+            continue
+        if gid == "ink:value" and re.fullmatch(r"\d[\d,]*(?:\.\d+)?", s):
+            t.set_fontsize(8.5)
+            t.set_color("#F8FAFC")
+            bp = t.get_bbox_patch()
+            if bp is not None:
+                bp.set_facecolor("#0F172A")
+                bp.set_edgecolor("#334155")
+                bp.set_linewidth(0.5)
+            continue
+        # 線端只留數字。中文狀態（已破、已過）不留在 K 線上。
+        if re.search(r"[\u4e00-\u9fff]", s) and len(s) > 1:
+            t.set_visible(False)
+
+
+def _paint_lookup_vol_side(fig) -> None:
+    ax = getattr(fig, "_wayne_side_ax", None)
+    payload = getattr(fig, "_wayne_side_payload", None) or {}
+    if ax is None:
+        return
+    from matplotlib.patches import FancyBboxPatch
+
+    ax.set_xlim(0, 1)
+    ax.set_ylim(0, 1)
+    ax.add_patch(FancyBboxPatch(
+        (0.04, 0.02), 0.92, 0.96,
+        boxstyle="round,pad=0.012,rounding_size=0.02",
+        facecolor="#1E293B", edgecolor="#334155", linewidth=1.0,
+        transform=ax.transAxes, zorder=2, clip_on=False,
+    ))
+    rows = list(payload.get("rows") or [])
+    y = 0.94
+    ax.text(0.10, y, "關鍵價位層級", transform=ax.transAxes,
+            color="#F8FAFC", fontsize=9.5, fontweight="bold", va="top", zorder=4,
+            fontproperties=_fp(9.5, "bold"))
+    y -= 0.045
+    for name, px, color, note in rows:
+        if note == "capsule":
+            ax.text(
+                0.10, y, f"{name}  {px}", transform=ax.transAxes,
+                color="#111827", fontsize=9, va="top", zorder=5,
+                fontproperties=_fp(9, "bold"),
+                bbox=dict(boxstyle="round,pad=0.25", facecolor="#FFFFFF", edgecolor="#FFFFFF", linewidth=0),
+            )
+        else:
+            ax.text(
+                0.10, y, f"{name}  {px}{note}", transform=ax.transAxes,
+                color=color or "#F8FAFC", fontsize=8.6, va="top", zorder=4,
+                fontproperties=_fp(8.6, "bold"),
+            )
+        y -= 0.048
+        if y < 0.40:
+            break
+    y = min(y - 0.02, 0.40)
+    ax.text(0.10, y, "當日突破／測壓狀態", transform=ax.transAxes,
+            color="#F8FAFC", fontsize=9.5, va="top", zorder=4,
+            fontproperties=_fp(9.5, "bold"))
+    status = str(payload.get("status") or "").replace("\n", "")
+    # 短句換行，字不刪
+    buf, lines = "", []
+    for ch in status:
+        buf += ch
+        if len(buf) >= 16 and ch in "｜，。、 ":
+            lines.append(buf.strip())
+            buf = ""
+    if buf.strip():
+        lines.append(buf.strip())
+    y -= 0.04
+    for line in lines:
+        ax.text(0.10, y, line, transform=ax.transAxes,
+                color="#CBD5E1", fontsize=8.0, va="top", zorder=4,
+                fontproperties=_fp(8.0))
+        y -= 0.036
+
+
+def _paint_lookup_vol_footer(fig) -> None:
+    raw = getattr(fig, "_wayne_foot_raw", None)
+    if not raw:
+        return
+    from matplotlib.patches import FancyBboxPatch
+
+    fig.add_artist(FancyBboxPatch(
+        (0.03, 0.008), 0.94, 0.112,
+        boxstyle="round,pad=0.004,rounding_size=0.008",
+        facecolor="#1E293B", edgecolor="#334155", linewidth=1.0,
+        transform=fig.transFigure, zorder=6,
+    ))
+    bits = []
+    for chunk in raw:
+        text = str(chunk or "").strip()
+        if not text:
+            continue
+        parts = re.split(r"(?<=。)", text)
+        bits.extend(p.strip() for p in parts if p.strip())
+    if not bits:
+        return
+    mid = (len(bits) + 1) // 2
+    cols = (bits[:mid], bits[mid:])
+    for col_i, lines in enumerate(cols):
+        x = 0.05 if col_i == 0 else 0.52
+        y = 0.108
+        for line in lines:
+            fig.text(
+                x, y, line, ha="left", va="top",
+                fontproperties=_fp(8.4), color="#E2E8F0", zorder=7,
+            )
+            y -= 0.018
+
+
+def _finish_lookup_vol_face(fig) -> None:
+    _strip_lookup_vol_captions(fig)
+    _paint_lookup_vol_side(fig)
+    _paint_lookup_vol_footer(fig)
+
+
 def render_lookup_vol_result(
     stock_id: str,
     stock_name: str = "",
@@ -6052,7 +6254,7 @@ def _paint_volume_zone(
     else:
         fig_size = (VOL_ZONE_FIG_W, VOL_ZONE_FIG_H_NAV)
         head_ratios = [1.28, 3.38, 0.40, 0.98]
-        head_bottom = 0.118
+        head_bottom = 0.132
 
     # 大盤大量區（平行軌、無導航、橫式）：畫布與右緣對齊加權日K。
     # 個股／直式不准走這組 figsize。平行軌標一律軸內智能定位，
@@ -6077,23 +6279,45 @@ def _paint_volume_zone(
         _paint_dpi = int(VOL_ZONE_DPI)
         _save_dpi = int(VOL_ZONE_SAVE_DPI)
     if with_nav_signals:
-        # 獨立標題列：股票介紹＋圖例同一塊；中間整列給 K，不准標題／圖例之間留大空白
+        # 查股橫式：16:9、1600×900。右側 25% 情報欄，K 線不再被中文框蓋住。
+        _lookup_side = not lookup_portrait and not market_wide
+        if _lookup_side:
+            fig_size = (1600 / 140.0, 900 / 140.0)
+            _paint_dpi = 140
+            _save_dpi = 140
+            _gs_right = 0.985
         fig = _new_lookup_figure(fig_size, _paint_dpi, _BG)
-        gs = GridSpec(
-            4,
-            1,
-            figure=fig,
-            height_ratios=head_ratios,
-            hspace=0.035,
-            left=0.050,
-            right=_gs_right,
-            top=0.985,
-            bottom=head_bottom,
-        )
-        ax_head = fig.add_subplot(gs[0])
-        ax1 = fig.add_subplot(gs[1])
-        ax_sig = fig.add_subplot(gs[2], sharex=ax1)
-        ax2 = fig.add_subplot(gs[3], sharex=ax1)
+        if _lookup_side:
+            gs = GridSpec(
+                4, 2, figure=fig,
+                height_ratios=head_ratios,
+                width_ratios=[3, 1],
+                hspace=0.035, wspace=0.03,
+                left=0.040, right=_gs_right,
+                top=0.985, bottom=head_bottom,
+            )
+            ax_head = fig.add_subplot(gs[0, :])
+            ax1 = fig.add_subplot(gs[1, 0])
+            ax_sig = fig.add_subplot(gs[2, 0], sharex=ax1)
+            ax2 = fig.add_subplot(gs[3, 0], sharex=ax1)
+            ax_side = fig.add_subplot(gs[1:, 1])
+            ax_side.set_gid("vol:side")
+            ax_side.set_axis_off()
+            ax_side.set_facecolor("#1E293B")
+            fig._wayne_side_ax = ax_side  # type: ignore[attr-defined]
+        else:
+            ax_side = None
+            gs = GridSpec(
+                4, 1, figure=fig,
+                height_ratios=head_ratios,
+                hspace=0.035,
+                left=0.050, right=_gs_right,
+                top=0.985, bottom=head_bottom,
+            )
+            ax_head = fig.add_subplot(gs[0])
+            ax1 = fig.add_subplot(gs[1])
+            ax_sig = fig.add_subplot(gs[2], sharex=ax1)
+            ax2 = fig.add_subplot(gs[3], sharex=ax1)
         ax_sig.set_facecolor(_BG)
         ax_head.set_facecolor(_BG)
         ax_head.set_axis_off()
@@ -6411,7 +6635,7 @@ def _paint_volume_zone(
     ymin = min(y_lo, lo) - ypad
     ymax = max(y_hi, hi) + ypad * (1.35 if with_nav_signals else 1.25)
     # 日標貼主K上框內側：略抬頂，少壓末日K／導航箭（v9 再多一點，橘框不跟箭頭互壓）
-    if path_shown:
+    if path_shown and not getattr(fig, "_wayne_side_ax", None):
         ymax = ymax + (ymax - ymin) * (0.12 if with_nav_signals else 0.08)
     # 平行軌現價可能高於壓／低於撐：ylim 先吃進去，線才不會被裁
     if with_parallel_channel:
@@ -6941,7 +7165,7 @@ def _paint_volume_zone(
             channel_label_rects = []
     # 橘框日標：貼主K上框內側，不准掛表頭壓圖例。
     # 智慧掃位（第四包 occupied＋k_hits＝0）；不准寫死 axes 分數槽；找不到淨空就略過。
-    if path_shown and not market_wide:
+    if path_shown and not market_wide and not getattr(fig, "_wayne_side_ax", None):
         _path_place = False
         path_xy: Optional[Tuple[float, float, str, str]] = None  # x,y,ha,va in data
         try:
@@ -7637,25 +7861,7 @@ def _paint_volume_zone(
             return lines
 
         if with_nav_signals:
-            _foot_lines = (
-                _wrap_foot(foot1, 42)
-                + _wrap_foot(quiet_bit, 42)
-                + _wrap_foot(foot2, 42)
-            )
-            _lo, _top_cap = 0.014, 0.100
-            _n = max(len(_foot_lines), 1)
-            _step = 0.016
-            if _lo + _step * (_n - 1) > _top_cap:
-                _step = (_top_cap - _lo) / max(_n - 1, 1)
-            _y = _lo + _step * (_n - 1)
-            for _line in _foot_lines:
-                fig.text(
-                    0.5, _y, _line,
-                    ha="center", va="bottom",
-                    fontproperties=_fp(11.0, "bold"),
-                    color="#CBD5E1",
-                )
-                _y -= _step
+            fig._wayne_foot_raw = (foot1, quiet_bit, foot2)  # type: ignore[attr-defined]
         else:
             for _y, _line in ((0.030, foot1), (0.016, quiet_bit), (0.003, foot2)):
                 fig.text(
@@ -7697,9 +7903,19 @@ def _paint_volume_zone(
             except Exception:
                 pass
             fig._wayne_lookup_slate = True  # type: ignore[attr-defined]
+            fig._wayne_soft_bands = True  # type: ignore[attr-defined]
+            fig._wayne_side_payload = _lookup_vol_side_payload(  # type: ignore[attr-defined]
+                hi=float(hi or 0),
+                lo=float(lo or 0),
+                last_px=float(last_cl or 0),
+                path_shown=str(path_shown or ""),
+                next_pack=next_pack if isinstance(next_pack, dict) else {},
+                channel=locals().get("channel") if isinstance(locals().get("channel"), dict) else {},
+            )
         maybe_apply_ink(fig, "vol")
         if with_nav_signals:
             apply_lookup_slate(fig)
+            _finish_lookup_vol_face(fig)
     except Exception:
         logger.debug("大量區墨線套皮略過", exc_info=True)
 

@@ -427,8 +427,9 @@ def render_industry_png(
     title_f = _card_font(ipx(48), bold=True)
     head_f = _card_font(ipx(26 if hide_banner else 34), bold=True)
     body_f = _card_font(ipx(26 if hide_banner else 32))
-    line_h = ipx(30 if hide_banner else 48)
-    head_h = ipx(36 if hide_banner else 58)
+    # 話筒直立卡對齊基本面健檢 900×1560（高/寬 1.733）。字級不縮，只收行距。
+    line_h = ipx(30 if hide_banner else 40)
+    head_h = ipx(36 if hide_banner else 46)
     CHIP_H = ipx(32 if hide_banner else 48)
     CHIP_GAP = ipx(8 if hide_banner else 12)
     CHIP_BASE = ipx(22 if hide_banner else 26)
@@ -612,8 +613,8 @@ def render_industry_png(
     BIJIA_EPS_W = ipx(120)
     # 「價/近季EPS」比舊「價/EPS」長，右欄加寬免得表頭裁切／疊字
     BIJIA_MULT_W = ipx(248)
-    BIJIA_HEAD_H = ipx(52)
-    BIJIA_ROW_H = ipx(38 if hide_banner else 52)
+    BIJIA_HEAD_H = ipx(44 if hide_banner else 44)
+    BIJIA_ROW_H = ipx(38 if hide_banner else 42)
     x0_b = pad_x
     x_sid_b = x0_b + BIJIA_MARK_W
     x_name_b = x_sid_b + BIJIA_SID_W
@@ -662,8 +663,8 @@ def render_industry_png(
             pct_w = body_f.getlength(pct)
             chip_right = pad_x + max_w - pct_w - ipx(16)
             h = max(line_h, _chip_row_h(tags, peer_chip_x, chip_right) or line_h)
-            measured.append((kind, item, h + ipx(4 if hide_banner else 10)))
-            y += h + ipx(4 if hide_banner else 10)
+            measured.append((kind, item, h + ipx(4 if hide_banner else 4)))
+            y += h + ipx(4 if hide_banner else 4)
         elif kind == "bijia_head":
             measured.append((kind, item, BIJIA_HEAD_H))
             y += BIJIA_HEAD_H
@@ -701,7 +702,7 @@ def render_industry_png(
             padded.append((kind, item, h + (ipx(8) if kind == "peer_inline" else 0)))
         measured = padded
         y = ipx(16) + sum(h for _k, _i, h in measured) + ipx(36)
-    H = y + ipx(64)
+    H = y + ipx(28 if hide_banner else 36)
     im = Image.new("RGBA", (W, H), BG + (255,))
     dr = ImageDraw.Draw(im)
     cy = ipx(16 if hide_banner else 42)

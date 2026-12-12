@@ -3257,9 +3257,9 @@ def _soft_capsule(wash) -> tuple:
     except ValueError:
         return "#1E293B", "#F8FAFC"
     if g >= r + 12 and g >= b:
-        return "#063E34", "#34D399"
+        return "#063E34", "#4ADE80"
     if r >= g + 8 and r >= 140:
-        return "#3F1D2E", "#FB7185"
+        return "#3F1D2E", "#FF7A85"
     if r > 170 and g > 140:
         return "#3F3208", "#FBBF24"
     return "#1E293B", "#F8FAFC"
@@ -4495,6 +4495,31 @@ def _decision_card_stack_h(card: dict) -> float:
     )
 
 
+def _fit_temperature_canvas(path: str) -> None:
+    """20 日溫度表送出 900×1560，跟基本面直立卡同一張畫布。"""
+    try:
+        from PIL import Image
+    except Exception:
+        return
+    try:
+        im = Image.open(path).convert("RGB")
+    except Exception:
+        return
+    w, h = im.size
+    if w <= 0 or h <= 0:
+        return
+    im = im.resize((900, max(1, int(round(h * 900 / w)))), Image.Resampling.LANCZOS)
+    if im.size != (900, 1560):
+        canvas = Image.new("RGB", (900, 1560), (15, 23, 42))
+        if im.size[1] > 1560:
+            im = im.resize((900, 1560), Image.Resampling.LANCZOS)
+            canvas.paste(im, (0, 0))
+        else:
+            canvas.paste(im, (0, (1560 - im.size[1]) // 2))
+        im = canvas
+    im.save(path, "JPEG", quality=95, optimize=False, subsampling=0)
+
+
 def render_decision_card_png(card: dict, save_path: str) -> str:
     """單張長圖：區塊由上往下堆疊，圖高跟內容走，Telegram 縮圖後仍能讀。
 
@@ -4525,11 +4550,36 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
         # 短史塌窗時使用者要一眼看出長窗；長史時 240 低與 10 低不同也要看得到。
         extra_lows.append((lab, px, dist))
     low_rows = 2 if extra_lows else 1
-    C = _CARD
+    C = dict(_CARD)
+    C.update({
+        "page": "#0F172A",
+        "panel": "#1E293B",
+        "line": "#334155",
+        "shadow": "#0B1220",
+        "ink": "#F8FAFC",
+        "ink_soft": "#CBD5E1",
+        "ink_mute": "#94A3B8",
+        "navy": "#1E293B",
+        "hi_ink": "#FF7A85",
+        "lo_ink": "#4ADE80",
+        "up": "#FF7A85",
+        "down": "#4ADE80",
+        "hi_line": "#FF7A85",
+        "lo_line": "#4ADE80",
+        "hi_fill": "#3F1D2E",
+        "lo_fill": "#063E34",
+        "lo_hit_fill": "#063E34",
+        "lo_hit_line": "#4ADE80",
+        "tbl_line": "#334155",
+    })
 
-    # 每個區塊先算高度再由上往下堆，圖高跟著內容長，不會有人被壓到。
-    pad_x = 2.6
-    m_top, m_bot = 1.0, 1.35
+    # 每個區塊先算高度再由上往下堆。滿 20 列的溫度表收成 900×1560，對齊基本面直立卡。
+    if n >= 20:
+        pad_x = 2.2
+        m_top, m_bot = 0.42, 0.36
+    else:
+        pad_x = 2.6
+        m_top, m_bot = 1.0, 1.35
     from decision_card_signals import format_card_query_stamp
 
     date_line = str(card.get("query_date") or "")
@@ -4544,10 +4594,16 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
             listing=str(card.get("listing") or ""),
             stock_id=str(card.get("stock_id") or ""),
         )
-    head_h = 5.7
-    title_band, box_h, box_gap, pane_pad = 3.4, 7.4, 0.95, 1.05
-    tbl_title_h, hdr_h, body_h = 3.5, 3.15, 5.05
-    gap = 1.5
+    if n >= 20:
+        head_h = 4.8
+        title_band, box_h, box_gap, pane_pad = 2.7, 5.8, 0.40, 0.42
+        tbl_title_h, hdr_h, body_h = 2.5, 2.4, 3.3
+        gap = 0.55
+    else:
+        head_h = 5.7
+        title_band, box_h, box_gap, pane_pad = 3.4, 7.4, 0.95, 1.05
+        tbl_title_h, hdr_h, body_h = 3.5, 3.15, 5.05
+        gap = 1.5
     badge_h, badge_gap = 3.05, 0.95
     sell_sub = ""
     try:
@@ -4599,6 +4655,11 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
         m_top + head_h + gap + price_h + gap + stance_h + gap + hi_pane_h + gap + lo_pane_h
         + gap + tbl_title_h + hdr_h + n * body_h + m_bot
     )
+    if n >= 20:
+        target_h = float(fig_w) * (1560.0 / 900.0) / 0.076
+        base_h = H - n * body_h
+        body_h = max(2.55, (target_h - base_h) / max(n, 1))
+        H = base_h + n * body_h
     fig = _new_lookup_figure((fig_w, H * 0.076), CARD_PNG_DPI, C["page"])
     ax = fig.add_subplot(111)
     ax.set_xlim(0, 100)
@@ -4632,7 +4693,7 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
 
     def metric_box(x, y, lab, px, dist, *, high, hit=False):
         # 一格左右齊線才俐落：左標籤細字、右兩行價格＋％，不要上下疊三行、不要兩團置中。
-        fc, ec = C["white"], C["line"]
+        fc, ec = C["panel"], C["line"]
         try:
             dlt = float(dist) if dist is not None else None
         except (TypeError, ValueError):
@@ -4662,7 +4723,7 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
     y = H - m_top - head_h
     ax.add_patch(patches.FancyBboxPatch(
         (pad_x, y), 100 - 2 * pad_x, head_h, boxstyle="round,pad=0,rounding_size=0.85",
-        facecolor=C["navy"], edgecolor="none", zorder=2))
+        facecolor=C["navy"], edgecolor=C["line"], linewidth=1.0, zorder=2))
     code = str(card["stock_id"])
     name = str(card.get("stock_name") or "")
     # 代號／股名固定白字；漲跌色只畫在收盤價，不要把股名染紅。
@@ -5046,6 +5107,8 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
 
     save_path = _savefig_lookup_png(fig, save_path, CARD_PNG_DPI)
     _close_lookup_figure(fig)
+    if n >= 20:
+        _fit_temperature_canvas(save_path)
     _lookup_render_memo_put(memo_key, save_path)
     return save_path
 
