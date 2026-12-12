@@ -123,7 +123,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   /* 2x2 Core Matrix */
   .d3-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; flex: 1.5; min-height: 0; }
   .d3-cell {
-    background: var(--bg-cell); border: 1px solid #1E293B; border-radius: 10px;
+    background: var(--bg-cell); border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 10px;
     min-width: 0; padding: 16px 16px; display: flex; flex-direction: column; justify-content: space-evenly; gap: 8px; min-height: 0;
   }
   .cell-k { font-size: 12px; font-weight: 700; color: #CBD5E1; letter-spacing: 0.2px; }
@@ -169,11 +169,11 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 
   /* Price Ruler Section (固定高度，絕對不會壓到下面4格) */
   .pos-card {
-    background: var(--bg-cell); border: 1px solid #1E293B; border-radius: 10px;
+    background: var(--bg-cell); border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 10px;
     padding: 16px 16px; display: flex; flex-direction: column; gap: 10px; flex: 1;
   }
   .pos-ruler-box {
-    position: relative; height: 46px; padding: 18px 0 20px 0; margin: 0 6px;
+    position: relative; height: 72px; padding: 28px 0 28px 0; margin: 0 6px;
   }
   .pos-line {
     height: 5px; border-radius: 999px; position: relative;
@@ -188,8 +188,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     width: 11px; height: 11px; border-radius: 50%; background: #38BDF8;
     border: 2px solid #FFF; box-shadow: 0 0 8px rgba(56, 189, 248, 0.9);
   }
-  .pm-top { position: absolute; bottom: 13px; white-space: nowrap; font-size: 11px; color: #E2E8F0; }
-  .pm-bot { position: absolute; top: 12px; white-space: nowrap; font-size: 11.5px; font-weight: 700; color: #FFFFFF; }
+  .pm-top { position: absolute; bottom: 16px; white-space: nowrap; font-size: 20px; color: #E2E8F0; }
+  .pm-bot { position: absolute; top: 14px; white-space: nowrap; font-size: 20px; font-weight: 700; color: #FFFFFF; }
 
   .metrics-4 {
     display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px;
@@ -217,6 +217,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 
   .footer-legend { text-align: center; font-size: 20px; color: #94A3B8; padding: 8px 20px 16px; }
   .cell-k, .cell-sub, .peer-row, .moat-text, .flow-blocks-row, .ruler-labels, .m4-k, .regime-banner, .callout-bar { font-size: 22px; }
+  .extra-strip { padding: 8px 16px !important; justify-content: center; gap: 2px; }
+  .extra-strip .cell-k, .extra-strip .cell-v { font-size: 26px; line-height: 1.25; }
   .cell-v, .m4-v { font-size: 28px; }
   .prog-track { height: 16px; }
   .sq { width: 16px; height: 16px; }
@@ -238,15 +240,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     <div class="outer-card {{CARD_STATUS_CLS}}">
       <!-- HEADER -->
       <div class="header-top">
-        <div>
-          <div class="stock-title">{{ICON}} {{STATUS_LABEL}}｜{{TICKER}} {{NAME}}</div>
-          <div class="stock-sub">{{MARKET_SECTOR}}</div>
-        </div>
-        <div class="header-right">
-          <div class="price-main mono {{PRICE_CLASS}}">{{PRICE}}</div>
-          <div class="price-chg mono {{PRICE_CLASS}}">{{CHANGE_PCT}}</div>
-          <span class="flow-pill">{{FLOW_PILL}}</span>
-        </div>
+        <div class="stock-title">{{ICON}} {{STATUS_LABEL}}</div>
+        <span class="flow-pill">{{FLOW_PILL}}</span>
       </div>
 
       <!-- REGIME STRIP -->
@@ -306,7 +301,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       </div>
 
       <!-- EXTRA DEPTH STRIP (利用統整後的空間補上融資/10日累計/關鍵事件) -->
-      <div class="d3-cell extra-strip" style="padding: 14px 16px;">
+      <div class="d3-cell extra-strip">
         <div class="cell-k">{{EXTRA_STRIP_TITLE}}</div>
         <div class="cell-v mono">{{EXTRA_STRIP_VAL}}</div>
       </div>

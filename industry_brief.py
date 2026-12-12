@@ -1000,11 +1000,11 @@ def _rebuild_peers_from_chain(snap: Dict[str, Any], db_path: str) -> None:
                 [r for r in others if float(r["yoy_pct"] or 0) > my_y],
                 key=lambda r: float(r["yoy_pct"] or 0),
                 reverse=True,
-            )[:8]
+            )[:10]
             weaker_rows = sorted(
                 [r for r in others if float(r["yoy_pct"] or 0) < my_y],
                 key=lambda r: float(r["yoy_pct"] or 0),
-            )[:8]
+            )[:10]
             stronger = [
                 {
                     "stock_id": str(r["stock_id"]),
@@ -1041,6 +1041,7 @@ def attach_fine_industry(
         display_tags,
         extra_tags_for,
         is_catchall_finest,
+        load_cached_fine_industry,
         load_or_fetch_fine_industry,
         peek_raw_fine_chain,
         split_chain,
@@ -1051,6 +1052,8 @@ def attach_fine_industry(
         db_path, [sid], allow_fetch=allow_fetch, max_fetch=max_fetch
     )
     mine = fine.get(sid) or {}
+    if not mine:
+        mine = load_cached_fine_industry(db_path, [sid], max_age_days=3650).get(sid) or {}
     extras = extra_tags_for(sid)
     tags = display_tags(list(mine.get("tags") or []), sid)
     chain = str(mine.get("chain") or "").strip()
@@ -1106,6 +1109,10 @@ def attach_fine_industry(
     fine = load_or_fetch_fine_industry(
         db_path, ids, allow_fetch=allow_fetch, max_fetch=max_fetch
     )
+    missing = [i for i in ids if i and i not in fine]
+    if missing:
+        for k, v in load_cached_fine_industry(db_path, missing, max_age_days=3650).items():
+            fine.setdefault(k, v)
     snap["fine"] = fine
     for key in ("stronger", "weaker"):
         for row in snap.get(key) or []:

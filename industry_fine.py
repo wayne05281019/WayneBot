@@ -288,6 +288,9 @@ def chain_peer_ids(db_path: str, stock_id: str) -> List[str]:
         return []
     ensure_fine_industry_table(db_path)
     mine = load_cached_fine_industry(db_path, [sid], max_age_days=CACHE_DAYS).get(sid) or {}
+    if not mine:
+        # 7 日窗過了仍用庫內已存鏈，避免同業與本鏈法人超被清空。
+        mine = load_cached_fine_industry(db_path, [sid], max_age_days=3650).get(sid) or {}
     mine_keys = membership_keys(sid, str(mine.get("finest") or ""))
     if not mine_keys:
         return []
