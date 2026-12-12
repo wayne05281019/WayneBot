@@ -61,20 +61,14 @@ def test_equal_price_is_flat_not_down():
     assert _cmp_px(100.0, 100.0) == 0
 
 
-def test_inset_window_starts_at_wave_not_the_tail():
-    class Piv:
-        idx = 2
+def test_inset_window_from_start_can_exceed_60():
+    from types import SimpleNamespace
 
-    class Active:
-        wave_name = "現況第4浪"
-        start_piv = Piv()
-
-    class Res:
-        mode = "IMPULSE_BULL"
-
-    bars = [{"t": f"202612{d:02d}0900"} for d in range(1, 10)]
-    # 日期對不到 12/02 以前的棒，起點落在第一根對得上的日子，不准改拿最後 120 根的尾巴
-    df = pd.DataFrame({"date": ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"]})
-    got = _inset_window(bars, df, Res(), Active(), 4)
-    assert got
-    assert got[0]["t"].startswith("20261203")
+    days = [f"202611{d:02d}" for d in range(1, 31)] + [f"202612{d:02d}" for d in range(1, 16)]
+    bars = [{"t": f"{d}0900"} for d in days for _ in range(5)]
+    df = pd.DataFrame({"date": days})
+    i3 = days.index("20261105")
+    active = SimpleNamespace(wave_name="現況第4浪", start_piv=SimpleNamespace(idx=i3))
+    got = _inset_window(bars, df, SimpleNamespace(mode="IMPULSE_BULL"), active, len(df))
+    assert got[0]["t"].startswith("20261105")
+    assert len(got) == 120
