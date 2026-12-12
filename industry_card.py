@@ -298,6 +298,57 @@ def left_mid_xy(font, text: str, x: float, y0: float, y1: float) -> tuple:
     return x - l, ty
 
 
+def _concept_star_tags(db_path: str, row: Dict[str, Any]) -> List[str]:
+    """同業列只留概念星號。鏈上的「電子上游／LED」不每列再印一次。"""
+    out: List[str] = []
+    sid = str(row.get("stock_id") or "")
+    try:
+        from theme_consensus import concepts_for_stock
+
+        for c in concepts_for_stock(db_path, sid)[:2]:
+            name = str(c.get("concept_name") or c.get("concept_code") or "").strip()
+            if not name:
+                continue
+            star = name if name.startswith("★") else f"★{name}"
+            if star not in out:
+                out.append(star)
+    except Exception:
+        pass
+    for raw in list(row.get("extra_tags") or []):
+        name = str(raw or "").strip()
+        if not name:
+            continue
+        star = name if name.startswith("★") else f"★{name}"
+        if star not in out:
+            out.append(star)
+    return out
+
+
+def _overlay_close(snap: Dict[str, Any], close: float, asof: str) -> None:
+    """直立卡把這檔收盤對到指定日，倍數跟著同一季 EPS 重算。"""
+    bij = snap.get("bijia") or {}
+    rows = list(bij.get("rows") or [])
+    mine = next((r for r in rows if r.get("is_mine")), None)
+    eps = float(mine.get("eps_sum") or 0) if mine else 0.0
+    if not mine or eps <= 0:
+        return
+    mine["close"] = float(close)
+    my_mult = float(close) / eps
+    mine["mult"] = my_mult
+    if asof:
+        bij["close_date"] = str(asof)
+    med = bij.get("mult_med")
+    med_s = f"{float(med):.0f}" if med is not None else "—"
+    if med is not None and my_mult >= float(med) * 1.08:
+        bij["read"] = f"同鏈年化本益比（近季×4） {my_mult:.0f}倍　中位 {med_s}　相對貴"
+        bij["flag"] = "dear"
+        bij["flag_text"] = "已偏貴"
+    elif med is not None and my_mult <= float(med) * 0.92:
+        bij["read"] = f"同鏈年化本益比（近季×4） {my_mult:.0f}倍　中位 {med_s}　相對便宜"
+    else:
+        bij["read"] = f"同鏈年化本益比（近季×4） {my_mult:.0f}倍　中位 {med_s}"
+
+
 def _flow_lines(snap: Dict[str, Any]) -> List[str]:
     as_of = snap["as_of"]
     try:
@@ -325,7 +376,7 @@ def _flow_lines(snap: Dict[str, Any]) -> List[str]:
     lines.extend(
         [
             f"本鏈法人超：{sign}{three:,}張",
-            "同鏈加總張數，不是本檔成交量／不是季營收",
+            "這是同鏈加總，不是這檔成交量",
             overlay or flow_story,
         ]
     )
@@ -344,6 +395,10 @@ def render_industry_png(
     *,
     allow_fetch: bool = False,
     max_fetch: int = 1,
+    px_scale: int = None,
+    hide_banner: bool = False,
+    close_override: float = None,
+    close_asof: str = "",
 ) -> str:
     from PIL import Image, ImageDraw
 
@@ -351,6 +406,8 @@ def render_industry_png(
     snap = attach_fine_industry(
         industry_snapshot(path, stock_id), path, allow_fetch=allow_fetch, max_fetch=max_fetch
     )
+    if close_override:
+        _overlay_close(snap, float(close_override), close_asof)
     sid = str(snap["stock_id"])
     name = str(snap["stock_name"] or sid)
     listing = str(snap.get("listing") or "").strip()
@@ -359,20 +416,22 @@ def render_industry_png(
     os.makedirs(charts, exist_ok=True)
     out = save_path or os.path.join(charts, f"{sid}_industry.png")
 
+    scale = INDUSTRY_PX_SCALE if px_scale is None else int(px_scale)
+
     def ipx(n: float) -> int:
-        return int(round(n * INDUSTRY_PX_SCALE))
+        return int(round(n * scale))
 
     W = ipx(INDUSTRY_BASE_W)
     pad_x = ipx(48)
     max_w = W - pad_x * 2
     title_f = _card_font(ipx(48), bold=True)
-    head_f = _card_font(ipx(34), bold=True)
-    body_f = _card_font(ipx(32))
-    line_h = ipx(48)
-    head_h = ipx(58)
-    CHIP_H = ipx(48)
-    CHIP_GAP = ipx(12)
-    CHIP_BASE = ipx(26)
+    head_f = _card_font(ipx(26 if hide_banner else 34), bold=True)
+    body_f = _card_font(ipx(26 if hide_banner else 32))
+    line_h = ipx(30 if hide_banner else 48)
+    head_h = ipx(36 if hide_banner else 58)
+    CHIP_H = ipx(32 if hide_banner else 48)
+    CHIP_GAP = ipx(8 if hide_banner else 12)
+    CHIP_BASE = ipx(22 if hide_banner else 26)
 
     BG = (12, 18, 28)
     CARD = (22, 34, 48)
@@ -383,7 +442,9 @@ def render_industry_png(
     MUTED = (168, 186, 204)
     spec = industry_card_spec(snap)
     tags0 = list(spec["tags"])
-    items: List[tuple] = [("banner", sid, name_disp, tags0)]
+    items: List[tuple] = []
+    if not hide_banner:
+        items.append(("banner", sid, name_disp, tags0))
     if snap.get("is_etf"):
         from universe import etf_card_kind_label
 
@@ -505,15 +566,11 @@ def render_industry_png(
             items.append(("h", "同業月營收對照"))
 
             def _peer_items(label: str, rows: List[Dict[str, Any]]) -> None:
-                items.append(("p", label))
                 if not rows:
-                    items.append(("muted", "—"))
                     return
+                items.append(("p", label))
                 for r in rows:
-                    tags = peer_chip_tags(list(r.get("fine_tags") or []))
-                    if not tags:
-                        tag = str(r.get("fine_finest") or "").strip()
-                        tags = [tag] if tag else []
+                    tags = _concept_star_tags(path, r)
                     items.append(
                         (
                             "peer_inline",
@@ -554,8 +611,9 @@ def render_industry_png(
     BIJIA_CLOSE_W = ipx(100)
     BIJIA_EPS_W = ipx(120)
     # 「價/近季EPS」比舊「價/EPS」長，右欄加寬免得表頭裁切／疊字
-    BIJIA_MULT_W = ipx(168)
-    BIJIA_ROW_H = ipx(52)
+    BIJIA_MULT_W = ipx(248)
+    BIJIA_HEAD_H = ipx(52)
+    BIJIA_ROW_H = ipx(38 if hide_banner else 52)
     x0_b = pad_x
     x_sid_b = x0_b + BIJIA_MARK_W
     x_name_b = x_sid_b + BIJIA_SID_W
@@ -570,8 +628,10 @@ def render_industry_png(
     bijia_nf = bijia_lay["font"]
     x_listing_b = x_name_b + bijia_lay["name_w"] + bijia_lay["gap"]
     peer_names = [str(it[2] or "") for it in items if it[0] == "peer_inline"]
-    peer_lay = name_listing_layout(body_f, peer_names)
-    peer_nf = peer_lay["font"]
+    peer_nf = _card_font(ipx(28), bold=True) if hide_banner else body_f
+    peer_lay = name_listing_layout(peer_nf if hide_banner else body_f, peer_names)
+    if not hide_banner:
+        peer_nf = peer_lay["font"]
     sid_w = body_f.getlength("0000") + peer_lay["gap"]
     peer_list_x = pad_x + sid_w + peer_lay["name_w"] + peer_lay["gap"]
     peer_chip_x = peer_list_x + peer_lay["listing_w"] + peer_lay["gap"]
@@ -583,7 +643,7 @@ def render_industry_png(
     LAG_ROW_BG = (72, 58, 8)      # 這檔列：深琥珀底
     LAG_ROW_FG = (255, 230, 80)   # 這檔列：亮黃字
 
-    y = ipx(36)
+    y = ipx(12 if hide_banner else 36)
     measured: List[tuple] = []
     for item in items:
         kind = item[0]
@@ -602,11 +662,11 @@ def render_industry_png(
             pct_w = body_f.getlength(pct)
             chip_right = pad_x + max_w - pct_w - ipx(16)
             h = max(line_h, _chip_row_h(tags, peer_chip_x, chip_right) or line_h)
-            measured.append((kind, item, h + ipx(10)))
-            y += h + ipx(10)
+            measured.append((kind, item, h + ipx(4 if hide_banner else 10)))
+            y += h + ipx(4 if hide_banner else 10)
         elif kind == "bijia_head":
-            measured.append((kind, item, BIJIA_ROW_H))
-            y += BIJIA_ROW_H
+            measured.append((kind, item, BIJIA_HEAD_H))
+            y += BIJIA_HEAD_H
         elif kind == "bijia_row":
             measured.append((kind, item, BIJIA_ROW_H + ipx(6)))
             y += BIJIA_ROW_H + ipx(6)
@@ -629,25 +689,72 @@ def render_industry_png(
             measured.append((kind, item, h))
             y += h
 
+    if hide_banner:
+        BG = (15, 23, 42)
+        padded: List[tuple] = []
+        seen_h = False
+        for kind, item, h in measured:
+            if kind == "h" and seen_h:
+                padded.append(("secgap", None, ipx(18)))
+            if kind == "h":
+                seen_h = True
+            padded.append((kind, item, h + (ipx(8) if kind == "peer_inline" else 0)))
+        measured = padded
+        y = ipx(16) + sum(h for _k, _i, h in measured) + ipx(36)
     H = y + ipx(64)
     im = Image.new("RGBA", (W, H), BG + (255,))
     dr = ImageDraw.Draw(im)
-    dr.rounded_rectangle(
-        (ipx(18), ipx(14), W - ipx(18), H - ipx(14)), radius=ipx(30), fill=CARD + (255,)
-    )
-    dr.rounded_rectangle(
-        (ipx(18), ipx(14), W - ipx(18), H - ipx(14)),
-        radius=ipx(30),
-        outline=CARD_EDGE + (255,),
-        width=max(1, ipx(2)),
-    )
-    dr.rounded_rectangle(
-        (ipx(22), ipx(18), W - ipx(22), H - ipx(18)),
-        radius=ipx(26),
-        outline=CARD_INNER + (180,),
-        width=max(1, ipx(1)),
-    )
-    cy = ipx(42)
+    cy = ipx(16 if hide_banner else 42)
+    if hide_banner:
+        sim = cy
+        box = None
+        boxes = []
+        for kind, _item, h in measured:
+            if kind == "secgap":
+                if box:
+                    box[1] = sim + ipx(10)
+                    boxes.append(box)
+                    box = None
+                sim += h
+                continue
+            if kind == "h":
+                if box:
+                    box[1] = sim + ipx(8)
+                    boxes.append(box)
+                box = [sim - ipx(4), None]
+            sim += h
+        if box:
+            box[1] = sim + ipx(12)
+            boxes.append(box)
+        edge = (148, 163, 184, 255)
+        for y0, y1 in boxes:
+            dr.rounded_rectangle(
+                (ipx(12), max(0, y0), W - ipx(12), y1),
+                radius=ipx(16),
+                fill=(30, 41, 59, 255),
+            )
+            dr.rounded_rectangle(
+                (ipx(12), max(0, y0), W - ipx(12), y1),
+                radius=ipx(16),
+                outline=edge,
+                width=1,
+            )
+    else:
+        dr.rounded_rectangle(
+            (ipx(18), ipx(14), W - ipx(18), H - ipx(14)), radius=ipx(30), fill=CARD + (255,)
+        )
+        dr.rounded_rectangle(
+            (ipx(18), ipx(14), W - ipx(18), H - ipx(14)),
+            radius=ipx(30),
+            outline=CARD_EDGE + (255,),
+            width=max(1, ipx(2)),
+        )
+        dr.rounded_rectangle(
+            (ipx(22), ipx(18), W - ipx(22), H - ipx(18)),
+            radius=ipx(26),
+            outline=CARD_INNER + (180,),
+            width=max(1, ipx(1)),
+        )
 
     def _chips_at(x0: float, mid_y: float, tags: List[str], max_right: float) -> float:
         """mid_y＝列的垂直中線；小框貼齊這條中線。太長先縮字再換行。"""
@@ -661,7 +768,10 @@ def render_industry_png(
             if x > x0 and x + w > max_right:
                 x = x0
                 y = row_bottom + ipx(10)
-            bg, bd, fg = chip_color(tag)
+            if hide_banner and str(tag).startswith("★"):
+                bg, bd, fg = (8, 47, 73), (56, 189, 248), (125, 211, 252)
+            else:
+                bg, bd, fg = chip_color(tag)
             draw_fine_chip(im, (x, y, x + w, y + h), tag, bg, bd, fg, font)
             x += w + CHIP_GAP
             row_bottom = max(row_bottom, y + h)
@@ -672,6 +782,9 @@ def render_industry_png(
         return y_top + (t + b) / 2.0
 
     for kind, item, _h in measured:
+        if kind == "secgap":
+            cy += _h
+            continue
         if kind == "banner":
             kicker = "產業說明"
             tx, ty = centered_text_xy(head_f, kicker, (pad_x, cy, W - pad_x, cy + ipx(48)))
@@ -722,8 +835,13 @@ def render_industry_png(
             if listing:
                 lx2, ly2 = left_mid_xy(peer_nf, listing, peer_list_x, y0, y1)
                 dr.text((lx2, ly2), listing, font=peer_nf, fill=MUTED + (255,))
-            pct_w = body_f.getlength(pct)
-            px, py = left_mid_xy(body_f, pct, pad_x + max_w - pct_w, y0, y1)
+            pct_font = _card_font(ipx(30), bold=True) if hide_banner else body_f
+            pct_w = pct_font.getlength(pct)
+            px, py = left_mid_xy(pct_font, pct, pad_x + max_w - pct_w, y0, y1)
+            try:
+                pct_color = ((251, 113, 133) if float(item[4]) >= 0 else (52, 211, 153)) + (255,)
+            except (TypeError, ValueError):
+                pct_color = TEXT + (255,)
             if tags:
                 mid = (y0 + y1) / 2.0
                 end_y = _chips_at(
@@ -732,10 +850,10 @@ def render_industry_png(
                     tags,
                     pad_x + max_w - pct_w - ipx(16),
                 )
-                dr.text((px, py), pct, font=body_f, fill=TEXT + (255,))
-                cy = max(cy + line_h, end_y + ipx(10))
+                dr.text((px, py), pct, font=pct_font, fill=pct_color)
+                cy = max(cy + line_h, end_y + ipx(8 if hide_banner else 10))
             else:
-                dr.text((px, py), pct, font=body_f, fill=TEXT + (255,))
+                dr.text((px, py), pct, font=pct_font, fill=pct_color)
                 cy += line_h
         elif kind == "bijia_head":
             # 欄：標記 | 代號 | 名稱 | 上市／上櫃 | 收盤 | EPS | 價/近季EPS（≠證交所本益）
@@ -750,24 +868,33 @@ def render_industry_png(
                 font = font or body_f
                 if right:
                     tw = font.getlength(label)
-                    tx, ty = left_mid_xy(font, label, x_right - tw, cy, cy + BIJIA_ROW_H)
+                    tx, ty = left_mid_xy(font, label, x_right - tw, cy, cy + BIJIA_HEAD_H)
                 else:
-                    tx, ty = left_mid_xy(font, label, x_left, cy, cy + BIJIA_ROW_H)
+                    tx, ty = left_mid_xy(font, label, x_left, cy, cy + BIJIA_HEAD_H)
                 dr.text((tx, ty), label, font=font, fill=MUTED + (255,))
 
             _col("", x0, x_sid)
             _col("代號", x_sid, x_name)
             _col("名稱", x_name, x_listing_b, font=bijia_nf)
-            _col("上市", x_listing_b, x_listing_b + bijia_lay["listing_w"], font=bijia_nf)
+            _col("市場", x_listing_b, x_listing_b + bijia_lay["listing_w"], font=bijia_nf)
             _col("收盤", x_close_r - BIJIA_CLOSE_W, x_close_r, right=True)
             _col("EPS", x_eps_r - BIJIA_EPS_W, x_eps_r, right=True)
-            _col("價/近季EPS", x_mult_r - BIJIA_MULT_W, x_mult_r, right=True)
+            # 表頭：同鏈年化本益比（近季×4），拆兩行避免壓到收盤／EPS
+            hdr_f = _card_font(ipx(22))
+            for i, lab in enumerate(("同鏈年化本益比", "（近季×4）")):
+                tw = hdr_f.getlength(lab)
+                dr.text(
+                    (x_mult_r - tw, cy + ipx(6) + i * ipx(24)),
+                    lab,
+                    font=hdr_f,
+                    fill=MUTED + (255,),
+                )
             dr.line(
-                [(pad_x, cy + BIJIA_ROW_H - ipx(6)), (pad_x + max_w, cy + BIJIA_ROW_H - ipx(6))],
+                [(pad_x, cy + BIJIA_HEAD_H - ipx(6)), (pad_x + max_w, cy + BIJIA_HEAD_H - ipx(6))],
                 fill=CARD_INNER + (255,),
                 width=max(1, ipx(1)),
             )
-            cy += BIJIA_ROW_H
+            cy += BIJIA_HEAD_H
         elif kind == "bijia_row":
             cells = item[1]
             is_mine = bool(item[2])

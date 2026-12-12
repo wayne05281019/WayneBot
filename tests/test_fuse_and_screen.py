@@ -1669,7 +1669,8 @@ class LookupCardTest(unittest.TestCase):
         self.assertIn("profit_cell_style", src)
         self.assertIn("display_alert_cell", src)
         self.assertIn("vol_rank_cell_style", src)
-        self.assertIn("wash_signal_cols = {2, 3, 4, 5}", src)
+        self.assertIn("wash_signal_cols = {3, 4, 5, 6}", src)
+        self.assertIn("row_i % 2", src)
         self.assertNotIn("pill_cols = {2, 3, 4, 5}", src)
         self.assertNotIn("_paint_limit_square_center", src)
         self.assertIn("limit_chip", src)
@@ -1681,7 +1682,6 @@ class LookupCardTest(unittest.TestCase):
         self.assertIn("lo_hit_fill", src_heat)
         self.assertNotIn("買低賣高決策卡", src)
         self.assertNotIn("#FBEAF1", src)
-        self.assertNotIn("row_i % 2", src)
         from wayne_navigator import _cell_wash
 
         wash = inspect.getsource(_cell_wash)
@@ -1767,9 +1767,8 @@ class LookupCardTest(unittest.TestCase):
             out = render_decision_card_png(card, path)
             with Image.open(out) as im:
                 im = im.convert("RGB")
-                self.assertGreater(count_near(im, rgb(_CARD["lo_hit_fill"])), 80)
-                # 貼零 0.0% 用 pill_lo 深綠（深底白字），不是淺 lo_fill
-                self.assertGreater(count_near(im, rgb(_CARD["pill_lo"])), 40)
+                # 貼零改暗綠底亮字，不再用高飽和 pill_lo 整格
+                self.assertGreater(count_near(im, (6, 62, 52)), 40)
         finally:
             if os.path.exists(path):
                 os.remove(path)

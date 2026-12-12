@@ -1000,11 +1000,11 @@ def _rebuild_peers_from_chain(snap: Dict[str, Any], db_path: str) -> None:
                 [r for r in others if float(r["yoy_pct"] or 0) > my_y],
                 key=lambda r: float(r["yoy_pct"] or 0),
                 reverse=True,
-            )[:8]
+            )[:10]
             weaker_rows = sorted(
                 [r for r in others if float(r["yoy_pct"] or 0) < my_y],
                 key=lambda r: float(r["yoy_pct"] or 0),
-            )[:8]
+            )[:10]
             stronger = [
                 {
                     "stock_id": str(r["stock_id"]),
@@ -1041,6 +1041,7 @@ def attach_fine_industry(
         display_tags,
         extra_tags_for,
         is_catchall_finest,
+        load_cached_fine_industry,
         load_or_fetch_fine_industry,
         peek_raw_fine_chain,
         split_chain,
@@ -1051,6 +1052,8 @@ def attach_fine_industry(
         db_path, [sid], allow_fetch=allow_fetch, max_fetch=max_fetch
     )
     mine = fine.get(sid) or {}
+    if not mine:
+        mine = load_cached_fine_industry(db_path, [sid], max_age_days=3650).get(sid) or {}
     extras = extra_tags_for(sid)
     tags = display_tags(list(mine.get("tags") or []), sid)
     chain = str(mine.get("chain") or "").strip()
@@ -1106,6 +1109,10 @@ def attach_fine_industry(
     fine = load_or_fetch_fine_industry(
         db_path, ids, allow_fetch=allow_fetch, max_fetch=max_fetch
     )
+    missing = [i for i in ids if i and i not in fine]
+    if missing:
+        for k, v in load_cached_fine_industry(db_path, missing, max_age_days=3650).items():
+            fine.setdefault(k, v)
     snap["fine"] = fine
     for key in ("stronger", "weaker"):
         for row in snap.get(key) or []:
@@ -1356,19 +1363,19 @@ def attach_price_eps_bijia(snap: Dict[str, Any], db_path: str) -> Dict[str, Any]
         chain_label = f"{chain}；主題鏈 {theme}" if chain else f"主題鏈 {theme}"
 
     if mult_med is not None and my_mult <= float(mult_med) * 0.92:
-        read = f"價／近季EPS {my_mult:.0f}　中位 {float(mult_med):.0f}　相對便宜"
+        read = f"同鏈年化本益比（近季×4） {my_mult:.0f}倍　中位 {float(mult_med):.0f}　相對便宜"
         flag = "lag"
         flag_text = "落後補漲對照"
         top = max((float(r["mult"]) for r in rows_out if not r["is_mine"]), default=0.0)
         if top >= my_mult * 1.8 and my_mult > 0:
             flag_text = "落後補漲對照　遠低同鏈高檔"
     elif mult_med is not None and my_mult >= float(mult_med) * 1.08:
-        read = f"價／近季EPS {my_mult:.0f}　中位 {float(mult_med):.0f}　相對貴"
+        read = f"同鏈年化本益比（近季×4） {my_mult:.0f}倍　中位 {float(mult_med):.0f}　相對貴"
         flag = "dear"
         flag_text = "已偏貴"
     else:
         med_s = f"{float(mult_med):.0f}" if mult_med is not None else "—"
-        read = f"價／近季EPS {my_mult:.0f}　中位 {med_s}"
+        read = f"同鏈年化本益比（近季×4） {my_mult:.0f}倍　中位 {med_s}"
         flag = ""
         flag_text = ""
 
@@ -1564,7 +1571,7 @@ def format_industry_html(stock_id: str, db_path: str = None, *, allow_fetch: boo
                 f"{html_escape(name_bit)}{html_escape(list_bit)}　"
                 f"{html_escape(c['close'])}　"
                 f"EPS {html_escape(c['eps'])}　"
-                f"價/近季EPS <b>{html_escape(c['mult'])}</b>"
+                f"同鏈年化本益比（近季×4） <b>{html_escape(c['mult'])}</b>"
             )
         if bijia.get("read"):
             bj_lines.append(html_escape(str(bijia["read"])))

@@ -1188,24 +1188,28 @@ def test_infer_impulse_five_truncated_5_uses_higher_mountain_as_wave3():
     assert int(pts["3"]["i"]) < int(pts["5"]["i"])
 
 
+@pytest.mark.production_db
 def test_infer_impulse_five_3105_wave3_is_april_mountain():
-    """穩懋截短 5：3＝4/21 山頭，1 不准貼在 11 月那顆小波。"""
-    import os
+    """穩懋截短 5：3＝4/21 山頭，1 不准貼在 11 月那顆小波。
 
+    窗收到 20261203 為止。這天下降連點仍推出 3＝20260421。
+    12/04 之後新 K 會換掉連點，滑動最新窗推不出這組，不准再拿來沖掉這條斷言。
+    """
     from biaoke_brain import load_bars
     from biaoke_chart import _ymd8, analyze_structure, infer_impulse_five
 
     from tests.conftest import require_production_db
 
     db = require_production_db()
-    bars = load_bars(db, "3105", n=360)
-    if len(bars) < 80:
-        return
+    bars = [
+        b for b in load_bars(db, "3105", n=420)
+        if _ymd8(b.get("date")) <= "20261203"
+    ]
+    assert len(bars) >= 80
     work = bars[-168:]
     info = analyze_structure(work)
     down = info.get("down_pts") or []
-    if not down:
-        return
+    assert down
     off = len(bars) - len(work)
     five = infer_impulse_five(bars, peak_i=off + int(down[0][0]))
     assert five

@@ -23,6 +23,8 @@ logger = logging.getLogger("WayneBot.IndustryFine")
 
 SOURCE = "cmoney_forum"
 CACHE_DAYS = 7
+# 7 日窗過了仍讀庫內已存鏈。不是把現抓 TTL 放寬成年。
+STALE_FINE_DAYS = 3650
 # 教過、對得上檔號才加最細標。比對只認這層。
 # 自選名單只參考，不准整份覆蓋。中心＝籌碼K最細項＋同鏈比價；錯桶（台玻當PCB、通嘉當控制、台達電當重電）不收。
 # 籌碼K「通訊設備／半導體元件／網通／代工」太粗：成熟製程≠台積；低軌≠全部通訊設備。
@@ -288,6 +290,9 @@ def chain_peer_ids(db_path: str, stock_id: str) -> List[str]:
         return []
     ensure_fine_industry_table(db_path)
     mine = load_cached_fine_industry(db_path, [sid], max_age_days=CACHE_DAYS).get(sid) or {}
+    if not mine:
+        # 7 日窗過了仍用庫內已存鏈，避免同業與本鏈法人超被清空。
+        mine = load_cached_fine_industry(db_path, [sid], max_age_days=STALE_FINE_DAYS).get(sid) or {}
     mine_keys = membership_keys(sid, str(mine.get("finest") or ""))
     if not mine_keys:
         return []

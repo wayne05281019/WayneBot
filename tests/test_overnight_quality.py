@@ -207,9 +207,10 @@ def test_upsert_preview_does_not_clobber_factor(tmp_path):
     assert source == "TWT49U"
 
 
-def test_decision_card_source_forbids_zebra_and_paints_event():
+def test_decision_card_dark_rows_and_paints_event():
     src = inspect.getsource(render_decision_card_png)
-    assert "row_i % 2" not in src
+    assert "row_i % 2" in src
+    assert "#1E293B" in src and "#172033" in src
     assert "_title_event_text" in src
     assert "白底" in src
     from wayne_navigator import NavigatorEngine

@@ -1316,6 +1316,7 @@ class NavigatorEngine:
                 "date", "_table_close", "獲利", "高低", "預警", "溫度計", "升降", "升降註", "月乖離", "120日量",
                 "profit_pct", "bias_monthly", "vol_rank_120", "temp_num",
             ]
+            + (["vol_rank_480"] if "vol_rank_480" in table_src.columns else [])
         ].iloc[::-1].rename(columns={"_table_close": "close"})
         last_tbl = table.iloc[0] if len(table) else None
         if last_tbl is not None:
@@ -3243,6 +3244,27 @@ def _pack_badge_rows(pairs, limit: float = 50.0, gap: float = 1.7):
     return rows
 
 
+def _soft_capsule(wash) -> tuple:
+    """高飽和實心方塊改成暗底亮字。回傳 (底色, 字色)。"""
+    raw = str(wash or "").strip()
+    hx = raw.lstrip("#")
+    if len(hx) < 6:
+        return "#1E293B", "#F8FAFC"
+    try:
+        r = int(hx[0:2], 16)
+        g = int(hx[2:4], 16)
+        b = int(hx[4:6], 16)
+    except ValueError:
+        return "#1E293B", "#F8FAFC"
+    if g >= r + 12 and g >= b:
+        return "#063E34", "#34D399"
+    if r >= g + 8 and r >= 140:
+        return "#3F1D2E", "#FB7185"
+    if r > 170 and g > 140:
+        return "#3F3208", "#FBBF24"
+    return "#1E293B", "#F8FAFC"
+
+
 def _cell_wash(ax, x, y, w, h, color, edge):
     """整格同一底色。不要上淺下深兩截，溫度計／獲利／量看起來會像破圖。"""
     C = _CARD
@@ -4807,24 +4829,36 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
     # 過去 20 天：欄序跟作者卡同一套（預警→升降→溫度計）。升降＝溫度趨勢，不是股價漲跌。
     # 有色＝整格洗底＋字置中；不准半高 pill／方塊露白（見 docs 視覺準則）。
     y -= gap + tbl_title_h
-    sec_title(pad_x + 0.6, y + tbl_title_h / 2, "過去 20 天記錄", "#37474F",
-              "預警會露出 20高／10低；升降＝溫度升降（不是股價）；最右欄＝120日量")
-    headers = ["日期", "股價", "獲利", "預警", "升降", "溫度計", "月乖離", "120日量"]
-    # 股價欄加寬（萬元股）、升降略加寬給雙標；日期／獲利略收。手機直向對齊作者卡。
-    weights = [12.2, 12.2, 8.8, 10.6, 14.2, 11.0, 9.6, 12.4]
-    wash_signal_cols = {2, 3, 4, 5}  # 獲利／預警／升降／溫度：整格，不准 pill
     span = 100 - 2 * pad_x
+    ax.add_patch(patches.Rectangle(
+        (pad_x, y), span, tbl_title_h,
+        facecolor="#0F172A", edgecolor="none", lw=0, zorder=2,
+    ))
+    ax.text(pad_x + 1.4, y + tbl_title_h / 2, "過去 20 天記錄",
+            fontproperties=_fp(13.5, "bold"), color="#F8FAFC", va="center", zorder=3)
+    ax.text(pad_x + 28.0, y + tbl_title_h / 2,
+            "預警會露出 20高／10低；升降＝溫度升降（不是股價）；最右欄＝480日量",
+            fontproperties=_fp(9.2), color="#CBD5E1", va="center", zorder=3)
+    headers = ["日期", "收盤", "漲跌%", "獲利", "預警", "升降", "溫度計", "月乖離", "120日量", "480日量"]
+    # 收盤加寬（萬元股）。月乖離留著。漲跌／480 是補上的欄，不拿掉既有欄。
+    weights = [10.4, 8.4, 9.8, 9.2, 8.8, 13.6, 9.6, 7.8, 11.2, 11.2]
+    wash_signal_cols = {3, 4, 5, 6}  # 獲利／預警／升降／溫度：柔光膠囊，底用斑馬紋
     xs = [pad_x]
     for wgt in weights:
         xs.append(xs[-1] + span * wgt / sum(weights))
     tbl_top = y
     for i, h in enumerate(headers):
         ax.add_patch(patches.Rectangle((xs[i], tbl_top - hdr_h), xs[i + 1] - xs[i], hdr_h,
-                                       facecolor=C["tbl_hdr"], edgecolor=C["tbl_line"], lw=0.7, zorder=2))
-        ax.text((xs[i] + xs[i + 1]) / 2, tbl_top - hdr_h / 2, h, fontproperties=_fp(11.2, "bold"),
-                ha="center", va="center", color=C["tbl_ink"], zorder=3)
+                                       facecolor="#1E293B", edgecolor="#334155", lw=0.7, zorder=2))
+        ax.text((xs[i] + xs[i + 1]) / 2, tbl_top - hdr_h / 2, h, fontproperties=_fp(10.4, "bold"),
+                ha="center", va="center", color="#F8FAFC", zorder=3)
     ry = tbl_top - hdr_h
     from decision_card_signals import display_alert_cell
+    peak_close = None
+    try:
+        peak_close = float(pd.to_numeric(table["close"], errors="coerce").max())
+    except Exception:
+        peak_close = None
     _ = profit_cell_style, vol_rank_cell_style, temp_cell_style
 
     for row_i, (_, r) in enumerate(table.iterrows()):
@@ -4872,34 +4906,58 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
             if vbg not in (C["white"], C["panel"], C["neutral_bg"]):
                 vbg, vfg = peak_wash, C["white"]
         fills = [base, px_bg, p_bg, al_bg, tr_bg, tbg, b_bg, vbg]
-        fgs = [C["ink_soft"], px_fg, p_fg, al_fg, tr_fg, tfg, b_fg, vfg]
+        fgs = [C["ink_soft"], px_fg, C["ink"], p_fg, al_fg, tr_fg, tfg, b_fg, vfg, vfg]
+        chg_txt = "—"
+        try:
+            if nxt_close not in (None, 0) and float(nxt_close) != 0:
+                chg_txt = f"{(float(r['close']) / float(nxt_close) - 1.0) * 100:+.1f}%"
+        except (TypeError, ValueError, ZeroDivisionError):
+            chg_txt = "—"
+        v480 = r.get("vol_rank_480") if hasattr(r, "get") else None
+        try:
+            v480_txt = "—" if v480 is None or v480 == "" else f"第{int(float(v480))}名"
+        except (TypeError, ValueError):
+            v480_txt = str(v480 or "—")
+        draw = str(r["date"] or "")
+        if len(draw) == 8 and draw.isdigit():
+            date_lab = f"{int(draw[4:6])}/{int(draw[6:8])}"
+        else:
+            date_lab = _fmt_md_tpl(r["date"])
+        try:
+            if float(r["close"]) == peak_close:
+                date_lab = "★" + date_lab
+        except (TypeError, ValueError):
+            pass
         vals = [
-            _fmt_md_tpl(r["date"]),
+            date_lab,
             _fmt_price(r["close"]),
+            chg_txt,
             str(r["獲利"]).replace("+", ""),
             al,
             trend,
             str(r["溫度計"]),
             str(r["月乖離"]).replace("+", ""),
             str(r["120日量"]),
+            v480_txt,
         ]
         dual_trend = bool(trend_note) and not is_blank_card_signal(trend)
         whites = (C["white"], C["panel"], C["neutral_bg"])
+        zebra = "#1E293B" if (row_i % 2 == 0) else "#172033"
         for i, val in enumerate(vals):
             col_w = xs[i + 1] - xs[i]
             wash = C["white"]
             if i == 0:
                 wash = C["white"]
             elif i == 1:
-                # 股價格：漲跌停整格，否則一律白底
+                # 收盤：漲跌停才上膠囊，其餘斑馬底
                 wash = px_bg if limit_chip else C["white"]
             elif row_peak:
                 wash = peak_wash
-            elif i == 2 and p_bg not in whites:
-                wash = p_bg  # 含貼零綠／剛離零／高獲利：整格
-            elif i in (3, 4, 5) and fills[i] not in whites and not is_blank_card_signal(val):
-                wash = fills[i]
-            elif i == 6 and bias > 0:
+            elif i == 3 and p_bg not in whites:
+                wash = p_bg
+            elif i in (4, 5, 6) and fills[i - 1] not in whites and not is_blank_card_signal(val):
+                wash = fills[i - 1]
+            elif i == 7 and bias > 0:
                 # 月乖離正值：粉紅連續漸層；負值仍白底綠字
                 b_heat, b_ink = _heat_pair(
                     bias,
@@ -4914,31 +4972,46 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
                 )
                 if b_heat not in whites:
                     wash = b_heat
-                    fills[6], fgs[6] = b_heat, b_ink
-            elif i == 7 and vbg not in whites:
+                    fgs[7] = b_ink
+            elif i == 8 and vbg not in whites:
                 wash = vbg
-            _cell_wash(ax, xs[i], y1, col_w, body_h, wash, C["line"])
+            _cell_wash(ax, xs[i], y1, col_w, body_h, zebra, C["line"])
+            cap_bg, cap_ink = _soft_capsule(wash)
+            if wash not in whites:
+                cap_x = col_w * 0.14
+                cap_y = body_h * 0.22
+                ax.add_patch(patches.FancyBboxPatch(
+                    (xs[i] + cap_x, y1 + cap_y),
+                    max(col_w - 2 * cap_x, 0.3),
+                    max(body_h - 2 * cap_y, 0.3),
+                    boxstyle="round,pad=0.15",
+                    facecolor=cap_bg,
+                    edgecolor="none",
+                    lw=0,
+                    zorder=2.6,
+                ))
             cx, cy = (xs[i] + xs[i + 1]) / 2, (ry + y1) / 2
             if i == 0 and date_live:
-                ink = cell_ink_on_wash(wash or C["white"], fgs[i])
+                ink = cell_ink_on_wash(zebra, fgs[i])
                 ax.text(cx, cy + 0.78, val, fontproperties=_fp(10.5),
                         ha="center", va="center", color=ink, zorder=3)
                 ax.text(cx, cy - 0.98, "盤中", fontproperties=_fp(9.0, "bold"),
                         ha="center", va="center", color=C["pill_hi"], zorder=3)
                 continue
-            if i == 4 and dual_trend and not row_peak:
+            if i == 5 and dual_trend and not row_peak:
                 note = _trend_note_short(trend_note)
                 nbg, nfg = temp_trend_note_cell_style(trend_note, base)
-                nfg = cell_ink_on_wash(nbg, nfg)
                 main_lab = "壓縮" if trend == "溫度壓縮" else trend
                 halves = dual_trend_half_boxes(xs[i], y1, col_w, body_h)
+                sbg, sfg = _soft_capsule(tr_bg)
+                nbg2, nfg2 = _soft_capsule(nbg)
                 _draw_trend_half(
                     ax, halves["main_box"], halves["main_xy"],
-                    main_lab, tr_bg, cell_ink_on_wash(tr_bg, tr_fg), halves["main_fs"],
+                    main_lab, sbg, sfg, halves["main_fs"],
                 )
                 _draw_trend_half(
                     ax, halves["note_box"], halves["note_xy"],
-                    note, nbg, nfg, halves["note_fs"],
+                    note, nbg2, nfg2, halves["note_fs"],
                 )
                 ax.add_patch(patches.Rectangle(
                     (xs[i], y1), col_w, body_h, facecolor="none",
@@ -4949,14 +5022,18 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
                 ax.text(cx, cy, "No",
                         fontproperties=_fp(11), color=C["ink_mute"], ha="center", va="center", zorder=3)
                 continue
-            px_fs = 10.5 if (i == 1 and len(str(val)) >= 7) else (11.2 if i in wash_signal_cols else 12)
+            px_fs = 9.0 if (i == 1 and len(str(val)) >= 7) else (9.6 if i in wash_signal_cols else 10.0)
             # 股價格：漲跌停白字、其餘深字；其他欄深底白／淺底深
             if i == 1 and limit_chip:
                 ink = C["white"]
             elif i == 1:
-                ink = C["ink"]
+                ink = "#F8FAFC"
             else:
-                ink = cell_ink_on_wash(wash or C["white"], fgs[i])
+                if wash not in whites:
+                    ink = cap_ink
+                else:
+                    ink_bg = zebra
+                    ink = cell_ink_on_wash(ink_bg, fgs[i])
             weight = "bold" if i != 0 else "normal"
             ax.text(cx, cy, val, fontproperties=_fp(px_fs, weight),
                     ha="center", va="center", color=ink, zorder=3)
