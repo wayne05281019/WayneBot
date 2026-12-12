@@ -87,7 +87,7 @@ def test_face_1279_followup_contrast():
     labels = inspect.getsource(ioc._paint_smart_level_labels)
     assert '"#FF7A85"' in labels
     bars = inspect.getsource(ioc._paint_range_bars)
-    assert 'RULE = "#334155"' in bars
+    assert 'RULE = "#1E293B"' in bars
     labels = inspect.getsource(ioc._paint_smart_level_labels)
     assert '"open": "#E2E8F0"' in labels
 

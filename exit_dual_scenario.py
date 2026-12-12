@@ -730,7 +730,7 @@ def _exit_dual_focus_levels(snap: Dict[str, Any]) -> List[Tuple[float, str, str,
             _add(min(float(lo), float(hi)), "#ef6c00", "回測帶下", "band_lo")
             _add(max(float(lo), float(hi)), "#ef6c00", "回測帶上", "band_hi")
         else:
-            _add(s1.get("fib_500"), "#e65100", "回測0.5", "dash")
+            _add(s1.get("fib_500"), "#FBBF24", "回測0.5", "dash")
 
     # 20高協助才畫 20高
     if action == "exit_assist_hi20" or bias == "hi20_exit_assist":
@@ -948,8 +948,8 @@ def render_exit_dual_png(
         3,
         2,
         figure=fig,
-        height_ratios=[0.28, 0.52, 0.20],
-        width_ratios=[0.78, 0.22],
+        height_ratios=[0.16, 0.58, 0.26],
+        width_ratios=[0.72, 0.28],
         hspace=0.08,
         wspace=0.02,
         left=0.05,
@@ -1034,26 +1034,14 @@ def render_exit_dual_png(
     )
     ax_head.text(
         0.0,
-        0.58,
-        _wrap_head(action_line, 46),
+        0.28,
+        _wrap_head(action_line, 52),
         transform=ax_head.transAxes,
         ha="left",
         va="center",
-        fontsize=9.5,
+        fontsize=10,
         color="#E2E8F0",
-        fontproperties=_fp(9.5),
-        clip_on=True,
-    )
-    ax_head.text(
-        0.0,
-        0.22,
-        _wrap_head(f"{dist_s}｜不自動賣、不報段號", 52),
-        transform=ax_head.transAxes,
-        ha="left",
-        va="center",
-        fontsize=9.0,
-        color="#E2E8F0",
-        fontproperties=_fp(9.0),
+        fontproperties=_fp(10),
         clip_on=True,
     )
     buy_line = "獲利地板｜高低卡資料不足"
@@ -1071,19 +1059,6 @@ def render_exit_dual_png(
                 f"｜獲利 {buy.get('profit_pct')}%"
             )
             buy_col = "#CBD5E1"
-    ax_head.text(
-        0.99,
-        0.84,
-        buy_line,
-        transform=ax_head.transAxes,
-        ha="right",
-        va="center",
-        fontsize=9.5,
-        color="#E2E8F0",
-        fontproperties=_fp(9.5),
-        clip_on=True,
-    )
-
     ax.grid(True, color="#334155", lw=0.5, zorder=0)
     for sp in ax.spines.values():
         sp.set_color("#64748B")
@@ -1261,13 +1236,13 @@ def render_exit_dual_png(
         ax.plot(
             [-0.5, x_line_end],
             [hi20_f, hi20_f],
-            color="#FB7185",
+            color="#FF7A85",
             lw=1.15,
             ls=(0, (4, 2)),
             zorder=3,
             solid_capstyle="butt",
         )
-        side_rows.append((hi20_f, "#FB7185", f"20高 {_fmt_price(hi20_f)}{dist}"))
+        side_rows.append((hi20_f, "#FF7A85", f"20高 {_fmt_price(hi20_f)}{dist}"))
     seen_p = set()
     cleaned: List[Tuple[float, str, str]] = []
     for px, col, lab in sorted(side_rows, key=lambda t: -t[0]):
@@ -1279,43 +1254,6 @@ def render_exit_dual_png(
 
     ax_side.set_xlim(0, 1)
     ax_side.set_ylim(0, 1)
-    ax_side.text(
-        0.02,
-        0.975,
-        "同圖兩層",
-        ha="left",
-        va="center",
-        fontsize=10,
-        color="#E2E8F0",
-        fontproperties=_fp(10, "bold"),
-    )
-    ax_side.text(
-        0.40,
-        0.975,
-        "括號＝距現價%",
-        ha="left",
-        va="center",
-        fontsize=9,
-        color="#E2E8F0",
-        fontproperties=_fp(9),
-    )
-    # 標題左右併排，價位從下一行開始，兩行不准疊。
-    row_h = 0.74 / max(len(cleaned), 1)
-    for i, (px, col, lab) in enumerate(cleaned):
-        y = 0.90 - i * row_h
-        ax_side.plot([0.04, 0.12], [y, y], color=col, lw=3.0, solid_capstyle="butt")
-        ax_side.text(
-            0.16,
-            y,
-            lab,
-            ha="left",
-            va="center",
-            fontsize=11,
-            color=("#38BDF8" if ("中繼" in lab or "真防守" in lab) else col),
-            fontproperties=_fp(11),
-            clip_on=False,
-        )
-
     mid = a.get("mid_box") or {}
     shrink_txt = "箱型量縮比 —"
     if mid.get("ok"):
@@ -1334,30 +1272,68 @@ def render_exit_dual_png(
         conv_txt = f"均線收斂度 {(max(mas) - min(mas)) / last * 100:.1f}%"
     from matplotlib.patches import FancyBboxPatch
 
-    fig.patches.append(
-        FancyBboxPatch(
-            (0.782, 0.012),
-            0.198,
-            0.078,
-            boxstyle="round,pad=0.004,rounding_size=0.012",
-            facecolor="#1E293B",
-            edgecolor="#94A3B8",
-            linewidth=0.9,
-            transform=fig.transFigure,
-            clip_on=False,
-            zorder=5,
+    def _side_card(y0, h, title):
+        ax_side.add_patch(
+            FancyBboxPatch(
+                (0.02, y0), 0.96, h,
+                boxstyle="round,pad=0.006,rounding_size=0.012",
+                facecolor="#1E293B",
+                edgecolor="#334155",
+                linewidth=1.0,
+                transform=ax_side.transAxes,
+                clip_on=False,
+                zorder=3,
+            )
         )
+        ax_side.text(
+            0.06, y0 + h - 0.02, title,
+            ha="left", va="top", fontsize=9, color="#CBD5E1",
+            fontproperties=_fp(9, "bold"), zorder=4,
+        )
+
+    ladder = []
+    spot_in = False
+    for px, col, lab in cleaned:
+        if (not spot_in) and float(px) < float(last):
+            ladder.append((None, "#0F172A", f"▶ 現價 {_fmt_price(last)}"))
+            spot_in = True
+        show = lab
+        if "中繼" in lab or "真防守" in lab:
+            col = "#38BDF8"
+        ladder.append((col, col, show))
+    if not spot_in:
+        ladder.append((None, "#0F172A", f"▶ 現價 {_fmt_price(last)}"))
+    _side_card(0.40, 0.58, "關鍵價位　括號＝距現價%")
+    row_h = 0.50 / max(len(ladder), 1)
+    for i, (mark, col, lab) in enumerate(ladder):
+        y = 0.92 - i * row_h
+        if lab.startswith("▶"):
+            ax_side.text(
+                0.08, y, lab, ha="left", va="center", fontsize=9,
+                color="#0F172A", fontproperties=_fp(9, "bold"), zorder=6,
+                bbox=dict(boxstyle="round,pad=0.18", facecolor="#F8FAFC", edgecolor="#F8FAFC", linewidth=0.4),
+            )
+            continue
+        ax_side.plot([0.06, 0.12], [y, y], color=col, lw=3.0, solid_capstyle="butt", zorder=5)
+        ax_side.text(
+            0.15, y, lab, ha="left", va="center", fontsize=8.5, color=col,
+            fontproperties=_fp(8.5), zorder=5, clip_on=False,
+        )
+    _side_card(0.20, 0.17, "箱體體質與空間")
+    ax_side.text(
+        0.06, 0.33,
+        f"{shrink_txt}\n{conv_txt}\n{buy_line}\n波段結構　頂 {_fmt_price(a.get('peak_high'))}→底 {_fmt_price(a.get('trough_low'))}→彈 {_fmt_price(a.get('rebound_high'))}",
+        ha="left", va="top", fontsize=8.5, color="#F8FAFC",
+        fontproperties=_fp(8.5), zorder=5,
     )
-    fig.text(
-        0.80,
-        0.024,
-        f"{shrink_txt}\n{conv_txt}",
-        ha="left",
-        va="bottom",
-        fontsize=11,
-        color="#E2E8F0",
-        fontproperties=_fp(11),
-        zorder=6,
+    where = "現在下方" if (vs_m is not None and vs_m < 0) else ("現在上方" if vs_m is not None else "")
+    broke = "｜中繼曾破" if mid_broke else ""
+    _side_card(0.02, 0.16, "圖窗狀態")
+    ax_side.text(
+        0.06, 0.145,
+        f"{date_span or '圖窗 —'}\n{where}{broke}\n不自動賣、不報段號",
+        ha="left", va="top", fontsize=8.5, color="#F8FAFC",
+        fontproperties=_fp(8.5), zorder=5,
     )
 
     out_path = str(out_path)

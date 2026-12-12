@@ -6230,9 +6230,10 @@ def render_biaoke_structure_png(
 
     # 查股順序三／飆大結構：墨線定稿套皮；失敗略過不准炸出圖
     try:
-        from ink_chart_theme import maybe_apply_ink
+        from ink_chart_theme import apply_lookup_slate, maybe_apply_ink
 
         maybe_apply_ink(fig, "struct")
+        apply_lookup_slate(fig)
     except Exception:
         logger.debug("結構圖墨線套皮略過", exc_info=True)
 

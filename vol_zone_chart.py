@@ -7670,9 +7670,11 @@ def _paint_volume_zone(
         )
     # 查股順序四／壓撐大量區：墨線定稿套皮；失敗略過不准炸出圖／排程
     try:
-        from ink_chart_theme import maybe_apply_ink
+        from ink_chart_theme import apply_lookup_slate, maybe_apply_ink
 
         maybe_apply_ink(fig, "vol")
+        if with_nav_signals:
+            apply_lookup_slate(fig)
     except Exception:
         logger.debug("大量區墨線套皮略過", exc_info=True)
 
@@ -7681,7 +7683,7 @@ def _paint_volume_zone(
             out,
             format="jpeg",
             dpi=_save_dpi,
-            facecolor=_BG,
+            facecolor=fig.get_facecolor(),
             # 停價灰短柱要保得住，不准被 JPEG 抽樣吃成空白
             pil_kwargs={
                 "quality": VOL_ZONE_JPEG_QUALITY,

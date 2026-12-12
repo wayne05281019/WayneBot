@@ -3026,7 +3026,7 @@ def _paint_range_bars(fig, off: OfficialDay, *, y_bot: float, left: float, right
     DN = "#34D399"
     UP = "#FB7185"
     LO52 = "#38BDF8"
-    RULE = "#334155"
+    RULE = "#1E293B"
     from matplotlib.patches import Rectangle
 
     bar_h = 0.020

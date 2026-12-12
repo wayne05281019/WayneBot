@@ -2729,3 +2729,126 @@ def maybe_apply_ink(fig, kind: str) -> bool:
     except Exception:
         _log.exception("ink_chart_theme apply failed kind=%s", k)
         return False
+
+
+def apply_lookup_slate(fig) -> None:
+    """查股大量區／破線洗盤出圖後改深石板。不改籌碼圖，也不改墨線以外的圖。"""
+    if fig is None:
+        return
+    slate, card, edge = "#0F172A", "#1E293B", "#334155"
+    ink, muted = "#F8FAFC", "#CBD5E1"
+    bright = {
+        "#6a1b9a": "#C084FC",
+        "#4a148c": "#C084FC",
+        "#7b1fa2": "#C084FC",
+        "#ad1457": "#FF7A85",
+        "#b71c1c": "#FF7A85",
+        "#c62828": "#FF7A85",
+        "#d32f2f": "#FF7A85",
+        "#e53935": "#FF7A85",
+        "#ef5350": "#FF7A85",
+        "#0a4d1c": "#4ADE80",
+        "#1b5e20": "#4ADE80",
+        "#2e7d32": "#4ADE80",
+        "#00695c": "#4ADE80",
+        "#00897b": "#4ADE80",
+        "#0d47a1": "#38BDF8",
+        "#1565c0": "#38BDF8",
+    }
+
+    def _lum(c) -> float:
+        try:
+            r, g, b, _a = mcolors.to_rgba(c)
+        except Exception:
+            return 0.5
+        return 0.299 * r + 0.587 * g + 0.114 * b
+
+    def _near_white(c) -> bool:
+        try:
+            r, g, b, _a = mcolors.to_rgba(c)
+        except Exception:
+            return False
+        return min(r, g, b) > 0.90 and (max(r, g, b) - min(r, g, b)) < 0.08
+
+    def _dark_ink(c) -> bool:
+        h = _hex(c)
+        if h in {
+            "#0b0b0b", "#000000", "#000", "#1f2933", "#212121", "#111111",
+            "#3a3a3a", "#4a4a4a", "#37474f", "#455a64", "#546e7a", "#607d8b",
+            "#78909c", "#9e9e9e", "#616161", "#424242",
+        }:
+            return True
+        return _lum(c) < 0.28
+
+    def _paint_text(t) -> None:
+        mapped = bright.get(_hex(t.get_color()))
+        if mapped:
+            t.set_color(mapped)
+            return
+        bp = t.get_bbox_patch()
+        if bp is not None:
+            if _near_white(bp.get_facecolor()):
+                bp.set_facecolor(card)
+                bp.set_edgecolor(edge)
+                if _dark_ink(t.get_color()):
+                    t.set_color(ink)
+            elif _lum(bp.get_facecolor()) > 0.55 and _dark_ink(t.get_color()):
+                t.set_color(slate)
+            elif _dark_ink(t.get_color()):
+                t.set_color(ink)
+        elif _dark_ink(t.get_color()):
+            t.set_color(ink)
+
+    fig.set_facecolor(slate)
+    for ax in list(getattr(fig, "axes", []) or []):
+        if _near_white(ax.get_facecolor()) or _lum(ax.get_facecolor()) > 0.85:
+            ax.set_facecolor(slate)
+        for sp in ax.spines.values():
+            if _near_white(sp.get_edgecolor()) or _hex(sp.get_edgecolor()) in {"#cfd8dc", "#eceef1", "#bbbbbb"}:
+                sp.set_edgecolor(edge)
+        for lab in list(ax.get_xticklabels()) + list(ax.get_yticklabels()):
+            if _dark_ink(lab.get_color()):
+                lab.set_color(muted)
+        for t in list(getattr(ax, "texts", []) or []):
+            _paint_text(t)
+        for p in list(getattr(ax, "patches", []) or []):
+            mapped = bright.get(_hex(p.get_facecolor()))
+            if mapped:
+                p.set_facecolor(mapped)
+            elif _near_white(p.get_facecolor()) or _lum(p.get_facecolor()) < 0.08:
+                p.set_facecolor(card)
+                try:
+                    if _near_white(p.get_edgecolor()) or _lum(p.get_edgecolor()) < 0.12:
+                        p.set_edgecolor(edge)
+                except Exception:
+                    pass
+            ecol = bright.get(_hex(p.get_edgecolor()))
+            if ecol:
+                try:
+                    p.set_edgecolor(ecol)
+                except Exception:
+                    pass
+        for ln in list(getattr(ax, "lines", []) or []):
+            mapped = bright.get(_hex(ln.get_color()))
+            if mapped:
+                ln.set_color(mapped)
+            elif _lum(ln.get_color()) < 0.18:
+                ln.set_color("#94A3B8")
+            elif _near_white(ln.get_color()) and float(ln.get_linewidth() or 1) <= 1.3:
+                ln.set_color(edge)
+        leg = ax.get_legend()
+        if leg is not None:
+            fr = leg.get_frame()
+            fr.set_facecolor(card)
+            fr.set_edgecolor(edge)
+            for t in leg.get_texts():
+                _paint_text(t)
+    for t in list(getattr(fig, "texts", []) or []):
+        _paint_text(t)
+    for p in list(getattr(fig, "patches", []) or []):
+        if _near_white(p.get_facecolor()):
+            p.set_facecolor(card)
+            try:
+                p.set_edgecolor(edge)
+            except Exception:
+                pass
