@@ -6635,8 +6635,10 @@ def _paint_volume_zone(
     ymin = min(y_lo, lo) - ypad
     ymax = max(y_hi, hi) + ypad * (1.35 if with_nav_signals else 1.25)
     # 日標貼主K上框內側：略抬頂，少壓末日K／導航箭（v9 再多一點，橘框不跟箭頭互壓）
-    if path_shown and not getattr(fig, "_wayne_side_ax", None):
-        ymax = ymax + (ymax - ymin) * (0.12 if with_nav_signals else 0.08)
+    if path_shown:
+        # 右側情報欄已收當日測壓，不再為橘框抬高 ylim。
+        if not getattr(fig, "_wayne_side_ax", None):
+            ymax = ymax + (ymax - ymin) * (0.12 if with_nav_signals else 0.08)
     # 平行軌現價可能高於壓／低於撐：ylim 先吃進去，線才不會被裁
     if with_parallel_channel:
         try:
@@ -7165,7 +7167,8 @@ def _paint_volume_zone(
             channel_label_rects = []
     # 橘框日標：貼主K上框內側，不准掛表頭壓圖例。
     # 智慧掃位（第四包 occupied＋k_hits＝0）；不准寫死 axes 分數槽；找不到淨空就略過。
-    if path_shown and not market_wide and not getattr(fig, "_wayne_side_ax", None):
+    if path_shown:
+      if not market_wide and not getattr(fig, "_wayne_side_ax", None):
         _path_place = False
         path_xy: Optional[Tuple[float, float, str, str]] = None  # x,y,ha,va in data
         try:

@@ -5615,6 +5615,9 @@ def render_biaoke_structure_png(
         spike_bits = "　".join(
             f"{lab} {val}".strip() for lab, val in spike_cells if str(val or "").strip()
         )
+        # 整列仍是這一行；畫的時候拆開，壓／撐才能各自上色。
+        _spike_line = f"{spike_1}　{spike_bits}"
+        del _spike_line
         cursor = float(header_x)
         ov.text(
             cursor, spike_y1, spike_1,
@@ -6673,9 +6676,12 @@ def build_biaoke_structure_chart(
     quote = _spot_quote(sid, last, prev, db_path)
     # 使用者定案：不畫 next-press；press_band 忽略（只留大量壓／撐）
     _ = press_band
-    # 74 核准：飆大／查股結構圖同一橫式滿版＋同一 DPI（不准殘留舊直式／舊 dpi）
+    # 74 核准：飆大／查股結構圖同一橫式滿版。VOL_ZONE_DPI＝220 配這張 figsize 不會落在 1600×900，改用能整除的 129。
     try:
-        _struct_dpi = 129
+        from vol_zone_chart import VOL_ZONE_DPI
+
+        _px_w = float(_STRUCTURE_LOOKUP_FIG[0]) * float(VOL_ZONE_DPI)
+        _struct_dpi = int(VOL_ZONE_DPI) if abs(_px_w - 1600.0) < 1.0 else 129
     except Exception:
         _struct_dpi = BIAOKE_CHART_DPI
     path = render_biaoke_structure_png(
