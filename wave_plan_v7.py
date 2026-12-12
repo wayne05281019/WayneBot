@@ -329,7 +329,7 @@ def _apply_ma60_guard(df: pd.DataFrame, res: Any, box: Dict[str, Any]) -> None:
         return
     mode = str(getattr(res, "mode", "") or "")
     if flag:
-        box["extra"] = ["✅ 站穩MA60季線保護傘"]
+        box["extra"] = ["站穩MA60季線保護傘"]
         return
     if mode != "IMPULSE_BULL":
         return
