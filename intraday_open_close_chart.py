@@ -2340,11 +2340,36 @@ def _paint_smart_level_labels(
         if not fixed:
             break
 
+    # 爆量與開盤垂直拉開，兩條引線不要貼在一起。
+    i_burst = next((i for i, p in enumerate(pending) if p.get("full") == "爆量"), None)
+    if i_burst is not None and i_open is not None:
+        _bx, by = pending[i_burst]["label"]
+        oy = float(pending[i_open]["label"][1])
+        if abs(float(by) - oy) < y_span * 0.11:
+            y_lo, y_hi = ax.get_ylim()
+            head = oy + y_span * 0.13
+            if head > y_hi:
+                ax.set_ylim(y_lo, head)
+                y_lo, y_hi = ax.get_ylim()
+                y_span = max(float(y_hi - y_lo), 1.0)
+                y0, y1 = y_lo, y_hi
+            ty = min(oy + y_span * 0.08, y_hi - y_span * 0.015)
+            lx0 = float(_bx)
+            rect = _estimate_label_rect(
+                lx0, ty, pending[i_burst]["full_txt"],
+                fs=pending[i_burst]["fs"], x_span=x_span, y_span=y_span, kind="full",
+            )
+            pending[i_burst]["label"] = (lx0, float(ty))
+            pending[i_burst]["full_rect"] = rect
+
     # 下筆：實心原點 → 短虛線 → 淨空完整標；事件降權（淺底細框小字）
     for p in pending:
         axp, ayp = p["anchor"]
         lx, ly = p["label"]
         col = p["col"]
+        if str(p.get("full") or "").startswith("當日高"):
+            col = "#FF7A85"
+            p["col"] = col
         # 左 gutter 只留刻度。爆量白底若落在刻度欄，會變成「340」白方塊。
         if float(lx) < 0:
             lx = 18.0
@@ -2898,7 +2923,13 @@ def _paint_quote_grid(quote_ax, off: OfficialDay) -> Dict[str, Any]:
         (avg_lab, avg_val, INK, None, False),
         ("今日振幅", amp_val, INK, None, False),
         (qavg_lab, qavg_val, qavg_col, None, False),  # v17：全日對均量
-        ("", "", MUTE, None, False),  # 另一格留白
+        (
+            "季均量",
+            _fmt_lots(off.q_avg_vol_lots) if off.q_avg_vol_lots and off.q_avg_vol_lots > 0 else "—",
+            "#E2E8F0",
+            None,
+            False,
+        ),
     ]
 
     cols = 4
@@ -3036,16 +3067,6 @@ def _paint_range_bars(fig, off: OfficialDay, *, y_bot: float, left: float, right
     fig.text(
         left, y + bar_h + 0.003, "量能",
         fontproperties=fp(_grid_fs(11), True), color=INK, ha="left", va="bottom",
-        transform=fig.transFigure, zorder=z,
-    )
-    q_txt = (
-        f"季均 {_fmt_lots(off.q_avg_vol_lots)}"
-        if off.q_avg_vol_lots and off.q_avg_vol_lots > 0
-        else "季均 —"
-    )
-    fig.text(
-        left + 0.055, y + bar_h + 0.003, q_txt,
-        fontproperties=fp(_grid_fs(10), False), color="#CBD5E1", ha="left", va="bottom",
         transform=fig.transFigure, zorder=z,
     )
     fig.text(
@@ -3322,9 +3343,9 @@ def render_path(series: PathSeries, out_path: str, *, db_path: str = "") -> Tupl
     vol_h = 0.090
     band_gap = 0.011
     main_bot = vol_bot + vol_h + band_gap
-    main_top = 0.548  # 表頭再加高，較昨日離表格一截
+    main_top = 0.618  # 表頭收緊，較昨日貼在十二格之上
     quote_band_bot = main_top + band_gap
-    quote_top = 0.808  # 表頭底緣再往下，較昨日整句在表格之上
+    quote_top = 0.872  # 表頭收到較昨日底下，不再留一大片空底
     assert quote_band_bot >= main_top + 0.010, "報價格底緣必須在價圖頂之上（不准疊進主題區）"
     assert xlab_bot >= bars_top + 0.008, "時軸專帶必須在底三條之上（09 不准被量能削）"
     assert abs(frame_right - frame_left - frame_w / 100.0) < 1e-9
@@ -3509,7 +3530,7 @@ def render_path(series: PathSeries, out_path: str, *, db_path: str = "") -> Tupl
     try:
         fig.canvas.draw()
         _ren = fig.canvas.get_renderer()
-        _floor = float(quote_top) * float(fig.bbox.height) + 28.0
+        _floor = float(quote_top) * float(fig.bbox.height) + 8.0
         for t in ov.texts:
             raw_mv = str(t.get_text() or "")
             if not raw_mv.startswith("較昨日"):
@@ -3517,7 +3538,7 @@ def render_path(series: PathSeries, out_path: str, *, db_path: str = "") -> Tupl
             bb = t.get_window_extent(renderer=_ren)
             if bb.y0 < _floor:
                 x_mv, y_mv = t.get_position()
-                dy_mv = (_floor - bb.y0 + 18.0) / float(fig.bbox.height) * 100.0
+                dy_mv = (_floor - bb.y0 + 4.0) / float(fig.bbox.height) * 100.0
                 t.set_position((x_mv, float(y_mv) + dy_mv))
     except Exception:
         pass
@@ -3549,6 +3570,10 @@ def render_path(series: PathSeries, out_path: str, *, db_path: str = "") -> Tupl
         if re.fullmatch(r"[\d,.]+", s) and float(t.get_fontsize() or 0) >= 24:
             if t.get_bbox_patch() is None:
                 t.set_color(close_col)
+    if off.change is not None and float(off.change) > 0:
+        for t in ov.texts:
+            if str(t.get_text() or "").startswith("較昨日"):
+                t.set_color("#FF7A85")
 
     # 12 格：獨立 axes；鋪滿共線外框內緣（與頭欄白底同寬），不畫進價圖 ax
     # 價／量 axes 維持 FIG_LEFT～STRUCTURE_FIG_RIGHT（略窄＝框內右標／Y 刻度；外框仍共線）

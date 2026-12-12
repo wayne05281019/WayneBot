@@ -717,7 +717,7 @@ def _exit_dual_focus_levels(snap: Dict[str, Any]) -> List[Tuple[float, str, str,
 
     # 情勢二加嚴：反壓 0.5 跌幅帶（主線）；不再另畫 20高搶視線
     if bias == "scenario2_exit_tighten" or action == "exit_tighten":
-        _add(s2.get("rebound_500"), "#6a1b9a", "反壓", "solid")
+        _add(s2.get("rebound_500"), "#C084FC", "反壓", "solid")
 
     # 情勢一／雙看／純觀望：回測帶一條色帶（0.382～0.5）
     if bias in {"scenario1_observe", "observe", "dual_watch"} or action in {
@@ -1005,23 +1005,23 @@ def render_exit_dual_png(
         now_s = "現在下方" if vs_m < 0 else "現在上方"
         hist_s = "｜中繼曾破" if mid_broke else ""
         dist_bits.append(
-            f"中繼箱底 {_fmt_price(_mid_lv)}（距現價 {vs_m:+.1f}%｜{now_s}{hist_s}）"
+            f"中繼箱底 {_fmt_price(_mid_lv)}（{vs_m:+.1f}%｜{now_s}{hist_s}）"
         )
     if _guard_lv is not None and vs_g is not None:
         now_s = "現在下方" if vs_g < 0 else "現在上方"
         dist_bits.append(
-            f"真防守 {_fmt_price(_guard_lv)}（距現價 {vs_g:+.1f}%｜{now_s}）"
+            f"真防守 {_fmt_price(_guard_lv)}（{vs_g:+.1f}%｜{now_s}）"
         )
     if _resist_lv is not None and vs_r is not None:
-        dist_bits.append(f"反壓 {_fmt_price(_resist_lv)}（距現價 {vs_r:+.1f}%）")
+        dist_bits.append(f"反壓 {_fmt_price(_resist_lv)}（{vs_r:+.1f}%）")
     hi20 = snap.get("hi20_close")
     vs_h = _vs_level_pct(last, hi20)
     if hi20 is not None and vs_h is not None:
-        dist_bits.append(f"20高 {_fmt_price(hi20)}（距現價 {vs_h:+.1f}%）")
+        dist_bits.append(f"20高 {_fmt_price(hi20)}（{vs_h:+.1f}%）")
     reb_px = a.get("rebound_high")
     vs_reb = _vs_level_pct(last, reb_px)
     if reb_px is not None and vs_reb is not None:
-        dist_bits.append(f"彈 {_fmt_price(reb_px)}（距現價 {vs_reb:+.1f}%）")
+        dist_bits.append(f"彈 {_fmt_price(reb_px)}（{vs_reb:+.1f}%）")
     d0 = str(view[0].get("date") or "")
     d1 = str(view[-1].get("date") or "")
     date_span = f"圖窗 {d0}～{d1}" if d0 and d1 else ""
@@ -1079,7 +1079,7 @@ def render_exit_dual_png(
         ha="right",
         va="center",
         fontsize=9.5,
-        color="#CBD5E1",
+        color="#E2E8F0",
         fontproperties=_fp(9.5),
         clip_on=True,
     )
@@ -1137,7 +1137,7 @@ def render_exit_dual_png(
         ax.plot(
             [-0.5, x_line_end],
             [buy_floor, buy_floor],
-            color="#00897b",
+            color="#4ADE80",
             lw=2.6,
             ls=(0, (8, 2.5)),
             zorder=5,
@@ -1147,8 +1147,8 @@ def render_exit_dual_png(
 
     # 頂／底／彈：日期豎線＋下方短標，不准在 K 上打點蓋實體
     marks = [
-        (peak_i, a.get("peak_high"), "頂", "#b71c1c"),
-        (trough_i, a.get("trough_low"), "底", "#1b5e20"),
+        (peak_i, a.get("peak_high"), "頂", "#FF7A85"),
+        (trough_i, a.get("trough_low"), "底", "#4ADE80"),
         (reb_i, a.get("rebound_high"), "彈", "#e65100"),
     ]
     ys = list(highs) + list(lows) + [last]
@@ -1248,7 +1248,7 @@ def render_exit_dual_png(
         tag = "買觸發" if buy.get("leave_zero") else "獲利地板（觀察）"
         vs_f = _vs_level_pct(last, buy_floor)
         dist = f" ({vs_f:+.1f}%)" if vs_f is not None else ""
-        side_rows.append((buy_floor, "#34D399", f"{tag} {_fmt_price(buy_floor)}{dist}"))
+        side_rows.append((buy_floor, "#4ADE80", f"{tag} {_fmt_price(buy_floor)}{dist}"))
     shown_px = {round(float(px), 4) for px, _c, _lab in side_rows}
     hi20_px = snap.get("hi20_close")
     try:
@@ -1280,27 +1280,27 @@ def render_exit_dual_png(
     ax_side.set_xlim(0, 1)
     ax_side.set_ylim(0, 1)
     ax_side.text(
-        0.06,
-        0.985,
-        "同圖兩層　括號＝距現價%",
+        0.02,
+        0.975,
+        "同圖兩層",
         ha="left",
-        va="top",
-        fontsize=11,
+        va="center",
+        fontsize=10,
         color="#E2E8F0",
-        fontproperties=_fp(11, "bold"),
+        fontproperties=_fp(10, "bold"),
     )
     ax_side.text(
-        0.06,
-        0.955,
-        "藍＝中繼／防守｜紫＝反壓｜綠＝地板",
+        0.40,
+        0.975,
+        "括號＝距現價%",
         ha="left",
-        va="top",
-        fontsize=8.2,
-        color="#CBD5E1",
-        fontproperties=_fp(8.2),
+        va="center",
+        fontsize=9,
+        color="#E2E8F0",
+        fontproperties=_fp(9),
     )
-    # 等距排，一眼讀完；左側色條對應線色
-    row_h = 0.78 / max(len(cleaned), 1)
+    # 標題左右併排，價位從下一行開始，兩行不准疊。
+    row_h = 0.74 / max(len(cleaned), 1)
     for i, (px, col, lab) in enumerate(cleaned):
         y = 0.90 - i * row_h
         ax_side.plot([0.04, 0.12], [y, y], color=col, lw=3.0, solid_capstyle="butt")

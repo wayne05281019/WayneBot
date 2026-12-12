@@ -66,7 +66,7 @@ def test_intraday_grid_is_slate_and_range_tick_stays_in_bar():
     assert 'PAPER = "#0F172A"' in grid
     bars = inspect.getsource(ioc._paint_range_bars)
     assert "yb - 0.002" not in bars
-    assert "#CBD5E1" in bars
+    assert "季均量" in grid
     assert "#38BDF8" in bars
 
 
@@ -77,9 +77,15 @@ def test_face_1279_followup_contrast():
 
     ex = inspect.getsource(exit_dual_scenario.render_exit_dual_png)
     assert "括號＝距現價%" in ex
+    assert "（距現價" not in ex
     assert 'f" ({vs_m:+.1f}%)"' in ex
+    assert "#C084FC" in inspect.getsource(exit_dual_scenario._exit_dual_focus_levels)
+    assert "#FF7A85" in ex and "#4ADE80" in ex
     grid = inspect.getsource(ioc._paint_quote_grid)
     assert 'qavg_col = "#38BDF8"' in grid
+    assert "季均量" in grid
+    labels = inspect.getsource(ioc._paint_smart_level_labels)
+    assert '"#FF7A85"' in labels
     bars = inspect.getsource(ioc._paint_range_bars)
     assert 'RULE = "#334155"' in bars
     labels = inspect.getsource(ioc._paint_smart_level_labels)
