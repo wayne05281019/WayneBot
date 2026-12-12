@@ -39,31 +39,31 @@ except Exception:
         return os.path.join("data", "charts")
 
 
-# 轟天雷語彙色（對齊截圖像素抽樣，不是螢光青）
-BG = (0, 0, 0)
-GRID = (112, 160, 160)  # 灰青格（HT 實測主色）
-YELLOW = (255, 255, 0)
-WHITE = (255, 255, 255)
-GREEN = (0, 200, 0)  # 公司框
-RED = (255, 0, 0)  # 正％／頁碼
-CYAN = (0, 220, 220)  # 負％（略亮於格線以便閱讀）
-MUTED = (160, 160, 160)
-AMBER = (255, 200, 60)
+# 深石板。正數珊瑚、負數薄荷。頁碼與中性不用漲色。
+BG = (15, 23, 42)
+GRID = (51, 65, 85)
+YELLOW = (248, 250, 252)
+WHITE = (248, 250, 252)
+GREEN = (148, 163, 184)
+RED = (251, 113, 133)
+CYAN = (52, 211, 153)
+MUTED = (203, 213, 225)
+AMBER = (251, 191, 36)
+PAGE = (203, 213, 225)
 
-# 話筒點開全螢幕＝橫向看（iPhone Pro Max 橫拿 ≈19.5:9＝2.17:1）
-# 畫布對這個比例；像素夠大，點開打橫才清楚。格線 1px；字粗體＋列中錨點。
-W = 2400
-H_OVERVIEW = 1106  # 2400/2.17
-H_MONTHLY = 1106
-H_QUARTERLY = 1106
+# 16:9。字級下限 21px。欄位與期別不刪。
+W = 1920
+H_OVERVIEW = 1080
+H_MONTHLY = 1080
+H_QUARTERLY = 1080
 _HT_SCALE = W / 1440.0  # 相對舊 1440 版等比放大
 HT_LABEL_W = int(round(241 * _HT_SCALE))
 HT_COL_W = int(round(299 * _HT_SCALE))
 HT_ROW_H = int(round(32 * _HT_SCALE))
 HT_HEADER_H = int(round(28 * _HT_SCALE))
 HT_PAD = max(4, int(round(4 * _HT_SCALE)))
-HT_BODY_FONT = int(round(28 * _HT_SCALE))  # 字高／列高 ≈0.84
-HT_NOTE_FONT = int(round(14 * _HT_SCALE))
+HT_BODY_FONT = max(21, int(round(28 * _HT_SCALE)))
+HT_NOTE_FONT = max(21, int(round(18 * _HT_SCALE)))
 HT_GRID_W = 1
 # 滾動窗：月表左右各 N 列（最新在上）；季表單季 N 季（左新右舊，兩塊各 4）
 HT_MONTHLY_ROWS = 12
@@ -324,7 +324,9 @@ def _fmt_phone(raw: Any) -> str:
 
 
 def _roc_season(year: int, season: int) -> str:
-    return f"{int(year) - 1911}年 Q{int(season)}"
+    y = int(year)
+    roc = y - 1911 if y >= 1911 else y
+    return f"{roc} Q{int(season)}"
 
 
 def _million_from_k(amount_k: Optional[float]) -> Optional[float]:
@@ -346,6 +348,24 @@ def format_official_pe(pe: Optional[float]) -> str:
     if pe is None:
         return "—"
     return f"{_fmt_m(pe)}倍 (TTM 近四季)"
+
+
+def _forward_pe_suffix(stock_id: str) -> str:
+    """旗艦卡同一套未來 12 個月本益比。算不出就空白，不准填假倍數。"""
+    sid = str(stock_id or "").strip()
+    if not sid:
+        return ""
+    try:
+        from config import get_db_path
+        from lookup_flagship_card_html import build_flagship_payload
+
+        payload = build_flagship_payload(get_db_path(), sid) or {}
+        fwd = payload.get("pe_fwd")
+        if fwd is None:
+            return ""
+        return f"｜未來12個月 {_fmt_m(float(fwd), digits=1)}倍"
+    except Exception:
+        return ""
 
 
 def _fmt_pct(v: Optional[float], *, signed: bool = False, digits: int = 2) -> str:
@@ -1616,14 +1636,14 @@ def _header_bar(
     canvas_w: int = W,
 ) -> int:
     """頂列：對齊 HT 高度；黃品牌＋白公司＋白標題＋白單位＋紅頁碼。"""
-    head_fs = max(16, int(round(16 * _HT_SCALE)))
+    head_fs = max(21, int(round(22 * _HT_SCALE)))
     f = _font(head_fs)
     f_brand = _font(head_fs)
     brand = "WayneBot"
     y = 6
     _draw_left(draw, (8, y), brand, f_brand, YELLOW, anchor="lt")
-    bx = 8 + _text_w(f_brand, brand) + 6
-    _draw_left(draw, (bx, y), f"{name}{sid}", f, WHITE, anchor="lt")
+    bx = 8 + _text_w(f_brand, brand) + 18
+    _draw_left(draw, (bx, y), f"{sid} {name}".strip(), f, WHITE, anchor="lt")
     _draw_center(draw, canvas_w // 2, y, title, f, WHITE, anchor="mt")
     unit_s = f"單位：{unit}"
     page_s = str(page)
@@ -1632,7 +1652,7 @@ def _header_bar(
     rx = canvas_w - 10 - total_r
     _draw_left(draw, (rx, y), unit_s, f, WHITE, anchor="lt")
     _draw_left(
-        draw, (rx + _text_w(f, unit_s) + gap, y), page_s, f, RED, anchor="lt"
+        draw, (rx + _text_w(f, unit_s) + gap, y), page_s, f, PAGE, anchor="lt"
     )
     # HT 頂列與表格之間無橫線；不另畫
     return HT_HEADER_H
@@ -1821,7 +1841,7 @@ def render_overview_png(pack: Dict[str, Any], out_path: str) -> str:
     right_bot = [
         ("毛利率", f"{_fmt_pct(gm)}%" if gm is not None else "—", YELLOW),
         ("營益率", f"{_fmt_pct(opm)}%" if opm is not None else "—", YELLOW),
-        ("本益比", format_official_pe(val.get("pe")), YELLOW),
+        ("本益比", format_official_pe(val.get("pe")) + _forward_pe_suffix(str(pack.get("stock_id") or "")), YELLOW),
         (
             "每股純益(元)",
             (

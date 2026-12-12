@@ -495,14 +495,15 @@ def classify_exit_dual(
 
 
 def _vs_level_pct(last: Any, level: Any) -> Optional[float]:
+    """距現價％。高於現價為正、低於現價為負，分母是現價。"""
     try:
-        a = float(last)
-        b = float(level)
+        spot = float(last)
+        level_px = float(level)
     except (TypeError, ValueError):
         return None
-    if b == 0:
+    if spot == 0:
         return None
-    return round((a - b) / abs(b) * 100.0, 2)
+    return round((level_px - spot) / abs(spot) * 100.0, 1)
 
 
 def format_exit_dual_line(snap: Dict[str, Any]) -> str:
@@ -820,6 +821,25 @@ def _fmt_price_safe(p: Any) -> str:
             return "—"
 
 
+def _wrap_head(text: str, width: int = 34) -> str:
+    """副標依字數換行，避免蓋住下一行圖窗。"""
+    raw = " ".join(str(text or "").split())
+    if len(raw) <= width:
+        return raw
+    lines: List[str] = []
+    buf = ""
+    for ch in raw:
+        buf += ch
+        if len(buf) >= width and ch in "，、；。｜":
+            lines.append(buf)
+            buf = ""
+            if len(lines) >= 2:
+                break
+    if buf and len(lines) < 3:
+        lines.append(buf)
+    return "\n".join(lines)
+
+
 def render_exit_dual_png(
     db_path: str,
     stock_id: str,
@@ -890,14 +910,14 @@ def render_exit_dual_png(
     last = float(a.get("last_close") or closes[-1])
 
     vols = np.array([float(b.get("volume") or 0) for b in view], dtype=float)
-    bg = "#f7f5f0"
-    # 頭列＋主K＋日量；話筒縮圖仍能讀距％／左側標／日期區間
-    fig = plt.figure(figsize=(12.8, 9.0), dpi=180, facecolor=bg)
+    bg = "#0F172A"
+    # 1920×1080。副標換行，左側膠囊帶價與距現價％。
+    fig = plt.figure(figsize=(12.8, 7.2), dpi=150, facecolor=bg)
     gs = GridSpec(
         3,
         2,
         figure=fig,
-        height_ratios=[0.16, 0.62, 0.22],
+        height_ratios=[0.28, 0.52, 0.20],
         width_ratios=[0.78, 0.22],
         hspace=0.08,
         wspace=0.02,
@@ -917,19 +937,22 @@ def render_exit_dual_png(
 
     # —— 圖外狀態條（不准蓋 K）——
     name = snap.get("stock_name") or ""
-    as_of = snap.get("as_of") or ""
+    as_of = str(snap.get("as_of") or "")
+    if len(as_of) == 8 and as_of.isdigit():
+        as_of = f"{as_of[:4]}/{as_of[4:6]}/{as_of[6:]}"
     ax_head.text(
         0.0,
-        0.78,
+        0.84,
         f"{sid} {name}｜as_of {as_of} 收 {_fmt_price(last)}"
         f"{' 當下' if snap.get('session_live') else ''}"
         f"｜量 {int(float(snap.get('last_volume') or 0))}",
         transform=ax_head.transAxes,
         ha="left",
         va="center",
-        fontsize=14,
-        color="#212121",
+        fontsize=15,
+        color="#F8FAFC",
         fontproperties=_fp(14, "bold"),
+        clip_on=True,
     )
     # 中繼箱底／真防守／反壓一眼讀（兩條分開）
     _mid_lv = None
@@ -966,18 +989,33 @@ def render_exit_dual_png(
     dist_s = "｜".join(dist_bits) if dist_bits else "※中繼箱底／真防守≠買點"
     if date_span:
         dist_s = f"{date_span}｜{dist_s}"
-    ax_head.text(
-        0.0,
-        0.48,
+    action_line = (
         f"出場｜{snap.get('action_zh') or ''}｜頂 {_fmt_price(a.get('peak_high'))}"
         f"→底 {_fmt_price(a.get('trough_low'))}→彈 {_fmt_price(a.get('rebound_high'))}"
-        f"｜{dist_s}｜不自動賣、不報段號",
+    )
+    ax_head.text(
+        0.0,
+        0.58,
+        _wrap_head(action_line, 46),
         transform=ax_head.transAxes,
         ha="left",
         va="center",
-        fontsize=10.0,
-        color="#37474f",
-        fontproperties=_fp(10.0),
+        fontsize=9.5,
+        color="#CBD5E1",
+        fontproperties=_fp(9.5),
+        clip_on=True,
+    )
+    ax_head.text(
+        0.0,
+        0.22,
+        _wrap_head(f"{dist_s}｜不自動賣、不報段號", 52),
+        transform=ax_head.transAxes,
+        ha="left",
+        va="center",
+        fontsize=9.0,
+        color="#94A3B8",
+        fontproperties=_fp(9.0),
+        clip_on=True,
     )
     buy_line = "獲利地板｜高低卡資料不足"
     buy_col = "#78909c"
@@ -995,20 +1033,22 @@ def render_exit_dual_png(
             )
             buy_col = "#00695c"
     ax_head.text(
-        0.0,
-        0.18,
+        0.99,
+        0.84,
         buy_line,
         transform=ax_head.transAxes,
-        ha="left",
+        ha="right",
         va="center",
-        fontsize=10.2,
+        fontsize=9.5,
         color=buy_col,
-        fontproperties=_fp(10.2),
+        fontproperties=_fp(9.5),
+        clip_on=True,
     )
 
-    ax.grid(True, color="#e6e2da", lw=0.5, zorder=0)
+    ax.grid(True, color="#334155", lw=0.5, zorder=0)
     for sp in ax.spines.values():
-        sp.set_color("#bbbbbb")
+        sp.set_color("#64748B")
+    ax.tick_params(colors="#CBD5E1")
     paint_lookup_ohlc_candles(ax, xs, opens, highs, lows, closes)
 
     n = len(view)
@@ -1045,14 +1085,17 @@ def render_exit_dual_png(
             solid_capstyle="butt",
         )
         if lab.startswith("中繼") or lab.startswith("真防守") or lab.startswith("反壓"):
+            vs = _vs_level_pct(last, px)
+            px_s = _fmt_price(px)
+            dist = f" {px_s}（距{vs:+.1f}%）" if vs is not None else f" {px_s}"
             if lab.startswith("中繼"):
-                short, face = "出場｜中繼箱底", "#e3f2fd"
+                short, face = "出場｜中繼箱底" + dist, "#1E293B"
                 va = "bottom"
             elif lab.startswith("真防守"):
-                short, face = "出場｜真防守", "#bbdefb"
+                short, face = "出場｜真防守" + dist, "#1E293B"
                 va = "top"
             else:
-                short, face = "出場｜反壓", "#f3e5f5"
+                short, face = "出場｜反壓" + dist, "#1E293B"
                 va = "top"
             ax.text(
                 0.02,
@@ -1146,32 +1189,35 @@ def render_exit_dual_png(
             color=col,
             fontproperties=_fp(9, "bold"),
             zorder=6,
-            bbox=dict(boxstyle="round,pad=0.12", facecolor="#fffffff2", edgecolor="none"),
+            bbox=dict(boxstyle="round,pad=0.12", facecolor="#1E293B", edgecolor="#94A3B8", linewidth=0.6),
         )
 
     step = max(1, n // 8)
     ticks = list(range(0, n, step))
     if ticks[-1] != n - 1:
         ticks.append(n - 1)
+    if len(ticks) >= 2 and ticks[-1] - ticks[-2] < 5:
+        ticks.pop(-2)
     ax.set_xticks(ticks)
     ax.tick_params(labelbottom=False)
     ax.set_xlim(-1, n + 0.2)
 
     # 日成交量（官方 volume）；時間軸寫清日期區間
     vol_colors = [
-        "#ef5350" if closes[i] >= opens[i] else "#42a5f5" for i in range(n)
+        "#FB7185" if closes[i] >= opens[i] else "#34D399" for i in range(n)
     ]
     ax_vol.bar(xs, vols, width=0.72, color=vol_colors, alpha=0.85, zorder=2)
-    ax_vol.grid(True, color="#e6e2da", lw=0.5, zorder=0)
+    ax_vol.grid(True, color="#334155", lw=0.5, zorder=0)
     for sp in ax_vol.spines.values():
-        sp.set_color("#bbbbbb")
+        sp.set_color("#64748B")
+    ax_vol.tick_params(colors="#CBD5E1")
     ax_vol.set_xticks(ticks)
     ax_vol.set_xticklabels(
         [str(view[i]["date"])[4:6] + "/" + str(view[i]["date"])[6:8] for i in ticks],
         fontproperties=_fp(8),
     )
     ax_vol.set_xlim(-1, n + 0.2)
-    ax_vol.set_ylabel("量", fontproperties=_fp(8), color="#546e7a")
+    ax_vol.set_ylabel("量", fontproperties=_fp(11), color="#CBD5E1")
     ax_vol.text(
         0.01,
         0.92,
@@ -1224,7 +1270,7 @@ def render_exit_dual_png(
         ha="left",
         va="top",
         fontsize=9.0,
-        color="#455a64",
+        color="#E2E8F0",
         fontproperties=_fp(9.0, "bold"),
     )
     ax_side.text(
@@ -1234,7 +1280,7 @@ def render_exit_dual_png(
         ha="left",
         va="top",
         fontsize=8.2,
-        color="#607d8b",
+        color="#CBD5E1",
         fontproperties=_fp(8.2),
     )
     # 等距排，一眼讀完；左側色條對應線色
@@ -1248,14 +1294,41 @@ def render_exit_dual_png(
             lab,
             ha="left",
             va="center",
-            fontsize=10,
+            fontsize=9,
             color=col,
-            fontproperties=_fp(10),
+            fontproperties=_fp(9),
             clip_on=False,
         )
 
+    mid = a.get("mid_box") or {}
+    shrink_txt = "箱型量縮比 —"
+    if mid.get("ok"):
+        full_vols = np.array([float(b.get("volume") or 0) for b in bars], dtype=float)
+        lo_i = _date_idx(bars, str(mid.get("low_date") or ""))
+        hi_i = _date_idx(bars, str(mid.get("high_date") or ""))
+        if lo_i is not None and hi_i is not None:
+            a0i, a1i = sorted((int(lo_i), int(hi_i)))
+            box_v = full_vols[a0i : a1i + 1]
+            pre_v = full_vols[max(0, a0i - max(len(box_v), 1)) : a0i]
+            if len(box_v) and len(pre_v) and float(pre_v.mean()) > 0:
+                shrink_txt = f"箱型量縮比 {float(box_v.mean()) / float(pre_v.mean()):.2f}x"
+    conv_txt = "均線收斂度 —"
+    if len(closes) >= 60 and last > 0:
+        mas = [float(np.mean(closes[-w:])) for w in (5, 10, 20, 60)]
+        conv_txt = f"均線收斂度 {(max(mas) - min(mas)) / last * 100:.1f}%"
+    fig.text(
+        0.80,
+        0.035,
+        f"{shrink_txt}\n{conv_txt}",
+        ha="left",
+        va="bottom",
+        fontsize=11,
+        color="#E2E8F0",
+        fontproperties=_fp(11),
+    )
+
     out_path = str(out_path)
-    fig.savefig(out_path, dpi=160, facecolor=fig.get_facecolor())
+    fig.savefig(out_path, facecolor=fig.get_facecolor())
     plt.close(fig)
     return {
         "ok": True,
