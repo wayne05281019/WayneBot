@@ -936,6 +936,13 @@ def _rebuild_peers_from_chain(snap: Dict[str, Any], db_path: str) -> None:
             mine_vol = seen.get(sid)
             if mine_vol:
                 snap["vol"] = mine_vol[0]
+            own = conn.execute(
+                "SELECT volume FROM daily_quotes WHERE stock_id=? AND date=?",
+                (sid, as_of),
+            ).fetchone()
+            if own is not None and own[0] is not None:
+                snap["vol"] = float(own[0])
+                snap["as_of"] = as_of
         snap["vol_med"] = _median(vols) if vols else None
         snap["vol_n"] = len(vols)
         snap["vol_em_n"] = vol_em_n
@@ -1397,7 +1404,7 @@ def attach_price_eps_bijia(snap: Dict[str, Any], db_path: str) -> Dict[str, Any]
         snap["bijia"].update({"chain": chain, "note": "同鏈可對照不足"})
         return snap
 
-    rows_out.sort(key=lambda x: (float(x["mult"]), float(x["close"])))
+    rows_out.sort(key=lambda x: (float(x["mult"]), float(x["close"])), reverse=True)
     mine = next(r for r in rows_out if r["is_mine"])
     mult_med = _median([float(r["mult"]) for r in rows_out])
     my_mult = float(mine["mult"])
@@ -1412,7 +1419,7 @@ def attach_price_eps_bijia(snap: Dict[str, Any], db_path: str) -> Dict[str, Any]
             keep.append(r)
             if len(keep) >= 5:
                 break
-    keep.sort(key=lambda x: (float(x["mult"]), float(x["close"])))
+    keep.sort(key=lambda x: (float(x["mult"]), float(x["close"])), reverse=True)
 
     eps_label = f"近{n_use}季EPS"
 

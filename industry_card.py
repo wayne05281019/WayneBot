@@ -427,9 +427,9 @@ def render_industry_png(
     title_f = _card_font(ipx(48), bold=True)
     head_f = _card_font(ipx(26 if hide_banner else 34), bold=True)
     body_f = _card_font(ipx(26 if hide_banner else 32))
-    # 話筒直立卡對齊基本面健檢 900×1560（高/寬 1.733）。字級不縮，只收行距。
-    line_h = ipx(30 if hide_banner else 40)
-    head_h = ipx(36 if hide_banner else 46)
+    # 話筒直立卡 1080×1920（9:16）。字級不縮，只收行距。
+    line_h = ipx(30 if hide_banner else 32)
+    head_h = ipx(36 if hide_banner else 38)
     CHIP_H = ipx(32 if hide_banner else 48)
     CHIP_GAP = ipx(8 if hide_banner else 12)
     CHIP_BASE = ipx(22 if hide_banner else 26)
@@ -527,7 +527,11 @@ def render_industry_png(
         bijia = snap.get("bijia") or {}
         items.append(("h", "同鏈比價"))
         if bijia.get("ok") and bijia.get("rows"):
-            items.append(("kv", "範圍", str(bijia.get("scope") or bijia.get("chain") or "")))
+            scope = str(bijia.get("scope") or bijia.get("chain") or "")
+            theme_tags = [str(t).strip() for t in list(snap.get("extra_tags") or []) if str(t).strip()]
+            if theme_tags:
+                scope = f"★{theme_tags[0]}"
+            items.append(("kv", "範圍", scope))
             items.append(("kv", "基準", str(bijia.get("eps_label") or "")))
             cd = str(bijia.get("close_date") or "")
             if len(cd) == 8:
@@ -536,7 +540,12 @@ def render_industry_png(
                 items.append(("kv", "收盤日", cd))
             items.append(("bijia_head",))
             lag_mine = str(bijia.get("flag") or "") == "lag"
-            for r in bijia["rows"]:
+            bijia_rows = sorted(
+                list(bijia["rows"]),
+                key=lambda r: float((r or {}).get("mult") or 0),
+                reverse=True,
+            )
+            for r in bijia_rows:
                 items.append(
                     (
                         "bijia_row",
@@ -588,6 +597,18 @@ def render_industry_png(
             note = peer_note_line(snap)
             if note:
                 items.append(("muted", note))
+        extras = [str(t).strip() for t in list(snap.get("extra_tags") or []) if str(t).strip()]
+        fines = [
+            str(t).strip()
+            for t in list(snap.get("fine_tags") or [])
+            if str(t).strip() and str(t).strip() not in extras
+        ]
+        official = "、".join(fines) or str(snap.get("industry") or "").strip()
+        if extras and official:
+            items.append((
+                "muted",
+                f"官方細鏈 {official}。營收、比價、月營收對照走 ★{extras[0]}。",
+            ))
 
     def _chip_row_h(tags: List[str], start_x: float, max_right: float) -> int:
         if not tags:
@@ -613,8 +634,8 @@ def render_industry_png(
     BIJIA_EPS_W = ipx(120)
     # 「價/近季EPS」比舊「價/EPS」長，右欄加寬免得表頭裁切／疊字
     BIJIA_MULT_W = ipx(248)
-    BIJIA_HEAD_H = ipx(44 if hide_banner else 44)
-    BIJIA_ROW_H = ipx(38 if hide_banner else 42)
+    BIJIA_HEAD_H = ipx(44 if hide_banner else 64)
+    BIJIA_ROW_H = ipx(38 if hide_banner else 34)
     x0_b = pad_x
     x_sid_b = x0_b + BIJIA_MARK_W
     x_name_b = x_sid_b + BIJIA_SID_W
@@ -903,7 +924,7 @@ def render_industry_png(
             row_top = cy
             row_bot = cy + BIJIA_ROW_H
             if is_mine:
-                bg = LAG_ROW_BG if lag_hi else MINE_BG
+                bg = LAG_ROW_BG
                 dr.rounded_rectangle(
                     (pad_x - ipx(8), row_top, pad_x + max_w + ipx(8), row_bot),
                     radius=ipx(12),
@@ -915,10 +936,8 @@ def render_industry_png(
             x_mult_r = x_mult_r_b
             x_eps_r = x_eps_r_b
             x_close_r = x_close_r_b
-            if lag_hi:
+            if is_mine:
                 fill = LAG_ROW_FG
-            elif is_mine:
-                fill = HEAD
             else:
                 fill = TEXT
 
@@ -1008,6 +1027,20 @@ def render_industry_png(
                 )
                 dr.text((tx, ty), ln, font=body_f, fill=fill + (255,))
                 cy += line_h
+    if not hide_banner:
+        target_h = ipx(1920)
+        if im.height != target_h:
+            canvas = Image.new("RGBA", (W, target_h), BG + (255,))
+            if im.height <= target_h:
+                canvas.paste(im, (0, 0))
+            else:
+                ratio = target_h / float(im.height)
+                fitted = im.resize(
+                    (max(1, int(round(W * ratio))), target_h),
+                    Image.Resampling.LANCZOS,
+                )
+                canvas.paste(fitted, ((W - fitted.width) // 2, 0))
+            im = canvas
     im.convert("RGB").save(
         out, "JPEG", quality=88, optimize=False, subsampling=0
     )

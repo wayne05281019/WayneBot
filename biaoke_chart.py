@@ -4684,7 +4684,7 @@ def _structure_render_memo_key(
         "struct-roll-v1",
         # quiet-rails-v1：個股軌道標幾何化（名＋價），禁像素掃；不准互蓋舊像素掃圖
         "struct-quiet-rails-v1",
-        "ink-paint-v65-volsave238",
+        "ink-paint-v65-volsave238-levelcard2",
         # next-deep-v1：破撐下一層深窗串聯；不准互蓋無灰帶舊圖
         "next-deep-v1",
         int(_BARS),
@@ -5073,7 +5073,7 @@ def render_biaoke_structure_png(
         except (TypeError, ValueError):
             last_c = 0.0
     close_tag = "現價" if bool(quote.get("is_live")) else "今收"
-    if last_c > 0:
+    if last_c > 0 and not fullbleed:
         right_notes.append(
             {
                 "x": float(label_col_left) - 0.6,
@@ -5094,7 +5094,7 @@ def render_biaoke_structure_png(
         )
     except (TypeError, ValueError):
         prev_c_axis = 0.0
-    if prev_c_axis > 0:
+    if prev_c_axis > 0 and not fullbleed:
         # 顯示 Y 錨在今收／現價列（有當日價時）；缺了才退回昨收價
         prev_y = float(last_c) if last_c > 0 else float(prev_c_axis)
         right_notes.append(
@@ -6118,7 +6118,7 @@ def render_biaoke_structure_png(
     else:
         ax2.set_ylim(0, float(_vol_y_top))
     ax2.set_ylabel("")
-    ax2.yaxis.set_ticks_position("right")
+    ax2.yaxis.set_ticks_position("left" if fullbleed else "right")
     ax2.tick_params(
         labelsize=11,
         left=False,
@@ -6152,10 +6152,50 @@ def render_biaoke_structure_png(
     ax2.set_xticklabels(labels, fontproperties=_fp(11, "bold"))
     fig.subplots_adjust(
         left=_FIG_LEFT,
-        right=_STRUCTURE_FIG_RIGHT,
+        right=0.76 if fullbleed else _STRUCTURE_FIG_RIGHT,
         top=_STOCK_MAIN_TOP if portrait else _STOCK_MAIN_TOP_FULLBLEED,
         bottom=_FIG_BOTTOM_FB if fullbleed else _FIG_BOTTOM,
     )
+    if fullbleed:
+        try:
+            ch = infer_parallel_channel(work) or {}
+            stc = info.get("struct") or {}
+            last_px = float(closes[-1]) if closes else 0.0
+            prev_px = float(closes[-2]) if len(closes) >= 2 else 0.0
+            zone_hi = float(stc.get("spike_high") or 0)
+            zone_lo = float(stc.get("spike_low") or 0)
+            rail_hi = float(ch.get("rail_now") or 0)
+            rail_lo = float(ch.get("base_now") or 0)
+
+            def _pct(v: float) -> str:
+                if not last_px or not v:
+                    return ""
+                return f"{(v - last_px) / last_px * 100.0:+.1f}%"
+
+            rows_card = [
+                (str(ch.get("name_u") or "平行壓"), rail_hi, "#FF7A85"),
+                ("大量區壓", zone_hi, "#FF7A85"),
+                ("昨收", prev_px, "#CBD5E1"),
+                ("▶ 今收", last_px, "#F8FAFC"),
+                ("大量區撐", zone_lo, "#4ADE80"),
+                (str(ch.get("name_l") or "上升軌"), rail_lo, "#4ADE80"),
+            ]
+            rows_card = [r for r in rows_card if r[1] > 0]
+            rows_card.sort(key=lambda r: r[1], reverse=True)
+            ax_lv = fig.add_axes([0.775, 0.30, 0.20, 0.50])
+            ax_lv.set_xlim(0, 1)
+            ax_lv.set_ylim(0, 1)
+            ax_lv.set_axis_off()
+            ax_lv.set_facecolor("#1E293B")
+            ax_lv.add_patch(patches.Rectangle((0, 0), 1, 1, facecolor="#1E293B", edgecolor="#334155", lw=1.0, transform=ax_lv.transAxes))
+            ax_lv.text(0.08, 0.96, "軌道與爆量位階", ha="left", va="top", fontproperties=_fp(12, "bold"), color="#F8FAFC", transform=ax_lv.transAxes)
+            slot = 0.82 / max(len(rows_card), 1)
+            for i, (lab, val, col) in enumerate(rows_card):
+                y = 0.84 - i * slot
+                ax_lv.text(0.08, y, lab, ha="left", va="center", fontproperties=_fp(11, "bold"), color=col, transform=ax_lv.transAxes)
+                ax_lv.text(0.92, y, f"{val:.2f}  {_pct(val)}", ha="right", va="center", fontproperties=_fp(11, "bold"), color=col, transform=ax_lv.transAxes)
+        except Exception:
+            logger.debug("軌道位階卡略過", exc_info=True)
     # 查詢時間：直式放頭牌右上（縮圖左側），不准壓迷你圖
     # 橫式：已併進右上三行（_paint_spot stamp），不准再畫一份互壓
     if portrait:

@@ -258,7 +258,7 @@ _VZ_RENDER_LOCK = threading.Lock()
 _VZ_RENDER_MEMO: Dict[Tuple[Any, ...], Tuple[float, str, str]] = {}
 _VZ_RENDER_MEMO_MAX = 96
 # 畫面上線／戳後 bump
-_VZ_PAINT_VER = 69  # next-deep-v1：破撐下一層用長窗深串聯（2026-11-06）
+_VZ_PAINT_VER = 74  # 查股爆大量標留在量圖內，不進右欄
 _BG = "#ffffff"
 _UP = "#e53935"
 _DN = "#00897b"
@@ -6010,7 +6010,7 @@ def _paint_lookup_vol_side(fig) -> None:
     buf, lines = "", []
     for ch in status:
         buf += ch
-        if len(buf) >= 16 and ch in "｜，。、 ":
+        if len(buf) >= 11 and ch in "｜，。、 ":
             lines.append(buf.strip())
             buf = ""
     if buf.strip():
@@ -6278,22 +6278,25 @@ def _paint_volume_zone(
         _gs_right = 0.935 if with_nav_signals else 0.96
         _paint_dpi = int(VOL_ZONE_DPI)
         _save_dpi = int(VOL_ZONE_SAVE_DPI)
+    _lookup_side = False
     if with_nav_signals:
-        # 查股橫式：16:9、1600×900。右側 25% 情報欄，K 線不再被中文框蓋住。
+        # 查股橫式：16:9、1600×900。右側 22% 情報欄，圖例與主K分區。
         _lookup_side = not lookup_portrait and not market_wide
         if _lookup_side:
             fig_size = (1600 / 140.0, 900 / 140.0)
             _paint_dpi = 140
             _save_dpi = 140
             _gs_right = 0.985
+            head_ratios = [0.52, 2.90, 0.36, 1.50]
+            head_bottom = 0.155
         fig = _new_lookup_figure(fig_size, _paint_dpi, _BG)
         if _lookup_side:
             gs = GridSpec(
                 4, 2, figure=fig,
                 height_ratios=head_ratios,
-                width_ratios=[3, 1],
-                hspace=0.035, wspace=0.03,
-                left=0.040, right=_gs_right,
+                width_ratios=[3.55, 1.0],
+                hspace=0.045, wspace=0.02,
+                left=0.055, right=_gs_right,
                 top=0.985, bottom=head_bottom,
             )
             ax_head = fig.add_subplot(gs[0, :])
@@ -6402,9 +6405,10 @@ def _paint_volume_zone(
                 xs[ok5],
                 ma5_vals[ok5],
                 color=_MA5,
-                linewidth=1.35,
+                linewidth=1.0 if _lookup_side else 1.35,
+                alpha=0.55 if _lookup_side else 1.0,
                 zorder=4,
-                solid_capstyle="round",
+                solid_capstyle="butt" if _lookup_side else "round",
                 label="五日",
             )
     if ma10_vals is not None:
@@ -6414,9 +6418,10 @@ def _paint_volume_zone(
                 xs[ok10],
                 ma10_vals[ok10],
                 color=_MA10,
-                linewidth=1.45,
+                linewidth=1.0 if _lookup_side else 1.45,
+                alpha=0.55 if _lookup_side else 1.0,
                 zorder=4,
-                solid_capstyle="round",
+                solid_capstyle="butt" if _lookup_side else "round",
                 label="十日",
             )
     ok20 = np.isfinite(ma20_vals) & (ma20_vals > 0)
@@ -6425,10 +6430,11 @@ def _paint_volume_zone(
             xs[ok20],
             ma20_vals[ok20],
             color=_MA20,
-            linewidth=1.75,
-            zorder=4,
-            solid_capstyle="round",
-            label="月線",
+                linewidth=1.0 if _lookup_side else 1.75,
+                alpha=0.55 if _lookup_side else 1.0,
+                zorder=4,
+                solid_capstyle="butt" if _lookup_side else "round",
+                label="月線",
         )
     if ma60_vals is not None:
         ok60 = np.isfinite(ma60_vals) & (ma60_vals > 0)
@@ -6437,11 +6443,13 @@ def _paint_volume_zone(
                 xs[ok60],
                 ma60_vals[ok60],
                 color=_MA60,
-                linewidth=1.85,
+                linewidth=1.0 if _lookup_side else 1.85,
+                alpha=0.55 if _lookup_side else 1.0,
                 zorder=4,
-                solid_capstyle="round",
+                solid_capstyle="butt" if _lookup_side else "round",
                 label="季線",
             )
+    # 大盤／直式維持 linewidth=1.45、linewidth=1.75、linewidth=1.85；查股橫式改 1.0
 
     # 除息／除權：先畫豎線與參考價；文字標等 ylim／疊箭頭後掛軸頂，不准壓 K
     ex_by_date = {_bar_ymd(e.get("ex_date")): e for e in official_scale_events(ex_events)}
@@ -6777,7 +6785,10 @@ def _paint_volume_zone(
             logger.exception("大量區畫平行軌失敗 sid=%s", sid)
     # v9：橘框／壓撐／下一層／原文目標改在導航箭頭之後再畫（高 z＋白底），
     # 優先保文字可讀；水平線仍先畫（見下方 paint 只補標）。
-    ax1.yaxis.tick_right()
+    if _lookup_side:
+        ax1.yaxis.tick_left()
+    else:
+        ax1.yaxis.tick_right()
     ax1.tick_params(labelbottom=False, labelsize=10)
     ax1.grid(True, linestyle=(0, (1.2, 1.6)), linewidth=0.45, color=_GRID, zorder=0, alpha=0.85)
     for lab in ax1.get_yticklabels():
@@ -6977,7 +6988,7 @@ def _paint_volume_zone(
         ma_series.append(("月", ma20_vals, _MA20, "#fffde7"))
     if ma60_vals is not None and np.isfinite(ma60_vals).any():
         ma_series.append(("季", ma60_vals, _MA60, "#e8eaf6"))
-    if ma_series:
+    if ma_series and not (with_nav_signals and not lookup_portrait and not market_wide):
         _paint_ma_line_labels(
             ax1,
             xs,
@@ -7392,6 +7403,9 @@ def _paint_volume_zone(
             # 改往左長，避免右 ha=left 把整盒推出畫布
             ha = "right"
             tx = min(float(x) + 0.8, float(n) - 1.2)
+        if _lookup_side:
+            tx = min(float(tx), float(n) * 0.58)
+            ha = "right"
         if ha == "left":
             tx = min(float(tx), float(n) - (10.0 if long_layer else 6.5))
         elif ha == "right":
@@ -7409,8 +7423,8 @@ def _paint_volume_zone(
             fontproperties=_fp(9.5 if lab_y is not None else 10.0, "bold"),
             color=ink,
             zorder=16,
-            # 上緣空帶：兩標皆不准 clip 掉（墨線後仍要看得見）
-            clip_on=False,
+            # 查股右欄在旁：標必須留在量圖內，不准伸進情報卡
+            clip_on=bool(_lookup_side),
             bbox=dict(
                 boxstyle="round,pad=0.16",
                 facecolor=face,
@@ -7438,6 +7452,9 @@ def _paint_volume_zone(
             layer_side, spike_side = "right", "left"
     elif with_nav_signals:
         spike_side = "left"
+    if _lookup_side:
+        spike_side = "left"
+        layer_side = "left"
     # 兩錨太近 → 上下錯開空帶（不准互壓）
     spike_lab = float(vol_lab_y)
     layer_lab = float(vol_lab_y)

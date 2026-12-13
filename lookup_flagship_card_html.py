@@ -226,6 +226,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   .chip-board { display: flex; flex-direction: column; gap: 6px; }
   .meter-k { font-size: 22px; font-weight: 800; color: #CBD5E1; }
   .meter-track { display: flex; gap: 3px; height: 14px; border-radius: 6px; overflow: hidden; background: transparent; }
+  .meter-line .meter-track { background: #334155; }
   .chip-seg { display: block; height: 100%; border-radius: 4px; }
   .chip-up { background: #FF7A85; }
   .chip-dn { background: #4ADE80; }

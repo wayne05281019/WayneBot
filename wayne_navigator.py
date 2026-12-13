@@ -6802,16 +6802,37 @@ def _draw_nav_legend(ax1, *, zone_mode: bool = False, panel: bool = False) -> No
         edgecolor="#90a4ae",
         prop=_fp(10.0 if panel else (9.0 if zone_mode else 8.0), "bold"),
     )
+    if getattr(ax1, "_wayne_slate", False) and not panel:
+        kw["facecolor"] = "#1E293B"
+        kw["edgecolor"] = "#334155"
+        kw["frameon"] = False
+        kw["framealpha"] = 0.0
+        kw["labelcolor"] = "#CBD5E1"
+        rows = (
+            (list(row1) + list(row2[:4]), 1.08, 12),
+            (list(row3) + list(row2[4:]), 1.02, 10),
+        )
+        for i, (row, y, ncol) in enumerate(rows):
+            leg = ax1.legend(
+                [h for h, _ in row], [t for _, t in row],
+                bbox_to_anchor=(0.0, y), ncol=ncol, **kw,
+            )
+            leg.set_zorder(10)
+            if i < len(rows) - 1:
+                ax1.add_artist(leg)
+        return
     if panel:
+        kw["frameon"] = False
+        kw["facecolor"] = "none"
+        kw["edgecolor"] = "none"
         # 量能列最右兩顆（止穩◆／橘六角）跟均線同一整列，不准斷行。
         # 這一列頂緣貼在三角形列下方的空白裡（0.18），上下都留空隙。
         row2_main = row2[:7]
         row3_ext = list(row3) + list(row2[7:])
         # (handles, labels, x, y, ncol) ncol＝項數，整列一行
         panel_rows = (
-            (row2_main, 0.0, 0.58, len(row2_main)),
-            (row1, 0.0, 0.34, len(row1)),
-            (row3_ext, 0.0, 0.18, len(row3_ext)),
+            (list(row1) + list(row2_main), 0.0, 0.62, len(row1) + len(row2_main)),
+            (row3_ext, 0.0, 0.22, len(row3_ext)),
         )
         artists = []
         for row, x, y, ncol in panel_rows:
@@ -7961,7 +7982,7 @@ def overlay_nav_marks_on_zone(
 def _paint_nav_on_axes(
     ax1, ax_sig, ax2, work: pd.DataFrame, stock_id: str, stock_name: str,
     *, compact: bool = False, card: Optional[dict] = None,
-    db_path: str = "",
+    db_path: str = "", phone_slate: bool = False,
 ) -> None:
     """同一套紫高／綠低箭頭。compact＝塞進介紹圖下半，圖例改一行標題，避免壓到 K。"""
     n = len(work)
@@ -8244,9 +8265,13 @@ def _paint_nav_on_axes(
             f"{live_note.strip()}{trade_note}　WayneBot ® 2026".strip()
         )
     )
-    ax1.set_title(title, fontproperties=_fp(10 if compact else 13, "bold"), pad=8 if compact else 68)
+    if phone_slate and not compact:
+        title = ""
+    ax1.set_title(title, fontproperties=_fp(10 if compact else 13, "bold"), pad=2 if phone_slate else (8 if compact else 68))
     ax1.grid(True, linestyle=(0, (1.2, 1.6)), linewidth=0.5, color="#bdbdbd", zorder=1)
     if not compact:
+        if phone_slate:
+            ax1._wayne_slate = True  # type: ignore[attr-defined]
         _draw_nav_legend(ax1)
     ax1.yaxis.tick_right()
     ax1.yaxis.set_label_position("right")
@@ -8259,7 +8284,7 @@ def _paint_nav_on_axes(
     )
     for lab in ax1.get_yticklabels():
         lab.set_fontproperties(_fp(8 if compact else 9))
-    if not compact:
+    if not compact and not phone_slate:
         # 放在軸內最上空白帶（chip_head），有底框但不壓 K／箭頭
         ax1.text(
             0.004, 0.992,
@@ -8305,7 +8330,12 @@ def _paint_nav_on_axes(
         0.006, 0.96, format_nav_volume_label(last["volume"]),
         transform=ax2.transAxes, fontproperties=_fp(9 if compact else 10, "bold"),
         va="top", zorder=4,
-        bbox=dict(boxstyle="round,pad=0.2", facecolor="#eceff1", edgecolor="none"),
+        bbox=dict(
+            boxstyle="round,pad=0.2",
+            facecolor="#1E293B" if phone_slate else "#eceff1",
+            edgecolor="none",
+        ),
+        color="#F8FAFC" if phone_slate else "#263238",
         clip_on=False,
     )
     ax2.grid(True, linestyle=(0, (1.2, 1.6)), linewidth=0.5, color="#bdbdbd")
@@ -8380,17 +8410,27 @@ def draw_from_ohlc(
         int(len(work)),
         int(NAV_CHART_DPI),
         bool(already_normalized),
-        "vol-min-v1-fs-observe-v1-slate",
+        "vol-min-v1-fs-observe-v1-slate-nav180b",
     )
     hit = _lookup_render_memo_get(memo_key, save_path)
     if hit:
         return hit
     os.makedirs(os.path.dirname(save_path) or ".", exist_ok=True)
-    fig, (ax1, ax_sig, ax2) = plt.subplots(
-        3, 1, figsize=(12.8, 7.2), dpi=150, sharex=True,
-        gridspec_kw=dict(height_ratios=(5.15, 0.42, 1.45), hspace=0.05),
-        facecolor="#0F172A",
+    fig = plt.figure(figsize=(1600 / 140.0, 900 / 140.0), dpi=140, facecolor="#0F172A")
+    gs = fig.add_gridspec(
+        3, 2,
+        height_ratios=(5.15, 0.78, 1.45),
+        width_ratios=(78, 22),
+        hspace=0.08,
+        wspace=0.04,
+        left=0.05, right=0.98, top=0.76, bottom=0.20,
     )
+    ax1 = fig.add_subplot(gs[0, 0])
+    ax_sig = fig.add_subplot(gs[1, 0], sharex=ax1)
+    ax2 = fig.add_subplot(gs[2, 0], sharex=ax1)
+    ax_side = fig.add_subplot(gs[:, 1])
+    ax_side.set_axis_off()
+    ax_side.set_facecolor("#1E293B")
     _paint_nav_on_axes(
         ax1,
         ax_sig,
@@ -8400,14 +8440,82 @@ def draw_from_ohlc(
         stock_name,
         compact=False,
         db_path=str(db_path or ""),
+        phone_slate=True,
     )
+    try:
+        hi_i = int(work["high"].astype(float).idxmax())
+        lo_i = int(work["low"].astype(float).idxmin())
+        hi_v = float(work["high"].iloc[hi_i])
+        lo_v = float(work["low"].iloc[lo_i])
+        cl = float(work["close"].iloc[-1])
+        span = max(hi_v - lo_v, 1.0)
+        pct_hi = (hi_v - cl) / cl * 100.0 if cl else 0.0
+        pct_lo = (cl - lo_v) / cl * 100.0 if cl else 0.0
+        pos = (cl - lo_v) / span * 100.0
+        buy_is, _sell = _nav_trade_marks(work)
+        buy_line = "最近確認買訊：窗內沒有"
+        if buy_is:
+            bi = int(buy_is[-1])
+            bd = str(work["date"].iloc[bi])
+            buy_line = f"最近確認買訊：{bd[:4]}/{bd[4:6]}/{bd[6:8]}"
+        hd = str(work["date"].iloc[hi_i])
+        ld = str(work["date"].iloc[lo_i])
+        ax_side.text(
+            0.08, 0.96,
+            "180日導航戰情\n\n"
+            f"半年高 {hi_v:.2f}\n{hd[:4]}/{hd[4:6]}/{hd[6:8]}\n距現價 {pct_hi:+.1f}%\n\n"
+            f"半年低 {lo_v:.2f}\n{ld[:4]}/{ld[4:6]}/{ld[6:8]}\n距現價 {pct_lo:+.1f}%\n\n"
+            f"{buy_line}\n\n"
+            f"180日區間 {pos:.0f}%",
+            transform=ax_side.transAxes,
+            ha="left", va="top",
+            fontproperties=_fp(11, "bold"),
+            color="#F8FAFC",
+            linespacing=1.35,
+        )
+    except Exception:
+        logger.exception("180日導航戰情卡略過 sid=%s", stock_id)
     for _ax in (ax1, ax_sig, ax2):
         _ax.set_facecolor("#0F172A")
         _ax.tick_params(colors="#CBD5E1")
         for _sp in _ax.spines.values():
             _sp.set_color("#64748B")
-    # 上緣留給兩行標題＋三列圖例；下緣留給錯開月標＋兩行腳註
-    fig.subplots_adjust(left=0.04, right=0.96, top=0.70, bottom=0.16)
+    # 上緣留給共用表頭；下緣留給錯開月標＋腳註，月標不准壓腳註
+    fig.subplots_adjust(left=0.05, right=0.98, top=0.76, bottom=0.20)
+    try:
+        from industry_fine import extra_tags_for
+
+        theme = ""
+        tags = extra_tags_for(str(stock_id or ""))
+        if tags:
+            theme = "  ★" + str(tags[0])
+        prev_c = float(work["close"].iloc[-2]) if len(work) >= 2 else last_c
+        delta = last_c - prev_c
+        pct = (delta / prev_c * 100.0) if prev_c else 0.0
+        tone = "#FF7A85" if delta >= 0 else "#4ADE80"
+        fig.text(0.05, 0.94, f"{stock_id} {stock_name}{theme}", ha="left", va="center",
+                 fontproperties=_fp(16, "bold"), color="#F8FAFC")
+        sub = "180日導航"
+        if path:
+            import sqlite3 as _sql
+            _c = _sql.connect(path, timeout=4)
+            try:
+                row = _c.execute(
+                    "SELECT market_type, industry FROM stock_universe WHERE stock_id=?",
+                    (str(stock_id),),
+                ).fetchone()
+            finally:
+                _c.close()
+            if row:
+                from wayne_db import listing_zh
+                bits = [listing_zh(row[0]) or "", str(row[1] or "").strip(), sub]
+                sub = "｜".join(b for b in bits if b)
+        fig.text(0.05, 0.885, sub, ha="left", va="center",
+                 fontproperties=_fp(11, "bold"), color="#CBD5E1")
+        fig.text(0.62, 0.94, f"{last_c:.2f}  {delta:+.2f} ({pct:+.2f}%)", ha="left", va="center",
+                 fontproperties=_fp(16, "bold"), color=tone)
+    except Exception:
+        logger.exception("180日導航表頭略過 sid=%s", stock_id)
     # 查詢時間：整圖右上（台北）；不塞進標題、不壓 K
     try:
         from decision_card_signals import format_card_query_stamp
@@ -8438,7 +8546,7 @@ def draw_from_ohlc(
     except Exception:
         pass
     fig.text(
-        0.04, 0.062,
+        0.05, 0.045,
         "K 線陽紅陰綠＝收相對開（對齊籌碼K線）；漲跌幅仍相對昨收。\n"
         "價格列：實心＝當日觸發、空心＝接近、灰藍半透明＝殘影；高紫／脫離橙／低綠／脫離青／60低藍。\n"
         "20低／60低＝紅箭頭代理；過 ma60_lower 確認才當買訊。未確認仍不當買。止穩◆＝觀察非買。",
@@ -8472,7 +8580,7 @@ def draw_from_ohlc(
         for _t in _ax.texts:
             if str(_t.get_color()).lower() in _dark_ink:
                 _t.set_color("#E2E8F0")
-    _savefig_lookup_png(fig, save_path, 150)
+    _savefig_lookup_png(fig, save_path, 140)
     plt.close()
     _lookup_render_memo_put(memo_key, save_path)
     return save_path
