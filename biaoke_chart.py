@@ -4052,10 +4052,10 @@ def _layout_wash_three_col(fig, ax1, ax2, work, opens, highs, lows, closes, vols
     if n < 8:
         return
     fig._wayne_wash_cols = True  # type: ignore[attr-defined]
-    left, right, top, bot = 0.068, 0.985, 0.80, 0.048
+    left, right, top, bot = 0.068, 0.985, 0.73, 0.048
     gap = 0.012
     usable = right - left - 2 * gap
-    w1, w2, w3 = usable * 0.38, usable * 0.40, usable * 0.22
+    w1, w2, w3 = usable * 0.36, usable * 0.42, usable * 0.22
     x1 = left
     x2 = left + w1 + gap
     x3 = x2 + w2 + gap
@@ -4072,7 +4072,7 @@ def _layout_wash_three_col(fig, ax1, ax2, work, opens, highs, lows, closes, vols
         ax.set_facecolor(ax1.get_facecolor())
     axc.set_axis_off()
     axc.set_gid("wash:side")
-    k = min(15, n)
+    k = min(12, n)
     sl = slice(n - k, n)
     z_o, z_h, z_l, z_c = opens[sl], highs[sl], lows[sl], closes[sl]
     z_v = list(vols[sl]) if vols else []
@@ -4085,11 +4085,7 @@ def _layout_wash_three_col(fig, ax1, ax2, work, opens, highs, lows, closes, vols
     stc = {}
     rail_hi = float(ch.get("rail_now") or 0)
     rail_lo = float(ch.get("base_now") or 0)
-    ymin, ymax = 580.0, 890.0
-    if lo20 and lo20 < ymin:
-        ymin = lo20 * 0.97
-    if max(hi20, rail_hi) > ymax:
-        ymax = max(hi20, rail_hi) * 1.02
+    ymin, ymax = 580.0, 880.0
     if ymax <= ymin:
         ymax = ymin + 1.0
     from wayne_navigator import paint_lookup_ohlc_candles
@@ -4104,13 +4100,35 @@ def _layout_wash_three_col(fig, ax1, ax2, work, opens, highs, lows, closes, vols
         lab.set_fontproperties(_fp(8, "bold"))
         lab.set_clip_on(False)
     y0, y1 = ax1.get_ylim()
+    cut = 0
+    for i, row in enumerate(work):
+        d = str(row.get("date") or "").replace("-", "")[:8]
+        if d >= "20260815":
+            cut = i
+            break
+    ax1.set_xlim(cut - 0.6, n - 0.4)
+    ax2.set_xlim(cut - 0.6, n - 0.4)
+    span_i = max(n - cut, 1)
+    step_i = max(1, span_i // 5)
+    tick_i = list(range(cut, n, step_i))
+    if (n - 1) not in tick_i:
+        tick_i.append(n - 1)
+    tick_labs = []
+    for i in tick_i:
+        d = str(work[i].get("date") or "").replace("-", "")
+        tick_labs.append(f"{d[4:6]}/{d[6:8]}" if len(d) >= 8 else _md(d))
+    ax1.tick_params(labelbottom=False)
+    ax2.set_xticks(tick_i)
+    ax2.set_xticklabels(tick_labs, fontproperties=_fp(8, "bold"))
+    for lab in ax2.get_xticklabels():
+        lab.set_clip_on(True)
     box = mpatches.Rectangle(
         (n - k - 0.4, y0), k + 0.6, max(y1 - y0, 1.0),
         fill=False, linestyle=(0, (3, 2)), edgecolor="#94A3B8", linewidth=1.0, zorder=4,
     )
     ax1.add_patch(box)
     ax1.text(
-        max(0.4, n - k - 6.0), y0 + (y1 - y0) * 0.90, "近15日特寫區 →", ha="left", va="top",
+        max(float(cut) + 0.4, n - k - 8.0), y0 + (y1 - y0) * 0.90, "近12日特寫區 →", ha="left", va="top",
         fontproperties=_fp(8, "bold"), color="#E2E8F0", clip_on=False, zorder=5,
     )
     last_px = float(closes[-1]) if closes else 0.0
@@ -4130,10 +4148,26 @@ def _layout_wash_three_col(fig, ax1, ax2, work, opens, highs, lows, closes, vols
     rows.sort(key=lambda r: r[1], reverse=True)
     if zone_hi > zone_lo > 0:
         axz.axhspan(zone_lo, zone_hi, color="#FB7185", alpha=0.22, zorder=0)
-    if rail_hi > 0:
-        axz.axhline(rail_hi, color="#38BDF8", lw=1.15, ls=(0, (4, 2.2)), zorder=3)
-    if rail_lo > 0:
-        axz.axhline(rail_lo, color="#38BDF8", lw=1.15, ls=(0, (4, 2.2)), zorder=3)
+    base_pts = ch.get("base") or ()
+    width = float(ch.get("width") or 0)
+    if len(base_pts) == 2 and width > 0:
+        (i0, y_a, _), (i1, y_b, _) = base_pts
+        i0, i1 = float(i0), float(i1)
+        slope = 0.0 if i1 == i0 else (float(y_b) - float(y_a)) / (i1 - i0)
+        xs_line, lo_line, hi_line = [], [], []
+        for xi in range(k):
+            src = (n - k) + xi
+            yb = float(y_a) + slope * (src - i0)
+            xs_line.append(xi)
+            lo_line.append(yb)
+            hi_line.append(yb + width)
+        axz.plot(xs_line, hi_line, color="#38BDF8", lw=1.15, ls=(0, (4, 2.2)), zorder=3)
+        axz.plot(xs_line, lo_line, color="#38BDF8", lw=1.15, ls=(0, (4, 2.2)), zorder=3)
+    elif rail_hi > 0 or rail_lo > 0:
+        if rail_hi > 0:
+            axz.axhline(rail_hi, color="#38BDF8", lw=1.15, ls=(0, (4, 2.2)), zorder=3)
+        if rail_lo > 0:
+            axz.axhline(rail_lo, color="#38BDF8", lw=1.15, ls=(0, (4, 2.2)), zorder=3)
     from lookup_capsule import spread_ys
 
     prices = [float(v) for _n, v, _c in rows]
@@ -4175,14 +4209,15 @@ def _layout_wash_three_col(fig, ax1, ax2, work, opens, highs, lows, closes, vols
         axzv.bar(xs, z_v, width=0.72, color=bar_c, zorder=2)
         imax = max(range(len(z_v)), key=lambda i: z_v[i])
         lots = int(round(float(z_v[imax])))
-        axzv.text(
-            imax, z_v[imax], f"這根＝爆大量 {lots:,}張",
-            ha="center", va="bottom", fontproperties=_fp(7, "bold"),
-            color="#FDE047", clip_on=False,
-        )
         from lookup_capsule import apply_volume_axis
 
-        apply_volume_axis(axzv, float(max(z_v)))
+        peak = float(max(z_v))
+        apply_volume_axis(axzv, peak * 1.45)
+        axzv.text(
+            imax, peak * 1.12, f"這根＝爆大量 {lots:,}張",
+            ha="center", va="bottom", fontproperties=_fp(7, "bold"),
+            color="#FDE047", clip_on=True,
+        )
     axzv.tick_params(labelsize=7, colors="#E2E8F0", labelleft=False, labelbottom=True)
     axzv.set_xlim(axz.get_xlim())
     axzv.set_xticks(tick_i)
@@ -4856,7 +4891,7 @@ def _structure_render_memo_key(
         "struct-roll-v1",
         # quiet-rails-v1：個股軌道標幾何化（名＋價），禁像素掃；不准互蓋舊像素掃圖
         "struct-quiet-rails-v1",
-        "ink-paint-v65-volsave238-levelcard20",
+        "ink-paint-v65-volsave238-levelcard21",
         # next-deep-v1：破撐下一層深窗串聯；不准互蓋無灰帶舊圖
         "next-deep-v1",
         int(_BARS),
@@ -5668,7 +5703,7 @@ def render_biaoke_structure_png(
         # C：第二列＝最近收盤＋開高低量同一行；第三列＝爆大量日＋壓撐量
         # 右上放大後抬高股名列，左欄日期／爆大量略下移避免互壓
         date_y, ohlc_y1 = 87.40, 87.40
-        spike_y1, spike_y2, chip_y0 = 82.20, 82.20, 76.2
+        spike_y1, spike_y2, chip_y0 = 82.20, 82.20, 80.6
         chip_step = 2.55
         status_chip_step = 2.55 * max(_STATUS_CHIP_SCALE, 1.0)
         # 右上三行靠右對齊、放大填滿（與左欄平衡）

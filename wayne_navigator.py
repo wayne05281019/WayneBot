@@ -4791,7 +4791,7 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
                 official = str(_rr[0] or "").strip()
     except Exception:
         official = ""
-    sub = "｜".join(x for x in (listing, official or industry, fine, "20天溫度表") if x and x != "低軌衛星")
+    sub = "｜".join(x for x in (listing, official or industry, fine, "溫度表") if x and x != "低軌衛星")
     ax.text(
         pad_x + 2.6, y + head_h * (0.16 if n >= 20 else 0.24), sub,
         fontproperties=_fp(sub_fs, "bold"), color="#CBD5E1", va="center", zorder=3,
@@ -4834,8 +4834,29 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
         arrow = "▲" if chg > 0 else "▼" if chg < 0 else "－"
         amt = f"{abs(chg_amt):.2f}" if chg_amt is not None else ""
         move = f"{arrow} {amt} ({chg:+.2f}%) ｜ {stamp}".strip()
+        px_x = 100 - pad_x - 2.2
+        ohlc = _card_ohlc_tuple(card)
+        if ohlc:
+            o, hi, lo, c = (float(ohlc[0]), float(ohlc[1]), float(ohlc[2]), float(ohlc[3]))
+            span_k = max(hi - lo, 1e-6)
+            candle_h = header_h * 0.36
+            candle_cy = header_top + header_h * 0.78
+            candle_x = px_x - tw(close_s, 22) - 2.6
+
+            def _ky(p, _lo=lo, _sp=span_k, _cy=candle_cy, _h=candle_h):
+                return _cy - _h / 2.0 + (float(p) - _lo) / _sp * _h
+
+            ax.plot(
+                [candle_x, candle_x], [_ky(lo), _ky(hi)],
+                color=px_col, lw=1.15, solid_capstyle="round", zorder=6, clip_on=False,
+            )
+            body_top, body_bot = max(_ky(o), _ky(c)), min(_ky(o), _ky(c))
+            ax.add_patch(patches.Rectangle(
+                (candle_x - 0.45, body_bot), 0.9, max(body_top - body_bot, candle_h * 0.14),
+                facecolor=px_col, edgecolor=px_col, zorder=6, clip_on=False,
+            ))
         ax.text(
-            100 - pad_x - 2.2, header_top + header_h * 0.78, close_s,
+            px_x, header_top + header_h * 0.78, close_s,
             ha="right", va="center", fontproperties=_fp(22, "bold"), color=px_col, zorder=5,
         )
         ax.text(
@@ -6882,9 +6903,13 @@ def _draw_nav_legend(ax1, *, zone_mode: bool = False, panel: bool = False, dock:
         kw["prop"] = _fp(6.2, "bold")
         kw["columnspacing"] = 0.48
         for i, (row, y, ncol) in enumerate(bands):
+            band_kw = dict(kw)
+            if i == 1:
+                band_kw["columnspacing"] = 1.25
+                band_kw["handletextpad"] = 0.62
             leg = ax1.legend(
                 [h for h, _ in row], [t for _, t in row],
-                bbox_to_anchor=(0.0, y), ncol=ncol, **kw,
+                bbox_to_anchor=(0.0, y), ncol=ncol, **band_kw,
             )
             leg.set_zorder(10)
             leg.set_clip_on(True)
@@ -8564,7 +8589,7 @@ def draw_from_ohlc(
         int(len(work)),
         int(NAV_CHART_DPI),
         bool(already_normalized),
-        "vol-min-v1-fs-observe-v1-slate-nav180o",
+        "vol-min-v1-fs-observe-v1-slate-nav180p",
     )
     hit = _lookup_render_memo_get(memo_key, save_path)
     if hit:
@@ -8578,7 +8603,7 @@ def draw_from_ohlc(
         width_ratios=(75, 2, 23),
         hspace=0.06,
         wspace=0.02,
-        left=0.07, right=0.985, top=0.84, bottom=0.10,
+        left=0.07, right=0.985, top=0.84, bottom=0.145,
     )
     ax_leg = fig.add_subplot(gs[0, :])
     ax1 = fig.add_subplot(gs[1, 0])
@@ -8809,7 +8834,7 @@ def draw_from_ohlc(
     except Exception:
         pass
     fig.text(
-        0.04, 0.058,
+        0.04, 0.048,
         "實心＝當日觸發　空心＝接近　淡底＝20日以前歷史訊號。K 陽紅陰綠＝收相對開。",
         ha="left", va="bottom", fontproperties=_fp(8, "bold"), color="#CBD5E1",
     )

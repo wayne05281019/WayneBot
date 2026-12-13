@@ -695,9 +695,10 @@ def test_lookup_vol_gives_header_space_from_volume_blank():
     assert 'va="top"' in src
     assert "/ 0.70" in src or "/ 0.78" in src
     assert "configure_lookup_vol_axis" in src
-    # 主區只留桃色帶，不准再畫壓／撐水平線
-    assert "ax1.axhline(hi" not in src
-    assert "ax1.axhline(lo" not in src
+    # 查股側畫虛線壓／撐；非查股側仍只留色帶
+    assert "if _lookup_side:" in src
+    assert 'ax1.axhline(hi, color="#FF5C6C"' in src
+    assert 'ax1.axhline(lo, color="#22E584"' in src
     assert "ax1.axhspan(lo, hi" in src
 
 

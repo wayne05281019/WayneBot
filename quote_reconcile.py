@@ -56,7 +56,8 @@ def reconcile_day(db_path: str, stock_id: str, ymd: str) -> Dict[str, Any]:
             bars = con.execute(
                 """
                 SELECT h, l, c, v FROM minute_bars
-                WHERE stock_id=? AND interval=? AND replace(substr(ts,1,10),'-','')=?
+                WHERE stock_id=? AND interval=?
+                  AND substr(replace(ts,'-',''),1,8)=?
                 ORDER BY ts
                 """,
                 (sid, interval, day),

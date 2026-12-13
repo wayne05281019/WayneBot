@@ -1000,6 +1000,7 @@ def render_industry_png(
                 by = int(ny + ipx(6))
                 dr.rounded_rectangle((bx, by, bx + bw, by + bh), radius=ipx(10), fill=(251, 191, 36, 255))
                 dr.text((bx + ipx(14), by + ipx(6)), theme, font=badge_f, fill=(15, 23, 42, 255))
+            _line2_y = None
             try:
                 import sqlite3 as _sql
                 from datetime import datetime as _dt
@@ -1043,8 +1044,9 @@ def render_industry_png(
                     dr.text((_rx, _ky), _pt, font=_pxf, fill=_tone)
                     _combo = f"{_st} ｜ {_stamp}"
                     _cf = _card_font(ipx(_PH["chg_pt"]), bold=True)
+                    _line2_y = _ky + ipx(46)
                     dr.text(
-                        (W - pad_x - _cf.getlength(_combo), _ky + ipx(46)),
+                        (W - pad_x - _cf.getlength(_combo), _line2_y),
                         _combo,
                         font=_cf,
                         fill=_tone,
@@ -1061,10 +1063,15 @@ def render_industry_png(
                 p for p in (listing or "上櫃", str(snap.get("industry") or ""), fine, "產業說明") if p
             )
             sub_f = _card_font(ipx(_PH["sub_pt"]), bold=True)
-            # 副標停在右側報價左緣之前，不跟漲跌幅搶同一行。
-            cy += ipx(36)
-            dr.text((pad_x, cy), line2, font=sub_f, fill=(203, 213, 225, 255))
-            cy += ipx(44)
+            # 副標與右側漲跌同一條水平基準線。
+            if _line2_y is None:
+                cy += ipx(36)
+                sub_y = cy
+                cy += ipx(44)
+            else:
+                sub_y = _line2_y
+                cy = max(cy, sub_y + ipx(32))
+            dr.text((pad_x, sub_y), line2, font=sub_f, fill=(203, 213, 225, 255))
         elif kind == "h":
             cy += ipx(10)
             label_h = str(item[1] or "")

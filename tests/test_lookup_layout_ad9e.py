@@ -148,7 +148,7 @@ def test_structure_top_pad_lifts_header_frame():
     # 選定 C：單列橫帶（日期＋開高低／爆大量各併一行）＋右上三行放大
     assert "name_y = 95.00 if fullbleed" in src
     assert "date_y, ohlc_y1 = 87.40, 87.40" in src
-    assert "spike_y1, spike_y2, chip_y0 = 82.20, 82.20, 76.40" in src
+    assert "spike_y1, spike_y2, chip_y0 = 82.20, 82.20, 80.6" in src
     assert "_STRUCTURE_DATE_OHLC_GAP" in src
     assert "_STRUCTURE_DATE_WIDTH_SCALE" in src
     assert "_STRUCTURE_SPOT_FS" in src

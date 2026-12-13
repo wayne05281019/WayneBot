@@ -113,7 +113,7 @@ def test_wash_three_columns_do_not_overlap(tmp_path, monkeypatch):
     zoom = max(priced, key=lambda a: a.get_position().width)
     assert zoom.get_position().width > main.get_position().width
     blob = " ".join(str(t.get_text()) for ax in fig.axes for t in ax.texts)
-    assert "近15日特寫區" in blob
+    assert "近12日特寫區" in blob
     assert "4,340" in blob
     leaders = [
         ln for ax in fig.axes for ln in ax.lines if str(ln.get_gid() or "").startswith("lookup:leader:")
@@ -135,7 +135,7 @@ def test_temperature_header_clear_and_divergence_is_text(tmp_path, monkeypatch):
     fig.canvas.draw()
     texts = [t for t in fig.axes[0].texts if t.get_visible()]
     name = next(t for t in texts if "萊德" in str(t.get_text()))
-    sub = next(t for t in texts if "20天溫度表" in str(t.get_text()))
+    sub = next(t for t in texts if "溫度表" in str(t.get_text()))
     assert not name.get_window_extent().overlaps(sub.get_window_extent())
     joined = " ".join(str(t.get_text()) for t in texts)
     assert any("⚠" in str(t.get_text()) and "背離" in str(t.get_text()) for t in texts)
