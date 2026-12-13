@@ -548,7 +548,7 @@ def render_industry_png(
         tags0.append(f"★{clean_theme}")
     items: List[tuple] = []
     if not hide_banner:
-        items.append(("banner", sid, name_disp, tags0))
+        items.append(("banner", sid, name, tags0))
     if snap.get("is_etf"):
         from universe import etf_card_kind_label
 
@@ -829,12 +829,7 @@ def render_industry_png(
     for item in items:
         kind = item[0]
         if kind == "banner":
-            tags = item[3]
-            name_txt = f"{item[1]} {item[2]}"
-            name_w = title_f.getlength(name_txt)
-            h = ipx(62) + ipx(14) + max(
-                ipx(62), _chip_row_h(tags, pad_x + name_w + ipx(18), pad_x + max_w) or ipx(62)
-            )
+            h = ipx(62) + ipx(78) + ipx(48)
             measured.append((kind, item, h))
             y += h
         elif kind == "peer_inline":
@@ -971,6 +966,7 @@ def render_industry_png(
             continue
         if kind == "banner":
             kicker = "產業說明"
+            kicker_y = cy
             tx, ty = centered_text_xy(head_f, kicker, (pad_x, cy, W - pad_x, cy + ipx(48)))
             dr.text((tx, ty), kicker, font=head_f, fill=HEAD + (255,))
             cy += ipx(52)
@@ -979,15 +975,25 @@ def render_industry_png(
             nx, ny = centered_text_xy(
                 title_f, name_txt, (pad_x, cy, pad_x + title_f.getlength(name_txt) + ipx(2), cy + name_box_h)
             )
-            dr.text((nx, ny), name_txt, font=title_f, fill=TEXT + (255,))
+            dr.text((nx, ny), name_txt, font=title_f, fill=(248, 250, 252, 255))
+            theme = next((str(t) for t in item[3] if str(t).startswith("★")), "")
+            if theme:
+                badge_f = _card_font(ipx(28), bold=True)
+                bw = int(badge_f.getlength(theme) + ipx(28))
+                bh = ipx(44)
+                bx = int(nx + title_f.getlength(name_txt) + ipx(16))
+                by = int(ny + ipx(6))
+                dr.rounded_rectangle((bx, by, bx + bw, by + bh), radius=ipx(10), fill=(251, 191, 36, 255))
+                dr.text((bx + ipx(14), by + ipx(6)), theme, font=badge_f, fill=(15, 23, 42, 255))
             try:
                 import sqlite3 as _sql
+                from datetime import datetime as _dt
 
                 _c = _sql.connect(path, timeout=4)
                 try:
                     _bars = _c.execute(
                         """
-                        SELECT open, high, low, close FROM daily_quotes
+                        SELECT date, open, high, low, close FROM daily_quotes
                         WHERE stock_id=? AND close>0 ORDER BY date DESC LIMIT 2
                         """,
                         (sid,),
@@ -995,32 +1001,48 @@ def render_industry_png(
                 finally:
                     _c.close()
                 if _bars:
-                    _c0 = float(_bars[0][3])
-                    _p0 = float(_bars[1][3]) if len(_bars) > 1 else _c0
+                    _c0 = float(_bars[0][4])
+                    _p0 = float(_bars[1][4]) if len(_bars) > 1 else _c0
                     _chg = _c0 - _p0
                     _pct = (_chg / _p0 * 100.0) if _p0 else 0.0
                     _tone = (74, 222, 128, 255) if _chg < 0 else (255, 122, 133, 255)
-                    _pxf = _card_font(ipx(36), bold=True)
-                    _sf = _card_font(ipx(18), bold=True)
+                    _pxf = _card_font(ipx(40), bold=True)
+                    _sf = _card_font(ipx(20), bold=True)
                     _pt = f"{_c0:.1f}"
+                    _day = str(_bars[0][0]).replace("-", "")[:8]
+                    _wk = "一二三四五六日"[_dt.strptime(_day, "%Y%m%d").weekday()]
                     _st = f"{'▼' if _chg < 0 else '▲'} {abs(_chg):.2f} ({_pct:+.2f}%)"
+                    _stamp = f"{_day[:4]}/{_day[4:6]}/{_day[6:8]}（{_wk}）13:30收盤"
                     _tw = _pxf.getlength(_pt)
                     _rx = W - pad_x - _tw
-                    dr.rectangle((_rx - ipx(18), cy + ipx(8), _rx - ipx(8), cy + ipx(48)), fill=_tone)
-                    dr.line([(_rx - ipx(13), cy + ipx(4)), (_rx - ipx(13), cy + ipx(52))], fill=_tone, width=max(2, ipx(2)))
-                    dr.text((_rx, cy + ipx(4)), _pt, font=_pxf, fill=_tone)
-                    dr.text((W - pad_x - _sf.getlength(_st), cy + ipx(46)), _st, font=_sf, fill=_tone)
+                    _ky = kicker_y
+                    dr.line(
+                        [(_rx - ipx(22), _ky + ipx(4)), (_rx - ipx(22), _ky + ipx(52))],
+                        fill=_tone,
+                        width=max(2, ipx(2)),
+                    )
+                    dr.rectangle((_rx - ipx(30), _ky + ipx(14), _rx - ipx(14), _ky + ipx(42)), fill=_tone)
+                    dr.text((_rx, _ky), _pt, font=_pxf, fill=_tone)
+                    dr.text((W - pad_x - _sf.getlength(_st), _ky + ipx(48)), _st, font=_sf, fill=_tone)
+                    dr.text(
+                        (W - pad_x - _sf.getlength(_stamp), _ky + ipx(74)),
+                        _stamp,
+                        font=_sf,
+                        fill=(203, 213, 225, 255),
+                    )
             except Exception:
                 pass
-            tags = item[3]
-            if tags:
-                mid = _text_mid_y(title_f, name_txt, ny)
-                chip_x = pad_x + title_f.getlength(name_txt) + ipx(18)
-                end_y = _chips_at(chip_x, mid, tags, pad_x + max_w)
-                cy = max(cy + name_box_h, end_y + ipx(12))
-            else:
-                cy += name_box_h
-            cy += ipx(6)
+            cy += name_box_h
+            fine = ""
+            for t in item[3]:
+                if not str(t).startswith("★"):
+                    fine = str(t)
+            line2 = "｜".join(
+                p for p in (listing or "上櫃", str(snap.get("industry") or ""), fine, "產業說明") if p
+            )
+            sub_f = _card_font(ipx(26))
+            dr.text((pad_x, cy), line2, font=sub_f, fill=(203, 213, 225, 255))
+            cy += ipx(44)
         elif kind == "h":
             cy += ipx(10)
             label_h = str(item[1] or "")
