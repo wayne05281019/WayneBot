@@ -6835,6 +6835,8 @@ def _draw_nav_legend(ax1, *, zone_mode: bool = False, panel: bool = False, dock:
     zone_mode＝大量區；panel＝畫在獨立標題列內（跟股票介紹同一塊，不准跟 K 之間留大空白）。
     """
     ms_z = 14 if panel else (11 if zone_mode else 10)
+    if panel and drop_ma:
+        ms_z = 9.2  # 大量區圖標＝原 16px 的 70%
     row1 = [
         (_nav_legend_key("h20", "v", ms=ms_z + 2), "20高"),
         (_nav_legend_key("h20_leave", "v", ms=ms_z + 2), "20高脫離"),
@@ -6947,13 +6949,14 @@ def _draw_nav_legend(ax1, *, zone_mode: bool = False, panel: bool = False, dock:
         kw["loc"] = "center left"
         kw["prop"] = _fp(6.6, "bold")
         kw["columnspacing"] = 0.72
+        kw["labelspacing"] = 0.8
         if drop_ma:
             line_row = [it for it in row3 if "SMA" not in str(it[1])]
             panel_rows = (
-                (list(row1), 0.0, 0.86, len(row1)),
-                (list(row2[:6]), 0.0, 0.60, 6),
-                (list(row2[6:]), 0.0, 0.34, max(len(row2[6:]), 1)),
-                (line_row, 0.0, 0.08, max(len(line_row), 1)),
+                (list(row1), 0.0, 0.90, len(row1)),
+                (list(row2[:6]), 0.0, 0.66, 6),
+                (list(row2[6:]), 0.0, 0.40, max(len(row2[6:]), 1)),
+                (line_row, 0.0, 0.14, max(len(line_row), 1)),
             )
         else:
             panel_rows = (
@@ -8595,7 +8598,7 @@ def draw_from_ohlc(
         int(len(work)),
         int(NAV_CHART_DPI),
         bool(already_normalized),
-        "vol-min-v1-fs-observe-v1-slate-nav180p",
+        "vol-min-v1-fs-observe-v1-slate-nav180q",
     )
     hit = _lookup_render_memo_get(memo_key, save_path)
     if hit:
@@ -8839,21 +8842,6 @@ def draw_from_ohlc(
         _ = (date_s, clock_s)
     except Exception:
         pass
-    fig.text(
-        0.04, 0.048,
-        "實心＝當日觸發　空心＝接近　淡底＝20日以前歷史訊號。K 陽紅陰綠＝收相對開。",
-        ha="left", va="bottom", fontproperties=_fp(8, "bold"), color="#CBD5E1",
-    )
-    fig.text(
-        0.04, 0.032,
-        "20低／60低＝紅箭頭代理；過 ma60_lower 確認才當買訊，未確認仍不當買。止穩◆＝觀察非買。",
-        ha="left", va="bottom", fontproperties=_fp(8, "bold"), color="#CBD5E1",
-    )
-    fig.text(
-        0.04, 0.008,
-        "量能列：紫＝量能異常　紅＝警告　藍＝月波動低。開市日軸連續，週末假日不進軸。",
-        ha="left", va="bottom", fontproperties=_fp(8, "bold"), color="#CBD5E1",
-    )
     halt_n = int(work["is_halt"].fillna(False).astype(bool).sum()) if "is_halt" in work.columns else 0
     fill_n = 0
     if "no_trade_fill" in work.columns:
@@ -8867,11 +8855,18 @@ def draw_from_ohlc(
             + (f"（其中開市缺列補前收 {fill_n}）" if fill_n else "")
             + "，非假行情"
         )
+    foot_lines = [
+        "實心＝當日觸發　空心＝接近　淡底＝20日以前歷史訊號。K 陽紅陰綠＝收相對開。",
+        "20低／60低＝紅箭頭代理；過 ma60_lower 確認才當買訊，未確認仍不當買。止穩◆＝觀察非買。",
+        "量能列：紫＝量能異常　紅＝警告　藍＝月波動低。開市日軸連續，週末假日不進軸。",
+    ]
     if no_trade_note:
-        fig.text(
-            0.08, 0.018, no_trade_note.strip(),
-            ha="left", va="bottom", fontproperties=_fp(9, "bold"), color="#CBD5E1",
-        )
+        foot_lines.append(no_trade_note.strip())
+    fig.text(
+        0.04, 0.008, "\n".join(foot_lines),
+        ha="left", va="bottom", fontproperties=_fp(8, "bold"), color="#CBD5E1",
+        linespacing=1.45,
+    )
     _dark_ink = {
         "#000000", "#111111", "#212121", "#263238", "#333333",
         "#37474f", "#455a64", "#546e7a", "k", "black",

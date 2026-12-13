@@ -258,7 +258,7 @@ _VZ_RENDER_LOCK = threading.Lock()
 _VZ_RENDER_MEMO: Dict[Tuple[Any, ...], Tuple[float, str, str]] = {}
 _VZ_RENDER_MEMO_MAX = 96
 # 畫面上線／戳後 bump
-_VZ_PAINT_VER = 95  # 量軸日期拉回、去掉雙 0、圖例間距
+_VZ_PAINT_VER = 96  # 圖例四排拉開、圖標七成
 _BG = "#ffffff"
 _UP = "#e53935"
 _DN = "#00897b"
@@ -6368,7 +6368,7 @@ def _paint_volume_zone(
             _paint_dpi = 140
             _save_dpi = 140
             _gs_right = 0.985
-            head_ratios = [8, 51, 7, 16]
+            head_ratios = [18, 41, 7, 16]
             head_bottom = 0.132
         fig = _new_lookup_figure(fig_size, _paint_dpi, _BG)
         if _lookup_side:
