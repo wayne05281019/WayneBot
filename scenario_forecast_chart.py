@@ -4710,8 +4710,9 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
         ))
     y_lo, y_hi = lo - span * 0.22, hi + span * 0.22
     guides: List[Tuple[float, str, str]] = []
-    if res.vol_zone and len(res.vol_zone) >= 3:
-        vlo, vhi = float(res.vol_zone[1]), float(res.vol_zone[2])
+    zone = getattr(res, "vol_zone", None)
+    if zone and len(zone) >= 3:
+        vlo, vhi = float(zone[1]), float(zone[2])
         ax_in.axhspan(min(vlo, vhi), max(vlo, vhi), color="#A78BFA", alpha=0.16, zorder=1)
     boundary = (getattr(res, "face", None) or {}).get("boundary")
     if boundary:
@@ -4735,7 +4736,8 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
     dual = getattr(res, "dual_scenario", None)
     ax_in.set_xlim(-1, m + (_INSET_EXT + 3 if dual is not None else 0))
     if dual is not None:
-        _vhi = float(res.vol_zone[2]) if res.vol_zone and len(res.vol_zone) >= 3 else None
+        _zone = getattr(res, "vol_zone", None)
+        _vhi = float(_zone[2]) if _zone and len(_zone) >= 3 else None
         _inset_scenario_arrows(ax_in, dual, float(bars[-1][4]), m, y_lo, y_hi, _vhi)
     for i, t in enumerate(line_labels):
         _seat_line_label(ax_in, t, bars, price_labels + line_labels[:i])
