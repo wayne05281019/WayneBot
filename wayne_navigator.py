@@ -4600,7 +4600,7 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
         )
     if n >= 20:
         head_h = 4.8
-        title_band, box_h, box_gap, pane_pad = 2.7, 5.8, 0.40, 0.42
+        title_band, box_h, box_gap, pane_pad = 2.7, 5.8, 0.75, 0.42
         tbl_title_h, hdr_h, body_h = 2.5, 2.4, 3.3
         gap = 0.55
     else:
@@ -5092,7 +5092,22 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
                 ax.text(cx, cy - 0.98, "盤中", fontproperties=_fp(9.0, "bold"),
                         ha="center", va="center", color=C["pill_hi"], zorder=3)
                 continue
-            if i == 5 and not row_peak:
+            if i == 4:
+                alab = str(val)
+                if is_blank_card_signal(val) or alab in ("No", "—", ""):
+                    aink, alab = "#64748B", "No"
+                elif "最高價" in alab:
+                    aink = "#FDE047"
+                elif "低" in alab:
+                    aink = "#4ADE80"
+                elif "高" in alab:
+                    aink = "#FF7A85"
+                else:
+                    aink = "#F8FAFC"
+                ax.text(cx, cy, alab, fontproperties=_fp(10.0, "bold"),
+                        ha="center", va="center", color=aink, zorder=3)
+                continue
+            if i == 5:
                 lab = str(val)
                 note = str(trend_note or "")
                 if "背離" in note and "背離" not in lab:

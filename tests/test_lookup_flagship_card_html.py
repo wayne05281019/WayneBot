@@ -51,7 +51,7 @@ def test_flagship_2383_listed_shape():
     assert "正常" not in html and "保守" not in html
     assert 'class="eps-pct"' in html
     assert "融資・近2週籌碼" in html
-    assert "近2週外資" in html
+    assert "三大法人" in html
     # 事件日：官方未來法說，否則法定財報期限（不准發明日期）
     assert re.search(r"｜(法說 |股東會 |年報 |財報 |Q\d財報 )\d{4}/\d{2}/\d{2}", p["extra_val"])
     assert "策略提示：" in html and 'class="tip-dot"' in html
