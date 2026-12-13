@@ -47,8 +47,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     --text-primary: #F8FAFC;
     --text-secondary: #CBD5E1;
     --text-muted: #94A3B8;
-    --tw-up: #F87171;
-    --tw-down: #34D399;
+    --tw-up: #FF7A85;
+    --tw-down: #4ADE80;
     --cyan: #38BDF8;
     --amber: #FBBF24;
     --purple: #A78BFA;
@@ -72,6 +72,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     padding: 14px 28px; background: #0F172A; border-bottom: 1px solid #334155;
   }
   .uni-title { font-size: 32px; font-weight: 900; line-height: 1.15; color: #F8FAFC; }
+  .theme-star { color: #FBBF24; font-weight: 800; font-size: 22px; margin-left: 8px; }
   .uni-badge, .uni-when { font-size: 22px; line-height: 1.3; color: #CBD5E1; margin-top: 2px; }
   .uni-px { font-size: 32px; font-weight: 800; text-align: right; line-height: 1.1; }
   .uni-chg { font-size: 22px; font-weight: 700; text-align: right; margin-top: 4px; }
@@ -242,7 +243,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   <div class="phone-frame">
     <div class="uni-head">
       <div>
-        <div class="uni-title">{{TICKER}} {{NAME}}</div>
+        <div class="uni-title">{{TICKER}} {{NAME}}<span class="theme-star">{{THEME_STAR}}</span></div>
         <div class="uni-badge">{{UNI_BADGE}}</div>
         <div class="uni-when">基本面健檢｜{{ASOF_LINE}}</div>
       </div>
@@ -287,7 +288,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         <div class="d3-cell">
           <div class="cell-k">{{BL_TITLE}}</div>
           <div class="cell-v mono">推／估 {{TARGET_CONS}}｜明年 {{TARGET_NORM}}</div>
-          <div class="cell-sub tgt-gap">距現價 {{TGT_GAP_C}}｜傳統LED同業估值(n={{PEER_N}})</div>
+          <div class="cell-sub tgt-gap">距現價 {{TGT_GAP_C}}｜{{PEER_SCOPE}}(n={{PEER_N}})</div>
           {{BL_BOTTOM_HTML}}
         </div>
 
@@ -470,7 +471,6 @@ _INDUSTRY_SHORT_FORCE = {
 _PEER_PREF = {
     "2383": ("6274", "6213"),  # 台燿、聯茂（不准混設備股）
     "3595": ("5434", "3010"),  # 崇越、華立（封裝材料對照）
-    "7717": ("2340", "2393", "6168", "6789"),  # 台亞、億光、宏齊、采鈺
 }
 # 官方季報／現增尚未入庫時，旗艦卡用已核定數字補缺（有庫優先；不准發明 OHLC）
 # 只補財報／現增事實；合理 PE／目標價一律市場共識滾動中位，不准寫死灌水。
@@ -808,12 +808,23 @@ def _peer_pe(con: sqlite3.Connection, sid: str, day: str) -> Optional[float]:
         """,
         (sid,),
     ).fetchone()
-    if not q or not eps:
+    if not q:
         return None
-    c, e = _finite(q[0]), _finite(eps[0])
-    if c is None or e is None or e <= 0:
+    c = _finite(q[0])
+    if c is None or c <= 0:
         return None
-    return c / e
+    try:
+        from industry_brief import _recent_eps_windows, annualized_quarter_multiple
+
+        w = (_recent_eps_windows(con, sid, max_n=1) or {}).get(1)
+    except Exception:
+        w = None
+    if not w:
+        e = _finite(eps[0]) if eps else None
+        if e is None or e <= 0:
+            return None
+        return c / (e * 4.0)
+    return annualized_quarter_multiple(c, float(w["eps_sum"]), int(w.get("eps_n") or 1))
 
 
 def _load_peers(
@@ -826,10 +837,20 @@ def _load_peers(
     limit: int = 3,
 ) -> List[dict]:
     ordered: List[str] = []
-    pref = _PEER_PREF.get(sid) or ()
-    for p in pref:
-        if p != sid:
-            ordered.append(str(p))
+    try:
+        from industry_fine import TAUGHT_GROUPS, extra_tags_for
+
+        for tag in extra_tags_for(sid):
+            for p in TAUGHT_GROUPS.get(tag) or ():
+                if str(p) != sid and str(p) not in ordered:
+                    ordered.append(str(p))
+    except Exception:
+        pass
+    if not ordered:
+        pref = _PEER_PREF.get(sid) or ()
+        for p in pref:
+            if p != sid:
+                ordered.append(str(p))
     # 有同族偏好就只走偏好，不准再用細項鏈去塞設備股（如川寶）
     if not ordered and industry:
         for row in con.execute(
@@ -847,8 +868,8 @@ def _load_peers(
         if not pn:
             continue
         pe = _peer_pe(con, pid, day)
-        # 上市同族對照只留有本益比的；不准用「收 xx」混進來
-        if (not emerging) and pe is None:
+        # 上市同族對照只留有本益比的；0 倍是缺 EPS，不准畫上去。
+        if (not emerging) and (pe is None or float(pe) <= 0):
             continue
         close_row = con.execute(
             """
@@ -1027,6 +1048,7 @@ def build_flagship_payload(
     chip_f_streak = 0
     chip_t_streak = 0
     peers_raw: List[dict] = []
+    ann_pe = None
     regime = {"cls": "banner-ok", "text": "", "right": ""}
     listing_note = "預計上櫃 —"
 
@@ -1212,6 +1234,7 @@ def build_flagship_payload(
         peers_raw = _load_peers(
             con, sid, industry, day, emerging=emerging, limit=2 if emerging else 4
         )
+        ann_pe = _peer_pe(con, sid, day)
 
         regime = (
             {
@@ -1698,8 +1721,8 @@ def build_flagship_payload(
                 mine = bij.get("mine") or {}
                 if mine.get("mult") and bij.get("mult_med") is not None:
                     risk_pe = (
-                        f"同鏈年化 {float(mine['mult']):.0f}倍，"
-                        f"中位 {float(bij['mult_med']):.0f}倍"
+                        f"同鏈年化 {float(mine['mult']):.1f}倍，"
+                        f"中位 {float(bij['mult_med']):.1f}倍"
                     )
             except Exception:
                 pass
@@ -1837,6 +1860,7 @@ def build_flagship_payload(
         "chip_f": chip_f,
         "chip_t": chip_t,
         "peers_raw": peers_raw,
+        "ann_pe": ann_pe,
         "icon": icon,
         "status": status,
         "status_label": status_label,
@@ -1890,6 +1914,27 @@ def build_flagship_payload(
     }
 
 
+
+
+def _flagship_theme_tags(sid: str) -> list:
+    try:
+        from industry_fine import extra_tags_for
+
+        return [str(t) for t in extra_tags_for(sid) if str(t)][:2]
+    except Exception:
+        return []
+
+
+def _flagship_theme_star(sid: str) -> str:
+    tags = _flagship_theme_tags(sid)
+    return (" ★" + "／".join(tags)) if tags else ""
+
+
+def _flagship_peer_scope(sid: str) -> str:
+    tags = _flagship_theme_tags(sid)
+    if tags:
+        return f"★{'／'.join(tags)}同業估值"
+    return "同鏈估值"
 
 
 def _render_5day_squares(flags: Sequence[str]) -> str:
@@ -1976,11 +2021,15 @@ def payload_to_card(p: Dict[str, Any]) -> Dict[str, Any]:
 
     # peers for card（自己一律第一列；上市不准「收 xx」）
     peers = []
-    pe_fwd = p.get("pe_fwd")
-    if pe_fwd is not None:
-        self_pe = f"{_fmt_num(pe_fwd, 1)}x" + (" (興櫃)" if emerging else "")
+    ann_self = p.get("ann_pe")
+    if ann_self is not None and float(ann_self) > 0:
+        self_pe = f"{_fmt_num(ann_self, 1)}x"
     else:
-        self_pe = "— (興櫃)" if emerging else "—"
+        pe_fwd = p.get("pe_fwd")
+        if pe_fwd is not None:
+            self_pe = f"{_fmt_num(pe_fwd, 1)}x" + (" (興櫃)" if emerging else "")
+        else:
+            self_pe = "— (興櫃)" if emerging else "—"
     peers.append({"name": str(p.get("name") or ""), "val": self_pe})
     for raw in p.get("peers_raw") or []:
         if raw.get("pe") is not None:
@@ -2104,6 +2153,9 @@ def payload_to_card(p: Dict[str, Any]) -> Dict[str, Any]:
         peer_chain = peer_chain.split("（", 1)[1][:-1]
     elif "(" in peer_chain and peer_chain.endswith(")"):
         peer_chain = peer_chain.split("(", 1)[1][:-1]
+    _theme_bits = _flagship_theme_tags(str(p.get("stock_id") or ""))
+    if _theme_bits:
+        peer_chain = "★" + "／".join(_theme_bits)
 
     return {
         "status": status,
@@ -2116,6 +2168,8 @@ def payload_to_card(p: Dict[str, Any]) -> Dict[str, Any]:
         "change_pct": chg,
         "uni_chg": uni_chg or chg,
         "uni_badge": str(p.get("market_badges") or market_sector or ""),
+        "theme_star": _flagship_theme_star(str(p.get("stock_id") or "")),
+        "peer_scope": _flagship_peer_scope(str(p.get("stock_id") or "")),
         "asof_line": str(p.get("asof_line") or ""),
         "is_up": is_up,
         "flow_pill": flow_pill,
@@ -2211,6 +2265,8 @@ def fill_flagship_html(d: Dict[str, Any]) -> str:
         "CHANGE_PCT": d["change_pct"],
         "UNI_CHG": d.get("uni_chg") or d["change_pct"],
         "UNI_BADGE": d.get("uni_badge") or d.get("market_sector") or "",
+        "THEME_STAR": html.escape(str(d.get("theme_star") or "")),
+        "PEER_SCOPE": html.escape(str(d.get("peer_scope") or "同鏈估值")),
         "ASOF_LINE": d.get("asof_line") or "",
         "PRICE_CLASS": "up" if d.get("is_up") else "down",
         "FLOW_PILL": d["flow_pill"],

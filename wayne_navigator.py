@@ -3395,7 +3395,7 @@ def _draw_mini_candle(ax, x, y, w, h, open_, high, low, close, prev_close=None):
     def py(p):
         return y + (float(p) - lo) / rng * h
 
-    color = "#e53935" if candle_up_taiwan(cl, prev_close, o) else "#00897b"
+    color = "#FF7A85" if candle_up_taiwan(cl, prev_close, o) else "#4ADE80"
     cx = x + w / 2
     ax.plot([cx, cx], [py(lo), py(hi)], color=color, linewidth=2.4, solid_capstyle="round", zorder=4)
     body_lo, body_hi = py(min(o, cl)), py(max(o, cl))
@@ -4733,9 +4733,20 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
     name_x = pad_x + 2.6 + tw(code, 22) + 1.8
     ax.text(name_x, title_cy, name,
             fontproperties=_fp(20, "bold"), color="#FFFFFF", va="center", zorder=3)
+    try:
+        from industry_fine import extra_tags_for
+
+        _theme = "／".join(extra_tags_for(code)[:2])
+    except Exception:
+        _theme = ""
     brand_x = 100 - pad_x - 2.6
     stamp = f"{date_line}  {clock_line}".strip() if clock_line else (date_line or _fmt_md(card.get("latest_date")))
     cursor = name_x + tw(name, 20) + 1.8
+    if _theme:
+        badge = "★" + _theme
+        ax.text(cursor, title_cy, badge,
+                fontproperties=_fp(12.5, "bold"), color="#FBBF24", va="center", zorder=3)
+        cursor += tw(badge, 12.5) + 1.2
     right_limit = brand_x - tw(stamp, 11.2) - 3.4
     listing, industry, etf_kind = _title_listing_and_industry(card)
     event = _title_event_text(card)
@@ -4794,22 +4805,18 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
         hl_kind = sell_highlight_kind(card)
     except Exception:
         hl_kind = ""
-    if hl_kind == "cut":
-        s_fc, s_ec, s_ink = C["cut_fill"], C["cut_line"], C["hi_ink"]
-        pane_fc = C["cut_fill"]
-    elif hl_kind == "prepare":
-        s_fc, s_ec, s_ink = C["hi_fill"], C["hi_line"], C["hi_ink"]
-        pane_fc = C["hi_fill"]
-    elif kind == "avoid":
-        s_fc, s_ec, s_ink = C["hi_fill"], C["hi_line"], C["hi_ink"]
-        pane_fc = C["panel"]
-    elif kind == "watch":
-        s_fc, s_ec, s_ink = C["lo_hit_fill"], C["lo_hit_line"], C["lo_ink"]
-        pane_fc = C["panel"]
-    else:
-        s_fc, s_ec, s_ink = C["panel"], C["line"], C["ink"]
-        pane_fc = C["panel"]
-    pane(pad_x, y, 100 - 2 * pad_x, stance_h, ec=s_ec, fc=pane_fc)
+    def _calm_stance(text: str) -> str:
+        s = str(text or "")
+        s = s.replace("這波先當結束。", "短線先降風險，空手勿追。")
+        return s.replace("這波先當結束", "短線先降風險，空手勿追")
+
+    stance_txt = _calm_stance(stance_txt)
+    # 深石板卡片＋左側琥珀條。不再用粉紅底。
+    s_fc, s_ec, s_ink = "#1E293B", "#FBBF24", "#F8FAFC"
+    pane_fc = "#1E293B"
+    pane(pad_x, y, 100 - 2 * pad_x, stance_h, ec="#334155", fc=pane_fc)
+    ax.add_patch(patches.Rectangle(
+        (pad_x, y), 0.55, stance_h, facecolor="#FBBF24", edgecolor="none", zorder=4))
     chip_w = float(stance_plan["chip_w"])
     chip_h = 2.15
     chip_y = y + stance_h - chip_h - 0.55
@@ -4823,15 +4830,9 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
     title_fs = float(stance_plan["title_fs"])
     ax.text(title_x, chip_y + chip_h / 2, stance_txt,
             fontproperties=_fp(title_fs, "bold"), color=s_ink, va="center", zorder=4)
-    same_row = str(stance_plan.get("same_row") or "")
-    note_ink = C["hi_ink"] if hl_kind else C["ink_soft"]
-    # 直接減碼整塊已是 cut_fill，金句墊淺粉；準備減碼整塊淺粉，金句墊深一層。
-    if hl_kind == "cut":
-        note_wash = "#FCE7F3"
-    elif hl_kind == "prepare":
-        note_wash = C["cut_fill"]
-    else:
-        note_wash = ""
+    same_row = _calm_stance(stance_plan.get("same_row") or "")
+    note_ink = "#FDE047" if hl_kind else "#CBD5E1"
+    note_wash = ""
     if same_row:
         note_x = title_x + tw(stance_txt, title_fs) + 2.4
         if note_wash:
@@ -4843,7 +4844,7 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
         ax.text(note_x, chip_y + chip_h / 2, same_row,
                 fontproperties=_fp(11.2, "bold") if hl_kind else _fp(11.2),
                 color=note_ink, ha="left", va="center", zorder=5)
-    below = list(stance_plan.get("below") or [])
+    below = [_calm_stance(ln) for ln in list(stance_plan.get("below") or [])]
     note_dy = float(stance_plan.get("note_dy") or _STANCE_NOTE_STACK)
     ny = y + 1.50 + note_dy * max(0, len(below) - 1)
     for ln in below:
@@ -4861,7 +4862,7 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
     # 高點
     y -= gap + hi_pane_h
     pane(pad_x, y, 100 - 2 * pad_x, hi_pane_h, ec=C["hi_line"])
-    sec_title(pad_x + 2.6, y + hi_pane_h - title_band / 2, "高點資訊", C["hi_ink"],
+    sec_title(pad_x + 2.6, y + hi_pane_h - title_band / 2, "高點資訊（收盤價）", C["hi_ink"],
               f"10日／20日／60日　MA60S {card.get('ma60s')}　QTY60 {int(card.get('qty60') or 0):,}")
     highs = [("10日高點", card["h10"], card["dist_h10"]),
              ("20日高點", card["h20"], card["dist_h20"]),
@@ -4872,7 +4873,7 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
     # 低點：短中期一排，120／240／480 另一排。
     y -= gap + lo_pane_h
     pane(pad_x, y, 100 - 2 * pad_x, lo_pane_h, ec=C["lo_line"])
-    sec_title(pad_x + 2.6, y + lo_pane_h - title_band / 2, "低點資訊", C["lo_ink"],
+    sec_title(pad_x + 2.6, y + lo_pane_h - title_band / 2, "低點資訊（收盤價）", C["lo_ink"],
               f"20日（高低操作空間 {card['space_20']}%）／60日（高低操作空間 {card['space_60']}%）")
     lows = [("10日低點", card["l10"], card["dist_l10"]),
             ("20日低點", card["l20"], card["dist_l20"]),
@@ -5036,6 +5037,8 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
                     fgs[7] = b_ink
             elif i == 8 and vbg not in whites:
                 wash = vbg
+            if i >= 3:
+                wash = C["white"]
             _cell_wash(ax, xs[i], y1, col_w, body_h, zebra, C["line"])
             cap_bg, cap_ink = _soft_capsule(wash)
             if wash not in whites:
@@ -5085,10 +5088,21 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
                 continue
             px_fs = 9.0 if (i == 1 and len(str(val)) >= 7) else (9.6 if i in wash_signal_cols else 10.0)
             # 股價格：漲跌停白字、其餘深字；其他欄深底白／淺底深
-            if i == 1 and limit_chip:
+            if i == 2 and str(val).startswith("-"):
+                ink = "#4ADE80"
+            elif i == 2 and str(val).startswith("+"):
+                ink = "#FF7A85"
+            elif i == 2:
+                ink = "#F8FAFC"
+            elif i == 1 and limit_chip:
                 ink = C["white"]
             elif i == 1:
                 ink = "#F8FAFC"
+            elif i in (6, 8) and (
+                (i == 6 and temp_n >= 80)
+                or (i == 8 and rank == 1)
+            ):
+                ink = "#FDE047"
             else:
                 if wash not in whites:
                     ink = cap_ink

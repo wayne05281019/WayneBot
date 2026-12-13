@@ -71,6 +71,15 @@ def _seed(db: str, rows: list) -> None:
     conn.close()
 
 
+def test_annualized_pe_is_close_over_quarter_times_four():
+    from industry_brief import annualized_quarter_multiple
+
+    # 682 ÷ (2.34×4) = 72.9。舊式 682÷2.34＝291 是 4 倍錯誤。
+    got = annualized_quarter_multiple(682.0, 2.34, 1)
+    assert abs(got - 72.86324786324786) < 0.02
+    assert got < 80
+
+
 def test_bijia_ranks_and_skips_cross_chain(tmp_path):
     db = str(tmp_path / "bijia.db")
     _seed(
@@ -94,7 +103,7 @@ def test_bijia_ranks_and_skips_cross_chain(tmp_path):
     assert "6442" in ids
     assert "2330" not in ids
     assert "5434" not in ids
-    assert bj["mine"]["mult"] > 300
+    assert abs(bj["mine"]["mult"] - (2720.0 / (7.75 * 4.0))) < 0.05
     assert "相對貴" in bj["read"]
     assert bj.get("flag") == "dear"
     assert "已偏貴" in (bj.get("flag_text") or "")

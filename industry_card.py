@@ -881,11 +881,11 @@ def render_industry_png(
             _col("收盤", x_close_r - BIJIA_CLOSE_W, x_close_r, right=True)
             _col("EPS", x_eps_r - BIJIA_EPS_W, x_eps_r, right=True)
             # 表頭：同鏈年化本益比（近季×4），拆兩行避免壓到收盤／EPS
-            hdr_f = _card_font(ipx(22))
+            hdr_f = _card_font(ipx(15))
             for i, lab in enumerate(("同鏈年化本益比", "（近季×4）")):
                 tw = hdr_f.getlength(lab)
                 dr.text(
-                    (x_mult_r - tw, cy + ipx(6) + i * ipx(24)),
+                    (x_mult_r - tw, cy + ipx(2) + i * ipx(18)),
                     lab,
                     font=hdr_f,
                     fill=MUTED + (255,),

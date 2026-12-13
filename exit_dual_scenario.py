@@ -476,6 +476,10 @@ def classify_exit_dual(
     else:
         action = "observe"
         action_zh = "觀察；進出場仍以高低卡為主"
+    mid_hi = _f(mid.get("high"))
+    if action == "exit_tighten" and mid_hi and last > float(mid_hi) * 1.01:
+        action = "observe_dual"
+        action_zh = "收盤已站上中繼反壓，不喊加速離。進出仍跟高低卡"
 
     # 回測觀察帶
     observe_band = None
