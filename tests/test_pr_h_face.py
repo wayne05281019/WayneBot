@@ -34,7 +34,7 @@ def test_risk_gate_replaces_wait_buy():
     assert risk_gate_active(-4.9) is False
     assert risk_gate_active(1.0, market_headwind=True) is True
     tip = risk_gate_tip(677)
-    assert tip.startswith("高檔劇烈震盪")
+    assert tip.startswith("短線先降風險，空手勿追")
     assert "空手勿追" in tip
     assert "677" in tip
     assert "等買點" not in tip
