@@ -4671,7 +4671,11 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
     lo = min(b[3] for b in bars)
 
     def _k_day(idx: int, want_hi: bool) -> Optional[int]:
-        day = _ymd8(df["date"].iloc[idx]) if 0 <= idx < n_all else ""
+        try:
+            i = int(idx)
+        except (TypeError, ValueError):
+            return None
+        day = _ymd8(df["date"].iloc[i]) if 0 <= i < n_all else ""
         cand = [i for i, b in enumerate(bars) if b[0][:8] == day]
         if not cand:
             return None
