@@ -687,7 +687,7 @@ def analyze_main_force_and_naked_k(
         ):
             return MainForceReadout(
                 "出關爆量長上影換手遇壓",
-                f"出關第{post}日量 {vr_post:.2f} 倍、上影 {f['upper_wick'] * 100:.0f}%。原因：衝高留影收不上去，先降風險看收盤",
+                f"出關第{post}日量 {vr_post:.2f} 倍、上影 {f['upper_wick'] * 100:.0f}%。原因：衝高留影收不上去，先降風險看收盤，防解禁獲利盤派發、勿盲目追高",
                 "bearish_warn",
             )
         key, key_name = _key_support(df, support_levels or {})
