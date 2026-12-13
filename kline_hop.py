@@ -768,6 +768,71 @@ def official_day_bar(stock_id: str, ymd: str, db_path: str) -> Dict[str, float]:
     }
 
 
+def _limit_tick(px: float) -> float:
+    """台股跳動：500～1000 為 1、100～500 為 0.5、50～100 為 0.1、10～50 為 0.05。"""
+    x = abs(float(px))
+    if x >= 1000:
+        return 5.0
+    if x >= 500:
+        return 1.0
+    if x >= 100:
+        return 0.5
+    if x >= 50:
+        return 0.1
+    if x >= 10:
+        return 0.05
+    return 0.01
+
+
+def _ceil_tick(px: float) -> float:
+    import math
+
+    tick = _limit_tick(px)
+    return round(math.ceil((float(px) / tick) - 1e-9) * tick, 2)
+
+
+def _floor_tick(px: float) -> float:
+    import math
+
+    tick = _limit_tick(px)
+    return round(math.floor((float(px) / tick) + 1e-9) * tick, 2)
+
+
+def align_minute_window_to_official(
+    bars: List[Dict[str, Any]], stock_id: str, db_path: str
+) -> List[Dict[str, Any]]:
+    """放大鏡視窗裡每一個交易日都用官方日柱校正，不只最後一天。"""
+    import sqlite3
+
+    if not bars or not stock_id or not db_path:
+        return bars
+    days = sorted({str(b.get("t") or "")[:8] for b in bars if len(str(b.get("t") or "")) >= 8})
+    days = [d for d in days if len(d) == 8 and d.isdigit()]
+    if not days:
+        return bars
+    marks = ",".join("?" for _ in days)
+    try:
+        conn = sqlite3.connect(db_path)
+        rows = conn.execute(
+            f"SELECT date, high, low, close, volume FROM daily_quotes "
+            f"WHERE stock_id=? AND date IN ({marks})",
+            (str(stock_id), *days),
+        ).fetchall()
+        conn.close()
+    except Exception:
+        return bars
+    out = bars
+    for date, high, low, close, volume in rows:
+        if close is None:
+            continue
+        out = align_minute_day_to_official(
+            out,
+            {"high": float(high), "low": float(low), "close": float(close), "volume": float(volume or 0)},
+            str(date),
+        )
+    return out
+
+
 def align_minute_day_to_official(
     bars: List[Dict[str, Any]], official: Dict[str, float], ymd: str
 ) -> List[Dict[str, Any]]:
@@ -809,8 +874,8 @@ def limit_lock_note(bars: List[Dict[str, Any]], prev_close: float, ymd: str) -> 
     day = "".join(ch for ch in str(ymd or "") if ch.isdigit())[:8]
     if not day or prev_close <= 0:
         return ""
-    down = round(prev_close * 0.9, 1) if prev_close >= 50 else round(prev_close * 0.9, 2)
-    up = round(prev_close * 1.1, 1) if prev_close >= 50 else round(prev_close * 1.1, 2)
+    down = _ceil_tick(prev_close * 0.9)
+    up = _floor_tick(prev_close * 1.1)
     day_bars = [b for b in bars if str(b.get("t") or "")[:8] == day]
     if len(day_bars) < 2:
         return ""
@@ -834,9 +899,22 @@ def limit_lock_note(bars: List[Dict[str, Any]], prev_close: float, ymd: str) -> 
         return ""
     if side == "漲停" and lo >= px - tol:
         return ""
-    hours = lock_n if lock_n > 1 else 1
+    gaps = []
+    for a, b in zip(day_bars, day_bars[1:]):
+        ta, tb = str(a.get("t") or ""), str(b.get("t") or "")
+        if len(ta) < 12 or len(tb) < 12 or ta[:8] != tb[:8]:
+            continue
+        minutes = (int(tb[8:10]) * 60 + int(tb[10:12])) - (int(ta[8:10]) * 60 + int(ta[10:12]))
+        if minutes > 0:
+            gaps.append(minutes)
+    step = 1.0
+    if gaps:
+        med = sorted(gaps)[len(gaps) // 2]
+        step = 0.25 if med <= 20 else (0.5 if med <= 40 else 1.0)
+    hours = min(4.5, lock_n * step)
+    hours_s = f"{hours:.1f}".rstrip("0").rstrip(".")
     return (
-        f"盤中{side} {px:g} 鎖死約 {hours} 小時後爆量打開，"
+        f"盤中{side} {px:g} 鎖死約 {hours_s} 小時後爆量打開，"
         f"高 {hi:g} 遇壓收 {cl:g}"
     )
 

@@ -208,7 +208,8 @@ def test_w3_not_shortest_blocks_five_done():
     ]
     res = _try_bull_impulse(df, seq, "T3", "鐵律")
     assert res is not None and res.mode == "IMPULSE_BULL"
-    assert any("違反鐵律" in ln and "不認第 5 浪" in ln for ln in res.stage_lines)
+    assert any("擴延翻轉線" in ln and "未過" in ln for ln in res.stage_lines)
+    assert res.mode != "MAJOR_WAVE2_PULLBACK"
 
     df2 = _impulse_frame(
         [(0, 100), (4, 100), (12, 200), (18, 150), (28, 360), (34, 300), (44, 400), (50, 340), (59, 360)],
