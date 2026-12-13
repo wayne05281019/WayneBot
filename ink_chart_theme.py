@@ -3192,6 +3192,20 @@ def apply_lookup_slate(fig) -> None:
                 p.set_edgecolor(edge)
             except Exception:
                 pass
+    for ax in list(getattr(fig, "axes", []) or []):
+        for t in list(getattr(ax, "texts", []) or []):
+            s = str(t.get_text() or "")
+            if "爆大量" not in s:
+                continue
+            bp = t.get_bbox_patch()
+            bright_face = False
+            if bp is not None:
+                try:
+                    bright_face = _lum(bp.get_facecolor()) > 0.55
+                except Exception:
+                    bright_face = False
+            if not bright_face:
+                t.set_color("#FBBF24")
     # 大量區專圖才放大軌道／下一層小標。結構圖沿用原字級，避免灰帶上兩標互壓。
     if getattr(fig, "_wayne_lookup_slate", False) and not getattr(fig, "_wayne_side_payload", None):
         _brighten_level_tags(fig)

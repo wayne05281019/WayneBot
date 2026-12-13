@@ -2158,8 +2158,8 @@ class LookupCardTest(unittest.TestCase):
             self.assertGreater(overhead, per_row * 8)
             # 滿 20 列對齊基本面直立卡，消 Telegram 左右白邊。
             with Image.open(paths[2]) as im20:
-                self.assertEqual(im20.size, (900, 1560))
-            # 20 列收進 1560，可以比未封頂的 8 列短；短表仍不准被拉滿。
+                self.assertEqual(im20.size, (1080, 1920))
+            # 20 列收進 1920，可以比未封頂的 8 列短；短表仍不准被拉滿。
         finally:
             for path in paths:
                 if os.path.exists(path):

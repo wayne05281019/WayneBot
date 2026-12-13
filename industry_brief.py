@@ -1366,10 +1366,17 @@ def attach_price_eps_bijia(snap: Dict[str, Any], db_path: str) -> Dict[str, Any]
             continue
         psid = str(r["stock_id"])
         close = float(px["close"])
-        # 年化只用最近單季。近 2 季合計再除 2 會把單季稀釋，7717 的 2.34 不能變成 2.56。
-        w_q = wins.get(1) or w
-        eps_sum = float(w_q["eps_sum"])
-        eps_n = int(w_q.get("eps_n") or 1)
+        # 列上的 EPS 合計跟選定窗走，近 1 季跟近 2 季不准混在同一張表。
+        # 年化倍數另用最近單季×4。沒有單季窗才用這把窗拆回單季。
+        eps_sum = float(w["eps_sum"])
+        eps_n = int(n_use)
+        w1 = wins.get(1)
+        if w1:
+            eps_q = float(w1["eps_sum"])
+            mult = annualized_quarter_multiple(close, eps_q, 1)
+        else:
+            eps_q = eps_sum / float(max(eps_n, 1))
+            mult = annualized_quarter_multiple(close, eps_sum, eps_n)
         if px.get("close_date"):
             close_dates.append(str(px["close_date"]))
         rows_out.append(
@@ -1380,8 +1387,9 @@ def attach_price_eps_bijia(snap: Dict[str, Any], db_path: str) -> Dict[str, Any]
                 "close": close,
                 "eps_sum": eps_sum,
                 "eps_n": eps_n,
-                "eps_seasons": list(w_q.get("eps_seasons") or []),
-                "mult": annualized_quarter_multiple(close, eps_sum, eps_n),
+                "eps_q": eps_q,
+                "eps_seasons": list(w.get("eps_seasons") or []),
+                "mult": mult,
                 "is_mine": psid == sid,
             }
         )
@@ -1484,7 +1492,7 @@ def format_bijia_cells(row: Dict[str, Any]) -> Dict[str, str]:
         "name": name,
         "listing": listing,
         "close": f"{float(row.get('close') or 0):.0f}",
-        "eps": f"{float(row.get('eps_sum') or 0):.2f}",
+        "eps": f"{float(row.get('eps_q') if row.get('eps_q') is not None else row.get('eps_sum') or 0):.2f}",
         "mult": f"{float(row.get('mult') or 0):.1f}",
     }
 

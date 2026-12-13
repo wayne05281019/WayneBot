@@ -448,8 +448,8 @@ class LookupImageTests(unittest.TestCase):
             self.assertTrue(render_decision_card_png(card, cpath))
             self.assertTrue(render_first_glance_png("3081", card, {}, gpath, db))
             with Image.open(cpath) as ci, Image.open(gpath) as gi:
-                # 滿 20 列的溫度表收成 900×1560。介紹卡維持勝率卡寬 1562。
-                self.assertEqual(ci.size, (900, 1560))
+                # 滿 20 列的溫度表收成 1080×1920。介紹卡維持勝率卡寬 1562。
+                self.assertEqual(ci.size, (1080, 1920))
                 self.assertGreater(gi.size[1], gi.size[0])
                 self.assertEqual(gi.size[0], 1562)
             cs = WayneTelegramBot._prepare_lookup_album_photo(cpath, "card")

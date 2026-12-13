@@ -4474,6 +4474,10 @@ def _decision_card_stack_h(card: dict) -> float:
         list(card.get("badges") or []),
         str(card.get("monthly_stage") or ""),
     )
+    badges = [
+        "長線多頭" if b == "多頭格局" else "長線空頭" if b == "空頭格局" else b
+        for b in badges
+    ]
     badge_w = [_text_w(b, 10.4, CARD_FIG_W, 900) + 3.4 for b in badges]
     badge_rows = _pack_badge_rows(list(zip(badges, badge_w)))
     try:
@@ -4496,7 +4500,7 @@ def _decision_card_stack_h(card: dict) -> float:
 
 
 def _fit_temperature_canvas(path: str) -> None:
-    """20 日溫度表送出 900×1560，跟基本面直立卡同一張畫布。"""
+    """20 日溫度表送出 1080×1920，跟基本面直立卡同一張 9:16 畫布。"""
     try:
         from PIL import Image
     except Exception:
@@ -4508,14 +4512,14 @@ def _fit_temperature_canvas(path: str) -> None:
     w, h = im.size
     if w <= 0 or h <= 0:
         return
-    im = im.resize((900, max(1, int(round(h * 900 / w)))), Image.Resampling.LANCZOS)
-    if im.size != (900, 1560):
-        canvas = Image.new("RGB", (900, 1560), (15, 23, 42))
-        if im.size[1] > 1560:
-            im = im.resize((900, 1560), Image.Resampling.LANCZOS)
+    im = im.resize((1080, max(1, int(round(h * 1080 / w)))), Image.Resampling.LANCZOS)
+    if im.size != (1080, 1920):
+        canvas = Image.new("RGB", (1080, 1920), (15, 23, 42))
+        if im.size[1] > 1920:
+            im = im.resize((1080, 1920), Image.Resampling.LANCZOS)
             canvas.paste(im, (0, 0))
         else:
-            canvas.paste(im, (0, (1560 - im.size[1]) // 2))
+            canvas.paste(im, (0, (1920 - im.size[1]) // 2))
         im = canvas
     im.save(path, "JPEG", quality=95, optimize=False, subsampling=0)
 
@@ -4635,6 +4639,10 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
         list(card.get("badges") or []),
         str(card.get("monthly_stage") or ""),
     )
+    badges = [
+        "長線多頭" if b == "多頭格局" else "長線空頭" if b == "空頭格局" else b
+        for b in badges
+    ]
     badge_w = [_text_w(b, 10.4, fig_w, 900) + 3.4 for b in badges]
     badge_rows = _pack_badge_rows(list(zip(badges, badge_w)))
     try:
@@ -4656,7 +4664,7 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
         + gap + tbl_title_h + hdr_h + n * body_h + m_bot
     )
     if n >= 20:
-        target_h = float(fig_w) * (1560.0 / 900.0) / 0.076
+        target_h = float(fig_w) * (1920.0 / 1080.0) / 0.076
         base_h = H - n * body_h
         body_h = max(2.55, (target_h - base_h) / max(n, 1))
         H = base_h + n * body_h
@@ -4783,14 +4791,21 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
         by = _price_badge_row_y(y, row_i, badge_h, badge_gap)
         bx = pad_x + 3.2
         for btxt, bw in brow:
+            show = btxt
+            if btxt == "多頭格局":
+                show = "長線多頭"
+            elif btxt == "空頭格局":
+                show = "長線空頭"
             b_bg, b_fg = _badge_style(btxt)
-            solid = b_fg == C["white"]
-            edge = b_bg if solid else C["line"]
+            # 白底黑字膠囊改深石板，避免上半部三顆白塊。
+            if str(b_bg).lower() in ("#ffffff", "#fff", "white") or str(b_fg).lower() in ("#111111", "#000000", "#111827"):
+                b_bg, b_fg = "#1E293B", "#F8FAFC"
+            edge = "#334155"
             ax.add_patch(patches.FancyBboxPatch(
                 (bx, by), bw, badge_h, boxstyle="round,pad=0,rounding_size=0.55",
                 facecolor=b_bg, edgecolor=edge,
-                linewidth=0 if solid else 0.9, zorder=3))
-            ax.text(bx + bw / 2, by + badge_h / 2, btxt, fontproperties=_fp(10.2, "bold"),
+                linewidth=0.9, zorder=3))
+            ax.text(bx + bw / 2, by + badge_h / 2, show, fontproperties=_fp(10.2, "bold"),
                     color=b_fg, ha="center", va="center", zorder=4)
             bx += bw + 1.7
 
@@ -4806,11 +4821,26 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
     except Exception:
         hl_kind = ""
     def _calm_stance(text: str) -> str:
+        from market_face import SHORT_RISK_LINE
+
         s = str(text or "")
-        s = s.replace("這波先當結束。", "短線先降風險，空手勿追。")
-        return s.replace("這波先當結束", "短線先降風險，空手勿追")
+        line = SHORT_RISK_LINE
+        s = s.replace("這波先當結束。", line + "。")
+        return s.replace("這波先當結束", line)
 
     stance_txt = _calm_stance(stance_txt)
+    risk_line_on = False
+    try:
+        from market_face import SHORT_RISK_LINE, risk_gate_active
+
+        if table is not None and len(table) >= 2:
+            c0 = float(table.iloc[-1]["close"])
+            c1 = float(table.iloc[-2]["close"])
+            if c1 and risk_gate_active((c0 - c1) / c1 * 100.0):
+                stance_txt = SHORT_RISK_LINE
+                risk_line_on = True
+    except Exception:
+        risk_line_on = False
     # 深石板卡片＋左側琥珀條。不再用粉紅底。
     s_fc, s_ec, s_ink = "#1E293B", "#FBBF24", "#F8FAFC"
     pane_fc = "#1E293B"
@@ -4830,7 +4860,7 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
     title_fs = float(stance_plan["title_fs"])
     ax.text(title_x, chip_y + chip_h / 2, stance_txt,
             fontproperties=_fp(title_fs, "bold"), color=s_ink, va="center", zorder=4)
-    same_row = _calm_stance(stance_plan.get("same_row") or "")
+    same_row = "" if risk_line_on else _calm_stance(stance_plan.get("same_row") or "")
     note_ink = "#FDE047" if hl_kind else "#CBD5E1"
     note_wash = ""
     if same_row:
@@ -4844,7 +4874,7 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
         ax.text(note_x, chip_y + chip_h / 2, same_row,
                 fontproperties=_fp(11.2, "bold") if hl_kind else _fp(11.2),
                 color=note_ink, ha="left", va="center", zorder=5)
-    below = [_calm_stance(ln) for ln in list(stance_plan.get("below") or [])]
+    below = [] if risk_line_on else [_calm_stance(ln) for ln in list(stance_plan.get("below") or [])]
     note_dy = float(stance_plan.get("note_dy") or _STANCE_NOTE_STACK)
     ny = y + 1.50 + note_dy * max(0, len(below) - 1)
     for ln in below:
@@ -5062,6 +5092,25 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
                 ax.text(cx, cy - 0.98, "盤中", fontproperties=_fp(9.0, "bold"),
                         ha="center", va="center", color=C["pill_hi"], zorder=3)
                 continue
+            if i == 5 and not row_peak:
+                lab = str(val)
+                note = str(trend_note or "")
+                if "背離" in note and "背離" not in lab:
+                    lab = f"{lab}背離"
+                if "背離" in lab or "背離" in note:
+                    lab = "⚠" + lab
+                    ink5 = "#FDE047"
+                elif "最高溫" in lab:
+                    ink5 = "#FDE047"
+                elif "升" in lab:
+                    ink5 = "#FF7A85"
+                elif "降" in lab:
+                    ink5 = "#4ADE80"
+                else:
+                    ink5 = "#F8FAFC"
+                ax.text(cx, cy, lab, fontproperties=_fp(10.0, "bold"),
+                        ha="center", va="center", color=ink5, zorder=3)
+                continue
             if i == 5 and dual_trend and not row_peak:
                 note = _trend_note_short(trend_note)
                 nbg, nfg = temp_trend_note_cell_style(trend_note, base)
@@ -5098,9 +5147,10 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
                 ink = C["white"]
             elif i == 1:
                 ink = "#F8FAFC"
-            elif i in (6, 8) and (
+            elif i in (6, 8, 9) and (
                 (i == 6 and temp_n >= 80)
                 or (i == 8 and rank == 1)
+                or (i == 9 and str(val) == "第1名")
             ):
                 ink = "#FDE047"
             else:
@@ -5740,6 +5790,10 @@ def render_first_glance_png(
         list(card.get("badges") or []),
         str(card.get("monthly_stage") or ""),
     )
+    badges = [
+        "長線多頭" if b == "多頭格局" else "長線空頭" if b == "空頭格局" else b
+        for b in badges
+    ]
     badge_w = [_text_w(b, 10.4, fig_w, 900) + 3.4 for b in badges]
     # 跟高低卡同一套：徽章只佔左欄，右欄留給收盤價；4 顆上二下二。
     badge_rows = _pack_badge_rows(list(zip(badges, badge_w)))

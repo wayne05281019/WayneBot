@@ -7451,9 +7451,9 @@ def _paint_volume_zone(
         x=float(spike_i),
         y=float(spike_h),
         text=f"爆大量 {spike_md}",
-        edge="#f9a825",
-        face="#fffde7",
-        ink="#5d4037",
+        edge="#FBBF24",
+        face="#FDE047",
+        ink="#111111",
         side=spike_side,
         lab_y=spike_lab,
     )
