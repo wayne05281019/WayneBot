@@ -110,6 +110,15 @@ def test_wash_three_columns_do_not_overlap(tmp_path, monkeypatch):
         assert not _axes_overlap(ax, side)
     main = min(priced, key=lambda a: a.get_position().x0)
     assert main.get_position().x0 >= 0.068 - 1e-6
+    zoom = max(priced, key=lambda a: a.get_position().width)
+    assert zoom.get_position().width > main.get_position().width
+    blob = " ".join(str(t.get_text()) for ax in fig.axes for t in ax.texts)
+    assert "近15日特寫區" in blob
+    assert "4,340" in blob
+    leaders = [
+        ln for ax in fig.axes for ln in ax.lines if str(ln.get_gid() or "").startswith("lookup:leader:")
+    ]
+    assert len(leaders) >= 5
     assert _tick_outside(fig) == []
 
 
@@ -131,3 +140,29 @@ def test_temperature_header_clear_and_divergence_is_text(tmp_path, monkeypatch):
     joined = " ".join(str(t.get_text()) for t in texts)
     assert any("⚠" in str(t.get_text()) and "背離" in str(t.get_text()) for t in texts)
     assert not any(str(t.get_text()).strip() in ("背離", "價溫背離") for t in texts)
+    assert "已收盤" not in joined
+
+
+def test_header_spec_is_one_object():
+    from lookup_capsule import LANDSCAPE_HEADER, PORTRAIT_HEADER
+
+    assert PORTRAIT_HEADER["height_px"] == 135
+    assert PORTRAIT_HEADER["name_pt"] == PORTRAIT_HEADER["price_pt"] == 32
+    assert PORTRAIT_HEADER["badge_pt"] == 15
+    assert PORTRAIT_HEADER["sub_pt"] == PORTRAIT_HEADER["chg_pt"] == 14
+    assert LANDSCAPE_HEADER["height_px"] == 86
+    assert LANDSCAPE_HEADER["name_pt"] == LANDSCAPE_HEADER["price_pt"] == 25
+
+
+@pytest.mark.skipif(not os.path.exists(DB), reason="no quote db")
+def test_reconcile_reports_daily_and_missing_minutes():
+    from quote_reconcile import reconcile_day
+
+    rep = reconcile_day(DB, "7717", "20261211")
+    daily = rep["daily"]
+    assert daily["high"] == 717
+    assert daily["low"] == 654
+    assert daily["close"] == 682
+    assert daily["volume"] == 2014
+    assert rep["missing"]
+    assert "minute_bars:5" in rep["missing"]

@@ -525,7 +525,9 @@ def render_industry_png(
     W = ipx(INDUSTRY_BASE_W)
     pad_x = ipx(48)
     max_w = W - pad_x * 2
-    title_f = _card_font(ipx(48), bold=True)
+    from lookup_capsule import PORTRAIT_HEADER as _PH
+
+    title_f = _card_font(ipx(_PH["name_pt"]), bold=True)
     head_f = _card_font(ipx(26 if hide_banner else 34), bold=True)
     body_f = _card_font(ipx(26 if hide_banner else 32))
     # 話筒直立卡 1080×1920（9:16）。字級不縮，只收行距。
@@ -732,15 +734,19 @@ def render_industry_png(
         else:
             items.append(("muted", str(bijia.get("note") or "本族群比價不足").strip()))
 
+        chip_line = _group_chip_contrast(path, sid, clean_theme, str(snap.get("as_of") or ""))
         items.append(("h", "本族群產業狀況簡述"))
         for ln in _flow_lines(snap):
+            if chip_line and "本族群法人超" in ln:
+                continue
+            if chip_line and ln.startswith("這是本族群加總"):
+                continue
             if "：" in ln:
                 lab, _, val = ln.partition("：")
                 if lab and val and "：" not in val:
                     items.append(("kv", lab, val))
                     continue
             items.append(("p", ln))
-        chip_line = _group_chip_contrast(path, sid, clean_theme, str(snap.get("as_of") or ""))
         if chip_line:
             items.append(("p", chip_line))
         items.append(("p", _us_anchor_line(clean_theme)))
@@ -987,9 +993,9 @@ def render_industry_png(
             dr.text((nx, ny), name_txt, font=title_f, fill=(248, 250, 252, 255))
             theme = next((str(t) for t in item[3] if str(t).startswith("★")), "")
             if theme:
-                badge_f = _card_font(ipx(28), bold=True)
-                bw = int(badge_f.getlength(theme) + ipx(28))
-                bh = ipx(44)
+                badge_f = _card_font(ipx(_PH["badge_pt"]), bold=True)
+                bw = int(badge_f.getlength(theme) + ipx(20))
+                bh = ipx(_PH["badge_h_px"])
                 bx = int(nx + title_f.getlength(name_txt) + ipx(16))
                 by = int(ny + ipx(6))
                 dr.rounded_rectangle((bx, by, bx + bw, by + bh), radius=ipx(10), fill=(251, 191, 36, 255))
@@ -1014,8 +1020,8 @@ def render_industry_png(
                     _p0 = float(_bars[1][4]) if len(_bars) > 1 else _c0
                     _chg = _c0 - _p0
                     _pct = (_chg / _p0 * 100.0) if _p0 else 0.0
-                    _tone = (74, 222, 128, 255) if _chg < 0 else (255, 122, 133, 255)
-                    _pxf = _card_font(ipx(40), bold=True)
+                    _tone = (34, 229, 132, 255) if _chg < 0 else (255, 92, 108, 255)
+                    _pxf = _card_font(ipx(_PH["price_pt"]), bold=True)
                     _sf = _card_font(ipx(20), bold=True)
                     _pt = f"{_c0:.1f}"
                     _day = str(_bars[0][0]).replace("-", "")[:8]
@@ -1036,7 +1042,7 @@ def render_industry_png(
                     dr.rectangle((_body_l, _ky + ipx(12), _body_r, _ky + ipx(36)), fill=_tone)
                     dr.text((_rx, _ky), _pt, font=_pxf, fill=_tone)
                     _combo = f"{_st} ｜ {_stamp}"
-                    _cf = _card_font(ipx(22), bold=True)
+                    _cf = _card_font(ipx(_PH["chg_pt"]), bold=True)
                     dr.text(
                         (W - pad_x - _cf.getlength(_combo), _ky + ipx(46)),
                         _combo,
@@ -1054,7 +1060,7 @@ def render_industry_png(
             line2 = "｜".join(
                 p for p in (listing or "上櫃", str(snap.get("industry") or ""), fine, "產業說明") if p
             )
-            sub_f = _card_font(ipx(26))
+            sub_f = _card_font(ipx(_PH["sub_pt"]), bold=True)
             # 副標停在右側報價左緣之前，不跟漲跌幅搶同一行。
             cy += ipx(36)
             dr.text((pad_x, cy), line2, font=sub_f, fill=(203, 213, 225, 255))

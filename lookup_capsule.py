@@ -9,8 +9,28 @@ from datetime import date
 IVORY = "#F8FAFC"
 AMBER = "#FBBF24"
 SILVER = "#CBD5E1"
-UP = "#FF7A85"
-DN = "#4ADE80"
+UP = "#FF5C6C"
+DN = "#22E584"
+PORTRAIT_HEADER = {
+    "height_px": 135,
+    "name_pt": 32,
+    "badge_pt": 15,
+    "badge_h_px": 30,
+    "sub_pt": 14,
+    "price_pt": 32,
+    "chg_pt": 14,
+    "candle_h_px": 28,
+    "candle_gap_px": 10,
+}
+LANDSCAPE_HEADER = {
+    "height_px": 86,
+    "name_pt": 25,
+    "badge_pt": 13,
+    "sub_pt": 12,
+    "price_pt": 25,
+    "chg_pt": 12,
+    "candle_gap_px": 10,
+}
 INK = "#0F172A"
 CANVAS = "#0F172A"
 CIRCLES = "①②③④⑤⑥"
@@ -109,10 +129,19 @@ def paint_capsule_header(
 
     tone = move_tone(float(change or 0))
     arrow = "▲" if change > 0 else "▼" if change < 0 else "－"
+    wide = float(fig.get_figwidth()) >= float(fig.get_figheight())
+    spec = LANDSCAPE_HEADER if wide else PORTRAIT_HEADER
+    hpx = max(float(fig.get_figheight()) * float(fig.dpi), 1.0)
+    y1 = 1.0 - (spec["height_px"] * 0.32) / hpx
+    y2 = 1.0 - (spec["height_px"] * 0.74) / hpx
     title = fig.text(
-        0.018, 0.962, f"{sid} {name}",
-        ha="left", va="center", fontproperties=_fp(16, "bold"), color=IVORY, zorder=21,
+        0.018, y1, f"{sid} {name}",
+        ha="left", va="center", fontproperties=_fp(spec["name_pt"], "bold"), color=IVORY, zorder=21,
     )
+    try:
+        title.set_gid("lookup:header-name")
+    except Exception:
+        pass
     theme_s = str(theme or "").strip().lstrip("★").strip()
     if theme_s:
         label = f"★{theme_s}"
@@ -122,31 +151,40 @@ def paint_capsule_header(
             star_x = min(0.58, float(bb.x1) / max(float(fig.bbox.width), 1.0) + 0.010)
         except Exception:
             star_x = 0.34
-        width = min(0.28, 0.016 * len(label) + 0.028)
+        width = min(0.28, 0.012 * len(label) + 0.04)
+        badge_h = float(spec.get("badge_h_px") or 22) / hpx
         fig.patches.append(
             FancyBboxPatch(
-                (star_x, 0.944), width, 0.034,
+                (star_x, y1 - badge_h / 2.0), width, badge_h,
                 boxstyle="round,pad=0.001,rounding_size=0.008",
                 facecolor=AMBER, edgecolor=AMBER, linewidth=0,
                 transform=fig.transFigure, zorder=22, clip_on=False,
             )
         )
         badge = fig.text(
-            star_x + width / 2.0, 0.961, label,
-            ha="center", va="center", fontproperties=_fp(12, "bold"), color=INK, zorder=23,
+            star_x + width / 2.0, y1, label,
+            ha="center", va="center", fontproperties=_fp(spec["badge_pt"], "bold"), color=INK, zorder=23,
         )
         try:
             badge.set_gid("lookup:badge")
         except Exception:
             pass
-    fig.text(
-        0.018, 0.918, str(line2 or ""),
-        ha="left", va="center", fontproperties=_fp(10, "bold"), color=SILVER, zorder=20,
+    sub = fig.text(
+        0.018, y2, str(line2 or ""),
+        ha="left", va="center", fontproperties=_fp(spec["sub_pt"], "bold"), color=SILVER, zorder=20,
     )
+    try:
+        sub.set_gid("lookup:header-sub")
+    except Exception:
+        pass
     price_art = fig.text(
-        0.982, 0.962, f"{price:.1f}",
-        ha="right", va="center", fontproperties=_fp(18, "bold"), color=tone, zorder=20,
+        0.982, y1, f"{price:.1f}",
+        ha="right", va="center", fontproperties=_fp(spec["price_pt"], "bold"), color=tone, zorder=20,
     )
+    try:
+        price_art.set_gid("lookup:header-price")
+    except Exception:
+        pass
     candle_x = 0.90
     try:
         fig.canvas.draw()
@@ -155,12 +193,16 @@ def paint_capsule_header(
         candle_x = (float(bb.x0) - 10.0) / fw - 0.006
     except Exception:
         candle_x = 0.90
-    _paint_fig_candle(fig, candle_x, 0.962, ohlc, tone)
-    fig.text(
-        0.982, 0.918,
+    _paint_fig_candle(fig, candle_x, y1, ohlc, tone)
+    chg = fig.text(
+        0.982, y2,
         f"{arrow} {abs(float(change or 0)):.2f} ({float(pct or 0):+.2f}%)  ｜  {format_close_stamp(stamp)}",
-        ha="right", va="center", fontproperties=_fp(9.5, "bold"), color=tone, zorder=20,
+        ha="right", va="center", fontproperties=_fp(spec["chg_pt"], "bold"), color=tone, zorder=20,
     )
+    try:
+        chg.set_gid("lookup:header-chg")
+    except Exception:
+        pass
 
 
 def render_unified_header(fig, **kwargs) -> None:
@@ -168,7 +210,7 @@ def render_unified_header(fig, **kwargs) -> None:
     paint_capsule_header(fig, **kwargs)
 
 
-def paint_ohlc_strip(fig, text: str, y: float = 0.872) -> None:
+def paint_ohlc_strip(fig, text: str, y: float = 0.895) -> None:
     """表頭下方單行快報。技術橫圖用，不壓主圖。"""
     art = fig.text(
         0.018, y, str(text or ""),
@@ -310,10 +352,20 @@ def place_right_leaders(ax, items, *, gap_frac: float = 0.07, hug_px: float = 0)
         x_hit = float(it["x"])
         y_hit = float(it["y"])
         x_elbow = x_c - (float(x1) - float(x0)) * 0.012
-        ax.plot([x_hit, x_elbow], [y_hit, y_hit], color=col, lw=0.8, zorder=7)
-        if abs(yy - y_hit) > span * 0.004:
-            ax.plot([x_elbow, x_elbow], [y_hit, yy], color=col, lw=0.7, zorder=7)
-        paint_anchor(ax, x_hit, y_hit, col)
+        x_leave = x_c - (float(x1) - float(x0)) * 0.018
+        mid_x = (x_leave + x_hit) * 0.5
+        seg = ax.plot(
+            [x_leave, mid_x, x_hit], [yy, yy, y_hit],
+            color=col, lw=1.3, alpha=0.92, zorder=7, solid_capstyle="round",
+        )
+        try:
+            seg[0].set_gid(f"lookup:leader:{float(y_hit):.4f}")
+        except Exception:
+            pass
+        ax.scatter(
+            [x_hit], [y_hit], s=36, c=col, zorder=9,
+            edgecolors=INK, linewidths=0.8, clip_on=False,
+        )
         paint_circle(ax, x_c, yy, int(it["n"]), col)
 
 

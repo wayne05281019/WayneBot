@@ -47,8 +47,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     --text-primary: #F8FAFC;
     --text-secondary: #CBD5E1;
     --text-muted: #94A3B8;
-    --tw-up: #FF7A85;
-    --tw-down: #4ADE80;
+    --tw-up: #FF5C6C;
+    --tw-down: #22E584;
     --cyan: #38BDF8;
     --amber: #FBBF24;
     --purple: #A78BFA;
@@ -67,22 +67,22 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     display: flex; flex-direction: column; justify-content: flex-start; gap: 0; overflow: hidden;
   }
   .uni-head {
-    height: 130px; flex: 0 0 130px; box-sizing: border-box;
+    height: 135px; flex: 0 0 135px; box-sizing: border-box;
     display: flex; justify-content: space-between; align-items: center;
     padding: 14px 28px; background: #0F172A; border-bottom: 1px solid #334155;
   }
   .uni-title { font-size: 32px; font-weight: 900; line-height: 1.15; color: #F8FAFC; }
   .theme-star {
     display: inline-block; background: #FBBF24; color: #0F172A;
-    font-weight: 900; font-size: 20px; margin-left: 10px;
-    padding: 2px 8px; border-radius: 8px; vertical-align: middle;
+    font-weight: 900; font-size: 15px; line-height: 30px; height: 30px; margin-left: 10px;
+    padding: 0 10px; border-radius: 15px; vertical-align: middle;
   }
-  .mini-k { display: inline-block; width: 14px; height: 28px; margin-right: 8px; position: relative; vertical-align: middle; }
+  .mini-k { display: inline-block; width: 14px; height: 28px; margin-right: 10px; position: relative; vertical-align: middle; }
   .mini-k i { position: absolute; left: 6px; top: 0; bottom: 0; width: 2px; background: currentColor; }
   .mini-k b { position: absolute; left: 2px; width: 10px; background: currentColor; border-radius: 1px; }
-  .uni-badge, .uni-when { font-size: 18px; line-height: 1.2; color: #CBD5E1; margin-top: 4px; white-space: nowrap; }
+  .uni-badge, .uni-when { font-size: 14px; line-height: 1.2; color: #CBD5E1; margin-top: 4px; white-space: nowrap; }
   .uni-px { font-size: 32px; font-weight: 800; text-align: right; line-height: 1.1; white-space: nowrap; }
-  .uni-chg { font-size: 16px; font-weight: 700; text-align: right; margin-top: 4px; white-space: nowrap; }
+  .uni-chg { font-size: 14px; font-weight: 700; text-align: right; margin-top: 4px; white-space: nowrap; }
   .mono { font-family: 'JetBrains Mono', 'Noto Sans TC', monospace; font-variant-numeric: tabular-nums; }
 
   .outer-card {
@@ -166,7 +166,6 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     position: relative; height: 14px; margin: 5px 4px 1px 4px;
     background:
       linear-gradient(#E2E8F0, #E2E8F0) left center / 2px 14px no-repeat,
-      linear-gradient(#E2E8F0, #E2E8F0) center center / 2px 14px no-repeat,
       linear-gradient(#E2E8F0, #E2E8F0) right center / 2px 14px no-repeat,
       repeating-linear-gradient(90deg, rgba(203, 213, 225, 0.6) 0 1.5px, transparent 1.5px 8.333%) center / 100% 7px no-repeat,
       linear-gradient(rgba(203, 213, 225, 0.45), rgba(203, 213, 225, 0.45)) center / 100% 2px no-repeat;
@@ -176,7 +175,12 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     width: 13px; height: 13px; border-radius: 50%; background: #38BDF8;
     border: 2px solid #FFF; box-shadow: 0 0 10px 3px rgba(56, 189, 248, 0.85);
   }
-  .ruler-labels { display: flex; justify-content: space-between; font-size: 11px; color: #CBD5E1; }
+  .ruler-labels { position: relative; height: 1.5em; font-size: 11px; color: #CBD5E1; }
+  .ruler-labels span { position: absolute; top: 0; white-space: nowrap; }
+  .ruler-labels .rl-lo { left: 0; }
+  .ruler-labels .rl-mid { left: var(--pe-mid, 18%); transform: translateX(-20%); }
+  .ruler-labels .rl-now { left: var(--pe-now, 77%); transform: translateX(-50%); color: #38BDF8; }
+  .ruler-labels .rl-hi { right: 0; }
 
   .flow-blocks-row { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: #E2E8F0; }
   .sq-group { display: inline-flex; gap: 2.5px; align-items: center; }
@@ -311,7 +315,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
           <div class="cell-k">未來 12 個月滾動本益比</div>
           <div class="cell-v mono cyan">{{PE_FWD12M}}倍 <span class="cell-sub">({{PE_NOTE}})</span></div>
           <div class="ruler-track"><div class="ruler-dot" style="left: {{PE_DOT_PCT}}%;"></div></div>
-          <div class="ruler-labels mono"><span>{{PE_MIN}}</span><span>{{PE_MID}}</span><span>{{PE_MAX}}</span></div>
+          <div class="ruler-labels mono" style="--pe-mid:{{PE_MID_PCT}}%;--pe-now:{{PE_DOT_PCT}}%"><span class="rl-lo">{{PE_MIN}}</span><span class="rl-mid">中位 {{PE_MID}}</span><span class="rl-now">現況 {{PE_FWD12M}}</span><span class="rl-hi">{{PE_MAX}}</span></div>
           <div class="cell-sub">合理帶：{{PE_SOURCE}}</div>
         </div>
 
@@ -1611,8 +1615,10 @@ def build_flagship_payload(
                 4.0,
                 min(96.0, (float(pe_fwd) - float(_ann_lo)) / (float(_ann_hi) - float(_ann_lo)) * 100.0),
             )
+        pe_mid_pct = (float(_ann_med) - float(_ann_lo)) / (float(_ann_hi) - float(_ann_lo)) * 100.0
     else:
         pe_min, pe_mid, pe_max, pe_dot = _pe_scale(pe_fwd, fair_lo, fair_hi)
+        pe_mid_pct = 50.0
     if pe_fwd is not None and fair_lo is not None and fair_hi is not None:
         if pe_fwd < fair_lo:
             pe_note = "偏低"
@@ -2010,6 +2016,7 @@ def build_flagship_payload(
             "event": ev,
         }
 
+    day_low = float(bars[-1][2]) if bars else None
     tip = risk_gate_tip(support) if gate_on else _strategy_tip(
         emerging=emerging,
         broke=broke,
@@ -2019,6 +2026,12 @@ def build_flagship_payload(
         chip_f=chip_f,
         rev_ym=rev_ym,
     )
+    if day_low and support and float(day_low) < float(support) - 0.4:
+        bound = f"{float(day_low):.0f}" if float(day_low) == int(float(day_low)) else f"{float(day_low):.1f}"
+        if "劇本分界" in tip:
+            tip = tip.replace("劇本分界", f"劇本分界 {bound}", 1)
+        else:
+            tip = f"{tip}。劇本分界 {bound}"
 
     chg_cls = "chg-up" if (pct is not None and pct >= 0) else "chg-dn"
     if pct is None:
@@ -2086,6 +2099,7 @@ def build_flagship_payload(
         "pe_mid": pe_mid,
         "pe_max": pe_max,
         "pe_dot": pe_dot,
+        "pe_mid_pct": pe_mid_pct,
         "pe_hot": bool(pe_fwd is not None and fair_hi is not None and pe_fwd > fair_hi),
         "bl_k": bl_k,
         "tgt_n": _fmt_price(tgt_hi),
@@ -2180,7 +2194,7 @@ def _flagship_theme_star(sid: str) -> str:
 def _flagship_peer_scope(sid: str) -> str:
     tags = _flagship_theme_tags(sid)
     if tags:
-        return f"★{'／'.join(tags)}同業估值"
+        return f"★{'／'.join(tags)}族群估值"
     return "同鏈估值"
 
 
@@ -2458,6 +2472,7 @@ def payload_to_card(p: Dict[str, Any]) -> Dict[str, Any]:
         "pe_note": pe_note or "—",
         "pe_source": str(p.get("pe_source") or "—"),
         "pe_dot_pct": int(round(float(p.get("pe_dot") or 50))),
+        "pe_mid_pct": int(round(float(p.get("pe_mid_pct") or 50))),
         "pe_min": str(p.get("pe_min") or "—"),
         "pe_mid": str(p.get("pe_mid") or "—"),
         "pe_max": str(p.get("pe_max") or "—"),
@@ -2559,7 +2574,7 @@ def fill_flagship_html(d: Dict[str, Any]) -> str:
         footer = "★折價大 ☆等止穩 ⚠興櫃量小｜興櫃不適用法人與融資指標｜估值≠買訊"
         ruler_title = "興櫃防線與流動性警示"
     else:
-        bl_title = "目標價（推／估／明年）＋近10日"
+        bl_title = "族群年化估值 ＋ 近10日籌碼"
         f_sq = _render_5day_squares(d.get("foreign_5d", ["N"] * 5))
         t_sq = _render_5day_squares(d.get("trust_5d", ["N"] * 5))
         bl_bottom = (
@@ -2620,6 +2635,7 @@ def fill_flagship_html(d: Dict[str, Any]) -> str:
         "PE_NOTE": d["pe_note"],
         "PE_SOURCE": html.escape(str(d.get("pe_source") or "—")),
         "PE_DOT_PCT": str(max(5, min(95, int(d["pe_dot_pct"])))),
+        "PE_MID_PCT": str(max(4, min(96, int(d.get("pe_mid_pct") or 18)))),
         "PE_MIN": d["pe_min"],
         "PE_MID": d["pe_mid"],
         "PE_MAX": d["pe_max"],

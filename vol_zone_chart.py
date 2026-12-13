@@ -258,7 +258,7 @@ _VZ_RENDER_LOCK = threading.Lock()
 _VZ_RENDER_MEMO: Dict[Tuple[Any, ...], Tuple[float, str, str]] = {}
 _VZ_RENDER_MEMO_MAX = 96
 # 畫面上線／戳後 bump
-_VZ_PAINT_VER = 92  # 圓圈間距 42px、圖例留在左欄
+_VZ_PAINT_VER = 94  # 快報列與圖例拉開、註腳兩行
 _BG = "#ffffff"
 _UP = "#e53935"
 _DN = "#00897b"
@@ -6041,7 +6041,7 @@ def _paint_lookup_vol_footer(fig) -> None:
     from matplotlib.patches import FancyBboxPatch
 
     fig.add_artist(FancyBboxPatch(
-        (0.07, 0.008), 0.90, 0.062,
+        (0.07, 0.006), 0.90, 0.058,
         boxstyle="round,pad=0.004,rounding_size=0.008",
         facecolor="#1E293B", edgecolor="#334155", linewidth=1.0,
         transform=fig.transFigure, zorder=6,
@@ -6050,21 +6050,21 @@ def _paint_lookup_vol_footer(fig) -> None:
     lines, buf = [], ""
     for ch in text:
         buf += ch
-        if len(buf) >= 78 and ch in "。；，、":
+        if len(buf) >= 64 and ch in "。；，、":
             lines.append(buf.strip())
             buf = ""
     if buf.strip():
         lines.append(buf.strip())
     if not lines:
         return
-    y = 0.062
-    for line in lines[:4]:
+    y = 0.056
+    for line in lines[:2]:
         fig.text(
             0.08, y, line, ha="left", va="top",
-            fontproperties=_fp(7.2), color="#E2E8F0", zorder=7,
-            gid="lookup:footer",
+            fontproperties=_fp(9.2), color="#E2E8F0", zorder=7,
+            gid="lookup:footer", linespacing=1.45,
         )
-        y -= 0.014
+        y -= 0.026
 
 
 def _finish_lookup_vol_face(fig) -> None:
@@ -6344,7 +6344,7 @@ def _paint_volume_zone(
             _paint_dpi = 140
             _save_dpi = 140
             _gs_right = 0.985
-            head_ratios = [9, 53, 4.5, 15]
+            head_ratios = [8, 51, 7, 16]
             head_bottom = 0.08
         fig = _new_lookup_figure(fig_size, _paint_dpi, _BG)
         if _lookup_side:
@@ -6354,7 +6354,7 @@ def _paint_volume_zone(
                 width_ratios=[74, 2, 24],
                 hspace=0.06, wspace=0.0,
                 left=0.07, right=0.985,
-                top=0.865, bottom=head_bottom,
+                top=0.84, bottom=head_bottom,
             )
             ax_head = fig.add_subplot(gs[0, 0])
             ax1 = fig.add_subplot(gs[1, 0])
@@ -6418,7 +6418,12 @@ def _paint_volume_zone(
 
     # 桃色大量區（v2d 加深；K／箭頭仍可讀）。2026-10-29 鎖臉：主區只留色帶，
     # 不畫壓／撐水平線；角標「大量區壓／撐」仍留（見 _paint_key_zone_smart_tags）。
-    ax1.axhspan(lo, hi, color=_FILL, alpha=float(_FILL_ALPHA), zorder=0)
+    if _lookup_side:
+        ax1.axhspan(lo, hi, color="#FB7185", alpha=0.22, zorder=0)
+        ax1.axhline(hi, color="#FF5C6C", lw=1.15, ls=(0, (4, 2)), zorder=2)
+        ax1.axhline(lo, color="#22E584", lw=1.15, ls=(0, (4, 2)), zorder=2)
+    else:
+        ax1.axhspan(lo, hi, color=_FILL, alpha=float(_FILL_ALPHA), zorder=0)
     # 爆大量日豎線：極小間距虛線，避免實線切過 K／量看不清
     ax1.axvline(
         spike_i,

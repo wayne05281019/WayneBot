@@ -4051,10 +4051,11 @@ def _layout_wash_three_col(fig, ax1, ax2, work, opens, highs, lows, closes, vols
     n = len(work)
     if n < 8:
         return
-    left, right, top, bot = 0.068, 0.985, 0.72, 0.055
+    fig._wayne_wash_cols = True  # type: ignore[attr-defined]
+    left, right, top, bot = 0.068, 0.985, 0.80, 0.048
     gap = 0.012
     usable = right - left - 2 * gap
-    w1, w2, w3 = usable * 0.45, usable * 0.32, usable * 0.23
+    w1, w2, w3 = usable * 0.38, usable * 0.40, usable * 0.22
     x1 = left
     x2 = left + w1 + gap
     x3 = x2 + w2 + gap
@@ -4071,7 +4072,7 @@ def _layout_wash_three_col(fig, ax1, ax2, work, opens, highs, lows, closes, vols
         ax.set_facecolor(ax1.get_facecolor())
     axc.set_axis_off()
     axc.set_gid("wash:side")
-    k = min(20, n)
+    k = min(15, n)
     sl = slice(n - k, n)
     z_o, z_h, z_l, z_c = opens[sl], highs[sl], lows[sl], closes[sl]
     z_v = list(vols[sl]) if vols else []
@@ -4084,8 +4085,11 @@ def _layout_wash_three_col(fig, ax1, ax2, work, opens, highs, lows, closes, vols
     stc = {}
     rail_hi = float(ch.get("rail_now") or 0)
     rail_lo = float(ch.get("base_now") or 0)
-    ymin = lo20 * 0.97 if lo20 else 0.0
-    ymax = max(hi20, rail_hi, rail_lo) * 1.03 if hi20 else 1.0
+    ymin, ymax = 580.0, 890.0
+    if lo20 and lo20 < ymin:
+        ymin = lo20 * 0.97
+    if max(hi20, rail_hi) > ymax:
+        ymax = max(hi20, rail_hi) * 1.02
     if ymax <= ymin:
         ymax = ymin + 1.0
     from wayne_navigator import paint_lookup_ohlc_candles
@@ -4106,7 +4110,7 @@ def _layout_wash_three_col(fig, ax1, ax2, work, opens, highs, lows, closes, vols
     )
     ax1.add_patch(box)
     ax1.text(
-        n - k - 0.2, y1, "近20日特寫區 →", ha="left", va="top",
+        max(0.4, n - k - 6.0), y0 + (y1 - y0) * 0.90, "近15日特寫區 →", ha="left", va="top",
         fontproperties=_fp(8, "bold"), color="#E2E8F0", clip_on=False, zorder=5,
     )
     last_px = float(closes[-1]) if closes else 0.0
@@ -4115,17 +4119,21 @@ def _layout_wash_three_col(fig, ax1, ax2, work, opens, highs, lows, closes, vols
     zone_hi = float(stc.get("spike_high") or 0)
     zone_lo = float(stc.get("spike_low") or 0)
     rows = [
-        (str(ch.get("name_u") or "平行壓"), rail_hi, "#FF7A85"),
-        ("大量區壓", zone_hi, "#FF7A85"),
+        (str(ch.get("name_u") or "平行壓"), rail_hi, "#FF5C6C"),
+        ("大量區壓", zone_hi, "#FF5C6C"),
         ("昨收", prev_px, "#CBD5E1"),
         ("今收", last_px, "#FBBF24"),
-        ("大量區撐", zone_lo, "#4ADE80"),
+        ("大量區撐", zone_lo, "#22E584"),
         (str(ch.get("name_l") or "上升軌"), rail_lo, "#38BDF8"),
     ]
     rows = [r for r in rows if r[1] > 0]
     rows.sort(key=lambda r: r[1], reverse=True)
     if zone_hi > zone_lo > 0:
-        axz.axhspan(zone_lo, zone_hi, color="#38BDF8", alpha=0.14, zorder=0)
+        axz.axhspan(zone_lo, zone_hi, color="#FB7185", alpha=0.22, zorder=0)
+    if rail_hi > 0:
+        axz.axhline(rail_hi, color="#38BDF8", lw=1.15, ls=(0, (4, 2.2)), zorder=3)
+    if rail_lo > 0:
+        axz.axhline(rail_lo, color="#38BDF8", lw=1.15, ls=(0, (4, 2.2)), zorder=3)
     from lookup_capsule import spread_ys
 
     prices = [float(v) for _n, v, _c in rows]
@@ -4140,9 +4148,14 @@ def _layout_wash_three_col(fig, ax1, ax2, work, opens, highs, lows, closes, vols
     x_last = float(k - 1)
     x_pad = x_last + max(k * 0.08, 1.2)
     for i, ((lab, val, col), py) in enumerate(zip(rows, placed), start=1):
-        axz.plot([x_last, x_pad - 0.15], [val, val], color=col, lw=0.7, linestyle=(0, (2, 2)), zorder=5, clip_on=False)
-        if abs(py - val) > (ymax - ymin) * 0.012:
-            axz.plot([x_pad - 0.15, x_pad - 0.15], [val, py], color=col, lw=0.6, zorder=5, clip_on=False)
+        axz.scatter([x_last], [val], s=36, c=col, edgecolors="#0F172A", linewidths=0.8, zorder=8, clip_on=False)
+        x_leave = x_pad - 0.35
+        mid_x = (x_leave + x_last) * 0.5
+        lead = axz.plot([x_leave, mid_x, x_last], [py, py, val], color=col, lw=1.3, alpha=0.92, zorder=5, clip_on=False)
+        try:
+            lead[0].set_gid(f"lookup:leader:{float(val):.4f}")
+        except Exception:
+            pass
         axz.scatter([x_pad], [py], s=260, c=col, zorder=6, clip_on=False)
         digit = axz.text(x_pad, py, str(i), ha="center", va="center", fontproperties=_fp(8, "bold"), color="#0F172A", zorder=7, clip_on=False)
         try:
@@ -4158,10 +4171,15 @@ def _layout_wash_three_col(fig, ax1, ax2, work, opens, highs, lows, closes, vols
     axzv.set_xticks(tick_i)
     axzv.set_xticklabels(tick_lab, fontproperties=_fp(7, "bold"))
     if z_v:
-        axzv.bar(xs, z_v, width=0.72, color="#64748B", zorder=2)
+        bar_c = ["#FF5C6C" if float(z_c[i]) >= float(z_o[i]) else "#22E584" for i in range(len(z_v))]
+        axzv.bar(xs, z_v, width=0.72, color=bar_c, zorder=2)
         imax = max(range(len(z_v)), key=lambda i: z_v[i])
-        dlab = _md(work[n - k + imax].get("date"))
-        axzv.text(imax, z_v[imax], f"{dlab} 爆量", ha="center", va="bottom", fontproperties=_fp(7, "bold"), color="#FDE047", clip_on=False)
+        lots = int(round(float(z_v[imax])))
+        axzv.text(
+            imax, z_v[imax], f"這根＝爆大量 {lots:,}張",
+            ha="center", va="bottom", fontproperties=_fp(7, "bold"),
+            color="#FDE047", clip_on=False,
+        )
         from lookup_capsule import apply_volume_axis
 
         apply_volume_axis(axzv, float(max(z_v)))
@@ -4198,6 +4216,9 @@ def _layout_wash_three_col(fig, ax1, ax2, work, opens, highs, lows, closes, vols
 def _paint_structure_blue_baskets(fig, ov, ax1, ax2) -> None:
     """頭欄／主圖／成交量三藍籃筐：左右齊、上下縫齊（61-support-bluebox）。"""
     import matplotlib.patches as mpatches
+
+    if getattr(fig, "_wayne_wash_cols", False):
+        return
 
     for ax in (ax1, ax2):
         for sp in ax.spines.values():
@@ -4835,7 +4856,7 @@ def _structure_render_memo_key(
         "struct-roll-v1",
         # quiet-rails-v1：個股軌道標幾何化（名＋價），禁像素掃；不准互蓋舊像素掃圖
         "struct-quiet-rails-v1",
-        "ink-paint-v65-volsave238-levelcard17",
+        "ink-paint-v65-volsave238-levelcard20",
         # next-deep-v1：破撐下一層深窗串聯；不准互蓋無灰帶舊圖
         "next-deep-v1",
         int(_BARS),
@@ -5110,8 +5131,11 @@ def render_biaoke_structure_png(
             from vol_zone_chart import _FILL as _VZ_FILL
             from vol_zone_chart import _FILL_ALPHA as _VZ_FILL_A
 
-            _band_c = str(_VZ_FILL)
-            _band_a = float(_VZ_FILL_A)
+            if fullbleed:
+                _band_c, _band_a = "#FB7185", 0.22
+            else:
+                _band_c = str(_VZ_FILL)
+                _band_a = float(_VZ_FILL_A)
         except Exception:
             _band_c, _band_a = "#ffb74d", 0.62
         try:
@@ -6259,7 +6283,8 @@ def render_biaoke_structure_png(
             ),
         )
         _spike_short = str(info.get("vol_source_short") or "").strip() or "爆大量"
-        ax2.annotate(
+        if not fullbleed:
+            ax2.annotate(
             f"這根＝{_spike_short}　{_vol(vols[spike_i])}",
             xy=(float(spike_i), float(spike_disp)),
             xytext=(float(spike_tx), float(spike_ty)),
@@ -6306,7 +6331,8 @@ def render_biaoke_structure_png(
         _bump_vol_lab_y_for(vol_tx, vol_ha)
         ax2.set_ylim(0, float(_vol_y_top))
         _spike_short = str(info.get("vol_source_short") or "").strip() or "爆大量"
-        _leader_note(
+        if not fullbleed:
+            _leader_note(
             ax2,
             float(spike_i),
             spike_disp,
