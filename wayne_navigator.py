@@ -6950,9 +6950,10 @@ def _draw_nav_legend(ax1, *, zone_mode: bool = False, panel: bool = False, dock:
         if drop_ma:
             line_row = [it for it in row3 if "SMA" not in str(it[1])]
             panel_rows = (
-                (list(row1), 0.0, 0.84, len(row1)),
-                (list(row2[:6]), 0.0, 0.50, 6),
-                (list(row2[6:]) + line_row, 0.0, 0.16, max(len(row2[6:]) + len(line_row), 1)),
+                (list(row1), 0.0, 0.86, len(row1)),
+                (list(row2[:6]), 0.0, 0.60, 6),
+                (list(row2[6:]), 0.0, 0.34, max(len(row2[6:]), 1)),
+                (line_row, 0.0, 0.08, max(len(line_row), 1)),
             )
         else:
             panel_rows = (
@@ -6963,9 +6964,14 @@ def _draw_nav_legend(ax1, *, zone_mode: bool = False, panel: bool = False, dock:
             )
         artists = []
         for row, x, y, ncol in panel_rows:
+            row_kw = dict(kw)
+            labels = [t for _, t in row]
+            if any(k in lab for lab in labels for k in ("賣點", "止穩", "橘六角")):
+                row_kw["columnspacing"] = 1.85
+                row_kw["handletextpad"] = 0.7
             leg = ax1.legend(
                 [h for h, _ in row], [t for _, t in row],
-                bbox_to_anchor=(x, y), ncol=ncol, **kw,
+                bbox_to_anchor=(x, y), ncol=ncol, **row_kw,
             )
             leg.set_zorder(10)
             artists.append(leg)

@@ -258,7 +258,7 @@ _VZ_RENDER_LOCK = threading.Lock()
 _VZ_RENDER_MEMO: Dict[Tuple[Any, ...], Tuple[float, str, str]] = {}
 _VZ_RENDER_MEMO_MAX = 96
 # 畫面上線／戳後 bump
-_VZ_PAINT_VER = 94  # 快報列與圖例拉開、註腳兩行
+_VZ_PAINT_VER = 95  # 量軸日期拉回、去掉雙 0、圖例間距
 _BG = "#ffffff"
 _UP = "#e53935"
 _DN = "#00897b"
@@ -6115,6 +6115,30 @@ def _finish_lookup_vol_face(fig) -> None:
         for lab in ax.get_yticklabels():
             lab.set_color("#CBD5E1")
             lab.set_clip_on(False)
+        if str(getattr(ax, "get_gid", lambda: "")() or "") != "vol:side":
+            ax.tick_params(axis="x", labelbottom=False)
+    vol_ax = min(
+        (
+            a for a in fig.axes
+            if a.axison and str(getattr(a, "get_gid", lambda: "")() or "") != "vol:side"
+        ),
+        key=lambda a: a.get_position().y0,
+        default=None,
+    )
+    if vol_ax is not None:
+        zeros = [
+            lb for lb in vol_ax.get_yticklabels()
+            if lb.get_text().replace(",", "").strip() in {"0", "0.0"}
+        ]
+        for lb in zeros[1:]:
+            lb.set_visible(False)
+        for t in list(vol_ax.texts):
+            s = str(t.get_text() or "").strip()
+            if s in {"0", "0.0"}:
+                t.set_visible(False)
+            elif "月" in s or (len(s) >= 4 and "/" in s):
+                t.set_color("#E2E8F0")
+                t.set_zorder(8)
     _paint_lookup_vol_side(fig)
     _paint_lookup_vol_footer(fig)
 
@@ -6345,7 +6369,7 @@ def _paint_volume_zone(
             _save_dpi = 140
             _gs_right = 0.985
             head_ratios = [8, 51, 7, 16]
-            head_bottom = 0.08
+            head_bottom = 0.132
         fig = _new_lookup_figure(fig_size, _paint_dpi, _BG)
         if _lookup_side:
             gs = GridSpec(
@@ -6356,7 +6380,7 @@ def _paint_volume_zone(
                 left=0.07, right=0.985,
                 top=0.84, bottom=head_bottom,
             )
-            ax_head = fig.add_subplot(gs[0, 0])
+            ax_head = fig.add_subplot(gs[0, :])
             ax1 = fig.add_subplot(gs[1, 0])
             ax_sig = fig.add_subplot(gs[2, 0], sharex=ax1)
             ax2 = fig.add_subplot(gs[3, 0], sharex=ax1)
@@ -7607,7 +7631,8 @@ def _paint_volume_zone(
     tick_lab = [tick_at[i] for i in tick_pos]
     # 腳註佔下排：互壓時丟月標／較早日，不准 10/22 掉到「／殘影」上（6148）
     _set_staggered_month_ticks(
-        ax2, tick_lab, tick_pos, compact=False, allow_stagger=False
+        ax2, tick_lab, tick_pos, compact=False, allow_stagger=False,
+        tick_color="#E2E8F0" if _lookup_side else "#37474f",
     )
     ax1.tick_params(labelbottom=False)
 
