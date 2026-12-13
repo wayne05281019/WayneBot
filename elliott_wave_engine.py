@@ -475,7 +475,7 @@ def decompose_corrective_subwaves(
         return [], "修正剛啟動，尚待觀察首波折返"
 
     sub_df = df.iloc[p_start.idx : end_idx + 1].copy().reset_index(drop=True)
-    micro = extract_adaptive_zigzag(sub_df, pct_thresh=0.025, atr_mult=0.50)
+    micro = extract_adaptive_zigzag(sub_df, pct_thresh=0.06, atr_mult=1.1)
 
     mapped: List[Pivot] = [p_start]
     for m in micro:
@@ -1893,6 +1893,13 @@ def analyze_wave_structure(
         res.reached_marks = reached_marks(res, close)
     except Exception:
         pass
+    res.open_is_ref = bool(_kwargs.get("open_is_ref"))
+    try:
+        from face_guard import apply_structure_guard
+
+        apply_structure_guard(res, df)
+    except Exception:
+        pass
     if not res.anchor_note:
         res.anchor_note = (
             f"(0) {res.anchor_start.date_str} {fmt_px(res.anchor_start.price)}"
@@ -1909,6 +1916,12 @@ def analyze_wave_structure(
         pass
     try:
         attach_huang_face(res, df)
+    except Exception:
+        pass
+    try:
+        from face_guard import apply_script_guard
+
+        apply_script_guard(res, df)
     except Exception:
         pass
     return res

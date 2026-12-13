@@ -761,7 +761,14 @@ def coord_lines(snap: IntradaySnapshot, w: IntradayWatch) -> List[str]:
         parts.append(f"距上方最近有效關卡 {_px(w.near_up[0])} +{(w.near_up[0] - snap.price) / snap.price * 100:.1f}%")
     if w.near_dn:
         parts.append(f"距下方最近有效防守 {_px(w.near_dn[0])} -{(snap.price - w.near_dn[0]) / snap.price * 100:.1f}%")
-    return [head] + (["｜".join(parts)] if parts else [])
+    touched = any("盤中已" in ln or ln.startswith("警戒") for ln in w.lines)
+    if snap.mode.mode == MODE_LIVE and touched:
+        stamp = "⚡盤中即時觸價（即時執行風險控管）｜✅收盤實質確認仍以 13:30 收盤為準，防假突破／假跌破"
+    elif snap.mode.mode == MODE_LIVE:
+        stamp = "盤中未觸既有分界｜✅收盤實質確認（最終以 13:30 收盤為準）"
+    else:
+        stamp = "✅收盤實質確認（最終以 13:30 收盤為準，防假突破／假跌破）"
+    return [head, stamp] + (["｜".join(parts)] if parts else [])
 
 
 def self_check(snap: IntradaySnapshot, w: IntradayWatch) -> List[str]:

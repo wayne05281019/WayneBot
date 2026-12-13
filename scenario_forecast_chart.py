@@ -3703,9 +3703,9 @@ def _us_anchor_line(tags: Sequence[str], stock_id: str = "") -> str:
     blob = " ".join(names)
     # 不准沒對上就落回 AI半導體。官方產業名先對到設定檔的族。
     aliases = (
+        ("光通訊", ("光通訊", "光通")),
         ("低軌衛星", ("低軌", "衛星")),
         ("記憶體", ("記憶體", "記憶")),
-        ("光通訊", ("光通訊", "光通")),
         ("AI半導體", ("AI半導體", "AI晶片")),
         ("鋼鐵", ("鋼鐵",)),
         ("航運", ("航運", "貨櫃", "散裝")),
@@ -4055,9 +4055,14 @@ def render_scenario_layout(
         flash_bits.append(str(iv.get("tag") or ""))
         flash_bits.append(f"{iv.get('price_word') or ''} {iv.get('price_txt') or ''}".strip())
     else:
-        flash_bits.append(
-            f"開 {_flash_px(o_[-1])} 高 {_flash_px(h_[-1])} 低 {_flash_px(l_[-1])} 收 {_flash_px(c_[-1])}"
-        )
+        if getattr(res, "open_is_ref", False):
+            flash_bits.append(
+                f"昨均 {_flash_px(o_[-1])} 高 {_flash_px(h_[-1])} 低 {_flash_px(l_[-1])} 均 {_flash_px(c_[-1])}"
+            )
+        else:
+            flash_bits.append(
+                f"開 {_flash_px(o_[-1])} 高 {_flash_px(h_[-1])} 低 {_flash_px(l_[-1])} 收 {_flash_px(c_[-1])}"
+            )
         flash_bits.append(f"量 {vol_n:,.0f}張")
     flash_bits.append(f"{tf_label}細浪放大鏡")
     flash_bits.append(FOOTER)
@@ -4200,6 +4205,9 @@ def render_scenario_layout(
     y_pad = max(max(y_cands_hi) - min(y_cands_lo), 1e-6) * 0.07
     y_hi = max(y_cands_hi) + y_pad
     y_lo = min(y_cands_lo) - y_pad
+    recent_lo = min(l_) if l_ else y_lo
+    if recent_lo > 0 and y_lo < recent_lo * 0.72:
+        y_lo = recent_lo * 0.72
     face_lines = _face_lines(
         res,
         str((getattr(res, "face", None) or {}).get("limit") or ""),
@@ -4237,6 +4245,8 @@ def render_scenario_layout(
                     break
             if defense is None and getattr(res, "plan", None) is not None and res.plan.trail_stop:
                 defense = float(res.plan.trail_stop)
+            if defense is not None and defense >= float(c_[-1]):
+                defense = float(res.plan.trail_stop) if getattr(res, "plan", None) is not None and res.plan.trail_stop and float(res.plan.trail_stop) < float(c_[-1]) else None
             bits = []
             if boundary:
                 bits.append(f"分界 {fmt_px(boundary)}")
@@ -4544,10 +4554,18 @@ def _inset_scenario_arrows(ax_in: Any, dual: Any, price: float, m: int, y_lo: fl
             mark = dual.pivot_price
         else:
             mark = vol_hi if vol_hi else tgts[0]
+        if float(mark) > y_hi or float(mark) < y_lo:
+            continue
         label_x = min(x1 - 1.4, ax_in.get_xlim()[1] - 8.0)
-        ax_in.text(
-            label_x, y1, f"破{fmt_px(mark)}", color=br.arrow_color, fontsize=8, fontweight="bold",
-            ha="right", va="center", zorder=9, clip_on=False,
+        label_y = y1
+        if abs(label_y - float(dual.pivot_price)) < (y_hi - y_lo) * 0.02:
+            label_y = min(y_hi - pad, label_y + (y_hi - y_lo) * 0.03)
+        ax_in.annotate(
+            f"破{fmt_px(mark)}", xy=(label_x, float(dual.pivot_price)),
+            xytext=(label_x, label_y), textcoords="data",
+            color=br.arrow_color, fontsize=8, fontweight="bold", ha="right", va="center",
+            zorder=9, clip_on=False,
+            arrowprops=dict(arrowstyle="-", color=br.arrow_color, lw=0) if False else None,
         )
 
 
@@ -4634,7 +4652,7 @@ def _paint_inset_w4_detail(ax_in, bars, res, df, n_all: int) -> bool:
             {"t": bars[i][0], "o": bars[i][1], "h": bars[i][2], "l": bars[i][3], "c": bars[i][4]}
             for i in range(ka, kb + 1)
         ]
-        turns = zigzag(seg, 0.02) if len(seg) >= 4 else []
+        turns = zigzag(seg, 0.055) if len(seg) >= 4 else []
         for i, px, _kd in turns:
             if 0 < i < len(seg) - 1:
                 path.append((ka + i, float(px)))
@@ -4649,8 +4667,11 @@ def _paint_inset_w4_detail(ax_in, bars, res, df, n_all: int) -> bool:
         col = WAVE_COLORS["sub_impulse" if up else "sub_corrective"][0]
         ax_in.plot([x0, x1], [y0, y1], color=col, lw=1.35, ls="--", alpha=0.92, zorder=5)
     for k, y, lab in anchors:
+        mm = ""
+        if 0 <= k < len(bars) and len(bars[k][0]) >= 8:
+            mm = f"{bars[k][0][4:6]}/{bars[k][0][6:8]}"
         ax_in.text(
-            k, y, f"{lab}\n{fmt_px(y)}", color="#81d4fa", fontsize=8.0, fontweight="bold",
+            k, y, f"{lab} {fmt_px(y)}" + (f"\n{mm}" if mm else ""), color="#81d4fa", fontsize=8.0, fontweight="bold",
             ha="center", va="top" if lab in ("4-a", "b-b", "分界") else "bottom", zorder=7, linespacing=1.05,
         )
     return True
@@ -4691,8 +4712,10 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
             if piv is None:
                 continue
             k = _k_day(piv.idx, piv.kind == "H")
-            if k is not None:
-                pts.append((k, bars[k][2] if piv.kind == "H" else bars[k][3], piv.kind, f"{lab}\n{fmt_px(piv.price)}"))
+            if k is None:
+                continue
+            mm = f"{bars[k][0][4:6]}/{bars[k][0][6:8]}" if len(bars[k][0]) >= 8 else ""
+            pts.append((k, bars[k][2] if piv.kind == "H" else bars[k][3], piv.kind, f"{lab} {fmt_px(piv.price)}" + (f"\n{mm}" if mm else "")))
     elif active is not None:
         start_lab = "大(1)頂" if res.mode == "MAJOR_WAVE2_PULLBACK" else "起點"
         for lab, p in [] if res.mode == "MAJOR_WAVE2_PULLBACK" else (res.major_pivots or []):
@@ -4705,7 +4728,8 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
             if k is None:
                 continue
             short = str(lab) if lab == start_lab or str(lab).startswith("(") else str(lab).split("(")[0]
-            pts.append((k, bars[k][2] if piv.kind == "H" else bars[k][3], piv.kind, f"{short}\n{fmt_px(piv.price)}"))
+            mm = f"{bars[k][0][4:6]}/{bars[k][0][6:8]}" if len(bars[k][0]) >= 8 else ""
+            pts.append((k, bars[k][2] if piv.kind == "H" else bars[k][3], piv.kind, f"{short} {fmt_px(piv.price)}" + (f"\n{mm}" if mm else "")))
     detailed = _paint_inset_w4_detail(ax_in, bars, res, df, n_all)
     if pts and not detailed:
         for (ka, ya, _, _), (kb, yb, _, tb) in zip(pts, pts[1:]):
@@ -4822,6 +4846,17 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
             bbox=dict(boxstyle="round,pad=0.15", facecolor="#0b0e14", edgecolor=col, lw=0.8, alpha=0.92),
         ))
     ax_in.set_ylim(y_lo, y_hi)
+    live_px = (getattr(res, "face", None) or {}).get("live_px")
+    if live_px:
+        ax_in.axhline(float(live_px), color="#f8fafc", lw=1.0, zorder=6)
+        bound = (getattr(res, "face", None) or {}).get("boundary")
+        dist = ""
+        if bound:
+            dist = f" 距分界 {(float(live_px) - float(bound)) / float(live_px) * 100:+.1f}%"
+        ax_in.text(
+            m - 0.4, float(live_px), f"現價{dist}", color="#f8fafc", fontsize=8, fontweight="bold",
+            ha="right", va="bottom", zorder=8,
+        )
     dual = getattr(res, "dual_scenario", None)
     ax_in.set_xlim(-1, m + (_INSET_EXT + 3 if dual is not None else 0))
     if dual is not None:
@@ -4873,22 +4908,43 @@ def _inset_is_30m(src: Sequence[Dict[str, Any]]) -> bool:
     return med <= 40
 
 
+def _inset_headline(res: Any, tf_label: str, wave_no: str) -> str:
+    """放大鏡標題寫出主浪與細浪結論，不留空的「近端細微結構」。"""
+    mode = str(getattr(res, "mode", ""))
+    w4 = getattr(res, "wave4_state", None)
+    if w4 is not None and str(getattr(w4, "label", "")) == "測底已撤":
+        return f"【{tf_label}細浪｜主浪(4)測底已撤：4-a→4-b平台→待判4-c或轉強】"
+    if mode == "BOTTOM_ABC_BOUNCE":
+        return f"【{tf_label}細浪｜底部ABC：A→B波(b-a/b-b/b-c)探底】"
+    cp = getattr(res, "chart_pattern", None)
+    if cp is not None and "頭肩" in str(getattr(cp, "name", "")):
+        neck = getattr(cp, "neck", None)
+        extra = f"｜待帶量過頸線{fmt_px(neck)}" if neck else ""
+        return f"【{tf_label}細浪｜{cp.name}右肩整理{extra}】"
+    if cp is not None:
+        return f"【{tf_label}細浪｜{cp.name}】"
+    if mode == "IMPULSE_BEAR":
+        return f"【{tf_label}細浪｜空頭推動：反彈不過失效線才續看，站回才化解】"
+    if wave_no:
+        return f"【{tf_label}細浪｜主浪({wave_no})內部轉折】"
+    badge = str(getattr(res, "title_badge", "") or "結構觀察")
+    return f"【{tf_label}細浪｜{badge}】"
+
+
 def _inset_window(sub_bars, df, res, active, n_all: int) -> List[Dict[str, Any]]:
     """放大鏡取窗。現況第4浪左緣釘在主浪(3)當日；30 分 K 至少留 110 根，避免切掉起跌。"""
     src = list(sub_bars or [])
     cap = _INSET_30M_CAP if _inset_is_30m(src) else _INSET_MAX_BARS
     wn = str(getattr(active, "wave_name", "") or "") if active is not None else ""
-    anchored = False
     if "現況" in wn and "4" in wn and res.mode != "BOTTOM_ABC_BOUNCE":
         idx = int(active.start_piv.idx)
         if 0 <= idx < n_all:
             day = _ymd8(df["date"].iloc[idx])
             first = next((i for i, b in enumerate(src) if str(b["t"])[:8] >= day), len(src))
             src = src[max(0, min(first, len(src) - _INSET_MIN_BARS)):]
-            anchored = True
-    if anchored:
-        return src[:cap] if len(src) > cap else src
-    return src[-cap:]
+    if len(src) > cap:
+        src = src[-cap:]
+    return src
 
 
 def _paint_subwave_inset(
@@ -4899,10 +4955,16 @@ def _paint_subwave_inset(
     from elliott_wave_engine import WAVE_COLORS
 
     tf_label = "30分K" if sub_tf == "30m" else "60分K"
-    bars = [
+    raw_bars = [
         (str(b["t"]), float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]))
         for b in _inset_window(sub_bars, df, res, active, n_all)
     ] if sub_tf in ("60m", "30m") else []
+    closes = sorted(b[4] for b in raw_bars) or [0.0]
+    med = closes[len(closes) // 2] or 1.0
+    bars = [
+        b for b in raw_bars
+        if not (b[2] > med * 1.8 and abs(b[4] - med) / med < 0.25)
+    ]
     ax_in = fig.add_axes(list(_INSET_RECT), facecolor="#181c27")
     for sp in ax_in.spines.values():
         sp.set_edgecolor("#434651")
@@ -4923,7 +4985,7 @@ def _paint_subwave_inset(
                    ha="center", va="center", color=_LAYOUT_MUTED, fontsize=11, fontweight="bold")
     if res.mode == "BOTTOM_ABC_BOUNCE":
         wave_no = ""
-    head = f"【關鍵第{wave_no}浪細微波放大：{tf_label}】" if wave_no else f"【近端細微結構：{tf_label}】"
+    head = _inset_headline(res, tf_label, wave_no)
     lines = [f"週期：日K定大級別 → {tf_label}近 {m} 根確認轉折" if m else f"週期：日K定大級別（{tf_label}暫缺）"]
     if panel is not None:
         rows = list(panel)
@@ -5089,13 +5151,20 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
         vol_line = f"量能：處置股{vol_lots}，比對處置期均量（不套用一般 U 型預估量公式）"
     else:
         ratio = proj / vol5 if vol5 > 0 else 0.0
-        vol_line = f"量能：{vol_lots}（預估 {proj:,.0f} 張）｜預估量為 5 日均量 {ratio:.1f} 倍（均量只取 T-5～T-1）"
+        vol_line = f"量能：{vol_lots}（預估 {proj:,.0f} 張）｜（盤中預估量 {ratio:.2f}x）為 5 日均量（均量只取 T-5～T-1）"
     lock = idt.limit_lock_note(snap)
     if lock:
         vol_line += f"｜{lock}"
     attach_huang_face(res, df_live)
     if res.face is None:
         res.face = {}
+    res.face["live_px"] = float(snap.price)
+    try:
+        from face_guard import apply_script_guard
+
+        apply_script_guard(res, df_live)
+    except Exception:
+        pass
     if lock:
         res.face["limit"] = lock
     if not mm.early and proj is not None:
@@ -5203,7 +5272,11 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
         f"（預估 {proj:,.0f} 張）" if proj is not None and mm.mode == idt.MODE_LIVE and not mm.early and not disp_live else ""
     )
     view = {
-        "tag": f"[{'盤中即時' if mm.mode == idt.MODE_LIVE else '盤後定格'} {snap.quote_ts}]"
+        "tag": (
+            f"[盤中即時｜{d[:4]}/{d[4:6]}/{d[6:]} {snap.quote_ts}（未收盤）]"
+            if mm.mode == idt.MODE_LIVE
+            else f"[盤後定格 {snap.quote_ts}]"
+        )
         + ("｜尾盤試撮中" if mm.auction else ""),
         "price_word": snap.price_word,
         "price_txt": fmt_close(snap.price),
