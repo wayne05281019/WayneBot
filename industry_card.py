@@ -340,13 +340,13 @@ def _overlay_close(snap: Dict[str, Any], close: float, asof: str) -> None:
     med = bij.get("mult_med")
     med_s = f"{float(med):.0f}" if med is not None else "—"
     if med is not None and my_mult >= float(med) * 1.08:
-        bij["read"] = f"同鏈年化本益比（近季×4） {my_mult:.0f}倍　中位 {med_s}　相對貴"
+        bij["read"] = f"本族群年化本益比（近季×4） {my_mult:.0f}倍　中位 {med_s}　相對貴"
         bij["flag"] = "dear"
         bij["flag_text"] = "已偏貴"
     elif med is not None and my_mult <= float(med) * 0.92:
-        bij["read"] = f"同鏈年化本益比（近季×4） {my_mult:.0f}倍　中位 {med_s}　相對便宜"
+        bij["read"] = f"本族群年化本益比（近季×4） {my_mult:.0f}倍　中位 {med_s}　相對便宜"
     else:
-        bij["read"] = f"同鏈年化本益比（近季×4） {my_mult:.0f}倍　中位 {med_s}"
+        bij["read"] = f"本族群年化本益比（近季×4） {my_mult:.0f}倍　中位 {med_s}"
 
 
 def _flow_lines(snap: Dict[str, Any]) -> List[str]:
@@ -375,8 +375,8 @@ def _flow_lines(snap: Dict[str, Any]) -> List[str]:
         lines.append(f"產出：{produced}")
     lines.extend(
         [
-            f"本鏈法人超：{sign}{three:,}張",
-            "這是同鏈加總，不是這檔成交量",
+            f"本族群法人超：{sign}{three:,}張",
+            "這是本族群加總，不是這檔成交量",
             overlay or flow_story,
         ]
     )
@@ -386,6 +386,95 @@ def _flow_lines(snap: Dict[str, Any]) -> List[str]:
     if streak_line:
         lines.append(streak_line)
     return lines
+
+
+def _group_chip_contrast(db_path: str, sid: str, theme: str, as_of: str) -> str:
+    """個股法人淨額對上本族群。算不出就空字串，不准填假張數。"""
+    if not db_path or not sid or not theme:
+        return ""
+    try:
+        import sqlite3
+
+        from industry_fine import TAUGHT_GROUPS
+
+        ids = [str(x) for x in (TAUGHT_GROUPS.get(theme) or ()) if str(x) != str(sid)]
+        if not ids:
+            return ""
+        day = str(as_of or "").replace("-", "")[:8]
+        con = sqlite3.connect(db_path, timeout=4)
+        try:
+            if len(day) == 8:
+                own = con.execute(
+                    """
+                    SELECT COALESCE(foreign_net,0)+COALESCE(trust_net,0)+COALESCE(dealer_net,0)
+                    FROM daily_quotes
+                    WHERE stock_id=? AND replace(CAST(date AS TEXT),'-','')<=?
+                    ORDER BY date DESC LIMIT 10
+                    """,
+                    (sid, day),
+                ).fetchall()
+                dates = con.execute(
+                    """
+                    SELECT replace(CAST(date AS TEXT),'-','')
+                    FROM daily_quotes
+                    WHERE stock_id=? AND replace(CAST(date AS TEXT),'-','')<=?
+                    ORDER BY date DESC LIMIT 6
+                    """,
+                    (sid, day),
+                ).fetchall()
+            else:
+                own = con.execute(
+                    """
+                    SELECT COALESCE(foreign_net,0)+COALESCE(trust_net,0)+COALESCE(dealer_net,0)
+                    FROM daily_quotes WHERE stock_id=? ORDER BY date DESC LIMIT 10
+                    """,
+                    (sid,),
+                ).fetchall()
+                dates = con.execute(
+                    """
+                    SELECT replace(CAST(date AS TEXT),'-','')
+                    FROM daily_quotes WHERE stock_id=? ORDER BY date DESC LIMIT 6
+                    """,
+                    (sid,),
+                ).fetchall()
+            if not own:
+                return ""
+            day_net = float(own[0][0] or 0)
+            d10 = sum(float(r[0] or 0) for r in own)
+            gsum = 0.0
+            sell_run = 0
+            qmarks = ",".join("?" * len(ids))
+            for i, (d,) in enumerate(dates):
+                row = con.execute(
+                    f"""
+                    SELECT COALESCE(SUM(COALESCE(foreign_net,0)+COALESCE(trust_net,0)+COALESCE(dealer_net,0)),0)
+                    FROM daily_quotes
+                    WHERE stock_id IN ({qmarks}) AND replace(CAST(date AS TEXT),'-','')=?
+                    """,
+                    (*ids, d),
+                ).fetchone()
+                tot = float(row[0] or 0) if row else 0.0
+                gsum += tot
+                if i == sell_run and tot < 0:
+                    sell_run += 1
+        finally:
+            con.close()
+    except Exception:
+        return ""
+    if day_net > 0 and gsum < 0:
+        own_bit = "本股逆勢吸金"
+    elif day_net < 0 and gsum > 0:
+        own_bit = "本股逆勢失血"
+    elif (day_net >= 0) == (gsum >= 0):
+        own_bit = "本股與族群同向"
+    else:
+        own_bit = "本股走勢與族群相反"
+    flow = "流出" if gsum < 0 else "流入"
+    verb = "賣超" if gsum < 0 else "買超"
+    return (
+        f"{own_bit}（當日{day_net:+,.0f}／10日{d10:+,.0f}）"
+        f"vs. 族群資金{flow}（連{sell_run}日{verb} {gsum:+,.0f}張）"
+    )
 
 
 def render_industry_png(
@@ -506,7 +595,7 @@ def render_industry_png(
             if n_tw or n_two:
                 roster += f"：上市{n_tw}／上櫃{n_two}"
             roster += "，不含ETF）"
-            items.append(("h", "★主比對族群"))
+            items.append(("h", "★ 主比對族群"))
             items.append(("p", roster))
             items.append(("p", f"本卡營收、毛利、年化本益比與法人動向，全部以此 {n_mem or '這'} 家{theme}族群為唯一對照基準。"))
             items.append(("h", "官方分類"))
@@ -589,7 +678,7 @@ def render_industry_png(
             items.append(("p", "這檔還沒有季報列"))
 
         bijia = snap.get("bijia") or {}
-        items.append(("h", "族群比價" if extras_now else "同鏈比價"))
+        items.append(("h", "族群比價" if extras_now else "本族群比價"))
         if bijia.get("ok") and bijia.get("rows"):
             scope = str(bijia.get("scope") or bijia.get("chain") or "")
             theme_tags = [str(t).strip() for t in list(snap.get("extra_tags") or []) if str(t).strip()]
@@ -629,7 +718,7 @@ def render_industry_png(
             if flag and flag_text:
                 items.append(("bijia_flag", flag, flag_text))
         else:
-            items.append(("muted", str(bijia.get("note") or "同鏈比價不足").strip()))
+            items.append(("muted", str(bijia.get("note") or "本族群比價不足").strip()))
 
         items.append(("h", "本族群產業狀況簡述"))
         for ln in _flow_lines(snap):
@@ -676,6 +765,10 @@ def render_industry_png(
                 )
             if med is not None and not placed:
                 items.append(("rule", f"族群中位 {float(med):+.1f}%"))
+        chip_line = _group_chip_contrast(path, sid, clean_theme, str(snap.get("as_of") or ""))
+        if chip_line:
+            items.append(("p", chip_line))
+        items.append(("p", "美股雙錨點：美股資料暫缺"))
     def _chip_row_h(tags: List[str], start_x: float, max_right: float) -> int:
         if not tags:
             return 0
@@ -700,7 +793,7 @@ def render_industry_png(
     BIJIA_EPS_W = ipx(120)
     # 「價/近季EPS」比舊「價/EPS」長，右欄加寬免得表頭裁切／疊字
     BIJIA_MULT_W = ipx(248)
-    BIJIA_HEAD_H = ipx(44 if hide_banner else 64)
+    BIJIA_HEAD_H = ipx(44 if hide_banner else 88)
     BIJIA_ROW_H = ipx(38 if hide_banner else 34)
     x0_b = pad_x
     x_sid_b = x0_b + BIJIA_MARK_W
@@ -768,6 +861,9 @@ def render_industry_png(
             h = max(line_h, len(wraps) * line_h)
             measured.append((kind, item, h))
             y += h
+        elif kind == "rule":
+            measured.append((kind, item, line_h + ipx(20)))
+            y += line_h + ipx(20)
         elif kind == "h":
             measured.append((kind, item, head_h + ipx(10)))
             y += head_h + ipx(10)
@@ -884,6 +980,38 @@ def render_industry_png(
                 title_f, name_txt, (pad_x, cy, pad_x + title_f.getlength(name_txt) + ipx(2), cy + name_box_h)
             )
             dr.text((nx, ny), name_txt, font=title_f, fill=TEXT + (255,))
+            try:
+                import sqlite3 as _sql
+
+                _c = _sql.connect(path, timeout=4)
+                try:
+                    _bars = _c.execute(
+                        """
+                        SELECT open, high, low, close FROM daily_quotes
+                        WHERE stock_id=? AND close>0 ORDER BY date DESC LIMIT 2
+                        """,
+                        (sid,),
+                    ).fetchall()
+                finally:
+                    _c.close()
+                if _bars:
+                    _c0 = float(_bars[0][3])
+                    _p0 = float(_bars[1][3]) if len(_bars) > 1 else _c0
+                    _chg = _c0 - _p0
+                    _pct = (_chg / _p0 * 100.0) if _p0 else 0.0
+                    _tone = (74, 222, 128, 255) if _chg < 0 else (255, 122, 133, 255)
+                    _pxf = _card_font(ipx(36), bold=True)
+                    _sf = _card_font(ipx(18), bold=True)
+                    _pt = f"{_c0:.1f}"
+                    _st = f"{'▼' if _chg < 0 else '▲'} {abs(_chg):.2f} ({_pct:+.2f}%)"
+                    _tw = _pxf.getlength(_pt)
+                    _rx = W - pad_x - _tw
+                    dr.rectangle((_rx - ipx(18), cy + ipx(8), _rx - ipx(8), cy + ipx(48)), fill=_tone)
+                    dr.line([(_rx - ipx(13), cy + ipx(4)), (_rx - ipx(13), cy + ipx(52))], fill=_tone, width=max(2, ipx(2)))
+                    dr.text((_rx, cy + ipx(4)), _pt, font=_pxf, fill=_tone)
+                    dr.text((W - pad_x - _sf.getlength(_st), cy + ipx(46)), _st, font=_sf, fill=_tone)
+            except Exception:
+                pass
             tags = item[3]
             if tags:
                 mid = _text_mid_y(title_f, name_txt, ny)
@@ -895,6 +1023,14 @@ def render_industry_png(
             cy += ipx(6)
         elif kind == "h":
             cy += ipx(10)
+            label_h = str(item[1] or "")
+            if label_h.startswith("★"):
+                hx, hy = centered_text_xy(
+                    head_f, label_h, (pad_x, cy, pad_x + head_f.getlength(label_h) + ipx(4), cy + head_h - ipx(6))
+                )
+                dr.text((hx, hy), label_h, font=head_f, fill=(251, 191, 36, 255))
+                cy += head_h
+                continue
             bar_y0 = cy + ipx(10)
             bar_y1 = cy + head_h - ipx(16)
             dr.rounded_rectangle(
@@ -908,6 +1044,7 @@ def render_industry_png(
             dr.text((hx, hy), item[1], font=head_f, fill=HEAD + (255,))
             cy += head_h
         elif kind == "rule":
+            cy += ipx(10)
             label = str(item[1] or "")
             mid = cy + line_h / 2.0
             dr.line(
@@ -921,7 +1058,7 @@ def render_industry_png(
                 fill=BG + (255,),
             )
             dr.text((pad_x + ipx(16), mid - line_h / 2.0), label, font=body_f, fill=(251, 191, 36, 255))
-            cy += line_h
+            cy += line_h + ipx(10)
         elif kind == "peer_inline":
             sid = str(item[1] or "")
             name = str(item[2] or "")
@@ -996,7 +1133,7 @@ def render_industry_png(
             for i, lab in enumerate(("年化本益比", "近1季×4")):
                 tw = hdr_f.getlength(lab)
                 dr.text(
-                    (x_mult_r - tw, cy + ipx(2) + i * ipx(18)),
+                    (x_mult_r - tw, cy + ipx(6) + i * ipx(32)),
                     lab,
                     font=hdr_f,
                     fill=MUTED + (255,),

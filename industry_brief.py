@@ -367,7 +367,7 @@ def flow_story_lines(snap: Dict[str, Any]) -> List[str]:
     """法人簡述：本鏈合計。HTML／圖卡同一套。"""
     three = int(snap.get("three_net") or 0)
     chain = bool(snap.get("peer_source") == "chain")
-    unit = "本鏈" if chain else "本產業"
+    unit = "本族群" if snap.get("extra_tags") else ("本鏈" if chain else "本產業")
     mem = membership_label(snap)
     if chain and mem:
         if three > 0:
@@ -1361,9 +1361,14 @@ def attach_price_eps_bijia(snap: Dict[str, Any], db_path: str) -> Dict[str, Any]
         px = _latest_close(conn, psid)
         if px.get("close") is None:
             continue
+        raw_wins = _recent_eps_windows(conn, psid, max_n=2)
+        latest = raw_wins.get(1)
+        # 最近一季已公告且不是正 EPS：不准拿兩季平均冒充單季年化。
+        if latest is not None and float(latest.get("eps_sum") or 0) <= 0:
+            continue
         wins = {
             n: w
-            for n, w in _recent_eps_windows(conn, psid, max_n=2).items()
+            for n, w in raw_wins.items()
             if float(w["eps_sum"]) > 0
         }
         if wins:
@@ -1443,19 +1448,19 @@ def attach_price_eps_bijia(snap: Dict[str, Any], db_path: str) -> Dict[str, Any]
         chain_label = f"{chain}；主題鏈 {theme}" if chain else f"主題鏈 {theme}"
 
     if mult_med is not None and my_mult <= float(mult_med) * 0.92:
-        read = f"同鏈年化本益比（近季×4） {my_mult:.1f}倍　中位 {float(mult_med):.1f}　相對便宜"
+        read = f"本族群年化本益比（近季×4） {my_mult:.1f}倍　中位 {float(mult_med):.1f}　相對便宜"
         flag = "lag"
         flag_text = "落後補漲對照"
         top = max((float(r["mult"]) for r in rows_out if not r["is_mine"]), default=0.0)
         if top >= my_mult * 1.8 and my_mult > 0:
             flag_text = "落後補漲對照　遠低同鏈高檔"
     elif mult_med is not None and my_mult >= float(mult_med) * 1.08:
-        read = f"同鏈年化本益比（近季×4） {my_mult:.1f}倍　中位 {float(mult_med):.1f}　相對貴"
+        read = f"本族群年化本益比（近季×4） {my_mult:.1f}倍　中位 {float(mult_med):.1f}　相對貴"
         flag = "dear"
         flag_text = "已偏貴"
     else:
         med_s = f"{float(mult_med):.1f}" if mult_med is not None else "—"
-        read = f"同鏈年化本益比（近季×4） {my_mult:.1f}倍　中位 {med_s}"
+        read = f"本族群年化本益比（近季×4） {my_mult:.1f}倍　中位 {med_s}"
         flag = ""
         flag_text = ""
 

@@ -72,7 +72,14 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     padding: 14px 28px; background: #0F172A; border-bottom: 1px solid #334155;
   }
   .uni-title { font-size: 32px; font-weight: 900; line-height: 1.15; color: #F8FAFC; }
-  .theme-star { color: #FBBF24; font-weight: 800; font-size: 22px; margin-left: 8px; }
+  .theme-star {
+    display: inline-block; background: #FBBF24; color: #0F172A;
+    font-weight: 900; font-size: 20px; margin-left: 10px;
+    padding: 2px 8px; border-radius: 8px; vertical-align: middle;
+  }
+  .mini-k { display: inline-block; width: 14px; height: 28px; margin-right: 8px; position: relative; vertical-align: middle; }
+  .mini-k i { position: absolute; left: 6px; top: 0; bottom: 0; width: 2px; background: currentColor; }
+  .mini-k b { position: absolute; left: 2px; width: 10px; background: currentColor; border-radius: 1px; }
   .uni-badge, .uni-when { font-size: 22px; line-height: 1.3; color: #CBD5E1; margin-top: 2px; }
   .uni-px { font-size: 32px; font-weight: 800; text-align: right; line-height: 1.1; }
   .uni-chg { font-size: 22px; font-weight: 700; text-align: right; margin-top: 4px; }
@@ -272,7 +279,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         <div class="uni-when">基本面健檢｜{{ASOF_LINE}}</div>
       </div>
       <div>
-        <div class="uni-px mono {{PRICE_CLASS}}">{{PRICE}}</div>
+        <div class="uni-px mono {{PRICE_CLASS}}"><span class="mini-k"><i></i><b style="top:{{MINI_TOP}}px;height:{{MINI_H}}px"></b></span>{{PRICE}}</div>
         <div class="uni-chg mono {{PRICE_CLASS}}">{{UNI_CHG}}</div>
       </div>
     </div>
@@ -957,9 +964,8 @@ def _load_peers(
                 "close": _finite(close_row[0]) if close_row else None,
             }
         )
-        if len(out) >= limit:
-            break
-    return out
+    out.sort(key=lambda r: float(r.get("pe") or 0), reverse=True)
+    return out[:limit]
 
 
 _TONE_TINT: Dict[str, str] = {
@@ -1365,11 +1371,41 @@ def build_flagship_payload(
                 else float("nan")
             )
             peer_n = int(peer_info.get("n") or 0)
+            _tags = _flagship_theme_tags(sid)
+            if _tags:
+                try:
+                    from industry_brief import (
+                        _latest_close,
+                        _median,
+                        _recent_eps_windows,
+                        annualized_quarter_multiple,
+                    )
+                    from industry_fine import TAUGHT_GROUPS
+
+                    _ids = []
+                    for _tag in _tags:
+                        _ids.extend(list(TAUGHT_GROUPS.get(_tag) or ()))
+                    _vals = []
+                    for _pid in dict.fromkeys(str(x) for x in _ids):
+                        _px = _latest_close(con2, _pid)
+                        _w = (_recent_eps_windows(con2, _pid, max_n=1) or {}).get(1)
+                        if not _px.get("close") or not _w or float(_w.get("eps_sum") or 0) <= 0:
+                            continue
+                        _vals.append(
+                            annualized_quarter_multiple(
+                                float(_px["close"]), float(_w["eps_sum"]), 1
+                            )
+                        )
+                    if len(_vals) >= 2:
+                        peer_med_raw = _median(sorted(float(v) for v in _vals))
+                        peer_n = len(_vals)
+                        peer_med_arg = float(peer_med_raw)
+                except Exception:
+                    pass
             if peer_med_raw is not None:
-                _tags = _flagship_theme_tags(sid)
                 if _tags:
                     pe_source = (
-                        f"★{'／'.join(_tags)}滾動中位 {float(peer_med_raw):.1f}x (n={peer_n})"
+                        f"★{'／'.join(_tags)}年化中位 {float(peer_med_raw):.1f}x (n={peer_n})"
                     )
                 else:
                     pe_source = str(peer_info.get("label") or "")
@@ -2059,7 +2095,7 @@ def _flagship_theme_tags(sid: str) -> list:
 
 def _flagship_theme_star(sid: str) -> str:
     tags = _flagship_theme_tags(sid)
-    return (" ★" + "／".join(tags)) if tags else ""
+    return ("★" + "／".join(tags)) if tags else ""
 
 
 def _flagship_peer_scope(sid: str) -> str:
@@ -2477,6 +2513,8 @@ def fill_flagship_html(d: Dict[str, Any]) -> str:
         "PEER_SCOPE": html.escape(str(d.get("peer_scope") or "同鏈估值")),
         "ASOF_LINE": d.get("asof_line") or "",
         "PRICE_CLASS": "up" if d.get("is_up") else "down",
+        "MINI_TOP": str(d.get("mini_top") or 6),
+        "MINI_H": str(d.get("mini_h") or 16),
         "FLOW_PILL": d["flow_pill"],
         "FLOW_PILL_CLS": "" if d.get("flow_pill") == "籌碼中性" else "is-warn",
         "REGIME_TEXT": d["regime_text"],

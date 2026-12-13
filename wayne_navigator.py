@@ -4752,8 +4752,11 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
     cursor = name_x + tw(name, 20) + 1.8
     if _theme:
         badge = "★" + _theme
-        ax.text(cursor, title_cy, badge,
-                fontproperties=_fp(12.5, "bold"), color="#FBBF24", va="center", zorder=3)
+        ax.text(
+            cursor, title_cy, badge,
+            fontproperties=_fp(12.5, "bold"), color="#0F172A", va="center", zorder=4,
+            bbox=dict(boxstyle="round,pad=0.28", facecolor="#FBBF24", edgecolor="#FBBF24", pad=0.15),
+        )
         cursor += tw(badge, 12.5) + 1.2
     right_limit = brand_x - tw(stamp, 11.2) - 3.4
     listing, industry, etf_kind = _title_listing_and_industry(card)
@@ -6808,12 +6811,15 @@ def _draw_nav_legend(ax1, *, zone_mode: bool = False, panel: bool = False, dock:
         kw["edgecolor"] = "none"
         kw["framealpha"] = 0.0
         kw["labelcolor"] = "#CBD5E1"
-        top = list(row1)
-        bot = list(row2) + list(row3)
-        for i, (row, y) in enumerate(((top, 0.72), (bot, 0.28))):
+        kw["loc"] = "center left"
+        kw["prop"] = _fp(7.0, "bold")
+        kw["columnspacing"] = 0.42
+        items = list(row1) + list(row2) + list(row3)
+        mid = (len(items) + 1) // 2
+        for i, (row, y) in enumerate(((items[:mid], 0.72), (items[mid:], 0.28))):
             leg = ax1.legend(
                 [h for h, _ in row], [t for _, t in row],
-                bbox_to_anchor=(0.0, y), ncol=len(row), **kw,
+                bbox_to_anchor=(0.0, y), ncol=max(len(row), 1), **kw,
             )
             leg.set_zorder(10)
             if i == 0:
@@ -6847,9 +6853,13 @@ def _draw_nav_legend(ax1, *, zone_mode: bool = False, panel: bool = False, dock:
         row2_main = row2[:7]
         row3_ext = list(row3) + list(row2[7:])
         # (handles, labels, x, y, ncol) ncol＝項數，整列一行
+        kw["loc"] = "center left"
+        kw["prop"] = _fp(6.6, "bold")
+        kw["columnspacing"] = 0.36
         panel_rows = (
-            (list(row1) + list(row2_main), 0.0, 0.62, len(row1) + len(row2_main)),
-            (row3_ext, 0.0, 0.22, len(row3_ext)),
+            (list(row1), 0.0, 0.78, len(row1)),
+            (list(row2), 0.0, 0.48, len(row2)),
+            (list(row3), 0.0, 0.18, len(row3)),
         )
         artists = []
         for row, x, y, ncol in panel_rows:
@@ -8468,26 +8478,27 @@ def draw_from_ohlc(
         int(len(work)),
         int(NAV_CHART_DPI),
         bool(already_normalized),
-        "vol-min-v1-fs-observe-v1-slate-nav180e",
+        "vol-min-v1-fs-observe-v1-slate-nav180g",
     )
     hit = _lookup_render_memo_get(memo_key, save_path)
     if hit:
         return hit
     os.makedirs(os.path.dirname(save_path) or ".", exist_ok=True)
     fig = plt.figure(figsize=(1600 / 140.0, 900 / 140.0), dpi=140, facecolor="#0F172A")
+    # 表頭 10%＋快報 4% 在軸外；圖例 8、主圖 51、訊號 4、量 15、註腳 8。
     gs = fig.add_gridspec(
-        4, 2,
-        height_ratios=(0.72, 5.6, 0.36, 1.45),
-        width_ratios=(76, 24),
-        hspace=0.10,
-        wspace=0.03,
-        left=0.08, right=0.985, top=0.84, bottom=0.13,
+        4, 3,
+        height_ratios=(8, 51, 4, 15),
+        width_ratios=(75, 2, 23),
+        hspace=0.06,
+        wspace=0.02,
+        left=0.07, right=0.985, top=0.805, bottom=0.125,
     )
     ax_leg = fig.add_subplot(gs[0, :])
     ax1 = fig.add_subplot(gs[1, 0])
     ax_sig = fig.add_subplot(gs[2, 0], sharex=ax1)
     ax2 = fig.add_subplot(gs[3, 0], sharex=ax1)
-    ax_side = fig.add_subplot(gs[1:, 1])
+    ax_side = fig.add_subplot(gs[1, 2])
     ax_leg.set_axis_off()
     ax_leg.set_facecolor("#0F172A")
     ax_side.set_axis_off()
@@ -8508,63 +8519,110 @@ def draw_from_ohlc(
     except Exception:
         logger.exception("180日圖例略過 sid=%s", stock_id)
     try:
-        from lookup_capsule import dist_pct, paint_circle
+        from lookup_capsule import (
+            apply_volume_axis,
+            dist_pct,
+            extend_right_margin,
+            paint_anchor,
+            paint_circle,
+            place_right_leaders,
+        )
 
+        extend_right_margin(ax1, 0.12)
         hi_i = int(work["high"].astype(float).idxmax())
         lo_i = int(work["low"].astype(float).idxmin())
         hi_v = float(work["high"].iloc[hi_i])
         lo_v = float(work["low"].iloc[lo_i])
         cl = float(work["close"].iloc[-1])
-        span = max(hi_v - lo_v, 1.0)
+        span_px = max(hi_v - lo_v, 1.0)
         pct_hi = dist_pct(hi_v, cl)
         pct_lo = dist_pct(lo_v, cl)
-        pos = (cl - lo_v) / span * 100.0
+        pos = (cl - lo_v) / span_px * 100.0
         buy_is, _sell = _nav_trade_marks(work)
         bi = int(buy_is[-1]) if buy_is else None
         buy_px = float(work["close"].iloc[bi]) if bi is not None else 0.0
         bd = str(work["date"].iloc[bi]) if bi is not None else ""
         hd = str(work["date"].iloc[hi_i])
         ld = str(work["date"].iloc[lo_i])
-        paint_circle(ax1, float(hi_i), hi_v, 1, "#FF7A85")
-        paint_circle(ax1, float(lo_i), lo_v, 2, "#4ADE80")
+        last_i = float(len(work) - 1)
+        place_right_leaders(ax1, [
+            {"n": 1, "color": "#FF7A85", "x": float(hi_i), "y": hi_v},
+            {"n": 4, "color": "#FDE047", "x": last_i, "y": cl},
+        ])
+        y0, y1 = ax1.get_ylim()
+        yspan = max(y1 - y0, 1.0)
         if bi is not None:
-            paint_circle(ax1, float(bi), float(work["low"].iloc[bi]), 3, "#38BDF8")
-        paint_circle(ax1, float(len(work) - 1), cl, 4, "#FBBF24")
-        buy_txt = "③ 最近確認買訊：窗內沒有" if bi is None else (
-            f"③ 最近確認買訊\n{bd[:4]}/{bd[4:6]}/{bd[6:8]} @{buy_px:.2f}"
+            x3 = max(float(ax1.get_xlim()[0]) + 1.0, float(bi) - 14.0)
+            y3 = min(y1 - yspan * 0.05, float(work["high"].iloc[bi]) + yspan * 0.12)
+            ax1.plot(
+                [x3, float(bi)], [y3, float(work["low"].iloc[bi])],
+                color="#38BDF8", lw=0.9, zorder=7, solid_capstyle="round",
+            )
+            paint_anchor(ax1, float(bi), float(work["low"].iloc[bi]), "#38BDF8")
+            paint_circle(ax1, x3, y3, 3, "#38BDF8")
+        x2 = min(float(ax1.get_xlim()[1]) * 0.0 + float(lo_i) + 16.0, float(ax1.get_xlim()[1]) - 8.0)
+        y2 = max(y0 + yspan * 0.05, lo_v - yspan * 0.08)
+        ax1.plot(
+            [x2, float(lo_i)], [y2, lo_v],
+            color="#4ADE80", lw=0.9, zorder=7, solid_capstyle="round",
         )
+        paint_anchor(ax1, float(lo_i), lo_v, "#4ADE80")
+        paint_circle(ax1, x2, y2, 2, "#4ADE80")
+        ax_side.set_xlim(0, 1)
+        ax_side.set_ylim(0, 1)
+        side_rows = [
+            (1, "#FF7A85", f"半年最高 {hi_v:.2f}", f"{hd[:4]}/{hd[4:6]}/{hd[6:8]}  {pct_hi:+.1f}%"),
+            (2, "#4ADE80", f"半年最低 {lo_v:.2f}", f"{ld[:4]}/{ld[4:6]}/{ld[6:8]}  {pct_lo:+.1f}%"),
+            (3, "#38BDF8", "最近確認買訊", "窗內沒有" if bi is None else f"{bd[:4]}/{bd[4:6]}/{bd[6:8]} @{buy_px:.2f}"),
+            (4, "#FDE047", f"目前位階 {cl:.2f}", f"180日區間 {pos:.0f}%"),
+        ]
         ax_side.text(
-            0.06, 0.97,
-            "180日導航戰情\n\n"
-            f"① 半年最高 {hi_v:.2f}\n{hd[:4]}/{hd[4:6]}/{hd[6:8]}  {pct_hi:+.1f}%\n\n"
-            f"② 半年最低 {lo_v:.2f}\n{ld[:4]}/{ld[4:6]}/{ld[6:8]}  {pct_lo:+.1f}%\n\n"
-            f"{buy_txt}\n\n"
-            f"④ 目前位階 {cl:.2f}\n180日區間 {pos:.0f}%",
-            transform=ax_side.transAxes, ha="left", va="top",
-            fontproperties=_fp(11, "bold"), color="#F8FAFC", linespacing=1.35,
+            0.08, 0.96, "180日導航戰情", transform=ax_side.transAxes,
+            ha="left", va="top", fontproperties=_fp(12, "bold"), color="#F8FAFC", zorder=5,
         )
+        for i, (n, col, a, b) in enumerate(side_rows):
+            yy = 0.82 - i * 0.16
+            paint_circle(ax_side, 0.10, yy, n, col, s=280)
+            ax_side.text(
+                0.20, yy + 0.035, a, transform=ax_side.transAxes,
+                ha="left", va="center", fontproperties=_fp(10, "bold"), color="#F8FAFC", zorder=5,
+            )
+            ax_side.text(
+                0.20, yy - 0.035, b, transform=ax_side.transAxes,
+                ha="left", va="center", fontproperties=_fp(9), color="#CBD5E1", zorder=5,
+            )
+        bar_y = 0.82 - 3 * 0.16 - 0.09
         from matplotlib.patches import FancyBboxPatch
         ax_side.add_patch(FancyBboxPatch(
-            (0.08, 0.06), 0.84, 0.028,
+            (0.08, bar_y), 0.84, 0.028,
             boxstyle="square,pad=0", facecolor="#334155", edgecolor="none",
             transform=ax_side.transAxes, zorder=3,
         ))
         ax_side.add_patch(FancyBboxPatch(
-            (0.08, 0.06), max(0.04, 0.84 * pos / 100.0), 0.028,
+            (0.08, bar_y), max(0.04, 0.84 * pos / 100.0), 0.028,
             boxstyle="square,pad=0", facecolor="#FBBF24", edgecolor="none",
             transform=ax_side.transAxes, zorder=4,
         ))
-        from matplotlib.ticker import MaxNLocator
-        ax2.yaxis.set_major_locator(MaxNLocator(nbins=3, prune=None))
+        for t in list(ax2.texts):
+            if "張" in str(t.get_text() or ""):
+                t.set_visible(False)
+        apply_volume_axis(ax2, float(pd.to_numeric(work["volume"], errors="coerce").max() or 0))
+        last_vol = float(pd.to_numeric(work["volume"], errors="coerce").iloc[-1] or 0)
+        ax2.text(
+            0.01, 0.92, f"量 {int(round(last_vol)):,}張",
+            transform=ax2.transAxes, ha="left", va="top",
+            fontproperties=_fp(8, "bold"), color="#CBD5E1", zorder=6, clip_on=False,
+        )
     except Exception:
         logger.exception("180日導航戰情卡略過 sid=%s", stock_id)
     for _ax in (ax1, ax_sig, ax2):
         _ax.set_facecolor("#0F172A")
-        _ax.tick_params(colors="#CBD5E1")
+        _ax.yaxis.tick_left()
+        _ax.tick_params(colors="#CBD5E1", labelleft=True, labelright=False)
         for _sp in _ax.spines.values():
             _sp.set_color("#64748B")
     # 上緣留給共用表頭；下緣留給錯開月標＋腳註，月標不准壓腳註
-    fig.subplots_adjust(left=0.08, right=0.985, top=0.84, bottom=0.13)
+    fig.subplots_adjust(left=0.07, right=0.985, top=0.805, bottom=0.125)
     try:
         from industry_fine import extra_tags_for
         from lookup_capsule import paint_capsule_header
@@ -8602,10 +8660,26 @@ def draw_from_ohlc(
             fine = ""
         if fine and fine not in line2:
             line2 = line2.replace("｜180日導航", f"｜{fine}｜180日導航")
+        ohlc = (
+            float(work["open"].iloc[-1]),
+            float(work["high"].iloc[-1]),
+            float(work["low"].iloc[-1]),
+            float(work["close"].iloc[-1]),
+        )
         paint_capsule_header(
             fig, sid=str(stock_id), name=str(stock_name), theme=theme,
             line2=line2, price=last_c, change=delta, pct=pct,
             stamp=f"{last_d[:4]}/{last_d[4:6]}/{last_d[6:8]} 收盤",
+            ohlc=ohlc,
+        )
+        sma20 = float(pd.to_numeric(work["close"], errors="coerce").tail(20).mean())
+        last_vol = float(pd.to_numeric(work["volume"], errors="coerce").iloc[-1] or 0)
+        from lookup_capsule import paint_ohlc_strip
+
+        paint_ohlc_strip(
+            fig,
+            f"開 {ohlc[0]:.0f}｜高 {ohlc[1]:.0f}｜低 {ohlc[2]:.0f}｜收 {ohlc[3]:.0f}"
+            f"｜量 {int(round(last_vol)):,}張｜SMA(20) {sma20:.0f}",
         )
     except Exception:
         logger.exception("180日導航表頭略過 sid=%s", stock_id)
@@ -8630,9 +8704,19 @@ def draw_from_ohlc(
     except Exception:
         pass
     fig.text(
-        0.08, 0.055,
-        "K 陽紅陰綠＝收相對開。20日以前的小三角退成淡底，近20日與確認買點（藍▲紅框）維持清楚。",
-        ha="left", va="bottom", fontproperties=_fp(9, "bold"), color="#CBD5E1",
+        0.04, 0.078,
+        "實心＝當日觸發　空心＝接近　淡底＝20日以前歷史訊號。K 陽紅陰綠＝收相對開。",
+        ha="left", va="bottom", fontproperties=_fp(8, "bold"), color="#CBD5E1",
+    )
+    fig.text(
+        0.04, 0.050,
+        "20低／60低＝紅箭頭代理；過 ma60_lower 確認才當買訊，未確認仍不當買。止穩◆＝觀察非買。",
+        ha="left", va="bottom", fontproperties=_fp(8, "bold"), color="#CBD5E1",
+    )
+    fig.text(
+        0.04, 0.022,
+        "量能列：紫＝量能異常　紅＝警告　藍＝月波動低。開市日軸連續，週末假日不進軸。",
+        ha="left", va="bottom", fontproperties=_fp(8, "bold"), color="#CBD5E1",
     )
     halt_n = int(work["is_halt"].fillna(False).astype(bool).sum()) if "is_halt" in work.columns else 0
     fill_n = 0
@@ -8678,7 +8762,12 @@ def generate_chart(
     sid = str(stock_id).strip()
     if df is None or getattr(df, "empty", True):
         df = _load_ohlc(sid, db_path, 180)
-        already_normalized = False
+        # 話筒 180 日圖用官方未還原日K，與大量區／結構圖同一套高低。
+        # 除息還原仍留在獲利計算，不改 leave_zero。
+        already_normalized = True
+        if df is not None and not getattr(df, "empty", True) and "is_halt" not in df.columns:
+            df = df.copy()
+            df["is_halt"] = False
     else:
         df = df.tail(180).copy()
     if df.empty:
