@@ -4684,7 +4684,7 @@ def _structure_render_memo_key(
         "struct-roll-v1",
         # quiet-rails-v1：個股軌道標幾何化（名＋價），禁像素掃；不准互蓋舊像素掃圖
         "struct-quiet-rails-v1",
-        "ink-paint-v65-volsave238-levelcard2",
+        "ink-paint-v65-volsave238-levelcard8",
         # next-deep-v1：破撐下一層深窗串聯；不准互蓋無灰帶舊圖
         "next-deep-v1",
         int(_BARS),
@@ -5382,6 +5382,11 @@ def render_biaoke_structure_png(
         avoid_ys.append(float(channel["base_now"]))
     # 右下空白給昨收／今收；底墊略減以免把錨點頂離 1000～1500 低位空窗
     evo_pad = span * 0.045
+    if fullbleed:
+        right_notes = [
+            nt for nt in right_notes
+            if not any(k in str(nt.get("text") or "") for k in ("壓", "撐", "平行", "上升", "昨收", "今收"))
+        ]
     _place_right_notes(
         ax1,
         right_notes,
@@ -5467,15 +5472,16 @@ def render_biaoke_structure_png(
     # 股號／股名／當天股價同大（_STRUCTURE_TITLE_FS＝_STRUCTURE_SPOT_FS）
     name_y = 95.00 if fullbleed else float(_SPOT_Y)
     title_fs = int(_STRUCTURE_TITLE_FS) if fullbleed else 28
-    _paint_nameplate(
-        ov,
-        plate,
-        x=header_x,
-        skip_industry=False,
-        y=float(name_y),
-        title_size=title_fs,
-        industry_size=12 if fullbleed else 15,
-    )
+    if not fullbleed:
+        _paint_nameplate(
+            ov,
+            plate,
+            x=header_x,
+            skip_industry=False,
+            y=float(name_y),
+            title_size=title_fs,
+            industry_size=15,
+        )
     date_line = f"最近收盤 {_ymd_full(last_bar.get('date'))}"
     chip_max = (_LOOKUP_LOCATOR_LEFT * 100.0 - 2.8) if portrait else (
         float(_HEADER_CHIP_MAX_FB) if (fullbleed and not has_locator) else _HEADER_CHIP_MAX
@@ -5621,7 +5627,7 @@ def render_biaoke_structure_png(
         cursor = float(header_x)
         ov.text(
             cursor, spike_y1, spike_1,
-            color="#F8FAFC",
+            color="#FBBF24",
             fontproperties=_fp(ohlc_fs, "bold"),
             va="center", ha="left", clip_on=False,
             gid="ink:spike-date",
@@ -5759,7 +5765,7 @@ def render_biaoke_structure_png(
                 spot_stamp = f"{date_s} {clock_s}".strip()
             except Exception:
                 spot_stamp = ""
-    if quote and not portrait:
+    if quote and not portrait and not fullbleed:
         _paint_spot(
             ov,
             quote,
@@ -5778,6 +5784,37 @@ def render_biaoke_structure_png(
             stamp_size=int(_STRUCTURE_SPOT_STAMP_FS) if fullbleed else None,
             lab_size=int(_STRUCTURE_SPOT_LAB_FS) if fullbleed else None,
         )
+    if fullbleed:
+        try:
+            from industry_fine import extra_tags_for, load_cached_fine_industry
+            from lookup_capsule import paint_capsule_header
+
+            theme = ""
+            tags = extra_tags_for(str(sid or ""))
+            if tags:
+                theme = str(tags[0])
+            fine = ""
+            if db_path:
+                mine = load_cached_fine_industry(str(db_path), [str(sid)], max_age_days=3650).get(str(sid)) or {}
+                fine = str(mine.get("finest") or "").strip()
+            close_px = float((quote or {}).get("close") or last_bar.get("close") or 0)
+            prev_px = float((quote or {}).get("prev") or 0)
+            if prev_px <= 0 and len(bars) >= 2:
+                prev_px = float((bars[-2] or {}).get("close") or 0)
+            delta = close_px - prev_px
+            pct = (delta / prev_px * 100.0) if prev_px else 0.0
+            d = str(last_bar.get("date") or "")
+            stamp = f"{d[:4]}/{d[5:7]}/{d[8:10]} 收盤" if "-" in d else (
+                f"{d[:4]}/{d[4:6]}/{d[6:8]} 收盤" if len(d) >= 8 else d
+            )
+            bits = [str(plate.get("industry") or "").strip(), fine, "破線洗盤"]
+            line2 = "｜".join(b for b in bits if b) or "破線洗盤"
+            paint_capsule_header(
+                fig, sid=str(sid), name=str(name or (plate or {}).get("name") or ""),
+                theme=theme, line2=line2, price=close_px, change=delta, pct=pct, stamp=stamp,
+            )
+        except Exception:
+            logger.debug("破線洗盤表頭略過", exc_info=True)
     if has_locator:
         loc_legs: List[Dict[str, Any]] = []
         loc_marks: List[Dict[str, Any]] = []
@@ -5835,14 +5872,14 @@ def render_biaoke_structure_png(
             marks=loc_marks,
         )
     ax1.grid(True, linestyle=(0, (1.2, 1.6)), linewidth=0.5, color=_GRID, zorder=1)
-    # 只留右邊股價刻度
-    ax1.yaxis.set_ticks_position("right")
+    # 橫式位階卡在右側，股價刻度改放左邊，避免被卡片蓋住。
+    ax1.yaxis.set_ticks_position("left" if fullbleed else "right")
     ax1.tick_params(
         labelsize=12,
-        left=False,
-        right=True,
-        labelleft=False,
-        labelright=True,
+        left=bool(fullbleed),
+        right=not fullbleed,
+        labelleft=bool(fullbleed),
+        labelright=not fullbleed,
         bottom=False,
         labelbottom=False,
         length=5,
@@ -6121,16 +6158,20 @@ def render_biaoke_structure_png(
     ax2.yaxis.set_ticks_position("left" if fullbleed else "right")
     ax2.tick_params(
         labelsize=11,
-        left=False,
-        right=True,
-        labelleft=False,
-        labelright=True,
+        left=bool(fullbleed),
+        right=not fullbleed,
+        labelleft=bool(fullbleed),
+        labelright=not fullbleed,
         length=5,
         width=0.8,
         pad=3.5,
     )
     # 量軸＝稀疏真張數刻度（靈活級距）；不准線性 int 全列擠標蓋掉
     configure_lookup_vol_axis(ax2, vmax)
+    if fullbleed:
+        from matplotlib.ticker import MaxNLocator
+
+        ax2.yaxis.set_major_locator(MaxNLocator(nbins=4, min_n_ticks=3))
     for lab in ax2.get_yticklabels():
         lab.set_fontproperties(_fp(11, "bold"))
         lab.set_clip_on(False)
@@ -6151,8 +6192,8 @@ def render_biaoke_structure_png(
     ax2.set_xticks(tick_i)
     ax2.set_xticklabels(labels, fontproperties=_fp(11, "bold"))
     fig.subplots_adjust(
-        left=_FIG_LEFT,
-        right=0.76 if fullbleed else _STRUCTURE_FIG_RIGHT,
+        left=0.07 if fullbleed else _FIG_LEFT,
+        right=0.74 if fullbleed else _STRUCTURE_FIG_RIGHT,
         top=_STOCK_MAIN_TOP if portrait else _STOCK_MAIN_TOP_FULLBLEED,
         bottom=_FIG_BOTTOM_FB if fullbleed else _FIG_BOTTOM,
     )
@@ -6167,33 +6208,42 @@ def render_biaoke_structure_png(
             rail_hi = float(ch.get("rail_now") or 0)
             rail_lo = float(ch.get("base_now") or 0)
 
-            def _pct(v: float) -> str:
-                if not last_px or not v:
+            def _pct(v: float, lab: str) -> str:
+                if "今收" in lab or not last_px or not v:
                     return ""
-                return f"{(v - last_px) / last_px * 100.0:+.1f}%"
+                return f"  {(v - last_px) / last_px * 100.0:+.1f}%"
 
             rows_card = [
                 (str(ch.get("name_u") or "平行壓"), rail_hi, "#FF7A85"),
                 ("大量區壓", zone_hi, "#FF7A85"),
                 ("昨收", prev_px, "#CBD5E1"),
-                ("▶ 今收", last_px, "#F8FAFC"),
+                ("今收", last_px, "#FBBF24"),
                 ("大量區撐", zone_lo, "#4ADE80"),
-                (str(ch.get("name_l") or "上升軌"), rail_lo, "#4ADE80"),
+                (str(ch.get("name_l") or "上升軌"), rail_lo, "#38BDF8"),
             ]
             rows_card = [r for r in rows_card if r[1] > 0]
             rows_card.sort(key=lambda r: r[1], reverse=True)
-            ax_lv = fig.add_axes([0.775, 0.30, 0.20, 0.50])
+            from lookup_capsule import CIRCLES, paint_circle
+
+            x_mark = float(ax1.get_xlim()[1]) - 1.2
+            for i, (_lab, val, col) in enumerate(rows_card[:6], start=1):
+                paint_circle(ax1, x_mark, float(val), i, col)
+            ax_lv = fig.add_axes([0.765, 0.16, 0.215, 0.62])
+            ax_lv.set_gid("wash:side")
             ax_lv.set_xlim(0, 1)
             ax_lv.set_ylim(0, 1)
             ax_lv.set_axis_off()
             ax_lv.set_facecolor("#1E293B")
             ax_lv.add_patch(patches.Rectangle((0, 0), 1, 1, facecolor="#1E293B", edgecolor="#334155", lw=1.0, transform=ax_lv.transAxes))
             ax_lv.text(0.08, 0.96, "軌道與爆量位階", ha="left", va="top", fontproperties=_fp(12, "bold"), color="#F8FAFC", transform=ax_lv.transAxes)
-            slot = 0.82 / max(len(rows_card), 1)
+            slot = 0.78 / max(len(rows_card), 1)
             for i, (lab, val, col) in enumerate(rows_card):
-                y = 0.84 - i * slot
-                ax_lv.text(0.08, y, lab, ha="left", va="center", fontproperties=_fp(11, "bold"), color=col, transform=ax_lv.transAxes)
-                ax_lv.text(0.92, y, f"{val:.2f}  {_pct(val)}", ha="right", va="center", fontproperties=_fp(11, "bold"), color=col, transform=ax_lv.transAxes)
+                y = 0.82 - i * slot
+                shown = "今收（現價）" if lab == "今收" else lab
+                ax_lv.scatter([0.08], [y], s=260, c=col, zorder=6, clip_on=False, transform=ax_lv.transAxes)
+                ax_lv.text(0.08, y, str(i + 1), ha="center", va="center", fontproperties=_fp(8, "bold"), color="#0F172A", transform=ax_lv.transAxes, zorder=7)
+                ax_lv.text(0.16, y, shown, ha="left", va="center", fontproperties=_fp(11, "bold"), color=col, transform=ax_lv.transAxes)
+                ax_lv.text(0.94, y, f"{val:.2f}{_pct(val, lab)}", ha="right", va="center", fontproperties=_fp(11, "bold"), color=col, transform=ax_lv.transAxes)
         except Exception:
             logger.debug("軌道位階卡略過", exc_info=True)
     # 查詢時間：直式放頭牌右上（縮圖左側），不准壓迷你圖
@@ -6330,6 +6380,26 @@ def _polish_structure_lookup_face(fig, info: dict) -> None:
     """破線洗盤圖：下一層補齊價位、軌道與今收放大，頂欄壓撐用亮色。"""
     import re
 
+    side = next((a for a in fig.axes if str(getattr(a, "get_gid", lambda: "")() or "") == "wash:side"), None)
+    if side is not None:
+        mains = [a for a in fig.axes if a.axison and a is not side]
+        if mains:
+            price = max(mains, key=lambda a: a.get_position().height)
+            y0, y1 = price.get_ylim()
+            step = 200.0 if (y1 - y0) > 700 else 100.0
+            ticks = []
+            t = step * (int(y0 // step) + 1)
+            while t < y1 - step * 0.15:
+                if t > y0 + step * 0.15:
+                    ticks.append(t)
+                t += step
+            if len(ticks) >= 3:
+                price.set_yticks(ticks)
+            price.yaxis.tick_left()
+            price.tick_params(axis="y", labelleft=True, labelright=False, left=True, right=False)
+            for lab in price.get_yticklabels():
+                lab.set_clip_on(False)
+
     layer = {}
     try:
         ns = dict((info or {}).get("next_support") or (info or {}).get("next_support_chart") or {})
@@ -6356,6 +6426,7 @@ def _polish_structure_lookup_face(fig, info: dict) -> None:
     for ax in list(getattr(fig, "axes", []) or []):
         texts.extend(list(getattr(ax, "texts", []) or []))
     texts.extend(list(getattr(fig, "texts", []) or []))
+    has_card = any("軌道與爆量位階" in str(t.get_text() or "") for t in texts)
 
     prev_n = today_n = None
     for t in texts:
@@ -6404,6 +6475,27 @@ def _polish_structure_lookup_face(fig, info: dict) -> None:
         if not s:
             continue
         gid = str(t.get_gid() or "")
+        ax_of = getattr(t, "axes", None)
+        on_card = ax_of is not None and str(getattr(ax_of, "get_gid", lambda: "")() or "") == "wash:side"
+        if on_card and t.get_bbox_patch() is not None:
+            t.set_bbox(dict(facecolor="none", edgecolor="none", pad=0))
+        in_header = False
+        if ax_of is not None and not on_card:
+            try:
+                y0, y1 = ax_of.get_ylim()
+                in_header = float(y1) <= 140 and float(y0) >= -5
+            except Exception:
+                in_header = False
+        if has_card and not on_card and not in_header and s[:1] not in "①②③④⑤⑥":
+            boxed = t.get_bbox_patch() is not None
+            if any(k in s for k in ("平行壓", "上升軌", "下降壓", "平行撐", "昨收", "今收", "現價", "大量區", "壓", "撐")) or (
+                boxed and re.fullmatch(r"[\d,\.]+", s)
+            ):
+                t.set_visible(False)
+                continue
+        if gid == "ink:spike-date":
+            t.set_color("#FBBF24")
+            continue
         if gid == "ink:spike-bit":
             if "＝壓" in s:
                 t.set_color("#FF7A85")
@@ -6481,6 +6573,15 @@ def _polish_structure_lookup_face(fig, info: dict) -> None:
                 pass
             s = str(t.get_text() or "")
             t.set_color("#FF7A85" if s.startswith("壓") else "#4ADE80")
+    for t in texts:
+        ax_of = getattr(t, "axes", None)
+        if ax_of is None or str(getattr(ax_of, "get_gid", lambda: "")() or "") != "wash:side":
+            continue
+        bp = t.get_bbox_patch()
+        if bp is not None:
+            bp.set_visible(False)
+            bp.set_facecolor("none")
+            bp.set_edgecolor("none")
 
 
 def _short(text: str, n: int) -> str:

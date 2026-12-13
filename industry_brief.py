@@ -1082,6 +1082,18 @@ def _rebuild_peers_from_chain(snap: Dict[str, Any], db_path: str) -> None:
             ]
         snap["stronger"] = stronger
         snap["weaker"] = weaker
+        rank_src = [r for r in peers_m if r["yoy_pct"] is not None]
+        rank_src.sort(key=lambda r: float(r["yoy_pct"] or 0), reverse=True)
+        snap["yoy_rank"] = [
+            {
+                "stock_id": str(r["stock_id"]),
+                "stock_name": str(r["stock_name"] or ""),
+                "yoy": float(r["yoy_pct"] or 0),
+                "listing": listing_zh(r["market_type"] if "market_type" in r.keys() else ""),
+                "is_mine": str(r["stock_id"]) == sid,
+            }
+            for r in rank_src
+        ]
     finally:
         conn.close()
 

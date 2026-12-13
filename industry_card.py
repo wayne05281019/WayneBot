@@ -443,6 +443,20 @@ def render_industry_png(
     MUTED = (168, 186, 204)
     spec = industry_card_spec(snap)
     tags0 = list(spec["tags"])
+    clean_theme = ""
+    try:
+        from industry_fine import TAUGHT_GROUPS
+
+        blob = " ".join(str(t) for t in list(snap.get("extra_tags") or []) + [spec.get("theme_layer") or ""])
+        for key in TAUGHT_GROUPS:
+            if key and key in blob:
+                clean_theme = key
+                break
+    except Exception:
+        clean_theme = ""
+    if clean_theme:
+        tags0 = [t for t in tags0 if clean_theme not in str(t)]
+        tags0.append(f"★{clean_theme}")
     items: List[tuple] = []
     if not hide_banner:
         items.append(("banner", sid, name_disp, tags0))
@@ -455,13 +469,62 @@ def render_industry_png(
         items.append(("p", "沒有單一公司的產業面。進場仍先看高低卡。成分股現在不畫。"))
     else:
         ind = snap["industry"] or "未分類（母體還沒寫到產業）"
-        items.append(("h", "這檔是什麼"))
-        items.append(("kv", "官方產業別", ind))
+        theme = clean_theme or str(spec.get("theme_layer") or "").strip()
+        extras_now = [str(t).strip() for t in list(snap.get("extra_tags") or []) if str(t).strip()]
+        if extras_now:
+            theme = clean_theme or theme or extras_now[0]
+            n_mem, n_tw, n_two = 0, 0, 0
+            try:
+                from industry_fine import TAUGHT_GROUPS
+                import sqlite3 as _sql
+
+                members = []
+                for x in (TAUGHT_GROUPS.get(theme) or ()):
+                    if isinstance(x, (tuple, list)):
+                        members.append(str(x[0]))
+                    else:
+                        members.append(str(x))
+                n_mem = len(members)
+                if members and path:
+                    _c = _sql.connect(path, timeout=4)
+                    try:
+                        q = ",".join("?" * len(members))
+                        for (mkt,) in _c.execute(
+                            f"SELECT market_type FROM stock_universe WHERE stock_id IN ({q})",
+                            members,
+                        ):
+                            lab = str(mkt or "")
+                            if lab in ("TW", "twse", "上市"):
+                                n_tw += 1
+                            elif lab in ("TWO", "tpex", "上櫃"):
+                                n_two += 1
+                    finally:
+                        _c.close()
+            except Exception:
+                n_mem = n_mem or 0
+            roster = f"★{theme}（{n_mem}家現股"
+            if n_tw or n_two:
+                roster += f"：上市{n_tw}／上櫃{n_two}"
+            roster += "，不含ETF）"
+            items.append(("h", "★主比對族群"))
+            items.append(("p", roster))
+            items.append(("p", f"本卡營收、毛利、年化本益比與法人動向，全部以此 {n_mem or '這'} 家{theme}族群為唯一對照基準。"))
+            items.append(("h", "官方分類"))
+            items.append(("kv", "官方產業別", ind))
+            fines_top = [
+                str(t).strip()
+                for t in list(snap.get("fine_tags") or [])
+                if str(t).strip() and str(t).strip() not in extras_now
+            ]
+            if fines_top:
+                items.append(("kv", "官方細鏈", "、".join(fines_top)))
+        else:
+            items.append(("h", "這檔是什麼"))
+            items.append(("kv", "官方產業別", ind))
         chain = spec["chain"]
-        if chain:
+        if chain and not extras_now:
             items.append(("kv", "產業鏈", chain))
-        theme = str(spec.get("theme_layer") or "").strip()
-        if theme:
+        if theme and not extras_now:
             items.append(("kv", "主題鏈", theme))
         # CONCEPT 純度徽章（掛在產業鏈旁；不取代 CMoney 三層／同鏈比價）
         try:
@@ -478,18 +541,19 @@ def render_industry_png(
                 items.append(("kv", "概念主題", "、".join(concept_badges)))
         except Exception:
             pass
-        items.append(("kv", "同業", spec["peer_lab"]))
-        if tags0:
+        if not extras_now:
+            items.append(("kv", "同業", spec["peer_lab"]))
+        if tags0 and not extras_now:
             items.append(("muted", spec["copy_src"]))
             items.append(("muted", spec["copy_rule"]))
-        elif snap.get("peer_source") == "none":
+        elif not extras_now and snap.get("peer_source") == "none":
             items.append(("muted", spec["copy_none"]))
 
         mlabel = str(snap.get("month_label") or "").strip()
         if not mlabel:
             month = str(snap.get("month") or "")
             mlabel = format_month_zh(month) if len(month) >= 6 else (month or "—")
-        items.append(("h", "營收看同業"))
+        items.append(("h", "營收" if extras_now else "營收看同業"))
         items.append(("kv", "月營收", mlabel))
         if snap["my_yoy"] is not None:
             items.append(("kv", "這檔年增", f"{snap['my_yoy']:+.1f}%"))
@@ -525,14 +589,16 @@ def render_industry_png(
             items.append(("p", "這檔還沒有季報列"))
 
         bijia = snap.get("bijia") or {}
-        items.append(("h", "同鏈比價"))
+        items.append(("h", "族群比價" if extras_now else "同鏈比價"))
         if bijia.get("ok") and bijia.get("rows"):
             scope = str(bijia.get("scope") or bijia.get("chain") or "")
             theme_tags = [str(t).strip() for t in list(snap.get("extra_tags") or []) if str(t).strip()]
             if theme_tags:
                 scope = f"★{theme_tags[0]}"
             items.append(("kv", "範圍", scope))
-            items.append(("kv", "基準", str(bijia.get("eps_label") or "")))
+            n_pos = int(bijia.get("peer_n") or 0)
+            shown = len(list(bijia.get("rows") or []))
+            items.append(("kv", "基準", "近1季EPS × 4（年化）"))
             cd = str(bijia.get("close_date") or "")
             if len(cd) == 8:
                 items.append(("kv", "收盤日", f"{cd[:4]}/{cd[4:6]}/{cd[6:]}"))
@@ -554,6 +620,8 @@ def render_industry_png(
                         lag_mine and bool(r.get("is_mine")),
                     )
                 )
+            if n_pos:
+                items.append(("p", f"依年化本益比由高到低列出前 {shown} 檔（共 {n_pos} 家有正EPS年化倍數）"))
             if bijia.get("read"):
                 items.append(("p", str(bijia["read"])))
             flag = str(bijia.get("flag") or "")
@@ -572,44 +640,42 @@ def render_industry_png(
                     continue
             items.append(("p", ln))
 
-        if snap["stronger"] or snap["weaker"]:
-            items.append(("h", "同業月營收對照"))
-
-            def _peer_items(label: str, rows: List[Dict[str, Any]]) -> None:
-                if not rows:
-                    return
-                items.append(("p", label))
-                for r in rows:
-                    tags = _concept_star_tags(path, r)
-                    items.append(
-                        (
-                            "peer_inline",
-                            str(r["stock_id"]),
-                            str(r["stock_name"]),
-                            str(r.get("listing") or "").strip(),
-                            float(r.get("yoy") or 0),
-                            tags,
-                        )
+        rank = list(snap.get("yoy_rank") or [])
+        if not rank and (snap["stronger"] or snap["weaker"]):
+            rank = list(snap["stronger"] or []) + list(snap["weaker"] or [])
+            rank.sort(key=lambda r: float(r.get("yoy") or 0), reverse=True)
+        if rank or snap.get("my_yoy") is not None:
+            items.append(("h", "月營收年增排行"))
+            if snap.get("my_yoy") is not None and not any(r.get("is_mine") for r in rank):
+                rank = [{
+                    "stock_id": sid,
+                    "stock_name": name_disp,
+                    "yoy": float(snap["my_yoy"]),
+                    "listing": listing,
+                    "is_mine": True,
+                }] + rank
+                rank.sort(key=lambda r: float(r.get("yoy") or 0), reverse=True)
+            med = snap.get("yoy_med")
+            placed = False
+            for r in rank:
+                yoy = float(r.get("yoy") or 0)
+                if med is not None and not placed and yoy < float(med):
+                    items.append(("rule", f"族群中位 {float(med):+.1f}%"))
+                    placed = True
+                mark = "▶ " if r.get("is_mine") or str(r.get("stock_id")) == sid else ""
+                items.append(
+                    (
+                        "peer_inline",
+                        str(r["stock_id"]),
+                        mark + str(r["stock_name"]),
+                        str(r.get("listing") or "").strip(),
+                        yoy,
+                        [] if r.get("is_mine") else _concept_star_tags(path, r),
+                        bool(r.get("is_mine") or str(r.get("stock_id")) == sid),
                     )
-
-            _peer_items("較強", snap["stronger"])
-            _peer_items("較弱", snap["weaker"])
-            note = peer_note_line(snap)
-            if note:
-                items.append(("muted", note))
-        extras = [str(t).strip() for t in list(snap.get("extra_tags") or []) if str(t).strip()]
-        fines = [
-            str(t).strip()
-            for t in list(snap.get("fine_tags") or [])
-            if str(t).strip() and str(t).strip() not in extras
-        ]
-        official = "、".join(fines) or str(snap.get("industry") or "").strip()
-        if extras and official:
-            items.append((
-                "muted",
-                f"官方細鏈 {official}。營收、比價、月營收對照走 ★{extras[0]}。",
-            ))
-
+                )
+            if med is not None and not placed:
+                items.append(("rule", f"族群中位 {float(med):+.1f}%"))
     def _chip_row_h(tags: List[str], start_x: float, max_right: float) -> int:
         if not tags:
             return 0
@@ -790,8 +856,8 @@ def render_industry_png(
             if x > x0 and x + w > max_right:
                 x = x0
                 y = row_bottom + ipx(10)
-            if hide_banner and str(tag).startswith("★"):
-                bg, bd, fg = (8, 47, 73), (56, 189, 248), (125, 211, 252)
+            if str(tag).startswith("★"):
+                bg, bd, fg = (251, 191, 36), (15, 23, 42), (15, 23, 42)
             else:
                 bg, bd, fg = chip_color(tag)
             draw_fine_chip(im, (x, y, x + w, y + h), tag, bg, bd, fg, font)
@@ -841,19 +907,42 @@ def render_industry_png(
             )
             dr.text((hx, hy), item[1], font=head_f, fill=HEAD + (255,))
             cy += head_h
+        elif kind == "rule":
+            label = str(item[1] or "")
+            mid = cy + line_h / 2.0
+            dr.line(
+                [(pad_x, mid), (pad_x + max_w, mid)],
+                fill=(251, 191, 36, 255),
+                width=max(2, ipx(2)),
+            )
+            tw = body_f.getlength(label)
+            dr.rectangle(
+                (pad_x + ipx(12), mid - line_h / 2.0, pad_x + ipx(20) + tw, mid + line_h / 2.0),
+                fill=BG + (255,),
+            )
+            dr.text((pad_x + ipx(16), mid - line_h / 2.0), label, font=body_f, fill=(251, 191, 36, 255))
+            cy += line_h
         elif kind == "peer_inline":
             sid = str(item[1] or "")
             name = str(item[2] or "")
             listing = str(item[3] or "").strip()
             pct = f"{item[4]:+.1f}%"
             tags = item[5]
+            is_mine = bool(item[6]) if len(item) > 6 else False
+            if is_mine:
+                dr.rounded_rectangle(
+                    (pad_x - ipx(8), cy, pad_x + max_w + ipx(8), cy + line_h),
+                    radius=ipx(8),
+                    fill=(72, 58, 8, 255),
+                )
             y0, y1 = cy, cy + line_h
             sid_x = pad_x
             name_x = pad_x + sid_w
             sx, sy = left_mid_xy(body_f, sid, sid_x, y0, y1)
             dr.text((sx, sy), sid, font=body_f, fill=TEXT + (255,))
             nx, ny = left_mid_xy(peer_nf, name, name_x, y0, y1)
-            dr.text((nx, ny), name, font=peer_nf, fill=TEXT + (255,))
+            name_fill = ((255, 230, 80, 255) if is_mine else TEXT + (255,))
+            dr.text((nx, ny), name, font=peer_nf, fill=name_fill)
             if listing:
                 lx2, ly2 = left_mid_xy(peer_nf, listing, peer_list_x, y0, y1)
                 dr.text((lx2, ly2), listing, font=peer_nf, fill=MUTED + (255,))
@@ -902,8 +991,9 @@ def render_industry_png(
             _col("收盤", x_close_r - BIJIA_CLOSE_W, x_close_r, right=True)
             _col("EPS", x_eps_r - BIJIA_EPS_W, x_eps_r, right=True)
             # 表頭：同鏈年化本益比（近季×4），拆兩行避免壓到收盤／EPS
-            hdr_f = _card_font(ipx(15))
-            for i, lab in enumerate(("同鏈年化本益比", "（近季×4）")):
+            # 表頭語意仍是同鏈年化本益比（近季×4）。畫面上寫年化本益比、近1季×4。
+            hdr_f = _card_font(ipx(22), bold=True)
+            for i, lab in enumerate(("年化本益比", "近1季×4")):
                 tw = hdr_f.getlength(lab)
                 dr.text(
                     (x_mult_r - tw, cy + ipx(2) + i * ipx(18)),

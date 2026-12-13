@@ -258,7 +258,7 @@ _VZ_RENDER_LOCK = threading.Lock()
 _VZ_RENDER_MEMO: Dict[Tuple[Any, ...], Tuple[float, str, str]] = {}
 _VZ_RENDER_MEMO_MAX = 96
 # 畫面上線／戳後 bump
-_VZ_PAINT_VER = 74  # 查股爆大量標留在量圖內，不進右欄
+_VZ_PAINT_VER = 80  # 圓圈改數字徽章
 _BG = "#ffffff"
 _UP = "#e53935"
 _DN = "#00897b"
@@ -5914,7 +5914,7 @@ def _lookup_vol_side_payload(*, hi, lo, last_px, path_shown, next_pack, channel)
 
 
 def _strip_lookup_vol_captions(fig) -> None:
-    """K 線區只留價位數字。中文框改到右側欄。"""
+    """K 線區不留價位文字。圓圈數字在右側欄對照。"""
     axes = [
         ax for ax in fig.axes
         if ax.axison and str(getattr(ax, "get_gid", lambda: "")() or "") != "vol:side"
@@ -5936,27 +5936,10 @@ def _strip_lookup_vol_captions(fig) -> None:
             t.set_visible(False)
             continue
         if gid == "ink:label" or any(s.startswith(k) for k in heads):
-            m = re.search(r"(\d[\d,]*(?:\.\d+)?)\s*$", s)
-            if m and gid != "ink:label":
-                t.set_text(m.group(1))
-                t.set_fontsize(8.5)
-                t.set_color("#F8FAFC")
-                bp = t.get_bbox_patch()
-                if bp is not None:
-                    bp.set_facecolor("#0F172A")
-                    bp.set_edgecolor("#334155")
-                    bp.set_linewidth(0.6)
-            else:
-                t.set_visible(False)
+            t.set_visible(False)
             continue
         if gid == "ink:value" and re.fullmatch(r"\d[\d,]*(?:\.\d+)?", s):
-            t.set_fontsize(8.5)
-            t.set_color("#F8FAFC")
-            bp = t.get_bbox_patch()
-            if bp is not None:
-                bp.set_facecolor("#0F172A")
-                bp.set_edgecolor("#334155")
-                bp.set_linewidth(0.5)
+            t.set_visible(False)
             continue
         # 線端只留數字。中文狀態（已破、已過）不留在 K 線上。
         if re.search(r"[\u4e00-\u9fff]", s) and len(s) > 1:
@@ -5978,28 +5961,49 @@ def _paint_lookup_vol_side(fig) -> None:
         facecolor="#1E293B", edgecolor="#334155", linewidth=1.0,
         transform=ax.transAxes, zorder=2, clip_on=False,
     ))
+    from lookup_capsule import CIRCLES, dist_pct, paint_circle
+
     rows = list(payload.get("rows") or [])
     y = 0.94
-    ax.text(0.10, y, "關鍵價位層級", transform=ax.transAxes,
+    ax.text(0.08, y, "關鍵價位層級", transform=ax.transAxes,
             color="#F8FAFC", fontsize=9.5, fontweight="bold", va="top", zorder=4,
             fontproperties=_fp(9.5, "bold"))
-    y -= 0.045
-    for name, px, color, note in rows:
-        if note == "capsule":
-            ax.text(
-                0.10, y, f"{name}  {px}", transform=ax.transAxes,
-                color="#111827", fontsize=9, va="top", zorder=5,
-                fontproperties=_fp(9, "bold"),
-                bbox=dict(boxstyle="round,pad=0.25", facecolor="#FFFFFF", edgecolor="#FFFFFF", linewidth=0),
+    y -= 0.05
+    last_px = 0.0
+    try:
+        last_px = float(str(getattr(fig, "_wayne_last_px", 0) or 0))
+    except (TypeError, ValueError):
+        last_px = 0.0
+    axes = [
+        a for a in fig.axes
+        if a.axison and str(getattr(a, "get_gid", lambda: "")() or "") != "vol:side"
+    ]
+    main = max(axes, key=lambda a: a.get_position().height) if axes else None
+    x_end = float(main.get_xlim()[1]) - 0.6 if main is not None else 0.0
+    for i, (name, px, color, note) in enumerate(rows[:6], start=1):
+        glyph = CIRCLES[i - 1]
+        try:
+            val = float(str(px).replace(",", ""))
+        except (TypeError, ValueError):
+            val = 0.0
+        pct_bit = ""
+        if note != "capsule" and last_px > 0 and val > 0:
+            pct_bit = f"  {dist_pct(val, last_px):+.1f}%"
+        ink = "#111827" if note == "capsule" else (color or "#F8FAFC")
+        ax.text(
+            0.08, y, f"{glyph} {name}  {px}{note if note != 'capsule' else ''}{pct_bit}",
+            transform=ax.transAxes, color=ink, fontsize=8.4, va="top", zorder=5,
+            fontproperties=_fp(8.4, "bold"),
+            bbox=(dict(boxstyle="round,pad=0.18", facecolor="#FFFFFF", edgecolor="#FFFFFF", linewidth=0)
+                  if note == "capsule" else None),
+        )
+        if main is not None and val > 0:
+            paint_circle(
+                main, x_end - (i % 3) * 1.1, val, i,
+                color if note != "capsule" else "#FBBF24",
             )
-        else:
-            ax.text(
-                0.10, y, f"{name}  {px}{note}", transform=ax.transAxes,
-                color=color or "#F8FAFC", fontsize=8.6, va="top", zorder=4,
-                fontproperties=_fp(8.6, "bold"),
-            )
-        y -= 0.048
-        if y < 0.40:
+        y -= 0.055
+        if y < 0.38:
             break
     y = min(y - 0.02, 0.40)
     ax.text(0.10, y, "當日突破／測壓狀態", transform=ax.transAxes,
@@ -6030,7 +6034,7 @@ def _paint_lookup_vol_footer(fig) -> None:
     from matplotlib.patches import FancyBboxPatch
 
     fig.add_artist(FancyBboxPatch(
-        (0.03, 0.008), 0.94, 0.112,
+        (0.03, 0.006), 0.94, 0.088,
         boxstyle="round,pad=0.004,rounding_size=0.008",
         facecolor="#1E293B", edgecolor="#334155", linewidth=1.0,
         transform=fig.transFigure, zorder=6,
@@ -6040,25 +6044,46 @@ def _paint_lookup_vol_footer(fig) -> None:
         text = str(chunk or "").strip()
         if not text:
             continue
-        parts = re.split(r"(?<=。)", text)
-        bits.extend(p.strip() for p in parts if p.strip())
+        parts = re.split(r"(?<=[。，、；])", text)
+        for p in parts:
+            p = p.strip()
+            if not p:
+                continue
+            while len(p) > 22:
+                bits.append(p[:22])
+                p = p[22:]
+            bits.append(p)
     if not bits:
         return
     mid = (len(bits) + 1) // 2
     cols = (bits[:mid], bits[mid:])
     for col_i, lines in enumerate(cols):
         x = 0.05 if col_i == 0 else 0.52
-        y = 0.108
+        y = 0.078
         for line in lines:
             fig.text(
                 x, y, line, ha="left", va="top",
-                fontproperties=_fp(8.4), color="#E2E8F0", zorder=7,
+                fontproperties=_fp(7.6), color="#E2E8F0", zorder=7,
             )
-            y -= 0.018
+            y -= 0.014
 
 
 def _finish_lookup_vol_face(fig) -> None:
+    try:
+        fig.subplots_adjust(left=0.11)
+    except Exception:
+        pass
     _strip_lookup_vol_captions(fig)
+    for ax in list(getattr(fig, "axes", []) or []):
+        if not getattr(ax, "axison", False):
+            continue
+        if str(getattr(ax, "get_gid", lambda: "")() or "") == "vol:side":
+            continue
+        ax.yaxis.tick_left()
+        ax.tick_params(axis="y", colors="#CBD5E1", labelleft=True, labelright=False, left=True, right=False, pad=2)
+        for lab in ax.get_yticklabels():
+            lab.set_color("#CBD5E1")
+            lab.set_clip_on(False)
     _paint_lookup_vol_side(fig)
     _paint_lookup_vol_footer(fig)
 
@@ -6287,17 +6312,17 @@ def _paint_volume_zone(
             _paint_dpi = 140
             _save_dpi = 140
             _gs_right = 0.985
-            head_ratios = [0.52, 2.90, 0.36, 1.50]
-            head_bottom = 0.155
+            head_ratios = [1.05, 6.05, 0.28, 1.15]
+            head_bottom = 0.11
         fig = _new_lookup_figure(fig_size, _paint_dpi, _BG)
         if _lookup_side:
             gs = GridSpec(
                 4, 2, figure=fig,
                 height_ratios=head_ratios,
-                width_ratios=[3.55, 1.0],
-                hspace=0.045, wspace=0.02,
-                left=0.055, right=_gs_right,
-                top=0.985, bottom=head_bottom,
+                width_ratios=[3.17, 1.0],
+                hspace=0.08, wspace=0.035,
+                left=0.08, right=_gs_right,
+                top=0.84, bottom=head_bottom,
             )
             ax_head = fig.add_subplot(gs[0, :])
             ax1 = fig.add_subplot(gs[1, 0])
@@ -6405,8 +6430,8 @@ def _paint_volume_zone(
                 xs[ok5],
                 ma5_vals[ok5],
                 color=_MA5,
-                linewidth=1.0 if _lookup_side else 1.35,
-                alpha=0.55 if _lookup_side else 1.0,
+                linewidth=0.9 if _lookup_side else 1.35,
+                alpha=0.45 if _lookup_side else 1.0,
                 zorder=4,
                 solid_capstyle="butt" if _lookup_side else "round",
                 label="五日",
@@ -6418,8 +6443,8 @@ def _paint_volume_zone(
                 xs[ok10],
                 ma10_vals[ok10],
                 color=_MA10,
-                linewidth=1.0 if _lookup_side else 1.45,
-                alpha=0.55 if _lookup_side else 1.0,
+                linewidth=0.9 if _lookup_side else 1.45,
+                alpha=0.45 if _lookup_side else 1.0,
                 zorder=4,
                 solid_capstyle="butt" if _lookup_side else "round",
                 label="十日",
@@ -6430,8 +6455,8 @@ def _paint_volume_zone(
             xs[ok20],
             ma20_vals[ok20],
             color=_MA20,
-                linewidth=1.0 if _lookup_side else 1.75,
-                alpha=0.55 if _lookup_side else 1.0,
+                linewidth=0.9 if _lookup_side else 1.75,
+                alpha=0.45 if _lookup_side else 1.0,
                 zorder=4,
                 solid_capstyle="butt" if _lookup_side else "round",
                 label="月線",
@@ -6443,8 +6468,8 @@ def _paint_volume_zone(
                 xs[ok60],
                 ma60_vals[ok60],
                 color=_MA60,
-                linewidth=1.0 if _lookup_side else 1.85,
-                alpha=0.55 if _lookup_side else 1.0,
+                linewidth=0.9 if _lookup_side else 1.85,
+                alpha=0.45 if _lookup_side else 1.0,
                 zorder=4,
                 solid_capstyle="butt" if _lookup_side else "round",
                 label="季線",
@@ -6841,7 +6866,7 @@ def _paint_volume_zone(
             stamp = f"{date_s}　{clock_s}".strip()
     except Exception:
         stamp = ""
-    if stamp:
+    if stamp and not _lookup_side:
         fig.text(
             0.985,
             0.992,
@@ -6922,6 +6947,8 @@ def _paint_volume_zone(
                         "大量區外資觀察標略過 sid=%s", sid, exc_info=True
                     )
             # 圖例改畫在標題列，不准掛在 K 上方留白；均線已在上方畫好
+            if _lookup_side:
+                ax1._wayne_tier = True  # type: ignore[attr-defined]
             overlay_nav_marks_on_zone(
                 ax1,
                 ax_sig,
@@ -7340,7 +7367,10 @@ def _paint_volume_zone(
     except Exception:
         pass
     # 先定軸刻度，再留上緣空帶＋掛標（configure 不准蓋掉 ylim）
-    ax2.yaxis.tick_right()
+    if _lookup_side:
+        ax2.yaxis.tick_left()
+    else:
+        ax2.yaxis.tick_right()
     ax2.tick_params(labelsize=10)
     configure_lookup_vol_axis(ax2, float(vol_ylim))
     # 2026-10-29／10-30：爆大量／下一層量日貼量圖上緣空帶；兩標並排不夠就上下錯開，不准壓柱。
@@ -7468,9 +7498,9 @@ def _paint_volume_zone(
         x=float(spike_i),
         y=float(spike_h),
         text=f"爆大量 {spike_md}",
-        edge="#FBBF24",
-        face="#FDE047",
-        ink="#111111",
+        edge="#0F172A" if _lookup_side else "#FBBF24",
+        face="#FBBF24" if _lookup_side else "#FDE047",
+        ink="#0F172A" if _lookup_side else "#111111",
         side=spike_side,
         lab_y=spike_lab,
     )
@@ -7564,7 +7594,61 @@ def _paint_volume_zone(
             if amt > 0:
                 ex_title += f" {_fmt_price(amt)}元"
             ex_title += "（原柱不還原）"
-    if with_nav_signals and ax_head is not None:
+    if with_nav_signals and ax_head is not None and _lookup_side:
+        ax1.set_title("")
+        try:
+            from wayne_navigator import _draw_nav_legend
+
+            _draw_nav_legend(ax_head, panel=True)
+        except Exception:
+            logger.exception("標題列圖例失敗 sid=%s", sid)
+        try:
+            from industry_fine import extra_tags_for
+            from lookup_capsule import paint_capsule_header
+
+            theme = ""
+            tags = extra_tags_for(str(sid))
+            if tags:
+                theme = str(tags[0])
+            prev = float(view.iloc[-2]["close"]) if n >= 2 else float(last["close"] or 0)
+            close_px = float(last["close"] or 0)
+            delta = close_px - prev
+            pct = (delta / prev * 100.0) if prev else 0.0
+            d = str(last.get("date") or "")
+            stamp = f"{d[:4]}/{d[4:6]}/{d[6:8]} 收盤" if len(d) >= 8 else d
+            line2 = "大量區專圖"
+            try:
+                import sqlite3 as _sql
+                from wayne_db import listing_zh
+
+                _c = _sql.connect(str(db_path), timeout=4)
+                try:
+                    row = _c.execute(
+                        "SELECT market_type, industry FROM stock_universe WHERE stock_id=?",
+                        (str(sid),),
+                    ).fetchone()
+                finally:
+                    _c.close()
+                fine = ""
+                try:
+                    from industry_fine import load_cached_fine_industry
+
+                    mine = load_cached_fine_industry(str(db_path), [str(sid)], max_age_days=3650).get(str(sid)) or {}
+                    fine = str(mine.get("finest") or "").strip()
+                except Exception:
+                    fine = ""
+                if row:
+                    bits = [listing_zh(row[0]) or "", str(row[1] or "").strip(), fine, "大量區專圖"]
+                    line2 = "｜".join(b for b in bits if b)
+            except Exception:
+                line2 = "大量區專圖"
+            paint_capsule_header(
+                fig, sid=str(sid), name=str(name), theme=theme, line2=line2,
+                price=close_px, change=delta, pct=pct, stamp=stamp,
+            )
+        except Exception:
+            logger.exception("大量區表頭略過 sid=%s", sid)
+    elif with_nav_signals and ax_head is not None:
         # 標題列：兩行介紹放大＋圖例三排，緊接 K（橫式原版＝render_lookup_vol_result）
         # 已刪右上綠匡白底「收 XXXX」晶片；表頭第二排「收XXXX」稍大＋漲跌色（同源）
         head = f"{sid} {name}　大量區專圖（非買訊・{src_note}・含導航指標）"
@@ -7924,6 +8008,11 @@ def _paint_volume_zone(
                 pass
             fig._wayne_lookup_slate = True  # type: ignore[attr-defined]
             fig._wayne_soft_bands = True  # type: ignore[attr-defined]
+            fig._wayne_last_px = float(last_cl or 0)  # type: ignore[attr-defined]
+            if _lookup_side:
+                from matplotlib.ticker import MaxNLocator
+
+                ax2.yaxis.set_major_locator(MaxNLocator(nbins=3))
             fig._wayne_side_payload = _lookup_vol_side_payload(  # type: ignore[attr-defined]
                 hi=float(hi or 0),
                 lo=float(lo or 0),

@@ -6746,7 +6746,7 @@ def _nav_legend_key(kind: str, marker: str, *, ms: float = 12.0, hollow: bool = 
     )
 
 
-def _draw_nav_legend(ax1, *, zone_mode: bool = False, panel: bool = False) -> None:
+def _draw_nav_legend(ax1, *, zone_mode: bool = False, panel: bool = False, dock: bool = False) -> None:
     """圖例。預設在座標軸上方（bbox 底邊 > 1），不准壓進 K 區。
 
     zone_mode＝大量區；panel＝畫在獨立標題列內（跟股票介紹同一塊，不准跟 K 之間留大空白）。
@@ -6802,6 +6802,23 @@ def _draw_nav_legend(ax1, *, zone_mode: bool = False, panel: bool = False) -> No
         edgecolor="#90a4ae",
         prop=_fp(10.0 if panel else (9.0 if zone_mode else 8.0), "bold"),
     )
+    if dock:
+        kw["frameon"] = False
+        kw["facecolor"] = "none"
+        kw["edgecolor"] = "none"
+        kw["framealpha"] = 0.0
+        kw["labelcolor"] = "#CBD5E1"
+        top = list(row1)
+        bot = list(row2) + list(row3)
+        for i, (row, y) in enumerate(((top, 0.72), (bot, 0.28))):
+            leg = ax1.legend(
+                [h for h, _ in row], [t for _, t in row],
+                bbox_to_anchor=(0.0, y), ncol=len(row), **kw,
+            )
+            leg.set_zorder(10)
+            if i == 0:
+                ax1.add_artist(leg)
+        return
     if getattr(ax1, "_wayne_slate", False) and not panel:
         kw["facecolor"] = "#1E293B"
         kw["edgecolor"] = "#334155"
@@ -6874,6 +6891,7 @@ def _set_staggered_month_ticks(
     *,
     compact: bool = False,
     allow_stagger: bool = True,
+    tick_color: str = "#37474f",
 ) -> None:
     """月份標：預設單排；只有會互壓的那幾個才下移，其餘保持同一排。
 
@@ -6944,7 +6962,7 @@ def _set_staggered_month_ticks(
         ax.text(
             float(x), y, str(lab),
             transform=trans, ha="center", va="top",
-            fontproperties=fp, color="#37474f", clip_on=False, zorder=5,
+            fontproperties=fp, color=tick_color, clip_on=False, zorder=5,
         )
 
 
@@ -7853,10 +7871,14 @@ def overlay_nav_marks_on_zone(
             continue
         x = xs[i]
         role = str(ev.get("role") or "")
+        _tier = bool(getattr(ax1, "_wayne_tier", False))
+        _age = (n - 1) - int(i)
+        _fade_a = 0.22 if _tier and _age > 20 else (0.70 if _tier else 1.0)
+        _fade_s = 0.65 if _tier and _age > 20 else 1.0
         if role in ("dn", "ghost_dn", "up", "ghost_up"):
             hi = float(paint["high"].iloc[i])
             lo = float(paint["low"].iloc[i])
-            sc = float(ev.get("scale") or 1.0)
+            sc = float(ev.get("scale") or 1.0) * _fade_s
             hollow = bool(ev.get("hollow"))
             kind = str(ev.get("kind") or "")
             if role == "dn":
@@ -7866,7 +7888,7 @@ def overlay_nav_marks_on_zone(
                     pastel = _lerp_hex(pastel, ink, 0.28)
                 _nav_arrow(
                     ax1, tip, x, down=True, face=pastel, ink=ink,
-                    arrow_h=arrow_h * sc, hw=arrow_hw * sc, hollow=hollow, z=6, alpha=1.0,
+                    arrow_h=arrow_h * sc, hw=arrow_hw * sc, hollow=hollow, z=6, alpha=_fade_a,
                 )
             elif role == "ghost_dn":
                 pastel, ink = _NAV_GHOST
@@ -7884,7 +7906,7 @@ def overlay_nav_marks_on_zone(
                     pastel = _lerp_hex(pastel, ink, 0.28)
                 _nav_arrow(
                     ax1, tip, x, down=False, face=pastel, ink=ink,
-                    arrow_h=arrow_h * sc, hw=arrow_hw * sc, hollow=hollow, z=6, alpha=1.0,
+                    arrow_h=arrow_h * sc, hw=arrow_hw * sc, hollow=hollow, z=6, alpha=_fade_a,
                 )
                 _note_mark_floor(occupy, i, float(tip) - arrow_h * sc)
             else:
@@ -7901,7 +7923,13 @@ def overlay_nav_marks_on_zone(
         if ax_sig is None:
             continue
         # 上下兩排等高底＋同尺寸三角（上排中心 0.75、下排 0.25）
-        if role == "warn":
+        if _tier:
+            y = 0.72 if role == "warn" else 0.48 if role == "vol_a" else 0.24
+            col = _NAV_SIG["warn"] if role == "warn" else (
+                _NAV_SIG["vol_a"] if role == "vol_a" else _NAV_SIG["vol_low"]
+            )
+            ax_sig.plot([x - 0.42, x + 0.42], [y, y], color=col, lw=2.2, solid_capstyle="butt", zorder=3)
+        elif role == "warn":
             ax_sig.add_patch(
                 patches.Rectangle(
                     (x - 0.45, 0.52), 0.9, 0.44,
@@ -8108,6 +8136,10 @@ def _paint_nav_on_axes(
             pastel, ink = _NAV_TONE[kind]
             if kind[0] == "h" and tip >= h20:
                 pastel = _lerp_hex(pastel, ink, 0.28)
+            _age = (n - 1) - int(i)
+            _a, sc = (1.0, sc)
+            if phone_slate:
+                _a, sc = (0.22, sc * 0.65) if _age > 20 else (0.70, sc)
             # 接近＝空心；脫離＝實心異色（不半透明，免得跟殘影糊）；殘影另畫灰藍
             _nav_arrow(
                 ax1,
@@ -8120,13 +8152,15 @@ def _paint_nav_on_axes(
                 hw=arrow_hw * sc,
                 z=6,
                 hollow=hollow,
-                alpha=1.0,
+                alpha=_a,
             )
             last_dn_i = i
         elif is_20h and was_20h and i - last_dn_i <= 6:
             # 仍貼 20 高：灰藍殘影，不當新觸發
             tip = hi + arrow_gap
             pastel, ink = _NAV_GHOST
+            _gsc = 0.78 * (0.65 if phone_slate and (n - 1) - int(i) > 20 else 1.0)
+            _ga = 0.22 if phone_slate else 0.42
             _nav_arrow(
                 ax1,
                 tip,
@@ -8134,10 +8168,10 @@ def _paint_nav_on_axes(
                 down=True,
                 face=pastel,
                 ink=ink,
-                arrow_h=arrow_h * 0.78,
-                hw=arrow_hw * 0.78,
+                arrow_h=arrow_h * _gsc,
+                hw=arrow_hw * _gsc,
                 z=5,
-                alpha=0.42,
+                alpha=_ga,
             )
         if up_pick:
             kind, sc, hollow = up_pick
@@ -8148,6 +8182,10 @@ def _paint_nav_on_axes(
                 pastel, ink = _NAV_TONE[kind]
                 if kind[0] == "l" and tip <= l20:
                     pastel = _lerp_hex(pastel, ink, 0.28)
+                _age = (n - 1) - int(i)
+                _a, sc = (1.0, sc)
+                if phone_slate:
+                    _a, sc = (0.22, sc * 0.65) if _age > 20 else (0.70, sc)
                 _nav_arrow(
                     ax1,
                     tip,
@@ -8159,7 +8197,7 @@ def _paint_nav_on_axes(
                     hw=arrow_hw * sc,
                     z=6,
                     hollow=hollow,
-                    alpha=1.0,
+                    alpha=_a,
                 )
                 _note_mark_floor(occupy, int(i), float(tip) - arrow_h * sc)
         elif (is_20l or is_60l) and (was_20l or was_60l) and i - last_up_i <= 6:
@@ -8179,21 +8217,29 @@ def _paint_nav_on_axes(
                     alpha=0.42,
                 )
                 _note_mark_floor(occupy, int(i), float(tip) - arrow_h * 0.78)
-        if warn:
-            ax_sig.add_patch(patches.Rectangle(
-                (x - 0.45, 0.52), 0.9, 0.44,
-                facecolor=_NAV_SIG["warn_band"], edgecolor="none", alpha=0.62, zorder=1,
-            ))
-            _sig_arrow(ax_sig, x, 0.75, _NAV_SIG["warn"], _NAV_SIG["warn"], scale=1.15, z=5)
-        if vol_low:
-            ax_sig.add_patch(patches.Rectangle(
-                (x - 0.45, 0.04), 0.9, 0.44,
-                facecolor=_NAV_SIG["vol_low_band"], edgecolor="none", zorder=2,
-            ))
-        if vol_a:
-            _sig_arrow(ax_sig, x, 0.25, _NAV_SIG["vol_a"], _NAV_SIG["vol_a"], scale=1.15, z=6)
-        elif vol_low:
-            _sig_arrow(ax_sig, x, 0.25, _NAV_SIG["vol_low"], _NAV_SIG["vol_low"], scale=1.15, z=4)
+        if phone_slate:
+            if warn:
+                ax_sig.plot([x - 0.42, x + 0.42], [0.72, 0.72], color=_NAV_SIG["warn"], lw=2.2, solid_capstyle="butt", zorder=3)
+            if vol_a:
+                ax_sig.plot([x - 0.42, x + 0.42], [0.48, 0.48], color=_NAV_SIG["vol_a"], lw=2.2, solid_capstyle="butt", zorder=4)
+            elif vol_low:
+                ax_sig.plot([x - 0.42, x + 0.42], [0.24, 0.24], color=_NAV_SIG["vol_low"], lw=2.2, solid_capstyle="butt", zorder=3)
+        else:
+            if warn:
+                ax_sig.add_patch(patches.Rectangle(
+                    (x - 0.45, 0.52), 0.9, 0.44,
+                    facecolor=_NAV_SIG["warn_band"], edgecolor="none", alpha=0.62, zorder=1,
+                ))
+                _sig_arrow(ax_sig, x, 0.75, _NAV_SIG["warn"], _NAV_SIG["warn"], scale=1.15, z=5)
+            if vol_low:
+                ax_sig.add_patch(patches.Rectangle(
+                    (x - 0.45, 0.04), 0.9, 0.44,
+                    facecolor=_NAV_SIG["vol_low_band"], edgecolor="none", zorder=2,
+                ))
+            if vol_a:
+                _sig_arrow(ax_sig, x, 0.25, _NAV_SIG["vol_a"], _NAV_SIG["vol_a"], scale=1.15, z=6)
+            elif vol_low:
+                _sig_arrow(ax_sig, x, 0.25, _NAV_SIG["vol_low"], _NAV_SIG["vol_low"], scale=1.15, z=4)
         was_20h, was_20l, was_60l = is_20h, is_20l, is_60l
         was_near_h, was_near_l = near_h, near_l
 
@@ -8241,7 +8287,7 @@ def _paint_nav_on_axes(
     # LAB-ONLY：W3 起漲／相對高點賣 glyph（旗標預設關＝no-op）
     _maybe_lab_lookup_marks(ax1, work, xs, chart_kind="nav", card=card)
 
-    ax1.plot(xs, work["ma20"], color="#f9a825", linewidth=1.85, zorder=4)
+    ax1.plot(xs, work["ma20"], color="#f9a825", linewidth=1.2 if phone_slate else 1.85, zorder=4)
     # 壓撐參考線宜細
     ax1.axhline(h60, color="#f48fb1", linewidth=0.95)
     ax1.axhline(l60, color="#81c784", linewidth=0.95)
@@ -8269,18 +8315,22 @@ def _paint_nav_on_axes(
         title = ""
     ax1.set_title(title, fontproperties=_fp(10 if compact else 13, "bold"), pad=2 if phone_slate else (8 if compact else 68))
     ax1.grid(True, linestyle=(0, (1.2, 1.6)), linewidth=0.5, color="#bdbdbd", zorder=1)
-    if not compact:
-        if phone_slate:
-            ax1._wayne_slate = True  # type: ignore[attr-defined]
+    if not compact and not phone_slate:
         _draw_nav_legend(ax1)
-    ax1.yaxis.tick_right()
-    ax1.yaxis.set_label_position("right")
+    if phone_slate:
+        ax1.yaxis.tick_left()
+        ax1.yaxis.set_label_position("left")
+    else:
+        ax1.yaxis.tick_right()
+        ax1.yaxis.set_label_position("right")
     ax1.tick_params(
         labelsize=8 if compact else 9,
         labelbottom=False,
         bottom=False,
-        left=False,
-        right=True,
+        left=bool(phone_slate),
+        right=not phone_slate,
+        labelleft=bool(phone_slate),
+        labelright=not phone_slate,
     )
     for lab in ax1.get_yticklabels():
         lab.set_fontproperties(_fp(8 if compact else 9))
@@ -8322,8 +8372,12 @@ def _paint_nav_on_axes(
         ax2, xs, work["volume"], candle_up, halt=halt_arr, z=3
     )
     ax2.set_ylim(0, vol_ylim * 1.14)  # 上方留空給「量 xxx張」，不准壓量柱頂
-    ax2.yaxis.tick_right()
-    ax2.yaxis.set_label_position("right")
+    if phone_slate:
+        ax2.yaxis.tick_left()
+        ax2.yaxis.set_label_position("left")
+    else:
+        ax2.yaxis.tick_right()
+        ax2.yaxis.set_label_position("right")
     ax2.tick_params(labelsize=8 if compact else 9)
     ax2.set_xlim(-0.8, n - 0.2)
     ax2.text(
@@ -8347,7 +8401,11 @@ def _paint_nav_on_axes(
             months.append(f"{int(dt.month)}月'{int(dt.year) % 100:02d}")
             mpos.append(i)
             prev_m = key
-    _set_staggered_month_ticks(ax2, months, mpos, compact=compact)
+    _set_staggered_month_ticks(
+        ax2, months, mpos, compact=compact,
+        allow_stagger=not phone_slate,
+        tick_color="#CBD5E1" if phone_slate else "#37474f",
+    )
     for lab in ax2.get_yticklabels():
         lab.set_fontproperties(_fp(8 if compact else 9))
 
@@ -8410,7 +8468,7 @@ def draw_from_ohlc(
         int(len(work)),
         int(NAV_CHART_DPI),
         bool(already_normalized),
-        "vol-min-v1-fs-observe-v1-slate-nav180b",
+        "vol-min-v1-fs-observe-v1-slate-nav180e",
     )
     hit = _lookup_render_memo_get(memo_key, save_path)
     if hit:
@@ -8418,17 +8476,20 @@ def draw_from_ohlc(
     os.makedirs(os.path.dirname(save_path) or ".", exist_ok=True)
     fig = plt.figure(figsize=(1600 / 140.0, 900 / 140.0), dpi=140, facecolor="#0F172A")
     gs = fig.add_gridspec(
-        3, 2,
-        height_ratios=(5.15, 0.78, 1.45),
-        width_ratios=(78, 22),
-        hspace=0.08,
-        wspace=0.04,
-        left=0.05, right=0.98, top=0.76, bottom=0.20,
+        4, 2,
+        height_ratios=(0.72, 5.6, 0.36, 1.45),
+        width_ratios=(76, 24),
+        hspace=0.10,
+        wspace=0.03,
+        left=0.08, right=0.985, top=0.84, bottom=0.13,
     )
-    ax1 = fig.add_subplot(gs[0, 0])
-    ax_sig = fig.add_subplot(gs[1, 0], sharex=ax1)
-    ax2 = fig.add_subplot(gs[2, 0], sharex=ax1)
-    ax_side = fig.add_subplot(gs[:, 1])
+    ax_leg = fig.add_subplot(gs[0, :])
+    ax1 = fig.add_subplot(gs[1, 0])
+    ax_sig = fig.add_subplot(gs[2, 0], sharex=ax1)
+    ax2 = fig.add_subplot(gs[3, 0], sharex=ax1)
+    ax_side = fig.add_subplot(gs[1:, 1])
+    ax_leg.set_axis_off()
+    ax_leg.set_facecolor("#0F172A")
     ax_side.set_axis_off()
     ax_side.set_facecolor("#1E293B")
     _paint_nav_on_axes(
@@ -8443,36 +8504,58 @@ def draw_from_ohlc(
         phone_slate=True,
     )
     try:
+        _draw_nav_legend(ax_leg, dock=True)
+    except Exception:
+        logger.exception("180日圖例略過 sid=%s", stock_id)
+    try:
+        from lookup_capsule import dist_pct, paint_circle
+
         hi_i = int(work["high"].astype(float).idxmax())
         lo_i = int(work["low"].astype(float).idxmin())
         hi_v = float(work["high"].iloc[hi_i])
         lo_v = float(work["low"].iloc[lo_i])
         cl = float(work["close"].iloc[-1])
         span = max(hi_v - lo_v, 1.0)
-        pct_hi = (hi_v - cl) / cl * 100.0 if cl else 0.0
-        pct_lo = (cl - lo_v) / cl * 100.0 if cl else 0.0
+        pct_hi = dist_pct(hi_v, cl)
+        pct_lo = dist_pct(lo_v, cl)
         pos = (cl - lo_v) / span * 100.0
         buy_is, _sell = _nav_trade_marks(work)
-        buy_line = "最近確認買訊：窗內沒有"
-        if buy_is:
-            bi = int(buy_is[-1])
-            bd = str(work["date"].iloc[bi])
-            buy_line = f"最近確認買訊：{bd[:4]}/{bd[4:6]}/{bd[6:8]}"
+        bi = int(buy_is[-1]) if buy_is else None
+        buy_px = float(work["close"].iloc[bi]) if bi is not None else 0.0
+        bd = str(work["date"].iloc[bi]) if bi is not None else ""
         hd = str(work["date"].iloc[hi_i])
         ld = str(work["date"].iloc[lo_i])
-        ax_side.text(
-            0.08, 0.96,
-            "180日導航戰情\n\n"
-            f"半年高 {hi_v:.2f}\n{hd[:4]}/{hd[4:6]}/{hd[6:8]}\n距現價 {pct_hi:+.1f}%\n\n"
-            f"半年低 {lo_v:.2f}\n{ld[:4]}/{ld[4:6]}/{ld[6:8]}\n距現價 {pct_lo:+.1f}%\n\n"
-            f"{buy_line}\n\n"
-            f"180日區間 {pos:.0f}%",
-            transform=ax_side.transAxes,
-            ha="left", va="top",
-            fontproperties=_fp(11, "bold"),
-            color="#F8FAFC",
-            linespacing=1.35,
+        paint_circle(ax1, float(hi_i), hi_v, 1, "#FF7A85")
+        paint_circle(ax1, float(lo_i), lo_v, 2, "#4ADE80")
+        if bi is not None:
+            paint_circle(ax1, float(bi), float(work["low"].iloc[bi]), 3, "#38BDF8")
+        paint_circle(ax1, float(len(work) - 1), cl, 4, "#FBBF24")
+        buy_txt = "③ 最近確認買訊：窗內沒有" if bi is None else (
+            f"③ 最近確認買訊\n{bd[:4]}/{bd[4:6]}/{bd[6:8]} @{buy_px:.2f}"
         )
+        ax_side.text(
+            0.06, 0.97,
+            "180日導航戰情\n\n"
+            f"① 半年最高 {hi_v:.2f}\n{hd[:4]}/{hd[4:6]}/{hd[6:8]}  {pct_hi:+.1f}%\n\n"
+            f"② 半年最低 {lo_v:.2f}\n{ld[:4]}/{ld[4:6]}/{ld[6:8]}  {pct_lo:+.1f}%\n\n"
+            f"{buy_txt}\n\n"
+            f"④ 目前位階 {cl:.2f}\n180日區間 {pos:.0f}%",
+            transform=ax_side.transAxes, ha="left", va="top",
+            fontproperties=_fp(11, "bold"), color="#F8FAFC", linespacing=1.35,
+        )
+        from matplotlib.patches import FancyBboxPatch
+        ax_side.add_patch(FancyBboxPatch(
+            (0.08, 0.06), 0.84, 0.028,
+            boxstyle="square,pad=0", facecolor="#334155", edgecolor="none",
+            transform=ax_side.transAxes, zorder=3,
+        ))
+        ax_side.add_patch(FancyBboxPatch(
+            (0.08, 0.06), max(0.04, 0.84 * pos / 100.0), 0.028,
+            boxstyle="square,pad=0", facecolor="#FBBF24", edgecolor="none",
+            transform=ax_side.transAxes, zorder=4,
+        ))
+        from matplotlib.ticker import MaxNLocator
+        ax2.yaxis.set_major_locator(MaxNLocator(nbins=3, prune=None))
     except Exception:
         logger.exception("180日導航戰情卡略過 sid=%s", stock_id)
     for _ax in (ax1, ax_sig, ax2):
@@ -8481,21 +8564,20 @@ def draw_from_ohlc(
         for _sp in _ax.spines.values():
             _sp.set_color("#64748B")
     # 上緣留給共用表頭；下緣留給錯開月標＋腳註，月標不准壓腳註
-    fig.subplots_adjust(left=0.05, right=0.98, top=0.76, bottom=0.20)
+    fig.subplots_adjust(left=0.08, right=0.985, top=0.84, bottom=0.13)
     try:
         from industry_fine import extra_tags_for
+        from lookup_capsule import paint_capsule_header
 
         theme = ""
         tags = extra_tags_for(str(stock_id or ""))
         if tags:
-            theme = "  ★" + str(tags[0])
+            theme = str(tags[0])
         prev_c = float(work["close"].iloc[-2]) if len(work) >= 2 else last_c
         delta = last_c - prev_c
         pct = (delta / prev_c * 100.0) if prev_c else 0.0
-        tone = "#FF7A85" if delta >= 0 else "#4ADE80"
-        fig.text(0.05, 0.94, f"{stock_id} {stock_name}{theme}", ha="left", va="center",
-                 fontproperties=_fp(16, "bold"), color="#F8FAFC")
-        sub = "180日導航"
+        line2 = "180日導航"
+        fine = ""
         if path:
             import sqlite3 as _sql
             _c = _sql.connect(path, timeout=4)
@@ -8508,12 +8590,23 @@ def draw_from_ohlc(
                 _c.close()
             if row:
                 from wayne_db import listing_zh
-                bits = [listing_zh(row[0]) or "", str(row[1] or "").strip(), sub]
-                sub = "｜".join(b for b in bits if b)
-        fig.text(0.05, 0.885, sub, ha="left", va="center",
-                 fontproperties=_fp(11, "bold"), color="#CBD5E1")
-        fig.text(0.62, 0.94, f"{last_c:.2f}  {delta:+.2f} ({pct:+.2f}%)", ha="left", va="center",
-                 fontproperties=_fp(16, "bold"), color=tone)
+                bits = [listing_zh(row[0]) or "", str(row[1] or "").strip()]
+                line2 = "｜".join(b for b in bits if b)
+                if line2:
+                    line2 = line2 + "｜180日導航"
+        try:
+            from industry_fine import load_cached_fine_industry
+            mine = load_cached_fine_industry(path, [str(stock_id)], max_age_days=3650).get(str(stock_id)) or {}
+            fine = str(mine.get("finest") or "").strip()
+        except Exception:
+            fine = ""
+        if fine and fine not in line2:
+            line2 = line2.replace("｜180日導航", f"｜{fine}｜180日導航")
+        paint_capsule_header(
+            fig, sid=str(stock_id), name=str(stock_name), theme=theme,
+            line2=line2, price=last_c, change=delta, pct=pct,
+            stamp=f"{last_d[:4]}/{last_d[4:6]}/{last_d[6:8]} 收盤",
+        )
     except Exception:
         logger.exception("180日導航表頭略過 sid=%s", stock_id)
     # 查詢時間：整圖右上（台北）；不塞進標題、不壓 K
@@ -8533,24 +8626,13 @@ def draw_from_ohlc(
             quote_source=qs,
             stock_id=str(stock_id or ""),
         )
-        fig.text(
-            0.985,
-            0.985,
-            f"{date_s} {clock_s}",
-            ha="right",
-            va="top",
-            fontproperties=_fp(10, "bold"),
-            color="#CBD5E1",
-            zorder=12,
-        )
+        _ = (date_s, clock_s)
     except Exception:
         pass
     fig.text(
-        0.05, 0.045,
-        "K 線陽紅陰綠＝收相對開（對齊籌碼K線）；漲跌幅仍相對昨收。\n"
-        "價格列：實心＝當日觸發、空心＝接近、灰藍半透明＝殘影；高紫／脫離橙／低綠／脫離青／60低藍。\n"
-        "20低／60低＝紅箭頭代理；過 ma60_lower 確認才當買訊。未確認仍不當買。止穩◆＝觀察非買。",
-        ha="left", va="bottom", fontproperties=_fp(11, "bold"), color="#CBD5E1",
+        0.08, 0.055,
+        "K 陽紅陰綠＝收相對開。20日以前的小三角退成淡底，近20日與確認買點（藍▲紅框）維持清楚。",
+        ha="left", va="bottom", fontproperties=_fp(9, "bold"), color="#CBD5E1",
     )
     halt_n = int(work["is_halt"].fillna(False).astype(bool).sum()) if "is_halt" in work.columns else 0
     fill_n = 0
@@ -8565,13 +8647,11 @@ def draw_from_ohlc(
             + (f"（其中開市缺列補前收 {fill_n}）" if fill_n else "")
             + "，非假行情"
         )
-    fig.text(
-        0.50, 0.018,
-        "量能列：紫↑量能異常　紅↑警告（粉底）　藍↑月波動低（藍底＝同義，非裝飾）　"
-        "開市日軸連續；週末假日不進軸。"
-        f"{no_trade_note}",
-        ha="center", va="bottom", fontproperties=_fp(11, "bold"), color="#CBD5E1",
-    )
+    if no_trade_note:
+        fig.text(
+            0.08, 0.018, no_trade_note.strip(),
+            ha="left", va="bottom", fontproperties=_fp(9, "bold"), color="#CBD5E1",
+        )
     _dark_ink = {
         "#000000", "#111111", "#212121", "#263238", "#333333",
         "#37474f", "#455a64", "#546e7a", "k", "black",

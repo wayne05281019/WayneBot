@@ -2890,7 +2890,7 @@ def apply_vol(fig) -> Ink:
     flush_data_left_xlim(main, sig, volume)
     if sig is not None:
         sig.tick_params(colors=INK, length=0, bottom=False, top=False, left=False, right=False)
-    if header is not None:
+    if header is not None and getattr(fig, "_wayne_side_ax", None) is None:
         _grow_legend_markers(legends)
         ink.redraw()  # KEY 符號加大後量一次盒
         panel_left = vol_key_shift(ink, legends, main)
@@ -2904,8 +2904,9 @@ def apply_vol(fig) -> Ink:
         _soften_signal_marks(sig)
     else:
         knockout_halos(main, sig)
-    ma_badges(ink, main)
-    force_ma_badges(ink, main)
+    if getattr(fig, "_wayne_side_ax", None) is None:
+        ma_badges(ink, main)
+        force_ma_badges(ink, main)
     vol_labels(ink, header, main, sig, volume)
     badge_all_labels(ink, [main] + ([volume] if volume is not None else []), vol_ax=volume)
     lift_ex_div_off_press(ink, main)
