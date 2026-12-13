@@ -114,7 +114,11 @@ def _bull_w4(res: Any, close: float) -> Optional[DualScenarioPlan]:
     subs = [(lab, float(p.price)) for lab, p in (getattr(w4, "subs", None) or [])]
     lows = [px for lab, px in subs if lab in ("4-c", "4-e")]
     pivot, src = None, ""
-    for px in reversed(lows):
+    if w4 is not None and getattr(w4, "state", "") == "STATE_BROKEN":
+        boundary = next((px for lab, px in reversed(subs) if "分界" in str(lab)), None)
+        if boundary and inv < float(boundary) < close:
+            pivot, src = float(boundary), "短線分界"
+    for px in ([] if pivot is not None else reversed(lows)):
         if _between(px, inv, close):
             pivot, src = px, f"第4浪子浪低點（{'4-e' if px == dict(subs).get('4-e') else '4-c'}）"
             break

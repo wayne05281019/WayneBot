@@ -1884,10 +1884,70 @@ def analyze_wave_structure(
     except Exception:
         pass
     try:
+        backfill_sparse_subwaves(res, df, list(_kwargs.get("bars60") or []))
+    except Exception:
+        pass
+    try:
         attach_huang_face(res, df)
     except Exception:
         pass
     return res
+
+
+def backfill_sparse_subwaves(res: WaveAnalysisResult, df: pd.DataFrame, bars60: Sequence[Dict[str, Any]]) -> None:
+    """日 K 太短或拆不出子浪時，用涵蓋該段的 60 分 K 補 3 或 5 段。直線段不硬畫。"""
+    if not bars60 or df is None or len(df) < 5:
+        return
+    from wave_confirm_60m import zigzag
+
+    dates = pd.to_datetime(df["date"]).dt.strftime("%Y%m%d")
+    day_idx = {str(dates.iloc[i]): i for i in range(len(df))}
+    for leg in res.all_leg_reports or []:
+        name = str(leg.wave_name)
+        if not any(k in name for k in ("第 1", "第 2", "第 3", "空頭第 1", "空頭第 2", "空頭第 3")):
+            continue
+        short = int(leg.end_piv.idx) - int(leg.start_piv.idx) <= 9
+        if len(leg.sub_waves or []) >= 3 and not short:
+            continue
+        d0 = str(dates.iloc[int(leg.start_piv.idx)])
+        d1 = str(dates.iloc[min(int(leg.end_piv.idx), len(df) - 1)])
+        seg = [b for b in bars60 if d0 <= str(b.get("t") or "")[:8] <= d1]
+        if len(seg) < 8:
+            continue
+        turns = zigzag(seg, 0.02)
+        if len(turns) < 4:
+            continue
+        if len(leg.sub_waves or []) >= 3 and len(turns) <= len(leg.sub_waves) + 1:
+            continue
+        prices = [float(p) for _i, p, _k in turns]
+        net = max(abs(prices[-1] - prices[0]), 1e-6)
+        bounce = max(abs(b - a) for a, b in zip(prices, prices[1:]))
+        if bounce < max(net * 0.12, prices[0] * 0.015):
+            continue
+        prefix = "2" if "第 2" in name or "空頭第 2" in name else ("3" if "第 3" in name or "空頭第 3" in name else "1")
+        roman = ["a", "b", "c", "d", "e"] if prefix == "2" else ["i", "ii", "iii", "iv", "v"]
+        use = list(turns[1:-1])
+        if len(use) > 4:
+            use = use[:4]
+        subs = []
+        for ki, px, kd in use:
+            t = str(seg[ki].get("t") or "")
+            day = t[:8]
+            base = day_idx.get(day, int(leg.start_piv.idx))
+            minute = (int(t[8:10]) * 60 + int(t[10:12]) - 9 * 60) if len(t) >= 12 else 0
+            frac = max(0.0, min(0.8, minute / (4.5 * 60) * 0.8))
+            idx = float(base) + frac
+            if idx <= float(leg.start_piv.idx) + 0.02 or idx >= float(leg.end_piv.idx) - 0.02:
+                continue
+            if subs and idx <= float(subs[-1][1].idx):
+                continue
+            subs.append((f"{prefix}-{roman[min(len(subs), len(roman) - 2)]}", Pivot(
+                idx, f"{day[4:6]}/{day[6:8]}" if len(day) == 8 else "", float(px), kd,
+            )))
+        end_lab = f"{prefix}-{roman[min(len(subs), len(roman) - 1)]}"
+        subs.append((end_lab, leg.end_piv))
+        if len(subs) >= 3 and all(float(b.idx) > float(a.idx) for (_la, a), (_lb, b) in zip(subs, subs[1:])):
+            leg.sub_waves = subs
 
 
 def _hl(p: Pivot) -> str:

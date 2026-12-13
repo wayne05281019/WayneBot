@@ -2942,7 +2942,7 @@ _LAYOUT_DN = "#22E584"
 _LAYOUT_GOLD = "#f5c542"
 _MAIN_W = 0.62
 _INV_COL = "#ef4444"
-_INSET_RECT = (0.70, 0.46, 0.285, 0.34)
+_INSET_RECT = (0.682, 0.46, 0.283, 0.34)
 
 
 def _ymd8(v: Any) -> str:
@@ -3716,17 +3716,42 @@ def _paint_gate2_bands(ax, res: Any, crop: int, n: int) -> None:
         ax.axhspan(min(soft), max(soft), color="#FDE047", alpha=0.10, zorder=1)
         tag = str(face.get("soft_tag") or "")
         if tag:
-            ax.text(0.4, max(soft), tag, color="#FDE047", fontsize=8, va="bottom", ha="left", zorder=3)
+            ax.text(n - 1.2, (min(soft) + max(soft)) / 2, tag, color="#FDE047", fontsize=8, va="center", ha="right", zorder=3)
     crisis = face.get("crisis")
     if crisis:
         ax.axhline(float(crisis), color="#FB923C", ls="--", lw=1.0, zorder=2)
+    from elliott_wave_engine import WAVE_COLORS
+
+    majors = {(round(float(p.idx) - crop, 1), round(float(p.price), 1)) for _lab, p in (res.major_pivots or [])}
     for leg in getattr(res, "all_leg_reports", None) or []:
+        name = str(getattr(leg, "wave_name", "") or "")
+        if not any(k in name for k in ("第 1", "第 2", "第 3", "空頭第 1", "空頭第 2", "空頭第 3")):
+            continue
         subs = list(getattr(leg, "sub_waves", None) or [])
-        for ( _la, pa), (_lb, pb) in zip(subs, subs[1:]):
-            x0, x1 = pa.idx - crop, pb.idx - crop
+        if len(subs) < 2:
+            continue
+        seq = [leg.start_piv] + [p for _lab, p in subs]
+        labs = [""] + [str(lab) for lab, _p in subs]
+        for i in range(len(seq) - 1):
+            a, b = seq[i], seq[i + 1]
+            tail = labs[i + 1].split("-")[-1].lower()
+            impulse = tail in ("i", "iii", "v", "a", "c")
+            col = WAVE_COLORS["sub_impulse" if impulse else "sub_corrective"][0]
+            x0, x1 = float(a.idx) - crop, float(b.idx) - crop
             if x1 < 0 or x0 > n:
                 continue
-            ax.plot([x0, x1], [pa.price, pb.price], color="#94A3B8", lw=0.7, ls=":", zorder=4)
+            ax.plot([x0, x1], [a.price, b.price], color=col, lw=1.35, ls="--", alpha=0.92, zorder=5)
+        placed_sub: List[Tuple[float, float]] = []
+        for lab, p in subs:
+            x = float(p.idx) - crop
+            if not 0 <= x <= n:
+                continue
+            if (round(x, 1), round(float(p.price), 1)) in majors:
+                continue
+            if any(abs(x - px) < 2.4 and abs(float(p.price) - py) < 30 for px, py in placed_sub):
+                continue
+            placed_sub.append((x, float(p.price)))
+            ax.text(x, float(p.price), str(lab), color="#E2E8F0", fontsize=7, ha="center", va="bottom", zorder=6)
 
 
 def _paint_three_scripts(fig, res: Any) -> None:
@@ -3755,15 +3780,18 @@ def _paint_three_scripts(fig, res: Any) -> None:
             (x, y), 0.004, h, transform=fig.transFigure,
             facecolor=colors[i], edgecolor="none", clip_on=False, zorder=7,
         ))
+        head = title.split("〔")[0]
+        pill = title.split("〔")[-1].replace("〕", "") if "〔" in title else trigger
+        price_line, rule = (discipline.split("｜", 1) + [""])[:2]
+        price_line = price_line.replace(" 回測 ", " → 回測 ")
+        fig.text(x + 0.012, y + h - 0.012, f"劇本{head}", color="#F8FAFC", fontsize=11.5, fontweight="bold", va="top", zorder=8)
         fig.text(
-            x + 0.012, y + h - 0.016, f"劇本{title}　{trigger}",
-            color=colors[i], fontsize=10.5, fontweight="bold", va="top", zorder=8,
+            x + w - 0.012, y + h - 0.012, pill, color=("#0F172A", "#38BDF8", "#22E584")[i],
+            fontsize=8.5, fontweight="bold", va="top", ha="right", zorder=9,
+            bbox=dict(boxstyle="round,pad=0.18", facecolor=("#FDE047", "#0F2744", "#064E3B")[i], edgecolor="none"),
         )
-        body = "\n".join(_wrap_cjk(discipline, 32, indent="") or [discipline])
-        fig.text(
-            x + 0.012, y + 0.014, body,
-            color="#E2E8F0", fontsize=9, va="bottom", zorder=8, linespacing=1.25,
-        )
+        fig.text(x + 0.012, y + 0.048, price_line, color="#F8FAFC", fontsize=10.5, fontweight="bold", va="center", zorder=8)
+        fig.text(x + 0.012, y + 0.012, f"紀律：{rule or discipline}", color="#94A3B8", fontsize=9, va="bottom", zorder=8)
         y -= h + gap
 
 
@@ -3883,6 +3911,9 @@ def render_scenario_layout(
         0.03, 0.865, "｜".join(b for b in flash_bits if b),
         color="#E2E8F0", fontsize=11, va="center",
     )
+    if industry_tags:
+        fig.canvas.draw()
+        _paint_industry_tags(fig, industry_tags, left_x=0.58, right_x=0.97, y=0.845)
 
     _layout_candles(ax, o_, h_, l_, c_)
     _paint_gate2_bands(ax, res, crop, n)
@@ -4147,7 +4178,7 @@ def render_scenario_layout(
                 edgecolor=edge, lw=1.1, alpha=0.97,
             ),
         )
-        _fit_axis_label(fig, lab, 0.688)
+        _fit_axis_label(fig, lab, 0.676)
 
     leader_anns = []
     for x0, y0, tx, ty, text in leader:
@@ -4345,8 +4376,8 @@ def _bounce_floor_key(majors: Any) -> Optional[str]:
 _INSET_EXT = 3
 
 
-def _inset_scenario_arrows(ax_in: Any, dual: Any, price: float, m: int, y_lo: float, y_hi: float) -> None:
-    """放大鏡右側留白畫短箭頭：金＝主劇本（現價→第一目標）、橘＝備用（劇本分界→備用第一目標）；目標出框就貼框指向。"""
+def _inset_scenario_arrows(ax_in: Any, dual: Any, price: float, m: int, y_lo: float, y_hi: float, vol_hi: Optional[float] = None) -> None:
+    """放大鏡右側留白畫短箭頭，並在箭頭旁標破價，避免無字箭頭。"""
     from dual_scenario import live_targets
 
     pad = (y_hi - y_lo) * 0.03
@@ -4362,6 +4393,119 @@ def _inset_scenario_arrows(ax_in: Any, dual: Any, price: float, m: int, y_lo: fl
             "", xy=(x1, y1), xytext=(m - 0.6, y0), zorder=8,
             arrowprops=dict(arrowstyle="-|>", color=br.arrow_color, lw=1.6, ls="--", mutation_scale=12),
         )
+        if br.role != "PRIMARY":
+            mark = dual.pivot_price
+        else:
+            mark = vol_hi if vol_hi else tgts[0]
+        ax_in.text(
+            x1, y1, f"破{fmt_px(mark)}", color=br.arrow_color, fontsize=8, fontweight="bold",
+            ha="left", va="center", zorder=9,
+        )
+
+
+def _snap_inset_extreme(bars, k: int, kind: str, price: float):
+    """當天最高那根的高點標籤用官方日高，避免 12/11 仍寫 710。"""
+    if not bars or not 0 <= int(k) < len(bars) or kind != "H":
+        return k, price
+    day = bars[int(k)][0][:8]
+    same = [i for i, b in enumerate(bars) if b[0][:8] == day]
+    if not same:
+        return k, price
+    top = max(same, key=lambda i: bars[i][2])
+    hi = float(bars[top][2])
+    if int(k) == top or abs(float(price) - hi) <= max(hi * 0.025, 1.0):
+        return top, hi
+    return k, price
+
+
+def _paint_inset_w4_detail(ax_in, bars, res, df, n_all: int) -> bool:
+    """第4浪放大鏡用分 K 轉折串接，不再把日 K 粗轉折畫成直線。"""
+    from wave_confirm_60m import zigzag
+    from elliott_wave_engine import WAVE_COLORS
+
+    w4 = getattr(res, "wave4_state", None)
+    if w4 is None or not getattr(w4, "subs", None) or not bars:
+        return False
+    named = []
+    for lab, piv in res.major_pivots or []:
+        if str(lab).startswith("(3"):
+            named.append((int(piv.idx), float(piv.price), "(3)", "H"))
+            break
+    for lab, piv in w4.subs:
+        named.append((int(piv.idx), float(piv.price), str(lab), str(getattr(piv, "kind", "") or "L")))
+    last_day = bars[-1][0][:8]
+    rebound = max((i for i, b in enumerate(bars) if b[0][:8] == last_day), key=lambda i: bars[i][2], default=None)
+
+    def _k(idx: int, kind: str):
+        if not 0 <= idx < n_all:
+            return None
+        day = _ymd8(df["date"].iloc[idx])
+        cand = [i for i, b in enumerate(bars) if b[0][:8] == day]
+        if not cand:
+            return None
+        return max(cand, key=lambda i: bars[i][2]) if kind == "H" else min(cand, key=lambda i: bars[i][3])
+
+    anchors = []
+    for idx, price, lab, kind in named:
+        k = _k(idx, kind)
+        if k is None:
+            continue
+        k, price = _snap_inset_extreme(bars, k, kind, price)
+        anchors.append((k, float(price), lab))
+    if rebound is not None:
+        anchors.append((rebound, float(bars[rebound][2]), "反彈"))
+    # 日 K 常把 b-b／b-c 吃掉；分 K 在 4-a 與分界之間的高低才是 4-b 路徑。
+    by_lab = {lab: (k, px) for k, px, lab in anchors}
+    if "4-a" in by_lab and "分界" in by_lab and "b-c" not in by_lab:
+        ka, _pa = by_lab["4-a"]
+        kb, _pb = by_lab["分界"]
+        span = [i for i in range(ka + 1, kb) ]
+        if span:
+            hi_i = max(span, key=lambda i: bars[i][2])
+            ba_k = by_lab.get("b-a", (ka, 0))[0]
+            left = [i for i in range(ba_k + 1, hi_i)]
+            lo_i = min(left, key=lambda i: bars[i][3]) if left else None
+            if bars[hi_i][2] > bars[ka][2]:
+                anchors.append((hi_i, float(bars[hi_i][2]), "b-c"))
+            if lo_i is not None and bars[lo_i][3] < min(bars[ba_k][2], bars[hi_i][2]) * 0.99:
+                anchors.append((lo_i, float(bars[lo_i][3]), "b-b"))
+    anchors.sort(key=lambda t: t[0])
+    dedup = []
+    for item in anchors:
+        if dedup and dedup[-1][0] == item[0]:
+            if item[2] != "反彈":
+                dedup[-1] = item
+            continue
+        dedup.append(item)
+    anchors = dedup
+    if len(anchors) < 2:
+        return False
+    path = [anchors[0][:2]]
+    for (ka, ya, _la), (kb, yb, _lb) in zip(anchors, anchors[1:]):
+        seg = [
+            {"t": bars[i][0], "o": bars[i][1], "h": bars[i][2], "l": bars[i][3], "c": bars[i][4]}
+            for i in range(ka, kb + 1)
+        ]
+        turns = zigzag(seg, 0.02) if len(seg) >= 4 else []
+        for i, px, _kd in turns:
+            if 0 < i < len(seg) - 1:
+                path.append((ka + i, float(px)))
+        path.append((kb, yb))
+    slim = [path[0]]
+    for x, y in path[1:]:
+        if abs(x - slim[-1][0]) < 1 and abs(y - slim[-1][1]) < 0.4:
+            continue
+        slim.append((x, y))
+    for (x0, y0), (x1, y1) in zip(slim, slim[1:]):
+        up = y1 >= y0
+        col = WAVE_COLORS["sub_impulse" if up else "sub_corrective"][0]
+        ax_in.plot([x0, x1], [y0, y1], color=col, lw=1.35, ls="--", alpha=0.92, zorder=5)
+    for k, y, lab in anchors:
+        ax_in.text(
+            k, y, f"{lab}\n{fmt_px(y)}", color="#81d4fa", fontsize=8.0, fontweight="bold",
+            ha="center", va="top" if lab == "4-a" else "bottom", zorder=7, linespacing=1.05,
+        )
+    return True
 
 
 def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
@@ -4410,7 +4554,8 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
                 continue
             short = str(lab) if lab == start_lab or str(lab).startswith("(") else str(lab).split("(")[0]
             pts.append((k, bars[k][2] if piv.kind == "H" else bars[k][3], piv.kind, f"{short}\n{fmt_px(piv.price)}"))
-    if pts:
+    detailed = _paint_inset_w4_detail(ax_in, bars, res, df, n_all)
+    if pts and not detailed:
         for (ka, ya, _, _), (kb, yb, _, tb) in zip(pts, pts[1:]):
             role = "sub_impulse" if _leg_role(tb.split("\n")[0]) == "impulse" else "sub_corrective"
             col, lw = WAVE_COLORS[role]
@@ -4427,11 +4572,14 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
     t_idx = {b[0]: i for i, b in enumerate(bars)}
     zz = [(t_idx[z["t"]], float(z["price"]), z["kind"]) for z in (getattr(res, "zz60", None) or []) if z["t"] in t_idx]
     used = [(t_idx[z["t"]], float(z["price"]), z["kind"]) for z in (getattr(res, "zz60_used", None) or []) if z["t"] in t_idx]
-    if zz:
+    if zz and not detailed:
         ax_in.plot([z[0] for z in zz], [z[1] for z in zz], color="#94a3b8", lw=1.1 if pts else 1.3,
                    alpha=0.55 if pts else 0.9, zorder=4)
-    zz_pts = [(k, y, kind, fmt_px(y)) for k, y, kind in used]
-    if pts:
+    zz_pts = []
+    for k, y, kind in ([] if detailed else used):
+        k, y = _snap_inset_extreme(bars, k, kind, y)
+        zz_pts.append((k, y, kind, fmt_px(y)))
+    if pts and not detailed:
         ax_in.scatter([p[0] for p in pts], [p[1] for p in pts], color="#e5e7eb", s=16, zorder=6)
     span = (hi - lo) or 1.0
     w4 = getattr(res, "wave4_state", None)
@@ -4474,7 +4622,7 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
         ax_in.scatter([p[0] for p in zz_pts], [p[1] for p in zz_pts], color="#cbd5e1", s=12, zorder=6)
     shown: List[Tuple[int, float, str]] = []
     price_labels: List[Any] = []
-    for k, y, kind, text in pts + zz_pts:
+    for k, y, kind, text in (([] if detailed else pts) + zz_pts):
         struct = "\n" in text
         price_txt = text.split("\n")[-1]
         up = kind == "H"
@@ -4499,6 +4647,12 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
         ))
     y_lo, y_hi = lo - span * 0.22, hi + span * 0.22
     guides: List[Tuple[float, str, str]] = []
+    if res.vol_zone and len(res.vol_zone) >= 3:
+        vlo, vhi = float(res.vol_zone[1]), float(res.vol_zone[2])
+        ax_in.axhspan(min(vlo, vhi), max(vlo, vhi), color="#A78BFA", alpha=0.16, zorder=1)
+    boundary = (getattr(res, "face", None) or {}).get("boundary")
+    if boundary:
+        guides.append((float(boundary), f"分界 {fmt_px(boundary)}", "#FDE047"))
     if trail is not None and not def_merged:
         guides.append((trail, f"防守 {fmt_px(trail)}", _DEF_YELLOW))
     turn = (res.targets or {}).get("轉強確認")
@@ -4518,7 +4672,8 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
     dual = getattr(res, "dual_scenario", None)
     ax_in.set_xlim(-1, m + (_INSET_EXT + 3 if dual is not None else 0))
     if dual is not None:
-        _inset_scenario_arrows(ax_in, dual, float(bars[-1][4]), m, y_lo, y_hi)
+        _vhi = float(res.vol_zone[2]) if res.vol_zone and len(res.vol_zone) >= 3 else None
+        _inset_scenario_arrows(ax_in, dual, float(bars[-1][4]), m, y_lo, y_hi, _vhi)
     for i, t in enumerate(line_labels):
         _seat_line_label(ax_in, t, bars, price_labels + line_labels[:i])
     for i, t in enumerate(price_labels):
@@ -4547,19 +4702,38 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
 
 _INSET_MAX_BARS = 60
 _INSET_MIN_BARS = 20
+_INSET_30M_CAP = 110
+
+
+def _inset_is_30m(src: Sequence[Dict[str, Any]]) -> bool:
+    gaps = []
+    for a, b in zip(src, src[1:]):
+        ta, tb = str(a.get("t") or ""), str(b.get("t") or "")
+        if len(ta) < 12 or len(tb) < 12 or ta[:8] != tb[:8]:
+            continue
+        gaps.append((int(tb[8:10]) * 60 + int(tb[10:12])) - (int(ta[8:10]) * 60 + int(ta[10:12])))
+    if not gaps:
+        return False
+    med = sorted(gaps)[len(gaps) // 2]
+    return med <= 40
 
 
 def _inset_window(sub_bars, df, res, active, n_all: int) -> List[Dict[str, Any]]:
-    """放大鏡取窗：現況第4浪從主浪(3)當日第一根起裁（至少 20 根、最多 60 根）；其餘取最後 60 根。"""
+    """放大鏡取窗。現況第4浪左緣釘在主浪(3)當日；30 分 K 至少留 110 根，避免切掉起跌。"""
     src = list(sub_bars or [])
+    cap = _INSET_30M_CAP if _inset_is_30m(src) else _INSET_MAX_BARS
     wn = str(getattr(active, "wave_name", "") or "") if active is not None else ""
+    anchored = False
     if "現況" in wn and "4" in wn and res.mode != "BOTTOM_ABC_BOUNCE":
         idx = int(active.start_piv.idx)
         if 0 <= idx < n_all:
             day = _ymd8(df["date"].iloc[idx])
             first = next((i for i, b in enumerate(src) if str(b["t"])[:8] >= day), len(src))
             src = src[max(0, min(first, len(src) - _INSET_MIN_BARS)):]
-    return src[-_INSET_MAX_BARS:]
+            anchored = True
+    if anchored:
+        return src[:cap] if len(src) > cap else src
+    return src[-cap:]
 
 
 def _paint_subwave_inset(
