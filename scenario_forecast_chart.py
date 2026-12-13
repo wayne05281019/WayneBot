@@ -3519,13 +3519,31 @@ def _leg_role(label: str) -> str:
     return "corrective"
 
 
-def _major_text(label: str, price: float) -> str:
+def _mmdd(when: str) -> str:
+    """浪點日期只留月／日。已是 MM/DD 就原樣，八碼日期取中間四碼。"""
+    s = str(when or "").strip()
+    if not s:
+        return ""
+    if len(s) >= 5 and s[2] == "/" and s[:2].isdigit() and s[3:5].isdigit():
+        return s[:5]
+    digits = "".join(ch for ch in s if ch.isdigit())
+    if len(digits) >= 8:
+        return f"{digits[4:6]}/{digits[6:8]}"
+    return ""
+
+
+def _major_text(label: str, price: float, when: str = "") -> str:
     lab = str(label)
     if lab.startswith("("):
         tag, _, rest = lab.partition(")")
         rest = rest.strip()
-        return f"主浪{tag}) {fmt_px(price)}" + (f"｜{rest}" if rest else "")
-    return f"{lab} {fmt_px(price)}"
+        text = f"主浪{tag}) {fmt_px(price)}" + (f"｜{rest}" if rest else "")
+    else:
+        text = f"{lab} {fmt_px(price)}"
+    mm = _mmdd(when)
+    if mm and mm not in text:
+        text = f"{text} {mm}"
+    return text
 
 
 def _place_leader_labels(
@@ -4081,7 +4099,7 @@ def render_scenario_layout(
             if is_bounce and str(lab) == floor_key:
                 text = f"反彈結構失效線 {fmt_px(piv.price)}"
             else:
-                text = _major_text(lab, piv.price)
+                text = _major_text(lab, piv.price, getattr(piv, "date_str", ""))
             pts.append((float(rx), float(piv.price), piv.kind, text))
         vis_majors = [(lab, piv) for lab, piv in majors if 0 <= piv.idx - crop < n]
         for (lab_a, pa), (lab_b, pb) in zip(vis_majors, vis_majors[1:]):
