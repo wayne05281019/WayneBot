@@ -5914,20 +5914,35 @@ def render_biaoke_structure_png(
             marks=loc_marks,
         )
     ax1.grid(True, linestyle=(0, (1.2, 1.6)), linewidth=0.5, color=_GRID, zorder=1)
-    # 橫式位階卡在右側，股價刻度改放左邊，避免被卡片蓋住。
-    ax1.yaxis.set_ticks_position("left" if fullbleed else "right")
-    ax1.tick_params(
-        labelsize=12,
-        left=bool(fullbleed),
-        right=not fullbleed,
-        labelleft=bool(fullbleed),
-        labelright=not fullbleed,
-        bottom=False,
-        labelbottom=False,
-        length=5,
-        width=0.8,
-        pad=3.5,
-    )
+    # 橫式位階卡在右側，股價刻度改放左邊，避免被卡片蓋住。直式仍靠右。
+    if fullbleed:
+        ax1.yaxis.set_ticks_position("left")
+        ax1.tick_params(
+            labelsize=12,
+            left=True,
+            right=False,
+            labelleft=True,
+            labelright=False,
+            bottom=False,
+            labelbottom=False,
+            length=5,
+            width=0.8,
+            pad=3.5,
+        )
+    else:
+        ax1.yaxis.set_ticks_position("right")
+        ax1.tick_params(
+            labelsize=12,
+            left=False,
+            right=True,
+            labelleft=False,
+            labelright=True,
+            bottom=False,
+            labelbottom=False,
+            length=5,
+            width=0.8,
+            pad=3.5,
+        )
     ax1.yaxis.set_major_formatter(mticker.FuncFormatter(_fmt_axis_int))
     for lab in ax1.get_yticklabels():
         lab.set_fontproperties(_fp(12, "bold"))
@@ -6200,17 +6215,30 @@ def render_biaoke_structure_png(
     else:
         ax2.set_ylim(0, float(_vol_y_top))
     ax2.set_ylabel("")
-    ax2.yaxis.set_ticks_position("left" if fullbleed else "right")
-    ax2.tick_params(
-        labelsize=11,
-        left=bool(fullbleed),
-        right=not fullbleed,
-        labelleft=bool(fullbleed),
-        labelright=not fullbleed,
-        length=5,
-        width=0.8,
-        pad=3.5,
-    )
+    if fullbleed:
+        ax2.yaxis.set_ticks_position("left")
+        ax2.tick_params(
+            labelsize=11,
+            left=True,
+            right=False,
+            labelleft=True,
+            labelright=False,
+            length=5,
+            width=0.8,
+            pad=3.5,
+        )
+    else:
+        ax2.yaxis.set_ticks_position("right")
+        ax2.tick_params(
+            labelsize=11,
+            left=False,
+            right=True,
+            labelleft=False,
+            labelright=True,
+            length=5,
+            width=0.8,
+            pad=3.5,
+        )
     # 量軸＝稀疏真張數刻度（靈活級距）；不准線性 int 全列擠標蓋掉
     configure_lookup_vol_axis(ax2, vmax)
     if fullbleed:

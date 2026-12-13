@@ -4864,7 +4864,7 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
     ax.text(title_x, chip_y + chip_h / 2, stance_txt,
             fontproperties=_fp(title_fs, "bold"), color=s_ink, va="center", zorder=4)
     same_row = "" if risk_line_on else _calm_stance(stance_plan.get("same_row") or "")
-    note_ink = "#FDE047" if hl_kind else "#CBD5E1"
+    note_ink = C["cut_fill"] if hl_kind == "cut" else ("#FDE047" if hl_kind else "#CBD5E1")
     note_wash = ""
     if same_row:
         note_x = title_x + tw(stance_txt, title_fs) + 2.4
@@ -5110,25 +5110,6 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
                 ax.text(cx, cy, alab, fontproperties=_fp(10.0, "bold"),
                         ha="center", va="center", color=aink, zorder=3)
                 continue
-            if i == 5:
-                lab = str(val)
-                note = str(trend_note or "")
-                if "背離" in note and "背離" not in lab:
-                    lab = f"{lab}背離"
-                if "背離" in lab or "背離" in note:
-                    lab = "⚠" + lab
-                    ink5 = "#FDE047"
-                elif "最高溫" in lab:
-                    ink5 = "#FDE047"
-                elif "升" in lab:
-                    ink5 = "#FF7A85"
-                elif "降" in lab:
-                    ink5 = "#4ADE80"
-                else:
-                    ink5 = "#F8FAFC"
-                ax.text(cx, cy, lab, fontproperties=_fp(10.0, "bold"),
-                        ha="center", va="center", color=ink5, zorder=3)
-                continue
             if i == 5 and dual_trend and not row_peak:
                 note = _trend_note_short(trend_note)
                 nbg, nfg = temp_trend_note_cell_style(trend_note, base)
@@ -5148,6 +5129,25 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
                     (xs[i], y1), col_w, body_h, facecolor="none",
                     edgecolor=C["tbl_line"], lw=0.7, zorder=4,
                 ))
+                continue
+            if i == 5:
+                lab = str(val)
+                note = str(trend_note or "")
+                if "背離" in note and "背離" not in lab:
+                    lab = f"{lab}背離"
+                if "背離" in lab or "背離" in note:
+                    lab = "⚠" + lab
+                    ink5 = "#FDE047"
+                elif "最高溫" in lab:
+                    ink5 = "#FDE047"
+                elif "升" in lab:
+                    ink5 = "#FF7A85"
+                elif "降" in lab:
+                    ink5 = "#4ADE80"
+                else:
+                    ink5 = "#F8FAFC"
+                ax.text(cx, cy, lab, fontproperties=_fp(10.0, "bold"),
+                        ha="center", va="center", color=ink5, zorder=3)
                 continue
             if i in wash_signal_cols and is_blank_card_signal(val):
                 ax.text(cx, cy, "No",
@@ -6849,7 +6849,7 @@ def _draw_nav_legend(ax1, *, zone_mode: bool = False, panel: bool = False, dock:
         kw["facecolor"] = "none"
         kw["edgecolor"] = "none"
         # 量能列最右兩顆（止穩◆／橘六角）跟均線同一整列，不准斷行。
-        # 這一列頂緣貼在三角形列下方的空白裡（0.18），上下都留空隙。
+        # 均線列舊錨 0.34。這一列頂緣貼在三角形列下方的空白裡（0.18），上下都留空隙。
         row2_main = row2[:7]
         row3_ext = list(row3) + list(row2[7:])
         # (handles, labels, x, y, ncol) ncol＝項數，整列一行
