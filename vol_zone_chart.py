@@ -258,7 +258,7 @@ _VZ_RENDER_LOCK = threading.Lock()
 _VZ_RENDER_MEMO: Dict[Tuple[Any, ...], Tuple[float, str, str]] = {}
 _VZ_RENDER_MEMO_MAX = 96
 # 畫面上線／戳後 bump
-_VZ_PAINT_VER = 83  # 快報與圖例分開、註腳整句
+_VZ_PAINT_VER = 89  # 藏起大量區左側白短線
 _BG = "#ffffff"
 _UP = "#e53935"
 _DN = "#00897b"
@@ -283,6 +283,13 @@ def _md(raw: Any) -> str:
     t = str(raw or "").replace("-", "")[:8]
     if len(t) == 8 and t.isdigit():
         return f"{int(t[4:6]):02d}/{int(t[6:8]):02d}"
+    return str(raw or "").strip()
+
+
+def _ymd_slash(raw: Any) -> str:
+    t = str(raw or "").replace("-", "")[:8]
+    if len(t) == 8 and t.isdigit():
+        return f"{t[:4]}/{t[4:6]}/{t[6:8]}"
     return str(raw or "").strip()
 
 
@@ -5879,9 +5886,6 @@ def _lookup_vol_side_payload(*, hi, lo, last_px, path_shown, next_pack, channel)
 
     add("大量區壓", hi, "#FF7A85", "（已過）" if pack.get("over") else "")
     add("大量區撐", lo, "#4ADE80", "（已破）" if pack.get("broke") else "")
-    layer = dict(pack.get("layer") or {})
-    add("下一層壓", layer.get("high") or layer.get("pressure"), "#FF7A85")
-    add("下一層撐", layer.get("low") or layer.get("support"), "#4ADE80")
     name_u = str(ch.get("name_u") or "")
     name_l = str(ch.get("name_l") or "")
     if name_u:
@@ -6039,7 +6043,7 @@ def _paint_lookup_vol_footer(fig) -> None:
     from matplotlib.patches import FancyBboxPatch
 
     fig.add_artist(FancyBboxPatch(
-        (0.03, 0.006), 0.94, 0.088,
+        (0.03, 0.006), 0.94, 0.175,
         boxstyle="round,pad=0.004,rounding_size=0.008",
         facecolor="#1E293B", edgecolor="#334155", linewidth=1.0,
         transform=fig.transFigure, zorder=6,
@@ -6048,27 +6052,28 @@ def _paint_lookup_vol_footer(fig) -> None:
     lines, buf = [], ""
     for ch in text:
         buf += ch
-        if len(buf) >= 48 and ch in "。；，、":
+        if len(buf) >= 86 and ch in "。；，、":
             lines.append(buf.strip())
             buf = ""
     if buf.strip():
         lines.append(buf.strip())
     if not lines:
         return
-    y = 0.072
-    for line in lines[:3]:
+    y = 0.168
+    for line in lines[:8]:
         fig.text(
             0.04, y, line, ha="left", va="top",
-            fontproperties=_fp(7.2), color="#E2E8F0", zorder=7,
+            fontproperties=_fp(6.2), color="#E2E8F0", zorder=7,
         )
-        y -= 0.022
+        y -= 0.020
 
 
 def _finish_lookup_vol_face(fig) -> None:
-    try:
-        fig.subplots_adjust(left=0.08, right=0.985, top=0.80, bottom=0.11)
-    except Exception:
-        pass
+    if getattr(fig, "_wayne_side_ax", None) is None:
+        try:
+            fig.subplots_adjust(left=0.08, right=0.985, top=0.80, bottom=0.11)
+        except Exception:
+            pass
     _strip_lookup_vol_captions(fig)
     from lookup_capsule import apply_volume_axis
 
@@ -6086,7 +6091,20 @@ def _finish_lookup_vol_face(fig) -> None:
     for ax in vol_axes:
         for ln in list(getattr(ax, "lines", []) or []):
             col = str(ln.get_color() or "").lower()
-            if col in {"#ffffff", "#fff", "white", "#f8fafc"} and float(ln.get_linewidth() or 0) >= 1.2:
+            short = False
+            try:
+                xs = list(ln.get_xdata())
+                if len(xs) >= 2 and abs(float(xs[-1]) - float(xs[0])) < 0.8:
+                    short = True
+            except Exception:
+                short = False
+            raw_c = ln.get_color()
+            light = col in {"#ffffff", "#fff", "white", "w", "#f8fafc", "#e2e8f0"}
+            if isinstance(raw_c, (tuple, list)) and len(raw_c) >= 3 and min(float(v) for v in raw_c[:3]) > 0.82:
+                light = True
+            if str(ln.get_gid() or "") == "ink:rule" and short:
+                light = True
+            if light and (short or float(ln.get_linewidth() or 0) >= 1.2):
                 ln.set_visible(False)
     for ax in list(getattr(fig, "axes", []) or []):
         if not getattr(ax, "axison", False):
@@ -6327,7 +6345,7 @@ def _paint_volume_zone(
             _save_dpi = 140
             _gs_right = 0.985
             head_ratios = [1.05, 6.05, 0.28, 1.15]
-            head_bottom = 0.11
+            head_bottom = 0.22
         fig = _new_lookup_figure(fig_size, _paint_dpi, _BG)
         if _lookup_side:
             gs = GridSpec(
@@ -6336,7 +6354,7 @@ def _paint_volume_zone(
                 width_ratios=[3.17, 1.0],
                 hspace=0.08, wspace=0.035,
                 left=0.08, right=_gs_right,
-                top=0.84, bottom=head_bottom,
+                top=0.855, bottom=head_bottom,
             )
             ax_head = fig.add_subplot(gs[0, :])
             ax1 = fig.add_subplot(gs[1, 0])
@@ -6437,7 +6455,7 @@ def _paint_volume_zone(
     ma60_vals = None
     if "ma60" in view.columns:
         ma60_vals = pd.to_numeric(view["ma60"], errors="coerce").to_numpy(dtype=float)
-    if ma5_vals is not None:
+    if ma5_vals is not None and not _lookup_side:
         ok5 = np.isfinite(ma5_vals) & (ma5_vals > 0)
         if ok5.any():
             ax1.plot(
@@ -6450,7 +6468,7 @@ def _paint_volume_zone(
                 solid_capstyle="butt" if _lookup_side else "round",
                 label="五日",
             )
-    if ma10_vals is not None:
+    if ma10_vals is not None and not _lookup_side:
         ok10 = np.isfinite(ma10_vals) & (ma10_vals > 0)
         if ok10.any():
             ax1.plot(
@@ -6464,7 +6482,7 @@ def _paint_volume_zone(
                 label="十日",
             )
     ok20 = np.isfinite(ma20_vals) & (ma20_vals > 0)
-    if ok20.any():
+    if (not _lookup_side) and ok20.any():
         ax1.plot(
             xs[ok20],
             ma20_vals[ok20],
@@ -6475,7 +6493,7 @@ def _paint_volume_zone(
                 solid_capstyle="butt" if _lookup_side else "round",
                 label="月線",
         )
-    if ma60_vals is not None:
+    if ma60_vals is not None and not _lookup_side:
         ok60 = np.isfinite(ma60_vals) & (ma60_vals > 0)
         if ok60.any():
             ax1.plot(
@@ -7613,7 +7631,7 @@ def _paint_volume_zone(
         try:
             from wayne_navigator import _draw_nav_legend
 
-            _draw_nav_legend(ax_head, panel=True)
+            _draw_nav_legend(ax_head, panel=True, drop_ma=True)
         except Exception:
             logger.exception("標題列圖例失敗 sid=%s", sid)
         try:
@@ -7674,7 +7692,7 @@ def _paint_volume_zone(
                     fig,
                     f"開 {ohlc[0]:.0f}｜高 {ohlc[1]:.0f}｜低 {ohlc[2]:.0f}｜收 {ohlc[3]:.0f}"
                     f"｜量 {int(round(float(last['volume'] or 0))):,}張"
-                    f"｜爆大量 {_md(spike_date)}（壓 {_fmt_price(hi)} / 撐 {_fmt_price(lo)} / 量 {int(round(spike_vol)):,}張）",
+                    f"｜爆大量 {_ymd_slash(spike_date)}（壓 {_fmt_price(hi)} / 撐 {_fmt_price(lo)} / 量 {int(round(spike_vol)):,}張）",
                 )
             except Exception:
                 logger.debug("大量區快報列略過", exc_info=True)
@@ -7954,7 +7972,9 @@ def _paint_volume_zone(
             f"{ex_title}"
         )
         ax1.set_title(title, fontproperties=_fp(13, "bold"), pad=14, color=_TEXT)
-    if with_ma5_ma10:
+    if _lookup_side:
+        ma_foot = ""
+    elif with_ma5_ma10:
         ma_foot = "橙＝五日、青＝十日、黃＝月線(MA20)、藍紫＝季線(MA60)。"
     else:
         ma_foot = "黃＝月線(MA20)、藍紫＝季線(MA60)。"

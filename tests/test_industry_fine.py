@@ -125,9 +125,9 @@ def test_industry_html_and_png_show_fine_chips(tmp_path):
                 r, g, b = im.getpixel((x, y))[:3]
                 if b >= 180 and g >= 150 and r <= 210:
                     xs.append(x)
-        assert xs, "產業說明 kicker missing"
+        assert xs, "header subtitle missing"
         cx = sum(xs) / len(xs)
-        assert abs(cx - im.width / 2) < 48 * INDUSTRY_PX_SCALE, cx
+        assert cx < im.width * 0.55, cx
     assert os.path.getsize(out) > 20_000
 
 

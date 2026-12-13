@@ -4684,7 +4684,7 @@ def _structure_render_memo_key(
         "struct-roll-v1",
         # quiet-rails-v1：個股軌道標幾何化（名＋價），禁像素掃；不准互蓋舊像素掃圖
         "struct-quiet-rails-v1",
-        "ink-paint-v65-volsave238-levelcard12",
+        "ink-paint-v65-volsave238-levelcard14",
         # next-deep-v1：破撐下一層深窗串聯；不准互蓋無灰帶舊圖
         "next-deep-v1",
         int(_BARS),
@@ -5844,7 +5844,7 @@ def render_biaoke_structure_png(
                 spike_bit = ""
                 try:
                     spike_bit = (
-                        f"｜爆大量日 {_ymd_full(spike_date)}（壓 {_px_quote(spike_hi)} / 撐 {_px_quote(spike_lo)}）"
+                        f"｜爆大量日 {_ymd_full(spike_date).replace('-', '/')}（壓 {_px_quote(spike_hi)} / 撐 {_px_quote(spike_lo)}）"
                     )
                 except Exception:
                     spike_bit = ""
@@ -6306,6 +6306,7 @@ def render_biaoke_structure_png(
                     {"n": i, "color": col, "x": x_anchor, "y": float(val)}
                     for i, (_lab, val, col) in enumerate(rows_card[:6], start=1)
                 ],
+                hug_px=22,
             )
             ax_lv = fig.add_axes([0.765, 0.16, 0.215, 0.62])
             ax_lv.set_gid("wash:side")
@@ -6320,7 +6321,11 @@ def render_biaoke_structure_png(
                 y = 0.82 - i * slot
                 shown = "今收（現價）" if lab == "今收" else lab
                 ax_lv.scatter([0.08], [y], s=260, c=col, zorder=6, clip_on=False, transform=ax_lv.transAxes)
-                ax_lv.text(0.08, y, str(i + 1), ha="center", va="center", fontproperties=_fp(8, "bold"), color="#0F172A", transform=ax_lv.transAxes, zorder=7)
+                _digit = ax_lv.text(0.08, y, str(i + 1), ha="center", va="center", fontproperties=_fp(8, "bold"), color="#0F172A", transform=ax_lv.transAxes, zorder=7)
+                try:
+                    _digit.set_gid("lookup:digit")
+                except Exception:
+                    pass
                 ax_lv.text(0.16, y, shown, ha="left", va="center", fontproperties=_fp(11, "bold"), color=col, transform=ax_lv.transAxes)
                 ax_lv.text(0.94, y, f"{val:.2f}{_pct(val, lab)}", ha="right", va="center", fontproperties=_fp(11, "bold"), color=col, transform=ax_lv.transAxes)
         except Exception:

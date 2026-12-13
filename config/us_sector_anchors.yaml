@@ -1,0 +1,15 @@
+# 美股雙錨點。主錨看族群方向，驗證股看純度。數字只吃已收盤。
+groups:
+  低軌衛星:
+    primary: [SPCX]
+    verify: [ASTS, RKLB]
+    note: SPCX 含 xAI／軟體
+  記憶體:
+    primary: [MU]
+    verify: [WDC, STX]
+  光通訊:
+    primary: [LITE]
+    verify: [COHR, CRDO]
+  AI半導體:
+    primary: [NVDA, TSM]
+    verify: [SOX]

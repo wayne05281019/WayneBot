@@ -388,6 +388,15 @@ def _flow_lines(snap: Dict[str, Any]) -> List[str]:
     return lines
 
 
+def _us_anchor_line(theme: str) -> str:
+    try:
+        from us_sector_anchors import anchor_line
+
+        return anchor_line(theme)
+    except Exception:
+        return "美股雙錨點：這組報價暫缺"
+
+
 def _group_chip_contrast(db_path: str, sid: str, theme: str, as_of: str) -> str:
     """個股法人淨額對上本族群。算不出就空字串，不准填假張數。"""
     if not db_path or not sid or not theme:
@@ -442,6 +451,7 @@ def _group_chip_contrast(db_path: str, sid: str, theme: str, as_of: str) -> str:
             day_net = float(own[0][0] or 0)
             d10 = sum(float(r[0] or 0) for r in own)
             gsum = 0.0
+            g_day = day_net
             sell_run = 0
             qmarks = ",".join("?" * len(ids))
             for i, (d,) in enumerate(dates):
@@ -455,6 +465,8 @@ def _group_chip_contrast(db_path: str, sid: str, theme: str, as_of: str) -> str:
                 ).fetchone()
                 tot = float(row[0] or 0) if row else 0.0
                 gsum += tot
+                if i == 0:
+                    g_day = tot + day_net
                 if i == sell_run and tot < 0:
                     sell_run += 1
         finally:
@@ -472,8 +484,8 @@ def _group_chip_contrast(db_path: str, sid: str, theme: str, as_of: str) -> str:
     flow = "流出" if gsum < 0 else "流入"
     verb = "賣超" if gsum < 0 else "買超"
     return (
-        f"{own_bit}（當日{day_net:+,.0f}／10日{d10:+,.0f}）"
-        f"vs. 族群資金{flow}（連{sell_run}日{verb} {gsum:+,.0f}張）"
+        f"{own_bit}（本股當日{day_net:+,.0f}張）"
+        f"｜當日族群法人超 {g_day:+,.0f}張｜近 6 日累計{verb} {gsum:+,.0f}張"
     )
 
 
@@ -650,7 +662,7 @@ def render_industry_png(
                 items.append(("kv", "這檔月增", f"{snap['my_mom']:+.1f}%"))
             if snap["yoy_med"] is not None:
                 items.append(
-                    ("kv", "同業中位年增", f"{snap['yoy_med']:+.1f}%（{snap['yoy_n']}家有月報）")
+                    ("kv", "族群中位年增", f"{snap['yoy_med']:+.1f}%（{snap['yoy_n']}家有月報）")
                 )
             items.append(("p", _vs_peer(snap["my_yoy"], snap["yoy_med"], "%")))
         else:
@@ -663,7 +675,7 @@ def render_industry_png(
                     items.append(("muted", f"市場已有{format_month_zh(latest_m)}，這檔尚未公告。"))
         if snap.get("vol") is not None and snap.get("vol_med") is not None and float(snap["vol_med"] or 0) > 0:
             ratio = float(snap["vol"]) / float(snap["vol_med"])
-            vol_s = f"{int(round(float(snap['vol']))):,}張　同業中位 {int(round(float(snap['vol_med']))):,}張（量比 {ratio:.1f}）"
+            vol_s = f"{int(round(float(snap['vol']))):,}張　族群中位 {int(round(float(snap['vol_med']))):,}張（量比 {ratio:.1f}）"
             if int(snap.get("vol_em_n") or 0):
                 vol_s += f"；含興櫃{int(snap['vol_em_n'])}家日均量"
             items.append(("kv", "量比", vol_s))
@@ -672,7 +684,7 @@ def render_industry_png(
             items.append(("kv", "季報", season_s))
             items.append(("kv", "這檔毛利率", f"{snap['my_gm']:.1f}%"))
             if snap["gm_med"] is not None:
-                items.append(("kv", "同業中位毛利率", f"{snap['gm_med']:.1f}%"))
+                items.append(("kv", "族群中位毛利率", f"{snap['gm_med']:.1f}%"))
             items.append(("p", _vs_peer(snap["my_gm"], snap["gm_med"], "pt")))
         else:
             items.append(("p", "這檔還沒有季報列"))
@@ -728,6 +740,10 @@ def render_industry_png(
                     items.append(("kv", lab, val))
                     continue
             items.append(("p", ln))
+        chip_line = _group_chip_contrast(path, sid, clean_theme, str(snap.get("as_of") or ""))
+        if chip_line:
+            items.append(("p", chip_line))
+        items.append(("p", _us_anchor_line(clean_theme)))
 
         rank = list(snap.get("yoy_rank") or [])
         if not rank and (snap["stronger"] or snap["weaker"]):
@@ -765,10 +781,6 @@ def render_industry_png(
                 )
             if med is not None and not placed:
                 items.append(("rule", f"族群中位 {float(med):+.1f}%"))
-        chip_line = _group_chip_contrast(path, sid, clean_theme, str(snap.get("as_of") or ""))
-        if chip_line:
-            items.append(("p", chip_line))
-        items.append(("p", "美股雙錨點：美股資料暫缺"))
     def _chip_row_h(tags: List[str], start_x: float, max_right: float) -> int:
         if not tags:
             return 0
@@ -829,7 +841,7 @@ def render_industry_png(
     for item in items:
         kind = item[0]
         if kind == "banner":
-            h = ipx(62) + ipx(78) + ipx(48)
+            h = ipx(78) + ipx(72)
             measured.append((kind, item, h))
             y += h
         elif kind == "peer_inline":
@@ -960,16 +972,13 @@ def render_industry_png(
         l, t, r, b = _ink_box(font, text)
         return y_top + (t + b) / 2.0
 
+    price_stop = W - pad_x
     for kind, item, _h in measured:
         if kind == "secgap":
             cy += _h
             continue
         if kind == "banner":
-            kicker = "產業說明"
             kicker_y = cy
-            tx, ty = centered_text_xy(head_f, kicker, (pad_x, cy, W - pad_x, cy + ipx(48)))
-            dr.text((tx, ty), kicker, font=head_f, fill=HEAD + (255,))
-            cy += ipx(52)
             name_txt = f"{item[1]} {item[2]}"
             name_box_h = ipx(58)
             nx, ny = centered_text_xy(
@@ -1016,20 +1025,24 @@ def render_industry_png(
                     _tw = _pxf.getlength(_pt)
                     _rx = W - pad_x - _tw
                     _ky = kicker_y
+                    _body_r = _rx - ipx(4)
+                    _body_l = _body_r - ipx(14)
+                    _wick = (_body_l + _body_r) / 2.0
                     dr.line(
-                        [(_rx - ipx(22), _ky + ipx(4)), (_rx - ipx(22), _ky + ipx(52))],
+                        [(_wick, _ky + ipx(2)), (_wick, _ky + ipx(44))],
                         fill=_tone,
                         width=max(2, ipx(2)),
                     )
-                    dr.rectangle((_rx - ipx(30), _ky + ipx(14), _rx - ipx(14), _ky + ipx(42)), fill=_tone)
+                    dr.rectangle((_body_l, _ky + ipx(12), _body_r, _ky + ipx(36)), fill=_tone)
                     dr.text((_rx, _ky), _pt, font=_pxf, fill=_tone)
-                    dr.text((W - pad_x - _sf.getlength(_st), _ky + ipx(48)), _st, font=_sf, fill=_tone)
+                    _combo = f"{_st} ｜ {_stamp}"
                     dr.text(
-                        (W - pad_x - _sf.getlength(_stamp), _ky + ipx(74)),
-                        _stamp,
-                        font=_sf,
-                        fill=(203, 213, 225, 255),
+                        (W - pad_x - _sf.getlength(_combo), _ky + ipx(52)),
+                        _combo,
+                        font=_card_font(ipx(16), bold=True),
+                        fill=_tone,
                     )
+                    price_stop = W - pad_x - _sf.getlength(_combo) - ipx(16)
             except Exception:
                 pass
             cy += name_box_h
@@ -1041,6 +1054,8 @@ def render_industry_png(
                 p for p in (listing or "上櫃", str(snap.get("industry") or ""), fine, "產業說明") if p
             )
             sub_f = _card_font(ipx(26))
+            # 副標停在右側報價左緣之前，不跟漲跌幅搶同一行。
+            cy += ipx(36)
             dr.text((pad_x, cy), line2, font=sub_f, fill=(203, 213, 225, 255))
             cy += ipx(44)
         elif kind == "h":
@@ -1069,17 +1084,13 @@ def render_industry_png(
             cy += ipx(10)
             label = str(item[1] or "")
             mid = cy + line_h / 2.0
+            tw = body_f.getlength(label)
+            dr.text((pad_x, mid - line_h / 2.0), label, font=body_f, fill=(251, 191, 36, 255))
             dr.line(
-                [(pad_x, mid), (pad_x + max_w, mid)],
+                [(pad_x + tw + ipx(18), mid), (pad_x + max_w, mid)],
                 fill=(251, 191, 36, 255),
                 width=max(2, ipx(2)),
             )
-            tw = body_f.getlength(label)
-            dr.rectangle(
-                (pad_x + ipx(12), mid - line_h / 2.0, pad_x + ipx(20) + tw, mid + line_h / 2.0),
-                fill=BG + (255,),
-            )
-            dr.text((pad_x + ipx(16), mid - line_h / 2.0), label, font=body_f, fill=(251, 191, 36, 255))
             cy += line_h + ipx(10)
         elif kind == "peer_inline":
             sid = str(item[1] or "")

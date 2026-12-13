@@ -80,9 +80,9 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   .mini-k { display: inline-block; width: 14px; height: 28px; margin-right: 8px; position: relative; vertical-align: middle; }
   .mini-k i { position: absolute; left: 6px; top: 0; bottom: 0; width: 2px; background: currentColor; }
   .mini-k b { position: absolute; left: 2px; width: 10px; background: currentColor; border-radius: 1px; }
-  .uni-badge, .uni-when { font-size: 22px; line-height: 1.3; color: #CBD5E1; margin-top: 2px; }
-  .uni-px { font-size: 32px; font-weight: 800; text-align: right; line-height: 1.1; }
-  .uni-chg { font-size: 22px; font-weight: 700; text-align: right; margin-top: 4px; }
+  .uni-badge, .uni-when { font-size: 18px; line-height: 1.2; color: #CBD5E1; margin-top: 4px; white-space: nowrap; }
+  .uni-px { font-size: 32px; font-weight: 800; text-align: right; line-height: 1.1; white-space: nowrap; }
+  .uni-chg { font-size: 16px; font-weight: 700; text-align: right; margin-top: 4px; white-space: nowrap; }
   .mono { font-family: 'JetBrains Mono', 'Noto Sans TC', monospace; font-variant-numeric: tabular-nums; }
 
   .outer-card {
@@ -276,7 +276,6 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       <div>
         <div class="uni-title">{{TICKER}} {{NAME}}<span class="theme-star">{{THEME_STAR}}</span></div>
         <div class="uni-badge">{{UNI_BADGE}}</div>
-        <div class="uni-when">基本面健檢｜{{ASOF_LINE}}</div>
       </div>
       <div>
         <div class="uni-px mono {{PRICE_CLASS}}"><span class="mini-k"><i></i><b style="top:{{MINI_TOP}}px;height:{{MINI_H}}px"></b></span>{{PRICE}}</div>
@@ -1115,6 +1114,7 @@ def build_flagship_payload(
     ref = date(int(day[:4]), int(day[4:6]), int(day[6:8]))
 
     name, market, industry = sid, "", ""
+    _ann_med = None
     emerging = False
     close = pct = None
     bars: List[tuple] = []
@@ -1411,6 +1411,11 @@ def build_flagship_payload(
                     pe_source = str(peer_info.get("label") or "")
             else:
                 pe_source = "同業樣本不足"
+            _ann_med = (
+                float(peer_med_raw)
+                if _tags and peer_med_raw is not None
+                else None
+            )
             eg = enrich_growth_row(
                 con2,
                 sid=sid,
@@ -1471,6 +1476,14 @@ def build_flagship_payload(
                     thr = soft.get("thr")
                 if soft.get("pe_source") and not _flagship_theme_tags(sid):
                     pe_source = str(soft.get("pe_source"))
+
+            if _ann_med is not None:
+                pe_y = float(_ann_med)
+                pe_n = float(_ann_med)
+                if eps_y is not None:
+                    fair = float(eps_y) * pe_y
+                if eps_n is not None:
+                    tgt = float(eps_n) * pe_n
 
             row = con2.execute(
                 "SELECT detail_json FROM undervalue_picks WHERE stock_id=? ORDER BY as_of DESC LIMIT 1",
@@ -1583,7 +1596,17 @@ def build_flagship_payload(
     fair_hi = pe_y if pe_y is not None else pe_n
     if fair_lo is not None and fair_hi is not None and fair_lo > fair_hi:
         fair_lo, fair_hi = fair_hi, fair_lo
-    pe_min, pe_mid, pe_max, pe_dot = _pe_scale(pe_fwd, fair_lo, fair_hi)
+    if _ann_med is not None:
+        pe_min, pe_mid, pe_max, pe_dot = _pe_scale(None, fair_lo, fair_hi)
+        try:
+            _x0 = float(str(pe_min).replace("x", ""))
+            _x2 = float(str(pe_max).replace("x", ""))
+            if pe_fwd is not None and _x2 > _x0:
+                pe_dot = max(8.0, min(92.0, (float(pe_fwd) - _x0) / (_x2 - _x0) * 100.0))
+        except (TypeError, ValueError):
+            pass
+    else:
+        pe_min, pe_mid, pe_max, pe_dot = _pe_scale(pe_fwd, fair_lo, fair_hi)
     if pe_fwd is not None and fair_lo is not None and fair_hi is not None:
         if pe_fwd < fair_lo:
             pe_note = "偏低"
@@ -1838,7 +1861,7 @@ def build_flagship_payload(
                 mine = bij.get("mine") or {}
                 if mine.get("mult") and bij.get("mult_med") is not None:
                     risk_lines.append(
-                        f"同鏈年化 {float(mine['mult']):.1f}倍，中位 {float(bij['mult_med']):.1f}倍"
+                        f"本族群年化 {float(mine['mult']):.1f}倍，中位 {float(bij['mult_med']):.1f}倍"
                     )
             except Exception:
                 if gm is not None:
@@ -2040,9 +2063,7 @@ def build_flagship_payload(
         "chg_cls": chg_cls,
         "chg_txt": chg_txt,
         "pills": pills,
-        "market_badges": render_market_industry_badges(
-            {"market": market, "industry": industry}
-        ),
+        "market_badges": _flagship_badge_line(db_path, sid, market),
         "regime": regime,
         "eps_k": eps_k,
         "eps_e": eps_e,
@@ -2091,6 +2112,42 @@ def _flagship_theme_tags(sid: str) -> list:
         return [str(t) for t in extra_tags_for(sid) if str(t)][:2]
     except Exception:
         return []
+
+
+def _flagship_badge_line(db_path: str, sid: str, market: str) -> str:
+    official = ""
+    try:
+        con = sqlite3.connect(db_path, timeout=4)
+        try:
+            row = con.execute(
+                "SELECT industry FROM stock_universe WHERE stock_id=?",
+                (str(sid),),
+            ).fetchone()
+        finally:
+            con.close()
+        if row:
+            official = str(row[0] or "").strip()
+    except Exception:
+        official = ""
+    from market_face import render_market_industry_badges
+
+    return render_market_industry_badges(
+        {
+            "market": market,
+            "chain": official,
+            "finest": _flagship_finest(db_path, sid),
+        }
+    )
+
+
+def _flagship_finest(db_path: str, sid: str) -> str:
+    try:
+        from industry_fine import load_cached_fine_industry
+
+        row = load_cached_fine_industry(db_path, [str(sid)], max_age_days=3650).get(str(sid)) or {}
+        return str(row.get("finest") or "").strip()
+    except Exception:
+        return ""
 
 
 def _flagship_theme_star(sid: str) -> str:
@@ -2309,6 +2366,11 @@ def payload_to_card(p: Dict[str, Any]) -> Dict[str, Any]:
             uni_chg = f"{arrow} {abs(delta):.2f} ({float(pct):+.2f}%)"
         except (TypeError, ValueError, ZeroDivisionError):
             uni_chg = chg
+    stamp = str(p.get("asof_line") or "")
+    if stamp:
+        from lookup_capsule import format_close_stamp
+
+        uni_chg = f"{uni_chg or chg} ｜ {format_close_stamp(stamp)}"
 
     price = f"{float(close):.1f}" if close is not None else "—"
 
@@ -2348,7 +2410,11 @@ def payload_to_card(p: Dict[str, Any]) -> Dict[str, Any]:
         "price": price,
         "change_pct": chg,
         "uni_chg": uni_chg or chg,
-        "uni_badge": str(p.get("market_badges") or market_sector or ""),
+        "uni_badge": (
+            (str(p.get("market_badges") or market_sector or "") + "｜基本面健檢")
+            if str(p.get("market_badges") or market_sector or "")
+            else "基本面健檢"
+        ),
         "theme_star": _flagship_theme_star(str(p.get("stock_id") or "")),
         "peer_scope": _flagship_peer_scope(str(p.get("stock_id") or "")),
         "asof_line": str(p.get("asof_line") or ""),

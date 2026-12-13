@@ -3027,7 +3027,7 @@ def apply_lookup_slate(fig) -> None:
         return g.startswith("ink:industry") or g.startswith("ink:status") or g.startswith("ink:masthead")
 
     def _paint_text(t) -> None:
-        if _skip(t):
+        if _skip(t) or _gid(t).startswith("lookup:"):
             return
         bp = t.get_bbox_patch()
         if bp is not None and _skip(bp):

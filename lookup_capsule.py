@@ -131,19 +131,31 @@ def paint_capsule_header(
                 transform=fig.transFigure, zorder=22, clip_on=False,
             )
         )
-        fig.text(
+        badge = fig.text(
             star_x + width / 2.0, 0.961, label,
             ha="center", va="center", fontproperties=_fp(12, "bold"), color=INK, zorder=23,
         )
+        try:
+            badge.set_gid("lookup:badge")
+        except Exception:
+            pass
     fig.text(
         0.018, 0.918, str(line2 or ""),
         ha="left", va="center", fontproperties=_fp(10, "bold"), color=SILVER, zorder=20,
     )
-    _paint_fig_candle(fig, 0.785, 0.962, ohlc, tone)
-    fig.text(
+    price_art = fig.text(
         0.982, 0.962, f"{price:.1f}",
         ha="right", va="center", fontproperties=_fp(18, "bold"), color=tone, zorder=20,
     )
+    candle_x = 0.90
+    try:
+        fig.canvas.draw()
+        bb = price_art.get_window_extent()
+        fw = max(float(fig.bbox.width), 1.0)
+        candle_x = (float(bb.x0) - 10.0) / fw - 0.006
+    except Exception:
+        candle_x = 0.90
+    _paint_fig_candle(fig, candle_x, 0.962, ohlc, tone)
     fig.text(
         0.982, 0.918,
         f"{arrow} {abs(float(change or 0)):.2f} ({float(pct or 0):+.2f}%)  ｜  {format_close_stamp(stamp)}",
@@ -156,7 +168,7 @@ def render_unified_header(fig, **kwargs) -> None:
     paint_capsule_header(fig, **kwargs)
 
 
-def paint_ohlc_strip(fig, text: str, y: float = 0.838) -> None:
+def paint_ohlc_strip(fig, text: str, y: float = 0.872) -> None:
     """表頭下方單行快報。技術橫圖用，不壓主圖。"""
     art = fig.text(
         0.018, y, str(text or ""),
@@ -236,10 +248,14 @@ def paint_circle(ax, x: float, y: float, n: int, color: str, *, s: float = 210) 
         [x], [y], s=s, c=color, zorder=25,
         edgecolors=INK, linewidths=0.6, clip_on=False,
     )
-    ax.text(
+    digit = ax.text(
         x, y, str(int(n)), ha="center", va="center",
         fontproperties=_fp(8, "bold"), color=INK, zorder=26, clip_on=False,
     )
+    try:
+        digit.set_gid("lookup:digit")
+    except Exception:
+        pass
 
 
 def paint_anchor(ax, x: float, y: float, color: str) -> None:
@@ -250,27 +266,54 @@ def paint_anchor(ax, x: float, y: float, color: str) -> None:
     )
 
 
-def place_right_leaders(ax, items, *, gap_frac: float = 0.07) -> None:
-    """編號圓圈放進右側留白，同色細線連回錨點。items: n, color, x, y。"""
+def place_right_leaders(ax, items, *, gap_frac: float = 0.07, hug_px: float = 0) -> None:
+    """編號圓圈放進右側留白，同色細線連回錨點。items: n, color, x, y。
+
+    hug_px>0：圓圈先貼真實價位，只有螢幕間距小於這個像素才微推，引線接近水平。
+    """
     if not items or ax is None:
         return
     x0, x1 = ax.get_xlim()
     y0, y1 = ax.get_ylim()
     span = max(float(y1) - float(y0), 1e-9)
     x_c = float(x1) - (float(x1) - float(x0)) * 0.035
-    ys = spread_ys(
-        [float(it["y"]) for it in items],
-        float(y0) + span * 0.08,
-        float(y1) - span * 0.06,
-        gap_frac,
-    )
+    if hug_px:
+        gap_data = span * 0.012
+        try:
+            ax.figure.canvas.draw()
+            bb = ax.get_window_extent()
+            gap_data = float(hug_px) * span / max(float(bb.height), 1.0)
+        except Exception:
+            gap_data = span * 0.02
+        ys = spread_ys(
+            [float(it["y"]) for it in items],
+            float(y0) + gap_data,
+            float(y1) - gap_data,
+            gap_data / span,
+        )
+    else:
+        gap_use = float(gap_frac)
+        try:
+            ax.figure.canvas.draw()
+            bb = ax.get_window_extent()
+            gap_use = max(gap_use, 22.0 / max(float(bb.height), 1.0))
+        except Exception:
+            pass
+        ys = spread_ys(
+            [float(it["y"]) for it in items],
+            float(y0) + span * 0.08,
+            float(y1) - span * 0.06,
+            gap_use,
+        )
     for it, yy in zip(items, ys):
         col = str(it["color"])
+        x_hit = float(it["x"])
+        y_hit = float(it["y"])
         ax.plot(
-            [float(it["x"]), x_c], [float(it["y"]), yy],
+            [x_hit - 1.1, x_hit, x_c], [y_hit, y_hit, yy],
             color=col, lw=0.9, zorder=7, solid_capstyle="round",
         )
-        paint_anchor(ax, float(it["x"]), float(it["y"]), col)
+        paint_anchor(ax, x_hit, y_hit, col)
         paint_circle(ax, x_c, yy, int(it["n"]), col)
 
 

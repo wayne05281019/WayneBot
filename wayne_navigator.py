@@ -4735,12 +4735,12 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
     code = str(card["stock_id"])
     name = str(card.get("stock_name") or "")
     # 代號／股名固定白字；漲跌色只畫在收盤價，不要把股名染紅。
-    title_cy = y + head_h / 2
+    title_cy = y + head_h * 0.68
     ax.text(pad_x + 2.6, title_cy, code,
-            fontproperties=_fp(22, "bold"), color="#FFFFFF", va="center", zorder=3)
-    name_x = pad_x + 2.6 + tw(code, 22) + 1.8
+            fontproperties=_fp(18, "bold"), color="#F8FAFC", va="center", zorder=3)
+    name_x = pad_x + 2.6 + tw(code, 18) + 1.4
     ax.text(name_x, title_cy, name,
-            fontproperties=_fp(20, "bold"), color="#FFFFFF", va="center", zorder=3)
+            fontproperties=_fp(16, "bold"), color="#F8FAFC", va="center", zorder=3)
     try:
         from industry_fine import extra_tags_for
 
@@ -4760,6 +4760,37 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
         cursor += tw(badge, 12.5) + 1.2
     right_limit = brand_x - tw(stamp, 11.2) - 3.4
     listing, industry, etf_kind = _title_listing_and_industry(card)
+    fine = ""
+    try:
+        from industry_fine import load_cached_fine_industry
+
+        _dbp = str(card.get("db_path") or os.environ.get("WAYNE_DB_PATH") or "")
+        fine = str((load_cached_fine_industry(
+            _dbp, [code], max_age_days=3650
+        ).get(code) or {}).get("finest") or "")
+    except Exception:
+        fine = ""
+    official = ""
+    try:
+        _dbp2 = str(card.get("db_path") or os.environ.get("WAYNE_DB_PATH") or "")
+        if _dbp2:
+            import sqlite3 as _sql2
+            _cc = _sql2.connect(_dbp2, timeout=4)
+            try:
+                _rr = _cc.execute(
+                    "SELECT industry FROM stock_universe WHERE stock_id=?", (code,)
+                ).fetchone()
+            finally:
+                _cc.close()
+            if _rr:
+                official = str(_rr[0] or "").strip()
+    except Exception:
+        official = ""
+    sub = "｜".join(x for x in (listing, official or industry, fine, "20天溫度表") if x and x != "低軌衛星")
+    ax.text(
+        pad_x + 2.6, y + head_h * 0.24, sub,
+        fontproperties=_fp(8.4, "bold"), color="#CBD5E1", va="center", zorder=3,
+    )
     event = _title_event_text(card)
     news = str(card.get("news_label") or "").strip()
     if not news:
@@ -4768,12 +4799,13 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
         news = industry_flow_tag(card.get("industry_flow") or "")
     kind_lead = "" if (etf_kind and etf_kind in name) else etf_kind
     lead = "　".join(x for x in (listing, kind_lead) if x)
-    for text, fs, color in fit_title_bar_extras(
-        industry, event, right_limit - cursor, tw, news=news, lead=lead
-    ):
-        ax.text(cursor, title_cy, text, fontproperties=_fp(fs),
-                color=color, va="center", zorder=3)
-        cursor += tw(text, fs) + 1.8
+    if n < 20:
+        for text, fs, color in fit_title_bar_extras(
+            industry, event, right_limit - cursor, tw, news=news, lead=lead
+        ):
+            ax.text(cursor, title_cy, text, fontproperties=_fp(fs),
+                    color=color, va="center", zorder=3)
+            cursor += tw(text, fs) + 1.8
     _paint_title_stamp(
         ax, tw, C, brand_x, title_cy, stamp, clock_line, _card_ohlc_tuple(card)
     )
@@ -6749,7 +6781,7 @@ def _nav_legend_key(kind: str, marker: str, *, ms: float = 12.0, hollow: bool = 
     )
 
 
-def _draw_nav_legend(ax1, *, zone_mode: bool = False, panel: bool = False, dock: bool = False) -> None:
+def _draw_nav_legend(ax1, *, zone_mode: bool = False, panel: bool = False, dock: bool = False, drop_ma: bool = False) -> None:
     """圖例。預設在座標軸上方（bbox 底邊 > 1），不准壓進 K 區。
 
     zone_mode＝大量區；panel＝畫在獨立標題列內（跟股票介紹同一塊，不准跟 K 之間留大空白）。
@@ -6855,12 +6887,18 @@ def _draw_nav_legend(ax1, *, zone_mode: bool = False, panel: bool = False, dock:
         # (handles, labels, x, y, ncol) ncol＝項數，整列一行
         kw["loc"] = "center left"
         kw["prop"] = _fp(6.6, "bold")
-        kw["columnspacing"] = 0.36
-        panel_rows = (
-            (list(row1), 0.0, 0.78, len(row1)),
-            (list(row2), 0.0, 0.48, len(row2)),
-            (list(row3), 0.0, 0.18, len(row3)),
-        )
+        kw["columnspacing"] = 0.72
+        if drop_ma:
+            panel_rows = (
+                (list(row1), 0.0, 0.68, len(row1)),
+                (list(row2), 0.0, 0.28, len(row2)),
+            )
+        else:
+            panel_rows = (
+                (list(row1), 0.0, 0.78, len(row1)),
+                (list(row2), 0.0, 0.48, len(row2)),
+                (list(row3), 0.0, 0.18, len(row3)),
+            )
         artists = []
         for row, x, y, ncol in panel_rows:
             leg = ax1.legend(
@@ -8478,7 +8516,7 @@ def draw_from_ohlc(
         int(len(work)),
         int(NAV_CHART_DPI),
         bool(already_normalized),
-        "vol-min-v1-fs-observe-v1-slate-nav180g",
+        "vol-min-v1-fs-observe-v1-slate-nav180i",
     )
     hit = _lookup_render_memo_get(memo_key, save_path)
     if hit:
@@ -8488,11 +8526,11 @@ def draw_from_ohlc(
     # 表頭 10%＋快報 4% 在軸外；圖例 8、主圖 51、訊號 4、量 15、註腳 8。
     gs = fig.add_gridspec(
         4, 3,
-        height_ratios=(8, 51, 4, 15),
+        height_ratios=(8, 50, 5, 15),
         width_ratios=(75, 2, 23),
         hspace=0.06,
         wspace=0.02,
-        left=0.07, right=0.985, top=0.805, bottom=0.125,
+        left=0.07, right=0.985, top=0.805, bottom=0.155,
     )
     ax_leg = fig.add_subplot(gs[0, :])
     ax1 = fig.add_subplot(gs[1, 0])
@@ -8503,6 +8541,13 @@ def draw_from_ohlc(
     ax_leg.set_facecolor("#0F172A")
     ax_side.set_axis_off()
     ax_side.set_facecolor("#1E293B")
+    from matplotlib.patches import FancyBboxPatch as _SideBox
+    ax_side.add_patch(_SideBox(
+        (0.0, 0.0), 1.0, 1.0,
+        boxstyle="round,pad=0.008,rounding_size=0.02",
+        facecolor="#1E293B", edgecolor="#334155", linewidth=1.0,
+        transform=ax_side.transAxes, zorder=1, clip_on=False,
+    ))
     _paint_nav_on_axes(
         ax1,
         ax_sig,
@@ -8580,8 +8625,9 @@ def draw_from_ohlc(
             0.08, 0.96, "180日導航戰情", transform=ax_side.transAxes,
             ha="left", va="top", fontproperties=_fp(12, "bold"), color="#F8FAFC", zorder=5,
         )
+        side_y = (0.84, 0.66, 0.46, 0.24)
         for i, (n, col, a, b) in enumerate(side_rows):
-            yy = 0.82 - i * 0.16
+            yy = side_y[i]
             paint_circle(ax_side, 0.10, yy, n, col, s=280)
             ax_side.text(
                 0.20, yy + 0.035, a, transform=ax_side.transAxes,
@@ -8591,7 +8637,18 @@ def draw_from_ohlc(
                 0.20, yy - 0.035, b, transform=ax_side.transAxes,
                 ha="left", va="center", fontproperties=_fp(9), color="#CBD5E1", zorder=5,
             )
-        bar_y = 0.82 - 3 * 0.16 - 0.09
+            if n == 3 and bi is not None and buy_px > 0:
+                after = pd.to_numeric(work["high"].iloc[int(bi) + 1 :], errors="coerce")
+                hi_after = float(after.max()) if len(after) and pd.notna(after.max()) else float(buy_px)
+                mfe = (hi_after / float(buy_px) - 1.0) * 100.0
+                held = (float(cl) / float(buy_px) - 1.0) * 100.0
+                ax_side.text(
+                    0.20, yy - 0.075,
+                    f"買訊後最高 {mfe:+.1f}%｜至今 {held:+.1f}%",
+                    transform=ax_side.transAxes, ha="left", va="center",
+                    fontproperties=_fp(8, "bold"), color="#FDE047", zorder=5,
+                )
+        bar_y = 0.08
         from matplotlib.patches import FancyBboxPatch
         ax_side.add_patch(FancyBboxPatch(
             (0.08, bar_y), 0.84, 0.028,
@@ -8609,8 +8666,8 @@ def draw_from_ohlc(
         apply_volume_axis(ax2, float(pd.to_numeric(work["volume"], errors="coerce").max() or 0))
         last_vol = float(pd.to_numeric(work["volume"], errors="coerce").iloc[-1] or 0)
         ax2.text(
-            0.01, 0.92, f"量 {int(round(last_vol)):,}張",
-            transform=ax2.transAxes, ha="left", va="top",
+            0.98, 0.98, f"量 {int(round(last_vol)):,}張",
+            transform=ax2.transAxes, ha="right", va="top",
             fontproperties=_fp(8, "bold"), color="#CBD5E1", zorder=6, clip_on=False,
         )
     except Exception:
@@ -8622,7 +8679,7 @@ def draw_from_ohlc(
         for _sp in _ax.spines.values():
             _sp.set_color("#64748B")
     # 上緣留給共用表頭；下緣留給錯開月標＋腳註，月標不准壓腳註
-    fig.subplots_adjust(left=0.07, right=0.985, top=0.805, bottom=0.125)
+    fig.subplots_adjust(left=0.07, right=0.985, top=0.805, bottom=0.155)
     try:
         from industry_fine import extra_tags_for
         from lookup_capsule import paint_capsule_header
@@ -8704,17 +8761,17 @@ def draw_from_ohlc(
     except Exception:
         pass
     fig.text(
-        0.04, 0.078,
+        0.04, 0.058,
         "實心＝當日觸發　空心＝接近　淡底＝20日以前歷史訊號。K 陽紅陰綠＝收相對開。",
         ha="left", va="bottom", fontproperties=_fp(8, "bold"), color="#CBD5E1",
     )
     fig.text(
-        0.04, 0.050,
+        0.04, 0.032,
         "20低／60低＝紅箭頭代理；過 ma60_lower 確認才當買訊，未確認仍不當買。止穩◆＝觀察非買。",
         ha="left", va="bottom", fontproperties=_fp(8, "bold"), color="#CBD5E1",
     )
     fig.text(
-        0.04, 0.022,
+        0.04, 0.008,
         "量能列：紫＝量能異常　紅＝警告　藍＝月波動低。開市日軸連續，週末假日不進軸。",
         ha="left", va="bottom", fontproperties=_fp(8, "bold"), color="#CBD5E1",
     )
