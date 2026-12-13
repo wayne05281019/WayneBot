@@ -258,7 +258,7 @@ _VZ_RENDER_LOCK = threading.Lock()
 _VZ_RENDER_MEMO: Dict[Tuple[Any, ...], Tuple[float, str, str]] = {}
 _VZ_RENDER_MEMO_MAX = 96
 # 畫面上線／戳後 bump
-_VZ_PAINT_VER = 89  # 藏起大量區左側白短線
+_VZ_PAINT_VER = 92  # 圓圈間距 42px、圖例留在左欄
 _BG = "#ffffff"
 _UP = "#e53935"
 _DN = "#00897b"
@@ -5986,11 +5986,9 @@ def _paint_lookup_vol_side(fig) -> None:
     items = []
     x_anchor = 0.0
     if main is not None:
-        extend_right_margin(main, 0.12)
-        x_anchor = float(main.get_xlim()[1])
-        # 錨在延伸前的最後一根附近
+        extend_right_margin(main, 0.10)
         x0, x1 = main.get_xlim()
-        x_anchor = float(x0) + (float(x1) - float(x0)) / 1.12 - 0.4
+        x_anchor = float(x0) + (float(x1) - float(x0)) / 1.10 - 0.4
     for i, (name, px, color, note) in enumerate(rows[:6], start=1):
         try:
             val = float(str(px).replace(",", ""))
@@ -6043,7 +6041,7 @@ def _paint_lookup_vol_footer(fig) -> None:
     from matplotlib.patches import FancyBboxPatch
 
     fig.add_artist(FancyBboxPatch(
-        (0.03, 0.006), 0.94, 0.175,
+        (0.07, 0.008), 0.90, 0.062,
         boxstyle="round,pad=0.004,rounding_size=0.008",
         facecolor="#1E293B", edgecolor="#334155", linewidth=1.0,
         transform=fig.transFigure, zorder=6,
@@ -6052,20 +6050,21 @@ def _paint_lookup_vol_footer(fig) -> None:
     lines, buf = [], ""
     for ch in text:
         buf += ch
-        if len(buf) >= 86 and ch in "。；，、":
+        if len(buf) >= 78 and ch in "。；，、":
             lines.append(buf.strip())
             buf = ""
     if buf.strip():
         lines.append(buf.strip())
     if not lines:
         return
-    y = 0.168
-    for line in lines[:8]:
+    y = 0.062
+    for line in lines[:4]:
         fig.text(
-            0.04, y, line, ha="left", va="top",
-            fontproperties=_fp(6.2), color="#E2E8F0", zorder=7,
+            0.08, y, line, ha="left", va="top",
+            fontproperties=_fp(7.2), color="#E2E8F0", zorder=7,
+            gid="lookup:footer",
         )
-        y -= 0.020
+        y -= 0.014
 
 
 def _finish_lookup_vol_face(fig) -> None:
@@ -6144,6 +6143,7 @@ def render_lookup_vol_result(
         lookup_portrait=False,
         with_parallel_channel=True,
         with_ma5_ma10=True,
+        bars=120,
         pack=pack,
     )
 
@@ -6344,23 +6344,23 @@ def _paint_volume_zone(
             _paint_dpi = 140
             _save_dpi = 140
             _gs_right = 0.985
-            head_ratios = [1.05, 6.05, 0.28, 1.15]
-            head_bottom = 0.22
+            head_ratios = [9, 53, 4.5, 15]
+            head_bottom = 0.08
         fig = _new_lookup_figure(fig_size, _paint_dpi, _BG)
         if _lookup_side:
             gs = GridSpec(
-                4, 2, figure=fig,
+                4, 3, figure=fig,
                 height_ratios=head_ratios,
-                width_ratios=[3.17, 1.0],
-                hspace=0.08, wspace=0.035,
-                left=0.08, right=_gs_right,
-                top=0.855, bottom=head_bottom,
+                width_ratios=[74, 2, 24],
+                hspace=0.06, wspace=0.0,
+                left=0.07, right=0.985,
+                top=0.865, bottom=head_bottom,
             )
-            ax_head = fig.add_subplot(gs[0, :])
+            ax_head = fig.add_subplot(gs[0, 0])
             ax1 = fig.add_subplot(gs[1, 0])
             ax_sig = fig.add_subplot(gs[2, 0], sharex=ax1)
             ax2 = fig.add_subplot(gs[3, 0], sharex=ax1)
-            ax_side = fig.add_subplot(gs[1:, 1])
+            ax_side = fig.add_subplot(gs[1:, 2])
             ax_side.set_gid("vol:side")
             ax_side.set_axis_off()
             ax_side.set_facecolor("#1E293B")

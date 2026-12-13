@@ -4599,7 +4599,7 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
             stock_id=str(card.get("stock_id") or ""),
         )
     if n >= 20:
-        head_h = 4.8
+        head_h = 7.2
         title_band, box_h, box_gap, pane_pad = 2.7, 5.8, 0.75, 0.42
         tbl_title_h, hdr_h, body_h = 2.5, 2.4, 3.3
         gap = 0.55
@@ -5142,7 +5142,13 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
                 ax.text(cx, cy, alab, fontproperties=_fp(10.0, "bold"),
                         ha="center", va="center", color=aink, zorder=3)
                 continue
-            if i == 5 and dual_trend and not row_peak:
+            if (
+                i == 5
+                and dual_trend
+                and not row_peak
+                and "背離" not in str(trend_note or "")
+                and "背離" not in str(trend or "")
+            ):
                 note = _trend_note_short(trend_note)
                 nbg, nfg = temp_trend_note_cell_style(trend_note, base)
                 main_lab = "壓縮" if trend == "溫度壓縮" else trend
@@ -6845,16 +6851,20 @@ def _draw_nav_legend(ax1, *, zone_mode: bool = False, panel: bool = False, dock:
         kw["labelcolor"] = "#CBD5E1"
         kw["loc"] = "center left"
         kw["prop"] = _fp(7.0, "bold")
-        kw["columnspacing"] = 0.42
-        items = list(row1) + list(row2) + list(row3)
-        mid = (len(items) + 1) // 2
-        for i, (row, y) in enumerate(((items[:mid], 0.72), (items[mid:], 0.28))):
+        kw["columnspacing"] = 1.05
+        bands = (
+            (list(row1), 0.90, len(row1)),
+            (list(row2[:6]), 0.64, 6),
+            (list(row2[6:]), 0.38, max(len(row2[6:]), 1)),
+            (list(row3), 0.12, len(row3)),
+        )
+        for i, (row, y, ncol) in enumerate(bands):
             leg = ax1.legend(
                 [h for h, _ in row], [t for _, t in row],
-                bbox_to_anchor=(0.0, y), ncol=max(len(row), 1), **kw,
+                bbox_to_anchor=(0.0, y), ncol=ncol, **kw,
             )
             leg.set_zorder(10)
-            if i == 0:
+            if i < len(bands) - 1:
                 ax1.add_artist(leg)
         return
     if getattr(ax1, "_wayne_slate", False) and not panel:
@@ -6890,14 +6900,16 @@ def _draw_nav_legend(ax1, *, zone_mode: bool = False, panel: bool = False, dock:
         kw["columnspacing"] = 0.72
         if drop_ma:
             panel_rows = (
-                (list(row1), 0.0, 0.68, len(row1)),
-                (list(row2), 0.0, 0.28, len(row2)),
+                (list(row1), 0.0, 0.84, len(row1)),
+                (list(row2[:6]), 0.0, 0.50, 6),
+                (list(row2[6:]), 0.0, 0.16, max(len(row2[6:]), 1)),
             )
         else:
             panel_rows = (
-                (list(row1), 0.0, 0.78, len(row1)),
-                (list(row2), 0.0, 0.48, len(row2)),
-                (list(row3), 0.0, 0.18, len(row3)),
+                (list(row1), 0.0, 0.84, len(row1)),
+                (list(row2[:6]), 0.0, 0.58, 6),
+                (list(row2[6:]), 0.0, 0.34, max(len(row2[6:]), 1)),
+                (list(row3), 0.0, 0.12, len(row3)),
             )
         artists = []
         for row, x, y, ncol in panel_rows:
@@ -8516,7 +8528,7 @@ def draw_from_ohlc(
         int(len(work)),
         int(NAV_CHART_DPI),
         bool(already_normalized),
-        "vol-min-v1-fs-observe-v1-slate-nav180i",
+        "vol-min-v1-fs-observe-v1-slate-nav180l",
     )
     hit = _lookup_render_memo_get(memo_key, save_path)
     if hit:
@@ -8526,7 +8538,7 @@ def draw_from_ohlc(
     # 表頭 10%＋快報 4% 在軸外；圖例 8、主圖 51、訊號 4、量 15、註腳 8。
     gs = fig.add_gridspec(
         4, 3,
-        height_ratios=(8, 50, 5, 15),
+        height_ratios=(18, 42, 5, 13),
         width_ratios=(75, 2, 23),
         hspace=0.06,
         wspace=0.02,
@@ -8622,10 +8634,10 @@ def draw_from_ohlc(
             (4, "#FDE047", f"目前位階 {cl:.2f}", f"180日區間 {pos:.0f}%"),
         ]
         ax_side.text(
-            0.08, 0.96, "180日導航戰情", transform=ax_side.transAxes,
+            0.08, 0.985, "180日導航戰情", transform=ax_side.transAxes,
             ha="left", va="top", fontproperties=_fp(12, "bold"), color="#F8FAFC", zorder=5,
         )
-        side_y = (0.84, 0.66, 0.46, 0.24)
+        side_y = (0.78, 0.60, 0.40, 0.18)
         for i, (n, col, a, b) in enumerate(side_rows):
             yy = side_y[i]
             paint_circle(ax_side, 0.10, yy, n, col, s=280)
@@ -8643,7 +8655,7 @@ def draw_from_ohlc(
                 mfe = (hi_after / float(buy_px) - 1.0) * 100.0
                 held = (float(cl) / float(buy_px) - 1.0) * 100.0
                 ax_side.text(
-                    0.20, yy - 0.075,
+                    0.20, yy - 0.10,
                     f"買訊後最高 {mfe:+.1f}%｜至今 {held:+.1f}%",
                     transform=ax_side.transAxes, ha="left", va="center",
                     fontproperties=_fp(8, "bold"), color="#FDE047", zorder=5,

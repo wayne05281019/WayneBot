@@ -317,7 +317,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 
         <div class="d3-cell">
           <div class="cell-k">{{BL_TITLE}}</div>
-          <div class="cell-v mono">推／估 {{TARGET_CONS}}｜明年 {{TARGET_NORM}}</div>
+          <div class="cell-v mono">{{TARGET_LINE}}</div>
           <div class="cell-sub tgt-gap">距現價 {{TGT_GAP_C}}｜{{PEER_SCOPE}}(n={{PEER_N}})</div>
           {{BL_BOTTOM_HTML}}
         </div>
@@ -1115,6 +1115,8 @@ def build_flagship_payload(
 
     name, market, industry = sid, "", ""
     _ann_med = None
+    _ann_lo = None
+    _ann_hi = None
     emerging = False
     close = pct = None
     bars: List[tuple] = []
@@ -1397,9 +1399,12 @@ def build_flagship_payload(
                             )
                         )
                     if len(_vals) >= 2:
-                        peer_med_raw = _median(sorted(float(v) for v in _vals))
-                        peer_n = len(_vals)
+                        _sorted = sorted(float(v) for v in _vals)
+                        peer_med_raw = _median(_sorted)
+                        peer_n = len(_sorted)
                         peer_med_arg = float(peer_med_raw)
+                        _ann_lo = float(_sorted[0])
+                        _ann_hi = float(_sorted[-1])
                 except Exception:
                     pass
             if peer_med_raw is not None:
@@ -1596,15 +1601,16 @@ def build_flagship_payload(
     fair_hi = pe_y if pe_y is not None else pe_n
     if fair_lo is not None and fair_hi is not None and fair_lo > fair_hi:
         fair_lo, fair_hi = fair_hi, fair_lo
-    if _ann_med is not None:
-        pe_min, pe_mid, pe_max, pe_dot = _pe_scale(None, fair_lo, fair_hi)
-        try:
-            _x0 = float(str(pe_min).replace("x", ""))
-            _x2 = float(str(pe_max).replace("x", ""))
-            if pe_fwd is not None and _x2 > _x0:
-                pe_dot = max(8.0, min(92.0, (float(pe_fwd) - _x0) / (_x2 - _x0) * 100.0))
-        except (TypeError, ValueError):
-            pass
+    if _ann_med is not None and _ann_lo and _ann_hi and float(_ann_hi) > float(_ann_lo):
+        pe_min = f"{int(round(float(_ann_lo)))}x"
+        pe_mid = f"{int(round(float(_ann_med)))}x"
+        pe_max = f"{int(round(float(_ann_hi)))}x"
+        pe_dot = 50.0
+        if pe_fwd is not None:
+            pe_dot = max(
+                4.0,
+                min(96.0, (float(pe_fwd) - float(_ann_lo)) / (float(_ann_hi) - float(_ann_lo)) * 100.0),
+            )
     else:
         pe_min, pe_mid, pe_max, pe_dot = _pe_scale(pe_fwd, fair_lo, fair_hi)
     if pe_fwd is not None and fair_lo is not None and fair_hi is not None:
@@ -2084,6 +2090,8 @@ def build_flagship_payload(
         "bl_k": bl_k,
         "tgt_n": _fmt_price(tgt_hi),
         "tgt_c": _fmt_price(tgt_lo),
+        "ann_med": _ann_med,
+        "eps_for_tgt": eps_y,
         "bl_bottom": bl_bottom,
         "rev_line": rev_line,
         "rev_pct": max(0, min(999, rev_pct)),
@@ -2138,6 +2146,20 @@ def _flagship_badge_line(db_path: str, sid: str, market: str) -> str:
             "finest": _flagship_finest(db_path, sid),
         }
     )
+
+
+def _flagship_target_line(p, tgt_c: str, tgt_n: str) -> str:
+    same = tgt_c == tgt_n and tgt_c not in ("", "—")
+    if not same:
+        return f"推／估 {tgt_c}｜明年 {tgt_n}"
+    eps = p.get("eps_for_tgt")
+    med = p.get("ann_med")
+    try:
+        eps_s = f"{float(eps):.2f}"
+        med_s = f"{float(med):.1f}"
+    except (TypeError, ValueError):
+        return f"族群年化估值 {tgt_c}"
+    return f"族群年化估值 {tgt_c}（EPS {eps_s} × {med_s}x）"
 
 
 def _flagship_finest(db_path: str, sid: str) -> str:
@@ -2441,6 +2463,7 @@ def payload_to_card(p: Dict[str, Any]) -> Dict[str, Any]:
         "pe_max": str(p.get("pe_max") or "—"),
         "target_norm": tgt_n,
         "target_cons": tgt_c,
+        "target_line": _flagship_target_line(p, tgt_c, tgt_n),
         "tgt_gap_n": _prem_vs(tgt_n, p.get("close")),
         "tgt_gap_c": _prem_vs(tgt_c, p.get("close")),
         "peer_n": int(p.get("peer_n") or 0),
@@ -2604,6 +2627,7 @@ def fill_flagship_html(d: Dict[str, Any]) -> str:
         "BL_BOTTOM_HTML": bl_bottom,
         "TARGET_NORM": d["target_norm"],
         "TARGET_CONS": d["target_cons"],
+        "TARGET_LINE": d.get("target_line") or f"推／估 {d['target_cons']}｜明年 {d['target_norm']}",
         "TGT_GAP_N": d.get("tgt_gap_n") or "—",
         "TGT_GAP_C": d.get("tgt_gap_c") or "—",
         "PEER_N": str(int(d.get("peer_n") or 0)),

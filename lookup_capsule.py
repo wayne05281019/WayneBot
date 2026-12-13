@@ -172,7 +172,7 @@ def paint_ohlc_strip(fig, text: str, y: float = 0.872) -> None:
     """表頭下方單行快報。技術橫圖用，不壓主圖。"""
     art = fig.text(
         0.018, y, str(text or ""),
-        ha="left", va="center", fontproperties=_fp(9.5, "bold"), color=IVORY, zorder=20,
+        ha="left", va="center", fontproperties=_fp(9.5, "bold"), color="#E2E8F0", zorder=20,
     )
     try:
         art.set_gid("lookup:ticker")
@@ -296,7 +296,7 @@ def place_right_leaders(ax, items, *, gap_frac: float = 0.07, hug_px: float = 0)
         try:
             ax.figure.canvas.draw()
             bb = ax.get_window_extent()
-            gap_use = max(gap_use, 22.0 / max(float(bb.height), 1.0))
+            gap_use = max(gap_use, 42.0 / max(float(bb.height), 1.0))
         except Exception:
             pass
         ys = spread_ys(
@@ -309,10 +309,10 @@ def place_right_leaders(ax, items, *, gap_frac: float = 0.07, hug_px: float = 0)
         col = str(it["color"])
         x_hit = float(it["x"])
         y_hit = float(it["y"])
-        ax.plot(
-            [x_hit - 1.1, x_hit, x_c], [y_hit, y_hit, yy],
-            color=col, lw=0.9, zorder=7, solid_capstyle="round",
-        )
+        x_elbow = x_c - (float(x1) - float(x0)) * 0.012
+        ax.plot([x_hit, x_elbow], [y_hit, y_hit], color=col, lw=0.8, zorder=7)
+        if abs(yy - y_hit) > span * 0.004:
+            ax.plot([x_elbow, x_elbow], [y_hit, yy], color=col, lw=0.7, zorder=7)
         paint_anchor(ax, x_hit, y_hit, col)
         paint_circle(ax, x_c, yy, int(it["n"]), col)
 

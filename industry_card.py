@@ -1036,10 +1036,11 @@ def render_industry_png(
                     dr.rectangle((_body_l, _ky + ipx(12), _body_r, _ky + ipx(36)), fill=_tone)
                     dr.text((_rx, _ky), _pt, font=_pxf, fill=_tone)
                     _combo = f"{_st} ｜ {_stamp}"
+                    _cf = _card_font(ipx(22), bold=True)
                     dr.text(
-                        (W - pad_x - _sf.getlength(_combo), _ky + ipx(52)),
+                        (W - pad_x - _cf.getlength(_combo), _ky + ipx(46)),
                         _combo,
-                        font=_card_font(ipx(16), bold=True),
+                        font=_cf,
                         fill=_tone,
                     )
                     price_stop = W - pad_x - _sf.getlength(_combo) - ipx(16)

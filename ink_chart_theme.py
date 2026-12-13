@@ -2748,6 +2748,8 @@ def vol_footer(ink: Ink) -> None:
     if not foot:
         return
     for t in foot:
+        if str(t.get_gid() or "").startswith("lookup:"):
+            continue
         t.set_color(INK2)
         t.set_fontproperties(fp(t.get_fontsize(), heavy=False))
     # 明確不畫橫線
@@ -2873,7 +2875,8 @@ def apply_vol(fig) -> Ink:
         legends = [a for a in header.artists if isinstance(a, Legend)]
         if header.get_legend() is not None:
             legends.append(header.get_legend())
-    align_vol_panel_margins(main, sig, volume)
+    if getattr(fig, "_wayne_side_ax", None) is None:
+        align_vol_panel_margins(main, sig, volume)
     ink.redraw()  # 對齊 margins 後第一次 sync
     vol_frames(ink, main, sig, volume)
     restyle_candles_and_bars(main)

@@ -4044,6 +4044,157 @@ def _draw_chip(
     return float(x) + float(_ow(s, size)) + 1.15 + pad_extra
 
 
+def _layout_wash_three_col(fig, ax1, ax2, work, opens, highs, lows, closes, vols, info=None) -> None:
+    """左全景、中近 20 日、右位階卡。圓圈只在中欄右緣，不蓋 K。"""
+    import matplotlib.patches as mpatches
+
+    n = len(work)
+    if n < 8:
+        return
+    left, right, top, bot = 0.068, 0.985, 0.72, 0.055
+    gap = 0.012
+    usable = right - left - 2 * gap
+    w1, w2, w3 = usable * 0.45, usable * 0.32, usable * 0.23
+    x1 = left
+    x2 = left + w1 + gap
+    x3 = x2 + w2 + gap
+    span_y = top - bot
+    vh = span_y * 0.24
+    ph = span_y - vh - 0.012
+    yp = bot + vh + 0.012
+    ax1.set_position([x1, yp, w1, ph])
+    ax2.set_position([x1, bot, w1, vh])
+    axz = fig.add_axes([x2, yp, w2, ph])
+    axzv = fig.add_axes([x2, bot, w2, vh])
+    axc = fig.add_axes([x3, bot, w3, ph + vh + 0.012])
+    for ax in (axz, axzv, axc):
+        ax.set_facecolor(ax1.get_facecolor())
+    axc.set_axis_off()
+    axc.set_gid("wash:side")
+    k = min(20, n)
+    sl = slice(n - k, n)
+    z_o, z_h, z_l, z_c = opens[sl], highs[sl], lows[sl], closes[sl]
+    z_v = list(vols[sl]) if vols else []
+    lo20 = min(float(v) for v in z_l) if z_l else 0.0
+    hi20 = max(float(v) for v in z_h) if z_h else 0.0
+    try:
+        ch = infer_parallel_channel(work) or {}
+    except Exception:
+        ch = {}
+    stc = {}
+    rail_hi = float(ch.get("rail_now") or 0)
+    rail_lo = float(ch.get("base_now") or 0)
+    ymin = lo20 * 0.97 if lo20 else 0.0
+    ymax = max(hi20, rail_hi, rail_lo) * 1.03 if hi20 else 1.0
+    if ymax <= ymin:
+        ymax = ymin + 1.0
+    from wayne_navigator import paint_lookup_ohlc_candles
+
+    xs = list(range(k))
+    paint_lookup_ohlc_candles(axz, xs, z_o, z_h, z_l, z_c, span=max(ymax - ymin, 1.0))
+    axz.set_xlim(-0.6, (k - 1) * 1.14)
+    axz.set_ylim(ymin, ymax)
+    axz.yaxis.tick_left()
+    axz.tick_params(labelsize=8, colors="#E2E8F0", labelleft=True, labelright=False)
+    for lab in axz.get_yticklabels():
+        lab.set_fontproperties(_fp(8, "bold"))
+        lab.set_clip_on(False)
+    y0, y1 = ax1.get_ylim()
+    box = mpatches.Rectangle(
+        (n - k - 0.4, y0), k + 0.6, max(y1 - y0, 1.0),
+        fill=False, linestyle=(0, (3, 2)), edgecolor="#94A3B8", linewidth=1.0, zorder=4,
+    )
+    ax1.add_patch(box)
+    ax1.text(
+        n - k - 0.2, y1, "近20日特寫區 →", ha="left", va="top",
+        fontproperties=_fp(8, "bold"), color="#E2E8F0", clip_on=False, zorder=5,
+    )
+    last_px = float(closes[-1]) if closes else 0.0
+    prev_px = float(closes[-2]) if len(closes) >= 2 else 0.0
+    stc = (info or {}).get("struct") or {}
+    zone_hi = float(stc.get("spike_high") or 0)
+    zone_lo = float(stc.get("spike_low") or 0)
+    rows = [
+        (str(ch.get("name_u") or "平行壓"), rail_hi, "#FF7A85"),
+        ("大量區壓", zone_hi, "#FF7A85"),
+        ("昨收", prev_px, "#CBD5E1"),
+        ("今收", last_px, "#FBBF24"),
+        ("大量區撐", zone_lo, "#4ADE80"),
+        (str(ch.get("name_l") or "上升軌"), rail_lo, "#38BDF8"),
+    ]
+    rows = [r for r in rows if r[1] > 0]
+    rows.sort(key=lambda r: r[1], reverse=True)
+    if zone_hi > zone_lo > 0:
+        axz.axhspan(zone_lo, zone_hi, color="#38BDF8", alpha=0.14, zorder=0)
+    from lookup_capsule import spread_ys
+
+    prices = [float(v) for _n, v, _c in rows]
+    gap_frac = 0.07
+    try:
+        fig.canvas.draw()
+        bb = axz.get_window_extent()
+        gap_frac = max(gap_frac, 46.0 / max(float(bb.height), 1.0))
+    except Exception:
+        gap_frac = 0.08
+    placed = spread_ys(prices, ymin + (ymax - ymin) * 0.04, ymax - (ymax - ymin) * 0.04, gap_frac) if prices else []
+    x_last = float(k - 1)
+    x_pad = x_last + max(k * 0.08, 1.2)
+    for i, ((lab, val, col), py) in enumerate(zip(rows, placed), start=1):
+        axz.plot([x_last, x_pad - 0.15], [val, val], color=col, lw=0.7, linestyle=(0, (2, 2)), zorder=5, clip_on=False)
+        if abs(py - val) > (ymax - ymin) * 0.012:
+            axz.plot([x_pad - 0.15, x_pad - 0.15], [val, py], color=col, lw=0.6, zorder=5, clip_on=False)
+        axz.scatter([x_pad], [py], s=260, c=col, zorder=6, clip_on=False)
+        digit = axz.text(x_pad, py, str(i), ha="center", va="center", fontproperties=_fp(8, "bold"), color="#0F172A", zorder=7, clip_on=False)
+        try:
+            digit.set_gid("lookup:digit")
+        except Exception:
+            pass
+    step = max(1, k // 4)
+    tick_i = list(range(0, k, step))
+    if (k - 1) not in tick_i:
+        tick_i.append(k - 1)
+    tick_lab = [_md(work[n - k + i].get("date")) for i in tick_i]
+    axz.tick_params(labelbottom=False)
+    axzv.set_xticks(tick_i)
+    axzv.set_xticklabels(tick_lab, fontproperties=_fp(7, "bold"))
+    if z_v:
+        axzv.bar(xs, z_v, width=0.72, color="#64748B", zorder=2)
+        imax = max(range(len(z_v)), key=lambda i: z_v[i])
+        dlab = _md(work[n - k + imax].get("date"))
+        axzv.text(imax, z_v[imax], f"{dlab} 爆量", ha="center", va="bottom", fontproperties=_fp(7, "bold"), color="#FDE047", clip_on=False)
+        from lookup_capsule import apply_volume_axis
+
+        apply_volume_axis(axzv, float(max(z_v)))
+    axzv.tick_params(labelsize=7, colors="#E2E8F0", labelleft=False, labelbottom=True)
+    axzv.set_xlim(axz.get_xlim())
+    axzv.set_xticks(tick_i)
+    axzv.set_xticklabels(tick_lab, fontproperties=_fp(7, "bold"))
+    axc.set_xlim(0, 1)
+    axc.set_ylim(0, 1)
+    axc.add_patch(mpatches.FancyBboxPatch(
+        (0.02, 0.02), 0.96, 0.96,
+        boxstyle="round,pad=0.012,rounding_size=0.02",
+        facecolor="#1E293B", edgecolor="#334155", linewidth=1.0,
+        transform=axc.transAxes, zorder=2,
+    ))
+    axc.text(0.08, 0.96, "軌道與爆量位階", ha="left", va="top", fontproperties=_fp(11, "bold"), color="#F8FAFC", transform=axc.transAxes, zorder=4)
+    slot = 0.78 / max(len(rows), 1)
+    for i, (lab, val, col) in enumerate(rows):
+        y = 0.86 - i * slot
+        shown = "今收（現價）" if lab == "今收" else lab
+        pct = ""
+        if "今收" not in lab and last_px:
+            pct = f"  {(float(val) - last_px) / last_px * 100.0:+.1f}%"
+        axc.scatter([0.10], [y], s=240, c=col, zorder=6, clip_on=False, transform=axc.transAxes)
+        digit = axc.text(0.10, y, str(i + 1), ha="center", va="center", fontproperties=_fp(8, "bold"), color="#0F172A", transform=axc.transAxes, zorder=7)
+        try:
+            digit.set_gid("lookup:digit")
+        except Exception:
+            pass
+        axc.text(0.20, y, shown, ha="left", va="center", fontproperties=_fp(9, "bold"), color=col, transform=axc.transAxes, zorder=5)
+        axc.text(0.94, y, f"{float(val):.1f}{pct}", ha="right", va="center", fontproperties=_fp(9, "bold"), color="#F8FAFC", transform=axc.transAxes, zorder=5)
+
+
 def _paint_structure_blue_baskets(fig, ov, ax1, ax2) -> None:
     """頭欄／主圖／成交量三藍籃筐：左右齊、上下縫齊（61-support-bluebox）。"""
     import matplotlib.patches as mpatches
@@ -4684,7 +4835,7 @@ def _structure_render_memo_key(
         "struct-roll-v1",
         # quiet-rails-v1：個股軌道標幾何化（名＋價），禁像素掃；不准互蓋舊像素掃圖
         "struct-quiet-rails-v1",
-        "ink-paint-v65-volsave238-levelcard14",
+        "ink-paint-v65-volsave238-levelcard17",
         # next-deep-v1：破撐下一層深窗串聯；不准互蓋無灰帶舊圖
         "next-deep-v1",
         int(_BARS),
@@ -6272,64 +6423,9 @@ def render_biaoke_structure_png(
     )
     if fullbleed:
         try:
-            ch = infer_parallel_channel(work) or {}
-            stc = info.get("struct") or {}
-            last_px = float(closes[-1]) if closes else 0.0
-            prev_px = float(closes[-2]) if len(closes) >= 2 else 0.0
-            zone_hi = float(stc.get("spike_high") or 0)
-            zone_lo = float(stc.get("spike_low") or 0)
-            rail_hi = float(ch.get("rail_now") or 0)
-            rail_lo = float(ch.get("base_now") or 0)
-
-            def _pct(v: float, lab: str) -> str:
-                if "今收" in lab or not last_px or not v:
-                    return ""
-                return f"  {(v - last_px) / last_px * 100.0:+.1f}%"
-
-            rows_card = [
-                (str(ch.get("name_u") or "平行壓"), rail_hi, "#FF7A85"),
-                ("大量區壓", zone_hi, "#FF7A85"),
-                ("昨收", prev_px, "#CBD5E1"),
-                ("今收", last_px, "#FBBF24"),
-                ("大量區撐", zone_lo, "#4ADE80"),
-                (str(ch.get("name_l") or "上升軌"), rail_lo, "#38BDF8"),
-            ]
-            rows_card = [r for r in rows_card if r[1] > 0]
-            rows_card.sort(key=lambda r: r[1], reverse=True)
-            from lookup_capsule import extend_right_margin, paint_circle, place_right_leaders
-
-            extend_right_margin(ax1, 0.12)
-            x_anchor = float(n - 1)
-            place_right_leaders(
-                ax1,
-                [
-                    {"n": i, "color": col, "x": x_anchor, "y": float(val)}
-                    for i, (_lab, val, col) in enumerate(rows_card[:6], start=1)
-                ],
-                hug_px=22,
-            )
-            ax_lv = fig.add_axes([0.765, 0.16, 0.215, 0.62])
-            ax_lv.set_gid("wash:side")
-            ax_lv.set_xlim(0, 1)
-            ax_lv.set_ylim(0, 1)
-            ax_lv.set_axis_off()
-            ax_lv.set_facecolor("#1E293B")
-            ax_lv.add_patch(patches.Rectangle((0, 0), 1, 1, facecolor="#1E293B", edgecolor="#334155", lw=1.0, transform=ax_lv.transAxes))
-            ax_lv.text(0.08, 0.96, "軌道與爆量位階", ha="left", va="top", fontproperties=_fp(12, "bold"), color="#F8FAFC", transform=ax_lv.transAxes)
-            slot = 0.78 / max(len(rows_card), 1)
-            for i, (lab, val, col) in enumerate(rows_card):
-                y = 0.82 - i * slot
-                shown = "今收（現價）" if lab == "今收" else lab
-                ax_lv.scatter([0.08], [y], s=260, c=col, zorder=6, clip_on=False, transform=ax_lv.transAxes)
-                _digit = ax_lv.text(0.08, y, str(i + 1), ha="center", va="center", fontproperties=_fp(8, "bold"), color="#0F172A", transform=ax_lv.transAxes, zorder=7)
-                try:
-                    _digit.set_gid("lookup:digit")
-                except Exception:
-                    pass
-                ax_lv.text(0.16, y, shown, ha="left", va="center", fontproperties=_fp(11, "bold"), color=col, transform=ax_lv.transAxes)
-                ax_lv.text(0.94, y, f"{val:.2f}{_pct(val, lab)}", ha="right", va="center", fontproperties=_fp(11, "bold"), color=col, transform=ax_lv.transAxes)
+            _layout_wash_three_col(fig, ax1, ax2, work, opens, highs, lows, closes, vols, info)
         except Exception:
-            logger.debug("軌道位階卡略過", exc_info=True)
+            logger.debug("三欄結構圖略過", exc_info=True)
     # 查詢時間：直式放頭牌右上（縮圖左側），不准壓迷你圖
     # 橫式：已併進右上三行（_paint_spot stamp），不准再畫一份互壓
     if portrait:

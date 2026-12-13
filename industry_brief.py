@@ -273,7 +273,7 @@ def _vs_peer(mine: Optional[float], med: Optional[float], unit: str = "pt") -> s
         return f"跟同業差不多（差 {diff:+.1f}{unit}）"
     if diff > 0:
         if ad >= 15:
-            return f"比同業明顯較強（高 {diff:.1f}{unit}）"
+            return f"比族群明顯較強（高 {diff:.1f}{unit}）"
         return f"比同業略強（高 {diff:.1f}{unit}）"
     if ad >= 15:
         return f"比同業明顯較弱（低 {ad:.1f}{unit}）"
