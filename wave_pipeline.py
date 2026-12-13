@@ -224,7 +224,15 @@ def unify_bottom_abc(res: Any, df: pd.DataFrame) -> None:
             "結構仍屬反彈向上波段（觀察 C 波展開）"
         )
     else:
-        lines.append(f"位階：A 波反彈中、尚待 B 波回測；守穩反彈結構失效線 {fmt_px(floor.price)}")
+        abc_majors = [p for k, p in (res.major_pivots or []) if str(k).startswith("(")]
+        prior_high = abc_majors[0].price if abc_majors else 0.0
+        if prior_high and pa.price > prior_high:
+            lines.append(
+                f"位階：A 高 {fmt_px(pa.price)} 已突破前段空頭起跌高 {fmt_px(prior_high)}，"
+                f"不再當普通反彈；B 波尚未展開。守穩反彈結構失效線 {fmt_px(floor.price)}"
+            )
+        else:
+            lines.append(f"位階：A 波反彈中、尚待 B 波回測；守穩反彈結構失效線 {fmt_px(floor.price)}")
     keep = [ln for ln in res.stage_lines if not ln.startswith(("現況：底部反彈", "A 波："))]
     res.stage_lines = lines + keep
     up = (

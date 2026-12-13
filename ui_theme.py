@@ -152,10 +152,12 @@ def badge_line(stock: dict) -> str:
     return " ｜ ".join(parts)
 
 
-def observation_stamp(when: Optional[datetime] = None, *, closed: bool = True) -> str:
+def observation_stamp(when: Optional[datetime] = None, *, closed: bool = True, live: bool = False) -> str:
     tz = ZoneInfo("Asia/Taipei")
     now = when.astimezone(tz) if when is not None else datetime.now(tz)
     week = _WEEK[now.weekday()]
+    if live:
+        return f"盤中即時｜{now:%Y/%m/%d}（{week}）{now:%H:%M} 未收盤"
     clock = "13:30 收盤" if closed else now.strftime("%H:%M")
     return f"觀測基準：{now:%Y/%m/%d} ({week}) {clock}"
 
@@ -190,9 +192,11 @@ def render_unified_header(
     pct: float,
     when: Optional[datetime] = None,
     closed: bool = True,
+    live: bool = False,
     accent: str = "",
     mini_ohlc: Optional[tuple] = None,
     mini_prev: Optional[float] = None,
+    quote_note: str = "",
 ) -> None:
     """高度 130px 的共用頂欄。左：代號股名與產業膠囊。右：現價與漲跌。"""
     spec_w = fig.get_size_inches()[0] * fig.dpi
@@ -206,11 +210,15 @@ def render_unified_header(
     if accent:
         star = accent if str(accent).startswith("★") else f"★{accent}"
         badges = badges.replace(f"｜{star}", "").replace(star, "").strip("｜ ").strip()
-    line2 = f"{module} ｜ {observation_stamp(when, closed=closed)}"
+    line2 = f"{module} ｜ {observation_stamp(when, closed=closed, live=live)}"
     arrow = "▲" if change >= 0 else "▼"
     quote = f"{price:.1f}"
-    move = f"{arrow} {abs(change):.2f} ({pct:+.2f}%)"
-    move_color = DN if change < 0 else UP if change > 0 else LABEL
+    if quote_note:
+        move = quote_note
+        move_color = LABEL
+    else:
+        move = f"{arrow} {abs(change):.2f} ({pct:+.2f}%)"
+        move_color = DN if change < 0 else UP if change > 0 else LABEL
     fig.text(
         0.03, y + 0.012, title,
         fontproperties=cjk_font(True), fontsize=22, color=INK,

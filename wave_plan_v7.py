@@ -258,7 +258,12 @@ def detect_bear_bounce_resistance(df: pd.DataFrame, res: Any, base: PatternTag) 
     weak = ctx["vr"] < 1.0 or ctx["upper"] >= 0.35 or engulf
     if not weak:
         return None
-    why = "吞噬黑K" if engulf else (f"長上影 {ctx['upper'] * 100:.0f}%" if ctx["upper"] >= 0.35 else f"量僅 {ctx['vr']:.1f} 倍")
+    # 興櫃開盤欄是昨均，會低於最低價，影線是假的。
+    fake_open = ctx["o"] < ctx["l"] - max(ctx["c"] * 0.002, 0.05)
+    if getattr(res, "open_is_ref", False) or fake_open:
+        why = f"量僅 {ctx['vr']:.1f} 倍" if ctx["vr"] < 1.3 else "量能未放大"
+    else:
+        why = "吞噬黑K" if engulf else (f"長上影 {ctx['upper'] * 100:.0f}%" if ctx["upper"] >= 0.35 else f"量僅 {ctx['vr']:.1f} 倍")
     ups = sorted({round(v, 2) for v, _ in above if v >= c * 0.995})[:2]
     downs = [round(v, 2) for v, _ in below[:2]]
     return PatternTag(

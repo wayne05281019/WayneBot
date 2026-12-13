@@ -134,9 +134,13 @@ def recent_structure(
         kind, tail = "整理", "高低點持平 → 區間整理"
     else:
         kind, tail = "整理", "高低點一升一降 → 區間整理"
+    def _md(p: Dict[str, Any]) -> str:
+        t = str(p.get("t") or "")
+        return f"{t[4:6]}/{t[6:8]} " if len(t) >= 8 else ""
+
     line = (
-        f"60分K確認（近 {len(seg)} 根）：高點 {fmt(hs[0]['price'])}→{fmt(hs[1]['price'])}"
-        f"{_CMP_WORD[h]}、低點 {fmt(ls[0]['price'])}→{fmt(ls[1]['price'])}{_CMP_WORD[lo]} → {tail}"
+        f"60分K確認（近 {len(seg)} 根）：高點 {_md(hs[0])}{fmt(hs[0]['price'])}→{_md(hs[1])}{fmt(hs[1]['price'])}"
+        f"{_CMP_WORD[h]}、低點 {_md(ls[0])}{fmt(ls[0]['price'])}→{_md(ls[1])}{fmt(ls[1]['price'])}{_CMP_WORD[lo]} → {tail}"
     )
     return kind, line, sorted(hs + ls, key=lambda p: p["k"])
 

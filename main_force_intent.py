@@ -106,7 +106,7 @@ def read_intent(df: pd.DataFrame, res: Any, disp: Any = None, open_is_ref: bool 
     if locked_dn:
         out.lines.append(
             f"收盤鎖死跌停（約 {chg * 100:.1f}%）：洗盤與控盤健康句不採用；"
-            + ("仍鎖死，不寫爆量打開" if one_word or vr < 1.5 else f"量 {vr:.2f} 倍仍不足以稱爆量打開")
+            + ("仍鎖在跌停，量能不足以稱打開" if one_word or vr < 1.5 else f"量 {vr:.2f} 倍，跌停尚未打開")
             + "。原因：跌停鎖死隔日續殺風險高"
         )
     long_black = (not open_is_ref) and f["body"] < 0 and f["body_ratio"] >= 0.65

@@ -677,6 +677,19 @@ def analyze_main_force_and_naked_k(
     f = naked_k_features(df, -1)
     post = int(getattr(disp, "post_disposition_days", 0) or 0) if disp is not None else 0
     if 1 <= post <= 3:
+        prev5_post = float(vols[-6:-1].mean()) if len(vols) >= 6 else 0.0
+        vr_post = float(vols[-1]) / prev5_post if prev5_post else 0.0
+        if (
+            f["upper_wick"] >= 0.45
+            and f["upper_wick"] >= 1.6 * max(f["lower_wick"], 0.01)
+            and f["close_pos"] <= 0.5
+            and vr_post >= 1.3
+        ):
+            return MainForceReadout(
+                "出關爆量長上影換手遇壓",
+                f"出關第{post}日量 {vr_post:.2f} 倍、上影 {f['upper_wick'] * 100:.0f}%。原因：衝高留影收不上去，先降風險看收盤",
+                "bearish_warn",
+            )
         key, key_name = _key_support(df, support_levels or {})
         c = float(closes[-1])
         if f["body"] < 0 and f["body_ratio"] >= 0.55 and c < key:
@@ -765,20 +778,76 @@ def analyze_main_force_and_naked_k(
             )
         return MainForceReadout("處置盤整觀望", f"{mins}處置中量為處置期均量 {dvr:.1f} 倍，{why}", "neutral")
 
+    if float(vols[-1]) <= 0:
+        return MainForceReadout(
+            "零成交・流動性凍結・量價不判",
+            "無成交，不標漲跌、不判帶量、不寫無量反彈",
+            "neutral",
+        )
+    prev_c = float(closes[-2]) if len(closes) > 1 else float(closes[-1])
+    chg_px = (float(closes[-1]) - prev_c) / prev_c if prev_c else 0.0
+    last_o = float(df["open"].iloc[-1])
+    last_h = float(df["high"].iloc[-1])
+    last_l = float(df["low"].iloc[-1])
+    last_c = float(closes[-1])
+    one_word = (last_h - last_l) <= max(last_c * 0.004, 0.05)
+    locked_dn = (not open_is_ref) and chg_px <= -0.095 and last_c <= last_l * 1.004
+    if locked_dn:
+        if one_word:
+            return MainForceReadout(
+                "一字跌停鎖死・流動性凍結警示",
+                f"收 {fmt_px(last_c)} 一字鎖死（量 {vol_ratio:.2f} 倍）。原因：全天無換手，防隔日跳空續殺",
+                "bearish_warn",
+            )
+        return MainForceReadout(
+            "收盤跌停鎖死",
+            f"收盤跌停 {fmt_px(last_c)} 鎖死（量僅 {vol_ratio:.2f} 倍，原因：早盤遇壓殺停未打開，防隔日跳空續殺）",
+            "bearish_warn",
+        )
     if open_is_ref:
-        # 興櫃開盤欄＝前日均價：body 只等於當日漲跌，實體比／影線不判
+        # 興櫃開盤欄＝前日均價：實體／影線不判，也不寫長上影。
+        if float(vols[-1]) < 1:
+            return MainForceReadout(
+                "零成交・流動性凍結・量價不判",
+                "無成交，不標漲跌、不判帶量、不寫無量反彈",
+                "neutral",
+            )
+        if float(vols[-1]) < 20:
+            return MainForceReadout("興櫃量能不足", f"量 {float(vols[-1]):.0f} 張 < 20，不判帶量", "neutral")
         if f["body"] > 0 and vol_ratio < 0.6 and closes[-1] < ma20:
             return MainForceReadout(
-                "無量反彈／上影線出貨", f"量僅 5 日均量 {vol_ratio * 100:.0f}% 的反彈、仍在 20 日均線下", "bearish_warn"
+                "量縮反彈", f"量僅 5 日均量 {vol_ratio * 100:.0f}% 的反彈、仍在 20 日均線下。原因：量能不足", "bearish_warn"
             )
         return MainForceReadout(
             "裸K中性整理", f"興櫃無官方開盤價、影線不判；量為 5 日均量 {vol_ratio:.1f} 倍", "neutral"
         )
-    long_upper = f["upper_wick"] >= 0.45 and f["upper_wick"] >= 2.0 * f["lower_wick"]
-    if vol_ratio >= 1.5 and (long_upper or (f["body"] < 0 and f["body_ratio"] >= 0.55)):
+    if f["body"] < 0 and f["body_ratio"] >= 0.65 and f["close_pos"] <= 0.2:
         return MainForceReadout(
-            "無量反彈／上影線出貨",
-            f"爆量 {vol_ratio:.1f} 倍{'留長上影' if long_upper else '收長黑'}，防主力出貨",
+            "實體長黑空方主導",
+            f"實體 {f['body_ratio'] * 100:.0f}% 光腳長黑收低（量 {vol_ratio:.2f} 倍）。原因：空方主導，不當中性整理",
+            "bearish_warn",
+        )
+    long_upper = (
+        f["upper_wick"] >= 0.45
+        and f["upper_wick"] >= 1.6 * max(f["lower_wick"], 0.01)
+        and f["close_pos"] <= 0.45
+    )
+    if long_upper and vol_ratio >= 1.3:
+        return MainForceReadout(
+            "出關爆量長上影換手遇壓",
+            f"量 {vol_ratio:.2f} 倍、上影 {f['upper_wick'] * 100:.0f}%。原因：衝高留影收不上去，先降風險看收盤",
+            "bearish_warn",
+        )
+    if long_upper:
+        return MainForceReadout(
+            "長上影遇壓",
+            f"上影 {f['upper_wick'] * 100:.0f}%、量 {vol_ratio:.1f} 倍。原因：衝高留影收不上去",
+            "bearish_warn",
+        )
+    if vol_ratio >= 1.5 and f["body"] < 0 and f["body_ratio"] >= 0.55:
+        return MainForceReadout(
+            "帶量長黑",
+            f"量 {vol_ratio:.1f} 倍收長黑。原因：空方主導",
             "bearish_warn",
         )
     if vol_ratio >= 1.3 and f["body"] > 0 and f["body_ratio"] >= 0.55:
@@ -788,9 +857,8 @@ def analyze_main_force_and_naked_k(
             "bullish",
         )
     if upper_run >= 2:
-        return MainForceReadout(
-            "無量反彈／上影線出貨", f"近 3 根有 {upper_run} 根長上影，上檔賣壓沉重", "bearish_warn"
-        )
+        tag = "長上影遇壓" if vol_ratio >= 0.8 else "無量反彈／上影線出貨"
+        return MainForceReadout(tag, f"近 3 根有 {upper_run} 根長上影，上檔賣壓沉重。原因：衝高留影", "bearish_warn")
     if (
         f["lower_wick"] >= 0.45
         and f["lower_wick"] >= 2.0 * f["upper_wick"]
@@ -1237,7 +1305,11 @@ def _try_bull_impulse(
                         f"大浪 (I)：{p0.date_str} {fmt_px(p0.price)} → {p5_done.date_str} {fmt_px(p5_done.price)}（+{fmt_px(maj_span)}）",
                     ],
                     flip_lines=[
-                        f"守住 0.618 位 {fibs['大浪(II)深回 (0.618)']} 之上 → 醞釀大浪 (III)",
+                        (
+                            f"深回已破 0.618 位 {fibs['大浪(II)深回 (0.618)']}，收在其下：瀕臨破底 {fmt_px(p0.price)}，不再寫守穩該位上看更高 fib"
+                            if float(df["close"].iloc[-1]) < float(fibs["大浪(II)深回 (0.618)"])
+                            else f"守住 0.618 位 {fibs['大浪(II)深回 (0.618)']} 之上 → 醞釀大浪 (III)"
+                        ),
                         f"跌破大浪 (I) 起點 {fmt_px(p0.price)} → 大浪結構失效",
                     ],
                 )
@@ -1464,11 +1536,18 @@ def _bear_done_abc(
         b_end = pb
     else:
         targets = {"A波前高": _rp(pa.price)}
-        stage = "A 波反彈中，尚待 B 波回測"
+        if pa.price > p0.price:
+            stage = (
+                f"A 高 {fmt_px(pa.price)} 已突破前段空頭起跌高 {fmt_px(p0.price)}，"
+                "不再當普通反彈；B 波尚未展開"
+            )
+        else:
+            stage = "A 波反彈中，尚待 B 波回測"
         b_end = Pivot(n - 1, str(dates_fmt[-1]), float(df["low"].iloc[-1]), "L")
     inv = p5.price
+    leg_name = "B 波回測(現況)" if pb is not None else "A 波(現況)"
     leg_reports = [
-        WaveLegReport("B 波回測(現況)", pa, b_end, b_subs, stage, b_desc),
+        WaveLegReport(leg_name, pa, b_end, b_subs, stage, b_desc),
     ]
     summary = [
         "• 空頭五浪：" + f"{fmt_px(p0.price)} → (1){fmt_px(p1.price)} → (2){fmt_px(p2.price)} → (3){fmt_px(p3.price)} → (4){fmt_px(p4.price)} → (5){fmt_px(p5.price)}",

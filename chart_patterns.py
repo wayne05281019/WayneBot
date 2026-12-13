@@ -112,11 +112,16 @@ def _double_triple(df, pv, bull: bool) -> Optional[ChartPattern]:
             if abs(neck - foot) <= max(neck, 1) * 0.01:
                 neck = foot * 1.04
             pts = [(legs[0][0], legs[0][1], f"左腳 {fmt_px(legs[0][1])}"), (legs[-1][0], foot, f"右腳 {fmt_px(foot)}")]
+            inv = round(foot * 0.97, 2)
+            target = round(neck + (neck - foot), 2)
             return ChartPattern(
-                "BROKEN_BOTTOM", "破底翻觀察（高風險）", "bull", False, round(neck, 2), round(neck, 2),
-                (round(foot, 2), "右腳低點"), round(foot * 0.97, 2), pts,
-                [(((legs[-1][0], neck), (n - 1, neck)), "減分價")],
-                [f"右腳 {fmt_px(foot)} 跌破左腳 {fmt_px(legs[0][1])}，未確認；減分價 {fmt_px(neck)} 與失效價 {fmt_px(foot)} 分開"],
+                "BROKEN_BOTTOM", "破底翻觀察（高風險）", "bull", False, round(neck, 2), target,
+                (round(foot, 2), "減分價"), inv, pts,
+                [(((legs[-1][0], neck), (n - 1, neck)), "頸線")],
+                [
+                    f"右腳 {fmt_px(foot)} 跌破左腳 {fmt_px(legs[0][1])}，未確認；"
+                    f"減分價 {fmt_px(foot)}、失效價 {fmt_px(inv)}，1.0x 目標 {fmt_px(target)}"
+                ],
                 legs[-1][0],
             )
         if not bull and legs[-1][1] > legs[0][1] * 1.01:
