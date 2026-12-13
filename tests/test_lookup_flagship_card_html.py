@@ -312,8 +312,18 @@ def test_flagship_targets_keep_year_semantics_2610():
     def _num(s: str) -> float:
         return float(str(s).replace(",", ""))
 
-    assert _num(p["tgt_c"]) == pytest.approx(float(soft["fair"]), rel=0.02)
-    assert _num(p["tgt_n"]) == pytest.approx(float(soft["tgt"]), rel=0.02)
+    # 有點名族時，今年／明年改吃該族年化中位 × EPS，不再等於軟成長的滾動 fair。
+    if p.get("ann_med") is not None and p.get("eps_for_tgt") is not None:
+        assert _num(p["tgt_c"]) == pytest.approx(
+            float(p["eps_for_tgt"]) * float(p["ann_med"]), rel=0.02
+        )
+        if p.get("eps_n") is not None:
+            assert _num(p["tgt_n"]) == pytest.approx(
+                float(p["eps_n"]) * float(p["ann_med"]), rel=0.02
+            )
+    else:
+        assert _num(p["tgt_c"]) == pytest.approx(float(soft["fair"]), rel=0.02)
+        assert _num(p["tgt_n"]) == pytest.approx(float(soft["tgt"]), rel=0.02)
     assert "中位" in str(p.get("pe_source") or "")
 
 

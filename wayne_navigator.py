@@ -4834,6 +4834,8 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
         arrow = "▲" if chg > 0 else "▼" if chg < 0 else "－"
         amt = f"{abs(chg_amt):.2f}" if chg_amt is not None else ""
         move = f"{arrow} {amt} ({chg:+.2f}%) ｜ {stamp}".strip()
+        if prev_c:
+            move = "較昨日　" + move
         px_x = 100 - pad_x - 2.2
         ohlc = _card_ohlc_tuple(card)
         if ohlc:
@@ -4855,6 +4857,17 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
                 (candle_x - 0.45, body_bot), 0.9, max(body_top - body_bot, candle_h * 0.14),
                 facecolor=px_col, edgecolor=px_col, zorder=6, clip_on=False,
             ))
+            ax.text(
+                candle_x - 0.7, candle_cy, "今K",
+                ha="right", va="center", fontproperties=_fp(8, "bold"),
+                color="#CBD5E1", zorder=6, clip_on=False,
+            )
+        else:
+            ax.text(
+                px_x - tw(close_s, 22) - 1.0, header_top + header_h * 0.78, "今K",
+                ha="right", va="center", fontproperties=_fp(8, "bold"),
+                color="#CBD5E1", zorder=6, clip_on=False,
+            )
         ax.text(
             px_x, header_top + header_h * 0.78, close_s,
             ha="right", va="center", fontproperties=_fp(22, "bold"), color=px_col, zorder=5,
@@ -7950,7 +7963,7 @@ def overlay_nav_marks_on_zone(
         else:
             ax_sig.text(
                 -0.018, 0.5, "量能\n訊號",
-                transform=ax_sig.transAxes, ha="right", va="center",
+                transform=ax_sig.transAxes, ha="right", va="center", rotation=0,
                 fontproperties=_fp(8.5, "bold"), color="#37474f",
                 clip_on=False, linespacing=1.15, zorder=8,
             )

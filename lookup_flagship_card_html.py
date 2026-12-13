@@ -2106,6 +2106,7 @@ def build_flagship_payload(
         "tgt_c": _fmt_price(tgt_lo),
         "ann_med": _ann_med,
         "eps_for_tgt": eps_y,
+        "eps_n": eps_n,
         "bl_bottom": bl_bottom,
         "rev_line": rev_line,
         "rev_pct": max(0, min(999, rev_pct)),
@@ -2163,17 +2164,18 @@ def _flagship_badge_line(db_path: str, sid: str, market: str) -> str:
 
 
 def _flagship_target_line(p, tgt_c: str, tgt_n: str) -> str:
+    base = f"推／估 {tgt_c}｜明年 {tgt_n}"
     same = tgt_c == tgt_n and tgt_c not in ("", "—")
     if not same:
-        return f"推／估 {tgt_c}｜明年 {tgt_n}"
+        return base
     eps = p.get("eps_for_tgt")
     med = p.get("ann_med")
     try:
         eps_s = f"{float(eps):.2f}"
         med_s = f"{float(med):.1f}"
     except (TypeError, ValueError):
-        return f"族群年化估值 {tgt_c}"
-    return f"族群年化估值 {tgt_c}（EPS {eps_s} × {med_s}x）"
+        return base
+    return f"{base}（EPS {eps_s} × {med_s}x）"
 
 
 def _flagship_finest(db_path: str, sid: str) -> str:
