@@ -151,5 +151,6 @@ def test_render_layout_tags_on_header_no_collision(tmp_path: Path, monkeypatch):
             df, res, stock_id="T9", stock_name="測試", out_path=out, sub_tf="none", industry_tags=tags,
         ) == out
     (full_tags, full_bad), (empty_tags, _eb) = seen[-2], seen[-1]
-    assert full_tags == ["設計", "IC", "電子上游"] and full_bad == []
+    # 表頭徽章已有產業，不再另畫一排膠囊壓到放大鏡標題。
+    assert full_tags == [] and full_bad == []
     assert empty_tags == []

@@ -1703,6 +1703,35 @@ def _gentle_trend_broken(df: pd.DataFrame) -> str:
     return f"最緩和切線約 {fmt_px(line)}，收盤仍在線上"
 
 
+def _wave4_soft_band(res: WaveAnalysisResult, fibs: Dict[str, float]) -> Optional[Tuple[float, float]]:
+    """次級第 4 浪柔光帶。只收落在 W4 0.382～0.500 的 3-iv；碰不到就用這兩條回測，不抓主浪 (0)。"""
+    lo = hi = None
+    for key, val in fibs.items():
+        ks = str(key)
+        if "W4" not in ks:
+            continue
+        if "0.382" in ks:
+            hi = float(val)
+        elif "0.500" in ks:
+            lo = float(val)
+    band = (lo, hi) if lo is not None and hi is not None and hi > lo else None
+    for leg in res.all_leg_reports or []:
+        subs = list(getattr(leg, "sub_waves", None) or [])
+        for i, (lab, piv) in enumerate(subs):
+            if not str(lab).endswith("3-iv"):
+                continue
+            prev = subs[i - 1][1] if i else None
+            lo_p = min(float(piv.price), float(prev.price) if prev is not None else float(piv.price))
+            hi_p = max(float(piv.price), float(prev.price) if prev is not None else float(piv.price))
+            if hi_p <= lo_p:
+                continue
+            if band is None:
+                return (lo_p, hi_p)
+            if lo_p >= band[0] * 0.97 and hi_p <= band[1] * 1.03:
+                return (lo_p, hi_p)
+    return band
+
+
 def attach_huang_face(res: WaveAnalysisResult, df: pd.DataFrame) -> None:
     """黃培碩模組寫進 res.face，給診斷框與三劇本。沒有數字的項目留空，不准填假價。"""
     if df is None or len(df) < 5:
@@ -1743,29 +1772,9 @@ def attach_huang_face(res: WaveAnalysisResult, df: pd.DataFrame) -> None:
             weekly = f"週線近 {len(w)} 根（約 {len(w) / 52:.1f} 年）當獨立脈動；五大波加 ABC 結束即斷開歸零"
     except Exception:
         weekly = ""
-    soft = None
     soft_tag = "[5浪後僅限搶B彈]" if "五浪完成" in str(res.title_badge) else "[中繼起漲觀察]"
-    for want in ("3-iv", "1-iv"):
-        for leg in res.all_leg_reports or []:
-            subs = list(getattr(leg, "sub_waves", None) or [])
-            for i, (lab, piv) in enumerate(subs):
-                if not str(lab).endswith(want):
-                    continue
-                prev = subs[i - 1][1] if i else None
-                lo_p = min(float(piv.price), float(prev.price) if prev is not None else float(piv.price))
-                hi_p = max(float(piv.price), float(prev.price) if prev is not None else float(piv.price))
-                if hi_p > lo_p:
-                    soft = (lo_p, hi_p)
-                    break
-            if soft:
-                break
-        if soft:
-            break
     fibs = res.fib_levels or {}
-    if soft is None:
-        band_vals = [float(v) for k, v in fibs.items() if "0.382" in str(k) or "0.500" in str(k)]
-        if band_vals:
-            soft = (min(band_vals), max(band_vals))
+    soft = _wave4_soft_band(res, fibs)
     boundary = None
     if w4 is not None and w4.subs:
         lows = [p for lab, p in w4.subs if "分界" in lab or p.kind == "L"]
@@ -1800,7 +1809,9 @@ def attach_huang_face(res: WaveAnalysisResult, df: pd.DataFrame) -> None:
         (
             "丙〔條件翻多〕",
             "帶量站回前波高" if (vol_hi or p3) else "上緣未定",
-            ("破 " + " / ".join(fmt_px(v) for v in [vol_hi, p3] if v) + " 才啟動第5浪") if (vol_hi or p3) else "上緣未定",
+            (
+                "破 " + " / ".join(fmt_px(v) for v in [vol_hi, p3] if v) + " 才啟動第5浪｜帶量站穩前不提前追價"
+            ) if (vol_hi or p3) else "上緣未定｜帶量站穩前不提前追價",
         ),
     ]
     lights: List[str] = []

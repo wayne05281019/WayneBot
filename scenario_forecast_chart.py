@@ -3754,6 +3754,70 @@ def _paint_gate2_bands(ax, res: Any, crop: int, n: int) -> None:
             ax.text(x, float(p.price), str(lab), color="#E2E8F0", fontsize=7, ha="center", va="bottom", zorder=6)
 
 
+def _diag_segments(line: str) -> List[Tuple[str, str, bool]]:
+    phrases = ("測底已撤", "跌停 654 鎖死")
+    pref, rest = "", line
+    matched = re.match(r"^([①②③④⑤⑥]\s*)", line)
+    if matched:
+        pref, rest = matched.group(1), line[matched.end():]
+    elif line.startswith("主力心態與量價裸K"):
+        pref, rest = "主力心態與量價裸K", line[len("主力心態與量價裸K"):]
+    segs: List[Tuple[str, str, bool]] = []
+    if pref:
+        segs.append((pref, "#93C5FD", True))
+    i = 0
+    while i < len(rest):
+        hit = next((p for p in phrases if rest.startswith(p, i)), "")
+        if hit:
+            segs.append((hit, "#FF5C6C", True))
+            i += len(hit)
+            continue
+        nxt = len(rest)
+        for phrase in phrases:
+            found = rest.find(phrase, i)
+            if found >= 0:
+                nxt = min(nxt, found)
+        if nxt > i:
+            segs.append((rest[i:nxt], "#F1F5F9", False))
+        i = nxt if nxt > i else i + 1
+    return segs
+
+
+def _paint_diag_box(ax, lines: Sequence[str], x: float, y: float, *, top: bool) -> None:
+    """左上診斷：前綴銀藍、正文象牙、警示亮紅。完整主力句另留一筆給盤中對質。"""
+    from matplotlib.offsetbox import AnnotationBbox, HPacker, TextArea, VPacker
+    from ui_theme import cjk_font
+
+    rows = []
+    for line in lines:
+        areas = []
+        for text, col, bold in _diag_segments(line) or [("", "#F1F5F9", False)]:
+            fp = cjk_font(bold)
+            fp.set_size(8.6)
+            areas.append(TextArea(text or " ", textprops=dict(color=col, fontproperties=fp)))
+        rows.append(HPacker(children=areas, align="baseline", pad=0, sep=0))
+    pack = VPacker(children=rows, align="left", pad=2, sep=1)
+    ax.add_artist(AnnotationBbox(
+        pack, (x, y), xycoords=ax.transData, frameon=True,
+        box_alignment=(0, 1 if top else 0),
+        bboxprops=dict(boxstyle="round,pad=0.35", facecolor="#1a1e29", edgecolor="#434651", linewidth=0.8),
+        pad=0.25, zorder=12,
+    ))
+    raw = ""
+    for i, line in enumerate(lines):
+        if "主力心態與量價裸K" not in line:
+            continue
+        bits = [line]
+        for nxt in lines[i + 1:]:
+            if re.match(r"^[①②③④⑤⑥]", nxt):
+                break
+            bits.append(nxt)
+        raw = "".join(bits)
+        break
+    if raw:
+        ax.text(x, y, raw, alpha=0, fontsize=1, ha="left", va="top" if top else "bottom", zorder=1)
+
+
 def _paint_three_scripts(fig, res: Any) -> None:
     from matplotlib.patches import FancyBboxPatch, Rectangle
 
@@ -3868,15 +3932,22 @@ def render_scenario_layout(
             bar_when = datetime.strptime(ymd, "%Y%m%d").replace(
                 hour=13, minute=30, tzinfo=ZoneInfo("Asia/Taipei")
             )
+        stock = _scenario_header_stock(stock_id, stock_name)
+        fine_bits = [p for p in str(stock.get("fine") or "").split("｜") if p]
+        stars = [p for p in fine_bits if p.startswith("★")]
+        stock["fine"] = "｜".join(p for p in fine_bits if not p.startswith("★"))
         render_unified_header(
             fig,
-            stock=_scenario_header_stock(stock_id, stock_name),
+            stock=stock,
             module="情境預估",
             price=float(last_c),
             change=float(last_c - prev_c),
             pct=float(chg),
             when=bar_when,
             closed=not is_live,
+            accent=stars[0] if stars else "",
+            mini_ohlc=(float(o_[-1]), float(h_[-1]), float(l_[-1]), float(last_c)),
+            mini_prev=float(prev_c),
         )
     except Exception:
         logger.debug("情境預估表頭略過", exc_info=True)
@@ -3911,9 +3982,6 @@ def render_scenario_layout(
         0.03, 0.865, "｜".join(b for b in flash_bits if b),
         color="#E2E8F0", fontsize=11, va="center",
     )
-    if industry_tags:
-        fig.canvas.draw()
-        _paint_industry_tags(fig, industry_tags, left_x=0.58, right_x=0.97, y=0.845)
 
     _layout_candles(ax, o_, h_, l_, c_)
     _paint_gate2_bands(ax, res, crop, n)
@@ -3967,7 +4035,7 @@ def render_scenario_layout(
             if res.mode == "MAJOR_WAVE2_PULLBACK" else ["#7DD3FC"] * len(fib_items)
         )
         for (fname, fval), col in zip(fib_items, fib_cols):
-            levels.append((float(fval), f"{fname} {fmt_px(fval)}", col))
+            levels.append((float(fval), f"{str(fname).replace('W4回測', 'W4')} {fmt_px(fval)}", col))
         tgt_cols = ["#F87171", "#FB923C", "#FACC15"]
         for k, (tname, tval) in enumerate((res.targets or {}).items()):
             levels.append((float(tval), f"{tname} {fmt_px(tval)}", tgt_cols[k % len(tgt_cols)]))
@@ -4025,7 +4093,7 @@ def render_scenario_layout(
         for (fname, fval), col in zip(
             (res.fib_levels or {}).items(), ["#F87171", "#FB923C", "#FBBF24", "#38BDF8", "#34D399"]
         ):
-            levels.append((float(fval), f"{fname} {fmt_px(fval)}", col))
+            levels.append((float(fval), f"{str(fname).replace('W4回測', 'W4')} {fmt_px(fval)}", col))
         for k, (tname, tval) in enumerate((res.targets or {}).items()):
             levels.append((float(tval), f"{tname} {fmt_px(tval)}", ("#F87171", "#FB923C")[k % 2]))
         inv = float(res.invalidation_price) if res.invalidation_price else None
@@ -4194,12 +4262,7 @@ def render_scenario_layout(
         _dodge_scenario_labels(fig, ax, scen_labels, leader_anns)
 
     if face_lines:
-        ax.text(
-            1.0, y_hi if top else y_lo, "\n".join(face_lines),
-            va="top" if top else "bottom", ha="left", fontsize=8.2, color=_LAYOUT_TXT, linespacing=1.45,
-            bbox=dict(boxstyle="round,pad=0.4", facecolor="#1a1e29", edgecolor="#434651", alpha=0.93),
-            zorder=12,
-        )
+        _paint_diag_box(ax, face_lines, 1.0, y_hi if top else y_lo, top=top)
     if badge:
         _paint_status_badge(fig, ax, badge)
 
@@ -4398,8 +4461,8 @@ def _inset_scenario_arrows(ax_in: Any, dual: Any, price: float, m: int, y_lo: fl
         else:
             mark = vol_hi if vol_hi else tgts[0]
         ax_in.text(
-            x1, y1, f"破{fmt_px(mark)}", color=br.arrow_color, fontsize=8, fontweight="bold",
-            ha="left", va="center", zorder=9,
+            x1 - 0.05, y1, f"破{fmt_px(mark)}", color=br.arrow_color, fontsize=8, fontweight="bold",
+            ha="right", va="center", zorder=9, clip_on=False,
         )
 
 
@@ -4503,7 +4566,7 @@ def _paint_inset_w4_detail(ax_in, bars, res, df, n_all: int) -> bool:
     for k, y, lab in anchors:
         ax_in.text(
             k, y, f"{lab}\n{fmt_px(y)}", color="#81d4fa", fontsize=8.0, fontweight="bold",
-            ha="center", va="top" if lab == "4-a" else "bottom", zorder=7, linespacing=1.05,
+            ha="center", va="top" if lab in ("4-a", "b-b", "分界") else "bottom", zorder=7, linespacing=1.05,
         )
     return True
 

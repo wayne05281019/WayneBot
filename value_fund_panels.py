@@ -43,6 +43,7 @@ except Exception:
 BG = (15, 23, 42)
 GRID = (51, 65, 85)
 YELLOW = (248, 250, 252)
+GOLD = (253, 224, 71)
 WHITE = (248, 250, 252)
 GREEN = (148, 163, 184)
 RED = (251, 113, 133)
@@ -2240,7 +2241,7 @@ def render_quarterly_png(pack: Dict[str, Any], out_path: str) -> str:
     n_metrics = len(metrics)
     label_w = max(HT_LABEL_W, _kv_label_w(f_c, [a for a, _ in metrics]))
     col_w = max(120, (W - label_w) // 4)
-    gap_mid = max(10, int(round(10 * _HT_SCALE)))
+    gap_mid = 36
     gw = HT_GRID_W
     # 依剩餘高度自適列高：兩塊＋footer 塞得下才畫；否則縮列高
     avail = max(200, h - y0 - HT_PAD - HT_FOOT_RESERVE)
@@ -2255,6 +2256,29 @@ def render_quarterly_png(pack: Dict[str, Any], out_path: str) -> str:
         f_c = _font(max(18, int(row_h * 0.82)))
         label_w = max(HT_LABEL_W, _kv_label_w(f_c, [a for a, _ in metrics]))
         col_w = max(120, (W - label_w) // 4)
+
+    hot = set()
+    stats = []
+    for block in blocks:
+        for q in block:
+            key = (int(q["year"]), int(q["season"]))
+            rev = _finite(single.get("revenue", {}).get(key))
+            prev = _finite(single.get("revenue", {}).get((key[0] - 1, key[1])))
+            growth = (rev - prev) / abs(prev) * 100.0 if rev is not None and prev not in (None, 0) else None
+            gp = _finite(single.get("gross_profit", {}).get(key))
+            gm = gp / rev * 100.0 if rev and gp is not None else _finite(q.get("gross_margin_pct"))
+            eps = _finite(single.get("eps", {}).get(key))
+            stats.append((key, rev, growth, gm, eps))
+    max_rev = max((s[1] for s in stats if s[1] is not None), default=None)
+    max_gm = max((s[3] for s in stats if s[3] is not None), default=None)
+    max_eps = max((s[4] for s in stats if s[4] is not None), default=None)
+    for key, rev, growth, gm, eps in stats:
+        if growth is not None and (growth >= 20 or (max_rev is not None and rev == max_rev)):
+            hot.add((key, "growth"))
+        if gm is not None and max_gm is not None and gm == max_gm:
+            hot.add((key, "gm"))
+        if eps is not None and max_eps is not None and eps == max_eps:
+            hot.add((key, "eps"))
 
     for bi, block in enumerate(blocks):
         block_h = n_metrics * row_h
@@ -2273,11 +2297,16 @@ def render_quarterly_png(pack: Dict[str, Any], out_path: str) -> str:
         for mi, (lab, kind) in enumerate(metrics):
             yy = top + mi * row_h
             ty = _row_mid_y(yy, row_h)
-            _draw_left(draw, (6, ty), lab, f_c, WHITE)
+            _draw_left(draw, (6, ty), lab, f_c, GOLD if kind == "revenue" else WHITE)
             for ci in range(4):
                 if ci >= len(block):
                     continue
                 text, col = cell(block[ci], kind)
+                qkey = (int(block[ci]["year"]), int(block[ci]["season"]))
+                if kind == "revenue" and text != "—":
+                    col = GOLD
+                elif kind in ("gm", "growth", "eps") and (qkey, kind) in hot and text != "—":
+                    col = GOLD
                 cx_r = min(W - 4, label_w + col_w * (ci + 1) - 10)
                 _draw_right(draw, cx_r, ty, text, f_c, col)
 

@@ -190,6 +190,9 @@ def render_unified_header(
     pct: float,
     when: Optional[datetime] = None,
     closed: bool = True,
+    accent: str = "",
+    mini_ohlc: Optional[tuple] = None,
+    mini_prev: Optional[float] = None,
 ) -> None:
     """高度 130px 的共用頂欄。左：代號股名與產業膠囊。右：現價與漲跌。"""
     spec_w = fig.get_size_inches()[0] * fig.dpi
@@ -200,6 +203,9 @@ def render_unified_header(
     name = str((stock or {}).get("name") or "")
     title = f"{sid} {name}".strip()
     badges = badge_line(stock)
+    if accent:
+        star = accent if str(accent).startswith("★") else f"★{accent}"
+        badges = badges.replace(f"｜{star}", "").replace(star, "").strip("｜ ").strip()
     line2 = f"{module} ｜ {observation_stamp(when, closed=closed)}"
     arrow = "▲" if change >= 0 else "▼"
     quote = f"{price:.1f}"
@@ -210,19 +216,88 @@ def render_unified_header(
         fontproperties=cjk_font(True), fontsize=22, color=INK,
         ha="left", va="center", transform=fig.transFigure,
     )
-    fig.text(
+    badge_art = fig.text(
         0.03, y - 0.012, badges + "\n" + line2,
         fontproperties=cjk_font(False), fontsize=11, color=LABEL,
         ha="left", va="top", transform=fig.transFigure, linespacing=1.35,
     )
-    fig.text(
+    quote_art = fig.text(
         0.97, y + 0.012, quote,
         fontproperties=mono_font(True), fontsize=22, color=INK,
         ha="right", va="center", transform=fig.transFigure,
     )
+    if accent or mini_ohlc:
+        _header_accent_and_candle(
+            fig, badge_art, quote_art, y, accent=str(accent or ""), mini_ohlc=mini_ohlc, mini_prev=mini_prev,
+        )
     fig.text(
         0.97, y - 0.018, move,
         fontproperties=mono_font(False), fontsize=12, color=move_color,
         ha="right", va="top", transform=fig.transFigure,
     )
     _ = spec_w
+
+
+def _header_accent_and_candle(fig, badge_art, quote_art, y: float, *, accent: str, mini_ohlc, mini_prev) -> None:
+    """情境圖才用：★主題琥珀膠囊，現價左邊一顆今K。沒傳就不畫，Gate 1 表頭維持原樣。"""
+    from matplotlib.patches import FancyBboxPatch, Rectangle
+
+    fig.canvas.draw()
+    fw = float(fig.bbox.width) or 1.0
+    fh = float(fig.bbox.height) or 1.0
+    if accent:
+        star = accent if accent.startswith("★") else f"★{accent}"
+        probe = fig.text(
+            0.03, y - 0.012, badge_art.get_text().split("\n")[0],
+            fontproperties=cjk_font(False), fontsize=11, alpha=0, ha="left", va="top",
+        )
+        fig.canvas.draw()
+        edge = probe.get_window_extent().x1 / fw + 0.008
+        probe.set_visible(False)
+        width = min(0.22, 0.011 * len(star) + 0.028)
+        badge_h = 26 / fh
+        cy = y - 0.012 - badge_h * 0.35
+        fig.patches.append(FancyBboxPatch(
+            (edge, cy - badge_h / 2), width, badge_h,
+            boxstyle="round,pad=0.002,rounding_size=0.006",
+            facecolor="#FBBF24", edgecolor="#FBBF24", linewidth=0,
+            transform=fig.transFigure, zorder=6, clip_on=False,
+        ))
+        fig.text(
+            edge + width / 2, cy, star,
+            fontproperties=cjk_font(True), fontsize=11, color="#0F172A",
+            ha="center", va="center", zorder=7,
+        )
+    if not mini_ohlc or len(mini_ohlc) < 4:
+        return
+    o, hi, lo, cl = (float(v) for v in mini_ohlc[:4])
+    prev = float(mini_prev) if mini_prev is not None else o
+    col = "#FF5C6C" if cl >= prev else "#22E584"
+    qb = quote_art.get_window_extent()
+    cw, ch = 26.0, 42.0
+    x0 = (qb.x0 - 8 - cw) / fw
+    y0 = ((qb.y0 + qb.y1) / 2 - ch / 2) / fh
+    rng = hi - lo
+    if rng <= 0:
+        rng = max(abs(cl) * 0.01, 0.01)
+        hi, lo = max(hi, cl, o) + rng / 2, min(lo, cl, o) - rng / 2
+        rng = hi - lo
+
+    def py(p: float) -> float:
+        return y0 + (float(p) - lo) / rng * (ch / fh)
+
+    cx = x0 + (cw / fw) / 2
+    fig.add_artist(plt_line(fig, cx, py(lo), py(hi), col))
+    body_lo, body_hi = py(min(o, cl)), py(max(o, cl))
+    bh = max(body_hi - body_lo, (ch * 0.08) / fh)
+    fig.patches.append(Rectangle(
+        (cx - (cw * 0.36) / fw, body_lo), (cw * 0.72) / fw, bh,
+        facecolor=col, edgecolor=col, linewidth=0, transform=fig.transFigure, zorder=7, clip_on=False,
+    ))
+
+
+def plt_line(fig, x: float, y0: float, y1: float, color: str):
+    from matplotlib.lines import Line2D
+
+    line = Line2D([x, x], [y0, y1], color=color, linewidth=1.6, solid_capstyle="round", transform=fig.transFigure, zorder=7)
+    return line
