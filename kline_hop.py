@@ -719,6 +719,128 @@ def _refresh_qincheng_60(db_path: str) -> int:
     return save_minute_bars("8210", "60", remote, db_path, source="yahoo")
 
 
+def ensure_scenario_minutes(stock_id: str, db_path: str, last_ymd: str = "") -> None:
+    """情境預估用：這個代號的 15 分與 60 分都補到末日。不受飆大白名單限制。pytest 不打外網。"""
+    import os
+
+    sid = str(stock_id or "").strip()
+    path = str(db_path or "").strip()
+    if not sid or not path:
+        return
+    if os.getenv("PYTEST_CURRENT_TEST") and os.getenv("WAYNE_ALLOW_MINUTES") != "1":
+        return
+    day = "".join(ch for ch in str(last_ymd or "") if ch.isdigit())[:8]
+    for iv in ("15", "60"):
+        have = load_minute_bars(sid, iv, path)
+        last = str(have[-1].get("t") or "")[:8] if have else ""
+        if day and last >= day:
+            continue
+        try:
+            fetch_yahoo_minutes(sid, iv, path)
+        except Exception:
+            continue
+
+
+def official_day_bar(stock_id: str, ymd: str, db_path: str) -> Dict[str, float]:
+    """當日官方日柱。沒有這天回空。量沿用庫內單位（張）。"""
+    import sqlite3
+
+    day = "".join(ch for ch in str(ymd or "") if ch.isdigit())[:8]
+    sid = str(stock_id or "").strip()
+    if not day or not sid or not db_path:
+        return {}
+    try:
+        conn = sqlite3.connect(db_path)
+        row = conn.execute(
+            "SELECT high, low, close, volume FROM daily_quotes WHERE stock_id=? AND date=? LIMIT 1",
+            (sid, day),
+        ).fetchone()
+        conn.close()
+    except Exception:
+        return {}
+    if not row or row[2] is None:
+        return {}
+    return {
+        "high": float(row[0]),
+        "low": float(row[1]),
+        "close": float(row[2]),
+        "volume": float(row[3] or 0),
+    }
+
+
+def align_minute_day_to_official(
+    bars: List[Dict[str, Any]], official: Dict[str, float], ymd: str
+) -> List[Dict[str, Any]]:
+    """最後交易日的分 K 用官方高、低、收、量校正。Yahoo 漏掉收盤競價時，量會少一截。"""
+    day = "".join(ch for ch in str(ymd or "") if ch.isdigit())[:8]
+    if not day or not official or not bars:
+        return bars
+    idx = [i for i, b in enumerate(bars) if str(b.get("t") or "")[:8] == day]
+    if not idx:
+        return bars
+    out = [dict(b) for b in bars]
+    vol_sum = sum(float(out[i].get("v") or 0) for i in idx)
+    official_v = float(official.get("volume") or 0)
+    if official_v > 0 and vol_sum > 0 and abs(vol_sum - official_v) / official_v > 0.01:
+        scale = official_v / vol_sum
+        for i in idx:
+            out[i]["v"] = float(out[i].get("v") or 0) * scale
+    hi = float(official.get("high") or 0)
+    lo = float(official.get("low") or 0)
+    cl = float(official.get("close") or 0)
+    if hi > 0:
+        top_i = max(idx, key=lambda i: float(out[i].get("h") or 0))
+        if float(out[top_i].get("h") or 0) < hi:
+            out[top_i]["h"] = hi
+    if lo > 0:
+        bot_i = min(idx, key=lambda i: float(out[i].get("l") or 0))
+        if float(out[bot_i].get("l") or 0) > lo:
+            out[bot_i]["l"] = lo
+    if cl > 0:
+        last = idx[-1]
+        out[last]["c"] = cl
+        out[last]["h"] = max(float(out[last].get("h") or 0), cl)
+        out[last]["l"] = min(float(out[last].get("l") or cl), cl) if float(out[last].get("l") or 0) else cl
+    return out
+
+
+def limit_lock_note(bars: List[Dict[str, Any]], prev_close: float, ymd: str) -> str:
+    """昨收 ±10% 為漲跌停。鎖死後又爆量打開、反彈遇壓，就寫進診斷。沒有這個行為回空字串。"""
+    day = "".join(ch for ch in str(ymd or "") if ch.isdigit())[:8]
+    if not day or prev_close <= 0:
+        return ""
+    down = round(prev_close * 0.9, 1) if prev_close >= 50 else round(prev_close * 0.9, 2)
+    up = round(prev_close * 1.1, 1) if prev_close >= 50 else round(prev_close * 1.1, 2)
+    day_bars = [b for b in bars if str(b.get("t") or "")[:8] == day]
+    if len(day_bars) < 2:
+        return ""
+    tol = max(prev_close * 0.002, 0.5)
+
+    def _locked(b: Dict[str, Any], px: float) -> bool:
+        return abs(float(b.get("h") or 0) - px) <= tol and abs(float(b.get("l") or 0) - px) <= tol
+
+    down_touch = sum(1 for b in day_bars if abs(float(b.get("l") or 0) - down) <= tol)
+    up_touch = sum(1 for b in day_bars if abs(float(b.get("h") or 0) - up) <= tol)
+    if down_touch >= 2:
+        side, lock_n, px = "跌停", down_touch, down
+    elif up_touch >= 2:
+        side, lock_n, px = "漲停", up_touch, up
+    else:
+        return ""
+    hi = max(float(b.get("h") or 0) for b in day_bars)
+    lo = min(float(b.get("l") or 0) for b in day_bars)
+    cl = float(day_bars[-1].get("c") or 0)
+    if side == "跌停" and hi <= px + tol:
+        return ""
+    if side == "漲停" and lo >= px - tol:
+        return ""
+    hours = lock_n if lock_n > 1 else 1
+    return (
+        f"盤中{side} {px:g} 鎖死約 {hours} 小時後爆量打開，"
+        f"高 {hi:g} 遇壓收 {cl:g}"
+    )
+
+
 def render_kline_html(
     stock_id: str,
     db_path: str = "",

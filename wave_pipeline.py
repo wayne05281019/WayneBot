@@ -339,7 +339,11 @@ def correction_note(res: Any, bars60: Sequence[Dict[str, Any]], df: pd.DataFrame
                 if len(p60) >= 4 and (pv[0][2] != first_kind):
                     pts, src = p60, "60分K"
     info = classify_correction(pts, position=pos)
-    line = f"修正型態（{src}・浪{pos}）：{info.name}｜{info.detail}"
+    w4s = getattr(res, "wave4_state", None)
+    if w4s is not None and getattr(w4s, "state", "") in ("STATE_FLAT", "STATE_BROKEN"):
+        line = f"修正型態（{src}・浪{pos}）：{w4s.label}｜{w4s.note}"
+    else:
+        line = f"修正型態（{src}・浪{pos}）：{info.name}｜{info.detail}"
     res.stage_lines.append(line)
     if info.thrust_target and pos in ("4", "B"):
         res.targets["三角噴出目標"] = _rp(info.thrust_target)

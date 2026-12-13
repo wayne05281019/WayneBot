@@ -2937,12 +2937,12 @@ _LAYOUT_BG = "#131722"
 _LAYOUT_GRID = "#2a2e39"
 _LAYOUT_TXT = "#d1d4dc"
 _LAYOUT_MUTED = "#9598a1"
-_LAYOUT_UP = "#ef5350"
-_LAYOUT_DN = "#26a69a"
+_LAYOUT_UP = "#FF5C6C"
+_LAYOUT_DN = "#22E584"
 _LAYOUT_GOLD = "#f5c542"
-_MAIN_W = 0.50
+_MAIN_W = 0.62
 _INV_COL = "#ef4444"
-_INSET_RECT = (0.675, 0.07, 0.295, 0.53)
+_INSET_RECT = (0.70, 0.48, 0.28, 0.30)
 
 
 def _ymd8(v: Any) -> str:
@@ -2994,10 +2994,17 @@ def load_subwave_bars(
     if tf == "1D" or not stock_id or not db_path:
         return [], "1D"
     try:
-        from kline_hop import fetch_yahoo_minutes, load_minute_bars
+        from kline_hop import (
+            align_minute_day_to_official,
+            ensure_scenario_minutes,
+            fetch_yahoo_minutes,
+            load_minute_bars,
+            official_day_bar,
+        )
     except Exception:
         return [], "1D"
-    iv = "15" if tf == "30m" else "60"
+    ensure_scenario_minutes(stock_id, db_path, last_ymd)
+    iv = "15" if tf in ("30m", "15m") else "60"
     bars = load_minute_bars(stock_id, iv, db_path)
     stale = (
         not bars
@@ -3018,6 +3025,8 @@ def load_subwave_bars(
         th.join(fetch_budget)
         if box.get("b"):
             bars = box["b"]
+    official = official_day_bar(stock_id, last_ymd, db_path)
+    bars = align_minute_day_to_official(bars, official, last_ymd)
     seg = [b for b in bars if start_ymd <= str(b.get("t") or "")[:8] <= last_ymd]
     if tf == "30m":
         seg = _bars_30m_from_15m(seg)
@@ -3556,6 +3565,132 @@ def _paint_industry_tags(fig, tags: Sequence[str], *, left_x: float, right_x: fl
     return []
 
 
+def _scenario_market(stock_id: str) -> str:
+    try:
+        from kline_hop import plain_market_label
+
+        lab = str(plain_market_label(stock_id, os.getenv("WAYNE_DB_PATH") or None) or "").strip()
+        return lab or "上市"
+    except Exception:
+        return "上市"
+
+
+def _us_anchor_line(tags: Sequence[str]) -> str:
+    """美股雙錨。有行情才寫漲跌幅；沒抓到就不編數字。"""
+    try:
+        import yaml
+    except Exception:
+        return "美股雙錨未載入"
+    path = os.path.join(os.path.dirname(__file__), "config", "us_sector_anchors.yaml")
+    try:
+        with open(path, encoding="utf-8") as f:
+            doc = yaml.safe_load(f) or {}
+    except Exception:
+        return "美股雙錨未載入"
+    groups = (doc.get("groups") or {})
+    blob = " ".join(tags)
+    key = "AI半導體"
+    for name in groups:
+        if name and name[:2] in blob:
+            key = name
+            break
+    if "衛星" in blob or "低軌" in blob:
+        key = "低軌衛星"
+    elif "記憶" in blob:
+        key = "記憶體"
+    elif "光" in blob:
+        key = "光通訊"
+    spec = groups.get(key) or {}
+    symbols = list(spec.get("primary") or []) + list(spec.get("verify") or [])
+    if not symbols:
+        return "美股雙錨未設定"
+    bits = []
+    try:
+        import requests
+
+        for sym in symbols[:3]:
+            url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?interval=1d&range=5d"
+            resp = requests.get(url, timeout=6, headers={"User-Agent": "Mozilla/5.0"})
+            result = ((resp.json() or {}).get("chart") or {}).get("result") or []
+            closes = (((result[0].get("indicators") or {}).get("quote") or [{}])[0].get("close") or []) if result else []
+            closes = [c for c in closes if c]
+            if len(closes) >= 2 and closes[-2]:
+                pct = (closes[-1] - closes[-2]) / closes[-2] * 100
+                bits.append(f"{sym} {pct:+.1f}%")
+            elif closes:
+                bits.append(sym)
+    except Exception:
+        bits = list(symbols[:3])
+    if not bits:
+        bits = list(symbols[:3])
+    return f"{key} " + " / ".join(bits)
+
+
+def _face_lines(res: Any, limit_note: str, anchor_line: str) -> List[str]:
+    face = getattr(res, "face", None) or {}
+    w4 = getattr(res, "wave4_state", None)
+    degree = str(face.get("degree") or res.title_badge or "位階未定")
+    script = "；".join(str(s[1]) for s in (face.get("scripts") or [])[:1]) or "劇本未定"
+    if face.get("filters"):
+        script = script + "｜" + "、".join(face["filters"][:2])
+    guard = ""
+    if res.invalidation_price:
+        guard = f"失效 {fmt_px(res.invalidation_price)}"
+    if w4 is not None:
+        guard = f"{w4.label} {guard}".strip()
+    vol = limit_note or (getattr(res, "main_force", None).tag if getattr(res, "main_force", None) else "量價未判")
+    decision = str(res.title_badge or "觀察")
+    if "非買訊" not in decision:
+        decision = decision + "・非買訊"
+    lines = [
+        f"① {degree}",
+        f"② {script}",
+        f"③ {guard or '鐵律未破'}",
+        f"④ {vol}",
+        f"⑤ {anchor_line}",
+        f"⑥ {decision}",
+    ]
+    return [ln[:42] for ln in lines]
+
+
+def _paint_gate2_bands(ax, res: Any, crop: int, n: int) -> None:
+    face = getattr(res, "face", None) or {}
+    if res.vol_zone and len(res.vol_zone) >= 3:
+        lo, hi = float(res.vol_zone[1]), float(res.vol_zone[2])
+        ax.axhspan(min(lo, hi), max(lo, hi), color="#A78BFA", alpha=0.12, zorder=1)
+    soft = face.get("soft")
+    if soft:
+        ax.axhspan(min(soft), max(soft), color="#FDE047", alpha=0.10, zorder=1)
+    crisis = face.get("crisis")
+    if crisis:
+        ax.axhline(float(crisis), color="#FB923C", ls="--", lw=1.0, zorder=2)
+    for leg in getattr(res, "all_leg_reports", None) or []:
+        subs = list(getattr(leg, "sub_waves", None) or [])
+        for ( _la, pa), (_lb, pb) in zip(subs, subs[1:]):
+            x0, x1 = pa.idx - crop, pb.idx - crop
+            if x1 < 0 or x0 > n:
+                continue
+            ax.plot([x0, x1], [pa.price, pb.price], color="#94A3B8", lw=0.7, ls=":", zorder=4)
+
+
+def _paint_three_scripts(fig, res: Any) -> None:
+    face = getattr(res, "face", None) or {}
+    scripts = list(face.get("scripts") or [])
+    colors = ("#FDE047", "#93C5FD", "#22E584")
+    y = 0.44
+    for i, item in enumerate(scripts[:3]):
+        title, body = item[0], item[1]
+        fig.text(
+            0.70, y - i * 0.12, f"劇本{title}",
+            color=colors[i % 3], fontsize=11, fontweight="bold", va="top",
+        )
+        fig.text(
+            0.70, y - i * 0.12 - 0.028, str(body)[:36],
+            color="#E2E8F0", fontsize=9, va="top",
+            bbox=dict(boxstyle="round,pad=0.35", facecolor="#1e293b", edgecolor="#334155", alpha=0.95),
+        )
+
+
 def render_scenario_layout(
     df,
     res: Any,
@@ -3609,8 +3744,8 @@ def render_scenario_layout(
     x_max = n + 14
 
     fig = plt.figure(figsize=(16, 9), dpi=160, facecolor=_LAYOUT_BG)
-    ax = fig.add_axes([0.055, 0.30, _MAIN_W, 0.575], facecolor=_LAYOUT_BG)
-    ax_vol = fig.add_axes([0.055, 0.07, _MAIN_W, 0.20], facecolor=_LAYOUT_BG, sharex=ax)
+    ax = fig.add_axes([0.048, 0.22, _MAIN_W, 0.52], facecolor=_LAYOUT_BG)
+    ax_vol = fig.add_axes([0.048, 0.07, _MAIN_W, 0.13], facecolor=_LAYOUT_BG, sharex=ax)
 
     last_c = c_[-1]
     prev_c = c_[-2] if n > 1 else o_[-1]
@@ -3621,9 +3756,29 @@ def render_scenario_layout(
     active = _active_leg(res) if is_wave else None
     tf_label = "60分K（暫缺）" if sub_tf == "none" else _SUB_TF_LABEL.get(sub_tf, "日K")
     iv = intraday or {}
+    try:
+        from ui_theme import render_unified_header
+
+        bar_when = None
+        if len(ymd) == 8:
+            bar_when = datetime.strptime(ymd, "%Y%m%d").replace(
+                hour=13, minute=30, tzinfo=ZoneInfo("Asia/Taipei")
+            )
+        render_unified_header(
+            fig,
+            stock={"sid": stock_id, "name": stock_name, "market": _scenario_market(stock_id)},
+            module="情境預估",
+            price=float(last_c),
+            change=float(last_c - prev_c),
+            pct=float(chg),
+            when=bar_when,
+            closed=not is_live,
+        )
+    except Exception:
+        logger.debug("情境預估表頭略過", exc_info=True)
     fig.text(
-        0.055, 0.945, f"{stock_id} {stock_name}｜艾略特波浪位階與 {tf_label} 細微波推演",
-        color="#ffffff", fontsize=17, fontweight="bold",
+        0.03, 0.835, f"艾略特波浪位階與 {tf_label} 細微波推演",
+        color="#E2E8F0", fontsize=12, fontweight="bold",
     )
     px_word = "盤中價" if is_live else (
         "最新收盤（興櫃官方均價）" if getattr(res, "quote_basis", "") == "emerging" else "最新收盤"
@@ -3679,10 +3834,7 @@ def render_scenario_layout(
         )
 
     _layout_candles(ax, o_, h_, l_, c_)
-    full_close = df["close"].astype(float)
-    for ma, col in ((5, "#f2c94c"), (10, "#56ccf2"), (20, "#9b51e0")):
-        s = full_close.rolling(ma).mean().iloc[crop:].reset_index(drop=True)
-        ax.plot(range(n), s, color=col, lw=1.1, alpha=0.75, zorder=2)
+    _paint_gate2_bands(ax, res, crop, n)
 
     span = (max(h_) - min(l_)) or 1.0
     pat = getattr(res, "pattern", None)
@@ -3746,7 +3898,7 @@ def render_scenario_layout(
         dual = getattr(res, "dual_scenario", None)
         if dual is not None:
             levels.append((float(dual.pivot_price), f"劇本分界 {fmt_px(dual.pivot_price)}", _PIVOT_COL))
-        if dual is not None and pts:
+        if dual is not None and pts and not (getattr(res, "face", None) or {}).get("scripts"):
             scen_labels = draw_scenario_arrows(ax, dual, n, float(c_[-1]), float(x_max))
         elif pts and res.targets and res.mode != "MAJOR_WAVE2_PULLBACK":
             x_end = n + 9.0
@@ -3936,11 +4088,16 @@ def render_scenario_layout(
     if scen_labels:
         _dodge_scenario_labels(fig, ax, scen_labels, leader_anns)
 
-    if box_lines:
+    face_lines = _face_lines(
+        res,
+        str((getattr(res, "face", None) or {}).get("limit") or ""),
+        _us_anchor_line(industry_tags),
+    )
+    if face_lines:
         ax.text(
-            0.012, 0.975 if top else 0.025, "\n".join(box_lines[:13]), transform=ax.transAxes,
-            va="top" if top else "bottom", ha="left", fontsize=8.8, color=_LAYOUT_TXT, linespacing=1.4,
-            bbox=dict(boxstyle="round,pad=0.55", facecolor="#1a1e29", edgecolor="#434651", alpha=0.93),
+            1.0, y_hi, "\n".join(face_lines),
+            va="top", ha="left", fontsize=8.2, color=_LAYOUT_TXT, linespacing=1.45,
+            bbox=dict(boxstyle="round,pad=0.4", facecolor="#1a1e29", edgecolor="#434651", alpha=0.93),
             zorder=12,
         )
     if badge:
@@ -3990,6 +4147,7 @@ def render_scenario_layout(
         fontsize=8.6, labelcolor=_LAYOUT_TXT, handlelength=2.2, columnspacing=1.6,
     )
     _paint_subwave_inset(fig, df, res, active, sub_bars, sub_tf, n_all, want_tf=want_tf, panel=iv.get("panel"))
+    _paint_three_scripts(fig, res)
 
     parent = os.path.dirname(out_path)
     if parent:
@@ -4395,18 +4553,19 @@ def _paint_subwave_inset(
         elif note:
             lines.extend(_wrap_cjk(note, 34, indent="  "))
     x_in = _INSET_RECT[0]
-    fig.text(x_in, 0.885, head, color=_LAYOUT_GOLD, fontsize=11, fontweight="bold", va="top")
+    fig.text(x_in, 0.80, head, color=_LAYOUT_GOLD, fontsize=11, fontweight="bold", va="top")
     cap = 11
     if len(lines) > cap:
         # 進場提醒行固定留最後；多出的提醒先砍
         tail = lines[-1]
         lines = lines[: cap - 1] + [tail]
     fs = 9.2 if len(lines) <= 9 else 8.6
-    fig.text(
-        x_in, 0.845, "\n".join(lines), color=_LAYOUT_TXT, fontsize=fs, va="top", linespacing=1.42,
-        bbox=dict(boxstyle="round,pad=0.5", facecolor="#1a1e29", edgecolor="#434651", alpha=0.93),
-    )
-    if alert_rows:
+    if not (getattr(res, "face", None) or {}).get("scripts"):
+        fig.text(
+            x_in, 0.845, "\n".join(lines), color=_LAYOUT_TXT, fontsize=fs, va="top", linespacing=1.42,
+            bbox=dict(boxstyle="round,pad=0.5", facecolor="#1a1e29", edgecolor="#434651", alpha=0.93),
+        )
+    if alert_rows and not (getattr(res, "face", None) or {}).get("scripts"):
         red = ["" if i not in alert_rows else ln for i, ln in enumerate(lines)]
         fig.text(x_in, 0.845, "\n".join(red), color="#f87171", fontsize=fs, va="top", linespacing=1.42,
                  bbox=dict(boxstyle="round,pad=0.5", facecolor="none", edgecolor="none"))
@@ -4812,6 +4971,19 @@ def render_scenario_forecast(
             bars60 = []
         is_em = "quote_source" in raw.columns and str(raw["quote_source"].iloc[-1]) == "emerging_quotes"
         res = analyze_wave_structure(df, sid, name, disposition=disp, bars60=bars60, open_is_ref=is_em)
+        try:
+            from kline_hop import limit_lock_note, load_minute_bars
+
+            prev = float(df["close"].iloc[-2]) if len(df) > 1 else 0.0
+            m15 = load_minute_bars(sid, "15", path) or bars60
+            note = limit_lock_note(m15, prev, last_ymd)
+            if note:
+                res.face["limit"] = note
+            official_v = float(df["volume"].iloc[-1]) if "volume" in df.columns else 0.0
+            if official_v > 0:
+                res.face["official_volume"] = official_v
+        except Exception:
+            logger.debug("跌停打開註記略過 sid=%s", sid, exc_info=True)
         basis_lines: List[str] = []
         if is_em:
             res.quote_basis = "emerging"

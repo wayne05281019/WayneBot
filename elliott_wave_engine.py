@@ -23,7 +23,7 @@ from matplotlib.patches import Rectangle
 
 from disposition_status import DispositionInfo
 
-ENGINE_VERSION = "ew-v8-pipeline-20261210"
+ENGINE_VERSION = "ew-v9-huang-20261213"
 FOOTER = "滾動推論・非買訊"
 _RETRACE = (0.382, 0.500, 0.618)
 _SCALES = ((0.18, 2.0), (0.16, 1.7), (0.14, 1.4), (0.12, 1.2))
@@ -124,6 +124,7 @@ class WaveAnalysisResult:
     intent: Optional[Any] = None  # main_force_intent.IntentReadout
     dual_scenario: Optional[Any] = None  # dual_scenario.DualScenarioPlan
     reached_marks: Dict[float, str] = field(default_factory=dict)
+    face: Dict[str, Any] = field(default_factory=dict)
 
     @property
     def vol_support_price(self) -> Optional[float]:
@@ -849,6 +850,24 @@ def evaluate_alternation(w2_retrace: float, w2_bars: int, w1_bars: int) -> str:
     return f"浪2緩跌橫盤（回撤 {w2_retrace * 100:.0f}%、{w2_bars} 根）→ 浪4須提防急殺回測"
 
 
+def _wave4_later_break(
+    df: pd.DataFrame, price: float, idx: int, end: int
+) -> Optional[Tuple[int, float]]:
+    """標好的低點之後，盤中低或收盤再跌破才算破位。同根的下影不算。"""
+    lows = df["low"].astype(float).values
+    closes = df["close"].astype(float).values
+    tol = max(float(price) * 0.001, 0.05)
+    best: Optional[Tuple[int, float]] = None
+    for i in range(int(idx) + 1, min(int(end), len(df) - 1) + 1):
+        pierced = float(lows[i]) < price - tol or float(closes[i]) < price - tol
+        if not pierced:
+            continue
+        lv = float(min(lows[i], closes[i]))
+        if best is None or lv < best[1]:
+            best = (i, lv)
+    return best
+
+
 def classify_wave4_state(
     df: pd.DataFrame,
     p1: Pivot,
@@ -880,6 +899,37 @@ def classify_wave4_state(
     letters = "abcde"
     subs = [(f"4-{letters[i]}", p) for i, p in enumerate(pts[:5])]
     pa = pts[0]
+    lows_pts = [p for p in pts if p.kind == "L"]
+    if len(lows_pts) >= 2 and lows_pts[-1].price < lows_pts[0].price * (1 - 0.006):
+        old, new_p = lows_pts[0], lows_pts[-1]
+        bounce = [p for p in pts if old.idx < p.idx < new_p.idx]
+        relabeled = [(lab, p) for lab, p in zip(("b-a", "b-b", "b-c"), bounce[:3])]
+        return Wave4State(
+            "STATE_BROKEN",
+            "測底已撤",
+            (
+                f"原 {fmt_px(old.price)} 被 {new_p.date_str} 低 {fmt_px(new_p.price)} 跌破，"
+                f"失敗C／測底撤銷，短線分界改 {fmt_px(new_p.price)}；前段反彈改 b-a／b-b／b-c"
+            ),
+            subs=[("4-a", pa), *relabeled, ("分界", new_p)],
+        )
+    floor = min(lows_pts, key=lambda p: p.price, default=None)
+    if floor is not None:
+        hit = _wave4_later_break(df, floor.price, floor.idx, end)
+        if hit is not None:
+            dates = pd.to_datetime(df["date"]).dt.strftime("%m/%d").values
+            new_p = Pivot(hit[0], str(dates[hit[0]]), _rp(hit[1]), "L")
+            bounce = [p for p in pts if floor.idx < p.idx < new_p.idx]
+            relabeled = [(lab, p) for lab, p in zip(("b-a", "b-b", "b-c"), bounce[:3])]
+            return Wave4State(
+                "STATE_BROKEN",
+                "測底已撤",
+                (
+                    f"原 {fmt_px(floor.price)} 被 {new_p.date_str} 低 {fmt_px(new_p.price)} 跌破，"
+                    f"失敗C／測底撤銷，短線分界改 {fmt_px(new_p.price)}；前段反彈改 b-a／b-b／b-c"
+                ),
+                subs=[("4-a", pa), *relabeled, ("分界", new_p)],
+            )
     if len(pts) == 1:
         return Wave4State("PENDING", "4-a 走完", f"4-a {fmt_px(pa.price)}，觀察 4-b", subs=subs)
     pb = pts[1]
@@ -889,14 +939,48 @@ def classify_wave4_state(
     if len(pts) >= 4:
         pd_ = pts[3]
         if pc.price > pa.price and pd_.price < pb.price:
+            drop_a = p3.price - pa.price
+            reb_b = pb.price - pa.price
+            wide_note = ""
+            if drop_a > 0 and reb_b / drop_a >= 0.80:
+                wide_note = f"；4-b 反彈達 4-a 的 {reb_b / drop_a * 100:.1f}%，改寬幅收斂三角，不再當鋸齒"
             return Wave4State(
                 "STATE_C_TRIANGLE",
-                "收斂三角",
-                f"4-c {fmt_px(pc.price)} 墊高、4-d {fmt_px(pd_.price)} 降低：高點 b→d 與低點 a→c 兩線收斂，等突破上緣",
+                "寬幅收斂三角" if wide_note else "收斂三角",
+                f"4-c {fmt_px(pc.price)} 墊高、4-d {fmt_px(pd_.price)} 降低：高點 b→d 與低點 a→c 兩線收斂，等突破上緣{wide_note}",
                 upper_line=((pb.idx, pb.price), (pd_.idx, pd_.price)),
                 lower_line=((pa.idx, pa.price), (pc.idx, pc.price)),
                 subs=subs,
             )
+    drop_a = p3.price - pa.price
+    reb_high = float(df["high"].iloc[pa.idx:end + 1].max())
+    reb_b = max(pb.price, reb_high) - pa.price
+    wide = drop_a > 0 and reb_b / drop_a >= 0.80
+    hit = _wave4_later_break(df, pc.price, pc.idx, end)
+    if hit is not None and hit[1] < pc.price:
+        dates = pd.to_datetime(df["date"]).dt.strftime("%m/%d").values
+        new_p = Pivot(hit[0], str(dates[hit[0]]), _rp(hit[1]), "L")
+        extra = f"；4-b 反彈達 4-a 的 {reb_b / drop_a * 100:.1f}%，原段改平台／三角" if wide else ""
+        return Wave4State(
+            "STATE_BROKEN",
+            "測底已撤",
+            (
+                f"原 {fmt_px(pc.price)} 被 {new_p.date_str} 低 {fmt_px(new_p.price)} 跌破，"
+                f"失敗C／測底撤銷，短線分界改 {fmt_px(new_p.price)}；前段反彈改 b-a／b-b／b-c{extra}"
+            ),
+            subs=[("4-a", pa), ("b-a", pb), ("分界", new_p)],
+        )
+    if wide and not (len(pts) >= 4 and pc.price > pa.price and pts[3].price < pb.price):
+        ratio = reb_b / drop_a * 100
+        return Wave4State(
+            "STATE_FLAT",
+            "3-3-5 平台",
+            (
+                f"4-b {fmt_px(pb.price)} 反彈達 4-a 跌幅的 {ratio:.1f}%，"
+                f"不再當 5-3-5 鋸齒，改 3-3-5 平台整理"
+            ),
+            subs=subs[:3],
+        )
     if pc.price > pa.price * 1.015:
         label = "失敗C"
         note = f"4-c {fmt_px(pc.price)} 高於 4-a {fmt_px(pa.price)}，賣壓衰竭；帶量站上 4-b {fmt_px(pb.price)} 才確認第 5 浪"
@@ -1080,6 +1164,7 @@ def _try_bull_impulse(
         return None
 
     five_guard = ""
+    extension = False
     if len(seq) >= 6 and seq[4].kind == "L" and seq[5].kind == "H":
         p4_done, p5_done = seq[4], seq[5]
         if p4_done.price > p1.price and p5_done.price > p3.price and p5_done.idx < n - 2:
@@ -1091,10 +1176,19 @@ def _try_bull_impulse(
                 return None
             w5_len = p5_done.price - p4_done.price
             if w3_len < w1_len and w3_len < w5_len:
-                five_guard = (
-                    f"五浪檢核：W3 {fmt_px(w3_len)} 為三推動浪最短（W1 {fmt_px(w1_len)}、W5 {fmt_px(w5_len)}）"
-                    f"→ 違反鐵律，{p5_done.date_str} 高 {fmt_px(p5_done.price)} 不認第 5 浪，退回第 4 浪現況"
-                )
+                flip_px = _rp(p4_done.price + w3_len)
+                pierced = last_close > flip_px or float(df["high"].iloc[-1]) > flip_px
+                if pierced:
+                    extension = True
+                    five_guard = (
+                        f"兩長夾一短確認：高或收過擴延翻轉線 {fmt_px(flip_px)}，"
+                        f"原 3／4／5 改 3-1／3-2／3-3，逢回找 3-4"
+                    )
+                else:
+                    five_guard = (
+                        f"大中小上限：W3 {fmt_px(w3_len)} 短於 W1 {fmt_px(w1_len)}，"
+                        f"擴延翻轉線 {fmt_px(flip_px)} 未過，逼近勿追"
+                    )
             elif w5_over < 0.10 and not _break_vol_confirmed(df, p3.price, p4_done.idx, p5_done.idx):
                 five_guard = (
                     f"擴張平台警戒：{p5_done.date_str} 高 {fmt_px(p5_done.price)} 僅微過 (3) {fmt_px(p3.price)} 且未帶量"
@@ -1177,17 +1271,41 @@ def _try_bull_impulse(
     else:
         w4_subs, w4_desc = decompose_corrective_subwaves(df, p3, w4_end_arg, "4", bull_trend=True)
     # 第4浪內部任何點跌破 (1) 高＝違反不重疊，零容忍
-    if any(p.price <= p1.price for _, p in w4_subs):
-        if why_out is not None:
-            why_out.append(f"第 4 浪內部跌破 (1) 高 {fmt_px(p1.price)}（不重疊鐵律）")
-        return None
-
     w4_lows = [p for _, p in w4_subs if p.kind == "L"]
     eff_w4 = w4_lows[-1] if w4_lows else p4
     w4_retrace = (p3.price - eff_w4.price) / max(w3_len, 1e-6)
     alternation_note = evaluate_alternation(w2_retrace, p2.idx - p1.idx, p1.idx - p0.idx)
     t_break = _rp(p3.price)
-    w5 = _w5_targets(eff_w4.price, p0.price, p3.price, w1_len, w3_len, bull=True)
+    true_low = float(df["low"].iloc[p3.idx:].min())
+    if w3_len < w1_len:
+        flip_px = _rp(true_low + w3_len)
+        pierced = last_close > flip_px or float(df["high"].iloc[-1]) > flip_px
+        if pierced:
+            extension = True
+            five_guard = (
+                f"兩長夾一短確認：高或收過擴延翻轉線 {fmt_px(flip_px)}，"
+                f"原 3／4／5 改 3-1／3-2／3-3，逢回找 3-4"
+            )
+        elif "擴延翻轉線" not in five_guard:
+            five_guard = (
+                f"大中小上限：W3 {fmt_px(w3_len)} 短於 W1 {fmt_px(w1_len)}，"
+                f"擴延翻轉線 {fmt_px(flip_px)} 未過，逼近勿追"
+            )
+    same_degree_break = [p for _, p in w4_subs if p.price <= p1.price]
+    if same_degree_break and not extension:
+        if why_out is not None:
+            why_out.append(f"第 4 浪內部跌破 (1) 高 {fmt_px(p1.price)}（不重疊鐵律）")
+        return None
+    degree_note = ""
+    if same_degree_break and extension:
+        degree_note = f"3-2 跌破大 (1) 高 {fmt_px(p1.price)}，主升擴延行進不誤殺大浪"
+    vol_broke_3 = _break_vol_confirmed(df, p3.price, eff_w4.idx, n - 1)
+    w5_base = eff_w4.price if vol_broke_3 else true_low
+    w5 = _w5_targets(w5_base, p0.price, p3.price, w1_len, w3_len, bull=True)
+    w5_wait = "" if vol_broke_3 else f"待帶量破 {fmt_px(t_break)} 確認"
+    crit_note = ""
+    if eff_w4.price > p1.price and (eff_w4.price - p1.price) / max(p1.price, 1e-6) <= 0.05:
+        crit_note = f"臨界價區：距 (1) 高 {fmt_px(p1.price)} 在 5% 內未破，短停損設下方 2%～3%"
     # 第4浪回測 W3 的黃金分割；落在第1浪高之下＝已違反不重疊，不列
     w4_fibs = {
         f"W4回測 {r:.3f}": _rp(p3.price - r * w3_len)
@@ -1207,20 +1325,27 @@ def _try_bull_impulse(
             w4_desc,
         ),
     ]
-    major = [("(0)起漲", p0), ("(1)", p1), ("(2)", p2), ("(3)", p3), ("(4)測底", eff_w4)]
+    if extension:
+        major = [("(0)起漲", p0), ("(1)", p1), ("(2)", p2), ("(3-1)", p3), ("(3-2)", eff_w4)]
+    elif w4_state.state == "STATE_BROKEN":
+        major = [("(0)起漲", p0), ("(1)", p1), ("(2)", p2), ("(3)", p3), ("(4)分界", eff_w4)]
+    else:
+        major = [("(0)起漲", p0), ("(1)", p1), ("(2)", p2), ("(3)", p3), ("(4)測底", eff_w4)]
     w5_live = w4_state.label == "失敗C確認"
     w4_kind = "收斂三角整理中" if w4_state.state == "STATE_C_TRIANGLE" else "整理中"
-    phase = (
-        "第 5 浪啟動（失敗C確認）"
-        if w5_live
-        else f"第 4 浪{w4_kind}（未帶量站穩前高 {fmt_px(p3.price)} 前不提前認第 5 浪）"
-    )
+    if extension:
+        phase = "兩長夾一短確認・第 3 浪主升擴延（逢回找 3-4）"
+    elif w5_live:
+        phase = "第 5 浪啟動（失敗C確認）"
+    else:
+        phase = f"第 4 浪{w4_kind}（未帶量站穩前高 {fmt_px(p3.price)} 前不提前認第 5 浪）"
     chart_summary = [
         f"情境預估：多頭推動浪（{phase}）",
         f"大浪結構：{p0.date_str}({fmt_px(p0.price)}) → (1){fmt_px(p1.price)} → (2){fmt_px(p2.price)} → (3){fmt_px(p3.price)} → (4){fmt_px(eff_w4.price)}",
         f"當前細微：{w4_desc}",
         f"第 5 浪目標：過前高 {fmt_px(t_break)}"
         + "".join(f" → {short} {fmt_px(v)}" for _, v, short, _ in w5)
+        + (f"（{w5_wait}，自低 {fmt_px(w5_base)} 起算）" if w5_wait else "")
         + f"（失效線 {fmt_px(p1.price)}）",
     ]
     report_lines = [
@@ -1281,6 +1406,9 @@ def _try_bull_impulse(
             f"交替原則：{alternation_note}",
             f"第4浪狀態：{w4_state.label}｜{w4_state.note}",
             *([five_guard] if five_guard else []),
+            *([w5_wait] if w5_wait else []),
+            *([crit_note] if crit_note else []),
+            *([degree_note] if degree_note else []),
             *gate_lines,
         ],
         flip_lines=flips,
@@ -1550,6 +1678,115 @@ def _anchor_seq(pivs: List[Pivot], n: int, kind: str) -> List[Pivot]:
     return [p for p in pivs if p.idx >= w0.idx]
 
 
+def _gentle_trend_broken(df: pd.DataFrame) -> str:
+    """最緩和上升切線：近段兩個擺動低點連線，收盤有效跌破就記一筆。"""
+    if len(df) < 25:
+        return ""
+    lows = df["low"].astype(float).values
+    closes = df["close"].astype(float).values
+    swings: List[Tuple[int, float]] = []
+    for i in range(2, len(df) - 2):
+        if lows[i] <= min(lows[i - 2:i]) and lows[i] <= min(lows[i + 1:i + 3]):
+            swings.append((i, float(lows[i])))
+    rising = [(i, p) for i, p in swings[-6:] if not swings or True]
+    pairs = []
+    for a, b in zip(rising, rising[1:]):
+        if b[0] > a[0] and b[1] > a[1]:
+            pairs.append((a, b, (b[1] - a[1]) / (b[0] - a[0])))
+    if not pairs:
+        return ""
+    (a, b, slope) = min(pairs, key=lambda t: t[2])
+    last = len(df) - 1
+    line = b[1] + slope * (last - b[0])
+    if closes[last] < line * 0.995 and float(df["high"].iloc[-1]) <= float(df["high"].iloc[-20:].max()) * 1.01:
+        return f"最緩和切線 {fmt_px(line)} 已有效跌破，高檔微過高也當失敗第5波／做頭"
+    return f"最緩和切線約 {fmt_px(line)}，收盤仍在線上"
+
+
+def attach_huang_face(res: WaveAnalysisResult, df: pd.DataFrame) -> None:
+    """黃培碩模組寫進 res.face，給診斷框與三劇本。沒有數字的項目留空，不准填假價。"""
+    if df is None or len(df) < 5:
+        return
+    hi_i = int(df["high"].astype(float).values.argmax())
+    peak = float(df["high"].iloc[hi_i])
+    trough = float(df["low"].iloc[hi_i:].min()) if hi_i < len(df) else float(df["low"].min())
+    crisis = _rp(trough + 0.8 * (peak - trough)) if peak > trough else None
+    close = float(df["close"].iloc[-1])
+    lo = float(df["low"].min())
+    hi = float(df["high"].max())
+    pos = (close - lo) / (hi - lo) if hi > lo else 0.5
+    filters: List[str] = []
+    if 0.40 <= pos <= 0.60:
+        filters.append("區間中段，風險報酬差")
+    w4 = res.wave4_state
+    if w4 is not None and "90.6" not in str(w4.note) and "平台" not in str(w4.label):
+        pass
+    weekly = ""
+    try:
+        w = df.copy()
+        w["date"] = pd.to_datetime(w["date"])
+        w = w.set_index("date").resample("W-FRI").agg(
+            high=("high", "max"), low=("low", "min"), close=("close", "last")
+        ).dropna()
+        w = w.tail(156)
+        if len(w) >= 20:
+            weekly = f"週線近 {len(w)} 根（約 {len(w) / 52:.1f} 年）當獨立脈動；五大波加 ABC 結束即斷開歸零"
+    except Exception:
+        weekly = ""
+    soft = None
+    fibs = res.fib_levels or {}
+    band_vals = [float(v) for k, v in fibs.items() if "0.382" in str(k) or "0.500" in str(k)]
+    if len(band_vals) >= 1:
+        soft = (min(band_vals), max(band_vals + [min(band_vals)]))
+    boundary = None
+    if w4 is not None and w4.subs:
+        lows = [p for lab, p in w4.subs if "分界" in lab or p.kind == "L"]
+        if lows:
+            boundary = float(lows[-1].price if hasattr(lows[-1], "price") else lows[-1][1] if False else lows[-1].price)
+    if boundary is None and res.major_pivots:
+        for lab, piv in reversed(res.major_pivots):
+            if "4" in str(lab):
+                boundary = float(piv.price)
+                break
+    p3 = None
+    for lab, piv in res.major_pivots or []:
+        if str(lab).startswith("(3"):
+            p3 = float(piv.price)
+    recent_hi = df["high"].astype(float).iloc[-15:]
+    under_p3 = recent_hi[recent_hi < (p3 - 1 if p3 else recent_hi.max() + 1)]
+    reb_hi = float(under_p3.max()) if len(under_p3) else (float(recent_hi.max()) if len(recent_hi) else None)
+    vol_hi = float(res.vol_zone[2]) if res.vol_zone and len(res.vol_zone) >= 3 else None
+    down_tgt = []
+    for k, v in fibs.items():
+        if float(v) < close:
+            down_tgt.append(float(v))
+    down_tgt = sorted(set(round(v, 1) for v in down_tgt))[:2]
+    scripts = [
+        ("甲", f"破 {fmt_px(boundary)} 回測 {' / '.join(fmt_px(v) for v in down_tgt)}" if boundary else "甲：短線分界未定"),
+        ("乙", f"{fmt_px(boundary)}～{fmt_px(reb_hi)} 寬幅三角" if boundary and reb_hi else "乙：區間未定"),
+        ("丙", "帶量破 " + " / ".join(fmt_px(v) for v in [vol_hi, p3] if v) + " 才啟動第5浪" if (vol_hi or p3) else "丙：上緣未定"),
+    ]
+    lights: List[str] = []
+    gentle = _gentle_trend_broken(df)
+    if "跌破" in gentle:
+        lights.append(gentle)
+    if "五浪完成" in res.title_badge and "跌破" in gentle:
+        lights.append("五浪走完又破最緩和軌")
+    res.face = {
+        "crisis": crisis,
+        "crisis_from": (peak, trough),
+        "weekly": weekly,
+        "soft": soft,
+        "filters": filters,
+        "scripts": scripts,
+        "lights": lights,
+        "gentle": gentle,
+        "pos": pos,
+        "boundary": boundary,
+        "degree": "大級第4浪" if res.mode == "IMPULSE_BULL" and not str(res.title_badge).startswith("兩") else res.title_badge,
+    }
+
+
 def analyze_wave_structure(
     df: pd.DataFrame,
     stock_id: str = "",
@@ -1606,6 +1843,10 @@ def analyze_wave_structure(
         )
     try:
         res.detailed_report_text = compose_report(res, df, stock_id, stock_name)
+    except Exception:
+        pass
+    try:
+        attach_huang_face(res, df)
     except Exception:
         pass
     return res
@@ -2046,11 +2287,6 @@ def render_wave_forecast_chart(
     fig.patch.set_facecolor("#111827")
     ax.set_facecolor("#182032")
     ax_vol.set_facecolor("#182032")
-
-    ema20 = df["close"].ewm(span=20).mean().tail(n).values
-    ema60 = df["close"].ewm(span=60).mean().tail(n).values
-    ax.plot(x, ema20, color="#38BDF8", lw=1.2, alpha=0.80, zorder=2)
-    ax.plot(x, ema60, color="#A78BFA", lw=1.3, alpha=0.75, zorder=2)
 
     price_span = float(view_df["high"].max() - view_df["low"].min()) or 1.0
     min_body = max(price_span * 0.004, 0.5)
