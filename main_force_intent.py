@@ -156,7 +156,7 @@ def read_intent(df: pd.DataFrame, res: Any, disp: Any = None, open_is_ref: bool 
     out.lines.append(f"近 {k} 日量價：{div}")
     joined = "\n".join(out.lines)
     if any(s in joined for s in ("上影線出貨", "長上影", "空方主導", "跌停", "派發")):
-        out.lines = [ln for ln in out.lines if "→ 多頭控盤健康" not in ln and "健康回測，非出貨" not in ln]
+        out.lines = [ln for ln in out.lines if "→ 多頭控盤健康" not in ln]
     if len(out.lines) == 2:
         out.lines.insert(
             1,

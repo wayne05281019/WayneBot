@@ -191,7 +191,10 @@ def test_w_bottom_and_triple_bottom_targets():
 
 
 def test_w_bottom_rejects_right_foot_breaking_left():
-    assert _one(_path([(0, 130), (30, 100), (45, 115), (60, 97.5), (68, 106)]), lambda d, p: cpt._double_triple(d, p, True)) is None
+    p = _one(_path([(0, 130), (30, 100), (45, 115), (60, 97.5), (68, 106)]), lambda d, p: cpt._double_triple(d, p, True))
+    assert p is not None and p.code == "BROKEN_BOTTOM" and p.confirmed is False
+    assert "未確認" in " ".join(p.notes)
+    assert p.defense[0] != pytest.approx(p.invalidation)
 
 
 def test_hs_bottom_target():
