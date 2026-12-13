@@ -800,7 +800,7 @@ def render_chips_png(
             if imax != latest:
                 bx.annotate(
                     f"最大買超 {three[imax]:+,}", xy=(imax, three[imax]),
-                    xytext=(-8, 0), textcoords="offset points",
+                    xytext=(-9, 0), textcoords="offset points",
                     fontsize=_pt(16), color="#FF5C6C", fontproperties=cjk_font(True),
                     ha="right", va="top", clip_on=False,
                 )

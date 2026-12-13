@@ -3749,8 +3749,6 @@ def _face_lines(res: Any, limit_note: str, anchor_line: str) -> List[str]:
         decision = decision + "・非買訊"
     if face.get("watch"):
         decision = f"{face['watch']}｜{decision}"
-    if face.get("soft_tag") and str(getattr(res, "mode", "")) in ("IMPULSE_BULL", "IMPULSE_BEAR"):
-        script = f"{script}｜{face['soft_tag']}"
     mf = getattr(res, "main_force", None)
     mf_line = ""
     if mf is not None:
