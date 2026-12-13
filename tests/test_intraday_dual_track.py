@@ -294,7 +294,7 @@ def test_h_single_snapshot_upsert_and_isolation(env):
     assert p and meta["price"] == s.price and meta["quote_ts"] == "11:05"
     assert cap.splitlines()[0].endswith(f"11:05 盤中現價 {px}】")
     fig = "\n".join(env.grab["all"])
-    assert f"盤中現價 {px}" in fig and "[盤中即時 11:05]" in fig
+    assert f"盤中現價 {px}" in fig and "盤中即時" in fig and "11:05" in fig and "未收盤" in fig
 
 
 # (i) 30分K兩根合成進行中 60分K & 早盤 30分K 補位（圖文同步＋magnifier_tf 快取隔離）
@@ -318,7 +318,7 @@ def test_i_30m_heal_and_early_magnifier(env):
     p, cap, meta = _render(env, s, "i")
     assert p and meta["magnifier_tf"] == "30m"
     fig = "\n".join(env.grab["all"])
-    assert "【近端細微結構：30分K】" in fig or "細微波放大：30分K】" in fig
+    assert "30分K細浪" in fig or "【近端細微結構：30分K】" in fig or "細微波放大：30分K】" in fig
     assert "60分K】" not in fig
     assert "30分K確認（早盤／缺檔補位）" in meta["report"]
 

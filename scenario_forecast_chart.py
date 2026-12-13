@@ -5151,7 +5151,10 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
         vol_line = f"量能：處置股{vol_lots}，比對處置期均量（不套用一般 U 型預估量公式）"
     else:
         ratio = proj / vol5 if vol5 > 0 else 0.0
-        vol_line = f"量能：{vol_lots}（預估 {proj:,.0f} 張）｜（盤中預估量 {ratio:.2f}x）為 5 日均量（均量只取 T-5～T-1）"
+        vol_line = (
+            f"量能：{vol_lots}（預估 {proj:,.0f} 張）｜（盤中預估量 {ratio:.2f}x）"
+            f"｜預估量為 5 日均量 {ratio:.1f} 倍（均量只取 T-5～T-1）"
+        )
     lock = idt.limit_lock_note(snap)
     if lock:
         vol_line += f"｜{lock}"
