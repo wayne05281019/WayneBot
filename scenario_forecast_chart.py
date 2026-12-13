@@ -3220,6 +3220,33 @@ def spread_label_ys(
     return out
 
 
+def _open_defense_invalid(placed, y_lo, y_hi, trail_txt: str):
+    """防守與失效線再推開一點，避免兩顆標框貼在一起。"""
+    if not trail_txt:
+        return placed
+    ia = ib = None
+    for i, (_y0, _yy, text, _col) in enumerate(placed):
+        if "失效" in text and ib is None:
+            ib = i
+        elif text.rsplit(" ", 1)[-1] == trail_txt and ia is None:
+            ia = i
+    if ia is None or ib is None:
+        return placed
+    out = [tuple(row) for row in placed]
+    ya, yb = float(out[ia][1]), float(out[ib][1])
+    rng = max(float(y_hi) - float(y_lo), 1e-9)
+    extra = 0.028 * rng
+    hi_i, lo_i = (ia, ib) if ya >= yb else (ib, ia)
+    y_hi_new = min(float(y_hi), float(out[hi_i][1]) + extra / 2)
+    y_lo_new = max(float(y_lo), float(out[lo_i][1]) - extra / 2)
+    if y_hi_new <= y_lo_new:
+        return placed
+    for i, y in ((hi_i, y_hi_new), (lo_i, y_lo_new)):
+        y0, _yy, text, col = out[i]
+        out[i] = (y0, y, text, col)
+    return out
+
+
 def _stagger_levels(
     items: Sequence[Tuple[float, str, str]], y_lo: float, y_hi: float, min_dy: float = 0.044
 ) -> List[Tuple[float, float, str, str]]:
@@ -3326,6 +3353,23 @@ def _crop_price_break(rows: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]],
     return rows[cut:], note
 
 
+def _short_axis_name(fname: str) -> str:
+    """右軸名稱先收成放得下的短詞，避免截成「多…」。"""
+    import re
+
+    s = str(fname or "").replace("W4回測", "W4")
+    s = re.sub(r"\s*[（(][^）)]*[）)]", "", s).strip()
+    return {
+        "多空分界": "多空",
+        "強勢關卡": "強勢",
+        "回測支撐": "回測",
+        "箱頂壓力": "箱頂",
+        "箱底防守": "箱底",
+        "多頭旗型": "旗型",
+        "空頭旗型": "旗型",
+    }.get(s, s)
+
+
 def _fit_axis_label(fig: Any, lab: Any, right_frac: float) -> None:
     """右軸價位標不准伸進放大鏡／切邊：先拿掉名稱內括號說明，仍太長再截名稱；價位永遠保留。"""
     import re
@@ -3340,19 +3384,27 @@ def _fit_axis_label(fig: Any, lab: Any, right_frac: float) -> None:
     def _over() -> bool:
         return lab.get_window_extent(r).x1 + pad > limit
 
-    if not _over():
-        return
     full = lab.get_text()
     head, _, px = full.rpartition(" ")
     pre, sep, name = head.rpartition("｜")
     pre = pre + sep
+    short = _short_axis_name(name)
+    if short != name:
+        name = short
+        lab.set_text(f"{pre}{name} {px}")
+        if not _over():
+            return
+    while _over() and lab.get_fontsize() > 7.4:
+        lab.set_fontsize(lab.get_fontsize() - 0.3)
+    if not _over():
+        return
     for pat in (r"（[^（）]*）", r"\s*\([^()]*\)"):
         while re.search(pat, name) and _over():
             name = re.sub(pat, "", name, count=1).strip().rstrip("×_")
             lab.set_text(f"{pre}{name} {px}")
-    while _over() and len(name) > 1:
+    while _over() and len(name) > 2:
         name = name[:-1]
-        lab.set_text(f"{pre}{name.rstrip()}… {px}")
+        lab.set_text(f"{pre}{name.rstrip()} {px}")
 
 
 def _dodge_text_clear(ax: Any, txt: Any, others: Sequence[Any], pad_px: float = 3.0, down: bool = False) -> None:
@@ -3604,8 +3656,8 @@ def _scenario_market(stock_id: str) -> str:
         return "上市"
 
 
-def _us_anchor_line(tags: Sequence[str]) -> str:
-    """美股雙錨。有行情才寫漲跌幅；沒抓到就不編數字。"""
+def _us_anchor_line(tags: Sequence[str], stock_id: str = "") -> str:
+    """美股雙錨。有行情才寫漲跌幅；沒抓到就不編數字。對不上族就不寫半導體。"""
     try:
         import yaml
     except Exception:
@@ -3617,18 +3669,36 @@ def _us_anchor_line(tags: Sequence[str]) -> str:
     except Exception:
         return "美股雙錨未載入"
     groups = (doc.get("groups") or {})
-    blob = " ".join(tags)
-    key = "AI半導體"
-    for name in groups:
-        if name and name[:2] in blob:
+    names = [str(t) for t in tags if str(t).strip()]
+    if stock_id:
+        try:
+            from universe import card_industry_label
+
+            lab = str(card_industry_label(stock_id, os.getenv("WAYNE_DB_PATH") or "") or "").strip()
+            if lab:
+                names.append(lab)
+            from industry_fine import extra_tags_for
+
+            names.extend(str(t) for t in extra_tags_for(stock_id))
+        except Exception:
+            pass
+    blob = " ".join(names)
+    # 不准沒對上就落回 AI半導體。官方產業名先對到設定檔的族。
+    aliases = (
+        ("低軌衛星", ("低軌", "衛星")),
+        ("記憶體", ("記憶體", "記憶")),
+        ("光通訊", ("光通訊", "光通")),
+        ("AI半導體", ("AI半導體", "AI晶片")),
+        ("鋼鐵", ("鋼鐵",)),
+        ("航運", ("航運", "貨櫃", "散裝")),
+    )
+    key = ""
+    for name, words in aliases:
+        if name in groups and any(w in blob for w in words):
             key = name
             break
-    if "衛星" in blob or "低軌" in blob:
-        key = "低軌衛星"
-    elif "記憶" in blob:
-        key = "記憶體"
-    elif "光" in blob:
-        key = "光通訊"
+    if not key:
+        return "美股雙錨未設定"
     spec = groups.get(key) or {}
     symbols = list(spec.get("primary") or []) + list(spec.get("verify") or [])
     if not symbols:
@@ -3679,7 +3749,7 @@ def _face_lines(res: Any, limit_note: str, anchor_line: str) -> List[str]:
         decision = decision + "・非買訊"
     if face.get("watch"):
         decision = f"{face['watch']}｜{decision}"
-    if face.get("soft_tag"):
+    if face.get("soft_tag") and str(getattr(res, "mode", "")) in ("IMPULSE_BULL", "IMPULSE_BEAR"):
         script = f"{script}｜{face['soft_tag']}"
     mf = getattr(res, "main_force", None)
     mf_line = ""
@@ -3714,9 +3784,6 @@ def _paint_gate2_bands(ax, res: Any, crop: int, n: int) -> None:
     soft = face.get("soft")
     if soft:
         ax.axhspan(min(soft), max(soft), color="#FDE047", alpha=0.10, zorder=1)
-        tag = str(face.get("soft_tag") or "")
-        if tag:
-            ax.text(n - 1.2, (min(soft) + max(soft)) / 2, tag, color="#FDE047", fontsize=8, va="center", ha="right", zorder=3)
     crisis = face.get("crisis")
     if crisis:
         ax.axhline(float(crisis), color="#FB923C", ls="--", lw=1.0, zorder=2)
@@ -4035,7 +4102,7 @@ def render_scenario_layout(
             if res.mode == "MAJOR_WAVE2_PULLBACK" else ["#7DD3FC"] * len(fib_items)
         )
         for (fname, fval), col in zip(fib_items, fib_cols):
-            levels.append((float(fval), f"{str(fname).replace('W4回測', 'W4')} {fmt_px(fval)}", col))
+            levels.append((float(fval), f"{_short_axis_name(fname)} {fmt_px(fval)}", col))
         tgt_cols = ["#F87171", "#FB923C", "#FACC15"]
         for k, (tname, tval) in enumerate((res.targets or {}).items()):
             levels.append((float(tval), f"{tname} {fmt_px(tval)}", tgt_cols[k % len(tgt_cols)]))
@@ -4093,7 +4160,7 @@ def render_scenario_layout(
         for (fname, fval), col in zip(
             (res.fib_levels or {}).items(), ["#F87171", "#FB923C", "#FBBF24", "#38BDF8", "#34D399"]
         ):
-            levels.append((float(fval), f"{str(fname).replace('W4回測', 'W4')} {fmt_px(fval)}", col))
+            levels.append((float(fval), f"{_short_axis_name(fname)} {fmt_px(fval)}", col))
         for k, (tname, tval) in enumerate((res.targets or {}).items()):
             levels.append((float(tval), f"{tname} {fmt_px(tval)}", ("#F87171", "#FB923C")[k % 2]))
         inv = float(res.invalidation_price) if res.invalidation_price else None
@@ -4120,7 +4187,7 @@ def render_scenario_layout(
     face_lines = _face_lines(
         res,
         str((getattr(res, "face", None) or {}).get("limit") or ""),
-        _us_anchor_line(industry_tags),
+        _us_anchor_line(industry_tags, stock_id),
     )
     left_n = max(1, int(n * 0.55))
     bars_per_in = (x_max + 1.5) / (16 * _MAIN_W)
@@ -4219,9 +4286,10 @@ def render_scenario_layout(
             for y, t, c in levels
         ]
     cur_txt = iv.get("price_label") or f"{'盤中' if is_live else '當前收盤'} {fmt_close(last_c)}"
-    placed = _stagger_levels(levels + [(last_c, cur_txt, "#ffffff")], y_lo, y_hi)
     plan = getattr(res, "plan", None)
     trail_txt = fmt_px(plan.trail_stop) if plan is not None and plan.trail_stop else ""
+    placed = _stagger_levels(levels + [(last_c, cur_txt, "#ffffff")], y_lo, y_hi)
+    placed = _open_defense_invalid(placed, y_lo, y_hi, trail_txt)
     y_rng = max(y_hi - y_lo, 1e-9)
     led = [abs(yy - y0) / y_rng > _AXIS_LEADER_DY for y0, yy, _, _ in placed]
     lab_x = 1.008
@@ -4460,8 +4528,9 @@ def _inset_scenario_arrows(ax_in: Any, dual: Any, price: float, m: int, y_lo: fl
             mark = dual.pivot_price
         else:
             mark = vol_hi if vol_hi else tgts[0]
+        label_x = min(x1 - 1.4, ax_in.get_xlim()[1] - 8.0)
         ax_in.text(
-            x1 - 0.05, y1, f"破{fmt_px(mark)}", color=br.arrow_color, fontsize=8, fontweight="bold",
+            label_x, y1, f"破{fmt_px(mark)}", color=br.arrow_color, fontsize=8, fontweight="bold",
             ha="right", va="center", zorder=9, clip_on=False,
         )
 
@@ -4694,7 +4763,7 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
             continue
         if not struct and price_txt in [t0 for _, _, t0 in shown]:
             continue
-        off = (0.04 + (0.13 if clash else 0.0)) * (1 if up else -1)
+        off = ((0.12 if not struct else 0.04) + (0.13 if clash else 0.0)) * (1 if up else -1)
         shown.append((k, y, price_txt))
         fs = 8.6 if struct else 8.0
         half = _disp_w(max(text.split("\n"), key=_disp_w)) * fs / 72 / 2 * (m + 1) / (_INSET_RECT[2] * 16)
@@ -4744,6 +4813,7 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
     for i, t in enumerate(price_labels):
         if "\n" not in t.get_text():
             _dodge_text_clear(ax_in, t, price_labels[:i], down=t.get_va() == "top")
+            _dodge_text_bars(ax_in, t, bars)
     if exp_c is not None:
         _dodge_text_bars(ax_in, exp_c, bars)
     if exp_c is not None and price_labels:

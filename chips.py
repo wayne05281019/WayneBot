@@ -791,15 +791,31 @@ def render_chips_png(
                 latest_txt = f"最新・最大買超 {three[latest]:+,}"
             elif imin == latest:
                 latest_txt = f"最新・最大賣超 {three[latest]:+,}"
-            bx.annotate(latest_txt, xy=(latest, three[latest]), fontsize=_pt(16), color="#FDE047", fontproperties=cjk_font(True), ha="center")
+            bx.annotate(
+                latest_txt, xy=(latest, three[latest]),
+                xytext=(8 if three[latest] >= 0 else 8, 0), textcoords="offset points",
+                fontsize=_pt(16), color="#FDE047", fontproperties=cjk_font(True),
+                ha="left", va="center", clip_on=False,
+            )
             if imax != latest:
-                bx.annotate(f"最大買超 {three[imax]:+,}", xy=(imax, three[imax]), fontsize=_pt(16), color="#FF5C6C", fontproperties=cjk_font(True), ha="center")
+                bx.annotate(
+                    f"最大買超 {three[imax]:+,}", xy=(imax, three[imax]),
+                    xytext=(-8, 0), textcoords="offset points",
+                    fontsize=_pt(16), color="#FF5C6C", fontproperties=cjk_font(True),
+                    ha="right", va="top", clip_on=False,
+                )
             if imin != latest:
-                bx.annotate(f"最大賣超 {three[imin]:+,}", xy=(imin, three[imin]), fontsize=_pt(16), color="#22E584", fontproperties=cjk_font(True), ha="center")
+                bx.annotate(
+                    f"最大賣超 {three[imin]:+,}", xy=(imin, three[imin]),
+                    xytext=(8, 6), textcoords="offset points",
+                    fontsize=_pt(16), color="#22E584", fontproperties=cjk_font(True),
+                    ha="left", va="bottom", clip_on=False,
+                )
         bx.set_xticks(x)
+        last_i = len(order) - 1
         bx.set_xticklabels(
             [
-                _fmt_ymd_short(r.get("date")) if i % 2 == 0 else ""
+                _fmt_ymd_short(r.get("date")) if i % 3 == 0 or i == last_i else ""
                 for i, r in enumerate(order)
             ],
             fontproperties=cjk_font(False),

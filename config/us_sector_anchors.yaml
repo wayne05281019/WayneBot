@@ -13,3 +13,9 @@ groups:
   AI半導體:
     primary: [NVDA, TSM]
     verify: [SOX]
+  鋼鐵:
+    primary: [NUE, STLD]
+    verify: [CLF]
+  航運:
+    primary: [ZIM, DAC]
+    verify: [SBLK]

@@ -1810,8 +1810,17 @@ def attach_huang_face(res: WaveAnalysisResult, df: pd.DataFrame) -> None:
             "丙〔條件翻多〕",
             "帶量站回前波高" if (vol_hi or p3) else "上緣未定",
             (
-                "破 " + " / ".join(fmt_px(v) for v in [vol_hi, p3] if v) + " 才啟動第5浪｜帶量站穩前不提前追價"
-            ) if (vol_hi or p3) else "上緣未定｜帶量站穩前不提前追價",
+                (
+                    "破 " + " / ".join(fmt_px(v) for v in [vol_hi, p3] if v)
+                    + (
+                        " 才啟動第5浪｜帶量站穩前不提前追價"
+                        if str(getattr(res, "mode", "")) in ("IMPULSE_BULL", "IMPULSE_BEAR")
+                        else " 有效突破區間上緣確認轉強｜帶量站穩前不提前追價"
+                    )
+                )
+                if (vol_hi or p3)
+                else "有效突破區間上緣確認轉強｜帶量站穩前不提前追價"
+            ),
         ),
     ]
     lights: List[str] = []
