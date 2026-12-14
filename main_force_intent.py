@@ -90,11 +90,18 @@ def read_intent(df: pd.DataFrame, res: Any, disp: Any = None, open_is_ref: bool 
         )
     gap_fade = o[-1] > pc and c[-1] < o[-1] and c[-1] < pc
     low_box = "低檔" in str(getattr(res, "title_badge", "") or "") or "低檔" in " ".join(str(x) for x in (getattr(res, "stage_lines", None) or [])[:8])
-    if not open_is_ref and not low_box and not bear_mode and hit_res and vr >= 1.5 and (f["upper_wick"] >= 0.35 or gap_fade):
+    mode = str(getattr(res, "mode", "") or "")
+    low_leg = mode in ("BOTTOM_ABC_BOUNCE", "MAJOR_WAVE2_PULLBACK")
+    if not open_is_ref and not low_box and not bear_mode and not low_leg and hit_res and vr >= 1.5 and (f["upper_wick"] >= 0.35 or gap_fade):
         out.veto_green = True
         why = f"留長上影 {f['upper_wick'] * 100:.0f}%" if f["upper_wick"] >= 0.35 else "開高走低收黑"
         out.lines.append(
             f"高檔派發／誘多：{hit_res[0][1]} {fmt_px(hit_res[0][0])} 爆量 {vr:.2f} 倍卻{why} → 主力逢高倒貨／假突破疑慮（一票否決，不亮趨勢綠徽章）"
+        )
+    elif low_leg and hit_res and vr >= 1.5 and (f["upper_wick"] >= 0.35 or gap_fade):
+        why = f"留長上影 {f['upper_wick'] * 100:.0f}%" if f["upper_wick"] >= 0.35 else "開高走低收黑"
+        out.lines.append(
+            f"反彈遇壓派發疑慮：{hit_res[0][1]} {fmt_px(hit_res[0][0])} 爆量 {vr:.2f} 倍卻{why}"
         )
     if not open_is_ref and hit_sup and c[-1] > hit_sup[0][0] and vr >= 1.2 and f["lower_wick"] >= 0.4 and f["close_pos"] >= 0.5:
         out.absorb_level = hit_sup[0][0]

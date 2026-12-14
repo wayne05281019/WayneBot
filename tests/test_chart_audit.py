@@ -7,11 +7,13 @@ from chart_audit import (
     AnalysisSnapshot,
     ChartAuditError,
     apply_live_snapshot,
+    assert_painted_canvas,
     b_retracement_pct,
     fill_emerging_t1,
     reconcile_report,
     validate_chart_and_report,
 )
+from face_guard import box_tier
 
 
 def _piv(idx, price, kind, date):
@@ -243,6 +245,51 @@ def test_resting_badge_and_new_gates():
     assert "現況浪" in blob
     assert "盤後定格與未收盤並存" in blob
     assert "正常區間徽章為空" in blob
+
+
+def test_box_tier_follows_close():
+    res = _res(mode="FALLBACK_FIB_BOX", fib_levels={"0.500 多空": 250, "0.618 強勢": 257.5, "箱頂": 280})
+    assert box_tier(res, 251.5) == "中檔箱型"
+    assert box_tier(res, 260) == "高檔箱型"
+    assert box_tier(res, 240) == "低檔箱型"
+
+
+def test_painted_canvas_five_gates():
+    levels = [251.5, 257.5, 250.0, 280.0]
+    ok = [
+        "劇本甲", "劇本乙", "劇本丙",
+        "守回 257.5", "下看 250.0", "帶量站回 280.0",
+    ]
+    assert assert_painted_canvas(ok, [], levels=levels, frozen=True, layer=1, limit_locked=False, primary_targets=[280]) == []
+    missing = assert_painted_canvas(["劇本甲", "劇本乙"], [], levels=levels, frozen=False, layer=0, limit_locked=False, primary_targets=[1])
+    assert any("劇本丙" in x for x in missing)
+    doubled = assert_painted_canvas(ok + ["高檔箱型・低檔箱型"], [], levels=levels, frozen=False, layer=0, limit_locked=True, primary_targets=[1])
+    assert any("並寫" in x for x in doubled)
+    ghost = assert_painted_canvas(ok + ["分界 1805.0"], [], levels=levels, frozen=False, layer=0, limit_locked=True, primary_targets=[1])
+    assert any("1805" in x for x in ghost)
+    frozen = assert_painted_canvas(ok + ["預估量比 1.20x"], [], levels=levels, frozen=True, layer=0, limit_locked=True, primary_targets=[1])
+    assert any("預估量比" in x for x in frozen)
+    empty = assert_painted_canvas(ok, [], levels=levels, frozen=False, layer=1, limit_locked=False, primary_targets=[])
+    assert any("箭頭" in x for x in empty)
+    clash = assert_painted_canvas(
+        ["A 100", "B 110", "劇本甲", "劇本乙", "劇本丙"],
+        [(0, 0, 10, 10), (2, 2, 12, 12)],
+        levels=levels, frozen=False, layer=0, limit_locked=True, primary_targets=[1],
+    )
+    assert any("撞字" in x for x in clash)
+
+
+def test_bear_down_target_survives_align():
+    primary = SimpleNamespace(rising=False, target_prices=[715.0], label="主", condition_text="")
+    alt = SimpleNamespace(rising=True, target_prices=[900.0], label="備", condition_text="")
+    res = _res(
+        mode="IMPULSE_BEAR",
+        dual_scenario=SimpleNamespace(pivot_price=800, primary=primary, alternate=alt),
+        invalidation_price=900,
+        major_pivots=[("(3)", _piv(1, 700, "L", "20261201"))],
+    )
+    audit = apply_live_snapshot(res, _q(price=780, low=770, high=790, ref_price=800, chg_pct=-2))
+    assert 715.0 in res.dual_scenario.primary.target_prices or audit.level in ("L1", "L2", "L5")
 
 
 def test_up_day_cannot_say_price_down():

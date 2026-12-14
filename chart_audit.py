@@ -227,6 +227,8 @@ def _layer_of(res: Any) -> int:
     blob = " ".join(str(x) for x in (getattr(res, "stage_lines", None) or [])[:8])
     if mode == "BOTTOM_ABC_BOUNCE" or "第2層" in blob or "底部ABC" in blob or "底部 A" in blob:
         return 2
+    if mode in ("IMPULSE_BULL", "IMPULSE_BEAR", "MAJOR_WAVE2_PULLBACK") or getattr(res, "wave4_state", None) is not None:
+        return 1
     return 0
 
 
@@ -850,7 +852,22 @@ def apply_live_snapshot(res: Any, quote: Any) -> AnalysisSnapshot:
     if audit.is_bearish:
         res.stage_lines = [ln for ln in (res.stage_lines or []) if "假突破" not in str(ln)]
         if face.get("scripts"):
-            face["scripts"] = [c for c in face["scripts"] if "假突破" not in " ".join(str(x) for x in c)]
+            hold = audit.primary_defense if audit.primary_defense and audit.primary_defense < audit.price else 0.0
+            up = audit.primary_resistance if audit.primary_resistance and audit.primary_resistance > audit.price else 0.0
+            kept = []
+            for card in face["scripts"]:
+                blob = " ".join(str(x) for x in card)
+                if "假突破" not in blob:
+                    kept.append(card)
+                    continue
+                title = str(card[0]) if card else "丙〔結構〕"
+                if hold:
+                    kept.append((title, "結構", f"守 {_fmt(hold)}", "以收盤確認"))
+                elif up:
+                    kept.append((title, "結構", f"下看 {_fmt(up)}" if up < audit.price else f"壓 {_fmt(up)}", "以收盤確認"))
+                else:
+                    kept.append((title, "結構", "結構觀察", "以收盤確認"))
+            face["scripts"] = kept
     if audit.change_pct > 0:
         res.stage_lines = [ln for ln in (res.stage_lines or []) if "跌停鎖死" not in str(ln)]
     if audit.b_retracement_pct <= 78.6 and audit.t1_retracement_pct <= 78.6:
@@ -918,7 +935,9 @@ def apply_live_snapshot(res: Any, quote: Any) -> AnalysisSnapshot:
         audit.badge_title = title
         audit.badge_sub = sub
     face["arrow_texts"] = _arrow_phrases(res, audit)
+    _sync_boundary(res, audit)
     _seal_face(res, audit, quote)
+    _ensure_three_scripts(res, audit)
     face["audit"] = audit.as_meta()
     face["watch_lines"] = list(audit.watch_lines)
     return audit
@@ -963,7 +982,13 @@ def _seal_face(res: Any, audit: AnalysisSnapshot, quote: Any) -> None:
         if audit.is_bearish and re.search(r"跌破失效|觸及失效", s):
             continue
         if s.startswith("主力心態"):
-            rest = s.split("：", 1)[-1]
+            live_mf = (getattr(res, "face", None) or {}).get("live_main_force") if frozen else None
+            if live_mf is not None:
+                tag = str(getattr(live_mf, "tag", "") or "")
+                detail = str(getattr(live_mf, "detail", "") or "")
+                rest = tag + (f"｜{detail}" if detail else "")
+            else:
+                rest = s.split("：", 1)[-1]
             if audit.level in ("L1", "L2") and any(w in rest for w in ("中性整理", "待收盤站穩確認", "正常區間", "洗盤")):
                 rest = audit.level_line
             elif "跌破" in rest and "站穩" in rest:
@@ -983,7 +1008,9 @@ def _seal_face(res: Any, audit: AnalysisSnapshot, quote: Any) -> None:
             audit.phase_line = s
         lines.append(s)
     if not seen_mf:
-        mf = getattr(res, "main_force", None)
+        mf = (getattr(res, "face", None) or {}).get("live_main_force") if frozen else None
+        if mf is None:
+            mf = getattr(res, "main_force", None)
         tag = str(getattr(mf, "tag", "") or "量價觀察")
         detail = str(getattr(mf, "detail", "") or "")
         audit.phase_line = f"{phase}：{tag}" + (f"｜{detail}" if detail else "")
@@ -1033,6 +1060,150 @@ def _is_box_floor(res: Any, invalidation: float) -> bool:
     return False
 
 
+def _known_levels(res: Any, audit: AnalysisSnapshot) -> List[float]:
+    out: List[float] = []
+    for raw in (
+        audit.price, audit.primary_defense, audit.primary_resistance, audit.invalidation,
+        audit.broken_defense, audit.next_defense, audit.downside_target, audit.t1_close,
+        getattr(audit, "t1_low", 0), getattr(audit, "t1_high", 0),
+        getattr(audit, "open_px", 0), getattr(audit, "high", 0), getattr(audit, "low", 0),
+    ):
+        fv = _f(raw)
+        if fv:
+            out.append(fv)
+    for _k, fv in _fib_nums(res):
+        out.append(fv)
+    for raw in (getattr(res, "targets", None) or {}).values():
+        fv = _f(raw)
+        if fv:
+            out.append(fv)
+    inv = _f(getattr(res, "invalidation_price", None))
+    if inv:
+        out.append(inv)
+    cp = getattr(res, "chart_pattern", None)
+    neck = _f(getattr(cp, "neck", None)) if cp is not None else 0.0
+    if neck:
+        out.append(neck)
+    for _lab, piv in getattr(res, "major_pivots", None) or []:
+        fv = _f(getattr(piv, "price", None))
+        if fv:
+            out.append(fv)
+    active = getattr(res, "active", None)
+    if active is not None:
+        for piv in (getattr(active, "start_piv", None),):
+            fv = _f(getattr(piv, "price", None))
+            if fv:
+                out.append(fv)
+        for _lab, piv in getattr(active, "sub_waves", None) or []:
+            fv = _f(getattr(piv, "price", None))
+            if fv:
+                out.append(fv)
+    return out
+
+
+def _level_hit(px: float, levels: Sequence[float]) -> bool:
+    return any(abs(px - lv) <= max(abs(lv), 1.0) * 0.006 for lv in levels)
+
+
+def _sync_boundary(res: Any, audit: AnalysisSnapshot) -> None:
+    face = getattr(res, "face", None)
+    if not isinstance(face, dict):
+        return
+    levels = _known_levels(res, audit)
+    d = audit.primary_defense
+    bound = _f(face.get("boundary"))
+    if d and _level_hit(d, levels) and d < audit.price:
+        face["boundary"] = d
+    elif bound and not _level_hit(bound, levels):
+        face["boundary"] = None
+
+
+def _ensure_three_scripts(res: Any, audit: AnalysisSnapshot) -> None:
+    face = getattr(res, "face", None)
+    if not isinstance(face, dict):
+        return
+    cards = [tuple(c) for c in (face.get("scripts") or []) if c]
+    hold = audit.primary_defense if audit.primary_defense and audit.primary_defense < audit.price else 0.0
+    up = audit.primary_resistance if audit.primary_resistance and audit.primary_resistance > audit.price else 0.0
+    down = audit.downside_target if audit.downside_target and audit.downside_target < audit.price else 0.0
+    while len(cards) < 3:
+        n = len(cards)
+        title = f"{'甲乙丙'[n]}〔結構〕"
+        if n == 0 and hold:
+            cards.append((title, "防守", f"守 {_fmt(hold)}", "以收盤確認"))
+        elif n == 1 and (down or up):
+            cards.append((title, "觀察", f"下看 {_fmt(down)}" if down else f"壓 {_fmt(up)}", "以收盤確認"))
+        elif n == 2 and up:
+            cards.append((title, "條件", f"帶量站回 {_fmt(up)} 再評估", "未站回前維持原劇本"))
+        else:
+            cards.append((title, "觀察", audit.level_line or "結構觀察", "以收盤確認"))
+    face["scripts"] = list(cards[:3])
+
+
+def assert_painted_canvas(
+    texts: Sequence[str],
+    boxes: Sequence[Tuple[float, float, float, float]],
+    *,
+    levels: Sequence[float],
+    frozen: bool,
+    layer: int,
+    limit_locked: bool,
+    primary_targets: Sequence[float],
+    box_top: float = 0.0,
+    axes_box: Optional[Tuple[float, float, float, float]] = None,
+) -> List[str]:
+    """畫布真斷言。texts 是 fig.texts 與各 ax.texts 的實際字。"""
+    bad: List[str] = []
+    joined = "\n".join(texts)
+    for mark in ("劇本甲", "劇本乙", "劇本丙"):
+        if mark not in joined:
+            bad.append(f"實圖缺{mark}")
+    if "高檔箱型・低檔箱型" in joined or "高檔箱型・低檔" in joined:
+        bad.append("高檔箱型與低檔箱型並寫")
+    if "方解除警戒" in joined:
+        bad.append("方解除警戒")
+    if frozen and "預估量比" in joined:
+        bad.append("盤後定格印預估量比")
+    for m in re.finditer(r"已站上箱頂\s*([0-9]+(?:\.[0-9]+)?)", joined):
+        px = float(m.group(1))
+        if box_top and abs(px - box_top) > max(box_top, 1.0) * 0.004:
+            bad.append(f"已站上箱頂 {px} 不是箱頂")
+    for blob in texts:
+        src = re.sub(r"\d{1,2}/\d{1,2}", " ", blob)
+        src = re.sub(r"\d{1,2}:\d{2}", " ", src)
+        for m in re.finditer(
+            r"(?:守回|下看|站回|帶量看|帶量站|防守|失效線|頸線|分界|轉強|箱頂|箱底|壓)\s*([0-9]+(?:\.[0-9]+)?)",
+            src,
+        ):
+            px = float(m.group(1))
+            if px < 5 or px > 100000:
+                continue
+            if levels and not _level_hit(px, levels):
+                bad.append(f"幽靈價 {px}")
+    if layer in (1, 2) and not limit_locked and not list(primary_targets):
+        bad.append("主劇本箭頭空")
+    n = min(len(texts), len(boxes))
+    for i in range(n):
+        x0, y0, x1, y1 = boxes[i]
+        if axes_box and (x1 < axes_box[0] or x0 > axes_box[2] or y1 < axes_box[1] or y0 > axes_box[3]):
+            if "現價" in texts[i] or "大(" in texts[i] or texts[i][:1] in "ABC":
+                bad.append(f"放大鏡文字超出邊界 {texts[i][:12]}")
+        for j in range(i + 1, n):
+            a, b = boxes[i], boxes[j]
+            ix0, iy0 = max(a[0], b[0]), max(a[1], b[1])
+            ix1, iy1 = min(a[2], b[2]), min(a[3], b[3])
+            if ix1 <= ix0 or iy1 <= iy0:
+                continue
+            inter = (ix1 - ix0) * (iy1 - iy0)
+            area_a = max((a[2] - a[0]) * (a[3] - a[1]), 1.0)
+            area_b = max((b[2] - b[0]) * (b[3] - b[1]), 1.0)
+            if len(texts[i].strip()) < 2 or len(texts[j].strip()) < 2:
+                continue
+            if inter / min(area_a, area_b) >= 0.55 and len(texts[i]) <= 24 and len(texts[j]) <= 24:
+                bad.append(f"放大鏡撞字 {texts[i][:8]}|{texts[j][:8]}")
+    return bad
+
+
 def _align_single_defense(res: Any, audit: AnalysisSnapshot) -> None:
     """沒有破位時，箭頭與移動防守只留 T-1 那一條，不另畫更深的費波。"""
     d = audit.primary_defense
@@ -1052,14 +1223,23 @@ def _align_single_defense(res: Any, audit: AnalysisSnapshot) -> None:
         if br is None:
             continue
         kept = []
+        rising = bool(getattr(br, "rising", True))
         for raw in getattr(br, "target_prices", None) or []:
             tv = _f(raw)
             if tv <= 0:
                 continue
-            if tv < audit.price and abs(tv - d) > max(d, 1.0) * 0.008:
+            if rising and tv < audit.price and abs(tv - d) > max(d, 1.0) * 0.008:
                 continue
             kept.append(tv)
         br.target_prices = kept
+    face = getattr(res, "face", None)
+    if isinstance(face, dict):
+        levels = _known_levels(res, audit)
+        bound = _f(face.get("boundary"))
+        if d and any(abs(d - lv) <= max(d, 1.0) * 0.004 for lv in levels):
+            face["boundary"] = d
+        elif bound and not any(abs(bound - lv) <= max(bound, 1.0) * 0.004 for lv in levels):
+            face["boundary"] = None
 
 
 def _arrow_phrases(res: Any, audit: AnalysisSnapshot) -> List[str]:

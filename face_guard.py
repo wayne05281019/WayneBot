@@ -319,6 +319,25 @@ def _break_above(res: Any, close: float) -> Optional[float]:
     return min(cands) if cands else None
 
 
+def box_tier(res: Any, close: float) -> str:
+    """箱型位階只看收盤相對 0.500 多空與 0.618 強勢。"""
+    strong = mid = None
+    for key, val in (getattr(res, "fib_levels", None) or {}).items():
+        ks = str(key)
+        fv = _f(val)
+        if fv is None:
+            continue
+        if "0.618" in ks and strong is None:
+            strong = fv
+        elif "0.500" in ks and mid is None:
+            mid = fv
+    if strong and close >= strong:
+        return "高檔箱型"
+    if mid and close >= mid:
+        return "中檔箱型"
+    return "低檔箱型"
+
+
 def apply_script_guard(res: Any, df: Any) -> None:
     if df is None or len(df) < 2:
         return
@@ -520,15 +539,27 @@ def apply_script_guard(res: Any, df: Any) -> None:
                 if "(2)" in str(lab):
                     hold = float(piv.price)
         w1 = None
-        for lab, piv in getattr(res, "major_pivots", None) or []:
-            lab_s = str(lab)
-            if (lab_s.startswith("(1)") or lab_s.startswith("(5)")) and float(piv.price) > close and (w1 is None or float(piv.price) < w1):
-                w1 = float(piv.price)
         for key, val in (getattr(res, "targets", None) or {}).items():
             if "大(1)" in str(key) and "頂" in str(key):
                 top = _f(val)
                 if top and top > close:
                     w1 = top
+                    break
+        if w1 is None:
+            for key, val in (getattr(res, "fib_levels", None) or {}).items():
+                ks = str(key)
+                if "大浪(I)" in ks or "大(I)" in ks:
+                    top = _f(val)
+                    if top and top > close and (w1 is None or top > w1):
+                        w1 = top
+        if w1 is None:
+            highs = []
+            for lab, piv in getattr(res, "major_pivots", None) or []:
+                lab_s = str(lab)
+                if lab_s.startswith("(1)") or lab_s.startswith("(5)"):
+                    highs.append(float(piv.price))
+            above = [p for p in highs if p > close]
+            w1 = max(above or highs) if highs else None
         confirm = brk if brk and brk > close else w1
         same = bool(hold and inv and abs(hold - inv) <= max(hold, 1) * 0.004)
         if same:
@@ -542,11 +573,23 @@ def apply_script_guard(res: Any, df: Any) -> None:
             face["badge_override"] = ("盤中站上轉強確認", fmt_px(turn), "#14532D", "#86EFAC")
             face["limit"] = f"盤中帶量站上轉強 {fmt_px(turn)}｜待收盤站穩確認"
             face["headline"] = "站上轉強確認"
-        span_mid = hold + 0.5 * (w1 - hold) if hold and w1 and w1 > hold * 1.01 else None
+        fib618 = fib500 = None
+        named618 = named500 = False
+        for key, val in (getattr(res, "fib_levels", None) or {}).items():
+            ks = str(key)
+            fv = _f(val)
+            if fv is None or not hold or fv <= hold:
+                continue
+            named = "大(2)" in ks or "大(II)" in ks or "大浪" in ks
+            if "0.618" in ks and (not named618 or named):
+                fib618, named618 = fv, named618 or named
+            elif "0.500" in ks and (not named500 or named):
+                fib500, named500 = fv, named500 or named
         hi_b = (
             float(turn) if turn and hold and float(turn) > hold and not crossed
-            else span_mid if span_mid and not crossed
-            else (confirm if confirm and hold and confirm > hold else (w1 if w1 and hold and w1 > hold else None))
+            else fib618 if fib618 and hold and fib618 > hold
+            else fib500 if fib500 and hold and fib500 > hold
+            else (w1 if w1 and hold and w1 > hold else None)
         )
         c_bits = []
         for pxv in (brk, w1):
@@ -565,7 +608,9 @@ def apply_script_guard(res: Any, df: Any) -> None:
                 "丙〔條件翻多〕", "站回轉強",
                 (
                     f"帶量站穩 {fmt_px(turn)} 確認看 {fmt_px(w1)}" if turn and w1 and float(turn) > close
-                    else f"帶量站穩 {fmt_px(span_mid)} 才看 {fmt_px(w1)}" if span_mid and w1 and not crossed
+                    else f"帶量站穩 {fmt_px(fib618)} 確認看 {fmt_px(w1)}" if fib618 and w1 and fib618 > close
+                    else f"帶量站穩 {fmt_px(fib500)} 確認看 {fmt_px(w1)}" if fib500 and w1 and fib500 > close
+                    else f"帶量看 {fmt_px(w1)}" if w1 and w1 > close
                     else f"帶量站上 {' / '.join(fmt_px(p) for p in c_bits[:2])} 確認轉強" if c_bits
                     else "收盤站回轉強確認價再評估"
                 ),
@@ -648,7 +693,8 @@ def apply_script_guard(res: Any, df: Any) -> None:
                     return _f(val)
             return None
 
-        box_top = _fib("箱頂") or _fib("1.00")
+        box_top = _fib("箱頂")
+        span_top = _fib("1.00")
         strong = _fib("0.618")
         mid = _fib("0.500")
         retest = _fib("0.382")
@@ -670,20 +716,23 @@ def apply_script_guard(res: Any, df: Any) -> None:
                 plan.trail_stop = float(box_bot)
                 plan.trail_name = "箱底"
         lo_edge = hold or box_bot
-        hi_edge = strong if strong and strong > (lo_edge or 0) else box_top
+        top_px = box_top or span_top
+        hi_edge = top_px if top_px and top_px > (lo_edge or 0) else None
         if low_box and mid:
             c_txt, c_rule, c_name = f"站穩 {fmt_px(mid)} / {fmt_px(strong)} 才確認轉強" if strong else f"站穩 {fmt_px(mid)} 才確認轉強", "站穩 0.500 或 0.618 才稱確認轉強", "確認轉強"
-        elif high_box and box_top and box_top > close:
-            c_txt, c_rule, c_name = f"帶量站穩箱頂 {fmt_px(box_top)} 才開新波段", "已在 0.618 上，箱頂才開新波段", "箱頂確認"
+        elif high_box and top_px and top_px > close:
+            c_txt, c_rule, c_name = f"帶量站穩箱頂 {fmt_px(top_px)} 才開新波段", "已在 0.618 上，箱頂才開新波段", "箱頂確認"
         elif brk and brk > close * 1.003:
             c_txt, c_rule, c_name = f"站穩 {fmt_px(brk)} 確認轉強", "站穩 0.500 或 0.618 才稱確認轉強", "確認轉強"
         else:
             c_txt, c_rule, c_name = "收盤站回結構上緣再評估", "沒有高於現價的確認價，待收盤確認", "等確認價"
         inside = bool(lo_edge and hi_edge and lo_edge < hi_edge and lo_edge <= close <= hi_edge)
-        if inside:
+        if strong and top_px and close >= strong and top_px > strong:
+            b_txt = f"{fmt_px(strong)}～{fmt_px(top_px)} 箱內整理"
+        elif inside:
             b_txt = f"{fmt_px(lo_edge)}～{fmt_px(hi_edge)} 箱內整理"
-        elif hi_edge and close > hi_edge:
-            b_txt = f"已站上箱頂 {fmt_px(hi_edge)}"
+        elif box_top and close > box_top:
+            b_txt = f"已站上箱頂 {fmt_px(box_top)}"
         elif lo_edge and lo_edge < close:
             b_txt = f"守 {fmt_px(lo_edge)} 附近整理"
         else:
