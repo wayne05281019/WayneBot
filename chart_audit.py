@@ -1405,7 +1405,8 @@ def validate_chart_and_report(snapshot: AnalysisSnapshot, report_text: str, char
         for w in ("跌停", "漲停", "13:30"):
             if w in blob:
                 bad.append(f"興櫃出現 {w}")
-        if snapshot.lots < 20 and "帶量" in blob:
+        vol_blob = blob.replace("不判帶量", "").replace("不寫帶量", "").replace("不當帶量", "")
+        if snapshot.lots < 20 and "帶量" in vol_blob:
             bad.append("興櫃低量寫帶量")
     if snapshot.is_bearish and "假突破" in blob:
         bad.append("空頭寫假突破")

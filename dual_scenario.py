@@ -209,8 +209,10 @@ def _bounce(res: Any, close: float) -> Optional[DualScenarioPlan]:
         pivot, src = b_low, "B 波低點"
     else:
         return None
-    pool = [b618 if close < b618 else None, _get(fibs, "B回測 0.500"), _get(fibs, "B回測 0.382"),
-            tg.get("C波_0.618x"), tg.get("A波前高")]
+    a_high = _major(res, "A")
+    c_ext = [v for k, v in tg.items() if str(k).startswith("C波_")]
+    pool = [b618 if close < b618 else None, _get(fibs, "B回測 0.500"), _get(fibs, "B回測 0.382"), a_high]
+    pool += c_ext
     ups = guard_targets(pool, close, True)[:3]
     dns = guard_targets([inv], pivot, False)
     prim = ScenarioBranch("PRIMARY", f"主劇本 (守穩 {fmt_px(pivot)})",
