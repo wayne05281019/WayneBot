@@ -156,14 +156,14 @@ def _bull_w4(res: Any, close: float) -> Optional[DualScenarioPlan]:
 
 def _major_w2(res: Any, close: float) -> Optional[DualScenarioPlan]:
     fibs = dict(res.fib_levels or {})
-    top = _get(fibs, "大浪(I)頂點 (1.00)")
+    top = _get(fibs, "大浪(1)頂點 (1.00)", "大浪(I)頂點 (1.00)")
     if not top:
         for key, val in (getattr(res, "targets", None) or {}).items():
             if "大(1)" in str(key) and "頂" in str(key):
                 top = float(val)
                 break
-    base = _get(fibs, "大浪(I)起點 (0.00)") or getattr(res, "invalidation_price", None)
-    f618 = _get(fibs, "大浪(II)深回 (0.618)")
+    base = _get(fibs, "大浪(1)起點 (0.00)", "大浪(I)起點 (0.00)") or getattr(res, "invalidation_price", None)
+    f618 = _get(fibs, "大浪(2)深回 (0.618)", "大浪(II)深回 (0.618)")
     if f618 is None:
         for key, val in fibs.items():
             if "0.618" in str(key):
@@ -179,7 +179,12 @@ def _major_w2(res: Any, close: float) -> Optional[DualScenarioPlan]:
             break
     f786 = top - 0.786 * (top - base)
     pivot, src = (f786, "大浪(II) 0.786") if f786 < close < f618 else (f618, "大浪(II) 0.618")
-    ups = guard_targets([f500, _get(fibs, "大浪(II)中回 (0.500)"), _get(fibs, "大浪(II)淺回 (0.382)"), top], close, True)[:3]
+    ups = guard_targets([
+        f500,
+        _get(fibs, "大浪(2)中回 (0.500)", "大浪(II)中回 (0.500)"),
+        _get(fibs, "大浪(2)淺回 (0.382)", "大浪(II)淺回 (0.382)"),
+        top,
+    ], close, True)[:3]
     dns = guard_targets([f786 if pivot == f618 else base, base], close, False)[:1]
     prim = ScenarioBranch("PRIMARY", f"主劇本 (守穩 {fmt_px(pivot)})",
                           f"守穩 {fmt_px(pivot)}" + (f" → 上看 {' / '.join(fmt_px(t) for t in ups[:2])}" if ups else ""),

@@ -548,7 +548,7 @@ def apply_script_guard(res: Any, df: Any) -> None:
         if w1 is None:
             for key, val in (getattr(res, "fib_levels", None) or {}).items():
                 ks = str(key)
-                if "大浪(I)" in ks or "大(I)" in ks:
+                if "大浪(1)" in ks or "大浪(I)" in ks or "大(I)" in ks:
                     top = _f(val)
                     if top and top > close and (w1 is None or top > w1):
                         w1 = top

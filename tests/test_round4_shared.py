@@ -21,8 +21,8 @@ def test_axis_names_keep_ratio_and_date():
     assert _short_axis_name("爆量壓 (10/05)") == "爆量壓(10/05)"
     assert _short_axis_name("W4回測 0.382") == "W4回測0.382"
     assert _short_axis_name("爆量撐 (10/05)") == "爆量撐(10/05)"
-    assert _short_axis_name("大(1)頂") == "大(I)頂"
-    assert _short_axis_name("大(2)回測 0.382") == "大(II)0.382"
+    assert _short_axis_name("大(1)頂") == "大(1)頂"
+    assert _short_axis_name("大(2)回測 0.382") == "大(2)0.382"
 
 
 def test_emerging_clock_and_two_decimals():

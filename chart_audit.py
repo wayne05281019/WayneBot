@@ -272,7 +272,7 @@ def _retrace_phrase(res: Any, layer: int) -> str:
         return "W4 回撤 W3"
     if mode == "MAJOR_WAVE2_PULLBACK" or "大浪" in title or "大(2)" in title:
         if "大浪" in title or "(II)" in title or "（II）" in title:
-            return "大浪(II)回撤"
+            return "大浪(2)回撤"
         return "大(2)回撤"
     return ""
 
@@ -600,7 +600,8 @@ def _watch_lines(audit: AnalysisSnapshot, quote: Any) -> List[str]:
         elif t1 and live and live > t1 + 0.4:
             lines.append(f"{phrase} {t1:.1f}%（盤中即時擴大至 {live:.1f}%）")
         elif base > 78.6:
-            lines.append(f"{phrase} {base:.1f}% > 78.6%")
+            shown = max(base, now_ret or 0)
+            lines.append(f"{phrase} {base:.1f}% > 78.6%（盤中即時擴大至 {shown:.1f}%）")
         elif base:
             lines.append(f"{phrase} {base:.1f}%")
     if audit.level == "L3" and "漲停" in audit.kline_verdict:
@@ -804,7 +805,7 @@ def apply_live_snapshot(res: Any, quote: Any) -> AnalysisSnapshot:
         face["scripts"] = [
             ("甲〔風險警戒〕", audit.kline_verdict, audit.level_line, a_rule),
             ("乙〔下檔〕", "下檔觀察", b_txt, "嚴禁摸底接刀" if audit.is_bearish or lost else "不接刀"),
-            ("丙〔條件〕", "才解除警戒", f"收盤站回 {_fmt(reclaim)} 才解除警戒" if reclaim and reclaim > audit.price else f"待 {close_at} 收盤確認跌破", "未站回維持警戒"),
+            ("丙〔解除〕", "才解除警戒", f"才解除警戒 {_fmt(reclaim)}" if reclaim and reclaim > audit.price else f"待 {close_at} 收盤確認跌破", "未站回維持警戒"),
         ]
     elif audit.level == "L3":
         rule = "防盤中打開" if "漲停" in audit.kline_verdict else "待收盤確認"
@@ -837,7 +838,7 @@ def apply_live_snapshot(res: Any, quote: Any) -> AnalysisSnapshot:
         face["scripts"] = [
             ("甲〔紀律〕", "頸線下偏空", audit.level_line, f"待 {close_at} 收盤確認跌破"),
             ("乙〔下檔〕", "下看", f"等幅目標 {_fmt(down)}" if down else "下檔觀察", "嚴禁摸底接刀"),
-            ("丙〔條件〕", "才解除警戒", f"站回 {_fmt(neck)} 才解除警戒" if neck else "站回頸線才解除警戒", "未站回維持偏空"),
+            ("丙〔解除〕", "才解除警戒", f"才解除警戒 {_fmt(neck)}" if neck else "才解除警戒", "未站回維持偏空"),
         ]
     elif audit.level == "L5":
         face["badge_override"] = ("曾破防守站回", "防尾盤再破", "#854D0E", "#FDE047")
@@ -879,8 +880,11 @@ def apply_live_snapshot(res: Any, quote: Any) -> AnalysisSnapshot:
         res.stage_lines = [ln for ln in (res.stage_lines or []) if "> 78.6%" not in str(ln)]
         phrase = str(getattr(audit, "retrace_phrase", "") or "")
         if phrase:
-            v = audit.b_retracement_pct if audit.b_retracement_pct > 78.6 else audit.t1_retracement_pct
-            res.stage_lines.append(f"{phrase} {v:.1f}% > 78.6%")
+            v = max(audit.b_retracement_pct, audit.t1_retracement_pct)
+            live_now = max(v, audit.price_retracement_pct or 0)
+            res.stage_lines.append(
+                f"{phrase} {v:.1f}% > 78.6%（盤中即時擴大至 {live_now:.1f}%）"
+            )
     if audit.change_pct >= 5:
         plan = getattr(res, "plan", None)
         if plan is not None and "洗盤" in str(getattr(plan, "period", "") or ""):
@@ -934,6 +938,7 @@ def apply_live_snapshot(res: Any, quote: Any) -> AnalysisSnapshot:
         face["badge_override"] = (title, sub, "#1E293B", "#E2E8F0")
         audit.badge_title = title
         audit.badge_sub = sub
+    _sync_box_tier(res, audit)
     face["arrow_texts"] = _arrow_phrases(res, audit)
     _sync_boundary(res, audit)
     _seal_face(res, audit, quote)
@@ -1202,6 +1207,53 @@ def assert_painted_canvas(
             if inter / min(area_a, area_b) >= 0.55 and len(texts[i]) <= 24 and len(texts[j]) <= 24:
                 bad.append(f"放大鏡撞字 {texts[i][:8]}|{texts[j][:8]}")
     return bad
+
+
+def _sync_box_tier(res: Any, audit: AnalysisSnapshot) -> None:
+    """第 4 層箱型：徽章、位階、防守都讀現價相對 0.500／0.618 的同一份結果。"""
+    if str(getattr(res, "mode", "") or "") != "FALLBACK_FIB_BOX":
+        return
+    from face_guard import box_tier
+
+    tier = box_tier(res, audit.price)
+    strong = mid = None
+    for key, val in (getattr(res, "fib_levels", None) or {}).items():
+        ks = str(key)
+        fv = _f(val)
+        if "0.618" in ks and strong is None:
+            strong = fv
+        elif "0.500" in ks and mid is None:
+            mid = fv
+    defense = audit.primary_defense
+    if tier == "高檔箱型" and strong and strong <= audit.price * 1.002:
+        defense = strong
+    elif tier == "中檔箱型" and mid and mid <= audit.price * 1.002:
+        defense = mid
+    if defense:
+        audit.primary_defense = defense
+        plan = getattr(res, "plan", None)
+        if plan is not None:
+            plan.trail_stop = defense
+            plan.trail_name = "強勢關卡" if tier == "高檔箱型" else ("多空分界" if tier == "中檔箱型" else getattr(plan, "trail_name", "") or "箱緣")
+    lines = []
+    for ln in getattr(res, "stage_lines", None) or []:
+        if str(ln).startswith("位階："):
+            if tier == "高檔箱型" and strong:
+                ln = f"位階：高檔箱型震盪（收在強勢關卡 {_fmt(strong)} 上）"
+            elif tier == "中檔箱型" and mid and strong:
+                ln = f"位階：中檔箱型整理（多空分界 {_fmt(mid)}～強勢關卡 {_fmt(strong)}）"
+            elif mid:
+                ln = f"位階：低檔箱型整理（多空分界 {_fmt(mid)} 下）"
+        lines.append(ln)
+    res.stage_lines = lines
+    sub = f"防守 {_fmt(defense)}" if defense else audit.badge_sub
+    if audit.level == "L6" or "箱型" in str(audit.badge_title or ""):
+        audit.badge_title = tier
+        audit.badge_sub = sub
+        face = getattr(res, "face", None)
+        if isinstance(face, dict):
+            face["badge_override"] = (tier, sub, "#1E293B", "#E2E8F0")
+            face["limit"] = f"{tier}｜{sub}"
 
 
 def _align_single_defense(res: Any, audit: AnalysisSnapshot) -> None:

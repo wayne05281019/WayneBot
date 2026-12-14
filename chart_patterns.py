@@ -297,7 +297,21 @@ def _converging(df, pv) -> Optional[ChartPattern]:
     prog = (n - 1 - x0) / max(apex - x0, 1)
     when = f"目前在總長 {prog * 100:.0f}% 處" + ("（2/3～3/4 最佳表態區）" if 0.66 <= prog <= 0.75 else "")
     lines = [(up, "上軌"), (lo, "下軌")]
-    pts = [(p[0], p[1], fmt_px(p[1])) for p in tail]
+    hi_n = lo_n = 0
+    named_pts = []
+    for i, p in enumerate(tail):
+        if i == 0 and p[2] == "L":
+            role = "起漲底"
+        elif i == 0 and p[2] == "H":
+            role = "起跌頂"
+        elif p[2] == "H":
+            hi_n += 1
+            role = f"上軌{hi_n}"
+        else:
+            lo_n += 1
+            role = f"下軌{lo_n}"
+        named_pts.append((p[0], p[1], f"{role} {fmt_px(p[1])}"))
+    pts = named_pts
     if ku < -flat and kl < -flat:
         start_hi = max(p[1] for p in hs)
         confirmed = c > u_now

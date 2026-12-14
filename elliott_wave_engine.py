@@ -1295,11 +1295,11 @@ def _try_bull_impulse(
             if not five_guard and cur_low < p5_done.price * 0.94 and last_close > p0.price:
                 maj_span = p5_done.price - p0.price
                 fibs = {
-                    "大浪(I)頂點 (1.00)": _rp(p5_done.price),
-                    "大浪(II)淺回 (0.382)": _rp(p5_done.price - 0.382 * maj_span),
-                    "大浪(II)中回 (0.500)": _rp(p5_done.price - 0.500 * maj_span),
-                    "大浪(II)深回 (0.618)": _rp(p5_done.price - 0.618 * maj_span),
-                    "大浪(I)起點 (0.00)": _rp(p0.price),
+                    "大浪(1)頂點 (1.00)": _rp(p5_done.price),
+                    "大浪(2)淺回 (0.382)": _rp(p5_done.price - 0.382 * maj_span),
+                    "大浪(2)中回 (0.500)": _rp(p5_done.price - 0.500 * maj_span),
+                    "大浪(2)深回 (0.618)": _rp(p5_done.price - 0.618 * maj_span),
+                    "大浪(1)起點 (0.00)": _rp(p0.price),
                 }
                 major = [
                     ("(0)起漲", p0),
@@ -1307,18 +1307,18 @@ def _try_bull_impulse(
                     ("(2)", p2),
                     ("(3)", p3),
                     ("(4)", p4_done),
-                    ("(5)=大浪(I)", p5_done),
+                    ("(5)=大浪(1)", p5_done),
                 ]
                 summary = [
-                    "情境預估：五浪走完・浪級升級為「大浪 (I) 完成 → 大浪 (II) 回測」",
-                    f"大浪 (I) 區間：{p0.date_str} 低 {fmt_px(p0.price)} → {p5_done.date_str} 高 {fmt_px(p5_done.price)}（+{fmt_px(maj_span)} 點）",
-                    f"大浪 (II) 承接：0.382位 {fibs['大浪(II)淺回 (0.382)']}｜0.500位 {fibs['大浪(II)中回 (0.500)']}｜0.618位 {fibs['大浪(II)深回 (0.618)']}",
-                    f"波段防守線：守穩大浪 (I) 起點 {fmt_px(p0.price)} 之上，醞釀大浪 (III) 主升",
+                    "情境預估：五浪走完・浪級升級為「大浪 (1) 完成 → 大浪 (2) 回測」",
+                    f"大浪 (1) 區間：{p0.date_str} 低 {fmt_px(p0.price)} → {p5_done.date_str} 高 {fmt_px(p5_done.price)}（+{fmt_px(maj_span)} 點）",
+                    f"大浪 (2) 承接：0.382位 {fibs['大浪(2)淺回 (0.382)']}｜0.500位 {fibs['大浪(2)中回 (0.500)']}｜0.618位 {fibs['大浪(2)深回 (0.618)']}",
+                    f"波段防守線：守穩大浪 (1) 起點 {fmt_px(p0.price)} 之上，醞釀大浪 (3) 主升",
                     FOOTER,
                 ]
                 return WaveAnalysisResult(
                     mode="MAJOR_WAVE2_PULLBACK",
-                    title_badge="五浪完成・大浪(I)→(II)回測觀察",
+                    title_badge="五浪完成・大浪(1)→(2)回測觀察",
                     confidence_note="浪級自動升級",
                     anchor_start=p0,
                     anchor_note=anchor_note,
@@ -1330,17 +1330,17 @@ def _try_bull_impulse(
                     chart_summary_lines=summary,
                     detailed_report_text="\n".join(summary),
                     stage_lines=[
-                        "五浪走完・浪級升級：大浪 (I) 完成 → 大浪 (II) 回測",
+                        "五浪走完・浪級升級：大浪 (1) 完成 → 大浪 (2) 回測",
                         *gate_lines,
-                        f"大浪 (I)：{p0.date_str} {fmt_px(p0.price)} → {p5_done.date_str} {fmt_px(p5_done.price)}（+{fmt_px(maj_span)}）",
+                        f"大浪 (1)：{p0.date_str} {fmt_px(p0.price)} → {p5_done.date_str} {fmt_px(p5_done.price)}（+{fmt_px(maj_span)}）",
                     ],
                     flip_lines=[
                         (
-                            f"深回已破 0.618 位 {fibs['大浪(II)深回 (0.618)']}，收在其下：瀕臨破底 {fmt_px(p0.price)}，不再寫守穩該位上看更高 fib"
-                            if float(df["close"].iloc[-1]) < float(fibs["大浪(II)深回 (0.618)"])
-                            else f"守住 0.618 位 {fibs['大浪(II)深回 (0.618)']} 之上 → 醞釀大浪 (III)"
+                            f"深回已破 0.618 位 {fibs['大浪(2)深回 (0.618)']}，收在其下：瀕臨破底 {fmt_px(p0.price)}，不再寫守穩該位上看更高 fib"
+                            if float(df["close"].iloc[-1]) < float(fibs["大浪(2)深回 (0.618)"])
+                            else f"守住 0.618 位 {fibs['大浪(2)深回 (0.618)']} 之上 → 醞釀大浪 (3)"
                         ),
-                        f"跌破大浪 (I) 起點 {fmt_px(p0.price)} → 大浪結構失效",
+                        f"跌破大浪 (1) 起點 {fmt_px(p0.price)} → 大浪結構失效",
                     ],
                 )
 

@@ -252,6 +252,19 @@ def test_box_tier_follows_close():
     assert box_tier(res, 251.5) == "中檔箱型"
     assert box_tier(res, 260) == "高檔箱型"
     assert box_tier(res, 240) == "低檔箱型"
+    boxed = _res(
+        mode="FALLBACK_FIB_BOX",
+        fib_levels={"0.500 多空": 50.0, "0.618 強勢": 56.3, "箱頂": 58.9},
+        stage_lines=["位階：低檔箱型整理（多空分界 50.0 下）"],
+        plan=SimpleNamespace(trail_stop=54.7, trail_name="回測", period=""),
+        invalidation_price=52.1,
+    )
+    audit = apply_live_snapshot(
+        boxed, _q(price=57.0, open=56.6, low=56.2, high=57.1, ref_price=55.2, chg_pct=3.2, t1_close=55.2, t1_low=54.0),
+    )
+    assert audit.badge_title == "高檔箱型"
+    assert "56.3" in str(audit.badge_sub)
+    assert any("高檔箱型" in str(ln) for ln in boxed.stage_lines)
 
 
 def test_painted_canvas_five_gates():
