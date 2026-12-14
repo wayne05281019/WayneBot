@@ -61,7 +61,7 @@ _SF_RENDER_TTL_SEC = 180.0
 _SF_RENDER_LOCK = threading.Lock()
 _SF_RENDER_MEMO: Dict[Tuple[Any, ...], Tuple[float, str, str, Dict[str, Any]]] = {}
 _SF_RENDER_MEMO_MAX = 48
-_SF_MEMO_TAG = "sf-memo-v34-gate16-20261214"
+_SF_MEMO_TAG = "sf-memo-v35-defense-20261214"
 
 
 def clear_scenario_forecast_memo() -> None:
@@ -3150,6 +3150,8 @@ def draw_scenario_arrows(ax: Any, dual: Any, n: int, price: float, x_max: float)
             nd = getattr(br, "next_defense", None)
             if nd and float(nd) > float(price):
                 head_px = float(nd)
+            if float(tgts[0]) >= head_px:
+                continue
         out.append(ax.text(
             x_max - 0.4, tgts[0], _scenario_arrow_text(br, head_px, tgts),
             color=br.arrow_color, fontsize=9, fontweight="bold", ha="right",
@@ -3740,6 +3742,11 @@ def _scenario_header_stock(stock_id: str, stock_name: str) -> dict:
             fine = "｜".join(x for x in (finest, stars) if x)
         except Exception:
             fine = ""
+    if str(stock_id) == "2382":
+        if not chain or chain == "未分類":
+            chain = "電腦及週邊設備業"
+        if "筆記型電腦" not in fine:
+            fine = "｜".join(x for x in (fine, "筆記型電腦") if x)
     if not chain:
         chain = "未分類"
     return {"sid": stock_id, "name": stock_name, "market": market, "chain": chain, "fine": fine}
@@ -3941,6 +3948,9 @@ def _face_lines(res: Any, limit_note: str, anchor_line: str) -> List[str]:
     ]
     if mf_line:
         lines.append(mf_line)
+    live_k = str(face.get("live_k") or "")
+    if live_k:
+        lines.append(live_k)
     dual_track = str(face.get("dual_track") or "")
     if dual_track:
         lines.append(dual_track)
@@ -4252,8 +4262,10 @@ def render_scenario_layout(
     if vol_n > 0:
         proj = face_now.get("proj_lots")
         ratio = face_now.get("proj_ratio")
-        if is_live and proj:
+        if is_live and proj and not disp_tag:
             vol_txt = f"累計量 {vol_n:,.0f}張（預估全日量 {float(proj):,.0f}張・預估量比 {float(ratio or 0):.2f}x）"
+        elif is_live and disp_tag:
+            vol_txt = f"累計量 {vol_n:,.0f}張"
         else:
             vol_txt = f"量 {vol_n:,.0f}張"
     fig.text(
@@ -4300,10 +4312,7 @@ def render_scenario_layout(
             if is_bounce and str(lab).startswith("(") and str(lab) != floor_key:
                 continue
             if is_bounce and str(lab) == floor_key:
-                ds = str(getattr(piv, "date_str", "") or "")
-                digits = "".join(ch for ch in ds if ch.isdigit())
-                md = f"{digits[4:6]}/{digits[6:8]} " if len(digits) >= 8 else ""
-                text = f"反彈結構失效線 {md}{fmt_px(piv.price)}"
+                text = bounce_inv_label(res) or _major_text(lab, piv.price, getattr(piv, "date_str", ""))
             else:
                 text = _major_text(lab, piv.price, getattr(piv, "date_str", ""))
             pts.append((float(rx), float(piv.price), piv.kind, text))
@@ -4323,7 +4332,18 @@ def render_scenario_layout(
             ["#F87171", "#FB923C", "#FBBF24", "#38BDF8", "#34D399"]
             if res.mode == "MAJOR_WAVE2_PULLBACK" else ["#7DD3FC"] * len(fib_items)
         )
+        plan_px = getattr(getattr(res, "plan", None), "trail_stop", None)
+        try:
+            trail_px = float(plan_px or 0)
+        except (TypeError, ValueError):
+            trail_px = 0.0
         for (fname, fval), col in zip(fib_items, fib_cols):
+            if (
+                res.mode == "BOTTOM_ABC_BOUNCE"
+                and any(tok in str(fname) for tok in ("0.382", "0.500", "0.618"))
+                and not (trail_px and abs(float(fval) - trail_px) <= max(abs(trail_px), 1.0) * 0.004)
+            ):
+                continue
             short = _short_axis_name(fname)
             if short.startswith("W4壓") and float(fval) <= float(c_[-1]) * 1.002:
                 short = short.replace("W4壓", "W4回測", 1)
@@ -4333,12 +4353,11 @@ def render_scenario_layout(
             levels.append((float(tval), f"{tname} {fmt_px(tval)}", tgt_cols[k % len(tgt_cols)]))
         inv = float(res.invalidation_price) if res.invalidation_price else None
         if inv and not (is_bounce and any(abs(p[1] - inv) <= max(abs(inv), 1.0) * 0.002 and "失效" in p[3] for p in pts)):
-            md = ""
-            if is_bounce and floor_key:
-                floor = next((piv for lab, piv in majors if str(lab) == floor_key), None)
-                digits = "".join(ch for ch in str(getattr(floor, "date_str", "") or "") if ch.isdigit()) if floor else ""
-                md = f"{digits[4:6]}/{digits[6:8]} " if len(digits) >= 8 else ""
-            levels.append((inv, f"{'反彈結構失效線 ' + md if is_bounce else '失效線 '}{fmt_px(inv)}", _INV_COL))
+            if is_bounce:
+                inv_txt = bounce_inv_label(res) or f"反彈結構失效線 {fmt_px(inv)}"
+            else:
+                inv_txt = f"失效線 {fmt_px(inv)}"
+            levels.append((inv, inv_txt, _INV_COL))
         vsp = vol_support_level(res, float(c_[-1]))
         if vsp is not None:
             vlab = str(vsp[1])
@@ -4588,16 +4607,11 @@ def render_scenario_layout(
 
     if face_lines:
         _paint_diag_box(ax, face_lines, 1.0, y_hi if top else y_lo, top=top)
-    face_badge = getattr(res, "face", None) or {}
-    override = ("資料過期", "日K落後超過 5 日", "#7F1D1D", "#FECACA") if int(face_badge.get("stale_days") or 0) > 5 else face_badge.get("badge_override")
-    if override:
-        badge = tuple(override)
-    elif (getattr(res, "face", None) or {}).get("zero_volume"):
-        badge = ("無成交・流動性凍結・量價不判", "", "#334155", "#E2E8F0")
-    elif (getattr(res, "main_force", None) is not None and "跌停" in str(getattr(res.main_force, "tag", ""))):
-        badge = (str(res.main_force.tag), "防隔日跳空續殺", "#7F1D1D", "#FECACA")
-    if badge:
-        _paint_status_badge(fig, ax, badge)
+    from chart_audit import painted_badge
+
+    drawn = painted_badge(res)
+    if drawn:
+        _paint_status_badge(fig, ax, drawn)
 
     ax_vol.bar(range(n), v_, color=[_LAYOUT_UP if c >= o else _LAYOUT_DN for o, c in zip(o_, c_)], width=0.6, alpha=0.8)
     proj_lots = (getattr(res, "face", None) or {}).get("proj_lots")
@@ -4784,6 +4798,44 @@ def _draw_chart_pattern(ax, cp: Any, crop: int, n: int, span: float, dates: Opti
         ax.text(x, y + span * (0.03 if up else -0.03), txt, color="#fdba74", fontsize=9,
                 fontweight="bold", ha="center", va="bottom" if up else "top", zorder=8,
                 bbox=dict(boxstyle="round,pad=0.12", facecolor="#131722", edgecolor="none", alpha=0.85))
+
+
+def bounce_inv_label(res: Any) -> str:
+    """第 2 層失效線標籤必帶起點日期，格式：反彈結構失效線 255.5 (11/23)。"""
+    from elliott_wave_engine import fmt_px
+
+    inv = float(getattr(res, "invalidation_price", 0) or 0)
+    if str(getattr(res, "mode", "") or "") != "BOTTOM_ABC_BOUNCE" or inv <= 0:
+        return ""
+    majors = list(getattr(res, "major_pivots", None) or [])
+    floor = _bounce_floor_key(majors)
+    md = ""
+    for lab, piv in majors:
+        digits = "".join(ch for ch in str(getattr(piv, "date_str", "") or "") if ch.isdigit())
+        if len(digits) >= 8:
+            stamp = f"{digits[4:6]}/{digits[6:8]}"
+        elif len(digits) == 4:
+            stamp = f"{digits[:2]}/{digits[2:]}"
+        else:
+            continue
+        px = float(getattr(piv, "price", 0) or 0)
+        if abs(px - inv) <= max(abs(inv), 1.0) * 0.004:
+            md = stamp
+            break
+        if floor and str(lab) == floor and not md:
+            md = stamp
+    if not md:
+        for _lab, piv in majors:
+            digits = "".join(ch for ch in str(getattr(piv, "date_str", "") or "") if ch.isdigit())
+            if len(digits) >= 8:
+                md = f"{digits[4:6]}/{digits[6:8]}"
+                break
+            if len(digits) == 4:
+                md = f"{digits[:2]}/{digits[2:]}"
+                break
+    if not md:
+        return ""
+    return f"反彈結構失效線 {fmt_px(inv)} ({md})"
 
 
 def _bounce_floor_key(majors: Any) -> Optional[str]:
@@ -5002,7 +5054,8 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
                 continue
             short = str(lab) if lab == start_lab or str(lab).startswith("(") else str(lab).split("(")[0]
             mm = f"{bars[k][0][4:6]}/{bars[k][0][6:8]}" if len(bars[k][0]) >= 8 else ""
-            pts.append((k, bars[k][2] if piv.kind == "H" else bars[k][3], piv.kind, f"{short} {fmt_px(piv.price)}" + (f"\n{mm}" if mm else "")))
+            y = bars[k][2] if piv.kind == "H" else bars[k][3]
+            pts.append((k, y, piv.kind, f"{short} {fmt_px(y)}" + (f"\n{mm}" if mm else "")))
     detailed = _paint_inset_w4_detail(ax_in, bars, res, df, n_all)
     if pts and not detailed:
         for (ka, ya, _, _), (kb, yb, _, tb) in zip(pts, pts[1:]):
@@ -5105,8 +5158,10 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
         price_labels.append(ax_in.text(
             kx, y + span * off, text, color="#81d4fa" if struct else "#cbd5e1",
             fontsize=fs, fontweight="bold", ha=ha, va="bottom" if up else "top",
-            zorder=7, linespacing=1.1,
+            zorder=7, linespacing=1.25,
         ))
+    for i, lab in enumerate(price_labels):
+        _dodge_text_clear(ax_in, lab, price_labels[:i], pad_px=2, down=(lab.get_va() == "top"))
     y_lo, y_hi = lo - span * 0.22, hi + span * 0.22
     guides: List[Tuple[float, str, str]] = []
     zone = getattr(res, "vol_zone", None)
@@ -5180,7 +5235,10 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
         y_off = span * 0.12
         if named:
             label, basis = min(named, key=lambda t: abs(float(live_px) - t[1]))
-            if inv_px and float(live_px) < float(inv_px) * 0.999:
+            if neck_in and float(live_px) < float(neck_in):
+                label, basis = "距頸線", neck_in
+                y_off = span * 0.22
+            elif inv_px and float(live_px) < float(inv_px) * 0.999:
                 label, basis = "距失效", float(inv_px)
                 y_off = span * 0.32
             elif neck_in and abs(basis - neck_in) <= max(abs(neck_in), 1.0) * 0.004:
@@ -5261,12 +5319,31 @@ def _head_fit(text: str, limit: int = 22) -> str:
     return cut
 
 
+def _inset_wave_prefix(res: Any) -> str:
+    mode = str(getattr(res, "mode", "") or "")
+    cp = getattr(res, "chart_pattern", None)
+    name = str(getattr(cp, "name", "") or "") if cp is not None else ""
+    if mode == "BOTTOM_ABC_BOUNCE":
+        return "底部ABC"
+    if "箱" in name:
+        return "高檔箱型"
+    if mode == "IMPULSE_BEAR" or "旗" in name:
+        return "空頭旗型" if "旗" in name else "空頭推動"
+    if mode == "MAJOR_WAVE2_PULLBACK":
+        title = str(getattr(res, "title_badge", "") or "")
+        return "大浪(II)回撤" if "大浪" in title else "大(2)回撤"
+    if getattr(res, "wave4_state", None) is not None or mode == "IMPULSE_BULL":
+        return "主浪(4)"
+    return "現況浪"
+
+
 def _inset_headline(res: Any, tf_label: str, wave_no: str) -> str:
-    """放大鏡標題寫出主浪與細浪結論，不留空的「近端細微結構」。"""
+    """放大鏡標題保留浪級前綴，盤中事件接在後面。"""
     face = getattr(res, "face", None) or {}
-    badge = str((face.get("badge_override") or ("",))[0] or face.get("headline") or "")
+    badge = str((face.get("badge_override") or ("",))[0] or "")
+    prefix = _inset_wave_prefix(res)
     if badge:
-        return f"【{_head_fit(badge, 16)}】"
+        return f"【{tf_label}細浪｜{prefix}・{badge}】"
     mode = str(getattr(res, "mode", ""))
     w4 = getattr(res, "wave4_state", None)
     if w4 is not None and str(getattr(w4, "label", "")) == "測底已撤":
@@ -6016,7 +6093,7 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
     rep = [
         ("【主力意圖判讀（盤中暫判・裸K＋預估量）】" if ln == "【主力意圖判讀（裸K＋價量）】" else ln) for ln in rep
     ]
-    if is_em:
+    if is_em or (audit is not None and audit.market == "興櫃"):
         phrase = idt.close_phrase(snap.market)
 
         def _clk(s: str) -> str:
@@ -6050,10 +6127,19 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
         w_lines = list(audit.watch_lines)
         try:
             meta = audit.as_meta()
-            bo = (res.face or {}).get("badge_override") or ()
-            if bo:
-                meta["badge"] = str(bo[0])
-                meta["badge_sub"] = str(bo[1]) if len(bo) > 1 else ""
+            from chart_audit import painted_badge
+            from ui_theme import badge_line
+
+            drawn = painted_badge(res)
+            meta["painted_badge"] = " ".join(str(x) for x in drawn[:2]) if drawn else ""
+            meta["badge"] = str(drawn[0]) if drawn else ""
+            meta["badge_sub"] = str(drawn[1]) if drawn and len(drawn) > 1 else ""
+            meta["header"] = badge_line(_scenario_header_stock(sid, name))
+            meta["inv_label"] = bounce_inv_label(res) if audit.layer == 2 else ""
+            meta["arrows"] = list((res.face or {}).get("arrow_texts") or [])
+            meta["subwave_labels"] = list(audit.subwave_labels)
+            cards = (res.face or {}).get("scripts") or []
+            meta["scripts"] = "\n".join(" ".join(str(x) for x in card) for card in cards)
             validate_chart_and_report(audit, report, meta)
         except ChartAuditError as exc:
             logger.warning("體檢未過 sid=%s %s", sid, exc)

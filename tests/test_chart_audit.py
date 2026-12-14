@@ -94,9 +94,9 @@ def test_bear_does_not_take_false_break_and_downside_is_negative():
 
 def test_touch_is_strict_less_than():
     res = _res()
-    held = apply_live_snapshot(res, _q(price=120, low=120, high=121, chg_pct=0, ref_price=119))
+    held = apply_live_snapshot(res, _q(price=120, low=120, high=121, chg_pct=0, ref_price=119, t1_close=130))
     assert held.broke_defense is False
-    pierced = apply_live_snapshot(res, _q(price=121, low=119, high=122, chg_pct=1, ref_price=118))
+    pierced = apply_live_snapshot(res, _q(price=121, low=119, high=122, chg_pct=1, ref_price=118, t1_close=130))
     assert pierced.broke_defense is True
 
 
@@ -144,7 +144,7 @@ def test_false_inequality_is_dropped_not_rewritten():
 
 def test_broken_defense_reclaim_is_above_price():
     res = _res(invalidation_price=255.5, plan=SimpleNamespace(trail_stop=298.5, period=""))
-    audit = apply_live_snapshot(res, _q(price=284.5, low=280, high=290, chg_pct=-4.7, ref_price=298))
+    audit = apply_live_snapshot(res, _q(price=284.5, low=280, high=290, chg_pct=-4.7, ref_price=298, t1_close=303))
     assert audit.level == "L2"
     assert audit.broken_defense == 298.5
     assert "298.5" in audit.level_line
@@ -165,6 +165,31 @@ def test_gate_rejects_engineering_note_and_spam():
     )
     with pytest.raises(ChartAuditError):
         validate_chart_and_report(snap, "紀律：不印\n" + "\n".join([snap.level_line] * 3), snap.as_meta())
+
+
+def test_neck_above_t1_close_is_not_broken_defense():
+    res = _res(
+        fib_levels={"頸線": 2350, "B0.500": 2200},
+        plan=SimpleNamespace(trail_stop=2350, period=""),
+        invalidation_price=1800,
+    )
+    audit = apply_live_snapshot(res, _q(price=2040, low=2000, high=2100, chg_pct=-1, ref_price=2060, t1_close=2060))
+    assert audit.broken_defense == 0
+    assert audit.level != "L2"
+    assert "破原防守" not in audit.level_line
+
+
+def test_bear_script_does_not_say_stabilize():
+    pat = SimpleNamespace(side="bear", neck=900, target=538.2, name="旗型")
+    res = _res(mode="IMPULSE_BEAR", title_badge="空頭推動浪", chart_pattern=pat, invalidation_price=897,
+               targets={"等幅": 538.2}, plan=SimpleNamespace(trail_stop=897, period=""))
+    audit = apply_live_snapshot(res, _q(price=560, low=540, high=600, ref_price=580, chg_pct=-4, t1_low=590, t1_close=580))
+    report = reconcile_report("B 波回撤 104.0% > 78.6%", audit)
+    blob = report + " ".join(" ".join(map(str, c)) for c in (res.face.get("scripts") or []))
+    assert "止穩" not in blob
+    assert "B 波回撤" not in blob
+    assert "538.2" in blob
+    assert "嚴禁摸底接刀" in blob
 
 
 def test_up_day_cannot_say_price_down():

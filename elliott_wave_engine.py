@@ -2140,7 +2140,13 @@ def compose_report(
         if any(abs(v - x) <= max(abs(v), 1e-6) * 0.002 for x in seen):
             continue
         seen.append(v)
-        lv.append((k, float(v)))
+        name = str(k)
+        inv_px = float(res.invalidation_price or 0)
+        if inv_px and abs(float(v) - inv_px) <= max(abs(inv_px), 1.0) * 0.004:
+            name = "失效線"
+        elif name == "下看風險目標":
+            continue
+        lv.append((name, float(v)))
     above = sorted((t for t in lv if t[1] > last_c), key=lambda t: t[1])
     below = sorted((t for t in lv if t[1] <= last_c), key=lambda t: -t[1])
     if any("尚未展開" in str(x) for x in res.stage_lines):

@@ -49,7 +49,10 @@ class AnalysisSnapshot:
     false_level: float = 0.0
     watch_lines: List[str] = field(default_factory=list)
     subwave_dates: List[str] = field(default_factory=list)
+    subwave_labels: List[str] = field(default_factory=list)
     y_min: float = 0.0
+    t1_close: float = 0.0
+    layer: int = 0
 
     def as_meta(self) -> Dict[str, Any]:
         return {
@@ -73,7 +76,10 @@ class AnalysisSnapshot:
             "false_level": self.false_level,
             "watch_text": "\n".join(self.watch_lines),
             "subwave_dates": list(self.subwave_dates),
+            "subwave_labels": list(self.subwave_labels),
             "y_min": self.y_min,
+            "t1_close": self.t1_close,
+            "layer": self.layer,
             "price": self.price,
             "prev_close": self.prev_close,
             "primary_resistance": self.primary_resistance,
@@ -150,14 +156,82 @@ def _is_bearish(res: Any) -> bool:
     return mode == "IMPULSE_BEAR" or side == "bear" or ("空頭" in title and "反彈" not in title)
 
 
-def _subwave_dates(res: Any) -> List[str]:
-    out: List[str] = []
-    for piv in getattr(res, "active_sub_pivots", None) or []:
-        ds = str(getattr(piv, "date_str", "") or getattr(piv, "t", "") or "")
-        digits = "".join(ch for ch in ds if ch.isdigit())
-        if len(digits) >= 8:
-            out.append(digits[:8])
+def _sub_pairs(res: Any) -> List[Tuple[str, Any]]:
+    out: List[Tuple[str, Any]] = []
+    for item in getattr(res, "active_sub_pivots", None) or []:
+        if isinstance(item, tuple) and len(item) == 2:
+            out.append((str(item[0]), item[1]))
+        else:
+            out.append(("", item))
     return out
+
+
+def _piv_date(piv: Any) -> str:
+    ds = str(getattr(piv, "date_str", "") or getattr(piv, "t", "") or "")
+    digits = "".join(ch for ch in ds if ch.isdigit())
+    if len(digits) >= 8:
+        return digits[:8]
+    if len(digits) == 4:
+        return "2026" + digits
+    return ""
+
+
+def _chrono_relabel(pairs: Sequence[Tuple[str, Any]]) -> List[Tuple[str, Any]]:
+    """同一前綴的 a/b/c 依日期重排，較早的轉折用較前的字母。"""
+    out = list(pairs)
+    groups: Dict[str, List[Tuple[str, int]]] = {}
+    for i, (lab, piv) in enumerate(out):
+        m = re.match(r"^(.*?-)([a-c])$", str(lab).strip(), re.I)
+        if not m:
+            continue
+        groups.setdefault(m.group(1), []).append((_piv_date(piv) or "99999999", i))
+    for prefix, rows in groups.items():
+        rows = sorted(rows)
+        for n, (_d, idx) in enumerate(rows):
+            _lab, piv = out[idx]
+            out[idx] = (f"{prefix}{chr(ord('a') + n)}", piv)
+    return out
+
+
+def _subwave_dates(res: Any) -> List[str]:
+    return [d for _lab, piv in _sub_pairs(res) if (d := _piv_date(piv))]
+
+
+def _subwave_labels(res: Any) -> List[str]:
+    out: List[str] = []
+    for lab, piv in _sub_pairs(res):
+        d = _piv_date(piv)
+        if lab and d:
+            out.append(f"{lab}:{d}")
+    return out
+
+
+def _layer_of(res: Any) -> int:
+    mode = str(getattr(res, "mode", "") or "")
+    blob = " ".join(str(x) for x in (getattr(res, "stage_lines", None) or [])[:8])
+    if mode == "BOTTOM_ABC_BOUNCE" or "第2層" in blob or "底部ABC" in blob or "底部 A" in blob:
+        return 2
+    return 0
+
+
+def _retrace_phrase(res: Any, layer: int) -> str:
+    """B 波回撤只留在第 2 層底部 ABC。"""
+    if layer == 2:
+        return "B 波回撤"
+    mode = str(getattr(res, "mode", "") or "")
+    title = " ".join([
+        str(getattr(res, "title_badge", "") or ""),
+        " ".join(str(x) for x in (getattr(res, "stage_lines", None) or [])[:6]),
+    ])
+    if mode == "IMPULSE_BEAR" or "空頭推動" in title:
+        return ""
+    if mode == "IMPULSE_BULL" or "第4浪" in title or "第 4 浪" in title or getattr(res, "wave4_state", None) is not None:
+        return "W4 回撤 W3"
+    if mode == "MAJOR_WAVE2_PULLBACK" or "大浪" in title or "大(2)" in title:
+        if "大浪" in title or "(II)" in title or "（II）" in title:
+            return "大浪(II)回撤"
+        return "大(2)回撤"
+    return ""
 
 
 def _fib_nums(res: Any) -> List[Tuple[str, float]]:
@@ -169,38 +243,38 @@ def _fib_nums(res: Any) -> List[Tuple[str, float]]:
     return out
 
 
-def _split_defense(res: Any, price: float, low: float, invalidation: float, downside: float) -> Tuple[float, float, float]:
-    """回傳 (剛破的原防守, 現價下最近支撐, 參照防守)。
-
-    剛破的原防守在現價之上。下檔支撐在現價之下，且不是空頭等幅目標。
-    """
+def _t1_primary_defense(res: Any, t1_close: float) -> float:
+    """T-1 鎖定的單一原防守。必須在 T-1 收盤之下或等於收盤。頸線、B 波反彈壓力、箱型 0.382 不算。"""
+    if t1_close <= 0:
+        return 0.0
+    cap = t1_close * 1.001
+    found: List[float] = []
     plan = getattr(res, "plan", None)
     trail = _f(getattr(plan, "trail_stop", None)) if plan is not None else 0.0
-    if downside and trail and abs(trail - downside) <= max(downside, 1.0) * 0.012:
-        trail = 0.0
-    above: List[float] = []
-    below: List[float] = []
-    for key, v in _fib_nums(res):
-        if any(s in key for s in ("防守", "箱底", "0.382", "0.500", "前低", "頸線")):
-            if v > price * 1.002:
-                above.append(v)
-            elif v < price * 0.998:
-                below.append(v)
-    if trail > price * 1.002:
-        above.append(trail)
-    elif trail and trail < price * 0.998:
-        below.append(trail)
-    pierced = [v for v in above if low < v]
-    broken = min(pierced) if pierced else 0.0
-    if downside:
-        below = [v for v in below if abs(v - downside) > max(downside, 1.0) * 0.012]
-    if invalidation and invalidation < price * 0.998:
+    if 0 < trail <= cap:
+        found.append(trail)
+    if str(getattr(res, "mode", "") or "") == "BOTTOM_ABC_BOUNCE":
+        for lab, piv in _pivots(res):
+            if lab == "B" and str(getattr(piv, "kind", "")) == "L":
+                val = _f(getattr(piv, "price", None))
+                if 0 < val <= cap:
+                    found.append(val)
+    return max(found) if found else 0.0
+
+
+def _split_defense(
+    res: Any, price: float, low: float, invalidation: float, downside: float, t1_close: float,
+) -> Tuple[float, float, float]:
+    """破原防守只認 t1_primary_defense：現價與低點都嚴格低於它，且它原本 <= T-1 收盤。"""
+    primary = _t1_primary_defense(res, t1_close)
+    if downside and primary and abs(primary - downside) <= max(downside, 1.0) * 0.012:
+        primary = 0.0
+    broken = primary if primary and price < primary and low < primary else 0.0
+    nxt = primary if primary and primary < price else 0.0
+    if broken and invalidation and invalidation < price:
         if not downside or abs(invalidation - downside) > max(downside, 1.0) * 0.012:
-            below.append(invalidation)
-    nxt = max(below) if below else 0.0
-    ref = trail if trail and trail <= price * 1.002 else (nxt or (trail if trail < price else 0.0))
-    if not ref and trail and abs(trail - price) / max(price, 1) < 0.002:
-        ref = trail
+            nxt = invalidation
+    ref = primary if primary and primary <= price * 1.002 else 0.0
     return broken, nxt, ref or nxt
 
 
@@ -292,7 +366,8 @@ def build_snapshot(res: Any, quote: Any) -> AnalysisSnapshot:
             down = 0.0
     low = _f(getattr(quote, "low", None)) or price
     high = _f(getattr(quote, "high", None)) or price
-    broken, nxt, ref = _split_defense(res, price, low, inv, down if bear else 0.0)
+    t1_close = _f(getattr(quote, "t1_close", None)) or prev
+    broken, nxt, ref = _split_defense(res, price, low, inv, down if bear else 0.0, t1_close)
     resist = _resistance(res, price)
     lots = _f(getattr(quote, "cum_lots", None) or getattr(quote, "lots", None))
     retr = b_retracement_pct(res, min(price, low) if low else price)
@@ -313,8 +388,11 @@ def build_snapshot(res: Any, quote: Any) -> AnalysisSnapshot:
         broke_defense=bool(ref and low < ref),
         broken_defense=broken, next_defense=nxt, t1_retracement_pct=t1_ret,
         badge_title=title, badge_sub=_short(sub), false_level=false_lv,
-        subwave_dates=_subwave_dates(res),
+        subwave_dates=_subwave_dates(res), subwave_labels=_subwave_labels(res),
+        t1_close=t1_close, layer=_layer_of(res),
     )
+    audit.floor_word = "箱底" if _is_box_floor(res, inv) else "失效線"
+    audit.retrace_phrase = _retrace_phrase(res, audit.layer)
     audit.watch_lines = _watch_lines(audit, quote)
     return audit
 
@@ -349,13 +427,24 @@ def _classify(res, quote, market, price, low, high, chg, inv, broken, ref, resis
             "L6", f"續處頸線下方偏空觀察（頸線 {_fmt(neck or under_neck)}）", "頸線下偏空",
             "頸線下偏空", "量能不足",
         )
-    if broken and price < broken and low < broken:
+    if broken and price < broken and low < broken and t1_close and broken <= t1_close * 1.001:
         gap = (broken - price) / broken * 100.0
+        if bear:
+            return (
+                "L2", f"警戒：空頭結構跌破前低 {_fmt(broken)}（距防守 -{gap:.1f}%）", "破前低",
+                "破前低警戒", f"破 {_fmt(broken)}",
+            )
         return (
-            "L2", f"警戒：盤中已跌破原防守 {_fmt(broken)}（低於防守 -{gap:.1f}%）", "破位防守警戒",
+            "L2", f"警戒：盤中已跌破原防守 {_fmt(broken)}（距防守 -{gap:.1f}%）", "破位防守警戒",
             "破原防守警戒", f"破 {_fmt(broken)}",
         )
     if prior_break:
+        pat_name = str(getattr(getattr(res, "chart_pattern", None), "name", "") or "")
+        if "旗" in pat_name and neck:
+            return (
+                "L2", f"警戒：空頭旗型跌破頸線 {_fmt(neck)}", "破頸線",
+                "旗型破頸線", f"破 {_fmt(neck)}",
+            )
         tail = "｜空頭第 5 浪展開警戒" if str(getattr(res, "mode", "")) == "IMPULSE_BEAR" else ""
         return (
             "L2", f"警戒：盤中跌破前低 {_fmt(t1_low)}{tail}", "破前低",
@@ -398,8 +487,8 @@ def _watch_lines(audit: AnalysisSnapshot, quote: Any) -> List[str]:
     close_at = "15:00" if audit.market == "興櫃" else "13:30"
     if audit.level == "L3" and "漲停" in audit.kline_verdict:
         tail = "防盤中打開"
-    elif audit.level in ("L2", "L5") or (audit.is_bearish and audit.level == "L1"):
-        tail = "防尾盤再破"
+    elif audit.level in ("L1", "L2", "L5") or audit.is_bearish:
+        tail = "防盤中假跌破／尾盤再破"
     elif audit.level == "L4" and "突破" in audit.kline_verdict and "假" not in audit.kline_verdict:
         tail = "防盤中假突破"
     else:
@@ -421,20 +510,36 @@ def _watch_lines(audit: AnalysisSnapshot, quote: Any) -> List[str]:
         lines.append(f"下檔看失效線 {_fmt(audit.invalidation)}（距失效 {_gap_pct(audit.price, audit.invalidation):+.1f}%）")
     if audit.is_bearish and audit.downside_target and audit.downside_pct < 0:
         lines.append(f"下看風險目標 {_fmt(audit.downside_target)}（{audit.downside_pct:.1f}%）")
-    if audit.t1_retracement_pct or audit.b_retracement_pct:
+    phrase = str(getattr(audit, "retrace_phrase", "") or "")
+    if phrase and (audit.t1_retracement_pct or audit.b_retracement_pct):
         t1 = audit.t1_retracement_pct
         live = audit.b_retracement_pct
+        base = t1 or live
         if t1 and live and live > t1 + 0.4:
-            lines.append(f"B 波回撤 {t1:.1f}%（盤中即時擴大至 {live:.1f}%）")
-        elif (live or t1) > 78.6:
-            v = live or t1
-            lines.append(f"B 波回撤 {v:.1f}% > 78.6%")
-        elif live or t1:
-            lines.append(f"B 波回撤 {(live or t1):.1f}%")
+            lines.append(f"{phrase} {t1:.1f}%（盤中即時擴大至 {live:.1f}%）")
+        elif base > 78.6:
+            lines.append(f"{phrase} {base:.1f}% > 78.6%")
+        elif base:
+            lines.append(f"{phrase} {base:.1f}%")
     if audit.level == "L3" and "漲停" in audit.kline_verdict:
         lines.append("處置漲停鎖死中，不追價待收盤確認" if "處置" in audit.kline_verdict else "漲停鎖死中，不追價待收盤確認")
-    if audit.level == "L2" and audit.is_bearish:
-        lines.append("破前低後觀察失效線止穩，不接刀")
+    overhead = bool(audit.invalidation and audit.t1_close and audit.invalidation > audit.t1_close * 1.001)
+    floor_lost = bool(audit.invalidation and audit.price < audit.invalidation and not overhead)
+    word = str(getattr(audit, "floor_word", "") or "失效線")
+    if floor_lost and audit.level in ("L1", "L2"):
+        lines.append(f"已失守{word} {_fmt(audit.invalidation)}，未站回前不接刀")
+    elif audit.is_bearish and audit.level in ("L1", "L2") and audit.downside_target:
+        lines.append(f"破位偏空續看等幅目標 {_fmt(audit.downside_target)}，嚴禁摸底接刀")
+    if audit.level == "L6" and "頸線" in audit.level_line:
+        lines.append(f"待 {close_at} 收盤確認跌破")
+        neck_m = re.search(r"頸線\s*([0-9]+(?:\.[0-9]+)?)", audit.level_line)
+        if neck_m:
+            lines.append(f"站回 {neck_m.group(1)} 才解除")
+    if "反轉長黑" in audit.kline_verdict:
+        lines.append("反轉長黑殺回，不慶祝突破")
+        hold = audit.primary_defense if audit.primary_defense and audit.primary_defense < audit.price else 0.0
+        if hold:
+            lines.append(f"待 {close_at} 收盤確認是否守穩 {_fmt(hold)}")
     # 去重，同句最多一次
     out: List[str] = []
     for ln in lines:
@@ -483,12 +588,21 @@ def _drop_lines(text: str, audit: AnalysisSnapshot) -> str:
             continue
         if audit.level in ("L1", "L2") and "待收盤站穩確認" in body:
             continue
+        if audit.layer != 2 and "B 波回撤" in body:
+            continue
+        if (audit.is_bearish or (audit.invalidation and audit.price < audit.invalidation)) and re.search(r"失效線.{0,16}止穩", body):
+            continue
+        if "頸線" in audit.level_line and "待收盤站穩確認" in body:
+            continue
         if audit.level in ("L1", "L2", "L3") and any(w in body for w in ("洗盤觀察期", "守穩上看", "正常區間")):
             continue
         if audit.change_pct >= 5 and any(w in body for w in ("洗盤觀察期", "區間中段")):
             continue
         if (audit.is_bearish or audit.level in ("L1", "L2")) and "區間內波動，非停損訊號" in body:
             continue
+        if body.startswith("回測防守：") and any(tok in body for tok in ("0.382", "0.500", "0.618")):
+            if audit.primary_defense and _fmt(audit.primary_defense) not in body:
+                continue
         if "回測防守" in body and re.search(r"\+\d+(?:\.\d+)?%", body) and audit.is_bearish:
             continue
         if audit.is_bearish and audit.downside_target and "回測防守" in body:
@@ -522,18 +636,28 @@ def apply_live_snapshot(res: Any, quote: Any) -> AnalysisSnapshot:
         face = res.face
     op = _f(getattr(quote, "open", None))
     rng = audit.high - audit.low
-    if audit.level in ("L4", "L6") and rng > 0 and op:
+    close_at = "15:00" if audit.market == "興櫃" else "13:30"
+    if rng > 0 and op:
         body = abs(audit.price - op) / rng
         upper = (audit.high - max(op, audit.price)) / rng
         if body >= 0.60 and upper <= 0.25 and audit.price < op:
-            lvl = audit.false_level
-            verdict = f"盤中衝過 {_fmt(lvl)} 後反轉長黑殺回" if lvl else "反轉長黑殺回"
-            audit.kline_verdict = verdict
-            audit.level = "L4"
-            audit.level_line = verdict
-            audit.badge_title = "反轉長黑殺回"
-            audit.badge_sub = f"壓 {_fmt(lvl)}" if lvl else "待收盤確認"
-            audit.watch_lines = _watch_lines(audit, quote)
+            pct = int(round(body * 100))
+            face["live_k"] = f"盤中實體 {pct}% 長黑空方主導"
+            if audit.level in ("L4", "L6"):
+                lvl = audit.false_level
+                verdict = f"盤中衝過 {_fmt(lvl)} 後反轉長黑殺回" if lvl else "反轉長黑殺回"
+                audit.kline_verdict = verdict
+                audit.level = "L4"
+                audit.level_line = verdict
+                audit.badge_title = "反轉長黑殺回"
+                audit.badge_sub = f"壓 {_fmt(lvl)}" if lvl else "待收盤確認"
+                hold = audit.primary_defense or audit.next_defense
+                face["scripts"] = [
+                    ("甲〔紀律〕", "反轉長黑", verdict, "反轉長黑殺回，不慶祝突破"),
+                    ("乙〔防守〕", "守穩確認", f"待 {close_at} 收盤確認是否守穩 {_fmt(hold)}" if hold else f"待 {close_at} 收盤確認", "未守穩維持警戒"),
+                    ("丙〔條件〕", "收盤確認", f"待 {close_at} 收盤確認", "不慶祝突破"),
+                ]
+                audit.watch_lines = _watch_lines(audit, quote)
     face["audit"] = audit.as_meta()
     face["kline_verdict"] = audit.kline_verdict
     if audit.badge_title:
@@ -551,20 +675,47 @@ def apply_live_snapshot(res: Any, quote: Any) -> AnalysisSnapshot:
         _force_down_arrow(res, audit)
         reclaim = audit.broken_defense if audit.level == "L2" and audit.broken_defense else audit.invalidation
         nxt = audit.next_defense if audit.next_defense < audit.price else 0.0
-        b_txt = f"失效線 {_fmt(audit.invalidation)} 止穩，不接刀" if audit.invalidation else "下檔觀察止穩，不接刀"
-        if nxt and (not audit.invalidation or abs(nxt - audit.invalidation) > max(nxt, 1) * 0.01):
-            b_txt = f"{_fmt(nxt)}～{_fmt(audit.invalidation)} 觀察止穩，不接刀" if audit.invalidation else f"守 {_fmt(nxt)} 止穩，不接刀"
+        overhead = bool(audit.invalidation and audit.t1_close and audit.invalidation > audit.t1_close * 1.001)
+        lost = bool(audit.invalidation and audit.price < audit.invalidation and not overhead)
+        if audit.is_bearish and audit.downside_target and not lost:
+            b_txt = f"破位偏空續看等幅目標 {_fmt(audit.downside_target)}，嚴禁摸底接刀"
+        elif lost:
+            word = "箱底" if _is_box_floor(res, audit.invalidation) else "失效線"
+            b_txt = f"已失守{word} {_fmt(audit.invalidation)}，未站回前不接刀"
+        elif nxt and audit.invalidation and abs(nxt - audit.invalidation) > max(nxt, 1) * 0.01:
+            b_txt = f"{_band(nxt, audit.invalidation)} 觀察，不接刀"
+        elif nxt:
+            b_txt = f"守 {_fmt(nxt)}，不接刀"
+        else:
+            b_txt = "下檔觀察，不接刀"
+        a_rule = f"往上盯緊站回 {_fmt(reclaim)}" if reclaim and reclaim > audit.price else f"待 {close_at} 收盤確認跌破"
+        if audit.is_bearish and "原防守" not in audit.level_line:
+            a_rule = f"待 {close_at} 收盤確認跌破"
         face["scripts"] = [
-            ("甲〔風險警戒〕", audit.kline_verdict, audit.level_line, f"往上盯緊站回 {_fmt(reclaim)}" if reclaim else "待收盤確認跌破"),
-            ("乙〔下檔〕", "下檔觀察", b_txt, "不接刀"),
-            ("丙〔條件〕", "站回才解除", f"收盤站回 {_fmt(reclaim)} 才解除警戒" if reclaim and reclaim > audit.price else "待收盤確認跌破", "未站回維持警戒"),
+            ("甲〔風險警戒〕", audit.kline_verdict, audit.level_line, a_rule),
+            ("乙〔下檔〕", "下檔觀察", b_txt, "嚴禁摸底接刀" if audit.is_bearish or lost else "不接刀"),
+            ("丙〔條件〕", "站回才解除", f"收盤站回 {_fmt(reclaim)} 才解除警戒" if reclaim and reclaim > audit.price else f"待 {close_at} 收盤確認跌破", "未站回維持警戒"),
         ]
     elif audit.level == "L3":
         rule = "防盤中打開" if "漲停" in audit.kline_verdict else "待收盤確認"
+        top = audit.primary_resistance
+        dfn = audit.primary_defense if audit.primary_defense and audit.primary_defense < audit.price else 0.0
+        span = "｜".join(x for x in (
+            f"箱頂 {_fmt(top)}" if top else "",
+            f"防守 {_fmt(dfn)}" if dfn else "",
+        ) if x)
         face["scripts"] = [
             ("甲〔表態〕", audit.badge_title or audit.kline_verdict, audit.level_line, "不追價待收盤確認" if "漲停" in audit.kline_verdict else rule),
-            ("乙〔量能〕", "量價", f"累計量 {audit.lots:,.0f} 張", rule),
-            ("丙〔條件〕", "收盤確認", "待收盤確認", rule),
+            ("乙〔關卡〕", "箱頂與防守", span or f"累計量 {audit.lots:,.0f} 張", rule),
+            ("丙〔條件〕", "收盤確認", span or "待收盤確認", rule),
+        ]
+    elif audit.level == "L6" and "頸線" in audit.level_line:
+        neck = _f(getattr(getattr(res, "chart_pattern", None), "neck", None)) or audit.invalidation
+        down = audit.downside_target
+        face["scripts"] = [
+            ("甲〔紀律〕", "頸線下偏空", audit.level_line, f"待 {close_at} 收盤確認跌破"),
+            ("乙〔下檔〕", "下看", f"等幅目標 {_fmt(down)}" if down else "下檔觀察", "嚴禁摸底接刀"),
+            ("丙〔條件〕", "站回才解除", f"站回 {_fmt(neck)} 才解除" if neck else "站回頸線才解除", "未站回維持偏空"),
         ]
     elif audit.level == "L5":
         face["badge_override"] = ("曾破防守站回", "防尾盤再破", "#854D0E", "#FDE047")
@@ -581,35 +732,138 @@ def apply_live_snapshot(res: Any, quote: Any) -> AnalysisSnapshot:
             plan.period = "結構觀察"
     elif audit.b_retracement_pct > 78.6 or audit.t1_retracement_pct > 78.6:
         res.stage_lines = [ln for ln in (res.stage_lines or []) if "> 78.6%" not in str(ln)]
-        v = audit.b_retracement_pct if audit.b_retracement_pct > 78.6 else audit.t1_retracement_pct
-        res.stage_lines.append(f"B 波回撤 {v:.1f}% > 78.6%")
+        phrase = str(getattr(audit, "retrace_phrase", "") or "")
+        if phrase:
+            v = audit.b_retracement_pct if audit.b_retracement_pct > 78.6 else audit.t1_retracement_pct
+            res.stage_lines.append(f"{phrase} {v:.1f}% > 78.6%")
     if audit.change_pct >= 5:
         plan = getattr(res, "plan", None)
         if plan is not None and "洗盤" in str(getattr(plan, "period", "") or ""):
             plan.period = "結構觀察"
         res.stage_lines = [ln for ln in (res.stage_lines or []) if "洗盤觀察期" not in str(ln) and "區間中段" not in str(ln)]
     res.stage_lines = [ln for ln in (res.stage_lines or []) if not re.fullmatch(r"第4浪狀態：\s*[|｜]?\s*", str(ln).strip())]
-    pivs = list(getattr(res, "active_sub_pivots", None) or [])
-    if len(pivs) >= 2:
-        pivs.sort(key=lambda p: "".join(ch for ch in str(getattr(p, "date_str", "") or "") if ch.isdigit()))
-        res.active_sub_pivots = pivs
+    relabeled = _chrono_relabel(_sub_pairs(res))
+    if relabeled:
+        res.active_sub_pivots = relabeled
+        for leg in getattr(res, "all_leg_reports", None) or []:
+            if "現況" in str(getattr(leg, "wave_name", "")):
+                leg.sub_waves = relabeled
         audit.subwave_dates = _subwave_dates(res)
+        audit.subwave_labels = _subwave_labels(res)
+    _align_single_defense(res, audit)
+    mf = getattr(res, "main_force", None)
+    locked = audit.level == "L1" and "跌停" in audit.kline_verdict
+    if mf is not None and "跌停" in str(getattr(mf, "tag", "") or "") and not locked:
+        mf.tag = "量價觀察"
+    if audit.change_pct >= 5 and face.get("filters"):
+        face["filters"] = [f for f in face["filters"] if "區間中段" not in str(f) and "洗盤" not in str(f)]
+    tail = "以收盤確認"
+    if audit.watch_lines:
+        for ln in audit.watch_lines:
+            if ln.startswith("收盤確認"):
+                tail = ln.split("。", 1)[-1]
+                break
+    face["dual_track"] = f"即時觸價：盤中即時執行風險控管｜收盤確認：最終以 {close_at} 為準，{tail}"
+    face["arrow_texts"] = _arrow_phrases(res, audit)
     face["audit"] = audit.as_meta()
     face["watch_lines"] = list(audit.watch_lines)
     return audit
 
 
-def _force_down_arrow(res: Any, audit: AnalysisSnapshot) -> None:
+def _asc_ranges(text: str) -> str:
+    def repl(m: re.Match) -> str:
+        a, b = float(m.group(1)), float(m.group(2))
+        if a <= b:
+            return m.group(0)
+        return f"{m.group(2)}～{m.group(1)}"
+
+    return re.sub(r"([0-9]+(?:\.[0-9]+)?)\s*[~～]\s*([0-9]+(?:\.[0-9]+)?)", repl, text or "")
+
+
+def _band(a: float, b: float) -> str:
+    lo, hi = (a, b) if a <= b else (b, a)
+    return f"{_fmt(lo)}～{_fmt(hi)}"
+
+
+def _is_box_floor(res: Any, invalidation: float) -> bool:
+    pat = getattr(res, "chart_pattern", None)
+    if pat is not None and "箱" in str(getattr(pat, "name", "") or ""):
+        return True
+    for key, val in _fib_nums(res):
+        if "箱底" in key and abs(val - invalidation) <= max(invalidation, 1.0) * 0.004:
+            return True
+    return False
+
+
+def _align_single_defense(res: Any, audit: AnalysisSnapshot) -> None:
+    """沒有破位時，箭頭與移動防守只留 T-1 那一條，不另畫更深的費波。"""
+    d = audit.primary_defense
+    if not d or d >= audit.price or audit.level in ("L1", "L2"):
+        return
+    plan = getattr(res, "plan", None)
+    trail = _f(getattr(plan, "trail_stop", None)) if plan is not None else 0.0
+    if plan is not None and trail and d > trail * 1.004:
+        plan.trail_stop = d
     dual = getattr(res, "dual_scenario", None)
-    tgt = audit.next_defense if audit.next_defense and audit.next_defense < audit.price else 0.0
-    if not tgt and audit.invalidation and audit.invalidation < audit.price:
-        tgt = audit.invalidation
     if dual is None:
-        if getattr(res, "targets", None) is not None and tgt:
+        return
+    piv = _f(getattr(dual, "pivot_price", None))
+    if piv and piv < d * 0.996:
+        dual.pivot_price = d
+    for br in (getattr(dual, "primary", None), getattr(dual, "alternate", None)):
+        if br is None:
+            continue
+        kept = []
+        for raw in getattr(br, "target_prices", None) or []:
+            tv = _f(raw)
+            if tv <= 0:
+                continue
+            if tv < audit.price and abs(tv - d) > max(d, 1.0) * 0.008:
+                continue
+            kept.append(tv)
+        br.target_prices = kept
+
+
+def _arrow_phrases(res: Any, audit: AnalysisSnapshot) -> List[str]:
+    dual = getattr(res, "dual_scenario", None)
+    if dual is None:
+        return []
+    out: List[str] = []
+    head = _f(getattr(dual, "pivot_price", None)) or audit.broken_defense or audit.price
+    for br in (getattr(dual, "primary", None), getattr(dual, "alternate", None)):
+        if br is None:
+            continue
+        tgts = [_f(t) for t in (getattr(br, "target_prices", None) or []) if _f(t) > 0]
+        if not tgts:
+            continue
+        if not getattr(br, "rising", True) and not (head > tgts[0]):
+            continue
+        verb = "上看" if getattr(br, "rising", True) else "下看"
+        mark = "壓" if not getattr(br, "rising", True) else "守"
+        out.append(f"{mark}{_fmt(head)} {verb} {_fmt(tgts[0])}")
+    return out
+
+
+def _force_down_arrow(res: Any, audit: AnalysisSnapshot) -> None:
+    """向下箭頭只在壓力價高於目標價時畫。畫不出來就不改方向。"""
+    head = audit.broken_defense if audit.level == "L2" and audit.broken_defense else 0.0
+    if not head and audit.level == "L1" and audit.invalidation > audit.price:
+        head = audit.invalidation
+    tgt = audit.next_defense if audit.next_defense and audit.next_defense < audit.price else 0.0
+    if not tgt and audit.downside_target and audit.downside_target < audit.price:
+        tgt = audit.downside_target
+    if not tgt and audit.invalidation and audit.invalidation < audit.price and audit.invalidation < (head or audit.price):
+        tgt = audit.invalidation
+    if not head or not tgt or not (head > tgt):
+        return
+    dual = getattr(res, "dual_scenario", None)
+    if dual is None:
+        if audit.is_bearish and getattr(res, "targets", None) is not None:
             res.targets = {"下看風險目標": tgt}
         return
+    dual.pivot_price = head
     dual.primary.rising = False
-    dual.primary.target_prices = [tgt] if tgt else []
+    dual.primary.target_prices = [tgt]
     dual.primary.label = "主劇本 (破位)"
     dual.primary.condition_text = audit.level_line
     alt = getattr(dual, "alternate", None)
@@ -622,7 +876,9 @@ def reconcile_report(text: str, audit: AnalysisSnapshot) -> str:
     mark = "【盤中即時盯盤與後續關卡注意】"
     src = text or ""
     head = src.split(mark, 1)[0] if mark in src else src
-    head = _drop_lines(head, audit)
+    head = _asc_ranges(_drop_lines(head, audit))
+    if audit.market == "興櫃":
+        head = head.replace("13:30", "15:00")
     watch = "\n".join(f"· {ln}" for ln in audit.watch_lines)
     return head.rstrip() + "\n" + mark + "\n" + watch + "\n"
 
@@ -744,8 +1000,73 @@ def validate_chart_and_report(snapshot: AnalysisSnapshot, report_text: str, char
             bad.append(f"下方防守百分比不符 {shown} vs {expect:.1f}")
         if snapshot.downside_target and abs(p - snapshot.downside_target) <= max(p, 1) * 0.004:
             bad.append("空頭目標寫進下方防守")
+    scripts = str(meta.get("scripts") or "")
+    arrows = "\n".join(str(x) for x in (meta.get("arrows") or []))
+    blob = blob + "\n" + scripts + "\n" + arrows
+    t1 = snapshot.t1_close or snapshot.prev_close
+    if snapshot.level == "L2" and snapshot.broken_defense and "原防守" in (snapshot.level_line + badge):
+        if not (snapshot.broken_defense <= t1 * 1.001 and snapshot.price < snapshot.broken_defense):
+            bad.append("原防守不在 T-1 收盤之下或現價未跌破")
+        if "距防守 -" not in snapshot.level_line:
+            bad.append("距防守不是負值")
+    for m in re.finditer(r"壓\s*([0-9]+(?:\.[0-9]+)?)\s*下看\s*([0-9]+(?:\.[0-9]+)?)", arrows + "\n" + blob):
+        if float(m.group(1)) <= float(m.group(2)):
+            bad.append(f"向下箭頭壓低看高 {m.group(0)}")
+    if re.search(r"失效線.{0,16}止穩", scripts + "\n" + (report_text or "")) and (
+        snapshot.is_bearish or (snapshot.invalidation and snapshot.price < snapshot.invalidation)
+    ):
+        bad.append("失效線止穩寫錯")
+    for m in re.finditer(r"([0-9]+(?:\.[0-9]+)?)\s*[~～]\s*([0-9]+(?:\.[0-9]+)?)", blob):
+        if float(m.group(1)) > float(m.group(2)) + 1e-9:
+            bad.append(f"區間不是升冪 {m.group(0)}")
+    painted = str(meta["painted_badge"]) if "painted_badge" in meta else badge
+    today_locked_paint = snapshot.level == "L1" and "跌停" in snapshot.kline_verdict
+    if "跌停鎖死" in painted and (snapshot.change_pct > 0 or not today_locked_paint):
+        bad.append("圖上徽章仍寫跌停鎖死")
+    if "header" in meta and "｜" not in str(meta.get("header") or ""):
+        bad.append("表頭缺產業分隔")
+    labels = list(meta.get("subwave_labels") or snapshot.subwave_labels or [])
+    dated = {}
+    for item in labels:
+        if ":" not in str(item):
+            continue
+        lab, ds = str(item).split(":", 1)
+        dated[lab] = ds
+    for left, right in (("2-a", "2-b"), ("b-a", "b-b"), ("b-b", "b-c")):
+        if left in dated and right in dated and dated[left] > dated[right]:
+            bad.append(f"細浪日期錯位 {left}>{right}")
+    if snapshot.layer == 2 and meta.get("inv_label") is not None:
+        if not re.search(r"\(\d{2}/\d{2}\)", str(meta.get("inv_label") or "")):
+            bad.append("第2層失效線缺日期")
+    if snapshot.layer != 2 and "B 波回撤" in blob:
+        bad.append("非第2層寫了 B 波回撤")
     if bad:
         raise ChartAuditError(bad)
+
+
+def painted_badge(res: Any) -> Tuple[str, ...]:
+    """最終會畫上圖的徽章。今日不是跌停鎖死，就不畫昨日跌停。"""
+    face = getattr(res, "face", None) or {}
+    audit = face.get("audit") or {}
+    chg = _f(audit.get("change_pct"))
+    locked = str(audit.get("level") or "") == "L1" and "跌停" in str(audit.get("kline_verdict") or "")
+    if int(face.get("stale_days") or 0) > 5:
+        return ("資料過期", "日K落後超過 5 日", "#7F1D1D", "#FECACA")
+    override = face.get("badge_override")
+    if override:
+        title = str(override[0] or "")
+        sub = str(override[1] or "") if len(override) > 1 else ""
+        if "跌停鎖死" in f"{title}{sub}" and not locked:
+            return ()
+        if chg > 0 and "跌停鎖死" in f"{title}{sub}":
+            return ()
+        return tuple(override)
+    if face.get("zero_volume"):
+        return ("無成交・流動性凍結・量價不判", "", "#334155", "#E2E8F0")
+    tag = str(getattr(getattr(res, "main_force", None), "tag", "") or "")
+    if "跌停" in tag and locked and chg <= 0:
+        return (tag, "防隔日跳空續殺", "#7F1D1D", "#FECACA")
+    return ()
 
 def prev_session_ymd(today: str) -> str:
     d = datetime.strptime(str(today)[:8], "%Y%m%d")
