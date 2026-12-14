@@ -130,6 +130,43 @@ def test_gate_rejects_placeholder_and_wild_retrace():
         validate_chart_and_report(wild, "回撤 55%", wild.as_meta())
 
 
+def test_false_inequality_is_dropped_not_rewritten():
+    res = _res(major_pivots=[
+        ("起點", _piv(1, 100, "L", "20260101")),
+        ("A", _piv(10, 200, "H", "20260201")),
+        ("B", _piv(20, 145, "L", "20260301")),
+    ])
+    audit = apply_live_snapshot(res, _q(price=145, low=140, high=150, chg_pct=-1, ref_price=146))
+    text = reconcile_report("B 波回撤 55.0% > 78.6%：不該留下比較", audit)
+    assert "55.0% > 78.6%" not in text
+    assert "688" not in text
+
+
+def test_broken_defense_reclaim_is_above_price():
+    res = _res(invalidation_price=255.5, plan=SimpleNamespace(trail_stop=298.5, period=""))
+    audit = apply_live_snapshot(res, _q(price=284.5, low=280, high=290, chg_pct=-4.7, ref_price=298))
+    assert audit.level == "L2"
+    assert audit.broken_defense == 298.5
+    assert "298.5" in audit.level_line
+    assert "255.5" not in audit.level_line
+    report = reconcile_report("舊句", audit)
+    assert "收盤站回 298.5 才解除警戒" in report
+    assert "站回 0" not in report
+    validate_chart_and_report(audit, report, audit.as_meta())
+
+
+def test_gate_rejects_engineering_note_and_spam():
+    snap = AnalysisSnapshot(
+        prev_close=100, change_pct=-2, b_retracement_pct=40, primary_defense=90,
+        primary_resistance=110, invalidation=80, kline_verdict="破位防守警戒",
+        market="上市", is_bearish=False, level="L2", level_line="警戒：盤中已跌破原防守 110",
+        price=100, low=95, high=112, broken_defense=110, next_defense=90,
+        badge_title="破原防守警戒", badge_sub="破 110",
+    )
+    with pytest.raises(ChartAuditError):
+        validate_chart_and_report(snap, "紀律：不印\n" + "\n".join([snap.level_line] * 3), snap.as_meta())
+
+
 def test_up_day_cannot_say_price_down():
     res = _res()
     audit = apply_live_snapshot(res, _q(chg_pct=0.57, price=100.5, low=100.2, high=101, ref_price=100))

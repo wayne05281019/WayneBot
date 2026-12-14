@@ -486,7 +486,7 @@ def apply_script_guard(res: Any, df: Any) -> None:
         face["scripts"] = [
             _card(
                 "甲〔主觀察〕", "守 B 低",
-                f"守 {fmt_px(hold)}｜破才看失效線 {fmt_px(inv)}" if hold and inv else (f"守 {fmt_px(hold)}" if hold else "先看收盤"),
+                f"守 {fmt_px(hold)}｜破才看失效線 {fmt_px(inv)}" if hold and inv else (f"守 {fmt_px(hold)}" if hold else "待收盤確認"),
                 "未破失效線前只減碼",
             ),
             _card(
@@ -532,7 +532,7 @@ def apply_script_guard(res: Any, df: Any) -> None:
         if same:
             a_txt, a_rule = f"最後防線守起點 {fmt_px(hold)}｜收破即大浪結構失效", "收破起點即結構失效"
         else:
-            a_txt = f"守大(2)低 {fmt_px(hold)}｜破才看失效線 {fmt_px(inv)}" if hold and inv else (f"守大(2)低 {fmt_px(hold)}" if hold else "先看收盤")
+            a_txt = f"守大(2)低 {fmt_px(hold)}｜破才看失效線 {fmt_px(inv)}" if hold and inv else (f"守大(2)低 {fmt_px(hold)}" if hold else "待收盤確認")
             a_rule = "破大(2)低才看起點"
         turn = _f((getattr(res, "targets", None) or {}).get("轉強確認"))
         crossed = bool(turn and close > float(turn) * 1.001)
@@ -676,11 +676,11 @@ def apply_script_guard(res: Any, df: Any) -> None:
         elif brk and brk > close * 1.003:
             c_txt, c_rule, c_name = f"站穩 {fmt_px(brk)} 確認轉強", "站穩 0.500 或 0.618 才稱確認轉強", "確認轉強"
         else:
-            c_txt, c_rule, c_name = "收盤站回結構上緣再評估", "沒有高於現價的確認價，先看收盤", "等確認價"
+            c_txt, c_rule, c_name = "收盤站回結構上緣再評估", "沒有高於現價的確認價，待收盤確認", "等確認價"
         b_txt = f"{fmt_px(lo_edge)}～{fmt_px(hi_edge)} 箱內整理" if lo_edge and hi_edge and hi_edge > lo_edge else (f"守 {fmt_px(lo_edge)} 附近整理" if lo_edge else "先整理")
-        floor_txt = f"失效線＝箱底 {fmt_px(hold)}｜移動防守＝箱底" if at_floor and hold else ""
+        floor_txt = f"守穩箱底 {fmt_px(hold)}｜破即箱型失守" if at_floor and hold else ""
         face["scripts"] = [
-            _card("甲〔主觀察〕", "守箱底" if at_floor else ("守移動防守" if trail and hold == trail else "守箱緣"), floor_txt or (f"守穩 {fmt_px(hold)}" if hold else (f"下檔先看 {fmt_px(inv)}" if inv else "先看收盤")), "未破防守前只減碼"),
+            _card("甲〔主觀察〕", "守箱底" if at_floor else ("守移動防守" if trail and hold == trail else "守箱緣"), floor_txt or (f"守穩 {fmt_px(hold)}" if hold else (f"下檔先看 {fmt_px(inv)}" if inv else "待收盤確認")), "未破防守前只減碼"),
             _card("乙〔次觀察〕", "箱內整理", b_txt, "區間內不追價"),
             _card("丙〔條件翻多〕", c_name, c_txt, c_rule),
         ]
@@ -718,11 +718,11 @@ def apply_script_guard(res: Any, df: Any) -> None:
     if brk and brk > close * 1.003:
         c_price, c_rule = f"帶量突破 {fmt_px(brk)} 確認轉強", "帶量站穩前不提前追價"
     elif inv and inv < close:
-        c_price, c_rule = f"守穩 {fmt_px(inv)} 後再看上方", "沒有高於現價的確認價，先看收盤"
+        c_price, c_rule = f"守穩 {fmt_px(inv)} 後再看上方", "沒有高於現價的確認價，待收盤確認"
     else:
         c_price, c_rule = f"現價 {fmt_px(close)} 附近等收盤", "以收盤確認"
     face["scripts"] = [
-        _card("甲〔主觀察〕", "守穩分界" if pivot else "先看收盤", a_price, a_rule),
+        _card("甲〔主觀察〕", "守穩分界" if pivot else "待收盤確認", a_price, a_rule),
         _card("乙〔次觀察〕", "區間消化" if lo and hi else "先整理", b_price, b_rule),
         _card("丙〔條件翻多〕", "突破確認" if brk else "等確認價", c_price, c_rule),
     ]

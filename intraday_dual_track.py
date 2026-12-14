@@ -773,7 +773,7 @@ def four_quadrant(snap: IntradaySnapshot, lv: T1Levels) -> IntradayWatch:
             lines.append(
                 "等等往上注意："
                 + (f"先看 {_nm(first[0][1])} {_px(first[0][0])}，再看" if first else "盯")
-                + (f"失效線 {_px(inv)}" if inv else "上方關卡")
+                + (f"失效線 {_px(inv)}" if inv else "前高")
             )
             if dfn:
                 dn = [(dfn, lv.defense_name)] if dfn < p else [t for t in below if t[0] < dfn][:1]

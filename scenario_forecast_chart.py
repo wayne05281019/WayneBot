@@ -61,7 +61,7 @@ _SF_RENDER_TTL_SEC = 180.0
 _SF_RENDER_LOCK = threading.Lock()
 _SF_RENDER_MEMO: Dict[Tuple[Any, ...], Tuple[float, str, str, Dict[str, Any]]] = {}
 _SF_RENDER_MEMO_MAX = 48
-_SF_MEMO_TAG = "sf-memo-v33-arch35-20261214"
+_SF_MEMO_TAG = "sf-memo-v34-gate16-20261214"
 
 
 def clear_scenario_forecast_memo() -> None:
@@ -3905,7 +3905,7 @@ def _face_lines(res: Any, limit_note: str, anchor_line: str) -> List[str]:
         guard = f"失效 {fmt_px(res.invalidation_price)}"
     elif not layer1:
         trail = getattr(getattr(res, "plan", None), "trail_stop", None)
-        guard = f"失效 {fmt_px(trail)}" if trail else "失效未定"
+        guard = f"失效 {fmt_px(trail)}" if trail else "失效待收盤"
     if w4 is not None and layer1:
         guard = f"{w4.label} {guard}".strip()
     mf0 = getattr(res, "main_force", None)
@@ -5632,7 +5632,7 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
         if dn_lim:
             dns_lv.append(float(dn_lim))
         dns_lv = sorted({round(v, 2) for v in dns_lv if 0 < v < float(snap.price)})
-        up_txt = " / ".join(fmt_px(v) for v in ups[:2]) or "上方關卡"
+        up_txt = " / ".join(fmt_px(v) for v in ups[:2]) or "前高"
         dn_txt = " / ".join(fmt_px(v) for v in dns_lv[:2]) or fmt_px(dn_lim)
         limit_up = bool(up_lim) and float(snap.price) >= float(up_lim) * 0.998 and float(snap.high) <= float(up_lim) * 1.004
         if is_em:
@@ -5720,7 +5720,7 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
             res.face["limit"] = f"高檔箱型跌破 {fmt_px(strong_px)}{dn_txt}｜守回 {fmt_px(strong_px)}，不跳箱底"
             res.face["scripts"] = [
                 ("甲〔主觀察〕", "守強勢關卡", f"守回 {fmt_px(strong_px)}", "不跳箱底"),
-                ("乙〔警戒〕", "下看分界", f"下看 {fmt_px(mid_px)}" if mid_px else "先看收盤", "未站回前降部位"),
+                ("乙〔警戒〕", "下看分界", f"下看 {fmt_px(mid_px)}" if mid_px else "待收盤確認", "未站回前降部位"),
                 ("丙〔解除〕", "站回", f"帶量站回 {fmt_px(strong_px)} 才解除", "未站回前維持警戒"),
             ]
         elif cp_live is not None and "楔" in str(getattr(cp_live, "name", "")) and neck_live and float(snap.price) > neck_live and ratio_now >= 1.0:
@@ -5999,6 +5999,15 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
         from chart_audit import apply_live_snapshot
 
         audit = apply_live_snapshot(res, snap)
+        if audit is not None and audit.watch_lines:
+            keep = [ln for ln in w_lines if any(k in str(ln) for k in ("尾盤試撮", "減資", "面額變更", "停牌", "不觸發"))]
+            merged = list(audit.watch_lines)
+            for ln in keep:
+                if ln not in merged:
+                    merged.append(ln)
+            audit.watch_lines = merged
+            w_lines = merged
+            watch.lines = list(merged)
     except Exception:
         logger.debug("分析快照略過 sid=%s", sid, exc_info=True)
     rep = compose_report(res, df_live, sid, name).split("\n")
@@ -6036,15 +6045,16 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
         from chart_audit import ChartAuditError, reconcile_report, validate_chart_and_report
 
         report = reconcile_report(report, audit)
-        w_lines = [reconcile_report(str(ln), audit) for ln in w_lines]
-        if (audit.level != "L6" or "頸線下" in audit.level_line) and audit.level_line not in "\n".join(w_lines):
-            w_lines.insert(0, audit.level_line)
-        mark = "【盤中即時盯盤與後續關卡注意】"
-        if mark in report:
-            head = report.split(mark, 1)[0]
-            report = head + mark + "\n" + "\n".join(f"· {t}" for t in w_lines) + "\n" + FOOTER
+        if FOOTER not in report:
+            report = report.rstrip() + "\n" + FOOTER
+        w_lines = list(audit.watch_lines)
         try:
-            validate_chart_and_report(audit, report, audit.as_meta())
+            meta = audit.as_meta()
+            bo = (res.face or {}).get("badge_override") or ()
+            if bo:
+                meta["badge"] = str(bo[0])
+                meta["badge_sub"] = str(bo[1]) if len(bo) > 1 else ""
+            validate_chart_and_report(audit, report, meta)
         except ChartAuditError as exc:
             logger.warning("體檢未過 sid=%s %s", sid, exc)
             _px_digits_release()

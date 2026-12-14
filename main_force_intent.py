@@ -161,7 +161,7 @@ def read_intent(df: pd.DataFrame, res: Any, disp: Any = None, open_is_ref: bool 
     elif bear_mode:
         div = "空頭結構裡的價漲不當多頭控盤健康"
     elif up_vol_up + dn_vol_dn >= 3:
-        div = "價漲量增／價跌量縮 → 多頭控盤健康"
+        div = "價漲量增 → 多頭控盤健康" if c[-1] >= c[-2] else "價跌量縮 → 整理觀察"
     elif up_vol_dn + dn_vol_up >= 3:
         div = "價漲量縮／價跌量增 → 反彈無力、防再探底"
     else:
