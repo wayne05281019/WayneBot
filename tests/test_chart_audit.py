@@ -192,6 +192,39 @@ def test_bear_script_does_not_say_stabilize():
     assert "嚴禁摸底接刀" in blob
 
 
+def test_dates_are_not_treated_as_price_ranges():
+    snap = AnalysisSnapshot(
+        prev_close=100, change_pct=1, b_retracement_pct=20, primary_defense=90,
+        primary_resistance=120, invalidation=80, kline_verdict="正常區間",
+        market="上市", is_bearish=False, level="L6", level_line="正常區間",
+        price=110, low=100, high=112,
+    )
+    src = "箱型：12/11 低 118.0 ～ 10/16 高 164.5\n處置 12/14~12/18\n【盤中即時盯盤與後續關卡注意】\n"
+    out = reconcile_report(src, snap)
+    assert "10～118" not in out
+    assert "14/18" not in out
+    assert "12/14" in out and "12/18" in out
+    assert "10/16" in out
+
+
+def test_resting_badge_and_new_gates():
+    res = _res(stage_lines=["低檔箱型整理"], plan=SimpleNamespace(trail_stop=90, period="結構觀察"))
+    audit = apply_live_snapshot(res, _q(price=100, low=98, high=102, open=99.5, ref_price=100, chg_pct=0.2, t1_close=100))
+    assert audit.level == "L6"
+    assert res.face.get("badge_override")
+    assert "防守" in str(res.face["badge_override"][1])
+    meta = audit.as_meta()
+    meta["painted_badge"] = ""
+    meta["header"] = "情境預估｜盤後定格｜2026/12/14（週一）13:30（待官方日K落地）\n盤中即時｜13:30 未收盤"
+    meta["inset_title"] = "【60分K細浪｜現況浪】"
+    with pytest.raises(ChartAuditError) as exc:
+        validate_chart_and_report(audit, "預估全日量 100 張\n低 10～118", meta)
+    blob = "；".join(exc.value.failures)
+    assert "現況浪" in blob
+    assert "盤後定格與未收盤並存" in blob
+    assert "正常區間徽章為空" in blob
+
+
 def test_up_day_cannot_say_price_down():
     res = _res()
     audit = apply_live_snapshot(res, _q(chg_pct=0.57, price=100.5, low=100.2, high=101, ref_price=100))

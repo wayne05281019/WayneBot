@@ -2058,6 +2058,9 @@ def backfill_sparse_subwaves(res: WaveAnalysisResult, df: pd.DataFrame, bars60: 
         name = str(leg.wave_name)
         if not any(k in name for k in ("第 1", "第 2", "第 3", "空頭第 1", "空頭第 2", "空頭第 3")):
             continue
+        named = {str(lab) for lab, _ in (leg.sub_waves or [])}
+        if {"2-a", "2-b", "2-c"} <= named and len(leg.sub_waves or []) == 3:
+            continue
         short = int(leg.end_piv.idx) - int(leg.start_piv.idx) <= 9
         if len(leg.sub_waves or []) >= 3 and not short:
             continue
@@ -2149,6 +2152,8 @@ def compose_report(
         lv.append((name, float(v)))
     above = sorted((t for t in lv if t[1] > last_c), key=lambda t: t[1])
     below = sorted((t for t in lv if t[1] <= last_c), key=lambda t: -t[1])
+    risk = [(k, v) for k, v in below if any(tok in k for tok in ("目標", "1.0x", "等幅"))]
+    below = [(k, v) for k, v in below if (k, v) not in risk]
     if any("尚未展開" in str(x) for x in res.stage_lines):
         above = [(k.replace("B回測", "預估回撤"), v) for k, v in above]
         below = [(k.replace("B回測", "預估回撤"), v) for k, v in below]
@@ -2156,6 +2161,8 @@ def compose_report(
         lines.append("上方壓力：" + " → ".join(f"{k} {fmt_px(v)}" for k, v in above))
     if below:
         lines.append("回測防守：" + " → ".join(f"{k} {fmt_px(v)}" for k, v in below))
+    if risk:
+        lines.append("下看風險目標 " + "、".join(fmt_px(v) for _k, v in risk))
     if res.vol_zone:
         vd, vlo, vhi = res.vol_zone
         lines.append(f"爆量區（{vd}）：{fmt_px(vlo)}～{fmt_px(vhi)}")
@@ -2350,14 +2357,14 @@ def _fallback_fib_box(
     summary = [
         "情境預估：非標準波浪（自動切換：黃金分割箱型＋爆量防線模式）",
         f"判讀說明：{reason}",
-        f"{box_label}區間：{lo_d} 低 {fmt_px(lo_p)} ～ {hi_d} 高 {fmt_px(hi_p)}{vz_txt}",
+        f"{box_label}區間：低點 {lo_d} {fmt_px(lo_p)} ～ 高點 {hi_d} {fmt_px(hi_p)}{vz_txt}",
         f"多空分界：中線 {fibs['多空分界 (0.500)']}｜強勢 {fibs['強勢關卡 (0.618)']}｜支撐 {fibs['回測支撐 (0.382)']}",
     ]
     report_text = "\n".join(
         [
             f"【{stock_id} {stock_name}｜結構重疊・黃金分割箱型與量價防線】",
             f"■ 判讀說明：{reason}（不強行標記 1-2-3-4-5 假浪號）",
-            f"■ {box_label}箱型區間：{lo_d} 低 {fmt_px(lo_p)} ～ {hi_d} 高 {fmt_px(hi_p)}{vz_txt}",
+            f"■ {box_label}箱型區間：低點 {lo_d} {fmt_px(lo_p)} ～ 高點 {hi_d} {fmt_px(hi_p)}{vz_txt}",
             (
                 f"■ 關鍵分界位：箱頂 {fibs['箱頂壓力 (1.00)']}｜強勢 {fibs['強勢關卡 (0.618)']}｜"
                 f"中線 {fibs['多空分界 (0.500)']}｜支撐 {fibs['回測支撐 (0.382)']}｜箱底 {fibs['箱底防守 (0.00)']}"
@@ -2386,7 +2393,7 @@ def _fallback_fib_box(
         detailed_report_text=report_text,
         stage_lines=[
             f"非標準波浪：{reason}（不強行標記 1-2-3-4-5 假浪號）",
-            f"黃金分割箱型・{box_label}：{lo_d} 低 {fmt_px(lo_p)} ～ {hi_d} 高 {fmt_px(hi_p)}",
+            f"黃金分割箱型・{box_label}：低點 {lo_d} {fmt_px(lo_p)} ～ 高點 {hi_d} {fmt_px(hi_p)}",
             f"位階：{zone}",
         ],
         flip_lines=[
