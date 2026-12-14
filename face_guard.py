@@ -380,6 +380,8 @@ def apply_script_guard(res: Any, df: Any) -> None:
             if str(lab) in ("(3)", "3"):
                 p3 = float(piv.price)
         shown = [t for t in ([p3] if p3 else []) + dns if t and t < close * 0.997]
+        if not shown and df is not None and len(df):
+            shown = [float(df["low"].astype(float).tail(20).min())]
         lows = " / ".join(fmt_px(t) for t in shown[:2])
         lo = p3 if p3 and p3 < close else (shown[0] if shown else None)
         ups: List[float] = []
@@ -390,6 +392,8 @@ def apply_script_guard(res: Any, df: Any) -> None:
                     ups.append(fv)
         if inv and inv > close:
             ups.append(float(inv))
+        if not ups and df is not None and len(df):
+            ups.append(float(df["high"].astype(float).tail(20).max()))
         ups = sorted({round(v, 2) for v in ups})
         resist = " / ".join(fmt_px(v) for v in ups[:2])
         hi = ups[0] if ups else (inv if inv and (lo is None or inv > lo) else None)
@@ -447,6 +451,11 @@ def apply_script_guard(res: Any, df: Any) -> None:
         ]
         if neck_px:
             face["boundary"] = neck_px
+        tgt_px = _f(getattr(cp, "target", None))
+        if plan is not None and tgt_px and getattr(plan, "trail_stop", None):
+            if abs(float(plan.trail_stop) - float(tgt_px)) <= max(float(tgt_px), 1) * 0.004:
+                plan.trail_stop = None
+                plan.trail_name = ""
         return
     if mode == "BOTTOM_ABC_BOUNCE":
         b_low = None
@@ -529,9 +538,14 @@ def apply_script_guard(res: Any, df: Any) -> None:
         crossed = bool(turn and close > float(turn) * 1.001)
         if crossed:
             face["badge_override"] = ("盤中站上轉強確認", fmt_px(turn), "#14532D", "#86EFAC")
-            face["limit"] = f"盤中帶量站上轉強 {fmt_px(turn)}｜待收盤確認"
+            face["limit"] = f"盤中帶量站上轉強 {fmt_px(turn)}｜待收盤站穩確認"
+            face["headline"] = "站上轉強確認"
         span_mid = hold + 0.5 * (w1 - hold) if hold and w1 and w1 > hold * 1.01 else None
-        hi_b = span_mid if span_mid and not crossed else (confirm if confirm and hold and confirm > hold else (w1 if w1 and hold and w1 > hold else None))
+        hi_b = (
+            float(turn) if turn and hold and float(turn) > hold and not crossed
+            else span_mid if span_mid and not crossed
+            else (confirm if confirm and hold and confirm > hold else (w1 if w1 and hold and w1 > hold else None))
+        )
         c_bits = []
         for pxv in (brk, w1):
             if pxv and pxv > close * 1.003 and all(abs(pxv - old) > max(pxv, 1) * 0.004 for old in c_bits):
@@ -541,14 +555,14 @@ def apply_script_guard(res: Any, df: Any) -> None:
             _card(
                 "乙〔次觀察〕", "回檔整理",
                 f"站穩 {fmt_px(turn)} 換手觀察" if crossed and turn else (
-                    f"{fmt_px(hold)}～{fmt_px(hi_b)} 大(2)低至轉強確認" if hold and hi_b and hi_b > hold else (f"守大(2)低 {fmt_px(hold)} 附近整理" if hold else "先整理")
+                    f"{fmt_px(hold)}～{fmt_px(hi_b)} {'起點至反壓區' if same else '大(2)低至轉強確認'}" if hold and hi_b and hi_b > hold else (f"守{'起點' if same else '大(2)低'} {fmt_px(hold)} 附近整理" if hold else "先整理")
                 ),
                 "區間內不追價",
             ),
             _card(
                 "丙〔條件翻多〕", "站回轉強",
                 (
-                    f"帶量站穩 {fmt_px(turn)} 確認看 {fmt_px(w1)}" if crossed and turn and w1
+                    f"帶量站穩 {fmt_px(turn)} 確認看 {fmt_px(w1)}" if turn and w1 and float(turn) > close
                     else f"帶量站穩 {fmt_px(span_mid)} 才看 {fmt_px(w1)}" if span_mid and w1 and not crossed
                     else f"帶量站上 {' / '.join(fmt_px(p) for p in c_bits[:2])} 確認轉強" if c_bits
                     else "收盤站回轉強確認價再評估"
@@ -556,8 +570,12 @@ def apply_script_guard(res: Any, df: Any) -> None:
                 "未站回前維持修正",
             ),
         ]
-        if hold and hold < close:
+        if hold and hold <= close:
             face["boundary"] = hold
+        res.stage_lines = [
+            ln for ln in (getattr(res, "stage_lines", None) or [])
+            if not any(tok in str(ln) for tok in ("4-a", "4-b", "4-c"))
+        ]
         return
     if cp is not None and str(getattr(cp, "side", "")) == "bull" and defense and (neck or inv):
         pen = defense
@@ -606,7 +624,7 @@ def apply_script_guard(res: Any, df: Any) -> None:
                     tgt = fv
         if w4l and w3h and w4l < close:
             if close > w3h:
-                c_txt = f"帶量突破 {fmt_px(w3h)} 上看 {fmt_px(tgt)}" if tgt else f"帶量突破 {fmt_px(w3h)}"
+                c_txt = f"帶量上看 {fmt_px(tgt)}" if tgt and tgt > close else f"收盤已過前高 {fmt_px(w3h)}"
             else:
                 c_txt = f"帶量突破 {fmt_px(w3h)} 上看 {fmt_px(tgt)}" if tgt else f"帶量突破 {fmt_px(w3h)}"
             face["scripts"] = [
@@ -641,11 +659,17 @@ def apply_script_guard(res: Any, df: Any) -> None:
         hold = trail if trail and trail < close and not low_box else None
         if hold is None:
             hold = retest if low_box and retest and retest < close else (box_bot if box_bot and box_bot < close else pivot)
+        at_floor = bool(box_bot and close <= float(box_bot) * 1.008)
+        if at_floor:
+            hold = float(box_bot)
+            res.invalidation_price = float(box_bot)
+            inv = float(box_bot)
+            if plan is not None:
+                plan.trail_stop = float(box_bot)
+                plan.trail_name = "箱底"
         lo_edge = hold or box_bot
         hi_edge = strong if strong and strong > (lo_edge or 0) else box_top
-        if low_box and retest and close < retest:
-            c_txt, c_rule, c_name = f"過 {fmt_px(retest)} 只算反彈轉強測試", "過 0.382 還不是確認轉強", "轉強測試"
-        elif low_box and mid:
+        if low_box and mid:
             c_txt, c_rule, c_name = f"站穩 {fmt_px(mid)} / {fmt_px(strong)} 才確認轉強" if strong else f"站穩 {fmt_px(mid)} 才確認轉強", "站穩 0.500 或 0.618 才稱確認轉強", "確認轉強"
         elif high_box and box_top and box_top > close:
             c_txt, c_rule, c_name = f"帶量站穩箱頂 {fmt_px(box_top)} 才開新波段", "已在 0.618 上，箱頂才開新波段", "箱頂確認"
@@ -654,13 +678,18 @@ def apply_script_guard(res: Any, df: Any) -> None:
         else:
             c_txt, c_rule, c_name = "收盤站回結構上緣再評估", "沒有高於現價的確認價，先看收盤", "等確認價"
         b_txt = f"{fmt_px(lo_edge)}～{fmt_px(hi_edge)} 箱內整理" if lo_edge and hi_edge and hi_edge > lo_edge else (f"守 {fmt_px(lo_edge)} 附近整理" if lo_edge else "先整理")
+        floor_txt = f"失效線＝箱底 {fmt_px(hold)}｜移動防守＝箱底" if at_floor and hold else ""
         face["scripts"] = [
-            _card("甲〔主觀察〕", "守移動防守" if trail and hold == trail else "守箱緣", f"守穩 {fmt_px(hold)}" if hold else (f"下檔先看 {fmt_px(inv)}" if inv else "先看收盤"), "未破防守前只減碼"),
+            _card("甲〔主觀察〕", "守箱底" if at_floor else ("守移動防守" if trail and hold == trail else "守箱緣"), floor_txt or (f"守穩 {fmt_px(hold)}" if hold else (f"下檔先看 {fmt_px(inv)}" if inv else "先看收盤")), "未破防守前只減碼"),
             _card("乙〔次觀察〕", "箱內整理", b_txt, "區間內不追價"),
             _card("丙〔條件翻多〕", c_name, c_txt, c_rule),
         ]
-        if hold and hold < close:
+        if hold and hold <= close:
             face["boundary"] = hold
+        res.stage_lines = [
+            ln for ln in (getattr(res, "stage_lines", None) or [])
+            if not any(tok in str(ln) for tok in ("4-a", "4-b", "4-c"))
+        ]
         return
     dns = []
     if dual is not None:
@@ -744,3 +773,35 @@ def apply_liquidity_period(res: Any) -> None:
     )
     if drop_mid and isinstance(face, dict):
         face["filters"] = [f for f in filters if "區間中段" not in str(f)]
+
+
+def align_lower_rail(res: Any) -> None:
+    """三角／楔形的甲乙若沒寫到下軌價，改對齊下軌，不另造價。"""
+    cp = getattr(res, "chart_pattern", None)
+    if cp is None or not any(k in str(getattr(cp, "name", "")) for k in ("三角", "楔形")):
+        return
+    lo = None
+    for item in getattr(cp, "lines", None) or []:
+        try:
+            line, name = item
+        except (TypeError, ValueError):
+            continue
+        if "下軌" not in str(name):
+            continue
+        try:
+            lo = float(line[1][1])
+        except (TypeError, ValueError, IndexError):
+            continue
+    if not lo or lo <= 0:
+        return
+    px = fmt_px(lo)
+    scripts = list((getattr(res, "face", None) or {}).get("scripts") or [])
+    if len(scripts) < 2:
+        return
+    blob = " ".join(str(x) for row in scripts[:2] for x in row)
+    if px in blob:
+        return
+    a, b = scripts[0], scripts[1]
+    scripts[0] = (a[0], a[1], f"守下軌 {px}", a[3])
+    scripts[1] = (b[0], b[1], f"下軌 {px} 至反壓區間", b[3])
+    res.face["scripts"] = scripts

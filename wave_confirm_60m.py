@@ -315,14 +315,18 @@ def promote_major_wave2(
     day_idx = {d: i for i, d in enumerate(ymd)}
     h_bar = next((k for k, b in enumerate(bars) if b["t"][:8] == ymd[h_idx] and float(b["h"]) >= h_px), None)
     if h_bar is not None and p_bar is not None and p_bar - h_bar >= 3:
-        mid = bars[h_bar + 1 : p_bar]
+        mid = sorted(bars[h_bar + 1 : p_bar], key=lambda b: str(b.get("t") or ""))
         best_ab, best_up = None, 0.0
         run_lo = None
         for k, bb in enumerate(mid):
             if run_lo is None or float(bb["l"]) < float(mid[run_lo]["l"]):
                 run_lo = k
             up = float(bb["h"]) - float(mid[run_lo]["l"])
-            if k > run_lo and up > best_up and float(mid[run_lo]["l"]) > p_px and float(bb["h"]) < h_px:
+            if (
+                k > run_lo and up > best_up
+                and str(mid[run_lo].get("t") or "") < str(bb.get("t") or "")
+                and float(mid[run_lo]["l"]) > p_px and float(bb["h"]) < h_px
+            ):
                 best_ab, best_up = (run_lo, k), up
         if best_ab is not None:
             ba, bb_ = mid[best_ab[0]], mid[best_ab[1]]

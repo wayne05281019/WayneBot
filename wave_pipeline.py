@@ -358,7 +358,7 @@ def correction_note(res: Any, bars60: Sequence[Dict[str, Any]], df: pd.DataFrame
                     pts, src = p60, "60分K"
     info = classify_correction(pts, position=pos)
     w4s = getattr(res, "wave4_state", None)
-    if w4s is not None and getattr(w4s, "state", "") in ("STATE_FLAT", "STATE_BROKEN"):
+    if w4s is not None and getattr(w4s, "state", "") in ("STATE_FLAT", "STATE_BROKEN", "DONE"):
         line = f"修正型態（{src}・浪{pos}）：{w4s.label}｜{w4s.note}"
     elif info.code == "COMBO":
         line = f"修正型態（{src}・浪{pos}）：箱型整理｜細碎轉折已合併，不拆成標準浪號"

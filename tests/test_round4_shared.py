@@ -8,6 +8,8 @@ from ui_theme import observation_stamp
 
 
 def test_bearish_marubozu_shared_gate():
+    assert is_bearish_marubozu(-1, 1.0, 0.0, -0.03)
+    assert is_bearish_marubozu(-1, 0.71, 0.20, -0.04)
     assert is_bearish_marubozu(-1, 0.68, 0.22, -0.088)
     assert not is_bearish_marubozu(1, 0.80, 0.90, 0.06)
     assert not is_bearish_marubozu(-1, 0.40, 0.10, -0.09)
@@ -17,6 +19,8 @@ def test_axis_names_keep_ratio_and_date():
     assert _short_axis_name("W5延伸 0.382") == "W5_0.382x"
     assert _short_axis_name("C波延伸 0.618") == "C波_0.618x"
     assert _short_axis_name("爆量壓 (10/05)") == "爆量壓(10/05)"
+    assert _short_axis_name("W4回測 0.382") == "W4回測0.382"
+    assert _short_axis_name("爆量撐 (10/05)") == "爆量撐(10/05)"
     assert _short_axis_name("大(1)頂") == "大(I)頂"
     assert _short_axis_name("大(2)回測 0.382") == "大(II)0.382"
 

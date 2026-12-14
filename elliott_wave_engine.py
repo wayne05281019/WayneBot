@@ -151,8 +151,15 @@ def _rp(v: float) -> float:
 
 
 def is_bearish_marubozu(body: float, body_ratio: float, close_pos: float, chg: float) -> bool:
-    """實體長黑空方主導。圖表、徽章、持股週期、六大判別共用這一個布林。"""
-    return float(body) < 0 and float(chg) <= -0.07 and float(body_ratio) >= 0.60 and float(close_pos) <= 0.30
+    """實體長黑空方主導。圖表、徽章、持股週期、六大判別共用這一個布林。
+
+    聯集：實體夠長且收在K棒下緣，或重挫長黑。
+    """
+    if float(body) >= 0:
+        return False
+    classic = float(body_ratio) >= 0.65 and float(close_pos) <= 0.25
+    smash = float(chg) <= -0.07 and float(body_ratio) >= 0.60 and float(close_pos) <= 0.30
+    return classic or smash
 
 
 def fmt_px(v: float) -> str:
@@ -964,6 +971,11 @@ def classify_wave4_state(
     """多頭第 4 浪內部：A 標準／B 失敗C（c 高於 a 1.5% 以上）／C 收斂三角（c>a 且 d<b）。"""
     n = len(df)
     end = n - 1 if end_idx is None else min(end_idx, n - 1)
+    if end > p3.idx and float(df["close"].iloc[end]) > float(p3.price):
+        return Wave4State(
+            "DONE", "第4浪結束",
+            f"收盤已過 (3) {fmt_px(p3.price)}，不寫 4-a 剛啟動，也不再掛 A-B-C 後 X 浪",
+        )
     if end - p3.idx < 2:
         return Wave4State("PENDING", "4-a 進行中", "第 4 浪剛啟動，尚待首波折返")
     sub_df = df.iloc[p3.idx: end + 1].reset_index(drop=True)
@@ -1843,7 +1855,9 @@ def attach_huang_face(res: WaveAnalysisResult, df: pd.DataFrame) -> None:
     hi = float(tail["high"].max())
     pos = (close - lo) / (hi - lo) if hi > lo else 0.5
     filters: List[str] = []
-    if 0.40 <= pos <= 0.60:
+    prev_c = float(df["close"].iloc[-2]) if len(df) > 1 else close
+    day_chg = (close - prev_c) / prev_c if prev_c else 0.0
+    if 0.40 <= pos <= 0.60 and day_chg > -0.07:
         filters.append("區間中段，風險報酬差")
     w4 = res.wave4_state
     p3 = None
@@ -2024,6 +2038,9 @@ def analyze_wave_structure(
         from face_guard import apply_script_guard
 
         apply_script_guard(res, df)
+        from face_guard import align_lower_rail
+
+        align_lower_rail(res)
     except Exception:
         pass
     return res

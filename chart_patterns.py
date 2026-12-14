@@ -324,10 +324,14 @@ def _converging(df, pv) -> Optional[ChartPattern]:
         return None
     if c > u_now:
         conf, side, neck, tgt, dfn = True, "bull", u_now, u_now + w0, (u_now, "上軌")
+        inv_px = min(p[1] for p in ls)
     elif c < l_now:
+        # 下破後，型態失效線在上方（上軌／高點），不准拿頸線下方的低點當「站回失效」。
         conf, side, neck, tgt, dfn = True, "bear", l_now, l_now - w0, (l_now, "下軌")
+        inv_px = max(p[1] for p in hs)
     else:
         conf, side, neck, tgt, dfn = False, "both", u_now, u_now + w0, (l_now, "下軌")
+        inv_px = min(p[1] for p in ls)
     broke = any(
         ls[i][1] < min(p[1] for p in ls[:i]) * 0.995 for i in range(1, len(ls))
     ) if len(ls) >= 2 else False
@@ -340,7 +344,7 @@ def _converging(df, pv) -> Optional[ChartPattern]:
         name = "破底非對稱（不確認三角）" if broke else f"{name}（未確認）"
     cp = ChartPattern(
         code, name, side, conf, round(neck, 2), round(tgt, 2), (round(dfn[0], 2), dfn[1]),
-        round(min(p[1] for p in ls), 2), pts, lines,
+        round(inv_px, 2), pts, lines,
         [MID_NOTE, f"三角最寬處 {fmt_px(w0)}；{when}"], tail[-1][0],
     )
     if not conf:
