@@ -1188,16 +1188,21 @@ def painted_badge(res: Any) -> Tuple[str, ...]:
     if override:
         title = str(override[0] or "")
         sub = str(override[1] or "") if len(override) > 1 else ""
-        if "跌停鎖死" in f"{title}{sub}" and not locked:
-            return ()
-        if chg > 0 and "跌停鎖死" in f"{title}{sub}":
-            return ()
-        return tuple(override)
+        if not ("跌停鎖死" in f"{title}{sub}" and (not locked or chg > 0)):
+            return tuple(override)
     if face.get("zero_volume"):
         return ("無成交・流動性凍結・量價不判", "", "#334155", "#E2E8F0")
     tag = str(getattr(getattr(res, "main_force", None), "tag", "") or "")
     if "跌停" in tag and locked and chg <= 0:
         return (tag, "防隔日跳空續殺", "#7F1D1D", "#FECACA")
+    try:
+        from wave_plan_v7 import badge_spec
+
+        spec = badge_spec(res)
+    except Exception:
+        spec = None
+    if spec:
+        return tuple(spec)
     return ()
 
 def prev_session_ymd(today: str) -> str:
