@@ -2951,6 +2951,13 @@ _INV_COL = "#ef4444"
 _INSET_RECT = (0.682, 0.46, 0.283, 0.34)
 
 
+def _px_digits_release() -> None:
+    """圖畫完把價位小數鎖還原，避免同一進程下一檔上市股被寫成兩位。"""
+    from elliott_wave_engine import _px_digits
+
+    _px_digits.set(0)
+
+
 def _ymd8(v: Any) -> str:
     return "".join(ch for ch in str(v or "") if ch.isdigit())[:8]
 
@@ -4645,6 +4652,7 @@ def render_scenario_layout(
         os.makedirs(parent, exist_ok=True)
     fig.savefig(out_path, dpi=160, facecolor=_LAYOUT_BG)
     plt.close(fig)
+    _px_digits_release()
     return out_path
 
 
@@ -4656,7 +4664,9 @@ _BADGE_H_FRAC = 0.15
 def _paint_status_badge(fig, ax, badge: Tuple[str, str, str, str]) -> None:
     """圖框內右上獨立狀態徽章：大字狀態名＋一行防守價／極短警示；壓到的資料標往下挪。"""
     title, sub, bg, fg = badge
-    fs = 16 if len(title) <= 8 else (12 if len(title) <= 14 else 10)
+    # 短徽章維持 17；只有長句才縮小，避免右緣裁字。
+    nch = len(str(title))
+    fs = 17 if nch <= 12 else (12 if nch <= 16 else 10)
     t1 = ax.text(
         0.985, 0.975, title, transform=ax.transAxes, ha="right", va="top",
         fontsize=fs, fontweight="bold", color=fg, zorder=30, clip_on=False,
@@ -6042,6 +6052,7 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
         industry_tags=industry_tags_for(sid, path),
     )
     if not painted or not os.path.isfile(str(painted)):
+        _px_digits_release()
         return None, caption, {}
     meta = {
         "mode": str(getattr(res, "mode", "") or ""),
@@ -6082,6 +6093,7 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
             if len(_SF_LIVE_MEMO) >= _SF_RENDER_MEMO_MAX:
                 _SF_LIVE_MEMO.clear()
             _SF_LIVE_MEMO[key] = (time.monotonic(), idt.ttl_for(mm.mode), str(painted), cap, dict(meta))
+    _px_digits_release()
     return str(painted), cap, meta
 
 
@@ -6371,7 +6383,9 @@ def render_scenario_forecast(
                 _sf_memo_put(memo_key, str(painted), cap, meta_out)
         except Exception:
             logger.debug("scenario memo put fail sid=%s", sid, exc_info=True)
+        _px_digits_release()
         return str(painted), cap, meta_out
     except Exception:
         logger.exception("情境預估渲圖失敗 sid=%s", sid)
+        _px_digits_release()
         return None, f"{sid}　情境預估暫略。不是買訊。", empty_meta
