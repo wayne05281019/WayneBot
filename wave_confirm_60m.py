@@ -139,10 +139,22 @@ def snap_to_daily(bars: Sequence[Dict[str, Any]], df: pd.DataFrame, tol: float =
     hi = {d: float(h) for d, h in zip(ymd, df["high"].astype(float))}
     lo = {d: float(v) for d, v in zip(ymd, df["low"].astype(float))}
     by: Dict[str, List[Dict[str, Any]]] = {}
+    kept: List[Dict[str, Any]] = []
     for b in rows:
-        by.setdefault(str(b.get("t") or "")[:8], []).append(b)
+        day = str(b.get("t") or "")[:8]
+        if day not in hi and day not in lo:
+            continue
+        kept.append(b)
+        by.setdefault(day, []).append(b)
     for day, group in by.items():
         dh, dl = hi.get(day), lo.get(day)
+        for b in group:
+            if dh and float(b["h"]) > dh:
+                b["h"] = round(dh, 2)
+            if dl and float(b["l"]) < dl:
+                b["l"] = round(dl, 2)
+            if float(b["h"]) < float(b["l"]):
+                b["h"] = b["l"]
         if dh:
             top = max(group, key=lambda b: float(b["h"]))
             gap = dh - float(top["h"])
@@ -153,7 +165,7 @@ def snap_to_daily(bars: Sequence[Dict[str, Any]], df: pd.DataFrame, tol: float =
             gap = float(bot["l"]) - dl
             if 0 < gap <= max(dl, 1.0) * tol:
                 bot["l"] = round(dl, 2)
-    return rows
+    return kept
 
 
 def recent_structure(
@@ -356,7 +368,7 @@ def promote_major_wave2(
     if turn is not None:
         flips.append(f"帶量站上 60分K反彈高 {fmt(turn)} → 大第 2 浪結束訊號、醞釀大第 3 浪")
     flips += [
-        f"收破大(2)低點 {fmt(p_px)} → 第 2 浪延伸，下看 0.618 位 {fmt(fibs['大(2)回測 0.618'])}",
+        f"收破大(2)低點 {fmt(p_px)} → 第 2 浪延伸，下看失效線 {fmt(l_px)}",
         f"跌破大一級起點 {fmt(l_px)} → 大浪結構失效",
     ]
     leg = WaveLegReport(

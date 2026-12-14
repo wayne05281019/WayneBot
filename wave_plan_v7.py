@@ -212,6 +212,14 @@ def detect_consolidation(df: pd.DataFrame, look: int = 12) -> Optional[PatternTa
             f"收 {_px(ctx['c'])} 帶量 {ctx['vr']:.1f} 倍跌破下緣 {_px(lo_at)} → 劇本轉向下",
             upper_line=upper, lower_line=lower,
         )
+    if ctx["c"] < lo_at or ctx["c"] > up_at:
+        side = "下緣" if ctx["c"] < lo_at else "上緣"
+        edge = lo_at if ctx["c"] < lo_at else up_at
+        return PatternTag(
+            "CONSOLIDATION_LEFT", "已離開壓縮區",
+            f"收 {_px(ctx['c'])} 已離開{side} {_px(edge)}，不再寫壓縮待變盤；量能 {ctx['vr']:.1f} 倍未達確認",
+            upper_line=upper, lower_line=lower,
+        )
     return PatternTag(
         "CONSOLIDATION_TRIANGLE", "平台整理／收斂三角（壓縮待變盤）",
         f"上緣 {_px(up_at)}／下緣 {_px(lo_at)}，量逐日萎縮；收盤帶量過上緣或破下緣才換劇本，盤中假突破不改判",

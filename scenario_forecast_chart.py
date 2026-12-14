@@ -61,7 +61,7 @@ _SF_RENDER_TTL_SEC = 180.0
 _SF_RENDER_LOCK = threading.Lock()
 _SF_RENDER_MEMO: Dict[Tuple[Any, ...], Tuple[float, str, str, Dict[str, Any]]] = {}
 _SF_RENDER_MEMO_MAX = 48
-_SF_MEMO_TAG = "sf-memo-v19-live-ssot-20261214"
+_SF_MEMO_TAG = "sf-memo-v23-round2-20261214"
 
 
 def clear_scenario_forecast_memo() -> None:
@@ -3362,9 +3362,17 @@ def _short_axis_name(fname: str) -> str:
     """右軸名稱先收成放得下的短詞，避免截成「多…」。"""
     import re
 
-    s = str(fname or "").replace("W4回測", "W4")
+    s = str(fname or "").replace("W4回測", "W4").replace("W4受彈壓", "W4壓")
     s = re.sub(r"([^/\s]{2,})(?:/\1)+", r"\1", s)
     s = re.sub(r"\s*[（(][^）)]*[）)]", "", s).strip()
+    parts = [p for p in re.split(r"[/｜]", s) if p.strip()]
+    if len(parts) >= 2:
+        kept = [p for p in parts if not any(p != q and p in q for q in parts)]
+        s = kept[0] if len(kept) == 1 else "/".join(kept[:2])
+    ratio = re.search(r"0\.\d{3}", s)
+    if len(s) > 8:
+        head = re.sub(r"0\.\d{3}", "", s).strip()[:4]
+        s = f"{head} {ratio.group(0)}".strip() if ratio else head
     return {
         "多空分界": "多空",
         "強勢關卡": "強勢",
@@ -3408,14 +3416,12 @@ def _fit_axis_label(fig: Any, lab: Any, right_frac: float) -> None:
         while re.search(pat, name) and _over():
             name = re.sub(pat, "", name, count=1).strip().rstrip("×_")
             lab.set_text(f"{pre}{name} {px}")
-    if _over() and re.search(r"\d", name):
-        lab.set_text(px if _over() else f"{pre}{px}".strip())
-        if lab.get_text() != px and _over():
-            lab.set_text(px)
-        return
-    while _over() and len(name) > 2 and not re.search(r"\d", name):
-        name = name[:-1]
-        lab.set_text(f"{pre}{name.rstrip()} {px}")
+    short_name = (name[:4] or "價").strip()
+    if _over():
+        lab.set_text(f"{short_name} {px}".strip())
+    if _over():
+        lab.set_fontsize(7.2)
+        lab.set_text(f"{short_name} {px}".strip())
 
 
 def _dodge_text_clear(ax: Any, txt: Any, others: Sequence[Any], pad_px: float = 3.0, down: bool = False) -> None:
@@ -3687,6 +3693,10 @@ def _scenario_market(stock_id: str) -> str:
 
 def _us_anchor_line(tags: Sequence[str], stock_id: str = "") -> str:
     """美股雙錨。有行情才寫漲跌幅；沒抓到就不編數字。對不上族就不寫半導體。"""
+    ck = str(stock_id or "")
+    cache = getattr(_us_anchor_line, "_cache", {})
+    if ck and ck in cache:
+        return cache[ck]
     try:
         import yaml
     except Exception:
@@ -3712,18 +3722,36 @@ def _us_anchor_line(tags: Sequence[str], stock_id: str = "") -> str:
         except Exception:
             pass
     overrides = {
-        "2330": ("半導體", ["TSM", "INTC", "GFS"]),
+        "2330": ("半導體", ["TSM", "NVDA", "AVGO"]),
         "2317": ("電子代工", ["AAPL", "SMCI", "NVDA"]),
         "3036": ("通路", ["ARW", "AVT", "TSM"]),
+        "2618": ("航空", ["DAL", "UAL", "AAL"]),
+        "3661": ("ASIC", ["AVGO", "MRVL", "NVDA"]),
+        "2454": ("IC設計", ["QCOM", "MRVL", "NVDA"]),
+        "2303": ("半導體", ["TSM", "INTC", "UMC"]),
     }
     forced = overrides.get(str(stock_id or ""))
     blob = " ".join(names)
     # 不准沒對上就落回 AI半導體。官方產業名先對到設定檔的族。
     aliases = (
+        ("航空", ("航空",)),
+        ("ASIC", ("ASIC", "矽智財")),
+        ("散熱", ("散熱", "熱導")),
+        ("重電", ("重電", "電機機械")),
+        ("被動元件", ("被動", "電容", "電阻")),
+        ("光學", ("光學", "光纖", "鏡頭")),
         ("光通訊", ("光通訊", "光通")),
+        ("IC設計", ("IC設計", "積體電路")),
+        ("設備", ("半導體設備", "設備")),
+        ("金控", ("金控", "金融保險")),
+        ("品牌電腦", ("電腦及週邊", "品牌")),
+        ("太陽能", ("太陽能", "光電")),
+        ("汽車", ("汽車",)),
+        ("電信", ("電信",)),
+        ("塑化", ("塑膠", "塑化", "化學")),
         ("低軌衛星", ("低軌", "衛星")),
         ("記憶體", ("記憶體", "記憶")),
-        ("AI半導體", ("AI半導體", "AI晶片")),
+        ("AI半導體", ("AI半導體", "AI晶片", "半導體")),
         ("鋼鐵", ("鋼鐵",)),
         ("航運", ("航運", "貨櫃", "散裝")),
     )
@@ -3760,7 +3788,11 @@ def _us_anchor_line(tags: Sequence[str], stock_id: str = "") -> str:
         bits = list(symbols[:3])
     if not bits:
         bits = list(symbols[:3])
-    return f"{key} " + " / ".join(bits)
+    line = f"{key} " + " / ".join(bits)
+    if ck:
+        cache[ck] = line
+        _us_anchor_line._cache = cache
+    return line
 
 
 def _face_lines(res: Any, limit_note: str, anchor_line: str) -> List[str]:
@@ -3940,7 +3972,11 @@ def _paint_three_scripts(fig, res: Any) -> None:
     y = 0.425 - h
     watch = str(face.get("watch") or "")
     if watch:
-        fig.text(x, 0.443, watch, color="#FDE047", fontsize=9, fontweight="bold", va="center", zorder=8)
+        fig.text(
+            0.70, 0.802, watch[:42], color="#0F172A", fontsize=8.5, fontweight="bold",
+            va="center", zorder=8,
+            bbox=dict(boxstyle="round,pad=0.25", facecolor="#FDE047", edgecolor="none", alpha=0.95),
+        )
     for i, item in enumerate(scripts[:3]):
         title = str(item[0])
         trigger = str(item[1]) if len(item) > 1 else ""
@@ -4110,11 +4146,13 @@ def render_scenario_layout(
             flash_bits.append(f"累計量 {vol_n:,.0f}張（預估全日量 {float(proj):,.0f}張・預估量比 {float(ratio or 0):.2f}x）")
         else:
             flash_bits.append(f"量 {vol_n:,.0f}張")
-    flash_bits.append(f"{tf_label}細浪放大鏡")
-    flash_bits.append(FOOTER)
     fig.text(
-        0.03, 0.865, "｜".join(b for b in flash_bits if b),
+        0.03, 0.872, "｜".join(b for b in flash_bits if b),
         color="#E2E8F0", fontsize=11, va="center",
+    )
+    fig.text(
+        0.03, 0.848, f"{tf_label}細浪放大鏡",
+        color="#94A3B8", fontsize=10, va="center",
     )
 
     _layout_candles(ax, o_, h_, l_, c_)
@@ -4612,7 +4650,7 @@ def _inset_scenario_arrows(ax_in: Any, dual: Any, price: float, m: int, y_lo: fl
         if br.role != "PRIMARY":
             mark = dual.pivot_price
         else:
-            mark = vol_hi if vol_hi else tgts[0]
+            mark = tgts[0]
         if float(mark) > y_hi or float(mark) < y_lo:
             continue
         label_x = min(x1 - 1.4, ax_in.get_xlim()[1] - 8.0)
@@ -4711,7 +4749,8 @@ def _paint_inset_w4_detail(ax_in, bars, res, df, n_all: int) -> bool:
             {"t": bars[i][0], "o": bars[i][1], "h": bars[i][2], "l": bars[i][3], "c": bars[i][4]}
             for i in range(ka, kb + 1)
         ]
-        turns = zigzag(seg, 0.055) if len(seg) >= 4 else []
+        boxed = any("箱型" in str(ln) for ln in (getattr(res, "stage_lines", None) or []))
+        turns = [] if boxed else (zigzag(seg, 0.055) if len(seg) >= 4 else [])
         for i, px, _kd in turns:
             if 0 < i < len(seg) - 1:
                 path.append((ka + i, float(px)))
@@ -4907,8 +4946,7 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
     for yv, txt, col in guides:
         if merged_guides and abs(yv - merged_guides[-1][0]) <= max(abs(yv), 1.0) * 0.004:
             prev_y, prev_txt, prev_col = merged_guides[-1]
-            if txt not in prev_txt:
-                merged_guides[-1] = (prev_y, f"{prev_txt}／{txt}", prev_col)
+            merged_guides[-1] = (prev_y, f"守 {fmt_px(prev_y)}", prev_col)
             continue
         merged_guides.append((yv, txt, col))
     guides = merged_guides
@@ -4933,10 +4971,12 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
         inv_px = getattr(res, "invalidation_price", None)
         bound = face_in.get("boundary")
         dist = ""
+        from intraday_dual_track import level_gap_pct
+
         if inv_px and float(live_px) < float(inv_px):
-            dist = f" 距失效 {(float(live_px) - float(inv_px)) / max(float(live_px), 1) * 100:+.1f}%"
+            dist = f" 距失效 {level_gap_pct(live_px, inv_px):+.1f}%"
         elif bound:
-            dist = f" 距分界 {(float(live_px) - float(bound)) / max(float(live_px), 1) * 100:+.1f}%"
+            dist = f" 距分界 {level_gap_pct(live_px, bound):+.1f}%"
         ax_in.text(
             m - 1.2, float(live_px) + span * 0.05, f"現價{dist}", color="#f8fafc", fontsize=8, fontweight="bold",
             ha="right", va="bottom", zorder=8,
@@ -5027,6 +5067,7 @@ def _inset_window(sub_bars, df, res, active, n_all: int) -> List[Dict[str, Any]]
             day = _ymd8(df["date"].iloc[idx])
             first = next((i for i, b in enumerate(src) if str(b["t"])[:8] >= day), len(src))
             src = src[max(0, min(first, len(src) - _INSET_MIN_BARS)):]
+            cap = max(cap, 110)
     if len(src) > cap:
         src = src[-cap:]
     return src
@@ -5324,14 +5365,47 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
                     brk_cands.append(float(v))
         under = [p for p in brk_cands if float(snap.price) * 0.90 <= p < float(snap.price) * 0.998]
         brk_px = max(under) if under else None
+        ups = sorted({round(float(v), 2) for v in brk_cands if float(v) > float(snap.price)})
+        dns_lv = []
+        if res.plan is not None and getattr(res.plan, "trail_stop", None):
+            dns_lv.append(float(res.plan.trail_stop))
+        if dn_lim:
+            dns_lv.append(float(dn_lim))
+        dns_lv = sorted({round(v, 2) for v in dns_lv if 0 < v < float(snap.price)})
+        up_txt = " / ".join(fmt_px(v) for v in ups[:2]) or "上方關卡"
+        dn_txt = " / ".join(fmt_px(v) for v in dns_lv[:2]) or fmt_px(dn_lim)
+        limit_up = bool(up_lim) and float(snap.price) >= float(up_lim) * 0.998 and float(snap.high) <= float(up_lim) * 1.004
+        a_high = None
+        for lab, piv in getattr(res, "major_pivots", None) or []:
+            if str(lab) in ("A", "(1)", "(3)") and (a_high is None or float(piv.price) > a_high):
+                a_high = float(piv.price)
+        false_lvl = None
+        for p in sorted(brk_cands, reverse=True):
+            if float(snap.low) < p <= float(snap.high) and float(snap.price) < p * 0.998:
+                false_lvl = p
+                break
+        cp_live = getattr(res, "chart_pattern", None)
+        neck_live = float(getattr(cp_live, "neck", 0) or 0) if cp_live is not None else 0.0
+        neck_tgt = float(getattr(cp_live, "target", 0) or 0) if cp_live is not None else 0.0
+        inv_live = float(res.invalidation_price or 0)
         if opened:
+            res.face["limit_lock"] = False
             res.face["scripts"] = [
                 ("甲〔換手〕", "跌停已打開", f"現價 {fmt_px(snap.price)} 已離開跌停 {fmt_px(dn_lim)}", "打開後先看換手，不沿用鎖死句"),
-                ("乙〔觀察〕", "爆量換手", f"預估量比 {ratio_now:.2f}x", "待 13:30 收盤確認是否站穩"),
-                ("丙〔條件〕", "守穩再評估", f"守穩跌停價 {fmt_px(dn_lim)} 之上", "跌回跌停再視為鎖死"),
+                ("乙〔觀察〕", "爆量換手", f"上壓 {up_txt}｜下守 {dn_txt}", f"預估量比 {ratio_now:.2f}x，待 13:30 收盤確認"),
+                ("丙〔條件〕", "守穩再評估", f"守穩 {dn_txt}，上壓 {up_txt}", "跌回跌停再視為鎖死"),
             ]
             res.face["badge_override"] = ("打開跌停爆量換手觀察", f"預估量 {ratio_now:.2f}x", "#854D0E", "#FDE047")
             res.face["limit"] = f"打開跌停爆量換手觀察｜低點曾觸 {fmt_px(dn_lim)}，現價 {fmt_px(snap.price)}，預估量 {ratio_now:.2f}x"
+        elif limit_up and ratio_now >= 1.3:
+            dist_a = f"，距 A 波高 {fmt_px(a_high)} {((float(snap.price) - a_high) / a_high * 100):+.1f}%" if a_high else ""
+            res.face["scripts"] = [
+                ("甲〔漲停〕", "鎖死強勢", f"現價鎖漲停 {fmt_px(up_lim)}{dist_a}", "待 13:30 收盤確認，防打開"),
+                ("乙〔量能〕", "爆量", f"預估量比 {ratio_now:.2f}x", "鎖死中流動性不足，不追價"),
+                ("丙〔條件〕", "收盤確認", f"收盤守住 {fmt_px(up_lim)} 才算強勢延續", "盤中打開則改看換手"),
+            ]
+            res.face["badge_override"] = ("漲停鎖死強勢", f"預估量 {ratio_now:.2f}x", "#14532D", "#86EFAC")
+            res.face["limit"] = f"漲停鎖死強勢｜漲停價 {fmt_px(up_lim)}{dist_a}｜待 13:30 收盤確認，防打開"
         elif "跌停" in mf.tag or (lock and "跌停" in lock):
             hold = None
             for lab, piv in getattr(res, "major_pivots", None) or []:
@@ -5354,7 +5428,19 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
             dual = getattr(res, "dual_scenario", None)
             if dual is not None and getattr(dual, "primary", None) is not None:
                 dual.primary.target_prices = []
-        elif brk_px and float(snap.price) > brk_px and ratio_now >= 1.3:
+        elif false_lvl and ratio_now >= 1.2 and float(snap.high) > float(snap.price) * 1.02 and (not brk_px or float(snap.price) < brk_px or false_lvl > brk_px) and not (neck_live and str(getattr(cp_live, "side", "")) == "bear" and float(snap.price) < neck_live):
+            res.face["badge_override"] = ("盤中假突破後遇壓殺回", "長上影派發警戒", "#7F1D1D", "#FECACA")
+            res.face["scripts"] = [
+                ("甲〔派發〕", "假突破", f"盤中高 {fmt_px(snap.high)} 過 {fmt_px(false_lvl)} 後殺回 {fmt_px(snap.price)}", "留長上影，不慶祝突破"),
+                ("乙〔量能〕", "遇壓", f"預估量比 {ratio_now:.2f}x", "待 13:30 收盤確認"),
+                ("丙〔條件〕", "站回", f"帶量站回 {fmt_px(false_lvl)} 才解除派發警戒", "未站回前不追"),
+            ]
+            res.face["limit"] = f"盤中假突破 {fmt_px(false_lvl)} 後遇壓殺回（留長上影派發警戒）｜待 13:30 收盤確認"
+        elif (
+            brk_px and float(snap.price) > brk_px and ratio_now >= 1.3
+            and str(getattr(res, "mode", "")) != "IMPULSE_BEAR"
+            and not (neck_live and str(getattr(cp_live, "side", "")) == "bear" and float(snap.price) < neck_live)
+        ):
             res.face["badge_override"] = (
                 f"盤中帶量突破 {fmt_px(brk_px)}",
                 "第 5 浪觀察",
@@ -5367,6 +5453,45 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
                 ("丙〔失效〕", "跌回", f"收盤跌回 {fmt_px(brk_px)} 之下則突破取消", "以收盤為準"),
             ]
             res.face["limit"] = f"盤中帶量突破 {fmt_px(brk_px)}（第 5 浪觀察）｜待 13:30 收盤站穩確認，防假突破"
+            res.face["brk_px"] = float(brk_px)
+        elif str(getattr(res, "mode", "")) == "IMPULSE_BEAR" and inv_live and float(snap.price) >= inv_live and ratio_now >= 1.3:
+            res.face["badge_override"] = ("盤中站回失效線", "空頭化解觀察", "#14532D", "#86EFAC")
+            res.face["scripts"] = [
+                ("甲〔化解〕", "站回觀察", f"現價 {fmt_px(snap.price)} 站回失效線 {fmt_px(inv_live)}", "待 13:30 收盤確認"),
+                ("乙〔量能〕", "帶量", f"預估量比 {ratio_now:.2f}x", "未收盤前不當空頭已化解"),
+                ("丙〔失效〕", "跌回", f"收盤跌回 {fmt_px(inv_live)} 之下則空頭續存", "以收盤為準"),
+            ]
+            res.face["limit"] = f"盤中站回失效線 {fmt_px(inv_live)}（空頭化解觀察）｜待 13:30 收盤確認"
+        elif neck_live and str(getattr(cp_live, "side", "")) == "bear" and float(snap.price) < neck_live and ratio_now >= 1.0:
+            tgt_txt = f"，下看 {fmt_px(neck_tgt)}" if neck_tgt and neck_tgt < neck_live else ""
+            res.face["badge_override"] = ("盤中跌破頸線", "頭部成立警戒", "#7F1D1D", "#FECACA")
+            res.face["scripts"] = [
+                ("甲〔頭部〕", "跌破頸線", f"現價 {fmt_px(snap.price)} 跌破頸線 {fmt_px(neck_live)}{tgt_txt}", "待 13:30 收盤確認"),
+                ("乙〔量能〕", "確認", f"預估量比 {ratio_now:.2f}x", "收盤站不回頸線則頭部成立"),
+                ("丙〔解除〕", "站回", f"帶量站回 {fmt_px(neck_live)} 才解除", "未站回前偏空"),
+            ]
+            res.face["limit"] = f"盤中跌破頸線 {fmt_px(neck_live)}（頭部成立警戒{tgt_txt}）｜待 13:30 收盤確認"
+        elif is_em and float(snap.cum_lots) < 20 and any(
+            g and float(snap.price) < g for g in (
+                float(res.face.get("boundary") or 0),
+                float(getattr(getattr(res, "plan", None), "trail_stop", 0) or 0),
+                inv_live,
+            )
+        ):
+            guard = next(
+                g for g in (
+                    float(res.face.get("boundary") or 0),
+                    float(getattr(getattr(res, "plan", None), "trail_stop", 0) or 0),
+                    inv_live,
+                ) if g and float(snap.price) < g
+            )
+            res.face["badge_override"] = ("興櫃低量破位", "不判帶量", "#7F1D1D", "#FECACA")
+            res.face["scripts"] = [
+                ("甲〔破位〕", "觸價警示", f"現價 {fmt_px(snap.price)} 跌破 {fmt_px(guard)}", "興櫃無漲跌幅，低量不判帶量"),
+                ("乙〔量能〕", "低量", f"累計量 {snap.cum_lots:.0f} 張 < 20", "不寫帶量殺盤"),
+                ("丙〔解除〕", "站回", f"站回 {fmt_px(guard)} 再評估", "以收盤均價為準"),
+            ]
+            res.face["limit"] = f"興櫃低量破位 {fmt_px(guard)} 至 {fmt_px(snap.price)}｜累計 {snap.cum_lots:.0f} 張，不判帶量，無漲跌幅"
         res.face["proj_lots"] = float(proj)
         res.face["proj_ratio"] = float(proj) / float(vol5) if vol5 else 0.0
         res.face["official_volume"] = float(snap.cum_lots or 0)
@@ -5375,6 +5500,10 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
             for ln in res.stage_lines
         ]
         it = read_intent(df_proj, res, disp, open_is_ref=is_em)
+        it.lines = [
+            ln.replace("突破有效，可上移移動防守", "盤中暫觸攻擊條件，待 13:30 收盤站穩才算有效")
+            for ln in it.lines
+        ]
         it.lines.insert(0, "盤中暫判（今日量用預估全日量；待收盤確認）")
         res.intent = it
     elif getattr(res, "intent", None) is not None:
@@ -5395,12 +5524,28 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
     if res.face.get("limit_lock"):
         w_lines = [ln for ln in w_lines if "正常區間" not in ln]
         w_lines.insert(0, "跌停鎖死：不沿用正常區間。鎖死無流動性勿摸底")
+    inv_now = getattr(res, "invalidation_price", None)
+    stage_head = " ".join(str(x) for x in (res.stage_lines or [])[:8])
+    try:
+        inv_now_f = float(inv_now) if inv_now else 0.0
+    except (TypeError, ValueError):
+        inv_now_f = 0.0
+    if (
+        inv_now_f
+        and float(snap.price) >= inv_now_f >= float(snap.price) * 0.97
+        and "空頭" in stage_head
+        and float(res.face.get("proj_ratio") or 0) >= 1.3
+        and not any(k in str(res.face.get("limit") or "") for k in ("漲停鎖", "假突破", "跌破頸線", "打開跌停"))
+    ):
+        res.face["limit"] = f"盤中站回失效線 {fmt_px(inv_now_f)}（空頭化解觀察）｜待 13:30 收盤確認"
+        res.face["badge_override"] = ("盤中站回失效線", "空頭化解觀察", "#14532D", "#86EFAC")
     bound_px = res.face.get("boundary")
     if (
         bound_px
         and not res.face.get("limit_lock")
         and float(snap.low) < float(bound_px) * 0.999
         and float(snap.price) >= float(bound_px)
+        and not any(k in str(res.face.get("limit") or "") for k in ("站回失效", "假突破", "跌破頸線", "漲停鎖", "打開跌停", "低量破位"))
     ):
         back = f"盤中曾破分界 {fmt_px(bound_px)} 但已站回（換手測底中，待 13:30 收盤確認）"
         w_lines.insert(0, back)
@@ -5430,7 +5575,7 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
         ]
         w_lines = [
             ln for ln in w_lines
-            if "跌停鎖死未解除" not in ln and "正常區間" not in ln and "洗盤／換手" not in ln
+            if "跌停鎖死未解除" not in ln and "正常區間" not in ln and "洗盤／換手" not in ln and "未觸既有分界" not in ln
         ]
         if live_line not in w_lines:
             w_lines.insert(0, live_line)
@@ -5480,8 +5625,14 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
         rep = rep[:i0]
     elif rep and rep[-1] == FOOTER:
         rep = rep[:-1]
+    if res.face.get("badge_override"):
+        rep = [ln for ln in rep if "跌停鎖死未解除" not in ln and "未觸既有分界" not in ln]
     rep += ["【盤中即時盯盤與後續關卡注意】", *[f"· {t}" for t in w_lines], FOOTER]
     report = "\n".join(rep)
+    anchor = _us_anchor_line(industry_tags_for(sid, path), sid)
+    shown = anchor if str(anchor).startswith("美股") else f"美股雙錨：{anchor}"
+    if "美股雙錨" not in report:
+        report = report.replace(FOOTER, f"{shown}\n{FOOTER}", 1)
     res.detailed_report_text = report
     key_stage = [
         ln for ln in res.stage_lines
@@ -5506,7 +5657,8 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
     if res.face.get("badge_override") and res.face.get("limit"):
         first = str(res.face.get("limit"))
     first = re.sub(r"^警戒(（最高級）)?：", "", re.sub(r"（[^（）]*）", "", first))
-    watch_key = "警戒" if watch.scenario in ("S3", "S4", "B-DOWN", "GAP") else "盤中"
+    first = re.sub(r"^盤中[：:]", "", first).strip()
+    watch_key = "警戒" if watch.scenario in ("S3", "S4", "B-DOWN", "GAP") else "狀態"
     panel.append((watch_key, first))
     if res.face is None:
         res.face = {}
@@ -5779,6 +5931,11 @@ def render_scenario_forecast(
         if not painted or not os.path.isfile(str(painted)):
             return None, f"{sid}　情境預估暫略。不是買訊。", empty_meta
         report = str(getattr(res, "detailed_report_text", "") or "")
+        anchor = _us_anchor_line(industry_tags_for(sid, path), sid)
+        shown = anchor if str(anchor).startswith("美股") else f"美股雙錨：{anchor}"
+        if shown and "美股雙錨" not in report:
+            from elliott_wave_engine import FOOTER as _FOOTER
+            report = report.replace(_FOOTER, f"{shown}\n{_FOOTER}", 1)
         badge = str(getattr(res, "title_badge", "") or "")
         from elliott_wave_engine import FOOTER as _EW_FOOTER
 

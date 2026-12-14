@@ -115,12 +115,20 @@ def read_intent(df: pd.DataFrame, res: Any, disp: Any = None, open_is_ref: bool 
     if (not open_is_ref) and f["upper_wick"] >= 0.45 and f["close_pos"] <= 0.55:
         vol_word = "爆量" if vr >= 1.5 else "量能"
         post = int(getattr(disp, "post_disposition_days", 0) or 0) if disp is not None else 0
-        if str(getattr(res, "mode", "")) == "IMPULSE_BEAR":
+        mode = str(getattr(res, "mode", ""))
+        near_high = n > 21 and float(c[-1]) >= float(h[-21:-1].max()) * 0.97
+        if mode == "IMPULSE_BEAR":
             prefix = "反彈"
+        elif mode in ("MAJOR_WAVE2_PULLBACK", "BOTTOM_ABC_BOUNCE"):
+            prefix = "回測"
+        elif mode in ("FALLBACK_FIB_BOX",) or "箱" in str(getattr(res, "title_badge", "") or ""):
+            prefix = "區間"
         elif 1 <= post <= 3:
             prefix = "出關"
-        else:
+        elif near_high:
             prefix = "高檔"
+        else:
+            prefix = "區間"
         out.lines.append(
             f"{prefix}{vol_word}長上影換手遇壓（量 {vr:.2f} 倍、上影 {f['upper_wick'] * 100:.0f}%）：原因是衝高留影、收不上去"
         )

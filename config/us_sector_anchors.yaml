@@ -19,3 +19,45 @@ groups:
   航運:
     primary: [ZIM, DAC]
     verify: [SBLK]
+  航空:
+    primary: [DAL, UAL]
+    verify: [AAL]
+  ASIC:
+    primary: [AVGO, MRVL]
+    verify: [NVDA]
+  散熱:
+    primary: [VRT, NVDA]
+    verify: [SMCI]
+  重電:
+    primary: [ETN, GEV]
+    verify: [PWR]
+  被動元件:
+    primary: [TEL, APH]
+    verify: [GLW]
+  光學:
+    primary: [AAPL, COHR]
+    verify: [LITE]
+  IC設計:
+    primary: [QCOM, MRVL]
+    verify: [NVDA]
+  設備:
+    primary: [AMAT, LRCX]
+    verify: [ASML]
+  金控:
+    primary: [XLF, JPM]
+    verify: [BAC]
+  品牌電腦:
+    primary: [HPQ, DELL]
+    verify: [AAPL]
+  太陽能:
+    primary: [FSLR, ENPH]
+    verify: [SEDG]
+  汽車:
+    primary: [TM, HMC]
+    verify: [GM]
+  電信:
+    primary: [VZ, T]
+    verify: [TMUS]
+  塑化:
+    primary: [DOW, LYB]
+    verify: [WLK]

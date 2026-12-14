@@ -174,7 +174,7 @@ def test_main_force_normal_tags():
 
     rows = _base_rows(30, 1000.0)
     rows[-1] = (rows[-1][0], 100.0, 108.0, 99.5, 100.5, 2200.0)
-    assert analyze_main_force_and_naked_k(_df(rows)).tag == "出關爆量長上影換手遇壓"
+    assert analyze_main_force_and_naked_k(_df(rows)).tag == "爆量長上影換手遇壓"
 
     rows = _base_rows(30, 1000.0)
     assert analyze_main_force_and_naked_k(_df(rows)).tag == "裸K中性整理"

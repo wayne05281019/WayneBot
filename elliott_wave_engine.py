@@ -588,6 +588,8 @@ def naked_k_features(df: pd.DataFrame, i: int = -1) -> Dict[str, float]:
     n = len(df)
     i = i if i >= 0 else n + i
     o, h, lo, c = (float(df[k].iloc[i]) for k in ("open", "high", "low", "close"))
+    h = max(h, o, c)
+    lo = min(lo, o, c)
     rng = max(h - lo, 1e-6)
     prev_c = float(df["close"].iloc[i - 1]) if i >= 1 else o
     return {
@@ -834,7 +836,7 @@ def analyze_main_force_and_naked_k(
     )
     if long_upper and vol_ratio >= 1.3:
         return MainForceReadout(
-            "出關爆量長上影換手遇壓",
+            "爆量長上影換手遇壓",
             f"量 {vol_ratio:.2f} 倍、上影 {f['upper_wick'] * 100:.0f}%。原因：衝高留影收不上去，先降風險看收盤",
             "bearish_warn",
         )
@@ -2103,6 +2105,9 @@ def compose_report(
         lv.append((k, float(v)))
     above = sorted((t for t in lv if t[1] > last_c), key=lambda t: t[1])
     below = sorted((t for t in lv if t[1] <= last_c), key=lambda t: -t[1])
+    if any("尚未展開" in str(x) for x in res.stage_lines):
+        above = [(k.replace("B回測", "預估回撤"), v) for k, v in above]
+        below = [(k.replace("B回測", "預估回撤"), v) for k, v in below]
     if above:
         lines.append("上方壓力：" + " → ".join(f"{k} {fmt_px(v)}" for k, v in above))
     if below:

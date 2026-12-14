@@ -201,7 +201,10 @@ def unify_bottom_abc(res: Any, df: pd.DataFrame) -> None:
                 f"{majors[0].date_str} 高 {fmt_px(majors[0].price)} → {floor.date_str} 低 {fmt_px(floor.price)}，"
                 "空頭五浪下殺完成" + (f"（{'、'.join(extra)}）" if extra else "")
             )
-    lines = ["現況：底部 A-B-C 反彈（B 波回測・觀察 C 波）"]
+    lines = [
+        "現況：底部 A-B-C 反彈（B 波回測・觀察 C 波）" if pb is not None
+        else "現況：底部 A-B-C 反彈（A 波完成、B 波尚未展開）"
+    ]
     if prior:
         lines.append(f"前段落底：{prior}；{floor.date_str} 低 {fmt_px(floor.price)} 定錨為反彈結構失效線")
     lines.append(
