@@ -61,7 +61,7 @@ _SF_RENDER_TTL_SEC = 180.0
 _SF_RENDER_LOCK = threading.Lock()
 _SF_RENDER_MEMO: Dict[Tuple[Any, ...], Tuple[float, str, str, Dict[str, Any]]] = {}
 _SF_RENDER_MEMO_MAX = 48
-_SF_MEMO_TAG = "sf-memo-v40-layout-2stage-20261214"
+_SF_MEMO_TAG = "sf-memo-v41-layout-2stage-20261214"
 HEADER_SUB_60 = "60分K細浪放大鏡"
 _INSET_XLIM_PAD = 3.8
 _INSET_TEXT_CAP = 3.2
@@ -489,6 +489,55 @@ def _broke_prior_defense(res: Any, df: Any) -> float:
     if prev > 0 and close < prev and (not inv or close > inv):
         return prev
     return 0.0
+
+
+def _drop_healthy(rows: Any) -> list:
+    return [x for x in list(rows or []) if "量縮回測健康" not in str(x)]
+
+
+def _mark_broke_prior(res: Any, prior_def: float) -> None:
+    """收盤跌破原防守後，臉、快照與已寫入的量縮健康句一起改成 L2。"""
+    face = getattr(res, "face", None)
+    if not isinstance(face, dict):
+        face = {}
+        res.face = face
+    face["badge_override"] = ("破原防守警戒", f"破 {fmt_px(prior_def)}", "#7F1D1D", "#FECACA")
+    audit_face = dict(face.get("audit") or {})
+    audit_face["level"] = "L2"
+    audit_face["broken_defense"] = float(prior_def)
+    face["audit"] = audit_face
+    live = getattr(res, "_live_audit", None)
+    if live is not None:
+        live.level = "L2"
+        live.broken_defense = float(prior_def)
+    res.stage_lines = _drop_healthy(getattr(res, "stage_lines", None))
+    face["watch_lines"] = _drop_healthy(face.get("watch_lines"))
+    face["extra_notes"] = _drop_healthy(face.get("extra_notes"))
+    report = str(getattr(res, "detailed_report_text", "") or "")
+    if "量縮回測健康" in report:
+        res.detailed_report_text = "\n".join(ln for ln in report.splitlines() if "量縮回測健康" not in ln)
+    res.face = face
+
+
+def _above_broken(text: str, broken: float) -> bool:
+    src = re.sub(r"\d{1,2}/\d{1,2}", " ", str(text))
+    nums = [float(n) for n in re.findall(r"[0-9]+(?:\.[0-9]+)?", src)]
+    return bool(nums) and all(n > float(broken) for n in nums)
+
+
+def _concrete_alert(alert: str, period: str) -> str:
+    """週期名稱不當量價警戒。有量價事實才接到徽章主名後面。"""
+    alert = str(alert or "").strip()
+    period = str(period or "").strip()
+    if not alert or alert == period:
+        return ""
+    if "期" in alert and not any(k in alert for k in ("量", "影", "黑", "壓", "跌")):
+        return ""
+    if not any(k in alert for k in ("量價", "長上影", "長黑", "遇壓", "放量", "出量", "倒貨", "派發", "棄守")):
+        return ""
+    if alert.startswith("量價警戒"):
+        return alert
+    return f"量價警戒：{alert}"
 
 
 def _tunnel_stance(last: float, e144: float, e169: float) -> str:
@@ -4245,7 +4294,7 @@ def _paint_diag_box(ax, lines: Sequence[str], x: float, y: float, *, top: bool) 
     rows = []
     for line in lines:
         areas = []
-        fs = 8.2 if len(lines) <= 16 else 7.0
+        fs = 8.2
         for text, col, bold in _diag_segments(line) or [("", "#F1F5F9", False)]:
             fp = cjk_font(bold)
             fp.set_size(fs)
@@ -4323,7 +4372,7 @@ def _paint_three_scripts(fig, res: Any) -> None:
 
 def _assert_canvas(fig, res: Any) -> None:
     """savefig 前掃真實畫布。失敗丟 ChartAuditError。"""
-    from chart_audit import ChartAuditError, assert_painted_canvas
+    from chart_audit import ChartAuditError, _is_bearish, assert_painted_canvas
 
     fig.canvas.draw()
     renderer = fig.canvas.get_renderer()
@@ -4353,6 +4402,7 @@ def _assert_canvas(fig, res: Any) -> None:
         for _ in range(6):
             for i, t in enumerate(labels):
                 _dodge_text_clear(ax, t, labels[:i] + labels[i + 1 :], pad_px=8, down=t.get_va() == "top")
+        _clamp_inset_texts(ax, labels)
     fig.canvas.draw()
     renderer = fig.canvas.get_renderer()
     inset_texts: List[str] = []
@@ -4501,6 +4551,8 @@ def _assert_canvas(fig, res: Any) -> None:
             str(badge_now[2]) if len(badge_now) >= 4 else "#121824",
             str(badge_now[3]) if len(badge_now) >= 4 else "#F8FAFC",
         )[1],
+        bearish=_is_bearish(res),
+        price=float((((getattr(res, "face", None) or {}).get("audit") or {}).get("price") or 0) or 0),
     )
     if bad:
         raise ChartAuditError(bad)
@@ -4784,12 +4836,8 @@ def render_scenario_layout(
         reclaimed = "站回" in badge0
         prior_def = _broke_prior_defense(res, df)
         if prior_def and float(c_[-1]) < prior_def:
-            face_now["badge_override"] = ("破原防守警戒", f"破 {fmt_px(prior_def)}", "#7F1D1D", "#FECACA")
-            audit_face = dict(face_now.get("audit") or {})
-            audit_face["level"] = "L2"
-            audit_face["broken_defense"] = prior_def
-            face_now["audit"] = audit_face
-            res.face = face_now
+            _mark_broke_prior(res, float(prior_def))
+            face_now = getattr(res, "face", None) or face_now
             badge0 = "破原防守警戒"
         limit_lock = bool(face_now.get("limit_lock")) or "跌停" in badge0
         broke_prior = "破原防守" in badge0
@@ -4893,7 +4941,6 @@ def render_scenario_layout(
         str((getattr(res, "face", None) or {}).get("limit") or ""),
         _us_anchor_line(industry_tags, stock_id),
     )
-    face_lines = [row for line in face_lines for row in (_wrap_cjk(line, 16) or [line])]
     left_n = max(1, int(n * 0.55))
     bars_per_in = (x_max + 1.5) / (16 * _MAIN_W)
     in_left = [
@@ -5019,15 +5066,17 @@ def render_scenario_layout(
         return head.startswith("空(") or head.startswith("修")
 
     hist_ix = [i for i, item in enumerate(leader) if _hist_label(item[4])]
-    keep_hist = set(hist_ix[:1] + hist_ix[-1:])
+    keep_hist: set = set()
     if hist_ix:
         ranked = sorted(hist_ix, key=lambda i: leader[i][1])
-        keep_hist.add(ranked[0])
-        keep_hist.add(ranked[-1])
+        keep_hist.update((hist_ix[0], hist_ix[-1], ranked[0], ranked[-1]))
+        gap = max(4.5, n * 0.055)
         for i in hist_ix:
             if len(keep_hist) >= 6:
                 break
-            keep_hist.add(i)
+            x = float(leader[i][0])
+            if all(abs(x - float(leader[j][0])) >= gap for j in keep_hist):
+                keep_hist.add(i)
     leader_anns = []
     for i, (x0, y0, tx, ty, text) in enumerate(leader):
         hist = _hist_label(text)
@@ -5157,11 +5206,11 @@ def _contrast_ratio(a: str, b: str) -> float:
 
 
 def _clamp_inset_texts(ax, texts: Sequence[Any]) -> None:
-    """放大鏡文字右緣停在框線內側 6px，不撞 Y 軸刻度。"""
+    """放大鏡文字右緣停在框線內側 12px，不撞 Y 軸刻度。"""
     fig = ax.figure
     fig.canvas.draw()
     rend = fig.canvas.get_renderer()
-    limit = ax.get_window_extent(rend).x1 - 6
+    limit = ax.get_window_extent(rend).x1 - 12
     for t in texts:
         if t is None or not t.get_visible():
             continue
@@ -5367,7 +5416,7 @@ def _inset_scenario_arrows(ax_in: Any, dual: Any, price: float, m: int, y_lo: fl
     seen: List[float] = []
     labels: List[Any] = []
     right_pad = max(_INSET_XLIM_PAD, m * 0.22)
-    right_x = (m - 1) + right_pad * 0.84
+    right_x = (m - 1) + right_pad * 0.78
     drawn_up = None
     for br, x1 in (
         (dual.primary, (m - 1) + right_pad * 0.50),
@@ -5900,7 +5949,7 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
             dist = f" 破原防守 {level_gap_pct(live_px, broken):+.1f}%"
         right_pad = max(_INSET_XLIM_PAD, m * 0.22)
         live_lbl = ax_in.text(
-            (m - 1) + right_pad * 0.84, float(live_px), f"現價{dist}", color="#f8fafc", fontsize=8,
+            (m - 1) + right_pad * 0.78, float(live_px), f"現價{dist}", color="#f8fafc", fontsize=8,
             fontweight="bold", ha="right", va="bottom", zorder=8, clip_on=True,
         )
         price_labels.append(live_lbl)
@@ -6094,24 +6143,46 @@ def rolling_cadence(market: str, live: bool) -> str:
 
 
 def _strategy_rows(res: Any, panel: Optional[Sequence[Tuple[str, str]]]) -> List[str]:
+    from chart_audit import painted_badge
+
     plan = getattr(res, "plan", None)
     up, down = "—", "—"
-    status = str(getattr(res, "title_badge", "") or "結構觀察")
+    panel_status = ""
     if plan is not None:
         ups = [str(t) for t in (plan.up_lines or []) if "高低卡" not in str(t)]
         up = "；".join(ups[:2]) or "—"
         down = "；".join(str(t) for t in (plan.down_lines or [])[:2]) or "—"
-        status = str(plan.alert or plan.period or status)
     for key, val in list(panel or []):
-        if key in ("警戒", "現況") and val:
-            status = str(val)
+        if key in ("警戒", "現況", "狀態") and val:
+            panel_status = str(val)
         elif key == "往上" and val:
             up = str(val)
         elif key == "往下" and val:
             down = str(val)
-    badge = (getattr(res, "face", None) or {}).get("badge_override")
-    if badge and badge[0]:
-        status = str(badge[0])
+    badge = painted_badge(res) or ()
+    badge_title = str(badge[0]) if badge else ""
+    if panel_status:
+        status = panel_status
+    elif badge_title:
+        extra = _concrete_alert(
+            str(getattr(plan, "alert", "") or "") if plan is not None else "",
+            str(getattr(plan, "period", "") or "") if plan is not None else "",
+        )
+        status = f"{badge_title}｜{extra}" if extra and extra not in badge_title else badge_title
+    else:
+        status = str(getattr(res, "title_badge", "") or "結構觀察")
+        if plan is not None:
+            status = str(plan.period or status)
+    face = getattr(res, "face", None) or {}
+    override = face.get("badge_override") or ()
+    broken = 0.0
+    try:
+        broken = float((face.get("audit") or {}).get("broken_defense") or 0)
+    except (TypeError, ValueError):
+        broken = 0.0
+    if override and "破原防守" in str(override[0]) and broken > 0:
+        kept = [part.strip() for part in re.split(r"[；;]", up) if _above_broken(part, broken)]
+        up = f"先站回原防守 {fmt_px(broken)} 才解除警戒" + (("；" + "；".join(kept)) if kept else "")
     huang = next((
         str(n) for n in (getattr(res, "stage_lines", None) or [])
         if any(k in str(n) for k in ("量比", "九波", "區間中段"))
@@ -6146,15 +6217,35 @@ def _paint_strategy_panel(fig, res: Any, panel: Optional[Sequence[Tuple[str, str
         x + 0.016, y1 - 0.016, "【近端細微結構：60分K】",
         color="#E7C98A", fontsize=10.5, fontweight="bold", va="top", zorder=7,
     )
-    lines: List[str] = []
+    pieces: List[Tuple[str, str]] = []
     for row in _strategy_rows(res, panel):
-        lines.extend(_wrap_cjk(row, 18) or [row])
+        if "：" in row:
+            pref, body = row.split("：", 1)
+            pref = pref + "："
+        else:
+            pref, body = "", row
+        width = max(8.0, 25 - _disp_w(pref))
+        wrapped = _wrap_cjk(body, width) or [body]
+        for i, part in enumerate(wrapped):
+            pieces.append((pref if i == 0 else "", part))
     top = y1 - 0.040
-    bot = y0 + 0.030
-    step = (top - bot) / max(len(lines), 1)
-    fs = 7.4 if step >= 0.016 else 6.8
-    for i, line in enumerate(lines):
-        fig.text(x + 0.016, top - i * step, line, color="#F8FAFC", fontsize=fs, va="top", zorder=7)
+    bot = y0 + 0.038
+    n_lines = max(len(pieces), 1)
+    step = (top - bot) / max(n_lines - 1, 1)
+    fs = 8.2 if n_lines <= 12 else 7.6
+    for i, (pref, body) in enumerate(pieces):
+        yy = top - i * step
+        body_col = "#F1F5F9"
+        if pref.startswith("現況"):
+            if any(k in body for k in ("警戒", "破原防守", "跌破", "跌停", "長黑", "空方")):
+                body_col = "#FF5C6C"
+            elif any(k in body for k in ("觀察", "深回", "洗盤")):
+                body_col = "#FACC15"
+        cx = x + 0.016
+        if pref:
+            fig.text(cx, yy, pref, color="#93C5FD", fontsize=fs, fontweight="bold", va="top", zorder=7)
+            cx += _disp_w(pref) * fs / 72 / float(fig.get_figwidth() or 16)
+        fig.text(cx, yy, body, color=body_col, fontsize=fs, fontweight="bold" if body_col != "#F1F5F9" else "normal", va="top", zorder=7)
     probs = tuple(((getattr(res, "face", None) or {}).get("audit") or {}).get("script_probs") or (34, 33, 33))
     vals = [int(p) for p in list(probs)[:3]]
     while len(vals) < 3:
@@ -6163,10 +6254,10 @@ def _paint_strategy_panel(fig, res: Any, panel: Optional[Sequence[Tuple[str, str
         vals[2] = 100 - vals[0] - vals[1]
     colors = ("#E7C98A", "#7DD3FC", "#34D399")
     names = ("劇本甲", "劇本乙", "劇本丙")
-    fig.text(x + 0.016, y0 + 0.012, "推演機率", color="#94A3B8", fontsize=7.4, va="bottom", zorder=7)
+    fig.text(x + 0.016, y0 + 0.010, "推演機率", color="#94A3B8", fontsize=7.6, va="bottom", zorder=7)
     cx = x + 0.078
     for name, val, col in zip(names, vals, colors):
-        t = fig.text(cx, y0 + 0.012, f"{name} {val}%", color=col, fontsize=7.4, fontweight="bold", va="bottom", zorder=7)
+        t = fig.text(cx, y0 + 0.010, f"{name} {val}%", color=col, fontsize=7.6, fontweight="bold", va="bottom", zorder=7)
         cx += 0.072
         del t
 
@@ -7404,6 +7495,15 @@ def render_scenario_forecast(
             "wave4_state": (res.wave4_state.state if getattr(res, "wave4_state", None) else ""),
             "title_badge": badge,
             "report": report,
+            "close": float(df["close"].iloc[-1]),
+            "stock_name": name,
+            "script_probs": list((((getattr(res, "face", None) or {}).get("audit") or {}).get("script_probs") or [])),
+            "structure": str((((getattr(res, "face", None) or {}).get("badge_override") or ("",))[0]) or badge),
+            "defense": getattr(getattr(res, "plan", None), "trail_stop", None),
+            "filter_note": "；".join(
+                str(n) for n in (getattr(res, "stage_lines", None) or [])
+                if any(k in str(n) for k in ("量比", "九波", "區間中段", "長黑"))
+            ),
             "confidence_note": str(getattr(res, "confidence_note", "") or ""),
             # 舊鍵保留空殼，避免 silent_verify／舊測硬取爆
             "vegas": {},

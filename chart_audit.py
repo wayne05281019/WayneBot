@@ -1388,6 +1388,8 @@ def assert_painted_canvas(
     badge_title: str = "",
     badge_bg: str = "",
     badge_fg: str = "",
+    bearish: bool = False,
+    price: float = 0.0,
 ) -> List[str]:
     """畫布真斷言。texts 是 fig.texts 與各 ax.texts 的實際字。"""
     bad: List[str] = []
@@ -1397,6 +1399,13 @@ def assert_painted_canvas(
             bad.append(f"外行浪標 {blob[:16]}")
     if "30分K細浪放大鏡" in joined:
         bad.append("表頭副列誤印30分K")
+    if "破原防守警戒" in joined and "量縮回測健康" in joined:
+        bad.append("破原防守仍寫量縮健康")
+    if bearish and price > 0:
+        for m in re.finditer(r"破\s*([0-9]+(?:\.[0-9]+)?)\s*失效", joined):
+            if float(m.group(1)) > price:
+                bad.append("空頭高價失效寫成破")
+                break
     inset_slice = texts[:inset_n] if inset_n else []
     if require_live_chip and not any(str(t).strip().startswith("現價") for t in inset_slice):
         bad.append("放大鏡缺現價")
@@ -1893,6 +1902,38 @@ def validate_chart_and_report(snapshot: AnalysisSnapshot, report_text: str, char
         raise ChartAuditError(bad)
 
 
+def _bear_invalid_sub(res: Any, sub: str) -> str:
+    """空頭失效線在現價上方時，副標不能寫成跌破那個更高的價。"""
+    if not _is_bearish(res):
+        return sub
+    inv = _f(getattr(res, "invalidation_price", None))
+    face = getattr(res, "face", None) or {}
+    price = _f((face.get("audit") or {}).get("price"))
+    if not inv or not price or not (inv > price):
+        return sub
+    shown = _fmt(inv)
+
+    def _swap(match: re.Match) -> str:
+        try:
+            px = float(match.group(1))
+        except (TypeError, ValueError):
+            return match.group(0)
+        if abs(px - inv) <= max(abs(inv), 1.0) * 0.004 or px > price:
+            return f"站回 {shown} 失效"
+        return match.group(0)
+
+    return re.sub(r"破\s*([0-9]+(?:\.[0-9]+)?)\s*失效", _swap, str(sub or ""))
+
+
+def _with_bear_sub(res: Any, spec: Tuple[str, ...]) -> Tuple[str, ...]:
+    if len(spec) < 2:
+        return spec
+    sub = _bear_invalid_sub(res, str(spec[1] or ""))
+    if sub == spec[1]:
+        return spec
+    return (spec[0], sub, *spec[2:])
+
+
 def painted_badge(res: Any) -> Tuple[str, ...]:
     """最終會畫上圖的徽章。今日不是跌停鎖死，就不畫昨日跌停。"""
     face = getattr(res, "face", None) or {}
@@ -1906,7 +1947,7 @@ def painted_badge(res: Any) -> Tuple[str, ...]:
         title = str(override[0] or "")
         sub = str(override[1] or "") if len(override) > 1 else ""
         if not ("跌停鎖死" in f"{title}{sub}" and (not locked or chg > 0)):
-            return tuple(override)
+            return _with_bear_sub(res, tuple(override))
     if face.get("zero_volume"):
         return ("無成交・流動性凍結・量價不判", "", "#334155", "#E2E8F0")
     tag = str(getattr(getattr(res, "main_force", None), "tag", "") or "")
@@ -1939,9 +1980,9 @@ def painted_badge(res: Any) -> Tuple[str, ...]:
         if defense:
             bits.append(f"防守 {_fmt(defense)}")
         bg, fg = (spec[2], spec[3]) if spec and len(spec) >= 4 else ("#f59e0b", "#1f1400")
-        return ("高檔換手・先降風險", " / ".join(bits), bg, fg)
+        return _with_bear_sub(res, ("高檔換手・先降風險", " / ".join(bits), bg, fg))
     if spec:
-        return tuple(spec)
+        return _with_bear_sub(res, tuple(spec))
     return ()
 
 def prev_session_ymd(today: str) -> str:

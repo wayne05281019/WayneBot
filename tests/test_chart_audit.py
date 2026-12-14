@@ -12,6 +12,7 @@ from chart_audit import (
     b_retracement_pct,
     compute_scenario_probabilities,
     fill_emerging_t1,
+    painted_badge,
     reconcile_report,
     validate_chart_and_report,
 )
@@ -489,3 +490,82 @@ def test_huang_skips_healthy_on_black_bar_and_nine_only_after_break():
     )
     append_huang_notes(res_l2, calm, _audit(price=100, invalidation=80, level="L2", layer=2))
     assert not any("B 波量縮回測健康" in n for n in res_l2.stage_lines)
+
+
+def test_broke_prior_clears_healthy_and_canvas_rejects_both():
+    from scenario_forecast_chart import _mark_broke_prior
+
+    res = _res(
+        stage_lines=["B 波量縮回測健康（量比 0.70x），非推動下殺"],
+        face={"watch_lines": ["量縮回測健康"], "extra_notes": ["還在量縮回測健康"], "audit": {}},
+    )
+    res._live_audit = SimpleNamespace(level="L6", broken_defense=0)
+    _mark_broke_prior(res, 298.5)
+    assert res._live_audit.level == "L2"
+    assert res._live_audit.broken_defense == 298.5
+    assert res.face["badge_override"][0] == "破原防守警戒"
+    blob = " ".join(str(x) for x in res.stage_lines + res.face["watch_lines"] + res.face["extra_notes"])
+    assert "量縮回測健康" not in blob
+    bad = assert_painted_canvas(
+        ["劇本甲", "劇本乙", "劇本丙", "破原防守警戒", "B 波量縮回測健康"],
+        [],
+        levels=[298.5, 100], frozen=False, layer=2, limit_locked=False, primary_targets=[80],
+    )
+    assert any("破原防守仍寫量縮健康" in x for x in bad)
+
+
+def test_status_row_follows_badge_and_intraday_state_key():
+    from scenario_forecast_chart import _strategy_rows
+
+    res = _res(
+        plan=SimpleNamespace(
+            up_lines=["站上 120"], down_lines=["守 90"], trail_stop=90,
+            alert="長上影遇壓", period="區間／短打紀律期",
+        ),
+        face={"badge_override": ("型態醞釀觀察期", "防守 90", "#f97316", "#1a0a00"), "audit": {}},
+    )
+    rows = _strategy_rows(res, None)
+    status = next(r for r in rows if r.startswith("現況／警戒："))
+    assert status.startswith("現況／警戒：型態醞釀觀察期")
+    assert "長上影遇壓" in status
+    assert "區間／短打紀律期" not in status
+    live = _strategy_rows(res, [("狀態", "盤中洗盤觀察")])
+    live_status = next(r for r in live if r.startswith("現況／警戒："))
+    assert live_status == "現況／警戒：盤中洗盤觀察"
+
+
+def test_broke_prior_upside_and_bear_invalid_direction():
+    from scenario_forecast_chart import _strategy_rows
+
+    res = _res(
+        plan=SimpleNamespace(
+            up_lines=["站上 1510.2", "站上 1600"], down_lines=["下看 1400"],
+            trail_stop=1400, alert="", period="破位觀察",
+        ),
+        face={
+            "badge_override": ("破原防守警戒", "破 1525.0", "#7F1D1D", "#FECACA"),
+            "audit": {"broken_defense": 1525.0, "price": 1500},
+        },
+    )
+    up = next(r for r in _strategy_rows(res, None) if r.startswith("往上："))
+    assert up.startswith("往上：先站回原防守 1525")
+    assert "1510" not in up
+    assert "1600" in up
+
+    bear = _res(
+        mode="IMPULSE_BEAR", invalidation_price=124.5,
+        face={
+            "audit": {"price": 101.39},
+            "badge_override": ("型態跌破警戒", "破 124.50 失效", "#ef4444", "#ffffff"),
+        },
+    )
+    badge = painted_badge(bear)
+    assert "站回" in badge[1] and "失效" in badge[1]
+    assert "破 124.50 失效" not in badge[1]
+    bad = assert_painted_canvas(
+        ["劇本甲", "劇本乙", "劇本丙", "破 124.50 失效"],
+        [],
+        levels=[124.5, 101.39], frozen=False, layer=0, limit_locked=False, primary_targets=[90],
+        bearish=True, price=101.39,
+    )
+    assert any("空頭高價失效寫成破" in x for x in bad)
