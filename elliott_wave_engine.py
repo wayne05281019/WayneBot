@@ -1545,8 +1545,8 @@ def _bear_done_abc(
             pb = Pivot(b_idx, str(dates_fmt[b_idx]), float(lows[b_idx]), "L")
     last_close = float(df["close"].iloc[-1])
     major = [
-        ("(0)起跌", p0), ("(1)", p1), ("(2)", p2), ("(3)", p3), ("(4)", p4),
-        ("(5)見底", p5), ("A", pa),
+        ("前起", p0), ("前1", p1), ("前2", p2), ("前3", p3), ("前4", p4),
+        ("落底", p5), ("A", pa),
     ]
     fibs = {
         "B回測 0.382": _rp(pa.price - 0.382 * leg_a),
@@ -1597,7 +1597,7 @@ def _bear_done_abc(
         "■ C 波目標：" + "｜".join(f"{k} {fmt_px(v)}" for k, v in targets.items()),
         f"■ 失效線：跌破 (5) 見底低點 {fmt_px(inv)}，底部反彈結構取消",
     ]
-    return WaveAnalysisResult(
+    out = WaveAnalysisResult(
         mode="BOTTOM_ABC_BOUNCE",
         title_badge="空頭五浪完成・底部 A-B-C 反彈觀察",
         confidence_note="反彈觀察",
@@ -1621,6 +1621,10 @@ def _bear_done_abc(
             f"跌破反彈結構失效線 {fmt_px(inv)} → 底部反彈結構取消",
         ],
     )
+    out.bottom_prior = (
+        f"{p0.date_str} 高 {fmt_px(p0.price)} → {p5.date_str} 低 {fmt_px(p5.price)}，空頭五浪下殺完成"
+    )
+    return out
 
 
 def _try_bear_impulse(

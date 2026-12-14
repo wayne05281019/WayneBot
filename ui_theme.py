@@ -41,6 +41,19 @@ WARN_WASH = (251 / 255, 191 / 255, 36 / 255, 0.14)
 INFO = "#38BDF8"
 INFO_WASH = (56 / 255, 189 / 255, 248 / 255, 0.14)
 
+# 情境預估圖專用。其他直立卡仍用上面的 CANVAS／SURFACE，不跟這組夜空玻璃混用。
+SCENARIO_BG = "#0b0f17"
+SCENARIO_GRID = "#94a3b8"
+SCENARIO_GLASS = "#121824"
+SCENARIO_GLASS_ALPHA = 0.72
+SCENARIO_EDGE = "#273246"
+SCENARIO_CARD = "#111622"
+SCENARIO_CARD_ALPHA = 0.74
+SCENARIO_GOLD = "#E7C98A"
+SCENARIO_BLUE = "#7DD3FC"
+SCENARIO_GREEN = "#34D399"
+SCENARIO_RED = "#FB7185"
+
 # 直立卡字級下限（像素）。內文不可低於 22，標準列用 24。橫向表格不可低於 21。
 PORTRAIT_MIN = {"kpi": 48, "title": 34, "section": 26, "body": 22, "body_std": 24, "foot": 20}
 LANDSCAPE_MIN = {"title": 32, "axis": 20, "body": 21}

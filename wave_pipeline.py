@@ -132,10 +132,11 @@ def build_bottom_abc(df: pd.DataFrame, stock_id: str = "", stock_name: str = "")
     pv_l = Pivot(low_i, md[low_i], l_px, "L")
     pa = Pivot(a_i, md[a_i], a_px, "H")
     pb = Pivot(b_i, md[b_i], b_px, "L")
-    major: List[Tuple[str, Pivot]] = [
-        ("(前)起跌" if k == 0 else "(前)", Pivot(i, md[i], p, kd)) for k, (i, p, kd) in enumerate(prior_pv[:-1])
+    major = [
+        ("前起" if k == 0 else f"前{k}", Pivot(i, md[i], p, kd))
+        for k, (i, p, kd) in enumerate(prior_pv[:-1])
     ]
-    major += [("(底)落底", pv_l), ("A", pa), ("B", pb)]
+    major += [("落底", pv_l), ("A", pa), ("B", pb)]
     fibs = {f"B回測 {r:.3f}": _rp(a_px - r * leg_a) for r in (0.382, 0.5, 0.618)}
     targets = {
         "A波前高": _rp(a_px),

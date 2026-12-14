@@ -57,6 +57,7 @@ class AnalysisSnapshot:
     t1_close: float = 0.0
     layer: int = 0
     phase_line: str = ""
+    script_probs: Tuple[int, int, int] = (34, 33, 33)
 
     def as_meta(self) -> Dict[str, Any]:
         return {
@@ -87,6 +88,7 @@ class AnalysisSnapshot:
             "price": self.price,
             "prev_close": self.prev_close,
             "primary_resistance": self.primary_resistance,
+            "script_probs": tuple(self.script_probs),
         }
 
 
@@ -738,9 +740,168 @@ def _drop_lines(text: str, audit: AnalysisSnapshot) -> str:
     return "\n".join(kept)
 
 
+def _lock_probs(a: int, b: int, c: int) -> Tuple[int, int, int]:
+    """三個整數鎖在 10～75，加總 100。"""
+    vals = [int(a), int(b), int(c)]
+    for _ in range(16):
+        vals = [min(75, max(10, v)) for v in vals]
+        gap = 100 - sum(vals)
+        if gap == 0:
+            return vals[0], vals[1], vals[2]
+        step = 1 if gap > 0 else -1
+        order = sorted(range(3), key=lambda i: vals[i], reverse=gap < 0)
+        for i in order:
+            if gap == 0:
+                break
+            room = (75 - vals[i]) if gap > 0 else (vals[i] - 10)
+            take = min(abs(gap), room)
+            vals[i] += step * take
+            gap -= step * take
+    return vals[0], vals[1], vals[2]
+
+
+def compute_scenario_probabilities(
+    res: Any, audit: AnalysisSnapshot, intent: Any = None, us_pct: float = 0.0,
+) -> Tuple[int, int, int]:
+    """甲＝風險、乙＝區間、丙＝條件翻多。只讀快照，不改防守、失效線、目標或徽章。"""
+    a, b, c = 34, 33, 33
+    verdict = str(audit.kline_verdict or "")
+    if audit.level in ("L1", "L2") or audit.broke_defense:
+        a, b, c = a + 18, b - 6, c - 12
+    elif "漲停" in verdict or (audit.level == "L3" and any(w in verdict for w in ("站上", "突破", "鎖"))):
+        a, b, c = a - 10, b - 4, c + 14
+    elif audit.level in ("L5", "L6"):
+        a, b, c = a - 8, b + 14, c - 6
+    tag = str(getattr(intent, "tag", "") or "")
+    blob = tag + verdict
+    if any(k in blob for k in ("低檔承接", "攻擊", "吃貨")):
+        a, b, c = a - 4, b - 2, c + 6
+    if any(k in blob for k in ("長上影", "遇壓", "空方", "長黑")):
+        a, b, c = a + 8, b - 2, c - 6
+    price = audit.price or 0.0
+    up = audit.primary_resistance or 0.0
+    down = audit.primary_defense or audit.invalidation or 0.0
+    if price and up > price and 0 < down < price:
+        up_r = (up - price) / price
+        dn_r = (price - down) / price
+        if dn_r > up_r * 1.35:
+            a, c = a + 5, c - 5
+        elif up_r > dn_r * 1.35:
+            c, a = c + 5, a - 5
+    if us_pct >= 0.4:
+        c, a = c + 4, a - 4
+    elif us_pct <= -0.4:
+        a, c = a + 4, c - 4
+    return _lock_probs(a, b, c)
+
+
+def _vol_ratio_3(df: Any) -> Optional[float]:
+    if df is None or "volume" not in getattr(df, "columns", []):
+        return None
+    vols = []
+    for raw in df["volume"].tolist():
+        try:
+            v = float(raw)
+        except (TypeError, ValueError):
+            continue
+        if v > 0:
+            vols.append(v)
+    if len(vols) < 8:
+        return None
+    near = vols[-3:]
+    base = vols[-23:-3] or vols[:-3]
+    if not base or sum(base) <= 0:
+        return None
+    return (sum(near) / len(near)) / (sum(base) / len(base))
+
+
+_HUANG_NINE = "五波後破底，升級九波空頭延伸警戒，嚴禁左側攤平接刀"
+_HUANG_BOX = "區間中段空間受限，僅貼近防守下緣才具風險報酬比，中段不追不摸"
+
+
+def append_huang_notes(res: Any, df: Any, audit: Optional[AnalysisSnapshot]) -> None:
+    """量價濾網只補一句。不改防守價、失效線、目標價、徽章。"""
+    if audit is None:
+        return
+    inv = getattr(res, "invalidation_price", None)
+    defense = audit.primary_defense
+    badge = (audit.badge_title, audit.badge_sub)
+    targets = dict(getattr(res, "targets", None) or {})
+    notes: List[str] = []
+    mode = str(getattr(res, "mode", "") or "")
+    price = audit.price or 0.0
+    if mode == "BOTTOM_ABC_BOUNCE" and price and (not audit.invalidation or price > audit.invalidation):
+        vr = _vol_ratio_3(df)
+        b_low = 0.0
+        for lab, piv in _pivots(res):
+            if lab == "B":
+                b_low = _f(getattr(piv, "price", 0))
+        if vr is not None and vr < 0.85:
+            notes.append(f"B 波量縮回測健康（量比 {vr:.2f}x），非推動下殺，靜待 C 波轉折")
+        elif vr is not None and vr >= 1.30 and b_low and price <= b_low * 1.015:
+            notes.append(f"回測出量下壓（量比 {vr:.2f}x），防演變為新一輪空頭推動")
+    if (audit.layer == 2 and audit.level == "L1") or (mode == "IMPULSE_BEAR" and audit.level == "L2"):
+        notes.append(_HUANG_NINE)
+    lines = list(getattr(res, "stage_lines", None) or [])
+    for note in notes:
+        if note not in lines:
+            lines.append(note)
+    res.stage_lines = lines
+    face = getattr(res, "face", None)
+    if isinstance(face, dict):
+        watch = list(face.get("watch_lines") or [])
+        for note in notes:
+            if note not in watch:
+                watch.append(note)
+        if watch:
+            face.setdefault("extra_notes", [])
+        extra = [n for n in notes if n not in list(face.get("extra_notes") or [])]
+        if extra:
+            face["extra_notes"] = list(face.get("extra_notes") or []) + extra
+        scripts = list(face.get("scripts") or [])
+        if len(scripts) >= 2 and notes:
+            row = list(scripts[1])
+            if len(row) >= 4:
+                tail = str(row[3])
+                add = "。".join(n for n in notes if n not in tail)
+                if add:
+                    row[3] = tail + "。" + add
+                    scripts[1] = tuple(row)
+                    face["scripts"] = scripts
+        if mode == "FALLBACK_FIB_BOX" and price:
+            bot = defense if defense and defense < price else 0.0
+            top = 0.0
+            for key, val in (getattr(res, "fib_levels", None) or {}).items():
+                fv = _f(val)
+                if "箱頂" in str(key):
+                    top = fv
+                elif fv and (not bot or fv < bot) and fv < price:
+                    bot = bot or fv
+            if bot and (price - bot) / price > 0.05 and top > price:
+                up_r = (top - price) / price
+                dn_r = (price - bot) / price
+                if up_r < dn_r and scripts and len(scripts) >= 2:
+                    row = list(scripts[1])
+                    if len(row) >= 4 and _HUANG_BOX not in str(row[3]):
+                        row[3] = str(row[3]) + "。" + _HUANG_BOX
+                        scripts[1] = tuple(row)
+                        face["scripts"] = scripts
+                    if _HUANG_BOX not in (res.stage_lines or []):
+                        res.stage_lines = list(res.stage_lines or []) + [_HUANG_BOX]
+    if getattr(res, "invalidation_price", None) != inv:
+        res.invalidation_price = inv
+    if audit.primary_defense != defense:
+        audit.primary_defense = defense
+    if (audit.badge_title, audit.badge_sub) != badge:
+        audit.badge_title, audit.badge_sub = badge
+    if targets:
+        res.targets = targets
+
+
 def apply_live_snapshot(res: Any, quote: Any) -> AnalysisSnapshot:
     """把快照寫回臉、劇本與箭頭。成品句子不再事後取代。"""
     audit = build_snapshot(res, quote)
+    audit.script_probs = compute_scenario_probabilities(res, audit, getattr(res, "main_force", None))
     face = getattr(res, "face", None)
     if face is None:
         res.face = {}
@@ -1156,6 +1317,7 @@ def assert_painted_canvas(
     primary_targets: Sequence[float],
     box_top: float = 0.0,
     axes_box: Optional[Tuple[float, float, float, float]] = None,
+    bar_boxes: Sequence[Tuple[float, float, float, float]] = (),
 ) -> List[str]:
     """畫布真斷言。texts 是 fig.texts 與各 ax.texts 的實際字。"""
     bad: List[str] = []
@@ -1185,6 +1347,12 @@ def assert_painted_canvas(
                 continue
             if levels and not _level_hit(px, levels):
                 bad.append(f"幽靈價 {px}")
+        for m in re.finditer(r"(?:頂|底)/([0-9]+(?:\.[0-9]+)?)", src):
+            px = float(m.group(1))
+            if px < 5 or px > 100000:
+                continue
+            if levels and not _level_hit(px, levels):
+                bad.append(f"幽靈價 {px}")
     if layer in (1, 2) and not limit_locked and not list(primary_targets):
         bad.append("主劇本箭頭空")
     n = min(len(texts), len(boxes))
@@ -1206,6 +1374,20 @@ def assert_painted_canvas(
                 continue
             if inter / min(area_a, area_b) >= 0.55 and len(texts[i]) <= 24 and len(texts[j]) <= 24:
                 bad.append(f"放大鏡撞字 {texts[i][:8]}|{texts[j][:8]}")
+    for i in range(n):
+        tx0, ty0, tx1, ty1 = boxes[i]
+        raw = texts[i].strip()
+        if len(raw) < 2 or re.fullmatch(r"\d{1,2}/\d{1,2}", raw) or re.fullmatch(r"\d+(?:\.\d+)?", raw):
+            continue
+        tarea = max((tx1 - tx0) * (ty1 - ty0), 1.0)
+        for bx0, by0, bx1, by1 in bar_boxes:
+            ix0, iy0 = max(tx0, bx0), max(ty0, by0)
+            ix1, iy1 = min(tx1, bx1), min(ty1, by1)
+            if ix1 <= ix0 or iy1 <= iy0:
+                continue
+            if (ix1 - ix0) * (iy1 - iy0) / tarea >= 0.35:
+                bad.append(f"縮圖K棒被擋住 {texts[i][:8]}")
+                break
     return bad
 
 

@@ -6,9 +6,11 @@ import pytest
 from chart_audit import (
     AnalysisSnapshot,
     ChartAuditError,
+    append_huang_notes,
     apply_live_snapshot,
     assert_painted_canvas,
     b_retracement_pct,
+    compute_scenario_probabilities,
     fill_emerging_t1,
     reconcile_report,
     validate_chart_and_report,
@@ -310,3 +312,58 @@ def test_up_day_cannot_say_price_down():
     audit = apply_live_snapshot(res, _q(chg_pct=0.57, price=100.5, low=100.2, high=101, ref_price=100))
     report = reconcile_report("價跌且量縮洗盤，多頭控盤健康", audit)
     assert "價跌且量縮" not in report
+
+
+def test_script_probs_sum_and_stay_in_band():
+    res = _res(invalidation_price=90, targets={"上": 130})
+    audit = apply_live_snapshot(res, _q(price=100, low=98, high=102, ref_price=99, chg_pct=1.0))
+    a, b, c = audit.script_probs
+    assert a + b + c == 100
+    assert 10 <= a <= 75 and 10 <= b <= 75 and 10 <= c <= 75
+    again = compute_scenario_probabilities(res, audit, None, us_pct=1.2)
+    assert sum(again) == 100
+    assert all(10 <= x <= 75 for x in again)
+
+
+def test_huang_notes_do_not_replace_defense():
+    res = _res(
+        mode="FALLBACK_FIB_BOX",
+        invalidation_price=52.1,
+        fib_levels={"箱頂": 80.0, "0.618 強勢": 70.0},
+        targets={"上": 80.0},
+        stage_lines=["位階：中檔箱型"],
+        face={"scripts": [("甲", "觀察", "守 60", "原紀律"), ("乙", "區間", "60～70", "原區間紀律"), ("丙", "條件", "過 80", "原條件")]},
+    )
+    audit = apply_live_snapshot(res, _q(price=68, low=66, high=69, ref_price=67, chg_pct=1.5))
+    defense, inv, badge = audit.primary_defense, res.invalidation_price, audit.badge_title
+    append_huang_notes(res, None, audit)
+    assert res.invalidation_price == inv
+    assert audit.primary_defense == defense
+    assert audit.badge_title == badge
+    assert res.targets["上"] == 80.0
+    assert len(res.face["scripts"]) == 3
+
+
+def test_pivot_slash_price_is_still_a_ghost_if_unknown():
+    levels = [251.5, 257.5, 250.0, 280.0]
+    ok = ["劇本甲", "劇本乙", "劇本丙", "A頂/251.5(12/02)"]
+    assert assert_painted_canvas(ok, [], levels=levels, frozen=False, layer=0, limit_locked=True, primary_targets=[1]) == []
+    ghost = assert_painted_canvas(ok + ["B底/1805.0(12/11)"], [], levels=levels, frozen=False, layer=0, limit_locked=True, primary_targets=[1])
+    assert any("1805" in x for x in ghost)
+
+
+def test_inset_bar_occlusion_is_reported():
+    texts = ["劇本甲", "劇本乙", "劇本丙", "現價 100"]
+    boxes = [(0, 0, 0, 0), (0, 0, 0, 0), (0, 0, 0, 0), (10, 10, 30, 20)]
+    bad = assert_painted_canvas(
+        texts, boxes, levels=[100], frozen=False, layer=0, limit_locked=True, primary_targets=[1],
+        bar_boxes=[(12, 12, 28, 18)],
+    )
+    assert any("縮圖K棒被擋住" in x for x in bad)
+    ticks = assert_painted_canvas(
+        ["劇本甲", "劇本乙", "劇本丙", "12/09"],
+        [(0, 0, 0, 0), (0, 0, 0, 0), (0, 0, 0, 0), (10, 10, 30, 20)],
+        levels=[100], frozen=False, layer=0, limit_locked=True, primary_targets=[1],
+        bar_boxes=[(12, 12, 28, 18)],
+    )
+    assert not any("縮圖K棒被擋住" in x for x in ticks)
