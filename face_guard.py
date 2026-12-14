@@ -337,7 +337,9 @@ def apply_script_guard(res: Any, df: Any) -> None:
     neck = _f(getattr(cp, "neck", None)) if cp is not None else None
     defense = _f(cp.defense[0]) if cp is not None and getattr(cp, "defense", None) else pivot
     brk = neck if neck and neck > close * 1.003 else _break_above(res, close)
-    if face.get("live_px") and inv and close < inv * 0.998 and mode != "IMPULSE_BEAR":
+    from chart_audit import _is_bearish
+    bearish = _is_bearish(res)
+    if face.get("live_px") and inv and close < inv * 0.998 and not bearish:
         face["live_break"] = True
         face["badge_override"] = (
             f"盤中跌破失效線 {fmt_px(inv)}",
@@ -677,7 +679,15 @@ def apply_script_guard(res: Any, df: Any) -> None:
             c_txt, c_rule, c_name = f"站穩 {fmt_px(brk)} 確認轉強", "站穩 0.500 或 0.618 才稱確認轉強", "確認轉強"
         else:
             c_txt, c_rule, c_name = "收盤站回結構上緣再評估", "沒有高於現價的確認價，待收盤確認", "等確認價"
-        b_txt = f"{fmt_px(lo_edge)}～{fmt_px(hi_edge)} 箱內整理" if lo_edge and hi_edge and hi_edge > lo_edge else (f"守 {fmt_px(lo_edge)} 附近整理" if lo_edge else "先整理")
+        inside = bool(lo_edge and hi_edge and lo_edge < hi_edge and lo_edge <= close <= hi_edge)
+        if inside:
+            b_txt = f"{fmt_px(lo_edge)}～{fmt_px(hi_edge)} 箱內整理"
+        elif hi_edge and close > hi_edge:
+            b_txt = f"已站上箱頂 {fmt_px(hi_edge)}"
+        elif lo_edge and lo_edge < close:
+            b_txt = f"守 {fmt_px(lo_edge)} 附近整理"
+        else:
+            b_txt = "結構觀察"
         floor_txt = f"守穩箱底 {fmt_px(hold)}｜破即箱型失守" if at_floor and hold else ""
         face["scripts"] = [
             _card("甲〔主觀察〕", "守箱底" if at_floor else ("守移動防守" if trail and hold == trail else "守箱緣"), floor_txt or (f"守穩 {fmt_px(hold)}" if hold else (f"下檔先看 {fmt_px(inv)}" if inv else "待收盤確認")), "未破防守前只減碼"),

@@ -80,8 +80,8 @@ def test_green_day_drops_yesterday_limit_lock():
 
 def test_bear_does_not_take_false_break_and_downside_is_negative():
     pat = SimpleNamespace(side="bear", neck=585, target=538.2, name="旗型")
-    res = _res(mode="IMPULSE_BEAR", title_badge="空頭推動浪", chart_pattern=pat, invalidation_price=500,
-               targets={"等幅": 538.2})
+    res = _res(mode="IMPULSE_BEAR", title_badge="空頭推動浪", chart_pattern=pat, invalidation_price=900,
+               targets={"等幅": 538.2}, major_pivots=[("(3)", _piv(3, 585, "L", "12/01"))])
     audit = apply_live_snapshot(res, _q(price=570, low=560, high=600, ref_price=590, chg_pct=-3, t1_low=585))
     assert audit.level == "L2"
     assert "假突破" not in audit.level_line
@@ -182,7 +182,8 @@ def test_neck_above_t1_close_is_not_broken_defense():
 def test_bear_script_does_not_say_stabilize():
     pat = SimpleNamespace(side="bear", neck=900, target=538.2, name="旗型")
     res = _res(mode="IMPULSE_BEAR", title_badge="空頭推動浪", chart_pattern=pat, invalidation_price=897,
-               targets={"等幅": 538.2}, plan=SimpleNamespace(trail_stop=897, period=""))
+               targets={"等幅": 538.2}, plan=SimpleNamespace(trail_stop=897, period=""),
+               major_pivots=[("(3)", _piv(3, 590, "L", "12/01"))])
     audit = apply_live_snapshot(res, _q(price=560, low=540, high=600, ref_price=580, chg_pct=-4, t1_low=590, t1_close=580))
     report = reconcile_report("B 波回撤 104.0% > 78.6%", audit)
     blob = report + " ".join(" ".join(map(str, c)) for c in (res.face.get("scripts") or []))
@@ -190,6 +191,25 @@ def test_bear_script_does_not_say_stabilize():
     assert "B 波回撤" not in blob
     assert "538.2" in blob
     assert "嚴禁摸底接刀" in blob
+
+
+def test_bearish_does_not_break_an_invalidation_above_price():
+    pat = SimpleNamespace(side="bear", neck=900, target=700, name="M頭")
+    res = _res(mode="CHART_PATTERN", title_badge="M頭", chart_pattern=pat, invalidation_price=843,
+               plan=SimpleNamespace(trail_stop=843, period=""))
+    audit = apply_live_snapshot(res, _q(price=787, low=780, high=800, ref_price=790, chg_pct=-0.4, t1_low=800, t1_close=790))
+    blob = audit.level_line + "\n" + "\n".join(audit.watch_lines)
+    assert "跌破結構失效" not in blob
+    assert "觸及失效" not in blob
+
+
+def test_bear_impulse_ignores_yesterday_low():
+    res = _res(mode="IMPULSE_BEAR", title_badge="空頭推動浪", invalidation_price=900,
+               major_pivots=[("(3)", _piv(4, 715, "L", "12/02"))],
+               plan=SimpleNamespace(trail_stop=816, period=""))
+    audit = apply_live_snapshot(res, _q(price=800, low=790, high=820, ref_price=816, chg_pct=-2, t1_low=816, t1_close=816))
+    assert "816" not in audit.level_line
+    assert audit.level != "L2"
 
 
 def test_dates_are_not_treated_as_price_ranges():

@@ -3620,7 +3620,7 @@ def _major_text(label: str, price: float, when: str = "") -> str:
     if lab.startswith("("):
         tag, _, rest = lab.partition(")")
         rest = rest.strip()
-        text = f"主浪{tag}) {fmt_px(price)}" + (f"｜{rest}" if rest else "")
+        text = f"大{tag}) {fmt_px(price)}" + (f"｜{rest}" if rest else "")
     else:
         text = f"{lab} {fmt_px(price)}"
     mm = _mmdd(when)
@@ -3744,13 +3744,6 @@ def _scenario_header_stock(stock_id: str, stock_name: str) -> dict:
             fine = "｜".join(x for x in (finest, stars) if x)
         except Exception:
             fine = ""
-    if str(stock_id) == "2382":
-        chain = "電腦及週邊設備業"
-        if "筆記型電腦" not in fine:
-            fine = "｜".join(x for x in ("筆記型電腦", fine) if x)
-        else:
-            bits = [p for p in fine.split("｜") if p and p != "筆記型電腦"]
-            fine = "｜".join(["筆記型電腦", *bits])
     if not chain:
         chain = "未分類"
     return {"sid": stock_id, "name": stock_name, "market": market, "chain": chain, "fine": fine}
@@ -4112,8 +4105,6 @@ def _paint_three_scripts(fig, res: Any) -> None:
             price_line, rule = (discipline.split("｜", 1) + [""])[:2]
             if not rule or rule.strip() == price_line.strip():
                 rule = trigger if trigger and trigger not in price_line else "以收盤確認，不與中列重複"
-        price_line = price_line.replace("求看", "上看")
-        rule = str(rule).replace("求看", "上看")
         fig.text(x + 0.012, y + h - 0.012, f"劇本{head}", color="#F8FAFC", fontsize=11.5, fontweight="bold", va="top", zorder=8)
         fig.text(
             x + w - 0.012, y + h - 0.012, pill, color=("#0F172A", "#38BDF8", "#22E584")[i],
@@ -4210,11 +4201,6 @@ def render_scenario_layout(
                 hour=15 if em_close else 13, minute=0 if em_close else 30, tzinfo=ZoneInfo("Asia/Taipei")
             )
         stock = _scenario_header_stock(stock_id, stock_name)
-        if str(stock_id) == "5425":
-            bits = [p for p in str(stock.get("fine") or "").split("｜") if p and "電腦周邊" not in p]
-            if not any("功率" in p for p in bits):
-                bits.append("功率半導體／二極體")
-            stock["fine"] = "｜".join(bits)
         fine_bits = [p for p in str(stock.get("fine") or "").split("｜") if p]
         stars = [p for p in fine_bits if p.startswith("★")]
         stock["fine"] = "｜".join(p for p in fine_bits if not p.startswith("★"))
@@ -5242,6 +5228,13 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
         guides.append((float(turn), f"轉強 {fmt_px(turn)}", "#22d3ee"))
     merged_guides: List[Tuple[float, str, str]] = []
     for yv, txt, col in guides:
+        if any(("頸" in txt or "防守" in txt) and ("頸" in prev or "防守" in prev) and abs(yv - py) <= max(abs(yv), 1.0) * 0.015 for py, prev, _pc in merged_guides):
+            py, prev, _pc = next(item for item in merged_guides if ("頸" in item[1] or "防守" in item[1]) and abs(yv - item[0]) <= max(abs(yv), 1.0) * 0.015)
+            idx = merged_guides.index((py, prev, _pc))
+            merged_guides[idx] = (py, f"防守｜頸線 {fmt_px(py)}", _DEF_YELLOW)
+            continue
+        if "失效" in txt and any("失效" in prev and abs(yv - py) <= max(abs(yv), 1.0) * 0.01 for py, prev, _pc in merged_guides):
+            continue
         if merged_guides and abs(yv - merged_guides[-1][0]) <= max(abs(yv), 1.0) * 0.004:
             prev_y, prev_txt, prev_col = merged_guides[-1]
             keep = f"防守 {fmt_px(prev_y)}" if ("防守" in txt or "防守" in prev_txt) else f"守 {fmt_px(prev_y)}"
@@ -5375,11 +5368,39 @@ def _head_fit(text: str, limit: int = 22) -> str:
     if len(raw) <= limit:
         return raw
     cut = raw[:limit]
+    if cut.count("（") > cut.count("）"):
+        p = cut.rfind("（")
+        if p >= 4:
+            cut = cut[:p].rstrip("・、｜ ")
     for sep in ("｜", "，", "、", " "):
         p = cut.rfind(sep)
         if p >= 8:
             return cut[:p]
-    return cut
+    return cut.rstrip("（")
+
+
+_STRUCTURE_SHORT = (
+    "破底翻", "高檔箱型", "低檔箱型", "空頭推動", "底部ABC",
+    "大(2)回撤", "對稱三角", "上升楔形", "三重頂", "W底", "M頭",
+)
+
+
+def _short_structure(name: str) -> str:
+    """放大鏡短名只取對照表或括號前的完整詞，不從括號中間切斷。"""
+    raw = str(name or "")
+    for key in _STRUCTURE_SHORT:
+        if key in raw:
+            return key
+    head = raw.split("（")[0].split("(")[0].strip("・、｜ ")
+    return head or "結構觀察"
+
+
+def _closed_title(text: str) -> str:
+    s = str(text or "")
+    while s.count("（") > s.count("）"):
+        p = s.rfind("（")
+        s = (s[:p] if p >= 0 else s).rstrip("・、｜ ")
+    return s
 
 
 def _inset_wave_prefix(res: Any) -> str:
@@ -5389,33 +5410,36 @@ def _inset_wave_prefix(res: Any) -> str:
     if mode == "BOTTOM_ABC_BOUNCE":
         return "底部ABC"
     blob = " ".join(str(x) for x in (getattr(res, "stage_lines", None) or [])[:6])
-    if "三角" in name:
-        return "對稱三角" if "對稱" in name else "三角整理"
-    if "低檔" in name or "低檔" in blob:
+    if "對稱三角" in name or "三角" in name:
+        return "對稱三角"
+    if "上升楔" in name:
+        return "上升楔形"
+    if "低檔箱型" in name:
         return "低檔箱型"
-    if "箱" in name or "箱" in blob or mode == "FALLBACK_FIB_BOX":
-        return "低檔箱型" if "低檔" in blob else "高檔箱型"
+    if "高檔箱型" in name or mode == "FALLBACK_FIB_BOX":
+        return "高檔箱型"
     if mode == "IMPULSE_BEAR" or "旗" in name:
-        return "空頭旗型" if "旗" in name else "空頭推動"
+        return "空頭推動"
     if mode == "MAJOR_WAVE2_PULLBACK":
-        title = str(getattr(res, "title_badge", "") or "")
-        return "大浪(II)回撤" if "大浪" in title else "大(2)回撤"
+        return "大(2)回撤"
     if getattr(res, "wave4_state", None) is not None or mode == "IMPULSE_BULL":
-        return "主浪(4)"
-    return (name or "結構觀察")[:8]
+        return "大(4)"
+    return _short_structure(name)
 
 
 def _inset_headline(res: Any, tf_label: str, wave_no: str) -> str:
     """放大鏡標題保留浪級前綴，盤中事件接在後面。"""
     face = getattr(res, "face", None) or {}
-    badge = str((face.get("badge_override") or ("",))[0] or "")
-    prefix = _inset_wave_prefix(res)
+    badge = _closed_title(str((face.get("badge_override") or ("",))[0] or ""))
+    prefix = _closed_title(_inset_wave_prefix(res))
     if badge:
+        if prefix and (badge.startswith(prefix) or prefix in badge):
+            return f"【{tf_label}細浪｜{badge}】"
         return f"【{tf_label}細浪｜{prefix}・{badge}】"
     mode = str(getattr(res, "mode", ""))
     w4 = getattr(res, "wave4_state", None)
     if w4 is not None and str(getattr(w4, "label", "")) == "測底已撤":
-        return f"【{tf_label}細浪｜主浪(4)測底已撤：4-a→4-b平台→待判4-c或轉強】"
+        return f"【{tf_label}細浪｜大(4)測底已撤：4-a→4-b平台→待判4-c或轉強】"
     if mode == "BOTTOM_ABC_BOUNCE":
         return f"【{tf_label}細浪｜底部ABC：A→B波(b-a/b-b/b-c)探底】"
     cp = getattr(res, "chart_pattern", None)
@@ -5428,7 +5452,7 @@ def _inset_headline(res: Any, tf_label: str, wave_no: str) -> str:
     if mode == "IMPULSE_BEAR":
         return f"【{tf_label}細浪｜空頭推動：反彈不過失效線才續看，站回才化解】"
     if wave_no:
-        return f"【{tf_label}細浪｜主浪({wave_no})內部轉折】"
+        return f"【{tf_label}細浪｜大({wave_no})內部轉折】"
     badge = str(getattr(res, "title_badge", "") or "結構觀察")
     return f"【{tf_label}細浪｜{badge}】"
 
@@ -5860,7 +5884,7 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
             and strong_px and float(snap.price) < strong_px * 0.998
             and (mid_px is None or float(snap.price) >= mid_px * 0.995)
         ):
-            dn_txt = f"｜下看 {fmt_px(mid_px)}" if mid_px else ""
+            dn_txt = f"｜下看 {fmt_px(mid_px)}" if mid_px and float(mid_px) < float(snap.price) else ""
             res.face["badge_override"] = ("盤中跌破強勢關卡", fmt_px(strong_px), "#7F1D1D", "#FECACA")
             res.face["limit"] = f"高檔箱型跌破 {fmt_px(strong_px)}{dn_txt}｜守回 {fmt_px(strong_px)}，不跳箱底"
             res.face["scripts"] = [
@@ -5870,7 +5894,7 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
             ]
         elif cp_live is not None and "楔" in str(getattr(cp_live, "name", "")) and neck_live and float(snap.price) > neck_live and ratio_now >= 1.0:
             tgt_px = float(getattr(cp_live, "target", 0) or 0)
-            tagged = bool(inv_live) and float(snap.low) <= inv_live * 1.004
+            tagged = bool(inv_live) and float(snap.low) <= float(inv_live) <= float(snap.price)
             tip = "尖端假突破警戒" if "尖端" in " ".join(str(x) for x in (res.stage_lines or [])) else ""
             pull = (
                 f"盤中低 {fmt_px(snap.low)} 觸及失效線 {fmt_px(inv_live)} 後拉回 {fmt_px(snap.price)}"
@@ -5968,8 +5992,13 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
         res.face["proj_lots"] = float(proj)
         res.face["proj_ratio"] = float(proj) / float(vol5) if vol5 else 0.0
         res.face["official_volume"] = float(snap.cum_lots or 0)
+        mf_prefix = (
+            "主力心態（盤後定格・累計量）" if mm.mode == idt.MODE_FROZEN
+            else "主力心態（盤中暫判・累計量）" if is_em
+            else "主力心態（盤中暫判・預估量）"
+        )
         res.stage_lines = [
-            (f"主力心態（盤中暫判・預估量）：{mf.tag}｜{mf.detail}" if ln.startswith("主力心態：") else ln)
+            (f"{mf_prefix}：{mf.tag}｜{mf.detail}" if ln.startswith("主力心態：") else ln)
             for ln in res.stage_lines
         ]
         it = read_intent(df_proj, res, disp, open_is_ref=is_em)
@@ -6066,8 +6095,13 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
         res.face["badge_override"] = ("盤中突破頸線", fmt_px(neck), "#14532D", "#86EFAC")
     live_line = str(res.face.get("limit") or "")
     if res.face.get("badge_override") and live_line:
+        live_prefix = (
+            "主力心態（盤後定格・累計量）" if mm.mode == idt.MODE_FROZEN
+            else "主力心態（盤中暫判・累計量）" if is_em
+            else "主力心態（盤中暫判・預估量）"
+        )
         res.stage_lines = [
-            (f"主力心態（盤中暫判・預估量）：{live_line}" if str(ln).startswith("主力心態") else ln)
+            (f"{live_prefix}：{live_line}" if str(ln).startswith("主力心態") else ln)
             for ln in (res.stage_lines or [])
         ]
         w_lines = [
@@ -6087,7 +6121,12 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
     d = snap.today
     t1d = _ymd8(df_t1["date"].iloc[-1])
     early_naked = int(getattr(snap, "quote_min", 0) or 0) < 9 * 60 + 15
-    naked_word = f"前日（{t1d[4:6]}/{t1d[6:]}）裸K" if early_naked else "盤中暫判裸K（進行中）"
+    if mm.mode == idt.MODE_FROZEN:
+        naked_word = "當日裸K（盤後定格）"
+    elif early_naked:
+        naked_word = f"前日（{t1d[4:6]}/{t1d[6:]}）裸K"
+    else:
+        naked_word = "盤中暫判裸K（進行中）"
 
     def _naked(ln: Any) -> Any:
         s = str(ln)
@@ -6161,8 +6200,12 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
     rep = compose_report(res, df_live, sid, name).split("\n")
     rep[0] = head
     rep[1:1] = basis
+    intent_title = (
+        "【主力意圖判讀（盤後定格・累計量）】" if mm.mode == idt.MODE_FROZEN
+        else "【主力意圖判讀（盤中暫判・裸K＋預估量）】"
+    )
     rep = [
-        ("【主力意圖判讀（盤中暫判・裸K＋預估量）】" if ln == "【主力意圖判讀（裸K＋價量）】" else ln) for ln in rep
+        (intent_title if ln == "【主力意圖判讀（裸K＋價量）】" else ln) for ln in rep
     ]
     if is_em or (audit is not None and audit.market == "興櫃"):
         phrase = idt.close_phrase(snap.market)

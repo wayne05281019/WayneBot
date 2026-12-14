@@ -56,6 +56,7 @@ class AnalysisSnapshot:
     y_min: float = 0.0
     t1_close: float = 0.0
     layer: int = 0
+    phase_line: str = ""
 
     def as_meta(self) -> Dict[str, Any]:
         return {
@@ -147,6 +148,18 @@ def _market_zh(raw: str) -> str:
     if u in ("TWO", "上櫃", "TPEX", "OTC"):
         return "上櫃"
     return "上市"
+
+
+def _wave3_low(res: Any) -> float:
+    """空頭推動浪的破位分界只認主浪 (3) 低點。"""
+    for lab, piv in _pivots(res):
+        if str(lab).startswith("(3)") and str(getattr(piv, "kind", "")) == "L":
+            return _f(getattr(piv, "price", None))
+    return 0.0
+
+
+def _bias_of(res: Any) -> str:
+    return "bearish" if _is_bearish(res) else "bullish"
 
 
 def _is_bearish(res: Any) -> bool:
@@ -445,8 +458,14 @@ def _classify(res, quote, market, price, low, high, chg, inv, broken, ref, resis
     today_red = chg > 0.05 or opened
     neck = _f(getattr(getattr(res, "chart_pattern", None), "neck", None))
     t1_close = _f(getattr(quote, "t1_close", None))
+    mode = str(getattr(res, "mode", "") or "")
+    if bear and inv and price > inv:
+        return (
+            "L5", f"現價站回失效線 {_fmt(inv)}｜空頭化解觀察", "站回失效線",
+            "空頭化解觀察", f"站回 {_fmt(inv)}",
+        )
     already_under = bool(inv and t1_close and t1_close < inv)
-    if inv and price < inv and not already_under:
+    if (not bear) and inv and price < inv and not already_under:
         return (
             "L1", f"警戒：盤中已跌破結構失效線 {_fmt(inv)}", "破結構失效線",
             "破結構失效", f"失效 {_fmt(inv)}",
@@ -458,14 +477,25 @@ def _classify(res, quote, market, price, low, high, chg, inv, broken, ref, resis
         )
     under_neck = neck or (inv if already_under else 0.0)
     sat_under = bool(under_neck and price < under_neck and t1_close and t1_close < under_neck and lots < 20 and 0 <= chg < 3)
-    prior_break = bear and t1_low > 0 and low < t1_low and price < t1_low
+    if mode == "IMPULSE_BEAR":
+        w3 = _wave3_low(res)
+        prior_break = bool(w3 and low < w3 and price < w3)
+        prior_px = w3
+    else:
+        prior_break = bool(bear and t1_low > 0 and low < t1_low and price < t1_low)
+        prior_px = t1_low
     neck_already = bool(under_neck and t1_close and t1_close < under_neck)
     if sat_under and (not broken or (neck_already and under_neck and abs(broken - under_neck) <= max(under_neck, 1) * 0.02)):
         return (
             "L6", f"續處頸線下方偏空觀察（頸線 {_fmt(neck or under_neck)}）", "頸線下偏空",
             "頸線下偏空", "量能不足",
         )
-    if broken and price < broken and low < broken and t1_close and broken <= t1_close * 1.001:
+    bear_floor = _wave3_low(res) if mode == "IMPULSE_BEAR" else broken
+    broken_ok = bool(broken and price < broken and low < broken and t1_close and broken <= t1_close * 1.001)
+    if mode == "IMPULSE_BEAR":
+        broken_ok = bool(bear_floor and price < bear_floor and low < bear_floor)
+        broken = bear_floor
+    if broken_ok:
         gap = (broken - price) / broken * 100.0
         if bear:
             return (
@@ -483,10 +513,10 @@ def _classify(res, quote, market, price, low, high, chg, inv, broken, ref, resis
                 "L2", f"警戒：空頭旗型跌破頸線 {_fmt(neck)}", "破頸線",
                 "旗型破頸線", f"破 {_fmt(neck)}",
             )
-        tail = "｜空頭第 5 浪展開警戒" if str(getattr(res, "mode", "")) == "IMPULSE_BEAR" else ""
+        tail = "｜空頭第 5 浪展開警戒" if mode == "IMPULSE_BEAR" else ""
         return (
-            "L2", f"警戒：盤中跌破前低 {_fmt(t1_low)}{tail}", "破前低",
-            "破前低警戒", f"破 {_fmt(t1_low)}",
+            "L2", f"警戒：盤中跌破前低 {_fmt(prior_px)}{tail}", "破前低",
+            "破前低警戒", f"破 {_fmt(prior_px)}",
         )
     disp = getattr(res, "disposition", None)
     is_disp = disp is not None and getattr(disp, "is_disposition", False)
@@ -532,13 +562,16 @@ def _watch_lines(audit: AnalysisSnapshot, quote: Any) -> List[str]:
     else:
         tail = "以收盤確認"
     frozen = str(getattr(getattr(quote, "mode", None), "mode", "") or "") == "B"
-    stamp = f"最終以 {close_at} 收盤確認" if frozen else f"收盤確認以 {close_at} 為準。{tail}"
+    if audit.market == "興櫃" or frozen:
+        stamp = f"最終以 {close_at} 收盤確認"
+    else:
+        stamp = f"收盤確認以 {close_at} 為準。{tail}"
     lines: List[str] = [ln for ln in (head, stamp, audit.level_line) if ln]
     if audit.level == "L2" and audit.broken_defense:
         lines.append(f"往上盯緊站回 {_fmt(audit.broken_defense)}")
         lines.append(f"收盤站回 {_fmt(audit.broken_defense)} 才解除警戒")
     reclaim = audit.broken_defense if audit.level == "L2" else 0.0
-    if audit.level == "L1" and audit.invalidation:
+    if audit.level == "L1" and audit.invalidation and audit.invalidation > audit.price:
         lines.append(f"往上盯緊站回失效線 {_fmt(audit.invalidation)}")
         reclaim = audit.invalidation
     nxt = audit.next_defense if audit.next_defense and audit.next_defense <= audit.price * 1.0001 else audit.primary_defense
@@ -590,9 +623,29 @@ def _watch_lines(audit: AnalysisSnapshot, quote: Any) -> List[str]:
     # 去重，同句最多一次
     out: List[str] = []
     for ln in lines:
-        if ln and ln not in out:
+        if ln and ln not in out and _direction_ok(ln, audit.price, audit.is_bearish):
             out.append(ln)
     return out
+
+
+def _direction_ok(text: str, price: float, bearish: bool) -> bool:
+    """往上站回必須高於現價，下看必須低於現價，箱內必須包住現價。空頭不寫跌破失效線。"""
+    if price <= 0:
+        return True
+    if bearish and ("跌破失效" in text or "破結構失效" in text or re.search(r"觸及失效", text)):
+        return False
+    m = re.search(r"(?:往上盯緊站回(?:失效線)?|收盤站回)\s*([0-9]+(?:\.[0-9]+)?)", text)
+    if m and float(m.group(1)) <= price * 1.001:
+        return False
+    m = re.search(r"下看(?:風險目標)?\s*([0-9]+(?:\.[0-9]+)?)", text)
+    if m and float(m.group(1)) >= price * 0.999:
+        return False
+    m = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*[~～]\s*([0-9]+(?:\.[0-9]+)?)\s*箱內", text)
+    if m:
+        a, b = float(m.group(1)), float(m.group(2))
+        if a >= b or not (a <= price <= b):
+            return False
+    return True
 
 
 def _drop_lines(text: str, audit: AnalysisSnapshot) -> str:
@@ -636,6 +689,8 @@ def _drop_lines(text: str, audit: AnalysisSnapshot) -> str:
         if "曾破" in audit.level_line and "假突破" in body:
             continue
         if audit.is_bearish and "假突破" in body:
+            continue
+        if audit.is_bearish and re.search(r"跌破失效|觸及失效|跌破結構失效", body):
             continue
         if audit.level == "L1" and any(w in body for w in _L1_BAN):
             continue
@@ -842,7 +897,7 @@ def apply_live_snapshot(res: Any, quote: Any) -> AnalysisSnapshot:
                     break
         face["dual_track"] = f"即時觸價：盤中即時執行風險控管｜收盤確認：最終以 {close_at} 為準，{tail}"
     ov = face.get("badge_override")
-    if audit.is_bearish and ov and "假突破" in " ".join(str(x) for x in ov[:2]):
+    if audit.is_bearish and ov and re.search(r"假突破|跌破失效|觸及失效", " ".join(str(x) for x in ov[:2])):
         sub = f"防守 {_fmt(audit.primary_defense)}" if audit.primary_defense else "偏空觀察"
         face["badge_override"] = ("空頭結構", sub, "#7F1D1D", "#FECACA")
         audit.badge_title = "空頭結構"
@@ -863,9 +918,87 @@ def apply_live_snapshot(res: Any, quote: Any) -> AnalysisSnapshot:
         audit.badge_title = title
         audit.badge_sub = sub
     face["arrow_texts"] = _arrow_phrases(res, audit)
+    _seal_face(res, audit, quote)
     face["audit"] = audit.as_meta()
     face["watch_lines"] = list(audit.watch_lines)
     return audit
+
+
+def _seal_face(res: Any, audit: AnalysisSnapshot, quote: Any) -> None:
+    """劇本、盯盤、主力心態都讀這份快照。空句補上快照裡的價，方向不對的整句拿掉。"""
+    face = res.face
+    close_at = "15:00" if audit.market == "興櫃" else "13:30"
+    frozen = str(getattr(getattr(quote, "mode", None), "mode", "") or "") == "B"
+    px = audit.price
+    hold = audit.primary_defense if audit.primary_defense and audit.primary_defense < px else 0.0
+    up = audit.primary_resistance if audit.primary_resistance and audit.primary_resistance > px else 0.0
+    cards = []
+    for card in face.get("scripts") or []:
+        title, name, body, rule = (list(card) + ["", "", "", ""])[:4]
+        body, rule = str(body), str(rule)
+        blob = " ".join((str(title), str(name), body, rule))
+        if "求看" in blob or (audit.is_bearish and re.search(r"跌破失效|觸及失效", blob)):
+            title, name, body, rule = "甲〔結構〕", "觀察", "結構觀察", "以收盤確認"
+            body, rule = str(body), str(rule)
+        if re.fullmatch(r"待\s*\d{1,2}:\d{2}\s*收盤確認", body.strip()):
+            if hold:
+                body = f"待 {close_at} 收盤確認守穩 {_fmt(hold)}"
+            elif up:
+                body = f"待 {close_at} 收盤確認站回 {_fmt(up)}"
+        if not _direction_ok(body, px, audit.is_bearish):
+            body = f"守 {_fmt(hold)}" if hold else (f"下看 {_fmt(audit.downside_target)}" if audit.downside_target and audit.downside_target < px else "結構觀察")
+        if not _direction_ok(rule, px, audit.is_bearish):
+            rule = "以收盤確認"
+        cards.append((title, name, body, rule))
+    if cards:
+        face["scripts"] = cards
+    audit.watch_lines = [ln for ln in audit.watch_lines if _direction_ok(ln, px, audit.is_bearish)]
+    phase = "主力心態（盤後定格・累計量）" if frozen else "主力心態（盤中暫判・累計量）" if audit.market == "興櫃" else "主力心態（盤中暫判・預估量）"
+    if frozen and audit.market != "興櫃":
+        phase = "主力心態（盤後定格・累計量）"
+    lines = []
+    seen_mf = False
+    for ln in getattr(res, "stage_lines", None) or []:
+        s = str(ln)
+        if audit.is_bearish and re.search(r"跌破失效|觸及失效", s):
+            continue
+        if s.startswith("主力心態"):
+            rest = s.split("：", 1)[-1]
+            if audit.level in ("L1", "L2") and any(w in rest for w in ("中性整理", "待收盤站穩確認", "正常區間", "洗盤")):
+                rest = audit.level_line
+            elif "跌破" in rest and "站穩" in rest:
+                rest = rest.split("｜")[0]
+            elif "長黑" in audit.kline_verdict and "留長上影" in rest:
+                rest = audit.level_line or "反轉長黑"
+            if frozen and "預估" in rest:
+                rest = rest.replace("預估量", "累計量")
+            if frozen and "進行中" in rest:
+                rest = rest.replace("進行中", "盤後定格")
+            if (audit.layer == 2 or str(getattr(res, "mode", "")) == "BOTTOM_ABC_BOUNCE") and "高檔派發／誘多" in rest:
+                rest = "反彈遇壓派發疑慮" if rest.strip() in ("高檔派發／誘多",) else rest.replace("高檔派發／誘多", "反彈遇壓派發疑慮")
+            elif (audit.layer == 2 or str(getattr(res, "mode", "")) == "BOTTOM_ABC_BOUNCE") and "高檔派發" in rest:
+                rest = rest.replace("高檔派發", "反彈遇壓")
+            s = f"{phase}：{rest}"
+            seen_mf = True
+            audit.phase_line = s
+        lines.append(s)
+    if not seen_mf:
+        mf = getattr(res, "main_force", None)
+        tag = str(getattr(mf, "tag", "") or "量價觀察")
+        detail = str(getattr(mf, "detail", "") or "")
+        audit.phase_line = f"{phase}：{tag}" + (f"｜{detail}" if detail else "")
+        lines.append(audit.phase_line)
+    res.stage_lines = lines
+    if frozen and getattr(res, "intent", None) is not None:
+        kept_intent = []
+        for ln in res.intent.lines:
+            s = str(ln)
+            if "預估" in s:
+                s = s.replace("預估全日量", "收盤累計量").replace("預估量", "累計量")
+            if "進行中" in s:
+                s = s.replace("進行中", "盤後定格")
+            kept_intent.append(s)
+        res.intent.lines = kept_intent
 
 
 def _asc_ranges(text: str) -> str:
@@ -982,6 +1115,15 @@ def reconcile_report(text: str, audit: AnalysisSnapshot) -> str:
     src = text or ""
     head = src.split(mark, 1)[0] if mark in src else src
     head = _asc_ranges(_drop_lines(head, audit))
+    if audit.phase_line and "主力心態" not in head:
+        rows = head.split("\n")
+        inserted = False
+        for i, row in enumerate(rows):
+            if row.startswith("【目前浪級"):
+                rows.insert(i + 1, audit.phase_line)
+                inserted = True
+                break
+        head = "\n".join(rows if inserted else [audit.phase_line, *rows])
     if audit.market == "興櫃":
         head = head.replace("13:30", "15:00")
     watch = "\n".join(f"· {ln}" for ln in audit.watch_lines)
@@ -1166,8 +1308,23 @@ def validate_chart_and_report(snapshot: AnalysisSnapshot, report_text: str, char
     bodies = [str(x) for x in (meta.get("script_bodies") or []) if str(x).strip()]
     if len(bodies) >= 2 and bodies[-1] == bodies[-2]:
         bad.append("劇本乙丙重複")
-    if str(meta.get("sid") or "") == "2382" and not re.search(r"電腦及週邊設備業\s*｜\s*筆記型電腦", header):
-        bad.append("2382 表頭缺產業分隔")
+    if snapshot.is_bearish and re.search(r"跌破失效|觸及失效", blob + scripts):
+        bad.append("空頭寫了跌破或觸及失效線")
+    if re.search(r"低檔箱型・低檔箱型|高檔箱型・高檔箱型", inset + blob):
+        bad.append("標題疊了箱型")
+    if "（" in inset and inset.count("（") > inset.count("）"):
+        bad.append("放大鏡標題括號沒闔")
+    if re.search(r"待\s*\d{1,2}:\d{2}\s*收盤確認(?:\s*$|\s*\|)", scripts):
+        bad.append("劇本只有空的收盤確認")
+    if snapshot.market == "興櫃" and "為準。以收盤確認" in blob:
+        bad.append("興櫃收盤句重複")
+    if "盤後定格" in header and any(w in (report_text or "") for w in ("預估全日量", "盤中暫判裸K（進行中）", "預估量）")):
+        bad.append("盤後定格仍寫預估或進行中")
+    if report_text and "結構路由" in report_text and "主力心態" not in report_text:
+        bad.append("說明缺主力心態")
+    for m in re.finditer(r"下看(?:風險目標)?\s*([0-9]+(?:\.[0-9]+)?)", blob):
+        if float(m.group(1)) >= snapshot.price * 0.999:
+            bad.append(f"下看價沒有低於現價 {m.group(1)}")
     if "求看" in (scripts + blob):
         bad.append("劇本寫了求看")
     if "長黑" in snapshot.kline_verdict and "多頭控盤健康" in blob:
