@@ -3408,10 +3408,12 @@ def _fit_axis_label(fig: Any, lab: Any, right_frac: float) -> None:
         while re.search(pat, name) and _over():
             name = re.sub(pat, "", name, count=1).strip().rstrip("×_")
             lab.set_text(f"{pre}{name} {px}")
-    if _over() and name[:1].isdigit():
-        lab.set_text(f"{pre}{px}".strip())
+    if _over() and re.search(r"\d", name):
+        lab.set_text(px if _over() else f"{pre}{px}".strip())
+        if lab.get_text() != px and _over():
+            lab.set_text(px)
         return
-    while _over() and len(name) > 2 and not name[:1].isdigit():
+    while _over() and len(name) > 2 and not re.search(r"\d", name):
         name = name[:-1]
         lab.set_text(f"{pre}{name.rstrip()} {px}")
 
@@ -5493,7 +5495,16 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
     caption = _clip_caption("\n".join(cap_src), 900)
 
     panel: List[Tuple[str, str]] = []
-    first = watch.lines[0] if watch.lines else ""
+    src_lines = [
+        ln for ln in watch.lines
+        if not (
+            (res.face.get("limit_lock") or res.face.get("badge_override"))
+            and "正常區間" in ln
+        )
+    ]
+    first = src_lines[0] if src_lines else ""
+    if res.face.get("badge_override") and res.face.get("limit"):
+        first = str(res.face.get("limit"))
     first = re.sub(r"^警戒(（最高級）)?：", "", re.sub(r"（[^（）]*）", "", first))
     watch_key = "警戒" if watch.scenario in ("S3", "S4", "B-DOWN", "GAP") else "盤中"
     panel.append((watch_key, first))
