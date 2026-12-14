@@ -86,6 +86,8 @@ class AnalysisSnapshot:
             "t1_close": self.t1_close,
             "layer": self.layer,
             "price": self.price,
+            "high": self.high,
+            "low": self.low,
             "prev_close": self.prev_close,
             "primary_resistance": self.primary_resistance,
             "script_probs": tuple(self.script_probs),

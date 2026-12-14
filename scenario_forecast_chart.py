@@ -4322,6 +4322,9 @@ def _assert_canvas(fig, res: Any) -> None:
         labels = [t for t in ax.texts if str(t.get_text()).strip()]
         for t in labels:
             _dodge_text_bars(ax, t, bars)
+        for _ in range(6):
+            for i, t in enumerate(labels):
+                _dodge_text_clear(ax, t, labels[:i] + labels[i + 1 :], pad_px=8, down=t.get_va() == "top")
     fig.canvas.draw()
     renderer = fig.canvas.get_renderer()
     inset_texts: List[str] = []
@@ -4348,7 +4351,8 @@ def _assert_canvas(fig, res: Any) -> None:
     meta = face.get("audit") or {}
     levels: List[float] = []
     for raw in (
-        face.get("live_px"), meta.get("defense"), meta.get("invalidation"), meta.get("downside_target"),
+        face.get("live_px"), meta.get("price"), meta.get("high"), meta.get("low"),
+        meta.get("defense"), meta.get("invalidation"), meta.get("downside_target"),
         meta.get("broken_defense"), meta.get("next_defense"), meta.get("false_level"), meta.get("t1_close"),
         getattr(res, "invalidation_price", None),
     ):
@@ -5669,15 +5673,21 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
             continue
         merged_guides.append((yv, txt, col))
     guides = merged_guides
+    placed_guide_y: List[float] = []
     for yv, txt, col in guides:
         if not (lo - span * 0.6) <= yv <= (hi + span * 0.6):
             continue
-        y_lo, y_hi = min(y_lo, yv - span * 0.08), max(y_hi, yv + span * 0.08)
+        y_draw = yv
+        for old in placed_guide_y:
+            if abs(y_draw - old) < span * 0.14:
+                y_draw = old + span * 0.14
+        placed_guide_y.append(y_draw)
+        y_lo, y_hi = min(y_lo, yv - span * 0.08), max(y_hi, yv + span * 0.08, y_draw + span * 0.08)
         if col == _DEF_YELLOW and not str(txt).startswith("防守"):
             txt = f"防守 {fmt_px(yv)}"
         ax_in.axhline(yv, color=col, ls="--", lw=1.2, zorder=4)
         line_labels.append(ax_in.text(
-            0.15, yv, txt, color=col, fontsize=8.2, fontweight="bold", va="bottom", ha="left",
+            0.15, y_draw, txt, color=col, fontsize=8.2, fontweight="bold", va="bottom", ha="left",
             zorder=8, clip_on=True,
         ))
     live_px = (getattr(res, "face", None) or {}).get("live_px") or (bars[-1][4] if bars else None)
@@ -5756,9 +5766,10 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
         price_labels.extend(_inset_scenario_arrows(ax_in, dual, float(bars[-1][4]), m, y_lo, y_hi, _vhi))
     for _pass in range(4):
         for i, t in enumerate(price_labels):
-            _dodge_text_clear(ax_in, t, price_labels[:i] + price_labels[i + 1:] + line_labels, down=t.get_va() == "top")
             _dodge_text_bars(ax_in, t, bars)
+            _dodge_text_clear(ax_in, t, price_labels[:i] + price_labels[i + 1:] + line_labels, down=t.get_va() == "top")
         for i, t in enumerate(line_labels):
+            _dodge_text_bars(ax_in, t, bars)
             _dodge_text_clear(ax_in, t, price_labels + line_labels[:i] + line_labels[i + 1:], down=t.get_va() == "top")
     if exp_c is not None:
         _dodge_text_bars(ax_in, exp_c, bars)
