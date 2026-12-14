@@ -1545,8 +1545,8 @@ def _bear_done_abc(
             pb = Pivot(b_idx, str(dates_fmt[b_idx]), float(lows[b_idx]), "L")
     last_close = float(df["close"].iloc[-1])
     major = [
-        ("前起", p0), ("前1", p1), ("前2", p2), ("前3", p3), ("前4", p4),
-        ("落底", p5), ("A", pa),
+        ("空(0)", p0), ("空(1)", p1), ("空(2)", p2), ("空(3)", p3), ("空(4)", p4),
+        ("空(5)", p5), ("A", pa),
     ]
     fibs = {
         "B回測 0.382": _rp(pa.price - 0.382 * leg_a),

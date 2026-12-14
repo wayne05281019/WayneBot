@@ -819,6 +819,23 @@ _HUANG_NINE = "五波後破底，升級九波空頭延伸警戒，嚴禁左側�
 _HUANG_BOX = "區間中段空間受限，僅貼近防守下緣才具風險報酬比，中段不追不摸"
 
 
+def _long_black_bar(df: Any) -> bool:
+    """最後一根實體長黑、上影很短：空方主導，不能當成量縮健康回測。"""
+    if df is None or getattr(df, "empty", True):
+        return False
+    try:
+        row = df.iloc[-1]
+        o, h, lo, c = float(row["open"]), float(row["high"]), float(row["low"]), float(row["close"])
+    except (KeyError, TypeError, ValueError, IndexError):
+        return False
+    rng = h - lo
+    if rng <= 0 or c >= o:
+        return False
+    body = abs(c - o) / rng
+    upper = (h - max(o, c)) / rng
+    return body >= 0.60 and upper <= 0.25
+
+
 def append_huang_notes(res: Any, df: Any, audit: Optional[AnalysisSnapshot]) -> None:
     """量價濾網只補一句。不改防守價、失效線、目標價、徽章。"""
     if audit is None:
@@ -830,18 +847,37 @@ def append_huang_notes(res: Any, df: Any, audit: Optional[AnalysisSnapshot]) -> 
     notes: List[str] = []
     mode = str(getattr(res, "mode", "") or "")
     price = audit.price or 0.0
+    b_low = 0.0
+    for lab, piv in _pivots(res):
+        if lab == "B":
+            b_low = _f(getattr(piv, "price", 0))
+    blob = f"{audit.kline_verdict} {audit.badge_title} {audit.level_line}"
+    locked = "跌停" in blob
+    bearish_bar = _long_black_bar(df) or ("空方主導" in blob) or ("長黑" in blob)
     if mode == "BOTTOM_ABC_BOUNCE" and price and (not audit.invalidation or price > audit.invalidation):
         vr = _vol_ratio_3(df)
-        b_low = 0.0
-        for lab, piv in _pivots(res):
-            if lab == "B":
-                b_low = _f(getattr(piv, "price", 0))
-        if vr is not None and vr < 0.85:
+        if vr is not None and vr < 0.85 and not locked and not bearish_bar:
             notes.append(f"B 波量縮回測健康（量比 {vr:.2f}x），非推動下殺，靜待 C 波轉折")
-        elif vr is not None and vr >= 1.30 and b_low and price <= b_low * 1.015:
+        elif vr is not None and vr >= 1.30 and b_low and price <= b_low * 1.015 and not locked:
             notes.append(f"回測出量下壓（量比 {vr:.2f}x），防演變為新一輪空頭推動")
-    if (audit.layer == 2 and audit.level == "L1") or (mode == "IMPULSE_BEAR" and audit.level == "L2"):
-        notes.append(_HUANG_NINE)
+    above_b = (not b_low) or price > b_low
+    above_inv = (not audit.invalidation) or price > float(audit.invalidation)
+    if not (above_b and above_inv):
+        broke_bounce = (
+            audit.layer == 2
+            and audit.level == "L1"
+            and bool(audit.invalidation)
+            and price < float(audit.invalidation)
+        )
+        wave3_floor = float(audit.broken_defense or audit.invalidation or 0)
+        broke_impulse = (
+            mode == "IMPULSE_BEAR"
+            and audit.level == "L2"
+            and wave3_floor > 0
+            and price < wave3_floor
+        )
+        if broke_bounce or broke_impulse:
+            notes.append(_HUANG_NINE)
     lines = list(getattr(res, "stage_lines", None) or [])
     for note in notes:
         if note not in lines:
@@ -1318,10 +1354,37 @@ def assert_painted_canvas(
     box_top: float = 0.0,
     axes_box: Optional[Tuple[float, float, float, float]] = None,
     bar_boxes: Sequence[Tuple[float, float, float, float]] = (),
+    inset_n: int = 0,
+    inset_right_px: float = 0.0,
+    require_live_chip: bool = False,
 ) -> List[str]:
     """畫布真斷言。texts 是 fig.texts 與各 ax.texts 的實際字。"""
     bad: List[str] = []
     joined = "\n".join(texts)
+    for blob in texts:
+        if any(tok in blob for tok in ("前起", "前1", "前2", "前3", "前4")):
+            bad.append(f"外行浪標 {blob[:16]}")
+    if "30分K細浪放大鏡" in joined:
+        bad.append("表頭副列誤印30分K")
+    inset_slice = texts[:inset_n] if inset_n else []
+    if require_live_chip and not any(str(t).strip().startswith("現價") for t in inset_slice):
+        bad.append("放大鏡缺現價")
+    line_hits: Dict[str, int] = {}
+    for t in inset_slice:
+        raw = str(t).strip()
+        if raw.startswith("失效") or raw.startswith("防守"):
+            line_hits[raw] = line_hits.get(raw, 0) + 1
+    for raw, cnt in line_hits.items():
+        if cnt > 1:
+            bad.append(f"水平線標重複 {raw[:12]}")
+    if inset_right_px and inset_n:
+        nbox = min(inset_n, len(boxes))
+        for i in range(nbox):
+            raw = str(texts[i])
+            if not any(k in raw for k in ("現價", "過", "破", "距防守", "距前低")):
+                continue
+            if boxes[i][2] > inset_right_px + 2:
+                bad.append(f"放大鏡右側越界 {raw[:12]}")
     for mark in ("劇本甲", "劇本乙", "劇本丙"):
         if mark not in joined:
             bad.append(f"實圖缺{mark}")

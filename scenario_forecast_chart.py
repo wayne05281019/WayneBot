@@ -61,7 +61,10 @@ _SF_RENDER_TTL_SEC = 180.0
 _SF_RENDER_LOCK = threading.Lock()
 _SF_RENDER_MEMO: Dict[Tuple[Any, ...], Tuple[float, str, str, Dict[str, Any]]] = {}
 _SF_RENDER_MEMO_MAX = 48
-_SF_MEMO_TAG = "sf-memo-v38-glass-20261214"
+_SF_MEMO_TAG = "sf-memo-v39-close-20261214"
+HEADER_SUB_60 = "60分K細浪放大鏡"
+_INSET_XLIM_PAD = 3.8
+_INSET_TEXT_CAP = 3.2
 
 
 def clear_scenario_forecast_memo() -> None:
@@ -338,6 +341,154 @@ def _rows_from_df(df) -> List[Dict[str, Any]]:
             }
         )
     return rows
+
+
+def _attach_session_close(df: Any, sid: str, db_path: str) -> Any:
+    """官方日 K 還沒寫到本交易日收盤時，把證交所／櫃買月表或興櫃 15:00 均價接成最後一根。"""
+    if df is None or getattr(df, "empty", True) or not db_path:
+        return df
+    try:
+        from trading_calendar import fuse_end_trading_date
+
+        today = str(fuse_end_trading_date() or "").replace("-", "")[:8]
+    except Exception:
+        return df
+    if len(today) != 8:
+        return df
+    last_raw = str(df.iloc[-1].get("date") or "")
+    last_ymd = "".join(ch for ch in last_raw if ch.isdigit())[:8]
+    if last_ymd >= today:
+        return df
+    import sqlite3
+
+    def _stored_bar() -> Optional[Dict[str, Any]]:
+        try:
+            con = sqlite3.connect(db_path)
+            for table in ("daily_quotes", "emerging_quotes"):
+                hit = con.execute(
+                    f"SELECT open, high, low, close, volume FROM {table} WHERE stock_id=? AND date=? LIMIT 1",
+                    (str(sid), today),
+                ).fetchone()
+                if hit and float(hit[3] or 0) > 0:
+                    con.close()
+                    return {"open": hit[0], "high": hit[1], "low": hit[2], "close": hit[3], "volume": hit[4] or 0}
+            con.close()
+        except Exception:
+            return None
+        return None
+
+    stored = _stored_bar()
+    if stored:
+        bar = stored
+
+    market = "TW"
+    try:
+        con = sqlite3.connect(db_path)
+        hit = con.execute(
+            "SELECT market_type FROM stock_universe WHERE stock_id=? LIMIT 1", (str(sid),)
+        ).fetchone()
+        con.close()
+        if hit and str(hit[0] or "").upper() in ("EM", "EMG", "EMERGING"):
+            market = "EM"
+        elif hit and str(hit[0] or "").upper() in ("TWO", "OTC", "TPEX"):
+            market = "TWO"
+    except Exception:
+        market = "TW"
+    bar: Optional[Dict[str, Any]] = stored
+    if bar is None and market == "EM":
+        try:
+            from live_quote import fetch_emerging_tpex_quote
+
+            q = {}
+            for _try in range(4):
+                q = fetch_emerging_tpex_quote(sid) or {}
+                if float(q.get("close") or 0) > 0:
+                    break
+            as_of = "".join(ch for ch in str(q.get("as_of") or "") if ch.isdigit())[:8]
+            if as_of == today and float(q.get("close") or 0) > 0:
+                bar = q
+                try:
+                    con = sqlite3.connect(db_path)
+                    con.execute(
+                        """
+                        INSERT INTO emerging_quotes
+                        (date, stock_id, stock_name, market, open, high, low, close, volume,
+                         turnover_k, pct_change, avg_price, source)
+                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                        ON CONFLICT(date, stock_id) DO UPDATE SET
+                            open=excluded.open, high=excluded.high, low=excluded.low,
+                            close=excluded.close, volume=excluded.volume,
+                            pct_change=excluded.pct_change, avg_price=excluded.avg_price
+                        """,
+                        (
+                            today, str(sid), str(q.get("stock_name") or ""), "EM",
+                            float(q["open"]), float(q["high"]), float(q["low"]), float(q["close"]),
+                            float(q.get("volume") or 0), 0, float(q.get("pct_change") or 0),
+                            float(q.get("avg_price") or q["close"]), "tpex_esb",
+                        ),
+                    )
+                    con.commit()
+                    con.close()
+                except Exception:
+                    logger.debug("興櫃收盤寫庫略過 sid=%s", sid, exc_info=True)
+        except Exception:
+            logger.debug("興櫃收盤補柱略過 sid=%s", sid, exc_info=True)
+    elif bar is None:
+        try:
+            from biaoke_walk import fetch_stock_month, upsert_fetched_quotes
+
+            rows = fetch_stock_month(sid, today[:6], market=market)
+            hit_row = next(
+                (r for r in rows if "".join(ch for ch in str(r.get("date") or "") if ch.isdigit())[:8] == today),
+                None,
+            )
+            if hit_row and float(hit_row.get("close") or 0) > 0:
+                bar = hit_row
+                upsert_fetched_quotes(db_path, [hit_row])
+        except Exception:
+            logger.debug("上市櫃收盤補柱略過 sid=%s", sid, exc_info=True)
+    if not bar:
+        return df
+    try:
+        import pandas as pd
+
+        row = {c: df.iloc[-1][c] for c in df.columns}
+        date_cell = df.iloc[-1]["date"]
+        if hasattr(date_cell, "strftime"):
+            row["date"] = pd.Timestamp(f"{today[:4]}-{today[4:6]}-{today[6:]}")
+        else:
+            row["date"] = today
+        for key in ("open", "high", "low", "close"):
+            if key in row:
+                row[key] = float(bar[key])
+        if "volume" in row:
+            row["volume"] = float(bar.get("volume") or 0)
+        if "stock_id" in row:
+            row["stock_id"] = str(sid)
+        return pd.concat([df, pd.DataFrame([row])], ignore_index=True)
+    except Exception:
+        logger.debug("收盤柱接序列略過 sid=%s", sid, exc_info=True)
+        return df
+
+
+def _broke_prior_defense(res: Any, df: Any) -> float:
+    """B 低剛改寫在今天、收盤仍低於昨天那根原防守：這是破原防守，不是守穩新低。"""
+    if df is None or getattr(df, "empty", True) or len(df) < 3:
+        return 0.0
+    majors = list(getattr(res, "major_pivots", None) or [])
+    b = next((p for k, p in majors if str(k) == "B"), None)
+    a = next((p for k, p in majors if str(k) == "A"), None)
+    if b is None or a is None or int(getattr(b, "idx", -1)) != len(df) - 1:
+        return 0.0
+    window = df["low"].astype(float).iloc[int(a.idx) + 1:-1]
+    if window.empty:
+        return 0.0
+    prev = float(window.min())
+    close = float(df["close"].iloc[-1])
+    inv = float(getattr(res, "invalidation_price", 0) or 0)
+    if prev > 0 and close < prev and (not inv or close > inv):
+        return prev
+    return 0.0
 
 
 def _tunnel_stance(last: float, e144: float, e169: float) -> str:
@@ -3335,7 +3486,7 @@ def _dodge_inv_note(fig: Any, ax: Any, note: Any, anns: Sequence[Any], pad_px: f
         note.set_ha("right")
 
 
-def _dodge_scenario_labels(fig: Any, ax: Any, labels: Sequence[Any], anns: Sequence[Any], pad_px: float = 4.0) -> None:
+def _dodge_scenario_labels(fig: Any, ax: Any, labels: Sequence[Any], anns: Sequence[Any], pad_px: float = 12.0) -> None:
     """雙劇本箭頭字被浪點標框或另一支劇本字蓋到：沿遠離現價方向推開，推出軸外就反向。"""
     try:
         r = fig.canvas.get_renderer()
@@ -3542,7 +3693,7 @@ def _dodge_text_bars(ax: Any, txt: Any, bars: Sequence[Tuple[str, float, float, 
         return
     lo_ax, hi_ax = ax.get_ylim()
     h = y1 - y0
-    pad = (hi_ax - lo_ax) * 0.012
+    pad = (hi_ax - lo_ax) * 0.045
     top = max(bars[k][2] for k in ks) + pad
     if top + h <= hi_ax:
         txt.set_va("bottom")
@@ -3658,7 +3809,7 @@ def _place_leader_labels(
     out: List[Tuple[float, float, float, float, str]] = []
     for k, (x, y, kind, text) in enumerate(pts):
         up = kind == "H"
-        dy = span * (0.10 if up else -0.10)
+        dy = span * (0.16 if up else -0.16)
         dx = 0.0
         if k == len(pts) - 1:
             dx = 3.5
@@ -3667,10 +3818,10 @@ def _place_leader_labels(
             dx = -1.5
         tx, ty = x + dx, y + dy
         for _ in range(6):
-            clash = any(abs(tx - ox) < 8.5 and abs(ty - oy) < span * 0.11 for _, _, ox, oy, _ in out)
+            clash = any(abs(tx - ox) < 9.5 and abs(ty - oy) < span * 0.16 for _, _, ox, oy, _ in out)
             if not clash:
                 break
-            ty += span * (0.09 if up else -0.09)
+            ty += span * (0.14 if up else -0.14)
         tx = min(max(tx, 1.5), n + 6)
         out.append((x, y, tx, ty, text))
     return out
@@ -4019,6 +4170,11 @@ def _paint_gate2_bands(ax, res: Any, crop: int, n: int) -> None:
                 continue
             if (round(x, 1), round(float(p.price), 1)) in majors:
                 continue
+            if any(
+                abs(float(p.price) - float(mp.price)) <= max(abs(float(mp.price)), 1.0) * 0.004
+                for _ml, mp in (res.major_pivots or [])
+            ):
+                continue
             if any(abs(x - px) < 2.4 and abs(float(p.price) - py) < 30 for px, py in placed_sub):
                 continue
             placed_sub.append((x, float(p.price)))
@@ -4256,6 +4412,13 @@ def _assert_canvas(fig, res: Any) -> None:
         except (TypeError, ValueError):
             pass
     frozen = "盤後定格" in "\n".join(other + inset_texts)
+    inset_right_px = 0.0
+    for ax in fig.axes:
+        if getattr(ax, "_wayne_inset", False):
+            try:
+                inset_right_px = ax.get_window_extent(fig.canvas.get_renderer()).x1
+            except Exception:
+                inset_right_px = 0.0
     bad = assert_painted_canvas(
         inset_texts + other,
         inset_boxes,
@@ -4266,6 +4429,13 @@ def _assert_canvas(fig, res: Any) -> None:
         primary_targets=primary,
         box_top=box_top,
         bar_boxes=bar_boxes,
+        inset_n=len(inset_texts),
+        inset_right_px=inset_right_px,
+        require_live_chip=any(
+            bool(getattr(ax, "_wayne_bars", None))
+            for ax in fig.axes
+            if getattr(ax, "_wayne_inset", False)
+        ),
     )
     if bad:
         raise ChartAuditError(bad)
@@ -4450,7 +4620,7 @@ def render_scenario_layout(
         color="#E2E8F0", fontsize=11, va="center",
     )
     fig.text(
-        0.03, 0.842, f"{vol_txt}｜{tf_label}細浪放大鏡｜滾動推論・非買訊",
+        0.03, 0.842, f"{vol_txt}｜{HEADER_SUB_60}｜滾動推論・非買訊",
         color="#94A3B8", fontsize=10, va="center",
     )
 
@@ -4483,11 +4653,17 @@ def render_scenario_layout(
                 continue
             text = _major_text(lab, piv.price, getattr(piv, "date_str", ""), str(getattr(piv, "kind", "") or ""))
             pts.append((float(rx), float(piv.price), piv.kind, text))
-        vis_majors = [(lab, piv) for lab, piv in majors if 0 <= piv.idx - crop < n]
-        for (lab_a, pa), (lab_b, pb) in zip(vis_majors, vis_majors[1:]):
-            role = "main_impulse" if _leg_role(lab_b) == "impulse" else "main_corrective"
-            col, lw = WAVE_COLORS[role]
-            ax.plot([pa.idx - crop, pb.idx - crop], [pa.price, pb.price], color=col, lw=lw, alpha=0.95, zorder=6)
+        for (lab_a, pa), (lab_b, pb) in zip(majors, majors[1:]):
+            x0, x1 = float(pa.idx) - crop, float(pb.idx) - crop
+            if x1 < 0 or x0 > n:
+                continue
+            x0, x1 = max(x0, -1.0), min(x1, n + 1.0)
+            if str(lab_a).startswith("空") and str(lab_b).startswith("空"):
+                col, lw = WAVE_COLORS["main_corrective"]
+            else:
+                role = "main_impulse" if _leg_role(lab_b) == "impulse" else "main_corrective"
+                col, lw = WAVE_COLORS[role]
+            ax.plot([x0, x1], [pa.price, pb.price], color=col, lw=lw, alpha=0.95, zorder=6)
         if pts:
             ax.scatter([p[0] for p in pts], [p[1] for p in pts], color=main_col, s=28, zorder=7)
         leader = _place_leader_labels(pts, span, n)
@@ -4536,7 +4712,22 @@ def render_scenario_layout(
         badge0 = str((face_now.get("badge_override") or ("",))[0])
         broken_up = bool(face_now.get("live_break")) or "失效" in badge0
         reclaimed = "站回" in badge0
-        if dual is not None and broken_up and getattr(dual.primary, "rising", False):
+        prior_def = _broke_prior_defense(res, df)
+        if prior_def and float(c_[-1]) < prior_def:
+            face_now["badge_override"] = ("破原防守警戒", f"破 {fmt_px(prior_def)}", "#7F1D1D", "#FECACA")
+            audit_face = dict(face_now.get("audit") or {})
+            audit_face["level"] = "L2"
+            audit_face["broken_defense"] = prior_def
+            face_now["audit"] = audit_face
+            res.face = face_now
+            badge0 = "破原防守警戒"
+        limit_lock = bool(face_now.get("limit_lock")) or "跌停" in badge0
+        broke_prior = "破原防守" in badge0
+        if dual is not None and broke_prior and getattr(dual.primary, "rising", False):
+            inv_now = float(getattr(res, "invalidation_price", 0) or 0)
+            dual.primary.target_prices = [inv_now] if inv_now and inv_now < float(c_[-1]) else []
+            dual.primary.rising = False
+        elif dual is not None and (broken_up or limit_lock) and getattr(dual.primary, "rising", False):
             dual.primary.target_prices = []
         if dual is not None and reclaimed and not getattr(dual.primary, "rising", True):
             dual.primary.target_prices = []
@@ -4877,7 +5068,7 @@ def _paint_status_badge(fig, ax, badge: Tuple[str, str, str, str]) -> None:
     t1 = ax.text(
         0.985, 0.975, title, transform=ax.transAxes, ha="right", va="top",
         fontsize=fs, fontweight="bold", color=fg or "#F8FAFC", zorder=30, clip_on=False,
-        bbox=dict(boxstyle="round,pad=0.28", facecolor="#121824", edgecolor=bg or "#E7C98A", lw=0.7, alpha=0.84),
+        bbox=dict(boxstyle="round,pad=0.28", facecolor="#121824", edgecolor="#E7C98A", lw=0.85, alpha=0.72),
     )
     fig.canvas.draw()
     rend = fig.canvas.get_renderer()
@@ -4888,7 +5079,7 @@ def _paint_status_badge(fig, ax, badge: Tuple[str, str, str, str]) -> None:
         boxes.append(ax.text(
             0.985, y_sub, sub, transform=ax.transAxes, ha="right", va="top",
             fontsize=12.5, fontweight="bold", color=_DEF_YELLOW, zorder=30, clip_on=False,
-            bbox=dict(boxstyle="round,pad=0.22", facecolor="#121824", edgecolor="#E7C98A", lw=0.7, alpha=0.84),
+            bbox=dict(boxstyle="round,pad=0.22", facecolor="#121824", edgecolor="#E7C98A", lw=0.85, alpha=0.72),
         ))
         fig.canvas.draw()
     regions = [(b.get_bbox_patch() or b).get_window_extent(rend) for b in boxes]
@@ -5047,7 +5238,8 @@ def _inset_scenario_arrows(ax_in: Any, dual: Any, price: float, m: int, y_lo: fl
     pad = (y_hi - y_lo) * 0.03
     seen: List[float] = []
     labels: List[Any] = []
-    for br, x1 in ((dual.primary, m + _INSET_EXT + 1.6), (dual.alternate, m + _INSET_EXT + 0.4)):
+    right_x = m + _INSET_TEXT_CAP
+    for br, x1 in ((dual.primary, m + 2.6), (dual.alternate, m + 1.6)):
         tgts = live_targets(br, price)
         if not tgts:
             continue
@@ -5065,8 +5257,9 @@ def _inset_scenario_arrows(ax_in: Any, dual: Any, price: float, m: int, y_lo: fl
         seen.append(mark)
         word = _inset_trigger_word(mark, price, bool(getattr(br, "rising", True)))
         labels.append(ax_in.text(
-            m + 0.3, mark, f"{word}{fmt_px(mark)}", color=br.arrow_color, fontsize=8,
-            fontweight="bold", ha="left", va="bottom" if mark >= price else "top", zorder=9,
+            right_x, mark, f"{word}{fmt_px(mark)}", color=br.arrow_color, fontsize=8,
+            fontweight="bold", ha="right", va="bottom" if mark >= price else "top",
+            zorder=9, clip_on=True,
         ))
     return labels
 
@@ -5471,7 +5664,7 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
             continue
         if merged_guides and abs(yv - merged_guides[-1][0]) <= max(abs(yv), 1.0) * 0.004:
             prev_y, prev_txt, prev_col = merged_guides[-1]
-            keep = f"防守 {fmt_px(prev_y)}" if ("防守" in txt or "防守" in prev_txt) else f"守 {fmt_px(prev_y)}"
+            keep = f"防守 {fmt_px(prev_y)}" if ("防守" in txt or "防守" in prev_txt or prev_col == _DEF_YELLOW) else f"守 {fmt_px(prev_y)}"
             merged_guides[-1] = (prev_y, keep, _DEF_YELLOW if "防守" in keep else prev_col)
             continue
         merged_guides.append((yv, txt, col))
@@ -5480,12 +5673,14 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
         if not (lo - span * 0.6) <= yv <= (hi + span * 0.6):
             continue
         y_lo, y_hi = min(y_lo, yv - span * 0.08), max(y_hi, yv + span * 0.08)
+        if col == _DEF_YELLOW and not str(txt).startswith("防守"):
+            txt = f"防守 {fmt_px(yv)}"
         ax_in.axhline(yv, color=col, ls="--", lw=1.2, zorder=4)
         line_labels.append(ax_in.text(
-            m + 0.3, yv, txt, color=col, fontsize=8.2, fontweight="bold", va="bottom", ha="left",
-            zorder=8,
+            0.15, yv, txt, color=col, fontsize=8.2, fontweight="bold", va="bottom", ha="left",
+            zorder=8, clip_on=True,
         ))
-    live_px = (getattr(res, "face", None) or {}).get("live_px")
+    live_px = (getattr(res, "face", None) or {}).get("live_px") or (bars[-1][4] if bars else None)
     if live_px:
         y_lo = min(y_lo, float(live_px) - span * 0.14)
         y_hi = max(y_hi, float(live_px) + span * 0.16)
@@ -5549,18 +5744,16 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
         if str(audit_in.get("level") or "") == "L2" and broken > float(live_px):
             dist = f" 破原防守 {level_gap_pct(live_px, broken):+.1f}%"
         live_lbl = ax_in.text(
-            m + 0.3, float(live_px), f"現價{dist}", color="#f8fafc", fontsize=8, fontweight="bold",
-            ha="left", va="bottom", zorder=8,
+            m + _INSET_TEXT_CAP, float(live_px), f"現價{dist}", color="#f8fafc", fontsize=8,
+            fontweight="bold", ha="right", va="bottom", zorder=8, clip_on=True,
         )
         price_labels.append(live_lbl)
     dual = getattr(res, "dual_scenario", None)
-    ax_in.set_xlim(-1, m + _INSET_EXT + 3)
+    ax_in.set_xlim(-1, m + _INSET_XLIM_PAD)
     if dual is not None:
         _zone = getattr(res, "vol_zone", None)
         _vhi = float(_zone[2]) if _zone and len(_zone) >= 3 else None
         price_labels.extend(_inset_scenario_arrows(ax_in, dual, float(bars[-1][4]), m, y_lo, y_hi, _vhi))
-    for i, t in enumerate(line_labels):
-        _seat_line_label(ax_in, t, bars, price_labels + line_labels[:i])
     for _pass in range(4):
         for i, t in enumerate(price_labels):
             _dodge_text_clear(ax_in, t, price_labels[:i] + price_labels[i + 1:] + line_labels, down=t.get_va() == "top")
@@ -5868,7 +6061,7 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
     if warm:
         return warm
     raw = load_official_ohlc(sid, path, max(_BARS + 40, 720))
-    work = official_work(raw)
+    work = _attach_session_close(official_work(raw), sid, path)
     rows_t1 = [r for r in _rows_from_df(work) if _ymd8(r.get("date")) < snap.today]
     name = str((rows_t1[-1].get("stock_name") if rows_t1 else "") or snap.name)
     is_em = snap.market == idt.MKT_EM
@@ -6570,7 +6763,7 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
             f"｜乙 {audit.script_probs[1]}%｜丙 {audit.script_probs[2]}%"
         )
         if prob_line not in report:
-            report = report.replace(FOOTER, prob_line + "\n" + FOOTER, 1)
+            report = report.replace(FOOTER, prob_line, 1)
     if "美股雙錨" not in report:
         report = report.replace(FOOTER, f"{shown}\n{FOOTER}", 1)
     res.detailed_report_text = report
@@ -6731,7 +6924,7 @@ def render_scenario_forecast(
         from vol_zone_chart import load_official_ohlc, official_work
 
         raw = load_official_ohlc(sid, path, max(_BARS + 40, 720))
-        work = official_work(raw)
+        work = _attach_session_close(official_work(raw), sid, path)
         all_rows = _rows_from_df(work)
         # 查詢當下：決策卡盤中真開高低收＋量疊臉柱（與圖一～四同源），不准假柱。
         if isinstance(card, dict) and card.get("is_live"):
@@ -6902,7 +7095,7 @@ def render_scenario_forecast(
             ]
             bits = ["【盤中即時盯盤與後續關卡注意】", f"· {roll}", *[f"· {n}" for n in extra], prob_line]
             if _FOOTER in report_now and prob_line not in report_now:
-                res.detailed_report_text = report_now.replace(_FOOTER, "\n".join(bits) + "\n" + _FOOTER, 1)
+                res.detailed_report_text = report_now.replace(_FOOTER, "\n".join(bits), 1)
         except Exception:
             logger.debug("推演機率略過 sid=%s", sid, exc_info=True)
         want_tf = "30m" if sub_tf == "30m" else "60m"

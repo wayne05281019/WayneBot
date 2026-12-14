@@ -367,3 +367,101 @@ def test_inset_bar_occlusion_is_reported():
         bar_boxes=[(12, 12, 28, 18)],
     )
     assert not any("縮圖K棒被擋住" in x for x in ticks)
+
+
+def _audit(**kw):
+    base = dict(
+        prev_close=100, change_pct=-1, b_retracement_pct=0.4,
+        primary_defense=90, primary_resistance=120, invalidation=80,
+        kline_verdict="", market="TW", is_bearish=False, level="L6",
+        level_line="", price=100, layer=2, badge_title="",
+    )
+    base.update(kw)
+    return AnalysisSnapshot(**base)
+
+
+def test_canvas_rejects_amateur_prior_labels_and_checks_inset():
+    from scenario_forecast_chart import HEADER_SUB_60, _INSET_TEXT_CAP, _INSET_XLIM_PAD
+
+    assert HEADER_SUB_60 == "60分K細浪放大鏡"
+    assert _INSET_TEXT_CAP <= _INSET_XLIM_PAD
+    base = ["劇本甲", "劇本乙", "劇本丙", "現價 距防守 +1.2%", "60分K細浪放大鏡"]
+    assert assert_painted_canvas(
+        base, [], levels=[100], frozen=False, layer=0, limit_locked=True, primary_targets=[1],
+        inset_n=4, inset_right_px=80, require_live_chip=True,
+    ) == []
+    amateur = assert_painted_canvas(
+        base + ["前1底/255.5(11/23)"], [],
+        levels=[255.5, 100], frozen=False, layer=0, limit_locked=True, primary_targets=[1],
+    )
+    assert any("外行浪標" in x for x in amateur)
+    missing = assert_painted_canvas(
+        ["劇本甲", "劇本乙", "劇本丙", "失效 80"],
+        [(0, 0, 10, 10)] * 4,
+        levels=[80, 100], frozen=False, layer=0, limit_locked=True, primary_targets=[1],
+        inset_n=4, require_live_chip=True,
+    )
+    assert any("放大鏡缺現價" in x for x in missing)
+    dup = assert_painted_canvas(
+        ["劇本甲", "劇本乙", "劇本丙", "現價 100", "防守 90", "防守 90"],
+        [(0, 0, 10, 10)] * 6,
+        levels=[90, 100], frozen=False, layer=0, limit_locked=True, primary_targets=[1],
+        inset_n=6, require_live_chip=True,
+    )
+    assert any("水平線標重複" in x for x in dup)
+    over = assert_painted_canvas(
+        ["劇本甲", "劇本乙", "劇本丙", "現價 100", "破255.50"],
+        [(0, 0, 10, 10), (0, 0, 10, 10), (0, 0, 10, 10), (0, 0, 40, 10), (0, 0, 120, 10)],
+        levels=[100, 255.5], frozen=False, layer=0, limit_locked=True, primary_targets=[1],
+        inset_n=5, inset_right_px=80, require_live_chip=True,
+    )
+    assert any("放大鏡右側越界" in x for x in over)
+    old = assert_painted_canvas(
+        base + ["30分K細浪放大鏡"], [],
+        levels=[100], frozen=False, layer=0, limit_locked=True, primary_targets=[1],
+    )
+    assert any("30分K" in x for x in old)
+
+
+def test_huang_skips_healthy_on_black_bar_and_nine_only_after_break():
+    import pandas as pd
+
+    calm = pd.DataFrame({
+        "open": [100.0] * 25, "high": [101.0] * 25, "low": [99.0] * 25,
+        "close": [100.0] * 25, "volume": [1000.0] * 22 + [700.0, 700.0, 700.0],
+    })
+    res = _res(
+        mode="BOTTOM_ABC_BOUNCE", invalidation_price=80,
+        major_pivots=[("B", _piv(10, 90, "L", "12/11"))], stage_lines=[],
+    )
+    audit = _audit(price=100, invalidation=80, level="L6", layer=2)
+    append_huang_notes(res, calm, audit)
+    assert any("B 波量縮回測健康" in n for n in res.stage_lines)
+    assert not any("九波" in n for n in res.stage_lines)
+
+    black = calm.copy()
+    black.loc[24, ["open", "high", "low", "close"]] = [110.0, 111.0, 90.0, 91.0]
+    res_b = _res(
+        mode="BOTTOM_ABC_BOUNCE", invalidation_price=80,
+        major_pivots=[("B", _piv(10, 90, "L", "12/11"))], stage_lines=[],
+    )
+    append_huang_notes(res_b, black, _audit(price=91, invalidation=80, level="L6", layer=2))
+    assert not any("健康" in n for n in res_b.stage_lines)
+
+    res_l = _res(
+        mode="BOTTOM_ABC_BOUNCE", invalidation_price=80,
+        major_pivots=[("B", _piv(10, 90, "L", "12/11"))], stage_lines=[],
+    )
+    append_huang_notes(
+        res_l, calm,
+        _audit(price=100, invalidation=80, level="L1", layer=2, kline_verdict="一字跌停鎖死"),
+    )
+    assert not any("健康" in n for n in res_l.stage_lines)
+    assert not any("九波" in n for n in res_l.stage_lines)
+
+    res_n = _res(
+        mode="BOTTOM_ABC_BOUNCE", invalidation_price=80,
+        major_pivots=[("B", _piv(10, 90, "L", "12/11"))], stage_lines=[],
+    )
+    append_huang_notes(res_n, calm, _audit(price=70, invalidation=80, level="L1", layer=2))
+    assert any("九波" in n for n in res_n.stage_lines)

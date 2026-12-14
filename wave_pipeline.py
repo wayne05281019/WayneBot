@@ -132,11 +132,16 @@ def build_bottom_abc(df: pd.DataFrame, stock_id: str = "", stock_name: str = "")
     pv_l = Pivot(low_i, md[low_i], l_px, "L")
     pa = Pivot(a_i, md[a_i], a_px, "H")
     pb = Pivot(b_i, md[b_i], b_px, "L")
+    names = _elliott_prior_names(len(prior_pv))
+    if len(prior_pv) == 6 and "空頭五浪" not in prior_txt:
+        prior_txt = "空頭五浪下殺完成"
     major = [
-        ("前起" if k == 0 else f"前{k}", Pivot(i, md[i], p, kd))
-        for k, (i, p, kd) in enumerate(prior_pv[:-1])
+        (names[k], Pivot(i, md[i], p, kd))
+        for k, (i, p, kd) in enumerate(prior_pv)
     ]
-    major += [("落底", pv_l), ("A", pa), ("B", pb)]
+    if not prior_pv or prior_pv[-1][0] != low_i:
+        major.append(("空(5)" if len(prior_pv) == 6 else "修C", pv_l))
+    major += [("A", pa), ("B", pb)]
     fibs = {f"B回測 {r:.3f}": _rp(a_px - r * leg_a) for r in (0.382, 0.5, 0.618)}
     targets = {
         "A波前高": _rp(a_px),
@@ -170,6 +175,22 @@ def build_bottom_abc(df: pd.DataFrame, stock_id: str = "", stock_name: str = "")
     return res
 
 
+def _elliott_prior_names(n: int) -> List[str]:
+    """前段轉折只用艾略特浪號。五波空頭是空(0)…空(5)，三波修正是修(0)／修A／修B／修C。"""
+    if n == 6:
+        return [f"空({i})" for i in range(6)]
+    if n == 4:
+        return ["修(0)", "修A", "修B", "修C"]
+    return ["修(0)"] + [f"修{i}" for i in range(1, n)]
+
+
+def _prior_wave_pivots(res: Any) -> List[Any]:
+    return [
+        p for k, p in (getattr(res, "major_pivots", None) or [])
+        if str(k).startswith("空(") or str(k).startswith("(")
+    ]
+
+
 def _abc_pivots(res: Any) -> Tuple[Optional[Pivot], Optional[Pivot], Optional[Pivot]]:
     majors = list(getattr(res, "major_pivots", None) or [])
     keys = [str(k) for k, _ in majors]
@@ -190,7 +211,7 @@ def unify_bottom_abc(res: Any, df: pd.DataFrame) -> None:
     leg_a = pa.price - floor.price
     prior = getattr(res, "bottom_prior", "")
     if not prior:
-        majors = [p for k, p in (res.major_pivots or []) if str(k).startswith("(")]
+        majors = _prior_wave_pivots(res)
         five = [(p.idx, p.price) for p in majors]
         extra = []
         if len(five) == 6 and detect_truncation(five, bull=False):
@@ -228,7 +249,7 @@ def unify_bottom_abc(res: Any, df: pd.DataFrame) -> None:
             "結構仍屬反彈向上波段（觀察 C 波展開）"
         )
     else:
-        abc_majors = [p for k, p in (res.major_pivots or []) if str(k).startswith("(")]
+        abc_majors = _prior_wave_pivots(res)
         prior_high = abc_majors[0].price if abc_majors else 0.0
         if prior_high and pa.price > prior_high:
             lines.append(
@@ -301,7 +322,7 @@ def _sync_b_micro(res: Any, pb: Pivot, bb_piv: Optional[Pivot], stall: bool) -> 
 
 
 def _majors_pts(res: Any) -> List[Tuple[int, float]]:
-    return [(p.idx, p.price) for k, p in (res.major_pivots or []) if str(k).startswith("(")]
+    return [(p.idx, p.price) for p in _prior_wave_pivots(res)]
 
 
 def impulse_notes(res: Any) -> None:
