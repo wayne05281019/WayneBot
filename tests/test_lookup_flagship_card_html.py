@@ -50,8 +50,8 @@ def test_flagship_2383_listed_shape():
     assert "推／估" in html and "明年" in html
     assert "正常" not in html and "保守" not in html
     assert 'class="eps-pct"' in html
-    assert "融資・10日籌碼與關鍵日" in html
-    assert "外資10日" in html
+    assert "融資・近2週籌碼" in html
+    assert "三大法人" in html
     # 事件日：官方未來法說，否則法定財報期限（不准發明日期）
     assert re.search(r"｜(法說 |股東會 |年報 |財報 |Q\d財報 )\d{4}/\d{2}/\d{2}", p["extra_val"])
     assert "策略提示：" in html and 'class="tip-dot"' in html
@@ -312,8 +312,18 @@ def test_flagship_targets_keep_year_semantics_2610():
     def _num(s: str) -> float:
         return float(str(s).replace(",", ""))
 
-    assert _num(p["tgt_c"]) == pytest.approx(float(soft["fair"]), rel=0.02)
-    assert _num(p["tgt_n"]) == pytest.approx(float(soft["tgt"]), rel=0.02)
+    # 有點名族時，今年／明年改吃該族年化中位 × EPS，不再等於軟成長的滾動 fair。
+    if p.get("ann_med") is not None and p.get("eps_for_tgt") is not None:
+        assert _num(p["tgt_c"]) == pytest.approx(
+            float(p["eps_for_tgt"]) * float(p["ann_med"]), rel=0.02
+        )
+        if p.get("eps_n") is not None:
+            assert _num(p["tgt_n"]) == pytest.approx(
+                float(p["eps_n"]) * float(p["ann_med"]), rel=0.02
+            )
+    else:
+        assert _num(p["tgt_c"]) == pytest.approx(float(soft["fair"]), rel=0.02)
+        assert _num(p["tgt_n"]) == pytest.approx(float(soft["tgt"]), rel=0.02)
     assert "中位" in str(p.get("pe_source") or "")
 
 

@@ -3257,9 +3257,9 @@ def _soft_capsule(wash) -> tuple:
     except ValueError:
         return "#1E293B", "#F8FAFC"
     if g >= r + 12 and g >= b:
-        return "#063E34", "#34D399"
+        return "#063E34", "#4ADE80"
     if r >= g + 8 and r >= 140:
-        return "#3F1D2E", "#FB7185"
+        return "#3F1D2E", "#FF7A85"
     if r > 170 and g > 140:
         return "#3F3208", "#FBBF24"
     return "#1E293B", "#F8FAFC"
@@ -3395,7 +3395,7 @@ def _draw_mini_candle(ax, x, y, w, h, open_, high, low, close, prev_close=None):
     def py(p):
         return y + (float(p) - lo) / rng * h
 
-    color = "#e53935" if candle_up_taiwan(cl, prev_close, o) else "#00897b"
+    color = "#FF7A85" if candle_up_taiwan(cl, prev_close, o) else "#4ADE80"
     cx = x + w / 2
     ax.plot([cx, cx], [py(lo), py(hi)], color=color, linewidth=2.4, solid_capstyle="round", zorder=4)
     body_lo, body_hi = py(min(o, cl)), py(max(o, cl))
@@ -4474,6 +4474,10 @@ def _decision_card_stack_h(card: dict) -> float:
         list(card.get("badges") or []),
         str(card.get("monthly_stage") or ""),
     )
+    badges = [
+        "長線多頭" if b == "多頭格局" else "長線空頭" if b == "空頭格局" else b
+        for b in badges
+    ]
     badge_w = [_text_w(b, 10.4, CARD_FIG_W, 900) + 3.4 for b in badges]
     badge_rows = _pack_badge_rows(list(zip(badges, badge_w)))
     try:
@@ -4493,6 +4497,31 @@ def _decision_card_stack_h(card: dict) -> float:
         m_top + head_h + gap + price_h + gap + stance_h + gap + hi_pane_h + gap + lo_pane_h
         + gap + tbl_title_h + hdr_h + n * body_h + m_bot
     )
+
+
+def _fit_temperature_canvas(path: str) -> None:
+    """20 日溫度表送出 1080×1920，跟基本面直立卡同一張 9:16 畫布。"""
+    try:
+        from PIL import Image
+    except Exception:
+        return
+    try:
+        im = Image.open(path).convert("RGB")
+    except Exception:
+        return
+    w, h = im.size
+    if w <= 0 or h <= 0:
+        return
+    im = im.resize((1080, max(1, int(round(h * 1080 / w)))), Image.Resampling.LANCZOS)
+    if im.size != (1080, 1920):
+        canvas = Image.new("RGB", (1080, 1920), (15, 23, 42))
+        if im.size[1] > 1920:
+            im = im.resize((1080, 1920), Image.Resampling.LANCZOS)
+            canvas.paste(im, (0, 0))
+        else:
+            canvas.paste(im, (0, (1920 - im.size[1]) // 2))
+        im = canvas
+    im.save(path, "JPEG", quality=95, optimize=False, subsampling=0)
 
 
 def render_decision_card_png(card: dict, save_path: str) -> str:
@@ -4525,11 +4554,36 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
         # 短史塌窗時使用者要一眼看出長窗；長史時 240 低與 10 低不同也要看得到。
         extra_lows.append((lab, px, dist))
     low_rows = 2 if extra_lows else 1
-    C = _CARD
+    C = dict(_CARD)
+    C.update({
+        "page": "#0F172A",
+        "panel": "#1E293B",
+        "line": "#334155",
+        "shadow": "#0B1220",
+        "ink": "#F8FAFC",
+        "ink_soft": "#CBD5E1",
+        "ink_mute": "#94A3B8",
+        "navy": "#1E293B",
+        "hi_ink": "#FF7A85",
+        "lo_ink": "#4ADE80",
+        "up": "#FF7A85",
+        "down": "#4ADE80",
+        "hi_line": "#FF7A85",
+        "lo_line": "#4ADE80",
+        "hi_fill": "#3F1D2E",
+        "lo_fill": "#063E34",
+        "lo_hit_fill": "#063E34",
+        "lo_hit_line": "#4ADE80",
+        "tbl_line": "#334155",
+    })
 
-    # 每個區塊先算高度再由上往下堆，圖高跟著內容長，不會有人被壓到。
-    pad_x = 2.6
-    m_top, m_bot = 1.0, 1.35
+    # 每個區塊先算高度再由上往下堆。滿 20 列的溫度表收成 900×1560，對齊基本面直立卡。
+    if n >= 20:
+        pad_x = 2.2
+        m_top, m_bot = 0.42, 0.36
+    else:
+        pad_x = 2.6
+        m_top, m_bot = 1.0, 1.35
     from decision_card_signals import format_card_query_stamp
 
     date_line = str(card.get("query_date") or "")
@@ -4544,10 +4598,16 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
             listing=str(card.get("listing") or ""),
             stock_id=str(card.get("stock_id") or ""),
         )
-    head_h = 5.7
-    title_band, box_h, box_gap, pane_pad = 3.4, 7.4, 0.95, 1.05
-    tbl_title_h, hdr_h, body_h = 3.5, 3.15, 5.05
-    gap = 1.5
+    if n >= 20:
+        head_h = 12.0
+        title_band, box_h, box_gap, pane_pad = 2.7, 5.8, 0.75, 0.42
+        tbl_title_h, hdr_h, body_h = 2.5, 2.4, 3.3
+        gap = 0.55
+    else:
+        head_h = 5.7
+        title_band, box_h, box_gap, pane_pad = 3.4, 7.4, 0.95, 1.05
+        tbl_title_h, hdr_h, body_h = 3.5, 3.15, 5.05
+        gap = 1.5
     badge_h, badge_gap = 3.05, 0.95
     sell_sub = ""
     try:
@@ -4579,6 +4639,10 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
         list(card.get("badges") or []),
         str(card.get("monthly_stage") or ""),
     )
+    badges = [
+        "長線多頭" if b == "多頭格局" else "長線空頭" if b == "空頭格局" else b
+        for b in badges
+    ]
     badge_w = [_text_w(b, 10.4, fig_w, 900) + 3.4 for b in badges]
     badge_rows = _pack_badge_rows(list(zip(badges, badge_w)))
     try:
@@ -4599,6 +4663,11 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
         m_top + head_h + gap + price_h + gap + stance_h + gap + hi_pane_h + gap + lo_pane_h
         + gap + tbl_title_h + hdr_h + n * body_h + m_bot
     )
+    if n >= 20:
+        target_h = float(fig_w) * (1920.0 / 1080.0) / 0.076
+        base_h = H - n * body_h
+        body_h = max(2.55, (target_h - base_h) / max(n, 1))
+        H = base_h + n * body_h
     fig = _new_lookup_figure((fig_w, H * 0.076), CARD_PNG_DPI, C["page"])
     ax = fig.add_subplot(111)
     ax.set_xlim(0, 100)
@@ -4632,7 +4701,7 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
 
     def metric_box(x, y, lab, px, dist, *, high, hit=False):
         # 一格左右齊線才俐落：左標籤細字、右兩行價格＋％，不要上下疊三行、不要兩團置中。
-        fc, ec = C["white"], C["line"]
+        fc, ec = C["panel"], C["line"]
         try:
             dlt = float(dist) if dist is not None else None
         except (TypeError, ValueError):
@@ -4662,21 +4731,71 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
     y = H - m_top - head_h
     ax.add_patch(patches.FancyBboxPatch(
         (pad_x, y), 100 - 2 * pad_x, head_h, boxstyle="round,pad=0,rounding_size=0.85",
-        facecolor=C["navy"], edgecolor="none", zorder=2))
+        facecolor=C["navy"], edgecolor=C["line"], linewidth=1.0, zorder=2))
     code = str(card["stock_id"])
     name = str(card.get("stock_name") or "")
     # 代號／股名固定白字；漲跌色只畫在收盤價，不要把股名染紅。
-    title_cy = y + head_h / 2
+    # 溫度表是 220dpi 高卡。32／14pt 會讓副標與漲跌同一行互壓，改成這張卡塞得下的最大字級。
+    name_fs = 22 if n >= 20 else 18
+    name2_fs = 22 if n >= 20 else 16
+    badge_fs = 13 if n >= 20 else 12.5
+    sub_fs = 10 if n >= 20 else 8.4
+    title_cy = y + head_h * (0.78 if n >= 20 else 0.68)
     ax.text(pad_x + 2.6, title_cy, code,
-            fontproperties=_fp(22, "bold"), color="#FFFFFF", va="center", zorder=3)
-    name_x = pad_x + 2.6 + tw(code, 22) + 1.8
+            fontproperties=_fp(name_fs, "bold"), color="#F8FAFC", va="center", zorder=3)
+    name_x = pad_x + 2.6 + tw(code, name_fs) + 1.4
     ax.text(name_x, title_cy, name,
-            fontproperties=_fp(20, "bold"), color="#FFFFFF", va="center", zorder=3)
+            fontproperties=_fp(name2_fs, "bold"), color="#F8FAFC", va="center", zorder=3)
+    try:
+        from industry_fine import extra_tags_for
+
+        _theme = "／".join(extra_tags_for(code)[:2])
+    except Exception:
+        _theme = ""
     brand_x = 100 - pad_x - 2.6
     stamp = f"{date_line}  {clock_line}".strip() if clock_line else (date_line or _fmt_md(card.get("latest_date")))
-    cursor = name_x + tw(name, 20) + 1.8
+    cursor = name_x + tw(name, name2_fs) + (4.2 if n >= 20 else 1.8)
+    if _theme:
+        badge = "★" + _theme
+        ax.text(
+            cursor, title_cy, badge,
+            fontproperties=_fp(badge_fs, "bold"), color="#0F172A", va="center", zorder=4,
+            bbox=dict(boxstyle="round,pad=0.28", facecolor="#FBBF24", edgecolor="#FBBF24", pad=0.15),
+        )
+        cursor += tw(badge, badge_fs) + 1.2
     right_limit = brand_x - tw(stamp, 11.2) - 3.4
     listing, industry, etf_kind = _title_listing_and_industry(card)
+    fine = ""
+    try:
+        from industry_fine import load_cached_fine_industry
+
+        _dbp = str(card.get("db_path") or os.environ.get("WAYNE_DB_PATH") or "")
+        fine = str((load_cached_fine_industry(
+            _dbp, [code], max_age_days=3650
+        ).get(code) or {}).get("finest") or "")
+    except Exception:
+        fine = ""
+    official = ""
+    try:
+        _dbp2 = str(card.get("db_path") or os.environ.get("WAYNE_DB_PATH") or "")
+        if _dbp2:
+            import sqlite3 as _sql2
+            _cc = _sql2.connect(_dbp2, timeout=4)
+            try:
+                _rr = _cc.execute(
+                    "SELECT industry FROM stock_universe WHERE stock_id=?", (code,)
+                ).fetchone()
+            finally:
+                _cc.close()
+            if _rr:
+                official = str(_rr[0] or "").strip()
+    except Exception:
+        official = ""
+    sub = "｜".join(x for x in (listing, official or industry, fine, "溫度表") if x and x != "低軌衛星")
+    ax.text(
+        pad_x + 2.6, y + head_h * (0.16 if n >= 20 else 0.24), sub,
+        fontproperties=_fp(sub_fs, "bold"), color="#CBD5E1", va="center", zorder=3,
+    )
     event = _title_event_text(card)
     news = str(card.get("news_label") or "").strip()
     if not news:
@@ -4685,15 +4804,18 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
         news = industry_flow_tag(card.get("industry_flow") or "")
     kind_lead = "" if (etf_kind and etf_kind in name) else etf_kind
     lead = "　".join(x for x in (listing, kind_lead) if x)
-    for text, fs, color in fit_title_bar_extras(
-        industry, event, right_limit - cursor, tw, news=news, lead=lead
-    ):
-        ax.text(cursor, title_cy, text, fontproperties=_fp(fs),
-                color=color, va="center", zorder=3)
-        cursor += tw(text, fs) + 1.8
-    _paint_title_stamp(
-        ax, tw, C, brand_x, title_cy, stamp, clock_line, _card_ohlc_tuple(card)
-    )
+    if n < 20:
+        for text, fs, color in fit_title_bar_extras(
+            industry, event, right_limit - cursor, tw, news=news, lead=lead
+        ):
+            ax.text(cursor, title_cy, text, fontproperties=_fp(fs),
+                    color=color, va="center", zorder=3)
+            cursor += tw(text, fs) + 1.8
+    header_top, header_h = y, head_h
+    if n < 20:
+        _paint_title_stamp(
+            ax, tw, C, brand_x, title_cy, stamp, clock_line, _card_ohlc_tuple(card)
+        )
 
     # 左：今開高低／昨收＋徽章；右：現價或收盤，不要跟左邊搶。
     y -= gap + price_h
@@ -4705,20 +4827,75 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
     px_right = 100 - pad_x - 3.2
     close_s = _fmt_price(card["close"])
     chg_bits = _close_move_bits(chg, chg_amt)
-    _paint_close_right(ax, tw, C, px_right, y, price_h, close_s, chg_c, chg_bits, card)
+    if n < 20:
+        _paint_close_right(ax, tw, C, px_right, y, price_h, close_s, chg_c, chg_bits, card)
+    else:
+        px_col = "#FF5C6C" if chg >= 0 else "#22E584"
+        arrow = "▲" if chg > 0 else "▼" if chg < 0 else "－"
+        amt = f"{abs(chg_amt):.2f}" if chg_amt is not None else ""
+        move = f"{arrow} {amt} ({chg:+.2f}%) ｜ {stamp}".strip()
+        if prev_c:
+            move = "較昨日　" + move
+        px_x = 100 - pad_x - 2.2
+        ohlc = _card_ohlc_tuple(card)
+        if ohlc:
+            o, hi, lo, c = (float(ohlc[0]), float(ohlc[1]), float(ohlc[2]), float(ohlc[3]))
+            span_k = max(hi - lo, 1e-6)
+            candle_h = header_h * 0.36
+            candle_cy = header_top + header_h * 0.78
+            candle_x = px_x - tw(close_s, 22) - 2.6
+
+            def _ky(p, _lo=lo, _sp=span_k, _cy=candle_cy, _h=candle_h):
+                return _cy - _h / 2.0 + (float(p) - _lo) / _sp * _h
+
+            ax.plot(
+                [candle_x, candle_x], [_ky(lo), _ky(hi)],
+                color=px_col, lw=1.15, solid_capstyle="round", zorder=6, clip_on=False,
+            )
+            body_top, body_bot = max(_ky(o), _ky(c)), min(_ky(o), _ky(c))
+            ax.add_patch(patches.Rectangle(
+                (candle_x - 0.45, body_bot), 0.9, max(body_top - body_bot, candle_h * 0.14),
+                facecolor=px_col, edgecolor=px_col, zorder=6, clip_on=False,
+            ))
+            ax.text(
+                candle_x - 0.7, candle_cy, "今K",
+                ha="right", va="center", fontproperties=_fp(8, "bold"),
+                color="#CBD5E1", zorder=6, clip_on=False,
+            )
+        else:
+            ax.text(
+                px_x - tw(close_s, 22) - 1.0, header_top + header_h * 0.78, "今K",
+                ha="right", va="center", fontproperties=_fp(8, "bold"),
+                color="#CBD5E1", zorder=6, clip_on=False,
+            )
+        ax.text(
+            px_x, header_top + header_h * 0.78, close_s,
+            ha="right", va="center", fontproperties=_fp(22, "bold"), color=px_col, zorder=5,
+        )
+        ax.text(
+            100 - pad_x - 2.2, header_top + header_h * 0.16, move,
+            ha="right", va="center", fontproperties=_fp(8.5, "bold"), color=px_col, zorder=5,
+        )
     _paint_price_left(ax, tw, C, pad_x + 3.2, y, price_h, card, None, prev_c, mc_val)
     for row_i, brow in enumerate(badge_rows):
         by = _price_badge_row_y(y, row_i, badge_h, badge_gap)
         bx = pad_x + 3.2
         for btxt, bw in brow:
+            show = btxt
+            if btxt == "多頭格局":
+                show = "長線多頭"
+            elif btxt == "空頭格局":
+                show = "長線空頭"
             b_bg, b_fg = _badge_style(btxt)
-            solid = b_fg == C["white"]
-            edge = b_bg if solid else C["line"]
+            # 白底黑字膠囊改深石板，避免上半部三顆白塊。
+            if str(b_bg).lower() in ("#ffffff", "#fff", "white") or str(b_fg).lower() in ("#111111", "#000000", "#111827"):
+                b_bg, b_fg = "#1E293B", "#F8FAFC"
+            edge = "#334155"
             ax.add_patch(patches.FancyBboxPatch(
                 (bx, by), bw, badge_h, boxstyle="round,pad=0,rounding_size=0.55",
                 facecolor=b_bg, edgecolor=edge,
-                linewidth=0 if solid else 0.9, zorder=3))
-            ax.text(bx + bw / 2, by + badge_h / 2, btxt, fontproperties=_fp(10.2, "bold"),
+                linewidth=0.9, zorder=3))
+            ax.text(bx + bw / 2, by + badge_h / 2, show, fontproperties=_fp(10.2, "bold"),
                     color=b_fg, ha="center", va="center", zorder=4)
             bx += bw + 1.7
 
@@ -4733,22 +4910,33 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
         hl_kind = sell_highlight_kind(card)
     except Exception:
         hl_kind = ""
-    if hl_kind == "cut":
-        s_fc, s_ec, s_ink = C["cut_fill"], C["cut_line"], C["hi_ink"]
-        pane_fc = C["cut_fill"]
-    elif hl_kind == "prepare":
-        s_fc, s_ec, s_ink = C["hi_fill"], C["hi_line"], C["hi_ink"]
-        pane_fc = C["hi_fill"]
-    elif kind == "avoid":
-        s_fc, s_ec, s_ink = C["hi_fill"], C["hi_line"], C["hi_ink"]
-        pane_fc = C["panel"]
-    elif kind == "watch":
-        s_fc, s_ec, s_ink = C["lo_hit_fill"], C["lo_hit_line"], C["lo_ink"]
-        pane_fc = C["panel"]
-    else:
-        s_fc, s_ec, s_ink = C["panel"], C["line"], C["ink"]
-        pane_fc = C["panel"]
-    pane(pad_x, y, 100 - 2 * pad_x, stance_h, ec=s_ec, fc=pane_fc)
+    def _calm_stance(text: str) -> str:
+        from market_face import SHORT_RISK_LINE
+
+        s = str(text or "")
+        line = SHORT_RISK_LINE
+        s = s.replace("這波先當結束。", line + "。")
+        return s.replace("這波先當結束", line)
+
+    stance_txt = _calm_stance(stance_txt)
+    risk_line_on = False
+    try:
+        from market_face import SHORT_RISK_LINE, risk_gate_active
+
+        if table is not None and len(table) >= 2:
+            c0 = float(table.iloc[-1]["close"])
+            c1 = float(table.iloc[-2]["close"])
+            if c1 and risk_gate_active((c0 - c1) / c1 * 100.0):
+                stance_txt = SHORT_RISK_LINE
+                risk_line_on = True
+    except Exception:
+        risk_line_on = False
+    # 深石板卡片＋左側琥珀條。不再用粉紅底。
+    s_fc, s_ec, s_ink = "#1E293B", "#FBBF24", "#F8FAFC"
+    pane_fc = "#1E293B"
+    pane(pad_x, y, 100 - 2 * pad_x, stance_h, ec="#334155", fc=pane_fc)
+    ax.add_patch(patches.Rectangle(
+        (pad_x, y), 0.55, stance_h, facecolor="#FBBF24", edgecolor="none", zorder=4))
     chip_w = float(stance_plan["chip_w"])
     chip_h = 2.15
     chip_y = y + stance_h - chip_h - 0.55
@@ -4762,15 +4950,9 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
     title_fs = float(stance_plan["title_fs"])
     ax.text(title_x, chip_y + chip_h / 2, stance_txt,
             fontproperties=_fp(title_fs, "bold"), color=s_ink, va="center", zorder=4)
-    same_row = str(stance_plan.get("same_row") or "")
-    note_ink = C["hi_ink"] if hl_kind else C["ink_soft"]
-    # 直接減碼整塊已是 cut_fill，金句墊淺粉；準備減碼整塊淺粉，金句墊深一層。
-    if hl_kind == "cut":
-        note_wash = "#FCE7F3"
-    elif hl_kind == "prepare":
-        note_wash = C["cut_fill"]
-    else:
-        note_wash = ""
+    same_row = "" if risk_line_on else _calm_stance(stance_plan.get("same_row") or "")
+    note_ink = C["cut_fill"] if hl_kind == "cut" else ("#FDE047" if hl_kind else "#CBD5E1")
+    note_wash = ""
     if same_row:
         note_x = title_x + tw(stance_txt, title_fs) + 2.4
         if note_wash:
@@ -4782,7 +4964,7 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
         ax.text(note_x, chip_y + chip_h / 2, same_row,
                 fontproperties=_fp(11.2, "bold") if hl_kind else _fp(11.2),
                 color=note_ink, ha="left", va="center", zorder=5)
-    below = list(stance_plan.get("below") or [])
+    below = [] if risk_line_on else [_calm_stance(ln) for ln in list(stance_plan.get("below") or [])]
     note_dy = float(stance_plan.get("note_dy") or _STANCE_NOTE_STACK)
     ny = y + 1.50 + note_dy * max(0, len(below) - 1)
     for ln in below:
@@ -4800,7 +4982,7 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
     # 高點
     y -= gap + hi_pane_h
     pane(pad_x, y, 100 - 2 * pad_x, hi_pane_h, ec=C["hi_line"])
-    sec_title(pad_x + 2.6, y + hi_pane_h - title_band / 2, "高點資訊", C["hi_ink"],
+    sec_title(pad_x + 2.6, y + hi_pane_h - title_band / 2, "高點資訊（收盤價）", C["hi_ink"],
               f"10日／20日／60日　MA60S {card.get('ma60s')}　QTY60 {int(card.get('qty60') or 0):,}")
     highs = [("10日高點", card["h10"], card["dist_h10"]),
              ("20日高點", card["h20"], card["dist_h20"]),
@@ -4811,7 +4993,7 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
     # 低點：短中期一排，120／240／480 另一排。
     y -= gap + lo_pane_h
     pane(pad_x, y, 100 - 2 * pad_x, lo_pane_h, ec=C["lo_line"])
-    sec_title(pad_x + 2.6, y + lo_pane_h - title_band / 2, "低點資訊", C["lo_ink"],
+    sec_title(pad_x + 2.6, y + lo_pane_h - title_band / 2, "低點資訊（收盤價）", C["lo_ink"],
               f"20日（高低操作空間 {card['space_20']}%）／60日（高低操作空間 {card['space_60']}%）")
     lows = [("10日低點", card["l10"], card["dist_l10"]),
             ("20日低點", card["l20"], card["dist_l20"]),
@@ -4975,6 +5157,8 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
                     fgs[7] = b_ink
             elif i == 8 and vbg not in whites:
                 wash = vbg
+            if i >= 3:
+                wash = C["white"]
             _cell_wash(ax, xs[i], y1, col_w, body_h, zebra, C["line"])
             cap_bg, cap_ink = _soft_capsule(wash)
             if wash not in whites:
@@ -4998,7 +5182,28 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
                 ax.text(cx, cy - 0.98, "盤中", fontproperties=_fp(9.0, "bold"),
                         ha="center", va="center", color=C["pill_hi"], zorder=3)
                 continue
-            if i == 5 and dual_trend and not row_peak:
+            if i == 4:
+                alab = str(val)
+                if is_blank_card_signal(val) or alab in ("No", "—", ""):
+                    aink, alab = "#64748B", "No"
+                elif "最高價" in alab:
+                    aink = "#FDE047"
+                elif "低" in alab:
+                    aink = "#4ADE80"
+                elif "高" in alab:
+                    aink = "#FF7A85"
+                else:
+                    aink = "#F8FAFC"
+                ax.text(cx, cy, alab, fontproperties=_fp(10.0, "bold"),
+                        ha="center", va="center", color=aink, zorder=3)
+                continue
+            if (
+                i == 5
+                and dual_trend
+                and not row_peak
+                and "背離" not in str(trend_note or "")
+                and "背離" not in str(trend or "")
+            ):
                 note = _trend_note_short(trend_note)
                 nbg, nfg = temp_trend_note_cell_style(trend_note, base)
                 main_lab = "壓縮" if trend == "溫度壓縮" else trend
@@ -5018,16 +5223,47 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
                     edgecolor=C["tbl_line"], lw=0.7, zorder=4,
                 ))
                 continue
+            if i == 5:
+                lab = str(val)
+                note = str(trend_note or "")
+                if "背離" in note and "背離" not in lab:
+                    lab = f"{lab}背離"
+                if "背離" in lab or "背離" in note:
+                    lab = "⚠" + lab
+                    ink5 = "#FDE047"
+                elif "最高溫" in lab:
+                    ink5 = "#FDE047"
+                elif "升" in lab:
+                    ink5 = "#FF7A85"
+                elif "降" in lab:
+                    ink5 = "#4ADE80"
+                else:
+                    ink5 = "#F8FAFC"
+                ax.text(cx, cy, lab, fontproperties=_fp(10.0, "bold"),
+                        ha="center", va="center", color=ink5, zorder=3)
+                continue
             if i in wash_signal_cols and is_blank_card_signal(val):
                 ax.text(cx, cy, "No",
                         fontproperties=_fp(11), color=C["ink_mute"], ha="center", va="center", zorder=3)
                 continue
             px_fs = 9.0 if (i == 1 and len(str(val)) >= 7) else (9.6 if i in wash_signal_cols else 10.0)
             # 股價格：漲跌停白字、其餘深字；其他欄深底白／淺底深
-            if i == 1 and limit_chip:
+            if i == 2 and str(val).startswith("-"):
+                ink = "#4ADE80"
+            elif i == 2 and str(val).startswith("+"):
+                ink = "#FF7A85"
+            elif i == 2:
+                ink = "#F8FAFC"
+            elif i == 1 and limit_chip:
                 ink = C["white"]
             elif i == 1:
                 ink = "#F8FAFC"
+            elif i in (6, 8, 9) and (
+                (i == 6 and temp_n >= 80)
+                or (i == 8 and rank == 1)
+                or (i == 9 and str(val) == "第1名")
+            ):
+                ink = "#FDE047"
             else:
                 if wash not in whites:
                     ink = cap_ink
@@ -5046,6 +5282,8 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
 
     save_path = _savefig_lookup_png(fig, save_path, CARD_PNG_DPI)
     _close_lookup_figure(fig)
+    if n >= 20:
+        _fit_temperature_canvas(save_path)
     _lookup_render_memo_put(memo_key, save_path)
     return save_path
 
@@ -5663,6 +5901,10 @@ def render_first_glance_png(
         list(card.get("badges") or []),
         str(card.get("monthly_stage") or ""),
     )
+    badges = [
+        "長線多頭" if b == "多頭格局" else "長線空頭" if b == "空頭格局" else b
+        for b in badges
+    ]
     badge_w = [_text_w(b, 10.4, fig_w, 900) + 3.4 for b in badges]
     # 跟高低卡同一套：徽章只佔左欄，右欄留給收盤價；4 顆上二下二。
     badge_rows = _pack_badge_rows(list(zip(badges, badge_w)))
@@ -6600,12 +6842,14 @@ def _nav_legend_key(kind: str, marker: str, *, ms: float = 12.0, hollow: bool = 
     )
 
 
-def _draw_nav_legend(ax1, *, zone_mode: bool = False, panel: bool = False) -> None:
+def _draw_nav_legend(ax1, *, zone_mode: bool = False, panel: bool = False, dock: bool = False, drop_ma: bool = False) -> None:
     """圖例。預設在座標軸上方（bbox 底邊 > 1），不准壓進 K 區。
 
     zone_mode＝大量區；panel＝畫在獨立標題列內（跟股票介紹同一塊，不准跟 K 之間留大空白）。
     """
     ms_z = 14 if panel else (11 if zone_mode else 10)
+    if panel and drop_ma:
+        ms_z = 9.2  # 大量區圖標＝原 16px 的 70%
     row1 = [
         (_nav_legend_key("h20", "v", ms=ms_z + 2), "20高"),
         (_nav_legend_key("h20_leave", "v", ms=ms_z + 2), "20高脫離"),
@@ -6656,22 +6900,94 @@ def _draw_nav_legend(ax1, *, zone_mode: bool = False, panel: bool = False) -> No
         edgecolor="#90a4ae",
         prop=_fp(10.0 if panel else (9.0 if zone_mode else 8.0), "bold"),
     )
+    if dock:
+        kw["frameon"] = False
+        kw["facecolor"] = "none"
+        kw["edgecolor"] = "none"
+        kw["framealpha"] = 0.0
+        kw["labelcolor"] = "#CBD5E1"
+        kw["loc"] = "center left"
+        kw["prop"] = _fp(7.0, "bold")
+        kw["columnspacing"] = 1.05
+        packed = list(row1) + list(row2) + list(row3)
+        half = (len(packed) + 1) // 2
+        bands = (
+            (packed[:half], 0.72, half),
+            (packed[half:], 0.26, max(len(packed) - half, 1)),
+        )
+        kw["prop"] = _fp(6.2, "bold")
+        kw["columnspacing"] = 0.48
+        for i, (row, y, ncol) in enumerate(bands):
+            band_kw = dict(kw)
+            if i == 1:
+                band_kw["columnspacing"] = 1.25
+                band_kw["handletextpad"] = 0.62
+            leg = ax1.legend(
+                [h for h, _ in row], [t for _, t in row],
+                bbox_to_anchor=(0.0, y), ncol=ncol, **band_kw,
+            )
+            leg.set_zorder(10)
+            leg.set_clip_on(True)
+            if i < len(bands) - 1:
+                ax1.add_artist(leg)
+        return
+    if getattr(ax1, "_wayne_slate", False) and not panel:
+        kw["facecolor"] = "#1E293B"
+        kw["edgecolor"] = "#334155"
+        kw["frameon"] = False
+        kw["framealpha"] = 0.0
+        kw["labelcolor"] = "#CBD5E1"
+        rows = (
+            (list(row1) + list(row2[:4]), 1.08, 12),
+            (list(row3) + list(row2[4:]), 1.02, 10),
+        )
+        for i, (row, y, ncol) in enumerate(rows):
+            leg = ax1.legend(
+                [h for h, _ in row], [t for _, t in row],
+                bbox_to_anchor=(0.0, y), ncol=ncol, **kw,
+            )
+            leg.set_zorder(10)
+            if i < len(rows) - 1:
+                ax1.add_artist(leg)
+        return
     if panel:
+        kw["frameon"] = False
+        kw["facecolor"] = "none"
+        kw["edgecolor"] = "none"
         # 量能列最右兩顆（止穩◆／橘六角）跟均線同一整列，不准斷行。
-        # 這一列頂緣貼在三角形列下方的空白裡（0.18），上下都留空隙。
+        # 均線列舊錨 0.34。這一列頂緣貼在三角形列下方的空白裡（0.18），上下都留空隙。
         row2_main = row2[:7]
         row3_ext = list(row3) + list(row2[7:])
         # (handles, labels, x, y, ncol) ncol＝項數，整列一行
-        panel_rows = (
-            (row2_main, 0.0, 0.58, len(row2_main)),
-            (row1, 0.0, 0.34, len(row1)),
-            (row3_ext, 0.0, 0.18, len(row3_ext)),
-        )
+        kw["loc"] = "center left"
+        kw["prop"] = _fp(6.6, "bold")
+        kw["columnspacing"] = 0.72
+        kw["labelspacing"] = 0.8
+        if drop_ma:
+            line_row = [it for it in row3 if "SMA" not in str(it[1])]
+            panel_rows = (
+                (list(row1), 0.0, 0.90, len(row1)),
+                (list(row2[:6]), 0.0, 0.66, 6),
+                (list(row2[6:]), 0.0, 0.40, max(len(row2[6:]), 1)),
+                (line_row, 0.0, 0.14, max(len(line_row), 1)),
+            )
+        else:
+            panel_rows = (
+                (list(row1), 0.0, 0.84, len(row1)),
+                (list(row2[:6]), 0.0, 0.58, 6),
+                (list(row2[6:]), 0.0, 0.34, max(len(row2[6:]), 1)),
+                (list(row3), 0.0, 0.12, len(row3)),
+            )
         artists = []
         for row, x, y, ncol in panel_rows:
+            row_kw = dict(kw)
+            labels = [t for _, t in row]
+            if any(k in lab for lab in labels for k in ("賣點", "止穩", "橘六角")):
+                row_kw["columnspacing"] = 1.85
+                row_kw["handletextpad"] = 0.7
             leg = ax1.legend(
                 [h for h, _ in row], [t for _, t in row],
-                bbox_to_anchor=(x, y), ncol=ncol, **kw,
+                bbox_to_anchor=(x, y), ncol=ncol, **row_kw,
             )
             leg.set_zorder(10)
             artists.append(leg)
@@ -6707,6 +7023,7 @@ def _set_staggered_month_ticks(
     *,
     compact: bool = False,
     allow_stagger: bool = True,
+    tick_color: str = "#37474f",
 ) -> None:
     """月份標：預設單排；只有會互壓的那幾個才下移，其餘保持同一排。
 
@@ -6777,7 +7094,7 @@ def _set_staggered_month_ticks(
         ax.text(
             float(x), y, str(lab),
             transform=trans, ha="center", va="top",
-            fontproperties=fp, color="#37474f", clip_on=False, zorder=5,
+            fontproperties=fp, color=tick_color, clip_on=False, zorder=5,
         )
 
 
@@ -7629,26 +7946,27 @@ def overlay_nav_marks_on_zone(
     )
 
     if ax_sig is not None:
-        ax_sig.set_facecolor("#ffffff")
+        _tier = bool(getattr(ax1, "_wayne_tier", False))
+        ax_sig.set_facecolor("#131C2E" if _tier else "#ffffff")
         ax_sig.set_yticks([])
         ax_sig.set_ylim(0, 1)
         # 與價格軸同 xlim（由呼叫端 set）；此處不硬塞舊 -0.8
         # 翻正：自畫直立兩行，不准 set_ylabel 預設側躺；靠軸左側、不切字
         ax_sig.set_ylabel("")
-        ax_sig.text(
-            -0.018,
-            0.5,
-            "量能\n訊號",
-            transform=ax_sig.transAxes,
-            ha="right",
-            va="center",
-            rotation=0,
-            fontproperties=_fp(8.5, "bold"),
-            color="#37474f",
-            clip_on=False,
-            linespacing=1.15,
-            zorder=8,
-        )
+        if _tier:
+            for yy, word, col in ((0.83, "量", "#C084FC"), (0.50, "警", "#FF5C6C"), (0.17, "低", "#38BDF8")):
+                ax_sig.text(
+                    -0.012, yy, word, transform=ax_sig.transAxes,
+                    ha="right", va="center", fontproperties=_fp(8, "bold"),
+                    color=col, clip_on=False, zorder=8,
+                )
+        else:
+            ax_sig.text(
+                -0.018, 0.5, "量能\n訊號",
+                transform=ax_sig.transAxes, ha="right", va="center", rotation=0,
+                fontproperties=_fp(8.5, "bold"), color="#37474f",
+                clip_on=False, linespacing=1.15, zorder=8,
+            )
         ax_sig.tick_params(axis="x", labelbottom=False, length=0)
 
     # 無成交：量能列留灰底佔槽，不准挖洞
@@ -7686,10 +8004,14 @@ def overlay_nav_marks_on_zone(
             continue
         x = xs[i]
         role = str(ev.get("role") or "")
+        _tier = bool(getattr(ax1, "_wayne_tier", False))
+        _age = (n - 1) - int(i)
+        _fade_a = 0.22 if _tier and _age > 20 else (0.70 if _tier else 1.0)
+        _fade_s = 0.65 if _tier and _age > 20 else 1.0
         if role in ("dn", "ghost_dn", "up", "ghost_up"):
             hi = float(paint["high"].iloc[i])
             lo = float(paint["low"].iloc[i])
-            sc = float(ev.get("scale") or 1.0)
+            sc = float(ev.get("scale") or 1.0) * _fade_s
             hollow = bool(ev.get("hollow"))
             kind = str(ev.get("kind") or "")
             if role == "dn":
@@ -7699,7 +8021,7 @@ def overlay_nav_marks_on_zone(
                     pastel = _lerp_hex(pastel, ink, 0.28)
                 _nav_arrow(
                     ax1, tip, x, down=True, face=pastel, ink=ink,
-                    arrow_h=arrow_h * sc, hw=arrow_hw * sc, hollow=hollow, z=6, alpha=1.0,
+                    arrow_h=arrow_h * sc, hw=arrow_hw * sc, hollow=hollow, z=6, alpha=_fade_a,
                 )
             elif role == "ghost_dn":
                 pastel, ink = _NAV_GHOST
@@ -7717,7 +8039,7 @@ def overlay_nav_marks_on_zone(
                     pastel = _lerp_hex(pastel, ink, 0.28)
                 _nav_arrow(
                     ax1, tip, x, down=False, face=pastel, ink=ink,
-                    arrow_h=arrow_h * sc, hw=arrow_hw * sc, hollow=hollow, z=6, alpha=1.0,
+                    arrow_h=arrow_h * sc, hw=arrow_hw * sc, hollow=hollow, z=6, alpha=_fade_a,
                 )
                 _note_mark_floor(occupy, i, float(tip) - arrow_h * sc)
             else:
@@ -7734,7 +8056,16 @@ def overlay_nav_marks_on_zone(
         if ax_sig is None:
             continue
         # 上下兩排等高底＋同尺寸三角（上排中心 0.75、下排 0.25）
-        if role == "warn":
+        if _tier:
+            lane = 2 if role == "vol_a" else 1 if role == "warn" else 0
+            col = "#C084FC" if role == "vol_a" else "#FF5C6C" if role == "warn" else "#38BDF8"
+            band = 1.0 / 3.0
+            y0 = lane * band + band * 0.11
+            ax_sig.add_patch(patches.Rectangle(
+                (x - 0.38, y0), 0.76, band * 0.78,
+                facecolor=col, edgecolor="none", zorder=4,
+            ))
+        elif role == "warn":
             ax_sig.add_patch(
                 patches.Rectangle(
                     (x - 0.45, 0.52), 0.9, 0.44,
@@ -7815,7 +8146,7 @@ def overlay_nav_marks_on_zone(
 def _paint_nav_on_axes(
     ax1, ax_sig, ax2, work: pd.DataFrame, stock_id: str, stock_name: str,
     *, compact: bool = False, card: Optional[dict] = None,
-    db_path: str = "",
+    db_path: str = "", phone_slate: bool = False,
 ) -> None:
     """同一套紫高／綠低箭頭。compact＝塞進介紹圖下半，圖例改一行標題，避免壓到 K。"""
     n = len(work)
@@ -7843,7 +8174,7 @@ def _paint_nav_on_axes(
     ymin = float(lo_s.min()) - arrow_gap - arrow_h - span * 0.03
     ymax = float(hi_s.max()) + arrow_gap + arrow_h + chip_head
     ax1.set_facecolor("#ffffff")
-    ax_sig.set_facecolor("#ffffff")
+    ax_sig.set_facecolor("#131C2E" if phone_slate else "#ffffff")
     ax2.set_facecolor("#ffffff")
     ax1.axhspan(h20, ymax, color="#f8bbd0", alpha=0.16, zorder=0)
     ax1.axhspan(l20, h20, color="#fffde7", alpha=0.28, zorder=0)
@@ -7941,6 +8272,10 @@ def _paint_nav_on_axes(
             pastel, ink = _NAV_TONE[kind]
             if kind[0] == "h" and tip >= h20:
                 pastel = _lerp_hex(pastel, ink, 0.28)
+            _age = (n - 1) - int(i)
+            _a, sc = (1.0, sc)
+            if phone_slate:
+                _a, sc = (0.22, sc * 0.65) if _age > 20 else (0.70, sc)
             # 接近＝空心；脫離＝實心異色（不半透明，免得跟殘影糊）；殘影另畫灰藍
             _nav_arrow(
                 ax1,
@@ -7953,13 +8288,15 @@ def _paint_nav_on_axes(
                 hw=arrow_hw * sc,
                 z=6,
                 hollow=hollow,
-                alpha=1.0,
+                alpha=_a,
             )
             last_dn_i = i
         elif is_20h and was_20h and i - last_dn_i <= 6:
             # 仍貼 20 高：灰藍殘影，不當新觸發
             tip = hi + arrow_gap
             pastel, ink = _NAV_GHOST
+            _gsc = 0.78 * (0.65 if phone_slate and (n - 1) - int(i) > 20 else 1.0)
+            _ga = 0.22 if phone_slate else 0.42
             _nav_arrow(
                 ax1,
                 tip,
@@ -7967,10 +8304,10 @@ def _paint_nav_on_axes(
                 down=True,
                 face=pastel,
                 ink=ink,
-                arrow_h=arrow_h * 0.78,
-                hw=arrow_hw * 0.78,
+                arrow_h=arrow_h * _gsc,
+                hw=arrow_hw * _gsc,
                 z=5,
-                alpha=0.42,
+                alpha=_ga,
             )
         if up_pick:
             kind, sc, hollow = up_pick
@@ -7981,6 +8318,10 @@ def _paint_nav_on_axes(
                 pastel, ink = _NAV_TONE[kind]
                 if kind[0] == "l" and tip <= l20:
                     pastel = _lerp_hex(pastel, ink, 0.28)
+                _age = (n - 1) - int(i)
+                _a, sc = (1.0, sc)
+                if phone_slate:
+                    _a, sc = (0.22, sc * 0.65) if _age > 20 else (0.70, sc)
                 _nav_arrow(
                     ax1,
                     tip,
@@ -7992,7 +8333,7 @@ def _paint_nav_on_axes(
                     hw=arrow_hw * sc,
                     z=6,
                     hollow=hollow,
-                    alpha=1.0,
+                    alpha=_a,
                 )
                 _note_mark_floor(occupy, int(i), float(tip) - arrow_h * sc)
         elif (is_20l or is_60l) and (was_20l or was_60l) and i - last_up_i <= 6:
@@ -8012,21 +8353,36 @@ def _paint_nav_on_axes(
                     alpha=0.42,
                 )
                 _note_mark_floor(occupy, int(i), float(tip) - arrow_h * 0.78)
-        if warn:
-            ax_sig.add_patch(patches.Rectangle(
-                (x - 0.45, 0.52), 0.9, 0.44,
-                facecolor=_NAV_SIG["warn_band"], edgecolor="none", alpha=0.62, zorder=1,
-            ))
-            _sig_arrow(ax_sig, x, 0.75, _NAV_SIG["warn"], _NAV_SIG["warn"], scale=1.15, z=5)
-        if vol_low:
-            ax_sig.add_patch(patches.Rectangle(
-                (x - 0.45, 0.04), 0.9, 0.44,
-                facecolor=_NAV_SIG["vol_low_band"], edgecolor="none", zorder=2,
-            ))
-        if vol_a:
-            _sig_arrow(ax_sig, x, 0.25, _NAV_SIG["vol_a"], _NAV_SIG["vol_a"], scale=1.15, z=6)
-        elif vol_low:
-            _sig_arrow(ax_sig, x, 0.25, _NAV_SIG["vol_low"], _NAV_SIG["vol_low"], scale=1.15, z=4)
+        if phone_slate:
+            def _lane(xv, lane, color):
+                band = 1.0 / 3.0
+                y0 = lane * band + band * 0.11
+                ax_sig.add_patch(patches.Rectangle(
+                    (xv - 0.38, y0), 0.76, band * 0.78,
+                    facecolor=color, edgecolor="none", zorder=4,
+                ))
+            if vol_a:
+                _lane(x, 2, "#C084FC")
+            if warn:
+                _lane(x, 1, "#FF5C6C")
+            if vol_low:
+                _lane(x, 0, "#38BDF8")
+        else:
+            if warn:
+                ax_sig.add_patch(patches.Rectangle(
+                    (x - 0.45, 0.52), 0.9, 0.44,
+                    facecolor=_NAV_SIG["warn_band"], edgecolor="none", alpha=0.62, zorder=1,
+                ))
+                _sig_arrow(ax_sig, x, 0.75, _NAV_SIG["warn"], _NAV_SIG["warn"], scale=1.15, z=5)
+            if vol_low:
+                ax_sig.add_patch(patches.Rectangle(
+                    (x - 0.45, 0.04), 0.9, 0.44,
+                    facecolor=_NAV_SIG["vol_low_band"], edgecolor="none", zorder=2,
+                ))
+            if vol_a:
+                _sig_arrow(ax_sig, x, 0.25, _NAV_SIG["vol_a"], _NAV_SIG["vol_a"], scale=1.15, z=6)
+            elif vol_low:
+                _sig_arrow(ax_sig, x, 0.25, _NAV_SIG["vol_low"], _NAV_SIG["vol_low"], scale=1.15, z=4)
         was_20h, was_20l, was_60l = is_20h, is_20l, is_60l
         was_near_h, was_near_l = near_h, near_l
 
@@ -8074,7 +8430,7 @@ def _paint_nav_on_axes(
     # LAB-ONLY：W3 起漲／相對高點賣 glyph（旗標預設關＝no-op）
     _maybe_lab_lookup_marks(ax1, work, xs, chart_kind="nav", card=card)
 
-    ax1.plot(xs, work["ma20"], color="#f9a825", linewidth=1.85, zorder=4)
+    ax1.plot(xs, work["ma20"], color="#f9a825", linewidth=1.2 if phone_slate else 1.85, zorder=4)
     # 壓撐參考線宜細
     ax1.axhline(h60, color="#f48fb1", linewidth=0.95)
     ax1.axhline(l60, color="#81c784", linewidth=0.95)
@@ -8098,22 +8454,30 @@ def _paint_nav_on_axes(
             f"{live_note.strip()}{trade_note}　WayneBot ® 2026".strip()
         )
     )
-    ax1.set_title(title, fontproperties=_fp(10 if compact else 13, "bold"), pad=8 if compact else 68)
+    if phone_slate and not compact:
+        title = ""
+    ax1.set_title(title, fontproperties=_fp(10 if compact else 13, "bold"), pad=2 if phone_slate else (8 if compact else 68))
     ax1.grid(True, linestyle=(0, (1.2, 1.6)), linewidth=0.5, color="#bdbdbd", zorder=1)
-    if not compact:
+    if not compact and not phone_slate:
         _draw_nav_legend(ax1)
-    ax1.yaxis.tick_right()
-    ax1.yaxis.set_label_position("right")
+    if phone_slate:
+        ax1.yaxis.tick_left()
+        ax1.yaxis.set_label_position("left")
+    else:
+        ax1.yaxis.tick_right()
+        ax1.yaxis.set_label_position("right")
     ax1.tick_params(
         labelsize=8 if compact else 9,
         labelbottom=False,
         bottom=False,
-        left=False,
-        right=True,
+        left=bool(phone_slate),
+        right=not phone_slate,
+        labelleft=bool(phone_slate),
+        labelright=not phone_slate,
     )
     for lab in ax1.get_yticklabels():
         lab.set_fontproperties(_fp(8 if compact else 9))
-    if not compact:
+    if not compact and not phone_slate:
         # 放在軸內最上空白帶（chip_head），有底框但不壓 K／箭頭
         ax1.text(
             0.004, 0.992,
@@ -8132,34 +8496,43 @@ def _paint_nav_on_axes(
         ax_sig.set_ylabel("")
     else:
         ax_sig.set_ylabel("")
-        ax_sig.text(
-            -0.045,
-            0.5,
-            "量能\n訊號",
-            transform=ax_sig.transAxes,
-            ha="right",
-            va="center",
-            rotation=0,
-            fontproperties=_fp(8.5, "bold"),
-            color="#37474f",
-            clip_on=False,
-            linespacing=1.15,
-            zorder=8,
-        )
+        if phone_slate:
+            for yy, word, col in ((0.83, "量", "#C084FC"), (0.50, "警", "#FF5C6C"), (0.17, "低", "#38BDF8")):
+                ax_sig.text(
+                    -0.012, yy, word, transform=ax_sig.transAxes,
+                    ha="right", va="center", fontproperties=_fp(8, "bold"),
+                    color=col, clip_on=False, zorder=8,
+                )
+        else:
+            ax_sig.text(
+                -0.045, 0.5, "量能\n訊號",
+                transform=ax_sig.transAxes, ha="right", va="center",
+                fontproperties=_fp(8.5, "bold"), color="#37474f",
+                clip_on=False, linespacing=1.15, zorder=8,
+            )
     ax_sig.tick_params(axis="x", labelbottom=False, length=0)
     vol_heights, vol_ylim, vol_missing = paint_lookup_volume_bars(
         ax2, xs, work["volume"], candle_up, halt=halt_arr, z=3
     )
     ax2.set_ylim(0, vol_ylim * 1.14)  # 上方留空給「量 xxx張」，不准壓量柱頂
-    ax2.yaxis.tick_right()
-    ax2.yaxis.set_label_position("right")
+    if phone_slate:
+        ax2.yaxis.tick_left()
+        ax2.yaxis.set_label_position("left")
+    else:
+        ax2.yaxis.tick_right()
+        ax2.yaxis.set_label_position("right")
     ax2.tick_params(labelsize=8 if compact else 9)
     ax2.set_xlim(-0.8, n - 0.2)
     ax2.text(
         0.006, 0.96, format_nav_volume_label(last["volume"]),
         transform=ax2.transAxes, fontproperties=_fp(9 if compact else 10, "bold"),
         va="top", zorder=4,
-        bbox=dict(boxstyle="round,pad=0.2", facecolor="#eceff1", edgecolor="none"),
+        bbox=dict(
+            boxstyle="round,pad=0.2",
+            facecolor="#1E293B" if phone_slate else "#eceff1",
+            edgecolor="none",
+        ),
+        color="#F8FAFC" if phone_slate else "#263238",
         clip_on=False,
     )
     ax2.grid(True, linestyle=(0, (1.2, 1.6)), linewidth=0.5, color="#bdbdbd")
@@ -8171,7 +8544,11 @@ def _paint_nav_on_axes(
             months.append(f"{int(dt.month)}月'{int(dt.year) % 100:02d}")
             mpos.append(i)
             prev_m = key
-    _set_staggered_month_ticks(ax2, months, mpos, compact=compact)
+    _set_staggered_month_ticks(
+        ax2, months, mpos, compact=compact,
+        allow_stagger=not phone_slate,
+        tick_color="#CBD5E1" if phone_slate else "#37474f",
+    )
     for lab in ax2.get_yticklabels():
         lab.set_fontproperties(_fp(8 if compact else 9))
 
@@ -8234,17 +8611,38 @@ def draw_from_ohlc(
         int(len(work)),
         int(NAV_CHART_DPI),
         bool(already_normalized),
-        "vol-min-v1-fs-observe-v1-slate",
+        "vol-min-v1-fs-observe-v1-slate-nav180q",
     )
     hit = _lookup_render_memo_get(memo_key, save_path)
     if hit:
         return hit
     os.makedirs(os.path.dirname(save_path) or ".", exist_ok=True)
-    fig, (ax1, ax_sig, ax2) = plt.subplots(
-        3, 1, figsize=(12.8, 7.2), dpi=150, sharex=True,
-        gridspec_kw=dict(height_ratios=(5.15, 0.42, 1.45), hspace=0.05),
-        facecolor="#0F172A",
+    fig = plt.figure(figsize=(1600 / 140.0, 900 / 140.0), dpi=140, facecolor="#0F172A")
+    # 表頭 10%＋快報 4% 在軸外；圖例 8、主圖 51、訊號 4、量 15、註腳 8。
+    gs = fig.add_gridspec(
+        4, 3,
+        height_ratios=(8, 56, 8, 16),
+        width_ratios=(75, 2, 23),
+        hspace=0.06,
+        wspace=0.02,
+        left=0.07, right=0.985, top=0.84, bottom=0.145,
     )
+    ax_leg = fig.add_subplot(gs[0, :])
+    ax1 = fig.add_subplot(gs[1, 0])
+    ax_sig = fig.add_subplot(gs[2, 0], sharex=ax1)
+    ax2 = fig.add_subplot(gs[3, 0], sharex=ax1)
+    ax_side = fig.add_subplot(gs[1, 2])
+    ax_leg.set_axis_off()
+    ax_leg.set_facecolor("#0F172A")
+    ax_side.set_axis_off()
+    ax_side.set_facecolor("#1E293B")
+    from matplotlib.patches import FancyBboxPatch as _SideBox
+    ax_side.add_patch(_SideBox(
+        (0.0, 0.0), 1.0, 1.0,
+        boxstyle="round,pad=0.008,rounding_size=0.02",
+        facecolor="#1E293B", edgecolor="#334155", linewidth=1.0,
+        transform=ax_side.transAxes, zorder=1, clip_on=False,
+    ))
     _paint_nav_on_axes(
         ax1,
         ax_sig,
@@ -8254,14 +8652,189 @@ def draw_from_ohlc(
         stock_name,
         compact=False,
         db_path=str(db_path or ""),
+        phone_slate=True,
     )
+    try:
+        _draw_nav_legend(ax_leg, dock=True)
+    except Exception:
+        logger.exception("180日圖例略過 sid=%s", stock_id)
+    try:
+        from lookup_capsule import (
+            apply_volume_axis,
+            dist_pct,
+            extend_right_margin,
+            paint_anchor,
+            paint_circle,
+            place_right_leaders,
+        )
+
+        extend_right_margin(ax1, 0.12)
+        hi_i = int(work["high"].astype(float).idxmax())
+        lo_i = int(work["low"].astype(float).idxmin())
+        hi_v = float(work["high"].iloc[hi_i])
+        lo_v = float(work["low"].iloc[lo_i])
+        cl = float(work["close"].iloc[-1])
+        span_px = max(hi_v - lo_v, 1.0)
+        pct_hi = dist_pct(hi_v, cl)
+        pct_lo = dist_pct(lo_v, cl)
+        pos = (cl - lo_v) / span_px * 100.0
+        buy_is, _sell = _nav_trade_marks(work)
+        bi = int(buy_is[-1]) if buy_is else None
+        buy_px = float(work["close"].iloc[bi]) if bi is not None else 0.0
+        bd = str(work["date"].iloc[bi]) if bi is not None else ""
+        hd = str(work["date"].iloc[hi_i])
+        ld = str(work["date"].iloc[lo_i])
+        last_i = float(len(work) - 1)
+        place_right_leaders(ax1, [
+            {"n": 1, "color": "#FF7A85", "x": float(hi_i), "y": hi_v},
+            {"n": 4, "color": "#FDE047", "x": last_i, "y": cl},
+        ])
+        y0, y1 = ax1.get_ylim()
+        yspan = max(y1 - y0, 1.0)
+        if bi is not None:
+            x3 = max(float(ax1.get_xlim()[0]) + 1.0, float(bi) - 14.0)
+            y3 = min(y1 - yspan * 0.05, float(work["high"].iloc[bi]) + yspan * 0.12)
+            ax1.plot(
+                [x3, float(bi)], [y3, float(work["low"].iloc[bi])],
+                color="#38BDF8", lw=0.9, zorder=7, solid_capstyle="round",
+            )
+            paint_anchor(ax1, float(bi), float(work["low"].iloc[bi]), "#38BDF8")
+            paint_circle(ax1, x3, y3, 3, "#38BDF8")
+        x2 = min(float(ax1.get_xlim()[1]) * 0.0 + float(lo_i) + 16.0, float(ax1.get_xlim()[1]) - 8.0)
+        y2 = max(y0 + yspan * 0.05, lo_v - yspan * 0.08)
+        ax1.plot(
+            [x2, float(lo_i)], [y2, lo_v],
+            color="#4ADE80", lw=0.9, zorder=7, solid_capstyle="round",
+        )
+        paint_anchor(ax1, float(lo_i), lo_v, "#4ADE80")
+        paint_circle(ax1, x2, y2, 2, "#4ADE80")
+        ax_side.set_xlim(0, 1)
+        ax_side.set_ylim(0, 1)
+        side_rows = [
+            (1, "#FF7A85", f"半年最高 {hi_v:.2f}", f"{hd[:4]}/{hd[4:6]}/{hd[6:8]}  {pct_hi:+.1f}%"),
+            (2, "#4ADE80", f"半年最低 {lo_v:.2f}", f"{ld[:4]}/{ld[4:6]}/{ld[6:8]}  {pct_lo:+.1f}%"),
+            (3, "#38BDF8", "最近確認買訊", "窗內沒有" if bi is None else f"{bd[:4]}/{bd[4:6]}/{bd[6:8]} @{buy_px:.2f}"),
+            (4, "#FDE047", f"目前位階 {cl:.2f}", f"180日區間 {pos:.0f}%"),
+        ]
+        ax_side.text(
+            0.08, 0.985, "180日導航戰情", transform=ax_side.transAxes,
+            ha="left", va="top", fontproperties=_fp(12, "bold"), color="#F8FAFC", zorder=5,
+        )
+        side_y = (0.78, 0.60, 0.40, 0.18)
+        for i, (n, col, a, b) in enumerate(side_rows):
+            yy = side_y[i]
+            paint_circle(ax_side, 0.10, yy, n, col, s=280)
+            ax_side.text(
+                0.20, yy + 0.035, a, transform=ax_side.transAxes,
+                ha="left", va="center", fontproperties=_fp(10, "bold"), color="#F8FAFC", zorder=5,
+            )
+            ax_side.text(
+                0.20, yy - 0.035, b, transform=ax_side.transAxes,
+                ha="left", va="center", fontproperties=_fp(9), color="#CBD5E1", zorder=5,
+            )
+            if n == 3 and bi is not None and buy_px > 0:
+                after = pd.to_numeric(work["high"].iloc[int(bi) + 1 :], errors="coerce")
+                hi_after = float(after.max()) if len(after) and pd.notna(after.max()) else float(buy_px)
+                mfe = (hi_after / float(buy_px) - 1.0) * 100.0
+                held = (float(cl) / float(buy_px) - 1.0) * 100.0
+                ax_side.text(
+                    0.20, yy - 0.10,
+                    f"買訊後最高 {mfe:+.1f}%｜至今 {held:+.1f}%",
+                    transform=ax_side.transAxes, ha="left", va="center",
+                    fontproperties=_fp(8, "bold"), color="#FDE047", zorder=5,
+                )
+        bar_y = 0.08
+        from matplotlib.patches import FancyBboxPatch
+        ax_side.add_patch(FancyBboxPatch(
+            (0.08, bar_y), 0.84, 0.028,
+            boxstyle="square,pad=0", facecolor="#334155", edgecolor="none",
+            transform=ax_side.transAxes, zorder=3,
+        ))
+        ax_side.add_patch(FancyBboxPatch(
+            (0.08, bar_y), max(0.04, 0.84 * pos / 100.0), 0.028,
+            boxstyle="square,pad=0", facecolor="#FBBF24", edgecolor="none",
+            transform=ax_side.transAxes, zorder=4,
+        ))
+        for t in list(ax2.texts):
+            if "張" in str(t.get_text() or ""):
+                t.set_visible(False)
+        apply_volume_axis(ax2, float(pd.to_numeric(work["volume"], errors="coerce").max() or 0))
+        last_vol = float(pd.to_numeric(work["volume"], errors="coerce").iloc[-1] or 0)
+        ax2.text(
+            0.98, 0.98, f"量 {int(round(last_vol)):,}張",
+            transform=ax2.transAxes, ha="right", va="top",
+            fontproperties=_fp(8, "bold"), color="#CBD5E1", zorder=6, clip_on=False,
+        )
+    except Exception:
+        logger.exception("180日導航戰情卡略過 sid=%s", stock_id)
     for _ax in (ax1, ax_sig, ax2):
         _ax.set_facecolor("#0F172A")
-        _ax.tick_params(colors="#CBD5E1")
+        _ax.yaxis.tick_left()
+        _ax.tick_params(colors="#CBD5E1", labelleft=True, labelright=False)
         for _sp in _ax.spines.values():
             _sp.set_color("#64748B")
-    # 上緣留給兩行標題＋三列圖例；下緣留給錯開月標＋兩行腳註
-    fig.subplots_adjust(left=0.04, right=0.96, top=0.70, bottom=0.16)
+    # 上緣留給共用表頭；下緣留給錯開月標＋腳註，月標不准壓腳註
+    fig.subplots_adjust(left=0.07, right=0.985, top=0.805, bottom=0.155)
+    try:
+        from industry_fine import extra_tags_for
+        from lookup_capsule import paint_capsule_header
+
+        theme = ""
+        tags = extra_tags_for(str(stock_id or ""))
+        if tags:
+            theme = str(tags[0])
+        prev_c = float(work["close"].iloc[-2]) if len(work) >= 2 else last_c
+        delta = last_c - prev_c
+        pct = (delta / prev_c * 100.0) if prev_c else 0.0
+        line2 = "180日導航"
+        fine = ""
+        if path:
+            import sqlite3 as _sql
+            _c = _sql.connect(path, timeout=4)
+            try:
+                row = _c.execute(
+                    "SELECT market_type, industry FROM stock_universe WHERE stock_id=?",
+                    (str(stock_id),),
+                ).fetchone()
+            finally:
+                _c.close()
+            if row:
+                from wayne_db import listing_zh
+                bits = [listing_zh(row[0]) or "", str(row[1] or "").strip()]
+                line2 = "｜".join(b for b in bits if b)
+                if line2:
+                    line2 = line2 + "｜180日導航"
+        try:
+            from industry_fine import load_cached_fine_industry
+            mine = load_cached_fine_industry(path, [str(stock_id)], max_age_days=3650).get(str(stock_id)) or {}
+            fine = str(mine.get("finest") or "").strip()
+        except Exception:
+            fine = ""
+        if fine and fine not in line2:
+            line2 = line2.replace("｜180日導航", f"｜{fine}｜180日導航")
+        ohlc = (
+            float(work["open"].iloc[-1]),
+            float(work["high"].iloc[-1]),
+            float(work["low"].iloc[-1]),
+            float(work["close"].iloc[-1]),
+        )
+        paint_capsule_header(
+            fig, sid=str(stock_id), name=str(stock_name), theme=theme,
+            line2=line2, price=last_c, change=delta, pct=pct,
+            stamp=f"{last_d[:4]}/{last_d[4:6]}/{last_d[6:8]} 收盤",
+            ohlc=ohlc,
+        )
+        sma20 = float(pd.to_numeric(work["close"], errors="coerce").tail(20).mean())
+        last_vol = float(pd.to_numeric(work["volume"], errors="coerce").iloc[-1] or 0)
+        from lookup_capsule import paint_ohlc_strip
+
+        paint_ohlc_strip(
+            fig,
+            f"開 {ohlc[0]:.0f}｜高 {ohlc[1]:.0f}｜低 {ohlc[2]:.0f}｜收 {ohlc[3]:.0f}"
+            f"｜量 {int(round(last_vol)):,}張｜SMA(20) {sma20:.0f}",
+        )
+    except Exception:
+        logger.exception("180日導航表頭略過 sid=%s", stock_id)
     # 查詢時間：整圖右上（台北）；不塞進標題、不壓 K
     try:
         from decision_card_signals import format_card_query_stamp
@@ -8279,25 +8852,9 @@ def draw_from_ohlc(
             quote_source=qs,
             stock_id=str(stock_id or ""),
         )
-        fig.text(
-            0.985,
-            0.985,
-            f"{date_s} {clock_s}",
-            ha="right",
-            va="top",
-            fontproperties=_fp(10, "bold"),
-            color="#CBD5E1",
-            zorder=12,
-        )
+        _ = (date_s, clock_s)
     except Exception:
         pass
-    fig.text(
-        0.04, 0.062,
-        "K 線陽紅陰綠＝收相對開（對齊籌碼K線）；漲跌幅仍相對昨收。\n"
-        "價格列：實心＝當日觸發、空心＝接近、灰藍半透明＝殘影；高紫／脫離橙／低綠／脫離青／60低藍。\n"
-        "20低／60低＝紅箭頭代理；過 ma60_lower 確認才當買訊。未確認仍不當買。止穩◆＝觀察非買。",
-        ha="left", va="bottom", fontproperties=_fp(11, "bold"), color="#CBD5E1",
-    )
     halt_n = int(work["is_halt"].fillna(False).astype(bool).sum()) if "is_halt" in work.columns else 0
     fill_n = 0
     if "no_trade_fill" in work.columns:
@@ -8311,12 +8868,17 @@ def draw_from_ohlc(
             + (f"（其中開市缺列補前收 {fill_n}）" if fill_n else "")
             + "，非假行情"
         )
+    foot_lines = [
+        "實心＝當日觸發　空心＝接近　淡底＝20日以前歷史訊號。K 陽紅陰綠＝收相對開。",
+        "20低／60低＝紅箭頭代理；過 ma60_lower 確認才當買訊，未確認仍不當買。止穩◆＝觀察非買。",
+        "量能列：紫＝量能異常　紅＝警告　藍＝月波動低。開市日軸連續，週末假日不進軸。",
+    ]
+    if no_trade_note:
+        foot_lines.append(no_trade_note.strip())
     fig.text(
-        0.50, 0.018,
-        "量能列：紫↑量能異常　紅↑警告（粉底）　藍↑月波動低（藍底＝同義，非裝飾）　"
-        "開市日軸連續；週末假日不進軸。"
-        f"{no_trade_note}",
-        ha="center", va="bottom", fontproperties=_fp(11, "bold"), color="#CBD5E1",
+        0.04, 0.008, "\n".join(foot_lines),
+        ha="left", va="bottom", fontproperties=_fp(8, "bold"), color="#CBD5E1",
+        linespacing=1.45,
     )
     _dark_ink = {
         "#000000", "#111111", "#212121", "#263238", "#333333",
@@ -8326,7 +8888,7 @@ def draw_from_ohlc(
         for _t in _ax.texts:
             if str(_t.get_color()).lower() in _dark_ink:
                 _t.set_color("#E2E8F0")
-    _savefig_lookup_png(fig, save_path, 150)
+    _savefig_lookup_png(fig, save_path, 140)
     plt.close()
     _lookup_render_memo_put(memo_key, save_path)
     return save_path
@@ -8344,7 +8906,12 @@ def generate_chart(
     sid = str(stock_id).strip()
     if df is None or getattr(df, "empty", True):
         df = _load_ohlc(sid, db_path, 180)
-        already_normalized = False
+        # 話筒 180 日圖用官方未還原日K，與大量區／結構圖同一套高低。
+        # 除息還原仍留在獲利計算，不改 leave_zero。
+        already_normalized = True
+        if df is not None and not getattr(df, "empty", True) and "is_halt" not in df.columns:
+            df = df.copy()
+            df["is_halt"] = False
     else:
         df = df.tail(180).copy()
     if df.empty:

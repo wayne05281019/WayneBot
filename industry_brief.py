@@ -25,6 +25,56 @@ def _median(vals: List[float]) -> Optional[float]:
     return (nums[mid - 1] + nums[mid]) / 2.0
 
 
+def annualized_quarter_multiple(close: float, eps_sum: float, eps_n: int = 1) -> float:
+    """年化本益比（近季×4）＝收盤 ÷（單季 EPS × 4）。
+
+    近 2 季窗先把合計拆回單季再乘 4。不准再用收盤 ÷ 單季 EPS（那是 4 倍）。
+    """
+    try:
+        px = float(close)
+        eps = float(eps_sum)
+        n = max(int(eps_n or 1), 1)
+    except (TypeError, ValueError):
+        return 0.0
+    quarter = eps / float(n)
+    ann = quarter * 4.0
+    if px <= 0 or ann <= 0:
+        return 0.0
+    return px / ann
+
+
+def _align_quote_day(conn: sqlite3.Connection, sid: str, market_asof: str) -> str:
+    """這檔官方收若新於全市場完整日，整張產業卡改鎖這一天，避免比價 12/11、量比卻停在前日。"""
+    cap = ""
+    try:
+        from trading_calendar import fuse_end_trading_date
+
+        cap = str(fuse_end_trading_date() or "").replace("-", "")
+    except Exception:
+        cap = ""
+    row = conn.execute(
+        """
+        SELECT date FROM daily_quotes
+        WHERE stock_id=? AND IFNULL(close,0)>0 AND IFNULL(high,0)>0
+          AND IFNULL(low,0)>0 AND volume IS NOT NULL
+        ORDER BY date DESC LIMIT 1
+        """,
+        (sid,),
+    ).fetchone()
+    day = ""
+    if row is not None:
+        day = str(row["date"] if isinstance(row, sqlite3.Row) else row[0] or "")
+    day = day.replace("-", "")
+    base = str(market_asof or "").replace("-", "")
+    if len(day) != 8:
+        return base
+    if cap and day > cap:
+        return base
+    if base and day < base:
+        return base
+    return day
+
+
 def _asof(db_path: str) -> str:
     try:
         from import_health import latest_complete_quote_date
@@ -223,7 +273,7 @@ def _vs_peer(mine: Optional[float], med: Optional[float], unit: str = "pt") -> s
         return f"跟同業差不多（差 {diff:+.1f}{unit}）"
     if diff > 0:
         if ad >= 15:
-            return f"比同業明顯較強（高 {diff:.1f}{unit}）"
+            return f"比族群明顯較強（高 {diff:.1f}{unit}）"
         return f"比同業略強（高 {diff:.1f}{unit}）"
     if ad >= 15:
         return f"比同業明顯較弱（低 {ad:.1f}{unit}）"
@@ -317,7 +367,7 @@ def flow_story_lines(snap: Dict[str, Any]) -> List[str]:
     """法人簡述：本鏈合計。HTML／圖卡同一套。"""
     three = int(snap.get("three_net") or 0)
     chain = bool(snap.get("peer_source") == "chain")
-    unit = "本鏈" if chain else "本產業"
+    unit = "本族群" if snap.get("extra_tags") else ("本鏈" if chain else "本產業")
     mem = membership_label(snap)
     if chain and mem:
         if three > 0:
@@ -436,7 +486,7 @@ def industry_snapshot(db_path: str, stock_id: str) -> Dict[str, Any]:
     u = _universe_row(conn, sid)
     industry = u.get("industry") or ""
     asset = (u.get("asset_type") or "").upper()
-    as_of = _asof(path)
+    as_of = _align_quote_day(conn, sid, _asof(path))
     try:
         from wayne_db import listing_zh
     except Exception:
@@ -886,6 +936,13 @@ def _rebuild_peers_from_chain(snap: Dict[str, Any], db_path: str) -> None:
             mine_vol = seen.get(sid)
             if mine_vol:
                 snap["vol"] = mine_vol[0]
+            own = conn.execute(
+                "SELECT volume FROM daily_quotes WHERE stock_id=? AND date=?",
+                (sid, as_of),
+            ).fetchone()
+            if own is not None and own[0] is not None:
+                snap["vol"] = float(own[0])
+                snap["as_of"] = as_of
         snap["vol_med"] = _median(vols) if vols else None
         snap["vol_n"] = len(vols)
         snap["vol_em_n"] = vol_em_n
@@ -1025,6 +1082,18 @@ def _rebuild_peers_from_chain(snap: Dict[str, Any], db_path: str) -> None:
             ]
         snap["stronger"] = stronger
         snap["weaker"] = weaker
+        rank_src = [r for r in peers_m if r["yoy_pct"] is not None]
+        rank_src.sort(key=lambda r: float(r["yoy_pct"] or 0), reverse=True)
+        snap["yoy_rank"] = [
+            {
+                "stock_id": str(r["stock_id"]),
+                "stock_name": str(r["stock_name"] or ""),
+                "yoy": float(r["yoy_pct"] or 0),
+                "listing": listing_zh(r["market_type"] if "market_type" in r.keys() else ""),
+                "is_mine": str(r["stock_id"]) == sid,
+            }
+            for r in rank_src
+        ]
     finally:
         conn.close()
 
@@ -1292,9 +1361,14 @@ def attach_price_eps_bijia(snap: Dict[str, Any], db_path: str) -> Dict[str, Any]
         px = _latest_close(conn, psid)
         if px.get("close") is None:
             continue
+        raw_wins = _recent_eps_windows(conn, psid, max_n=2)
+        latest = raw_wins.get(1)
+        # 最近一季已公告且不是正 EPS：不准拿兩季平均冒充單季年化。
+        if latest is not None and float(latest.get("eps_sum") or 0) <= 0:
+            continue
         wins = {
             n: w
-            for n, w in _recent_eps_windows(conn, psid, max_n=2).items()
+            for n, w in raw_wins.items()
             if float(w["eps_sum"]) > 0
         }
         if wins:
@@ -1316,7 +1390,17 @@ def attach_price_eps_bijia(snap: Dict[str, Any], db_path: str) -> Dict[str, Any]
             continue
         psid = str(r["stock_id"])
         close = float(px["close"])
+        # 列上的 EPS 合計跟選定窗走，近 1 季跟近 2 季不准混在同一張表。
+        # 年化倍數另用最近單季×4。沒有單季窗才用這把窗拆回單季。
         eps_sum = float(w["eps_sum"])
+        eps_n = int(n_use)
+        w1 = wins.get(1)
+        if w1:
+            eps_q = float(w1["eps_sum"])
+            mult = annualized_quarter_multiple(close, eps_q, 1)
+        else:
+            eps_q = eps_sum / float(max(eps_n, 1))
+            mult = annualized_quarter_multiple(close, eps_sum, eps_n)
         if px.get("close_date"):
             close_dates.append(str(px["close_date"]))
         rows_out.append(
@@ -1326,9 +1410,10 @@ def attach_price_eps_bijia(snap: Dict[str, Any], db_path: str) -> Dict[str, Any]
                 "listing": listing_zh(r["market_type"]),
                 "close": close,
                 "eps_sum": eps_sum,
-                "eps_n": n_use,
+                "eps_n": eps_n,
+                "eps_q": eps_q,
                 "eps_seasons": list(w.get("eps_seasons") or []),
-                "mult": close / eps_sum,
+                "mult": mult,
                 "is_mine": psid == sid,
             }
         )
@@ -1336,7 +1421,7 @@ def attach_price_eps_bijia(snap: Dict[str, Any], db_path: str) -> Dict[str, Any]
         snap["bijia"].update({"chain": chain, "note": "同鏈可對照不足"})
         return snap
 
-    rows_out.sort(key=lambda x: (float(x["mult"]), float(x["close"])))
+    rows_out.sort(key=lambda x: (float(x["mult"]), float(x["close"])), reverse=True)
     mine = next(r for r in rows_out if r["is_mine"])
     mult_med = _median([float(r["mult"]) for r in rows_out])
     my_mult = float(mine["mult"])
@@ -1351,7 +1436,7 @@ def attach_price_eps_bijia(snap: Dict[str, Any], db_path: str) -> Dict[str, Any]
             keep.append(r)
             if len(keep) >= 5:
                 break
-    keep.sort(key=lambda x: (float(x["mult"]), float(x["close"])))
+    keep.sort(key=lambda x: (float(x["mult"]), float(x["close"])), reverse=True)
 
     eps_label = f"近{n_use}季EPS"
 
@@ -1363,19 +1448,19 @@ def attach_price_eps_bijia(snap: Dict[str, Any], db_path: str) -> Dict[str, Any]
         chain_label = f"{chain}；主題鏈 {theme}" if chain else f"主題鏈 {theme}"
 
     if mult_med is not None and my_mult <= float(mult_med) * 0.92:
-        read = f"同鏈年化本益比（近季×4） {my_mult:.0f}倍　中位 {float(mult_med):.0f}　相對便宜"
+        read = f"本族群年化本益比（近季×4） {my_mult:.1f}倍　中位 {float(mult_med):.1f}　相對便宜"
         flag = "lag"
         flag_text = "落後補漲對照"
         top = max((float(r["mult"]) for r in rows_out if not r["is_mine"]), default=0.0)
         if top >= my_mult * 1.8 and my_mult > 0:
             flag_text = "落後補漲對照　遠低同鏈高檔"
     elif mult_med is not None and my_mult >= float(mult_med) * 1.08:
-        read = f"同鏈年化本益比（近季×4） {my_mult:.0f}倍　中位 {float(mult_med):.0f}　相對貴"
+        read = f"本族群年化本益比（近季×4） {my_mult:.1f}倍　中位 {float(mult_med):.1f}　相對貴"
         flag = "dear"
         flag_text = "已偏貴"
     else:
-        med_s = f"{float(mult_med):.0f}" if mult_med is not None else "—"
-        read = f"同鏈年化本益比（近季×4） {my_mult:.0f}倍　中位 {med_s}"
+        med_s = f"{float(mult_med):.1f}" if mult_med is not None else "—"
+        read = f"本族群年化本益比（近季×4） {my_mult:.1f}倍　中位 {med_s}"
         flag = ""
         flag_text = ""
 
@@ -1420,7 +1505,7 @@ def format_bijia_cells(row: Dict[str, Any]) -> Dict[str, str]:
     """圖卡／HTML 共用欄位字串。名稱與上市／上櫃分開，預留對齊格。
 
     EPS 只留數字；口數改由外層 eps_label（近1季EPS／近2季EPS），不准黏「×2」疊字。
-    mult＝收盤÷真實單季EPS合計，標籤用「價／近季EPS」並與證交所本益分開。
+    mult＝年化本益比（近季×4）＝收盤÷（單季 EPS×4），與證交所近四季本益分開。
     """
     mark = "這檔" if row.get("is_mine") else ""
     name = str(row.get("stock_name") or "")
@@ -1431,8 +1516,8 @@ def format_bijia_cells(row: Dict[str, Any]) -> Dict[str, str]:
         "name": name,
         "listing": listing,
         "close": f"{float(row.get('close') or 0):.0f}",
-        "eps": f"{float(row.get('eps_sum') or 0):.2f}",
-        "mult": f"{float(row.get('mult') or 0):.0f}",
+        "eps": f"{float(row.get('eps_q') if row.get('eps_q') is not None else row.get('eps_sum') or 0):.2f}",
+        "mult": f"{float(row.get('mult') or 0):.1f}",
     }
 
 

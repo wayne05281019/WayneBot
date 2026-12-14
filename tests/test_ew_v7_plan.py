@@ -142,7 +142,7 @@ def test_post_release_surge_wick_warns_distribution():
     df = _df(rows)
     disp = DispositionInfo(post_disposition_days=1, checked=True)
     mf = analyze_main_force_and_naked_k(df, disp, support_levels={"前低": 95.0})
-    assert mf.tag == "出關派發警戒"
+    assert mf.tag == "出關爆量長上影換手遇壓"
     assert "防解禁獲利盤派發" in mf.detail and "勿盲目追高" in mf.detail
 
 

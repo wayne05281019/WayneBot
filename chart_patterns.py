@@ -105,7 +105,26 @@ def _double_triple(df, pv, bull: bool) -> Optional[ChartPattern]:
             continue
         if any(b[0] - a[0] < 6 for a, b in zip(legs, legs[1:])):
             continue
-        if (bull and legs[-1][1] < legs[0][1] * 0.99) or (not bull and legs[-1][1] > legs[0][1] * 1.01):
+        if bull and legs[-1][1] < legs[0][1] * 0.995:
+            mids = [p for p in pv if p[2] == kind_mid and legs[0][0] < p[0] < legs[-1][0]]
+            neck = max((m[1] for m in mids), default=legs[0][1] * 1.06)
+            foot = legs[-1][1]
+            if abs(neck - foot) <= max(neck, 1) * 0.01:
+                neck = foot * 1.04
+            pts = [(legs[0][0], legs[0][1], f"左腳 {fmt_px(legs[0][1])}"), (legs[-1][0], foot, f"右腳 {fmt_px(foot)}")]
+            inv = round(foot * 0.97, 2)
+            target = round(neck + (neck - foot), 2)
+            return ChartPattern(
+                "BROKEN_BOTTOM", "破底翻觀察（高風險）", "bull", False, round(neck, 2), target,
+                (round(foot, 2), "減分價"), inv, pts,
+                [(((legs[-1][0], neck), (n - 1, neck)), "頸線")],
+                [
+                    f"右腳 {fmt_px(foot)} 跌破左腳 {fmt_px(legs[0][1])}，未確認；"
+                    f"減分價 {fmt_px(foot)}、失效價 {fmt_px(inv)}，1.0x 目標 {fmt_px(target)}"
+                ],
+                legs[-1][0],
+            )
+        if not bull and legs[-1][1] > legs[0][1] * 1.01:
             continue
         mids = [p for p in pv if p[2] == kind_mid and legs[0][0] < p[0] < legs[-1][0]]
         if len(mids) < count - 1:
@@ -278,7 +297,21 @@ def _converging(df, pv) -> Optional[ChartPattern]:
     prog = (n - 1 - x0) / max(apex - x0, 1)
     when = f"目前在總長 {prog * 100:.0f}% 處" + ("（2/3～3/4 最佳表態區）" if 0.66 <= prog <= 0.75 else "")
     lines = [(up, "上軌"), (lo, "下軌")]
-    pts = [(p[0], p[1], fmt_px(p[1])) for p in tail]
+    hi_n = lo_n = 0
+    named_pts = []
+    for i, p in enumerate(tail):
+        if i == 0 and p[2] == "L":
+            role = "起漲底"
+        elif i == 0 and p[2] == "H":
+            role = "起跌頂"
+        elif p[2] == "H":
+            hi_n += 1
+            role = f"上軌{hi_n}"
+        else:
+            lo_n += 1
+            role = f"下軌{lo_n}"
+        named_pts.append((p[0], p[1], f"{role} {fmt_px(p[1])}"))
+    pts = named_pts
     if ku < -flat and kl < -flat:
         start_hi = max(p[1] for p in hs)
         confirmed = c > u_now
@@ -305,17 +338,33 @@ def _converging(df, pv) -> Optional[ChartPattern]:
         return None
     if c > u_now:
         conf, side, neck, tgt, dfn = True, "bull", u_now, u_now + w0, (u_now, "上軌")
+        inv_px = min(p[1] for p in ls)
     elif c < l_now:
+        # 下破後，型態失效線在上方（上軌／高點），不准拿頸線下方的低點當「站回失效」。
         conf, side, neck, tgt, dfn = True, "bear", l_now, l_now - w0, (l_now, "下軌")
+        inv_px = max(p[1] for p in hs)
     else:
         conf, side, neck, tgt, dfn = False, "both", u_now, u_now + w0, (l_now, "下軌")
+        inv_px = min(p[1] for p in ls)
+    broke = any(
+        ls[i][1] < min(p[1] for p in ls[:i]) * 0.995 for i in range(1, len(ls))
+    ) if len(ls) >= 2 else False
+    vol_now = _vol(df, n - 3, n)
+    vol_base = _vol(df, max(0, n - 15), n - 3)
+    thin = vol_base > 0 and vol_now < vol_base
+    late = prog >= 0.75 or broke or (prog >= 0.66 and not thin)
+    if late:
+        conf = False
+        name = "破底非對稱（不確認三角）" if broke else f"{name}（未確認）"
     cp = ChartPattern(
         code, name, side, conf, round(neck, 2), round(tgt, 2), (round(dfn[0], 2), dfn[1]),
-        round(min(p[1] for p in ls), 2), pts, lines,
+        round(inv_px, 2), pts, lines,
         [MID_NOTE, f"三角最寬處 {fmt_px(w0)}；{when}"], tail[-1][0],
     )
     if not conf:
         cp.alt_target = round(l_now - w0, 2)
+    if late:
+        cp.notes.append(f"總長 {prog * 100:.0f}% 處，量能{'不足' if not thin else '未達確認'}，不標已確認")
     return cp
 
 

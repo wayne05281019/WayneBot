@@ -307,7 +307,8 @@ def upsert_minute(
         b["v"] = max(float(b.get("v") or 0), rest)
         out = [x for j, x in enumerate(out) if j not in hit[1:]]
     else:
-        out.append({"t": key, "o": snap.price, "h": snap.price, "l": snap.price, "c": snap.price, "v": rest})
+        o, h, lo, c = _clamp_bar(snap.open or snap.price, snap.high or snap.price, snap.low or snap.price, snap.price)
+        out.append({"t": key, "o": o, "h": h, "l": lo, "c": c, "v": rest})
         out.sort(key=lambda b: str(b["t"]))
     return out
 
@@ -433,8 +434,42 @@ class IntradaySnapshot:
         return list(self.bars30 if self.magnifier_tf == "30m" else self.bars60 if self.magnifier_tf == "60m" else ())
 
 
+def level_gap_pct(price: float, basis: float) -> float:
+    """現價相對基準線的百分比。分母是基準價，圖與說明共用。"""
+    b = float(basis or 0)
+    if b == 0:
+        return 0.0
+    return (float(price) - b) / b * 100.0
+
+
+def level_up_pct(price: float, level: float) -> float:
+    """距上方關卡：分子是價差，分母是現價。圖與說明共用。"""
+    p = float(price or 0)
+    if p == 0:
+        return 0.0
+    return (float(level) - p) / p * 100.0
+
+
+def close_phrase(market: str) -> str:
+    """上市櫃 13:30；興櫃 15:00，尾盤 14:55。"""
+    if market == MKT_EM:
+        return "15:00 收盤（尾盤 14:55）"
+    return "13:30 收盤"
+
+
+def _clamp_bar(o: float, h: float, lo: float, c: float) -> Tuple[float, float, float, float]:
+    """裸 K 邊界：高點含開收、低點含開收，避免開盤低於低點算出超過 100% 的實體。"""
+    h = max(float(h), float(o), float(c))
+    lo = min(float(lo), float(o), float(c))
+    if lo > h:
+        lo, h = h, lo
+    return float(o), h, lo, float(c)
+
+
 def finalize_snapshot(snap: IntradaySnapshot) -> IntradaySnapshot:
     """分K進行中根 upsert、60 分延遲以 30 分補、放大鏡週期判定 → 回凍結後的同一份快照。"""
+    _o, _h, _lo, _c = _clamp_bar(snap.open, snap.high, snap.low, snap.price)
+    snap = replace(snap, open=_o, high=_h, low=_lo, price=_c)
     b30 = upsert_minute(list(snap.bars30), snap, "30m") if snap.bars30 else []
     b60 = list(snap.bars60)
     if b30:
@@ -600,8 +635,9 @@ def wick_gap_notes(snap: IntradaySnapshot, lv: T1Levels) -> List[str]:
     out: List[str] = []
     p0 = lv.pressure0
     if p0 and snap.high >= p0[0] and snap.price < p0[0]:
-        out.append(f"盤中曾越過原壓力 {_px(p0[0])}（今高 {_px(snap.high)}）但目前拉回留上影線，嚴防假突破／逢高調節")
-    if lv.defense and snap.low <= lv.defense and snap.price > lv.defense:
+        wick = "拉回" if snap.market == MKT_EM else "拉回留上影線"
+        out.append(f"盤中曾越過原壓力 {_px(p0[0])}（今高 {_px(snap.high)}）但目前{wick}，嚴防假突破／逢高調節")
+    if lv.defense and snap.low < lv.defense and snap.price > lv.defense:
         out.append(
             f"盤中曾破原防守 {_px(lv.defense)}（今低 {_px(snap.low)}）目前已拉回守住，屬破線洗盤承接試探，盯緊尾盤守穩"
         )
@@ -657,21 +693,31 @@ def four_quadrant(snap: IntradaySnapshot, lv: T1Levels) -> IntradayWatch:
                 + f"（若收盤仍站不回 {_px(dfn)}，依紀律減碼防守）"
             )
         elif p0 is None or p < p0[0]:
-            w.scenario = "S1"
-            eq = dfn is not None and _eq(p, dfn)
-            lines.append(
-                "正常區間：" + (f"原防守 {_px(dfn)}" if dfn else "—") + " ～ "
-                + (f"原壓力 {_px(p0[0])}" if p0 else "上方無既有關卡")
-                + (f"；正在測試原防守 {_px(dfn)}" if eq else "")
-            )
-            if p0:
+            pierced = bool(dfn) and snap.low < float(dfn) and p > float(dfn)
+            if pierced:
+                w.scenario = "S3"
+                lines.append(
+                    f"盤中曾破原防守 {_px(dfn)}（今低 {_px(snap.low)}）但已站回"
+                    f"（{level_gap_pct(p, dfn):+.1f}%，換手測底中，待收盤確認）"
+                )
+                lines.append(f"等等往上注意：{tail}收盤是否守穩原防守 {_px(dfn)}")
+                up = [(dfn, lv.defense_name)] if dfn and dfn > p else []
+            else:
+                w.scenario = "S1"
+                eq = dfn is not None and _eq(p, dfn)
+                lines.append(
+                    "正常區間：" + (f"原防守 {_px(dfn)}" if dfn else "—") + " ～ "
+                    + (f"原壓力 {_px(p0[0])}" if p0 else "上方無既有關卡")
+                    + (f"；正在測試原防守 {_px(dfn)}" if eq else "")
+                )
+            if not pierced and p0:
                 nxt = [t for t in above if t[0] > p0[0]][:1]
                 up = [p0] + nxt
                 lines.append(
                     f"等等往上注意：看能否帶量站上原壓力 {_px(p0[0])}"
                     + (f"（再上看下一關 {_px(nxt[0][0])}）" if nxt else "")
                 )
-            if dfn:
+            if not pierced and dfn:
                 nxt_dn = [t for t in below if t[0] < dfn][:1]
                 if dfn < p:
                     dn = [(dfn, lv.defense_name)] + nxt_dn
@@ -727,7 +773,7 @@ def four_quadrant(snap: IntradaySnapshot, lv: T1Levels) -> IntradayWatch:
             lines.append(
                 "等等往上注意："
                 + (f"先看 {_nm(first[0][1])} {_px(first[0][0])}，再看" if first else "盯")
-                + (f"失效線 {_px(inv)}" if inv else "上方關卡")
+                + (f"失效線 {_px(inv)}" if inv else "前高")
             )
             if dfn:
                 dn = [(dfn, lv.defense_name)] if dfn < p else [t for t in below if t[0] < dfn][:1]
@@ -758,10 +804,20 @@ def coord_lines(snap: IntradaySnapshot, w: IntradayWatch) -> List[str]:
     )
     parts = []
     if w.near_up:
-        parts.append(f"距上方最近有效關卡 {_px(w.near_up[0])} +{(w.near_up[0] - snap.price) / snap.price * 100:.1f}%")
+        parts.append(f"距上方最近有效關卡 {_px(w.near_up[0])} {level_up_pct(snap.price, w.near_up[0]):+.1f}%")
     if w.near_dn:
-        parts.append(f"距下方最近有效防守 {_px(w.near_dn[0])} -{(snap.price - w.near_dn[0]) / snap.price * 100:.1f}%")
-    return [head] + (["｜".join(parts)] if parts else [])
+        parts.append(f"距下方最近有效防守 {_px(w.near_dn[0])} {level_gap_pct(snap.price, w.near_dn[0]):+.1f}%")
+    touched = any(
+        ("盤中已" in ln) or ln.startswith("警戒") or ("曾破" in ln) or ("站回" in ln)
+        for ln in w.lines
+    )
+    if snap.mode.mode == MODE_LIVE and touched:
+        stamp = f"⚡盤中即時觸價（即時執行風險控管）｜✅收盤實質確認仍以 {close_phrase(snap.market)} 為準，防假突破／假跌破"
+    elif snap.mode.mode == MODE_LIVE:
+        stamp = f"盤中未觸既有分界｜✅收盤實質確認（最終以 {close_phrase(snap.market)} 為準）"
+    else:
+        stamp = f"✅收盤實質確認（最終以 {close_phrase(snap.market)} 為準，防假突破／假跌破）"
+    return [head, stamp] + (["｜".join(parts)] if parts else [])
 
 
 def self_check(snap: IntradaySnapshot, w: IntradayWatch) -> List[str]:

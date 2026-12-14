@@ -41,6 +41,19 @@ WARN_WASH = (251 / 255, 191 / 255, 36 / 255, 0.14)
 INFO = "#38BDF8"
 INFO_WASH = (56 / 255, 189 / 255, 248 / 255, 0.14)
 
+# 情境預估圖專用。其他直立卡仍用上面的 CANVAS／SURFACE，不跟這組夜空玻璃混用。
+SCENARIO_BG = "#0b0f17"
+SCENARIO_GRID = "#94a3b8"
+SCENARIO_GLASS = "#121824"
+SCENARIO_GLASS_ALPHA = 0.72
+SCENARIO_EDGE = "#273246"
+SCENARIO_CARD = "#111622"
+SCENARIO_CARD_ALPHA = 0.74
+SCENARIO_GOLD = "#E7C98A"
+SCENARIO_BLUE = "#7DD3FC"
+SCENARIO_GREEN = "#34D399"
+SCENARIO_RED = "#FB7185"
+
 # 直立卡字級下限（像素）。內文不可低於 22，標準列用 24。橫向表格不可低於 21。
 PORTRAIT_MIN = {"kpi": 48, "title": 34, "section": 26, "body": 22, "body_std": 24, "foot": 20}
 LANDSCAPE_MIN = {"title": 32, "axis": 20, "body": 21}
@@ -152,11 +165,20 @@ def badge_line(stock: dict) -> str:
     return " ｜ ".join(parts)
 
 
-def observation_stamp(when: Optional[datetime] = None, *, closed: bool = True) -> str:
+def observation_stamp(
+    when: Optional[datetime] = None, *, closed: bool = True, live: bool = False, frozen: bool = False, market: str = "",
+) -> str:
     tz = ZoneInfo("Asia/Taipei")
     now = when.astimezone(tz) if when is not None else datetime.now(tz)
     week = _WEEK[now.weekday()]
-    clock = "13:30 收盤" if closed else now.strftime("%H:%M")
+    em = str(market or "") in ("興櫃", "EM", "EMERGING", "ROTC")
+    if frozen and not em:
+        return f"盤後定格｜{now:%Y/%m/%d}（{week}）13:30（待官方日K落地）"
+    if frozen and em:
+        return f"盤後定格｜{now:%Y/%m/%d}（{week}）15:00（待官方日K落地）"
+    if live:
+        return f"盤中即時｜{now:%Y/%m/%d}（{week}）{now:%H:%M} 未收盤"
+    clock = "15:00 收盤" if em and closed else ("13:30 收盤" if closed else now.strftime("%H:%M"))
     return f"觀測基準：{now:%Y/%m/%d} ({week}) {clock}"
 
 
@@ -190,6 +212,13 @@ def render_unified_header(
     pct: float,
     when: Optional[datetime] = None,
     closed: bool = True,
+    live: bool = False,
+    frozen: bool = False,
+    market: str = "",
+    accent: str = "",
+    mini_ohlc: Optional[tuple] = None,
+    mini_prev: Optional[float] = None,
+    quote_note: str = "",
 ) -> None:
     """高度 130px 的共用頂欄。左：代號股名與產業膠囊。右：現價與漲跌。"""
     spec_w = fig.get_size_inches()[0] * fig.dpi
@@ -200,29 +229,107 @@ def render_unified_header(
     name = str((stock or {}).get("name") or "")
     title = f"{sid} {name}".strip()
     badges = badge_line(stock)
-    line2 = f"{module} ｜ {observation_stamp(when, closed=closed)}"
+    if accent:
+        star = accent if str(accent).startswith("★") else f"★{accent}"
+        badges = badges.replace(f"｜{star}", "").replace(star, "").strip("｜ ").strip()
+    line2 = f"{module}｜{observation_stamp(when, closed=closed, live=live and not frozen, frozen=frozen, market=market or str((stock or {}).get('market') or ''))}"
     arrow = "▲" if change >= 0 else "▼"
-    quote = f"{price:.1f}"
-    move = f"{arrow} {abs(change):.2f} ({pct:+.2f}%)"
-    move_color = DN if change < 0 else UP if change > 0 else LABEL
+    mkt = str(market or (stock or {}).get("market") or "")
+    quote = f"{price:.2f}" if mkt in ("興櫃", "EM", "EMERGING", "ROTC") or abs(float(price)) < 50 else f"{price:.1f}"
+    if quote_note:
+        move = quote_note
+        move_color = LABEL
+    else:
+        move = f"{arrow} {abs(change):.2f} ({pct:+.2f}%)"
+        move_color = DN if change < 0 else UP if change > 0 else LABEL
     fig.text(
         0.03, y + 0.012, title,
         fontproperties=cjk_font(True), fontsize=22, color=INK,
         ha="left", va="center", transform=fig.transFigure,
     )
-    fig.text(
+    badge_art = fig.text(
         0.03, y - 0.012, badges + "\n" + line2,
         fontproperties=cjk_font(False), fontsize=11, color=LABEL,
         ha="left", va="top", transform=fig.transFigure, linespacing=1.35,
     )
-    fig.text(
+    quote_art = fig.text(
         0.97, y + 0.012, quote,
         fontproperties=mono_font(True), fontsize=22, color=INK,
         ha="right", va="center", transform=fig.transFigure,
     )
+    if accent or mini_ohlc:
+        _header_accent_and_candle(
+            fig, badge_art, quote_art, y, accent=str(accent or ""), mini_ohlc=mini_ohlc, mini_prev=mini_prev,
+        )
+    move_font = cjk_font(False) if quote_note else mono_font(False)
     fig.text(
         0.97, y - 0.018, move,
-        fontproperties=mono_font(False), fontsize=12, color=move_color,
+        fontproperties=move_font, fontsize=12, color=move_color,
         ha="right", va="top", transform=fig.transFigure,
     )
     _ = spec_w
+
+
+def _header_accent_and_candle(fig, badge_art, quote_art, y: float, *, accent: str, mini_ohlc, mini_prev) -> None:
+    """情境圖才用：★主題琥珀膠囊，現價左邊一顆今K。沒傳就不畫，Gate 1 表頭維持原樣。"""
+    from matplotlib.patches import FancyBboxPatch, Rectangle
+
+    fig.canvas.draw()
+    fw = float(fig.bbox.width) or 1.0
+    fh = float(fig.bbox.height) or 1.0
+    if accent:
+        star = accent if accent.startswith("★") else f"★{accent}"
+        probe = fig.text(
+            0.03, y - 0.012, badge_art.get_text().split("\n")[0],
+            fontproperties=cjk_font(False), fontsize=11, alpha=0, ha="left", va="top",
+        )
+        fig.canvas.draw()
+        edge = probe.get_window_extent().x1 / fw + 0.008
+        probe.set_visible(False)
+        width = min(0.22, 0.011 * len(star) + 0.028)
+        badge_h = 26 / fh
+        cy = y - 0.012 - badge_h * 0.35
+        fig.patches.append(FancyBboxPatch(
+            (edge, cy - badge_h / 2), width, badge_h,
+            boxstyle="round,pad=0.002,rounding_size=0.006",
+            facecolor="#FBBF24", edgecolor="#FBBF24", linewidth=0,
+            transform=fig.transFigure, zorder=6, clip_on=False,
+        ))
+        fig.text(
+            edge + width / 2, cy, star,
+            fontproperties=cjk_font(True), fontsize=11, color="#0F172A",
+            ha="center", va="center", zorder=7,
+        )
+    if not mini_ohlc or len(mini_ohlc) < 4:
+        return
+    o, hi, lo, cl = (float(v) for v in mini_ohlc[:4])
+    prev = float(mini_prev) if mini_prev is not None else o
+    col = "#FF5C6C" if cl >= prev else "#22E584"
+    qb = quote_art.get_window_extent()
+    cw, ch = 26.0, 42.0
+    x0 = (qb.x0 - 8 - cw) / fw
+    y0 = ((qb.y0 + qb.y1) / 2 - ch / 2) / fh
+    rng = hi - lo
+    if rng <= 0:
+        rng = max(abs(cl) * 0.01, 0.01)
+        hi, lo = max(hi, cl, o) + rng / 2, min(lo, cl, o) - rng / 2
+        rng = hi - lo
+
+    def py(p: float) -> float:
+        return y0 + (float(p) - lo) / rng * (ch / fh)
+
+    cx = x0 + (cw / fw) / 2
+    fig.add_artist(plt_line(fig, cx, py(lo), py(hi), col))
+    body_lo, body_hi = py(min(o, cl)), py(max(o, cl))
+    bh = max(body_hi - body_lo, (ch * 0.08) / fh)
+    fig.patches.append(Rectangle(
+        (cx - (cw * 0.36) / fw, body_lo), (cw * 0.72) / fw, bh,
+        facecolor=col, edgecolor=col, linewidth=0, transform=fig.transFigure, zorder=7, clip_on=False,
+    ))
+
+
+def plt_line(fig, x: float, y0: float, y1: float, color: str):
+    from matplotlib.lines import Line2D
+
+    line = Line2D([x, x], [y0, y1], color=color, linewidth=1.6, solid_capstyle="round", transform=fig.transFigure, zorder=7)
+    return line

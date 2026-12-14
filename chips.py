@@ -668,7 +668,9 @@ def render_chips_png(
         )
         ax = fig.add_axes((0.018, 0.04, 0.58, 0.80))
         ax.set_xlim(0, 100)
-        ax.set_ylim(0, 100)
+        table_px = max(fig.get_dpi() * fig.get_size_inches()[1] * 0.80, 1.0)
+        ypad = 28.0 / table_px * 100.0
+        ax.set_ylim(-ypad, 100 + ypad)
         ax.axis("off")
         ax.set_facecolor(CANVAS)
         rim = (148 / 255, 163 / 255, 184 / 255, 0.25)
@@ -761,11 +763,59 @@ def render_chips_png(
             bx.bar(x, neg, bottom=neg_bottom, color=DN, width=0.72, hatch=hatches[lab], edgecolor="#0F172A", linewidth=0.4, zorder=3)
             pos_bottom += pos
             neg_bottom += neg
-        bx.axhline(0, color="#94A3B8", lw=0.6)
+        bx.axhline(0, color="#F8FAFC", lw=1.15, zorder=4)
+        bx.yaxis.grid(True, linestyle="-", linewidth=0.35, color="#334155", zorder=0)
+        top = float(pos_bottom.max()) if len(pos_bottom) else 1.0
+        bot = float(neg_bottom.min()) if len(neg_bottom) else -1.0
+        span = max(top - bot, 1.0)
+        ax_px = max(fig.get_dpi() * fig.get_size_inches()[1] * 0.58, 1.0)
+        pad = 28.0 / ax_px * span
+        bx.set_ylim(bot - pad, top + pad)
+        from matplotlib.patches import Patch
+
+        bx.legend(
+            handles=[
+                Patch(facecolor=UP, edgecolor="#0F172A", label="外資"),
+                Patch(facecolor=UP, hatch="//", edgecolor="#0F172A", label="投信"),
+                Patch(facecolor=UP, hatch="..", edgecolor="#0F172A", label="自營"),
+            ],
+            loc="upper left", frameon=False, prop=cjk_font(False), labelcolor="#E2E8F0",
+        )
+        three = [int(r.get("three_net") or 0) for r in order]
+        if three:
+            latest = len(three) - 1
+            imax = max(range(len(three)), key=lambda i: three[i])
+            imin = min(range(len(three)), key=lambda i: three[i])
+            latest_txt = "最新"
+            if imax == latest:
+                latest_txt = f"最新・最大買超 {three[latest]:+,}"
+            elif imin == latest:
+                latest_txt = f"最新・最大賣超 {three[latest]:+,}"
+            bx.annotate(
+                latest_txt, xy=(latest, three[latest]),
+                xytext=(8 if three[latest] >= 0 else 8, 0), textcoords="offset points",
+                fontsize=_pt(16), color="#FDE047", fontproperties=cjk_font(True),
+                ha="left", va="center", clip_on=False,
+            )
+            if imax != latest:
+                bx.annotate(
+                    f"最大買超 {three[imax]:+,}", xy=(imax, three[imax]),
+                    xytext=(-9, 0), textcoords="offset points",
+                    fontsize=_pt(16), color="#FF5C6C", fontproperties=cjk_font(True),
+                    ha="right", va="top", clip_on=False,
+                )
+            if imin != latest:
+                bx.annotate(
+                    f"最大賣超 {three[imin]:+,}", xy=(imin, three[imin]),
+                    xytext=(8, 6), textcoords="offset points",
+                    fontsize=_pt(16), color="#22E584", fontproperties=cjk_font(True),
+                    ha="left", va="bottom", clip_on=False,
+                )
         bx.set_xticks(x)
+        last_i = len(order) - 1
         bx.set_xticklabels(
             [
-                _fmt_ymd_short(r.get("date")) if i % 2 == 0 else ""
+                _fmt_ymd_short(r.get("date")) if i % 3 == 0 or i == last_i else ""
                 for i, r in enumerate(order)
             ],
             fontproperties=cjk_font(False),

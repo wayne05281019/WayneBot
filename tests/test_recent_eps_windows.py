@@ -126,7 +126,8 @@ def test_bijia_never_mixes_one_and_two_quarter_sums(tmp_path):
     assert ids == {"3081", "2455", "4979"}
     mine = bj["mine"]
     assert abs(mine["eps_sum"] - 2.6) < 1e-9
-    assert abs(mine["mult"] - 300.0 / 2.6) < 1e-9
+    # 表上的合計仍是近 2 季 2.6。年化倍數用最近單季 1.4×4。
+    assert abs(mine["mult"] - 300.0 / (1.4 * 4.0)) < 1e-6
 
     _seed(db, [("3363", "上詮", 120.0, [(2026, 2, 1.0), (2026, 3, 1.6)])])
     bj1 = _bijia(db, "3081", [s[0] for s in stocks] + ["3363"])

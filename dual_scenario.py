@@ -114,10 +114,17 @@ def _bull_w4(res: Any, close: float) -> Optional[DualScenarioPlan]:
     subs = [(lab, float(p.price)) for lab, p in (getattr(w4, "subs", None) or [])]
     lows = [px for lab, px in subs if lab in ("4-c", "4-e")]
     pivot, src = None, ""
-    for px in reversed(lows):
+    if w4 is not None and getattr(w4, "state", "") == "STATE_BROKEN":
+        boundary = next((px for lab, px in reversed(subs) if "分界" in str(lab)), None)
+        if boundary and inv < float(boundary) < close:
+            pivot, src = float(boundary), "短線分界"
+    for px in ([] if pivot is not None else reversed(lows)):
         if _between(px, inv, close):
             pivot, src = px, f"第4浪子浪低點（{'4-e' if px == dict(subs).get('4-e') else '4-c'}）"
             break
+    p4 = _major(res, "(4)")
+    if pivot is None and _between(p4, inv, close):
+        pivot, src = float(p4), "第4浪低"
     if pivot is None and _between(getattr(res, "vol_support_price", None), inv, close):
         pivot, src = float(res.vol_support_price), f"60日爆量撐（{res.vol_support_date}）"
     w382 = _get(fibs, "W4回測 0.382")
@@ -149,16 +156,36 @@ def _bull_w4(res: Any, close: float) -> Optional[DualScenarioPlan]:
 
 def _major_w2(res: Any, close: float) -> Optional[DualScenarioPlan]:
     fibs = dict(res.fib_levels or {})
-    top = _get(fibs, "大浪(I)頂點 (1.00)")
-    base = _get(fibs, "大浪(I)起點 (0.00)") or getattr(res, "invalidation_price", None)
-    f618 = _get(fibs, "大浪(II)深回 (0.618)")
+    top = _get(fibs, "大浪(1)頂點 (1.00)", "大浪(I)頂點 (1.00)")
+    if not top:
+        for key, val in (getattr(res, "targets", None) or {}).items():
+            if "大(1)" in str(key) and "頂" in str(key):
+                top = float(val)
+                break
+    base = _get(fibs, "大浪(1)起點 (0.00)", "大浪(I)起點 (0.00)") or getattr(res, "invalidation_price", None)
+    f618 = _get(fibs, "大浪(2)深回 (0.618)", "大浪(II)深回 (0.618)")
+    if f618 is None:
+        for key, val in fibs.items():
+            if "0.618" in str(key):
+                f618 = float(val)
+                break
     if not (top and base and f618):
         return None
     base = float(base)
+    f500 = None
+    for key, val in fibs.items():
+        if "0.500" in str(key):
+            f500 = float(val)
+            break
     f786 = top - 0.786 * (top - base)
     pivot, src = (f786, "大浪(II) 0.786") if f786 < close < f618 else (f618, "大浪(II) 0.618")
-    ups = guard_targets([_get(fibs, "大浪(II)中回 (0.500)"), _get(fibs, "大浪(II)淺回 (0.382)"), top], close, True)[:3]
-    dns = guard_targets([f786 if pivot == f618 else base], pivot, False)[:1]
+    ups = guard_targets([
+        f500,
+        _get(fibs, "大浪(2)中回 (0.500)", "大浪(II)中回 (0.500)"),
+        _get(fibs, "大浪(2)淺回 (0.382)", "大浪(II)淺回 (0.382)"),
+        top,
+    ], close, True)[:3]
+    dns = guard_targets([f786 if pivot == f618 else base, base], close, False)[:1]
     prim = ScenarioBranch("PRIMARY", f"主劇本 (守穩 {fmt_px(pivot)})",
                           f"守穩 {fmt_px(pivot)}" + (f" → 上看 {' / '.join(fmt_px(t) for t in ups[:2])}" if ups else ""),
                           close, ups, next_defense=pivot, arrow_color=PRIMARY_COL)
@@ -182,16 +209,20 @@ def _bounce(res: Any, close: float) -> Optional[DualScenarioPlan]:
         pivot, src = b_low, "B 波低點"
     else:
         return None
-    pool = [b618 if close < b618 else None, _get(fibs, "B回測 0.500"), _get(fibs, "B回測 0.382"),
-            tg.get("C波_0.618x"), tg.get("A波前高")]
+    a_high = _major(res, "A")
+    c_ext = [v for k, v in tg.items() if str(k).startswith("C波_")]
+    pool = [b618 if close < b618 else None, _get(fibs, "B回測 0.500"), _get(fibs, "B回測 0.382"), a_high]
+    pool += c_ext
     ups = guard_targets(pool, close, True)[:3]
     dns = guard_targets([inv], pivot, False)
     prim = ScenarioBranch("PRIMARY", f"主劇本 (守穩 {fmt_px(pivot)})",
                           f"守穩 {fmt_px(pivot)}" + (f" → 上看 {' / '.join(fmt_px(t) for t in ups[:2])}" if ups else ""),
                           close, ups, next_defense=pivot, arrow_color=PRIMARY_COL)
-    alt = ScenarioBranch("ALTERNATE", f"備用劇本 (破 {fmt_px(pivot)})",
-                         f"收破 {fmt_px(pivot)} → B 波擴大探底，下看 {fmt_px(inv)}",
-                         pivot, dns, next_defense=inv, arrow_color=ALTERNATE_COL, rising=False)
+    break_px = b_low if b_low else pivot
+    alt_txt = f"收破 B低 {fmt_px(break_px)} → 下看失效線 {fmt_px(inv)}"
+    alt = ScenarioBranch("ALTERNATE", f"備用劇本 (收破 B低 {fmt_px(break_px)})",
+                         alt_txt,
+                         break_px, dns, next_defense=inv, arrow_color=ALTERNATE_COL, rising=False)
     return _plan(pivot, src, inv, prim, alt)
 
 
@@ -211,13 +242,15 @@ def _bear(res: Any, close: float) -> Optional[DualScenarioPlan]:
         pivot, src = p3, "第 3 浪低"
     dn_pool = [p3 if close > p3 else None] + sorted((float(v) for k, v in tg.items() if str(k).startswith("W5")), reverse=True)
     dns = guard_targets(dn_pool, close, False)[:3]
-    ups = guard_targets([w382, inv], pivot, True)[:2]
-    prim = ScenarioBranch("PRIMARY", f"主劇本 (壓 {fmt_px(pivot)})",
-                          f"反彈不過 {fmt_px(pivot)}" + (f" → 下看 {' / '.join(fmt_px(t) for t in dns[:2])}" if dns else ""),
-                          close, dns, next_defense=pivot, arrow_color=PRIMARY_COL, rising=False)
-    alt = ScenarioBranch("ALTERNATE", f"備用劇本 (站回 {fmt_px(pivot)})",
-                         f"帶量站回 {fmt_px(pivot)}" + (f" → 上看 {fmt_px(ups[0])}" if ups else "") + f"；站回 {fmt_px(inv)} 空頭化解",
-                         pivot, ups, next_defense=inv, arrow_color=ALTERNATE_COL)
+    press = inv if inv > close else pivot
+    ups = guard_targets([w382, inv], press, True)[:2]
+    prim = ScenarioBranch("PRIMARY", f"主劇本 (壓 {fmt_px(press)})",
+                          f"反彈不過 {fmt_px(press)}" + (f" → 下看 {' / '.join(fmt_px(t) for t in dns[:2])}" if dns else "")
+                          + (f"；跌破前低 {fmt_px(p3)} 是確認空頭第 5 浪，不是結構失效" if close < p3 else ""),
+                          close, dns, next_defense=press, arrow_color=PRIMARY_COL, rising=False)
+    alt = ScenarioBranch("ALTERNATE", f"備用劇本 (站回 {fmt_px(press)})",
+                         f"帶量站回 {fmt_px(press)} 才算空頭化解",
+                         press, ups, next_defense=inv, arrow_color=ALTERNATE_COL)
     return _plan(pivot, src, inv, prim, alt)
 
 

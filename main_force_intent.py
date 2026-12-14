@@ -13,7 +13,7 @@ from typing import Any, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 
-from elliott_wave_engine import _in_disp_window, fmt_px, naked_k_features
+from elliott_wave_engine import _in_disp_window, fmt_px, is_bearish_marubozu, naked_k_features
 
 _PULLBACK_MODES = ("IMPULSE_BULL", "MAJOR_WAVE2_PULLBACK", "BOTTOM_ABC_BOUNCE", "CORRECTIVE_ABC")
 
@@ -81,27 +81,69 @@ def read_intent(df: pd.DataFrame, res: Any, disp: Any = None, open_is_ref: bool 
 
     hit_res = [t for t in above if h[-1] >= t[0] * 0.995] or ([(prior_hi, "前高")] if h[-1] >= prior_hi * 0.995 else [])
     hit_sup = [t for t in below if lo[-1] <= t[0] * 1.01]
+    bear_mode = str(getattr(res, "mode", "")) == "IMPULSE_BEAR"
 
-    if not open_is_ref and hit_res and vr >= 1.3 and f["body"] > 0 and f["body_ratio"] >= 0.6 and f["close_pos"] >= 0.75 and c[-1] >= hit_res[0][0]:
+    if not open_is_ref and not bear_mode and hit_res and vr >= 1.3 and f["body"] > 0 and f["body_ratio"] >= 0.6 and f["close_pos"] >= 0.75 and c[-1] >= hit_res[0][0]:
         out.attack = True
         out.lines.append(
             f"主力攻擊吃貨（真突破）：{hit_res[0][1]} {fmt_px(hit_res[0][0])} 帶量 {vr:.2f} 倍實體長紅收高檔 → 突破有效，可上移移動防守"
         )
     gap_fade = o[-1] > pc and c[-1] < o[-1] and c[-1] < pc
-    if not open_is_ref and hit_res and vr >= 1.5 and (f["upper_wick"] >= 0.35 or gap_fade):
+    low_box = "低檔" in str(getattr(res, "title_badge", "") or "") or "低檔" in " ".join(str(x) for x in (getattr(res, "stage_lines", None) or [])[:8])
+    mode = str(getattr(res, "mode", "") or "")
+    low_leg = mode in ("BOTTOM_ABC_BOUNCE", "MAJOR_WAVE2_PULLBACK")
+    if not open_is_ref and not low_box and not bear_mode and not low_leg and hit_res and vr >= 1.5 and (f["upper_wick"] >= 0.35 or gap_fade):
         out.veto_green = True
         why = f"留長上影 {f['upper_wick'] * 100:.0f}%" if f["upper_wick"] >= 0.35 else "開高走低收黑"
         out.lines.append(
             f"高檔派發／誘多：{hit_res[0][1]} {fmt_px(hit_res[0][0])} 爆量 {vr:.2f} 倍卻{why} → 主力逢高倒貨／假突破疑慮（一票否決，不亮趨勢綠徽章）"
+        )
+    elif low_leg and hit_res and vr >= 1.5 and (f["upper_wick"] >= 0.35 or gap_fade):
+        why = f"留長上影 {f['upper_wick'] * 100:.0f}%" if f["upper_wick"] >= 0.35 else "開高走低收黑"
+        out.lines.append(
+            f"反彈遇壓派發疑慮：{hit_res[0][1]} {fmt_px(hit_res[0][0])} 爆量 {vr:.2f} 倍卻{why}"
         )
     if not open_is_ref and hit_sup and c[-1] > hit_sup[0][0] and vr >= 1.2 and f["lower_wick"] >= 0.4 and f["close_pos"] >= 0.5:
         out.absorb_level = hit_sup[0][0]
         out.lines.append(
             f"低檔承接／甩轎洗盤：測 {hit_sup[0][1]} {fmt_px(hit_sup[0][0])} 破線拉回、帶量 {vr:.2f} 倍長下影 {f['lower_wick'] * 100:.0f}% → 低檔有買盤承接，強化該低點防守"
         )
+    prev = float(c[-2]) if n >= 2 else float(c[-1])
+    chg = (float(c[-1]) - prev) / prev if prev else 0.0
+    locked_dn = (not open_is_ref) and chg <= -0.095 and float(c[-1]) <= float(lo[-1]) * 1.004
+    one_word = (not open_is_ref) and (float(h[-1]) - float(lo[-1])) <= max(float(c[-1]) * 0.004, 0.05)
+    if locked_dn:
+        out.lines.append(
+            f"收盤鎖死跌停（約 {chg * 100:.1f}%）：洗盤與控盤健康句不採用；"
+            + ("仍鎖在跌停，量能不足以稱打開" if one_word or vr < 1.5 else f"量 {vr:.2f} 倍，跌停尚未打開")
+            + "。原因：跌停鎖死隔日續殺風險高"
+        )
+    long_black = (not open_is_ref) and is_bearish_marubozu(f["body"], f["body_ratio"], f["close_pos"], chg)
+    if long_black:
+        out.lines.append(f"實體長黑空方主導（實體 {f['body_ratio'] * 100:.0f}% 收低）：空方主導，洗盤健康句不採用")
+    if (not open_is_ref) and f["upper_wick"] >= 0.45 and f["close_pos"] <= 0.55:
+        vol_word = "爆量" if vr >= 1.5 else "量能"
+        post = int(getattr(disp, "post_disposition_days", 0) or 0) if disp is not None else 0
+        mode = str(getattr(res, "mode", ""))
+        near_high = n > 21 and float(c[-1]) >= float(h[-21:-1].max()) * 0.97
+        if mode == "IMPULSE_BEAR":
+            prefix = "反彈"
+        elif mode in ("MAJOR_WAVE2_PULLBACK", "BOTTOM_ABC_BOUNCE"):
+            prefix = "回測"
+        elif mode in ("FALLBACK_FIB_BOX",) or "箱" in str(getattr(res, "title_badge", "") or ""):
+            prefix = "區間"
+        elif 1 <= post <= 3:
+            prefix = "出關"
+        elif near_high:
+            prefix = "高檔"
+        else:
+            prefix = "區間"
+        out.lines.append(
+            f"{prefix}{vol_word}長上影換手遇壓（量 {vr:.2f} 倍、上影 {f['upper_wick'] * 100:.0f}%）：原因是衝高留影、收不上去"
+        )
     pull = str(getattr(res, "mode", "")) in _PULLBACK_MODES and c[-1] <= float(c[-6:-1].max())
-    if not open_is_ref and pull and vr <= 0.7 and f["body_ratio"] <= 0.35:
-        out.lines.append(f"籌碼鎖定洗盤：拉回量急縮至 {vr:.2f} 倍＋小實體／十字星止穩 → 健康回測，非出貨結構")
+    if not open_is_ref and not locked_dn and not long_black and pull and vr <= 0.7 and f["body_ratio"] <= 0.35:
+        out.lines.append(f"籌碼鎖定洗盤：拉回量急縮至 {vr:.2f} 倍＋小實體／十字星止穩 → 健康回測，非出貨結構。原因：價跌且量縮、實體小")
     broke = [t for t in below if pc >= t[0] > c[-1]]
     if not open_is_ref and broke and f["body"] < 0 and f["body_ratio"] >= 0.6 and f["close_pos"] <= 0.15 and f["lower_wick"] <= 0.1 and vr >= 1.3:
         out.abandon = f"主力棄守：帶量 {vr:.2f} 倍長黑貫破{broke[0][1]} {fmt_px(broke[0][0])} → 減碼／停損防守"
@@ -114,10 +156,19 @@ def read_intent(df: pd.DataFrame, res: Any, disp: Any = None, open_is_ref: bool 
     dn_vol_dn = sum(1 for a, b in zip(dc, dv) if a < 0 and b < 0)
     up_vol_dn = sum(1 for a, b in zip(dc, dv) if a > 0 and b < 0)
     dn_vol_up = sum(1 for a, b in zip(dc, dv) if a < 0 and b > 0)
+    if open_is_ref and float(v[-1]) <= 0:
+        out.lines = ["無成交／量價不判（0 張，不標漲跌、不判帶量）"]
+        return out
+    if open_is_ref and float(v[-1]) < 20:
+        out.lines.append("興櫃量能 < 20 張：不判帶量")
     if disp is not None and getattr(disp, "is_disposition", False):
         div = "處置分盤期間量能受撮合制度壓抑，量價背離不判"
+    elif f["body"] < 0 and (locked_dn or long_black):
+        div = "當日空方主導，價跌量縮不算健康洗盤"
+    elif bear_mode:
+        div = "空頭結構裡的價漲不當多頭控盤健康"
     elif up_vol_up + dn_vol_dn >= 3:
-        div = "價漲量增／價跌量縮 → 多頭控盤健康"
+        div = "價漲量增 → 多頭控盤健康" if c[-1] >= c[-2] else "價跌量縮 → 整理觀察"
     elif up_vol_dn + dn_vol_up >= 3:
         div = "價漲量縮／價跌量增 → 反彈無力、防再探底"
     else:
@@ -129,6 +180,9 @@ def read_intent(df: pd.DataFrame, res: Any, disp: Any = None, open_is_ref: bool 
         div += f"；高檔連續 {len(stall)} 日爆量不漲（>20日均量1.5倍）→ 籌碼鬆動"
         out.veto_green = True
     out.lines.append(f"近 {k} 日量價：{div}")
+    joined = "\n".join(out.lines)
+    if any(s in joined for s in ("上影線出貨", "長上影", "空方主導", "跌停", "派發")):
+        out.lines = [ln for ln in out.lines if "→ 多頭控盤健康" not in ln]
     if len(out.lines) == 2:
         out.lines.insert(
             1,
@@ -165,6 +219,9 @@ def apply_intent(res: Any, df: pd.DataFrame, disp: Any = None, open_is_ref: bool
     plan = getattr(res, "plan", None)
     if plan is None:
         return
+    if getattr(it, "lines", None) and any("空方主導" in str(x) for x in it.lines):
+        plan.period = "空方主導防守期"
+        plan.period_note = "實體長黑收在下段，不寫中性整理或洗盤"
     if it.abandon and not plan.alert:
         plan.alert = it.abandon
     base = (getattr(res, "pattern", None) or (None, None))[0]

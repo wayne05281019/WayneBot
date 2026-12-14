@@ -132,10 +132,16 @@ def build_bottom_abc(df: pd.DataFrame, stock_id: str = "", stock_name: str = "")
     pv_l = Pivot(low_i, md[low_i], l_px, "L")
     pa = Pivot(a_i, md[a_i], a_px, "H")
     pb = Pivot(b_i, md[b_i], b_px, "L")
-    major: List[Tuple[str, Pivot]] = [
-        ("(前)起跌" if k == 0 else "(前)", Pivot(i, md[i], p, kd)) for k, (i, p, kd) in enumerate(prior_pv[:-1])
+    names = _elliott_prior_names(len(prior_pv))
+    if len(prior_pv) == 6 and "空頭五浪" not in prior_txt:
+        prior_txt = "空頭五浪下殺完成"
+    major = [
+        (names[k], Pivot(i, md[i], p, kd))
+        for k, (i, p, kd) in enumerate(prior_pv)
     ]
-    major += [("(底)落底", pv_l), ("A", pa), ("B", pb)]
+    if not prior_pv or prior_pv[-1][0] != low_i:
+        major.append(("空(5)" if len(prior_pv) == 6 else "修C", pv_l))
+    major += [("A", pa), ("B", pb)]
     fibs = {f"B回測 {r:.3f}": _rp(a_px - r * leg_a) for r in (0.382, 0.5, 0.618)}
     targets = {
         "A波前高": _rp(a_px),
@@ -169,6 +175,22 @@ def build_bottom_abc(df: pd.DataFrame, stock_id: str = "", stock_name: str = "")
     return res
 
 
+def _elliott_prior_names(n: int) -> List[str]:
+    """前段轉折只用艾略特浪號。五波空頭是空(0)…空(5)，三波修正是修(0)／修A／修B／修C。"""
+    if n == 6:
+        return [f"空({i})" for i in range(6)]
+    if n == 4:
+        return ["修(0)", "修A", "修B", "修C"]
+    return ["修(0)"] + [f"修{i}" for i in range(1, n)]
+
+
+def _prior_wave_pivots(res: Any) -> List[Any]:
+    return [
+        p for k, p in (getattr(res, "major_pivots", None) or [])
+        if str(k).startswith("空(") or str(k).startswith("(")
+    ]
+
+
 def _abc_pivots(res: Any) -> Tuple[Optional[Pivot], Optional[Pivot], Optional[Pivot]]:
     majors = list(getattr(res, "major_pivots", None) or [])
     keys = [str(k) for k, _ in majors]
@@ -189,7 +211,7 @@ def unify_bottom_abc(res: Any, df: pd.DataFrame) -> None:
     leg_a = pa.price - floor.price
     prior = getattr(res, "bottom_prior", "")
     if not prior:
-        majors = [p for k, p in (res.major_pivots or []) if str(k).startswith("(")]
+        majors = _prior_wave_pivots(res)
         five = [(p.idx, p.price) for p in majors]
         extra = []
         if len(five) == 6 and detect_truncation(five, bull=False):
@@ -201,7 +223,10 @@ def unify_bottom_abc(res: Any, df: pd.DataFrame) -> None:
                 f"{majors[0].date_str} 高 {fmt_px(majors[0].price)} → {floor.date_str} 低 {fmt_px(floor.price)}，"
                 "空頭五浪下殺完成" + (f"（{'、'.join(extra)}）" if extra else "")
             )
-    lines = ["現況：底部 A-B-C 反彈（B 波回測・觀察 C 波）"]
+    lines = [
+        "現況：底部 A-B-C 反彈（B 波回測・觀察 C 波）" if pb is not None
+        else "現況：底部 A-B-C 反彈（A 波完成、B 波尚未展開）"
+    ]
     if prior:
         lines.append(f"前段落底：{prior}；{floor.date_str} 低 {fmt_px(floor.price)} 定錨為反彈結構失效線")
     lines.append(
@@ -224,7 +249,15 @@ def unify_bottom_abc(res: Any, df: pd.DataFrame) -> None:
             "結構仍屬反彈向上波段（觀察 C 波展開）"
         )
     else:
-        lines.append(f"位階：A 波反彈中、尚待 B 波回測；守穩反彈結構失效線 {fmt_px(floor.price)}")
+        abc_majors = _prior_wave_pivots(res)
+        prior_high = abc_majors[0].price if abc_majors else 0.0
+        if prior_high and pa.price > prior_high:
+            lines.append(
+                f"位階：A 高 {fmt_px(pa.price)} 已突破前段空頭起跌高 {fmt_px(prior_high)}，"
+                f"不再當普通反彈；B 波尚未展開。守穩反彈結構失效線 {fmt_px(floor.price)}"
+            )
+        else:
+            lines.append(f"位階：A 波反彈中、尚待 B 波回測；守穩反彈結構失效線 {fmt_px(floor.price)}")
     keep = [ln for ln in res.stage_lines if not ln.startswith(("現況：底部反彈", "A 波："))]
     res.stage_lines = lines + keep
     up = (
@@ -289,7 +322,7 @@ def _sync_b_micro(res: Any, pb: Pivot, bb_piv: Optional[Pivot], stall: bool) -> 
 
 
 def _majors_pts(res: Any) -> List[Tuple[int, float]]:
-    return [(p.idx, p.price) for k, p in (res.major_pivots or []) if str(k).startswith("(")]
+    return [(p.idx, p.price) for p in _prior_wave_pivots(res)]
 
 
 def impulse_notes(res: Any) -> None:
@@ -331,7 +364,14 @@ def correction_note(res: Any, bars60: Sequence[Dict[str, Any]], df: pd.DataFrame
         seg = [b for b in bars60 if b["t"][:8] >= day0]
         if len(seg) >= 8:
             rng = [(b["h"] - b["l"]) / max(b["c"], 1e-6) for b in seg]
-            pv = zigzag(seg, max(0.015, 1.5 * float(np.median(rng))))
+            thresh = max(0.04, 2.2 * float(np.median(rng)))
+            pv = zigzag(seg, thresh)
+            if pv and len(pv) > 7:
+                for _ in range(3):
+                    thresh = min(thresh * 1.7, 0.12)
+                    pv = zigzag(seg, thresh)
+                    if len(pv) <= 7:
+                        break
             if pv:
                 first_kind = "H" if leg.start_piv.kind == "H" else "L"
                 pv = [p for p in pv if p[0] > 0]
@@ -339,7 +379,13 @@ def correction_note(res: Any, bars60: Sequence[Dict[str, Any]], df: pd.DataFrame
                 if len(p60) >= 4 and (pv[0][2] != first_kind):
                     pts, src = p60, "60分K"
     info = classify_correction(pts, position=pos)
-    line = f"修正型態（{src}・浪{pos}）：{info.name}｜{info.detail}"
+    w4s = getattr(res, "wave4_state", None)
+    if w4s is not None and getattr(w4s, "state", "") in ("STATE_FLAT", "STATE_BROKEN", "DONE"):
+        line = f"修正型態（{src}・浪{pos}）：{w4s.label}｜{w4s.note}"
+    elif info.code == "COMBO":
+        line = f"修正型態（{src}・浪{pos}）：箱型整理｜細碎轉折已合併，不拆成標準浪號"
+    else:
+        line = f"修正型態（{src}・浪{pos}）：{info.name}｜{info.detail}"
     res.stage_lines.append(line)
     if info.thrust_target and pos in ("4", "B"):
         res.targets["三角噴出目標"] = _rp(info.thrust_target)
@@ -526,6 +572,12 @@ def route_layers(
         from elliott_wave_engine import _disp_live
 
         cp = detect_chart_pattern(df, vol_reliable=not _disp_live(disposition))
+        if cp is not None and "W底" in str(getattr(cp, "name", "")) and len(df) >= 2:
+            prev = float(df["close"].iloc[-2])
+            last = float(df["close"].iloc[-1])
+            lo = float(df["low"].iloc[-1])
+            if prev and (last - prev) / prev <= -0.095 and last <= lo * 1.004:
+                cp = None
         if cp is not None:
             res = pattern_result(df, cp)
             layer = 3

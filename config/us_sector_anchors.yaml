@@ -1,0 +1,81 @@
+# 美股雙錨點。主錨看族群方向，驗證股看純度。數字只吃已收盤。
+groups:
+  低軌衛星:
+    primary: [SPCX]
+    verify: [ASTS, RKLB]
+    note: SPCX 含 xAI／軟體
+  記憶體:
+    primary: [MU]
+    verify: [WDC, STX]
+  光通訊:
+    primary: [LITE]
+    verify: [COHR, CRDO]
+  AI半導體:
+    primary: [NVDA, TSM]
+    verify: [SOX]
+  鋼鐵:
+    primary: [NUE, STLD]
+    verify: [CLF]
+  航運:
+    primary: [ZIM, DAC]
+    verify: [SBLK]
+  航空:
+    primary: [DAL, UAL]
+    verify: [AAL]
+  ASIC:
+    primary: [AVGO, MRVL]
+    verify: [NVDA]
+  散熱:
+    primary: [VRT, NVDA]
+    verify: [SMCI]
+  重電:
+    primary: [ETN, GEV]
+    verify: [PWR]
+  被動元件:
+    primary: [TEL, APH]
+    verify: [GLW]
+  光學:
+    primary: [AAPL, COHR]
+    verify: [LITE]
+  IC設計:
+    primary: [QCOM, MRVL]
+    verify: [NVDA]
+  設備:
+    primary: [AMAT, LRCX]
+    verify: [ASML]
+  金控:
+    primary: [XLF, JPM]
+    verify: [BAC]
+  品牌電腦:
+    primary: [HPQ, DELL]
+    verify: [AAPL]
+  太陽能:
+    primary: [FSLR, ENPH]
+    verify: [SEDG]
+  汽車:
+    primary: [TM, HMC]
+    verify: [GM]
+  電信:
+    primary: [VZ, T]
+    verify: [TMUS]
+  機器人:
+    primary: [ISRG, ROK]
+    verify: [ABB]
+  PCB:
+    primary: [TTMI, SANM]
+    verify: [JBL]
+  檢測驗證:
+    primary: [TMO, ICLR]
+    verify: [CRL]
+  電源:
+    primary: [ETN, VRT]
+    verify: [GNRC]
+  電池:
+    primary: [TSLA, ALB]
+    verify: [QS]
+  功率半導體:
+    primary: [ON, WOLF]
+    verify: [STM]
+  塑化:
+    primary: [DOW, LYB]
+    verify: [WLK]

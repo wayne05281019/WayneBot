@@ -51,7 +51,7 @@ def _days(n: int, end: str = "2026-12-10"):
 
 
 def test_engine_version_and_colors():
-    assert ENGINE_VERSION.startswith("ew-v8")
+    assert ENGINE_VERSION.startswith("ew-v9")
     assert WAVE_COLORS["main_impulse"] == ("#f5c542", 2.0)
     assert WAVE_COLORS["main_corrective"] == ("#38bdf8", 2.0)
     assert WAVE_COLORS["sub_impulse"] == ("#fb923c", 1.1)
@@ -174,7 +174,7 @@ def test_main_force_normal_tags():
 
     rows = _base_rows(30, 1000.0)
     rows[-1] = (rows[-1][0], 100.0, 108.0, 99.5, 100.5, 2200.0)
-    assert analyze_main_force_and_naked_k(_df(rows)).tag == "無量反彈／上影線出貨"
+    assert analyze_main_force_and_naked_k(_df(rows)).tag == "爆量長上影換手遇壓"
 
     rows = _base_rows(30, 1000.0)
     assert analyze_main_force_and_naked_k(_df(rows)).tag == "裸K中性整理"

@@ -1911,6 +1911,7 @@ def _apply_patches_and_render(sid: str, name: str, db: str, tmp: str, *, card: O
         compact=False,
         card=None,
         db_path="",
+        phone_slate=False,
     ):
         from wayne_navigator import _fp
 
@@ -1924,6 +1925,7 @@ def _apply_patches_and_render(sid: str, name: str, db: str, tmp: str, *, card: O
             compact=compact,
             card=card,
             db_path=db_path,
+            phone_slate=phone_slate,
         )
         ax1.set_title("")
         dates = [_dk(d) for d in work["date"].tolist()]

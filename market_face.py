@@ -21,9 +21,9 @@ _MARKET_ZH = {
 }
 
 RISK_GATE_LABEL = "減碼／觀望（風控觸發）"
-RISK_GATE_TIP = (
-    "高檔劇烈震盪，有持股依高低卡減碼降風險；空手勿追，觀察 {support} 爆量撐與劇本分界"
-)
+# 短線操作定調。健檢卡策略列、溫度表今日態度共用這一句。
+SHORT_RISK_LINE = "短線先降風險，空手勿追"
+RISK_GATE_TIP = SHORT_RISK_LINE + "。觀察 {support} 爆量撐與劇本分界"
 
 
 def market_zh(code: Any) -> str:

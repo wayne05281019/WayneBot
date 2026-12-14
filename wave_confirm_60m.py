@@ -90,10 +90,31 @@ def zz60(bars60: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
         return []
     rng = [(float(b["h"]) - float(b["l"])) / max(float(b["c"]), 1e-6) for b in seg]
     pct = float(max(0.015, 1.5 * float(np.median(rng))))
-    return [
+    out = [
         {"k": i, "t": str(seg[i]["t"]), "price": float(p), "kind": kd}
         for i, p, kd in zigzag(seg, pct)
     ]
+    # 寬幅那根同時有低點與更高的高點時，下一根較小高點不能蓋掉它（7717 的 717 不能寫成 710）。
+    for i, p in enumerate(out):
+        k = int(p["k"])
+        prev_k = int(out[i - 1]["k"]) if i else -1
+        if p["kind"] == "H":
+            start = prev_k if prev_k >= 0 else k
+            window = seg[start: k + 1]
+            if not window:
+                continue
+            best = max(window, key=lambda b: float(b["h"]))
+            if float(best["h"]) > float(p["price"]):
+                p["price"] = float(best["h"])
+        else:
+            start = prev_k + 1 if prev_k >= 0 else k
+            window = seg[start: k + 1]
+            if not window:
+                continue
+            best = min(window, key=lambda b: float(b["l"]))
+            if float(best["l"]) < float(p["price"]):
+                p["price"] = float(best["l"])
+    return out
 
 
 _CMP_WORD = {1: "墊高", 0: "持平", -1: "降低"}
@@ -107,6 +128,48 @@ def _cmp_px(a: float, b: float) -> int:
     if abs(d) <= tick_size(max(float(a), float(b))) + 1e-9:
         return 0
     return 1 if d > 0 else -1
+
+
+def snap_to_daily(bars: Sequence[Dict[str, Any]], df: pd.DataFrame, tol: float = 0.025) -> List[Dict[str, Any]]:
+    """同一日分 K 極值貼齊官方日高／日低（差距在 tol 以內才貼，不發明價）。"""
+    rows = [dict(b) for b in bars]
+    if not rows or df is None or len(df) == 0 or "date" not in df.columns:
+        return rows
+    ymd = pd.to_datetime(df["date"]).dt.strftime("%Y%m%d").tolist()
+    hi = {d: float(h) for d, h in zip(ymd, df["high"].astype(float))}
+    lo = {d: float(v) for d, v in zip(ymd, df["low"].astype(float))}
+    by: Dict[str, List[Dict[str, Any]]] = {}
+    kept: List[Dict[str, Any]] = []
+    for b in rows:
+        day = str(b.get("t") or "")[:8]
+        if day not in hi and day not in lo:
+            continue
+        kept.append(b)
+        by.setdefault(day, []).append(b)
+    for day, group in by.items():
+        dh, dl = hi.get(day), lo.get(day)
+        for b in group:
+            if dh and float(b["h"]) > dh:
+                b["h"] = round(dh, 2)
+            elif dh and 0 < dh - float(b["h"]) <= max(dh, 1.0) * tol:
+                b["h"] = round(dh, 2)
+            if dl and float(b["l"]) < dl:
+                b["l"] = round(dl, 2)
+            elif dl and 0 < float(b["l"]) - dl <= max(dl, 1.0) * tol:
+                b["l"] = round(dl, 2)
+            if float(b["h"]) < float(b["l"]):
+                b["h"] = b["l"]
+        if dh:
+            top = max(group, key=lambda b: float(b["h"]))
+            gap = dh - float(top["h"])
+            if 0 < gap <= max(dh, 1.0) * tol:
+                top["h"] = round(dh, 2)
+        if dl:
+            bot = min(group, key=lambda b: float(b["l"]))
+            gap = float(bot["l"]) - dl
+            if 0 < gap <= max(dl, 1.0) * tol:
+                bot["l"] = round(dl, 2)
+    return kept
 
 
 def recent_structure(
@@ -134,9 +197,13 @@ def recent_structure(
         kind, tail = "整理", "高低點持平 → 區間整理"
     else:
         kind, tail = "整理", "高低點一升一降 → 區間整理"
+    def _md(p: Dict[str, Any]) -> str:
+        t = str(p.get("t") or "")
+        return f"{t[4:6]}/{t[6:8]} " if len(t) >= 8 else ""
+
     line = (
-        f"60分K確認（近 {len(seg)} 根）：高點 {fmt(hs[0]['price'])}→{fmt(hs[1]['price'])}"
-        f"{_CMP_WORD[h]}、低點 {fmt(ls[0]['price'])}→{fmt(ls[1]['price'])}{_CMP_WORD[lo]} → {tail}"
+        f"60分K確認（近 {len(seg)} 根）：高點 {_md(hs[0])}{fmt(hs[0]['price'])}→{_md(hs[1])}{fmt(hs[1]['price'])}"
+        f"{_CMP_WORD[h]}、低點 {_md(ls[0])}{fmt(ls[0]['price'])}→{_md(ls[1])}{fmt(ls[1]['price'])}{_CMP_WORD[lo]} → {tail}"
     )
     return kind, line, sorted(hs + ls, key=lambda p: p["k"])
 
@@ -248,14 +315,18 @@ def promote_major_wave2(
     day_idx = {d: i for i, d in enumerate(ymd)}
     h_bar = next((k for k, b in enumerate(bars) if b["t"][:8] == ymd[h_idx] and float(b["h"]) >= h_px), None)
     if h_bar is not None and p_bar is not None and p_bar - h_bar >= 3:
-        mid = bars[h_bar + 1 : p_bar]
+        mid = sorted(bars[h_bar + 1 : p_bar], key=lambda b: str(b.get("t") or ""))
         best_ab, best_up = None, 0.0
         run_lo = None
         for k, bb in enumerate(mid):
             if run_lo is None or float(bb["l"]) < float(mid[run_lo]["l"]):
                 run_lo = k
             up = float(bb["h"]) - float(mid[run_lo]["l"])
-            if k > run_lo and up > best_up and float(mid[run_lo]["l"]) > p_px and float(bb["h"]) < h_px:
+            if (
+                k > run_lo and up > best_up
+                and str(mid[run_lo].get("t") or "") < str(bb.get("t") or "")
+                and float(mid[run_lo]["l"]) > p_px and float(bb["h"]) < h_px
+            ):
                 best_ab, best_up = (run_lo, k), up
         if best_ab is not None:
             ba, bb_ = mid[best_ab[0]], mid[best_ab[1]]
@@ -305,7 +376,7 @@ def promote_major_wave2(
     if turn is not None:
         flips.append(f"帶量站上 60分K反彈高 {fmt(turn)} → 大第 2 浪結束訊號、醞釀大第 3 浪")
     flips += [
-        f"收破大(2)低點 {fmt(p_px)} → 第 2 浪延伸，下看 0.618 位 {fmt(fibs['大(2)回測 0.618'])}",
+        f"收破大(2)低點 {fmt(p_px)} → 第 2 浪延伸，下看失效線 {fmt(l_px)}",
         f"跌破大一級起點 {fmt(l_px)} → 大浪結構失效",
     ]
     leg = WaveLegReport(

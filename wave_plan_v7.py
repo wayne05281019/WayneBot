@@ -152,7 +152,7 @@ def detect_ending_divergence(
     if base.code != "IMPULSE_W5" and not _new_wave_high(df):
         return None
     ctx = _bar_ctx(df)
-    long_up = sum(1 for i in (-1, -2, -3) if _upper_ratio(df, i) >= 0.35)
+    long_up = 0 if getattr(res, "open_is_ref", False) else sum(1 for i in (-1, -2, -3) if _upper_ratio(df, i) >= 0.35)
     vol_thin = ctx["vr"] < 0.7 and not getattr(disp, "is_disposition", False)
     if not (vol_thin or long_up >= 2):
         return None
@@ -212,6 +212,14 @@ def detect_consolidation(df: pd.DataFrame, look: int = 12) -> Optional[PatternTa
             f"收 {_px(ctx['c'])} 帶量 {ctx['vr']:.1f} 倍跌破下緣 {_px(lo_at)} → 劇本轉向下",
             upper_line=upper, lower_line=lower,
         )
+    if ctx["c"] < lo_at or ctx["c"] > up_at:
+        side = "下緣" if ctx["c"] < lo_at else "上緣"
+        edge = lo_at if ctx["c"] < lo_at else up_at
+        return PatternTag(
+            "CONSOLIDATION_LEFT", "已離開壓縮區",
+            f"收 {_px(ctx['c'])} 已離開{side} {_px(edge)}，不再寫壓縮待變盤；量能 {ctx['vr']:.1f} 倍未達確認",
+            upper_line=upper, lower_line=lower,
+        )
     return PatternTag(
         "CONSOLIDATION_TRIANGLE", "平台整理／收斂三角（壓縮待變盤）",
         f"上緣 {_px(up_at)}／下緣 {_px(lo_at)}，量逐日萎縮；收盤帶量過上緣或破下緣才換劇本，盤中假突破不改判",
@@ -258,7 +266,14 @@ def detect_bear_bounce_resistance(df: pd.DataFrame, res: Any, base: PatternTag) 
     weak = ctx["vr"] < 1.0 or ctx["upper"] >= 0.35 or engulf
     if not weak:
         return None
-    why = "吞噬黑K" if engulf else (f"長上影 {ctx['upper'] * 100:.0f}%" if ctx["upper"] >= 0.35 else f"量僅 {ctx['vr']:.1f} 倍")
+    # 興櫃開盤欄是昨均，會低於最低價，影線是假的。
+    fake_open = ctx["o"] < ctx["l"] - max(ctx["c"] * 0.002, 0.05)
+    if getattr(res, "open_is_ref", False) or fake_open:
+        if ctx["vr"] >= 1.3:
+            return None
+        why = f"量僅 {ctx['vr']:.1f} 倍"
+    else:
+        why = "吞噬黑K" if engulf else (f"長上影 {ctx['upper'] * 100:.0f}%" if ctx["upper"] >= 0.35 else f"量僅 {ctx['vr']:.1f} 倍")
     ups = sorted({round(v, 2) for v, _ in above if v >= c * 0.995})[:2]
     downs = [round(v, 2) for v, _ in below[:2]]
     return PatternTag(
@@ -311,6 +326,35 @@ def _downgrade(df: pd.DataFrame, res: Any, disp: Any) -> str:
     return ""
 
 
+def _label_for_price(res: Any, price: float, fallback: str) -> str:
+    """價位對得到黃金分割就用那個名稱；對不到的比例名改回浪點，避免 454 被寫成 0.500。"""
+    tol = max(abs(price), 1.0) * 0.004
+    buckets = (getattr(res, "fib_levels", None) or {}, getattr(res, "targets", None) or {})
+    for bucket in buckets:
+        for k, v in bucket.items():
+            try:
+                fv = float(v)
+            except (TypeError, ValueError):
+                continue
+            if abs(fv - price) <= tol:
+                return str(k)
+    named = None
+    for bucket in buckets:
+        for k, v in bucket.items():
+            if str(k) == fallback or fallback.endswith(str(k)):
+                try:
+                    named = float(v)
+                except (TypeError, ValueError):
+                    named = None
+    if named is not None and abs(named - price) > tol:
+        for lab, piv in getattr(res, "major_pivots", None) or []:
+            pxv = float(getattr(piv, "price", 0) or 0)
+            if abs(pxv - price) <= tol:
+                return f"{lab}低" if "4" in str(lab) or "2" in str(lab) else str(lab)
+        return "前低"
+    return fallback
+
+
 def build_plan(df: pd.DataFrame, res: Any, disp: Any = None) -> HoldingPlan:
     base: PatternTag = res.pattern[0]
     over: Optional[PatternTag] = res.pattern[1]
@@ -326,6 +370,8 @@ def build_plan(df: pd.DataFrame, res: Any, disp: Any = None) -> HoldingPlan:
         below = [(float(dfn[0]), str(dfn[1]))] + [t for t in below if t[0] < float(dfn[0]) * 0.998]
     trail_v = below[0][0] if below else (inv if inv and inv < c else None)
     trail_n = below[0][1] if below else "失效線"
+    if trail_v:
+        trail_n = _label_for_price(res, float(trail_v), trail_n)
     extra: List[str] = []
     if over is not None and over.trail_stop and over.trail_stop < c and (trail_v is None or over.trail_stop > trail_v):
         trail_v, trail_n = over.trail_stop, "前日低／5日線"
@@ -363,15 +409,25 @@ def build_plan(df: pd.DataFrame, res: Any, disp: Any = None) -> HoldingPlan:
     if inv_above:
         up.append(f"帶量站回 {_px(inv)}（失效線）→ 空頭結構化解")
     up.append(ENTRY_NOTE)
-    down: List[str] = []
+    steps: List[tuple] = []
     if below:
         s1v, s1k = below[0]
-        down.append(f"收破 {_px(s1v)}（{s1k}）→ 減碼防守")
+        steps.append((s1v, f"收破 {_px(s1v)}（{s1k}）→ 減碼防守"))
         if len(below) >= 2:
             s2v, s2k = below[1]
-            down.append(f"再破 {_px(s2v)} → " + ("停損" if inv_above else "再降部位"))
+            if any(w in str(s2k) for w in ("1.00", "等幅", "目標", "測幅")):
+                steps.append((s2v, f"破 {_px(s2v)} 為破位後風險測幅參考"))
+            else:
+                steps.append((s2v, f"再破 {_px(s2v)} → " + ("停損" if inv_above else "再降部位")))
     if inv and not inv_above:
-        down.append(f"破 {_px(inv)} 失效線 → 停損")
+        steps.append((float(inv), f"破 {_px(inv)} 失效線 → 停損"))
+    steps.sort(key=lambda t: -t[0])
+    kept_steps: List[tuple] = []
+    for px, text in steps:
+        if any(abs(px - old) <= max(abs(px), 1.0) * 0.004 for old, _ in kept_steps):
+            continue
+        kept_steps.append((px, text))
+    down: List[str] = [t[1] for t in kept_steps]
     if not down:
         down.append("下方無已知支撐，以前日低防守")
     return HoldingPlan(
@@ -499,11 +555,13 @@ def plan_text_lines(res: Any) -> List[str]:
         return []
     out = [f"持股週期：{plan.period}｜{plan.period_note}"]
     if plan.trail_stop:
+        plan.trail_name = _label_for_price(res, float(plan.trail_stop), plan.trail_name)
         out.append(f"移動防守：{_px(plan.trail_stop)}（{plan.trail_name}）")
     dual_rows = _dual_rows(res)
     if dual_rows:
         (_, p_txt), (_, a_txt) = dual_rows
-        out.append(f"主劇本：{p_txt}" + (f"；{ENTRY_NOTE}" if ENTRY_NOTE in plan.up_lines else ""))
+        buy_note = ENTRY_NOTE in plan.up_lines and str(getattr(res, "mode", "")) != "IMPULSE_BEAR"
+        out.append(f"主劇本：{p_txt}" + (f"；{ENTRY_NOTE}" if buy_note else ""))
         out.append(f"備用劇本：{a_txt}")
     else:
         out.append("往上：" + "；".join(plan.up_lines))

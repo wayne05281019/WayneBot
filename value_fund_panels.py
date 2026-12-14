@@ -43,6 +43,7 @@ except Exception:
 BG = (15, 23, 42)
 GRID = (51, 65, 85)
 YELLOW = (248, 250, 252)
+GOLD = (253, 224, 71)
 WHITE = (248, 250, 252)
 GREEN = (148, 163, 184)
 RED = (251, 113, 133)
@@ -1944,6 +1945,36 @@ def _prev_year_yyyymm(yyyymm: str) -> str:
     return f"{int(s[:4]) - 1}{s[4:]}"
 
 
+def _cum_rev_hot(q: Dict[str, Any], quarterly: Sequence[Dict[str, Any]]) -> bool:
+    """累計營收：同年季新高，或較去年同季成長 ≥20%，才上金黃。"""
+    rev = _finite(q.get("revenue"))
+    if rev is None:
+        return False
+    try:
+        year, season = int(q["year"]), int(q["season"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    same: List[float] = []
+    prev = None
+    for row in quarterly or ():
+        try:
+            y, s = int(row["year"]), int(row["season"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        val = _finite(row.get("revenue"))
+        if s != season or val is None:
+            continue
+        if y < year:
+            same.append(val)
+        if y == year - 1:
+            prev = val
+    if same and rev >= max(same):
+        return True
+    if prev not in (None, 0) and (rev - prev) / abs(prev) * 100.0 >= 20:
+        return True
+    return False
+
+
 def render_monthly_png(pack: Dict[str, Any], out_path: str) -> str:
     """對齊轟天雷「單月營收」：左＝今年（上月比）、右＝去年同月營收＋去年比%；底季累計。"""
     h = H_MONTHLY
@@ -1983,9 +2014,9 @@ def render_monthly_png(pack: Dict[str, Any], out_path: str) -> str:
         box,
         *,
         pct_lab: str,
-        rows: Sequence[Tuple[str, Optional[float], Optional[float]]],
+        rows: Sequence[Tuple[str, Optional[float], Optional[float], bool]],
     ) -> None:
-        """rows: (年月標籤, 月營收百萬, 比%)。
+        """rows: (年月標籤, 月營收百萬, 比%, 是否新高或高成長)。
         HT：欄間直欄線＋表頭下橫線；資料列之間不畫橫線（靠列距分開）。
         數字右對齊於各欄右緣內縮，不准壓隔壁欄標。
         """
@@ -2005,32 +2036,53 @@ def render_monthly_png(pack: Dict[str, Any], out_path: str) -> str:
         # 表頭置中於欄，避免「月營收」貼左、數字貼右看起來互壓
         _draw_center(draw, (c1 + c2) // 2, ty, "月營收", f_c, WHITE)
         _draw_center(draw, (c2 + x1) // 2, ty, pct_lab, f_c, WHITE)
-        for i, (lab, rev_m, pct) in enumerate(rows):
+        for i, (lab, rev_m, pct, hot) in enumerate(rows):
             yy = head_bot + i * row_h
             if yy + row_h > y_b:
                 break
             ty2 = _row_mid_y(yy, row_h)
-            # 年月置中於欄；數字右對齊欄內縮 10px
+            # 年月置中於欄；數字右對齊欄內縮 10px。新高／高成長跟累計營收同一金黃。
+            rev_col = GOLD if hot else YELLOW
+            pct_col = GOLD if pct is not None and pct >= 20 else _pct_color(pct)
             _draw_center(draw, (x0 + c1) // 2, ty2, lab, f_c, YELLOW)
-            _draw_right(draw, c2 - 10, ty2, _fmt_m(rev_m), f_c, YELLOW)
+            _draw_right(draw, c2 - 10, ty2, _fmt_m(rev_m), f_c, rev_col)
             _draw_right(
                 draw,
                 x1 - 10,
                 ty2,
                 _fmt_pct(pct, signed=False),
                 f_c,
-                _pct_color(pct),
+                pct_col,
             )
 
-    left_rows: List[Tuple[str, Optional[float], Optional[float]]] = []
-    right_rows: List[Tuple[str, Optional[float], Optional[float]]] = []
+    month_revs = [
+        v for v in (_million_from_k(m.get("revenue")) for m in months) if v is not None
+    ]
+    month_peak = max(month_revs) if month_revs else None
+
+    def _month_hot(row: Dict[str, Any]) -> bool:
+        rev = _million_from_k(row.get("revenue"))
+        mom = _finite(row.get("mom_pct"))
+        yoy = _finite(row.get("yoy_pct"))
+        if rev is not None and month_peak is not None and abs(rev - month_peak) < 1e-6:
+            return True
+        if mom is not None and mom >= 20:
+            return True
+        if yoy is not None and yoy >= 20:
+            return True
+        return False
+
+    left_rows: List[Tuple[str, Optional[float], Optional[float], bool]] = []
+    right_rows: List[Tuple[str, Optional[float], Optional[float], bool]] = []
     for i, m in enumerate(show):
         yyyymm = str(m.get("yyyymm") or "")
+        hot = _month_hot(m)
         left_rows.append(
             (
                 _month_label(yyyymm, index=i),
                 _million_from_k(m.get("revenue")),
                 _finite(m.get("mom_pct")),
+                hot,
             )
         )
         # 右欄＝去年同月營收＋今年 yoy%；缺去年列時用官方 revenue_prev_year
@@ -2044,6 +2096,7 @@ def render_monthly_png(pack: Dict[str, Any], out_path: str) -> str:
                 _month_label(prev_ym, index=i) if prev_ym else "—",
                 _million_from_k(prev_rev),
                 _finite(m.get("yoy_pct")),
+                False,
             )
         )
 
@@ -2090,13 +2143,14 @@ def render_monthly_png(pack: Dict[str, Any], out_path: str) -> str:
                     WHITE,
                 )
             elif ri == 1:
+                rev_m = _million_from_k(q.get("revenue"))
                 _draw_right(
                     draw,
                     cx_r,
                     ty,
-                    _fmt_m(_million_from_k(q.get("revenue")), digits=0),
+                    _fmt_m(rev_m, digits=0),
                     f_c,
-                    YELLOW,
+                    GOLD if _cum_rev_hot(q, pack.get("quarterly") or []) else YELLOW,
                 )
             elif ri == 2:
                 rev = _finite(q.get("revenue"))
@@ -2240,7 +2294,7 @@ def render_quarterly_png(pack: Dict[str, Any], out_path: str) -> str:
     n_metrics = len(metrics)
     label_w = max(HT_LABEL_W, _kv_label_w(f_c, [a for a, _ in metrics]))
     col_w = max(120, (W - label_w) // 4)
-    gap_mid = max(10, int(round(10 * _HT_SCALE)))
+    gap_mid = 36
     gw = HT_GRID_W
     # 依剩餘高度自適列高：兩塊＋footer 塞得下才畫；否則縮列高
     avail = max(200, h - y0 - HT_PAD - HT_FOOT_RESERVE)
@@ -2255,6 +2309,29 @@ def render_quarterly_png(pack: Dict[str, Any], out_path: str) -> str:
         f_c = _font(max(18, int(row_h * 0.82)))
         label_w = max(HT_LABEL_W, _kv_label_w(f_c, [a for a, _ in metrics]))
         col_w = max(120, (W - label_w) // 4)
+
+    hot = set()
+    stats = []
+    for block in blocks:
+        for q in block:
+            key = (int(q["year"]), int(q["season"]))
+            rev = _finite(single.get("revenue", {}).get(key))
+            prev = _finite(single.get("revenue", {}).get((key[0] - 1, key[1])))
+            growth = (rev - prev) / abs(prev) * 100.0 if rev is not None and prev not in (None, 0) else None
+            gp = _finite(single.get("gross_profit", {}).get(key))
+            gm = gp / rev * 100.0 if rev and gp is not None else _finite(q.get("gross_margin_pct"))
+            eps = _finite(single.get("eps", {}).get(key))
+            stats.append((key, rev, growth, gm, eps))
+    max_rev = max((s[1] for s in stats if s[1] is not None), default=None)
+    max_gm = max((s[3] for s in stats if s[3] is not None), default=None)
+    max_eps = max((s[4] for s in stats if s[4] is not None), default=None)
+    for key, rev, growth, gm, eps in stats:
+        if growth is not None and (growth >= 20 or (max_rev is not None and rev == max_rev)):
+            hot.add((key, "growth"))
+        if gm is not None and max_gm is not None and gm == max_gm:
+            hot.add((key, "gm"))
+        if eps is not None and max_eps is not None and eps == max_eps:
+            hot.add((key, "eps"))
 
     for bi, block in enumerate(blocks):
         block_h = n_metrics * row_h
@@ -2273,11 +2350,16 @@ def render_quarterly_png(pack: Dict[str, Any], out_path: str) -> str:
         for mi, (lab, kind) in enumerate(metrics):
             yy = top + mi * row_h
             ty = _row_mid_y(yy, row_h)
-            _draw_left(draw, (6, ty), lab, f_c, WHITE)
+            _draw_left(draw, (6, ty), lab, f_c, GOLD if kind == "revenue" else WHITE)
             for ci in range(4):
                 if ci >= len(block):
                     continue
                 text, col = cell(block[ci], kind)
+                qkey = (int(block[ci]["year"]), int(block[ci]["season"]))
+                if kind == "revenue" and text != "—":
+                    col = GOLD
+                elif kind in ("gm", "growth", "eps") and (qkey, kind) in hot and text != "—":
+                    col = GOLD
                 cx_r = min(W - 4, label_w + col_w * (ci + 1) - 10)
                 _draw_right(draw, cx_r, ty, text, f_c, col)
 
