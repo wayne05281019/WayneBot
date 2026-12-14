@@ -51,6 +51,32 @@ def guard_targets(targets: Iterable[float], start: float, up: bool) -> List[floa
     return sorted(out, reverse=not up)
 
 
+def lift_broke_alternate(res: Any, broken: float) -> None:
+    """破原防守後主劇本下看時，備用改為站回該價的向上回測。沒有上方關卡就留空目標。"""
+    dual = getattr(res, "dual_scenario", None)
+    if dual is None:
+        return
+    broken = float(broken)
+    pool: List[float] = []
+    for lab, piv in getattr(res, "major_pivots", None) or []:
+        name = str(lab)
+        if name.startswith("A") or name.startswith("B") or "前高" in name:
+            try:
+                pool.append(float(piv.price))
+            except (TypeError, ValueError):
+                pass
+    for raw in list((getattr(res, "fib_levels", None) or {}).values()) + list((getattr(res, "targets", None) or {}).values()):
+        try:
+            pool.append(float(raw))
+        except (TypeError, ValueError):
+            pass
+    alt = dual.alternate
+    alt.rising = True
+    alt.start_price = broken
+    alt.target_prices = guard_targets(pool, broken, True)[:2]
+    alt.label = f"備用劇本 (站回 {fmt_px(broken)})"
+
+
 def live_targets(branch: ScenarioBranch, price: float) -> List[float]:
     """畫圖當下再過一次方向防護：起點與現價都要在目標的正確一側（盤中現價已越過的目標不畫箭頭）。"""
     start = float(price) if branch.role == "PRIMARY" else float(branch.start_price)

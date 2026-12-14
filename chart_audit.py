@@ -830,12 +830,27 @@ def _long_black_bar(df: Any) -> bool:
         o, h, lo, c = float(row["open"]), float(row["high"]), float(row["low"]), float(row["close"])
     except (KeyError, TypeError, ValueError, IndexError):
         return False
+    prev = o
+    try:
+        if len(df) > 1:
+            prev = float(df.iloc[-2]["close"])
+    except (KeyError, TypeError, ValueError, IndexError):
+        prev = o
+    return _bar_long_black(o, h, lo, c, prev)
+
+
+def _bar_long_black(o: float, h: float, lo: float, c: float, prev: float) -> bool:
     rng = h - lo
     if rng <= 0 or c >= o:
         return False
     body = abs(c - o) / rng
     upper = (h - max(o, c)) / rng
-    return body >= 0.60 and upper <= 0.25
+    close_pos = (c - lo) / rng
+    chg = (c - prev) / prev if prev else 0.0
+    from elliott_wave_engine import is_bearish_marubozu
+
+    classic = body >= 0.60 and upper <= 0.25
+    return classic or bool(is_bearish_marubozu(c - o, body, close_pos, chg))
 
 
 def append_huang_notes(res: Any, df: Any, audit: Optional[AnalysisSnapshot]) -> None:
@@ -855,7 +870,17 @@ def append_huang_notes(res: Any, df: Any, audit: Optional[AnalysisSnapshot]) -> 
             b_low = _f(getattr(piv, "price", 0))
     blob = f"{audit.kline_verdict} {audit.badge_title} {audit.level_line}"
     locked = "跌停" in blob
-    bearish_bar = _long_black_bar(df) or ("空方主導" in blob) or ("長黑" in blob)
+    mf = getattr(res, "main_force", None)
+    tag = str(getattr(mf, "tag", "") or "")
+    bias = str(getattr(mf, "bias", "") or "")
+    bearish_bar = (
+        _long_black_bar(df)
+        or any(k in tag for k in ("長黑", "空方主導", "跌停", "倒貨", "派發"))
+        or bias == "bearish_warn"
+        or audit.level in ("L1", "L2")
+        or ("空方主導" in blob)
+        or ("長黑" in blob)
+    )
     if mode == "BOTTOM_ABC_BOUNCE" and price and (not audit.invalidation or price > audit.invalidation):
         vr = _vol_ratio_3(df)
         if vr is not None and vr < 0.85 and not locked and not bearish_bar:
@@ -949,8 +974,7 @@ def apply_live_snapshot(res: Any, quote: Any) -> AnalysisSnapshot:
     close_at = "15:00" if audit.market == "興櫃" else "13:30"
     if rng > 0 and op:
         body = abs(audit.price - op) / rng
-        upper = (audit.high - max(op, audit.price)) / rng
-        if body >= 0.60 and upper <= 0.25 and audit.price < op:
+        if _bar_long_black(op, audit.high, audit.low, audit.price, audit.t1_close or op):
             pct = int(round(body * 100))
             face["live_k"] = f"盤中實體 {pct}% 長黑空方主導"
             if audit.level in ("L4", "L6"):
@@ -1359,6 +1383,11 @@ def assert_painted_canvas(
     inset_n: int = 0,
     inset_right_px: float = 0.0,
     require_live_chip: bool = False,
+    ytick_boxes: Sequence[Tuple[float, float, float, float]] = (),
+    fig_x1: float = 0.0,
+    badge_title: str = "",
+    badge_bg: str = "",
+    badge_fg: str = "",
 ) -> List[str]:
     """畫布真斷言。texts 是 fig.texts 與各 ax.texts 的實際字。"""
     bad: List[str] = []
@@ -1379,6 +1408,56 @@ def assert_painted_canvas(
     for raw, cnt in line_hits.items():
         if cnt > 1:
             bad.append(f"水平線標重複 {raw[:12]}")
+    guide_px: List[float] = []
+    for t in inset_slice:
+        raw = str(t).strip()
+        if not any(k in raw[:6] for k in ("防守", "失效", "分界", "頸線")):
+            continue
+        nums = re.findall(r"[0-9]+(?:\.[0-9]+)?", raw)
+        if nums:
+            guide_px.append(float(nums[-1]))
+    for i, a in enumerate(guide_px):
+        if any(abs(a - b) <= max(abs(a), 1.0) * 0.006 for b in guide_px[i + 1:]):
+            bad.append("水平線標重複")
+            break
+    dirs: List[str] = []
+    for t in texts:
+        raw = str(t)
+        if "主劇本" not in raw and "備用" not in raw:
+            continue
+        if "下看" in raw:
+            dirs.append("down")
+        elif "上看" in raw:
+            dirs.append("up")
+    if len(dirs) >= 2 and len(set(dirs)) == 1:
+        bad.append("主備箭頭同向")
+    for t in texts[inset_n:]:
+        if re.match(r"^\([0-5]\)$", str(t).strip()):
+            bad.append("主圖括號殘標")
+            break
+    if ytick_boxes and inset_n:
+        nbox = min(inset_n, len(boxes))
+        for i in range(nbox):
+            a = boxes[i]
+            for b in ytick_boxes:
+                ix0, iy0 = max(a[0], b[0]), max(a[1], b[1])
+                ix1, iy1 = min(a[2], b[2]), min(a[3], b[3])
+                if ix1 > ix0 and iy1 > iy0:
+                    bad.append("放大鏡文字撞Y軸")
+                    break
+            else:
+                continue
+            break
+        if fig_x1 and any(b[2] > fig_x1 + 1 for b in ytick_boxes):
+            bad.append("Y軸刻度超出圖外")
+    if badge_bg or badge_fg:
+        if not str(badge_title or "").strip():
+            bad.append("狀態膠囊空白")
+        else:
+            from scenario_forecast_chart import _contrast_ratio
+
+            if _contrast_ratio(badge_bg or "#121824", badge_fg or "#F8FAFC") < 4.5:
+                bad.append("狀態膠囊對比不足")
     if inset_right_px and inset_n:
         nbox = min(inset_n, len(boxes))
         for i in range(nbox):
@@ -1583,9 +1662,10 @@ def _force_down_arrow(res: Any, audit: AnalysisSnapshot) -> None:
     dual.primary.target_prices = [tgt]
     dual.primary.label = "主劇本 (破位)"
     dual.primary.condition_text = audit.level_line
-    alt = getattr(dual, "alternate", None)
-    if alt is not None:
-        alt.target_prices = []
+    if audit.level == "L2" and audit.broken_defense:
+        from dual_scenario import lift_broke_alternate
+
+        lift_broke_alternate(res, float(audit.broken_defense))
 
 
 def reconcile_report(text: str, audit: AnalysisSnapshot) -> str:
@@ -1838,6 +1918,28 @@ def painted_badge(res: Any) -> Tuple[str, ...]:
         spec = badge_spec(res)
     except Exception:
         spec = None
+    w4s = getattr(res, "wave4_state", None)
+    if w4s is not None and getattr(w4s, "state", "") == "STATE_BROKEN":
+        boundary = face.get("boundary")
+        defense = None
+        for key, val in (getattr(res, "fib_levels", None) or {}).items():
+            if "0.382" in str(key):
+                defense = float(val)
+                break
+        plan = getattr(res, "plan", None)
+        if defense is None and plan is not None and getattr(plan, "trail_stop", None):
+            defense = float(plan.trail_stop)
+        price = _f(audit.get("price"))
+        if defense is not None and price and defense >= price and plan is not None and getattr(plan, "trail_stop", None):
+            trail = float(plan.trail_stop)
+            defense = trail if trail < price else None
+        bits = []
+        if boundary:
+            bits.append(f"分界 {_fmt(boundary)}")
+        if defense:
+            bits.append(f"防守 {_fmt(defense)}")
+        bg, fg = (spec[2], spec[3]) if spec and len(spec) >= 4 else ("#f59e0b", "#1f1400")
+        return ("高檔換手・先降風險", " / ".join(bits), bg, fg)
     if spec:
         return tuple(spec)
     return ()

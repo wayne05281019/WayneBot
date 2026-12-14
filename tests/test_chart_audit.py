@@ -465,3 +465,27 @@ def test_huang_skips_healthy_on_black_bar_and_nine_only_after_break():
     )
     append_huang_notes(res_n, calm, _audit(price=70, invalidation=80, level="L1", layer=2))
     assert any("九波" in n for n in res_n.stage_lines)
+
+    bald = calm.copy()
+    bald.loc[24, ["open", "high", "low", "close"]] = [110.0, 117.4, 91.0, 91.0]
+    res_bald = _res(
+        mode="BOTTOM_ABC_BOUNCE", invalidation_price=80,
+        major_pivots=[("B", _piv(10, 90, "L", "12/11"))], stage_lines=[],
+    )
+    append_huang_notes(res_bald, bald, _audit(price=91, invalidation=80, level="L6", layer=2))
+    assert not any("B 波量縮回測健康" in n for n in res_bald.stage_lines)
+
+    res_tag = _res(
+        mode="BOTTOM_ABC_BOUNCE", invalidation_price=80,
+        major_pivots=[("B", _piv(10, 90, "L", "12/11"))], stage_lines=[],
+    )
+    res_tag.main_force = type("MF", (), {"tag": "實體長黑空方主導", "bias": ""})()
+    append_huang_notes(res_tag, calm, _audit(price=100, invalidation=80, level="L6", layer=2))
+    assert not any("B 波量縮回測健康" in n for n in res_tag.stage_lines)
+
+    res_l2 = _res(
+        mode="BOTTOM_ABC_BOUNCE", invalidation_price=80,
+        major_pivots=[("B", _piv(10, 90, "L", "12/11"))], stage_lines=[],
+    )
+    append_huang_notes(res_l2, calm, _audit(price=100, invalidation=80, level="L2", layer=2))
+    assert not any("B 波量縮回測健康" in n for n in res_l2.stage_lines)
