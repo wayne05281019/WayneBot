@@ -151,7 +151,11 @@ def snap_to_daily(bars: Sequence[Dict[str, Any]], df: pd.DataFrame, tol: float =
         for b in group:
             if dh and float(b["h"]) > dh:
                 b["h"] = round(dh, 2)
+            elif dh and 0 < dh - float(b["h"]) <= max(dh, 1.0) * tol:
+                b["h"] = round(dh, 2)
             if dl and float(b["l"]) < dl:
+                b["l"] = round(dl, 2)
+            elif dl and 0 < float(b["l"]) - dl <= max(dl, 1.0) * tol:
                 b["l"] = round(dl, 2)
             if float(b["h"]) < float(b["l"]):
                 b["h"] = b["l"]

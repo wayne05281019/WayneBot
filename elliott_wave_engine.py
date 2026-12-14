@@ -1822,8 +1822,9 @@ def attach_huang_face(res: WaveAnalysisResult, df: pd.DataFrame) -> None:
     trough = float(df["low"].iloc[hi_i:].min()) if hi_i < len(df) else float(df["low"].min())
     crisis = _rp(trough + 0.8 * (peak - trough)) if peak > trough else None
     close = float(df["close"].iloc[-1])
-    lo = float(df["low"].min())
-    hi = float(df["high"].max())
+    tail = df.tail(60)
+    lo = float(tail["low"].min())
+    hi = float(tail["high"].max())
     pos = (close - lo) / (hi - lo) if hi > lo else 0.5
     filters: List[str] = []
     if 0.40 <= pos <= 0.60:
@@ -1935,6 +1936,7 @@ def analyze_wave_structure(
 ) -> WaveAnalysisResult:
     df = _normalize_ohlcv(df)
     res = _analyze_core(df, stock_id, stock_name, disposition)
+    res.open_is_ref = bool(_kwargs.get("open_is_ref"))
     try:
         from wave_pipeline import route_layers
 
@@ -1954,6 +1956,7 @@ def analyze_wave_structure(
         res.stage_lines.append(f"主力心態：{mf.tag}｜{mf.detail}")
         if mf.bias == "bearish_warn":
             res.flip_lines.append(f"{mf.tag}未解除前 → 量價先以防守看待")
+    res.open_is_ref = bool(_kwargs.get("open_is_ref"))
     try:
         from wave_plan_v7 import apply_v7
 

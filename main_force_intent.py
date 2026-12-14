@@ -88,7 +88,8 @@ def read_intent(df: pd.DataFrame, res: Any, disp: Any = None, open_is_ref: bool 
             f"主力攻擊吃貨（真突破）：{hit_res[0][1]} {fmt_px(hit_res[0][0])} 帶量 {vr:.2f} 倍實體長紅收高檔 → 突破有效，可上移移動防守"
         )
     gap_fade = o[-1] > pc and c[-1] < o[-1] and c[-1] < pc
-    if not open_is_ref and hit_res and vr >= 1.5 and (f["upper_wick"] >= 0.35 or gap_fade):
+    low_box = "低檔" in str(getattr(res, "title_badge", "") or "") or "低檔" in " ".join(str(x) for x in (getattr(res, "stage_lines", None) or [])[:8])
+    if not open_is_ref and not low_box and hit_res and vr >= 1.5 and (f["upper_wick"] >= 0.35 or gap_fade):
         out.veto_green = True
         why = f"留長上影 {f['upper_wick'] * 100:.0f}%" if f["upper_wick"] >= 0.35 else "開高走低收黑"
         out.lines.append(
@@ -109,7 +110,7 @@ def read_intent(df: pd.DataFrame, res: Any, disp: Any = None, open_is_ref: bool 
             + ("仍鎖在跌停，量能不足以稱打開" if one_word or vr < 1.5 else f"量 {vr:.2f} 倍，跌停尚未打開")
             + "。原因：跌停鎖死隔日續殺風險高"
         )
-    long_black = (not open_is_ref) and f["body"] < 0 and f["body_ratio"] >= 0.65
+    long_black = (not open_is_ref) and f["body"] < 0 and f["body_ratio"] >= 0.65 and f["close_pos"] <= 0.2
     if long_black:
         out.lines.append(f"實體長黑空方主導（實體 {f['body_ratio'] * 100:.0f}% 收低）：空方主導，洗盤健康句不採用")
     if (not open_is_ref) and f["upper_wick"] >= 0.45 and f["close_pos"] <= 0.55:
@@ -154,7 +155,7 @@ def read_intent(df: pd.DataFrame, res: Any, disp: Any = None, open_is_ref: bool 
         out.lines.append("興櫃量能 < 20 張：不判帶量")
     if disp is not None and getattr(disp, "is_disposition", False):
         div = "處置分盤期間量能受撮合制度壓抑，量價背離不判"
-    elif locked_dn or long_black or str(getattr(res, "mode", "")) == "IMPULSE_BEAR":
+    elif f["body"] < 0 and (locked_dn or long_black):
         div = "當日空方主導，價跌量縮不算健康洗盤"
     elif up_vol_up + dn_vol_dn >= 3:
         div = "價漲量增／價跌量縮 → 多頭控盤健康"

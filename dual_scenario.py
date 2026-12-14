@@ -122,6 +122,9 @@ def _bull_w4(res: Any, close: float) -> Optional[DualScenarioPlan]:
         if _between(px, inv, close):
             pivot, src = px, f"第4浪子浪低點（{'4-e' if px == dict(subs).get('4-e') else '4-c'}）"
             break
+    p4 = _major(res, "(4)")
+    if pivot is None and _between(p4, inv, close):
+        pivot, src = float(p4), "第4浪低"
     if pivot is None and _between(getattr(res, "vol_support_price", None), inv, close):
         pivot, src = float(res.vol_support_price), f"60日爆量撐（{res.vol_support_date}）"
     w382 = _get(fibs, "W4回測 0.382")

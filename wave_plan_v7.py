@@ -152,7 +152,7 @@ def detect_ending_divergence(
     if base.code != "IMPULSE_W5" and not _new_wave_high(df):
         return None
     ctx = _bar_ctx(df)
-    long_up = sum(1 for i in (-1, -2, -3) if _upper_ratio(df, i) >= 0.35)
+    long_up = 0 if getattr(res, "open_is_ref", False) else sum(1 for i in (-1, -2, -3) if _upper_ratio(df, i) >= 0.35)
     vol_thin = ctx["vr"] < 0.7 and not getattr(disp, "is_disposition", False)
     if not (vol_thin or long_up >= 2):
         return None
@@ -414,12 +414,20 @@ def build_plan(df: pd.DataFrame, res: Any, disp: Any = None) -> HoldingPlan:
         s1v, s1k = below[0]
         steps.append((s1v, f"收破 {_px(s1v)}（{s1k}）→ 減碼防守"))
         if len(below) >= 2:
-            s2v, _s2k = below[1]
-            steps.append((s2v, f"再破 {_px(s2v)} → " + ("停損" if inv_above else "再降部位")))
+            s2v, s2k = below[1]
+            if any(w in str(s2k) for w in ("1.00", "等幅", "目標", "測幅")):
+                steps.append((s2v, f"破 {_px(s2v)} 為破位後風險測幅參考"))
+            else:
+                steps.append((s2v, f"再破 {_px(s2v)} → " + ("停損" if inv_above else "再降部位")))
     if inv and not inv_above:
         steps.append((float(inv), f"破 {_px(inv)} 失效線 → 停損"))
     steps.sort(key=lambda t: -t[0])
-    down: List[str] = [t[1] for t in steps]
+    kept_steps: List[tuple] = []
+    for px, text in steps:
+        if any(abs(px - old) <= max(abs(px), 1.0) * 0.004 for old, _ in kept_steps):
+            continue
+        kept_steps.append((px, text))
+    down: List[str] = [t[1] for t in kept_steps]
     if not down:
         down.append("下方無已知支撐，以前日低防守")
     return HoldingPlan(

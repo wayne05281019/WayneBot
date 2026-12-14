@@ -435,11 +435,26 @@ class IntradaySnapshot:
 
 
 def level_gap_pct(price: float, basis: float) -> float:
-    """距基準價的百分比。分母是基準價，圖與說明共用這一個函式。"""
+    """現價相對基準線的百分比。分母是基準價，圖與說明共用。"""
     b = float(basis or 0)
     if b == 0:
         return 0.0
     return (float(price) - b) / b * 100.0
+
+
+def level_up_pct(price: float, level: float) -> float:
+    """距上方關卡：分子是價差，分母是現價。圖與說明共用。"""
+    p = float(price or 0)
+    if p == 0:
+        return 0.0
+    return (float(level) - p) / p * 100.0
+
+
+def close_phrase(market: str) -> str:
+    """上市櫃 13:30；興櫃 15:00，尾盤 14:55。"""
+    if market == MKT_EM:
+        return "15:00 收盤（尾盤 14:55）"
+    return "13:30 收盤"
 
 
 def _clamp_bar(o: float, h: float, lo: float, c: float) -> Tuple[float, float, float, float]:
@@ -620,7 +635,8 @@ def wick_gap_notes(snap: IntradaySnapshot, lv: T1Levels) -> List[str]:
     out: List[str] = []
     p0 = lv.pressure0
     if p0 and snap.high >= p0[0] and snap.price < p0[0]:
-        out.append(f"盤中曾越過原壓力 {_px(p0[0])}（今高 {_px(snap.high)}）但目前拉回留上影線，嚴防假突破／逢高調節")
+        wick = "拉回" if snap.market == MKT_EM else "拉回留上影線"
+        out.append(f"盤中曾越過原壓力 {_px(p0[0])}（今高 {_px(snap.high)}）但目前{wick}，嚴防假突破／逢高調節")
     if lv.defense and snap.low <= lv.defense and snap.price > lv.defense:
         out.append(
             f"盤中曾破原防守 {_px(lv.defense)}（今低 {_px(snap.low)}）目前已拉回守住，屬破線洗盤承接試探，盯緊尾盤守穩"
@@ -788,7 +804,7 @@ def coord_lines(snap: IntradaySnapshot, w: IntradayWatch) -> List[str]:
     )
     parts = []
     if w.near_up:
-        parts.append(f"距上方最近有效關卡 {_px(w.near_up[0])} {-level_gap_pct(snap.price, w.near_up[0]):+.1f}%")
+        parts.append(f"距上方最近有效關卡 {_px(w.near_up[0])} {level_up_pct(snap.price, w.near_up[0]):+.1f}%")
     if w.near_dn:
         parts.append(f"距下方最近有效防守 {_px(w.near_dn[0])} {level_gap_pct(snap.price, w.near_dn[0]):+.1f}%")
     touched = any(
@@ -796,11 +812,11 @@ def coord_lines(snap: IntradaySnapshot, w: IntradayWatch) -> List[str]:
         for ln in w.lines
     )
     if snap.mode.mode == MODE_LIVE and touched:
-        stamp = "⚡盤中即時觸價（即時執行風險控管）｜✅收盤實質確認仍以 13:30 收盤為準，防假突破／假跌破"
+        stamp = f"⚡盤中即時觸價（即時執行風險控管）｜✅收盤實質確認仍以 {close_phrase(snap.market)} 為準，防假突破／假跌破"
     elif snap.mode.mode == MODE_LIVE:
-        stamp = "盤中未觸既有分界｜✅收盤實質確認（最終以 13:30 收盤為準）"
+        stamp = f"盤中未觸既有分界｜✅收盤實質確認（最終以 {close_phrase(snap.market)} 為準）"
     else:
-        stamp = "✅收盤實質確認（最終以 13:30 收盤為準，防假突破／假跌破）"
+        stamp = f"✅收盤實質確認（最終以 {close_phrase(snap.market)} 為準，防假突破／假跌破）"
     return [head, stamp] + (["｜".join(parts)] if parts else [])
 
 
