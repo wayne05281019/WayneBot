@@ -196,8 +196,9 @@ def _bounce(res: Any, close: float) -> Optional[DualScenarioPlan]:
     prim = ScenarioBranch("PRIMARY", f"主劇本 (守穩 {fmt_px(pivot)})",
                           f"守穩 {fmt_px(pivot)}" + (f" → 上看 {' / '.join(fmt_px(t) for t in ups[:2])}" if ups else ""),
                           close, ups, next_defense=pivot, arrow_color=PRIMARY_COL)
+    alt_txt = f"收破 {fmt_px(b_low)} → 下看失效線 {fmt_px(inv)}" if src == "B 波低點" and b_low else f"收破 {fmt_px(pivot)} → 下看失效線 {fmt_px(inv)}"
     alt = ScenarioBranch("ALTERNATE", f"備用劇本 (破 {fmt_px(pivot)})",
-                         f"收破 {fmt_px(pivot)} → B 波擴大探底，下看 {fmt_px(inv)}",
+                         alt_txt,
                          pivot, dns, next_defense=inv, arrow_color=ALTERNATE_COL, rising=False)
     return _plan(pivot, src, inv, prim, alt)
 

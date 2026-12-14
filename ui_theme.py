@@ -152,13 +152,16 @@ def badge_line(stock: dict) -> str:
     return " ｜ ".join(parts)
 
 
-def observation_stamp(when: Optional[datetime] = None, *, closed: bool = True, live: bool = False) -> str:
+def observation_stamp(
+    when: Optional[datetime] = None, *, closed: bool = True, live: bool = False, market: str = "",
+) -> str:
     tz = ZoneInfo("Asia/Taipei")
     now = when.astimezone(tz) if when is not None else datetime.now(tz)
     week = _WEEK[now.weekday()]
     if live:
         return f"盤中即時｜{now:%Y/%m/%d}（{week}）{now:%H:%M} 未收盤"
-    clock = "13:30 收盤" if closed else now.strftime("%H:%M")
+    em = str(market or "") in ("興櫃", "EM", "EMERGING", "ROTC")
+    clock = "15:00 收盤" if em and closed else ("13:30 收盤" if closed else now.strftime("%H:%M"))
     return f"觀測基準：{now:%Y/%m/%d} ({week}) {clock}"
 
 
@@ -193,6 +196,7 @@ def render_unified_header(
     when: Optional[datetime] = None,
     closed: bool = True,
     live: bool = False,
+    market: str = "",
     accent: str = "",
     mini_ohlc: Optional[tuple] = None,
     mini_prev: Optional[float] = None,
@@ -210,9 +214,10 @@ def render_unified_header(
     if accent:
         star = accent if str(accent).startswith("★") else f"★{accent}"
         badges = badges.replace(f"｜{star}", "").replace(star, "").strip("｜ ").strip()
-    line2 = f"{module} ｜ {observation_stamp(when, closed=closed, live=live)}"
+    line2 = f"{module} ｜ {observation_stamp(when, closed=closed, live=live, market=market or str((stock or {}).get('market') or ''))}"
     arrow = "▲" if change >= 0 else "▼"
-    quote = f"{price:.1f}"
+    mkt = str(market or (stock or {}).get("market") or "")
+    quote = f"{price:.2f}" if mkt in ("興櫃", "EM", "EMERGING", "ROTC") or abs(float(price)) < 50 else f"{price:.1f}"
     if quote_note:
         move = quote_note
         move_color = LABEL

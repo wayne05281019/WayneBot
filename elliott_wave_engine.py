@@ -11,8 +11,12 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+import contextvars
+
 import numpy as np
 import pandas as pd
+
+_px_digits: contextvars.ContextVar[int] = contextvars.ContextVar("wayne_px_digits", default=0)
 
 import matplotlib
 
@@ -139,14 +143,26 @@ class WaveAnalysisResult:
 
 
 def _rp(v: float) -> float:
-    """價位存值：50 元以下留兩位（0.05 跳動），其餘一位。"""
+    """價位存值：50 元以下留兩位（0.05 跳動），其餘一位。興櫃鎖兩位。"""
     x = float(v)
+    if _px_digits.get() == 2:
+        return round(x, 2)
     return round(x, 2) if abs(x) < 50 else round(x, 1)
 
 
+def is_bearish_marubozu(body: float, body_ratio: float, close_pos: float, chg: float) -> bool:
+    """實體長黑空方主導。圖表、徽章、持股週期、六大判別共用這一個布林。"""
+    return float(body) < 0 and float(chg) <= -0.07 and float(body_ratio) >= 0.60 and float(close_pos) <= 0.30
+
+
 def fmt_px(v: float) -> str:
-    """台股價位顯示：50 元以下保留 0.05 跳動（25.15 不得寫成 25.1）；其餘一位小數。"""
+    """台股價位顯示：50 元以下保留 0.05 跳動（25.15 不得寫成 25.1）；其餘一位小數。
+
+    興櫃整圖鎖兩位：呼叫端設 `_px_digits` 後，右上、副列、右軸、說明不再混 1 位與 2 位。
+    """
     x = float(v)
+    if _px_digits.get() == 2:
+        return f"{x:.2f}"
     if abs(x) < 50:
         t = f"{x:.2f}"
         return t[:-1] if t.endswith("0") else t
@@ -823,7 +839,7 @@ def analyze_main_force_and_naked_k(
         return MainForceReadout(
             "裸K中性整理", f"興櫃無官方開盤價、影線不判；量為 5 日均量 {vol_ratio:.1f} 倍", "neutral"
         )
-    if f["body"] < 0 and f["body_ratio"] >= 0.65 and f["close_pos"] <= 0.2:
+    if is_bearish_marubozu(f["body"], f["body_ratio"], f["close_pos"], chg_px):
         return MainForceReadout(
             "實體長黑空方主導",
             f"實體 {f['body_ratio'] * 100:.0f}% 光腳長黑收低（量 {vol_ratio:.2f} 倍）。原因：空方主導，不當中性整理",
@@ -1935,6 +1951,8 @@ def analyze_wave_structure(
     **_kwargs,
 ) -> WaveAnalysisResult:
     df = _normalize_ohlcv(df)
+    if _kwargs.get("open_is_ref"):
+        _px_digits.set(2)
     res = _analyze_core(df, stock_id, stock_name, disposition)
     res.open_is_ref = bool(_kwargs.get("open_is_ref"))
     try:

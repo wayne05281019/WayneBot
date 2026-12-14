@@ -58,6 +58,24 @@ groups:
   電信:
     primary: [VZ, T]
     verify: [TMUS]
+  機器人:
+    primary: [ISRG, ROK]
+    verify: [ABB]
+  PCB:
+    primary: [TTMI, SANM]
+    verify: [JBL]
+  檢測驗證:
+    primary: [TMO, ICLR]
+    verify: [CRL]
+  電源:
+    primary: [ETN, VRT]
+    verify: [GNRC]
+  電池:
+    primary: [TSLA, ALB]
+    verify: [QS]
+  功率半導體:
+    primary: [ON, WOLF]
+    verify: [STM]
   塑化:
     primary: [DOW, LYB]
     verify: [WLK]

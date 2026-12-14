@@ -550,6 +550,12 @@ def route_layers(
         from elliott_wave_engine import _disp_live
 
         cp = detect_chart_pattern(df, vol_reliable=not _disp_live(disposition))
+        if cp is not None and "W底" in str(getattr(cp, "name", "")) and len(df) >= 2:
+            prev = float(df["close"].iloc[-2])
+            last = float(df["close"].iloc[-1])
+            lo = float(df["low"].iloc[-1])
+            if prev and (last - prev) / prev <= -0.095 and last <= lo * 1.004:
+                cp = None
         if cp is not None:
             res = pattern_result(df, cp)
             layer = 3
