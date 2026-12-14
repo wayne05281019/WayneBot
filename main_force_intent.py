@@ -114,8 +114,15 @@ def read_intent(df: pd.DataFrame, res: Any, disp: Any = None, open_is_ref: bool 
         out.lines.append(f"實體長黑空方主導（實體 {f['body_ratio'] * 100:.0f}% 收低）：空方主導，洗盤健康句不採用")
     if (not open_is_ref) and f["upper_wick"] >= 0.45 and f["close_pos"] <= 0.55:
         vol_word = "爆量" if vr >= 1.5 else "量能"
+        post = int(getattr(disp, "post_disposition_days", 0) or 0) if disp is not None else 0
+        if str(getattr(res, "mode", "")) == "IMPULSE_BEAR":
+            prefix = "反彈"
+        elif 1 <= post <= 3:
+            prefix = "出關"
+        else:
+            prefix = "高檔"
         out.lines.append(
-            f"高檔／出關{vol_word}長上影換手遇壓（量 {vr:.2f} 倍、上影 {f['upper_wick'] * 100:.0f}%）：原因是衝高留影、收不上去"
+            f"{prefix}{vol_word}長上影換手遇壓（量 {vr:.2f} 倍、上影 {f['upper_wick'] * 100:.0f}%）：原因是衝高留影、收不上去"
         )
     pull = str(getattr(res, "mode", "")) in _PULLBACK_MODES and c[-1] <= float(c[-6:-1].max())
     if not open_is_ref and not locked_dn and not long_black and pull and vr <= 0.7 and f["body_ratio"] <= 0.35:

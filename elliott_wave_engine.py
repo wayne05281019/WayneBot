@@ -475,7 +475,7 @@ def decompose_corrective_subwaves(
         return [], "修正剛啟動，尚待觀察首波折返"
 
     sub_df = df.iloc[p_start.idx : end_idx + 1].copy().reset_index(drop=True)
-    micro = extract_adaptive_zigzag(sub_df, pct_thresh=0.06, atr_mult=1.1)
+    micro = extract_adaptive_zigzag(sub_df, pct_thresh=0.10, atr_mult=1.35)
 
     mapped: List[Pivot] = [p_start]
     for m in micro:

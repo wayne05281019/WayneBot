@@ -339,7 +339,14 @@ def correction_note(res: Any, bars60: Sequence[Dict[str, Any]], df: pd.DataFrame
         seg = [b for b in bars60 if b["t"][:8] >= day0]
         if len(seg) >= 8:
             rng = [(b["h"] - b["l"]) / max(b["c"], 1e-6) for b in seg]
-            pv = zigzag(seg, max(0.015, 1.5 * float(np.median(rng))))
+            thresh = max(0.04, 2.2 * float(np.median(rng)))
+            pv = zigzag(seg, thresh)
+            if pv and len(pv) > 7:
+                for _ in range(3):
+                    thresh = min(thresh * 1.7, 0.12)
+                    pv = zigzag(seg, thresh)
+                    if len(pv) <= 7:
+                        break
             if pv:
                 first_kind = "H" if leg.start_piv.kind == "H" else "L"
                 pv = [p for p in pv if p[0] > 0]
@@ -350,6 +357,8 @@ def correction_note(res: Any, bars60: Sequence[Dict[str, Any]], df: pd.DataFrame
     w4s = getattr(res, "wave4_state", None)
     if w4s is not None and getattr(w4s, "state", "") in ("STATE_FLAT", "STATE_BROKEN"):
         line = f"修正型態（{src}・浪{pos}）：{w4s.label}｜{w4s.note}"
+    elif info.code == "COMBO":
+        line = f"修正型態（{src}・浪{pos}）：箱型整理｜細碎轉折已合併，不拆成標準浪號"
     else:
         line = f"修正型態（{src}・浪{pos}）：{info.name}｜{info.detail}"
     res.stage_lines.append(line)

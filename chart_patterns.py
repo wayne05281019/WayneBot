@@ -328,7 +328,9 @@ def _converging(df, pv) -> Optional[ChartPattern]:
         conf, side, neck, tgt, dfn = True, "bear", l_now, l_now - w0, (l_now, "下軌")
     else:
         conf, side, neck, tgt, dfn = False, "both", u_now, u_now + w0, (l_now, "下軌")
-    broke = min(p[1] for p in ls) < min(p[1] for p in ls[:-1]) * 0.995 if len(ls) >= 2 else False
+    broke = any(
+        ls[i][1] < min(p[1] for p in ls[:i]) * 0.995 for i in range(1, len(ls))
+    ) if len(ls) >= 2 else False
     vol_now = _vol(df, n - 3, n)
     vol_base = _vol(df, max(0, n - 15), n - 3)
     thin = vol_base > 0 and vol_now < vol_base

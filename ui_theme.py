@@ -238,9 +238,10 @@ def render_unified_header(
         _header_accent_and_candle(
             fig, badge_art, quote_art, y, accent=str(accent or ""), mini_ohlc=mini_ohlc, mini_prev=mini_prev,
         )
+    move_font = cjk_font(False) if quote_note else mono_font(False)
     fig.text(
         0.97, y - 0.018, move,
-        fontproperties=mono_font(False), fontsize=12, color=move_color,
+        fontproperties=move_font, fontsize=12, color=move_color,
         ha="right", va="top", transform=fig.transFigure,
     )
     _ = spec_w

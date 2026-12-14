@@ -400,7 +400,7 @@ def test_shared_60m_zigzag_text_and_labels_identical():
     texts = [t.get_text() for t in ax.texts]
     plt.close(fig)
     for u in used:
-        assert fmt_px(u["price"]) in texts
+        assert any(fmt_px(u["price"]) in t for t in texts)
 
 
 def test_missing_60m_says_data_gap_not_daily():

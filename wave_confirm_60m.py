@@ -90,10 +90,31 @@ def zz60(bars60: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
         return []
     rng = [(float(b["h"]) - float(b["l"])) / max(float(b["c"]), 1e-6) for b in seg]
     pct = float(max(0.015, 1.5 * float(np.median(rng))))
-    return [
+    out = [
         {"k": i, "t": str(seg[i]["t"]), "price": float(p), "kind": kd}
         for i, p, kd in zigzag(seg, pct)
     ]
+    # 寬幅那根同時有低點與更高的高點時，下一根較小高點不能蓋掉它（7717 的 717 不能寫成 710）。
+    for i, p in enumerate(out):
+        k = int(p["k"])
+        prev_k = int(out[i - 1]["k"]) if i else -1
+        if p["kind"] == "H":
+            start = prev_k if prev_k >= 0 else k
+            window = seg[start: k + 1]
+            if not window:
+                continue
+            best = max(window, key=lambda b: float(b["h"]))
+            if float(best["h"]) > float(p["price"]):
+                p["price"] = float(best["h"])
+        else:
+            start = prev_k + 1 if prev_k >= 0 else k
+            window = seg[start: k + 1]
+            if not window:
+                continue
+            best = min(window, key=lambda b: float(b["l"]))
+            if float(best["l"]) < float(p["price"]):
+                p["price"] = float(best["l"])
+    return out
 
 
 _CMP_WORD = {1: "墊高", 0: "持平", -1: "降低"}
@@ -107,6 +128,32 @@ def _cmp_px(a: float, b: float) -> int:
     if abs(d) <= tick_size(max(float(a), float(b))) + 1e-9:
         return 0
     return 1 if d > 0 else -1
+
+
+def snap_to_daily(bars: Sequence[Dict[str, Any]], df: pd.DataFrame, tol: float = 0.025) -> List[Dict[str, Any]]:
+    """同一日分 K 極值貼齊官方日高／日低（差距在 tol 以內才貼，不發明價）。"""
+    rows = [dict(b) for b in bars]
+    if not rows or df is None or len(df) == 0 or "date" not in df.columns:
+        return rows
+    ymd = pd.to_datetime(df["date"]).dt.strftime("%Y%m%d").tolist()
+    hi = {d: float(h) for d, h in zip(ymd, df["high"].astype(float))}
+    lo = {d: float(v) for d, v in zip(ymd, df["low"].astype(float))}
+    by: Dict[str, List[Dict[str, Any]]] = {}
+    for b in rows:
+        by.setdefault(str(b.get("t") or "")[:8], []).append(b)
+    for day, group in by.items():
+        dh, dl = hi.get(day), lo.get(day)
+        if dh:
+            top = max(group, key=lambda b: float(b["h"]))
+            gap = dh - float(top["h"])
+            if 0 < gap <= max(dh, 1.0) * tol:
+                top["h"] = round(dh, 2)
+        if dl:
+            bot = min(group, key=lambda b: float(b["l"]))
+            gap = float(bot["l"]) - dl
+            if 0 < gap <= max(dl, 1.0) * tol:
+                bot["l"] = round(dl, 2)
+    return rows
 
 
 def recent_structure(

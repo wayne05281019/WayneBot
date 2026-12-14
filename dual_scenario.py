@@ -215,13 +215,15 @@ def _bear(res: Any, close: float) -> Optional[DualScenarioPlan]:
         pivot, src = p3, "第 3 浪低"
     dn_pool = [p3 if close > p3 else None] + sorted((float(v) for k, v in tg.items() if str(k).startswith("W5")), reverse=True)
     dns = guard_targets(dn_pool, close, False)[:3]
-    ups = guard_targets([w382, inv], pivot, True)[:2]
-    prim = ScenarioBranch("PRIMARY", f"主劇本 (壓 {fmt_px(pivot)})",
-                          f"反彈不過 {fmt_px(pivot)}" + (f" → 下看 {' / '.join(fmt_px(t) for t in dns[:2])}" if dns else ""),
-                          close, dns, next_defense=pivot, arrow_color=PRIMARY_COL, rising=False)
-    alt = ScenarioBranch("ALTERNATE", f"備用劇本 (站回 {fmt_px(pivot)})",
-                         f"帶量站回 {fmt_px(pivot)}" + (f" → 上看 {fmt_px(ups[0])}" if ups else "") + f"；站回 {fmt_px(inv)} 空頭化解",
-                         pivot, ups, next_defense=inv, arrow_color=ALTERNATE_COL)
+    press = inv if inv > close else pivot
+    ups = guard_targets([w382, inv], press, True)[:2]
+    prim = ScenarioBranch("PRIMARY", f"主劇本 (壓 {fmt_px(press)})",
+                          f"反彈不過 {fmt_px(press)}" + (f" → 下看 {' / '.join(fmt_px(t) for t in dns[:2])}" if dns else "")
+                          + (f"；跌破前低 {fmt_px(p3)} 是確認空頭第 5 浪，不是結構失效" if close < p3 else ""),
+                          close, dns, next_defense=press, arrow_color=PRIMARY_COL, rising=False)
+    alt = ScenarioBranch("ALTERNATE", f"備用劇本 (站回 {fmt_px(press)})",
+                         f"帶量站回 {fmt_px(press)} 才算空頭化解",
+                         press, ups, next_defense=inv, arrow_color=ALTERNATE_COL)
     return _plan(pivot, src, inv, prim, alt)
 
 
