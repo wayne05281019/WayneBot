@@ -7105,8 +7105,10 @@ def render_scenario_forecast(
                 if any(k in str(n) for k in ("量比", "九波", "區間中段")) and str(n) not in report_now
             ]
             bits = ["【盤中即時盯盤與後續關卡注意】", f"· {roll}", *[f"· {n}" for n in extra], prob_line]
-            if _FOOTER in report_now and prob_line not in report_now:
+            if not notice and _FOOTER in report_now and prob_line not in report_now:
                 res.detailed_report_text = report_now.replace(_FOOTER, "\n".join(bits), 1)
+            elif notice and _FOOTER in report_now and prob_line not in report_now:
+                res.detailed_report_text = report_now.replace(_FOOTER, prob_line, 1)
         except Exception:
             logger.debug("推演機率略過 sid=%s", sid, exc_info=True)
         want_tf = "30m" if sub_tf == "30m" else "60m"
