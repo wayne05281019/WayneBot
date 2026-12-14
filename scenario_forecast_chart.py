@@ -61,7 +61,7 @@ _SF_RENDER_TTL_SEC = 180.0
 _SF_RENDER_LOCK = threading.Lock()
 _SF_RENDER_MEMO: Dict[Tuple[Any, ...], Tuple[float, str, str, Dict[str, Any]]] = {}
 _SF_RENDER_MEMO_MAX = 48
-_SF_MEMO_TAG = "sf-memo-v39-close-20261214"
+_SF_MEMO_TAG = "sf-memo-v39-layout-close-20261214"
 HEADER_SUB_60 = "60分K細浪放大鏡"
 _INSET_XLIM_PAD = 3.8
 _INSET_TEXT_CAP = 3.2
@@ -2340,12 +2340,21 @@ def _future_tick_labels(
             mid = cand[len(cand) // 2]
             if mid < cand[-1] - 8:
                 pick.insert(0, mid)
+    n_before_fut = len(ticks)
     for xi in pick:
         _add_future(xi)
     # 若浪點太近或沒有投影：仍標該檔 future_bars 終點（分檔終點，非全球同一日）
     axis_end = float(n - 1) + fut * 0.92
     if not pick or (ticks and ticks[-1] < float(n - 1) + fut * 0.55):
         _add_future(min(axis_end, x_max))
+    # 短投影終點落在最小間距內時，仍留一顆未來日，短軸與長軸終點才分得開。
+    if len(ticks) == n_before_fut:
+        xi = min(axis_end, float(x_max))
+        if xi > float(n - 1) + 0.5:
+            days = int(round(max(0.0, xi - float(n - 1)) * float(_CAL_PER_BAR)))
+            d = last_dt + timedelta(days=days)
+            ticks.append(xi)
+            labels.append(_fmt_axis_date(d, with_year=True))
     return ticks, labels
 
 
