@@ -61,7 +61,7 @@ _SF_RENDER_TTL_SEC = 180.0
 _SF_RENDER_LOCK = threading.Lock()
 _SF_RENDER_MEMO: Dict[Tuple[Any, ...], Tuple[float, str, str, Dict[str, Any]]] = {}
 _SF_RENDER_MEMO_MAX = 48
-_SF_MEMO_TAG = "sf-memo-v32-live30-20261214"
+_SF_MEMO_TAG = "sf-memo-v33-arch35-20261214"
 
 
 def clear_scenario_forecast_memo() -> None:
@@ -3740,6 +3740,8 @@ def _scenario_header_stock(stock_id: str, stock_name: str) -> dict:
             fine = "｜".join(x for x in (finest, stars) if x)
         except Exception:
             fine = ""
+    if not chain:
+        chain = "未分類"
     return {"sid": stock_id, "name": stock_name, "market": market, "chain": chain, "fine": fine}
 
 
@@ -3799,6 +3801,9 @@ def _us_anchor_line(tags: Sequence[str], stock_id: str = "") -> str:
         "2395": None,
         "6121": None,
         "5871": None,
+        "2382": ("伺服器", ["SMCI", "DELL", "NVDA"]),
+        "3037": ("PCB", ["TSM", "NVDA", "AVGO"]),
+        "2345": ("光通訊", ["COHR", "LITE", "AVGO"]),
     }
     sid_key = str(stock_id or "")
     if sid_key in overrides and overrides[sid_key] is None:
@@ -4164,6 +4169,11 @@ def render_scenario_layout(
     last_c = c_[-1]
     prev_c = c_[-2] if n > 1 else o_[-1]
     chg = (last_c - prev_c) / prev_c * 100 if prev_c else 0.0
+    _audit_face = (getattr(res, "face", None) or {}).get("audit") or {}
+    if _audit_face.get("change_pct") is not None:
+        chg = float(_audit_face["change_pct"])
+    if _audit_face.get("prev_close"):
+        prev_c = float(_audit_face["prev_close"])
     ymd = _ymd8(view["date"].iloc[-1])
     as_of = f"{ymd[:4]}/{ymd[4:6]}/{ymd[6:8]}" if len(ymd) == 8 else str(view["date"].iloc[-1])
 
@@ -4322,8 +4332,13 @@ def render_scenario_layout(
         for k, (tname, tval) in enumerate((res.targets or {}).items()):
             levels.append((float(tval), f"{tname} {fmt_px(tval)}", tgt_cols[k % len(tgt_cols)]))
         inv = float(res.invalidation_price) if res.invalidation_price else None
-        if inv:
-            levels.append((inv, f"{'反彈結構失效線' if is_bounce else '失效線'} {fmt_px(inv)}", _INV_COL))
+        if inv and not (is_bounce and any(abs(p[1] - inv) <= max(abs(inv), 1.0) * 0.002 and "失效" in p[3] for p in pts)):
+            md = ""
+            if is_bounce and floor_key:
+                floor = next((piv for lab, piv in majors if str(lab) == floor_key), None)
+                digits = "".join(ch for ch in str(getattr(floor, "date_str", "") or "") if ch.isdigit()) if floor else ""
+                md = f"{digits[4:6]}/{digits[6:8]} " if len(digits) >= 8 else ""
+            levels.append((inv, f"{'反彈結構失效線 ' + md if is_bounce else '失效線 '}{fmt_px(inv)}", _INV_COL))
         vsp = vol_support_level(res, float(c_[-1]))
         if vsp is not None:
             vlab = str(vsp[1])
@@ -5462,11 +5477,28 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
     rows_t1 = [r for r in _rows_from_df(work) if _ymd8(r.get("date")) < snap.today]
     name = str((rows_t1[-1].get("stock_name") if rows_t1 else "") or snap.name)
     is_em = snap.market == idt.MKT_EM
+    _t1_note = ""
+    if is_em and rows_t1:
+        from chart_audit import fill_emerging_t1
+        from dataclasses import replace as _replace
+
+        rows_t1, _t1_note = fill_emerging_t1(rows_t1, snap.today, float(snap.ref_price or 0), snap.bars60)
+        if _t1_note:
+            t1b = rows_t1[-1]
+            snap = _replace(
+                snap,
+                t1_close=float(t1b["close"]),
+                t1_high=float(t1b["high"]),
+                t1_low=float(t1b["low"]),
+                ref_price=float(snap.ref_price or t1b["close"]),
+            )
     vol_lots = f"累計量 {snap.cum_lots:,.0f} 張"
     lite = [
         f"報價時間 {snap.today[4:6]}/{snap.today[6:]} {snap.quote_ts}｜{snap.price_word} {fmt_close(snap.price)}"
         f"（{snap.chg_pct:+.2f}%）｜今高 {fmt_px(snap.high)}／今低 {fmt_px(snap.low)}｜{vol_lots}",
     ]
+    if _t1_note:
+        lite.append(_t1_note)
     if snap.halt_note:
         lite.append(f"{snap.halt_note}（沿用參考價 {fmt_px(snap.ref_price)}，不以 0 畫K）")
     if len(rows_t1) < 20:
@@ -5603,6 +5635,9 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
         up_txt = " / ".join(fmt_px(v) for v in ups[:2]) or "上方關卡"
         dn_txt = " / ".join(fmt_px(v) for v in dns_lv[:2]) or fmt_px(dn_lim)
         limit_up = bool(up_lim) and float(snap.price) >= float(up_lim) * 0.998 and float(snap.high) <= float(up_lim) * 1.004
+        if is_em:
+            opened = False
+            limit_up = False
         a_high = None
         for lab, piv in getattr(res, "major_pivots", None) or []:
             if str(lab) == "A" and (a_high is None or float(piv.price) > a_high):
@@ -5959,6 +5994,13 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
         res.face["dual_track"] = f"{base_dt}，{guard_word}"
     if any(k in limit_txt for k in ("假突破", "遇壓")) and getattr(res, "intent", None) is not None:
         res.intent.lines = [ln for ln in res.intent.lines if "高檔派發" not in str(ln)]
+    audit = None
+    try:
+        from chart_audit import apply_live_snapshot
+
+        audit = apply_live_snapshot(res, snap)
+    except Exception:
+        logger.debug("分析快照略過 sid=%s", sid, exc_info=True)
     rep = compose_report(res, df_live, sid, name).split("\n")
     rep[0] = head
     rep[1:1] = basis
@@ -5990,6 +6032,23 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
         rep = [ln for ln in rep if "跌停鎖死未解除" not in ln and "未觸既有分界" not in ln]
     rep += ["【盤中即時盯盤與後續關卡注意】", *[f"· {t}" for t in w_lines], FOOTER]
     report = "\n".join(rep)
+    if audit is not None:
+        from chart_audit import ChartAuditError, reconcile_report, validate_chart_and_report
+
+        report = reconcile_report(report, audit)
+        w_lines = [reconcile_report(str(ln), audit) for ln in w_lines]
+        if (audit.level != "L6" or "頸線下" in audit.level_line) and audit.level_line not in "\n".join(w_lines):
+            w_lines.insert(0, audit.level_line)
+        mark = "【盤中即時盯盤與後續關卡注意】"
+        if mark in report:
+            head = report.split(mark, 1)[0]
+            report = head + mark + "\n" + "\n".join(f"· {t}" for t in w_lines) + "\n" + FOOTER
+        try:
+            validate_chart_and_report(audit, report, audit.as_meta())
+        except ChartAuditError as exc:
+            logger.warning("體檢未過 sid=%s %s", sid, exc)
+            _px_digits_release()
+            return None, f"{sid}　體檢未過：{exc}。不是買訊。", {"audit_fail": list(exc.failures)}
     anchor = _us_anchor_line(industry_tags_for(sid, path), sid)
     shown = anchor if str(anchor).startswith("美股") else f"美股雙錨：{anchor}"
     if "美股雙錨" not in report:
@@ -6035,6 +6094,8 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
     rest = f"｜今高 {fmt_px(snap.high)}／今低 {fmt_px(snap.low)}｜{vol_lots}" + (
         f"（預估 {proj:,.0f} 張）" if proj is not None and mm.mode == idt.MODE_LIVE and not mm.early and not disp_live else ""
     )
+    if mm.mode == idt.MODE_LIVE and int(getattr(snap, "built_min", 0) or 0) - int(getattr(snap, "quote_min", 0) or 0) > 10:
+        rest += "｜⚠️ 延遲報價"
     view = {
         "tag": ("尾盤試撮中" if mm.auction else ""),
         "price_word": snap.price_word,
@@ -6122,7 +6183,13 @@ def render_scenario_forecast(
         return None, "情境預估暫略（參數不足）。不是買訊。", empty_meta
     # 進函式先查短 TTL：命中就不載整窗／不推浪／不進 Agg（指紋含末日柱＋卡＋規則）
     if snapshot is not None and getattr(getattr(snapshot, "mode", None), "live", False):
-        return _render_intraday(sid, path, out, snapshot)
+        from elliott_wave_engine import _px_digits
+
+        _px_token = _px_digits.set(_px_digits.get())
+        try:
+            return _render_intraday(sid, path, out, snapshot)
+        finally:
+            _px_digits.reset(_px_token)
     memo_key = _scenario_memo_key(sid, path, card if isinstance(card, dict) else None)
     if memo_key[2] and not notice:
         warm0 = _sf_memo_get(memo_key, out)

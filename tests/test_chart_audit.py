@@ -1,0 +1,137 @@
+"""單一快照、狀態機與 12 條出圖閘門。"""
+from types import SimpleNamespace
+
+import pytest
+
+from chart_audit import (
+    AnalysisSnapshot,
+    ChartAuditError,
+    apply_live_snapshot,
+    b_retracement_pct,
+    fill_emerging_t1,
+    reconcile_report,
+    validate_chart_and_report,
+)
+
+
+def _piv(idx, price, kind, date):
+    return SimpleNamespace(idx=idx, price=price, kind=kind, date_str=date)
+
+
+def _res(**kw):
+    base = dict(
+        mode="MAJOR_WAVE2_PULLBACK", title_badge="多頭", major_pivots=[],
+        fib_levels={}, targets={}, invalidation_price=100, stage_lines=[],
+        face={}, plan=SimpleNamespace(trail_stop=120, period=""),
+        chart_pattern=None, active_sub_pivots=[], dual_scenario=None,
+    )
+    base.update(kw)
+    return SimpleNamespace(**base)
+
+
+def _q(**kw):
+    base = dict(
+        price=110, low=108, high=112, open=109, ref_price=100, chg_pct=10.0,
+        market="TW", cum_lots=500, t1_low=100, t1_close=100,
+    )
+    base.update(kw)
+    return SimpleNamespace(**base)
+
+
+def test_retrace_uses_leg_not_tiny_span():
+    res = _res(major_pivots=[
+        ("起點", _piv(1, 100, "L", "20260101")),
+        ("A", _piv(10, 200, "H", "20260201")),
+        ("B", _piv(20, 145, "L", "20260301")),
+    ])
+    assert b_retracement_pct(res, 145) == 55.0
+    assert b_retracement_pct(res, 50) == 0.0  # 超過 120 不當回撤
+
+
+def test_reconcile_collapses_two_retrace_prints():
+    res = _res(major_pivots=[
+        ("起點", _piv(1, 100, "L", "20260101")),
+        ("A", _piv(10, 200, "H", "20260201")),
+        ("B", _piv(20, 145, "L", "20260301")),
+    ])
+    audit = apply_live_snapshot(res, _q(price=145, low=145, high=150, chg_pct=-1))
+    text = reconcile_report("上段回撤 55.0%\n下段回撤 688.9%", audit)
+    assert "688" not in text
+    assert text.count("55.0%") >= 1
+
+
+def test_l1_broke_invalidation_blocks_neutral():
+    res = _res(invalidation_price=100, stage_lines=["裸K中性整理", "正常區間"])
+    audit = apply_live_snapshot(res, _q(price=90, low=88, high=95, chg_pct=-5, ref_price=95))
+    assert audit.level == "L1"
+    assert "失效線" in audit.level_line
+    report = reconcile_report("正常區間\n洗盤\n守穩上看\n中性整理", audit)
+    assert "正常區間" not in report
+    assert "洗盤" not in report
+
+
+def test_green_day_drops_yesterday_limit_lock():
+    res = _res(stage_lines=["跌停鎖死｜防隔日跳空續殺"])
+    audit = apply_live_snapshot(res, _q(chg_pct=3.4, price=103.4, low=100, high=104))
+    report = reconcile_report("昨日跌停鎖死｜防隔日跳空續殺", audit)
+    assert "跌停鎖死" not in report
+    assert audit.level != "L1"
+
+
+def test_bear_does_not_take_false_break_and_downside_is_negative():
+    pat = SimpleNamespace(side="bear", neck=585, target=538.2, name="旗型")
+    res = _res(mode="IMPULSE_BEAR", title_badge="空頭推動浪", chart_pattern=pat, invalidation_price=500,
+               targets={"等幅": 538.2})
+    audit = apply_live_snapshot(res, _q(price=570, low=560, high=600, ref_price=590, chg_pct=-3, t1_low=585))
+    assert audit.level == "L2"
+    assert "假突破" not in audit.level_line
+    assert audit.downside_pct < 0
+    report = reconcile_report("誤判假突破長上影 回測防守 +312.9%", audit)
+    assert "假突破" not in report
+    assert "+312.9%" not in report
+    assert "下看風險目標" in report
+
+
+def test_touch_is_strict_less_than():
+    res = _res()
+    held = apply_live_snapshot(res, _q(price=120, low=120, high=121, chg_pct=0, ref_price=119))
+    assert held.broke_defense is False
+    pierced = apply_live_snapshot(res, _q(price=121, low=119, high=122, chg_pct=1, ref_price=118))
+    assert pierced.broke_defense is True
+
+
+def test_emerging_fill_and_isolation():
+    rows = [{"date": "20261210", "stock_name": "測", "open": 10, "high": 11, "low": 9, "close": 10, "volume": 5}]
+    filled, note = fill_emerging_t1(rows, "20261214", 12.5, [{"t": "202612110930", "o": 12, "h": 13, "l": 11, "v": 3}])
+    assert note
+    assert any("20261211" in str(r["date"]) for r in filled)
+    res = _res(stage_lines=["打開跌停", "13:30 帶量站回"])
+    audit = apply_live_snapshot(res, _q(market="EM", lots=5, cum_lots=5, price=12, low=11, high=13, chg_pct=1, ref_price=12))
+    report = reconcile_report("打開跌停看 13:30 帶量站回", audit)
+    assert "跌停" not in report and "13:30" not in report and "帶量" not in report
+    with pytest.raises(ChartAuditError):
+        validate_chart_and_report(audit, "興櫃跌停", audit.as_meta())
+
+
+def test_gate_rejects_placeholder_and_wild_retrace():
+    snap = AnalysisSnapshot(
+        prev_close=100, change_pct=1, b_retracement_pct=55, primary_defense=90,
+        primary_resistance=110, invalidation=80, kline_verdict="正常區間",
+        market="上市", is_bearish=False, level="L6", level_line="正常區間", price=101,
+    )
+    with pytest.raises(ChartAuditError):
+        validate_chart_and_report(snap, "上壓 上方關卡", snap.as_meta())
+    wild = AnalysisSnapshot(
+        prev_close=100, change_pct=1, b_retracement_pct=688.9, primary_defense=90,
+        primary_resistance=110, invalidation=80, kline_verdict="x",
+        market="上市", is_bearish=False, level="L6", level_line="正常區間", price=50,
+    )
+    with pytest.raises(ChartAuditError):
+        validate_chart_and_report(wild, "回撤 55%", wild.as_meta())
+
+
+def test_up_day_cannot_say_price_down():
+    res = _res()
+    audit = apply_live_snapshot(res, _q(chg_pct=0.57, price=100.5, low=100.2, high=101, ref_price=100))
+    report = reconcile_report("價跌且量縮洗盤，多頭控盤健康", audit)
+    assert "價跌且量縮" not in report

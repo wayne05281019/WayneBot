@@ -637,7 +637,7 @@ def wick_gap_notes(snap: IntradaySnapshot, lv: T1Levels) -> List[str]:
     if p0 and snap.high >= p0[0] and snap.price < p0[0]:
         wick = "拉回" if snap.market == MKT_EM else "拉回留上影線"
         out.append(f"盤中曾越過原壓力 {_px(p0[0])}（今高 {_px(snap.high)}）但目前{wick}，嚴防假突破／逢高調節")
-    if lv.defense and snap.low <= lv.defense and snap.price > lv.defense:
+    if lv.defense and snap.low < lv.defense and snap.price > lv.defense:
         out.append(
             f"盤中曾破原防守 {_px(lv.defense)}（今低 {_px(snap.low)}）目前已拉回守住，屬破線洗盤承接試探，盯緊尾盤守穩"
         )
@@ -693,7 +693,7 @@ def four_quadrant(snap: IntradaySnapshot, lv: T1Levels) -> IntradayWatch:
                 + f"（若收盤仍站不回 {_px(dfn)}，依紀律減碼防守）"
             )
         elif p0 is None or p < p0[0]:
-            pierced = bool(dfn) and snap.low <= float(dfn) * 0.999 and p > float(dfn)
+            pierced = bool(dfn) and snap.low < float(dfn) and p > float(dfn)
             if pierced:
                 w.scenario = "S3"
                 lines.append(
