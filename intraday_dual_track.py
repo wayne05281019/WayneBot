@@ -886,7 +886,9 @@ def snapshot_from_quote(
     avg = float(rt.get("avg_price") or 0) or None
     last = float(rt.get("last_price") or 0)
     price = float(rt.get("close") or 0)
-    if market == MKT_EM and last > 0:
+    if market == MKT_EM and mode.mode == MODE_FROZEN and avg and avg > 0:
+        price = float(avg)
+    elif market == MKT_EM and last > 0:
         price = last
     sim = None
     real = float(rt.get("last_trade") or 0)
