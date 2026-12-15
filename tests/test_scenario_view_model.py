@@ -1,0 +1,103 @@
+# -*- coding: utf-8 -*-
+"""情境視圖：快取鎖、產業透傳、防守線、劇本、空頭文案、放大鏡轉折。"""
+from __future__ import annotations
+
+import ast
+import threading
+from types import SimpleNamespace
+
+import pytest
+
+
+def test_live_memo_get_does_not_deadlock(tmp_path):
+    import scenario_forecast_chart as sf
+
+    src = tmp_path / "hit.png"
+    src.write_bytes(b"x" * 100)
+    key = ("k",)
+    sf._SF_LIVE_MEMO[key] = (0.0, 10**9, str(src), "cap", {})
+    box = {}
+
+    def _run():
+        box["hit"] = sf._live_memo_get(key, str(tmp_path / "out.png"))
+
+    th = threading.Thread(target=_run)
+    th.start()
+    th.join(2.0)
+    assert not th.is_alive()
+    assert box["hit"] is None or box["hit"][1] == "cap"
+    sf._SF_LIVE_MEMO.pop(key, None)
+
+
+def test_memo_key_uses_last_bar_slot():
+    import scenario_forecast_chart as sf
+
+    key = sf._scenario_memo_key("no-such", "/tmp/missing-wayne.db", None)
+    assert key[2] == "no-such"
+    assert key[3] == ()
+
+
+def test_header_without_env(monkeypatch, tmp_path):
+    monkeypatch.delenv("WAYNE_DB_PATH", raising=False)
+    import sqlite3
+
+    from scenario_forecast_chart import _scenario_header_stock
+
+    db = tmp_path / "h.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE stock_universe (stock_id TEXT, market_type TEXT, industry TEXT)")
+    con.execute("INSERT INTO stock_universe VALUES ('1234','TWO','半導體業')")
+    con.commit()
+    con.close()
+    head = _scenario_header_stock("1234", "測", str(db))
+    assert head["market"] == "上櫃"
+    assert head["chain"] == "半導體業"
+    assert "未分類" not in str(head)
+
+
+def test_view_scripts_and_bear_entry():
+    from scenario_view_model import build_scenario_view
+
+    res = SimpleNamespace(
+        mode="IMPULSE_BEAR",
+        title_badge="空頭",
+        active=SimpleNamespace(wave_name="空頭第3浪"),
+        plan=SimpleNamespace(trail_stop=90.0),
+        invalidation_price=80.0,
+        face={"audit": {"level": "L1", "script_probs": (35, 33, 32)}, "scripts": []},
+        major_pivots=[],
+        disposition=None,
+    )
+    vm = build_scenario_view(
+        res, db_path="", stock_id="0000", sub_tf="60m", bars_n=40,
+        prev_close=100, last_bar={"open": 99, "high": 101, "low": 88, "close": 90, "volume": 10},
+    )
+    assert len(vm.scripts) == 3
+    assert all(s.trigger and s.prices and s.discipline for s in vm.scripts)
+    assert "禁止追高" in vm.entry
+    assert "高低卡買點" not in vm.entry
+    assert "60分K近60根" not in vm.period
+    assert "40" in vm.period
+    blob = str(vm.to_dict())
+    assert "劇本甲" in blob
+    assert vm.defense == 90.0
+
+
+def test_source_has_no_forbidden_patches():
+    import scenario_forecast_chart as sf
+
+    src = open(sf.__file__, encoding="utf-8").read()
+    assert 'os.getenv("WAYNE_DB_PATH")' not in src
+    assert "進場仍看高低卡買點" not in src
+    assert "60分K近60根確認轉折" not in src
+    assert "turns = []" not in src
+    tree = ast.parse(src)
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.FunctionDef) or node.name != "_live_memo_get":
+            continue
+        for child in ast.walk(node):
+            if isinstance(child, ast.With):
+                for inner in child.body:
+                    for sub in ast.walk(inner):
+                        if isinstance(sub, ast.With):
+                            pytest.fail("nested lock")
