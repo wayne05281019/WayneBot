@@ -847,13 +847,21 @@ def _recv_total(ar: Optional[float], notes: Optional[float]) -> Optional[float]:
 
 
 def _turn_times(
-    flow: Optional[float], avg_bal: Optional[float], *, season: int, annualize: bool
+    flow: Optional[float],
+    avg_bal: Optional[float],
+    *,
+    season: int,
+    annualize: bool,
+    single_quarter: bool = False,
 ) -> Optional[float]:
     if flow is None or avg_bal is None or avg_bal == 0:
         return None
     t = flow / abs(avg_bal)
-    if annualize and season in (1, 2, 3):
-        t *= 4.0 / float(season)
+    if annualize:
+        if single_quarter:
+            t *= 4.0
+        elif season in (1, 2, 3):
+            t *= 4.0 / float(season)
     return round(t, 2)
 
 
@@ -1105,10 +1113,10 @@ def _load_mops_fund_extras(
         rev_q = _finite((inc or {}).get("rev_q"))
         cogs_q = _finite((inc or {}).get("cogs_q"))
         ar_t = _turn_times(
-            rev_q, _avg2(end_recv, start_recv), season=s, annualize=True
+            rev_q, _avg2(end_recv, start_recv), season=s, annualize=True, single_quarter=True
         )
         inv_t = _turn_times(
-            cogs_q, _avg2(end_inv, start_inv), season=s, annualize=True
+            cogs_q, _avg2(end_inv, start_inv), season=s, annualize=True, single_quarter=True
         )
         if ar_t is not None:
             out["ar_turn"][(y, s)] = ar_t
@@ -1189,14 +1197,17 @@ def _load_official_dividend(sid: str, db_path: str) -> Dict[str, Any]:
     try:
         import requests
 
-        resp = requests.get(
-            "https://openapi.twse.com.tw/v1/opendata/t187ap45_L",
-            headers=_openapi_headers(),
-            timeout=45,
-        )
-        resp.raise_for_status()
-        data = resp.json()
-        if isinstance(data, list):
+        for url, src in (
+            ("https://openapi.twse.com.tw/v1/opendata/t187ap45_L", "t187ap45_L"),
+            ("https://www.tpex.org.tw/openapi/v1/t187ap45_O", "t187ap45_O"),
+        ):
+            if out.get("div_allocate_source"):
+                break
+            resp = requests.get(url, headers=_openapi_headers(), timeout=45)
+            resp.raise_for_status()
+            data = resp.json()
+            if not isinstance(data, list):
+                continue
             for item in data:
                 code = str(item.get("公司代號") or "").strip()
                 if code != sid:
@@ -1204,10 +1215,10 @@ def _load_official_dividend(sid: str, db_path: str) -> Dict[str, Any]:
                 earn = _finite(item.get("股東配發-盈餘轉增資配股(元/股)"))
                 cap = _finite(item.get("股東配發-資本公積轉增資配股(元/股)"))
                 cash_earn = _finite(item.get("股東配發-盈餘分配之現金股利(元/股)"))
-                out["stock_div_earn"] = earn  # 盈配
-                out["stock_div_capital"] = cap  # 資配
+                out["stock_div_earn"] = earn
+                out["stock_div_capital"] = cap
                 out["div_year"] = str(item.get("股利年度") or "").strip()
-                out["div_allocate_source"] = "t187ap45_L"
+                out["div_allocate_source"] = src
                 if out.get("cash_div") is None and cash_earn is not None:
                     out["cash_div"] = cash_earn
                 break

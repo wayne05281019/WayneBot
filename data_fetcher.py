@@ -418,7 +418,7 @@ class DataFetcher:
                 is_trading_hour = (now_time >= datetime.strptime("09:00", "%H:%M").time()) and \
                                   (now_time <= datetime.strptime("15:30", "%H:%M").time())
 
-                if is_trading_hour or True:  # 盤中或盤後均可嘗試抓取最新狀態
+                if is_trading_hour:
                     rt_map = self.get_realtime_quotes([stock_id])
                     if stock_id in rt_map and rt_map[stock_id]["current_price"] > 0:
                         rt = rt_map[stock_id]

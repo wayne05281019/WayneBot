@@ -825,3 +825,139 @@ def sync_all_fine_industry(
     logger.info("籌碼K細項全市場同步：%s", stats)
     return stats
 
+
+def resolve_unified_industry_identity(
+    db_path: str, stock_id: str, quote_source: str = ""
+) -> Dict[str, Any]:
+    """全系統唯一三層身份：市場｜官方產業｜細鏈，加上 ★主題。"""
+    sid = str(stock_id or "").strip()
+    market_zh = ""
+    official = ""
+    if db_path and sid:
+        try:
+            con = sqlite3.connect(db_path, timeout=8)
+            try:
+                row = con.execute(
+                    "SELECT market_type, industry FROM stock_universe WHERE stock_id=? LIMIT 1",
+                    (sid,),
+                ).fetchone()
+            finally:
+                con.close()
+            if row:
+                from wayne_db import listing_zh
+
+                market_zh = listing_zh(row[0]) or ""
+                official = str(row[1] or "").strip()
+        except Exception:
+            market_zh = ""
+    qs = str(quote_source or "")
+    if not market_zh:
+        if qs == "emerging_quotes" or "興櫃" in qs:
+            market_zh = "興櫃"
+        elif qs in ("TWO", "OTC", "上櫃"):
+            market_zh = "上櫃"
+        elif qs in ("TW", "TSE", "上市", "daily_quotes"):
+            market_zh = "上市"
+    fine = ""
+    try:
+        mine = load_cached_fine_industry(db_path, [sid], max_age_days=3650).get(sid) or {}
+        fine = str(mine.get("finest") or "").strip()
+    except Exception:
+        fine = ""
+    if fine == "其他" or is_catchall_finest(fine) and fine == "其他":
+        fine = ""
+    if fine == "其他":
+        fine = ""
+    taught: List[str] = []
+    for tag, members in TAUGHT_GROUPS.items():
+        if sid in members and tag not in taught:
+            taught.append(tag)
+    sql_a: List[str] = []
+    sql_b: List[str] = []
+    if db_path and sid:
+        try:
+            con = sqlite3.connect(db_path, timeout=8)
+            try:
+                rows = con.execute(
+                    """
+                    SELECT t.sub_sector, t.major_sector, m.purity_grade
+                    FROM stock_tag_mapping m
+                    JOIN taxonomy_tags t ON t.tag_id = m.tag_id
+                    WHERE m.stock_id=?
+                    ORDER BY m.is_primary DESC, t.sub_sector
+                    """,
+                    (sid,),
+                ).fetchall()
+            finally:
+                con.close()
+            for sub, major, grade in rows:
+                label = str(sub or major or "").strip()
+                if not label or label == "其他":
+                    continue
+                bucket = sql_a if str(grade) == "A" else sql_b if str(grade) == "B" else None
+                if bucket is not None and label not in bucket:
+                    bucket.append(label)
+        except Exception:
+            pass
+    sql_themes = sql_a or sql_b
+    themes: List[str] = []
+    for tag in list(taught) + list(sql_themes):
+        if tag and tag not in themes:
+            themes.append(tag)
+    return {
+        "market_zh": market_zh,
+        "official_industry": official,
+        "fine_chain": "" if fine == "其他" else fine,
+        "primary_theme": themes[0] if themes else "",
+        "themes": themes,
+    }
+
+
+def unified_industry_header(ident: Dict[str, Any]) -> str:
+    bits = [
+        str((ident or {}).get("market_zh") or "").strip(),
+        str((ident or {}).get("official_industry") or "").strip(),
+        str((ident or {}).get("fine_chain") or "").strip(),
+    ]
+    line = "｜".join(x for x in bits if x and x != "其他")
+    star = str((ident or {}).get("primary_theme") or "").strip()
+    if star:
+        line = f"{line}　★{star}" if line else f"★{star}"
+    return line
+
+
+def theme_peer_ids(db_path: str, stock_id: str) -> List[str]:
+    """同業優先 ★主題（教過組＋純度 A）。沒有主題回空，呼叫端再退細鏈。"""
+    ident = resolve_unified_industry_identity(db_path, stock_id)
+    theme = str(ident.get("primary_theme") or "")
+    if not theme:
+        return []
+    ids: List[str] = []
+    for sid in TAUGHT_GROUPS.get(theme) or ():
+        s = str(sid)
+        if s and s not in ids:
+            ids.append(s)
+    if db_path:
+        try:
+            con = sqlite3.connect(db_path, timeout=8)
+            try:
+                rows = con.execute(
+                    """
+                    SELECT m.stock_id
+                    FROM stock_tag_mapping m
+                    JOIN taxonomy_tags t ON t.tag_id = m.tag_id
+                    WHERE m.purity_grade='A'
+                      AND (t.sub_sector=? OR t.major_sector=?)
+                    """,
+                    (theme, theme),
+                ).fetchall()
+            finally:
+                con.close()
+            for (sid,) in rows:
+                s = str(sid or "")
+                if s and s not in ids:
+                    ids.append(s)
+        except Exception:
+            pass
+    return ids
+

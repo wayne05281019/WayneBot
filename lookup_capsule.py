@@ -52,12 +52,17 @@ def move_tone(change: float) -> str:
     return SILVER
 
 
-def format_close_stamp(stamp: str) -> str:
-    """收成 `2026/12/11 (五) 13:30收盤`。已經帶 13:30 的不重寫。"""
+def format_close_stamp(stamp: str, *, emerging: bool = False, is_live: bool = False) -> str:
+    """補星期。已有鐘點就保留，不准把 10:30 改寫成 13:30收盤。
+
+    盤中／is_live 留原時間。沒有鐘點的收盤戳：上市櫃 13:30收盤、興櫃 15:00收盤。
+    """
     s = str(stamp or "").strip()
-    if "13:30" in s:
+    if not s:
         return s
-    m = re.search(r"(\d{4})/(\d{2})/(\d{2})", s)
+    if "13:30" in s or "15:00" in s:
+        return s
+    m = re.search(r"(\d{4})[/-](\d{2})[/-](\d{2})", s)
     if not m:
         return s
     try:
@@ -65,7 +70,13 @@ def format_close_stamp(stamp: str) -> str:
         wk = _WEEK[d.weekday()]
     except ValueError:
         return s
-    return f"{m.group(1)}/{m.group(2)}/{m.group(3)} ({wk}) 13:30收盤"
+    date_part = f"{m.group(1)}/{m.group(2)}/{m.group(3)} ({wk})"
+    rest = s[m.end():].strip()
+    rest = re.sub(r"^\([一二三四五六日]\)\s*", "", rest).strip()
+    if is_live or re.search(r"\d{1,2}:\d{2}", rest):
+        return f"{date_part} {rest}".strip() if rest else date_part
+    close_lab = "15:00收盤" if emerging else "13:30收盤"
+    return f"{date_part} {close_lab}"
 
 
 def _fp(size, weight="regular"):

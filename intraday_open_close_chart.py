@@ -825,22 +825,22 @@ def _hist_stats(stock_id: str, market: str, db_path: str, *, ymd: str) -> Tuple[
     try:
         conn = sqlite3.connect(db_path, timeout=8.0)
         try:
-            qavg = conn.execute(
+            vol_rows = conn.execute(
                 f"""
-                SELECT AVG(volume) FROM (
-                  SELECT volume FROM {table}
-                  WHERE stock_id=? AND volume>0 AND REPLACE(CAST(date AS TEXT),'-','') < ?
-                  ORDER BY REPLACE(CAST(date AS TEXT),'-','') DESC LIMIT 60
-                )
+                SELECT volume FROM {table}
+                WHERE stock_id=? AND volume>0
+                  AND REPLACE(CAST(date AS TEXT),'-','') <= ?
+                ORDER BY REPLACE(CAST(date AS TEXT),'-','') DESC LIMIT 60
                 """,
                 (stock_id, ymd),
-            ).fetchone()
+            ).fetchall()
+            qavg = (None,)
             w52 = conn.execute(
                 f"""
                 SELECT MAX(high), MIN(low) FROM {table}
                 WHERE stock_id=? AND high>0 AND low>0
                   AND REPLACE(CAST(date AS TEXT),'-','') >= ?
-                  AND REPLACE(CAST(date AS TEXT),'-','') < ?
+                  AND REPLACE(CAST(date AS TEXT),'-','') <= ?
                 """,
                 (stock_id, start, ymd),
             ).fetchone()
@@ -848,7 +848,10 @@ def _hist_stats(stock_id: str, market: str, db_path: str, *, ymd: str) -> Tuple[
             conn.close()
     except sqlite3.Error:
         return None, None, None
-    q = float(qavg[0]) if qavg and qavg[0] is not None else None
+    from wayne_navigator import qty60_lots_from_series
+
+    vols = [r[0] for r in reversed(vol_rows)] if vol_rows else []
+    q = float(qty60_lots_from_series(vols)) if vols else None
     hi = float(w52[0]) if w52 and w52[0] is not None else None
     lo = float(w52[1]) if w52 and w52[1] is not None else None
     return q, hi, lo
@@ -1081,56 +1084,40 @@ def fetch_official_twse(stock_id: str, *, ymd: str, db_path: str) -> Optional[Of
     )
 
 
-_TPEX_DAY_CACHE: Optional[List[dict]] = None
-
-
 def fetch_official_tpex(stock_id: str, *, ymd: str, db_path: str) -> Optional[OfficialDay]:
-    import time
-    import requests
-
-    global _TPEX_DAY_CACHE
-    url = "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes"
-    data = _TPEX_DAY_CACHE
-    if data is None:
-        last_err = ""
-        for attempt in range(4):
-            try:
-                resp = requests.get(url, timeout=45, headers=_ua())
-                if resp.status_code != 200:
-                    last_err = f"HTTP {resp.status_code}"
-                    time.sleep(1.5 * (attempt + 1))
-                    continue
-                data = resp.json()
-                if isinstance(data, list) and data:
-                    _TPEX_DAY_CACHE = data
-                    break
-                last_err = "empty list"
-            except Exception as exc:  # noqa: BLE001
-                last_err = str(exc)
-                time.sleep(1.5 * (attempt + 1))
-                data = None
-        if not isinstance(data, list) or not data:
-            sys.stderr.write(f"[tpex-miss] {stock_id}: {last_err}\n")
-            return None
-    hit = next((r for r in data if str(r.get("SecuritiesCompanyCode") or "") == stock_id), None)
-    if not hit:
+    """上櫃當日與昨量昨額只讀庫內官方日表，不再繞庫打 OpenAPI。"""
+    if not db_path or not os.path.isfile(db_path):
         return None
-
-    def _f(s: Any) -> float:
-        return float(str(s).replace(",", "").strip())
-
-    o, h, lo, c = _f(hit["Open"]), _f(hit["High"]), _f(hit["Low"]), _f(hit["Close"])
-    chg = _f(str(hit.get("Change") or "0").replace(" ", ""))
-    prev = c - chg
-    vol_shares = _f(hit.get("TradingShares") or 0)
-    turnover_ntd = _f(hit.get("TransactionAmount") or 0)
-    pct = (chg / prev * 100.0) if prev else 0.0
-    avg_s = str(hit.get("Average") or "").strip()
-    avg = _f(avg_s) if avg_s not in ("", "--", "-") else (
-        (turnover_ntd / vol_shares) if vol_shares > 0 else None
-    )
-    # 昨量／昨額：庫內上一開市日（openapi 僅當日快照；無則 —）
-    prev_vol, prev_to = _prev_day_vol_turn_db(stock_id, "TWO", db_path, ymd=ymd)
+    day = str(ymd or "").replace("-", "")[:8]
+    try:
+        conn = sqlite3.connect(db_path, timeout=8.0)
+        try:
+            rows = conn.execute(
+                """
+                SELECT REPLACE(CAST(date AS TEXT),'-','') AS d,
+                       open, high, low, close, volume, pct_change, avg_price
+                FROM daily_quotes
+                WHERE stock_id=? AND REPLACE(CAST(date AS TEXT),'-','')<=?
+                ORDER BY d DESC LIMIT 2
+                """,
+                (stock_id, day),
+            ).fetchall()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return None
+    if not rows or str(rows[0][0]) != day:
+        return None
+    _d, o, h, lo, c, vol, pct, avg = rows[0]
+    o, h, lo, c = float(o or 0), float(h or 0), float(lo or 0), float(c or 0)
+    vol_lots = float(vol or 0)
+    prev = float(rows[1][4] or 0) if len(rows) > 1 else 0.0
+    chg = c - prev if prev else 0.0
+    if pct is None and prev:
+        pct = chg / prev * 100.0
+    pct = float(pct or 0)
+    prev_vol = float(rows[1][5] or 0) if len(rows) > 1 else None
+    prev_to = None
     qavg, w52h, w52l = _hist_stats(stock_id, "TWO", db_path, ymd=ymd)
     if w52h is not None:
         w52h = max(w52h, h)
@@ -1147,9 +1134,9 @@ def fetch_official_tpex(stock_id: str, *, ymd: str, db_path: str) -> Optional[Of
         low=lo,
         close=c,
         prev_close=prev,
-        volume_lots=vol_shares / 1000.0,
-        turnover_k=turnover_ntd / 1000.0 if turnover_ntd else None,
-        avg_price=avg,
+        volume_lots=vol_lots,
+        turnover_k=None,
+        avg_price=float(avg) if avg else None,
         pct_change=pct,
         change=chg,
         amplitude_pct=_amp(h, lo, prev),
@@ -1711,10 +1698,18 @@ def _collect_event_marks(
     import numpy as np
 
     marks: List[Tuple[float, float, str, str]] = []
+    seen_ge = False
     for x, y in zip(xs, ys):
-        if float(y) < prev:
-            marks.append((float(x), float(y), "破昨收", "dn"))
-            break
+        px = float(y)
+        if px >= prev:
+            seen_ge = True
+            continue
+        if seen_ge:
+            marks.append((float(x), px, "破昨收", "dn"))
+        else:
+            pct = (px / prev - 1.0) * 100.0 if prev else 0.0
+            marks.append((float(x), px, f"跳空開低 {pct:+.1f}%", "dn"))
+        break
     if len(ys) >= 8:
         gap_cut = None
         if series.gap_after is not None:
@@ -2340,6 +2335,26 @@ def _paint_smart_level_labels(
         if not fixed:
             break
 
+    # 水平無波動時，標籤盒子會蓋住整條線。先把縱軸拉開，再把仍壓線的標放到上下緣。
+    if len(ys):
+        px_span = float(max(ys) - min(ys))
+        mid_px = float(ys[-1])
+        if px_span <= max(abs(mid_px) * 0.004, 1e-6):
+            pad_y = max(abs(mid_px) * 0.08, 2.4)
+            ax.set_ylim(mid_px - pad_y, mid_px + pad_y)
+            y0, y1 = ax.get_ylim()
+            y_span = max(float(y1 - y0), 1.0)
+            for k, p in enumerate(pending):
+                if not _path_hits_rect(xs, ys, p["full_rect"], y_pad=path_pad * 0.5):
+                    continue
+                lx = float(p["label"][0])
+                ty = float(mid_px + pad_y * 0.62)
+                pending[k]["label"] = (lx, ty)
+                pending[k]["full_rect"] = _estimate_label_rect(
+                    lx, ty, p["full_txt"],
+                    fs=p["fs"], x_span=x_span, y_span=y_span, kind="full",
+                )
+
     # 爆量與開盤垂直拉開，兩條引線不要貼在一起。
     i_burst = next((i for i, p in enumerate(pending) if p.get("full") == "爆量"), None)
     if i_burst is not None and i_open is not None:
@@ -2414,10 +2429,16 @@ def _paint_smart_level_labels(
     path_hits = sum(
         1 for r in full_rects if _path_hits_rect(xs, ys, r, y_pad=path_pad * 0.5)
     )
-    # 均＝現已併 → required=4；否則有均價=5、無均=4
     has_avg = bool(off.avg_price and float(off.avg_price) > 0)
-    merged_avg = any(str(m.get("full") or "").startswith("均＝現") for m in level_meta)
-    required = 4 if (not has_avg or merged_avg) else 5
+    merged_avg = any(
+        str(m.get("full") or "").startswith(("均＝現", "均＝收")) for m in level_meta
+    )
+    try:
+        required = len(_level_anchors(xs, ys, highs, lows, opens, off))
+    except Exception:
+        required = 4 if (not has_avg or merged_avg) else 5
+    if merged_avg:
+        required = len(level_meta)
     # v15 硬閘：急殺不准黏撐
     kill_support_hits = 0
     for em in event_meta:
@@ -2515,7 +2536,7 @@ def _paint_vol_ratio_smart(
     if vol_ratio is None or vol_ratio <= 0:
         return {"pass": True, "skipped": True}
     pct = int(round(float(vol_ratio) * 100))
-    col = dn if vol_ratio >= 1 else up
+    col = up if vol_ratio >= 1 else dn
     full_txt = f"{pct}%"
     xa = np.asarray(xs, dtype=float)
     ba = np.asarray(bar_disp, dtype=float)
@@ -3086,7 +3107,7 @@ def _paint_range_bars(fig, off: OfficialDay, *, y_bot: float, left: float, right
         fig.patches.append(
             Rectangle(
                 (left, y), fill_w, bar_h,
-                transform=fig.transFigure, facecolor=DN if vol_ratio >= 1 else UP,
+                transform=fig.transFigure, facecolor=UP if vol_ratio >= 1 else DN,
                 edgecolor="none", alpha=0.90, clip_on=False, zorder=z,
             )
         )

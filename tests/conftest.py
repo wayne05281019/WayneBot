@@ -193,6 +193,32 @@ def _stub_official_http_offline(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _stub_chips_http_offline(request, monkeypatch):
+    """查名 hydrate 會補 T86。證交所 SSL 握手卡住時 timeout 不生效，
+    smoke 停在 lookup_stocks 直到整職 25 分被取消。
+    需要真抓掛 @pytest.mark.network。
+    """
+    if request.node.get_closest_marker("network"):
+        yield
+        return
+    if request.node.get_closest_marker("production_db"):
+        yield
+        return
+
+    def _no_chips(*_a, **_k):
+        return {}
+
+    monkeypatch.setattr("chips.fetch_chips_for_date", _no_chips, raising=False)
+    try:
+        import chips as _chips
+
+        monkeypatch.setattr(_chips, "fetch_chips_for_date", _no_chips)
+    except Exception:
+        pass
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _db_path_guard(request, tmp_path, monkeypatch):
     """未標記的測試一律導向臨時庫；標記的才拿到真的庫。"""
     for key in (

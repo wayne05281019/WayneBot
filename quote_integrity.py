@@ -173,25 +173,27 @@ def scrub_untrusted_quotes(db_path: str, now=None) -> Dict[str, int]:
     conn = sqlite3.connect(db_path)
     cur = conn.cursor()
 
-    cur.execute(
-        """
-        DELETE FROM daily_quotes
-        WHERE replace(date,'-','') > ?
-        """,
-        (cap,),
-    )
-    stats["after_cap"] = cur.rowcount
+    for table in ("daily_quotes", "emerging_quotes"):
+        try:
+            cur.execute(
+                f"DELETE FROM {table} WHERE replace(date,'-','') > ?",
+                (cap,),
+            )
+            stats["after_cap"] += cur.rowcount
+        except sqlite3.OperationalError:
+            pass
 
-    weekend_rows = cur.execute(
-        """
-        SELECT replace(date,'-','') AS d FROM daily_quotes
-        GROUP BY replace(date,'-','')
-        """
-    ).fetchall()
-    for (d,) in weekend_rows:
-        if d and not is_trading_weekday(d):
-            cur.execute("DELETE FROM daily_quotes WHERE replace(date,'-','')=?", (d,))
-            stats["weekend"] += cur.rowcount
+    for table in ("daily_quotes", "emerging_quotes"):
+        try:
+            weekend_rows = cur.execute(
+                f"SELECT replace(date,'-','') AS d FROM {table} GROUP BY replace(date,'-','')"
+            ).fetchall()
+        except sqlite3.OperationalError:
+            continue
+        for (d,) in weekend_rows:
+            if d and not is_trading_weekday(d):
+                cur.execute(f"DELETE FROM {table} WHERE replace(date,'-','')=?", (d,))
+                stats["weekend"] += cur.rowcount
 
     try:
         from import_health import MIN_TW, MIN_TWO, sides_complete
@@ -331,12 +333,31 @@ def repair_pct_change_from_prior(db_path: str, tolerance: float = 0.2) -> int:
     except sqlite3.OperationalError:
         ex_ref = {}
     fixed = 0
-    sids = [str(r[0]) for r in cur.execute("SELECT DISTINCT stock_id FROM daily_quotes").fetchall()]
+    for table in ("daily_quotes", "emerging_quotes"):
+        try:
+            sids = [str(r[0]) for r in cur.execute(f"SELECT DISTINCT stock_id FROM {table}").fetchall()]
+        except sqlite3.OperationalError:
+            continue
+        fixed += _repair_pct_table(cur, table, sids, ex_ref, tolerance)
+    conn.commit()
+    conn.close()
+    if fixed:
+        try:
+            from import_health import clear_complete_date_cache
+
+            clear_complete_date_cache(db_path)
+        except Exception:
+            pass
+    return fixed
+
+
+def _repair_pct_table(cur, table: str, sids, ex_ref, tolerance: float) -> int:
+    fixed = 0
     for sid in sids:
         rows = cur.execute(
-            """
+            f"""
             SELECT rowid, replace(date,'-','') AS d, open, high, low, close, volume, pct_change
-            FROM daily_quotes
+            FROM {table}
             WHERE stock_id=?
             ORDER BY d
             """,
@@ -364,21 +385,12 @@ def repair_pct_change_from_prior(db_path: str, tolerance: float = 0.2) -> int:
                     cur_pct = None
                 if cur_pct is None or abs(cur_pct - expected) > tolerance:
                     cur.execute(
-                        "UPDATE daily_quotes SET pct_change=? WHERE rowid=?",
+                        f"UPDATE {table} SET pct_change=? WHERE rowid=?",
                         (expected, rowid),
                     )
                     fixed += 1
             if c > 0:
                 prev_close = c
-    conn.commit()
-    conn.close()
-    if fixed:
-        try:
-            from import_health import clear_complete_date_cache
-
-            clear_complete_date_cache(db_path)
-        except Exception:
-            pass
     return fixed
 
 

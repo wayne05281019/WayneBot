@@ -810,10 +810,18 @@ def _peer_listing_counts(conn: sqlite3.Connection, ids: List[str], listing_zh) -
 
 def _rebuild_peers_from_chain(snap: Dict[str, Any], db_path: str) -> None:
     """同業改成產業鏈細項／跨族標籤。不准再用證交所半導體業 241 家硬灌。"""
-    from industry_fine import chain_peer_ids, extra_tags_for, display_tags
+    from industry_fine import chain_peer_ids, display_tags, extra_tags_for, theme_peer_ids
 
     sid = str(snap.get("stock_id") or "")
-    peer_ids = chain_peer_ids(db_path, sid) if not snap.get("is_etf") else []
+    peer_ids = []
+    if not snap.get("is_etf"):
+        # 主題是加列。有 ★ 主題時不准拿掉細鏈同業（封測仍要看到封測）。
+        seen = []
+        for pid in list(theme_peer_ids(db_path, sid) or []) + list(chain_peer_ids(db_path, sid) or []):
+            s = str(pid or "").strip()
+            if s and s not in seen:
+                seen.append(s)
+        peer_ids = seen
     snap["peer_ids"] = list(peer_ids)
     snap["extra_tags"] = extra_tags_for(sid)
     snap["fine_tags"] = display_tags(list(snap.get("fine_tags") or []), sid)
@@ -1261,12 +1269,16 @@ def has_positive_eps(db_path: str, stock_id: str) -> bool:
         return False
 
 
-def _latest_close(conn: sqlite3.Connection, stock_id: str) -> Dict[str, Any]:
+def _latest_close(conn: sqlite3.Connection, stock_id: str, *, as_of: str = "") -> Dict[str, Any]:
     sid = str(stock_id).strip()
-    row = conn.execute(
-        "SELECT date, close FROM daily_quotes WHERE stock_id=? ORDER BY date DESC LIMIT 1",
-        (sid,),
-    ).fetchone()
+    cap = str(as_of or "").replace("-", "")[:8]
+    sql = "SELECT date, close FROM daily_quotes WHERE stock_id=?"
+    args: list = [sid]
+    if len(cap) == 8:
+        sql += " AND REPLACE(CAST(date AS TEXT),'-','')<=?"
+        args.append(cap)
+    sql += " ORDER BY date DESC LIMIT 1"
+    row = conn.execute(sql, args).fetchone()
     if row:
         close = float(row["close"] if isinstance(row, sqlite3.Row) else row[1] or 0)
         if close > 0:
@@ -1275,10 +1287,13 @@ def _latest_close(conn: sqlite3.Connection, stock_id: str) -> Dict[str, Any]:
                 "close_date": str(row["date"] if isinstance(row, sqlite3.Row) else row[0] or ""),
             }
     try:
-        row = conn.execute(
-            "SELECT date, avg_price FROM emerging_quotes WHERE stock_id=? ORDER BY date DESC LIMIT 1",
-            (sid,),
-        ).fetchone()
+        esql = "SELECT date, avg_price FROM emerging_quotes WHERE stock_id=?"
+        eargs: list = [sid]
+        if len(cap) == 8:
+            esql += " AND REPLACE(CAST(date AS TEXT),'-','')<=?"
+            eargs.append(cap)
+        esql += " ORDER BY date DESC LIMIT 1"
+        row = conn.execute(esql, eargs).fetchone()
     except Exception:
         row = None
     if row:

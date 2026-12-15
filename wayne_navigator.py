@@ -25,8 +25,11 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from functools import lru_cache, wraps
 from threading import Lock, RLock, local
+import logging
 import pandas as pd
 import numpy as np
+
+logger = logging.getLogger("WayneBot.Navigator")
 
 # pyplot 全域狀態非 thread-safe；四圖並行會畫出空白／殘缺檔（標題在、K 線不見）。
 # FreeType／Agg 畫字非執行緒安全。量字（_glyph_w_pt）與 savefig／draw 必須同一把鎖，
@@ -887,7 +890,7 @@ class NavigatorEngine:
                         try:
                             from trading_calendar import is_official_daily_bar
 
-                            em_ok = bool(is_official_daily_bar(em_max))
+                            em_ok = bool(is_official_daily_bar(em_max, emerging=True))
                         except Exception:
                             em_ok = False
                         if em_ok and (not listed_as_of or em_max <= listed_as_of):
@@ -1028,8 +1031,8 @@ class NavigatorEngine:
         df["profit_pct"] = profit_pct
         cal60_low = float(cal60_floors[-1]) if len(cal60_floors) else 0.0
         profit_floor = profit_floor_at(profit_src, -1, cal60_lows=cal60_floors)
-        # 高低點／溫度／預警：仍用除權前收盤對齊作者卡；高點資訊盒子若跟還原現價
-        # 差超過一倍（除權後 7800／-204% 那種），後面改用還原序列顯示。
+        # 高低點／溫度／預警仍用收盤，不改讀盤中高低。還原表也不准改走調整後收盤，
+        # 否則 20 日高／低會離開官方收盤窗（4739 的 92.4／74.8）。
         hl_src = close_raw.where(~df["is_halt"]) if "is_halt" in df.columns else close_raw
         from rolling_hl import close_rolling_high_low
 
@@ -1163,7 +1166,7 @@ class NavigatorEngine:
         adj_lo_s = None
         if close_now > 0 and h60 > close_now * 1.6:
             # 近窗小額息用 raw 表時，60 窗仍可能吃到更早的大額除權（6669 7800）。
-            # 顯示高／低必須改走還原後 high/low（_adj_*），不准讀已被 raw 覆蓋的 df["high"]。
+            # 顯示高／低必須改走還原後 high/low，不准讀已被 raw 覆蓋的 high。
             hl_display_adjusted = True
             adj_hi_s = df["_adj_high"].astype(float) if "_adj_high" in df.columns else df["high"].astype(float)
             adj_lo_s = df["_adj_low"].astype(float) if "_adj_low" in df.columns else df["low"].astype(float)
@@ -1196,8 +1199,7 @@ class NavigatorEngine:
             m0 = _pos_px(latest["ma60"])
             m7 = _pos_px(df["ma60"].iloc[-8])
             ma60s = compute_ma60s(m0, m7, float(latest["close"] or 0))
-        raw_qty60 = _finite_num(df.loc[~df["is_halt"], "volume"].tail(60).mean()) or 0.0
-        qty60 = int(round(raw_qty60))
+        qty60 = qty60_lots_from_series(df.loc[~df["is_halt"], "volume"].tail(60))
         badges = []
         if quote_source == "emerging_quotes":
             badges.append("興櫃官方日均價")
@@ -1611,6 +1613,7 @@ class NavigatorEngine:
             maybe_note_from_card(self.db_path, payload)
         except Exception:
             pass
+        payload["db_path"] = self.db_path
         self._card_memo_put(memo_key, payload)
         return payload
 
@@ -2724,6 +2727,23 @@ def _fmt_md_tpl(date_val) -> str:
     if len(d) == 8 and d.isdigit():
         return f"{d[0:4]}/{int(d[4:6])}/{int(d[6:8])}"
     return d
+
+
+def qty60_lots_from_series(volumes) -> int:
+    """季均量（張）。庫內 volume 已是張，只取正量最近 60 根平均，不再除 1000。"""
+    vals = []
+    seq = [] if volumes is None else list(volumes)
+    for v in seq:
+        try:
+            f = float(v)
+        except (TypeError, ValueError):
+            continue
+        if f > 0:
+            vals.append(f)
+    tail = vals[-60:]
+    if not tail:
+        return 0
+    return int(round(sum(tail) / len(tail)))
 
 
 def session_price_label(card) -> str:
@@ -4791,7 +4811,20 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
                 official = str(_rr[0] or "").strip()
     except Exception:
         official = ""
-    sub = "｜".join(x for x in (listing, official or industry, fine, "溫度表") if x and x != "低軌衛星")
+    sub = "｜".join(x for x in (listing, official or industry, fine, "溫度表") if x)
+    try:
+        from industry_fine import resolve_unified_industry_identity, unified_industry_header
+
+        ident = resolve_unified_industry_identity(
+            str(card.get("db_path") or ""),
+            str(card.get("stock_id") or ""),
+            str(card.get("quote_source") or ""),
+        )
+        face = unified_industry_header(ident)
+        if face:
+            sub = f"{face}｜溫度表"
+    except Exception:
+        pass
     ax.text(
         pad_x + 2.6, y + head_h * (0.16 if n >= 20 else 0.24), sub,
         fontproperties=_fp(sub_fs, "bold"), color="#CBD5E1", va="center", zorder=3,
@@ -4802,6 +4835,10 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
         from money_flow import industry_flow_tag
 
         news = industry_flow_tag(card.get("industry_flow") or "")
+        if news == "資金流入":
+            news = "族群流入"
+        elif news == "資金流出":
+            news = "族群流出"
     kind_lead = "" if (etf_kind and etf_kind in name) else etf_kind
     lead = "　".join(x for x in (listing, kind_lead) if x)
     if n < 20:
@@ -4868,6 +4905,12 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
                 ha="right", va="center", fontproperties=_fp(8, "bold"),
                 color="#CBD5E1", zorder=6, clip_on=False,
             )
+        price_lab = session_price_label(card)
+        lab_x = px_x - tw(close_s, 22) - 0.7
+        ax.text(
+            lab_x, header_top + header_h * 0.78, price_lab,
+            ha="right", va="center", fontproperties=_fp(11, "bold"), color="#E2E8F0", zorder=5,
+        )
         ax.text(
             px_x, header_top + header_h * 0.78, close_s,
             ha="right", va="center", fontproperties=_fp(22, "bold"), color=px_col, zorder=5,
@@ -4924,8 +4967,8 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
         from market_face import SHORT_RISK_LINE, risk_gate_active
 
         if table is not None and len(table) >= 2:
-            c0 = float(table.iloc[-1]["close"])
-            c1 = float(table.iloc[-2]["close"])
+            c0 = float(table.iloc[0]["close"])
+            c1 = float(table.iloc[1]["close"])
             if c1 and risk_gate_active((c0 - c1) / c1 * 100.0):
                 stance_txt = SHORT_RISK_LINE
                 risk_line_on = True
@@ -4983,10 +5026,10 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
     y -= gap + hi_pane_h
     pane(pad_x, y, 100 - 2 * pad_x, hi_pane_h, ec=C["hi_line"])
     sec_title(pad_x + 2.6, y + hi_pane_h - title_band / 2, "高點資訊（收盤價）", C["hi_ink"],
-              f"10日／20日／60日　MA60S {card.get('ma60s')}　QTY60 {int(card.get('qty60') or 0):,}")
-    highs = [("10日高點", card["h10"], card["dist_h10"]),
-             ("20日高點", card["h20"], card["dist_h20"]),
-             ("60日高點", card["h60"], card["dist_h60"])]
+              f"10日／20日／60日　季線斜率 {card.get('ma60s')}　季均量 {int(card.get('qty60') or 0):,}")
+    highs = [("10日高(收盤)", card["h10"], card["dist_h10"]),
+             ("20日高(收盤)", card["h20"], card["dist_h20"]),
+             ("60日高(收盤)", card["h60"], card["dist_h60"])]
     for i, (lab, px, dist) in enumerate(highs):
         metric_box(inner_x + i * (box_w + box_gap_x), y + pane_pad, lab, px, dist, high=True)
 
@@ -4995,9 +5038,9 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
     pane(pad_x, y, 100 - 2 * pad_x, lo_pane_h, ec=C["lo_line"])
     sec_title(pad_x + 2.6, y + lo_pane_h - title_band / 2, "低點資訊（收盤價）", C["lo_ink"],
               f"20日（高低操作空間 {card['space_20']}%）／60日（高低操作空間 {card['space_60']}%）")
-    lows = [("10日低點", card["l10"], card["dist_l10"]),
-            ("20日低點", card["l20"], card["dist_l20"]),
-            ("60日低點", card["l60"], card["dist_l60"])]
+    lows = [("10日低(收盤)", card["l10"], card["dist_l10"]),
+            ("20日低(收盤)", card["l20"], card["dist_l20"]),
+            ("60日低(收盤)", card["l60"], card["dist_l60"])]
     row1_y = y + pane_pad + ((box_h + box_gap) if extra_lows else 0)
     for i, (lab, px, dist) in enumerate(lows):
         hit = dist is not None and float(dist) <= 2.0
@@ -5021,7 +5064,7 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
     ax.text(pad_x + 28.0, y + tbl_title_h / 2,
             "預警會露出 20高／10低；升降＝溫度升降（不是股價）；最右欄＝480日量",
             fontproperties=_fp(9.2), color="#CBD5E1", va="center", zorder=3)
-    headers = ["日期", "收盤", "漲跌%", "獲利", "預警", "升降", "溫度計", "月乖離", "120日量", "480日量"]
+    headers = ["日期", "收盤價", "漲跌%", "獲利", "預警", "升降", "溫度計", "月乖離", "120日量", "480日量"]
     # 收盤加寬（萬元股）。月乖離留著。漲跌／480 是補上的欄，不拿掉既有欄。
     weights = [10.4, 8.4, 9.8, 9.2, 8.8, 13.6, 9.6, 7.8, 11.2, 11.2]
     wash_signal_cols = {3, 4, 5, 6}  # 獲利／預警／升降／溫度：柔光膠囊，底用斑馬紋
@@ -5157,8 +5200,8 @@ def render_decision_card_png(card: dict, save_path: str) -> str:
                     fgs[7] = b_ink
             elif i == 8 and vbg not in whites:
                 wash = vbg
-            if i >= 3:
-                wash = C["white"]
+            if i >= 3 and wash == C["white"]:
+                wash = zebra
             _cell_wash(ax, xs[i], y1, col_w, body_h, zebra, C["line"])
             cap_bg, cap_ink = _soft_capsule(wash)
             if wash not in whites:
@@ -6123,6 +6166,10 @@ def render_first_glance_png(
         from money_flow import industry_flow_tag
 
         news = industry_flow_tag(card.get("industry_flow") or "")
+        if news == "資金流入":
+            news = "族群流入"
+        elif news == "資金流出":
+            news = "族群流出"
     kind_lead = "" if (etf_kind and etf_kind in name) else etf_kind
     lead = "　".join(x for x in (listing, kind_lead) if x)
     for text, fs, color in fit_title_bar_extras(
@@ -8660,7 +8707,6 @@ def draw_from_ohlc(
         logger.exception("180日圖例略過 sid=%s", stock_id)
     try:
         from lookup_capsule import (
-            apply_volume_axis,
             dist_pct,
             extend_right_margin,
             paint_anchor,
@@ -8758,7 +8804,9 @@ def draw_from_ohlc(
         for t in list(ax2.texts):
             if "張" in str(t.get_text() or ""):
                 t.set_visible(False)
-        apply_volume_axis(ax2, float(pd.to_numeric(work["volume"], errors="coerce").max() or 0))
+        configure_lookup_vol_axis(
+            ax2, float(pd.to_numeric(work["volume"], errors="coerce").max() or 0)
+        )
         last_vol = float(pd.to_numeric(work["volume"], errors="coerce").iloc[-1] or 0)
         ax2.text(
             0.98, 0.98, f"量 {int(round(last_vol)):,}張",
@@ -8818,10 +8866,25 @@ def draw_from_ohlc(
             float(work["low"].iloc[-1]),
             float(work["close"].iloc[-1]),
         )
+        from decision_card_signals import format_card_query_stamp
+
+        nav_live = "is_live" in work.columns and bool(pd.Series(work["is_live"]).fillna(False).iloc[-1])
+        nav_qs = ""
+        if "quote_source" in work.columns:
+            try:
+                nav_qs = str(work["quote_source"].dropna().iloc[-1] or "")
+            except Exception:
+                nav_qs = ""
+        date_s, clock_s = format_card_query_stamp(
+            is_live=nav_live,
+            latest_date=last_d,
+            quote_source=nav_qs,
+            stock_id=str(stock_id or ""),
+        )
         paint_capsule_header(
             fig, sid=str(stock_id), name=str(stock_name), theme=theme,
             line2=line2, price=last_c, change=delta, pct=pct,
-            stamp=f"{last_d[:4]}/{last_d[4:6]}/{last_d[6:8]} 收盤",
+            stamp=f"{date_s} {clock_s}".strip(),
             ohlc=ohlc,
         )
         sma20 = float(pd.to_numeric(work["close"], errors="coerce").tail(20).mean())

@@ -56,11 +56,11 @@ logger = logging.getLogger("WayneBot.VolZone")
 
 
 def zone_dist_pct(mid: float, close: float) -> float:
-    """大量區中價距現價％。高於現價為正、低於現價為負，分母是現價。"""
-    spot = float(close)
-    if spot == 0:
+    """收相對大量區中軸％。收高於中軸為正、低於為負，分母是中軸。"""
+    axis = float(mid)
+    if axis == 0:
         return 0.0
-    return (float(mid) / spot - 1.0) * 100.0
+    return (float(close) - axis) / axis * 100.0
 
 # paint 220（少 Agg）；大量 save 238、結構 save 220（#724）；JPEG q95 subsampling=0。
 VOL_ZONE_DPI = 220
@@ -6074,7 +6074,6 @@ def _finish_lookup_vol_face(fig) -> None:
         except Exception:
             pass
     _strip_lookup_vol_captions(fig)
-    from lookup_capsule import apply_volume_axis
 
     vol_axes = [
         a for a in fig.axes
@@ -6086,7 +6085,7 @@ def _finish_lookup_vol_face(fig) -> None:
         if ymax <= 0:
             _y0, _y1 = vol_ax.get_ylim()
             ymax = float(_y1) / 1.18 if _y1 else 1.0
-        apply_volume_axis(vol_ax, ymax)
+        configure_lookup_vol_axis(vol_ax, ymax)
     for ax in vol_axes:
         for ln in list(getattr(ax, "lines", []) or []):
             col = str(ln.get_color() or "").lower()
@@ -6484,7 +6483,7 @@ def _paint_volume_zone(
     ma60_vals = None
     if "ma60" in view.columns:
         ma60_vals = pd.to_numeric(view["ma60"], errors="coerce").to_numpy(dtype=float)
-    if ma5_vals is not None and not _lookup_side:
+    if ma5_vals is not None:
         ok5 = np.isfinite(ma5_vals) & (ma5_vals > 0)
         if ok5.any():
             ax1.plot(
@@ -6497,7 +6496,7 @@ def _paint_volume_zone(
                 solid_capstyle="butt" if _lookup_side else "round",
                 label="五日",
             )
-    if ma10_vals is not None and not _lookup_side:
+    if ma10_vals is not None:
         ok10 = np.isfinite(ma10_vals) & (ma10_vals > 0)
         if ok10.any():
             ax1.plot(
@@ -6511,7 +6510,7 @@ def _paint_volume_zone(
                 label="十日",
             )
     ok20 = np.isfinite(ma20_vals) & (ma20_vals > 0)
-    if (not _lookup_side) and ok20.any():
+    if ok20.any():
         ax1.plot(
             xs[ok20],
             ma20_vals[ok20],
@@ -6522,7 +6521,7 @@ def _paint_volume_zone(
                 solid_capstyle="butt" if _lookup_side else "round",
                 label="月線",
         )
-    if ma60_vals is not None and not _lookup_side:
+    if ma60_vals is not None:
         ok60 = np.isfinite(ma60_vals) & (ma60_vals > 0)
         if ok60.any():
             ax1.plot(
@@ -8135,17 +8134,20 @@ def _paint_volume_zone(
         logger.debug("大量區墨線套皮略過", exc_info=True)
 
     with mpl_render():
-        fig.savefig(
-            out,
-            format="jpeg",
-            dpi=_save_dpi,
-            facecolor=fig.get_facecolor(),
-            # 停價灰短柱要保得住，不准被 JPEG 抽樣吃成空白
-            pil_kwargs={
+        _fmt = "png" if str(out).lower().endswith(".png") else "jpeg"
+        _save_kw = {}
+        if _fmt == "jpeg":
+            _save_kw["pil_kwargs"] = {
                 "quality": VOL_ZONE_JPEG_QUALITY,
                 "optimize": False,
                 "subsampling": 0,
-            },
+            }
+        fig.savefig(
+            out,
+            format=_fmt,
+            dpi=_save_dpi,
+            facecolor=fig.get_facecolor(),
+            **_save_kw,
         )
     _close_lookup_figure(fig)
     return out

@@ -222,8 +222,8 @@ def morning_screen_pipeline_key(db_path: str, now=None) -> str:
     return f"screen-{as_of or 'none'}"
 
 
-def is_official_daily_bar(ymd: str, *, now=None) -> bool:
-    """這根日 K 算不算已收官方柱。當天 13:30 前那根不算官方收。
+def is_official_daily_bar(ymd: str, *, now=None, emerging: bool = False) -> bool:
+    """這根日 K 算不算已收官方柱。上市櫃當天 13:30 前、興櫃 15:00 前不算官方收。
 
     飆大 tape／對質共用：盤中未收不當官方收。
     """
@@ -242,7 +242,8 @@ def is_official_daily_bar(ymd: str, *, now=None) -> bool:
         return True
     if day > today:
         return False
-    return (stamp.hour, stamp.minute) >= (13, 30)
+    close_hm = (15, 0) if emerging else (13, 30)
+    return (stamp.hour, stamp.minute) >= close_hm
 
 
 def is_tw_equity_session(now=None) -> bool:

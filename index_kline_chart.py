@@ -198,6 +198,9 @@ def render_index_kline_png(
     """橫式日K：對齊個股導航圖（白底、右軸、20日高低帶、月線、量能）。"""
     if df is None or df.empty:
         return ""
+    if "dt" not in df.columns and "date" in df.columns:
+        df = df.copy()
+        df["dt"] = pd.to_datetime(df["date"].astype(str).str.replace("-", "", regex=False).str[:8], format="%Y%m%d", errors="coerce")
     from live_quote import sanitize_ohlc_frame
 
     full = sanitize_ohlc_frame(df.copy())

@@ -333,7 +333,9 @@ def _overlay_close(snap: Dict[str, Any], close: float, asof: str) -> None:
     if not mine or eps <= 0:
         return
     mine["close"] = float(close)
-    my_mult = float(close) / eps
+    from industry_brief import annualized_quarter_multiple
+
+    my_mult = annualized_quarter_multiple(float(close), eps, 1)
     mine["mult"] = my_mult
     if asof:
         bij["close_date"] = str(asof)
@@ -1003,7 +1005,6 @@ def render_industry_png(
             _line2_y = None
             try:
                 import sqlite3 as _sql
-                from datetime import datetime as _dt
 
                 _c = _sql.connect(path, timeout=4)
                 try:
@@ -1014,6 +1015,16 @@ def render_industry_png(
                         """,
                         (sid,),
                     ).fetchall()
+                    _src = "daily_quotes"
+                    if not _bars:
+                        _bars = _c.execute(
+                            """
+                            SELECT date, open, high, low, close FROM emerging_quotes
+                            WHERE stock_id=? AND close>0 ORDER BY date DESC LIMIT 2
+                            """,
+                            (sid,),
+                        ).fetchall()
+                        _src = "emerging_quotes"
                 finally:
                     _c.close()
                 if _bars:
@@ -1026,9 +1037,16 @@ def render_industry_png(
                     _sf = _card_font(ipx(20), bold=True)
                     _pt = f"{_c0:.1f}"
                     _day = str(_bars[0][0]).replace("-", "")[:8]
-                    _wk = "一二三四五六日"[_dt.strptime(_day, "%Y%m%d").weekday()]
                     _st = f"{'▼' if _chg < 0 else '▲'} {abs(_chg):.2f} ({_pct:+.2f}%)"
-                    _stamp = f"{_day[:4]}/{_day[4:6]}/{_day[6:8]}（{_wk}）13:30收盤"
+                    from decision_card_signals import format_card_query_stamp
+
+                    _ds, _cs = format_card_query_stamp(
+                        is_live=False,
+                        latest_date=_day,
+                        quote_source=_src,
+                        stock_id=sid,
+                    )
+                    _stamp = f"{_ds} {_cs}".strip()
                     _tw = _pxf.getlength(_pt)
                     _rx = W - pad_x - _tw
                     _ky = kicker_y
@@ -1060,7 +1078,7 @@ def render_industry_png(
                 if not str(t).startswith("★"):
                     fine = str(t)
             line2 = "｜".join(
-                p for p in (listing or "上櫃", str(snap.get("industry") or ""), fine, "產業說明") if p
+                p for p in (listing, str(snap.get("industry") or ""), fine, "產業說明") if p
             )
             sub_f = _card_font(ipx(_PH["sub_pt"]), bold=True)
             # 副標與右側漲跌同一條水平基準線。
