@@ -119,8 +119,12 @@ def _entry_line(res: Any, risk: Dict[str, Any]) -> str:
     level = str(audit.get("level") or "")
     disp = getattr(res, "disposition", None)
     hot = bool(risk.get("hot"))
-    blob = " ".join((badge, title, painted, alert))
-    bear = mode == "IMPULSE_BEAR" or "空頭" in blob
+    notes = " ".join(str(n) for n in (getattr(res, "stage_lines", None) or []))
+    alerts = " ".join(str(x) for x in (risk.get("alerts") or []))
+    blob = " ".join((badge, title, painted, alert, notes, alerts))
+    bear = mode == "IMPULSE_BEAR" or any(
+        k in blob for k in ("空頭", "空方", "高風險", "長黑")
+    )
     broken = level in ("L1", "L2") or "破" in badge or bool(audit.get("broken_defense"))
     disposed = bool(disp is not None and getattr(disp, "is_disposition", False))
     if hot or bear or broken or disposed or "過熱" in badge:

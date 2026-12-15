@@ -3479,6 +3479,14 @@ def spread_label_ys(
     return out
 
 
+def _defense_axis_text(text: str) -> str:
+    """右軸已有防守字就不再加前綴。"""
+    raw = str(text or "")
+    if "防守" in raw:
+        return raw
+    return f"防守｜{raw}"
+
+
 def _open_defense_invalid(placed, y_lo, y_hi, trail_txt: str):
     """防守與失效線再推開一點，避免兩顆標框貼在一起。"""
     if not trail_txt:
@@ -5022,7 +5030,8 @@ def render_scenario_layout(
         is_inv = col == _INV_COL and not is_trail
         face, edge, fcol = (tag_bg if is_close else "#131722"), "none", col
         if is_trail:
-            text, face, edge, fcol = f"防守｜{text}", "#0b0e14", _DEF_YELLOW, _DEF_YELLOW
+            text = _defense_axis_text(text)
+            face, edge, fcol = "#0b0e14", _DEF_YELLOW, _DEF_YELLOW
         elif is_inv:
             face, edge, fcol = "#b91c1c", "#fecaca", "#ffffff"
         lab = ax.text(
@@ -5743,7 +5752,7 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
             head = "4-b已帶量站上" if w4.label == "失敗C確認" else "4-b確認"
             ax_in.axhline(cp, color="#facc15", ls="--", lw=1.1, zorder=4)
             line_labels.append(ax_in.text(
-                0.015, cp, f"4-b＝防守 {fmt_px(cp)}" if def_merged else f"{head} {fmt_px(cp)}",
+                0.08, cp, f"4-b＝防守 {fmt_px(cp)}" if def_merged else f"{head} {fmt_px(cp)}",
                 color="#E7C98A", fontsize=8.2, fontweight="bold", va="bottom", ha="left",
                 transform=ax_in.get_yaxis_transform(), zorder=8, clip_on=True,
             ))
@@ -5880,7 +5889,7 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
             txt = f"防守 {fmt_px(yv)}"
         ax_in.axhline(yv, color=col, ls="--", lw=1.2, zorder=4)
         line_labels.append(ax_in.text(
-            0.015, y_draw, txt, color=col, fontsize=8.2, fontweight="bold", va="bottom", ha="left",
+            0.08, y_draw, txt, color=col, fontsize=8.2, fontweight="bold", va="bottom", ha="left",
             transform=ax_in.get_yaxis_transform(), zorder=8, clip_on=True,
         ))
     face_px = (getattr(res, "face", None) or {}).get("live_px")
@@ -5961,7 +5970,7 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
             dist = f" 破原防守 {level_gap_pct(live_px, broken):+.1f}%"
         right_pad = max(_INSET_XLIM_PAD, m * 0.22)
         live_lbl = ax_in.text(
-            0.985, float(live_px), f"現價 {fmt_px(live_px)}{dist}", color="#f8fafc", fontsize=8,
+            0.90, float(live_px), f"現價 {fmt_px(live_px)}{dist}", color="#f8fafc", fontsize=8,
             fontweight="bold", ha="right", va="center", zorder=9, clip_on=False,
             transform=ax_in.get_yaxis_transform(),
         )
@@ -6230,8 +6239,6 @@ def _strategy_rows(res: Any, panel: Optional[Sequence[Tuple[str, str]]]) -> List
         if len(cause) > 42:
             cause = cause[:41] + "…"
         rows.insert(1, cause)
-        for sc in getattr(vm, "scripts", ()) or ():
-            rows.append(f"{sc.name} {sc.probability}%：{sc.trigger}")
     return [r for r in rows if r]
 
 
@@ -6272,11 +6279,14 @@ def _paint_strategy_panel(fig, res: Any, panel: Optional[Sequence[Tuple[str, str
         wrapped = _wrap_cjk(body, width) or [body]
         for i, part in enumerate(wrapped):
             pieces.append((pref if i == 0 else "", part, row_col, status_row))
+    vm = getattr(res, "scenario_view", None)
+    scripts = tuple(getattr(vm, "scripts", ()) or ())[:3]
+    colors = ("#E7C98A", "#7DD3FC", "#34D399")
     top = y1 - 0.040
-    bot = y0 + 0.038
+    bot = y0 + 0.016 + 0.026 * max(len(scripts), 1)
     n_lines = max(len(pieces), 1)
     step = (top - bot) / max(n_lines - 1, 1)
-    fs = 8.2 if n_lines <= 12 else 7.6
+    fs = 8.2 if n_lines <= 8 else 7.4
     for i, (pref, body, row_col, status_row) in enumerate(pieces):
         yy = top - i * step
         cx = x + 0.016
@@ -6287,20 +6297,16 @@ def _paint_strategy_panel(fig, res: Any, panel: Optional[Sequence[Tuple[str, str
             cx, yy, body, color=row_col, fontsize=fs,
             fontweight="bold" if row_col != "#F1F5F9" else "normal", va="top", zorder=7,
         )
-    probs = tuple(((getattr(res, "face", None) or {}).get("audit") or {}).get("script_probs") or (34, 33, 33))
-    vals = [int(p) for p in list(probs)[:3]]
-    while len(vals) < 3:
-        vals.append(0)
-    if sum(vals) != 100 and sum(vals) > 0:
-        vals[2] = 100 - vals[0] - vals[1]
-    colors = ("#E7C98A", "#7DD3FC", "#34D399")
-    names = ("劇本甲", "劇本乙", "劇本丙")
-    fig.text(x + 0.016, y0 + 0.010, "推演機率", color="#94A3B8", fontsize=7.6, va="bottom", zorder=7)
-    cx = x + 0.078
-    for name, val, col in zip(names, vals, colors):
-        t = fig.text(cx, y0 + 0.010, f"{name} {val}%", color=col, fontsize=7.6, fontweight="bold", va="bottom", zorder=7)
-        cx += 0.072
-        del t
+    for i, sc in enumerate(scripts):
+        short = str(sc.name).replace("劇本", "") or ("甲乙丙"[i] if i < 3 else str(i + 1))
+        trig = str(sc.trigger or "")
+        if len(trig) > 18:
+            trig = trig[:17] + "…"
+        line = f"{short} {sc.probability}% {trig}｜{sc.prices}"
+        fig.text(
+            x + 0.016, y0 + 0.012 + (len(scripts) - 1 - i) * 0.026,
+            line, color=colors[i % 3], fontsize=7.6, fontweight="bold", va="bottom", zorder=7,
+        )
 
 
 def _paint_subwave_inset(
