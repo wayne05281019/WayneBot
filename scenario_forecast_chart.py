@@ -3414,7 +3414,10 @@ def merge_axis_labels(
 
     groups: List[List[Tuple[float, str, str]]] = []
     for it in sorted(items, key=lambda t: t[0]):
-        if groups and abs(it[0] - groups[-1][0][0]) <= max(abs(it[0]), 1e-6) * pct:
+        near = groups and abs(it[0] - groups[-1][0][0]) <= max(abs(it[0]), 1e-6) * pct
+        prev_inv = bool(groups) and any("失效" in t[1] for t in groups[-1])
+        this_inv = "失效" in it[1]
+        if near and prev_inv == this_inv:
             groups[-1].append(it)
         else:
             groups.append([it])
@@ -4004,6 +4007,17 @@ def _us_anchor_line(tags: Sequence[str], stock_id: str = "", db_path: str = "") 
         return "美股雙錨未載入"
     groups = (doc.get("groups") or {})
     names = [str(t) for t in tags if str(t).strip()]
+    theme = ""
+    if stock_id and db_path:
+        try:
+            from industry_fine import resolve_unified_industry_identity
+
+            ident = resolve_unified_industry_identity(str(db_path), str(stock_id), quote_source="")
+            theme = str(ident.get("primary_theme") or "").replace("★", "").strip()
+        except Exception:
+            theme = ""
+    if theme:
+        names.append(theme)
     if stock_id:
         try:
             from universe import card_industry_label
@@ -4045,7 +4059,7 @@ def _us_anchor_line(tags: Sequence[str], stock_id: str = "", db_path: str = "") 
         ("鋼鐵", ("鋼鐵",)),
         ("航運", ("航運", "貨櫃", "散裝")),
     )
-    key = ""
+    key = theme if theme and theme in groups else ""
     star_names = [n.lstrip("★").strip() for n in names if str(n).startswith("★")]
     for name, words in aliases:
         if name in groups and any(s == w or s.startswith(w) for s in star_names for w in words):
@@ -4522,6 +4536,67 @@ def _assert_canvas(fig, res: Any) -> None:
         raise ChartAuditError(bad)
 
 
+def _tf_word(sub_tf: str) -> str:
+    tf = str(sub_tf or "")
+    if tf == "30m":
+        return "30分K"
+    if tf == "60m":
+        return "60分K"
+    return "分K"
+
+
+def _dedupe_same_pivot(majors: Sequence[Tuple[Any, Any]]) -> List[Tuple[Any, Any]]:
+    """同一轉折只留一顆標。已是「大(n)」的名稱優先。"""
+    kept: List[Tuple[Any, Any]] = []
+    for lab, piv in majors:
+        px = float(getattr(piv, "price", 0) or 0)
+        ix = int(getattr(piv, "idx", 0) or 0)
+        hit = None
+        for i, (ol, op) in enumerate(kept):
+            opx = float(getattr(op, "price", 0) or 0)
+            oix = int(getattr(op, "idx", 0) or 0)
+            if abs(ix - oix) <= 2 and abs(px - opx) <= max(abs(px), 1.0) * 0.004:
+                hit = i
+                break
+        if hit is None:
+            kept.append((lab, piv))
+            continue
+        old = str(kept[hit][0])
+        if str(lab).startswith("大(") and not old.startswith("大("):
+            kept[hit] = (lab, piv)
+    return kept
+
+
+def _sync_wave4_if_broke_prior_high(res: Any, df) -> None:
+    """收盤或盤中高點已過前高 (3)，第 4 浪狀態改看第 5 浪確認。"""
+    if df is None or getattr(df, "empty", True):
+        return
+    p3 = 0.0
+    for lab, piv in getattr(res, "major_pivots", None) or []:
+        if str(lab).startswith("(3)") or str(lab).startswith("大(3)"):
+            p3 = max(p3, float(getattr(piv, "price", 0) or 0))
+    if p3 <= 0:
+        return
+    try:
+        hi = float(df["high"].iloc[-1])
+    except (TypeError, ValueError, IndexError, KeyError):
+        return
+    if hi <= p3 * 1.001:
+        return
+    note = f"已過前高 (3) {fmt_px(p3)}，觀察第 5 浪確認／回測支撐"
+    w4 = getattr(res, "wave4_state", None)
+    if w4 is not None:
+        w4.label = "已過前高"
+        w4.note = note
+    lines = []
+    for ln in list(getattr(res, "stage_lines", None) or []):
+        if str(ln).startswith("第4浪狀態"):
+            lines.append(f"第4浪狀態：已過前高｜{note}")
+        else:
+            lines.append(ln)
+    res.stage_lines = lines
+
+
 def render_scenario_layout(
     df,
     res: Any,
@@ -4556,6 +4631,7 @@ def render_scenario_layout(
 
     _ensure_cjk_font()
     df = _normalize_ohlcv(df)
+    _sync_wave4_if_broke_prior_high(res, df)
     if not out_path or len(df) < 5:
         return ""
     if isinstance(getattr(res, "face", None), dict):
@@ -4585,6 +4661,7 @@ def render_scenario_layout(
             dual.enabled = True
     n_all = len(df)
     majors = list(getattr(res, "major_pivots", None) or [])
+    majors = _dedupe_same_pivot(majors)
     is_wave = res.mode in _WAVE_MODES and len(majors) >= 3
     if is_wave:
         crop = max(0, majors[0][1].idx - 25)
@@ -4619,7 +4696,10 @@ def render_scenario_layout(
             stock_id=str(stock_id or ""),
             quote_source="emerging_quotes" if getattr(res, "open_is_ref", False) else "daily_quotes",
             sub_tf=str(sub_tf or ""),
-            bars_n=len(sub_bars or []),
+            bars_n=(
+                len(_inset_window(sub_bars, df, res, getattr(res, "active", None), n_all))
+                if sub_bars and str(sub_tf) in ("60m", "30m") else len(sub_bars or [])
+            ),
             prev_close=float(prev_c),
             last_bar={
                 "open": float(o_[-1]),
@@ -4721,7 +4801,7 @@ def render_scenario_layout(
         color="#E2E8F0", fontsize=11, va="center",
     )
     fig.text(
-        0.03, 0.842, f"{vol_txt}｜{HEADER_SUB_60}｜滾動推論・非買訊",
+        0.03, 0.842, f"{vol_txt}｜{_tf_word(sub_tf)}細浪放大鏡｜滾動推論・非買訊",
         color="#94A3B8", fontsize=10, va="center",
     )
 
@@ -4770,6 +4850,19 @@ def render_scenario_layout(
                 role = "main_impulse" if _leg_role(lab_b) == "impulse" else "main_corrective"
                 col, lw = WAVE_COLORS[role]
             ax.plot([x0, x1], [pa.price, pb.price], color=col, lw=lw, alpha=0.95, zorder=6)
+        lab_last = str(majors[-1][0]) if majors else ""
+        if lab_last.startswith("(4)") or lab_last.startswith("大(4)"):
+            w5_px = 0.0
+            for tname, tval in (getattr(res, "targets", None) or {}).items():
+                if "W5" in str(tname) or str(tname).startswith("5"):
+                    w5_px = float(tval)
+                    break
+            if w5_px:
+                x4 = float(majors[-1][1].idx) - crop
+                y4 = float(majors[-1][1].price)
+                ax.plot(
+                    [x4, n + 6], [y4, w5_px], color=main_col, lw=1.35, ls="--", alpha=0.9, zorder=6,
+                )
         if pts:
             ax.scatter([p[0] for p in pts], [p[1] for p in pts], color=main_col, s=28, zorder=7)
         leader = _place_leader_labels(pts, span, n)
@@ -5859,8 +5952,9 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
                 merged_guides[near] = (py, f"防守｜頸線 {fmt_px(py)}", _DEF_YELLOW)
             elif "失效" in txt and "失效" in prev:
                 continue
-            elif "防守" in txt or "防守" in prev or prev_col == _DEF_YELLOW or col == _DEF_YELLOW:
-                merged_guides[near] = (py, f"防守 {fmt_px(py)}", _DEF_YELLOW)
+            elif "防守" in txt or "防守" in prev:
+                y_keep = float(trail) if trail is not None else float(py)
+                merged_guides[near] = (y_keep, f"防守 {fmt_px(y_keep)}", _DEF_YELLOW)
             continue
         merged_guides.append((yv, txt, col))
     guides = merged_guides
@@ -5885,8 +5979,11 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
                 y_draw = old + span * 0.14
         placed_guide_y.append(y_draw)
         y_lo, y_hi = min(y_lo, yv - span * 0.08), max(y_hi, yv + span * 0.08, y_draw + span * 0.08)
-        if col == _DEF_YELLOW and not str(txt).startswith("防守"):
-            txt = f"防守 {fmt_px(yv)}"
+        if (
+            trail is not None and abs(float(yv) - float(trail)) <= max(abs(float(trail)), 1.0) * 0.004
+            and "防守" not in str(txt)
+        ):
+            txt = f"防守 {fmt_px(trail)}"
         ax_in.axhline(yv, color=col, ls="--", lw=1.2, zorder=4)
         line_labels.append(ax_in.text(
             0.08, y_draw, txt, color=col, fontsize=8.2, fontweight="bold", va="bottom", ha="left",
@@ -6226,6 +6323,10 @@ def _strategy_rows(res: Any, panel: Optional[Sequence[Tuple[str, str]]]) -> List
     vm = getattr(res, "scenario_view", None)
     period = getattr(vm, "period", None) or "週期：日K定大級別 → 分K未齊，只以日K確認轉折"
     entry = getattr(vm, "entry", None) or "進場：依當下浪位；破防守則停"
+    if vm is not None and getattr(vm, "defense", None):
+        dpx = fmt_px(vm.defense)
+        if dpx not in str(down):
+            down = f"破 {dpx} 減碼" + (f"；{down}" if down and down != "—" else "")
     rows = [
         period,
         f"現況／警戒：{status}",
@@ -6236,9 +6337,8 @@ def _strategy_rows(res: Any, panel: Optional[Sequence[Tuple[str, str]]]) -> List
     ]
     if vm is not None:
         cause = str(getattr(vm, "cause", "") or "")
-        if len(cause) > 42:
-            cause = cause[:41] + "…"
-        rows.insert(1, cause)
+        if cause:
+            rows.insert(1, cause)
     return [r for r in rows if r]
 
 
@@ -6257,8 +6357,9 @@ def _paint_strategy_panel(fig, res: Any, panel: Optional[Sequence[Tuple[str, str
         [x + 0.006, x + 0.006], [y0 + 0.010, y1 - 0.010],
         transform=fig.transFigure, color="#E2E8F0", lw=0.8, alpha=0.8, zorder=6,
     ))
+    vm = getattr(res, "scenario_view", None)
     fig.text(
-        x + 0.016, y1 - 0.016, "【近端細微結構：60分K】",
+        x + 0.016, y1 - 0.016, f"【近端細微結構：{_tf_word(getattr(vm, 'sub_tf', '') or '')}】",
         color="#E7C98A", fontsize=10.5, fontweight="bold", va="top", zorder=7,
     )
     pieces: List[Tuple[str, str, str, bool]] = []
@@ -6279,7 +6380,6 @@ def _paint_strategy_panel(fig, res: Any, panel: Optional[Sequence[Tuple[str, str
         wrapped = _wrap_cjk(body, width) or [body]
         for i, part in enumerate(wrapped):
             pieces.append((pref if i == 0 else "", part, row_col, status_row))
-    vm = getattr(res, "scenario_view", None)
     scripts = tuple(getattr(vm, "scripts", ()) or ())[:3]
     colors = ("#E7C98A", "#7DD3FC", "#34D399")
     top = y1 - 0.040
@@ -6298,11 +6398,7 @@ def _paint_strategy_panel(fig, res: Any, panel: Optional[Sequence[Tuple[str, str
             fontweight="bold" if row_col != "#F1F5F9" else "normal", va="top", zorder=7,
         )
     for i, sc in enumerate(scripts):
-        short = str(sc.name).replace("劇本", "") or ("甲乙丙"[i] if i < 3 else str(i + 1))
-        trig = str(sc.trigger or "")
-        if len(trig) > 18:
-            trig = trig[:17] + "…"
-        line = f"{short} {sc.probability}% {trig}｜{sc.prices}"
+        line = f"{sc.name} {sc.probability}%：{sc.trigger} → {sc.prices}，{sc.discipline}"
         fig.text(
             x + 0.016, y0 + 0.012 + (len(scripts) - 1 - i) * 0.026,
             line, color=colors[i % 3], fontsize=7.6, fontweight="bold", va="bottom", zorder=7,

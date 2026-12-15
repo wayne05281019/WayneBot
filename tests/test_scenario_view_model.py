@@ -103,10 +103,12 @@ def test_bearish_words_block_golden_entry():
             prev_close=22, last_bar={"open": 22, "high": 22, "low": 19, "close": 20, "volume": 1},
         )
 
-    for title in ("空方主導", "高風險", "長黑空方"):
+    for title in ("空方主導", "高風險", "長黑空方", "留上影未站穩前高", "出關震盪"):
         vm = _vm(title)
         assert "禁止追高" in vm.entry
         assert "黃金買點" not in vm.entry
+    calm = _vm("整理")
+    assert "黃金買點" not in calm.entry
 
 
 def test_defense_axis_does_not_double_prefix():
@@ -122,7 +124,7 @@ def test_script_footer_is_one_line_each():
 
     src = open(sf.__file__, encoding="utf-8").read()
     assert "cx += 0.072" not in src
-    assert 'short = str(sc.name).replace("劇本"' in src
+    assert '{sc.name} {sc.probability}%：{sc.trigger}' in src
 
 
 def test_source_has_no_forbidden_patches():

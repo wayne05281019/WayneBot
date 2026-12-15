@@ -684,6 +684,28 @@ def _red_k_word(df: pd.DataFrame) -> str:
     return "開低收紅K" if c < prev_c else "收紅"
 
 
+def _breakout_reject_readout(df: pd.DataFrame, feat: Dict[str, float]) -> Optional[MainForceReadout]:
+    """當日過前高又留上影、收盤沒站穩：用今天的事實，不沿用舊洗盤句。"""
+    highs = df["high"].astype(float).values
+    closes = df["close"].astype(float).values
+    if len(highs) < 8:
+        return None
+    prior = float(highs[-21:-1].max()) if len(highs) > 21 else float(highs[:-1].max())
+    hi = float(highs[-1])
+    c = float(closes[-1])
+    if prior <= 0 or hi <= prior * 1.005:
+        return None
+    if float(feat.get("upper_wick") or 0) < 0.22:
+        return None
+    if c >= prior:
+        return None
+    return MainForceReadout(
+        "突破前高留上影遇壓",
+        f"今高 {fmt_px(hi)} 過前高 {fmt_px(prior)}，收 {fmt_px(c)} 未站穩，屬突破遇壓震盪",
+        "bearish_warn",
+    )
+
+
 def analyze_main_force_and_naked_k(
     df: pd.DataFrame,
     disp: Optional[DispositionInfo] = None,
@@ -744,6 +766,9 @@ def analyze_main_force_and_naked_k(
                 f"出關第{post}日{why}，防解禁獲利盤派發、勿盲目追高",
                 "bearish_warn",
             )
+        rejected = _breakout_reject_readout(df, f)
+        if rejected is not None:
+            return rejected
         held = c >= key
         kept = f["body"] >= 0 or (f["lower_wick"] >= 0.35 and f["lower_wick"] > f["upper_wick"])
         why = (
@@ -937,7 +962,7 @@ def evaluate_alternation(w2_retrace: float, w2_bars: int, w1_bars: int) -> str:
     """交替原則：浪2急殺深回測 → 浪4偏橫盤；浪2緩跌橫盤 → 浪4提防急殺。"""
     quick = w2_bars <= max(1, int(round(w1_bars * 0.6)))
     if w2_retrace >= 0.50 and quick:
-        return f"浪2急殺深回測（回撤 {w2_retrace * 100:.0f}%、{w2_bars} 根）→ 浪4偏橫盤複雜整理"
+        return f"浪2急殺深回測（回撤 {w2_retrace * 100:.0f}%、{w2_bars} 根）→ 浪4走橫盤複雜整理"
     if w2_retrace >= 0.50:
         return f"浪2深回測但走得慢（回撤 {w2_retrace * 100:.0f}%、{w2_bars} 根）→ 浪4型態未定，看量價"
     return f"浪2緩跌橫盤（回撤 {w2_retrace * 100:.0f}%、{w2_bars} 根）→ 浪4須提防急殺回測"
