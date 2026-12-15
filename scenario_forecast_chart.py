@@ -4588,6 +4588,14 @@ def _sync_wave4_if_broke_prior_high(res: Any, df) -> None:
     if w4 is not None:
         w4.label = "已過前高"
         w4.note = note
+    report = str(getattr(res, "detailed_report_text", "") or "")
+    if "第4浪狀態：" in report:
+        res.detailed_report_text = re.sub(
+            r"第4浪狀態：[^\n]*",
+            f"第4浪狀態：已過前高｜{note}",
+            report,
+            count=1,
+        )
     lines = []
     for ln in list(getattr(res, "stage_lines", None) or []):
         if str(ln).startswith("第4浪狀態"):
