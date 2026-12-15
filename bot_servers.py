@@ -2983,6 +2983,22 @@ class WayneTelegramBot:
         """錯誤／提示改釘回兩排主選單。直立式「說明／主選單」已廢。"""
         return self._reply_menu(uid)
 
+    def _scenario_live_markup(self, hub, code: str):
+        """只加在情境預估那張圖下。其他查股圖仍用原來的圖下鈕。"""
+        if not TELEGRAM_AVAILABLE or InlineKeyboardButton is None or InlineKeyboardMarkup is None:
+            return hub
+        try:
+            from live_scenario_terminal import terminal_url
+
+            url = terminal_url(code)
+        except Exception:
+            return hub
+        if not str(url).startswith("http"):
+            return hub
+        rows = [list(r) for r in (getattr(hub, "inline_keyboard", None) or [])]
+        rows.append([InlineKeyboardButton("即時終端", url=url)])
+        return InlineKeyboardMarkup(rows)
+
     def _hub_keyboard(
         self,
         code: str,
@@ -12526,7 +12542,7 @@ class WayneTelegramBot:
                     message,
                     send_path,
                     caption=cap_html or str(cap or "情境預估（不保證・不是買訊）")[:900],
-                    markup=hub,
+                    markup=self._scenario_live_markup(hub, code),
                     kind="scenario",
                     code=code,
                     raw_fallback_path=path,
