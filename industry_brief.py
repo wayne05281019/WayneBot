@@ -810,10 +810,12 @@ def _peer_listing_counts(conn: sqlite3.Connection, ids: List[str], listing_zh) -
 
 def _rebuild_peers_from_chain(snap: Dict[str, Any], db_path: str) -> None:
     """同業改成產業鏈細項／跨族標籤。不准再用證交所半導體業 241 家硬灌。"""
-    from industry_fine import chain_peer_ids, extra_tags_for, display_tags
+    from industry_fine import chain_peer_ids, display_tags, extra_tags_for, theme_peer_ids
 
     sid = str(snap.get("stock_id") or "")
-    peer_ids = chain_peer_ids(db_path, sid) if not snap.get("is_etf") else []
+    peer_ids = []
+    if not snap.get("is_etf"):
+        peer_ids = theme_peer_ids(db_path, sid) or chain_peer_ids(db_path, sid)
     snap["peer_ids"] = list(peer_ids)
     snap["extra_tags"] = extra_tags_for(sid)
     snap["fine_tags"] = display_tags(list(snap.get("fine_tags") or []), sid)

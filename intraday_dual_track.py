@@ -307,7 +307,14 @@ def upsert_minute(
         b["v"] = max(float(b.get("v") or 0), rest)
         out = [x for j, x in enumerate(out) if j not in hit[1:]]
     else:
-        o, h, lo, c = _clamp_bar(snap.open or snap.price, snap.high or snap.price, snap.low or snap.price, snap.price)
+        first_of_day = not any(str(b.get("t") or "")[:8] == day for b in out)
+        if first_of_day:
+            o, h, lo, c = _clamp_bar(
+                snap.open or snap.price, snap.high or snap.price, snap.low or snap.price, snap.price
+            )
+        else:
+            px = float(snap.price)
+            o = h = lo = c = px
         out.append({"t": key, "o": o, "h": h, "l": lo, "c": c, "v": rest})
         out.sort(key=lambda b: str(b["t"]))
     return out

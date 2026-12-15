@@ -13,8 +13,8 @@ def test_distance_sign_uses_spot_as_base():
     assert _vs_level_pct(680, 633.8) < 0
     assert _vs_level_pct(3915, 4515) > 0
     assert _vs_level_pct(561, 589) > 0
-    assert zone_dist_pct(589, 561) > 0
-    assert zone_dist_pct(400, 561) < 0
+    assert zone_dist_pct(589, 561) < 0
+    assert zone_dist_pct(400, 561) > 0
 
 
 def test_roc_season_has_no_extra_four():

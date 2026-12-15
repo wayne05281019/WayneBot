@@ -138,29 +138,55 @@ def load_daily_bars(
         return []
     since = _ymd(since_ymd)
     conn = sqlite3.connect(str(db_path), timeout=30.0)
+    rows = []
     try:
-        if since:
-            rows = conn.execute(
-                """
-                SELECT date, open, high, low, close, volume
-                FROM daily_quotes
-                WHERE stock_id=? AND date>=?
-                ORDER BY date ASC
-                """,
-                (sid, since),
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                """
-                SELECT date, open, high, low, close, volume
-                FROM daily_quotes
-                WHERE stock_id=?
-                ORDER BY date ASC
-                """,
-                (sid,),
-            ).fetchall()
-    except sqlite3.Error:
-        return []
+        try:
+            if since:
+                rows = conn.execute(
+                    """
+                    SELECT date, open, high, low, close, volume
+                    FROM daily_quotes
+                    WHERE stock_id=? AND date>=?
+                    ORDER BY date ASC
+                    """,
+                    (sid, since),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT date, open, high, low, close, volume
+                    FROM daily_quotes
+                    WHERE stock_id=?
+                    ORDER BY date ASC
+                    """,
+                    (sid,),
+                ).fetchall()
+        except sqlite3.Error:
+            rows = []
+        if not rows:
+            try:
+                if since:
+                    rows = conn.execute(
+                        """
+                        SELECT date, open, high, low, close, volume
+                        FROM emerging_quotes
+                        WHERE stock_id=? AND date>=?
+                        ORDER BY date ASC
+                        """,
+                        (sid, since),
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        """
+                        SELECT date, open, high, low, close, volume
+                        FROM emerging_quotes
+                        WHERE stock_id=?
+                        ORDER BY date ASC
+                        """,
+                        (sid,),
+                    ).fetchall()
+            except sqlite3.Error:
+                rows = []
     finally:
         conn.close()
     out: List[Dict[str, Any]] = []
@@ -480,6 +506,8 @@ def classify_exit_dual(
     if action == "exit_tighten" and mid_hi and last > float(mid_hi) * 1.01:
         action = "observe_dual"
         action_zh = "收盤已站上中繼反壓，不喊加速離。進出仍跟高低卡"
+    if s2_resist and last > float(s2_resist) * 1.01:
+        action_zh = "已站上跌段 0.5 反壓區（處於過壓獲利了結帶，跌回則加速撤）"
 
     # 回測觀察帶
     observe_band = None

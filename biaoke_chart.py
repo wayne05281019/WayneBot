@@ -4044,6 +4044,15 @@ def _draw_chip(
     return float(x) + float(_ow(s, size)) + 1.15 + pad_extra
 
 
+def channel_band_at(kind: str, yb: float, width: float) -> tuple:
+    """下降通道：下軌＝基準減寬。上升通道：上軌＝基準加寬。"""
+    y = float(yb)
+    w = float(width)
+    if str(kind or "") == "desc":
+        return y - w, y
+    return y, y + w
+
+
 def _layout_wash_three_col(fig, ax1, ax2, work, opens, highs, lows, closes, vols, info=None) -> None:
     """左全景、中近 20 日、右位階卡。圓圈只在中欄右緣，不蓋 K。"""
     import matplotlib.patches as mpatches
@@ -4085,9 +4094,23 @@ def _layout_wash_three_col(fig, ax1, ax2, work, opens, highs, lows, closes, vols
     stc = {}
     rail_hi = float(ch.get("rail_now") or 0)
     rail_lo = float(ch.get("base_now") or 0)
-    ymin, ymax = 580.0, 880.0
-    if ymax <= ymin:
-        ymax = ymin + 1.0
+
+    def _pad_ylim(vals):
+        nums = []
+        for v in vals:
+            try:
+                f = float(v)
+            except (TypeError, ValueError):
+                continue
+            if f > 0:
+                nums.append(f)
+        if not nums:
+            return 0.0, 1.0
+        lo_b, hi_b = min(nums), max(nums)
+        pad = max((hi_b - lo_b) * 0.08, hi_b * 0.01, 1e-6)
+        return lo_b - pad, hi_b + pad
+
+    ymin, ymax = _pad_ylim([lo20, hi20, rail_lo, rail_hi])
     from wayne_navigator import paint_lookup_ohlc_candles
 
     xs = list(range(k))
@@ -4100,12 +4123,7 @@ def _layout_wash_three_col(fig, ax1, ax2, work, opens, highs, lows, closes, vols
         lab.set_fontproperties(_fp(8, "bold"))
         lab.set_clip_on(False)
     y0, y1 = ax1.get_ylim()
-    cut = 0
-    for i, row in enumerate(work):
-        d = str(row.get("date") or "").replace("-", "")[:8]
-        if d >= "20260815":
-            cut = i
-            break
+    cut = max(0, n - 100)
     ax1.set_xlim(cut - 0.6, n - 0.4)
     ax2.set_xlim(cut - 0.6, n - 0.4)
     span_i = max(n - cut, 1)
@@ -4136,6 +4154,8 @@ def _layout_wash_three_col(fig, ax1, ax2, work, opens, highs, lows, closes, vols
     stc = (info or {}).get("struct") or {}
     zone_hi = float(stc.get("spike_high") or 0)
     zone_lo = float(stc.get("spike_low") or 0)
+    ymin, ymax = _pad_ylim([lo20, hi20, rail_lo, rail_hi, zone_lo, zone_hi, last_px, prev_px])
+    axz.set_ylim(ymin, ymax)
     rows = [
         (str(ch.get("name_u") or "平行壓"), rail_hi, "#FF5C6C"),
         ("大量區壓", zone_hi, "#FF5C6C"),
@@ -4159,8 +4179,9 @@ def _layout_wash_three_col(fig, ax1, ax2, work, opens, highs, lows, closes, vols
             src = (n - k) + xi
             yb = float(y_a) + slope * (src - i0)
             xs_line.append(xi)
-            lo_line.append(yb)
-            hi_line.append(yb + width)
+            lo_v, hi_v = channel_band_at(str(ch.get("kind") or ""), yb, width)
+            lo_line.append(lo_v)
+            hi_line.append(hi_v)
         axz.plot(xs_line, hi_line, color="#38BDF8", lw=1.15, ls=(0, (4, 2.2)), zorder=3)
         axz.plot(xs_line, lo_line, color="#38BDF8", lw=1.15, ls=(0, (4, 2.2)), zorder=3)
     elif rail_hi > 0 or rail_lo > 0:
@@ -4376,9 +4397,14 @@ def _paint_nameplate(
     title_size: int = 28,
     industry_size: Optional[int] = None,
 ) -> None:
-    sid = str(plate.get("sid") or "")
-    name = str(plate.get("name") or "")
+    sid = str(plate.get("sid") or "").strip()
+    name = str(plate.get("name") or "").strip()
     title = f"{sid} {name}".strip() or "官方日K"
+    if sid:
+        title = title.replace(f"{sid}.{sid}.", f"{sid}.")
+        title = title.replace(f"{sid} {sid}", sid)
+        if title.startswith(sid + " " + sid):
+            title = title[len(sid) + 1:]
     size = int(title_size or 28)
     ax.text(
         x,
@@ -6453,10 +6479,6 @@ def render_biaoke_structure_png(
         )
     # 量軸＝稀疏真張數刻度（靈活級距）；不准線性 int 全列擠標蓋掉
     configure_lookup_vol_axis(ax2, vmax)
-    if fullbleed:
-        from lookup_capsule import apply_volume_axis
-
-        apply_volume_axis(ax2, float(max(vols) if vols else vmax or 1))
     for lab in ax2.get_yticklabels():
         lab.set_fontproperties(_fp(11, "bold"))
         lab.set_clip_on(False)
