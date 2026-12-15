@@ -114,10 +114,16 @@ def with_session_bar(
     try:
         con = sqlite3.connect(str(db_path), timeout=15.0)
         try:
+            sid = str(stock_id or "").strip()
             row = con.execute(
                 "SELECT market FROM daily_quotes WHERE stock_id=? ORDER BY date DESC LIMIT 1",
-                (str(stock_id or "").strip(),),
+                (sid,),
             ).fetchone()
+            if not row:
+                row = con.execute(
+                    "SELECT '興櫃' FROM emerging_quotes WHERE stock_id=? LIMIT 1",
+                    (sid,),
+                ).fetchone()
             market = str(row[0] or "") if row else ""
         finally:
             con.close()

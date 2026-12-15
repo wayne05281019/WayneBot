@@ -1263,12 +1263,16 @@ def has_positive_eps(db_path: str, stock_id: str) -> bool:
         return False
 
 
-def _latest_close(conn: sqlite3.Connection, stock_id: str) -> Dict[str, Any]:
+def _latest_close(conn: sqlite3.Connection, stock_id: str, *, as_of: str = "") -> Dict[str, Any]:
     sid = str(stock_id).strip()
-    row = conn.execute(
-        "SELECT date, close FROM daily_quotes WHERE stock_id=? ORDER BY date DESC LIMIT 1",
-        (sid,),
-    ).fetchone()
+    cap = str(as_of or "").replace("-", "")[:8]
+    sql = "SELECT date, close FROM daily_quotes WHERE stock_id=?"
+    args: list = [sid]
+    if len(cap) == 8:
+        sql += " AND REPLACE(CAST(date AS TEXT),'-','')<=?"
+        args.append(cap)
+    sql += " ORDER BY date DESC LIMIT 1"
+    row = conn.execute(sql, args).fetchone()
     if row:
         close = float(row["close"] if isinstance(row, sqlite3.Row) else row[1] or 0)
         if close > 0:
@@ -1277,10 +1281,13 @@ def _latest_close(conn: sqlite3.Connection, stock_id: str) -> Dict[str, Any]:
                 "close_date": str(row["date"] if isinstance(row, sqlite3.Row) else row[0] or ""),
             }
     try:
-        row = conn.execute(
-            "SELECT date, avg_price FROM emerging_quotes WHERE stock_id=? ORDER BY date DESC LIMIT 1",
-            (sid,),
-        ).fetchone()
+        esql = "SELECT date, avg_price FROM emerging_quotes WHERE stock_id=?"
+        eargs: list = [sid]
+        if len(cap) == 8:
+            esql += " AND REPLACE(CAST(date AS TEXT),'-','')<=?"
+            eargs.append(cap)
+        esql += " ORDER BY date DESC LIMIT 1"
+        row = conn.execute(esql, eargs).fetchone()
     except Exception:
         row = None
     if row:

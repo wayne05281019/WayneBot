@@ -62,7 +62,7 @@ def format_close_stamp(stamp: str, *, emerging: bool = False, is_live: bool = Fa
         return s
     if "13:30" in s or "15:00" in s:
         return s
-    m = re.search(r"(\d{4})/(\d{2})/(\d{2})", s)
+    m = re.search(r"(\d{4})[/-](\d{2})[/-](\d{2})", s)
     if not m:
         return s
     try:

@@ -585,7 +585,13 @@ def pick_row_to_screener_stock(row: Dict[str, Any], *, as_of: Optional[str] = No
 
     foreign_5d = _normalize_5d_flags(row.get("foreign_5d"))
     trust_5d = _normalize_5d_flags(row.get("trust_5d"))
-    flow_type, flow_pill = _pill_from_5d_flags(foreign_5d, trust_5d, emerging=emerging)
+    flow_type, flow_pill = _pill_from_5d_flags(
+        foreign_5d,
+        trust_5d,
+        emerging=emerging,
+        foreign_buy_days=row.get("foreign_buy_days"),
+        trust_buy_days=row.get("trust_buy_days"),
+    )
 
     eps_y = _finite(row.get("eps_2026"))
     eps_n = _finite(row.get("eps_2027"))

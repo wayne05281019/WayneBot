@@ -2335,6 +2335,26 @@ def _paint_smart_level_labels(
         if not fixed:
             break
 
+    # 水平無波動時，標籤盒子會蓋住整條線。先把縱軸拉開，再把仍壓線的標放到上下緣。
+    if len(ys):
+        px_span = float(max(ys) - min(ys))
+        mid_px = float(ys[-1])
+        if px_span <= max(abs(mid_px) * 0.004, 1e-6):
+            pad_y = max(abs(mid_px) * 0.08, 2.4)
+            ax.set_ylim(mid_px - pad_y, mid_px + pad_y)
+            y0, y1 = ax.get_ylim()
+            y_span = max(float(y1 - y0), 1.0)
+            for k, p in enumerate(pending):
+                if not _path_hits_rect(xs, ys, p["full_rect"], y_pad=path_pad * 0.5):
+                    continue
+                lx = float(p["label"][0])
+                ty = float(mid_px + pad_y * 0.62)
+                pending[k]["label"] = (lx, ty)
+                pending[k]["full_rect"] = _estimate_label_rect(
+                    lx, ty, p["full_txt"],
+                    fs=p["fs"], x_span=x_span, y_span=y_span, kind="full",
+                )
+
     # 爆量與開盤垂直拉開，兩條引線不要貼在一起。
     i_burst = next((i for i, p in enumerate(pending) if p.get("full") == "爆量"), None)
     if i_burst is not None and i_open is not None:

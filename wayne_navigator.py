@@ -2731,7 +2731,8 @@ def _fmt_md_tpl(date_val) -> str:
 def qty60_lots_from_series(volumes) -> int:
     """季均量（張）。庫內 volume 已是張，只取正量最近 60 根平均，不再除 1000。"""
     vals = []
-    for v in list(volumes or []):
+    seq = [] if volumes is None else list(volumes)
+    for v in seq:
         try:
             f = float(v)
         except (TypeError, ValueError):

@@ -2054,7 +2054,7 @@ class WayneTelegramBot:
             try:
                 live_rt = await asyncio.wait_for(
                     asyncio.to_thread(self._prefetch_mis_quote, code, hits),
-                    timeout=_LOOKUP_MIS_TIMEOUT + 1.0,
+                    timeout=self._lookup_quote_budget(code, hits),
                 )
             except Exception:
                 live_rt = None
@@ -12298,6 +12298,8 @@ class WayneTelegramBot:
             logger.exception("決策卡快捷失敗 code=%s", code)
             await message.reply_text("決策卡失敗，請稍後再試。", reply_markup=hub)
         finally:
+            if hint_task is not None and not hint_task.done():
+                hint_task.cancel()
             await self._magic_dismiss(wait_msg)
             if not lookup_faded:
                 await self._dismiss_lookup_fades(actor, roles={"ack", "wait"})
@@ -13864,9 +13866,17 @@ class WayneTelegramBot:
 
             async def _flagship_item():
                 """第 1 張旗艦卡：chromium 渲，不佔 mpl paint worker；失敗／逾時略過不擋後面。"""
+                from cross_card_risk import build_cross_card_risk_state
                 from lookup_flagship_card_html import render_flagship_png
 
                 c = card if isinstance(card, dict) else {}
+                risk_state = build_cross_card_risk_state(
+                    c,
+                    exit_snap=c.get("exit_snap") if isinstance(c.get("exit_snap"), dict) else None,
+                    scenario_audit=(
+                        c.get("scenario_audit") if isinstance(c.get("scenario_audit"), dict) else None
+                    ),
+                )
                 asof = str(c.get("latest_date") or c.get("as_of") or "").replace("-", "")[:8]
                 t0f = time.monotonic()
                 try:
@@ -13879,6 +13889,7 @@ class WayneTelegramBot:
                             as_of=asof or None,
                             live_close=c.get("close"),
                             live_pct=c.get("change_pct"),
+                            card_risk=risk_state,
                         ),
                         timeout=_LOOKUP_FLAGSHIP_TIMEOUT,
                     )

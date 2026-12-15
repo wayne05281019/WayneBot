@@ -738,6 +738,27 @@ def _prior_platform(bars: Sequence[tuple]) -> Tuple[Optional[float], Optional[fl
     return lo, hi
 
 
+def _latest_revenue_yoy(con: sqlite3.Connection, sid: str) -> Optional[float]:
+    """官方最新月營收年增率。沒有真數列就 None，不准寫死 0。"""
+    try:
+        row = con.execute(
+            """
+            SELECT yoy_pct FROM monthly_revenue
+            WHERE stock_id=? AND yoy_pct IS NOT NULL
+            ORDER BY yyyymm DESC LIMIT 1
+            """,
+            (str(sid or "").strip(),),
+        ).fetchone()
+    except Exception:
+        return None
+    if not row or row[0] is None:
+        return None
+    try:
+        return float(row[0])
+    except (TypeError, ValueError):
+        return None
+
+
 def _soft_growth(
     con: sqlite3.Connection,
     sid: str,
@@ -817,7 +838,7 @@ def _soft_growth(
         last_rev=last_rev,
         moms=moms,
         m_last=m_last or 10,
-        yoy_pct=None,
+        yoy_pct=_latest_revenue_yoy(con, sid),
     )
     out["eps_e"] = _finite(fund.get("eps"))
     out["eps_q"] = _finite(fund.get("eps_single"))
@@ -1109,6 +1130,7 @@ def build_flagship_payload(
     as_of: Optional[str] = None,
     live_close: Optional[float] = None,
     live_pct: Optional[float] = None,
+    card_risk: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """live_close／live_pct 只換顯示現價（與高低卡同一價）；買點、撐壓仍只吃官方已收柱。"""
     sid = str(stock_id or "").strip()
@@ -1188,7 +1210,7 @@ def build_flagship_payload(
         try:
             bars = con.execute(
                 f"""
-                SELECT date, high, low, {pcol}, volume FROM daily_quotes
+                SELECT date, high, low, {pcol}, volume, open FROM daily_quotes
                 WHERE stock_id=? AND REPLACE(CAST(date AS TEXT),'-','')<=?
                   AND {pcol}>0 ORDER BY date ASC
                 """,
@@ -1199,7 +1221,7 @@ def build_flagship_payload(
         if not bars and emerging:
             bars = con.execute(
                 """
-                SELECT date, high, low, close, volume FROM emerging_quotes
+                SELECT date, high, low, close, volume, open FROM emerging_quotes
                 WHERE stock_id=? AND REPLACE(CAST(date AS TEXT),'-','')<=?
                   AND close>0 ORDER BY date ASC
                 """,
@@ -1255,7 +1277,7 @@ def build_flagship_payload(
                         [
                             {
                                 "date": str(b[0]),
-                                "open": float(b[3]),
+                                "open": float((b[5] if len(b) > 5 else b[3]) or b[3]),
                                 "high": float(b[1] or b[3]),
                                 "low": float(b[2] or b[3]),
                                 "close": float(b[3]),
@@ -1264,7 +1286,9 @@ def build_flagship_payload(
                             for b in bars
                         ]
                     )
-                    z = find_volume_zone(df) or {}
+                    from vol_zone_chart import official_work
+
+                    z = find_volume_zone(official_work(df) or df) or {}
                     support = _finite(z.get("low"))
                     resist = _finite(z.get("high"))
             except Exception:
@@ -1365,7 +1389,7 @@ def build_flagship_payload(
             if bars:
                 vols = [float(b[4] or 0) for b in bars[-60:]]
                 if vols:
-                    qty60_tmp = sum(vols) / len(vols) / 1000.0
+                    qty60_tmp = sum(vols) / len(vols)
             peer_info = resolve_rolling_peer_pe_median(
                 con2, sid, as_of=day, db_path=db_path
             )
@@ -1393,7 +1417,7 @@ def build_flagship_payload(
                         _ids.extend(list(TAUGHT_GROUPS.get(_tag) or ()))
                     _vals = []
                     for _pid in dict.fromkeys(str(x) for x in _ids):
-                        _px = _latest_close(con2, _pid)
+                        _px = _latest_close(con2, _pid, as_of=day)
                         _w = (_recent_eps_windows(con2, _pid, max_n=1) or {}).get(1)
                         if not _px.get("close") or not _w or float(_w.get("eps_sum") or 0) <= 0:
                             continue
@@ -1402,6 +1426,7 @@ def build_flagship_payload(
                                 float(_px["close"]), float(_w["eps_sum"]), 1
                             )
                         )
+                    _vals = [float(v) for v in _vals if 3.0 <= float(v) <= 80.0]
                     if len(_vals) >= 2:
                         _sorted = sorted(float(v) for v in _vals)
                         peer_med_raw = _median(_sorted)
@@ -1433,7 +1458,7 @@ def build_flagship_payload(
                 pe=20.0,
                 peer_med_raw=peer_med_arg,
                 as_of=day,
-                yoy_pct=None,
+                yoy_pct=_latest_revenue_yoy(con2, sid),
                 qty60=float(qty60_tmp),
                 market_type="EM" if emerging else "TW",
             )
@@ -1495,8 +1520,12 @@ def build_flagship_payload(
                     tgt = float(eps_n) * pe_n
 
             row = con2.execute(
-                "SELECT detail_json FROM undervalue_picks WHERE stock_id=? ORDER BY as_of DESC LIMIT 1",
-                (sid,),
+                """
+                SELECT detail_json FROM undervalue_picks
+                WHERE stock_id=? AND REPLACE(CAST(as_of AS TEXT),'-','')=?
+                LIMIT 1
+                """,
+                (sid, day),
             ).fetchone()
             if row and row[0]:
                 d = json.loads(row[0]) if isinstance(row[0], str) else (row[0] or {})
@@ -1544,7 +1573,7 @@ def build_flagship_payload(
     if bars:
         vols = [float(b[4] or 0) for b in bars[-60:]]
         if vols:
-            qty60 = sum(vols) / len(vols) / 1000.0
+            qty60 = sum(vols) / len(vols)
 
     buy_sig = None if emerging else _buy_signal(db_path, sid, day)
     from market_face import (
@@ -1566,6 +1595,15 @@ def build_flagship_payload(
         status, icon, status_label = "wait", "☆", "等止穩"
     else:
         status, icon, status_label = "wait", "☆", "等買點"
+    risk = card_risk if isinstance(card_risk, dict) else {}
+    if risk.get("hot") and status_label == "等買點":
+        status, icon, status_label = "risk", "⚠", "高檔警戒｜暫不等買點"
+    if (
+        not (isinstance(card_risk, dict) and card_risk.get("hot"))
+        and close is not None and tgt is not None and float(tgt) > 0
+        and float(close) > float(tgt) * 1.4 and peer_label
+    ):
+        status_label = "題材溢價｜不以傳統PE反推目標價（估值≠買訊）"
 
     # pills：市場短標 + 籌碼／興櫃警示（可多顆）
     short_ind = _short_industry(sid, industry, emerging)
@@ -2753,10 +2791,12 @@ def render_flagship_png(
     payload: Optional[Dict[str, Any]] = None,
     live_close: Optional[float] = None,
     live_pct: Optional[float] = None,
+    card_risk: Optional[Dict[str, Any]] = None,
 ) -> str:
     path = db_path or os.environ.get("WAYNE_DB_PATH") or "data/wayne_market.db"
     data = payload or build_flagship_payload(
-        path, stock_id, as_of=as_of, live_close=live_close, live_pct=live_pct
+        path, stock_id, as_of=as_of, live_close=live_close, live_pct=live_pct,
+        card_risk=card_risk,
     )
     return render_single_card(payload_to_card(data), save_path)
 
