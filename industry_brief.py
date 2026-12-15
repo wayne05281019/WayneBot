@@ -815,7 +815,13 @@ def _rebuild_peers_from_chain(snap: Dict[str, Any], db_path: str) -> None:
     sid = str(snap.get("stock_id") or "")
     peer_ids = []
     if not snap.get("is_etf"):
-        peer_ids = theme_peer_ids(db_path, sid) or chain_peer_ids(db_path, sid)
+        # 主題是加列。有 ★ 主題時不准拿掉細鏈同業（封測仍要看到封測）。
+        seen = []
+        for pid in list(theme_peer_ids(db_path, sid) or []) + list(chain_peer_ids(db_path, sid) or []):
+            s = str(pid or "").strip()
+            if s and s not in seen:
+                seen.append(s)
+        peer_ids = seen
     snap["peer_ids"] = list(peer_ids)
     snap["extra_tags"] = extra_tags_for(sid)
     snap["fine_tags"] = display_tags(list(snap.get("fine_tags") or []), sid)

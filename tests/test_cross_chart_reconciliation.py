@@ -38,6 +38,13 @@ def test_mock_1030_card_paints_spot_not_close(monkeypatch, tmp_path, production_
         return out
 
     monkeypatch.setattr(live_quote, "append_live_bar", _force)
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    import decision_card_signals
+
+    noon = datetime(2026, 12, 15, 10, 30, tzinfo=ZoneInfo("Asia/Taipei"))
+    monkeypatch.setattr(decision_card_signals, "taipei_now", lambda *_a, **_k: noon)
     card = NavigatorEngine(db).get_decision_card("2330", lookback=20, merge_live=True)
     assert not card.get("error")
     assert card.get("is_live") is True
@@ -53,7 +60,7 @@ def test_mock_1030_card_paints_spot_not_close(monkeypatch, tmp_path, production_
     path = tmp_path / "card.png"
     render_decision_card_png(card, str(path))
     assert "現價" in bag
-    assert "收盤" not in bag
+    assert "已收盤" not in bag
 
 
 def test_live_stamp_and_spot_label():

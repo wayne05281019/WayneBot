@@ -1031,11 +1031,9 @@ class NavigatorEngine:
         df["profit_pct"] = profit_pct
         cal60_low = float(cal60_floors[-1]) if len(cal60_floors) else 0.0
         profit_floor = profit_floor_at(profit_src, -1, cal60_lows=cal60_floors)
-        # 高低點一律收盤口徑。還原表（use_raw_table=False）走還原後收盤，不准改讀盤中高低。
-        if not use_raw_table:
-            hl_src = px.where(~df["is_halt"]) if "is_halt" in df.columns else px
-        else:
-            hl_src = close_raw.where(~df["is_halt"]) if "is_halt" in df.columns else close_raw
+        # 高低點／溫度／預警仍用收盤，不改讀盤中高低。還原表也不准改走調整後收盤，
+        # 否則 20 日高／低會離開官方收盤窗（4739 的 92.4／74.8）。
+        hl_src = close_raw.where(~df["is_halt"]) if "is_halt" in df.columns else close_raw
         from rolling_hl import close_rolling_high_low
 
         df["high_5"] = hl_src.rolling(5, min_periods=1).max()
@@ -1167,17 +1165,20 @@ class NavigatorEngine:
         adj_hi_s = None
         adj_lo_s = None
         if close_now > 0 and h60 > close_now * 1.6:
-            # 高價異常回退仍用收盤序列，不准改讀 _adj_high／_adj_low。
+            # 近窗小額息用 raw 表時，60 窗仍可能吃到更早的大額除權（6669 7800）。
+            # 顯示高／低必須改走還原後 high/low，不准讀已被 raw 覆蓋的 high。
             hl_display_adjusted = True
-            adj_close = px.astype(float)
+            adj_hi_s = df["_adj_high"].astype(float) if "_adj_high" in df.columns else df["high"].astype(float)
+            adj_lo_s = df["_adj_low"].astype(float) if "_adj_low" in df.columns else df["low"].astype(float)
             if "is_halt" in df.columns:
-                adj_close = adj_close.where(~df["is_halt"])
-            h10 = float(adj_close.rolling(10, min_periods=1).max().iloc[-1])
-            h20 = float(adj_close.rolling(20, min_periods=1).max().iloc[-1])
-            h60 = float(adj_close.rolling(60, min_periods=1).max().iloc[-1])
-            l10 = float(adj_close.rolling(10, min_periods=1).min().iloc[-1])
-            l20 = float(adj_close.rolling(20, min_periods=1).min().iloc[-1])
-            l60 = float(adj_close.rolling(60, min_periods=1).min().iloc[-1])
+                adj_hi_s = adj_hi_s.where(~df["is_halt"])
+                adj_lo_s = adj_lo_s.where(~df["is_halt"])
+            h10 = float(adj_hi_s.rolling(10, min_periods=1).max().iloc[-1])
+            h20 = float(adj_hi_s.rolling(20, min_periods=1).max().iloc[-1])
+            h60 = float(adj_hi_s.rolling(60, min_periods=1).max().iloc[-1])
+            l10 = float(adj_lo_s.rolling(10, min_periods=1).min().iloc[-1])
+            l20 = float(adj_lo_s.rolling(20, min_periods=1).min().iloc[-1])
+            l60 = float(adj_lo_s.rolling(60, min_periods=1).min().iloc[-1])
 
         def _dist_h(h):
             # 自 N 日高回檔％＝(收−高)÷高×100；不准÷收（2383 會把 −33.6% 算成 −50.7%）
