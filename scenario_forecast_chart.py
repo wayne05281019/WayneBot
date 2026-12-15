@@ -3415,9 +3415,7 @@ def merge_axis_labels(
     groups: List[List[Tuple[float, str, str]]] = []
     for it in sorted(items, key=lambda t: t[0]):
         near = groups and abs(it[0] - groups[-1][0][0]) <= max(abs(it[0]), 1e-6) * pct
-        prev_inv = bool(groups) and any("失效" in t[1] for t in groups[-1])
-        this_inv = "失效" in it[1]
-        if near and prev_inv == this_inv:
+        if near:
             groups[-1].append(it)
         else:
             groups.append([it])
@@ -6390,8 +6388,22 @@ def _paint_strategy_panel(fig, res: Any, panel: Optional[Sequence[Tuple[str, str
             pieces.append((pref if i == 0 else "", part, row_col, status_row))
     scripts = tuple(getattr(vm, "scripts", ()) or ())[:3]
     colors = ("#E7C98A", "#7DD3FC", "#34D399")
+    fw = float(fig.get_figwidth() or 16)
+    fs_sc = 7.4
+    usable = max(2.2, (min(x + w, 0.990) - (x + 0.016)) * fw)
+    wrap_w = usable / (fs_sc / 72.0) * 0.88
+    script_rows: List[Tuple[str, str]] = []
+    for i, sc in enumerate(scripts):
+        raw_line = f"{sc.name} {sc.probability}%：{sc.trigger} → {sc.prices}，{sc.discipline}"
+        parts = _wrap_cjk(raw_line, wrap_w, indent="") or [raw_line]
+        col = colors[i % 3]
+        script_rows.extend((part, col) for part in parts)
+    line_h = 0.018
+    room = max((y1 - y0) - 0.078, 0.06)
+    if script_rows and 0.010 + len(script_rows) * line_h > room:
+        line_h = max(0.013, (room - 0.010) / len(script_rows))
+    bot = y0 + 0.010 + max(len(script_rows), 1) * line_h
     top = y1 - 0.040
-    bot = y0 + 0.016 + 0.026 * max(len(scripts), 1)
     n_lines = max(len(pieces), 1)
     step = (top - bot) / max(n_lines - 1, 1)
     fs = 8.2 if n_lines <= 8 else 7.4
@@ -6405,11 +6417,11 @@ def _paint_strategy_panel(fig, res: Any, panel: Optional[Sequence[Tuple[str, str
             cx, yy, body, color=row_col, fontsize=fs,
             fontweight="bold" if row_col != "#F1F5F9" else "normal", va="top", zorder=7,
         )
-    for i, sc in enumerate(scripts):
-        line = f"{sc.name} {sc.probability}%：{sc.trigger} → {sc.prices}，{sc.discipline}"
+    yy = bot - 0.004
+    for part, col in script_rows:
+        yy -= line_h
         fig.text(
-            x + 0.016, y0 + 0.012 + (len(scripts) - 1 - i) * 0.026,
-            line, color=colors[i % 3], fontsize=7.6, fontweight="bold", va="bottom", zorder=7,
+            x + 0.016, yy, part, color=col, fontsize=fs_sc, fontweight="bold", va="bottom", zorder=7,
         )
 
 
