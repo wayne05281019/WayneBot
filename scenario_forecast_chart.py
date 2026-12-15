@@ -61,7 +61,7 @@ _SF_RENDER_TTL_SEC = 180.0
 _SF_RENDER_LOCK = threading.Lock()
 _SF_RENDER_MEMO: Dict[Tuple[Any, ...], Tuple[float, str, str, Dict[str, Any]]] = {}
 _SF_RENDER_MEMO_MAX = 48
-_SF_MEMO_TAG = "sf-memo-v41-layout-2stage-20261214"
+_SF_MEMO_TAG = "sf-memo-v42-layout-2stage-20261215"
 HEADER_SUB_60 = "60分K細浪放大鏡"
 _INSET_XLIM_PAD = 3.8
 _INSET_TEXT_CAP = 3.2
@@ -5884,7 +5884,20 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
             0.015, y_draw, txt, color=col, fontsize=8.2, fontweight="bold", va="bottom", ha="left",
             transform=ax_in.get_yaxis_transform(), zorder=8, clip_on=True,
         ))
-    live_px = (getattr(res, "face", None) or {}).get("live_px") or (bars[-1][4] if bars else None)
+    face_px = (getattr(res, "face", None) or {}).get("live_px")
+    live_px = face_px
+    emerging_settled = (not face_px) and (
+        getattr(res, "open_is_ref", False) or getattr(res, "quote_basis", "") == "emerging"
+    )
+    if emerging_settled and df is not None and not getattr(df, "empty", True):
+        try:
+            official_close = float(df["close"].iloc[-1])
+        except (TypeError, ValueError, IndexError, KeyError):
+            official_close = 0.0
+        if official_close > 0:
+            live_px = official_close
+    if not live_px and bars:
+        live_px = bars[-1][4]
     if live_px:
         y_lo = min(y_lo, float(live_px) - span * 0.14)
         y_hi = max(y_hi, float(live_px) + span * 0.16)
@@ -5959,7 +5972,9 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
     if dual is not None:
         _zone = getattr(res, "vol_zone", None)
         _vhi = float(_zone[2]) if _zone and len(_zone) >= 3 else None
-        price_labels.extend(_inset_scenario_arrows(ax_in, dual, float(bars[-1][4]), m, y_lo, y_hi, _vhi))
+        price_labels.extend(_inset_scenario_arrows(
+            ax_in, dual, float(live_px or bars[-1][4]), m, y_lo, y_hi, _vhi,
+        ))
     for _pass in range(4):
         for i, t in enumerate(price_labels):
             _dodge_text_bars(ax_in, t, bars)
@@ -6217,35 +6232,38 @@ def _paint_strategy_panel(fig, res: Any, panel: Optional[Sequence[Tuple[str, str
         x + 0.016, y1 - 0.016, "【近端細微結構：60分K】",
         color="#E7C98A", fontsize=10.5, fontweight="bold", va="top", zorder=7,
     )
-    pieces: List[Tuple[str, str]] = []
+    pieces: List[Tuple[str, str, str]] = []
     for row in _strategy_rows(res, panel):
         if "：" in row:
             pref, body = row.split("：", 1)
             pref = pref + "："
         else:
             pref, body = "", row
+        row_col = "#F1F5F9"
+        if pref.startswith("現況"):
+            if any(k in body for k in ("警戒", "破原防守", "跌破", "跌停", "長黑", "空方")):
+                row_col = "#FF5C6C"
+            elif any(k in body for k in ("觀察", "深回", "洗盤")):
+                row_col = "#FACC15"
         width = max(8.0, 25 - _disp_w(pref))
         wrapped = _wrap_cjk(body, width) or [body]
         for i, part in enumerate(wrapped):
-            pieces.append((pref if i == 0 else "", part))
+            pieces.append((pref if i == 0 else "", part, row_col))
     top = y1 - 0.040
     bot = y0 + 0.038
     n_lines = max(len(pieces), 1)
     step = (top - bot) / max(n_lines - 1, 1)
     fs = 8.2 if n_lines <= 12 else 7.6
-    for i, (pref, body) in enumerate(pieces):
+    for i, (pref, body, row_col) in enumerate(pieces):
         yy = top - i * step
-        body_col = "#F1F5F9"
-        if pref.startswith("現況"):
-            if any(k in body for k in ("警戒", "破原防守", "跌破", "跌停", "長黑", "空方")):
-                body_col = "#FF5C6C"
-            elif any(k in body for k in ("觀察", "深回", "洗盤")):
-                body_col = "#FACC15"
         cx = x + 0.016
         if pref:
             fig.text(cx, yy, pref, color="#93C5FD", fontsize=fs, fontweight="bold", va="top", zorder=7)
             cx += _disp_w(pref) * fs / 72 / float(fig.get_figwidth() or 16)
-        fig.text(cx, yy, body, color=body_col, fontsize=fs, fontweight="bold" if body_col != "#F1F5F9" else "normal", va="top", zorder=7)
+        fig.text(
+            cx, yy, body, color=row_col, fontsize=fs,
+            fontweight="bold" if row_col != "#F1F5F9" else "normal", va="top", zorder=7,
+        )
     probs = tuple(((getattr(res, "face", None) or {}).get("audit") or {}).get("script_probs") or (34, 33, 33))
     vals = [int(p) for p in list(probs)[:3]]
     while len(vals) < 3:
@@ -7534,7 +7552,10 @@ def render_scenario_forecast(
             logger.debug("HTML 階梯說明略過 sid=%s", sid, exc_info=True)
         try:
             if not notice:
-                _sf_memo_put(memo_key, str(painted), cap, meta_out)
+                memo_key_after = _scenario_memo_key(
+                    sid, path, card if isinstance(card, dict) else None
+                )
+                _sf_memo_put(memo_key_after, str(painted), cap, meta_out)
         except Exception:
             logger.debug("scenario memo put fail sid=%s", sid, exc_info=True)
         _px_digits_release()
