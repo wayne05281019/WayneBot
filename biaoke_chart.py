@@ -4910,7 +4910,7 @@ def _structure_render_memo_key(
         round(fig_w, 3),
         round(fig_h, 3),
         # v78j＋live-face：右軸跟決策卡；縮圖末日 K／量疊盤中真報價
-        "hdr-band-v78j-axis-card-live-face" if fullbleed else "hdr-wrap3-vol-min",
+        "hdr-band-v78j-axis-card-live-face-night" if fullbleed else "hdr-wrap3-vol-min",
         # 止穩／外資觀察標進鍵：命中與否不准互蓋舊圖
         "stabilize-v2-fs-observe-stack",
         # rolling-v1：固定窗滾動（新日進／最左出）進鍵，不准互蓋舊長窗圖
@@ -6615,7 +6615,7 @@ def render_biaoke_structure_png(
 
     # 查股順序三／飆大結構：墨線定稿套皮；失敗略過不准炸出圖
     try:
-        from ink_chart_theme import apply_lookup_slate, maybe_apply_ink
+        from ink_chart_theme import apply_lookup_slate, apply_night_glass, maybe_apply_ink
 
         fig._wayne_soft_bands = True  # type: ignore[attr-defined]
         try:
@@ -6626,7 +6626,10 @@ def render_biaoke_structure_png(
         except Exception:
             fig._wayne_close_up = None
         maybe_apply_ink(fig, "struct")
-        apply_lookup_slate(fig)
+        if fullbleed:
+            apply_night_glass(fig)
+        else:
+            apply_lookup_slate(fig)
         _polish_structure_lookup_face(fig, info if isinstance(info, dict) else {})
     except Exception:
         logger.debug("結構圖墨線套皮略過", exc_info=True)

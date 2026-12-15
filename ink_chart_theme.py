@@ -2948,15 +2948,26 @@ def maybe_apply_ink(fig, kind: str) -> bool:
         return False
 
 
-def apply_lookup_slate(fig) -> None:
+def apply_night_glass(fig) -> None:
+    """橫式五圖夜空玻璃。數字、K、量、產業標不改，只換畫布與卡片色。"""
+    apply_lookup_slate(fig, night=True)
+
+
+def apply_lookup_slate(fig, *, night: bool = False) -> None:
     """查股大量區／破線洗盤出圖後改深石板。不改籌碼圖，也不改墨線以外的圖。
 
     全幅透明遮罩（結構圖 overlay）不准塗成不透明色蓋住 K 線與量柱。
     大面積白／黑底改沉到最底當畫布；小標籤盒才改卡片色。
+    night=True 時畫布改夜空 #0b0f17、卡片改玻璃 #121824，並把既有石板色一併換過去。
     """
     if fig is None:
         return
-    slate, card, edge = "#0F172A", "#1E293B", "#334155"
+    if night:
+        slate, card, edge = "#0b0f17", "#121824", "#273246"
+    else:
+        slate, card, edge = "#0F172A", "#1E293B", "#334155"
+    slate_hex = {"#0f172a", "#131c2e", "#0b1220", "#111827"}
+    card_hex = {"#1e293b", "#172033", "#334155"}
     ink, muted = "#F8FAFC", "#CBD5E1"
     bright = {
         "#6a1b9a": "#C084FC",
@@ -3101,13 +3112,21 @@ def apply_lookup_slate(fig) -> None:
         except Exception:
             rgba = (1, 1, 1, 1)
         # 透明全幅遮罩維持透明，否則會蓋住底下的 K 線與量柱
+        ax_hex = _hex(ax.get_facecolor())
         if rgba[3] < 0.15:
             ax.patch.set_alpha(0)
-        elif _near_white(ax.get_facecolor()) or _lum(ax.get_facecolor()) > 0.85:
+        elif night and ax_hex in card_hex:
+            ax.set_facecolor(card)
+        elif night and (ax_hex in slate_hex or _near_white(ax.get_facecolor()) or _lum(ax.get_facecolor()) > 0.85):
+            ax.set_facecolor(slate)
+        elif not night and (_near_white(ax.get_facecolor()) or _lum(ax.get_facecolor()) > 0.85):
             ax.set_facecolor(slate)
         for sp in ax.spines.values():
-            if _near_white(sp.get_edgecolor()) or _hex(sp.get_edgecolor()) in {"#cfd8dc", "#eceef1", "#bbbbbb", "#000000", "#0b0b0b"}:
-                sp.set_edgecolor("#64748B")
+            sp_hex = _hex(sp.get_edgecolor())
+            if night and sp_hex in {"#334155", "#64748b", "#94a3b8"}:
+                sp.set_edgecolor(edge)
+            elif _near_white(sp.get_edgecolor()) or sp_hex in {"#cfd8dc", "#eceef1", "#bbbbbb", "#000000", "#0b0b0b"}:
+                sp.set_edgecolor(edge if night else "#64748B")
         for lab in list(ax.get_xticklabels()) + list(ax.get_yticklabels()):
             if _dark_ink(lab.get_color()) or _lum(lab.get_color()) < 0.55:
                 lab.set_color(muted)
@@ -3141,7 +3160,10 @@ def apply_lookup_slate(fig) -> None:
                 big = ww > 0.50 and hh > 0.40
             except Exception:
                 big = False
-            if big and (_near_white(fc) or _lum(fc) < 0.12):
+            fc_hex = _hex(fc)
+            if big and (
+                _near_white(fc) or _lum(fc) < 0.12 or (night and fc_hex in slate_hex)
+            ):
                 p.set_facecolor(slate)
                 p.set_alpha(1.0)
                 try:
@@ -3149,8 +3171,14 @@ def apply_lookup_slate(fig) -> None:
                 except Exception:
                     pass
                 continue
-            if (_near_white(fc) or (_lum(fc) < 0.10 and _sat(fc) < 0.12)) and not big:
+            if (
+                _near_white(fc)
+                or (_lum(fc) < 0.10 and _sat(fc) < 0.12)
+                or (night and _hex(fc) in card_hex | slate_hex)
+            ) and not big:
                 p.set_facecolor(card)
+                if night:
+                    p.set_alpha(0.90)
                 try:
                     p.set_edgecolor(edge)
                 except Exception:

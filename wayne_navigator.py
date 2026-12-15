@@ -8658,13 +8658,13 @@ def draw_from_ohlc(
         int(len(work)),
         int(NAV_CHART_DPI),
         bool(already_normalized),
-        "vol-min-v1-fs-observe-v1-slate-nav180q",
+        "vol-min-v1-fs-observe-v1-night-nav180q",
     )
     hit = _lookup_render_memo_get(memo_key, save_path)
     if hit:
         return hit
     os.makedirs(os.path.dirname(save_path) or ".", exist_ok=True)
-    fig = plt.figure(figsize=(1600 / 140.0, 900 / 140.0), dpi=140, facecolor="#0F172A")
+    fig = plt.figure(figsize=(1600 / 140.0, 900 / 140.0), dpi=140, facecolor="#0b0f17")
     # 表頭 10%＋快報 4% 在軸外；圖例 8、主圖 51、訊號 4、量 15、註腳 8。
     gs = fig.add_gridspec(
         4, 3,
@@ -8951,6 +8951,12 @@ def draw_from_ohlc(
         for _t in _ax.texts:
             if str(_t.get_color()).lower() in _dark_ink:
                 _t.set_color("#E2E8F0")
+    try:
+        from ink_chart_theme import apply_night_glass
+
+        apply_night_glass(fig)
+    except Exception:
+        logger.debug("180日導航夜空套皮略過", exc_info=True)
     _savefig_lookup_png(fig, save_path, 140)
     plt.close()
     _lookup_render_memo_put(memo_key, save_path)
