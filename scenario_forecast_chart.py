@@ -6268,7 +6268,7 @@ def _sync_caption_entry(caption: str, res: Any) -> str:
     entry = str(getattr(vm, "entry", "") or "")
     note = "進場仍看" + "高低卡買點"
     text = str(caption or "")
-    if "禁止追高" not in entry or note not in text:
+    if not entry or note not in text or "黃金買點" in entry:
         return text
     return text.replace("；" + note, f"；{entry}").replace(note, entry)
 
