@@ -12,6 +12,7 @@ from chart_audit import (
     b_retracement_pct,
     compute_scenario_probabilities,
     fill_emerging_t1,
+    painted_badge,
     reconcile_report,
     validate_chart_and_report,
 )
@@ -465,3 +466,325 @@ def test_huang_skips_healthy_on_black_bar_and_nine_only_after_break():
     )
     append_huang_notes(res_n, calm, _audit(price=70, invalidation=80, level="L1", layer=2))
     assert any("九波" in n for n in res_n.stage_lines)
+
+    bald = calm.copy()
+    bald.loc[24, ["open", "high", "low", "close"]] = [110.0, 117.4, 91.0, 91.0]
+    res_bald = _res(
+        mode="BOTTOM_ABC_BOUNCE", invalidation_price=80,
+        major_pivots=[("B", _piv(10, 90, "L", "12/11"))], stage_lines=[],
+    )
+    append_huang_notes(res_bald, bald, _audit(price=91, invalidation=80, level="L6", layer=2))
+    assert not any("B 波量縮回測健康" in n for n in res_bald.stage_lines)
+
+    res_tag = _res(
+        mode="BOTTOM_ABC_BOUNCE", invalidation_price=80,
+        major_pivots=[("B", _piv(10, 90, "L", "12/11"))], stage_lines=[],
+    )
+    res_tag.main_force = type("MF", (), {"tag": "實體長黑空方主導", "bias": ""})()
+    append_huang_notes(res_tag, calm, _audit(price=100, invalidation=80, level="L6", layer=2))
+    assert not any("B 波量縮回測健康" in n for n in res_tag.stage_lines)
+
+    res_l2 = _res(
+        mode="BOTTOM_ABC_BOUNCE", invalidation_price=80,
+        major_pivots=[("B", _piv(10, 90, "L", "12/11"))], stage_lines=[],
+    )
+    append_huang_notes(res_l2, calm, _audit(price=100, invalidation=80, level="L2", layer=2))
+    assert not any("B 波量縮回測健康" in n for n in res_l2.stage_lines)
+
+
+def test_broke_prior_clears_healthy_and_canvas_rejects_both():
+    from scenario_forecast_chart import _mark_broke_prior
+
+    res = _res(
+        stage_lines=["B 波量縮回測健康（量比 0.70x），非推動下殺"],
+        face={"watch_lines": ["量縮回測健康"], "extra_notes": ["還在量縮回測健康"], "audit": {}},
+    )
+    res._live_audit = SimpleNamespace(level="L6", broken_defense=0)
+    _mark_broke_prior(res, 298.5)
+    assert res._live_audit.level == "L2"
+    assert res._live_audit.broken_defense == 298.5
+    assert res.face["badge_override"][0] == "破原防守警戒"
+    blob = " ".join(str(x) for x in res.stage_lines + res.face["watch_lines"] + res.face["extra_notes"])
+    assert "量縮回測健康" not in blob
+    bad = assert_painted_canvas(
+        ["劇本甲", "劇本乙", "劇本丙", "破原防守警戒", "B 波量縮回測健康"],
+        [],
+        levels=[298.5, 100], frozen=False, layer=2, limit_locked=False, primary_targets=[80],
+    )
+    assert any("破原防守仍寫量縮健康" in x for x in bad)
+
+
+def test_status_row_follows_badge_and_intraday_state_key():
+    from scenario_forecast_chart import _strategy_rows
+
+    res = _res(
+        plan=SimpleNamespace(
+            up_lines=["站上 120"], down_lines=["守 90"], trail_stop=90,
+            alert="長上影遇壓", period="區間／短打紀律期",
+        ),
+        face={"badge_override": ("型態醞釀觀察期", "防守 90", "#f97316", "#1a0a00"), "audit": {}},
+    )
+    rows = _strategy_rows(res, None)
+    status = next(r for r in rows if r.startswith("現況／警戒："))
+    assert status.startswith("現況／警戒：型態醞釀觀察期")
+    assert "長上影遇壓" in status
+    assert "區間／短打紀律期" not in status
+    live = _strategy_rows(res, [("狀態", "盤中洗盤觀察")])
+    live_status = next(r for r in live if r.startswith("現況／警戒："))
+    assert live_status == "現況／警戒：盤中洗盤觀察"
+
+
+def test_broke_prior_upside_and_bear_invalid_direction():
+    from scenario_forecast_chart import _strategy_rows
+
+    res = _res(
+        plan=SimpleNamespace(
+            up_lines=["站上 1510.2", "站上 1600"], down_lines=["下看 1400"],
+            trail_stop=1400, alert="", period="破位觀察",
+        ),
+        face={
+            "badge_override": ("破原防守警戒", "破 1525.0", "#7F1D1D", "#FECACA"),
+            "audit": {"broken_defense": 1525.0, "price": 1500},
+        },
+    )
+    up = next(r for r in _strategy_rows(res, None) if r.startswith("往上："))
+    assert up.startswith("往上：先站回原防守 1525")
+    assert "1510" not in up
+    assert "1600" in up
+
+    bear = _res(
+        mode="IMPULSE_BEAR", invalidation_price=124.5,
+        face={
+            "audit": {"price": 101.39},
+            "badge_override": ("型態跌破警戒", "破 124.50 失效", "#ef4444", "#ffffff"),
+        },
+    )
+    badge = painted_badge(bear)
+    assert "站回" in badge[1] and "失效" in badge[1]
+    assert "破 124.50 失效" not in badge[1]
+    bad = assert_painted_canvas(
+        ["劇本甲", "劇本乙", "劇本丙", "破 124.50 失效"],
+        [],
+        levels=[124.5, 101.39], frozen=False, layer=0, limit_locked=False, primary_targets=[90],
+        bearish=True, price=101.39,
+    )
+    assert any("空頭高價失效寫成破" in x for x in bad)
+
+
+def _panel_body_texts(fig, needle: str):
+    return [t for t in fig.texts if needle in t.get_text() and not str(t.get_text()).startswith("現況")]
+
+
+def test_status_wrap_keeps_row_color_and_weight():
+    import matplotlib
+    matplotlib.use("Agg", force=False)
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import to_hex
+
+    from scenario_forecast_chart import _paint_strategy_panel
+
+    def _hex(artist) -> str:
+        raw = artist.get_color()
+        return raw.upper() if isinstance(raw, str) else to_hex(raw).upper()
+
+    def _bold(artist) -> bool:
+        w = artist.get_fontweight()
+        return w in ("bold", "700", 700) or (isinstance(w, (int, float)) and w >= 600)
+
+    fig = plt.figure(figsize=(16, 9))
+    alert = "破原防守警戒，" + "整理觀望，" * 12
+    res = _res(
+        plan=SimpleNamespace(up_lines=["站上 120"], down_lines=["守 90"], trail_stop=90, alert="", period=""),
+        face={"audit": {}}, stage_lines=[],
+    )
+    _paint_strategy_panel(fig, res, [("現況", alert)])
+    tails = [t for t in fig.texts if "整理觀望" in t.get_text() and "警戒" not in t.get_text()]
+    assert len(tails) >= 1
+    assert all(_hex(t) == "#FF5C6C" and _bold(t) for t in tails)
+    plt.close(fig)
+
+    fig = plt.figure(figsize=(16, 9))
+    watch = "深回洗盤，" + "區間整理，" * 12
+    _paint_strategy_panel(fig, res, [("現況", watch)])
+    tails = [t for t in fig.texts if "區間整理" in t.get_text() and "深回" not in t.get_text()]
+    assert len(tails) >= 1
+    assert all(_hex(t) == "#FACC15" and _bold(t) for t in tails)
+    plt.close(fig)
+
+    fig = plt.figure(figsize=(16, 9))
+    plain = "結構持平，" + "沿用原判，" * 12
+    _paint_strategy_panel(fig, res, [("現況", plain)])
+    tails = [t for t in fig.texts if "沿用原判" in t.get_text() and "結構持平" not in t.get_text()]
+    assert len(tails) >= 1
+    assert all(_hex(t) == "#F1F5F9" and not _bold(t) for t in tails)
+    plt.close(fig)
+
+
+def test_emerging_inset_uses_official_close_for_line_and_arrows():
+    import matplotlib
+    matplotlib.use("Agg", force=False)
+    import matplotlib.pyplot as plt
+    import pandas as pd
+
+    import scenario_forecast_chart as sf
+
+    seen = {}
+
+    def _arrows(ax_in, dual, price, m, y_lo, y_hi, vol_hi=None):
+        seen["price"] = float(price)
+        return []
+
+    orig = sf._inset_scenario_arrows
+    sf._inset_scenario_arrows = _arrows
+    try:
+        bars = [
+            ("202612150930", 10.0, 12.0, 9.0, 50.0),
+            ("202612151030", 11.0, 13.0, 10.0, 50.0),
+        ]
+        df = pd.DataFrame({"date": ["20261215", "20261215"], "close": [55.5, 55.5]})
+        fig, ax = plt.subplots()
+        res = _res(
+            mode="IDLE", face={}, invalidation_price=None, targets={}, fib_levels={},
+            plan=SimpleNamespace(trail_stop=None),
+        )
+        res.quote_basis = "emerging"
+        res.open_is_ref = True
+        res.major_pivots = []
+        res.wave4_state = None
+        res.zz60 = []
+        res.zz60_used = []
+        res.vol_zone = None
+        res.chart_pattern = None
+        res.dual_scenario = SimpleNamespace()
+        sf._paint_inset_60m(ax, df, res, None, bars, 2)
+        assert abs(seen["price"] - 55.5) < 1e-6
+        whites = [
+            float(ln.get_ydata()[0]) for ln in ax.lines
+            if str(ln.get_color()).lower() == "#f8fafc"
+        ]
+        assert any(abs(y - 55.5) < 1e-6 for y in whites)
+        assert any(str(t.get_text()).startswith("現價") for t in ax.texts)
+        plt.close(fig)
+
+        seen.clear()
+        fig, ax = plt.subplots()
+        listed = _res(
+            mode="IDLE", face={}, invalidation_price=None, targets={}, fib_levels={},
+            plan=SimpleNamespace(trail_stop=None),
+        )
+        listed.quote_basis = ""
+        listed.open_is_ref = False
+        listed.major_pivots = []
+        listed.wave4_state = None
+        listed.zz60 = []
+        listed.zz60_used = []
+        listed.vol_zone = None
+        listed.chart_pattern = None
+        listed.dual_scenario = SimpleNamespace()
+        sf._paint_inset_60m(ax, df, listed, None, bars, 2)
+        assert abs(seen["price"] - 50.0) < 1e-6
+        plt.close(fig)
+
+        seen.clear()
+        fig, ax = plt.subplots()
+        held = _res(
+            mode="IDLE", face={"live_px": 60.0}, invalidation_price=None, targets={}, fib_levels={},
+            plan=SimpleNamespace(trail_stop=None),
+        )
+        held.quote_basis = "emerging"
+        held.open_is_ref = True
+        held.major_pivots = []
+        held.wave4_state = None
+        held.zz60 = []
+        held.zz60_used = []
+        held.vol_zone = None
+        held.chart_pattern = None
+        held.dual_scenario = SimpleNamespace()
+        sf._paint_inset_60m(ax, df, held, None, bars, 2)
+        assert abs(seen["price"] - 60.0) < 1e-6
+        plt.close(fig)
+    finally:
+        sf._inset_scenario_arrows = orig
+
+
+def test_memo_put_uses_bar_written_during_attach(tmp_path, monkeypatch):
+    import os
+    import sqlite3
+    from datetime import datetime, timedelta
+
+    import elliott_wave_engine as ewe
+    import scenario_forecast_chart as sf
+    from trading_calendar import fuse_end_trading_date
+
+    today = "".join(ch for ch in str(fuse_end_trading_date() or "") if ch.isdigit())[:8]
+    assert len(today) == 8
+    end = datetime.strptime(today, "%Y%m%d") - timedelta(days=3)
+    dates = [(end - timedelta(days=79 - i)).strftime("%Y%m%d") for i in range(80)]
+    db = str(tmp_path / "memo.db")
+    con = sqlite3.connect(db)
+    con.execute(
+        "CREATE TABLE daily_quotes (date TEXT, stock_id TEXT, stock_name TEXT, "
+        "open REAL, high REAL, low REAL, close REAL, volume REAL, turnover_k REAL)"
+    )
+    con.executemany(
+        "INSERT INTO daily_quotes VALUES (?,?,?,?,?,?,?,?,?)",
+        [(d, "TMEMO", "測", 100, 101, 99, 100, 800, 0) for d in dates],
+    )
+    con.commit()
+    con.close()
+
+    def fake_analyze(df, sid, name, **kwargs):
+        return SimpleNamespace(
+            mode="FALLBACK_FIB_BOX", title_badge="結構觀察", stage_lines=[], face={},
+            targets={}, invalidation_price=None, major_pivots=[], main_force=None,
+            wave4_state=None, chart_summary_lines=[], confidence_note="",
+            plan=SimpleNamespace(trail_stop=None, up_lines=[], down_lines=[], alert="", period=""),
+            detailed_report_text="非買訊", all_leg_reports=[],
+        )
+
+    def fake_layout(*args, **kwargs):
+        out = kwargs["out_path"]
+        os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
+        with open(out, "wb") as fh:
+            fh.write(b"\xff\xd8\xff" + b"0" * 20000)
+        return out
+
+    real_attach = sf._attach_session_close
+    state = {"n": 0}
+
+    def attach(df, sid, db_path):
+        if state["n"] == 0:
+            state["n"] = 1
+            con2 = sqlite3.connect(db_path)
+            con2.execute(
+                "INSERT INTO daily_quotes VALUES (?,?,?,?,?,?,?,?,?)",
+                (today, sid, "測", 180, 190, 170, 188.5, 900, 0),
+            )
+            con2.commit()
+            con2.close()
+        return real_attach(df, sid, db_path)
+
+    keys = []
+    real_key = sf._scenario_memo_key
+
+    def spy_key(sid, path, card=None):
+        key = real_key(sid, path, card)
+        keys.append(key)
+        return key
+
+    monkeypatch.setattr(ewe, "analyze_wave_structure", fake_analyze)
+    monkeypatch.setattr(sf, "render_scenario_layout", fake_layout)
+    monkeypatch.setattr(sf, "load_subwave_bars", lambda *a, **k: ([], "none"))
+    monkeypatch.setattr(sf, "_attach_session_close", attach)
+    monkeypatch.setattr(sf, "_scenario_memo_key", spy_key)
+    monkeypatch.setattr("config.get_charts_dir", lambda: str(tmp_path / "charts"))
+    sf.clear_scenario_forecast_memo()
+    out = str(tmp_path / "a.jpg")
+    path, _cap, _meta = sf.render_scenario_forecast("TMEMO", db, out)
+    assert path and os.path.isfile(path)
+    assert state["n"] == 1
+    assert len(keys) >= 2
+    assert keys[0][3] != keys[-1][3]
+    assert keys[-1][3][0] == today
+    warm = sf.try_scenario_forecast_memo("TMEMO", db, str(tmp_path / "b.jpg"))
+    assert warm and warm[0] and os.path.isfile(warm[0])
