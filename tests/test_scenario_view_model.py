@@ -83,6 +83,50 @@ def test_view_scripts_and_bear_entry():
     assert vm.defense == 90.0
 
 
+def test_bearish_words_block_golden_entry():
+    from scenario_view_model import build_scenario_view
+
+    def _vm(title: str):
+        res = SimpleNamespace(
+            mode="CHART_PATTERN",
+            title_badge=title,
+            active=SimpleNamespace(wave_name="整理"),
+            plan=SimpleNamespace(trail_stop=20.0, alert=""),
+            invalidation_price=18.0,
+            face={"audit": {"script_probs": (40, 35, 25)}, "scripts": []},
+            major_pivots=[],
+            disposition=None,
+            stage_lines=[],
+        )
+        return build_scenario_view(
+            res, db_path="", stock_id="0000", sub_tf="60m", bars_n=12,
+            prev_close=22, last_bar={"open": 22, "high": 22, "low": 19, "close": 20, "volume": 1},
+        )
+
+    for title in ("空方主導", "高風險", "長黑空方", "留上影未站穩前高", "出關震盪"):
+        vm = _vm(title)
+        assert "禁止追高" in vm.entry
+        assert "黃金買點" not in vm.entry
+    calm = _vm("整理")
+    assert "黃金買點" not in calm.entry
+
+
+def test_defense_axis_does_not_double_prefix():
+    from scenario_forecast_chart import _defense_axis_text
+
+    assert _defense_axis_text("防守 600.0") == "防守 600.0"
+    assert _defense_axis_text("防守｜401.5") == "防守｜401.5"
+    assert _defense_axis_text("600.0") == "防守｜600.0"
+
+
+def test_script_footer_is_one_line_each():
+    import scenario_forecast_chart as sf
+
+    src = open(sf.__file__, encoding="utf-8").read()
+    assert "cx += 0.072" not in src
+    assert '{sc.name} {sc.probability}%：{sc.trigger}' in src
+
+
 def test_source_has_no_forbidden_patches():
     import scenario_forecast_chart as sf
 

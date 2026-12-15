@@ -318,9 +318,10 @@ def test_i_30m_heal_and_early_magnifier(env):
     p, cap, meta = _render(env, s, "i")
     assert p and meta["magnifier_tf"] == "30m"
     fig = "\n".join(env.grab["all"])
-    # 表頭副列一律 60分K細浪放大鏡；早盤補位仍記在報告，不把副列印回 30分K。
-    assert "60分K細浪放大鏡" in fig
-    assert "30分K細浪放大鏡" not in fig
+    # 放大鏡實際是 30 分 K 時，表頭副列與右欄同一週期。
+    assert "30分K細浪放大鏡" in fig
+    assert "【近端細微結構：30分K】" in fig
+    assert "60分K細浪放大鏡" not in fig
     assert "30分K確認（早盤／缺檔補位）" in meta["report"]
 
 

@@ -1397,8 +1397,12 @@ def assert_painted_canvas(
     for blob in texts:
         if any(tok in blob for tok in ("前起", "前1", "前2", "前3", "前4")):
             bad.append(f"外行浪標 {blob[:16]}")
-    if "30分K細浪放大鏡" in joined:
+    if "30分K細浪放大鏡" in joined and "【近端細微結構：30分K】" not in joined:
         bad.append("表頭副列誤印30分K")
+    if ("60分K細浪放大鏡" in joined and "【近端細微結構：30分K】" in joined) or (
+        "30分K細浪放大鏡" in joined and "【近端細微結構：60分K】" in joined
+    ):
+        bad.append("表頭與右欄週期不一致")
     if "破原防守警戒" in joined and "量縮回測健康" in joined:
         bad.append("破原防守仍寫量縮健康")
     if bearish and price > 0:

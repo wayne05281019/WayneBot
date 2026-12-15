@@ -186,7 +186,7 @@ def test_main_force_normal_tags():
 # ---------- 交替原則 ----------
 
 def test_evaluate_alternation_branches():
-    assert "浪4偏橫盤複雜整理" in evaluate_alternation(0.62, 3, 10)
+    assert "浪4走橫盤複雜整理" in evaluate_alternation(0.62, 3, 10)
     assert "浪4須提防急殺回測" in evaluate_alternation(0.35, 12, 10)
     assert "型態未定" in evaluate_alternation(0.62, 12, 10)
 
