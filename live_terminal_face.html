@@ -84,7 +84,7 @@
     <aside id="left"></aside>
     <section id="stage">
       <div id="tools">
-        <label><input id="sub" type="checkbox"/> 子浪</label>
+        <label><input id="sub" type="checkbox" checked/> 子浪</label>
         <label><input id="ma" type="checkbox"/> 均線 MA5/10/20/60</label>
         <button id="png" type="button">下載 PNG</button>
         <span id="hover"></span>
@@ -321,12 +321,14 @@ function levels() {
   return out.filter(t => t.y > 0);
 }
 function indexOfDate(rows, date) {
-  const want = String(date || "");
-  for (let i = rows.length - 1; i >= 0; i--) {
-    const t = String(rows[i].t);
-    if (t === want || (want.length === 4 && t.slice(4) === want)) return i;
+  const want = String(date || "").replace(/\D/g, "");
+  if (!want) return -1;
+  let best = -1;
+  for (let i = 0; i < rows.length; i++) {
+    const t = String(rows[i].t || "").replace(/\D/g, "");
+    if (t === want || t.startsWith(want) || want.startsWith(t)) best = i;
   }
-  return -1;
+  return best;
 }
 function drawCandles(ctx, rows, extra, marks, links) {
   const dpr = window.devicePixelRatio || 1;
@@ -345,7 +347,7 @@ function drawCandles(ctx, rows, extra, marks, links) {
   }
   const volH = Math.round(h * 0.16);
   const top = 28, bot = h - volH - 18;
-  const axis = 94;
+  const axis = 110;
   const plot = Math.max(40, w - axis);
   const sc = scale(rows, extra);
   const slot = plot / rows.length;

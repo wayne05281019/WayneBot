@@ -855,3 +855,20 @@ def summarize_mine_practice(
         "basis": "勝率只記我估鍋；n≥20且贏現況才換（§13）",
     })
 
+
+def compute_fibonacci_matrix(low: float, high: float, *, kind: str = "impulse") -> Dict[str, Any]:
+    """回撤與延伸矩陣。kind=impulse 用浪1幅度，abc 用 A 幅度，pattern 用頸線到極值。"""
+    lo, hi = float(low), float(high)
+    span = hi - lo
+    if span == 0:
+        return {"retracements": {}, "extensions": {}, "time_bars": [3, 5, 8, 13, 21, 34, 55], "basis": kind}
+    ratios = (0.236, 0.382, 0.5, 0.618, 0.786)
+    ext = (0.618, 1.0, 1.382, 1.618, 2.0, 2.618, 3.618)
+    return {
+        "basis": kind,
+        "span": round(span, 4),
+        "retracements": {f"{r:.3f}": round(hi - r * span, 4) for r in ratios},
+        "extensions": {f"{r:.3f}x": round(lo + r * span, 4) for r in ext},
+        "time_bars": [3, 5, 8, 13, 21, 34, 55],
+    }
+
