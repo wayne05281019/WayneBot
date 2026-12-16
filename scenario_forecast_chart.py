@@ -3786,19 +3786,19 @@ def _face_lines(res: Any, limit_note: str, anchor_line: str) -> List[str]:
             asof = ""
         if asof:
             body = f"{asof}：{body}"
-        live_bar = face.get("live_bar") if face.get("is_live") else None
-        if isinstance(live_bar, dict) and live_bar.get("close"):
+        session = face.get("session_ohlc") if face.get("is_live") else None
+        if isinstance(session, dict) and session.get("close"):
             ratio = ""
             try:
-                vol_now = float(live_bar.get("volume") or 0)
-                vol_prev = float(live_bar.get("prev_volume") or 0)
+                vol_now = float(session.get("volume") or 0)
+                vol_prev = float(session.get("prev_volume") or 0)
                 if vol_now > 0 and vol_prev > 0:
                     ratio = f" 預估量比{vol_now / vol_prev:.2f}"
             except (TypeError, ValueError, ZeroDivisionError):
                 ratio = ""
             body = (
-                f"盤中開{fmt_px(live_bar.get('open'))} 高{fmt_px(live_bar.get('high'))}"
-                f" 低{fmt_px(live_bar.get('low'))} 現價{fmt_px(live_bar.get('close'))}{ratio}"
+                f"盤中開{fmt_px(session.get('open'))} 高{fmt_px(session.get('high'))}"
+                f" 低{fmt_px(session.get('low'))} 現價{fmt_px(session.get('close'))}{ratio}"
                 f"；前日收盤背景：{body}"
             )
         mf_line = f"主力心態與量價裸K：{body}"
@@ -4270,7 +4270,7 @@ def render_scenario_layout(
         res.face["is_live"] = bool(is_live)
         if is_live and len(df):
             prev_vol = float(df["volume"].iloc[-2] or 0) if len(df) > 1 else 0.0
-            res.face["live_bar"] = {
+            res.face["session_ohlc"] = {
                 "open": float(df["open"].iloc[-1]),
                 "high": float(df["high"].iloc[-1]),
                 "low": float(df["low"].iloc[-1]),
