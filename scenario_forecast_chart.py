@@ -513,10 +513,34 @@ def _mark_broke_prior(res: Any, prior_def: float) -> None:
     res.stage_lines = _drop_healthy(getattr(res, "stage_lines", None))
     face["watch_lines"] = _drop_healthy(face.get("watch_lines"))
     face["extra_notes"] = _drop_healthy(face.get("extra_notes"))
+    face["scripts"] = [_scrub_healthy_row(row) for row in list(face.get("scripts") or [])]
+    vm = getattr(res, "scenario_view", None)
+    if vm is not None and getattr(vm, "scripts", None):
+        from dataclasses import replace
+
+        cleaned = []
+        for sc in vm.scripts:
+            cleaned.append(replace(
+                sc,
+                trigger=_scrub_text(getattr(sc, "trigger", "")),
+                prices=_scrub_text(getattr(sc, "prices", "")),
+                discipline=_scrub_text(getattr(sc, "discipline", "")),
+            ))
+        res.scenario_view = replace(vm, scripts=tuple(cleaned))
     report = str(getattr(res, "detailed_report_text", "") or "")
     if "量縮回測健康" in report:
         res.detailed_report_text = "\n".join(ln for ln in report.splitlines() if "量縮回測健康" not in ln)
     res.face = face
+
+
+
+
+def _scrub_text(text: Any) -> str:
+    return "。".join(b for b in re.split(r"[。；]", str(text or "")) if "量縮回測健康" not in b and b.strip())
+
+
+def _scrub_healthy_row(row: Any) -> tuple:
+    return tuple(_scrub_text(part) for part in tuple(row))
 
 
 def _above_broken(text: str, broken: float) -> bool:
@@ -6398,17 +6422,31 @@ def _paint_strategy_panel(fig, res: Any, panel: Optional[Sequence[Tuple[str, str
         parts = _wrap_cjk(raw_line, wrap_w, indent="") or [raw_line]
         col = colors[i % 3]
         script_rows.extend((part, col) for part in parts)
-    line_h = 0.018
-    room = max((y1 - y0) - 0.078, 0.06)
-    if script_rows and 0.010 + len(script_rows) * line_h > room:
-        line_h = max(0.013, (room - 0.010) / len(script_rows))
-    bot = y0 + 0.010 + max(len(script_rows), 1) * line_h
-    top = y1 - 0.040
-    n_lines = max(len(pieces), 1)
-    step = (top - bot) / max(n_lines - 1, 1)
-    fs = 8.2 if n_lines <= 8 else 7.4
-    for i, (pref, body, row_col, status_row) in enumerate(pieces):
-        yy = top - i * step
+    fh = float(fig.get_figheight() or 9)
+    header, pad_bot, gap = 0.038, 0.012, 0.016
+    fs, fs_sc = 8.2, 7.4
+
+    def _line_h(size: float) -> float:
+        return size * 1.55 / (fh * 72.0)
+
+    avail = max((y1 - y0) - header - pad_bot - gap, 0.04)
+    step, step_sc = _line_h(fs), _line_h(fs_sc)
+    while fs > 6.0:
+        step, step_sc = _line_h(fs), _line_h(fs_sc)
+        need = len(pieces) * step + len(script_rows) * step_sc
+        if need <= avail:
+            break
+        fs -= 0.2
+        fs_sc = max(5.8, fs_sc - 0.15)
+    need = len(pieces) * step + len(script_rows) * step_sc
+    if need > avail and need > 0:
+        scale = avail / need
+        step *= scale
+        step_sc *= scale
+        fs *= scale
+        fs_sc *= scale
+    yy = y1 - header
+    for pref, body, row_col, _status_row in pieces:
         cx = x + 0.016
         if pref:
             fig.text(cx, yy, pref, color="#93C5FD", fontsize=fs, fontweight="bold", va="top", zorder=7)
@@ -6417,12 +6455,13 @@ def _paint_strategy_panel(fig, res: Any, panel: Optional[Sequence[Tuple[str, str
             cx, yy, body, color=row_col, fontsize=fs,
             fontweight="bold" if row_col != "#F1F5F9" else "normal", va="top", zorder=7,
         )
-    yy = bot - 0.004
+        yy -= step
+    yy -= gap
     for part, col in script_rows:
-        yy -= line_h
         fig.text(
-            x + 0.016, yy, part, color=col, fontsize=fs_sc, fontweight="bold", va="bottom", zorder=7,
+            x + 0.016, yy, part, color=col, fontsize=fs_sc, fontweight="bold", va="top", zorder=7,
         )
+        yy -= step_sc
 
 
 def _paint_subwave_inset(

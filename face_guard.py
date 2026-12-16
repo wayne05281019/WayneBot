@@ -507,7 +507,7 @@ def apply_script_guard(res: Any, df: Any) -> None:
         face["scripts"] = [
             _card(
                 "甲〔主觀察〕", "守 B 低",
-                f"守 {fmt_px(hold)}｜破才看失效線 {fmt_px(inv)}" if hold and inv else (f"守 {fmt_px(hold)}" if hold else "待收盤確認"),
+                f"守 {fmt_px(hold)}｜破守看失效線 {fmt_px(inv)}" if hold and inv else (f"守 {fmt_px(hold)}" if hold else "待收盤確認"),
                 "未破失效線前只減碼",
             ),
             _card(
@@ -565,7 +565,7 @@ def apply_script_guard(res: Any, df: Any) -> None:
         if same:
             a_txt, a_rule = f"最後防線守起點 {fmt_px(hold)}｜收破即大浪結構失效", "收破起點即結構失效"
         else:
-            a_txt = f"守大(2)低 {fmt_px(hold)}｜破才看失效線 {fmt_px(inv)}" if hold and inv else (f"守大(2)低 {fmt_px(hold)}" if hold else "待收盤確認")
+            a_txt = f"守大(2)低 {fmt_px(hold)}｜破守看失效線 {fmt_px(inv)}" if hold and inv else (f"守大(2)低 {fmt_px(hold)}" if hold else "待收盤確認")
             a_rule = "破大(2)低才看起點"
         turn = _f((getattr(res, "targets", None) or {}).get("轉強確認"))
         crossed = bool(turn and close > float(turn) * 1.001)
@@ -675,7 +675,7 @@ def apply_script_guard(res: Any, df: Any) -> None:
             else:
                 c_txt = f"帶量突破 {fmt_px(w3h)} 上看 {fmt_px(tgt)}" if tgt else f"帶量突破 {fmt_px(w3h)}"
             face["scripts"] = [
-                _card("甲〔主觀察〕", "守第4浪低", f"守 {fmt_px(w4l)}｜破才看失效線 {fmt_px(inv)}" if inv else f"守 {fmt_px(w4l)}", "未破第4浪低前只減碼"),
+                _card("甲〔主觀察〕", "守第4浪低", f"守 {fmt_px(w4l)}｜破守看失效線 {fmt_px(inv)}" if inv else f"守 {fmt_px(w4l)}", "未破第4浪低前只減碼"),
                 _card("乙〔次觀察〕", "回檔整理", f"{fmt_px(w4l)}～{fmt_px(w3h)} 第4浪低至前高", "區間內不追價"),
                 _card("丙〔條件翻多〕", "續看目標", c_txt, "未站穩前高前不升格"),
             ]
