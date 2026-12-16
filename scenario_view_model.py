@@ -45,6 +45,18 @@ class ScenarioViewModel:
     bars_n: int
     risk_hot: bool
     risk_alerts: Tuple[str, ...] = field(default_factory=tuple)
+    structure_code: str = ""
+    midway_plan: str = ""
+    subwave_progress: str = ""
+    pre_exit: bool = False
+    trailing_stop: float = 0.0
+    bear_note: str = ""
+    mtf_resonance: str = ""
+    rr_ratio: float = 0.0
+    regime: str = ""
+    observation: str = ""
+    tape_note: str = ""
+    c_wave_note: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -67,6 +79,18 @@ class ScenarioViewModel:
             "bars_n": self.bars_n,
             "risk_hot": self.risk_hot,
             "risk_alerts": list(self.risk_alerts),
+            "structure_code": self.structure_code,
+            "midway_plan": self.midway_plan,
+            "subwave_progress": self.subwave_progress,
+            "pre_exit": self.pre_exit,
+            "trailing_stop": self.trailing_stop,
+            "bear_note": self.bear_note,
+            "mtf_resonance": self.mtf_resonance,
+            "rr_ratio": self.rr_ratio,
+            "regime": self.regime,
+            "observation": self.observation,
+            "tape_note": self.tape_note,
+            "c_wave_note": self.c_wave_note,
         }
 
 
@@ -85,11 +109,115 @@ def _px(v: float) -> str:
 
 def _spread_probs(a: int, b: int, c: int) -> Tuple[int, int, int]:
     vals = [int(a), int(b), int(c)]
-    if max(vals) - min(vals) >= 8 and sum(vals) == 100:
+    if sum(vals) == 100 and min(vals) >= 0:
         return vals[0], vals[1], vals[2]
-    # 近乎均分沒有資訊。用序位拉開，仍合計 100。
-    vals = [46, 32, 22]
-    return vals[0], vals[1], vals[2]
+    total = sum(max(v, 0) for v in vals) or 1
+    scaled = [int(round(max(v, 0) / total * 100)) for v in vals]
+    scaled[0] += 100 - sum(scaled)
+    return scaled[0], scaled[1], scaled[2]
+
+
+_STRUCTURE_CODE = {
+    "ZIGZAG": "5-3-5",
+    "FLAT_REGULAR": "3-3-5",
+    "FLAT_EXPANDED": "3-3-5",
+    "FLAT_RUNNING": "3-3-5",
+    "DOUBLE_ZIGZAG": "5-3-5-3-5-3-5",
+    "DOUBLE_THREE": "W-X-Y",
+    "TRIPLE_ZIGZAG": "W-X-Y-X-Z",
+    "TRIPLE_THREE": "W-X-Y-X-Z",
+    "TRI_SYM": "3-3-3-3-3",
+    "TRI_ASC": "3-3-3-3-3",
+    "TRI_DESC": "3-3-3-3-3",
+    "ENDING": "5-3-5-3-5",
+    "LEADING": "5-3-5-3-5",
+}
+
+
+def _structure_code(res: Any) -> str:
+    blob = " ".join(str(x) for x in (getattr(res, "stage_lines", None) or []))
+    for code in ("5-3-5-3-5-3-5", "3-3-3-3-3", "5-3-5-3-5", "W-X-Y-X-Z", "W-X-Y", "5-3-5", "3-3-5"):
+        if code in blob:
+            return code
+    info = getattr(res, "pattern", None)
+    key = str(getattr(info, "code", "") or (info[0].code if isinstance(info, tuple) and info else ""))
+    return _STRUCTURE_CODE.get(key, "")
+
+
+def _first_target(res: Any, last_c: float) -> float:
+    best = 0.0
+    for val in (getattr(res, "targets", None) or {}).values():
+        px = _f(val)
+        if px > last_c and (best == 0 or px < best):
+            best = px
+    cp = getattr(res, "chart_pattern", None)
+    if best <= 0 and cp is not None:
+        best = _f(getattr(cp, "target", None))
+    return best
+
+
+def _readout(res: Any, last_c: float, bars_n: int) -> Dict[str, Any]:
+    target = _first_target(res, last_c)
+    inv = _f(getattr(res, "invalidation_price", None))
+    risk = (last_c - inv) if last_c and inv and inv < last_c else 0.0
+    reward = (target - last_c) if target and last_c and target > last_c else 0.0
+    rr = (reward / risk) if risk > 0 else 0.0
+    band = 0.015 if "ETF" in str(getattr(res, "title_badge", "") or "") else 0.025
+    pre_exit = bool(target and last_c and band <= (target - last_c) / target <= band + 0.01)
+    labels = [str(lab) for lab, _ in (getattr(res, "active_sub_pivots", None) or [])]
+    progress = ""
+    if labels:
+        last = labels[-1]
+        for n in ("5", "4", "3", "2", "1"):
+            if n in last:
+                progress = "內部 5 小波走滿，背離則減碼" if n == "5" else f"內部走到第{n}小波；未破前一小波高點前續抱"
+                break
+    mode = str(getattr(res, "mode", "") or "")
+    spring = str(getattr(res, "spring", "") or "")
+    bear = ""
+    if mode == "BOTTOM_ABC_BOUNCE" or spring:
+        bear = "【禁恐慌殺低】空頭五波已近尾聲。既有持股等反彈到前級次級 4 浪區再解套或分批減碼。空手視同逃命波，不追高。"
+    elif mode == "IMPULSE_BEAR":
+        bear = "空頭第 1／3 浪主跌初段，嚴守停損與減碼，禁止攤平。"
+    regime = "恐慌破防盤" if "破防" in str(getattr(res, "title_badge", "") or "") else (
+        "兩分盤震盪洗盤" if mode in ("FALLBACK_FIB_BOX", "FALLBACK_VPA") else "趨勢推動盤"
+    )
+    if rr and rr < 1.5:
+        discipline = "賺賠比不足 1.5，鎖死追高。結構觀察，非買訊。"
+    elif regime == "兩分盤震盪洗盤":
+        discipline = "兩分盤：黑K觀察、紅K不追，過前高不追價，目標縮到區間上緣。非買訊。"
+    else:
+        discipline = ""
+    grade = "C"
+    if rr >= 2.5 and mode not in ("IMPULSE_BEAR",):
+        grade = "A+"
+    elif bars_n >= 20 and mode not in ("IMPULSE_BEAR",):
+        grade = "B"
+    cp = getattr(res, "chart_pattern", None)
+    midway = str(getattr(res, "midway_subwave_plan", "") or "")
+    if not midway and cp is not None:
+        neck = _f(getattr(cp, "neck", None))
+        side = str(getattr(cp, "side", "") or "")
+        if side == "bull":
+            midway = f"突破頸線 {_px(neck)} 後，中途預判 a-b-c 回測或 3-3-5 橫盤，終點 {_px(target)}"
+        elif side == "bear":
+            midway = f"跌破頸線 {_px(neck)} 後，中途預判 a-b-c／W-X-Y 弱勢反彈，不過頸線才進空頭浪 3"
+    trail = _f(getattr(res, "trailing_stop", 0)) if getattr(res, "extended", False) else 0.0
+    zone = ""
+    if rr >= 2.5 and inv and target:
+        zone = f"高賺賠比觀察帶 {_px(inv)}～{_px(target)}，R/R {rr:.2f}。分批觀察與提前減碼，非買訊。"
+    return {
+        "structure_code": _structure_code(res),
+        "midway_plan": midway,
+        "subwave_progress": progress,
+        "pre_exit": pre_exit,
+        "trailing_stop": trail or (inv if progress.startswith("內部走到第4") else 0.0),
+        "bear_note": bear,
+        "mtf_resonance": grade,
+        "rr_ratio": round(rr, 2),
+        "regime": regime,
+        "observation": zone or discipline,
+    }
 
 
 def _period_line(sub_tf: str, n_bars: int) -> str:
@@ -204,6 +332,34 @@ def _scripts(res: Any, probs: Tuple[int, int, int], defense: float, invalid: flo
     return tuple(out)
 
 
+def c_wave_split(db_path: str, stock_id: str, res: Any) -> str:
+    """C 波用庫內月營收年增與近量分流。沒有營收列就不寫強弱。"""
+    blob = " ".join(str(x) for x in (
+        getattr(res, "mode", ""),
+        getattr(res, "title_badge", ""),
+        *(getattr(res, "stage_lines", None) or []),
+    ))
+    if "C 波" not in blob and "ABC" not in blob:
+        return ""
+    try:
+        from fundamentals import list_monthly_revenue
+
+        rows = list_monthly_revenue(str(db_path or ""), str(stock_id), limit=2)
+    except Exception:
+        return ""
+    if not rows:
+        return ""
+    try:
+        yoy = float(rows[0].get("yoy_pct") or 0)
+    except (TypeError, ValueError):
+        return ""
+    if yoy >= 10:
+        return f"C 波強勢路徑：月營收年增 {yoy:.1f}%，量能配合才看延伸。非買訊。"
+    if yoy <= 0:
+        return f"C 波弱勢路徑：月營收年增 {yoy:.1f}%，反彈不過前高就當修正。非買訊。"
+    return f"C 波中性：月營收年增 {yoy:.1f}%，等量能表態。非買訊。"
+
+
 def build_scenario_view(
     res: Any,
     *,
@@ -236,6 +392,7 @@ def build_scenario_view(
     while len(probs_raw) < 3:
         probs_raw = tuple(list(probs_raw) + [0])
     probs = _spread_probs(int(probs_raw[0]), int(probs_raw[1]), int(probs_raw[2]))
+    ops = _readout(res, last_c, int(bars_n or 0))
     return ScenarioViewModel(
         industry_line=line,
         market_zh=str(ident.get("market_zh") or ""),
@@ -256,4 +413,16 @@ def build_scenario_view(
         bars_n=int(bars_n or 0),
         risk_hot=bool(risk.get("hot")),
         risk_alerts=tuple(str(x) for x in (risk.get("alerts") or [])),
+        structure_code=ops["structure_code"],
+        midway_plan=ops["midway_plan"],
+        subwave_progress=ops["subwave_progress"],
+        pre_exit=bool(ops["pre_exit"]),
+        trailing_stop=float(ops["trailing_stop"]),
+        bear_note=ops["bear_note"],
+        mtf_resonance=ops["mtf_resonance"],
+        rr_ratio=float(ops["rr_ratio"]),
+        regime=ops["regime"],
+        observation=ops["observation"],
+        tape_note=str(getattr(res, "tape_note", "") or ""),
+        c_wave_note=str(getattr(res, "c_wave_note", "") or "") or c_wave_split(db_path, stock_id, res),
     )

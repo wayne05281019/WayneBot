@@ -129,6 +129,10 @@ class WaveAnalysisResult:
     dual_scenario: Optional[Any] = None  # dual_scenario.DualScenarioPlan
     reached_marks: Dict[float, str] = field(default_factory=dict)
     face: Dict[str, Any] = field(default_factory=dict)
+    tape_note: str = ""
+    c_wave_note: str = ""
+    extended: bool = False
+    trailing_stop: float = 0.0
 
     @property
     def vol_support_price(self) -> Optional[float]:
@@ -2023,6 +2027,106 @@ def attach_huang_face(res: WaveAnalysisResult, df: pd.DataFrame) -> None:
     }
 
 
+def _no_top_divergence(closes: Sequence[float]) -> bool:
+    if len(closes) < 24:
+        return True
+    window, older = closes[-12:], closes[-24:-12]
+    if max(window) <= max(older):
+        return True
+    diffs = [closes[i] - closes[i - 1] for i in range(1, len(closes))]
+    if len(diffs) < 14:
+        return True
+    gain = sum(max(d, 0.0) for d in diffs[:14]) / 14
+    loss = sum(max(-d, 0.0) for d in diffs[:14]) / 14
+    rsi_old = 100.0 if loss == 0 else 100.0 - 100.0 / (1.0 + gain / max(loss, 1e-9))
+    gain = sum(max(d, 0.0) for d in diffs[-14:]) / 14
+    loss = sum(max(-d, 0.0) for d in diffs[-14:]) / 14
+    rsi_now = 100.0 if loss == 0 else 100.0 - 100.0 / (1.0 + gain / max(loss, 1e-9))
+    return not (rsi_now < rsi_old)
+
+
+def apply_extended_wave(res: WaveAnalysisResult, df: pd.DataFrame) -> None:
+    """帶量站上 1.618 倍、沒有頂背離、高檔已有次級第 4 小波，才切延伸浪。"""
+    if df is None or len(df) < 8 or "volume" not in df.columns:
+        return
+    close = float(df["close"].iloc[-1])
+    vol = float(df["volume"].iloc[-1])
+    base = 0.0
+    labeled = {str(lab): piv for lab, piv in (res.major_pivots or [])}
+    p0 = labeled.get("(0)") or labeled.get("0")
+    p1 = labeled.get("(1)") or labeled.get("1")
+    p4 = labeled.get("(4)") or labeled.get("4")
+    if p0 is not None and p1 is not None and p4 is not None:
+        span = float(p1.price) - float(p0.price)
+        if span > 0:
+            base = float(p4.price)
+    hit = 0.0
+    for key, val in (res.targets or {}).items():
+        if "1.618" in str(key):
+            hit = float(val)
+            break
+    if hit <= 0 and base > 0 and p0 is not None and p1 is not None:
+        hit = base + 1.618 * (float(p1.price) - float(p0.price))
+    if hit <= 0 or close <= hit or base <= 0:
+        return
+    mv5 = float(df["volume"].astype(float).iloc[-6:-1].mean())
+    live = "is_live" in df.columns and str(df["is_live"].iloc[-1]).lower() == "true"
+    if live:
+        from main_force_intent import project_session_volume
+
+        vol = project_session_volume(vol)
+    if mv5 <= 0 or vol < 1.2 * mv5:
+        return
+    if not _no_top_divergence([float(x) for x in df["close"].astype(float).tolist()]):
+        return
+    sub4 = 0.0
+    upper = base + (close - base) * 0.62
+    for lab, piv in res.active_sub_pivots or []:
+        if "4" not in str(lab):
+            continue
+        px = float(getattr(piv, "price", 0) or 0)
+        if upper <= px < close:
+            sub4 = px
+    if sub4 <= 0:
+        return
+    unit = (hit - base) / 1.618
+    if unit <= 0:
+        return
+    res.extended = True
+    res.targets = dict(res.targets or {})
+    res.targets["2.000x"] = round(base + 2.0 * unit, 4)
+    res.targets["2.618x"] = round(base + 2.618 * unit, 4)
+    res.targets["3.618x"] = round(base + 3.618 * unit, 4)
+    res.trailing_stop = sub4
+    if "延伸浪" not in " ".join(res.stage_lines or []):
+        res.stage_lines.append(
+            f"延伸浪：帶量站上 1.618 倍 {fmt_px(hit)}，次級第4浪 {fmt_px(sub4)} 為移動停利"
+        )
+
+
+def guard_ex_rights(res: WaveAnalysisResult, df: pd.DataFrame) -> None:
+    """除權息跳空在判定層拿掉破防與空頭起跌，不只加註。"""
+    if df is None or len(df) < 2:
+        return
+    prev = float(df["close"].iloc[-2])
+    last = float(df["close"].iloc[-1])
+    if prev <= 0 or abs(last / prev - 1.0) < 0.02:
+        return
+    inv = float(res.invalidation_price or 0)
+    old_scale = inv > 0 and abs(inv - prev) / prev < 0.12 and last < inv
+    bear_gap = res.mode == "IMPULSE_BEAR" and last < prev * 0.9
+    if not old_scale and not bear_gap:
+        return
+    if old_scale or bear_gap:
+        res.invalidation_price = None
+    if res.mode == "IMPULSE_BEAR":
+        res.mode = "EX_RIGHTS_HOLD"
+        res.title_badge = "除權息跳空・非破防"
+    note = "除權息跳空已在判定層排除破防與空頭起跌"
+    if note not in (res.stage_lines or []):
+        res.stage_lines.insert(0, note)
+
+
 def analyze_wave_structure(
     df: pd.DataFrame,
     stock_id: str = "",
@@ -2041,6 +2145,12 @@ def analyze_wave_structure(
         res = route_layers(res, df, _kwargs.get("bars60"), stock_id, stock_name, disposition)
     except Exception:
         pass
+    if _kwargs.get("ex_dividend"):
+        guard_ex_rights(res, df)
+    try:
+        apply_extended_wave(res, df)
+    except Exception:
+        pass
     res.disposition = disposition
     for ln in disposition_stage_lines(disposition):
         res.stage_lines.insert(1 if res.stage_lines else 0, ln)
@@ -2052,6 +2162,14 @@ def analyze_wave_structure(
         res.main_force = analyze_main_force_and_naked_k(df, disposition, support_levels=lv, **mf_kw)
         mf = res.main_force
         res.stage_lines.append(f"主力心態：{mf.tag}｜{mf.detail}")
+        try:
+            from main_force_intent import read_tape
+
+            res.tape_note = read_tape(df, ex_dividend=bool(_kwargs.get("ex_dividend")))
+            if res.tape_note:
+                res.stage_lines.append(res.tape_note)
+        except Exception:
+            res.tape_note = ""
         if mf.bias == "bearish_warn":
             res.flip_lines.append(f"{mf.tag}未解除前 → 量價先以防守看待")
     res.open_is_ref = bool(_kwargs.get("open_is_ref"))
