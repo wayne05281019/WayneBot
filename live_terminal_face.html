@@ -28,7 +28,7 @@
   .dn { color: #4ade80; }
   .lamp { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; background: #f59e0b; }
   .lamp.on { background: #22c55e; }
-  #body { display: grid; grid-template-columns: 240px minmax(0, 1fr) 300px; min-height: 0; }
+  #body { display: grid; grid-template-columns: 260px minmax(0, 1fr) 360px; min-height: 0; }
   #left, #right { overflow: auto; padding: 10px 12px; background: #121824; border: 1px solid #273246; }
   #tf button { background: #0b0f17; border: 1px solid #273246; border-radius: 8px; padding: 4px 10px; }
   #tf button.on { background: #E7C98A; color: #0b0f17; }
@@ -39,7 +39,15 @@
   #stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   #tools { display: flex; gap: 12px; align-items: center; padding: 6px 10px; font-size: 13px; }
   #main { flex: 1; width: 100%; min-height: 220px; background: #0b0f17; }
-  #mag { width: 100%; height: 168px; background: #121824; border-radius: 8px; }
+  #mag { width: 100%; height: 285px; background: #121824; border-radius: 8px; }
+  #mag.tall { height: 420px; }
+  #nav { width: 100%; height: 36px; background: #0b0f17; }
+  .flash { animation: breathe 1.2s ease-in-out infinite; }
+  @keyframes breathe { 50% { box-shadow: 0 0 0 3px #E7C98A; } }
+  #banner { display: none; margin: 0 10px; padding: 4px 8px; background: #7F1D1D; color: #FECACA; border-radius: 8px; }
+  #banner.on { display: block; }
+  #lib { position: fixed; inset: 0; background: rgba(11,15,23,.86); z-index: 6; }
+  #lib article { width: min(560px, calc(100% - 32px)); margin: 8vh auto; background: #121824; border: 1px solid #E7C98A; border-radius: 12px; padding: 16px; }
   .row { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
   .bar { height: 6px; background: #273246; border-radius: 3px; overflow: hidden; margin: 2px 0 6px; }
   .bar > i { display: block; height: 100%; }
@@ -84,18 +92,31 @@
     <aside id="left"></aside>
     <section id="stage">
       <div id="tools">
-        <label><input id="sub" type="checkbox"/> 子浪</label>
+        <span id="mtf">
+          <button type="button" data-tf="D">日K</button>
+          <button type="button" data-tf="60">60分</button>
+          <button type="button" data-tf="30">30分</button>
+          <button type="button" data-tf="15">15分</button>
+          <button type="button" data-tf="1">1分</button>
+        </span>
+        <label><input id="sub" type="checkbox" checked/> 子浪</label>
         <label><input id="ma" type="checkbox"/> 均線 MA5/10/20/60</label>
+        <button id="lib-btn" type="button">12大編碼庫</button>
         <button id="png" type="button">下載 PNG</button>
         <span id="hover"></span>
       </div>
+      <div id="banner"></div>
       <canvas id="main"></canvas>
+      <canvas id="nav"></canvas>
     </section>
     <aside id="right">
+      <h2>黃金觀察買點</h2>
+      <div id="buy"></div>
       <h2>近端分 K</h2>
       <div id="tf">
         <button type="button" id="tf60">60分</button>
         <button type="button" id="tf30">30分</button>
+        <button type="button" id="mag-grow">放大</button>
       </div>
       <canvas id="mag"></canvas>
       <h2>五檔</h2>
@@ -107,6 +128,13 @@
       <ul id="log"></ul>
     </aside>
   </div>
+</div>
+<div id="lib" hidden>
+  <article>
+    <h2>12大編碼庫</h2>
+    <div id="lib-body"></div>
+    <button id="lib-close" type="button">關閉</button>
+  </article>
 </div>
 <div id="tip"></div>
 <script>
@@ -125,6 +153,11 @@ let stopped = false;
 let showSub = true;
 let showMa = false;
 let tf = "60";
+let chartTf = "D";
+let winStart = null;
+let winCount = 90;
+let hoverI = -1;
+let dragX = null;
 let logVol = null;
 let lastPx = null;
 const logLines = [];
@@ -225,6 +258,15 @@ function paintHeader() {
   const on = !!(live && live.is_live);
   document.querySelector("#state .lamp").className = "lamp" + (on ? " on" : "");
   document.getElementById("state-txt").textContent = on ? "5秒連線中" : "已收盤定格";
+  const flash = (live && live.alert_flash) || (view && view.alert_flash) || "";
+  const banner = document.getElementById("banner");
+  if (banner) {
+    banner.classList.toggle("on", !!flash);
+    banner.textContent = flash || "";
+  }
+  document.getElementById("px").classList.toggle("flash", !!flash);
+  const buy = document.getElementById("buy");
+  if (buy) buy.classList.toggle("flash", !!flash);
 }
 
 function diag(title, body) {
@@ -320,13 +362,19 @@ function levels() {
   (view.targets || []).forEach(t => out.push({ y: t.price, color: "#fdba74", name: t.name }));
   return out.filter(t => t.y > 0);
 }
+function stampDigits(v) {
+  return String(v || "").replace(/\D/g, "");
+}
 function indexOfDate(rows, date) {
-  const want = String(date || "");
-  for (let i = rows.length - 1; i >= 0; i--) {
-    const t = String(rows[i].t);
-    if (t === want || (want.length === 4 && t.slice(4) === want)) return i;
+  const want = stampDigits(date);
+  if (!want) return -1;
+  let hit = -1;
+  for (let i = 0; i < rows.length; i++) {
+    const got = stampDigits(rows[i].t);
+    if (!got) continue;
+    if (got === want || got.startsWith(want) || want.startsWith(got)) hit = i;
   }
-  return -1;
+  return hit;
 }
 function drawCandles(ctx, rows, extra, marks, links) {
   const dpr = window.devicePixelRatio || 1;
@@ -345,7 +393,7 @@ function drawCandles(ctx, rows, extra, marks, links) {
   }
   const volH = Math.round(h * 0.16);
   const top = 28, bot = h - volH - 18;
-  const axis = 94;
+  const axis = 110;
   const plot = Math.max(40, w - axis);
   const sc = scale(rows, extra);
   const slot = plot / rows.length;
@@ -512,11 +560,95 @@ function pivotLinks(rows, role) {
   });
   return pts.length >= 2 ? [{ color: role === "sub" ? "#93c5fd" : "#E7C98A", pts: pts }] : [];
 }
+function sourceRows() {
+  if (chartTf === "D") return bars();
+  const pack = (view && view.minutes) || {};
+  const rows = (pack[chartTf] || []).map(b => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v, live: false }));
+  const key = chartTf === "60" ? "bar_60m" : ("bar_" + chartTf + "m");
+  const last = live && live[key];
+  if (last && last.c) {
+    const hit = rows.findIndex(r => r.t === last.t);
+    const row = { t: last.t, o: last.o, h: last.h, l: last.l, c: last.c, v: last.v, live: true };
+    if (hit >= 0) rows[hit] = row; else rows.push(row);
+  }
+  return rows;
+}
+function visiblePack() {
+  const all = sourceRows();
+  const count = Math.max(20, Math.min(winCount, all.length || 20));
+  let start = winStart == null ? Math.max(0, all.length - count) : winStart;
+  start = Math.max(0, Math.min(start, Math.max(0, all.length - count)));
+  return { all: all, rows: all.slice(start, start + count), start: start };
+}
+function swingLinks(rows) {
+  const pts = [];
+  for (let i = 2; i < rows.length - 2; i++) {
+    const h = rows[i].h, l = rows[i].l;
+    let hi = true, lo = true;
+    for (let k = i - 2; k <= i + 2; k++) {
+      if (k === i) continue;
+      if (rows[k].h > h) hi = false;
+      if (rows[k].l < l) lo = false;
+    }
+    if (hi) pts.push({ i: i, price: h, label: "H" });
+    else if (lo) pts.push({ i: i, price: l, label: "L" });
+  }
+  const names = ["a", "b", "c", "d", "e", "w", "x", "y", "z"];
+  pts.forEach((p, i) => { p.label = names[i % names.length]; });
+  return pts.length >= 2 ? [{ color: "#93c5fd", pts: pts }] : [];
+}
+function patternLinks(rows, start) {
+  const src = (view && view.pattern_lines) || [];
+  return src.map(ln => ({
+    color: "#fdba74",
+    pts: [
+      { i: ln.x0 - start, price: ln.y0, label: ln.label || "頸線" },
+      { i: ln.x1 - start, price: ln.y1, label: "" }
+    ]
+  })).filter(link => link.pts.some(p => p.i >= -1 && p.i <= rows.length));
+}
+function paintMtf() {
+  document.querySelectorAll("#mtf button").forEach(btn => btn.classList.toggle("on", btn.dataset.tf === chartTf));
+}
+function paintBuy() {
+  const box = document.getElementById("buy");
+  const c = (view && view.contract) || {};
+  if (!c.family) { box.textContent = "結構未定"; return; }
+  const zone = (c.buy_low && c.buy_high) ? (fmt(c.buy_low, 2) + "～" + fmt(c.buy_high, 2)) : "不列波段買點";
+  box.innerHTML = "<p class=\"note\">" + c.family + " " + c.probability + "%　" + (c.structure_code || "") + "<br>買區 " + zone + "　勝率 " + (c.win_rate || "—") + "%　等 " + (c.wait_days || "—") + " 日<br>" + (c.regime || "") + "</p>";
+}
 function drawMain() {
-  const rows = bars();
+  paintMtf();
+  const pack = visiblePack();
+  const rows = pack.rows;
   const marks = levels();
-  const links = pivotLinks(rows, "major").concat(showSub ? pivotLinks(rows, "sub") : []);
+  let links = pivotLinks(rows, "major").concat(patternLinks(rows, pack.start));
+  if (showSub) {
+    const sub = pivotLinks(rows, "sub");
+    links = links.concat(sub.length ? sub : swingLinks(rows));
+  }
+  const future = view && view.contract && num(view.contract.future_price);
+  if (future && rows.length) marks.push({ y: future, color: "#E7C98A", name: view.contract.future_label || "主路徑" });
   drawCandles(mctx, rows, marks.map(m => m.y).concat(live && live.price ? [live.price] : []), marks, links);
+  if (hoverI >= 0 && hoverI < rows.length) {
+    const b = rows[hoverI];
+    const prevC = hoverI > 0 ? rows[hoverI - 1].c : b.o;
+    const pct = prevC ? ((b.c - prevC) / prevC * 100) : 0;
+    const def = num(view && view.defense);
+    const gap = def ? ((b.c - def) / def * 100) : null;
+    mctx.fillStyle = "#121824";
+    mctx.fillRect(8, 6, Math.min(mctx.canvas.clientWidth - 130, 460), 36);
+    mctx.fillStyle = "#F8FAFC";
+    mctx.font = "12px sans-serif";
+    const hh = String(b.t || "");
+    const clock = hh.length >= 12 ? (hh.slice(4, 6) + "/" + hh.slice(6, 8) + " " + hh.slice(8, 10) + ":" + hh.slice(10, 12)) : ymdLabel(b.t);
+    mctx.fillText(clock + " 開" + fmt(b.o, 2) + " 高" + fmt(b.h, 2) + " 低" + fmt(b.l, 2) + " 收" + fmt(b.c, 2) + " " + (pct >= 0 ? "+" : "") + pct.toFixed(2) + "% 量" + fmt(b.v, 0) + (gap == null ? "" : (" 距防守 " + gap.toFixed(2) + "%")), 12, 28);
+  }
+  const nav = document.getElementById("nav");
+  if (nav) {
+    const nctx = nav.getContext("2d");
+    drawCandles(nctx, pack.all, [], [], []);
+  }
 }
 function minuteRows() {
   const pack = (view && view.minutes) || {};
@@ -549,6 +681,7 @@ function drawMag() {
 function render() {
   paintHeader();
   paintLeft();
+  paintBuy();
   paintTactical();
   paintScripts();
   paintBook();
@@ -601,16 +734,54 @@ document.getElementById("png").addEventListener("click", () => {
 document.getElementById("tf60").addEventListener("click", () => { tf = "60"; drawMag(); });
 document.getElementById("tf30").addEventListener("click", () => { tf = "30"; drawMag(); });
 document.getElementById("ma").addEventListener("change", (e) => { showMa = e.target.checked; drawMain(); });
+document.querySelectorAll("#mtf button").forEach(btn => btn.addEventListener("click", () => {
+  chartTf = btn.dataset.tf;
+  winStart = null;
+  drawMain();
+  drawMag();
+}));
+document.getElementById("mag-grow").addEventListener("click", () => {
+  document.getElementById("mag").classList.toggle("tall");
+  drawMag();
+});
+document.getElementById("lib-btn").addEventListener("click", () => {
+  const c = (view && view.contract) || {};
+  const fam = (c.families || []).map(x => "<div>" + x + "</div>").join("");
+  const st = (c.structures || []).map(x => "<div>" + x + "</div>").join("");
+  document.getElementById("lib-body").innerHTML = "<p class=\"note\">現況 " + (c.family || "未定") + "／" + (c.structure_code || "—") + "</p><h2>波型</h2>" + fam + "<h2>細微結構</h2>" + st;
+  document.getElementById("lib").hidden = false;
+});
+document.getElementById("lib-close").addEventListener("click", () => { document.getElementById("lib").hidden = true; });
+main.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  winCount = Math.max(20, Math.min(360, winCount + (e.deltaY > 0 ? 12 : -12)));
+  drawMain();
+}, { passive: false });
+main.addEventListener("mousedown", (e) => { dragX = e.clientX; });
+window.addEventListener("mouseup", () => { dragX = null; });
+main.addEventListener("dblclick", () => { winStart = null; winCount = 90; hoverI = -1; drawMain(); });
+
 
 main.addEventListener("mousemove", (e) => {
-  const rows = bars();
+  const pack = visiblePack();
+  const rows = pack.rows;
   if (!rows.length) return;
   const rect = main.getBoundingClientRect();
   const x = e.clientX - rect.left;
-  const i = Math.min(rows.length - 1, Math.max(0, Math.floor(x / (rect.width / rows.length))));
+  const slot = (rect.width - 110) / rows.length;
+  const i = Math.min(rows.length - 1, Math.max(0, Math.floor(x / slot)));
+  if (dragX != null && e.buttons === 1) {
+    const moved = Math.round((dragX - e.clientX) / Math.max(slot, 1));
+    if (moved) {
+      const base = winStart == null ? pack.start : winStart;
+      winStart = Math.max(0, base + moved);
+      dragX = e.clientX;
+    }
+  }
+  hoverI = i;
   const b = rows[i];
   const tip = document.getElementById("tip");
-  tip.style.display = "block";
+  tip.style.display = "none";
   tip.style.left = Math.min(window.innerWidth - 180, e.clientX + 12) + "px";
   tip.style.top = (e.clientY + 12) + "px";
   const prevC = i > 0 ? rows[i - 1].c : b.o;
@@ -627,6 +798,11 @@ async function pullTick() {
     if (resp.status === 401) { clearToken(); showGate("權杖錯誤，請重新輸入"); stop(); return; }
     if (!resp.ok) return;
     live = await resp.json();
+    if (view && live.session_bar) view.session_bar = live.session_bar;
+    if (view && live.contract) {
+      view.contract = live.contract;
+      view.alert_flash = live.alert_flash || live.contract.alert || "";
+    }
     pushLog();
     render();
     if (live.is_live === false) stop();

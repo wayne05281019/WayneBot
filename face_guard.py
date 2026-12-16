@@ -292,6 +292,9 @@ def _card(title: str, pill: str, price: str, rule: str) -> tuple:
         if bad in blob:
             price = price.replace(bad, "價位待收盤")
             rule = rule.replace(bad, "以收盤確認")
+    from unified_wave_contract import split_card
+
+    pill, price = split_card(pill, price)
     return (title, pill, price, rule)
 
 

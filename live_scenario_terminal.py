@@ -176,6 +176,11 @@ def build_tick(
     bar_30: Optional[Dict[str, Any]] = None,
     disposition: bool = False,
     now: Optional[datetime] = None,
+    prev_close: float = 0.0,
+    session_bar: Optional[Dict[str, Any]] = None,
+    contract: Optional[Dict[str, Any]] = None,
+    bar_15: Optional[Dict[str, Any]] = None,
+    bar_1: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """報價、量、五檔、最新 60／30 分 K。沒有買賣比，處置股不補 U 型預計量。"""
     try:
@@ -192,9 +197,22 @@ def build_tick(
         "book": five_levels(quote, emerging=emerging),
         "bar_60m": minute_bar(bar),
         "bar_30m": minute_bar(bar_30),
+        "bar_15m": minute_bar(bar_15),
+        "bar_1m": minute_bar(bar_1),
         "disposition": bool(disposition),
     }
     out.update(vwap_field(quote, emerging=emerging))
+    if prev_close and prev_close > 0 and not emerging:
+        from intraday_dual_track import limit_prices
+
+        up, dn = limit_prices(float(prev_close))
+        out["limit_up"] = up
+        out["limit_down"] = dn
+    if session_bar:
+        out["session_bar"] = session_bar
+    if contract:
+        out["contract"] = contract
+        out["alert_flash"] = str(contract.get("alert") or "")
     return out
 
 
@@ -236,7 +254,7 @@ def chart_bars(df: Any) -> tuple:
     session = None
     if df is None or getattr(df, "empty", True):
         return closed, session
-    for _, row in df.tail(90).iterrows():
+    for _, row in df.tail(400).iterrows():
         try:
             item = {
                 "t": _ymd(row.get("date")),
@@ -284,7 +302,7 @@ def _minute_series(sid: str, db_path: str, tf: str) -> List[Dict[str, Any]]:
     except Exception:
         return []
     out: List[Dict[str, Any]] = []
-    for row in rows[-48:]:
+    for row in rows[-240:]:
         bar = minute_bar(row)
         if bar:
             out.append(bar)
@@ -428,17 +446,78 @@ def resolve_query(db_path: str, text: str) -> str:
     return str(row[0]) if row else ""
 
 
+
+def session_bar_from_quote(df: Any, quote: Dict[str, Any], today_ymd: str) -> Optional[Dict[str, Any]]:
+    """官方日 K 還沒寫入時，用報價在記憶體補上當日那根。不寫資料庫。"""
+    if df is None or getattr(df, "empty", True) or not quote:
+        return None
+    today = "".join(ch for ch in str(today_ymd or "") if ch.isdigit())[:8]
+    last_d = _ymd(df["date"].iloc[-1])
+    if not today or (last_d and last_d >= today):
+        return None
+    try:
+        px = float(quote.get("close") or quote.get("price") or 0)
+        o = float(quote.get("open") or px)
+        h = float(quote.get("high") or px)
+        lo = float(quote.get("low") or px)
+        v = float(quote.get("volume") or quote.get("volume_lots") or 0)
+    except (TypeError, ValueError):
+        return None
+    if px <= 0:
+        return None
+    return {
+        "t": today,
+        "o": o,
+        "h": max(h, o, px),
+        "l": min(x for x in (lo, o, px) if x > 0),
+        "c": px,
+        "v": v,
+        "live": True,
+    }
+
+
+def _append_session(df: Any, bar: Dict[str, Any]) -> Any:
+    import pandas as pd
+
+    row = {
+        "date": bar["t"],
+        "open": bar["o"],
+        "high": bar["h"],
+        "low": bar["l"],
+        "close": bar["c"],
+        "volume": bar["v"],
+        "is_live": True,
+    }
+    return pd.concat([df, pd.DataFrame([row])], ignore_index=True)
+
+
 def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
     """波浪算完後的 ScenarioViewModel。沒有官方日 K 就空，不補假數。"""
     from elliott_wave_engine import analyze_wave_structure
     from scenario_view_model import build_scenario_view
     from wayne_navigator import _load_ohlc
 
-    df = _load_ohlc(sid, db_path, days=180)
+    df = _load_ohlc(sid, db_path, days=360)
     if df is None or getattr(df, "empty", True):
         return None
-    res = analyze_wave_structure(df, str(sid), "")
     today = datetime.now(_TZ).strftime("%Y%m%d")
+    try:
+        from kline_hop import ensure_scenario_minutes
+
+        ensure_scenario_minutes(str(sid), str(db_path or ""), today)
+    except Exception:
+        pass
+    quote: Dict[str, Any] = {}
+    try:
+        from live_quote import fetch_mis_quote
+
+        quote = dict(fetch_mis_quote(str(sid)) or {})
+    except Exception:
+        quote = {}
+    session = session_bar_from_quote(df, quote, today)
+    if session:
+        df = _append_session(df, session)
+    res = analyze_wave_structure(df, str(sid), "")
     prev = quote_prev_close(df, today)
     last = df.iloc[-1]
     view = build_scenario_view(
@@ -507,6 +586,8 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
         "minutes": {
             "60": _minute_series(str(sid), str(db_path or ""), "60"),
             "30": _minute_series(str(sid), str(db_path or ""), "30"),
+            "15": _minute_series(str(sid), str(db_path or ""), "15"),
+            "1": _minute_series(str(sid), str(db_path or ""), "1"),
         },
         "is_emerging": _is_emerging(str(sid), str(db_path or "")),
         "pattern_lines": _pattern_lines(res),
@@ -514,6 +595,15 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
         "structure": _structure_name(res),
         "tactical": _tactical(res),
     })
+    from unified_wave_contract import build_contract
+
+    contract = build_contract(res, df, last_c=float(df["close"].iloc[-1]))
+    payload["contract"] = contract.to_dict()
+    payload["alert_flash"] = contract.alert
+    payload["pattern_points"] = contract.pattern_points
+    payload["vol_anchors"] = contract.vol_anchors
+    if not payload.get("pattern_lines"):
+        payload["pattern_lines"] = contract.pattern_lines
     return payload
 
 
@@ -557,8 +647,40 @@ def load_tick(sid: str, db_path: str = "") -> Dict[str, Any]:
         disposition = bool(getattr(info, "is_disposition", False))
     except Exception:
         disposition = False
+    prev = 0.0
+    session = None
+    contract = None
+    bar_15 = None
+    bar_1 = None
+    try:
+        from kline_hop import load_minute_bars as _load_m
+
+        b15 = _load_m(sid, "15", db_path) or []
+        bar_15 = b15[-1] if b15 else None
+        b1 = _load_m(sid, "1", db_path) or []
+        bar_1 = b1[-1] if b1 else None
+    except Exception:
+        bar_15 = None
+        bar_1 = None
+    if db_path:
+        try:
+            from wayne_navigator import _load_ohlc
+            from unified_wave_contract import build_contract
+            from elliott_wave_engine import analyze_wave_structure
+
+            today = datetime.now(_TZ).strftime("%Y%m%d")
+            df = _load_ohlc(sid, db_path, days=360)
+            if df is not None and not getattr(df, "empty", True):
+                prev = quote_prev_close(df, today)
+                session = session_bar_from_quote(df, quote, today)
+                view_df = _append_session(df, session) if session else df
+                res = analyze_wave_structure(view_df, str(sid), "")
+                contract = build_contract(res, view_df, last_c=float(view_df["close"].iloc[-1])).to_dict()
+        except Exception:
+            prev = prev or 0.0
     return build_tick(
         sid, quote, market=market, emerging=emerging, bar=bar, bar_30=bar_30, disposition=disposition,
+        prev_close=prev, session_bar=session, contract=contract, bar_15=bar_15, bar_1=bar_1,
     )
 
 
