@@ -21,6 +21,51 @@ FAMILIES: Tuple[str, ...] = (
     "兩分盤箱型",
 )
 
+PATTERN_BOOK: Tuple[str, ...] = (
+    "DOUBLE_BOTTOM",
+    "TRIPLE_BOTTOM",
+    "HNS_BOTTOM",
+    "COMPOUND_HNS_B",
+    "ROUNDING_BOTTOM",
+    "CUP_WITH_HANDLE",
+    "V_BOTTOM",
+    "ISLAND_BOTTOM",
+    "DOUBLE_TOP",
+    "TRIPLE_TOP",
+    "HNS_TOP",
+    "COMPOUND_HNS_T",
+    "ROUNDING_TOP",
+    "DIAMOND_TOP",
+    "INVERTED_V",
+    "ISLAND_TOP",
+    "TRIANGLE_SYM",
+    "TRIANGLE_ASC",
+    "TRIANGLE_DESC",
+    "RISING_WEDGE",
+    "FALLING_WEDGE",
+    "BULL_FLAG",
+    "BEAR_FLAG",
+    "BOX_RANGE",
+)
+
+_PATTERN_ALIAS = {
+    "DOUBLE_BOTTOM": "DOUBLE_BOTTOM",
+    "TRIPLE_BOTTOM": "TRIPLE_BOTTOM",
+    "HS_BOTTOM": "HNS_BOTTOM",
+    "ROUNDING_BOTTOM": "ROUNDING_BOTTOM",
+    "CUP_HANDLE": "CUP_WITH_HANDLE",
+    "DOUBLE_TOP": "DOUBLE_TOP",
+    "TRIPLE_TOP": "TRIPLE_TOP",
+    "HS_TOP": "HNS_TOP",
+    "TRI_SYM": "TRIANGLE_SYM",
+    "TRI_ASC": "TRIANGLE_ASC",
+    "TRI_DESC": "TRIANGLE_DESC",
+    "WEDGE_RISING": "RISING_WEDGE",
+    "WEDGE_FALLING": "FALLING_WEDGE",
+    "FLAG_BULL": "BULL_FLAG",
+    "FLAG_BEAR": "BEAR_FLAG",
+}
+
 STRUCTURES: Tuple[str, ...] = (
     "5-3-5",
     "3-3-5",
@@ -65,20 +110,6 @@ def split_card(pill: str, price: str) -> Tuple[str, str]:
     """標籤與價位各說一件事。價位列不再重複標籤用詞。"""
     pill_s = str(pill or "").strip()
     price_s = str(price or "").strip()
-    rename = {
-        "守 B 低": "守支撐價",
-        "守穩": "守支撐價",
-        "逢彈偏空": "守支撐價",
-        "區間消化": "區間整理",
-        "區間偏空": "區間整理",
-        "壓縮區": "區間整理",
-        "C 波確認": "突破確認",
-        "帶量站回": "突破確認",
-        "站回才化解": "突破確認",
-        "站回化解": "突破確認",
-    }
-    pill_s = rename.get(pill_s, pill_s)
-    price_s = price_s.replace("守防守價", "守支撐價").replace("區間消化", "消化")
     if pill_s and pill_s in price_s:
         price_s = " ".join(price_s.replace(pill_s, " ").split())
     return pill_s, price_s
@@ -116,6 +147,16 @@ class UnifiedWaveContract:
     future_label: str = ""
     spring: str = ""
     alert: str = ""
+    pattern_code: str = ""
+    midway_plan: str = ""
+    sub_progress: str = ""
+    pre_exit: bool = False
+    extended_wave: bool = False
+    trailing_stop: float = 0.0
+    rr: float = 0.0
+    resonance: str = ""
+    bear_note: str = ""
+    batches: List[Dict[str, Any]] = field(default_factory=list)
     pattern_points: List[Dict[str, Any]] = field(default_factory=list)
     pattern_lines: List[Dict[str, Any]] = field(default_factory=list)
     vol_anchors: List[Dict[str, Any]] = field(default_factory=list)
@@ -140,6 +181,17 @@ class UnifiedWaveContract:
             "future_label": self.future_label,
             "spring": self.spring,
             "alert": self.alert,
+            "pattern_code": self.pattern_code,
+            "midway_plan": self.midway_plan,
+            "sub_progress": self.sub_progress,
+            "pre_exit": self.pre_exit,
+            "extended_wave": self.extended_wave,
+            "trailing_stop": self.trailing_stop,
+            "rr": round(float(self.rr), 2),
+            "resonance": self.resonance,
+            "bear_note": self.bear_note,
+            "batches": list(self.batches),
+            "pattern_book": list(PATTERN_BOOK),
             "pattern_points": list(self.pattern_points),
             "pattern_lines": list(self.pattern_lines),
             "vol_anchors": list(self.vol_anchors),
@@ -362,6 +414,98 @@ def _intent(res: Any) -> str:
     return "｜".join(x for x in (str(getattr(mf, "tag", "") or ""), str(getattr(mf, "detail", "") or "")) if x)
 
 
+def _pattern_code(res: Any) -> str:
+    cp = getattr(res, "chart_pattern", None)
+    code = str(getattr(cp, "code", "") or "")
+    if code in _PATTERN_ALIAS:
+        return _PATTERN_ALIAS[code]
+    mode = str(getattr(res, "mode", "") or "")
+    if mode in ("FALLBACK_FIB_BOX", "FALLBACK_VPA"):
+        return "BOX_RANGE"
+    return ""
+
+
+def _midway_plan(family: str, res: Any) -> str:
+    cp = getattr(res, "chart_pattern", None)
+    neck = _f(getattr(cp, "neck", None)) if cp is not None else 0.0
+    neck_txt = f"頸線 {_px(neck)}" if neck else "頸線"
+    if family in ("W底", "頭肩底") or _pattern_code(res) in ("DOUBLE_BOTTOM", "TRIPLE_BOTTOM", "HNS_BOTTOM", "ROUNDING_BOTTOM", "CUP_WITH_HANDLE"):
+        return f"突破{neck_txt}後，中途預判 a-b-c 回測頸線或 3-3-5 橫盤再攻"
+    if family in ("M頭", "頭肩頂") or _pattern_code(res) in ("DOUBLE_TOP", "TRIPLE_TOP", "HNS_TOP"):
+        return f"跌破{neck_txt}後，中途預判 a-b-c／W-X-Y 弱勢反彈，不過頸線才進空頭浪3"
+    if family == "推動浪":
+        return "第4浪中途看平台或 3-3-5，守住第1浪高才續第5"
+    if family == "B波破底穿頭":
+        return "站回前低後，中途預判回測前低再穿 A 波高"
+    return ""
+
+
+def _sub_progress(res: Any) -> str:
+    labels = [str(lab) for lab, _ in (getattr(res, "active_sub_pivots", None) or [])]
+    if not labels:
+        return ""
+    last = labels[-1]
+    for n in ("5", "4", "3", "2", "1"):
+        if n in last:
+            if n == "5":
+                return "內部 5 小波走滿，背離則全出"
+            return f"內部走到第{n}小波；未破前一小波高點前續抱"
+    return ""
+
+
+def _bear_note(res: Any, last_c: float, buy_low: float, buy_high: float) -> str:
+    mode = str(getattr(res, "mode", "") or "")
+    title = str(getattr(res, "title_badge", "") or "")
+    done = mode == "BOTTOM_ABC_BOUNCE" or "五浪完成" in title or str(getattr(res, "spring", "") or "")
+    if done:
+        zone = f"{_px(buy_low)}～{_px(buy_high)}" if buy_low and buy_high else "前級次級4浪區"
+        return (
+            f"【禁恐慌殺低】空頭五波已近尾聲，避免市價砍在低點；反彈首要目標看{zone}，抵達再解套或分批減碼。"
+            "空手不追高，抵達次級4浪壓力區不進場。"
+        )
+    if mode == "IMPULSE_BEAR":
+        return "空頭主跌初段，嚴守停損與減碼，禁止死抱攤平"
+    return ""
+
+
+def _ops(res: Any, last_c: float, future_price: float, family: str, buy_low: float, buy_high: float, escape: bool) -> Dict[str, Any]:
+    inv = _f(getattr(res, "invalidation_price", None))
+    risk = (last_c - inv) if inv and last_c and inv < last_c else 0.0
+    reward = (future_price - last_c) if future_price and last_c and future_price > last_c else 0.0
+    rr = (reward / risk) if risk > 0 else 0.0
+    pre_exit = bool(future_price and last_c and 0.025 <= (future_price - last_c) / future_price <= 0.035)
+    extended = bool(future_price and last_c and last_c >= future_price * 1.618 and _wave3_extended(res))
+    trail = buy_low if extended and buy_low else 0.0
+    if rr and rr < 1.5:
+        resonance = "C"
+    elif rr >= 2.5 and not escape:
+        resonance = "A+"
+    elif not escape:
+        resonance = "B"
+    else:
+        resonance = "C"
+    batches: List[Dict[str, Any]] = []
+    if buy_low and buy_high and not escape:
+        mid = round((buy_low + buy_high) / 2, 2)
+        batches = [
+            {"label": "第一批", "price": buy_low, "ratio": 0.4},
+            {"label": "第二批", "price": mid, "ratio": 0.3},
+            {"label": "第三批", "price": buy_high, "ratio": 0.3},
+        ]
+    return {
+        "pattern_code": _pattern_code(res),
+        "midway_plan": _midway_plan(family, res),
+        "sub_progress": _sub_progress(res),
+        "pre_exit": pre_exit,
+        "extended_wave": extended,
+        "trailing_stop": trail,
+        "rr": rr,
+        "resonance": resonance,
+        "bear_note": _bear_note(res, last_c, buy_low, buy_high),
+        "batches": batches,
+    }
+
+
 def build_contract(res: Any, df: Any, last_c: float = 0.0) -> UnifiedWaveContract:
     if last_c <= 0 and df is not None and not getattr(df, "empty", True):
         last_c = _f(df["close"].iloc[-1])
@@ -379,11 +523,28 @@ def build_contract(res: Any, df: Any, last_c: float = 0.0) -> UnifiedWaveContrac
     if escape:
         win_rate = 0
         wait_days = 0
+    ops = _ops(res, last_c, future_price, family, buy_low, buy_high, escape)
+    alert = _alert(res, last_c, buy_low, buy_high)
+    if ops["pre_exit"]:
+        alert = "提前3%停利預警"
+    elif ops["bear_note"].startswith("【禁恐慌殺低】"):
+        alert = alert or "空頭末段禁殺低"
+    disp = getattr(res, "disposition", None)
+    if disp is not None and getattr(disp, "is_disposition", False):
+        proofs_extra = "處置期間量縮不另扣分"
+    else:
+        proofs_extra = ""
+    proofs = _proofs(res, family, extended)
+    if proofs_extra:
+        proofs.append(proofs_extra)
+    discipline = _discipline(regime, escape)
+    if not discipline and ops["rr"] and ops["rr"] < 1.5:
+        discipline = "進場：賺賠比不足 1.5，鎖死追高"
     return UnifiedWaveContract(
         family=family,
         probability=prob,
         structure_code=_structure_code(res, family),
-        proofs=_proofs(res, family, extended),
+        proofs=proofs,
         up_pct=up,
         down_pct=down,
         intent=_intent(res),
@@ -392,15 +553,25 @@ def build_contract(res: Any, df: Any, last_c: float = 0.0) -> UnifiedWaveContrac
         win_rate=win_rate,
         wait_days=wait_days,
         regime=regime,
-        discipline=_discipline(regime, escape),
+        discipline=discipline,
         future_price=future_price,
         future_label=future_label,
         spring=spring,
-        alert=_alert(res, last_c, buy_low, buy_high),
+        alert=alert,
+        pattern_code=ops["pattern_code"],
+        midway_plan=ops["midway_plan"],
+        sub_progress=ops["sub_progress"],
+        pre_exit=ops["pre_exit"],
+        extended_wave=ops["extended_wave"],
+        trailing_stop=ops["trailing_stop"],
+        rr=ops["rr"],
+        resonance=ops["resonance"],
+        bear_note=ops["bear_note"],
+        batches=ops["batches"],
         pattern_points=points,
         pattern_lines=lines,
         vol_anchors=_vol_anchors(df) if df is not None else [],
-        entry=_discipline(regime, escape),
+        entry=discipline,
     )
 
 

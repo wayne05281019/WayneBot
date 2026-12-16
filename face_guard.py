@@ -463,8 +463,8 @@ def apply_script_guard(res: Any, df: Any) -> None:
         face["scripts"] = [
             _card("甲〔主觀察〕", "頭部偏空", a, "收破頸線才確認，反彈不過失效線"),
             _card(
-                "乙〔次觀察〕", "區間偏空",
-                f"{fmt_px(lo_b)}～{fmt_px(hi_b)} 頸線至失效線區間偏空消化" if lo_b and hi_b and lo_b < hi_b else "頸線至失效線區間偏空消化",
+                "乙〔次觀察〕", "區間整理",
+                f"{fmt_px(lo_b)}～{fmt_px(hi_b)} 頸線至失效線消化" if lo_b and hi_b and lo_b < hi_b else "頸線至失效線消化",
                 "區間內不翻多",
             ),
             _card(
@@ -509,17 +509,17 @@ def apply_script_guard(res: Any, df: Any) -> None:
             plan.trail_name = "B低"
         face["scripts"] = [
             _card(
-                "甲〔主觀察〕", "守 B 低",
+                "甲〔主觀察〕", "守支撐價",
                 f"守 {fmt_px(hold)}｜破守看失效線 {fmt_px(inv)}" if hold and inv else (f"守 {fmt_px(hold)}" if hold else "待收盤確認"),
                 "未破失效線前只減碼",
             ),
             _card(
-                "乙〔次觀察〕", "區間消化",
-                f"{fmt_px(hold)}～{fmt_px(span_hi)} 區間內消化" if hold and span_hi and span_hi > hold else (f"守 {fmt_px(hold)} 附近整理" if hold else "先整理"),
+                "乙〔次觀察〕", "區間整理",
+                f"{fmt_px(hold)}～{fmt_px(span_hi)} 消化" if hold and span_hi and span_hi > hold else (f"守 {fmt_px(hold)} 附近整理" if hold else "先整理"),
                 "區間內不追價",
             ),
             _card(
-                "丙〔條件翻多〕", "C 波確認",
+                "丙〔條件翻多〕", "突破確認",
                 (
                     f"帶量突破 {fmt_px(a_high)} 展開 C 波"
                     if a_high and a_high > close
@@ -635,7 +635,7 @@ def apply_script_guard(res: Any, df: Any) -> None:
             _card("甲〔主觀察〕", "守防守價", f"守 {fmt_px(pen)}" + (f"｜破 {fmt_px(hard)} 停損" if hard else ""), "未破失效線前只減碼"),
             _card(
                 "乙〔次觀察〕",
-                "換手觀察" if top and close > top else "區間消化",
+                "換手觀察" if top and close > top else "區間整理",
                 f"站穩 {fmt_px(top)} 換手觀察" if top and close > top else (
                     f"{fmt_px(min(pen, top))}～{fmt_px(max(pen, top))} 區間消化" if top and abs(top - pen) > max(pen, 1) * 0.004 else f"守 {fmt_px(pen)} 附近整理"
                 ),
@@ -773,7 +773,7 @@ def apply_script_guard(res: Any, df: Any) -> None:
     if lo and hi and abs(hi - lo) <= max(hi, 1) * 0.004:
         hi = None
     if lo and hi and lo < hi:
-        b_price, b_rule = f"{fmt_px(lo)}～{fmt_px(hi)} 區間內消化", "區間內不追價"
+        b_price, b_rule = f"{fmt_px(lo)}～{fmt_px(hi)} 消化", "區間內不追價"
     else:
         b_price = f"守 {fmt_px(inv)} 附近整理" if inv else f"現價 {fmt_px(close)} 附近整理"
         b_rule = "區間內不追價"
@@ -785,7 +785,7 @@ def apply_script_guard(res: Any, df: Any) -> None:
         c_price, c_rule = f"現價 {fmt_px(close)} 附近等收盤", "以收盤確認"
     face["scripts"] = [
         _card("甲〔主觀察〕", "守穩分界" if pivot else "待收盤確認", a_price, a_rule),
-        _card("乙〔次觀察〕", "區間消化" if lo and hi else "先整理", b_price, b_rule),
+        _card("乙〔次觀察〕", "區間整理" if lo and hi else "先整理", b_price, b_rule),
         _card("丙〔條件翻多〕", "突破確認" if brk else "等確認價", c_price, c_rule),
     ]
     if pivot and pivot < close:

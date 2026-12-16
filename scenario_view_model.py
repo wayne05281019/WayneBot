@@ -56,6 +56,12 @@ class ScenarioViewModel:
     up_pct: float = 0.0
     down_pct: float = 0.0
     regime: str = ""
+    midway_plan: str = ""
+    sub_progress: str = ""
+    resonance: str = ""
+    rr: float = 0.0
+    bear_note: str = ""
+    pattern_code: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -89,6 +95,12 @@ class ScenarioViewModel:
             "up_pct": self.up_pct,
             "down_pct": self.down_pct,
             "regime": self.regime,
+            "midway_plan": self.midway_plan,
+            "sub_progress": self.sub_progress,
+            "resonance": self.resonance,
+            "rr": self.rr,
+            "bear_note": self.bear_note,
+            "pattern_code": self.pattern_code,
         }
 
 
@@ -256,4 +268,10 @@ def build_scenario_view(
         up_pct=float(contract.up_pct),
         down_pct=float(contract.down_pct),
         regime=contract.regime,
+        midway_plan=contract.midway_plan,
+        sub_progress=contract.sub_progress,
+        resonance=contract.resonance,
+        rr=float(contract.rr),
+        bear_note=contract.bear_note,
+        pattern_code=contract.pattern_code,
     )

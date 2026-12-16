@@ -23,6 +23,16 @@ def test_bear_and_broken_beat_volume_alert():
     assert "禁止進場攤平" in _entry_line(broken, {})
 
 
+def test_ended_bear_leg_does_not_flip_bull_entry():
+    res = _res(
+        mode="IMPULSE_BULL",
+        title_badge="第4浪整理",
+        stage_lines=["前段空頭結束"],
+    )
+    line = _entry_line(res, {})
+    assert "禁止進場攤平" not in line
+
+
 def test_volume_alert_still_waits_when_not_bear():
     line = _entry_line(_res(mode="CHART_PATTERN", title_badge="量價警戒"), {})
     assert "等待回測支撐" in line

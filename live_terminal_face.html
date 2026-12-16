@@ -101,7 +101,7 @@
         </span>
         <label><input id="sub" type="checkbox" checked/> 子浪</label>
         <label><input id="ma" type="checkbox"/> 均線 MA5/10/20/60</label>
-        <button id="lib-btn" type="button">12大編碼庫</button>
+        <button id="lib-btn" type="button">16大編碼庫</button>
         <button id="png" type="button">下載 PNG</button>
         <span id="hover"></span>
       </div>
@@ -131,7 +131,7 @@
 </div>
 <div id="lib" hidden>
   <article>
-    <h2>12大編碼庫</h2>
+    <h2>16大編碼庫</h2>
     <div id="lib-body"></div>
     <button id="lib-close" type="button">關閉</button>
   </article>
@@ -281,6 +281,9 @@ function paintLeft() {
     diag("主力心態與量價裸K", view.main_force),
     diag("美股雙錨", view.us_anchor),
     diag("結構波型", view.structure),
+    diag("多週期共振", (view.resonance || "") + (view.rr ? ("　R/R " + Number(view.rr).toFixed(2)) : "")),
+    diag("中途細微波", view.midway_plan),
+    diag("內部小波", view.sub_progress),
     diag("進場", view.entry)
   ].join("");
 }
@@ -615,7 +618,8 @@ function paintBuy() {
   const c = (view && view.contract) || {};
   if (!c.family) { box.textContent = "結構未定"; return; }
   const zone = (c.buy_low && c.buy_high) ? (fmt(c.buy_low, 2) + "～" + fmt(c.buy_high, 2)) : "不列波段買點";
-  box.innerHTML = "<p class=\"note\">" + c.family + " " + c.probability + "%　" + (c.structure_code || "") + "<br>買區 " + zone + "　勝率 " + (c.win_rate || "—") + "%　等 " + (c.wait_days || "—") + " 日<br>" + (c.regime || "") + "</p>";
+  const lots = (c.batches || []).map(b => b.label + " " + fmt(b.price, 2) + " ×" + Math.round(b.ratio * 100) + "%").join("　");
+  box.innerHTML = "<p class=\"note\">" + c.family + " " + c.probability + "%　" + (c.pattern_code || c.structure_code || "") + "<br>買區 " + zone + "　勝率 " + (c.win_rate || "—") + "%　等 " + (c.wait_days || "—") + " 日　R/R " + (c.rr ? Number(c.rr).toFixed(2) : "—") + "<br>" + (c.regime || "") + (lots ? ("<br>" + lots) : "") + (c.bear_note ? ("<br>" + c.bear_note) : "") + "</p>";
 }
 function drawMain() {
   paintMtf();
@@ -746,7 +750,7 @@ document.getElementById("mag-grow").addEventListener("click", () => {
 });
 document.getElementById("lib-btn").addEventListener("click", () => {
   const c = (view && view.contract) || {};
-  const fam = (c.families || []).map(x => "<div>" + x + "</div>").join("");
+  const fam = (c.pattern_book || c.families || []).map(x => "<div>" + x + "</div>").join("");
   const st = (c.structures || []).map(x => "<div>" + x + "</div>").join("");
   document.getElementById("lib-body").innerHTML = "<p class=\"note\">現況 " + (c.family || "未定") + "／" + (c.structure_code || "—") + "</p><h2>波型</h2>" + fam + "<h2>細微結構</h2>" + st;
   document.getElementById("lib").hidden = false;

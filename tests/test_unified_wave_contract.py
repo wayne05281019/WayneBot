@@ -7,7 +7,7 @@ import pandas as pd
 
 from kline_hop import load_minute_bars, save_minute_bars
 from scenario_view_model import _entry_line
-from unified_wave_contract import b_break_kind, split_card
+from unified_wave_contract import b_break_kind, build_contract, split_card
 
 
 def test_spring_allows_shallow_volume_break_and_rejects_deep():
@@ -18,9 +18,9 @@ def test_spring_allows_shallow_volume_break_and_rejects_deep():
 
 
 def test_card_pill_does_not_repeat_inside_price():
-    pill, price = split_card("區間消化", "260.0～391.0 區間消化")
+    pill, price = split_card("區間整理", "260.0～391.0 區間整理")
     assert pill == "區間整理"
-    assert "區間消化" not in price
+    assert "區間整理" not in price
     assert "260.0" in price
 
 
@@ -56,3 +56,39 @@ def test_thirty_minute_is_built_from_fifteen(tmp_path):
     assert [b["t"] for b in out] == ["202612160900", "202612160930"]
     assert out[0]["v"] == 2
     assert out[0]["c"] != 1
+
+
+def test_pre_exit_zone_and_pattern_code():
+    cp = SimpleNamespace(
+        code="DOUBLE_BOTTOM",
+        name="W底（雙重底）",
+        target=100.0,
+        neck=90.0,
+        points=[],
+        lines=[],
+    )
+    res = SimpleNamespace(
+        mode="CHART_PATTERN",
+        title_badge="W底",
+        face={},
+        plan=None,
+        disposition=None,
+        stage_lines=[],
+        active=None,
+        major_pivots=[],
+        targets={"等幅": 100.0},
+        invalidation_price=80.0,
+        chart_pattern=cp,
+        alternation_note="",
+        all_leg_reports=[],
+        main_force=None,
+        spring="",
+        active_sub_pivots=[],
+    )
+    contract = build_contract(res, None, last_c=97.0)
+    assert contract.pattern_code == "DOUBLE_BOTTOM"
+    assert contract.pre_exit is True
+    assert contract.alert == "提前3%停利預警"
+    assert "a-b-c" in contract.midway_plan
+    assert contract.rr < 1.5
+    assert "鎖死追高" in contract.entry
