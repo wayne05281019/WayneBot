@@ -127,6 +127,8 @@ def _entry_line(res: Any, risk: Dict[str, Any]) -> str:
     )
     broken = level in ("L1", "L2") or "破" in badge or bool(audit.get("broken_defense"))
     disposed = bool(disp is not None and getattr(disp, "is_disposition", False))
+    if any(k in blob for k in ("量價警戒", "高風險")):
+        return "進場：防守，等待回測支撐；禁止追高"
     if hot or bear or broken or disposed or "過熱" in badge or alerts:
         return "進場：減碼／防守，禁止追高"
     if "回測" in blob and not hot and not alerts:

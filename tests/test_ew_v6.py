@@ -31,7 +31,6 @@ from elliott_wave_engine import (
 from scenario_forecast_chart import (
     _INSET_RECT,
     _leg_role,
-    _summary_box_lines,
     render_scenario_layout,
 )
 
@@ -344,12 +343,9 @@ def _impulse_like_df():
     return df
 
 
-def test_summary_box_has_five_fixed_items(tmp_path: Path):
+def test_layout_still_renders_without_old_summary_box(tmp_path: Path):
     df = _impulse_like_df()
     res = analyze_wave_structure(df, "T6", "測試", disposition=_DISP)
-    lines = "\n".join(_summary_box_lines(res, True))
-    for head in ("起點定錨", "交替原則", "第4浪狀態", "主力心態與量價裸K", "結構波型"):
-        assert f"• {head}：" in lines
     out = str(tmp_path / "t6.png")
     assert render_scenario_layout(df, res, stock_id="T6", stock_name="測試", out_path=out) == out
     assert Path(out).stat().st_size > 20_000

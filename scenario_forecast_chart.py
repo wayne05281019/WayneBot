@@ -2650,491 +2650,6 @@ def _parallel_channel_rails(
     return px, py - amp, py + amp, py
 
 
-def _paint(
-    rows: Sequence[Dict[str, Any]],
-    meta: Dict[str, Any],
-    out_path: str,
-    *,
-    sid: str,
-    name: str,
-) -> Optional[str]:
-    from wayne_navigator import _fp, mpl_render
-
-    rows = list(rows or [])
-    n = len(rows)
-    if n < _MIN_BARS:
-        return None
-    series = meta.get("_series") or {}
-    e12 = list(series.get("e12") or [])
-    e144 = list(series.get("e144") or [])
-    e169 = list(series.get("e169") or [])
-    e576 = list(series.get("e576") or [])
-    e676 = list(series.get("e676") or [])
-    press = meta.get("desc_press") or {}
-    ladders = list(meta.get("ladders") or [])
-    paths = list(meta.get("paths") or [])
-    wave = meta.get("wave") or {}
-
-    xs = np.arange(n, dtype=float)
-    opens = [float(r["open"]) for r in rows]
-    highs = [float(r["high"]) for r in rows]
-    lows = [float(r["low"]) for r in rows]
-    closes = [float(r["close"]) for r in rows]
-    vols = [float(r.get("volume") or 0) for r in rows]
-    ups = [closes[i] >= opens[i] for i in range(n)]
-
-    with mpl_render():
-        fig, (ax, axv) = plt.subplots(
-            2,
-            1,
-            figsize=(10.6, 7.6),
-            gridspec_kw={"height_ratios": [3.35, 0.95], "hspace": _PRICE_VOL_HSPACE},
-            facecolor=_BG,
-        )
-        ax.set_facecolor(_BG)
-        axv.set_facecolor(_BG)
-        _paint_bw_candles(ax, xs, opens, highs, lows, closes)
-        _paint_gray_volume(axv, xs, vols, ups)
-
-        # 底部支撐區間帶（近窗低區）
-        lo_band = sorted(lows)[: max(3, n // 12)]
-        if lo_band:
-            z0, z1 = float(min(lo_band)), float(max(lo_band) * 1.04)
-            ax.axhspan(z0, z1, color=_ZONE_SUP, alpha=0.18, zorder=1)
-
-        # Vegas 雙隧道：藍＝144/169；紅＝576/676（語意＝均線隧道，不是未來浪陰影）
-        if e144 and e169 and len(e144) == n and len(e169) == n:
-            lo = np.minimum(np.asarray(e144), np.asarray(e169))
-            hi = np.maximum(np.asarray(e144), np.asarray(e169))
-            ax.fill_between(xs, lo, hi, color=_TUNNEL, alpha=0.14, zorder=2)
-            ax.plot(xs, e144, color=_TUNNEL, lw=1.05, zorder=3)
-            ax.plot(xs, e169, color=_TUNNEL, lw=1.05, zorder=3)
-        if e12 and len(e12) == n:
-            ax.plot(xs, e12, color=_EMA12, lw=0.85, zorder=3)
-        if e576 and e676 and len(e576) == n and len(e676) == n:
-            slo = np.minimum(np.asarray(e576), np.asarray(e676))
-            shi = np.maximum(np.asarray(e576), np.asarray(e676))
-            ax.fill_between(xs, slo, shi, color=_EMA_SLOW, alpha=0.14, zorder=2)
-            ax.plot(xs, e576, color=_EMA_SLOW, lw=0.85, zorder=3, alpha=0.9)
-            ax.plot(xs, e676, color=_EMA_SLOW, lw=0.85, zorder=3, alpha=0.9)
-        elif e576 and len(e576) == n:
-            ax.plot(xs, e576, color=_EMA_SLOW, lw=0.75, zorder=2, alpha=0.8)
-        elif e676 and len(e676) == n:
-            ax.plot(xs, e676, color=_EMA_SLOW, lw=0.75, zorder=2, alpha=0.8)
-
-        fut_bars = _clamp_future_bars(
-            float(wave.get("future_bars") or _FUTURE_FALLBACK)
-            if wave
-            else float(_FUTURE_FALLBACK)
-        )
-        x_end = float(n - 1) + float(fut_bars)
-        # 浪階自帶下降壓優先於通用樞紐壓
-        if wave.get("desc_press"):
-            press = dict(wave.get("desc_press") or {})
-        if press and press.get("i") is not None and press.get("j") is not None:
-            i = int(press["i"])
-            j = int(press["j"])
-            y1 = float(press["y1"])
-            y2 = float(press["y2"])
-            if j - i >= 8:
-                slope = (y2 - y1) / float(j - i)
-                y_end = y2 + slope * (x_end - float(j))
-                ax.plot(
-                    [float(i), x_end],
-                    [y1, y_end],
-                    color=_PRESS,
-                    lw=1.45,
-                    zorder=4,
-                    alpha=0.9,
-                )
-
-        # 滿足／目標／撐帶
-        for z in list(wave.get("zones") or []):
-            try:
-                zlo, zhi = float(z["lo"]), float(z["hi"])
-            except Exception:
-                continue
-            kind = str(z.get("kind") or "sup")
-            col = (
-                _ZONE_TGT
-                if kind == "tgt"
-                else _ZONE_OK
-                if kind == "ok"
-                else _ZONE_SUP
-            )
-            ax.axhspan(zlo, zhi, color=col, alpha=0.20 if kind != "sup" else 0.16, zorder=1)
-
-        # 楔形／平行雙軌（上 (1)(3)・下 (2)(4)）
-        wedge = wave.get("wedge") or {}
-        if wedge.get("upper") and wedge.get("lower"):
-            try:
-                ux0, uy0, ux1, uy1 = [float(x) for x in wedge["upper"]]
-                lx0, ly0, lx1, ly1 = [float(x) for x in wedge["lower"]]
-                us = (uy1 - uy0) / max(ux1 - ux0, 1e-9)
-                ls = (ly1 - ly0) / max(lx1 - lx0, 1e-9)
-                x_w0 = min(ux0, lx0)
-                x_w1 = max(x_end, ux1, lx1)
-                xs_w = np.linspace(x_w0, x_w1, 48)
-                yu = uy0 + us * (xs_w - ux0)
-                yl = ly0 + ls * (xs_w - lx0)
-                ax.plot(xs_w, yu, color=_CHANNEL, lw=1.15, alpha=0.85, zorder=3)
-                ax.plot(xs_w, yl, color=_CHANNEL, lw=1.15, alpha=0.85, zorder=3)
-                ax.fill_between(xs_w, yl, yu, color=_CHANNEL, alpha=0.10, zorder=2)
-            except Exception:
-                pass
-
-        # 期限豎線（abc 條件窗）
-        deadline = wave.get("deadline") or {}
-        if deadline.get("i") is not None:
-            try:
-                dxi = float(deadline["i"])
-                ax.axvline(dxi, color="#546e7a", lw=1.35, ls=(0, (3, 3)), alpha=0.9, zorder=4)
-                axv.axvline(dxi, color="#546e7a", lw=1.1, ls=(0, (3, 3)), alpha=0.85, zorder=4)
-                dlab = str(deadline.get("label") or "").strip()
-                if dlab:
-                    ax.text(
-                        dxi,
-                        0.98,
-                        dlab,
-                        transform=ax.get_xaxis_transform(),
-                        color="#37474f",
-                        fontproperties=_fp(7.2, "bold"),
-                        ha="center",
-                        va="top",
-                        zorder=8,
-                        clip_on=False,
-                    )
-            except Exception:
-                pass
-
-        for lad in ladders:
-            y = float(lad["price"])
-            ax.axhline(y, color=_LADDER, lw=1.05, alpha=0.8, zorder=3)
-
-        # 浪路徑：已走淺粉紅；未走白虛線伸右側；abc 藍
-        if wave:
-            done = list(wave.get("path_done") or [])
-            proj = list(wave.get("path_proj") or [])
-            abc_pts = [
-                (float(a["i"]), float(a["price"])) for a in (wave.get("abc") or [])
-            ]
-            if len(done) >= 2:
-                # 白描邊＋粉紅芯，避免跟灰底糊成一團
-                ax.plot(
-                    [p[0] for p in done],
-                    [p[1] for p in done],
-                    color="#ffffff",
-                    lw=2.4,
-                    zorder=5,
-                    alpha=0.95,
-                )
-                ax.plot(
-                    [p[0] for p in done],
-                    [p[1] for p in done],
-                    color=_WAVE_IMP,
-                    lw=1.55,
-                    zorder=5,
-                    alpha=0.95,
-                )
-            if len(proj) >= 2:
-                # 淺紫通道帶包住預估折線
-                px = np.asarray([p[0] for p in proj], dtype=float)
-                py = np.asarray([p[1] for p in proj], dtype=float)
-                if len(px) >= 2:
-                    amp = max(float(np.nanmax(py) - np.nanmin(py)) * 0.12, float(py[-1]) * 0.03)
-                    ax.fill_between(
-                        px, py - amp, py + amp, color=_CHANNEL, alpha=0.16, zorder=4
-                    )
-                ax.plot(
-                    px,
-                    py,
-                    color="#212121",
-                    lw=2.6,
-                    ls=(0, (5, 3)),
-                    zorder=5,
-                    alpha=0.55,
-                )
-                ax.plot(
-                    px,
-                    py,
-                    color=_WAVE_PROJ,
-                    lw=1.7,
-                    ls=(0, (5, 3)),
-                    zorder=5,
-                    alpha=0.98,
-                )
-            if len(abc_pts) >= 2:
-                # 接在 (5) 後
-                if done:
-                    abc_line = [done[-1]] + abc_pts
-                else:
-                    abc_line = abc_pts
-                ax.plot(
-                    [p[0] for p in abc_line],
-                    [p[1] for p in abc_line],
-                    color=_WAVE_ABC,
-                    lw=1.45,
-                    zorder=5,
-                    alpha=0.95,
-                )
-
-            _paint_wave_dir_arrows(ax, wave)
-
-            # 浪號略放大：手機縮圖仍要讀得出未來 (3)(4)(5)
-            fp_w = _fp(11.4, "bold")
-            fp_tag = _fp(8.2, "bold")
-            fp_d = _fp(6.8)
-            for node in list(wave.get("confirmed") or []):
-                _draw_wave_label(
-                    ax,
-                    float(node["i"]),
-                    float(node["price"]),
-                    str(node["label"]),
-                    kind=str(node.get("kind") or "H"),
-                    fp=fp_w,
-                    color=_WAVE_IMP,
-                )
-                dtxt = str(node.get("date") or "").strip()
-                if dtxt:
-                    y_off = -abs(float(node["price"]) * 0.018) if str(node.get("kind")) == "H" else abs(float(node["price"]) * 0.018)
-                    _draw_date_badge(
-                        ax,
-                        float(node["i"]),
-                        float(node["price"]) + y_off,
-                        f"{dtxt}·{_fmt_px(float(node['price']))}",
-                        fp=fp_d,
-                    )
-            for node in list(wave.get("projected") or []):
-                _draw_wave_label(
-                    ax,
-                    float(node["i"]),
-                    float(node["price"]),
-                    str(node["label"]),
-                    kind=str(node.get("kind") or "H"),
-                    fp=fp_w,
-                    color="#212121",
-                )
-                if node.get("kind") == "H":
-                    # pin 在浪點；價標併右軸 dodge，避免跟 (5)／1530 互壓
-                    _draw_map_pin(ax, float(node["i"]), float(node["price"]))
-            # 區間帶已 axhspan；灰框改併右軸 dodge，避免跟紅價標互壓
-            for node in list(wave.get("abc") or []):
-                _draw_wave_label(
-                    ax,
-                    float(node["i"]),
-                    float(node["price"]),
-                    str(node["label"]),
-                    kind=str(node.get("kind") or "L"),
-                    fp=fp_w,
-                    color=_WAVE_ABC,
-                )
-
-        # 階梯：無浪、或有浪但無未走投影（abc 完成態）時畫，保證未來可讀
-        label_anchors: List[Tuple[float, float, str]] = []
-        if paths:
-            deepest = None
-            for path in paths:
-                pts = list(path.get("points") or [])
-                if len(pts) < 2:
-                    continue
-                px = [float(p[0]) for p in pts]
-                py = [float(p[1]) for p in pts]
-                col = str(path.get("color") or _PATH_COLORS[0])
-                ax.plot(
-                    px,
-                    py,
-                    color=col,
-                    lw=1.35,
-                    ls=(0, (5, 3)),
-                    alpha=0.85,
-                    zorder=5,
-                    solid_capstyle="round",
-                )
-                steps = list(path.get("steps") or [])
-                if deepest is None or len(steps) > len(deepest.get("steps") or []):
-                    deepest = path
-            seen_lbl = set()
-            for st in (deepest or {}).get("steps") or []:
-                txt = str(st.get("label") or "").strip()
-                if not txt or txt in seen_lbl:
-                    continue
-                seen_lbl.add(txt)
-                label_anchors.append(
-                    (
-                        float(st.get("x") or (n - 1)) + 0.4,
-                        float(st.get("to") or st.get("high") or 0),
-                        txt,
-                    )
-                )
-
-        # 右側關鍵價：只留紅底價標（不再重複畫「候選 xxx」字，避免互壓）
-        y_span = max(highs) - min(lows) if highs and lows else 1.0
-        min_gap = max(y_span * 0.055, (max(closes) or 1.0) * 0.02)
-        right_tags: List[Tuple[float, float, str]] = []
-        for lad in ladders:
-            right_tags.append(
-                (x_end + 0.2, float(lad["price"]), f"{_fmt_px(float(lad['price']))}")
-            )
-        # 已走 (1) 前高：DC 波3 第一參考（過前高）；現價仍低於時上右軸
-        last_close = float(closes[-1] or 0) if closes else 0.0
-        for node in list(wave.get("confirmed") or []):
-            if str(node.get("label") or "") != "(1)":
-                continue
-            try:
-                y1 = float(node["price"])
-            except Exception:
-                continue
-            if last_close > 0 and y1 > last_close * 1.002:
-                near = any(
-                    abs(y1 - float(t[1])) / max(abs(y1), 1e-9) < 0.02
-                    for t in right_tags
-                )
-                if not near:
-                    right_tags.append((x_end + 0.2, y1, _fmt_px(y1)))
-        # 虛線峰／谷價：只走右軸紅標
-        for node in list(wave.get("projected") or []):
-            try:
-                right_tags.append(
-                    (
-                        x_end + 0.2,
-                        float(node["price"]),
-                        _fmt_px(float(node["price"])),
-                    )
-                )
-            except Exception:
-                pass
-        # 滿足／撐帶灰框；目標帶(tgt)只留 axhspan，不再重複灰字
-        for z in list(wave.get("zones") or []):
-            try:
-                if str(z.get("kind") or "") == "tgt":
-                    continue
-                mid = 0.5 * (float(z["lo"]) + float(z["hi"]))
-                note = str(z.get("label") or _ladder_range_note(mid, 0, 1))
-                near = any(
-                    abs(mid - float(t[1])) / max(abs(mid), 1e-9) < 0.045
-                    for t in right_tags
-                )
-                if near:
-                    continue
-                right_tags.append((x_end + 0.2, mid, note))
-            except Exception:
-                pass
-        if press and press.get("y_now") is not None and press.get("j") is not None:
-            if int(press["j"]) - int(press["i"]) >= 8:
-                label_anchors.append(
-                    (
-                        float(n - 1) - 2.0,
-                        float(press["y_now"]),
-                        f"下降壓 {_fmt_px(float(press['y_now']))}",
-                    )
-                )
-
-        placed = dodge_label_ys(label_anchors, min_gap=min_gap)
-        for x, y, txt in placed:
-            if not txt:
-                continue
-            ax.text(
-                min(float(x), float(n - 1) - 0.8),
-                y,
-                txt,
-                color=_PRESS if txt.startswith("下降壓") else _TEXT,
-                fontproperties=_fp(7.0, "bold"),
-                ha="right",
-                va="bottom",
-                zorder=6,
-                alpha=0.95,
-                bbox={
-                    "boxstyle": "round,pad=0.15",
-                    "facecolor": "#eceff1",
-                    "edgecolor": "none",
-                    "alpha": 0.88,
-                },
-            )
-        rt = dodge_label_ys(right_tags, min_gap=min_gap)
-        for x, y, txt in rt:
-            face = _TAG_HOT if str(txt).replace(".", "").isdigit() else _TAG_BG
-            _draw_price_tag(ax, x_end + 0.15, y, txt, fp=_fp(7.4, "bold"), face=face)
-
-        note = str(wave.get("bubble") or "").strip() or chart_note_lines(wave)
-        # 說明放圖上方，不壓 K、不壓點位。他的圖有配文，縮圖也要讀得到。
-        fig.text(
-            0.09,
-            0.985,
-            note,
-            fontproperties=_fp(12, "bold"),
-            color=_TEXT,
-            ha="left",
-            va="top",
-        )
-
-        title = f"{sid} {name}　情境預估（不保證・不是買訊）".strip()
-        ax.set_title(title, fontproperties=_fp(11, "bold"), color=_TEXT, pad=6)
-        x_max = x_end + 3.5
-        if wave:
-            for p in list(wave.get("path_proj") or []) + list(wave.get("projected") or []):
-                try:
-                    x_max = max(
-                        x_max,
-                        float(p[0] if isinstance(p, (list, tuple)) else p["i"]) + 2.0,
-                    )
-                except Exception:
-                    pass
-        ax.set_xlim(-0.8, x_max)
-        axv.set_xlim(-0.8, x_max)
-        # y 含預估高點，但留邊
-        y_hi = max(highs)
-        y_lo = min(lows)
-        for node in list(wave.get("projected") or []) + list(wave.get("confirmed") or []):
-            y_hi = max(y_hi, float(node.get("price") or 0))
-            y_lo = min(y_lo, float(node.get("price") or y_lo))
-        pad = (y_hi - y_lo) * 0.08 + 1e-6
-        ax.set_ylim(y_lo - pad, y_hi + pad * 1.25)
-
-        ax.grid(True, color=_GRID, lw=0.55, zorder=0)
-        axv.grid(True, color=_GRID, lw=0.55, zorder=0)
-        ax.tick_params(labelsize=8, colors=_TEXT)
-        axv.tick_params(labelsize=7, colors=_TEXT)
-        wave_xs = []
-        if wave:
-            for node in list(wave.get("projected") or []):
-                try:
-                    wave_xs.append(float(node.get("i") or 0))
-                except Exception:
-                    pass
-        ticks, labels = _future_tick_labels(
-            rows,
-            n,
-            x_max,
-            wave_xs=wave_xs,
-            future_bars=fut_bars,
-        )
-        # 日期放價圖與量圖中縫，對準刻度；量柱底不再掛日期
-        ax.set_xticks(ticks)
-        ax.set_xticklabels(labels)
-        _style_axis_date_labels(ax, ticks, n)
-        ax.tick_params(
-            axis="x", pad=2, length=3, width=0.8, colors="#111111", labelbottom=True
-        )
-        axv.set_xticks(ticks)
-        axv.set_xticklabels([])
-        axv.tick_params(axis="x", labelbottom=False, length=0)
-        # 圖頂多行說明要淨空；行數多就再往下讓
-        n_note = max(1, str(note).count("\n") + 1)
-        top = max(0.72, min(0.90, 0.98 - 0.032 * float(n_note) - 0.05))
-        fig.subplots_adjust(left=0.09, right=0.93, top=top, bottom=_CHART_BOTTOM)
-        # 現價豎線＝歷史／未來分界（加粗＋淺底帶）
-        ax.axvspan(float(n - 1), x_max, color="#ffffff", alpha=0.22, zorder=0)
-        ax.axvline(float(n - 1), color="#212121", lw=2.2, ls="-", alpha=0.95, zorder=6)
-        axv.axvline(float(n - 1), color="#212121", lw=1.8, ls="-", alpha=0.9, zorder=6)
-        os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
-        fig.savefig(out_path, dpi=_DPI, facecolor=_BG)
-        plt.close(fig)
-
-    if os.path.isfile(out_path) and os.path.getsize(out_path) > 20_000:
-        return out_path
-    return None
-
-
 def _clip_caption(text: str, limit: int) -> str:
     """Telegram 圖說上限 1024；超過時從細微波行開始砍，警語行一定留在最後。"""
     if len(text) <= limit:
@@ -3183,7 +2698,7 @@ _MAIN_W = 0.62
 _INV_COL = "#ef4444"
 _RIGHT_X = 0.678
 _RIGHT_W = 0.292
-_INSET_RECT = (_RIGHT_X, 0.060, _RIGHT_W, 0.495)
+_INSET_RECT = (_RIGHT_X, 0.060, _RIGHT_W, 0.465)
 
 
 def _px_digits_release() -> None:
@@ -3875,6 +3390,10 @@ def _major_text(label: str, price: float, when: str = "", kind: str = "") -> str
     mm = _mmdd(when)
     date = f"({mm})" if mm else ""
     px = fmt_px(price)
+    if lab.startswith(("左腳", "中腳", "右腳", "左頭", "中頭", "右頭")):
+        pole = "底" if "腳" in lab[:2] else "頂"
+        base = lab[:-1] if lab.endswith(("頂", "底")) else lab
+        return f"{base}{pole}/{px}{date}"
     micro = "-" in lab or lab.lower() in ("a", "b", "c", "i", "ii", "iii", "iv", "v") and lab != lab.upper()
     if lab.startswith("("):
         tag, _, rest = lab.partition(")")
@@ -3897,28 +3416,80 @@ def _major_text(label: str, price: float, when: str = "", kind: str = "") -> str
     return f"{lab}{pole}/{px}{date}"
 
 
+def _label_token(text: str) -> str:
+    head = str(text).split("/")[0]
+    hit = re.search(r"\(([^)]+)\)", head)
+    if hit:
+        return hit.group(1)
+    return head.replace("大", "").replace("頂", "").replace("底", "").strip()
+
+
+def _label_price_date(text: str) -> Tuple[Optional[float], str]:
+    hit = re.search(r"/([0-9]+(?:\.[0-9]+)?)", str(text))
+    px = float(hit.group(1)) if hit else None
+    day = re.search(r"\((\d{2}/\d{2})\)\s*$", str(text))
+    return px, (day.group(1) if day else "")
+
+
+def _label_rank(text: str) -> Tuple[int, int, int]:
+    src = str(text)
+    return (1 if src.startswith("大(") else 0, 1 if ("頂" in src or "底" in src) else 0, len(src))
+
+
+def _collapse_pivot_pts(
+    pts: Sequence[Tuple[float, float, str, str]],
+) -> List[Tuple[float, float, str, str]]:
+    """同一價位、同一日、同一浪號只留較完整的那顆標。"""
+    kept: List[Tuple[float, float, str, str]] = []
+    for x, y, kind, text in pts:
+        px, day = _label_price_date(text)
+        token = _label_token(text)
+        hit = None
+        for i, old in enumerate(kept):
+            opx, oday = _label_price_date(old[3])
+            same_px = px is not None and opx is not None and abs(px - opx) <= max(abs(px), 1.0) * 0.004
+            same_tok = bool(token) and token == _label_token(old[3])
+            same_day = (not day or not oday or day == oday)
+            same_x = abs(float(x) - float(old[0])) <= 3
+            if same_px and same_tok and same_day and (same_x or (day and oday)):
+                hit = i
+                break
+        if hit is None:
+            kept.append((x, y, kind, text))
+        elif _label_rank(text) > _label_rank(kept[hit][3]):
+            kept[hit] = (x, y, kind, text)
+    return kept
+
+
 def _place_leader_labels(
     pts: Sequence[Tuple[float, float, str, str]], span: float, n: int
 ) -> List[Tuple[float, float, float, float, str]]:
-    """浪點細引線外拉：高點往上、低點往下；鄰近標互推，最後一點往右拉進推演區。"""
+    """浪點細引線外拉：高點往上、低點往下。標籤不壓最右側那根 K。"""
     out: List[Tuple[float, float, float, float, str]] = []
+    last_bar = float(n - 1)
     for k, (x, y, kind, text) in enumerate(pts):
         up = kind == "H"
         dy = span * (0.16 if up else -0.16)
-        dx = 0.0
-        if k == len(pts) - 1:
+        near_last = float(x) >= last_bar - 3
+        if near_last:
+            dx = -4.2
+        elif k == len(pts) - 1:
             dx = 3.5
             dy = span * (0.12 if up else -0.13)
         elif k == 0:
             dx = -1.5
-        tx, ty = x + dx, y + dy
+        else:
+            dx = 0.0
+        tx, ty = float(x) + dx, y + dy
         for _ in range(6):
             clash = any(abs(tx - ox) < 9.5 and abs(ty - oy) < span * 0.16 for _, _, ox, oy, _ in out)
             if not clash:
                 break
             ty += span * (0.14 if up else -0.14)
-        tx = min(max(tx, 1.5), n + 6)
-        out.append((x, y, tx, ty, text))
+        if tx >= last_bar - 1.3:
+            tx = min(float(x) - 3.6, last_bar - 3.4)
+        tx = min(max(tx, 1.5), last_bar + 1.5)
+        out.append((float(x), y, tx, ty, text))
     return out
 
 
@@ -4320,54 +3891,6 @@ def _paint_diag_box(ax, lines: Sequence[str], x: float, y: float, *, top: bool) 
         break
     if raw:
         ax.text(x, y, raw, alpha=0, fontsize=1, ha="left", va="top" if top else "bottom", zorder=1)
-
-
-def _paint_three_scripts(fig, res: Any) -> None:
-    from matplotlib.patches import Rectangle
-
-    face = getattr(res, "face", None) or {}
-    scripts = list(face.get("scripts") or [])
-    colors = ("#E7C98A", "#7DD3FC", "#34D399")
-    probs = tuple((face.get("audit") or {}).get("script_probs") or (34, 33, 33))
-    x, w = _RIGHT_X, _RIGHT_W
-    gap = 0.008
-    span = 0.388 - 0.060
-    h = (span - gap * 2) / 3
-    y = 0.388 - h
-    bar_w = 2.5 / (fig.get_figwidth() * float(fig.dpi or 160))
-    for i, item in enumerate(scripts[:3]):
-        title = str(item[0])
-        trigger = str(item[1]) if len(item) > 1 else ""
-        discipline = str(item[2]) if len(item) > 2 else trigger
-        fig.add_artist(Rectangle(
-            (x, y), w, h, transform=fig.transFigure,
-            facecolor="#111622", edgecolor="none", alpha=0.74, clip_on=False, zorder=6,
-        ))
-        fig.add_artist(Rectangle(
-            (x, y), bar_w, h, transform=fig.transFigure,
-            facecolor=colors[i], edgecolor="none", clip_on=False, zorder=7,
-        ))
-        head = title.split("〔")[0]
-        pill = title.split("〔")[-1].replace("〕", "") if "〔" in title else trigger
-        if len(item) >= 4:
-            price_line, rule = str(item[2]), str(item[3])
-        else:
-            price_line, rule = (discipline.split("｜", 1) + [""])[:2]
-            if not rule or rule.strip() == price_line.strip():
-                rule = trigger if trigger and trigger not in price_line else "以收盤確認，不與中列重複"
-        fig.text(x + 0.012, y + h - 0.012, f"劇本{head}", color="#F8FAFC", fontsize=11, fontweight="bold", va="top", zorder=8)
-        pct = int(probs[i]) if i < len(probs) else 0
-        fig.text(
-            x + w - 0.010, y + h - 0.012, f"推演機率 {pct}%", color=colors[i],
-            fontsize=8, fontweight="bold", va="top", ha="right", zorder=9,
-        )
-        fig.text(x + w - 0.010, y + h - 0.034, pill, color=colors[i], fontsize=8, va="top", ha="right", zorder=9)
-        fig.text(x + 0.014, y + 0.046, price_line, color="#F8FAFC", fontsize=10, fontweight="bold", va="center", zorder=8)
-        parts = [p for p in str(rule or discipline).split("。") if p]
-        supplement = next((p for p in parts if any(k in p for k in ("量比", "九波", "區間中段"))), "")
-        rule_show = supplement or (parts[0] if parts else "")
-        fig.text(x + 0.014, y + 0.012, f"紀律：{rule_show}", color="#94A3B8", fontsize=8.2, va="bottom", zorder=8)
-        y -= h + gap
 
 
 def _assert_canvas(fig, res: Any) -> None:
@@ -4869,6 +4392,7 @@ def render_scenario_layout(
                 continue
             text = _major_text(lab, piv.price, getattr(piv, "date_str", ""), str(getattr(piv, "kind", "") or ""))
             pts.append((float(rx), float(piv.price), piv.kind, text))
+        pts = _collapse_pivot_pts(pts)
         for (lab_a, pa), (lab_b, pb) in zip(majors, majors[1:]):
             x0, x1 = float(pa.idx) - crop, float(pb.idx) - crop
             if x1 < 0 or x0 > n:
@@ -5387,52 +4911,6 @@ def _paint_status_badge(fig, ax, badge: Tuple[str, str, str, str]) -> None:
                 tb = t.get_window_extent(rend)
 
 
-def _summary_box_lines(res: Any, is_wave: bool) -> List[str]:
-    """左上摘要固定五項：起點定錨／交替原則／第4浪狀態／主力心態與量價裸K／結構波型。
-
-    防守與目標改由右欄「持股週期與上下雙向防守」呈現，這裡不重複；無 v7 計畫時退回防守與目標。
-    """
-    w = 34
-    anchor = str(getattr(res, "anchor_note", "") or "") or "未過起點三階段，不定 (0)"
-    alt = str(getattr(res, "alternation_note", "") or "") or (
-        "非推動浪，不適用" if not is_wave else "未走完浪2／浪4，暫不判"
-    )
-    w4 = getattr(res, "wave4_state", None)
-    w4_txt = f"{w4.label}｜{w4.note}" if w4 is not None else "非多頭第4浪，不適用"
-    mf = getattr(res, "main_force", None)
-    mf_txt = f"{mf.tag}｜{mf.detail}" if mf is not None else "日K不足，不判"
-    asof = str(getattr(res, "main_force_asof", "") or "")
-    if mf is not None and asof:
-        mf_txt = f"{asof}：{mf_txt}"
-    fibs = [fmt_px(v) for v in (res.fib_levels or {}).values()]
-    tg_raw = sorted({float(v) for v in (res.targets or {}).values() if v}, reverse=res.mode == "IMPULSE_BEAR")
-    tg = list(dict.fromkeys(fmt_px(v) for v in tg_raw))
-    inv = res.invalidation_price
-    if is_wave:
-        guard = "防 " + " / ".join(fibs[:3]) if fibs else ""
-        aim = ("下看 " if res.mode == "IMPULSE_BEAR" else "上看 ") + " / ".join(tg[:4]) if tg else ""
-    else:
-        guard = "箱 " + " / ".join(fibs[:5]) if fibs else ""
-        aim = ""
-    dt = "；".join(x for x in (guard, aim) if x) + (f"；破 {fmt_px(inv)} 失效" if inv else "")
-    pat = getattr(res, "pattern", None)
-    if pat and getattr(res, "plan", None) is not None:
-        base, over = pat
-        fifth = ("結構波型", base.label + (f"｜{over.label}：{over.note}" if over is not None else ""))
-    else:
-        fifth = ("防守與目標", dt or "—")
-    out: List[str] = []
-    for head, body in (
-        ("起點定錨", anchor),
-        ("交替原則", alt),
-        ("第4浪狀態", w4_txt),
-        ("主力心態與量價裸K", mf_txt),
-        fifth,
-    ):
-        out.extend(_wrap_cjk(f"• {head}：{body}", w))
-    return out
-
-
 def _draw_chart_pattern(ax, cp: Any, crop: int, n: int, span: float, dates: Optional[Sequence[str]] = None) -> None:
     """經典型態：頸線／收斂上下軌（斜線延伸到最新）＋型態轉折點標示。"""
     for ((x0, y0), (x1, y1)), name in cp.lines:
@@ -5462,8 +4940,9 @@ def _draw_chart_pattern(ax, cp: Any, crop: int, n: int, span: float, dates: Opti
             mm = str(dates[int(x + crop)])
         core = lab.split()[0] if lab.rsplit(" ", 1)[-1] == fmt_px(y) else lab
         txt = _major_text(core, y, mm, "H" if up else "L")
-        ax.text(x, y + span * (0.03 if up else -0.03), txt, color="#fdba74", fontsize=8.2,
-                fontweight="bold", ha="center", va="bottom" if up else "top", zorder=8,
+        near = x >= n - 3
+        ax.text(x - (2.6 if near else 0), y + span * (0.03 if up else -0.03), txt, color="#fdba74", fontsize=8.2,
+                fontweight="bold", ha="right" if near else "center", va="bottom" if up else "top", zorder=8,
                 bbox=dict(boxstyle="round,pad=0.22", facecolor="#121824", edgecolor="#E7C98A", lw=0.75, alpha=0.84))
 
 
@@ -6378,7 +5857,7 @@ def _paint_strategy_panel(fig, res: Any, panel: Optional[Sequence[Tuple[str, str
     from matplotlib.patches import Rectangle
 
     x, w = _RIGHT_X, _RIGHT_W
-    y0, y1 = 0.575, 0.810
+    y0, y1 = 0.540, 0.810
     fig.add_artist(Rectangle(
         (x, y0), w, y1 - y0, transform=fig.transFigure,
         facecolor="#121824", edgecolor="none", alpha=0.28, zorder=5, clip_on=False,
@@ -6424,7 +5903,7 @@ def _paint_strategy_panel(fig, res: Any, panel: Optional[Sequence[Tuple[str, str
         script_rows.extend((part, col) for part in parts)
     fh = float(fig.get_figheight() or 9)
     header, pad_bot, gap = 0.038, 0.012, 0.016
-    fs, fs_sc = 8.2, 7.4
+    fs, fs_sc = 9.4, 8.5
 
     def _line_h(size: float) -> float:
         return size * 1.55 / (fh * 72.0)
