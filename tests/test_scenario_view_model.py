@@ -148,3 +148,30 @@ def test_source_has_no_forbidden_patches():
                     for sub in ast.walk(inner):
                         if isinstance(sub, ast.With):
                             pytest.fail("nested lock")
+
+
+def test_trailing_stop_is_zero_until_extended():
+    from scenario_view_model import build_scenario_view
+
+    res = SimpleNamespace(
+        mode="IMPULSE_BULL",
+        title_badge="多頭",
+        active=SimpleNamespace(wave_name="多頭第4浪 現況"),
+        plan=SimpleNamespace(trail_stop=700.0),
+        invalidation_price=575.0,
+        extended=False,
+        trailing_stop=0,
+        face={"audit": {"script_probs": (40, 30, 30)}, "scripts": []},
+        major_pivots=[],
+        active_sub_pivots=[],
+        targets={"1.000x": 820.0},
+        disposition=None,
+    )
+    vm = build_scenario_view(
+        res, db_path="", stock_id="7717",
+        prev_close=790, last_bar={"open": 790, "high": 810, "low": 780, "close": 803, "volume": 1},
+    )
+    assert vm.trailing_stop == 0
+    assert "BOTTOM_ABC" not in vm.structure_zh
+    assert vm.midway_plan
+    assert "未走完" not in vm.midway_plan

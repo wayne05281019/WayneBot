@@ -1,0 +1,806 @@
+# -*- coding: utf-8 -*-
+"""雙軌估值河流。滾動推論，非買訊。只讀計算；寫檔只在明確要求且不是正式庫。"""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import statistics
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+
+PRODUCTION_DB = os.path.realpath("/workspace/data/wayne_market.db")
+ABOUT_FIVE_YEARS_DAYS = 5 * 366
+PE_MAX = 150.0
+PS_MAX = 30.0
+SHARE_STEP = 0.05
+EPS_SHARE_FLOOR = 0.20
+
+BIAS_STEPS: Tuple[Tuple[str, str], ...] = (
+    ("強勢多頭", "#00E5FF"),
+    ("多頭漸強", "#00802B"),
+    ("溫和偏多", "#4CAF50"),
+    ("弱勢偏多", "#76FF03"),
+    ("盤整/轉折", "#FFEB3B"),
+    ("弱勢偏空", "#FFB74D"),
+    ("溫和偏空", "#FF7043"),
+    ("空頭漸強", "#F44336"),
+    ("強勢空頭", "#B71C1C"),
+)
+_BAND_P = (5, 25, 50, 75, 95)
+_ETF_NOTE = "ETF 不適用 PE/PS"
+_QEND = {1: "0331", 2: "0630", 3: "0930", 4: "1231"}
+
+
+def assert_writable(db_path: str) -> str:
+    real = os.path.realpath(db_path)
+    if real == PRODUCTION_DB:
+        raise RuntimeError("refuse production sqlite write")
+    return real
+
+
+@contextmanager
+def ro_connect(db_path: str):
+    """網頁讀庫走 get_db_connection(write=False)。不在這裡寫入。"""
+    from wayne_db import get_db_connection
+
+    with get_db_connection(db_path, write=False) as conn:
+        yield conn
+
+
+def ymd(raw: Any) -> str:
+    digits = "".join(ch for ch in str(raw or "") if ch.isdigit())
+    return digits[:8] if len(digits) >= 8 else digits
+
+
+def yyyymm(raw: Any) -> str:
+    digits = "".join(ch for ch in str(raw or "") if ch.isdigit())
+    if len(digits) >= 8:
+        return digits[:6]
+    return digits[:6] if len(digits) >= 6 else digits
+
+
+def quarter_end(year: int, season: int) -> str:
+    return f"{int(year):04d}{_QEND[int(season)]}"
+
+
+def within_about_five_years(day: str, as_of: str) -> bool:
+    if len(day) != 8 or len(as_of) != 8:
+        return False
+    end = datetime.strptime(as_of, "%Y%m%d")
+    cur = datetime.strptime(day, "%Y%m%d")
+    return end - timedelta(days=ABOUT_FIVE_YEARS_DAYS) <= cur <= end
+
+
+def percentile(values: Sequence[float], p: float) -> Optional[float]:
+    xs = sorted(float(v) for v in values)
+    if not xs:
+        return None
+    if len(xs) == 1:
+        return xs[0]
+    rank = (len(xs) - 1) * (float(p) / 100.0)
+    lo = int(rank)
+    hi = min(lo + 1, len(xs) - 1)
+    return xs[lo] + (xs[hi] - xs[lo]) * (rank - lo)
+
+
+def rank_pct(sample: Sequence[float], value: Optional[float]) -> Optional[float]:
+    if value is None or not sample:
+        return None
+    return 100.0 * sum(1 for x in sample if x <= float(value)) / len(sample)
+
+
+def keep_pe(pe: Optional[float]) -> bool:
+    if pe is None:
+        return False
+    return 0 < float(pe) <= PE_MAX
+
+
+def keep_ps(ps: Optional[float]) -> bool:
+    if ps is None:
+        return False
+    return 0 < float(ps) <= PS_MAX
+
+
+def bands_of(values: Sequence[float]) -> Dict[str, Optional[float]]:
+    return {f"p{p}": percentile(values, p) for p in _BAND_P}
+
+
+def expand_cumulative_field(rows: Sequence[Dict[str, Any]], field_name: str) -> Dict[Tuple[int, int], float]:
+    """年初至該季累計 → 單季。只准相鄰季差分；缺前期不上。與季報 EPS 還原同一套。"""
+    by_year: Dict[int, Dict[int, Dict[str, Any]]] = {}
+    for row in rows or ():
+        try:
+            year, season = int(row["year"]), int(row["season"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if year < 1990 or season not in (1, 2, 3, 4):
+            continue
+        by_year.setdefault(year, {})[season] = dict(row)
+    out: Dict[Tuple[int, int], float] = {}
+    for year, by_s in by_year.items():
+        prev_cum: Optional[float] = None
+        prev_season = 0
+        for season in (1, 2, 3, 4):
+            row = by_s.get(season)
+            if row is None or field_name not in row or row.get(field_name) is None:
+                continue
+            try:
+                cum = float(row.get(field_name))
+            except (TypeError, ValueError):
+                continue
+            if season == 1 or prev_cum is None:
+                if season == 1:
+                    out[(year, season)] = cum
+                    prev_cum = cum
+                    prev_season = season
+                else:
+                    prev_cum = cum
+                    prev_season = season
+                continue
+            if season == prev_season + 1:
+                out[(year, season)] = cum - prev_cum
+            prev_cum = cum
+            prev_season = season
+    return out
+
+
+def restore_quarters(rows: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """季報先還原單季，再拿去算 TTM。同年只有一季、沒有更早錨點時，那一季就是第一個真季。"""
+    from fundamentals import expand_ytd_income_eps_to_single
+
+    eps_map = expand_ytd_income_eps_to_single(rows)
+    net_map = expand_cumulative_field(rows, "net_income")
+    by_year: Dict[int, List[Dict[str, Any]]] = {}
+    for row in rows or ():
+        try:
+            year, season = int(row["year"]), int(row["season"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if season not in (1, 2, 3, 4):
+            continue
+        by_year.setdefault(year, []).append(row)
+    for year, items in by_year.items():
+        seasons = sorted({int(r["season"]) for r in items})
+        if len(seasons) != 1 or (year, seasons[0]) in eps_map:
+            continue
+        row = next(r for r in items if int(r["season"]) == seasons[0])
+        if row.get("eps") is not None:
+            eps_map[(year, seasons[0])] = float(row["eps"])
+        if row.get("net_income") is not None:
+            net_map[(year, seasons[0])] = float(row["net_income"])
+    out = []
+    for year, season in sorted(set(eps_map) | set(net_map)):
+        out.append({
+            "year": year,
+            "season": season,
+            "eps": eps_map.get((year, season)),
+            "net": net_map.get((year, season)),
+            "end": quarter_end(year, season),
+        })
+    return out
+
+
+def implied_shares(net: Optional[float], eps: Optional[float]) -> Optional[float]:
+    if net is None or eps is None:
+        return None
+    if abs(float(eps)) < EPS_SHARE_FLOOR:
+        return None
+    shares = float(net) / float(eps)
+    if shares <= 0:
+        return None
+    return shares
+
+
+def share_prints(quarters: Sequence[Dict[str, Any]]) -> List[float]:
+    out = []
+    for row in quarters:
+        got = implied_shares(row.get("net"), row.get("eps"))
+        if got is not None:
+            out.append(got)
+    return out
+
+
+def median_shares(quarters: Sequence[Dict[str, Any]]) -> Optional[float]:
+    prints = share_prints(quarters)
+    if not prints:
+        return None
+    return float(statistics.median(prints))
+
+
+def apply_share_step(previous: Optional[float], proposed: Optional[float]) -> Optional[float]:
+    """步距沒有大於 5% 就沿用舊股本，避免季報雜訊把河流撥動。"""
+    if proposed is None or proposed <= 0:
+        return previous
+    if previous is None or previous <= 0:
+        return float(proposed)
+    # 用股數差對 5%，剛好 5% 維持舊股本；比值會被浮點抬過門檻。
+    if abs(float(proposed) - float(previous)) > float(previous) * SHARE_STEP:
+        return float(proposed)
+    return float(previous)
+
+
+def resolve_shares(
+    quarters: Sequence[Dict[str, Any]],
+    capital_shares: Optional[float] = None,
+    previous: Optional[float] = None,
+) -> Optional[float]:
+    if capital_shares is not None and float(capital_shares) > 0:
+        proposed: Optional[float] = float(capital_shares)
+    else:
+        proposed = median_shares(quarters)
+    return apply_share_step(previous, proposed)
+
+
+def ttm_revenue(months: Sequence[Dict[str, Any]], as_of: str, n: int = 12) -> float:
+    """近 12 個月份營收加總。單位沿用月表，不准再乘 1000。"""
+    end = yyyymm(as_of)
+    picked = []
+    for row in months or ():
+        key = yyyymm(row.get("yyyymm") or row.get("month") or "")
+        if len(key) != 6 or (end and key > end):
+            continue
+        try:
+            rev = float(row.get("revenue") or 0)
+        except (TypeError, ValueError):
+            continue
+        picked.append((key, rev))
+    picked.sort()
+    return float(sum(rev for _, rev in picked[-n:]))
+
+
+def ps_ratio(price: float, shares: float, revenue: float) -> Optional[float]:
+    if price <= 0 or shares <= 0 or revenue <= 0:
+        return None
+    return float(price) * float(shares) / float(revenue)
+
+
+def peg_ratio(pe: Optional[float], ttm_eps: float, forward_eps: float) -> Optional[float]:
+    if pe is None or ttm_eps <= 0 or forward_eps <= 0:
+        return None
+    growth = (float(forward_eps) / float(ttm_eps) - 1.0) * 100.0
+    if growth <= 0:
+        return None
+    return float(pe) / growth
+
+
+def bias_from_closes(closes: Sequence[float]) -> Tuple[str, str]:
+    if len(closes) < 60:
+        return BIAS_STEPS[4]
+
+    def sma(n: int, end: Optional[int] = None) -> float:
+        sl = list(closes if end is None else closes[:end])
+        return sum(sl[-n:]) / float(n)
+
+    px = float(closes[-1])
+    m5, m10, m20, m60 = sma(5), sma(10), sma(20), sma(60)
+    m5_prev = sma(5, len(closes) - 1)
+    bulls = sum((
+        px > m5, px > m10, px > m20, px > m60,
+        m5 > m10, m10 > m20, m20 > m60,
+        m5 > m5_prev,
+    ))
+    return BIAS_STEPS[8 - int(bulls)]
+
+
+def _table(conn: sqlite3.Connection, name: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+        (name,),
+    ).fetchone()
+    return bool(row)
+
+
+def _cols(conn: sqlite3.Connection, name: str) -> set:
+    return {str(r[1]) for r in conn.execute(f"PRAGMA table_info({name})")}
+
+
+def _is_emerging(market: str) -> bool:
+    raw = str(market or "")
+    return raw.upper() in {"EM", "EMG", "EMERGING", "ROTC"} or "興櫃" in raw
+
+
+def _is_financial(industry: str, name: str) -> bool:
+    text = f"{industry} {name}"
+    return any(key in text for key in ("金融", "金控", "銀行", "保險", "證券", "票券"))
+
+
+def _is_etf(sid: str, asset: str, name: str) -> bool:
+    if str(sid) in {"0050", "0056"}:
+        return True
+    return "ETF" in f"{asset} {name}".upper()
+
+
+def _f(raw: Any) -> Optional[float]:
+    if raw is None or raw == "":
+        return None
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if val != val:
+        return None
+    return val
+
+
+@dataclass
+class ValuationRiverView:
+    stock_id: str
+    as_of: str = ""
+    price: float = 0.0
+    shares: float = 0.0
+    ttm_eps: float = 0.0
+    ttm_rev: float = 0.0
+    ttm_rev_per_share: float = 0.0
+    forward_eps: float = 0.0
+    mode: str = "ttm"
+    active_eps: float = 0.0
+    pe: Optional[float] = None
+    ps: Optional[float] = None
+    pe_hidden: bool = True
+    lead: str = "PS leads"
+    ps_role: str = "primary"
+    pe_role: str = "hidden"
+    is_etf: bool = False
+    is_financial: bool = False
+    estimated_pe_river: bool = False
+    peg: Optional[float] = None
+    pe_bands: Dict[str, Optional[float]] = field(default_factory=dict)
+    ps_bands: Dict[str, Optional[float]] = field(default_factory=dict)
+    pe_pct: Optional[float] = None
+    ps_pct: Optional[float] = None
+    scenarios: List[Dict[str, Any]] = field(default_factory=list)
+    river: List[Dict[str, Any]] = field(default_factory=list)
+    bias_label: str = "盤整/轉折"
+    bias_hex: str = "#FFEB3B"
+    note: str = ""
+    market_cap: float = 0.0
+    axis_start: str = ""
+    pe_sample: Tuple[float, ...] = ()
+    ps_sample: Tuple[float, ...] = ()
+    bias_closes: Tuple[float, ...] = ()
+    wave_degree: str = ""
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "stock_id": self.stock_id,
+            "as_of": self.as_of,
+            "price": self.price,
+            "shares": self.shares,
+            "ttm_eps": self.ttm_eps,
+            "ttm_rev": self.ttm_rev,
+            "ttm_rev_per_share": self.ttm_rev_per_share,
+            "forward_eps": self.forward_eps,
+            "mode": self.mode,
+            "active_eps": self.active_eps,
+            "pe": self.pe,
+            "ps": self.ps,
+            "pe_hidden": self.pe_hidden,
+            "lead": self.lead,
+            "ps_role": self.ps_role,
+            "pe_role": self.pe_role,
+            "is_etf": self.is_etf,
+            "is_financial": self.is_financial,
+            "estimated_pe_river": self.estimated_pe_river,
+            "peg": self.peg,
+            "pe_bands": self.pe_bands,
+            "ps_bands": self.ps_bands,
+            "pe_pct": self.pe_pct,
+            "ps_pct": self.ps_pct,
+            "scenarios": self.scenarios,
+            "river": self.river[-400:],
+            "bias_label": self.bias_label,
+            "bias_hex": self.bias_hex,
+            "note": self.note,
+            "market_cap": self.market_cap,
+            "axis_start": self.axis_start,
+            "wave_degree": self.wave_degree,
+            "inference": "滾動推論，非買訊",
+        }
+
+
+def _apply_mode(view: ValuationRiverView, mode: str) -> ValuationRiverView:
+    use_forward = mode == "forward"
+    active = float(view.forward_eps if use_forward else view.ttm_eps)
+    estimated = bool(use_forward and active > 0)
+    pe = (view.price / active) if (view.price > 0 and active > 0) else None
+    pe_hidden = view.is_etf or active <= 0 or pe is None
+    if view.is_etf:
+        lead, pe_role, ps_role = "PS leads", "hidden", "hidden"
+        note = _ETF_NOTE
+    elif pe_hidden:
+        lead, pe_role = "PS leads", "hidden"
+        ps_role = "reference" if view.is_financial else "primary"
+        note = "PS leads"
+    else:
+        lead, pe_role = "PE leads", "leads"
+        ps_role = "reference" if view.is_financial else "co"
+        note = "PE leads" if not estimated else "Forward PE"
+    shown_pe = None if pe_hidden else pe
+    peg = None if pe_hidden else peg_ratio(shown_pe, view.ttm_eps, view.forward_eps)
+    pe_pct = None if shown_pe is None else rank_pct(view.pe_sample, shown_pe)
+    scenarios = _scenarios(
+        view.price,
+        shown_pe is not None,
+        active if shown_pe is not None else 0.0,
+        view.ttm_rev_per_share,
+        view.pe_bands,
+        view.ps_bands,
+    )
+    river = view.river
+    if estimated:
+        river = []
+        for row in view.river:
+            px = float(row.get("px") or 0)
+            river.append({
+                "d": row.get("d"),
+                "px": px,
+                "pe": (px / active) if px > 0 else None,
+                "ps": row.get("ps"),
+                "estimated": True,
+            })
+    return replace(
+        view,
+        mode="forward" if use_forward else "ttm",
+        active_eps=active,
+        pe=shown_pe,
+        pe_hidden=pe_hidden,
+        lead=lead,
+        pe_role=pe_role,
+        ps_role=ps_role,
+        estimated_pe_river=estimated,
+        peg=peg,
+        pe_pct=pe_pct,
+        scenarios=scenarios,
+        note=note if view.is_etf or pe_hidden or estimated else view.note or note,
+        river=river,
+    )
+
+
+def _scenarios(
+    price: float,
+    pe_leads: bool,
+    eps: float,
+    rev_ps: float,
+    pe_bands: Dict[str, Optional[float]],
+    ps_bands: Dict[str, Optional[float]],
+) -> List[Dict[str, Any]]:
+    names = (("保守", "p25"), ("基準", "p50"), ("偏多", "p75"), ("樂觀", "p95"))
+    boxes = []
+    for name, key in names:
+        if pe_leads and eps > 0 and pe_bands.get(key):
+            level = float(pe_bands[key]) * eps
+        elif rev_ps > 0 and ps_bands.get(key):
+            level = float(ps_bands[key]) * rev_ps
+        else:
+            level = 0.0
+        fill = 0.0
+        if level > 0 and price > 0:
+            fill = max(0.0, min(1.0, price / level))
+        boxes.append({"name": name, "price": level, "progress": fill})
+    lo = boxes[0]["price"]
+    hi = boxes[-1]["price"]
+    span = 0.0
+    if hi > lo and price > 0:
+        span = max(0.0, min(1.0, (price - lo) / (hi - lo)))
+    for box in boxes:
+        box["span"] = span
+    return boxes
+
+
+def reprice(view: ValuationRiverView, price: float, *, mode: Optional[str] = None) -> ValuationRiverView:
+    """只改記憶體裡的現價與倍數。不寫 sqlite。"""
+    px = float(price or 0)
+    closes = list(view.bias_closes)
+    if closes:
+        closes[-1] = px if px > 0 else closes[-1]
+    label, hex_color = bias_from_closes(closes) if closes else (view.bias_label, view.bias_hex)
+    rev_ps = (view.ttm_rev / view.shares) if view.shares > 0 and view.ttm_rev > 0 else 0.0
+    ps = ps_ratio(px, view.shares, view.ttm_rev)
+    nxt = replace(
+        view,
+        price=px,
+        ps=ps if keep_ps(ps) or ps is None else ps,
+        ps_pct=rank_pct(view.ps_sample, ps) if keep_ps(ps) else rank_pct(view.ps_sample, ps),
+        ttm_rev_per_share=rev_ps,
+        market_cap=px * view.shares if px > 0 and view.shares > 0 else 0.0,
+        bias_label=label,
+        bias_hex=hex_color,
+        bias_closes=tuple(closes),
+    )
+    if nxt.ps is not None and not keep_ps(nxt.ps):
+        nxt = replace(nxt, ps=None, ps_pct=None)
+    return _apply_mode(nxt, mode or view.mode)
+
+
+def _ttm_eps_asof(quarters: Sequence[Dict[str, Any]], day: str) -> float:
+    singles = [q for q in quarters if q.get("end") and q["end"] <= day and q.get("eps") is not None]
+    if not singles:
+        return 0.0
+    return float(sum(float(q["eps"]) for q in singles[-4:]))
+
+
+def _empty(sid: str, **kw: Any) -> ValuationRiverView:
+    base = ValuationRiverView(stock_id=str(sid))
+    if kw:
+        base = replace(base, **kw)
+    return base
+
+
+def _load_forward(conn: sqlite3.Connection, sid: str) -> float:
+    if not _table(conn, "forward_eps"):
+        return 0.0
+    row = conn.execute(
+        "SELECT eps FROM forward_eps WHERE stock_id=? ORDER BY as_of DESC LIMIT 1",
+        (sid,),
+    ).fetchone()
+    if not row:
+        return 0.0
+    return float(row[0] or 0)
+
+
+def _load_capital(conn: sqlite3.Connection, sid: str) -> Optional[float]:
+    if not _table(conn, "stocks"):
+        return None
+    cols = _cols(conn, "stocks")
+    have = [c for c in ("shares", "capital_twd") if c in cols]
+    if not have or "stock_id" not in cols:
+        return None
+    row = conn.execute(f"SELECT {', '.join(have)} FROM stocks WHERE stock_id=?", (sid,)).fetchone()
+    if not row:
+        return None
+    data = {have[i]: row[i] for i in range(len(have))}
+    shares = _f(data.get("shares"))
+    if shares and shares > 0:
+        return shares
+    cap = _f(data.get("capital_twd"))
+    if cap and cap > 0:
+        return cap / 10.0
+    return None
+
+
+_VAL_CACHE: Dict[str, tuple] = {}
+
+
+def cached_valuation(db_path: str, stock_id: str, *, ttl: float = 60.0) -> ValuationRiverView:
+    """同一檔短時間重用記憶體裡的河流，/tick 只重算現價。"""
+    import time
+
+    key = f"{db_path}|{stock_id}"
+    now = time.monotonic()
+    hit = _VAL_CACHE.get(key)
+    if hit and now - hit[0] < ttl:
+        return hit[1]
+    view = build_valuation(db_path, stock_id, persist=False)
+    _VAL_CACHE[key] = (now, view)
+    return view
+
+
+def build_valuation(
+    db_path: str,
+    stock_id: str,
+    *,
+    as_of: str = "",
+    mode: str = "ttm",
+    forward_eps: Optional[float] = None,
+    previous_shares: Optional[float] = None,
+    persist: bool = False,
+) -> ValuationRiverView:
+    sid = str(stock_id)
+    try:
+        with ro_connect(db_path) as conn:
+            view = _build_from_conn(
+                conn, sid, as_of=as_of, mode=mode,
+                forward_eps=forward_eps, previous_shares=previous_shares,
+            )
+    except sqlite3.Error:
+        return _empty(sid, note="資料不足")
+    if persist:
+        save_bands(db_path, view)
+    return view
+
+
+def _build_from_conn(
+    conn: sqlite3.Connection,
+    sid: str,
+    *,
+    as_of: str,
+    mode: str,
+    forward_eps: Optional[float],
+    previous_shares: Optional[float],
+) -> ValuationRiverView:
+    industry = name = asset = market = ""
+    if _table(conn, "stock_universe"):
+        cols = _cols(conn, "stock_universe")
+        want = [c for c in ("stock_name", "market_type", "asset_type", "industry") if c in cols]
+        if want and "stock_id" in cols:
+            row = conn.execute(
+                f"SELECT {', '.join(want)} FROM stock_universe WHERE stock_id=?",
+                (sid,),
+            ).fetchone()
+            if row:
+                data = {want[i]: row[i] for i in range(len(want))}
+                name = str(data.get("stock_name") or "")
+                market = str(data.get("market_type") or "")
+                asset = str(data.get("asset_type") or "")
+                industry = str(data.get("industry") or "")
+    etf = _is_etf(sid, asset, name)
+    financial = _is_financial(industry, name)
+    if etf:
+        label, color = BIAS_STEPS[4]
+        return _empty(
+            sid, is_etf=True, is_financial=financial, note=_ETF_NOTE,
+            lead="PS leads", pe_hidden=True, pe_role="hidden", ps_role="hidden",
+            bias_label=label, bias_hex=color,
+        )
+    income_rows: List[Dict[str, Any]] = []
+    if _table(conn, "quarterly_income"):
+        income_rows = [dict(r) for r in conn.execute(
+            "SELECT year, season, eps, net_income FROM quarterly_income WHERE stock_id=? ORDER BY year, season",
+            (sid,),
+        )]
+    months: List[Dict[str, Any]] = []
+    if _table(conn, "monthly_revenue"):
+        months = [dict(r) for r in conn.execute(
+            "SELECT yyyymm, revenue FROM monthly_revenue WHERE stock_id=?",
+            (sid,),
+        )]
+    emerging = _is_emerging(market)
+    prices: List[Tuple[str, float, float]] = []
+    if emerging and _table(conn, "emerging_quotes"):
+        for row in conn.execute(
+            "SELECT date, avg_price, close, volume FROM emerging_quotes WHERE stock_id=? ORDER BY date",
+            (sid,),
+        ):
+            day = ymd(row[0])
+            px = _f(row[1]) or 0.0
+            if len(day) == 8 and px > 0:
+                prices.append((day, px, float(row[3] or 0)))
+    elif _table(conn, "daily_quotes"):
+        for row in conn.execute(
+            "SELECT date, close, volume FROM daily_quotes WHERE stock_id=? ORDER BY date",
+            (sid,),
+        ):
+            day = ymd(row[0])
+            px = _f(row[1]) or 0.0
+            if len(day) == 8 and px > 0:
+                prices.append((day, px, float(row[2] or 0)))
+    quarters = restore_quarters(income_rows)
+    axis = quarters[0]["end"] if quarters else ""
+    stamp = as_of or (prices[-1][0] if prices else "")
+    shares = resolve_shares(quarters, _load_capital(conn, sid), previous_shares) or 0.0
+    fwd = float(forward_eps) if forward_eps is not None else _load_forward(conn, sid)
+    window = [row for row in prices if (not stamp or row[0] <= stamp)]
+    if stamp:
+        window = [row for row in window if within_about_five_years(row[0], stamp)]
+    if axis:
+        window = [row for row in window if row[0] >= axis]
+    pe_sample: List[float] = []
+    ps_sample: List[float] = []
+    river: List[Dict[str, Any]] = []
+    for day, px, _vol in window:
+        eps = _ttm_eps_asof(quarters, day)
+        rev = ttm_revenue(months, day)
+        pe = (px / eps) if eps > 0 else None
+        ps = ps_ratio(px, shares, rev)
+        if keep_pe(pe):
+            pe_sample.append(float(pe))
+        else:
+            pe = None
+        if keep_ps(ps):
+            ps_sample.append(float(ps))
+        else:
+            ps = None
+        if pe is None and ps is None:
+            continue
+        river.append({"d": day, "px": px, "pe": pe, "ps": ps})
+    pe_bands = bands_of(pe_sample)
+    ps_bands = bands_of(ps_sample)
+    last_px = window[-1][1] if window else (prices[-1][1] if prices else 0.0)
+    last_day = window[-1][0] if window else stamp
+    ttm_eps = _ttm_eps_asof(quarters, last_day or stamp or "99991231")
+    ttm_rev = ttm_revenue(months, last_day or stamp or "999912")
+    rev_ps = (ttm_rev / shares) if shares > 0 and ttm_rev > 0 else 0.0
+    closes = tuple(px for _, px, _ in (window or prices)[-61:])
+    label, color = bias_from_closes(closes)
+    ps_now = ps_ratio(last_px, shares, ttm_rev)
+    if not keep_ps(ps_now):
+        ps_now = None
+    view = ValuationRiverView(
+        stock_id=sid,
+        as_of=last_day or stamp,
+        price=last_px,
+        shares=float(shares or 0),
+        ttm_eps=ttm_eps,
+        ttm_rev=ttm_rev,
+        ttm_rev_per_share=rev_ps,
+        forward_eps=fwd,
+        is_etf=False,
+        is_financial=financial,
+        pe_bands=pe_bands,
+        ps_bands=ps_bands,
+        ps=ps_now,
+        ps_pct=rank_pct(ps_sample, ps_now),
+        river=river,
+        bias_label=label,
+        bias_hex=color,
+        market_cap=last_px * float(shares or 0),
+        axis_start=axis,
+        pe_sample=tuple(pe_sample),
+        ps_sample=tuple(ps_sample),
+        bias_closes=closes,
+        note="滾動推論，非買訊",
+    )
+    return _apply_mode(view, mode)
+
+
+def ensure_bands_table(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS valuation_history_bands (
+            stock_id TEXT NOT NULL,
+            as_of TEXT NOT NULL,
+            pe_p5 REAL, pe_p25 REAL, pe_p50 REAL, pe_p75 REAL, pe_p95 REAL,
+            ps_p5 REAL, ps_p25 REAL, ps_p50 REAL, ps_p75 REAL, ps_p95 REAL,
+            ttm_eps REAL, ttm_rev_per_share REAL, forward_eps REAL,
+            river_series_json TEXT, is_etf INTEGER, is_financial INTEGER,
+            PRIMARY KEY (stock_id, as_of)
+        )
+        """
+    )
+
+
+def save_bands(db_path: str, view: ValuationRiverView) -> None:
+    assert_writable(db_path)
+    conn = sqlite3.connect(db_path)
+    try:
+        ensure_bands_table(conn)
+        pb, sb = view.pe_bands, view.ps_bands
+        conn.execute(
+            """
+            INSERT INTO valuation_history_bands (
+                stock_id, as_of, pe_p5, pe_p25, pe_p50, pe_p75, pe_p95,
+                ps_p5, ps_p25, ps_p50, ps_p75, ps_p95,
+                ttm_eps, ttm_rev_per_share, forward_eps, river_series_json,
+                is_etf, is_financial
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(stock_id, as_of) DO UPDATE SET
+                pe_p5=excluded.pe_p5, pe_p25=excluded.pe_p25, pe_p50=excluded.pe_p50,
+                pe_p75=excluded.pe_p75, pe_p95=excluded.pe_p95,
+                ps_p5=excluded.ps_p5, ps_p25=excluded.ps_p25, ps_p50=excluded.ps_p50,
+                ps_p75=excluded.ps_p75, ps_p95=excluded.ps_p95,
+                ttm_eps=excluded.ttm_eps, ttm_rev_per_share=excluded.ttm_rev_per_share,
+                forward_eps=excluded.forward_eps, river_series_json=excluded.river_series_json,
+                is_etf=excluded.is_etf, is_financial=excluded.is_financial
+            """,
+            (
+                view.stock_id, view.as_of or "",
+                pb.get("p5"), pb.get("p25"), pb.get("p50"), pb.get("p75"), pb.get("p95"),
+                sb.get("p5"), sb.get("p25"), sb.get("p50"), sb.get("p75"), sb.get("p95"),
+                view.ttm_eps, view.ttm_rev_per_share, view.forward_eps,
+                json.dumps(view.river[-400:], ensure_ascii=False),
+                1 if view.is_etf else 0, 1 if view.is_financial else 0,
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def compact_valuation(view: ValuationRiverView) -> Dict[str, Any]:
+    """掛在 /tick 上的倍數。沒有河流序列，維持 JSON 很小。"""
+    return {
+        "pe": view.pe,
+        "ps": view.ps,
+        "pe_pct": view.pe_pct,
+        "ps_pct": view.ps_pct,
+        "lead": view.lead,
+        "pe_hidden": view.pe_hidden,
+        "bias_label": view.bias_label,
+        "bias_hex": view.bias_hex,
+        "peg": view.peg,
+        "estimated_pe_river": view.estimated_pe_river,
+        "is_etf": view.is_etf,
+    }

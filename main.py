@@ -286,29 +286,59 @@ class HealthHandler(BaseHTTPRequestHandler):
             try:
                 from config import get_db_path
 
-                view = build_init(str(get_db_path() or ""), sid)
+                path = str(get_db_path() or "")
+                view = build_init(path, sid)
             except Exception:
+                path = ""
                 view = None
             if not view:
                 self._json(404, {"error": "no_view"})
                 return
-            self._json(200, view)
+            from terminal_composite import compose
+
+            self._json(200, compose(path, sid, view).to_dict())
             return
         if action == "tick":
             def _fetch():
                 from config import get_db_path
                 from live_scenario_terminal import load_tick
+                from terminal_composite import stage2_tick_fields
 
-                return load_tick(sid, str(get_db_path() or ""))
+                path = str(get_db_path() or "")
+                return stage2_tick_fields(path, sid, load_tick(sid, path))
 
             self._json(200, cached_tick(sid, _fetch))
             return
         self._json(404, {"error": "not_found"})
 
+    def _serve_sector_heatmap(self) -> None:
+        from urllib.parse import parse_qs, urlparse
+
+        from live_scenario_terminal import presented_token, token_matches
+
+        if not token_matches(presented_token(self.headers)):
+            self._json(401, {"error": "unauthorized"})
+            return
+        from config import get_db_path
+        from sector_heatmap_live import build_heatmap, cached_heatmap
+
+        query = parse_qs(urlparse(self.path).query)
+        mode = (query.get("mode") or ["official"])[0]
+        tab = (query.get("tab") or ["全部"])[0]
+        path = str(get_db_path() or "")
+
+        def _fetch():
+            return build_heatmap(path, mode=mode, tab=tab)
+
+        self._json(200, cached_heatmap(f"{mode}|{tab}", _fetch))
+
     def do_GET(self):
         route = self.path.split("?")[0]
         if route.startswith("/live/terminal") or route.startswith("/api/live-scenario/"):
             self._serve_live_scenario(route)
+            return
+        if route == "/api/live-sector-heatmap":
+            self._serve_sector_heatmap()
             return
         if route == "/live":
             body = b'{"live":true}'

@@ -26,6 +26,7 @@ from scenario_forecast_chart import (
     _dc_project_impulse_xs,
     _dc_abc_future_bars,
     _future_tick_labels,
+    _future_target_caption,
     _style_axis_date_labels,
     _AXIS_DATE_PT,
     _PRICE_VOL_HSPACE,
@@ -519,8 +520,24 @@ def test_future_tick_labels_follow_wave_xs():
     )
     fut_labs_s = [lb for t, lb in zip(ticks_s, labs_s) if t > n - 1]
     fut_labs_l = [lb for t, lb in zip(ticks_l, labs_l) if t > n - 1]
-    assert fut_labs_s and fut_labs_l
-    assert fut_labs_s[-1] != fut_labs_l[-1]
+    assert fut_labs_s == [] and fut_labs_l == []
+    assert any(lb for t, lb in zip(ticks_s, labs_s) if t <= n - 1)
+
+
+def test_future_target_caption_names_the_wave_not_a_date():
+    class _Res:
+        targets = {"W5_1.00x": 860.0, "12/26": 900.0}
+
+    caption = _future_target_caption(_Res(), 860.0)
+    assert caption == "預期(5)目標 860.0"
+    assert "/" not in caption
+
+    class _Dated:
+        targets = {"12/26": 860.0}
+
+    dated = _future_target_caption(_Dated(), 860.0)
+    assert dated.startswith("預期目標 ")
+    assert "/" not in dated
 
 
 def test_axis_dates_sit_in_price_volume_gap():

@@ -60,12 +60,12 @@ def test_spread_top_cluster_pushed_down_under_096():
     assert min(b - a for a, b in zip(s, s[1:])) >= _AXIS_MIN_DY - 1e-9
 
 
-def test_stagger_levels_uses_box_height_gap():
+def test_stagger_levels_keeps_label_on_its_price():
     out = _stagger_levels([(43.39, "W5_0.618x 43.39", "#fff"), (46.84, "W5_1.00x 46.84", "#fff"),
                            (37.2, "前高確認 37.2", "#fff"), (37.21, "4-b 37.2", "#fff")], 14.0, 49.0)
     assert len(out) == 3
-    ys = sorted(yy for _, yy, _, _ in out)
-    assert min(b - a for a, b in zip(ys, ys[1:])) >= (49.0 - 14.0) * 0.044 - 1e-9
+    for y0, yy, _text, _col in out:
+        assert abs(yy - y0) <= max(abs(y0), 1.0) * 0.005
 
 
 def test_merge_keeps_close_price_first_when_prices_differ():

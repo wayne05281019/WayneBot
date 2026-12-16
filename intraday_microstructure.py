@@ -1,0 +1,370 @@
+# -*- coding: utf-8 -*-
+"""六項盤中微結構。不接新的報價商。VWAP 直接除，不准再乘 1000。"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, Dict, List, Optional, Sequence
+from zoneinfo import ZoneInfo
+
+from live_scenario_terminal import vwap_field
+
+_TZ = ZoneInfo("Asia/Taipei")
+ATTENTION_6D_PCT = 32.0
+_TWSE = {"TW", "TWSE", "TSE", "上市"}
+_OTC = {"TWO", "OTC", "TPEX", "ROCO", "上櫃"}
+
+
+def _taipei(now: datetime) -> datetime:
+    if now.tzinfo is None:
+        return now.replace(tzinfo=_TZ)
+    return now.astimezone(_TZ)
+
+
+def _mins(stamp: Any) -> int:
+    digits = "".join(ch for ch in str(stamp or "") if ch.isdigit())
+    if len(digits) >= 12:
+        return int(digits[-4:-2]) * 60 + int(digits[-2:])
+    if len(digits) == 4:
+        return int(digits[:2]) * 60 + int(digits[2:])
+    return -1
+
+
+def vwap_yuan(quote: Dict[str, Any], *, emerging: bool, prev_close: float = 0.0) -> Dict[str, Any]:
+    """MIS 成交值已是千元、量已是張，直接相除得到元/股。不准再 ×1000。"""
+    base = dict(vwap_field(quote, emerging=emerging))
+    base["scaled"] = False
+    vw = base.get("vwap")
+    try:
+        prev = float(prev_close or 0)
+    except (TypeError, ValueError):
+        prev = 0.0
+    if vw is not None and prev > 0 and not (prev * 0.85 <= float(vw) <= prev * 1.15):
+        return {"vwap": None, "vwap_kind": "hidden", "sanity": "reject", "scaled": False}
+    base["sanity"] = "ok"
+    return base
+
+
+def orb_state(
+    minute_bars: Sequence[Dict[str, Any]],
+    now: datetime,
+    yday_high: Optional[float] = None,
+    yday_low: Optional[float] = None,
+) -> Dict[str, Any]:
+    """09:15／09:30 以前是 forming，不是錯誤。"""
+    clock = _taipei(now)
+    now_m = clock.hour * 60 + clock.minute
+
+    def window(end_min: int) -> Dict[str, Any]:
+        if now_m < end_min:
+            return {"status": "forming", "high": None, "low": None}
+        highs: List[float] = []
+        lows: List[float] = []
+        for bar in minute_bars or ():
+            minute = _mins(bar.get("t"))
+            if 9 * 60 <= minute < end_min:
+                try:
+                    highs.append(float(bar["h"]))
+                    lows.append(float(bar["l"]))
+                except (KeyError, TypeError, ValueError):
+                    continue
+        if not highs:
+            return {"status": "ready", "high": None, "low": None}
+        return {"status": "ready", "high": max(highs), "low": min(lows)}
+
+    return {
+        "orb15": window(9 * 60 + 15),
+        "orb30": window(9 * 60 + 30),
+        "yday_high": yday_high,
+        "yday_low": yday_low,
+        "error": "",
+    }
+
+
+def _vol(bar: Dict[str, Any]) -> float:
+    try:
+        return float(bar.get("v") or bar.get("volume") or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _is_buy(bar: Dict[str, Any]) -> bool:
+    try:
+        return float(bar.get("c")) >= float(bar.get("o"))
+    except (TypeError, ValueError):
+        return False
+
+
+def buy_ratio(
+    minute_bars: Sequence[Dict[str, Any]],
+    now: datetime,
+    *,
+    emerging: bool,
+    in_session: bool,
+) -> Dict[str, Any]:
+    if emerging or not in_session:
+        return {"hidden": True, "ratio": None, "mode": "hidden"}
+    clock = _taipei(now)
+    mins_from_open = clock.hour * 60 + clock.minute - 9 * 60
+    rows = [bar for bar in (minute_bars or ()) if _mins(bar.get("t")) >= 9 * 60]
+    if mins_from_open < 5:
+        mode = "cumulative"
+        use = rows
+    else:
+        mode = "rolling5"
+        use = rows[-5:]
+    total = sum(_vol(bar) for bar in use)
+    bought = sum(_vol(bar) for bar in use if _is_buy(bar))
+    ratio = (bought / total) if total > 0 else None
+    return {"hidden": False, "ratio": ratio, "mode": mode}
+
+
+def benchmark_for(market: str) -> str:
+    raw = str(market or "")
+    upper = raw.upper()
+    if upper in _TWSE or "上市" in raw:
+        return "TWII"
+    return "TPEx"
+
+
+def alpha_value(stock_ret: Optional[float], bench_ret: Optional[float]) -> Optional[float]:
+    if stock_ret is None or bench_ret is None:
+        return None
+    return float(stock_ret) - float(bench_ret)
+
+
+def alpha_block(market: str, stock_ret: Optional[float], bench_ret: Optional[float]) -> Dict[str, Any]:
+    name = benchmark_for(market)
+    return {"benchmark": name, "alpha": alpha_value(stock_ret, bench_ret), "symbol": "TWII" if name == "TWII" else "OTC"}
+
+
+def margin_factor(
+    *,
+    emerging: bool,
+    has_margin: bool,
+    margin_rows: Sequence[Dict[str, Any]] = (),
+    buy_days: Sequence[bool] = (),
+    price_ret_3d: Optional[float] = None,
+) -> Dict[str, Any]:
+    if emerging or not has_margin or not margin_rows:
+        return {"skipped": True, "tags": [], "ratio": None, "margin_change_3d": None, "buy_days": 0}
+    latest = margin_rows[-1]
+    bal = float(latest.get("margin_bal") or 0)
+    short = float(latest.get("short_bal") or 0)
+    ratio = (short / bal) if bal > 0 else None
+    if len(margin_rows) >= 4:
+        change = float(latest.get("margin_bal") or 0) - float(margin_rows[-4].get("margin_bal") or 0)
+    elif len(margin_rows) >= 2:
+        change = float(latest.get("margin_bal") or 0) - float(margin_rows[0].get("margin_bal") or 0)
+    else:
+        change = 0.0
+    consec = 0
+    for flag in reversed(list(buy_days)):
+        if flag:
+            consec += 1
+        else:
+            break
+    tags: List[str] = []
+    if ratio is not None and ratio >= 0.15 and consec >= 3:
+        tags.append("軋空動能觀察")
+    if change > 0 and price_ret_3d is not None and price_ret_3d < 0:
+        tags.append("短線浮額鬆動警戒")
+    return {
+        "skipped": False,
+        "tags": tags,
+        "ratio": ratio,
+        "margin_change_3d": change,
+        "buy_days": consec,
+    }
+
+
+def attention_distance(closes: Sequence[float]) -> Dict[str, Any]:
+    if len(closes) < 7 or float(closes[-7]) <= 0:
+        return {"kind": "distance", "cum_pct": None, "threshold": ATTENTION_6D_PCT, "distance_pct": None}
+    cum = (float(closes[-1]) / float(closes[-7]) - 1.0) * 100.0
+    return {
+        "kind": "distance",
+        "cum_pct": cum,
+        "threshold": ATTENTION_6D_PCT,
+        "distance_pct": ATTENTION_6D_PCT - abs(cum),
+    }
+
+
+def disposition_countdown(end_ymd: str, today: str) -> Optional[int]:
+    end = "".join(ch for ch in str(end_ymd or "") if ch.isdigit())[:8]
+    day = "".join(ch for ch in str(today or "") if ch.isdigit())[:8]
+    if len(end) != 8 or len(day) != 8:
+        return None
+    delta = datetime.strptime(end, "%Y%m%d") - datetime.strptime(day, "%Y%m%d")
+    return max(0, delta.days)
+
+
+def attention_or_disposition(
+    *,
+    is_disposition: bool,
+    end_ymd: str,
+    today: str,
+    closes: Sequence[float],
+) -> Dict[str, Any]:
+    if is_disposition:
+        days = disposition_countdown(end_ymd, today)
+        return {"kind": "countdown", "days": days, "threshold": ATTENTION_6D_PCT}
+    return attention_distance(closes)
+
+
+@dataclass
+class IntradayMicroView:
+    stock_id: str
+    vwap: Dict[str, Any] = field(default_factory=dict)
+    orb: Dict[str, Any] = field(default_factory=dict)
+    buy: Dict[str, Any] = field(default_factory=dict)
+    alpha: Dict[str, Any] = field(default_factory=dict)
+    margin: Dict[str, Any] = field(default_factory=dict)
+    attention: Dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "stock_id": self.stock_id,
+            "vwap": self.vwap,
+            "orb": self.orb,
+            "buy_ratio": self.buy,
+            "alpha": self.alpha,
+            "margin": self.margin,
+            "attention": self.attention,
+            "inference": "滾動推論，非買訊",
+        }
+
+
+def compact_micro(view: IntradayMicroView) -> Dict[str, Any]:
+    return {
+        "vwap": view.vwap.get("vwap"),
+        "vwap_kind": view.vwap.get("vwap_kind"),
+        "orb15": (view.orb.get("orb15") or {}).get("status"),
+        "orb30": (view.orb.get("orb30") or {}).get("status"),
+        "buy_mode": view.buy.get("mode"),
+        "alpha": view.alpha.get("alpha"),
+        "benchmark": view.alpha.get("benchmark"),
+        "margin_skipped": view.margin.get("skipped"),
+        "attention_kind": view.attention.get("kind"),
+    }
+
+
+def build_micro(
+    db_path: str,
+    stock_id: str,
+    *,
+    quote: Optional[Dict[str, Any]] = None,
+    minute_bars: Optional[Sequence[Dict[str, Any]]] = None,
+    now: Optional[datetime] = None,
+) -> IntradayMicroView:
+    from valuation_river import ro_connect, ymd
+
+    clock = _taipei(now or datetime.now(_TZ))
+    sid = str(stock_id)
+    market = str((quote or {}).get("market") or "")
+    emerging = market.upper() in {"EM", "EMG", "EMERGING", "ROTC"} or "興櫃" in market
+    prev = 0.0
+    y_high = y_low = None
+    closes: List[float] = []
+    margin_rows: List[Dict[str, Any]] = []
+    buy_flags: List[bool] = []
+    bench_ret = None
+    stock_ret = None
+    in_session = False
+    try:
+        from market_board import profile_for
+
+        in_session = not __import__("market_board", fromlist=["past_freeze"]).past_freeze(
+            profile_for("興櫃" if emerging else market or "上市"), clock,
+        ) and clock.hour * 60 + clock.minute >= 9 * 60 and clock.weekday() < 5
+    except Exception:
+        in_session = False
+    try:
+        with ro_connect(db_path) as conn:
+            if not market:
+                row = conn.execute(
+                    "SELECT market_type FROM stock_universe WHERE stock_id=?",
+                    (sid,),
+                ).fetchone()
+                market = str(row[0] if row else "")
+                emerging = market.upper() in {"EM", "EMG", "EMERGING", "ROTC"} or "興櫃" in market
+            table = "emerging_quotes" if emerging else "daily_quotes"
+            px_col = "avg_price" if emerging else "close"
+            try:
+                rows = conn.execute(
+                    f"SELECT date, {px_col}, high, low, close, foreign_net, trust_net, dealer_net "
+                    f"FROM {table} WHERE stock_id=? ORDER BY date DESC LIMIT 8",
+                    (sid,),
+                ).fetchall()
+                rows = list(reversed(rows))
+            except Exception:
+                rows = []
+            for row in rows:
+                px = float(row[1] or row[4] or 0)
+                if px > 0:
+                    closes.append(px)
+                y_high = float(row[2] or 0) or y_high
+                y_low = float(row[3] or 0) or y_low
+            if len(closes) >= 2:
+                prev = closes[-2]
+                stock_ret = closes[-1] / closes[-2] - 1.0
+            if len(rows) >= 2:
+                y_high = float(rows[-2][2] or 0) or None
+                y_low = float(rows[-2][3] or 0) or None
+            for row in rows:
+                net = float(row[5] or 0) + float(row[6] or 0) + float(row[7] or 0)
+                buy_flags.append(net > 0)
+            try:
+                margin_rows = [
+                    {"margin_bal": r[0], "short_bal": r[1]}
+                    for r in conn.execute(
+                        "SELECT margin_bal, short_bal FROM daily_margin WHERE stock_id=? ORDER BY date",
+                        (sid,),
+                    )
+                ]
+            except Exception:
+                margin_rows = []
+            symbol = "TWII" if benchmark_for(market) == "TWII" else "OTC"
+            try:
+                idx = conn.execute(
+                    "SELECT close FROM index_daily WHERE symbol=? ORDER BY date DESC LIMIT 2",
+                    (symbol,),
+                ).fetchall()
+                idx = list(reversed(idx))
+                if len(idx) >= 2 and float(idx[-2][0] or 0) > 0:
+                    bench_ret = float(idx[-1][0]) / float(idx[-2][0]) - 1.0
+            except Exception:
+                bench_ret = None
+    except Exception:
+        pass
+    quote = dict(quote or {})
+    if prev and not quote.get("prev_close"):
+        quote["prev_close"] = prev
+    price_ret_3d = None
+    if len(closes) >= 4 and closes[-4] > 0:
+        price_ret_3d = closes[-1] / closes[-4] - 1.0
+    disp = False
+    end = ""
+    try:
+        from disposition_status import disposition_for
+
+        info = disposition_for(sid, db_path, clock.strftime("%Y%m%d"))
+        disp = bool(getattr(info, "is_disposition", False))
+        end = str(getattr(info, "end_ymd", "") or "")
+    except Exception:
+        disp = False
+    has_margin = not emerging
+    return IntradayMicroView(
+        stock_id=sid,
+        vwap=vwap_yuan(quote, emerging=emerging, prev_close=float(quote.get("prev_close") or prev or 0)),
+        orb=orb_state(minute_bars or [], clock, y_high, y_low),
+        buy=buy_ratio(minute_bars or [], clock, emerging=emerging, in_session=in_session),
+        alpha=alpha_block(market, stock_ret, bench_ret),
+        margin=margin_factor(
+            emerging=emerging, has_margin=has_margin, margin_rows=margin_rows,
+            buy_days=buy_flags, price_ret_3d=price_ret_3d,
+        ),
+        attention=attention_or_disposition(
+            is_disposition=disp, end_ymd=end, today=clock.strftime("%Y%m%d"), closes=closes,
+        ),
+    )

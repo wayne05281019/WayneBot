@@ -225,6 +225,17 @@ def test_yahoo_minute_ranges_try_longer_first():
 
     assert _yahoo_minute_ranges("15m")[0] == "60d"
     assert _yahoo_minute_ranges("60m")[0] == "2y"
+    assert _yahoo_minute_ranges("1m") == ("5d", "1d")
+
+
+def test_one_minute_bars_stay_on_interval_1(tmp_path):
+    from kline_hop import load_minute_bars, save_minute_bars
+
+    db = str(tmp_path / "m.db")
+    n = save_minute_bars("2330", "1", [{"t": "202612160900", "o": 1, "h": 2, "l": 1, "c": 1.5, "v": 3}], db)
+    assert n == 1
+    assert load_minute_bars("2330", "1", db)[0]["c"] == 1.5
+    assert load_minute_bars("2330", "60", db) == []
 
 
 def test_yahoo_chart_symbol_index_not_tw_suffix():

@@ -208,18 +208,22 @@ def test_badge_painted_top_right_without_overlapping_texts(tmp_path):
     assert out
     fig = captured["fig"]
     ax = fig.axes[0]
-    badge = [t for t in ax.texts if t.get_text() == wp.badge_spec(res)[0]]
-    assert len(badge) == 1 and badge[0].get_fontsize() >= 16
+    # 直式：狀態膠囊在表頭右側，不進主圖壓 K 棒。
+    assert not [t for t in ax.texts if t.get_text() == wp.badge_spec(res)[0]]
+    badge = [t for t in fig.texts if getattr(t, "_wayne_badge", False)]
+    assert len(badge) == 1 and badge[0].get_text() == wp.badge_spec(res)[0]
+    assert badge[0].get_fontsize() >= 13
     x, y = badge[0].get_position()
-    assert x > 0.9 and y > 0.9
+    assert x > 0.6 and 0.85 < y < 0.95
     from matplotlib.backends.backend_agg import FigureCanvasAgg
 
     canvas = FigureCanvasAgg(fig)
     canvas.draw()
     rend = canvas.get_renderer()
     bb = badge[0].get_bbox_patch().get_window_extent(rend)
-    for t in ax.texts:
-        if t is badge[0] or t.get_transform() != ax.transData or not t.get_text().strip():
+    assert bb.y0 > ax.get_window_extent(rend).y1
+    for t in list(fig.texts) + list(ax.texts):
+        if t is badge[0] or not t.get_visible() or not t.get_text().strip():
             continue
         assert not t.get_window_extent(rend).overlaps(bb), t.get_text()
 

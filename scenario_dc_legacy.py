@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 """舊版白底 DC 平行推演。主圖渲染不呼叫。
-由 scenario_forecast_chart 在載入結尾 exec 進同一組全域，測試仍從那邊匯入。
+舊測試仍可從 scenario_forecast_chart 取這些函式；載入時補上主模組已有的名稱。
 """
+from __future__ import annotations
+
 def infer_dc_wave_scenario(
     rows: Sequence[Dict[str, Any]],
     ladders: Sequence[Dict[str, Any]],

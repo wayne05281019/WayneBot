@@ -552,6 +552,22 @@ def _diamond_or_broad(df) -> Optional[ChartPattern]:
     )
 
 
+def _compound_neck(pv, tail, bull: bool) -> float:
+    """頸線用肩與頭之間的反向轉折，不用肩部極值。"""
+    opp = "H" if bull else "L"
+    spans = []
+    for a, b in ((tail[1][0], tail[2][0]), (tail[2][0], tail[3][0])):
+        lo, hi = (a, b) if a < b else (b, a)
+        mids = [p for i, p, k in pv if k == opp and lo < i < hi]
+        if mids:
+            spans.append(sum(mids) / len(mids))
+    if spans:
+        return sum(spans) / len(spans)
+    left = [p for _, p in tail[:2]]
+    right = [p for _, p in tail[3:]]
+    return (min(left) + min(right)) / 2 if bull else (max(left) + max(right)) / 2
+
+
 def _compound_hns(df, pv, bull: bool) -> Optional[ChartPattern]:
     kind = "L" if bull else "H"
     pts = [(i, p) for i, p, k in pv if k == kind]
@@ -572,7 +588,7 @@ def _compound_hns(df, pv, bull: bool) -> Optional[ChartPattern]:
         return None
     if abs(right[0] - right[1]) / max(abs(head), 1) > 0.04:
         return None
-    neck = (max(left) + max(right)) / 2 if not bull else (min(left) + min(right)) / 2
+    neck = _compound_neck(pv, tail, bull)
     code = "COMPOUND_HNS_B" if bull else "COMPOUND_HNS_T"
     name = "複合頭肩底" if bull else "複合頭肩頂"
     height = abs(neck - head)
