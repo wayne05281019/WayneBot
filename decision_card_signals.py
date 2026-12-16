@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 from zoneinfo import ZoneInfo
@@ -192,8 +193,11 @@ def format_card_query_stamp(
     if in_sess:
         # 該板盤中：一律查詢當下（一般股未滿 13:30；興櫃未滿 15:00）。
         # is_live 只影響價欄是不是即時列，不准把盤中查詢時間改成收盤標籤。
-        return date_s, f"盤中 {dt.strftime('%H:%M')}"
-    return date_s, board_close_clock_label(emerging=em)
+        clock = f"盤中 {dt.strftime('%H:%M')}"
+    else:
+        clock = board_close_clock_label(emerging=em)
+    date_s = re.sub(r"[（(](.)[）)]\s*[（(]\1[）)]", r"（\1）", str(date_s or ""))
+    return date_s, clock
 
 
 def format_produced_clock(

@@ -8891,9 +8891,10 @@ def draw_from_ohlc(
         last_vol = float(pd.to_numeric(work["volume"], errors="coerce").iloc[-1] or 0)
         from lookup_capsule import paint_ohlc_strip
 
+        px_word = "現" if nav_live else "收"
         paint_ohlc_strip(
             fig,
-            f"開 {ohlc[0]:.0f}｜高 {ohlc[1]:.0f}｜低 {ohlc[2]:.0f}｜收 {ohlc[3]:.0f}"
+            f"開 {ohlc[0]:.0f}｜高 {ohlc[1]:.0f}｜低 {ohlc[2]:.0f}｜{px_word} {ohlc[3]:.0f}"
             f"｜量 {int(round(last_vol)):,}張｜SMA(20) {sma20:.0f}",
         )
     except Exception:

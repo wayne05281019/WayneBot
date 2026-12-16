@@ -74,7 +74,7 @@ def test_view_scripts_and_bear_entry():
     )
     assert len(vm.scripts) == 3
     assert all(s.trigger and s.prices and s.discipline for s in vm.scripts)
-    assert "禁止追高" in vm.entry
+    assert "禁止進場攤平" in vm.entry
     assert "高低卡買點" not in vm.entry
     assert "60分K近60根" not in vm.period
     assert "40" in vm.period
@@ -105,7 +105,10 @@ def test_bearish_words_block_golden_entry():
 
     for title in ("空方主導", "高風險", "長黑空方", "留上影未站穩前高", "出關震盪"):
         vm = _vm(title)
-        assert "禁止追高" in vm.entry
+        if any(k in title for k in ("空方", "長黑")):
+            assert "禁止進場攤平" in vm.entry
+        else:
+            assert "禁止追高" in vm.entry
         assert "黃金買點" not in vm.entry
     calm = _vm("整理")
     assert "黃金買點" not in calm.entry

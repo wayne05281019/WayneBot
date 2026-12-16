@@ -123,13 +123,21 @@ def _entry_line(res: Any, risk: Dict[str, Any]) -> str:
     alerts = " ".join(str(x) for x in (risk.get("alerts") or []))
     blob = " ".join((badge, title, painted, alert, notes, alerts))
     bear = mode == "IMPULSE_BEAR" or any(
-        k in blob for k in ("空頭", "空方", "高風險", "長黑", "留上影", "未站穩", "出關震盪")
+        k in blob for k in ("空頭", "空方", "長黑", "空方主導")
     )
-    broken = level in ("L1", "L2") or "破" in badge or bool(audit.get("broken_defense"))
+    broken = (
+        level in ("L1", "L2")
+        or "破原防守" in badge
+        or "破防" in badge
+        or bool(audit.get("broken_defense"))
+    )
     disposed = bool(disp is not None and getattr(disp, "is_disposition", False))
-    if any(k in blob for k in ("量價警戒", "高風險")):
+    if bear or broken:
+        return "進場：空方／破防架構，嚴守停損與減碼，禁止進場攤平"
+    if any(k in blob for k in ("量價警戒", "高風險", "假突破")):
         return "進場：防守，等待回測支撐；禁止追高"
-    if hot or bear or broken or disposed or "過熱" in badge or alerts:
+    caution = any(k in blob for k in ("留上影", "未站穩", "出關震盪"))
+    if hot or disposed or caution or "過熱" in badge or alerts:
         return "進場：減碼／防守，禁止追高"
     if "回測" in blob and not hot and not alerts:
         return "進場：回測支撐可分批觀察；破防守則停"
@@ -142,7 +150,9 @@ def _cause_line(res: Any, last: Dict[str, float]) -> str:
     wave = str(getattr(getattr(res, "active", None), "wave_name", "") or getattr(res, "title_badge", "") or "浪位未定")
     o, h, lo, c = last["open"], last["high"], last["low"], last["close"]
     vol = last.get("volume") or 0
-    fact = f"今開{_px(o)} 高{_px(h)} 低{_px(lo)} 收{_px(c)}"
+    live = bool(face.get("is_live")) or bool(last.get("is_live"))
+    px_word = "現價" if live else "收"
+    fact = f"今開{_px(o)} 高{_px(h)} 低{_px(lo)} {px_word}{_px(c)}"
     if vol:
         fact += f" 量{vol:,.0f}張"
     prior = 0.0

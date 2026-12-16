@@ -150,6 +150,22 @@ def vwap_field(quote: Dict[str, Any], *, emerging: bool) -> Dict[str, Any]:
     return {"vwap": None, "vwap_kind": "hidden"}
 
 
+def quote_prev_close(df: Any, today_ymd: str) -> float:
+    """隔日盤中的昨收是最新已收盤日 K，不是再往前一根。"""
+    if df is None or getattr(df, "empty", True):
+        return 0.0
+    last_d = _ymd(df["date"].iloc[-1])
+    last_live = False
+    if "is_live" in getattr(df, "columns", []):
+        last_live = str(df["is_live"].iloc[-1]).lower() == "true"
+    today = "".join(ch for ch in str(today_ymd or "") if ch.isdigit())[:8]
+    if last_d and today and last_d < today and not last_live:
+        return float(df["close"].iloc[-1])
+    if len(df) > 1:
+        return float(df["close"].iloc[-2])
+    return float(df["close"].iloc[-1])
+
+
 def build_tick(
     sid: str,
     quote: Dict[str, Any],
@@ -157,10 +173,11 @@ def build_tick(
     market: str,
     emerging: bool,
     bar: Optional[Dict[str, Any]] = None,
+    bar_30: Optional[Dict[str, Any]] = None,
     disposition: bool = False,
     now: Optional[datetime] = None,
 ) -> Dict[str, Any]:
-    """報價、量、五檔、最新 60 分 K。沒有買賣比，處置股不補 U 型預計量。"""
+    """報價、量、五檔、最新 60／30 分 K。沒有買賣比，處置股不補 U 型預計量。"""
     try:
         price = float(quote.get("close") or quote.get("price") or 0)
         volume = float(quote.get("volume") or 0)
@@ -171,8 +188,10 @@ def build_tick(
         "price": price,
         "volume_lots": volume,
         "is_live": session_is_live(market, now),
+        "is_emerging": bool(emerging),
         "book": five_levels(quote, emerging=emerging),
         "bar_60m": minute_bar(bar),
+        "bar_30m": minute_bar(bar_30),
         "disposition": bool(disposition),
     }
     out.update(vwap_field(quote, emerging=emerging))
@@ -308,6 +327,107 @@ def attach_mis_book(quote: Dict[str, Any], sid: str) -> Dict[str, Any]:
     return quote
 
 
+def _is_emerging(sid: str, db_path: str) -> bool:
+    if not db_path:
+        return False
+    try:
+        import sqlite3
+
+        con = sqlite3.connect(db_path, timeout=4)
+        try:
+            row = con.execute(
+                "SELECT market FROM stock_universe WHERE stock_id=? LIMIT 1",
+                (str(sid),),
+            ).fetchone()
+        finally:
+            con.close()
+    except Exception:
+        return False
+    return "興櫃" in str(row[0] if row else "")
+
+
+def _pattern_lines(res: Any) -> List[Dict[str, Any]]:
+    cp = getattr(res, "chart_pattern", None)
+    out: List[Dict[str, Any]] = []
+    for item in list(getattr(cp, "lines", None) or []):
+        try:
+            (x0, y0), (x1, y1) = item[0]
+            out.append({
+                "label": str(item[1] if len(item) > 1 else ""),
+                "x0": float(x0), "y0": float(y0), "x1": float(x1), "y1": float(y1),
+            })
+        except (TypeError, ValueError, IndexError):
+            continue
+    return out
+
+
+def _dual_brief(res: Any) -> Dict[str, Any]:
+    dual = getattr(res, "dual_scenario", None)
+    if dual is None:
+        return {}
+    primary = getattr(dual, "primary", None)
+    alt = getattr(dual, "alternate", None)
+    def _side(br: Any) -> Dict[str, Any]:
+        if br is None:
+            return {}
+        return {
+            "rising": bool(getattr(br, "rising", False)),
+            "targets": [float(x) for x in (getattr(br, "target_prices", None) or [])],
+            "label": str(getattr(br, "label", "") or ""),
+        }
+    return {"primary": _side(primary), "alternate": _side(alt)}
+
+
+def _structure_name(res: Any) -> str:
+    cp = getattr(res, "chart_pattern", None)
+    name = str(getattr(cp, "name", "") or "") if cp is not None else ""
+    if name:
+        return name
+    return str(getattr(res, "mode", "") or "") or "結構未定"
+
+
+def _tactical(res: Any) -> Dict[str, str]:
+    plan = getattr(res, "plan", None)
+    ups = [str(x) for x in (getattr(plan, "up_lines", None) or [])][:2]
+    downs = [str(x) for x in (getattr(plan, "down_lines", None) or [])][:3]
+    down = "；".join(downs)
+    try:
+        from scenario_forecast_chart import _tidy_down_line
+
+        down = _tidy_down_line(down)
+    except Exception:
+        down = down.replace("守防守價", "守支撐價")
+    return {
+        "status": str(getattr(res, "title_badge", "") or ""),
+        "up": "；".join(ups),
+        "down": down,
+        "discipline": str(getattr(plan, "period", "") or ""),
+    }
+
+
+def resolve_query(db_path: str, text: str) -> str:
+    """代號或中文股名。查無回空字串。"""
+    q = str(text or "").strip()
+    if not q or not db_path:
+        return ""
+    if q.isdigit():
+        return q
+    try:
+        import sqlite3
+
+        con = sqlite3.connect(db_path, timeout=4)
+        try:
+            row = con.execute(
+                "SELECT stock_id FROM stock_universe WHERE stock_name=? OR stock_name LIKE ? ORDER BY stock_id LIMIT 1",
+                (q, q + "%"),
+            ).fetchone()
+        finally:
+            con.close()
+    except Exception:
+        return ""
+    return str(row[0]) if row else ""
+
+
 def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
     """波浪算完後的 ScenarioViewModel。沒有官方日 K 就空，不補假數。"""
     from elliott_wave_engine import analyze_wave_structure
@@ -318,7 +438,8 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
     if df is None or getattr(df, "empty", True):
         return None
     res = analyze_wave_structure(df, str(sid), "")
-    prev = float(df["close"].iloc[-2]) if len(df) > 1 else float(df["close"].iloc[-1])
+    today = datetime.now(_TZ).strftime("%Y%m%d")
+    prev = quote_prev_close(df, today)
     last = df.iloc[-1]
     view = build_scenario_view(
         res,
@@ -383,7 +504,15 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
         "wave4": (f"{w4.label}｜{w4.note}" if w4 is not None else "非第4浪，不適用"),
         "main_force": (f"{mf.tag}｜{mf.detail}" if mf is not None else "日K不足，不判"),
         "us_anchor": _us_line(str(sid), str(db_path or "")),
-        "minutes": {"60": _minute_series(str(sid), str(db_path or ""), "60"), "30": []},
+        "minutes": {
+            "60": _minute_series(str(sid), str(db_path or ""), "60"),
+            "30": _minute_series(str(sid), str(db_path or ""), "30"),
+        },
+        "is_emerging": _is_emerging(str(sid), str(db_path or "")),
+        "pattern_lines": _pattern_lines(res),
+        "dual_scenario": _dual_brief(res),
+        "structure": _structure_name(res),
+        "tactical": _tactical(res),
     })
     return payload
 
@@ -409,13 +538,17 @@ def load_tick(sid: str, db_path: str = "") -> Dict[str, Any]:
     emerging = str(quote.get("market") or "").upper() in {"EM", "EMG", "興櫃"}
     market = "EM" if emerging else "TW"
     bar = None
+    bar_30 = None
     try:
         from kline_hop import load_minute_bars
 
         bars = load_minute_bars(sid, "60", db_path) or []
         bar = bars[-1] if bars else None
+        bars30 = load_minute_bars(sid, "30", db_path) or []
+        bar_30 = bars30[-1] if bars30 else None
     except Exception:
         bar = None
+        bar_30 = None
     disposition = False
     try:
         from disposition_status import disposition_for
@@ -425,7 +558,7 @@ def load_tick(sid: str, db_path: str = "") -> Dict[str, Any]:
     except Exception:
         disposition = False
     return build_tick(
-        sid, quote, market=market, emerging=emerging, bar=bar, disposition=disposition,
+        sid, quote, market=market, emerging=emerging, bar=bar, bar_30=bar_30, disposition=disposition,
     )
 
 
