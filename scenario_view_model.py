@@ -202,17 +202,7 @@ def _readout(res: Any, last_c: float, bars_n: int) -> Dict[str, Any]:
             midway = f"突破頸線 {_px(neck)} 後，中途預判 a-b-c 回測或 3-3-5 橫盤，終點 {_px(target)}"
         elif side == "bear":
             midway = f"跌破頸線 {_px(neck)} 後，中途預判 a-b-c／W-X-Y 弱勢反彈，不過頸線才進空頭浪 3"
-    trail = 0.0
-    blob = " ".join(str(x) for x in (
-        getattr(res, "title_badge", ""),
-        getattr(res, "confidence_note", ""),
-        *(getattr(res, "stage_lines", None) or []),
-    ))
-    if "延伸" in blob:
-        for lab, piv in getattr(res, "active_sub_pivots", None) or []:
-            if "4" in str(lab):
-                trail = _f(getattr(piv, "price", 0))
-                break
+    trail = _f(getattr(res, "trailing_stop", 0)) if getattr(res, "extended", False) else 0.0
     zone = ""
     if rr >= 2.5 and inv and target:
         zone = f"高賺賠比觀察帶 {_px(inv)}～{_px(target)}，R/R {rr:.2f}。分批觀察與提前減碼，非買訊。"

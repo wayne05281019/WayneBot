@@ -247,8 +247,9 @@ function paintHeader() {
   const ohl = document.getElementById("ohl");
   ohl.textContent = lastBar ? ("開 " + fmt(lastBar.o, 2) + " 高 " + fmt(lastBar.h, 2) + " 低 " + fmt(lastBar.l, 2)) : "";
   const lim = document.getElementById("limits");
-  const up = live && num(live.limit_up);
-  const dn = live && num(live.limit_down);
+  const emerging = !!(view && view.is_emerging) || !!(live && live.is_emerging);
+  const up = emerging ? null : (live && num(live.limit_up));
+  const dn = emerging ? null : (live && num(live.limit_down));
   const bits = [];
   if (up) bits.push("漲停 " + fmt(up, 2));
   if (dn) bits.push("跌停 " + fmt(dn, 2));
@@ -294,8 +295,15 @@ function paintTactical() {
   const box = document.getElementById("tactical");
   if (!box || !view) return;
   const t = view.tactical || {};
+  const trail = num(view.trailing_stop);
   box.innerHTML = [
     diag("現況／警戒", t.status || view.wave4),
+    diag("延伸停利", trail ? fmt(trail, 2) : "未進延伸浪"),
+    diag("提前減碼區", view.pre_exit ? (view.observation || "進入緩衝") : "未進緩衝"),
+    diag("空頭雙軌", view.bear_note),
+    diag("共振", view.mtf_resonance),
+    diag("賺賠比", view.rr_ratio ? Number(view.rr_ratio).toFixed(2) : ""),
+    diag("中途路徑", view.midway_subwave_plan || view.midway_plan),
     diag("往上", t.up),
     diag("往下", t.down),
     diag("紀律", t.discipline || view.entry)

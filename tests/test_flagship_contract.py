@@ -136,6 +136,70 @@ def test_script_probs_follow_the_snapshot_not_a_fixed_triple():
     assert compute_scenario_probabilities(res, snap)[0] > 34
 
 
+def test_extended_wave_triggers_on_price_volume_and_sub4():
+    from elliott_wave_engine import WaveAnalysisResult, apply_extended_wave
+
+    def piv(px):
+        return type("P", (), {"price": px})()
+
+    closes = [100 + i * 0.5 for i in range(40)]
+    closes[-1] = 180
+    rows = [
+        {"open": c - 0.2, "high": c + 0.4, "low": c - 0.4, "close": c, "volume": 1000 if i < 39 else 2500}
+        for i, c in enumerate(closes)
+    ]
+    res = WaveAnalysisResult(
+        mode="IMPULSE_BULL",
+        title_badge="推動浪架構成立",
+        confidence_note="沒有延伸兩個字",
+        major_pivots=[("(0)", piv(100)), ("(1)", piv(120)), ("(4)", piv(130))],
+        active_sub_pivots=[("次級4", piv(170))],
+        targets={"1.618x": 130 + 1.618 * 20},
+    )
+    apply_extended_wave(res, pd.DataFrame(rows))
+    assert res.extended is True
+    assert res.trailing_stop == 170
+    assert res.targets["2.000x"] > res.targets["1.618x"]
+    assert res.targets["3.618x"] > res.targets["2.618x"] > res.targets["2.000x"]
+
+
+def test_ex_rights_gap_drops_bear_break_in_the_engine():
+    from elliott_wave_engine import WaveAnalysisResult, guard_ex_rights
+
+    res = WaveAnalysisResult(
+        mode="IMPULSE_BEAR", title_badge="空頭起跌", confidence_note="",
+        invalidation_price=100, stage_lines=[],
+    )
+    guard_ex_rights(res, pd.DataFrame({"close": [100.0, 80.0]}))
+    assert res.mode == "EX_RIGHTS_HOLD"
+    assert res.invalidation_price is None
+    assert any("判定層" in line for line in res.stage_lines)
+
+
+def test_minute_gap_appends_today_and_emerging_hides_limits():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from live_scenario_terminal import build_tick, splice_minute
+    from main_force_intent import project_session_volume
+
+    rows = [{"t": "202612151330", "o": 1, "h": 1, "l": 1, "c": 1, "v": 1}]
+    clock = datetime(2026, 12, 16, 10, 0, tzinfo=ZoneInfo("Asia/Taipei"))
+    out = splice_minute(rows, {"close": 2, "open": 1.8, "high": 2.1, "low": 1.7, "volume": 4}, "20261216", clock)
+    assert out[0]["c"] == 1 and out[0]["t"] == "202612151330"
+    assert out[-1]["t"].startswith("20261216") and out[-1]["c"] == 2
+    tick = build_tick("1260", {"close": 10, "yesterday_close": 9}, market="EM", emerging=True)
+    assert tick["limit_up"] is None and tick["limit_down"] is None
+    assert project_session_volume(100, clock) > 200
+
+
+def test_terminal_face_renders_the_new_fields():
+    from live_scenario_terminal import page_html
+
+    html = page_html("2408")
+    for token in ("tape_note", "延伸停利", "提前減碼區", "空頭雙軌", "mtf_resonance", "賺賠比", "中途路徑", "midway_plan"):
+        assert token in html
+
+
 def test_legacy_dc_still_imports():
     assert callable(infer_dc_wave_scenario)
 

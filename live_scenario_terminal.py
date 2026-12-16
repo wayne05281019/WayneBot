@@ -199,19 +199,31 @@ def memory_daily(df: Any, quote: Dict[str, Any], today: str) -> Any:
     return pd.concat([out, pd.DataFrame([row])], ignore_index=True)
 
 
-def splice_minute(rows: List[Dict[str, Any]], quote: Dict[str, Any], today: str) -> List[Dict[str, Any]]:
-    """用現價更新今天最後一根分 K 的高低收。沒有今天的棒就不另造時間戳。"""
-    if not rows or not quote:
+def splice_minute(rows: List[Dict[str, Any]], quote: Dict[str, Any], today: str, now: Optional[datetime] = None) -> List[Dict[str, Any]]:
+    """今天已有分 K 才更新最後一根。還沒落庫就新增一根，不准改到前一日。"""
+    rows = list(rows or [])
+    if not quote:
         return rows
     px = _num(quote.get("close") or quote.get("price"))
-    if px <= 0 or not str(rows[-1].get("t") or "").startswith(str(today)):
+    if px <= 0:
         return rows
-    last = dict(rows[-1])
-    last["c"] = px
-    last["h"] = max(_num(last.get("h")), px)
-    last["l"] = min(_num(last.get("l")) or px, px)
-    rows = list(rows)
-    rows[-1] = last
+    o = _num(quote.get("open")) or px
+    h = max(_num(quote.get("high")), px, o)
+    lows = [x for x in (_num(quote.get("low")), px, o) if x > 0]
+    lo = min(lows) if lows else px
+    vol = _num(quote.get("volume"))
+    if rows and str(rows[-1].get("t") or "").startswith(str(today)):
+        last = dict(rows[-1])
+        last["c"] = px
+        last["h"] = max(_num(last.get("h")), h)
+        last["l"] = min(_num(last.get("l")) or lo, lo)
+        if vol > 0:
+            last["v"] = vol
+        rows[-1] = last
+        return rows
+    clock = now or datetime.now(_TZ)
+    stamp = f"{today}{clock.strftime('%H%M')}"
+    rows.append({"t": stamp, "o": o, "h": h, "l": lo, "c": px, "v": vol, "live": True})
     return rows
 
 
@@ -295,7 +307,13 @@ def build_tick(
     }
     out.update(vwap_field(quote, emerging=emerging))
     ref = _num(quote.get("prev_close") or quote.get("reference") or quote.get("yesterday_close") or 0)
-    out.update(limit_pair(ref, emerging))
+    if emerging:
+        out["limit_up"] = None
+        out["limit_down"] = None
+    else:
+        out["limit_up"] = None
+        out["limit_down"] = None
+        out.update(limit_pair(ref, False))
     out["alert_flash"] = "none"
     probs = quote.get("script_probs")
     if isinstance(probs, (list, tuple)) and len(probs) == 3:
@@ -689,8 +707,8 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
             for tf in ("60", "30", "15", "1")
         },
         "script_probs": list((((getattr(res, "face", None) or {}).get("audit") or {}).get("script_probs") or [])),
-        "limit_up": limit_pair(_num(quote.get("yesterday_close") or prev), False).get("limit_up"),
-        "limit_down": limit_pair(_num(quote.get("yesterday_close") or prev), False).get("limit_down"),
+        "limit_up": None if _is_emerging(str(sid), str(db_path or "")) else limit_pair(_num(quote.get("yesterday_close") or prev), False).get("limit_up"),
+        "limit_down": None if _is_emerging(str(sid), str(db_path or "")) else limit_pair(_num(quote.get("yesterday_close") or prev), False).get("limit_down"),
         "alert_flash": "none",
         "midway_subwave_plan": str(getattr(res, "midway_subwave_plan", "") or ""),
         "pattern_catalog": [

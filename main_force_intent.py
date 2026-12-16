@@ -193,6 +193,20 @@ def read_intent(df: pd.DataFrame, res: Any, disp: Any = None, open_is_ref: bool 
     return out
 
 
+def project_session_volume(volume: float, now: Optional[Any] = None) -> float:
+    """盤中累計量換成預估全日量。開盤前與 13:30 後不放大。"""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    clock = now or datetime.now(ZoneInfo("Asia/Taipei"))
+    minutes = clock.hour * 60 + clock.minute
+    open_m, close_m = 9 * 60, 13 * 60 + 30
+    if minutes <= open_m or minutes >= close_m or volume <= 0:
+        return float(volume)
+    elapsed = max(15, minutes - open_m)
+    return float(volume) * ((close_m - open_m) / elapsed)
+
+
 def _rsi(closes: List[float], n: int = 14) -> List[float]:
     if len(closes) <= n:
         return []
@@ -225,6 +239,8 @@ def read_tape(df: pd.DataFrame, *, ex_dividend: bool = False) -> str:
     mv20 = float(v.iloc[-21:-1].mean()) if len(v) >= 21 else mv5
     mv60 = float(v.iloc[-61:-1].mean()) if len(v) >= 61 else mv20
     vol = float(v.iloc[-1])
+    if "is_live" in df.columns and str(df["is_live"].iloc[-1]).lower() == "true":
+        vol = project_session_volume(vol)
     up = last > prev_c * 1.003
     dn = last < prev_c * 0.997
     if vol <= 0 or mv5 <= 0:

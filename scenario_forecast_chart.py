@@ -2728,6 +2728,9 @@ def _face_lines(res: Any, limit_note: str, anchor_line: str) -> List[str]:
         lines.append(f"• 第4浪狀態：{w4s.label}｜{getattr(w4s, 'note', '') or ''}".rstrip("｜"))
     if mf_line:
         lines.append(f"• {mf_line}")
+    tape = str(getattr(res, "tape_note", "") or "").split("｜")[0].strip()
+    if tape:
+        lines.append(f"• 量價：{tape[:18]}")
     us = str(anchor_line or "")
     if us and "未設定" not in us and "未載入" not in us:
         lines.append(f"• 美股連動：{us}")
