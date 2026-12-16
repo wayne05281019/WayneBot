@@ -122,7 +122,14 @@ def build_bottom_abc(df: pd.DataFrame, stock_id: str = "", stock_name: str = "")
     b_px = float(lo[b_i])
     leg_a = a_px - l_px
     ret = (a_px - b_px) / leg_a
-    if not (b_px > l_px and close > l_px and close < a_px and 0.5 <= ret <= 0.9):
+    from elliott_wave_engine import _b_volume_spring
+
+    spring_kind = _b_volume_spring(df, low_i, a_i, b_i, l_px, b_px)
+    if spring_kind == "fail" or close >= a_px:
+        return None
+    if spring_kind == "hold" and not (b_px > l_px and close > l_px and 0.5 <= ret <= 0.9):
+        return None
+    if spring_kind == "spring" and not (close > l_px and close < a_px):
         return None
     w0 = max(0, low_i - 80)
     h0 = w0 + int(np.argmax(hi[w0:low_i]))
@@ -473,7 +480,13 @@ def pattern_result(df: pd.DataFrame, cp: Any) -> WaveAnalysisResult:
     fibs: Dict[str, float] = {"頸線": _rp(cp.neck)}
     if abs(cp.defense[0] - cp.neck) > max(cp.neck, 1e-6) * 0.002:
         fibs[cp.defense[1]] = _rp(cp.defense[0])
-    targets: Dict[str, float] = {"型態目標 1.0x": _rp(cp.target)}
+    height = abs(float(cp.target) - float(cp.neck))
+    sign = 1.0 if bull else -1.0
+    targets: Dict[str, float] = {
+        "型態目標 1.0x": _rp(cp.target),
+        "型態目標 1.382x": _rp(float(cp.neck) + sign * 1.382 * height),
+        "型態目標 1.618x": _rp(float(cp.neck) + sign * 1.618 * height),
+    }
     if cp.alt_target is not None:
         targets["跌破後目標 1.0x"] = _rp(cp.alt_target)
     pts_txt = " → ".join(lab for _, _, lab in cp.points)
@@ -514,6 +527,16 @@ def pattern_result(df: pd.DataFrame, cp: Any) -> WaveAnalysisResult:
         defense_level=(_rp(cp.defense[0]), cp.defense[1]),
     )
     res.chart_pattern = cp
+    subs = []
+    for i, y, lab in list(getattr(cp, "points", None) or []):
+        kind = "H" if ("高" in str(lab) or "頂" in str(lab) or "頸" in str(lab)) else "L"
+        subs.append((str(lab), Pivot(int(i), "", float(y), kind)))
+    res.active_sub_pivots = subs
+    neck = float(cp.neck)
+    if bull:
+        res.midway_subwave_plan = f"突破頸線 {fmt_px(neck)} 後，中途預判 a-b-c 回測頸線或 3-3-5 橫盤再攻，終點 {fmt_px(cp.target)}"
+    else:
+        res.midway_subwave_plan = f"跌破頸線 {fmt_px(neck)} 後，中途預判 a-b-c／W-X-Y 弱勢反彈，不過頸線才進空頭浪3，終點 {fmt_px(cp.target)}"
     return res
 
 

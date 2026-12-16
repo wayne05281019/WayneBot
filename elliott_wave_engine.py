@@ -141,6 +141,14 @@ class WaveAnalysisResult:
     def vol_support_date(self) -> str:
         return str(self.vol_zone[0]) if self.vol_support_price is not None else ""
 
+    @property
+    def active(self):
+        """當前現況腿。圖的未來軸與放大鏡都讀這一段，不另找一套。"""
+        for leg in reversed(self.all_leg_reports or []):
+            if "現況" in str(getattr(leg, "wave_name", "") or ""):
+                return leg
+        return None
+
 
 def _rp(v: float) -> float:
     """價位存值：50 元以下留兩位（0.05 跳動），其餘一位。興櫃鎖兩位。"""
@@ -1545,6 +1553,27 @@ def _try_bull_impulse(
     )
 
 
+def _b_volume_spring(df: pd.DataFrame, prior_idx: int, a_idx: int, b_idx: int, prior_low: float, b_low: float) -> str:
+    """B 相對前低：hold 未破、spring 量縮假跌破（深度≤5% 且 B 均量 < A 的 0.8 倍）、fail 深破。"""
+    if prior_low <= 0 or b_low <= 0:
+        return "fail"
+    if b_low > prior_low:
+        return "hold"
+    depth = (prior_low - b_low) / prior_low
+    if "volume" not in df.columns or depth > 0.05:
+        return "fail"
+    vol = df["volume"].astype(float)
+    a_leg = vol.iloc[int(prior_idx) + 1 : int(a_idx) + 1]
+    b_leg = vol.iloc[int(a_idx) + 1 : int(b_idx) + 1]
+    if a_leg.empty or b_leg.empty:
+        return "fail"
+    vol_a = float(a_leg.mean())
+    vol_b = float(b_leg.mean())
+    if vol_a > 0 and vol_b < 0.8 * vol_a:
+        return "spring"
+    return "fail"
+
+
 def _bear_done_abc(
     df: pd.DataFrame, five: List[Pivot], stock_id: str, stock_name: str
 ) -> Optional[WaveAnalysisResult]:
@@ -1562,12 +1591,15 @@ def _bear_done_abc(
     if leg_a <= 0 or pa.price < p5.price * 1.08:
         return None
     pb: Optional[Pivot] = None
+    spring_kind = "hold"
     if a_idx + 1 < n:
         b_idx = a_idx + 1 + int(np.argmin(lows[a_idx + 1 :]))
-        if lows[b_idx] <= p5.price:
+        b_low = float(lows[b_idx])
+        spring_kind = _b_volume_spring(df, p5.idx, a_idx, b_idx, float(p5.price), b_low)
+        if b_low <= float(p5.price) and spring_kind != "spring":
             return None
-        if lows[b_idx] < pa.price * 0.96:
-            pb = Pivot(b_idx, str(dates_fmt[b_idx]), float(lows[b_idx]), "L")
+        if spring_kind == "spring" or b_low < pa.price * 0.96:
+            pb = Pivot(b_idx, str(dates_fmt[b_idx]), b_low, "L")
     last_close = float(df["close"].iloc[-1])
     major = [
         ("空(0)", p0), ("空(1)", p1), ("空(2)", p2), ("空(3)", p3), ("空(4)", p4),
@@ -1649,6 +1681,11 @@ def _bear_done_abc(
     out.bottom_prior = (
         f"{p0.date_str} 高 {fmt_px(p0.price)} → {p5.date_str} 低 {fmt_px(p5.price)}，空頭五浪下殺完成"
     )
+    if spring_kind == "spring":
+        out.spring = "confirmed" if last_close > float(p5.price) else "watch"
+        if out.spring == "confirmed":
+            out.title_badge = "B波假跌破確認，啟動C波強彈穿頭"
+            out.targets["C波穿頭"] = _rp(pa.price)
     return out
 
 

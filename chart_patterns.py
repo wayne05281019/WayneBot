@@ -410,6 +410,86 @@ def _flag(df) -> Optional[ChartPattern]:
     return None
 
 
+def _box_range(df) -> Optional[ChartPattern]:
+    n = len(df)
+    if n < 40:
+        return None
+    hi = df["high"].astype(float).values[-40:]
+    lo = df["low"].astype(float).values[-40:]
+    cl = float(df["close"].iloc[-1])
+    top, bot = float(hi.max()), float(lo.min())
+    if bot <= 0:
+        return None
+    span = (top - bot) / bot
+    if span < 0.04 or span > 0.12:
+        return None
+    if int((hi >= top * 0.985).sum()) < 2 or int((lo <= bot * 1.015).sum()) < 2:
+        return None
+    if not bot < cl < top:
+        return None
+    off = n - 40
+    return ChartPattern(
+        "BOX_RANGE", "兩分盤箱型", "both", False, round(top, 2), round(top, 2),
+        (round(bot, 2), "箱底"), round(bot * 0.98, 2),
+        [(off + int(np.argmin(lo)), bot, f"箱底 {fmt_px(bot)}"), (off + int(np.argmax(hi)), top, f"箱頂 {fmt_px(top)}")],
+        [(((off, top), (n - 1, top)), "箱頂"), (((off, bot), (n - 1, bot)), "箱底")],
+        ["內部 W-X-Y", "過前高不追，目標縮至區間上緣"], n - 1,
+        alt_target=round(bot, 2),
+    )
+
+
+def _rounding_top(df) -> Optional[ChartPattern]:
+    n = len(df)
+    win = 60
+    if n < win + 2:
+        return None
+    seg = df.tail(win)
+    hi = seg["high"].astype(float).values
+    cl = seg["close"].astype(float).values
+    k = int(np.argmax(hi))
+    if not 0.3 * win <= k <= 0.7 * win:
+        return None
+    peak = float(hi[k])
+    rim = float(min(cl[0], cl[-1]))
+    if peak <= 0 or (peak - rim) / peak < 0.12 or cl[-1] > rim * 1.04:
+        return None
+    xs = np.arange(win, dtype=float)
+    coef = np.polyfit(xs, cl, 2)
+    if coef[0] >= 0:
+        return None
+    off = n - win
+    return ChartPattern(
+        "ROUNDING_TOP", "圓弧頂", "bear", cl[-1] < rim, round(rim, 2), round(rim - (peak - rim), 2),
+        (round(rim, 2), "頸線"), round(peak, 2),
+        [(off + k, peak, f"圓弧頂 {fmt_px(peak)}")],
+        [(((off, rim), (n - 1, rim)), "圓弧頂頸線")],
+        [TOP_NOTE], n - 1,
+    )
+
+
+def _v_reversal(df) -> Optional[ChartPattern]:
+    n = len(df)
+    if n < 60:
+        return None
+    lo = df["low"].astype(float).values
+    hi = df["high"].astype(float).values
+    cl = df["close"].astype(float).values
+    k = n - 8 + int(np.argmin(lo[-8:-1]))
+    if k < 6 or k != int(np.argmin(lo[-60:])) + (n - 60):
+        return None
+    left = float(hi[k - 3:k].max())
+    right = float(cl[-1])
+    bot = float(lo[k])
+    drop = (left - bot) / left if left else 0
+    if drop < 0.15 or (right - bot) < 0.8 * (left - bot) or (n - 1 - k) > 4:
+        return None
+    return ChartPattern(
+        "V_BOTTOM", "V轉底", "bull", right > left, round(left, 2), round(left + (left - bot), 2),
+        (round(bot, 2), "極值"), round(bot * 0.97, 2),
+        [(k, bot, "V轉底")], [], [BOTTOM_NOTE], n - 1,
+    )
+
+
 def detect_chart_pattern(df: pd.DataFrame, vol_reliable: bool = True) -> Optional[ChartPattern]:
     """回最近、最完整的一個型態；全部不符回 None（交給第四層黃金比例箱型）。
 
@@ -424,6 +504,7 @@ def detect_chart_pattern(df: pd.DataFrame, vol_reliable: bool = True) -> Optiona
         lambda: _double_triple(df, pv, True), lambda: _double_triple(df, pv, False),
         lambda: _converging(df, pv),
     ]
+    extra = [lambda: _box_range(df), lambda: _rounding_top(df), lambda: _v_reversal(df)]
     if vol_reliable:
         fns += [lambda: _cup_handle(df, pv), lambda: _rounding_bottom(df), lambda: _flag(df)]
     for fn in fns:
@@ -433,6 +514,14 @@ def detect_chart_pattern(df: pd.DataFrame, vol_reliable: bool = True) -> Optiona
             cp = None
         if cp is not None:
             found.append(cp)
+    if not found:
+        for fn in extra:
+            try:
+                cp = fn()
+            except (ValueError, IndexError, np.linalg.LinAlgError):
+                cp = None
+            if cp is not None:
+                found.append(cp)
     if not found:
         return None
     return max(found, key=lambda p: (p.confirmed, p.last_idx))

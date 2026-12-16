@@ -629,18 +629,18 @@ def apply_script_guard(res: Any, df: Any) -> None:
         hard = inv if inv and inv < pen * 0.998 else None
         top = neck if neck and neck > pen else brk
         face["scripts"] = [
-            _card("甲〔主觀察〕", "守防守價", f"守 {fmt_px(pen)}" + (f"｜破 {fmt_px(hard)} 停損" if hard else ""), "未破失效線前只減碼"),
+            _card("甲〔主觀察〕", "守支撐價", f"守 {fmt_px(pen)}" + (f"｜破 {fmt_px(hard)} 停損" if hard else ""), "未破失效線前只減碼"),
             _card(
                 "乙〔次觀察〕",
-                "換手觀察" if top and close > top else "區間消化",
+                "換手觀察" if top and close > top else "區間整理",
                 f"站穩 {fmt_px(top)} 換手觀察" if top and close > top else (
-                    f"{fmt_px(min(pen, top))}～{fmt_px(max(pen, top))} 區間消化" if top and abs(top - pen) > max(pen, 1) * 0.004 else f"守 {fmt_px(pen)} 附近整理"
+                    f"{fmt_px(min(pen, top))}～{fmt_px(max(pen, top))} 消化" if top and abs(top - pen) > max(pen, 1) * 0.004 else f"守 {fmt_px(pen)} 附近整理"
                 ),
                 "區間內不追高",
             ),
             _card(
                 "丙〔條件翻多〕",
-                "站穩頸線",
+                "突破確認",
                 (
                     f"收盤帶量站穩 {fmt_px(top)} 確認看 {fmt_px(_f(getattr(cp, 'target', None)))}"
                     if top and close > top and _f(getattr(cp, "target", None))

@@ -236,7 +236,7 @@ def chart_bars(df: Any) -> tuple:
     session = None
     if df is None or getattr(df, "empty", True):
         return closed, session
-    for _, row in df.tail(90).iterrows():
+    for _, row in df.tail(400).iterrows():
         try:
             item = {
                 "t": _ymd(row.get("date")),
@@ -284,7 +284,7 @@ def _minute_series(sid: str, db_path: str, tf: str) -> List[Dict[str, Any]]:
     except Exception:
         return []
     out: List[Dict[str, Any]] = []
-    for row in rows[-48:]:
+    for row in rows[-240:]:
         bar = minute_bar(row)
         if bar:
             out.append(bar)
@@ -434,7 +434,13 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
     from scenario_view_model import build_scenario_view
     from wayne_navigator import _load_ohlc
 
-    df = _load_ohlc(sid, db_path, days=180)
+    try:
+        from kline_hop import ensure_scenario_minutes
+
+        ensure_scenario_minutes(str(sid), str(db_path or ""))
+    except Exception:
+        pass
+    df = _load_ohlc(sid, db_path, days=360)
     if df is None or getattr(df, "empty", True):
         return None
     res = analyze_wave_structure(df, str(sid), "")
@@ -507,7 +513,19 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
         "minutes": {
             "60": _minute_series(str(sid), str(db_path or ""), "60"),
             "30": _minute_series(str(sid), str(db_path or ""), "30"),
+            "15": _minute_series(str(sid), str(db_path or ""), "15"),
+            "1": _minute_series(str(sid), str(db_path or ""), "1"),
         },
+        "alert_flash": "none",
+        "midway_subwave_plan": str(getattr(res, "midway_subwave_plan", "") or ""),
+        "pattern_catalog": [
+            "DOUBLE_BOTTOM", "TRIPLE_BOTTOM", "HNS_BOTTOM", "COMPOUND_HNS_B",
+            "ROUNDING_BOTTOM", "CUP_WITH_HANDLE", "V_BOTTOM", "ISLAND_BOTTOM",
+            "DOUBLE_TOP", "TRIPLE_TOP", "HNS_TOP", "COMPOUND_HNS_T",
+            "ROUNDING_TOP", "DIAMOND_TOP", "INVERTED_V", "ISLAND_TOP",
+            "TRIANGLE_SYM", "TRIANGLE_ASC", "TRIANGLE_DESC",
+            "RISING_WEDGE", "FALLING_WEDGE", "BULL_FLAG", "BEAR_FLAG", "BOX_RANGE",
+        ],
         "is_emerging": _is_emerging(str(sid), str(db_path or "")),
         "pattern_lines": _pattern_lines(res),
         "dual_scenario": _dual_brief(res),
