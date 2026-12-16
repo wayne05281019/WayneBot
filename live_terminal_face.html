@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>__SID__ 情境終端</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #0b0f17; color: #F8FAFC; font-family: "Noto Sans CJK TC", "Noto Sans TC", sans-serif; }
+  button, input { font: inherit; color: inherit; }
+  #gate { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #0b0f17; z-index: 5; }
+  #gate.hide { display: none; }
+  #login { width: min(360px, calc(100% - 32px)); background: #121824; border: 1px solid #273246; border-radius: 12px; padding: 28px 24px; }
+  #login h1 { margin: 0 0 8px; font-size: 22px; color: #E7C98A; font-weight: 600; }
+  #gate-sid { margin-bottom: 16px; color: #94a3b8; }
+  #tok { width: 100%; background: #0b0f17; border: 1px solid #273246; border-radius: 8px; padding: 12px 14px; }
+  #login button { margin-top: 14px; width: 100%; background: #E7C98A; color: #0b0f17; border: 0; border-radius: 8px; padding: 12px; font-weight: 700; }
+  #gate-msg { min-height: 1.2em; color: #f87171; font-size: 14px; }
+  #app { display: none; height: 100vh; grid-template-rows: auto minmax(0, 1fr); }
+  #app.on { display: grid; }
+  #top { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding: 8px 12px; background: #121824; border-bottom: 1px solid #273246; }
+  #q { width: 96px; background: #0b0f17; border: 1px solid #273246; border-radius: 8px; padding: 8px 10px; }
+  #name { color: #E7C98A; font-weight: 700; }
+  #ind { color: #cbd5e1; font-size: 13px; }
+  .px { font-variant-numeric: tabular-nums; font-weight: 700; }
+  .up { color: #f87171; }
+  .dn { color: #4ade80; }
+  .lamp { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; background: #f59e0b; }
+  .lamp.on { background: #22c55e; }
+  #body { display: grid; grid-template-columns: 240px minmax(0, 1fr) 300px; min-height: 0; }
+  #left, #right { overflow: auto; padding: 10px 12px; }
+  #left { border-right: 1px solid #273246; }
+  #right { border-left: 1px solid #273246; }
+  h2 { margin: 12px 0 4px; font-size: 13px; color: #E7C98A; font-weight: 600; }
+  p.note { margin: 0 0 8px; font-size: 13px; line-height: 1.45; color: #e2e8f0; }
+  #stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  #tools { display: flex; gap: 12px; align-items: center; padding: 6px 10px; font-size: 13px; }
+  #main { flex: 1; width: 100%; min-height: 220px; background: #0b0f17; }
+  #mag { width: 100%; height: 168px; background: #121824; border-radius: 8px; }
+  .row { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .bar { height: 6px; background: #273246; border-radius: 3px; overflow: hidden; margin: 2px 0 6px; }
+  .bar > i { display: block; height: 100%; }
+  .bid i { background: #4ade80; }
+  .ask i { background: #f87171; }
+  .prob { height: 8px; background: #273246; border-radius: 4px; overflow: hidden; }
+  .prob > i { display: block; height: 100%; background: #E7C98A; }
+  #log { list-style: none; margin: 0; padding: 0; font-size: 12px; color: #cbd5e1; }
+  #log li { padding: 2px 0; border-bottom: 1px solid #273246; }
+  #tip { position: fixed; display: none; background: #121824; border: 1px solid #E7C98A; border-radius: 8px; padding: 8px 10px; font-size: 12px; pointer-events: none; z-index: 4; }
+  @media (max-width: 900px) {
+    #body { grid-template-columns: 1fr; }
+    #left, #right { border: 0; }
+  }
+</style>
+</head>
+<body>
+<div id="gate">
+  <form id="login">
+    <h1>情境終端</h1>
+    <div id="gate-sid"></div>
+    <input id="tok" type="password" autocomplete="current-password" placeholder="權杖" aria-label="權杖"/>
+    <button type="submit">進入終端</button>
+    <p id="gate-msg"></p>
+  </form>
+</div>
+<div id="app">
+  <header id="top">
+    <input id="q" inputmode="numeric" maxlength="6" placeholder="代號" aria-label="股票代號"/>
+    <span id="name"></span>
+    <span id="ind"></span>
+    <span id="px" class="px"></span>
+    <span id="chg" class="px"></span>
+    <span id="vol"></span>
+    <span id="vwap"></span>
+    <span id="state"><i class="lamp"></i><span id="state-txt">連線中</span></span>
+  </header>
+  <div id="body">
+    <aside id="left"></aside>
+    <section id="stage">
+      <div id="tools">
+        <label><input id="sub" type="checkbox"/> 子浪</label>
+        <button id="png" type="button">下載 PNG</button>
+        <span id="hover"></span>
+      </div>
+      <canvas id="main"></canvas>
+    </section>
+    <aside id="right">
+      <h2>近端分 K</h2>
+      <div id="tf">
+        <button type="button" id="tf60">60分</button>
+        <button type="button" id="tf30">30分</button>
+      </div>
+      <canvas id="mag"></canvas>
+      <h2>五檔</h2>
+      <div id="book"></div>
+      <h2>劇本</h2>
+      <div id="scripts"></div>
+      <h2>異動</h2>
+      <ul id="log"></ul>
+    </aside>
+  </div>
+</div>
+<div id="tip"></div>
+<script>
+const sid = "__SID__";
+const KEY = "live_terminal_token";
+const gate = document.getElementById("gate");
+const app = document.getElementById("app");
+const main = document.getElementById("main");
+const mag = document.getElementById("mag");
+const mctx = main.getContext("2d");
+const gctx = mag.getContext("2d");
+let view = null;
+let live = null;
+let timer = null;
+let stopped = false;
+let showSub = false;
+let tf = "60";
+let lastPx = null;
+const logLines = [];
+
+document.getElementById("gate-sid").textContent = sid ? ("代號 " + sid) : "請輸入代號";
+document.getElementById("q").value = sid;
+
+function cookieToken() {
+  const hit = document.cookie.split(";").map(s => s.trim()).find(s => s.startsWith("live_terminal_token="));
+  return hit ? decodeURIComponent(hit.split("=").slice(1).join("=")) : "";
+}
+function readToken() {
+  const hash = (location.hash || "").replace(/^#/, "");
+  const query = new URLSearchParams(location.search).get("token") || "";
+  let saved = "";
+  try { saved = localStorage.getItem(KEY) || ""; } catch (e) { saved = ""; }
+  return hash || query || saved || cookieToken();
+}
+function saveToken(tok) {
+  try { localStorage.setItem(KEY, tok); } catch (e) {}
+  document.cookie = "live_terminal_token=" + encodeURIComponent(tok) + "; Path=/; SameSite=Lax; Max-Age=2592000";
+  if (location.hash || location.search.indexOf("token=") >= 0) {
+    history.replaceState(null, "", location.pathname);
+  }
+}
+function clearToken() {
+  try { localStorage.removeItem(KEY); } catch (e) {}
+  document.cookie = "live_terminal_token=; Path=/; Max-Age=0";
+}
+function showGate(msg) {
+  app.classList.remove("on");
+  gate.classList.remove("hide");
+  document.getElementById("gate-msg").textContent = msg || "";
+}
+function headers() {
+  return { "Authorization": "Bearer " + readToken() };
+}
+function num(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+function fmt(v, d) {
+  const n = num(v);
+  if (n == null) return "—";
+  return n.toLocaleString("zh-Hant", { minimumFractionDigits: d, maximumFractionDigits: d });
+}
+function bars() {
+  const rows = (view && view.bars ? view.bars.slice() : []);
+  if (view && view.session_bar) rows.push(view.session_bar);
+  return rows;
+}
+function ymdLabel(t) {
+  const s = String(t || "");
+  return s.length >= 8 ? s.slice(4, 6) + "/" + s.slice(6, 8) : s;
+}
+
+function paintHeader() {
+  if (!view) return;
+  document.getElementById("name").textContent = (view.stock_name || sid) + " " + sid;
+  document.getElementById("ind").textContent = view.industry_line || "";
+  const prev = num(view.prev_close);
+  const px = (live && num(live.price)) || num(view.last_close);
+  const el = document.getElementById("px");
+  const ch = document.getElementById("chg");
+  el.textContent = px == null ? "—" : fmt(px, px < 50 ? 2 : 1);
+  if (px != null && prev) {
+    const diff = px - prev;
+    const pct = diff / prev * 100;
+    ch.textContent = (diff > 0 ? "+" : "") + fmt(diff, 1) + " (" + (pct > 0 ? "+" : "") + pct.toFixed(2) + "%)";
+    ch.className = "px " + (diff >= 0 ? "up" : "dn");
+    el.className = "px " + (diff >= 0 ? "up" : "dn");
+  } else {
+    ch.textContent = "";
+  }
+  const vol = live ? num(live.volume_lots) : null;
+  document.getElementById("vol").textContent = vol == null ? "" : ("量 " + fmt(vol, 0));
+  const vw = document.getElementById("vwap");
+  if (live && live.vwap != null && live.vwap_kind && live.vwap_kind !== "hidden") {
+    vw.textContent = live.vwap_kind + " " + fmt(live.vwap, 2);
+  } else {
+    vw.textContent = "";
+  }
+  const on = !!(live && live.is_live);
+  document.querySelector("#state .lamp").className = "lamp" + (on ? " on" : "");
+  document.getElementById("state-txt").textContent = on ? "5秒連線中" : "已收盤定格";
+}
+
+function diag(title, body) {
+  return "<h2>" + title + "</h2><p class=\"note\">" + (body || "未走完，不補") + "</p>";
+}
+function paintLeft() {
+  const box = document.getElementById("left");
+  box.innerHTML = [
+    diag("起點定錨", view.anchor),
+    diag("交替原則", view.alternation),
+    diag("第4浪／波型", view.wave4),
+    diag("主力心態與量價裸K", view.main_force),
+    diag("美股雙錨", view.us_anchor),
+    diag("進場", view.entry)
+  ].join("");
+}
+function paintScripts() {
+  const box = document.getElementById("scripts");
+  const rows = view.scripts || [];
+  box.innerHTML = rows.map(sc => {
+    const p = Math.max(0, Math.min(100, Number(sc.probability) || 0));
+    return "<h2>" + sc.name + " " + p + "%</h2><div class=\"prob\"><i style=\"width:" + p + "%\"></i></div><p class=\"note\">" +
+      (sc.trigger || "") + " " + (sc.prices || "") + " " + (sc.discipline || "") + "</p>";
+  }).join("") || "<p class=\"note\">劇本未到</p>";
+}
+function paintBook() {
+  const box = document.getElementById("book");
+  const book = live && live.book;
+  if (!book) { box.innerHTML = "<p class=\"note\">興櫃不顯示五檔</p>"; return; }
+  const bid = book.bid || [];
+  const ask = book.ask || [];
+  if (!bid.length && !ask.length) { box.innerHTML = "<p class=\"note\">五檔未到</p>"; return; }
+  const lots = bid.concat(ask).map(r => Number(r.lots) || 0);
+  const max = Math.max.apply(null, lots.concat([1]));
+  const line = (row, cls) => {
+    const w = Math.round(((Number(row.lots) || 0) / max) * 100);
+    const size = row.lots == null ? "張數未到" : (fmt(row.lots, 0) + "張");
+    return "<div class=\"row " + cls + "\"><span>" + fmt(row.px, 2) + "</span><span>" + size + "</span></div><div class=\"bar " + cls + "\"><i style=\"width:" + w + "%\"></i></div>";
+  };
+  box.innerHTML = ask.slice().reverse().map(r => line(r, "ask")).join("") + bid.map(r => line(r, "bid")).join("");
+}
+function pushLog() {
+  if (!live || live.price == null) return;
+  if (live.price === lastPx) return;
+  lastPx = live.price;
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, "0");
+  const mm = String(now.getMinutes()).padStart(2, "0");
+  const ss = String(now.getSeconds()).padStart(2, "0");
+  logLines.unshift(hh + ":" + mm + ":" + ss + "  " + fmt(live.price, 2));
+  if (logLines.length > 12) logLines.pop();
+  document.getElementById("log").innerHTML = logLines.map(t => "<li>" + t + "</li>").join("");
+}
+
+function scale(rows, extra) {
+  let lo = Infinity, hi = -Infinity;
+  rows.forEach(b => { lo = Math.min(lo, b.l); hi = Math.max(hi, b.h); });
+  (extra || []).forEach(v => { if (v > 0) { lo = Math.min(lo, v); hi = Math.max(hi, v); } });
+  if (!Number.isFinite(lo) || lo === hi) { lo = (hi || 1) * 0.98; hi = (hi || 1) * 1.02; }
+  const pad = (hi - lo) * 0.08;
+  return { lo: lo - pad, hi: hi + pad };
+}
+function levels() {
+  const out = [];
+  if (view.defense) out.push({ y: view.defense, color: "#4ade80", name: "防守" });
+  if (view.invalidation) out.push({ y: view.invalidation, color: "#f87171", name: "失效" });
+  (view.targets || []).forEach(t => out.push({ y: t.price, color: "#fdba74", name: t.name }));
+  return out.filter(t => t.y > 0);
+}
+function indexOfDate(rows, date) {
+  const want = String(date || "");
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const t = String(rows[i].t);
+    if (t === want || (want.length === 4 && t.slice(4) === want)) return i;
+  }
+  return -1;
+}
+function drawCandles(ctx, rows, extra, marks, links) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = ctx.canvas.clientWidth;
+  const h = ctx.canvas.clientHeight;
+  ctx.canvas.width = Math.max(1, w * dpr);
+  ctx.canvas.height = Math.max(1, h * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = "#0b0f17";
+  ctx.fillRect(0, 0, w, h);
+  if (!rows.length) {
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "14px sans-serif";
+    ctx.fillText("日K未到", 16, 28);
+    return;
+  }
+  const volH = Math.round(h * 0.16);
+  const top = 16, bot = h - volH - 18;
+  const sc = scale(rows, extra);
+  const slot = w / rows.length;
+  const xAt = i => slot * i + slot / 2;
+  const yAt = v => top + (sc.hi - v) / (sc.hi - sc.lo) * (bot - top);
+  marks.forEach(m => {
+    const y = yAt(m.y);
+    ctx.save();
+    ctx.strokeStyle = m.color;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(8, y);
+    ctx.lineTo(w - 72, y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = m.color;
+    ctx.font = "11px sans-serif";
+    ctx.fillText(m.name + " " + fmt(m.y, 1), w - 70, y - 2);
+    ctx.restore();
+  });
+  links.forEach(link => {
+    ctx.strokeStyle = link.color;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    link.pts.forEach((p, i) => {
+      const x = xAt(p.i);
+      const y = yAt(p.price);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+    ctx.fillStyle = link.color;
+    ctx.font = "11px sans-serif";
+    link.pts.forEach(p => ctx.fillText(p.label || "", xAt(p.i) + 4, yAt(p.price) - 4));
+  });
+  const vmax = Math.max.apply(null, rows.map(b => b.v || 0).concat([1]));
+  rows.forEach((b, i) => {
+    const up = b.c >= b.o;
+    const col = up ? "#ef4444" : "#22c55e";
+    const x = xAt(i);
+    const bw = Math.max(2, slot * 0.62);
+    ctx.strokeStyle = col;
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.moveTo(x, yAt(b.h));
+    ctx.lineTo(x, yAt(b.l));
+    ctx.stroke();
+    const y1 = yAt(Math.max(b.o, b.c));
+    const y2 = yAt(Math.min(b.o, b.c));
+    ctx.globalAlpha = b.live ? 0.75 : 1;
+    ctx.fillRect(x - bw / 2, y1, bw, Math.max(1, y2 - y1));
+    ctx.globalAlpha = 1;
+    const vh = (b.v || 0) / vmax * (volH - 4);
+    ctx.fillRect(x - bw / 2, h - 8 - vh, bw, vh);
+  });
+  if (live && num(live.price)) {
+    const y = yAt(live.price);
+    ctx.strokeStyle = "#F8FAFC";
+    ctx.setLineDash([2, 3]);
+    ctx.beginPath();
+    ctx.moveTo(8, y);
+    ctx.lineTo(w - 72, y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#F8FAFC";
+    ctx.font = "11px sans-serif";
+    ctx.fillText("現價 " + fmt(live.price, 1), w - 70, y + 12);
+  }
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "11px sans-serif";
+  const step = Math.ceil(rows.length / 6);
+  for (let i = 0; i < rows.length; i += step) ctx.fillText(ymdLabel(rows[i].t), xAt(i) - 14, bot + 14);
+}
+function pivotLinks(rows, role) {
+  const src = role === "sub" ? (view.subs || []) : (view.pivots || []);
+  const pts = [];
+  src.forEach(p => {
+    const i = indexOfDate(rows, p.date);
+    if (i >= 0 && p.price > 0) pts.push({ i: i, price: p.price, label: p.label || "" });
+  });
+  return pts.length >= 2 ? [{ color: role === "sub" ? "#93c5fd" : "#E7C98A", pts: pts }] : [];
+}
+function drawMain() {
+  const rows = bars();
+  const marks = levels();
+  const links = pivotLinks(rows, "major").concat(showSub ? pivotLinks(rows, "sub") : []);
+  drawCandles(mctx, rows, marks.map(m => m.y).concat(live && live.price ? [live.price] : []), marks, links);
+}
+function minuteRows() {
+  const pack = (view && view.minutes) || {};
+  const rows = (pack[tf] || []).map(b => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v, live: false }));
+  const last = live && live.bar_60m;
+  if (tf === "60" && last && last.c) {
+    const hit = rows.findIndex(r => r.t === last.t);
+    const row = { t: last.t, o: last.o, h: last.h, l: last.l, c: last.c, v: last.v, live: true };
+    if (hit >= 0) rows[hit] = row; else rows.push(row);
+  }
+  return rows;
+}
+function drawMag() {
+  const rows = minuteRows();
+  const marks = levels().filter(m => m.name === "防守" || m.name === "失效");
+  drawCandles(gctx, rows, marks.map(m => m.y), marks, []);
+  if (!rows.length) {
+    gctx.fillStyle = "#94a3b8";
+    gctx.font = "13px sans-serif";
+    gctx.fillText(tf === "30" ? "30分K未入庫" : "60分K未入庫", 12, 28);
+  }
+}
+function render() {
+  paintHeader();
+  paintLeft();
+  paintScripts();
+  paintBook();
+  drawMain();
+  drawMag();
+}
+
+document.getElementById("login").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const tok = document.getElementById("tok").value.trim();
+  if (!tok) { showGate("請輸入權杖"); return; }
+  saveToken(tok);
+  boot();
+});
+document.getElementById("q").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter") return;
+  const id = e.target.value.replace(/\D/g, "").slice(0, 6);
+  if (id) location.assign("/live/terminal/" + id);
+});
+document.getElementById("sub").addEventListener("change", (e) => { showSub = e.target.checked; drawMain(); });
+document.getElementById("png").addEventListener("click", () => {
+  const a = document.createElement("a");
+  a.href = main.toDataURL("image/png");
+  a.download = (sid || "terminal") + "-terminal.png";
+  a.click();
+});
+document.getElementById("tf60").addEventListener("click", () => { tf = "60"; drawMag(); });
+document.getElementById("tf30").addEventListener("click", () => { tf = "30"; drawMag(); });
+
+main.addEventListener("mousemove", (e) => {
+  const rows = bars();
+  if (!rows.length) return;
+  const rect = main.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  const i = Math.min(rows.length - 1, Math.max(0, Math.floor(x / (rect.width / rows.length))));
+  const b = rows[i];
+  const tip = document.getElementById("tip");
+  tip.style.display = "block";
+  tip.style.left = Math.min(window.innerWidth - 180, e.clientX + 12) + "px";
+  tip.style.top = (e.clientY + 12) + "px";
+  tip.textContent = ymdLabel(b.t) + (b.live ? " 盤中" : "") + " 開" + fmt(b.o, 2) + " 高" + fmt(b.h, 2) + " 低" + fmt(b.l, 2) + " 收" + fmt(b.c, 2) + " 量" + fmt(b.v, 0);
+  document.getElementById("hover").textContent = tip.textContent;
+});
+main.addEventListener("mouseleave", () => { document.getElementById("tip").style.display = "none"; });
+
+async function pullTick() {
+  if (stopped) return;
+  try {
+    const resp = await fetch("/api/live-scenario/" + sid + "/tick", { headers: headers() });
+    if (resp.status === 401) { clearToken(); showGate("權杖不對"); stop(); return; }
+    if (!resp.ok) return;
+    live = await resp.json();
+    pushLog();
+    render();
+    if (live.is_live === false) stop();
+  } catch (e) {}
+}
+function stop() {
+  stopped = true;
+  if (timer) clearInterval(timer);
+  timer = null;
+}
+function arm() {
+  if (timer) clearInterval(timer);
+  if (stopped || document.hidden) return;
+  timer = setInterval(pullTick, 5000);
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { if (timer) clearInterval(timer); timer = null; return; }
+  if (!stopped) { pullTick(); arm(); }
+});
+window.addEventListener("resize", () => { if (view) { drawMain(); drawMag(); } });
+
+async function boot() {
+  const tok = readToken();
+  if (!tok || !sid) { showGate(tok ? "" : ""); return; }
+  try {
+    const resp = await fetch("/api/live-scenario/" + sid + "/init", { headers: headers() });
+    if (resp.status === 401) { clearToken(); showGate("權杖不對"); return; }
+    if (!resp.ok) { showGate("這檔沒有官方日K"); return; }
+    view = await resp.json();
+    gate.classList.add("hide");
+    app.classList.add("on");
+    render();
+    await pullTick();
+    arm();
+  } catch (e) {
+    showGate("讀取失敗");
+  }
+}
+if (readToken()) boot(); else showGate("");
+</script>
+</body>
+</html>

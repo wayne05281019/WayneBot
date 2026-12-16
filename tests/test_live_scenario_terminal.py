@@ -14,8 +14,19 @@ from live_scenario_terminal import (
     cached_tick,
     clear_tick_cache,
     minute_bar,
+    presented_token,
     token_matches,
 )
+
+
+def test_cookie_is_accepted_when_header_is_empty():
+    class _Headers:
+        def get(self, key):
+            if key == "Cookie":
+                return "live_terminal_token=secret-token"
+            return ""
+
+    assert presented_token(_Headers()) == "secret-token"
 
 
 def test_missing_token_never_matches(monkeypatch):
@@ -54,6 +65,42 @@ def test_listed_without_turnover_hides_vwap():
     assert tick["vwap"] is None
     assert tick["vwap_kind"] == "hidden"
     assert tick["book"]["bid"] == []
+
+
+def test_book_keeps_prices_and_sizes():
+    tick = build_tick(
+        "2330",
+        {"close": 10, "volume": 1, "bid": "9_8", "ask": "11_12", "bid_size": "3_4", "ask_size": "5_6"},
+        market="TW",
+        emerging=False,
+    )
+    assert tick["book"]["bid"][0] == {"px": 9.0, "lots": 3.0}
+    assert tick["book"]["ask"][1] == {"px": 12.0, "lots": 6.0}
+
+
+def test_live_bar_is_not_counted_as_a_close():
+    import pandas as pd
+    from live_scenario_terminal import chart_bars
+
+    df = pd.DataFrame([
+        {"date": "20261209", "open": 1, "high": 2, "low": 0.5, "close": 1.5, "volume": 10},
+        {"date": "20261216", "open": 2, "high": 3, "low": 1, "close": 2.5, "volume": 4, "is_live": True},
+    ])
+    closed, session = chart_bars(df)
+    assert [row["t"] for row in closed] == ["20261209"]
+    assert session["live"] is True and session["c"] == 2.5
+
+
+def test_page_has_token_form_and_search():
+    from live_scenario_terminal import page_html
+
+    html = page_html("7717")
+    assert 'type="password"' in html
+    assert "進入終端" in html
+    assert 'id="q"' in html
+    assert 'id="main"' in html
+    assert "7717" in html
+    assert "需要權杖" not in html
 
 
 def test_minute_bar_keeps_its_own_high():
