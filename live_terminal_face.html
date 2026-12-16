@@ -138,6 +138,7 @@
 </div>
 <div id="tip"></div>
 <div id="lib"><div class="card"><h2>16 大型態與波浪編碼</h2><div id="lib-body"></div><button id="lib-close" type="button">關閉</button></div></div>
+<pre id="audit" hidden></pre>
 <script>
 const sid = "__SID__";
 const KEY = "live_terminal_token";
@@ -210,10 +211,23 @@ let showFib = true;
 let winCount = 90;
 let winStart = null;
 let hoverI = -1;
+function trailRows() {
+  return ((view && view.avg_trail) || []).map(b => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v, live: false }));
+}
 function sourceRows() {
   if (chartTf === "D") return bars();
   const pack = (view && view.minutes) || {};
-  return (pack[chartTf] || []).map(b => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v, live: false }));
+  const rows = (pack[chartTf] || []).map(b => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v, live: false }));
+  if (rows.length >= 5) return rows;
+  const trail = trailRows();
+  return trail.length ? trail : rows;
+}
+function pastFreeze() {
+  const board = (view && view.board) || {};
+  const freeze = board.freeze_hhmm || ((view && view.is_emerging) ? "15:05" : "13:35");
+  const parts = String(freeze).split(":");
+  const now = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Taipei" }));
+  return now.getHours() * 60 + now.getMinutes() >= Number(parts[0]) * 60 + Number(parts[1]);
 }
 function visiblePack() {
   const all = sourceRows();
@@ -259,9 +273,12 @@ function paintHeader() {
   if (up) bits.push("漲停 " + fmt(up, 2));
   if (dn) bits.push("跌停 " + fmt(dn, 2));
   if (live && live.disposition) bits.push("處置");
+  if (emerging) bits.push("無漲跌幅限制");
+  if (view && view.no_trade) bits.push(view.no_trade_label || "今日無成交（沿用前日均價）");
   lim.textContent = bits.join(" ");
   const vol = live ? num(live.volume_lots) : null;
-  document.getElementById("vol").textContent = vol == null ? "" : ("量 " + fmt(vol, 0));
+  const volShown = (view && view.volume_text) ? view.volume_text : (vol == null ? "" : ((emerging && vol < 10) ? (vol.toFixed(2) + " 張") : ("量 " + fmt(vol, 0))));
+  document.getElementById("vol").textContent = volShown;
   const vw = document.getElementById("vwap");
   if (live && live.vwap != null && live.vwap_kind && live.vwap_kind !== "hidden") {
     vw.textContent = live.vwap_kind + " " + fmt(live.vwap, 2);
@@ -270,10 +287,12 @@ function paintHeader() {
   }
   const on = !!(live && live.is_live);
   const stamp = document.getElementById("stamp");
-  const closeAt = (view && view.is_emerging) ? "15:00 收盤定格" : "13:30 收盤定格";
+  const closeAt = (view && view.is_emerging) ? "15:00 興櫃定格" : "13:30 收盤定格";
+  const day = lastBar ? String(lastBar.t || "").slice(0, 8) : "";
+  const dayLabel = day.length === 8 ? (day.slice(0, 4) + "/" + day.slice(4, 6) + "/" + day.slice(6, 8)) : "";
   stamp.textContent = on
-    ? ((lastBar ? ymdLabel(lastBar.t) : "") + " " + taipeiClock())
-    : ((lastBar ? ymdLabel(lastBar.t) : "") + " " + closeAt);
+    ? (dayLabel + " " + taipeiClock())
+    : (dayLabel + " " + closeAt);
   document.querySelector("#state .lamp").className = "lamp" + (on ? " on" : "");
   document.getElementById("state-txt").textContent = on ? "5秒連線中" : "已收盤定格";
 }
@@ -627,12 +646,18 @@ function drawMain() {
     view.fib_lines.forEach(ln => marks.push({ y: ln.price, color: "#38bdf8", name: ln.name || "斐波" }));
   }
   let links = pivotLinks(rows, "major").concat((view && view.pattern_lines) ? [] : []);
-  (view && view.pattern_lines || []).forEach(ln => {
-    links.push({ color: "#fdba74", pts: [
-      { i: ln.x0 - pack.start, price: ln.y0, label: ln.label || "頸線" },
-      { i: ln.x1 - pack.start, price: ln.y1, label: "" }
-    ]});
-  });
+  if (chartTf === "D") {
+    (view && view.pattern_lines || []).forEach(ln => {
+      const a = ln.d0 ? indexOfDate(pack.all || rows, ln.d0, ln.y0) : -1;
+      const b = ln.d1 ? indexOfDate(pack.all || rows, ln.d1, ln.y1) : -1;
+      const i0 = a >= 0 ? a - pack.start : (ln.x0 - pack.start);
+      const i1 = b >= 0 ? b - pack.start : (ln.x1 - pack.start);
+      links.push({ color: "#fdba74", pts: [
+        { i: i0, price: ln.y0, label: ln.label || "頸線" },
+        { i: i1, price: ln.y1, label: "" }
+      ]});
+    });
+  }
   if (showSub) {
     const sub = pivotLinks(rows, "sub");
     links = links.concat(sub.length ? sub : swingLinks(rows));
@@ -655,18 +680,16 @@ function drawMain() {
   document.getElementById("tactical").classList.toggle("flash", on);
   const banner = document.getElementById("banner");
   banner.classList.toggle("on", on);
-  const flashZh = {
-    bear_exhaustion: "空頭五波末段，禁恐慌殺低",
-    pre_exit: "進入目標帶緩衝，分批觀察減碼",
-    false_break: "假突破警戒",
-    broken_defense: "收盤跌破防守",
-    breakout: "帶量站穩，結構觀察"
-  };
-  banner.textContent = on ? (flashZh[flash] || "結構觀察") : "";
+  banner.textContent = on ? ((view && view.alert_banner) || "結構觀察") : "";
+  publishAudit();
 }
 function minuteRows() {
   const pack = (view && view.minutes) || {};
-  const rows = (pack[tf] || []).map(b => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v, live: false }));
+  let rows = (pack[tf] || []).map(b => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v, live: false }));
+  if (rows.length < 5) {
+    const trail = trailRows();
+    if (trail.length) rows = trail;
+  }
   const last = live && (tf === "30" ? live.bar_30m : (tf === "15" ? live.bar_15m : (tf === "1" ? live.bar_1m : live.bar_60m)));
   if (last && last.c) {
     const hit = rows.findIndex(r => r.t === last.t);
@@ -689,6 +712,7 @@ function drawMag() {
   const sub = pivotLinks(rows, "sub");
   const links = sub.length ? sub : swingLinks(rows);
   drawCandles(gctx, rows, marks.map(m => m.y), marks, links);
+  publishAudit();
   if (!rows.length) {
     gctx.fillStyle = "#94a3b8";
     gctx.font = "13px sans-serif";
@@ -767,6 +791,7 @@ document.getElementById("lib-btn").addEventListener("click", () => {
       (x.midway || "") + "</p></section>";
   }).join("") || "<p class=\"note\">編碼未到</p>";
   document.getElementById("lib").classList.add("on");
+  publishAudit();
 });
 document.getElementById("lib-close").addEventListener("click", () => document.getElementById("lib").classList.remove("on"));
 document.getElementById("mag-grow").addEventListener("click", () => document.getElementById("mag").classList.toggle("tall"));
@@ -817,7 +842,7 @@ async function pullTick() {
     live = await resp.json();
     pushLog();
     render();
-    if (live.is_live === false) stop();
+    if (pastFreeze()) stop();
   } catch (e) {}
 }
 function stop() {
@@ -846,6 +871,46 @@ if (nav) nav.addEventListener("click", (e) => {
 });
 window.addEventListener("resize", () => { if (view) { drawMain(); drawMag(); } });
 
+function sampleCanvas(canvas) {
+  const ctx = canvas && canvas.getContext("2d");
+  if (!ctx || !canvas.width || !canvas.height) return { ink: 0, gold: 0, blue: 0, w: 0, h: 0 };
+  let ink = 0, gold = 0, blue = 0;
+  try {
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    for (let i = 0; i < data.length; i += 32) {
+      const r = data[i], g = data[i + 1], b = data[i + 2], a = data[i + 3];
+      if (a < 40 || r + g + b < 50) continue;
+      ink++;
+      if (r > 170 && g > 130 && b < 180 && r > b) gold++;
+      if (b > 130 && b > r) blue++;
+    }
+  } catch (e) {}
+  return { ink: ink, gold: gold, blue: blue, w: canvas.width, h: canvas.height };
+}
+function publishAudit() {
+  const node = document.getElementById("audit");
+  if (!node || !view) return;
+  const rows = (view.bars || []);
+  const last = rows.length ? String(rows[rows.length - 1].t || "").slice(0, 8) : "";
+  const minutes = (view.minutes && view.minutes[tf]) || [];
+  node.textContent = JSON.stringify({
+    sid: sid,
+    chartTf: chartTf,
+    magTf: tf,
+    last: last,
+    lastClose: rows.length ? rows[rows.length - 1].c : null,
+    stamp: (document.getElementById("stamp") || {}).textContent || "",
+    banner: (document.getElementById("banner") || {}).textContent || "",
+    mainBars: (visiblePack().rows || []).length,
+    magBars: minuteRows().length,
+    main: sampleCanvas(document.getElementById("main")),
+    mag: sampleCanvas(document.getElementById("mag")),
+    libOn: document.getElementById("lib").classList.contains("on"),
+    libText: (document.getElementById("lib-body") || {}).innerText || "",
+    catalog: ((view && view.pattern_catalog) || []).length,
+    flash: (view && view.alert_flash) || "none"
+  });
+}
 async function boot() {
   const tok = readToken();
   if (!tok || !sid) { showGate(tok ? "" : ""); return; }

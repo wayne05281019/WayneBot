@@ -112,7 +112,16 @@ def midway_for(code: str) -> str:
 
 
 def catalog() -> List[Dict[str, str]]:
-    return [dict(row) for row in WAVE_AND_PATTERN_REGISTRY]
+    rows: List[Dict[str, str]] = []
+    for row in WAVE_AND_PATTERN_REGISTRY:
+        item = dict(row)
+        item["zh_name"] = row["name"]
+        item["direction"] = row["side"]
+        item["confirm_rule"] = row["confirm"]
+        item["target_formula"] = row["measure"]
+        item["midway_template"] = row["midway"]
+        rows.append(item)
+    return rows
 
 
 def display_name(mode: str, pattern_name: str = "") -> str:

@@ -269,6 +269,9 @@ def apply_script_probs(res: Any, df: Any) -> None:
 
         prev = float(df["close"].iloc[-2])
         price = float(df["close"].iloc[-1])
+        face_now = getattr(res, "face", None) or {}
+        audit_now = face_now.get("audit") if isinstance(face_now, dict) else {}
+        broke = bool((audit_now or {}).get("broke_defense"))
         defense = _num(getattr(res, "invalidation_price", 0))
         targets = [float(v) for v in (getattr(res, "targets", None) or {}).values() if _num(v) > price]
         snap = AnalysisSnapshot(
@@ -281,10 +284,10 @@ def apply_script_probs(res: Any, df: Any) -> None:
             kline_verdict=str(getattr(getattr(res, "main_force", None), "tag", "") or ""),
             market="TW",
             is_bearish=str(getattr(res, "mode", "")) == "IMPULSE_BEAR",
-            level="L1" if "破" in str(getattr(res, "title_badge", "")) else "L4",
+            level="L2" if broke else "L4",
             level_line="",
             price=price,
-            broke_defense=bool(defense and price < defense),
+            broke_defense=broke,
         )
         probs = compute_scenario_probabilities(res, snap, getattr(res, "main_force", None))
     except Exception:
@@ -519,21 +522,24 @@ def _is_emerging(sid: str, db_path: str) -> bool:
         con = sqlite3.connect(db_path, timeout=4)
         try:
             row = con.execute(
-                "SELECT market FROM stock_universe WHERE stock_id=? LIMIT 1",
+                "SELECT market_type FROM stock_universe WHERE stock_id=? LIMIT 1",
                 (str(sid),),
             ).fetchone()
         finally:
             con.close()
     except Exception:
         return False
-    return "興櫃" in str(row[0] if row else "")
+    return str(row[0] if row else "").upper() in {"EM", "EMG", "EMERGING", "ROTC"} or "興櫃" in str(row[0] if row else "")
 
 
 def _num(raw: Any) -> float:
     try:
-        return float(raw or 0)
+        val = float(raw or 0)
     except (TypeError, ValueError):
         return 0.0
+    if val != val or val in (float("inf"), float("-inf")):
+        return 0.0
+    return val
 
 
 def _vol_anchors(res: Any) -> List[Dict[str, Any]]:
@@ -568,15 +574,30 @@ def _alert_flash(payload: Dict[str, Any]) -> str:
     return "none"
 
 
-def _pattern_lines(res: Any) -> List[Dict[str, Any]]:
+def _ymd_at(dates: Sequence[Any], idx: Any) -> str:
+    try:
+        i = int(round(float(idx)))
+    except (TypeError, ValueError):
+        return ""
+    if i < 0 or i >= len(dates):
+        return ""
+    raw = str(dates[i] or "").replace("-", "").replace("/", "")
+    digits = "".join(ch for ch in raw if ch.isdigit())
+    return digits[:8]
+
+
+def _pattern_lines(res: Any, dates: Sequence[Any] | None = None) -> List[Dict[str, Any]]:
     cp = getattr(res, "chart_pattern", None)
     out: List[Dict[str, Any]] = []
+    days = list(dates or [])
     for item in list(getattr(cp, "lines", None) or []):
         try:
             (x0, y0), (x1, y1) = item[0]
             out.append({
                 "label": str(item[1] if len(item) > 1 else ""),
                 "x0": float(x0), "y0": float(y0), "x1": float(x1), "y1": float(y1),
+                "d0": _ymd_at(days, x0),
+                "d1": _ymd_at(days, x1),
             })
         except (TypeError, ValueError, IndexError):
             continue
@@ -663,8 +684,10 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
         ensure_scenario_minutes(str(sid), str(db_path or ""))
     except Exception:
         pass
+    from market_board import extend_symbol_closes
+
     raw = load_official_ohlc(sid, db_path, 400)
-    df = _attach_session_close(official_work(raw), sid, db_path)
+    df = _attach_session_close(extend_symbol_closes(official_work(raw), sid, db_path), sid, db_path)
     if df is None or getattr(df, "empty", True):
         return None
     today = datetime.now(_TZ).strftime("%Y%m%d")
@@ -763,6 +786,31 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
                 payload["defense"] = float(level[0])
             except (TypeError, ValueError, IndexError):
                 pass
+    from market_board import format_lots, limits_for, no_trade_label, profile_for
+
+    emerging = _is_emerging(str(sid), str(db_path or ""))
+    board = profile_for("興櫃" if emerging else "TWSE")
+    prev_px = _num(quote.get("yesterday_close") or prev)
+    raw_pair = {} if board.limit_pct is None else limit_pair(prev_px, False)
+    pair = limits_for(board, raw_pair.get("limit_up"), raw_pair.get("limit_down"))
+    last_vol = float(last.get("volume") or 0)
+    trail = []
+    for rec in df.tail(20).to_dict("records"):
+        px = _num(rec.get("avg_price")) or _num(rec.get("close"))
+        if px <= 0:
+            continue
+        raw = str(rec.get("date") or "").replace("-", "")
+        trail.append({
+            "t": "".join(ch for ch in raw if ch.isdigit())[:8],
+            "o": _num(rec.get("open") or px),
+            "h": _num(rec.get("high") or px),
+            "l": _num(rec.get("low") or px),
+            "c": px,
+            "v": _num(rec.get("volume")),
+        })
+    flash = _alert_flash(payload)
+    if no_trade_label(last_vol):
+        flash = "none"
     payload.update({
         "stock_id": str(sid),
         "stock_name": name,
@@ -781,9 +829,13 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
             for tf in ("60", "30", "15", "1")
         },
         "script_probs": list((((getattr(res, "face", None) or {}).get("audit") or {}).get("script_probs") or [])),
-        "limit_up": None if _is_emerging(str(sid), str(db_path or "")) else limit_pair(_num(quote.get("yesterday_close") or prev), False).get("limit_up"),
-        "limit_down": None if _is_emerging(str(sid), str(db_path or "")) else limit_pair(_num(quote.get("yesterday_close") or prev), False).get("limit_down"),
-        "alert_flash": "none",
+        "limit_up": pair.get("limit_up"),
+        "limit_down": pair.get("limit_down"),
+        "board": board.to_dict(),
+        "volume_text": format_lots(last_vol, board),
+        "no_trade": bool(no_trade_label(last_vol)),
+        "no_trade_label": no_trade_label(last_vol),
+        "avg_trail": trail,
         "midway_subwave_plan": str(getattr(res, "midway_subwave_plan", "") or ""),
         "pattern_catalog": __import__("wave_registry", fromlist=["catalog"]).catalog(),
         "fib_lines": [
@@ -792,12 +844,15 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
             if _num(v) > 0
         ],
         "vol_anchors": _vol_anchors(res),
-        "alert_flash": _alert_flash(payload),
-        "is_emerging": _is_emerging(str(sid), str(db_path or "")),
-        "pattern_lines": _pattern_lines(res),
+        "alert_flash": flash,
+        "alert_banner": _FLASH_ZH.get(flash, ""),
+        "is_emerging": emerging,
+        "pattern_lines": _pattern_lines(res, dates),
         "dual_scenario": _dual_brief(res),
         "structure": _structure_name(res),
         "tactical": _tactical(res),
+        "extended": bool(getattr(res, "extended", False)),
+        "trail_text": "未進延伸浪" if float(payload.get("trailing_stop") or 0) <= 0 else "",
     })
     return payload
 

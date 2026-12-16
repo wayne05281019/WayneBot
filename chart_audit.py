@@ -2001,6 +2001,210 @@ def painted_badge(res: Any) -> Tuple[str, ...]:
         return _with_bear_sub(res, tuple(spec))
     return ()
 
+_EMPTY_SHELL = re.compile(r"（([^）]*)）")
+_PRICE_TAG = re.compile(
+    r"(防守|失效|頸線|爆量撐|現價|當前收盤|守穩)\s*([0-9]+(?:\.[0-9]+)?)"
+)
+_DEFENSE_TAG = re.compile(
+    r"(?:距防守|(?<![移動])防守)\s*([0-9]+(?:\.[0-9]+)?)(?!\d)|(?<![突跌])破\s+([0-9]+(?:\.[0-9]+)?)(?!\.?\d)(?!\s*失效)"
+)
+
+
+def defense_price(res: Any) -> float:
+    """頂欄、放大鏡、戰術區、右軸共用的那一個防守價。"""
+    vm = getattr(res, "scenario_view", None)
+    for raw in (
+        getattr(vm, "defense", None) if vm is not None else None,
+        getattr(getattr(res, "plan", None), "trail_stop", None),
+    ):
+        try:
+            val = float(raw or 0)
+        except (TypeError, ValueError):
+            val = 0.0
+        if val > 0:
+            return val
+    for key, raw in (getattr(res, "fib_levels", None) or {}).items():
+        if "防守" not in str(key):
+            continue
+        try:
+            val = float(raw or 0)
+        except (TypeError, ValueError):
+            val = 0.0
+        if val > 0:
+            return val
+    try:
+        inv = float(getattr(res, "invalidation_price", 0) or 0)
+    except (TypeError, ValueError):
+        inv = 0.0
+    return inv if inv > 0 else 0.0
+
+
+def assert_phone_layout(fig) -> List[str]:
+    """直式畫布、主圖與放大鏡不被長文蓋住、下半部雙卡字級與三劇本。"""
+    bad: List[str] = []
+    width, height = fig.get_size_inches()
+    if not height > width:
+        bad.append("畫布不是直式")
+    main = next((ax for ax in fig.axes if getattr(ax, "_wayne_role", "") == "main"), None)
+    if main is None:
+        bad.append("沒有主K軸")
+    else:
+        for text in main.texts:
+            raw = str(text.get_text() or "")
+            if raw.count("\n") >= 2 or raw.count("•") >= 2:
+                bad.append("主K軸覆蓋多行說明")
+                break
+        for artist in getattr(main, "artists", []):
+            if artist.__class__.__name__ == "AnnotationBbox":
+                bad.append("主K軸覆蓋說明框")
+                break
+    inset = next((ax for ax in fig.axes if getattr(ax, "_wayne_inset", False)), None)
+    if inset is not None:
+        top = float(inset.get_position().y1)
+        for text in fig.texts:
+            raw = str(text.get_text() or "")
+            _x, y = text.get_position()
+            if top <= float(y) <= top + 0.05 and raw.count("\n") >= 1:
+                bad.append("放大鏡上方有多行小字")
+                break
+    titles = {str(t.get_text() or ""): t for t in fig.texts}
+    if "結構" not in titles or "戰術" not in titles:
+        bad.append("下半部缺結構卡或戰術卡")
+    else:
+        if float(titles["結構"].get_fontsize() or 0) < 13 or float(titles["戰術"].get_fontsize() or 0) < 13:
+            bad.append("卡片標題小於 13pt")
+        if abs(float(titles["結構"].get_position()[0]) - 0.06) > 0.08:
+            bad.append("左卡不在左半")
+        if abs(float(titles["戰術"].get_position()[0]) - 0.54) > 0.08:
+            bad.append("右卡不在右半")
+    for text in fig.texts:
+        y = float(text.get_position()[1])
+        raw = str(text.get_text() or "")
+        if y < 0.45 and raw not in ("結構", "戰術") and float(text.get_fontsize() or 0) < 11:
+            bad.append("卡片正文小於 11pt")
+            break
+    blob = "\n".join(str(t.get_text() or "") for t in fig.texts)
+    probs = []
+    for name in ("劇本甲", "劇本乙", "劇本丙"):
+        hit = re.search(name + r"\s*(\d+)%", blob)
+        if not hit:
+            bad.append(f"右卡缺{name}")
+        else:
+            probs.append(int(hit.group(1)))
+    if len(probs) == 3 and sum(probs) != 100:
+        bad.append(f"三劇本機率合計 {sum(probs)}")
+    return bad
+
+
+def assert_price_labels_match_lines(fig) -> List[str]:
+    """水平價線的 Y 必須和標籤上的數字差在 0.5% 以內。"""
+    bad: List[str] = []
+    for ax in fig.axes:
+        lines: List[float] = []
+        for ln in ax.lines:
+            ys = list(ln.get_ydata())
+            if len(ys) >= 2 and abs(float(ys[0]) - float(ys[-1])) <= max(abs(float(ys[0])), 1.0) * 1e-6:
+                lines.append(float(ys[0]))
+        if not lines:
+            continue
+        for text in ax.texts:
+            for match in _PRICE_TAG.finditer(str(text.get_text() or "")):
+                px = float(match.group(2))
+                if px < 1:
+                    continue
+                if not any(abs(px - yv) <= max(px, 1.0) * 0.005 for yv in lines):
+                    bad.append(f"價線與標籤不符 {match.group(0)}")
+    return bad
+
+
+def _box_area(a, b) -> float:
+    x0 = max(a[0], b[0])
+    y0 = max(a[1], b[1])
+    x1 = min(a[2], b[2])
+    y1 = min(a[3], b[3])
+    if x1 <= x0 or y1 <= y0:
+        return 0.0
+    return (x1 - x0) * (y1 - y0)
+
+
+def dodge_axis_and_inset_text(fig) -> List[str]:
+    """右軸與放大鏡文字重疊就往上退；退完仍疊則失敗。"""
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    targets = []
+    for ax in fig.axes:
+        if getattr(ax, "_wayne_inset", False):
+            targets.extend(t for t in ax.texts if t.get_visible() and str(t.get_text() or "").strip())
+        elif getattr(ax, "_wayne_role", "") == "main":
+            yaxis = ax.get_yaxis_transform()
+            targets.extend(
+                t for t in ax.texts
+                if t.get_visible() and str(t.get_text() or "").strip() and t.get_transform() == yaxis
+            )
+    if len(targets) < 2:
+        return []
+
+    def boxes():
+        fig.canvas.draw()
+        out = []
+        for text in targets:
+            bb = text.get_window_extent(renderer)
+            out.append((text, (bb.x0, bb.y0, bb.x1, bb.y1)))
+        return out
+
+    for _ in range(12):
+        paired = boxes()
+        moved = False
+        for i in range(len(paired)):
+            for j in range(i + 1, len(paired)):
+                if _box_area(paired[i][1], paired[j][1]) <= 0:
+                    continue
+                top = paired[i] if paired[i][1][3] >= paired[j][1][3] else paired[j]
+                bot = paired[j] if top is paired[i] else paired[i]
+                text = top[0]
+                overlap_h = min(top[1][3], bot[1][3]) - max(top[1][1], bot[1][1])
+                x, y = text.get_position()
+                inv = text.get_transform().inverted()
+                _x0, y0 = inv.transform((0, 0))
+                _x1, y1 = inv.transform((0, max(overlap_h, 1.0) + 3))
+                text.set_position((x, float(y) + (y1 - y0)))
+                moved = True
+        if not moved:
+            return []
+    left = []
+    paired = boxes()
+    for i in range(len(paired)):
+        for j in range(i + 1, len(paired)):
+            if _box_area(paired[i][1], paired[j][1]) > 0:
+                left.append("文字框仍重疊")
+                return left
+    return left
+
+
+def empty_shell_hits(blob: str) -> List[str]:
+    """括號裡的空殼：未計算，或浪區沒有寫進價格。"""
+    bad: List[str] = []
+    for match in _EMPTY_SHELL.finditer(str(blob or "")):
+        inside = match.group(1)
+        if "未計算" in inside:
+            bad.append(match.group(0))
+            continue
+        if "浪區" in inside and not re.search(r"\d+\.\d+|\d{3,}", inside):
+            bad.append(match.group(0))
+    return bad
+
+
+def assert_one_defense_text(blob: str, price: float) -> List[str]:
+    bad: List[str] = []
+    if price <= 0:
+        return bad
+    for left, right in _DEFENSE_TAG.findall(str(blob or "")):
+        val = float(left or right)
+        if abs(val - price) > max(price, 1.0) * 0.005:
+            bad.append(f"防守價不一致 {val} vs {price}")
+    return bad
+
+
 def prev_session_ymd(today: str) -> str:
     d = datetime.strptime(str(today)[:8], "%Y%m%d")
     d -= timedelta(days=1)

@@ -1,9 +1,12 @@
 # -*- coding: utf-8 -*-
 """旗艦契約：現況腿、真 30 分、B 波量縮、費波矩陣、箱型。"""
+import os
 import sqlite3
+import struct
 from types import SimpleNamespace
 
 import pandas as pd
+import pytest
 
 from chart_patterns import _box_range
 from elliott_wave_engine import WaveAnalysisResult, WaveLegReport, _b_volume_spring
@@ -244,3 +247,161 @@ def test_layout_source_paints_one_future():
     assert "def _paint_classic_measure" not in src
     assert "def infer_dc_wave_scenario" not in src
     assert src.count("_paint_one_future(") >= 2
+
+
+def test_empty_shell_and_defense_numbers_fail_closed():
+    from chart_audit import assert_one_defense_text, empty_shell_hits
+
+    assert empty_shell_hits("反彈（前級次級4浪區）")
+    assert empty_shell_hits("目標（未計算）")
+    assert empty_shell_hits("反彈目標 2165.0～2230.0 元") == []
+    assert assert_one_defense_text("破 2100.0\n防守 1960.0", 1960.0)
+    assert assert_one_defense_text("防守 1960.0\n距防守 1960.0 -1.2%", 1960.0) == []
+
+
+def test_emerging_board_keeps_fractional_lots_and_skips_limits():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from market_board import format_lots, no_trade_label, past_freeze, profile_for
+
+    em = profile_for("興櫃")
+    listed = profile_for("上市")
+    assert format_lots(0.85, em) == "0.85 張"
+    assert format_lots(7, em) == "7.00 張"
+    assert format_lots(12.002, em) == "12 張"
+    assert "張" in format_lots(1200, listed)
+    assert no_trade_label(0) == "今日無成交（沿用前日均價）"
+    assert no_trade_label(3) == ""
+    assert em.limit_pct is None and em.freeze_hhmm == "15:05" and em.has_intraday_history is False
+    assert listed.freeze_hhmm == "13:35" and listed.has_book is True
+    noon = datetime(2026, 12, 16, 13, 36, tzinfo=ZoneInfo("Asia/Taipei"))
+    assert past_freeze(listed, noon) is True
+    assert past_freeze(em, noon) is False
+
+
+def test_phone_cards_are_portrait_and_full_size():
+    import matplotlib
+    matplotlib.use("Agg", force=False)
+    import matplotlib.pyplot as plt
+
+    from chart_audit import assert_phone_layout
+    from scenario_forecast_chart import _paint_phone_cards
+    from scenario_view_model import ScriptPath
+
+    wide = plt.figure(figsize=(16, 9))
+    assert any("直式" in item for item in assert_phone_layout(wide))
+    plt.close(wide)
+    fig = plt.figure(figsize=(7.5, 10.5))
+    ax = fig.add_axes([0.14, 0.60, 0.74, 0.24])
+    ax._wayne_role = "main"
+    inset = fig.add_axes([0.14, 0.355, 0.74, 0.125])
+    inset._wayne_inset = True
+    res = SimpleNamespace(scenario_view=SimpleNamespace(
+        structure_zh="多頭五浪推動｜短線沿日K結構，週線大格局只嵌套位階",
+        structure_code="5-3-5-3-5",
+        intent_tag="【控盤鎖碼】",
+        fib_basis="費波測幅基準：第 1 浪起點到極值的垂直高度 H",
+        fib_wait_days=13,
+        midway_plan="第 4 浪走完再攻第 5 浪",
+        subwave_progress="內部走到第4小波",
+        mtf_resonance="B",
+        rr_ratio=1.8,
+        trailing_stop=0.0,
+        defense=600.0,
+        bear_note="反彈目標 580.0～640.0 元",
+        scripts=(
+            ScriptPath("劇本甲", 40, "守 600.0", "目標 751.0", "收盤確認"),
+            ScriptPath("劇本乙", 35, "卡在區間", "上 751.0", "區間不追"),
+            ScriptPath("劇本丙", 25, "收盤跌破", "失效 575.0", "破失效減碼"),
+        ),
+    ))
+    _paint_phone_cards(fig, res)
+    assert assert_phone_layout(fig) == []
+    blob = "\n".join(t.get_text() for t in fig.texts)
+    assert "未進延伸浪" in blob
+    assert "（前級" not in blob
+    plt.close(fig)
+
+
+@pytest.mark.production_db
+def test_foundry_chain_prefers_main_business(production_db):
+    from industry_fine import resolve_unified_industry_identity
+
+    ident = resolve_unified_industry_identity(production_db, "2330")
+    assert ident["primary_theme"] == "晶圓代工／先進製程"
+    assert ident["themes"][0] == "晶圓代工／先進製程"
+
+
+@pytest.mark.production_db
+def test_seven_names_share_one_defense_and_fill_every_field(production_db, tmp_path):
+    import json
+    import shutil
+
+    from chart_audit import empty_shell_hits
+    from live_scenario_terminal import build_init
+    from scenario_forecast_chart import render_scenario_forecast
+
+    copy = tmp_path / "wayne_market.db"
+    shutil.copy2(production_db, copy)
+    folder = os.path.join(os.path.dirname(os.path.dirname(__file__)), "artifacts", "flagship_verify")
+    os.makedirs(folder, exist_ok=True)
+    required = ("2330", "2317", "7717", "2408", "2409", "6213", "1260")
+    for sid in required:
+        view = build_init(str(copy), sid)
+        assert view, sid
+        blob = "\n".join(str(view.get(k) or "") for k in (
+            "structure_zh", "structure", "structure_code", "intent_tag", "fib_basis",
+            "midway_plan", "midway_subwave_plan", "subwave_progress", "bear_note",
+            "trail_text", "ladder", "observation", "entry", "cause",
+        ))
+        blob += json.dumps(view.get("scripts") or [], ensure_ascii=False)
+        shells = empty_shell_hits(blob)
+        assert shells == [], f"{sid} {shells}"
+        defense = float(view.get("defense") or 0)
+        assert defense > 0, sid
+        assert sum(int(s["probability"]) for s in view.get("scripts") or []) == 100, sid
+        structure = str(view.get("structure_zh") or "") + str(view.get("structure") or "")
+        assert structure.strip(), sid
+        assert "週線" in structure
+        assert not any(token in structure for token in ("BOTTOM_ABC", "IMPULSE_", "FALLBACK_", "CHART_PATTERN"))
+        code = str(view.get("structure_code") or "")
+        assert code in ("5-3-5", "3-3-5", "5-3-5-3-5", "5-3-5-3-5-3-5", "W-X-Y", "W-X-Y-X-Z", "3-3-3-3-3"), sid
+        intent = str(view.get("intent_tag") or "")
+        assert intent in {
+            "【低檔吸籌建倉】", "【破底洗盤甩轎】", "【點火攻擊突破】",
+            "【控盤中繼洗盤（第4浪鎖碼）】", "【誘多假突破】", "【拉高派發／出貨】",
+        }, (sid, intent)
+        if sid == "1260":
+            assert view.get("limit_up") is None and view.get("limit_down") is None
+            assert view["board"]["freeze_hhmm"] == "15:05"
+            assert view["board"]["close_hhmm"] == "15:00"
+            assert view["board"]["has_intraday_history"] is False
+            assert view["board"]["has_book"] is False
+            assert len(view.get("avg_trail") or []) >= 10
+            assert "張" in str(view.get("volume_text") or "")
+        assert str(view.get("fib_basis") or "")
+        assert int(view.get("fib_wait_days") or 0) > 0
+        assert str(view.get("midway_plan") or view.get("midway_subwave_plan") or "")
+        assert str(view.get("subwave_progress") or "")
+        assert str(view.get("mtf_resonance") or "")
+        assert "rr_ratio" in view
+        if not view.get("extended"):
+            assert float(view.get("trailing_stop") or 0) == 0, sid
+            assert view.get("trail_text") == "未進延伸浪"
+        if sid == "7717":
+            assert view.get("alert_flash") != "broken_defense"
+        banner = str(view.get("alert_flash") or "")
+        assert banner in ("none", "bear_exhaustion", "pre_exit", "false_break", "breakout", "broken_defense")
+        assert "broken_defense" not in str(view.get("tactical") or "")
+        bear = str(view.get("bear_note") or "")
+        if "禁恐慌殺低" in bear:
+            assert "～" in bear and "元" in bear
+        out = os.path.join(folder, f"{sid}_portrait.png")
+        path, _cap, _meta = render_scenario_forecast(sid, str(copy), out)
+        assert path and os.path.isfile(path), sid
+        with open(path, "rb") as fh:
+            head = fh.read(24)
+        w, h = struct.unpack(">II", head[16:24])
+        assert h > w, sid
+        assert w >= 1100 and h >= 1500, (sid, w, h)

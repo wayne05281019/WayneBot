@@ -88,7 +88,7 @@ def merge_close_targets(targets: Dict[str, float], pct: float = _MERGE_PCT) -> D
     for v, k in items:
         if out and abs(v - out[-1][0]) <= max(out[-1][0], 1e-6) * pct:
             pv, pk = out[-1]
-            out[-1] = (pv, pk if pk.endswith("（重疊）") else f"{pk}（重疊）")
+            out[-1] = (pv, pk if pk.endswith("重疊") else f"{pk}重疊")
             continue
         out.append((v, k))
     return {k: v for v, k in out}

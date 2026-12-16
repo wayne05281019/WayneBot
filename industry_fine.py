@@ -859,11 +859,14 @@ def resolve_unified_industry_identity(
         elif qs in ("TW", "TSE", "上市", "daily_quotes"):
             market_zh = "上市"
     fine = ""
+    chain_full = ""
     try:
         mine = load_cached_fine_industry(db_path, [sid], max_age_days=3650).get(sid) or {}
         fine = str(mine.get("finest") or "").strip()
+        chain_full = str(mine.get("chain") or "").strip()
     except Exception:
         fine = ""
+        chain_full = ""
     if fine == "其他" or is_catchall_finest(fine) and fine == "其他":
         fine = ""
     if fine == "其他":
@@ -901,6 +904,9 @@ def resolve_unified_industry_identity(
             pass
     sql_themes = sql_a or sql_b
     themes: List[str] = []
+    chain = f"{chain_full} {fine}"
+    if any(key in chain for key in ("IC-代工", "晶圓", "晶片代工")):
+        themes.append("晶圓代工／先進製程")
     for tag in list(taught) + list(sql_themes):
         if tag and tag not in themes:
             themes.append(tag)

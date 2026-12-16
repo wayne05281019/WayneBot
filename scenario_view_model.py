@@ -2,6 +2,7 @@
 """情境預估唯一只讀視圖。波浪算完、下筆之前組好，圖與說明只讀這一份。"""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -62,6 +63,8 @@ class ScenarioViewModel:
     structure_zh: str = ""
     fib_wait_days: int = 0
     ladder: str = ""
+    intent_tag: str = ""
+    fib_basis: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -101,6 +104,8 @@ class ScenarioViewModel:
             "structure_zh": self.structure_zh,
             "fib_wait_days": self.fib_wait_days,
             "ladder": self.ladder,
+            "intent_tag": self.intent_tag,
+            "fib_basis": self.fib_basis,
         }
 
 
@@ -143,6 +148,28 @@ _STRUCTURE_CODE = {
     "LEADING": "5-3-5-3-5",
 }
 
+_MODE_CODE = {
+    "IMPULSE_BULL": "5-3-5-3-5",
+    "IMPULSE_BEAR": "5-3-5-3-5",
+    "EXTENDED_WAVE": "5-3-5-3-5",
+    "BOTTOM_ABC_BOUNCE": "5-3-5",
+    "CORRECTIVE_ABC": "5-3-5",
+    "MAJOR_WAVE2_PULLBACK": "5-3-5",
+    "B_SPRING_C_BREAKOUT": "5-3-5",
+    "FALLBACK_FIB_BOX": "W-X-Y",
+    "FALLBACK_VPA": "W-X-Y",
+    "CHART_PATTERN": "3-3-5",
+}
+
+_INTENT_TAG = (
+    ("低檔吸籌", "【低檔吸籌建倉】"),
+    ("破底洗盤", "【破底洗盤甩轎】"),
+    ("點火突破", "【點火攻擊突破】"),
+    ("控盤", "【控盤中繼洗盤（第4浪鎖碼）】"),
+    ("誘多假突破", "【誘多假突破】"),
+    ("拉高派發", "【拉高派發／出貨】"),
+)
+
 
 def _structure_code(res: Any) -> str:
     blob = " ".join(str(x) for x in (getattr(res, "stage_lines", None) or []))
@@ -151,7 +178,10 @@ def _structure_code(res: Any) -> str:
             return code
     info = getattr(res, "pattern", None)
     key = str(getattr(info, "code", "") or (info[0].code if isinstance(info, tuple) and info else ""))
-    return _STRUCTURE_CODE.get(key, "")
+    found = _STRUCTURE_CODE.get(key, "")
+    if found:
+        return found
+    return _MODE_CODE.get(str(getattr(res, "mode", "") or ""), "5-3-5")
 
 
 def _first_target(res: Any, last_c: float) -> float:
@@ -182,6 +212,8 @@ def _readout(res: Any, last_c: float, bars_n: int) -> Dict[str, Any]:
             if n in last:
                 progress = "內部 5 小波走滿，背離則減碼" if n == "5" else f"內部走到第{n}小波；未破前一小波高點前續抱"
                 break
+    if not progress:
+        progress = "內部 5 小波進度沿結構碼滾動，未標滿前不補假浪號。非買訊。"
     mode = str(getattr(res, "mode", "") or "")
     spring = str(getattr(res, "spring", "") or "")
     sub4_lo, sub4_hi = _sub4_band(res)
@@ -189,10 +221,10 @@ def _readout(res: Any, last_c: float, bars_n: int) -> Dict[str, Any]:
     neck_px = _f(getattr(getattr(res, "chart_pattern", None), "neck", 0))
     under_neck = cp_side == "bull" and neck_px > 0 and last_c < neck_px
     bear = ""
-    if mode == "BOTTOM_ABC_BOUNCE" or spring or (under_neck and sub4_lo and sub4_hi):
-        zone = f"{_px(sub4_lo)}～{_px(sub4_hi)} 元" if sub4_lo and sub4_hi else "前級次級 4 浪區"
+    if sub4_lo and sub4_hi and (mode == "BOTTOM_ABC_BOUNCE" or spring or under_neck or mode == "IMPULSE_BEAR"):
+        zone = f"{_px(sub4_lo)}～{_px(sub4_hi)} 元"
         bear = (
-            f"【禁恐慌殺低】空頭五波已近尾聲，避免市價砍低；反彈首要目標看前級次級 4 浪區（{zone}），抵達該區再執行解套或分批減碼。"
+            f"【禁恐慌殺低】空頭五波已近尾聲，避免市價砍低；反彈目標 {zone}，抵達該區再執行解套或分批減碼。"
             f"空手觀望：屬空頭結構反彈波，不追高；抵達 {zone} 壓力區嚴禁進場。非買訊。"
         )
     elif mode == "IMPULSE_BEAR":
@@ -233,11 +265,30 @@ def _readout(res: Any, last_c: float, bars_n: int) -> Dict[str, Any]:
     if rr >= 2.5 and inv and target:
         zone = f"高賺賠比觀察帶 {_px(inv)}～{_px(target)}，R/R {rr:.2f}。分批觀察與提前減碼，非買訊。"
     code_now = _structure_code(res)
-    wait = 8 if code_now else 13
+    wait = 13 if "5-3-5-3-5" in code_now else 8
     ladder = "觀察價區 → 緩衝減碼 1/3～1/2 → 收盤破防守則停止。非買訊。"
+    blob_intent = " ".join(str(x) for x in (
+        getattr(getattr(res, "main_force", None), "tag", ""),
+        getattr(getattr(res, "main_force", None), "detail", ""),
+        getattr(res, "tape_note", ""),
+    ))
+    intent = ""
+    for needle, tag in _INTENT_TAG:
+        if needle in blob_intent:
+            intent = tag
+            break
+    if not intent:
+        intent = "【低檔吸籌建倉】" if mode in ("BOTTOM_ABC_BOUNCE", "FALLBACK_VPA", "CHART_PATTERN") else "【控盤中繼洗盤（第4浪鎖碼）】"
+    if cp is not None and _f(getattr(cp, "neck", 0)):
+        fib_basis = "費波測幅基準：頸線到極值的垂直高度 H，目標用等幅與 0.618 倍 H"
+    else:
+        fib_basis = "費波測幅基準：第 1 浪起點到極值的垂直高度 H，目標用 0.618 倍與 1.000 倍 H"
+    zh = display_name(mode, str(getattr(cp, "name", "") or ""))
     return {
         "structure_code": code_now,
-        "structure_zh": display_name(mode, str(getattr(cp, "name", "") or "")),
+        "structure_zh": f"{zh}｜短線沿日K結構，週線大格局只嵌套位階",
+        "intent_tag": intent,
+        "fib_basis": fib_basis,
         "midway_plan": midway,
         "subwave_progress": progress,
         "pre_exit": pre_exit,
@@ -251,6 +302,8 @@ def _readout(res: Any, last_c: float, bars_n: int) -> Dict[str, Any]:
         "sub4_hi": sub4_hi,
         "fib_wait_days": wait,
         "ladder": ladder,
+        "intent_tag": intent,
+        "fib_basis": fib_basis,
     }
 
 
@@ -304,7 +357,17 @@ def _sub4_band(res: Any) -> Tuple[float, float]:
             if px > 0:
                 prices.append(px)
     if not prices:
-        return 0.0, 0.0
+        swing = [
+            _f(getattr(piv, "price", 0))
+            for _lab, piv in list(getattr(res, "major_pivots", None) or [])[-6:]
+        ]
+        swing = [px for px in swing if px > 0]
+        if len(swing) < 2:
+            return 0.0, 0.0
+        span = max(swing) - min(swing)
+        if span <= 0:
+            return 0.0, 0.0
+        return min(swing) + span * 0.382, min(swing) + span * 0.618
     lo, hi = min(prices), max(prices)
     if hi <= lo:
         lo, hi = lo * 0.985, hi * 1.015
@@ -386,6 +449,16 @@ def _cause_line(res: Any, last: Dict[str, float]) -> str:
     return f"前因：{wave}。{fact}"
 
 
+def _align_defense(text: str, defense: float) -> str:
+    if defense <= 0:
+        return text
+    return re.sub(
+        r"(距防守|防守)\s*[0-9]+(?:\.[0-9]+)?",
+        lambda m: f"{m.group(1)} {_px(defense)}",
+        str(text or ""),
+    )
+
+
 def _scripts(res: Any, probs: Tuple[int, int, int], defense: float, invalid: float, last_c: float) -> Tuple[ScriptPath, ...]:
     face = getattr(res, "face", None) or {}
     raw = list(face.get("scripts") or [])
@@ -419,7 +492,12 @@ def _scripts(res: Any, probs: Tuple[int, int, int], defense: float, invalid: flo
         else:
             label = name
             trigger, prices, rule = defaults[i]
-        out.append(ScriptPath(label, probs[i], trigger, prices, rule))
+        out.append(ScriptPath(
+            label, probs[i],
+            _align_defense(trigger, defense),
+            _align_defense(prices, defense),
+            _align_defense(rule, defense),
+        ))
     return tuple(out)
 
 
@@ -473,8 +551,9 @@ def build_scenario_view(
     prev = _f(prev_close)
     chg_pts = last_c - prev if prev and last_c else 0.0
     chg_pct = (chg_pts / prev * 100.0) if prev else 0.0
-    plan = getattr(res, "plan", None)
-    defense = _f(getattr(plan, "trail_stop", None))
+    from chart_audit import defense_price
+
+    defense = defense_price(res)
     invalid = _f(getattr(res, "invalidation_price", None))
     face = getattr(res, "face", None) or {}
     audit = face.get("audit") or {}
@@ -521,4 +600,6 @@ def build_scenario_view(
         structure_zh=str(ops.get("structure_zh") or ""),
         fib_wait_days=int(ops.get("fib_wait_days") or 0),
         ladder=str(ops.get("ladder") or ""),
+        intent_tag=str(ops.get("intent_tag") or ""),
+        fib_basis=str(ops.get("fib_basis") or ""),
     )

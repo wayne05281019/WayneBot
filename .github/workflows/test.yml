@@ -269,6 +269,7 @@ jobs:
           done
           test "$ok" = 1
           python -c "import kiwisolver, matplotlib; print('deps ok', kiwisolver.__version__)"
+          python -m playwright install --with-deps chromium
 
       - name: 從 Releases 下載核心資料庫
         if: steps.gate.outputs.need_full == '1'
