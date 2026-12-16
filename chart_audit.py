@@ -909,6 +909,9 @@ def append_huang_notes(res: Any, df: Any, audit: Optional[AnalysisSnapshot]) -> 
     for note in notes:
         if note not in lines:
             lines.append(note)
+    if bearish_bar or "破原防守" in blob:
+        lines = [ln for ln in lines if "量縮回測健康" not in str(ln)]
+        notes = [n for n in notes if "量縮回測健康" not in str(n)]
     res.stage_lines = lines
     face = getattr(res, "face", None)
     if isinstance(face, dict):
@@ -922,6 +925,15 @@ def append_huang_notes(res: Any, df: Any, audit: Optional[AnalysisSnapshot]) -> 
         if extra:
             face["extra_notes"] = list(face.get("extra_notes") or []) + extra
         scripts = list(face.get("scripts") or [])
+        if bearish_bar or "破原防守" in blob:
+            cleaned = []
+            for row in scripts:
+                cleaned.append(tuple(
+                    "。".join(b for b in re.split(r"[。；]", str(part)) if "量縮回測健康" not in b and b.strip())
+                    for part in tuple(row)
+                ))
+            scripts = cleaned
+            face["scripts"] = scripts
         if len(scripts) >= 2 and notes:
             row = list(scripts[1])
             if len(row) >= 4:
