@@ -500,9 +500,9 @@ def _gaps(df) -> Optional[ChartPattern]:
     cl = float(df["close"].iloc[-1])
     start = max(2, n - 20)
     for i in range(start, n - 3):
-        if lo[i - 1] > hi[i] * 1.004:
+        if lo[i - 1] > hi[i] * 1.012:
             for j in range(i + 1, min(n, i + 6)):
-                if lo[j] > hi[j - 1] * 1.004 and cl >= lo[j]:
+                if lo[j] > hi[j - 1] * 1.012 and cl >= lo[j]:
                     bot = float(lo[i:j].min())
                     neck = float(min(lo[i - 1], lo[j]))
                     return ChartPattern(
@@ -511,9 +511,9 @@ def _gaps(df) -> Optional[ChartPattern]:
                         [(i, bot, "島底")], [(((i - 1, neck), (j, neck)), "島狀頸線")],
                         [BOTTOM_NOTE, "跳空離開後再跳空回來"], n - 1,
                     )
-        if hi[i - 1] < lo[i] * 0.996:
+        if hi[i - 1] < lo[i] * 0.988:
             for j in range(i + 1, min(n, i + 6)):
-                if hi[j] < lo[j - 1] * 0.996 and cl <= hi[j]:
+                if hi[j] < lo[j - 1] * 0.988 and cl <= hi[j]:
                     peak = float(hi[i:j].max())
                     neck = float(max(hi[i - 1], hi[j]))
                     return ChartPattern(
