@@ -200,6 +200,20 @@ def test_terminal_face_renders_the_new_fields():
         assert token in html
 
 
+def test_chart_pattern_future_bars_are_not_one_number():
+    from scenario_forecast_chart import _scenario_future_bars
+
+    def res(width, target):
+        cp = type("C", (), {"points": [(0, 1.0, "a"), (width, 2.0, "b")], "neck": 100.0, "target": target})()
+        return type("R", (), {"mode": "CHART_PATTERN", "chart_pattern": cp, "all_leg_reports": []})()
+
+    df = pd.DataFrame({"close": [110.0]})
+    a = _scenario_future_bars(res(8, 112), df)
+    b = _scenario_future_bars(res(24, 140), df)
+    assert a != b
+    assert _scenario_future_bars(type("R", (), {"mode": "FALLBACK_FIB_BOX", "all_leg_reports": []})(), df) == 36.0
+
+
 def test_legacy_dc_still_imports():
     assert callable(infer_dc_wave_scenario)
 

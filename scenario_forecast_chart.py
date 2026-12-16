@@ -1825,6 +1825,39 @@ def _paint_one_future(ax, res: Any, n: int, last_c: float, crop: int, is_bear: b
     )
 
 
+def _scenario_future_bars(res: Any, df: Any) -> float:
+    """給舊 meta 的未來軸。同一模式也用型態寬度與等幅距離分開，不准三檔同一個數。"""
+    try:
+        mode0 = str(getattr(res, "mode", "") or "")
+        if mode0 == "IMPULSE_BULL":
+            legs = list(getattr(res, "all_leg_reports", None) or [])
+            if legs:
+                return float(max(18.0, min(120.0, abs(legs[0].end_piv.idx - legs[0].start_piv.idx) * 1.1)))
+            return 48.0
+        if mode0 == "FALLBACK_FIB_BOX":
+            return 36.0
+        base = 28.0
+        cp = getattr(res, "chart_pattern", None)
+        if cp is not None:
+            idxs = []
+            for item in list(getattr(cp, "points", None) or []):
+                try:
+                    idxs.append(int(item[0]))
+                except (TypeError, ValueError, IndexError):
+                    continue
+            if len(idxs) >= 2:
+                base = float(max(idxs) - min(idxs))
+            last_c = float(df["close"].iloc[-1]) if df is not None and len(df) else 0.0
+            neck = float(getattr(cp, "neck", 0) or 0)
+            tgt = float(getattr(cp, "target", 0) or 0)
+            if last_c > 0 and neck > 0 and tgt > 0:
+                base += abs(tgt - neck) / last_c * 40.0
+            return float(max(16.0, min(72.0, base)))
+        return base
+    except Exception:
+        return 36.0
+
+
 def future_span_bars(res: Any, n: int, crop: int = 0) -> float:
     """未來軸用當前浪段已走的交易日根數，不把每檔都畫成同一固定長度。"""
     active = getattr(res, "active", None)
@@ -6098,23 +6131,7 @@ def render_scenario_forecast(
         except Exception:
             as_of = ""
         # 舊 DC 未來軸欄：用浪段／箱幅推估差異化 future_bars，避免全家同一終點
-        fut_bars = 36.0
-        try:
-            mode0 = str(getattr(res, "mode", "") or "")
-            if mode0 == "IMPULSE_BULL":
-                legs = list(getattr(res, "all_leg_reports", None) or [])
-                if legs:
-                    fut_bars = float(
-                        max(18.0, min(120.0, abs(legs[0].end_piv.idx - legs[0].start_piv.idx) * 1.1))
-                    )
-                else:
-                    fut_bars = 48.0
-            elif mode0 == "FALLBACK_FIB_BOX":
-                fut_bars = 36.0
-            else:
-                fut_bars = 28.0
-        except Exception:
-            fut_bars = 36.0
+        fut_bars = _scenario_future_bars(res, df)
         meta_out = {
             "mode": str(getattr(res, "mode", "") or ""),
             "targets": dict(getattr(res, "targets", None) or {}),
