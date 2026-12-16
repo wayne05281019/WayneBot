@@ -28,7 +28,31 @@
   .dn { color: #4ade80; }
   .lamp { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; background: #f59e0b; }
   .lamp.on { background: #22c55e; }
+  #tabs { display: flex; gap: 6px; }
+  #tabs button { background: #0b0f17; border: 1px solid #273246; border-radius: 8px; padding: 4px 10px; }
+  #tabs button.on { background: #E7C98A; color: #0b0f17; }
+  #watch { display: flex; flex-wrap: nowrap; gap: 8px; overflow: hidden; max-width: 100%; }
+  #watch .w { white-space: nowrap; font-size: 12px; }
+  .adot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: #64748b; }
+  .adot.on { background: #f59e0b; }
+  #peps { border: 1px solid #273246; border-radius: 999px; padding: 2px 8px; font-size: 12px; }
+  #lamps span { margin-right: 8px; font-size: 12px; }
+  #lamps i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 3px; background: #f59e0b; }
+  #lamps i.up { background: #f87171; }
+  #lamps i.dn { background: #4ade80; }
   #body { display: grid; grid-template-columns: 240px minmax(0, 1fr) 360px; min-height: 0; }
+  #pages { min-height: 0; min-width: 0; height: 100%; }
+  #page-wave.on #body { flex: 1; min-height: 0; }
+  .page { display: none; height: 100%; min-width: 0; }
+  .page.on { display: block; }
+  #page-wave.on { display: flex; flex-direction: column; min-height: 0; }
+  #val-grid, #heat-wrap { padding: 12px; }
+  #scenarios { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .buy { color: #f87171; }
+  .sell { color: #4ade80; }
+  #heat-table { width: 100%; border-collapse: collapse; }
+  #heat-table th, #heat-table td { border-bottom: 1px solid #273246; padding: 4px 6px; text-align: right; }
+  #heat-tabs button, #heat-mode button { margin-right: 6px; }
   #left, #right { overflow: auto; padding: 10px 12px; background: #121824; border: 1px solid #273246; }
   #tf button { background: #0b0f17; border: 1px solid #273246; border-radius: 8px; padding: 4px 10px; }
   #tf button.on { background: #E7C98A; color: #0b0f17; }
@@ -54,8 +78,9 @@
   #nav { width: 100%; height: 36px; background: #0b0f17; }
   #banner { display: none; margin: 0; padding: 6px 12px; background: #7F1D1D; color: #FECACA; }
   #banner.on { display: block; }
-  .flash { animation: breathe 1.2s ease-in-out infinite; }
-  @keyframes breathe { 50% { box-shadow: inset 0 0 0 2px #f59e0b; } }
+  .flash { border: 1px solid #f59e0b; animation: edgeflash 0.4s linear 3; }
+  @keyframes edgeflash { 50% { opacity: 0.4; border-color: #f59e0b; } }
+  /* bias #00E5FF 強勢多頭 #00802B 多頭漸強 #4CAF50 溫和偏多 #76FF03 弱勢偏多 #FFEB3B 盤整/轉折 #FFB74D 弱勢偏空 #FF7043 溫和偏空 #F44336 空頭漸強 #B71C1C 強勢空頭 */
   #lib { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 6; }
   #lib.on { display: flex; align-items: center; justify-content: center; }
   #lib .card { width: min(520px, calc(100% - 32px)); max-height: 70vh; overflow: auto; background: #121824; border: 1px solid #273246; border-radius: 12px; padding: 16px; }
@@ -64,6 +89,10 @@
   #log { list-style: none; margin: 0; padding: 0; font-size: 12px; color: #cbd5e1; }
   #log li { padding: 2px 0; border-bottom: 1px solid #273246; }
   #tip { position: fixed; display: none; background: #121824; border: 1px solid #E7C98A; border-radius: 8px; padding: 8px 10px; font-size: 12px; pointer-events: none; z-index: 4; }
+  @media (min-width: 1440px) {
+    #body { grid-template-columns: 300px minmax(0, 1fr) 360px; }
+    #app, #pages, #body { overflow-x: hidden; }
+  }
   @media (max-width: 900px) {
     #body { grid-template-columns: 1fr; }
     #left, #right { border: 0; }
@@ -82,6 +111,11 @@
 </div>
 <div id="app">
   <header id="top">
+    <nav id="tabs">
+      <button type="button" data-tab="wave" class="on">浪浪情境終端</button>
+      <button type="button" data-tab="val">雙軌估值河流（PE+PS 四情境）</button>
+      <button type="button" data-tab="heat">資金輪動熱力圖</button>
+    </nav>
     <input id="q" placeholder="代號或股名" aria-label="股票代號或股名"/>
     <span id="name"></span>
     <span id="ind"></span>
@@ -92,12 +126,18 @@
     <span id="vol"></span>
     <span id="vwap"></span>
     <span id="stamp"></span>
+    <span id="peps"></span>
     <span id="state"><i class="lamp"></i><span id="state-txt">連線中</span></span>
+    <button id="bell" type="button" aria-label="到價鈴">鈴</button>
+    <div id="watch"></div>
   </header>
+  <div id="pages">
+  <div id="page-wave" class="page on">
   <div id="body">
     <aside id="left"></aside>
     <section id="stage">
       <div id="tools">
+        <span id="lamps" aria-label="多週期燈">週K｜日K｜60分｜15分</span>
         <span id="mtf">
           <button type="button" data-tf="D">日K</button>
           <button type="button" data-tf="60">60分</button>
@@ -134,6 +174,48 @@
       <h2>異動</h2>
       <ul id="log"></ul>
     </aside>
+  </div>
+  </div>
+  <div id="page-val" class="page">
+    <div id="val-grid">
+      <p id="wave-degree"></p>
+      <p id="bias"></p>
+      <p id="val-lead"></p>
+      <div id="val-toggle">
+        <button type="button" id="mode-ttm">TTM</button>
+        <button type="button" id="mode-fwd">Forward</button>
+      </div>
+      <p id="peg"></p>
+      <div id="scenarios"></div>
+      <p class="note">滾動推論，非買訊</p>
+    </div>
+  </div>
+  <div id="page-heat" class="page">
+    <div id="heat-wrap">
+      <div id="heat-mode">
+        <button type="button" data-mode="official">官方產業</button>
+        <button type="button" data-mode="star">星鏈題材</button>
+      </div>
+      <div id="heat-tabs">
+        <button type="button" data-htab="全部">全部</button>
+        <button type="button" data-htab="電子上游">電子上游</button>
+        <button type="button" data-htab="中游">中游</button>
+        <button type="button" data-htab="下游">下游</button>
+        <button type="button" data-htab="傳產">傳產</button>
+        <button type="button" data-htab="金融">金融</button>
+        <button type="button" data-htab="軟體">軟體</button>
+      </div>
+      <button id="heat-refresh" type="button">重新整理</button>
+      <table id="heat-table"><thead><tr>
+        <th data-sort="name">族群</th>
+        <th data-sort="turnover_yi">億元</th>
+        <th data-sort="three_net">法人</th>
+        <th data-sort="badge">籌碼</th>
+        <th data-sort="divergence">背離</th>
+      </tr></thead><tbody></tbody></table>
+      <p class="note">滾動推論，非買訊</p>
+    </div>
+  </div>
   </div>
 </div>
 <div id="tip"></div>
@@ -214,13 +296,17 @@ let hoverI = -1;
 function trailRows() {
   return ((view && view.avg_trail) || []).map(b => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v, live: false }));
 }
+function capBars(rows) {
+  const BAR_CAP = 1500;
+  return rows.length > BAR_CAP ? rows.slice(rows.length - BAR_CAP) : rows;
+}
 function sourceRows() {
-  if (chartTf === "D") return bars();
+  if (chartTf === "D") return capBars(bars());
   const pack = (view && view.minutes) || {};
   const rows = (pack[chartTf] || []).map(b => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v, live: false }));
-  if (rows.length >= 5) return rows;
+  if (rows.length >= 5) return capBars(rows);
   const trail = trailRows();
-  return trail.length ? trail : rows;
+  return capBars(trail.length ? trail : rows);
 }
 function pastFreeze() {
   const board = (view && view.board) || {};
@@ -294,7 +380,10 @@ function paintHeader() {
     ? (dayLabel + " " + taipeiClock())
     : (dayLabel + " " + closeAt);
   document.querySelector("#state .lamp").className = "lamp" + (on ? " on" : "");
-  document.getElementById("state-txt").textContent = on ? "5秒連線中" : "已收盤定格";
+  document.getElementById("state-txt").textContent = on ? "連線中" : "已收盤定格";
+  paintPeps();
+  paintLamps();
+  paintWatch();
 }
 
 function diag(title, body) {
@@ -385,6 +474,7 @@ function taipeiClock() {
 }
 function pushLog() {
   if (!live || live.price == null) return;
+  edgeNotify(live.price);
   if (live.price === lastPx && live.volume_lots === logVol) return;
   const vol = num(live.volume_lots);
   const dvol = (logVol != null && vol != null) ? (vol - logVol) : null;
@@ -392,7 +482,8 @@ function pushLog() {
   logVol = vol;
   const extra = dvol == null ? "" : (" 量" + (dvol >= 0 ? "+" : "") + fmt(dvol, 0));
   logLines.unshift(taipeiClock() + "  " + fmt(live.price, 2) + extra);
-  if (logLines.length > 12) logLines.pop();
+  const LOG_CAP = 30;
+  while (logLines.length > LOG_CAP) logLines.pop();
   document.getElementById("log").innerHTML = logLines.map(t => "<li>" + t + "</li>").join("");
 }
 
@@ -434,7 +525,8 @@ function indexOfDate(rows, date, price) {
   return hits[hits.length - 1];
 }
 function drawCandles(ctx, rows, extra, marks, links) {
-  const dpr = window.devicePixelRatio || 1;
+  let dpr = window.devicePixelRatio || 1;
+  dpr = Math.min(dpr || 1, 2);
   const w = ctx.canvas.clientWidth;
   const h = ctx.canvas.clientHeight;
   ctx.canvas.width = Math.max(1, w * dpr);
@@ -662,6 +754,7 @@ function drawMain() {
     const sub = pivotLinks(rows, "sub");
     links = links.concat(sub.length ? sub : swingLinks(rows));
   }
+  if (chartTf !== "D") links = links.concat(multiScaleSwings(rows));
   const extra = marks.map(m => m.y).concat(live && live.price ? [live.price] : []);
   drawCandles(mctx, rows, extra, marks, links);
   if (hoverI >= 0 && hoverI < rows.length) {
@@ -696,7 +789,7 @@ function minuteRows() {
     const row = { t: last.t, o: last.o, h: last.h, l: last.l, c: last.c, v: last.v, live: true };
     if (hit >= 0) rows[hit] = row; else rows.push(row);
   }
-  return rows;
+  return capBars(rows);
 }
 function paintTf() {
   ["60", "30", "15", "1"].forEach(k => {
@@ -829,20 +922,40 @@ main.addEventListener("mousemove", (e) => {
   const def = num(view && view.defense);
   const gap = def ? (" 距防守 " + ((b.c - def) / def * 100).toFixed(2) + "%") : "";
   document.getElementById("hover").textContent = ymdLabel(b.t) + " 開" + fmt(b.o, 2) + " 高" + fmt(b.h, 2) + " 低" + fmt(b.l, 2) + " 收" + fmt(b.c, 2) + " " + (pct >= 0 ? "+" : "") + pct.toFixed(2) + "% 量" + fmt(b.v, 0) + gap;
-  drawMain();
+  scheduleDraw();
 });
-main.addEventListener("mouseleave", () => { hoverI = -1; document.getElementById("tip").style.display = "none"; if (view) drawMain(); });
+main.addEventListener("mouseleave", () => { hoverI = -1; document.getElementById("tip").style.display = "none"; if (view) scheduleDraw(); });
 
+let timerMs = 0;
+let heatTimer = null;
+let tab = "wave";
+function pollMs(kind) {
+  const board = (view && view.board) || {};
+  const freeze = kind === "heatmap" ? "15:05" : (board.freeze_hhmm || ((view && view.is_emerging) ? "15:05" : "13:35"));
+  const parts = String(freeze).split(":");
+  const freezeMin = Number(parts[0]) * 60 + Number(parts[1]);
+  const now = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Taipei" }));
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  if (nowMin >= freezeMin) return 0;
+  const open = 9 * 60, half = 9 * 60 + 30, pm = 13 * 60, pmHalf = 13 * 60 + 30;
+  if ((nowMin >= open && nowMin < half) || (nowMin >= pm && nowMin < pmHalf)) return 5000;
+  if (nowMin >= half && nowMin < pm) return kind === "heatmap" ? 30000 : 11000;
+  if (nowMin < open) return kind === "heatmap" ? 0 : 30000;
+  return kind === "heatmap" ? 30000 : 11000;
+}
 async function pullTick() {
-  if (stopped) return;
+  if (stopped || tab !== "wave") return;
   try {
     const resp = await fetch("/api/live-scenario/" + sid + "/tick", { headers: headers() });
     if (resp.status === 401) { clearToken(); showGate("權杖錯誤，請重新輸入"); stop(); return; }
     if (!resp.ok) return;
     live = await resp.json();
+    rememberTick(sid, live);
     pushLog();
     render();
-    if (pastFreeze()) stop();
+    const ms = pollMs("quote");
+    if (!ms) stop();
+    else if (timerMs !== ms) arm();
   } catch (e) {}
 }
 function stop() {
@@ -852,12 +965,31 @@ function stop() {
 }
 function arm() {
   if (timer) clearInterval(timer);
-  if (stopped || document.hidden) return;
-  timer = setInterval(pullTick, 5000);
+  timer = null;
+  if (stopped || document.hidden || tab !== "wave") return;
+  const ms = pollMs("quote");
+  if (!ms) { stop(); return; }
+  timerMs = ms;
+  timer = setInterval(pullTick, ms);
+}
+function armHeat() {
+  if (heatTimer) clearInterval(heatTimer);
+  heatTimer = null;
+  if (document.hidden || tab !== "heat") return;
+  const ms = pollMs("heatmap");
+  if (!ms) return;
+  heatTimer = setInterval(pullHeat, ms);
 }
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) { if (timer) clearInterval(timer); timer = null; return; }
-  if (!stopped) { pullTick(); arm(); }
+  if (document.hidden) {
+    if (timer) clearInterval(timer);
+    timer = null;
+    if (heatTimer) clearInterval(heatTimer);
+    heatTimer = null;
+    return;
+  }
+  if (!stopped && tab === "wave") { pullTick(); arm(); }
+  if (tab === "heat") armHeat();
 });
 const nav = document.getElementById("nav");
 if (nav) nav.addEventListener("click", (e) => {
@@ -911,6 +1043,239 @@ function publishAudit() {
     flash: (view && view.alert_flash) || "none"
   });
 }
+let drawRaf = 0;
+function scheduleDraw() {
+  if (drawRaf) return;
+  drawRaf = requestAnimationFrame(function () {
+    drawRaf = 0;
+    if (tab !== "wave" || !view) return;
+    drawMain();
+    drawMag();
+  });
+}
+function swingLinksWindow(rows, w) {
+  if (!rows || rows.length < w * 2 + 2) return [];
+  const pts = [];
+  for (let i = w; i < rows.length - w; i++) {
+    let hi = true, lo = true;
+    for (let k = 1; k <= w; k++) {
+      if (rows[i].h < rows[i - k].h || rows[i].h < rows[i + k].h) hi = false;
+      if (rows[i].l > rows[i - k].l || rows[i].l > rows[i + k].l) lo = false;
+    }
+    if (hi) pts.push({ i: i, price: rows[i].h, label: "" });
+    else if (lo) pts.push({ i: i, price: rows[i].l, label: "" });
+  }
+  return pts;
+}
+function multiScaleSwings(rows) {
+  const colors = ["#93c5fd", "#38bdf8", "#818cf8"];
+  const out = [];
+  [2, 5, 10].forEach((w, idx) => {
+    const pts = swingLinksWindow(rows, w);
+    if (pts.length >= 2) out.push({ color: colors[idx], pts: pts });
+  });
+  return out;
+}
+function pairLamp(rows) {
+  if (!rows || rows.length < 2) return "";
+  const a = Number(rows[rows.length - 2].c), b = Number(rows[rows.length - 1].c);
+  if (b > a) return "up";
+  if (b < a) return "dn";
+  return "";
+}
+function weekLamp(rows) {
+  const weeks = {};
+  (rows || []).forEach(b => {
+    const s = String(b.t || "").slice(0, 8);
+    if (s.length < 8) return;
+    const dt = new Date(Date.UTC(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8)));
+    const day = dt.getUTCDay() || 7;
+    dt.setUTCDate(dt.getUTCDate() + 4 - day);
+    weeks[dt.toISOString().slice(0, 10)] = Number(b.c);
+  });
+  const keys = Object.keys(weeks).sort();
+  if (keys.length < 2) return "";
+  const a = weeks[keys[keys.length - 2]], b = weeks[keys[keys.length - 1]];
+  if (b > a) return "up";
+  if (b < a) return "dn";
+  return "";
+}
+function paintLamps() {
+  const box = document.getElementById("lamps");
+  if (!box || !view) return;
+  const pack = (view.minutes) || {};
+  const bits = [["週K", weekLamp(bars())], ["日K", pairLamp(bars())], ["60分", pairLamp(pack["60"] || [])], ["15分", pairLamp(pack["15"] || [])]];
+  box.innerHTML = bits.map(pair => "<i class=\"" + pair[1] + "\"></i>" + pair[0]).join("｜");
+}
+function paintPeps() {
+  const el = document.getElementById("peps");
+  const v = view && view.valuation;
+  if (!el) return;
+  if (!v) { el.textContent = ""; return; }
+  if (v.is_etf) { el.textContent = "ETF 不適用 PE/PS"; return; }
+  const pe = v.pe_pct == null ? "—" : Math.round(v.pe_pct) + "%";
+  const ps = v.ps_pct == null ? "—" : Math.round(v.ps_pct) + "%";
+  el.textContent = "PE " + pe + "｜PS " + ps;
+}
+const WATCH_KEY = "wayne_terminal_watch";
+window.__tickCache = window.__tickCache || {};
+function readWatch() {
+  try { return JSON.parse(localStorage.getItem(WATCH_KEY) || "[]"); } catch (e) { return []; }
+}
+function writeWatch(rows) {
+  const next = [];
+  rows.forEach(code => { if (code && next.indexOf(code) < 0) next.push(code); });
+  const capped = next.slice(0, 12);
+  try { localStorage.setItem(WATCH_KEY, JSON.stringify(capped)); } catch (e) {}
+  return capped;
+}
+function paintWatch() {
+  const box = document.getElementById("watch");
+  if (!box) return;
+  box.innerHTML = readWatch().map(code => {
+    const hit = window.__tickCache[code] || {};
+    const pct = hit.pct == null ? "—" : ((hit.pct > 0 ? "+" : "") + Number(hit.pct).toFixed(2) + "%");
+    return "<span class=\"w\">" + code + " " + pct + " <i class=\"adot" + (hit.alert && hit.alert !== "none" ? " on" : "") + "\"></i></span>";
+  }).join("");
+}
+function rememberTick(code, tick) {
+  const prev = num(view && view.prev_close);
+  const px = num(tick && tick.price);
+  const pct = (px != null && prev) ? (px - prev) / prev * 100 : null;
+  window.__tickCache[code] = { pct: pct, alert: (tick && tick.alert_flash) || (view && view.alert_flash) || "none" };
+  paintWatch();
+}
+function edgeNotify(price) {
+  let on = false;
+  try { on = localStorage.getItem("wayne_bell") === "1"; } catch (e) { on = false; }
+  if (!on || !window.Notification || Notification.permission !== "granted" || lastPx == null) return;
+  const levels = [["防守", num(view && view.defense)], ["失效", num(view && view.invalidation)], ["觀察帶", num(view && view.sub4_lo)], ["觀察帶", num(view && view.sub4_hi)]];
+  levels.forEach(pair => {
+    const lv = pair[1];
+    if (!lv) return;
+    if ((lastPx - lv) * (price - lv) <= 0 && price !== lastPx) {
+      try { new Notification(sid + " " + pair[0], { body: "滾動推論，非買訊" }); } catch (e) {}
+    }
+  });
+}
+let valMode = "ttm";
+function paintVal() {
+  const v = (view && view.valuation) || {};
+  const degree = document.getElementById("wave-degree");
+  const bias = document.getElementById("bias");
+  if (!degree || !bias) return;
+  degree.textContent = v.wave_degree || (view && (view.structure || "")) || "";
+  bias.textContent = v.bias_label || "盤整/轉折";
+  bias.style.background = v.bias_hex || "#FFEB3B";
+  bias.style.color = "#0b0f17";
+  const eps = valMode === "forward" ? Number(v.forward_eps) : Number(v.ttm_eps);
+  const lead = v.is_etf ? "ETF 不適用 PE/PS" : (eps > 0 ? "PE leads" : "PS leads");
+  document.getElementById("val-lead").textContent = lead + (v.is_financial ? "　PS reference" : "");
+  document.getElementById("peg").textContent = v.peg == null ? "PEG —" : ("PEG " + Number(v.peg).toFixed(2));
+  const peOn = !v.is_etf && eps > 0;
+  const bands = peOn ? (v.pe_bands || {}) : (v.ps_bands || {});
+  const mult = peOn ? eps : Number(v.ttm_rev_per_share || 0);
+  const px = Number(v.price) || Number(view && view.last_close) || 0;
+  const names = [["保守", "p25"], ["基準", "p50"], ["偏多", "p75"], ["樂觀", "p95"]];
+  document.getElementById("scenarios").innerHTML = names.map(pair => {
+    const level = Number(bands[pair[1]] || 0) * mult;
+    const progress = level > 0 ? Math.max(0, Math.min(1, px / level)) : 0;
+    return "<section class=\"card\"><h2>" + pair[0] + "</h2><p class=\"note\">" + (level ? fmt(level, 2) : "—") +
+      "</p><div class=\"bar\"><i class=\"bid\" style=\"width:" + Math.round(progress * 100) + "%\"></i></div></section>";
+  }).join("");
+}
+let heatCache = null;
+let heatMode = "official";
+let heatTab = "全部";
+let heatSort = "turnover_yi";
+let heatDir = -1;
+function restoreHeat() {
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem("heat_ui") || "null"); } catch (e) { saved = null; }
+  if (!saved) return;
+  heatMode = saved.mode || heatMode;
+  heatTab = saved.tab || heatTab;
+  heatSort = saved.sort || heatSort;
+  const wrap = document.getElementById("heat-wrap");
+  if (wrap && saved.scroll) wrap.scrollTop = saved.scroll;
+}
+function saveHeat() {
+  const wrap = document.getElementById("heat-wrap");
+  try {
+    sessionStorage.setItem("heat_ui", JSON.stringify({
+      mode: heatMode, tab: heatTab, sort: heatSort, scroll: wrap ? wrap.scrollTop : 0
+    }));
+  } catch (e) {}
+}
+async function pullHeat() {
+  if (tab !== "heat") return;
+  try {
+    const resp = await fetch("/api/live-sector-heatmap?mode=" + heatMode + "&tab=" + encodeURIComponent(heatTab), { headers: headers() });
+    if (!resp.ok) return;
+    heatCache = await resp.json();
+    paintHeat();
+  } catch (e) {}
+}
+function paintHeat() {
+  const body = document.querySelector("#heat-table tbody");
+  if (!body || !heatCache) return;
+  const rows = (heatCache.rows || []).slice().sort((a, b) => {
+    const av = a[heatSort], bv = b[heatSort];
+    if (typeof av === "number" && typeof bv === "number") return (av - bv) * heatDir;
+    return String(av || "").localeCompare(String(bv || ""), "zh-Hant") * heatDir;
+  });
+  body.innerHTML = rows.map(row => {
+    const cls = Number(row.three_net) >= 0 ? "buy" : "sell";
+    const top = (row.top5 || []).map(s => "<button type=\"button\" class=\"sym\" data-sid=\"" + s.stock_id + "\">" + s.stock_id + " " + (s.name || "") + "</button>").join(" ");
+    return "<tr class=\"" + cls + "\"><td>" + (row.name || "") + "</td><td>" + Number(row.turnover_yi || 0).toFixed(2) +
+      "</td><td class=\"" + cls + "\">" + Number(row.three_net || 0).toFixed(0) + "</td><td>" + (row.badge || "") +
+      "</td><td>" + (row.divergence || "") + "</td></tr><tr class=\"top5\" hidden><td colspan=\"5\">" + top + "</td></tr>";
+  }).join("");
+}
+function showTab(name) {
+  tab = name;
+  document.querySelectorAll("#tabs button").forEach(btn => btn.classList.toggle("on", btn.dataset.tab === name));
+  document.getElementById("page-wave").classList.toggle("on", name === "wave");
+  document.getElementById("page-val").classList.toggle("on", name === "val");
+  document.getElementById("page-heat").classList.toggle("on", name === "heat");
+  if (name !== "heat" && heatTimer) { clearInterval(heatTimer); heatTimer = null; }
+  if (name !== "wave" && timer) { clearInterval(timer); timer = null; }
+  if (name === "wave" && !stopped) { pullTick(); arm(); scheduleDraw(); }
+  if (name === "val") paintVal();
+  if (name === "heat") { restoreHeat(); if (!heatCache) pullHeat(); else paintHeat(); armHeat(); }
+}
+document.querySelectorAll("#tabs button").forEach(btn => btn.addEventListener("click", () => showTab(btn.dataset.tab)));
+document.getElementById("bell").addEventListener("click", () => {
+  let on = false;
+  try { on = localStorage.getItem("wayne_bell") === "1"; } catch (e) { on = false; }
+  try { localStorage.setItem("wayne_bell", on ? "0" : "1"); } catch (e) {}
+  if (!on && window.Notification && Notification.permission === "default") Notification.requestPermission();
+});
+document.getElementById("mode-ttm").addEventListener("click", () => { valMode = "ttm"; paintVal(); });
+document.getElementById("mode-fwd").addEventListener("click", () => { valMode = "forward"; paintVal(); });
+document.querySelectorAll("#heat-mode button").forEach(btn => btn.addEventListener("click", () => {
+  heatMode = btn.dataset.mode; heatCache = null; saveHeat(); if (tab === "heat") pullHeat();
+}));
+document.querySelectorAll("#heat-tabs button").forEach(btn => btn.addEventListener("click", () => {
+  heatTab = btn.dataset.htab; heatCache = null; saveHeat(); if (tab === "heat") pullHeat();
+}));
+document.getElementById("heat-refresh").addEventListener("click", () => { heatCache = null; pullHeat(); });
+document.querySelector("#heat-table thead").addEventListener("click", (e) => {
+  const key = e.target && e.target.dataset && e.target.dataset.sort;
+  if (!key) return;
+  heatDir = heatSort === key ? -heatDir : -1;
+  heatSort = key;
+  saveHeat();
+  paintHeat();
+});
+document.querySelector("#heat-table tbody").addEventListener("click", (e) => {
+  const sym = e.target.closest(".sym");
+  if (sym) { saveHeat(); location.assign("/live/terminal/" + sym.dataset.sid); return; }
+  const tr = e.target.closest("tr");
+  if (!tr || tr.classList.contains("top5")) return;
+  const next = tr.nextElementSibling;
+  if (next && next.classList.contains("top5")) next.hidden = !next.hidden;
+});
 async function boot() {
   const tok = readToken();
   if (!tok || !sid) { showGate(tok ? "" : ""); return; }
@@ -918,12 +1283,21 @@ async function boot() {
     const resp = await fetch("/api/live-scenario/" + sid + "/init", { headers: headers() });
     if (resp.status === 401) { clearToken(); showGate("權杖錯誤，請重新輸入"); return; }
     if (!resp.ok) { showGate("這檔沒有官方日K"); return; }
-    view = await resp.json();
+    const data = await resp.json();
+    if (data && data.scenario) {
+      view = data.scenario;
+      view.valuation = data.valuation || null;
+      view.micro = data.micro || null;
+      if (data.board) view.board = data.board;
+    } else {
+      view = data;
+    }
     const params = new URLSearchParams(location.search);
     if (params.get("tf")) chartTf = params.get("tf");
     if (params.get("mag")) tf = params.get("mag");
     gate.classList.add("hide");
     app.classList.add("on");
+    writeWatch([sid].concat(readWatch()));
     render();
     if (params.get("lib") === "1") document.getElementById("lib-btn").click();
     await pullTick();
