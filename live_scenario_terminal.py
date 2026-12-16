@@ -7,7 +7,7 @@ import os
 import threading
 import time
 from datetime import datetime
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Sequence
 from zoneinfo import ZoneInfo
 
 _TZ = ZoneInfo("Asia/Taipei")
@@ -199,31 +199,64 @@ def memory_daily(df: Any, quote: Dict[str, Any], today: str) -> Any:
     return pd.concat([out, pd.DataFrame([row])], ignore_index=True)
 
 
-def splice_minute(rows: List[Dict[str, Any]], quote: Dict[str, Any], today: str, now: Optional[datetime] = None) -> List[Dict[str, Any]]:
-    """今天已有分 K 才更新最後一根。還沒落庫就新增一根，不准改到前一日。"""
+def _interval_step(interval: str, rows: List[Dict[str, Any]]) -> int:
+    key = "".join(ch for ch in str(interval or "") if ch.isdigit())
+    if key in {"1", "15", "30", "60"}:
+        return int(key)
+    if len(rows) >= 2:
+        def _mins(stamp: str) -> int:
+            digits = "".join(ch for ch in str(stamp or "") if ch.isdigit())
+            if len(digits) < 12:
+                return -1
+            return int(digits[8:10]) * 60 + int(digits[10:12])
+
+        gap = _mins(str(rows[-1].get("t") or "")) - _mins(str(rows[-2].get("t") or ""))
+        if gap in {1, 15, 30, 60}:
+            return gap
+    return 60
+
+
+def _minute_bucket(stamp: str, step: int) -> str:
+    digits = "".join(ch for ch in str(stamp or "") if ch.isdigit())
+    if len(digits) < 12 or step <= 0:
+        return digits
+    total = int(digits[8:10]) * 60 + int(digits[10:12])
+    floored = (total // step) * step
+    hour, minute = divmod(floored, 60)
+    return f"{digits[:8]}{hour:02d}{minute:02d}"
+
+
+def splice_minute(
+    rows: List[Dict[str, Any]],
+    quote: Dict[str, Any],
+    today: str,
+    now: Optional[datetime] = None,
+    interval: str = "",
+) -> List[Dict[str, Any]]:
+    """同一分鐘桶更新最後一根。跨入下一根 1／15／30／60 分桶就新增，不准改到前一日。"""
     rows = list(rows or [])
     if not quote:
         return rows
     px = _num(quote.get("close") or quote.get("price"))
     if px <= 0:
         return rows
-    o = _num(quote.get("open")) or px
-    h = max(_num(quote.get("high")), px, o)
-    lows = [x for x in (_num(quote.get("low")), px, o) if x > 0]
-    lo = min(lows) if lows else px
     vol = _num(quote.get("volume"))
-    if rows and str(rows[-1].get("t") or "").startswith(str(today)):
+    clock = now or datetime.now(_TZ)
+    step = _interval_step(interval, rows)
+    stamp = f"{today}{clock.strftime('%H%M')}" if today else clock.strftime("%Y%m%d%H%M")
+    bucket = _minute_bucket(stamp, step)
+    if rows and _minute_bucket(str(rows[-1].get("t") or ""), step) == bucket:
         last = dict(rows[-1])
         last["c"] = px
-        last["h"] = max(_num(last.get("h")), h)
-        last["l"] = min(_num(last.get("l")) or lo, lo)
+        last["h"] = max(_num(last.get("h")), px)
+        prev_l = _num(last.get("l"))
+        last["l"] = min(prev_l, px) if prev_l > 0 else px
         if vol > 0:
             last["v"] = vol
+        last["live"] = True
         rows[-1] = last
         return rows
-    clock = now or datetime.now(_TZ)
-    stamp = f"{today}{clock.strftime('%H%M')}"
-    rows.append({"t": stamp, "o": o, "h": h, "l": lo, "c": px, "v": vol, "live": True})
+    rows.append({"t": bucket, "o": px, "h": px, "l": px, "c": px, "v": vol, "live": True})
     return rows
 
 
@@ -285,10 +318,12 @@ def build_tick(
     emerging: bool,
     bar: Optional[Dict[str, Any]] = None,
     bar_30: Optional[Dict[str, Any]] = None,
+    bar_15: Optional[Dict[str, Any]] = None,
+    bar_1: Optional[Dict[str, Any]] = None,
     disposition: bool = False,
     now: Optional[datetime] = None,
 ) -> Dict[str, Any]:
-    """報價、量、五檔、最新 60／30 分 K。沒有買賣比，處置股不補 U 型預計量。"""
+    """報價、量、五檔、最新 60／30／15／1 分 K。沒有買賣比，處置股不補 U 型預計量。"""
     try:
         price = float(quote.get("close") or quote.get("price") or 0)
         volume = float(quote.get("volume") or 0)
@@ -303,6 +338,8 @@ def build_tick(
         "book": five_levels(quote, emerging=emerging),
         "bar_60m": minute_bar(bar),
         "bar_30m": minute_bar(bar_30),
+        "bar_15m": minute_bar(bar_15),
+        "bar_1m": minute_bar(bar_1),
         "disposition": bool(disposition),
     }
     out.update(vwap_field(quote, emerging=emerging))
@@ -383,7 +420,7 @@ def chart_bars(df: Any) -> tuple:
     return closed, session
 
 
-def _pivot_row(label: Any, piv: Any, role: str) -> Optional[Dict[str, Any]]:
+def _pivot_row(label: Any, piv: Any, role: str, dates: Optional[Sequence] = None) -> Optional[Dict[str, Any]]:
     try:
         price = float(getattr(piv, "price", 0) or 0)
     except (TypeError, ValueError):
@@ -392,11 +429,34 @@ def _pivot_row(label: Any, piv: Any, role: str) -> Optional[Dict[str, Any]]:
         return None
     return {
         "label": str(label or ""),
-        "date": _ymd(getattr(piv, "date_str", "")),
+        "date": _pivot_ymd(piv, dates),
         "price": price,
         "kind": str(getattr(piv, "kind", "") or ""),
         "role": role,
     }
+
+
+def _pivot_ymd(piv: Any, dates: Optional[Sequence]) -> str:
+    """轉折日一律 8 碼，從同一份日 K 的 date 取出。"""
+    raw = _ymd(getattr(piv, "date_str", ""))
+    if len(raw) >= 8:
+        return raw[:8]
+    try:
+        idx = int(getattr(piv, "idx", -1))
+    except (TypeError, ValueError):
+        idx = -1
+    series = list(dates or [])
+    if 0 <= idx < len(series):
+        got = _ymd(series[idx])
+        if len(got) >= 8:
+            return got[:8]
+    md = "".join(ch for ch in str(getattr(piv, "date_str", "") or "") if ch.isdigit())
+    if len(md) == 4:
+        for item in reversed(series):
+            got = _ymd(item)
+            if len(got) >= 8 and got[4:8] == md:
+                return got[:8]
+    return raw
 
 
 def _minute_series(sid: str, db_path: str, tf: str) -> List[Dict[str, Any]]:
@@ -483,17 +543,27 @@ def _vol_anchors(res: Any) -> List[Dict[str, Any]]:
     return [{"date": str(zone[0]), "low": _num(zone[1]), "high": _num(zone[2])}]
 
 
+_FLASH_ZH = {
+    "bear_exhaustion": "空頭五波末段，禁恐慌殺低",
+    "pre_exit": "進入目標帶緩衝，分批觀察減碼",
+    "false_break": "假突破警戒",
+    "broken_defense": "收盤跌破防守",
+    "breakout": "帶量站穩，結構觀察",
+    "none": "",
+}
+
+
 def _alert_flash(payload: Dict[str, Any]) -> str:
+    """只看結構化狀態。說明句裡的「破防守則停」不算已經破防。"""
     if str(payload.get("bear_note") or "").startswith("【禁"):
         return "bear_exhaustion"
     if payload.get("pre_exit"):
         return "pre_exit"
-    blob = " ".join(str(payload.get(k) or "") for k in ("structure", "wave4", "entry"))
-    if "假突破" in blob:
+    if payload.get("false_break") is True:
         return "false_break"
-    if "破防" in blob or "破原防守" in blob:
+    if payload.get("broken_defense") is True:
         return "broken_defense"
-    if "帶量" in blob and "站穩" in blob:
+    if payload.get("breakout") is True:
         return "breakout"
     return "none"
 
@@ -531,11 +601,11 @@ def _dual_brief(res: Any) -> Dict[str, Any]:
 
 
 def _structure_name(res: Any) -> str:
+    from wave_registry import display_name
+
     cp = getattr(res, "chart_pattern", None)
     name = str(getattr(cp, "name", "") or "") if cp is not None else ""
-    if name:
-        return name
-    return str(getattr(res, "mode", "") or "") or "結構未定"
+    return display_name(str(getattr(res, "mode", "") or ""), name)
 
 
 def _tactical(res: Any) -> Dict[str, str]:
@@ -583,8 +653,9 @@ def resolve_query(db_path: str, text: str) -> str:
 def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
     """波浪算完後的 ScenarioViewModel。沒有官方日 K 就空，不補假數。"""
     from elliott_wave_engine import analyze_wave_structure
-    from scenario_view_model import build_scenario_view
-    from wayne_navigator import _load_ohlc
+    from scenario_view_model import attach_rebound_shelf, build_scenario_view
+    from scenario_forecast_chart import _attach_session_close
+    from vol_zone_chart import load_official_ohlc, official_work
 
     try:
         from kline_hop import ensure_scenario_minutes
@@ -592,7 +663,8 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
         ensure_scenario_minutes(str(sid), str(db_path or ""))
     except Exception:
         pass
-    df = _load_ohlc(sid, db_path, days=360)
+    raw = load_official_ohlc(sid, db_path, 400)
+    df = _attach_session_close(official_work(raw), sid, db_path)
     if df is None or getattr(df, "empty", True):
         return None
     today = datetime.now(_TZ).strftime("%Y%m%d")
@@ -608,7 +680,7 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
     try:
         from kline_hop import load_minute_bars
 
-        bars60 = splice_minute(list(load_minute_bars(sid, "60", db_path) or []), quote, today)
+        bars60 = splice_minute(list(load_minute_bars(sid, "60", db_path) or []), quote, today, interval="60")
     except Exception:
         bars60 = []
     disp = None
@@ -636,6 +708,7 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
     res = analyze_wave_structure(
         df, str(sid), "", disposition=disp, bars60=bars60, ex_dividend=ex_div,
     )
+    attach_rebound_shelf(res, df)
     apply_script_probs(res, df)
     prev = quote_prev_close(df, today)
     last = df.iloc[-1]
@@ -662,14 +735,15 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
         name = str(df["stock_name"].iloc[-1] or "").strip()
     except Exception:
         name = ""
+    dates = list(df["date"]) if "date" in getattr(df, "columns", []) else []
     majors = []
     for lab, piv in getattr(res, "major_pivots", None) or []:
-        row = _pivot_row(lab, piv, "major")
+        row = _pivot_row(lab, piv, "major", dates)
         if row:
             majors.append(row)
     subs = []
     for lab, piv in getattr(res, "active_sub_pivots", None) or []:
-        row = _pivot_row(lab, piv, "sub")
+        row = _pivot_row(lab, piv, "sub", dates)
         if row:
             subs.append(row)
     w4 = getattr(res, "wave4_state", None)
@@ -703,7 +777,7 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
         "main_force": (f"{mf.tag}｜{mf.detail}" if mf is not None else "日K不足，不判"),
         "us_anchor": _us_line(str(sid), str(db_path or "")),
         "minutes": {
-            tf: splice_minute(_minute_series(str(sid), str(db_path or ""), tf), quote, today)
+            tf: splice_minute(_minute_series(str(sid), str(db_path or ""), tf), quote, today, interval=tf)
             for tf in ("60", "30", "15", "1")
         },
         "script_probs": list((((getattr(res, "face", None) or {}).get("audit") or {}).get("script_probs") or [])),
@@ -711,14 +785,7 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
         "limit_down": None if _is_emerging(str(sid), str(db_path or "")) else limit_pair(_num(quote.get("yesterday_close") or prev), False).get("limit_down"),
         "alert_flash": "none",
         "midway_subwave_plan": str(getattr(res, "midway_subwave_plan", "") or ""),
-        "pattern_catalog": [
-            "DOUBLE_BOTTOM", "TRIPLE_BOTTOM", "HNS_BOTTOM", "COMPOUND_HNS_B",
-            "ROUNDING_BOTTOM", "CUP_WITH_HANDLE", "V_BOTTOM", "ISLAND_BOTTOM",
-            "DOUBLE_TOP", "TRIPLE_TOP", "HNS_TOP", "COMPOUND_HNS_T",
-            "ROUNDING_TOP", "DIAMOND_TOP", "BROADENING", "INVERTED_V", "ISLAND_TOP",
-            "TRIANGLE_SYM", "TRIANGLE_ASC", "TRIANGLE_DESC",
-            "RISING_WEDGE", "FALLING_WEDGE", "BULL_FLAG", "BEAR_FLAG", "BOX_RANGE",
-        ],
+        "pattern_catalog": __import__("wave_registry", fromlist=["catalog"]).catalog(),
         "fib_lines": [
             {"name": str(k), "price": float(v)}
             for k, v in (getattr(res, "fib_levels", None) or {}).items()
@@ -757,16 +824,27 @@ def load_tick(sid: str, db_path: str = "") -> Dict[str, Any]:
     market = "EM" if emerging else "TW"
     bar = None
     bar_30 = None
+    bar_15 = None
+    bar_1 = None
     try:
         from kline_hop import load_minute_bars
 
-        bars = load_minute_bars(sid, "60", db_path) or []
-        bar = bars[-1] if bars else None
-        bars30 = load_minute_bars(sid, "30", db_path) or []
-        bar_30 = bars30[-1] if bars30 else None
+        today_tick = datetime.now(_TZ).strftime("%Y%m%d")
+
+        def _last_live(tf: str) -> Optional[Dict[str, Any]]:
+            series = list(load_minute_bars(sid, tf, db_path) or [])
+            merged = splice_minute(series, quote, today_tick, interval=tf)
+            return merged[-1] if merged else None
+
+        bar = _last_live("60")
+        bar_30 = _last_live("30")
+        bar_15 = _last_live("15")
+        bar_1 = _last_live("1")
     except Exception:
         bar = None
         bar_30 = None
+        bar_15 = None
+        bar_1 = None
     disposition = False
     try:
         from disposition_status import disposition_for
@@ -778,10 +856,15 @@ def load_tick(sid: str, db_path: str = "") -> Dict[str, Any]:
     if quote.get("close") or quote.get("price"):
         try:
             from elliott_wave_engine import analyze_wave_structure
-            from wayne_navigator import _load_ohlc
+            from scenario_forecast_chart import _attach_session_close
+            from vol_zone_chart import load_official_ohlc, official_work
 
             today = datetime.now(_TZ).strftime("%Y%m%d")
-            frame = memory_daily(_load_ohlc(sid, db_path, days=120), quote, today)
+            frame = memory_daily(
+                _attach_session_close(official_work(load_official_ohlc(sid, db_path, 400)), sid, db_path),
+                quote,
+                today,
+            )
             if frame is not None and not getattr(frame, "empty", True):
                 from disposition_status import disposition_for
 
@@ -790,7 +873,11 @@ def load_tick(sid: str, db_path: str = "") -> Dict[str, Any]:
                     info = disposition_for(sid, db_path)
                 except Exception:
                     info = None
-                res = analyze_wave_structure(frame, str(sid), "", disposition=info, bars60=[bar] if bar else [])
+                series = list(load_minute_bars(sid, "60", db_path) or [])
+                res = analyze_wave_structure(
+                    frame, str(sid), "", disposition=info,
+                    bars60=splice_minute(series, quote, today, interval="60"),
+                )
                 apply_script_probs(res, frame)
                 quote["script_probs"] = ((res.face or {}).get("audit") or {}).get("script_probs")
                 if not quote.get("yesterday_close"):
@@ -798,7 +885,8 @@ def load_tick(sid: str, db_path: str = "") -> Dict[str, Any]:
         except Exception:
             pass
     return build_tick(
-        sid, quote, market=market, emerging=emerging, bar=bar, bar_30=bar_30, disposition=disposition,
+        sid, quote, market=market, emerging=emerging,
+        bar=bar, bar_30=bar_30, bar_15=bar_15, bar_1=bar_1, disposition=disposition,
     )
 
 

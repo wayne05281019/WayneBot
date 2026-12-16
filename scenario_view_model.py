@@ -57,6 +57,11 @@ class ScenarioViewModel:
     observation: str = ""
     tape_note: str = ""
     c_wave_note: str = ""
+    sub4_lo: float = 0.0
+    sub4_hi: float = 0.0
+    structure_zh: str = ""
+    fib_wait_days: int = 0
+    ladder: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -91,6 +96,11 @@ class ScenarioViewModel:
             "observation": self.observation,
             "tape_note": self.tape_note,
             "c_wave_note": self.c_wave_note,
+            "sub4_lo": self.sub4_lo,
+            "sub4_hi": self.sub4_hi,
+            "structure_zh": self.structure_zh,
+            "fib_wait_days": self.fib_wait_days,
+            "ladder": self.ladder,
         }
 
 
@@ -174,11 +184,19 @@ def _readout(res: Any, last_c: float, bars_n: int) -> Dict[str, Any]:
                 break
     mode = str(getattr(res, "mode", "") or "")
     spring = str(getattr(res, "spring", "") or "")
+    sub4_lo, sub4_hi = _sub4_band(res)
+    cp_side = str(getattr(getattr(res, "chart_pattern", None), "side", "") or "")
+    neck_px = _f(getattr(getattr(res, "chart_pattern", None), "neck", 0))
+    under_neck = cp_side == "bull" and neck_px > 0 and last_c < neck_px
     bear = ""
-    if mode == "BOTTOM_ABC_BOUNCE" or spring:
-        bear = "【禁恐慌殺低】空頭五波已近尾聲。既有持股等反彈到前級次級 4 浪區再解套或分批減碼。空手視同逃命波，不追高。"
+    if mode == "BOTTOM_ABC_BOUNCE" or spring or (under_neck and sub4_lo and sub4_hi):
+        zone = f"{_px(sub4_lo)}～{_px(sub4_hi)} 元" if sub4_lo and sub4_hi else "前級次級 4 浪區"
+        bear = (
+            f"【禁恐慌殺低】空頭五波已近尾聲，避免市價砍低；反彈首要目標看前級次級 4 浪區（{zone}），抵達該區再執行解套或分批減碼。"
+            f"空手觀望：屬空頭結構反彈波，不追高；抵達 {zone} 壓力區嚴禁進場。非買訊。"
+        )
     elif mode == "IMPULSE_BEAR":
-        bear = "空頭第 1／3 浪主跌初段，嚴守停損與減碼，禁止攤平。"
+        bear = "空頭第 1／3 浪主跌初段，嚴守停損與減碼，禁止攤平。非買訊。"
     regime = "恐慌破防盤" if "破防" in str(getattr(res, "title_badge", "") or "") else (
         "兩分盤震盪洗盤" if mode in ("FALLBACK_FIB_BOX", "FALLBACK_VPA") else "趨勢推動盤"
     )
@@ -193,31 +211,104 @@ def _readout(res: Any, last_c: float, bars_n: int) -> Dict[str, Any]:
         grade = "A+"
     elif bars_n >= 20 and mode not in ("IMPULSE_BEAR",):
         grade = "B"
+    from wave_registry import display_name, midway_for
+
     cp = getattr(res, "chart_pattern", None)
     midway = str(getattr(res, "midway_subwave_plan", "") or "")
     if not midway and cp is not None:
         neck = _f(getattr(cp, "neck", None))
         side = str(getattr(cp, "side", "") or "")
+        code = str(getattr(cp, "code", "") or "")
+        base = midway_for(code)
         if side == "bull":
-            midway = f"突破頸線 {_px(neck)} 後，中途預判 a-b-c 回測或 3-3-5 橫盤，終點 {_px(target)}"
+            midway = f"{base}。頸線 {_px(neck)}，終點 {_px(target)}".strip("。")
         elif side == "bear":
-            midway = f"跌破頸線 {_px(neck)} 後，中途預判 a-b-c／W-X-Y 弱勢反彈，不過頸線才進空頭浪 3"
+            midway = f"{base}。頸線 {_px(neck)}，終點 {_px(target)}".strip("。")
+        else:
+            midway = base
+    if not midway:
+        midway = midway_for(mode) or "中途路徑隨收盤滾動，不補未走完的假價。非買訊。"
     trail = _f(getattr(res, "trailing_stop", 0)) if getattr(res, "extended", False) else 0.0
     zone = ""
     if rr >= 2.5 and inv and target:
         zone = f"高賺賠比觀察帶 {_px(inv)}～{_px(target)}，R/R {rr:.2f}。分批觀察與提前減碼，非買訊。"
+    code_now = _structure_code(res)
+    wait = 8 if code_now else 13
+    ladder = "觀察價區 → 緩衝減碼 1/3～1/2 → 收盤破防守則停止。非買訊。"
     return {
-        "structure_code": _structure_code(res),
+        "structure_code": code_now,
+        "structure_zh": display_name(mode, str(getattr(cp, "name", "") or "")),
         "midway_plan": midway,
         "subwave_progress": progress,
         "pre_exit": pre_exit,
-        "trailing_stop": trail or (inv if progress.startswith("內部走到第4") else 0.0),
+        "trailing_stop": trail,
         "bear_note": bear,
         "mtf_resonance": grade,
         "rr_ratio": round(rr, 2),
         "regime": regime,
         "observation": zone or discipline,
+        "sub4_lo": sub4_lo,
+        "sub4_hi": sub4_hi,
+        "fib_wait_days": wait,
+        "ladder": ladder,
     }
+
+
+def attach_rebound_shelf(res: Any, df: Any) -> None:
+    """前段下跌裡、最後一腳低點之前的反彈平台。各檔同一套擺動，不看股號。"""
+    try:
+        high = [float(x) for x in df["high"].tolist()]
+        low = [float(x) for x in df["low"].tolist()]
+    except Exception:
+        return
+    if len(low) < 30:
+        return
+    window = low[-80:]
+    rel = window.index(min(window))
+    low_i = len(low) - len(window) + rel
+    start = max(0, low_i - 60)
+    if low_i <= start:
+        return
+    high_i = start + high[start:low_i].index(max(high[start:low_i]))
+    k = 2
+    piv: List[Tuple[int, float, str]] = []
+    for i in range(max(high_i, k), low_i):
+        seg_h = high[i - k:i + k + 1]
+        seg_l = low[i - k:i + k + 1]
+        if high[i] >= max(seg_h) and high[i] > low[i]:
+            piv.append((i, high[i], "H"))
+        elif low[i] <= min(seg_l):
+            piv.append((i, low[i], "L"))
+    highs = [px for _, px, kind in piv if kind == "H"]
+    lows = [px for _, px, kind in piv if kind == "L"]
+    if not highs or not lows:
+        return
+    top = highs[-1]
+    base = min(lows)
+    if top <= base:
+        return
+    res.rebound_lo = round(base, 2)
+    res.rebound_hi = round(top, 2)
+
+
+def _sub4_band(res: Any) -> Tuple[float, float]:
+    lo = _f(getattr(res, "rebound_lo", 0))
+    hi = _f(getattr(res, "rebound_hi", 0))
+    if lo and hi and hi > lo:
+        return lo, hi
+    prices: List[float] = []
+    for lab, piv in list(getattr(res, "major_pivots", None) or []) + list(getattr(res, "active_sub_pivots", None) or []):
+        text = str(lab or "")
+        if "(4)" in text or text.startswith("4") or "次級4" in text or "第4" in text:
+            px = _f(getattr(piv, "price", 0))
+            if px > 0:
+                prices.append(px)
+    if not prices:
+        return 0.0, 0.0
+    lo, hi = min(prices), max(prices)
+    if hi <= lo:
+        lo, hi = lo * 0.985, hi * 1.015
+    return lo, hi
 
 
 def _period_line(sub_tf: str, n_bars: int) -> str:
@@ -425,4 +516,9 @@ def build_scenario_view(
         observation=ops["observation"],
         tape_note=str(getattr(res, "tape_note", "") or ""),
         c_wave_note=str(getattr(res, "c_wave_note", "") or "") or c_wave_split(db_path, stock_id, res),
+        sub4_lo=float(ops.get("sub4_lo") or 0),
+        sub4_hi=float(ops.get("sub4_hi") or 0),
+        structure_zh=str(ops.get("structure_zh") or ""),
+        fib_wait_days=int(ops.get("fib_wait_days") or 0),
+        ladder=str(ops.get("ladder") or ""),
     )

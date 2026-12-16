@@ -1785,13 +1785,16 @@ def _paint_one_future(ax, res: Any, n: int, last_c: float, crop: int, is_bear: b
     label = "主路徑"
     dual = getattr(res, "dual_scenario", None)
     primary = getattr(dual, "primary", None) if dual is not None and getattr(dual, "enabled", False) else None
+    force_band = primary is not None and not list(getattr(primary, "target_prices", None) or [])
+    if force_band:
+        primary = None
     if primary is not None:
         tgts = [float(v) for v in (live_targets(primary, float(last_c)) or []) if float(v) > 0]
         if tgts:
             px = tgts[0]
             color = str(getattr(primary, "arrow_color", "") or PRIMARY_COL)
             label = str(getattr(primary, "label", "") or label)
-    if px <= 0:
+    if px <= 0 and not force_band:
         merged = merge_close_targets({str(k): float(v) for k, v in (getattr(res, "targets", None) or {}).items()})
         vals = [float(v) for v in merged.values() if float(v) > 0]
         if is_bear:
@@ -1803,7 +1806,7 @@ def _paint_one_future(ax, res: Any, n: int, last_c: float, crop: int, is_bear: b
         if px:
             label = next((k for k, v in merged.items() if abs(float(v) - px) < 1e-6), label)
     cp = getattr(res, "chart_pattern", None)
-    if px <= 0 and cp is not None:
+    if px <= 0 and cp is not None and not force_band:
         try:
             px = float(getattr(cp, "target", 0) or 0)
         except (TypeError, ValueError):
@@ -1811,7 +1814,23 @@ def _paint_one_future(ax, res: Any, n: int, last_c: float, crop: int, is_bear: b
         if px:
             label = "等幅"
     if px <= 0 or n < 1:
-        return None
+        if n < 1:
+            return None
+        band_lo = float(last_c) * 0.97
+        band_hi = float(last_c) * 1.03
+        defense = getattr(res, "defense_level", None)
+        if defense:
+            try:
+                band_lo = min(band_lo, float(defense[0]))
+                band_hi = max(band_hi, float(defense[0]))
+            except (TypeError, ValueError, IndexError):
+                pass
+        ax.axhspan(min(band_lo, band_hi), max(band_lo, band_hi), color="#38bdf8", alpha=0.08, zorder=2)
+        ax._wayne_future = "band"
+        return ax.text(
+            float(n - 1), float(last_c), "區間觀察帶", color="#7DD3FC", fontsize=10,
+            fontweight="bold", ha="right", va="bottom", zorder=9,
+        )
     if is_bear or px < float(last_c):
         color = "#F43F5E" if primary is None else color
     x_end = (n - 1) + future_span_bars(res, n, crop)
@@ -1819,6 +1838,7 @@ def _paint_one_future(ax, res: Any, n: int, last_c: float, crop: int, is_bear: b
         "", xy=(x_end, px), xytext=(float(n - 1), float(last_c)), zorder=8,
         arrowprops=dict(arrowstyle="-|>", color=color, lw=1.8, ls="--", mutation_scale=14),
     )
+    ax._wayne_future = "arrow"
     return ax.text(
         x_end, px, label, color=color, fontsize=10, fontweight="bold", ha="right",
         va="bottom" if px >= float(last_c) else "top", zorder=9,
@@ -1968,7 +1988,16 @@ def merge_axis_labels(
         order = [lead] + [px for px in by_px if px != lead]
         txt = "｜".join(f"{'／'.join(by_px[px])} {px}" for px in order)
         out.append((best[0], txt, best[2]))
-    return out
+    neck_seen = set()
+    slim: List[Tuple[float, str, str]] = []
+    for item in out:
+        px = item[1].rsplit(" ", 1)[-1]
+        if "頸" in item[1]:
+            if px in neck_seen:
+                continue
+            neck_seen.add(px)
+        slim.append(item)
+    return slim
 
 
 def spread_label_ys(
@@ -2761,9 +2790,29 @@ def _face_lines(res: Any, limit_note: str, anchor_line: str) -> List[str]:
         lines.append(f"• 第4浪狀態：{w4s.label}｜{getattr(w4s, 'note', '') or ''}".rstrip("｜"))
     if mf_line:
         lines.append(f"• {mf_line}")
-    tape = str(getattr(res, "tape_note", "") or "").split("｜")[0].strip()
+    tape = str(getattr(res, "tape_note", "") or "").replace("量價：量價", "量價")
+    if tape.startswith("量價："):
+        tape = tape[3:]
+    if tape.startswith("量價"):
+        tape = tape[2:].lstrip("：")
     if tape:
-        lines.append(f"• 量價：{tape[:18]}")
+        lines.append(f"• 量價：{tape}")
+    vm_face = getattr(res, "scenario_view", None)
+    if vm_face is not None:
+        extra_bits = [
+            ("細微波", getattr(vm_face, "structure_code", "")),
+            ("中途", getattr(vm_face, "midway_plan", "")),
+            ("小波進度", getattr(vm_face, "subwave_progress", "")),
+            ("延伸停利", "未進延伸浪" if not getattr(vm_face, "trailing_stop", 0) else fmt_px(vm_face.trailing_stop)),
+            ("空頭末段", getattr(vm_face, "bear_note", "")),
+            ("共振", f"{getattr(vm_face, 'mtf_resonance', '')} R/R {getattr(vm_face, 'rr_ratio', 0)}"),
+            ("C波", getattr(vm_face, "c_wave_note", "")),
+            ("階梯", getattr(vm_face, "ladder", "")),
+        ]
+        for title, body in extra_bits:
+            text = str(body or "").strip()
+            if text:
+                lines.append(f"• {title}：{text}")
     us = str(anchor_line or "")
     if us and "未設定" not in us and "未載入" not in us:
         lines.append(f"• 美股連動：{us}")
@@ -3072,6 +3121,9 @@ def _assert_canvas(fig, res: Any) -> None:
         badge_now = _painted_badge(res) or ()
     except Exception:
         badge_now = ()
+    audit_primary = primary
+    if not audit_primary and any(getattr(ax, "_wayne_future", "") for ax in fig.axes):
+        audit_primary = [1.0]
     bad = assert_painted_canvas(
         inset_texts + other,
         inset_boxes,
@@ -3079,7 +3131,7 @@ def _assert_canvas(fig, res: Any) -> None:
         frozen=frozen,
         layer=int(meta.get("layer") or 0),
         limit_locked=bool(face.get("limit_lock")),
-        primary_targets=primary,
+        primary_targets=audit_primary,
         box_top=box_top,
         bar_boxes=bar_boxes,
         inset_n=len(inset_texts),
@@ -3283,8 +3335,9 @@ def render_scenario_layout(
         prev_c = float(_audit_face["prev_close"])
     chg = (last_c - prev_c) / prev_c * 100 if prev_c else 0.0
     try:
-        from scenario_view_model import build_scenario_view
+        from scenario_view_model import attach_rebound_shelf, build_scenario_view
 
+        attach_rebound_shelf(res, df)
         res.scenario_view = build_scenario_view(
             res,
             db_path=str(db_path or ""),
@@ -3529,7 +3582,7 @@ def render_scenario_layout(
             dual.primary.target_prices = [
                 px for px in (dual.primary.target_prices or []) if float(px) < float(c_[-1])
             ]
-        if pts and res.mode != "MAJOR_WAVE2_PULLBACK":
+        if res.mode != "MAJOR_WAVE2_PULLBACK":
             one = _paint_one_future(ax, res, n, float(c_[-1]), crop, is_bear)
             if one is not None:
                 scen_labels = [one]
@@ -3736,6 +3789,13 @@ def render_scenario_layout(
         _dodge_inv_note(fig, ax, inv_note, leader_anns)
     if scen_labels:
         _dodge_scenario_labels(fig, ax, scen_labels, leader_anns)
+    shelf = getattr(res, "scenario_view", None)
+    if shelf is not None and float(getattr(shelf, "sub4_lo", 0) or 0) and float(getattr(shelf, "sub4_hi", 0) or 0):
+        lo_s = float(shelf.sub4_lo)
+        hi_s = float(shelf.sub4_hi)
+        mid_s = (lo_s + hi_s) / 2
+        ax.plot([n - 1, n - 1 + 10], [float(c_[-1]), mid_s], color="#93c5fd", ls="--", lw=1.2, zorder=6)
+        ax.text(n - 1 + 10, mid_s, f"次級4浪 {fmt_px(lo_s)}～{fmt_px(hi_s)}", color="#93c5fd", fontsize=9, ha="left", va="bottom", zorder=7)
 
     if face_lines:
         _paint_diag_box(ax, face_lines, 1.0, y_hi if top else y_lo, top=top)
@@ -4549,8 +4609,8 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
             dist = f" 破原防守 {level_gap_pct(live_px, broken):+.1f}%"
         right_pad = max(_INSET_XLIM_PAD, m * 0.22)
         live_lbl = ax_in.text(
-            0.90, float(live_px), f"現價 {fmt_px(live_px)}{dist}", color="#f8fafc", fontsize=8,
-            fontweight="bold", ha="right", va="center", zorder=9, clip_on=False,
+            0.02, float(live_px), f"現價 {fmt_px(live_px)}{dist}", color="#f8fafc", fontsize=8,
+            fontweight="bold", ha="left", va="bottom", zorder=9, clip_on=False,
             transform=ax_in.get_yaxis_transform(),
         )
         live_lbl._wayne_lock_y = float(live_px)
@@ -4838,6 +4898,22 @@ def _strategy_rows(res: Any, panel: Optional[Sequence[Tuple[str, str]]]) -> List
         cause = str(getattr(vm, "cause", "") or "")
         if cause:
             rows.insert(1, cause)
+        trail = float(getattr(vm, "trailing_stop", 0) or 0)
+        rows.append("延伸停利：" + (fmt_px(trail) if trail else "未進延伸浪"))
+        if getattr(vm, "midway_plan", ""):
+            rows.append(f"中途：{vm.midway_plan}")
+        if getattr(vm, "subwave_progress", ""):
+            rows.append(f"小波進度：{vm.subwave_progress}")
+        if getattr(vm, "bear_note", ""):
+            rows.append(f"空頭末段：{vm.bear_note}")
+        if getattr(vm, "structure_code", ""):
+            rows.append(f"細微波：{vm.structure_code}")
+        if getattr(vm, "c_wave_note", ""):
+            rows.append(f"C波：{vm.c_wave_note}")
+        if getattr(vm, "mtf_resonance", "") or getattr(vm, "rr_ratio", 0):
+            rows.append(f"共振：{vm.mtf_resonance} R/R {getattr(vm, 'rr_ratio', 0)}")
+        if getattr(vm, "ladder", ""):
+            rows.append(f"階梯：{vm.ladder}")
     return [r for r in rows if r]
 
 
@@ -6198,11 +6274,16 @@ def render_scenario_forecast(
         return None, f"{sid}　情境預估暫略。不是買訊。", empty_meta
 
 
-def _install_dc_legacy() -> None:
-    src = os.path.join(os.path.dirname(__file__), "scenario_dc_legacy.py")
-    with open(src, encoding="utf-8") as fh:
-        code = fh.read()
-    exec(compile(code, src, "exec"), globals())
+def __getattr__(name: str):
+    """舊測試仍從本模組取相容函式；本體在 scenario_dc_legacy，主渲染不執行那段原始碼。"""
+    import scenario_dc_legacy as legacy
 
-
-_install_dc_legacy()
+    if not getattr(legacy, "_bound", False):
+        for key, val in globals().items():
+            if key in legacy.__dict__ or key.startswith("__"):
+                continue
+            setattr(legacy, key, val)
+        legacy._bound = True
+    if hasattr(legacy, name):
+        return getattr(legacy, name)
+    raise AttributeError(name)

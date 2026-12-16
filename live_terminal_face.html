@@ -33,6 +33,10 @@
   #tf button { background: #0b0f17; border: 1px solid #273246; border-radius: 8px; padding: 4px 10px; }
   #tf button.on { background: #E7C98A; color: #0b0f17; }
   #left { border-right: 1px solid #273246; }
+  section.card { background: #121824; border: 1px solid #273246; border-radius: 10px; padding: 8px 10px; margin: 0 0 8px; }
+  section.card h2 { margin: 0 0 4px; }
+  section.card.ladder { border-color: #E7C98A; }
+  #legend { color: #E7C98A; font-size: 12px; }
   #right { border-left: 1px solid #273246; }
   h2 { margin: 12px 0 4px; font-size: 13px; color: #E7C98A; font-weight: 600; }
   p.note { margin: 0 0 8px; font-size: 13px; line-height: 1.45; color: #e2e8f0; }
@@ -105,6 +109,7 @@
         <label><input id="fib" type="checkbox" checked/> 斐波網格</label>
         <label><input id="ma" type="checkbox"/> 均線 MA5/10/20/60</label>
         <button id="lib-btn" type="button">📐 16大編碼庫</button>
+        <span id="legend">主推動浪　子浪　失效線</span>
         <button id="png" type="button">下載 PNG</button>
         <span id="hover"></span>
       </div>
@@ -255,8 +260,6 @@ function paintHeader() {
   if (dn) bits.push("跌停 " + fmt(dn, 2));
   if (live && live.disposition) bits.push("處置");
   lim.textContent = bits.join(" ");
-  const stamp = document.getElementById("stamp");
-  stamp.textContent = (lastBar ? ymdLabel(lastBar.t) : "") + " " + taipeiClock();
   const vol = live ? num(live.volume_lots) : null;
   document.getElementById("vol").textContent = vol == null ? "" : ("量 " + fmt(vol, 0));
   const vw = document.getElementById("vwap");
@@ -266,12 +269,19 @@ function paintHeader() {
     vw.textContent = "";
   }
   const on = !!(live && live.is_live);
+  const stamp = document.getElementById("stamp");
+  const closeAt = (view && view.is_emerging) ? "15:00 收盤定格" : "13:30 收盤定格";
+  stamp.textContent = on
+    ? ((lastBar ? ymdLabel(lastBar.t) : "") + " " + taipeiClock())
+    : ((lastBar ? ymdLabel(lastBar.t) : "") + " " + closeAt);
   document.querySelector("#state .lamp").className = "lamp" + (on ? " on" : "");
   document.getElementById("state-txt").textContent = on ? "5秒連線中" : "已收盤定格";
 }
 
 function diag(title, body) {
-  return "<h2>" + title + "</h2><p class=\"note\">" + (body || "未走完，不補") + "</p>";
+  const text = String(body || "").trim();
+  if (!text || text.indexOf("未走完，不補") >= 0) return "";
+  return "<section class=\"card\"><h2>" + title + "</h2><p class=\"note\">" + text + "</p></section>";
 }
 function paintLeft() {
   const box = document.getElementById("left");
@@ -296,7 +306,13 @@ function paintTactical() {
   if (!box || !view) return;
   const t = view.tactical || {};
   const trail = num(view.trailing_stop);
+  const wait = view.fib_wait_days ? (view.fib_wait_days + " 個交易日") : "時間窗未定";
+  const ladder = "<section class=\"card ladder\"><h2>結構觀察帶</h2><p class=\"note\">" +
+    (view.observation || "結構觀察，非買訊") + "</p><p class=\"note\">等待 " + wait +
+    "　R/R " + (view.rr_ratio ? Number(view.rr_ratio).toFixed(2) : "—") +
+    "</p><p class=\"note\">" + (view.ladder || "觀察 → 緩衝減碼 → 破防守停止。非買訊。") + "</p></section>";
   box.innerHTML = [
+    ladder,
     diag("現況／警戒", t.status || view.wave4),
     diag("延伸停利", trail ? fmt(trail, 2) : "未進延伸浪"),
     diag("提前減碼區", view.pre_exit ? (view.observation || "進入緩衝") : "未進緩衝"),
@@ -376,15 +392,27 @@ function levels() {
   (view.targets || []).forEach(t => out.push({ y: t.price, color: "#fdba74", name: t.name }));
   return out.filter(t => t.y > 0);
 }
-function indexOfDate(rows, date) {
+function indexOfDate(rows, date, price) {
   const want = String(date || "").replace(/\D/g, "");
   if (!want) return -1;
-  let best = -1;
+  const hits = [];
   for (let i = 0; i < rows.length; i++) {
     const t = String(rows[i].t || "").replace(/\D/g, "");
-    if (t === want || t.startsWith(want) || want.startsWith(t)) best = i;
+    if (!t) continue;
+    const day = (want.length === 4 && t.length >= 8 && t.slice(4, 8) === want)
+      || t === want || t.startsWith(want) || (want.length >= 8 && t.startsWith(want));
+    if (day) hits.push(i);
   }
-  return best;
+  if (!hits.length) return -1;
+  if (price > 0 && hits.length > 1) {
+    let best = hits[0], gap = Infinity;
+    hits.forEach(i => {
+      const g = Math.min(Math.abs(rows[i].h - price), Math.abs(rows[i].l - price));
+      if (g < gap) { gap = g; best = i; }
+    });
+    return best;
+  }
+  return hits[hits.length - 1];
 }
 function drawCandles(ctx, rows, extra, marks, links) {
   const dpr = window.devicePixelRatio || 1;
@@ -565,10 +593,27 @@ function pivotLinks(rows, role) {
   const src = role === "sub" ? (view.subs || []) : (view.pivots || []);
   const pts = [];
   src.forEach(p => {
-    const i = indexOfDate(rows, p.date);
+    const i = indexOfDate(rows, p.date, p.price);
     if (i >= 0 && p.price > 0) pts.push({ i: i, price: p.price, label: p.label || "" });
   });
   return pts.length >= 2 ? [{ color: role === "sub" ? "#93c5fd" : "#E7C98A", pts: pts }] : [];
+}
+function swingLinks(rows) {
+  if (!rows || rows.length < 8) return [];
+  const w = 2;
+  const pts = [];
+  for (let i = w; i < rows.length - w; i++) {
+    let hi = true, lo = true;
+    for (let k = 1; k <= w; k++) {
+      if (rows[i].h < rows[i - k].h || rows[i].h < rows[i + k].h) hi = false;
+      if (rows[i].l > rows[i - k].l || rows[i].l > rows[i + k].l) lo = false;
+    }
+    if (hi) pts.push({ i: i, price: rows[i].h, label: "高" });
+    else if (lo) pts.push({ i: i, price: rows[i].l, label: "低" });
+  }
+  const step = Math.max(1, Math.ceil(pts.length / 10));
+  const slim = pts.filter((_, i) => i % step === 0);
+  return slim.length >= 2 ? [{ color: "#93c5fd", pts: slim }] : [];
 }
 function paintMtf() {
   document.querySelectorAll("#mtf button").forEach(btn => btn.classList.toggle("on", btn.dataset.tf === chartTf));
@@ -588,7 +633,10 @@ function drawMain() {
       { i: ln.x1 - pack.start, price: ln.y1, label: "" }
     ]});
   });
-  if (showSub) links = links.concat(pivotLinks(rows, "sub"));
+  if (showSub) {
+    const sub = pivotLinks(rows, "sub");
+    links = links.concat(sub.length ? sub : swingLinks(rows));
+  }
   const extra = marks.map(m => m.y).concat(live && live.price ? [live.price] : []);
   drawCandles(mctx, rows, extra, marks, links);
   if (hoverI >= 0 && hoverI < rows.length) {
@@ -607,7 +655,14 @@ function drawMain() {
   document.getElementById("tactical").classList.toggle("flash", on);
   const banner = document.getElementById("banner");
   banner.classList.toggle("on", on);
-  banner.textContent = on ? ("警戒 " + flash) : "";
+  const flashZh = {
+    bear_exhaustion: "空頭五波末段，禁恐慌殺低",
+    pre_exit: "進入目標帶緩衝，分批觀察減碼",
+    false_break: "假突破警戒",
+    broken_defense: "收盤跌破防守",
+    breakout: "帶量站穩，結構觀察"
+  };
+  banner.textContent = on ? (flashZh[flash] || "結構觀察") : "";
 }
 function minuteRows() {
   const pack = (view && view.minutes) || {};
@@ -631,7 +686,8 @@ function drawMag() {
   const rows = minuteRows();
   const marks = levels().filter(m => m.name === "防守" || m.name === "失效");
   if (live && num(live.price)) marks.push({ y: live.price, color: "#F8FAFC", name: "現價" });
-  const links = pivotLinks(rows, "sub");
+  const sub = pivotLinks(rows, "sub");
+  const links = sub.length ? sub : swingLinks(rows);
   drawCandles(gctx, rows, marks.map(m => m.y), marks, links);
   if (!rows.length) {
     gctx.fillStyle = "#94a3b8";
@@ -704,7 +760,12 @@ document.getElementById("fib").addEventListener("change", (e) => { showFib = e.t
 document.getElementById("lib-btn").addEventListener("click", () => {
   const box = document.getElementById("lib-body");
   const rows = (view && view.pattern_catalog) || [];
-  box.innerHTML = rows.map(x => "<p class=\"note\">" + x + "</p>").join("") || "<p class=\"note\">編碼未到</p>";
+  box.innerHTML = rows.map(x => {
+    if (!x || typeof x === "string") return "<p class=\"note\">" + (x || "") + "</p>";
+    return "<section class=\"card\"><h2>" + (x.code || "") + "　" + (x.name || "") + "</h2><p class=\"note\">確認 " +
+      (x.confirm || "") + "</p><p class=\"note\">測幅 " + (x.measure || "") + "</p><p class=\"note\">中途 " +
+      (x.midway || "") + "</p></section>";
+  }).join("") || "<p class=\"note\">編碼未到</p>";
   document.getElementById("lib").classList.add("on");
 });
 document.getElementById("lib-close").addEventListener("click", () => document.getElementById("lib").classList.remove("on"));
@@ -793,9 +854,13 @@ async function boot() {
     if (resp.status === 401) { clearToken(); showGate("權杖錯誤，請重新輸入"); return; }
     if (!resp.ok) { showGate("這檔沒有官方日K"); return; }
     view = await resp.json();
+    const params = new URLSearchParams(location.search);
+    if (params.get("tf")) chartTf = params.get("tf");
+    if (params.get("mag")) tf = params.get("mag");
     gate.classList.add("hide");
     app.classList.add("on");
     render();
+    if (params.get("lib") === "1") document.getElementById("lib-btn").click();
     await pullTick();
     arm();
   } catch (e) {

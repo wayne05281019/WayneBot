@@ -369,7 +369,7 @@ def save_minute_bars(
     source: str = "yahoo",
 ) -> int:
     sid = str(stock_id or "").strip()
-    iv = "15" if normalize_interval(interval) == "15" else "60"
+    iv = _minute_key(interval)
     if not sid or not db_path or not bars:
         return 0
     ensure_minute_bars_table(db_path)
@@ -448,6 +448,8 @@ def parse_yahoo_chart_bars(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 def _yahoo_minute_ranges(yahoo_iv: str) -> tuple:
+    if yahoo_iv == "1m":
+        return ("5d", "1d")
     if yahoo_iv == "15m":
         return ("60d", "3mo", "1mo", "5d")
     return ("2y", "1y", "6mo", "1mo")
@@ -477,7 +479,8 @@ def _download_yahoo_minutes(
     sid = str(stock_id or "").strip()
     if not sid:
         return []
-    yahoo_iv = "15m" if normalize_interval(interval) == "15" else "60m"
+    key = _minute_key(interval)
+    yahoo_iv = {"1": "1m", "15": "15m", "60": "60m"}.get(key, "60m")
     yid = yahoo_chart_symbol(sid, db_path)
     last: List[Dict[str, Any]] = []
     ua = {
@@ -735,7 +738,7 @@ def _refresh_qincheng_60(db_path: str) -> int:
 
 
 def ensure_scenario_minutes(stock_id: str, db_path: str, last_ymd: str = "") -> None:
-    """情境預估用：這個代號的 15 分與 60 分都補到末日。不受飆大白名單限制。pytest 不打外網。"""
+    """情境預估用：這個代號的 1 分、15 分與 60 分都補到末日。不受飆大白名單限制。pytest 不打外網。"""
     import os
 
     sid = str(stock_id or "").strip()
@@ -745,7 +748,7 @@ def ensure_scenario_minutes(stock_id: str, db_path: str, last_ymd: str = "") -> 
     if os.getenv("PYTEST_CURRENT_TEST") and os.getenv("WAYNE_ALLOW_MINUTES") != "1":
         return
     day = "".join(ch for ch in str(last_ymd or "") if ch.isdigit())[:8]
-    for iv in ("15", "60"):
+    for iv in ("1", "15", "60"):
         have = load_minute_bars(sid, iv, path)
         last = str(have[-1].get("t") or "")[:8] if have else ""
         if day and last >= day:

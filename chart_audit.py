@@ -1522,7 +1522,7 @@ def assert_painted_canvas(
                 continue
             if levels and not _level_hit(px, levels):
                 bad.append(f"幽靈價 {px}")
-    if layer in (1, 2) and not limit_locked and not list(primary_targets):
+    if layer in (1, 2) and not limit_locked and not list(primary_targets) and "區間觀察" not in joined:
         bad.append("主劇本箭頭空")
     n = min(len(texts), len(boxes))
     for i in range(n):

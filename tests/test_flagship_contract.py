@@ -190,6 +190,27 @@ def test_minute_gap_appends_today_and_emerging_hides_limits():
     tick = build_tick("1260", {"close": 10, "yesterday_close": 9}, market="EM", emerging=True)
     assert tick["limit_up"] is None and tick["limit_down"] is None
     assert project_session_volume(100, clock) > 200
+    same = datetime(2026, 12, 16, 10, 7, tzinfo=ZoneInfo("Asia/Taipei"))
+    held = splice_minute(
+        [{"t": "202612161000", "o": 10, "h": 11, "l": 9, "c": 10, "v": 1}],
+        {"close": 12, "volume": 3}, "20261216", same, interval="60",
+    )
+    assert len(held) == 1 and held[-1]["t"] == "202612161000" and held[-1]["c"] == 12
+    nxt = splice_minute(held, {"close": 13}, "20261216", datetime(2026, 12, 16, 11, 0, tzinfo=ZoneInfo("Asia/Taipei")), interval="60")
+    assert len(nxt) == 2 and nxt[-1]["t"] == "202612161100" and nxt[0]["c"] == 12
+    one = splice_minute(
+        [{"t": "202612160900", "o": 5, "h": 5, "l": 5, "c": 5, "v": 1}],
+        {"close": 5.2}, "20261216", datetime(2026, 12, 16, 9, 1, tzinfo=ZoneInfo("Asia/Taipei")), interval="1",
+    )
+    assert len(one) == 2 and one[-1]["t"] == "202612160901" and one[0]["c"] == 5
+    tick = build_tick(
+        "2330", {"close": 10, "yesterday_close": 9}, market="TW", emerging=False,
+        bar={"t": "202612161000", "o": 1, "h": 1, "l": 1, "c": 1, "v": 1},
+        bar_30={"t": "202612161000", "o": 1, "h": 1, "l": 1, "c": 1, "v": 1},
+        bar_15={"t": "202612160945", "o": 1, "h": 1, "l": 1, "c": 1, "v": 1},
+        bar_1={"t": "202612161001", "o": 1, "h": 1, "l": 1, "c": 1, "v": 1},
+    )
+    assert tick["bar_15m"]["t"] == "202612160945" and tick["bar_1m"]["t"] == "202612161001"
 
 
 def test_terminal_face_renders_the_new_fields():
