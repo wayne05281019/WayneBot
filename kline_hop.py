@@ -306,11 +306,23 @@ def merge_minute_bars(
     return [by_ts[k] for k in sorted(by_ts)]
 
 
+def _minute_key(interval: str) -> str:
+    raw = str(interval or "").strip().lower().replace("分鐘", "").replace("分", "").replace("m", "")
+    if raw in ("1", "15", "30", "60"):
+        return raw
+    return "60"
+
+
 def load_minute_bars(
     stock_id: str, interval: str, db_path: Optional[str] = None
 ) -> List[Dict[str, Any]]:
     sid = str(stock_id or "").strip()
-    iv = "15" if normalize_interval(interval) == "15" else "60"
+    key = _minute_key(interval)
+    if key == "30":
+        from intraday_dual_track import bars30_from_15
+
+        return bars30_from_15(load_minute_bars(sid, "15", db_path))
+    iv = key if key in ("1", "15") else "60"
     if not sid or not db_path:
         return []
     ensure_minute_bars_table(db_path)

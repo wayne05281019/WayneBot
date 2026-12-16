@@ -121,8 +121,13 @@ def build_bottom_abc(df: pd.DataFrame, stock_id: str = "", stock_name: str = "")
     b_i = a_i + 1 + int(np.argmin(lo[a_i + 1:]))
     b_px = float(lo[b_i])
     leg_a = a_px - l_px
-    ret = (a_px - b_px) / leg_a
-    if not (b_px > l_px and close > l_px and close < a_px and 0.5 <= ret <= 0.9):
+    ret = (a_px - b_px) / leg_a if leg_a else 0.0
+    from unified_wave_contract import b_break_kind, mark_spring
+
+    spring_kind = b_break_kind(df, low_i, a_i, b_i, l_px, b_px)
+    if close >= a_px or spring_kind == "fail":
+        return None
+    if spring_kind == "hold" and not (b_px > l_px and close > l_px and 0.5 <= ret <= 0.9):
         return None
     w0 = max(0, low_i - 80)
     h0 = w0 + int(np.argmax(hi[w0:low_i]))
@@ -172,6 +177,7 @@ def build_bottom_abc(df: pd.DataFrame, stock_id: str = "", stock_name: str = "")
         f"{md[h0]} 高 {fmt_px(float(hi[h0]))} → {pv_l.date_str} 低 {fmt_px(l_px)}"
         f"（-{(hi[h0] - l_px) / hi[h0] * 100:.1f}%），{prior_txt}"
     )
+    mark_spring(res, spring_kind, close, l_px, a_px)
     return res
 
 

@@ -45,6 +45,23 @@ class ScenarioViewModel:
     bars_n: int
     risk_hot: bool
     risk_alerts: Tuple[str, ...] = field(default_factory=tuple)
+    lead_family: str = ""
+    lead_prob: int = 0
+    structure_code: str = ""
+    proofs: Tuple[str, ...] = field(default_factory=tuple)
+    intent: str = ""
+    buy_zone: str = ""
+    win_rate: int = 0
+    wait_days: int = 0
+    up_pct: float = 0.0
+    down_pct: float = 0.0
+    regime: str = ""
+    midway_plan: str = ""
+    sub_progress: str = ""
+    resonance: str = ""
+    rr: float = 0.0
+    bear_note: str = ""
+    pattern_code: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -67,6 +84,23 @@ class ScenarioViewModel:
             "bars_n": self.bars_n,
             "risk_hot": self.risk_hot,
             "risk_alerts": list(self.risk_alerts),
+            "lead_family": self.lead_family,
+            "lead_prob": self.lead_prob,
+            "structure_code": self.structure_code,
+            "proofs": list(self.proofs),
+            "intent": self.intent,
+            "buy_zone": self.buy_zone,
+            "win_rate": self.win_rate,
+            "wait_days": self.wait_days,
+            "up_pct": self.up_pct,
+            "down_pct": self.down_pct,
+            "regime": self.regime,
+            "midway_plan": self.midway_plan,
+            "sub_progress": self.sub_progress,
+            "resonance": self.resonance,
+            "rr": self.rr,
+            "bear_note": self.bear_note,
+            "pattern_code": self.pattern_code,
         }
 
 
@@ -104,46 +138,9 @@ def _period_line(sub_tf: str, n_bars: int) -> str:
 
 
 def _entry_line(res: Any, risk: Dict[str, Any]) -> str:
-    mode = str(getattr(res, "mode", "") or "")
-    face = getattr(res, "face", None) or {}
-    badge = str((face.get("badge_override") or ("",))[0] or "")
-    title = str(getattr(res, "title_badge", "") or "")
-    try:
-        from chart_audit import painted_badge
-        painted = " ".join(str(x) for x in (painted_badge(res) or ()))
-    except Exception:
-        painted = ""
-    plan = getattr(res, "plan", None)
-    alert = str(getattr(plan, "alert", "") or "")
-    audit = face.get("audit") or {}
-    level = str(audit.get("level") or "")
-    disp = getattr(res, "disposition", None)
-    hot = bool(risk.get("hot"))
-    notes = " ".join(str(n) for n in (getattr(res, "stage_lines", None) or []))
-    alerts = " ".join(str(x) for x in (risk.get("alerts") or []))
-    blob = " ".join((badge, title, painted, alert, notes, alerts))
-    head = " ".join((badge, title, painted))
-    bear = mode == "IMPULSE_BEAR" or any(
-        k in head for k in ("空方主導", "空方", "長黑")
-    )
-    broken = (
-        level in ("L1", "L2")
-        or "破原防守" in badge
-        or "破防" in badge
-        or bool(audit.get("broken_defense"))
-    )
-    disposed = bool(disp is not None and getattr(disp, "is_disposition", False))
-    if bear or broken:
-        return "進場：空方／破防架構，嚴守停損與減碼，禁止進場攤平"
-    if any(k in blob for k in ("量價警戒", "高風險", "假突破")):
-        return "進場：防守，等待回測支撐；禁止追高"
-    caution = any(k in blob for k in ("留上影", "未站穩", "出關震盪"))
-    if hot or disposed or caution or "過熱" in badge or alerts:
-        return "進場：減碼／防守，禁止追高"
-    if "回測" in blob and not hot and not alerts:
-        return "進場：回測支撐可分批觀察；破防守則停"
-    wave = str(getattr(getattr(res, "active", None), "wave_name", "") or getattr(res, "title_badge", "") or "當下浪")
-    return f"進場：依{wave}；破防守則停"
+    from unified_wave_contract import entry_discipline
+
+    return entry_discipline(res, risk)
 
 
 def _cause_line(res: Any, last: Dict[str, float]) -> str:
@@ -236,6 +233,10 @@ def build_scenario_view(
     while len(probs_raw) < 3:
         probs_raw = tuple(list(probs_raw) + [0])
     probs = _spread_probs(int(probs_raw[0]), int(probs_raw[1]), int(probs_raw[2]))
+    from unified_wave_contract import build_contract
+
+    contract = build_contract(res, None, last_c=last_c)
+    zone = f"{contract.buy_low:.2f}～{contract.buy_high:.2f}" if contract.buy_low and contract.buy_high else ""
     return ScenarioViewModel(
         industry_line=line,
         market_zh=str(ident.get("market_zh") or ""),
@@ -256,4 +257,21 @@ def build_scenario_view(
         bars_n=int(bars_n or 0),
         risk_hot=bool(risk.get("hot")),
         risk_alerts=tuple(str(x) for x in (risk.get("alerts") or [])),
+        lead_family=contract.family,
+        lead_prob=int(contract.probability),
+        structure_code=contract.structure_code,
+        proofs=tuple(contract.proofs),
+        intent=contract.intent,
+        buy_zone=zone,
+        win_rate=int(contract.win_rate),
+        wait_days=int(contract.wait_days),
+        up_pct=float(contract.up_pct),
+        down_pct=float(contract.down_pct),
+        regime=contract.regime,
+        midway_plan=contract.midway_plan,
+        sub_progress=contract.sub_progress,
+        resonance=contract.resonance,
+        rr=float(contract.rr),
+        bear_note=contract.bear_note,
+        pattern_code=contract.pattern_code,
     )

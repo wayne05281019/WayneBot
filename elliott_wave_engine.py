@@ -1562,11 +1562,15 @@ def _bear_done_abc(
     if leg_a <= 0 or pa.price < p5.price * 1.08:
         return None
     pb: Optional[Pivot] = None
+    spring_kind = "hold"
     if a_idx + 1 < n:
         b_idx = a_idx + 1 + int(np.argmin(lows[a_idx + 1 :]))
-        if lows[b_idx] <= p5.price:
+        from unified_wave_contract import b_break_kind
+
+        spring_kind = b_break_kind(df, p5.idx, a_idx, b_idx, float(p5.price), float(lows[b_idx]))
+        if spring_kind == "fail":
             return None
-        if lows[b_idx] < pa.price * 0.96:
+        if spring_kind == "spring" or float(lows[b_idx]) < pa.price * 0.96:
             pb = Pivot(b_idx, str(dates_fmt[b_idx]), float(lows[b_idx]), "L")
     last_close = float(df["close"].iloc[-1])
     major = [
@@ -1649,6 +1653,10 @@ def _bear_done_abc(
     out.bottom_prior = (
         f"{p0.date_str} 高 {fmt_px(p0.price)} → {p5.date_str} 低 {fmt_px(p5.price)}，空頭五浪下殺完成"
     )
+    if a_idx + 1 < n:
+        from unified_wave_contract import mark_spring
+
+        mark_spring(out, spring_kind, last_close, float(p5.price), float(pa.price))
     return out
 
 

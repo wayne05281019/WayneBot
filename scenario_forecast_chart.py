@@ -2910,6 +2910,36 @@ def _paint_classic_measure(ax, res: Any, crop: int, n: int, last_c: float, span:
     )
 
 
+
+def _paint_unified_future(ax, res, n, last_c, crop, is_bear):
+    """全波型只畫一條未來路徑。有主劇本時用主劇本第一目標與它的箭頭色。"""
+    from dual_scenario import live_targets
+    from unified_wave_contract import build_contract
+
+    contract = build_contract(res, None, last_c=float(last_c))
+    px = float(contract.future_price or 0)
+    color = "#F43F5E" if is_bear or (px and px < float(last_c)) else "#E7C98A"
+    dual = getattr(res, "dual_scenario", None)
+    primary = getattr(dual, "primary", None) if dual is not None and getattr(dual, "enabled", False) else None
+    if primary is not None:
+        tgts = [float(v) for v in (live_targets(primary, float(last_c)) or []) if float(v) > 0]
+        if tgts:
+            px = tgts[0]
+            color = str(getattr(primary, "arrow_color", "") or color)
+    if px <= 0 or n < 1:
+        return None
+    x_end = (n - 1) + future_span_bars(res, n, crop)
+    ax.annotate(
+        "", xy=(x_end, px), xytext=(float(n - 1), float(last_c)), zorder=8,
+        arrowprops=dict(arrowstyle="-|>", color=color, lw=1.8, ls="--", mutation_scale=14),
+    )
+    return ax.text(
+        x_end, px, contract.future_label or "主路徑",
+        color=color, fontsize=10, fontweight="bold", ha="right",
+        va="bottom" if px >= float(last_c) else "top", zorder=9,
+    )
+
+
 def future_span_bars(res: Any, n: int, crop: int = 0) -> float:
     """未來軸用當前浪段已走的交易日根數，不把每檔都畫成同一固定長度。"""
     active = getattr(res, "active", None)
@@ -4322,7 +4352,7 @@ def render_scenario_layout(
     l_ = view["low"].astype(float).tolist()
     c_ = view["close"].astype(float).tolist()
     v_ = view["volume"].astype(float).tolist()
-    x_max = n + 14
+    x_max = max(n + 8, int((n - 1) + future_span_bars(res, n, crop) + 3))
 
     fig = plt.figure(figsize=(16, 9), dpi=160, facecolor=_LAYOUT_BG)
     ax = fig.add_axes([0.048, 0.230, 0.545, 0.580], facecolor=_LAYOUT_BG)
@@ -4581,47 +4611,10 @@ def render_scenario_layout(
             dual.primary.target_prices = [
                 px for px in (dual.primary.target_prices or []) if float(px) < float(c_[-1])
             ]
-        arrow_end = (n - 1) + future_span_bars(res, n, crop)
-        if dual is not None and pts:
-            scen_labels = draw_scenario_arrows(ax, dual, n, float(c_[-1]), arrow_end)
-        elif pts and res.targets and res.mode != "MAJOR_WAVE2_PULLBACK":
-            x_end = arrow_end
-            _draw_dual_paths(ax, res, float(n - 1), float(c_[-1]), x_end, inv)
-            tgt_vals = list(res.targets.values())
-            tgt = float(tgt_vals[1] if len(tgt_vals) >= 2 else tgt_vals[0])
-            last_tag = str(majors[-1][0])
-            if last_tag.startswith("(4)"):
-                p3_px = next((pv.price for lab, pv in majors if str(lab).startswith("(3)")), None)
-                w4s = getattr(res, "wave4_state", None)
-                w5_live = w4s is not None and getattr(w4s, "label", "") == "失敗C確認"
-                if is_bear:
-                    path_txt = "預期主(5)跌浪"
-                elif w5_live or p3_px is None:
-                    path_txt = "預期主(5)浪"
-                else:
-                    hit = next((k for k, lv in enumerate(levels)
-                                if abs(lv[0] - p3_px) <= max(abs(p3_px), 1e-6) * _AXIS_MERGE_PCT), None)
-                    if hit is None:
-                        path_txt = f"帶量站穩 {fmt_px(p3_px)} 才認(5)"
-                    else:
-                        lv_y, lv_t, lv_c = levels[hit]
-                        head, _, px = lv_t.rpartition(" ")
-                        levels[hit] = (lv_y, f"{head}／站穩認(5) {px}", lv_c)
-                        path_txt = "帶量待確認(5)"
-            elif is_bounce:
-                path_txt = "預期C"
-            else:
-                path_txt = "主劇本"
-            ax.text(
-                x_end, tgt + span * (-0.035 if is_bear else 0.035), path_txt,
-                color="#FDBA74", fontsize=10, fontweight="bold", ha="right",
-                va="top" if is_bear else "bottom", zorder=9,
-            )
-            if inv:
-                inv_note = ax.text(
-                    x_end, inv + span * (0.03 if is_bear else -0.03), f"{'站回' if is_bear else '破'} {fmt_px(inv)} 失效",
-                    color=_INV_COL, fontsize=9, ha="right", va="bottom" if is_bear else "top", zorder=9,
-                )
+        if pts and res.mode != "MAJOR_WAVE2_PULLBACK":
+            one = _paint_unified_future(ax, res, n, float(c_[-1]), crop, is_bear)
+            if one is not None:
+                scen_labels = [one]
     else:
         for (fname, fval), col in zip(
             (res.fib_levels or {}).items(), ["#F87171", "#FB923C", "#FBBF24", "#38BDF8", "#34D399"]
@@ -4642,6 +4635,9 @@ def render_scenario_layout(
                 _s = _ymd8(_d)
                 _dates.append(f"{_s[4:6]}/{_s[6:8]}" if len(_s) == 8 else "")
             _draw_chart_pattern(ax, cp, crop, n, span, _dates)
+        one = _paint_unified_future(ax, res, n, float(c_[-1]), crop, False)
+        if one is not None:
+            scen_labels = [one]
     if res.vol_zone and not is_wave:
         vd, vlo, vhi = res.vol_zone
         ax.axhspan(vlo, vhi, color="#F97316", alpha=0.10, zorder=1, lw=0)
@@ -4660,8 +4656,6 @@ def render_scenario_layout(
     recent_lo = min(l_) if l_ else y_lo
     if recent_lo > 0 and y_lo < recent_lo * 0.72:
         y_lo = recent_lo * 0.72
-    if res.mode not in ("IMPULSE_BULL", "IMPULSE_BEAR"):
-        _paint_classic_measure(ax, res, crop, n, float(c_[-1]), future_span_bars(res, n, crop))
     face_lines = _face_lines(
         res,
         str((getattr(res, "face", None) or {}).get("limit") or ""),
