@@ -29,6 +29,20 @@ def token_matches(presented: str) -> bool:
     return hmac.compare_digest(got, want)
 
 
+def _cookie_token(headers: Any) -> str:
+    if headers is None:
+        return ""
+    try:
+        raw = str(headers.get("Cookie") or "")
+    except Exception:
+        return ""
+    for part in raw.split(";"):
+        key, _, val = part.strip().partition("=")
+        if key == "live_terminal_token" and val.strip():
+            return val.strip()
+    return ""
+
+
 def presented_token(headers: Any, *, authorization: str = "", live_token: str = "") -> str:
     auth = authorization or ""
     extra = live_token or ""
@@ -40,7 +54,7 @@ def presented_token(headers: Any, *, authorization: str = "", live_token: str = 
             pass
     if auth.lower().startswith("bearer "):
         return auth[7:].strip()
-    return extra.strip()
+    return extra.strip() or _cookie_token(headers)
 
 
 def session_is_live(market: str, now: Optional[datetime] = None) -> bool:
@@ -70,12 +84,32 @@ def parse_book(raw: Any) -> List[float]:
     return out
 
 
-def five_levels(quote: Dict[str, Any], *, emerging: bool) -> Optional[Dict[str, List[float]]]:
+def _book_side(prices: Any, sizes: Any) -> List[Dict[str, Any]]:
+    px = parse_book(prices)
+    lots: List[Optional[float]] = []
+    for part in str(sizes or "").replace(",", "_").split("_"):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            lots.append(float(part))
+        except ValueError:
+            lots.append(None)
+        if len(lots) >= 5:
+            break
+    out: List[Dict[str, Any]] = []
+    for i, price in enumerate(px):
+        lot = lots[i] if i < len(lots) else None
+        out.append({"px": price, "lots": lot})
+    return out
+
+
+def five_levels(quote: Dict[str, Any], *, emerging: bool) -> Optional[Dict[str, Any]]:
     if emerging:
         return None
     return {
-        "bid": parse_book(quote.get("bid") or quote.get("b")),
-        "ask": parse_book(quote.get("ask") or quote.get("a")),
+        "bid": _book_side(quote.get("bid") or quote.get("b"), quote.get("bid_size") or quote.get("g")),
+        "ask": _book_side(quote.get("ask") or quote.get("a"), quote.get("ask_size") or quote.get("f")),
     }
 
 
@@ -171,6 +205,109 @@ def clear_tick_cache() -> None:
         _cache.clear()
 
 
+
+def _ymd(raw: Any) -> str:
+    digits = "".join(ch for ch in str(raw or "") if ch.isdigit())
+    return digits[:8] if len(digits) >= 8 else digits
+
+
+def chart_bars(df: Any) -> tuple:
+    """已收盤日K與盤中未收那根分開。未收不當收盤。"""
+    closed: List[Dict[str, Any]] = []
+    session = None
+    if df is None or getattr(df, "empty", True):
+        return closed, session
+    for _, row in df.tail(90).iterrows():
+        try:
+            item = {
+                "t": _ymd(row.get("date")),
+                "o": float(row["open"]),
+                "h": float(row["high"]),
+                "l": float(row["low"]),
+                "c": float(row["close"]),
+                "v": float(row.get("volume") or 0),
+            }
+        except (TypeError, ValueError, KeyError):
+            continue
+        if not item["t"] or item["c"] <= 0:
+            continue
+        live = row.get("is_live")
+        if live is True or str(live).lower() == "true":
+            item["live"] = True
+            session = item
+        else:
+            item["live"] = False
+            closed.append(item)
+    return closed, session
+
+
+def _pivot_row(label: Any, piv: Any, role: str) -> Optional[Dict[str, Any]]:
+    try:
+        price = float(getattr(piv, "price", 0) or 0)
+    except (TypeError, ValueError):
+        return None
+    if price <= 0:
+        return None
+    return {
+        "label": str(label or ""),
+        "date": _ymd(getattr(piv, "date_str", "")),
+        "price": price,
+        "kind": str(getattr(piv, "kind", "") or ""),
+        "role": role,
+    }
+
+
+def _minute_series(sid: str, db_path: str, tf: str) -> List[Dict[str, Any]]:
+    try:
+        from kline_hop import load_minute_bars
+
+        rows = load_minute_bars(sid, tf, db_path) or []
+    except Exception:
+        return []
+    out: List[Dict[str, Any]] = []
+    for row in rows[-48:]:
+        bar = minute_bar(row)
+        if bar:
+            out.append(bar)
+    return out
+
+
+def _us_line(sid: str, db_path: str) -> str:
+    try:
+        from scenario_forecast_chart import _us_anchor_line, industry_tags_for
+
+        return str(_us_anchor_line(industry_tags_for(sid, db_path), sid, db_path) or "") or "美股雙錨未載入"
+    except Exception:
+        return "美股雙錨未載入"
+
+
+def attach_mis_book(quote: Dict[str, Any], sid: str) -> Dict[str, Any]:
+    """終端自己補五檔價與張數。不改話筒那份報價快取。"""
+    if quote.get("bid") or quote.get("ask"):
+        return quote
+    try:
+        import requests
+        from live_quote import _channels
+
+        for ch in _channels(sid, str(quote.get("market") or "")):
+            url = f"https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch={ch}&json=1&delay=0"
+            resp = requests.get(url, timeout=(2, 4), headers={"User-Agent": "WayneBot-terminal"})
+            if resp.status_code != 200:
+                continue
+            arr = (resp.json() or {}).get("msgArray") or []
+            if not arr or not str(arr[0].get("c") or "").strip():
+                continue
+            item = arr[0]
+            quote["bid"] = str(item.get("b") or "")
+            quote["ask"] = str(item.get("a") or "")
+            quote["bid_size"] = str(item.get("g") or "")
+            quote["ask_size"] = str(item.get("f") or "")
+            break
+    except Exception:
+        return quote
+    return quote
+
+
 def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
     """波浪算完後的 ScenarioViewModel。沒有官方日 K 就空，不補假數。"""
     from elliott_wave_engine import analyze_wave_structure
@@ -199,67 +336,64 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
             "volume": float(last.get("volume") or 0),
         },
     )
-    return view.to_dict()
+    payload = view.to_dict()
+    closed, session = chart_bars(df)
+    name = ""
+    try:
+        name = str(df["stock_name"].iloc[-1] or "").strip()
+    except Exception:
+        name = ""
+    majors = []
+    for lab, piv in getattr(res, "major_pivots", None) or []:
+        row = _pivot_row(lab, piv, "major")
+        if row:
+            majors.append(row)
+    subs = []
+    for lab, piv in getattr(res, "active_sub_pivots", None) or []:
+        row = _pivot_row(lab, piv, "sub")
+        if row:
+            subs.append(row)
+    w4 = getattr(res, "wave4_state", None)
+    mf = getattr(res, "main_force", None)
+    targets = []
+    for key, val in (getattr(res, "targets", None) or {}).items():
+        try:
+            price = float(val)
+        except (TypeError, ValueError):
+            continue
+        if price > 0:
+            targets.append({"name": str(key), "price": price})
+    if not payload.get("defense"):
+        level = getattr(res, "defense_level", None)
+        if level:
+            try:
+                payload["defense"] = float(level[0])
+            except (TypeError, ValueError, IndexError):
+                pass
+    payload.update({
+        "stock_id": str(sid),
+        "stock_name": name,
+        "bars": closed,
+        "session_bar": session,
+        "pivots": majors,
+        "subs": subs,
+        "targets": targets,
+        "anchor": str(getattr(res, "anchor_note", "") or "") or "未過起點，不定錨",
+        "alternation": str(getattr(res, "alternation_note", "") or "") or "未走完，不判交替",
+        "wave4": (f"{w4.label}｜{w4.note}" if w4 is not None else "非第4浪，不適用"),
+        "main_force": (f"{mf.tag}｜{mf.detail}" if mf is not None else "日K不足，不判"),
+        "us_anchor": _us_line(str(sid), str(db_path or "")),
+        "minutes": {"60": _minute_series(str(sid), str(db_path or ""), "60"), "30": []},
+    })
+    return payload
 
 
 def page_html(sid: str) -> str:
+    from pathlib import Path
+
     safe = "".join(ch for ch in str(sid or "") if ch.isalnum())[:8]
-    return f"""<!DOCTYPE html>
-<html lang="zh-Hant"><head><meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>{safe or "即時"} 情境終端</title>
-<style>
-body {{ margin:0; background:#0b0f17; color:#F8FAFC; font-family:sans-serif; }}
-canvas {{ width:100%; height:100vh; display:block; }}
-</style></head>
-<body><canvas id="c"></canvas>
-<script>
-const sid = {safe!r};
-const canvas = document.getElementById("c");
-const ctx = canvas.getContext("2d");
-function token() {{
-  const h = (location.hash || "").replace(/^#/, "");
-  const q = new URLSearchParams(location.search).get("token") || "";
-  return h || q;
-}}
-function paint(msg) {{
-  const dpr = window.devicePixelRatio || 1;
-  canvas.width = window.innerWidth * dpr;
-  canvas.height = window.innerHeight * dpr;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = "#0b0f17";
-  ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
-  ctx.fillStyle = "#E7C98A";
-  ctx.font = "28px sans-serif";
-  ctx.fillText(sid || "即時終端", 24, 48);
-  ctx.fillStyle = "#F8FAFC";
-  ctx.font = "22px sans-serif";
-  const lines = String(msg || "").split("\\n");
-  lines.forEach((line, i) => ctx.fillText(line, 24, 96 + i * 32));
-}}
-async function pull() {{
-  const tok = token();
-  if (!tok) {{ paint("需要權杖"); return; }}
-  const head = {{ "Authorization": "Bearer " + tok }};
-  try {{
-    const init = await fetch("/api/live-scenario/" + sid + "/init", {{ headers: head }});
-    const tick = await fetch("/api/live-scenario/" + sid + "/tick", {{ headers: head }});
-    if (init.status === 401 || tick.status === 401) {{ paint("權杖不對"); return; }}
-    const view = await init.json();
-    const live = await tick.json();
-    const px = live.price != null ? live.price : "—";
-    const vol = live.volume_lots != null ? live.volume_lots : "—";
-    const liveFlag = live.is_live ? "盤中" : "已收";
-    paint([view.industry_line || "", liveFlag + "  " + px, "量 " + vol, view.entry || ""].join("\\n"));
-  }} catch (e) {{
-    paint("讀取失敗");
-  }}
-}}
-paint("讀取中");
-pull();
-setInterval(pull, 5000);
-</script></body></html>
-"""
+    raw = Path(__file__).with_name("live_terminal_face.html").read_text(encoding="utf-8")
+    return raw.replace("__SID__", safe)
 
 
 def load_tick(sid: str, db_path: str = "") -> Dict[str, Any]:
@@ -271,6 +405,7 @@ def load_tick(sid: str, db_path: str = "") -> Dict[str, Any]:
         quote = dict(fetch_mis_quote(sid) or {})
     except Exception:
         quote = {}
+    quote = attach_mis_book(quote, sid)
     emerging = str(quote.get("market") or "").upper() in {"EM", "EMG", "興櫃"}
     market = "EM" if emerging else "TW"
     bar = None
