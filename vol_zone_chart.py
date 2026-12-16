@@ -258,7 +258,7 @@ _VZ_RENDER_LOCK = threading.Lock()
 _VZ_RENDER_MEMO: Dict[Tuple[Any, ...], Tuple[float, str, str]] = {}
 _VZ_RENDER_MEMO_MAX = 96
 # 畫面上線／戳後 bump
-_VZ_PAINT_VER = 96  # 圖例四排拉開、圖標七成
+_VZ_PAINT_VER = 97  # 橫式夜空玻璃
 _BG = "#ffffff"
 _UP = "#e53935"
 _DN = "#00897b"
@@ -8127,9 +8127,16 @@ def _paint_volume_zone(
                 channel=locals().get("channel") if isinstance(locals().get("channel"), dict) else {},
             )
         maybe_apply_ink(fig, "vol")
-        if with_nav_signals:
-            apply_lookup_slate(fig)
-            _finish_lookup_vol_face(fig)
+        if lookup_portrait:
+            if with_nav_signals:
+                apply_lookup_slate(fig)
+                _finish_lookup_vol_face(fig)
+        else:
+            from ink_chart_theme import apply_night_glass
+
+            apply_night_glass(fig)
+            if with_nav_signals:
+                _finish_lookup_vol_face(fig)
     except Exception:
         logger.debug("大量區墨線套皮略過", exc_info=True)
 

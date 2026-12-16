@@ -979,7 +979,7 @@ def render_exit_dual_png(
     last = float(a.get("last_close") or closes[-1])
 
     vols = np.array([float(b.get("volume") or 0) for b in view], dtype=float)
-    bg = "#0F172A"
+    bg = "#0b0f17"
     # 1920×1080。副標換行，左側膠囊帶價與距現價％。
     fig = plt.figure(figsize=(12.8, 7.2), dpi=150, facecolor=bg)
     gs = GridSpec(
@@ -1423,6 +1423,12 @@ def render_exit_dual_png(
             cx = right + 0.008
         meta_art.set_position((cx + 0.004, 0.84))
     out_path = str(out_path)
+    try:
+        from ink_chart_theme import apply_night_glass
+
+        apply_night_glass(fig)
+    except Exception:
+        pass
     fig.savefig(out_path, facecolor=fig.get_facecolor())
     plt.close(fig)
     return {

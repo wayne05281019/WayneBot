@@ -2796,7 +2796,13 @@ def render_empty(out_path: str, *, stock_id: str, name: str, market: str, reason
     ax.text(0.5, 0.48, "暫無今日路徑資料", fontproperties=fp(22, True), color=INK2, ha="center", va="center", transform=ax.transAxes)
     ax.text(0.5, 0.36, f"{reason}　｜　{market}", fontproperties=fp(12, False), color=MUTE, ha="center", va="center", transform=ax.transAxes)
     os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
-    fig.savefig(out_path, facecolor=PAPER, edgecolor="none")
+    try:
+        from ink_chart_theme import apply_night_glass
+
+        apply_night_glass(fig)
+    except Exception:
+        pass
+    fig.savefig(out_path, facecolor=fig.get_facecolor(), edgecolor="none")
     plt.close(fig)
     return out_path
 
@@ -3840,7 +3846,13 @@ def render_path(series: PathSeries, out_path: str, *, db_path: str = "") -> Tupl
     fig._wayne_label_gate = label_gate  # type: ignore[attr-defined]
 
     os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
-    fig.savefig(out_path, facecolor=PAPER, edgecolor="none")
+    try:
+        from ink_chart_theme import apply_night_glass
+
+        apply_night_glass(fig)
+    except Exception:
+        pass
+    fig.savefig(out_path, facecolor=fig.get_facecolor(), edgecolor="none")
     gate = getattr(fig, "_wayne_label_gate", {"pass": False, "n_labels": 0})
     plt.close(fig)
     return out_path, dict(gate)
