@@ -195,6 +195,17 @@ def build_tick(
         "disposition": bool(disposition),
     }
     out.update(vwap_field(quote, emerging=emerging))
+    ref = _num(quote.get("prev_close") or quote.get("reference") or 0)
+    if ref > 0 and not emerging:
+        try:
+            from intraday_dual_track import limit_prices
+
+            up, dn = limit_prices(ref)
+            out["limit_up"] = up
+            out["limit_down"] = dn
+        except Exception:
+            pass
+    out["alert_flash"] = "none"
     return out
 
 
@@ -344,6 +355,35 @@ def _is_emerging(sid: str, db_path: str) -> bool:
     except Exception:
         return False
     return "興櫃" in str(row[0] if row else "")
+
+
+def _num(raw: Any) -> float:
+    try:
+        return float(raw or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _vol_anchors(res: Any) -> List[Dict[str, Any]]:
+    zone = getattr(res, "vol_zone", None)
+    if not zone or len(zone) < 3:
+        return []
+    return [{"date": str(zone[0]), "low": _num(zone[1]), "high": _num(zone[2])}]
+
+
+def _alert_flash(payload: Dict[str, Any]) -> str:
+    if str(payload.get("bear_note") or "").startswith("【禁"):
+        return "bear_exhaustion"
+    if payload.get("pre_exit"):
+        return "pre_exit"
+    blob = " ".join(str(payload.get(k) or "") for k in ("structure", "wave4", "entry"))
+    if "假突破" in blob:
+        return "false_break"
+    if "破防" in blob or "破原防守" in blob:
+        return "broken_defense"
+    if "帶量" in blob and "站穩" in blob:
+        return "breakout"
+    return "none"
 
 
 def _pattern_lines(res: Any) -> List[Dict[str, Any]]:
@@ -522,10 +562,17 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
             "DOUBLE_BOTTOM", "TRIPLE_BOTTOM", "HNS_BOTTOM", "COMPOUND_HNS_B",
             "ROUNDING_BOTTOM", "CUP_WITH_HANDLE", "V_BOTTOM", "ISLAND_BOTTOM",
             "DOUBLE_TOP", "TRIPLE_TOP", "HNS_TOP", "COMPOUND_HNS_T",
-            "ROUNDING_TOP", "DIAMOND_TOP", "INVERTED_V", "ISLAND_TOP",
+            "ROUNDING_TOP", "DIAMOND_TOP", "BROADENING", "INVERTED_V", "ISLAND_TOP",
             "TRIANGLE_SYM", "TRIANGLE_ASC", "TRIANGLE_DESC",
             "RISING_WEDGE", "FALLING_WEDGE", "BULL_FLAG", "BEAR_FLAG", "BOX_RANGE",
         ],
+        "fib_lines": [
+            {"name": str(k), "price": float(v)}
+            for k, v in (getattr(res, "fib_levels", None) or {}).items()
+            if _num(v) > 0
+        ],
+        "vol_anchors": _vol_anchors(res),
+        "alert_flash": _alert_flash(payload),
         "is_emerging": _is_emerging(str(sid), str(db_path or "")),
         "pattern_lines": _pattern_lines(res),
         "dual_scenario": _dual_brief(res),

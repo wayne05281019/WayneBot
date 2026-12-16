@@ -490,6 +490,102 @@ def _v_reversal(df) -> Optional[ChartPattern]:
     )
 
 
+def _gaps(df) -> Optional[ChartPattern]:
+    """跳空離開再跳空回來，中間那一段才算島。"""
+    n = len(df)
+    if n < 12:
+        return None
+    hi = df["high"].astype(float).values
+    lo = df["low"].astype(float).values
+    cl = float(df["close"].iloc[-1])
+    start = max(2, n - 20)
+    for i in range(start, n - 3):
+        if lo[i - 1] > hi[i] * 1.004:
+            for j in range(i + 1, min(n, i + 6)):
+                if lo[j] > hi[j - 1] * 1.004 and cl >= lo[j]:
+                    bot = float(lo[i:j].min())
+                    neck = float(min(lo[i - 1], lo[j]))
+                    return ChartPattern(
+                        "ISLAND_BOTTOM", "島狀反轉底", "bull", cl > neck, round(neck, 2), round(neck + (neck - bot), 2),
+                        (round(bot, 2), "島底"), round(bot * 0.98, 2),
+                        [(i, bot, "島底")], [(((i - 1, neck), (j, neck)), "島狀頸線")],
+                        [BOTTOM_NOTE, "跳空離開後再跳空回來"], n - 1,
+                    )
+        if hi[i - 1] < lo[i] * 0.996:
+            for j in range(i + 1, min(n, i + 6)):
+                if hi[j] < lo[j - 1] * 0.996 and cl <= hi[j]:
+                    peak = float(hi[i:j].max())
+                    neck = float(max(hi[i - 1], hi[j]))
+                    return ChartPattern(
+                        "ISLAND_TOP", "島狀反轉頂", "bear", cl < neck, round(neck, 2), round(neck - (peak - neck), 2),
+                        (round(peak, 2), "島頂"), round(peak * 1.02, 2),
+                        [(i, peak, "島頂")], [(((i - 1, neck), (j, neck)), "島狀頸線")],
+                        [TOP_NOTE, "跳空離開後再跳空回來"], n - 1,
+                    )
+    return None
+
+
+def _diamond_or_broad(df) -> Optional[ChartPattern]:
+    n = len(df)
+    if n < 30:
+        return None
+    hi = df["high"].astype(float).values[-30:]
+    lo = df["low"].astype(float).values[-30:]
+    spans = [float(hi[a:b].max() - lo[a:b].min()) for a, b in ((0, 10), (10, 20), (20, 30))]
+    if min(spans) <= 0:
+        return None
+    off = n - 30
+    top = float(hi.max())
+    bot = float(lo.min())
+    if spans[1] > spans[0] * 1.3 and spans[1] > spans[2] * 1.3:
+        code, name = "DIAMOND_TOP", "鑽石頂"
+    elif spans[2] > spans[1] > spans[0] * 1.15:
+        code, name = "BROADENING", "擴散喇叭"
+    else:
+        return None
+    return ChartPattern(
+        code, name, "bear", False, round((top + bot) / 2, 2), round(bot, 2),
+        (round(bot, 2), "下軌"), round(bot * 0.98, 2),
+        [(off + int(np.argmax(hi)), top, "上軌極值"), (off + int(np.argmin(lo)), bot, "下軌極值")],
+        [(((off, top), (n - 1, float(hi[-1]))), "上軌"), (((off, bot), (n - 1, float(lo[-1]))), "下軌")],
+        [TOP_NOTE], n - 1,
+    )
+
+
+def _compound_hns(df, pv, bull: bool) -> Optional[ChartPattern]:
+    kind = "L" if bull else "H"
+    pts = [(i, p) for i, p, k in pv if k == kind]
+    if len(pts) < 5:
+        return None
+    tail = pts[-5:]
+    prices = [p for _, p in tail]
+    head_at = prices.index(min(prices) if bull else max(prices))
+    if head_at != 2:
+        return None
+    head = prices[2]
+    left, right = prices[:2], prices[3:]
+    if bull and (min(left) <= head or min(right) <= head):
+        return None
+    if not bull and (max(left) >= head or max(right) >= head):
+        return None
+    if abs(left[0] - left[1]) / max(abs(head), 1) > 0.04:
+        return None
+    if abs(right[0] - right[1]) / max(abs(head), 1) > 0.04:
+        return None
+    neck = (max(left) + max(right)) / 2 if not bull else (min(left) + min(right)) / 2
+    code = "COMPOUND_HNS_B" if bull else "COMPOUND_HNS_T"
+    name = "複合頭肩底" if bull else "複合頭肩頂"
+    height = abs(neck - head)
+    target = neck + height if bull else neck - height
+    return ChartPattern(
+        code, name, "bull" if bull else "bear", False, round(neck, 2), round(target, 2),
+        (round(head, 2), "頭部"), round(head, 2),
+        [(tail[2][0], head, "頭"), (tail[1][0], left[1], "左肩"), (tail[3][0], right[0], "右肩")],
+        [(((tail[0][0], neck), (tail[4][0], neck)), "複合頸線")],
+        [BOTTOM_NOTE if bull else TOP_NOTE], len(df) - 1,
+    )
+
+
 def detect_chart_pattern(df: pd.DataFrame, vol_reliable: bool = True) -> Optional[ChartPattern]:
     """回最近、最完整的一個型態；全部不符回 None（交給第四層黃金比例箱型）。
 
@@ -504,7 +600,11 @@ def detect_chart_pattern(df: pd.DataFrame, vol_reliable: bool = True) -> Optiona
         lambda: _double_triple(df, pv, True), lambda: _double_triple(df, pv, False),
         lambda: _converging(df, pv),
     ]
-    extra = [lambda: _box_range(df), lambda: _rounding_top(df), lambda: _v_reversal(df)]
+    extra = [
+        lambda: _box_range(df), lambda: _rounding_top(df), lambda: _v_reversal(df),
+        lambda: _gaps(df), lambda: _diamond_or_broad(df),
+        lambda: _compound_hns(df, pv, True), lambda: _compound_hns(df, pv, False),
+    ]
     if vol_reliable:
         fns += [lambda: _cup_handle(df, pv), lambda: _rounding_bottom(df), lambda: _flag(df)]
     for fn in fns:

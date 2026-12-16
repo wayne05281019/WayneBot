@@ -64,6 +64,27 @@ def test_box_range_is_detected_without_a_buy_word():
     assert "買訊" not in blob
 
 
+def test_island_bottom_needs_two_gaps():
+    from chart_patterns import _gaps
+
+    rows = []
+    for _ in range(12):
+        rows.append({"open": 100, "high": 101, "low": 99, "close": 100, "volume": 1000})
+    rows.append({"open": 88, "high": 90, "low": 86, "close": 88, "volume": 1000})
+    rows.append({"open": 87, "high": 89, "low": 85, "close": 87, "volume": 800})
+    rows.append({"open": 96, "high": 101, "low": 95, "close": 100, "volume": 1500})
+    for _ in range(5):
+        rows.append({"open": 100, "high": 102, "low": 99, "close": 101, "volume": 1000})
+    cp = _gaps(pd.DataFrame(rows))
+    assert cp is not None and cp.code == "ISLAND_BOTTOM"
+
+
+def test_fib_confluence_marks_a_nearby_anchor():
+    mx = compute_fibonacci_matrix(100, 110, kind="W4", anchors=(("頸線", 107.6),))
+    assert any(item["anchor"] == "頸線" for item in mx["confluence"])
+    assert "0.236" in mx["focus"]
+
+
 def test_legacy_dc_still_imports():
     assert callable(infer_dc_wave_scenario)
 
