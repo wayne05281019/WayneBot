@@ -529,7 +529,13 @@ def test_face_static_rules_and_page_load_timeout():
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(headless=True)
+            try:
+                browser = pw.chromium.launch(headless=True)
+            except Exception as exc:
+                msg = str(exc)
+                if "Executable doesn't exist" in msg or "Please run the following command" in msg:
+                    return
+                raise
             try:
                 page = browser.new_page(viewport={"width": 1600, "height": 900})
                 page.goto(f"http://127.0.0.1:{port}/live_terminal_face.html", wait_until="domcontentloaded", timeout=15000)

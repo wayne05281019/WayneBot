@@ -209,6 +209,8 @@ def test_wrap_cjk_keeps_numbers_whole_and_no_orphan():
         assert joined == text.replace(" ", "")
         for tok in ("391.0", "526.5", "a-b-c", "3-3-5"):
             assert any(tok in ln for ln in lines), (width, tok, lines)
+        dated = _wrap_cjk("背景：前日（12/08）收盤：處置盤整", width)
+        assert any("前日（12/08）收盤" in ln for ln in dated), (width, dated)
         assert all(len(ln.strip()) > 1 for ln in lines), (width, lines)
         assert all(_disp_w(ln) <= width + 2 for ln in lines), (width, lines)
 
@@ -240,3 +242,35 @@ def test_avg_trail_without_avg_column_falls_back_to_close():
 
     df = pd.DataFrame({"date": ["20261201", "20261202", "20261203"], "close": [10.0, float("nan"), 11.0]})
     assert _avg_trail_points(df) == [("20261201", 10.0), ("20261203", 11.0)]
+
+
+def test_official_window_is_not_a_future_axis_date():
+    from chart_audit import assert_no_future_dates
+
+    class _T:
+        def __init__(self, text):
+            self._t = text
+
+        def get_text(self):
+            return self._t
+
+    class _Ax:
+        def __init__(self, texts, ticks):
+            self.texts = texts
+            self._ticks = ticks
+
+        def get_xticklabels(self):
+            return self._ticks
+
+    class _Fig:
+        def __init__(self, texts, ticks):
+            self.texts = texts
+            self.axes = [_Ax([], ticks)]
+
+    asof = "20260915"
+    official = _Fig([_T("[2分盤處置 12/04~12/10]｜即時報價暫時無法取得，以下為 12/10 官方收盤基準")], [_T("09/15")])
+    assert assert_no_future_dates(official, asof) == []
+    future_tick = _Fig([], [_T("12/26")])
+    assert any("12/26" in item for item in assert_no_future_dates(future_tick, asof))
+    pivot = _Fig([_T("大(3)頂 803(12/26)")], [])
+    assert any("12/26" in item for item in assert_no_future_dates(pivot, "20261216"))

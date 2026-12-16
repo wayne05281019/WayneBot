@@ -1718,7 +1718,8 @@ def _disp_w(s: str) -> float:
 
 
 _WRAP_ATOM = re.compile(
-    r"[（【「《(\[]*"
+    r"前日（\d{1,2}/\d{1,2}）收盤"
+    r"|[（【「《(\[]*"
     r"(?:[A-Za-z0-9]+(?:[-/][A-Za-z0-9]+)+"
     r"|[+-]?\d[\d,]*(?:\.\d+)?(?:[～~][+-]?\d[\d,]*(?:\.\d+)?)?(?:\s?(?:%|[xX]|倍|元|張|點|日|根|個))?"
     r"|[A-Za-z][A-Za-z0-9_.]*(?:\([^)\s]{1,4}\))?"
@@ -2819,6 +2820,37 @@ def _us_anchor_line(tags: Sequence[str], stock_id: str = "", db_path: str = "") 
     return line
 
 
+def _main_force_sentence(res: Any) -> str:
+    """主力心態整句。直式卡與橫式診斷共用，不拆成兩套說法。"""
+    face = getattr(res, "face", None) or {}
+    mf = getattr(res, "main_force", None)
+    if mf is None:
+        return ""
+    asof = str(getattr(res, "main_force_asof", "") or "")
+    body = f"{mf.tag}｜{mf.detail}"
+    if "漲停" in str(face.get("limit") or "") and "跌停" in str(getattr(mf, "tag", "")):
+        body = str(face.get("limit") or body)
+        asof = ""
+    if asof:
+        body = f"{asof}：{body}"
+    session = face.get("session_ohlc") if face.get("is_live") else None
+    if isinstance(session, dict) and session.get("close"):
+        ratio = ""
+        try:
+            vol_now = float(session.get("volume") or 0)
+            vol_prev = float(session.get("prev_volume") or 0)
+            if vol_now > 0 and vol_prev > 0:
+                ratio = f" 預估量比{vol_now / vol_prev:.2f}"
+        except (TypeError, ValueError, ZeroDivisionError):
+            ratio = ""
+        body = (
+            f"盤中開{fmt_px(session.get('open'))} 高{fmt_px(session.get('high'))}"
+            f" 低{fmt_px(session.get('low'))} 現價{fmt_px(session.get('close'))}{ratio}"
+            f"；前日收盤背景：{body}"
+        )
+    return f"主力心態與量價裸K：{body}"
+
+
 def _face_lines(res: Any, limit_note: str, anchor_line: str) -> List[str]:
     face = getattr(res, "face", None) or {}
     w4 = getattr(res, "wave4_state", None)
@@ -2854,32 +2886,7 @@ def _face_lines(res: Any, limit_note: str, anchor_line: str) -> List[str]:
         decision = decision + "・非買訊"
     if face.get("watch"):
         decision = f"{face['watch']}｜{decision}"
-    mf = getattr(res, "main_force", None)
-    mf_line = ""
-    if mf is not None:
-        asof = str(getattr(res, "main_force_asof", "") or "")
-        body = f"{mf.tag}｜{mf.detail}"
-        if "漲停" in str(face.get("limit") or "") and "跌停" in str(getattr(mf, "tag", "")):
-            body = str(face.get("limit") or body)
-            asof = ""
-        if asof:
-            body = f"{asof}：{body}"
-        session = face.get("session_ohlc") if face.get("is_live") else None
-        if isinstance(session, dict) and session.get("close"):
-            ratio = ""
-            try:
-                vol_now = float(session.get("volume") or 0)
-                vol_prev = float(session.get("prev_volume") or 0)
-                if vol_now > 0 and vol_prev > 0:
-                    ratio = f" 預估量比{vol_now / vol_prev:.2f}"
-            except (TypeError, ValueError, ZeroDivisionError):
-                ratio = ""
-            body = (
-                f"盤中開{fmt_px(session.get('open'))} 高{fmt_px(session.get('high'))}"
-                f" 低{fmt_px(session.get('low'))} 現價{fmt_px(session.get('close'))}{ratio}"
-                f"；前日收盤背景：{body}"
-            )
-        mf_line = f"主力心態與量價裸K：{body}"
+    mf_line = _main_force_sentence(res)
     anchor = str(getattr(res, "anchor_note", "") or "") or "未過起點三階段，不定 (0)"
     is_impulse = str(getattr(res, "mode", "")) in ("IMPULSE_BULL", "IMPULSE_BEAR")
     alt = str(getattr(res, "alternation_note", "") or "")
@@ -5053,6 +5060,9 @@ def _paint_phone_cards(fig, res: Any) -> None:
     fib = str(getattr(vm, "fib_basis", "") or "費波測幅基準：第 1 浪垂直高度 H")
     bear = str(getattr(vm, "bear_note", "") or "")
     left = [f"結構：{name.strip() or '結構觀察'}"]
+    sentence = _main_force_sentence(res)
+    if sentence:
+        left.append(sentence)
     if scope:
         left.append("級別：日K定結構，週線只看位階")
     left += [
@@ -5107,6 +5117,14 @@ def _paint_phone_cards(fig, res: Any) -> None:
             parts = _wrap_cjk(raw, wrap_w) or [raw]
             if y - step * (len(parts) - 1) < 0.028:
                 return
+            # 主力句是一整句：視覺折行，文字物件仍是同一句，方便對質前日收盤。
+            if raw.startswith("主力心態與量價裸K"):
+                fig.text(
+                    x, y, "\n".join(parts), color="#F8FAFC", fontsize=body_pt,
+                    va="top", zorder=7, linespacing=1.45,
+                )
+                y -= step * len(parts)
+                continue
             for part in parts:
                 fig.text(x, y, part, color="#F8FAFC", fontsize=body_pt, va="top", zorder=7)
                 y -= step

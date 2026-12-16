@@ -2009,6 +2009,8 @@ PRICE_Y_TOL = 0.005
 _FUTURE_DATE = re.compile(
     r"(20\d{2})[/-](\d{1,2})[/-](\d{1,2})|(?<!\d)(\d{1,2})/(\d{1,2})(?!\d)"
 )
+# 公開公告／官方收盤基準上的日期，不是把未來軸索引換算成的假日期。
+_OFFICIAL_DATE_NOTE = ("處置", "出關", "分盤", "官方收盤", "觀測基準", "即時報價")
 _DEFENSE_TAG = re.compile(
     r"(?:距防守|(?<![移動])防守)\s*([0-9]+(?:\.[0-9]+)?)(?!\d)|(?<![突跌])破\s+([0-9]+(?:\.[0-9]+)?)(?!\.?\d)(?!\s*失效)"
 )
@@ -2273,7 +2275,11 @@ def _axis_text_fits(fig) -> List[str]:
 
 
 def assert_no_future_dates(fig, asof_ymd: str) -> List[str]:
-    """觀測日之後的月／日不准出現在圖上。"""
+    """橫軸與波浪標籤不准把未來的軸索引畫成日期。
+
+    處置窗口、出關日、官方收盤基準是公開日期，整段略過；
+    刻度或轉折標上的 12/26 仍算未來日期。
+    """
     digits = "".join(ch for ch in str(asof_ymd or "") if ch.isdigit())
     if len(digits) < 8:
         return []
@@ -2285,7 +2291,10 @@ def assert_no_future_dates(fig, asof_ymd: str) -> List[str]:
         blobs.extend(t.get_text() for t in ax.get_xticklabels())
     seen = set()
     for raw in blobs:
-        for match in _FUTURE_DATE.finditer(str(raw or "").replace("\n", " ")):
+        src = str(raw or "").replace("\n", " ")
+        if any(k in src for k in _OFFICIAL_DATE_NOTE):
+            continue
+        for match in _FUTURE_DATE.finditer(src):
             token = match.group(0)
             if token in seen:
                 continue
