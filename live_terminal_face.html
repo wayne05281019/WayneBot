@@ -29,7 +29,9 @@
   .lamp { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; background: #f59e0b; }
   .lamp.on { background: #22c55e; }
   #body { display: grid; grid-template-columns: 240px minmax(0, 1fr) 300px; min-height: 0; }
-  #left, #right { overflow: auto; padding: 10px 12px; }
+  #left, #right { overflow: auto; padding: 10px 12px; background: #121824; border: 1px solid #273246; }
+  #tf button { background: #0b0f17; border: 1px solid #273246; border-radius: 8px; padding: 4px 10px; }
+  #tf button.on { background: #E7C98A; color: #0b0f17; }
   #left { border-right: 1px solid #273246; }
   #right { border-left: 1px solid #273246; }
   h2 { margin: 12px 0 4px; font-size: 13px; color: #E7C98A; font-weight: 600; }
@@ -66,13 +68,16 @@
 </div>
 <div id="app">
   <header id="top">
-    <input id="q" inputmode="numeric" maxlength="6" placeholder="代號" aria-label="股票代號"/>
+    <input id="q" placeholder="代號或股名" aria-label="股票代號或股名"/>
     <span id="name"></span>
     <span id="ind"></span>
     <span id="px" class="px"></span>
     <span id="chg" class="px"></span>
+    <span id="ohl"></span>
+    <span id="limits"></span>
     <span id="vol"></span>
     <span id="vwap"></span>
+    <span id="stamp"></span>
     <span id="state"><i class="lamp"></i><span id="state-txt">連線中</span></span>
   </header>
   <div id="body">
@@ -80,6 +85,7 @@
     <section id="stage">
       <div id="tools">
         <label><input id="sub" type="checkbox"/> 子浪</label>
+        <label><input id="ma" type="checkbox"/> 均線 MA5/10/20/60</label>
         <button id="png" type="button">下載 PNG</button>
         <span id="hover"></span>
       </div>
@@ -94,6 +100,7 @@
       <canvas id="mag"></canvas>
       <h2>五檔</h2>
       <div id="book"></div>
+      <div id="tactical"></div>
       <h2>劇本</h2>
       <div id="scripts"></div>
       <h2>異動</h2>
@@ -115,8 +122,10 @@ let view = null;
 let live = null;
 let timer = null;
 let stopped = false;
-let showSub = false;
+let showSub = true;
+let showMa = false;
 let tf = "60";
+let logVol = null;
 let lastPx = null;
 const logLines = [];
 
@@ -184,12 +193,27 @@ function paintHeader() {
   if (px != null && prev) {
     const diff = px - prev;
     const pct = diff / prev * 100;
-    ch.textContent = (diff > 0 ? "+" : "") + fmt(diff, 1) + " (" + (pct > 0 ? "+" : "") + pct.toFixed(2) + "%)";
+    const digits = px < 50 ? 2 : 1;
+    ch.textContent = (diff > 0 ? "+" : "") + fmt(diff, digits) + " (" + (pct > 0 ? "+" : "") + pct.toFixed(2) + "%)";
     ch.className = "px " + (diff >= 0 ? "up" : "dn");
     el.className = "px " + (diff >= 0 ? "up" : "dn");
   } else {
     ch.textContent = "";
   }
+  const rowsNow = bars();
+  const lastBar = rowsNow.length ? rowsNow[rowsNow.length - 1] : null;
+  const ohl = document.getElementById("ohl");
+  ohl.textContent = lastBar ? ("開 " + fmt(lastBar.o, 2) + " 高 " + fmt(lastBar.h, 2) + " 低 " + fmt(lastBar.l, 2)) : "";
+  const lim = document.getElementById("limits");
+  const up = live && num(live.limit_up);
+  const dn = live && num(live.limit_down);
+  const bits = [];
+  if (up) bits.push("漲停 " + fmt(up, 2));
+  if (dn) bits.push("跌停 " + fmt(dn, 2));
+  if (live && live.disposition) bits.push("處置");
+  lim.textContent = bits.join(" ");
+  const stamp = document.getElementById("stamp");
+  stamp.textContent = (lastBar ? ymdLabel(lastBar.t) : "") + " " + taipeiClock();
   const vol = live ? num(live.volume_lots) : null;
   document.getElementById("vol").textContent = vol == null ? "" : ("量 " + fmt(vol, 0));
   const vw = document.getElementById("vwap");
@@ -214,7 +238,19 @@ function paintLeft() {
     diag("第4浪／波型", view.wave4),
     diag("主力心態與量價裸K", view.main_force),
     diag("美股雙錨", view.us_anchor),
+    diag("結構波型", view.structure),
     diag("進場", view.entry)
+  ].join("");
+}
+function paintTactical() {
+  const box = document.getElementById("tactical");
+  if (!box || !view) return;
+  const t = view.tactical || {};
+  box.innerHTML = [
+    diag("現況／警戒", t.status || view.wave4),
+    diag("往上", t.up),
+    diag("往下", t.down),
+    diag("紀律", t.discipline || view.entry)
   ].join("");
 }
 function paintScripts() {
@@ -229,10 +265,19 @@ function paintScripts() {
 function paintBook() {
   const box = document.getElementById("book");
   const book = live && live.book;
-  if (!book) { box.innerHTML = "<p class=\"note\">興櫃不顯示五檔</p>"; return; }
+  if (live && live.is_emerging === true) { box.innerHTML = "<p class=\"note\">興櫃不顯示五檔</p>"; return; }
+  if (!book) { box.innerHTML = "<p class=\"note\">五檔未到</p>"; return; }
   const bid = book.bid || [];
   const ask = book.ask || [];
   if (!bid.length && !ask.length) { box.innerHTML = "<p class=\"note\">五檔未到</p>"; return; }
+  const bidLots = bid.reduce((s, r) => s + (Number(r.lots) || 0), 0);
+  const askLots = ask.reduce((s, r) => s + (Number(r.lots) || 0), 0);
+  const sum = bidLots + askLots;
+  let force = "";
+  if (sum > 0) {
+    const bw = Math.round(bidLots / sum * 100);
+    force = "<p class=\"note\">委買 " + fmt(bidLots, 0) + "張 vs 委賣 " + fmt(askLots, 0) + "張</p><div class=\"bar\"><i class=\"bid\" style=\"width:" + bw + "%;background:#4ade80\"></i></div>";
+  }
   const lots = bid.concat(ask).map(r => Number(r.lots) || 0);
   const max = Math.max.apply(null, lots.concat([1]));
   const line = (row, cls) => {
@@ -240,17 +285,22 @@ function paintBook() {
     const size = row.lots == null ? "張數未到" : (fmt(row.lots, 0) + "張");
     return "<div class=\"row " + cls + "\"><span>" + fmt(row.px, 2) + "</span><span>" + size + "</span></div><div class=\"bar " + cls + "\"><i style=\"width:" + w + "%\"></i></div>";
   };
-  box.innerHTML = ask.slice().reverse().map(r => line(r, "ask")).join("") + bid.map(r => line(r, "bid")).join("");
+  box.innerHTML = force + ask.slice().reverse().map(r => line(r, "ask")).join("") + bid.map(r => line(r, "bid")).join("");
+}
+function taipeiClock() {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Taipei", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false
+  }).format(new Date());
 }
 function pushLog() {
   if (!live || live.price == null) return;
-  if (live.price === lastPx) return;
+  if (live.price === lastPx && live.volume_lots === logVol) return;
+  const vol = num(live.volume_lots);
+  const dvol = (logVol != null && vol != null) ? (vol - logVol) : null;
   lastPx = live.price;
-  const now = new Date();
-  const hh = String(now.getHours()).padStart(2, "0");
-  const mm = String(now.getMinutes()).padStart(2, "0");
-  const ss = String(now.getSeconds()).padStart(2, "0");
-  logLines.unshift(hh + ":" + mm + ":" + ss + "  " + fmt(live.price, 2));
+  logVol = vol;
+  const extra = dvol == null ? "" : (" 量" + (dvol >= 0 ? "+" : "") + fmt(dvol, 0));
+  logLines.unshift(taipeiClock() + "  " + fmt(live.price, 2) + extra);
   if (logLines.length > 12) logLines.pop();
   document.getElementById("log").innerHTML = logLines.map(t => "<li>" + t + "</li>").join("");
 }
@@ -294,24 +344,57 @@ function drawCandles(ctx, rows, extra, marks, links) {
     return;
   }
   const volH = Math.round(h * 0.16);
-  const top = 16, bot = h - volH - 18;
+  const top = 28, bot = h - volH - 18;
+  const axis = 94;
+  const plot = Math.max(40, w - axis);
   const sc = scale(rows, extra);
-  const slot = w / rows.length;
+  const slot = plot / rows.length;
   const xAt = i => slot * i + slot / 2;
   const yAt = v => top + (sc.hi - v) / (sc.hi - sc.lo) * (bot - top);
-  marks.forEach(m => {
-    const y = yAt(m.y);
+  ctx.strokeStyle = "#273246";
+  ctx.setLineDash([3, 5]);
+  for (let g = 0; g < 4; g++) {
+    const gy = top + (bot - top) * g / 3;
+    ctx.beginPath();
+    ctx.moveTo(8, gy);
+    ctx.lineTo(plot - 4, gy);
+    ctx.stroke();
+    const px = sc.hi - (sc.hi - sc.lo) * g / 3;
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "11px sans-serif";
+    ctx.fillText(fmt(px, px < 50 ? 2 : 1), plot + 6, gy + 4);
+  }
+  ctx.setLineDash([]);
+  const caps = marks.map(m => ({
+    line: yAt(m.y),
+    y: yAt(m.y),
+    text: m.name + " " + fmt(m.y, m.y < 50 ? 2 : 1),
+    color: m.color
+  }));
+  caps.sort((a, b) => a.y - b.y);
+  for (let i = 1; i < caps.length; i++) {
+    if (caps[i].y - caps[i - 1].y < 16) caps[i].y = caps[i - 1].y + 16;
+  }
+  caps.forEach(m => {
     ctx.save();
     ctx.strokeStyle = m.color;
     ctx.setLineDash([4, 4]);
     ctx.beginPath();
-    ctx.moveTo(8, y);
-    ctx.lineTo(w - 72, y);
+    ctx.moveTo(8, m.line);
+    ctx.lineTo(plot - 4, m.line);
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = m.color;
     ctx.font = "11px sans-serif";
-    ctx.fillText(m.name + " " + fmt(m.y, 1), w - 70, y - 2);
+    const tw = Math.min(axis - 10, ctx.measureText(m.text).width + 10);
+    ctx.fillStyle = "#121824";
+    ctx.strokeStyle = m.color;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(plot + 2, m.y - 8, tw, 16, 8);
+    else ctx.rect(plot + 2, m.y - 8, tw, 16);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = m.color;
+    ctx.fillText(m.text, plot + 6, m.y + 4);
     ctx.restore();
   });
   links.forEach(link => {
@@ -354,12 +437,66 @@ function drawCandles(ctx, rows, extra, marks, links) {
     ctx.setLineDash([2, 3]);
     ctx.beginPath();
     ctx.moveTo(8, y);
-    ctx.lineTo(w - 72, y);
+    ctx.lineTo(plot - 4, y);
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = "#F8FAFC";
-    ctx.font = "11px sans-serif";
-    ctx.fillText("現價 " + fmt(live.price, 1), w - 70, y + 12);
+  }
+  if (ctx === mctx && view && view.dual_scenario && view.dual_scenario.primary) {
+    const tg = (view.dual_scenario.primary.targets || [])[0];
+    if (tg) {
+      ctx.save();
+      ctx.setLineDash([6, 4]);
+      ctx.strokeStyle = view.dual_scenario.primary.rising ? "#E7C98A" : "#f87171";
+      ctx.beginPath();
+      ctx.moveTo(xAt(rows.length - 1), yAt(rows[rows.length - 1].c));
+      ctx.lineTo(plot - 8, yAt(tg));
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+  if (showMa && ctx === mctx) {
+    const cols = ["#38bdf8", "#a78bfa", "#fbbf24", "#fb923c"];
+    [5, 10, 20, 60].forEach((win, wi) => {
+      ctx.strokeStyle = cols[wi];
+      ctx.beginPath();
+      let started = false;
+      rows.forEach((b, i) => {
+        if (i + 1 < win) return;
+        let s = 0;
+        for (let k = i - win + 1; k <= i; k++) s += rows[k].c;
+        const y = yAt(s / win);
+        if (!started) { ctx.moveTo(xAt(i), y); started = true; }
+        else ctx.lineTo(xAt(i), y);
+      });
+      ctx.stroke();
+    });
+  }
+  if (ctx === mctx && view && String(view.wave4 || "").indexOf("假突破") >= 0) {
+    ctx.fillStyle = "#7F1D1D";
+    ctx.fillRect(8, 4, Math.max(40, plot - 16), 18);
+    ctx.fillStyle = "#FECACA";
+    ctx.font = "12px sans-serif";
+    ctx.fillText(String(view.wave4).slice(0, 42), 12, 17);
+  }
+  if (ctx === gctx) {
+    let prevDay = "";
+    rows.forEach((b, i) => {
+      const day = String(b.t || "").slice(0, 8);
+      if (prevDay && day && day !== prevDay) {
+        ctx.strokeStyle = "#334155";
+        ctx.beginPath();
+        ctx.moveTo(xAt(i) - slot / 2, top);
+        ctx.lineTo(xAt(i) - slot / 2, bot);
+        ctx.stroke();
+      }
+      prevDay = day;
+    });
+    if (live && view && num(view.defense) && num(live.price)) {
+      const gap = (live.price - view.defense) / view.defense * 100;
+      ctx.fillStyle = "#E7C98A";
+      ctx.font = "12px sans-serif";
+      ctx.fillText("現價 距防守 " + gap.toFixed(2) + "%", 12, 16);
+    }
   }
   ctx.fillStyle = "#94a3b8";
   ctx.font = "11px sans-serif";
@@ -384,18 +521,25 @@ function drawMain() {
 function minuteRows() {
   const pack = (view && view.minutes) || {};
   const rows = (pack[tf] || []).map(b => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v, live: false }));
-  const last = live && live.bar_60m;
-  if (tf === "60" && last && last.c) {
+  const last = live && (tf === "30" ? live.bar_30m : live.bar_60m);
+  if (last && last.c) {
     const hit = rows.findIndex(r => r.t === last.t);
     const row = { t: last.t, o: last.o, h: last.h, l: last.l, c: last.c, v: last.v, live: true };
     if (hit >= 0) rows[hit] = row; else rows.push(row);
   }
   return rows;
 }
+function paintTf() {
+  document.getElementById("tf60").classList.toggle("on", tf === "60");
+  document.getElementById("tf30").classList.toggle("on", tf === "30");
+}
 function drawMag() {
+  paintTf();
   const rows = minuteRows();
   const marks = levels().filter(m => m.name === "防守" || m.name === "失效");
-  drawCandles(gctx, rows, marks.map(m => m.y), marks, []);
+  if (live && num(live.price)) marks.push({ y: live.price, color: "#F8FAFC", name: "現價" });
+  const links = pivotLinks(rows, "sub");
+  drawCandles(gctx, rows, marks.map(m => m.y), marks, links);
   if (!rows.length) {
     gctx.fillStyle = "#94a3b8";
     gctx.font = "13px sans-serif";
@@ -405,6 +549,7 @@ function drawMag() {
 function render() {
   paintHeader();
   paintLeft();
+  paintTactical();
   paintScripts();
   paintBook();
   drawMain();
@@ -418,20 +563,44 @@ document.getElementById("login").addEventListener("submit", (e) => {
   saveToken(tok);
   boot();
 });
-document.getElementById("q").addEventListener("keydown", (e) => {
+document.getElementById("q").addEventListener("keydown", async (e) => {
   if (e.key !== "Enter") return;
-  const id = e.target.value.replace(/\D/g, "").slice(0, 6);
-  if (id) location.assign("/live/terminal/" + id);
+  const raw = e.target.value.trim();
+  if (!raw) return;
+  if (/^\d+$/.test(raw)) { location.assign("/live/terminal/" + raw.slice(0, 6)); return; }
+  try {
+    const resp = await fetch("/api/live-scenario/0/lookup?q=" + encodeURIComponent(raw), { headers: headers() });
+    if (resp.status === 401) { clearToken(); showGate("權杖錯誤，請重新輸入"); return; }
+    if (!resp.ok) { document.getElementById("hover").textContent = "查無標的"; return; }
+    const data = await resp.json();
+    if (data.stock_id) location.assign("/live/terminal/" + data.stock_id);
+    else document.getElementById("hover").textContent = "查無標的";
+  } catch (err) {
+    document.getElementById("hover").textContent = "查無標的";
+  }
 });
 document.getElementById("sub").addEventListener("change", (e) => { showSub = e.target.checked; drawMain(); });
 document.getElementById("png").addEventListener("click", () => {
+  const sheet = document.createElement("canvas");
+  const head = 42;
+  sheet.width = main.width;
+  sheet.height = main.height + head;
+  const ctx = sheet.getContext("2d");
+  ctx.fillStyle = "#0b0f17";
+  ctx.fillRect(0, 0, sheet.width, sheet.height);
+  ctx.fillStyle = "#E7C98A";
+  ctx.font = "24px sans-serif";
+  const title = [document.getElementById("name").textContent, document.getElementById("ind").textContent, document.getElementById("px").textContent, document.getElementById("stamp").textContent].filter(Boolean).join("  ");
+  ctx.fillText(title, 16, 28);
+  ctx.drawImage(main, 0, head);
   const a = document.createElement("a");
-  a.href = main.toDataURL("image/png");
+  a.href = sheet.toDataURL("image/png");
   a.download = (sid || "terminal") + "-terminal.png";
   a.click();
 });
 document.getElementById("tf60").addEventListener("click", () => { tf = "60"; drawMag(); });
 document.getElementById("tf30").addEventListener("click", () => { tf = "30"; drawMag(); });
+document.getElementById("ma").addEventListener("change", (e) => { showMa = e.target.checked; drawMain(); });
 
 main.addEventListener("mousemove", (e) => {
   const rows = bars();
@@ -444,7 +613,9 @@ main.addEventListener("mousemove", (e) => {
   tip.style.display = "block";
   tip.style.left = Math.min(window.innerWidth - 180, e.clientX + 12) + "px";
   tip.style.top = (e.clientY + 12) + "px";
-  tip.textContent = ymdLabel(b.t) + (b.live ? " 盤中" : "") + " 開" + fmt(b.o, 2) + " 高" + fmt(b.h, 2) + " 低" + fmt(b.l, 2) + " 收" + fmt(b.c, 2) + " 量" + fmt(b.v, 0);
+  const prevC = i > 0 ? rows[i - 1].c : b.o;
+  const pct = prevC ? ((b.c - prevC) / prevC * 100) : 0;
+  tip.textContent = ymdLabel(b.t) + (b.live ? " 盤中" : "") + " 開" + fmt(b.o, 2) + " 高" + fmt(b.h, 2) + " 低" + fmt(b.l, 2) + " 收" + fmt(b.c, 2) + " " + (pct >= 0 ? "+" : "") + pct.toFixed(2) + "% 量" + fmt(b.v, 0);
   document.getElementById("hover").textContent = tip.textContent;
 });
 main.addEventListener("mouseleave", () => { document.getElementById("tip").style.display = "none"; });
@@ -453,7 +624,7 @@ async function pullTick() {
   if (stopped) return;
   try {
     const resp = await fetch("/api/live-scenario/" + sid + "/tick", { headers: headers() });
-    if (resp.status === 401) { clearToken(); showGate("權杖不對"); stop(); return; }
+    if (resp.status === 401) { clearToken(); showGate("權杖錯誤，請重新輸入"); stop(); return; }
     if (!resp.ok) return;
     live = await resp.json();
     pushLog();
@@ -482,7 +653,7 @@ async function boot() {
   if (!tok || !sid) { showGate(tok ? "" : ""); return; }
   try {
     const resp = await fetch("/api/live-scenario/" + sid + "/init", { headers: headers() });
-    if (resp.status === 401) { clearToken(); showGate("權杖不對"); return; }
+    if (resp.status === 401) { clearToken(); showGate("權杖錯誤，請重新輸入"); return; }
     if (!resp.ok) { showGate("這檔沒有官方日K"); return; }
     view = await resp.json();
     gate.classList.add("hide");

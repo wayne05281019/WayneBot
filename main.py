@@ -244,6 +244,7 @@ class HealthHandler(BaseHTTPRequestHandler):
             cached_tick,
             page_html,
             presented_token,
+            resolve_query,
             token_matches,
         )
 
@@ -269,6 +270,18 @@ class HealthHandler(BaseHTTPRequestHandler):
             self._json(404, {"error": "not_found"})
             return
         sid, action = parts[2], parts[3]
+        if action == "lookup":
+            from urllib.parse import parse_qs, urlparse
+
+            from config import get_db_path
+
+            q = (parse_qs(urlparse(self.path).query).get("q") or [""])[0]
+            found = resolve_query(str(get_db_path() or ""), q)
+            if not found:
+                self._json(404, {"error": "not_found"})
+                return
+            self._json(200, {"stock_id": found})
+            return
         if action == "init":
             try:
                 from config import get_db_path

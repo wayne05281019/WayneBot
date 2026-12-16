@@ -1112,10 +1112,12 @@ def fetch_official_tpex(stock_id: str, *, ymd: str, db_path: str) -> Optional[Of
     o, h, lo, c = float(o or 0), float(h or 0), float(lo or 0), float(c or 0)
     vol_lots = float(vol or 0)
     prev = float(rows[1][4] or 0) if len(rows) > 1 else 0.0
-    chg = c - prev if prev else 0.0
-    if pct is None and prev:
+    if prev > 0:
+        chg = c - prev
         pct = chg / prev * 100.0
-    pct = float(pct or 0)
+    else:
+        chg = 0.0
+        pct = float(pct or 0)
     prev_vol = float(rows[1][5] or 0) if len(rows) > 1 else None
     prev_to = None
     qavg, w52h, w52l = _hist_stats(stock_id, "TWO", db_path, ymd=ymd)
