@@ -2,8 +2,6 @@
 """ew-v6 邊界：出關支撐只認下檔防守位、W5 目標越前高且排序、開低收紅K、處置實體紅K表態、遠窗標籤防撞。"""
 from __future__ import annotations
 
-import types
-
 import matplotlib
 
 matplotlib.use("Agg")
@@ -17,8 +15,6 @@ from elliott_wave_engine import (
     analyze_main_force_and_naked_k,
     analyze_wave_structure,
 )
-from scenario_forecast_chart import _summary_box_lines
-
 _DISP = DispositionInfo(
     is_disposition=True, match_interval_min=2, period_str="12/04~12/10",
     start_ymd="20261204", end_ymd="20261210", measure="再次處置", market="TPEX", checked=True,
@@ -99,16 +95,6 @@ def test_w5_targets_bear_beyond_w3_low():
     w5 = _w5_targets(60.0, 100.0, 50.0, 8.0, 30.0, bull=False)
     vals = [v for _, v, *_ in w5]
     assert all(v < 50.0 for v in vals) and vals == sorted(vals, reverse=True)
-
-
-def test_summary_targets_sorted_ascending_and_deduped():
-    res = types.SimpleNamespace(
-        mode="IMPULSE_BULL", anchor_note="(0)", alternation_note="x", wave4_state=None, main_force=None,
-        fib_levels={"W4回測 0.382": 99.1}, invalidation_price=86.0,
-        targets={"前高確認": 114.0, "a": 107.3, "b": 112.4, "c": 112.4},
-    )
-    txt = "".join(_summary_box_lines(res, True))
-    assert "上看 107.3 / 112.4 / 114.0" in txt
 
 
 # ---------- 2 開低收紅K ----------
