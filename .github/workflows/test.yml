@@ -60,7 +60,8 @@ jobs:
   # workflow／requirements → 必跑。跳過綠≠證明未測 Python；合主仍要碼變過的 tip 真全綠。
   full-suite:
     needs: smoke-no-db
-    runs-on: ubuntu-latest
+    # Playwright 1.55 的 chromium 還沒支援 ubuntu-latest（26.04）。釘 24.04，瀏覽器測才裝得起來。
+    runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
       # PR checkout 預設是 merge commit；不准用 HEAD~1（會把整包 PR diff 當「這一推」）。
