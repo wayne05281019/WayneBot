@@ -55,6 +55,8 @@ class ScenarioViewModel:
     rr_ratio: float = 0.0
     regime: str = ""
     observation: str = ""
+    tape_note: str = ""
+    c_wave_note: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -87,6 +89,8 @@ class ScenarioViewModel:
             "rr_ratio": self.rr_ratio,
             "regime": self.regime,
             "observation": self.observation,
+            "tape_note": self.tape_note,
+            "c_wave_note": self.c_wave_note,
         }
 
 
@@ -198,6 +202,17 @@ def _readout(res: Any, last_c: float, bars_n: int) -> Dict[str, Any]:
             midway = f"突破頸線 {_px(neck)} 後，中途預判 a-b-c 回測或 3-3-5 橫盤，終點 {_px(target)}"
         elif side == "bear":
             midway = f"跌破頸線 {_px(neck)} 後，中途預判 a-b-c／W-X-Y 弱勢反彈，不過頸線才進空頭浪 3"
+    trail = 0.0
+    blob = " ".join(str(x) for x in (
+        getattr(res, "title_badge", ""),
+        getattr(res, "confidence_note", ""),
+        *(getattr(res, "stage_lines", None) or []),
+    ))
+    if "延伸" in blob:
+        for lab, piv in getattr(res, "active_sub_pivots", None) or []:
+            if "4" in str(lab):
+                trail = _f(getattr(piv, "price", 0))
+                break
     zone = ""
     if rr >= 2.5 and inv and target:
         zone = f"高賺賠比觀察帶 {_px(inv)}～{_px(target)}，R/R {rr:.2f}。分批觀察與提前減碼，非買訊。"
@@ -206,7 +221,7 @@ def _readout(res: Any, last_c: float, bars_n: int) -> Dict[str, Any]:
         "midway_plan": midway,
         "subwave_progress": progress,
         "pre_exit": pre_exit,
-        "trailing_stop": inv if progress.startswith("內部走到第4") else 0.0,
+        "trailing_stop": trail or (inv if progress.startswith("內部走到第4") else 0.0),
         "bear_note": bear,
         "mtf_resonance": grade,
         "rr_ratio": round(rr, 2),
@@ -327,6 +342,34 @@ def _scripts(res: Any, probs: Tuple[int, int, int], defense: float, invalid: flo
     return tuple(out)
 
 
+def c_wave_split(db_path: str, stock_id: str, res: Any) -> str:
+    """C 波用庫內月營收年增與近量分流。沒有營收列就不寫強弱。"""
+    blob = " ".join(str(x) for x in (
+        getattr(res, "mode", ""),
+        getattr(res, "title_badge", ""),
+        *(getattr(res, "stage_lines", None) or []),
+    ))
+    if "C 波" not in blob and "ABC" not in blob:
+        return ""
+    try:
+        from fundamentals import list_monthly_revenue
+
+        rows = list_monthly_revenue(str(db_path or ""), str(stock_id), limit=2)
+    except Exception:
+        return ""
+    if not rows:
+        return ""
+    try:
+        yoy = float(rows[0].get("yoy_pct") or 0)
+    except (TypeError, ValueError):
+        return ""
+    if yoy >= 10:
+        return f"C 波強勢路徑：月營收年增 {yoy:.1f}%，量能配合才看延伸。非買訊。"
+    if yoy <= 0:
+        return f"C 波弱勢路徑：月營收年增 {yoy:.1f}%，反彈不過前高就當修正。非買訊。"
+    return f"C 波中性：月營收年增 {yoy:.1f}%，等量能表態。非買訊。"
+
+
 def build_scenario_view(
     res: Any,
     *,
@@ -390,4 +433,6 @@ def build_scenario_view(
         rr_ratio=float(ops["rr_ratio"]),
         regime=ops["regime"],
         observation=ops["observation"],
+        tape_note=str(getattr(res, "tape_note", "") or ""),
+        c_wave_note=str(getattr(res, "c_wave_note", "") or "") or c_wave_split(db_path, stock_id, res),
     )

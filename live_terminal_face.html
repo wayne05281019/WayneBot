@@ -279,6 +279,8 @@ function paintLeft() {
     diag("交替原則", view.alternation),
     diag("第4浪／波型", view.wave4),
     diag("主力心態與量價裸K", view.main_force),
+    diag("裸K／量價／缺口", view.tape_note),
+    diag("C波分流", view.c_wave_note),
     diag("美股雙錨", view.us_anchor),
     diag("結構波型", view.structure),
     diag("共振／賺賠比", (view.mtf_resonance || "") + (view.rr_ratio ? ("　R/R " + Number(view.rr_ratio).toFixed(2)) : "")),
@@ -762,6 +764,16 @@ function arm() {
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { if (timer) clearInterval(timer); timer = null; return; }
   if (!stopped) { pullTick(); arm(); }
+});
+const nav = document.getElementById("nav");
+if (nav) nav.addEventListener("click", (e) => {
+  const all = sourceRows();
+  if (!all.length) return;
+  const rect = nav.getBoundingClientRect();
+  const i = Math.floor(((e.clientX - rect.left) / Math.max(rect.width, 1)) * all.length);
+  const count = Math.max(20, Math.min(winCount, all.length));
+  winStart = Math.max(0, Math.min(i - Math.floor(count / 2), all.length - count));
+  drawMain();
 });
 window.addEventListener("resize", () => { if (view) { drawMain(); drawMag(); } });
 

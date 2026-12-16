@@ -85,6 +85,57 @@ def test_fib_confluence_marks_a_nearby_anchor():
     assert "0.236" in mx["focus"]
 
 
+def test_memory_daily_appends_today_without_touching_closed():
+    from live_scenario_terminal import memory_daily, splice_minute, limit_pair
+
+    df = pd.DataFrame([
+        {"date": "20261215", "open": 10, "high": 11, "low": 9, "close": 10, "volume": 100, "is_live": False},
+    ])
+    out = memory_daily(df, {"close": 12, "open": 10, "high": 12.5, "low": 9.8, "volume": 20}, "20261216")
+    assert len(out) == 2 and float(out["close"].iloc[-1]) == 12
+    assert str(out["date"].iloc[0]) == "20261215"
+    rows = splice_minute([{"t": "202612161000", "o": 10, "h": 11, "l": 9, "c": 10, "v": 1}], {"close": 12}, "20261216")
+    assert rows[-1]["c"] == 12 and rows[-1]["h"] == 12
+    assert limit_pair(100, False)["limit_up"] > 100
+
+
+def test_tape_names_probe_and_c_wave_needs_revenue(tmp_path):
+    from main_force_intent import read_tape
+    from scenario_view_model import c_wave_split
+
+    rows = []
+    px = 100.0
+    for i in range(30):
+        rows.append({"open": px, "high": px + 1, "low": px - 1, "close": px, "volume": 1000})
+        px += 0.2
+    rows[-1] = {"open": 110, "high": 112, "low": 100, "close": 111, "volume": 900}
+    note = read_tape(pd.DataFrame(rows))
+    assert "探底針" in note and "買訊" not in note
+    res = type("R", (), {"mode": "BOTTOM_ABC", "title_badge": "", "stage_lines": ["觀察 C 波"]})()
+    assert c_wave_split(str(tmp_path / "missing.db"), "2330", res) == ""
+
+
+def test_script_probs_follow_the_snapshot_not_a_fixed_triple():
+    from chart_audit import AnalysisSnapshot, compute_scenario_probabilities
+    from live_scenario_terminal import apply_script_probs
+
+    res = type("R", (), {
+        "mode": "IMPULSE_BEAR", "title_badge": "破防", "targets": {},
+        "invalidation_price": 90, "main_force": type("M", (), {"tag": "長上影"})(),
+        "face": {},
+    })()
+    df = pd.DataFrame({"close": [100, 80]})
+    apply_script_probs(res, df)
+    probs = res.face["audit"]["script_probs"]
+    assert sum(probs) == 100 and probs != (46, 32, 22)
+    snap = AnalysisSnapshot(
+        prev_close=100, change_pct=-20, b_retracement_pct=0, primary_defense=90,
+        primary_resistance=0, invalidation=90, kline_verdict="長上影", market="TW",
+        is_bearish=True, level="L1", level_line="", price=80, broke_defense=True,
+    )
+    assert compute_scenario_probabilities(res, snap)[0] > 34
+
+
 def test_legacy_dc_still_imports():
     assert callable(infer_dc_wave_scenario)
 

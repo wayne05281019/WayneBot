@@ -129,6 +129,8 @@ class WaveAnalysisResult:
     dual_scenario: Optional[Any] = None  # dual_scenario.DualScenarioPlan
     reached_marks: Dict[float, str] = field(default_factory=dict)
     face: Dict[str, Any] = field(default_factory=dict)
+    tape_note: str = ""
+    c_wave_note: str = ""
 
     @property
     def vol_support_price(self) -> Optional[float]:
@@ -2052,6 +2054,14 @@ def analyze_wave_structure(
         res.main_force = analyze_main_force_and_naked_k(df, disposition, support_levels=lv, **mf_kw)
         mf = res.main_force
         res.stage_lines.append(f"主力心態：{mf.tag}｜{mf.detail}")
+        try:
+            from main_force_intent import read_tape
+
+            res.tape_note = read_tape(df, ex_dividend=bool(_kwargs.get("ex_dividend")))
+            if res.tape_note:
+                res.stage_lines.append(res.tape_note)
+        except Exception:
+            res.tape_note = ""
         if mf.bias == "bearish_warn":
             res.flip_lines.append(f"{mf.tag}未解除前 → 量價先以防守看待")
     res.open_is_ref = bool(_kwargs.get("open_is_ref"))

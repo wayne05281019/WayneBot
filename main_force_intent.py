@@ -193,6 +193,125 @@ def read_intent(df: pd.DataFrame, res: Any, disp: Any = None, open_is_ref: bool 
     return out
 
 
+def _rsi(closes: List[float], n: int = 14) -> List[float]:
+    if len(closes) <= n:
+        return []
+    out: List[float] = []
+    gain = loss = 0.0
+    for i in range(1, n + 1):
+        d = closes[i] - closes[i - 1]
+        gain += max(d, 0.0)
+        loss += max(-d, 0.0)
+    ag, al = gain / n, loss / n
+    out.append(100.0 if al == 0 else 100.0 - 100.0 / (1.0 + ag / al))
+    for i in range(n + 1, len(closes)):
+        d = closes[i] - closes[i - 1]
+        ag = (ag * (n - 1) + max(d, 0.0)) / n
+        al = (al * (n - 1) + max(-d, 0.0)) / n
+        out.append(100.0 if al == 0 else 100.0 - 100.0 / (1.0 + ag / al))
+    return out
+
+
+def read_tape(df: pd.DataFrame, *, ex_dividend: bool = False) -> str:
+    """裸 K 七形、量價九結構、主力六意圖、缺口三類與 RSI 背離。只描述，非買訊。"""
+    if df is None or len(df) < 8 or "volume" not in df.columns:
+        return ""
+    c = df["close"].astype(float)
+    v = df["volume"].astype(float)
+    f = naked_k_features(df, -1)
+    prev = naked_k_features(df, -2)
+    last, prev_c = float(c.iloc[-1]), float(c.iloc[-2])
+    mv5 = float(v.iloc[-6:-1].mean()) if len(v) >= 6 else 0.0
+    mv20 = float(v.iloc[-21:-1].mean()) if len(v) >= 21 else mv5
+    mv60 = float(v.iloc[-61:-1].mean()) if len(v) >= 61 else mv20
+    vol = float(v.iloc[-1])
+    up = last > prev_c * 1.003
+    dn = last < prev_c * 0.997
+    if vol <= 0 or mv5 <= 0:
+        vol_name = "零成交"
+    elif mv60 and vol < 0.5 * mv60:
+        vol_name = "地量"
+    elif vol >= 1.8 * mv5 and not up:
+        vol_name = "爆量滯漲"
+    elif up and vol >= mv5:
+        vol_name = "價漲量增"
+    elif up and vol < mv5:
+        vol_name = "價漲量縮"
+    elif dn and vol >= mv5:
+        vol_name = "價跌量增"
+    elif dn and vol < mv5:
+        vol_name = "價跌量縮"
+    elif vol >= 1.3 * max(mv20, 1e-6):
+        vol_name = "量能偏高"
+    elif vol <= 0.8 * max(mv20, 1e-6):
+        vol_name = "量能溫和"
+    else:
+        vol_name = "量能中性"
+    shape = ""
+    if f["lower_wick"] >= 0.55 and f["close_pos"] >= 0.6 and f["lower_wick"] > f["upper_wick"] * 2:
+        shape = "探底針"
+    elif f["upper_wick"] >= 0.55 and f["close_pos"] <= 0.4 and f["upper_wick"] > f["lower_wick"] * 2:
+        shape = "避雷針"
+    elif abs(f["body"]) > abs(prev["body"]) and (
+        (f["body"] > 0 and prev["body"] < 0 and last > float(df["open"].iloc[-2]))
+        or (f["body"] < 0 and prev["body"] > 0 and last < float(df["open"].iloc[-2]))
+    ):
+        shape = "破底翻吞噬" if f["gap_pct"] <= -1 and f["body"] > 0 else "多空吞噬"
+    elif abs(prev["body"]) > 0 and abs(f["body"]) < abs(prev["body"]) * 0.5 and last > float(df["high"].iloc[-2]):
+        shape = "母子收斂突破"
+    elif len(df) >= 3:
+        b0, b2 = naked_k_features(df, -3), f
+        if b0["body"] < 0 and b2["body"] > 0 and float(c.iloc[-2]) < float(c.iloc[-3]):
+            shape = "晨星"
+        elif b0["body"] > 0 and b2["body"] < 0 and float(c.iloc[-2]) > float(c.iloc[-3]):
+            shape = "夜星"
+    if not shape and f["body_ratio"] >= 0.85 and f["upper_wick"] < 0.08 and f["lower_wick"] < 0.08:
+        shape = "光頭光腳實體"
+    hi20 = float(df["high"].astype(float).iloc[-21:-1].max()) if len(df) >= 21 else float(df["high"].iloc[:-1].max())
+    lo20 = float(df["low"].astype(float).iloc[-21:-1].min()) if len(df) >= 21 else float(df["low"].iloc[:-1].min())
+    if last > hi20 and vol >= 1.5 * max(mv5, 1e-6) and f["body"] > 0:
+        intent = "點火突破"
+    elif last < lo20 and f["close_pos"] >= 0.55 and f["lower_wick"] >= 0.35:
+        intent = "破底洗盤甩轎"
+    elif f["upper_wick"] >= 0.4 and vol >= 1.5 * max(mv5, 1e-6) and last >= hi20 * 0.99:
+        intent = "拉高派發"
+    elif last > hi20 and float(df["close"].iloc[-1]) < hi20:
+        intent = "誘多假突破"
+    elif shape == "探底針" and vol <= max(mv20, 1e-6):
+        intent = "低檔吸籌"
+    elif vol <= 0.7 * max(mv20, 1e-6) and f["body_ratio"] <= 0.4:
+        intent = "控盤第4浪鎖碼"
+    else:
+        intent = ""
+    gap = ""
+    if abs(f["gap_pct"]) >= 1.0:
+        if ex_dividend:
+            gap = "除權息跳空，不當破位"
+        elif vol >= 1.5 * max(mv20, 1e-6) and (last > hi20 or last < lo20):
+            gap = "突破缺口"
+        elif f["body_ratio"] < 0.35 and vol >= 1.8 * max(mv5, 1e-6):
+            gap = "竭盡缺口"
+        else:
+            gap = "測量缺口"
+    rsi = _rsi([float(x) for x in c.tolist()])
+    div = ""
+    if len(rsi) >= 10 and len(c) >= 24:
+        window = c.iloc[-12:]
+        older = c.iloc[-24:-12]
+        if float(window.max()) > float(older.max()) and rsi[-1] < rsi[-12]:
+            div = "RSI 頂背離（輔助，非賣訊）"
+        elif float(window.min()) < float(older.min()) and rsi[-1] > rsi[-12]:
+            div = "RSI 底背離（輔助，非買訊）"
+    parts = [p for p in (
+        f"裸K {shape}" if shape else "",
+        f"量價 {vol_name}（MV5 {vol / mv5:.2f} 倍）" if mv5 else "",
+        f"主力 {intent}" if intent else "",
+        gap,
+        div,
+    ) if p]
+    return "｜".join(parts)
+
+
 def recent_true_breakout(df: pd.DataFrame, look: int = 10, open_is_ref: bool = False) -> bool:
     """近 look 根內是否有一根「帶量（>5日均量1.3倍）＋實體≥60%＋收在 K 棒 75% 以上＋收創 20 日新高」的真突破K。"""
     n = len(df)

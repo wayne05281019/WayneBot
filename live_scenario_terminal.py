@@ -166,6 +166,105 @@ def quote_prev_close(df: Any, today_ymd: str) -> float:
     return float(df["close"].iloc[-1])
 
 
+def memory_daily(df: Any, quote: Dict[str, Any], today: str) -> Any:
+    """當日報價併進日 K 的記憶體複本。已收盤的官方列不覆蓋，也不寫庫。"""
+    if df is None or getattr(df, "empty", True) or not quote:
+        return df
+    try:
+        from live_quote import session_bar_from_mis
+
+        bar = session_bar_from_mis(quote)
+    except Exception:
+        return df
+    if not bar:
+        return df
+    import pandas as pd
+
+    out = df.copy()
+    last = _ymd(out["date"].iloc[-1])
+    if last == str(today) and "is_live" in out.columns and str(out["is_live"].iloc[-1]).lower() != "true":
+        return out
+    row = out.iloc[-1].copy()
+    row["date"] = str(today)
+    row["open"] = bar["open"]
+    row["high"] = bar["high"]
+    row["low"] = bar["low"]
+    row["close"] = bar["close"]
+    row["volume"] = bar["volume"]
+    if "is_live" in out.columns:
+        row["is_live"] = True
+    if last == str(today):
+        out.iloc[-1] = row
+        return out
+    return pd.concat([out, pd.DataFrame([row])], ignore_index=True)
+
+
+def splice_minute(rows: List[Dict[str, Any]], quote: Dict[str, Any], today: str) -> List[Dict[str, Any]]:
+    """用現價更新今天最後一根分 K 的高低收。沒有今天的棒就不另造時間戳。"""
+    if not rows or not quote:
+        return rows
+    px = _num(quote.get("close") or quote.get("price"))
+    if px <= 0 or not str(rows[-1].get("t") or "").startswith(str(today)):
+        return rows
+    last = dict(rows[-1])
+    last["c"] = px
+    last["h"] = max(_num(last.get("h")), px)
+    last["l"] = min(_num(last.get("l")) or px, px)
+    rows = list(rows)
+    rows[-1] = last
+    return rows
+
+
+def apply_script_probs(res: Any, df: Any) -> None:
+    """用現況快照重算甲乙丙。合計 100 的比例原樣留下，不退回固定 46/32/22。"""
+    if df is None or getattr(df, "empty", True) or len(df) < 2:
+        return
+    try:
+        from chart_audit import AnalysisSnapshot, compute_scenario_probabilities
+
+        prev = float(df["close"].iloc[-2])
+        price = float(df["close"].iloc[-1])
+        defense = _num(getattr(res, "invalidation_price", 0))
+        targets = [float(v) for v in (getattr(res, "targets", None) or {}).values() if _num(v) > price]
+        snap = AnalysisSnapshot(
+            prev_close=prev,
+            change_pct=((price / prev - 1.0) * 100.0) if prev else 0.0,
+            b_retracement_pct=0.0,
+            primary_defense=defense,
+            primary_resistance=min(targets) if targets else 0.0,
+            invalidation=defense,
+            kline_verdict=str(getattr(getattr(res, "main_force", None), "tag", "") or ""),
+            market="TW",
+            is_bearish=str(getattr(res, "mode", "")) == "IMPULSE_BEAR",
+            level="L1" if "破" in str(getattr(res, "title_badge", "")) else "L4",
+            level_line="",
+            price=price,
+            broke_defense=bool(defense and price < defense),
+        )
+        probs = compute_scenario_probabilities(res, snap, getattr(res, "main_force", None))
+    except Exception:
+        return
+    face = dict(getattr(res, "face", None) or {})
+    audit = dict(face.get("audit") or {})
+    audit["script_probs"] = tuple(probs)
+    face["audit"] = audit
+    res.face = face
+
+
+def limit_pair(ref: float, emerging: bool) -> Dict[str, float]:
+    if emerging or ref <= 0:
+        return {}
+    try:
+        from intraday_dual_track import limit_prices
+
+        up, dn = limit_prices(ref)
+    except Exception:
+        return {}
+    if up <= 0 or dn <= 0:
+        return {}
+    return {"limit_up": up, "limit_down": dn}
+
+
 def build_tick(
     sid: str,
     quote: Dict[str, Any],
@@ -195,17 +294,12 @@ def build_tick(
         "disposition": bool(disposition),
     }
     out.update(vwap_field(quote, emerging=emerging))
-    ref = _num(quote.get("prev_close") or quote.get("reference") or 0)
-    if ref > 0 and not emerging:
-        try:
-            from intraday_dual_track import limit_prices
-
-            up, dn = limit_prices(ref)
-            out["limit_up"] = up
-            out["limit_down"] = dn
-        except Exception:
-            pass
+    ref = _num(quote.get("prev_close") or quote.get("reference") or quote.get("yesterday_close") or 0)
+    out.update(limit_pair(ref, emerging))
     out["alert_flash"] = "none"
+    probs = quote.get("script_probs")
+    if isinstance(probs, (list, tuple)) and len(probs) == 3:
+        out["script_probs"] = [int(probs[0]), int(probs[1]), int(probs[2])]
     return out
 
 
@@ -483,8 +577,48 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
     df = _load_ohlc(sid, db_path, days=360)
     if df is None or getattr(df, "empty", True):
         return None
-    res = analyze_wave_structure(df, str(sid), "")
     today = datetime.now(_TZ).strftime("%Y%m%d")
+    quote: Dict[str, Any] = {}
+    try:
+        from live_quote import fetch_mis_quote
+
+        quote = dict(fetch_mis_quote(sid) or {})
+    except Exception:
+        quote = {}
+    df = memory_daily(df, quote, today)
+    bars60: List[Dict[str, Any]] = []
+    try:
+        from kline_hop import load_minute_bars
+
+        bars60 = splice_minute(list(load_minute_bars(sid, "60", db_path) or []), quote, today)
+    except Exception:
+        bars60 = []
+    disp = None
+    try:
+        from disposition_status import disposition_for
+
+        disp = disposition_for(sid, db_path)
+    except Exception:
+        disp = None
+    ex_div = False
+    try:
+        import sqlite3
+
+        con = sqlite3.connect(str(db_path or ""), timeout=4)
+        try:
+            hit = con.execute(
+                "SELECT 1 FROM ex_rights WHERE stock_id=? AND replace(ex_date,'-','')=? LIMIT 1",
+                (str(sid), today),
+            ).fetchone()
+            ex_div = bool(hit)
+        finally:
+            con.close()
+    except Exception:
+        ex_div = False
+    res = analyze_wave_structure(
+        df, str(sid), "", disposition=disp, bars60=bars60, ex_dividend=ex_div,
+    )
+    apply_script_probs(res, df)
     prev = quote_prev_close(df, today)
     last = df.iloc[-1]
     view = build_scenario_view(
@@ -492,8 +626,8 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
         db_path=str(db_path or ""),
         stock_id=str(sid),
         quote_source="",
-        sub_tf="",
-        bars_n=0,
+        sub_tf="60m" if bars60 else "",
+        bars_n=len(bars60),
         prev_close=prev,
         last_bar={
             "open": float(last.get("open") or last["close"]),
@@ -551,11 +685,12 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
         "main_force": (f"{mf.tag}｜{mf.detail}" if mf is not None else "日K不足，不判"),
         "us_anchor": _us_line(str(sid), str(db_path or "")),
         "minutes": {
-            "60": _minute_series(str(sid), str(db_path or ""), "60"),
-            "30": _minute_series(str(sid), str(db_path or ""), "30"),
-            "15": _minute_series(str(sid), str(db_path or ""), "15"),
-            "1": _minute_series(str(sid), str(db_path or ""), "1"),
+            tf: splice_minute(_minute_series(str(sid), str(db_path or ""), tf), quote, today)
+            for tf in ("60", "30", "15", "1")
         },
+        "script_probs": list((((getattr(res, "face", None) or {}).get("audit") or {}).get("script_probs") or [])),
+        "limit_up": limit_pair(_num(quote.get("yesterday_close") or prev), False).get("limit_up"),
+        "limit_down": limit_pair(_num(quote.get("yesterday_close") or prev), False).get("limit_down"),
         "alert_flash": "none",
         "midway_subwave_plan": str(getattr(res, "midway_subwave_plan", "") or ""),
         "pattern_catalog": [
@@ -622,6 +757,28 @@ def load_tick(sid: str, db_path: str = "") -> Dict[str, Any]:
         disposition = bool(getattr(info, "is_disposition", False))
     except Exception:
         disposition = False
+    if quote.get("close") or quote.get("price"):
+        try:
+            from elliott_wave_engine import analyze_wave_structure
+            from wayne_navigator import _load_ohlc
+
+            today = datetime.now(_TZ).strftime("%Y%m%d")
+            frame = memory_daily(_load_ohlc(sid, db_path, days=120), quote, today)
+            if frame is not None and not getattr(frame, "empty", True):
+                from disposition_status import disposition_for
+
+                info = None
+                try:
+                    info = disposition_for(sid, db_path)
+                except Exception:
+                    info = None
+                res = analyze_wave_structure(frame, str(sid), "", disposition=info, bars60=[bar] if bar else [])
+                apply_script_probs(res, frame)
+                quote["script_probs"] = ((res.face or {}).get("audit") or {}).get("script_probs")
+                if not quote.get("yesterday_close"):
+                    quote["yesterday_close"] = quote_prev_close(frame, today)
+        except Exception:
+            pass
     return build_tick(
         sid, quote, market=market, emerging=emerging, bar=bar, bar_30=bar_30, disposition=disposition,
     )
