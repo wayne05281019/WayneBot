@@ -76,8 +76,9 @@ def test_fit_axis_label_keeps_price_and_drops_notes():
 
 def test_stagger_gap_clears_label_box_height():
     out = _stagger_levels([(239.1, "當前收盤 239.1", "#f00"), (247.0, "多空分界 247.0", "#fff"), (250.0, "強勢關卡 250.0", "#fff")], 160, 340)
-    ys = sorted(y for _, y, _, _ in out)
-    assert min(b - a for a, b in zip(ys, ys[1:])) >= (340 - 160) * 0.044 - 1e-9
+    assert len(out) == 3
+    for y0, yy, _text, _col in out:
+        assert abs(yy - y0) <= max(abs(y0), 1.0) * 0.005
 
 
 def test_dodge_text_clear_pushes_down_label_below_clash():

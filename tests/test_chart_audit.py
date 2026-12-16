@@ -630,7 +630,7 @@ def test_emerging_inset_uses_official_close_for_line_and_arrows():
 
     seen = {}
 
-    def _arrows(ax_in, dual, price, m, y_lo, y_hi, vol_hi=None):
+    def _arrows(ax_in, dual, price, m, y_lo, y_hi, vol_hi=None, res=None):
         seen["price"] = float(price)
         return []
 

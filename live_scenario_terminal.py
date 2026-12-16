@@ -166,8 +166,28 @@ def quote_prev_close(df: Any, today_ymd: str) -> float:
     return float(df["close"].iloc[-1])
 
 
+def session_open_for_daily(now: Optional[datetime] = None) -> bool:
+    """09:00 以後的開市日才把報價收成當日未收 K。盤前殘價不另開一根。"""
+    now = now or datetime.now(_TZ)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=_TZ)
+    else:
+        now = now.astimezone(_TZ)
+    if now.weekday() >= 5 or (now.hour, now.minute) < (9, 0):
+        return False
+    try:
+        from trading_calendar import is_tw_open_calendar_day
+
+        return bool(is_tw_open_calendar_day(now.strftime("%Y%m%d")))
+    except Exception:
+        return False
+
+
 def memory_daily(df: Any, quote: Dict[str, Any], today: str) -> Any:
-    """當日報價併進日 K 的記憶體複本。已收盤的官方列不覆蓋，也不寫庫。"""
+    """當日報價併進日 K 的記憶體複本。已收盤的官方列不覆蓋，也不寫庫。
+
+    併進去的那根標成未收。沒有 is_live 欄時也要補上，否則會被當成已收盤日。
+    """
     if df is None or getattr(df, "empty", True) or not quote:
         return df
     try:
@@ -181,8 +201,10 @@ def memory_daily(df: Any, quote: Dict[str, Any], today: str) -> Any:
     import pandas as pd
 
     out = df.copy()
+    if "is_live" not in out.columns:
+        out["is_live"] = False
     last = _ymd(out["date"].iloc[-1])
-    if last == str(today) and "is_live" in out.columns and str(out["is_live"].iloc[-1]).lower() != "true":
+    if last == str(today) and str(out["is_live"].iloc[-1]).lower() != "true":
         return out
     row = out.iloc[-1].copy()
     row["date"] = str(today)
@@ -191,8 +213,7 @@ def memory_daily(df: Any, quote: Dict[str, Any], today: str) -> Any:
     row["low"] = bar["low"]
     row["close"] = bar["close"]
     row["volume"] = bar["volume"]
-    if "is_live" in out.columns:
-        row["is_live"] = True
+    row["is_live"] = True
     if last == str(today):
         out.iloc[-1] = row
         return out
@@ -698,12 +719,14 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
         quote = dict(fetch_mis_quote(sid) or {})
     except Exception:
         quote = {}
-    df = memory_daily(df, quote, today)
+    if session_open_for_daily():
+        df = memory_daily(df, quote, today)
     bars60: List[Dict[str, Any]] = []
     try:
         from kline_hop import load_minute_bars
 
-        bars60 = splice_minute(list(load_minute_bars(sid, "60", db_path) or []), quote, today, interval="60")
+        series60 = list(load_minute_bars(sid, "60", db_path) or [])
+        bars60 = splice_minute(series60, quote, today, interval="60") if session_open_for_daily() else series60
     except Exception:
         bars60 = []
     disp = None
@@ -828,7 +851,11 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
         "main_force": (f"{mf.tag}｜{mf.detail}" if mf is not None else "日K不足，不判"),
         "us_anchor": _us_line(str(sid), str(db_path or "")),
         "minutes": {
-            tf: splice_minute(_minute_series(str(sid), str(db_path or ""), tf), quote, today, interval=tf)
+            tf: (
+                splice_minute(_minute_series(str(sid), str(db_path or ""), tf), quote, today, interval=tf)
+                if session_open_for_daily()
+                else _minute_series(str(sid), str(db_path or ""), tf)
+            )
             for tf in ("60", "30", "15", "1")
         },
         "script_probs": list((((getattr(res, "face", None) or {}).get("audit") or {}).get("script_probs") or [])),
@@ -891,7 +918,7 @@ def load_tick(sid: str, db_path: str = "") -> Dict[str, Any]:
 
         def _last_live(tf: str) -> Optional[Dict[str, Any]]:
             series = list(load_minute_bars(sid, tf, db_path) or [])
-            merged = splice_minute(series, quote, today_tick, interval=tf)
+            merged = splice_minute(series, quote, today_tick, interval=tf) if session_open_for_daily() else series
             return merged[-1] if merged else None
 
         bar = _last_live("60")
@@ -918,11 +945,9 @@ def load_tick(sid: str, db_path: str = "") -> Dict[str, Any]:
             from vol_zone_chart import load_official_ohlc, official_work
 
             today = datetime.now(_TZ).strftime("%Y%m%d")
-            frame = memory_daily(
-                _attach_session_close(official_work(load_official_ohlc(sid, db_path, 400)), sid, db_path),
-                quote,
-                today,
-            )
+            frame = _attach_session_close(official_work(load_official_ohlc(sid, db_path, 400)), sid, db_path)
+            if session_open_for_daily():
+                frame = memory_daily(frame, quote, today)
             if frame is not None and not getattr(frame, "empty", True):
                 from disposition_status import disposition_for
 
@@ -932,9 +957,11 @@ def load_tick(sid: str, db_path: str = "") -> Dict[str, Any]:
                 except Exception:
                     info = None
                 series = list(load_minute_bars(sid, "60", db_path) or [])
+                if session_open_for_daily():
+                    series = splice_minute(series, quote, today, interval="60")
                 res = analyze_wave_structure(
                     frame, str(sid), "", disposition=info,
-                    bars60=splice_minute(series, quote, today, interval="60"),
+                    bars60=series,
                 )
                 apply_script_probs(res, frame)
                 quote["script_probs"] = ((res.face or {}).get("audit") or {}).get("script_probs")

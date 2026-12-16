@@ -88,6 +88,17 @@ def test_fib_confluence_marks_a_nearby_anchor():
     assert "0.236" in mx["focus"]
 
 
+def test_preopen_quote_does_not_open_a_daily_bar():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from live_scenario_terminal import session_open_for_daily
+
+    tz = ZoneInfo("Asia/Taipei")
+    assert session_open_for_daily(datetime(2026, 12, 17, 4, 13, tzinfo=tz)) is False
+    assert session_open_for_daily(datetime(2026, 12, 19, 10, 0, tzinfo=tz)) is False
+
+
 def test_memory_daily_appends_today_without_touching_closed():
     from live_scenario_terminal import memory_daily, splice_minute, limit_pair
 
@@ -97,6 +108,12 @@ def test_memory_daily_appends_today_without_touching_closed():
     out = memory_daily(df, {"close": 12, "open": 10, "high": 12.5, "low": 9.8, "volume": 20}, "20261216")
     assert len(out) == 2 and float(out["close"].iloc[-1]) == 12
     assert str(out["date"].iloc[0]) == "20261215"
+    assert str(out["is_live"].iloc[-1]).lower() == "true"
+    from live_scenario_terminal import chart_bars
+
+    closed, session = chart_bars(out)
+    assert [b["t"] for b in closed] == ["20261215"]
+    assert session["t"] == "20261216" and session["live"] is True
     rows = splice_minute([{"t": "202612161000", "o": 10, "h": 11, "l": 9, "c": 10, "v": 1}], {"close": 12}, "20261216")
     assert rows[-1]["c"] == 12 and rows[-1]["h"] == 12
     assert limit_pair(100, False)["limit_up"] > 100
