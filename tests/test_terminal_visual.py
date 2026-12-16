@@ -102,6 +102,10 @@ def test_terminal_canvas_and_catalog(production_db, monkeypatch, tmp_path):
                     url = f"http://127.0.0.1:{port}/live/terminal/{sid}?tf=D&mag=60#{_TOKEN}"
                     page.goto(url, wait_until="domcontentloaded", timeout=15000)
                     daily = _audit(page, "D")
+                    title = page.locator("#name").inner_text()
+                    assert "nan" not in title.lower(), (sid, title)
+                    if sid == "1260":
+                        assert title.startswith("富味鄉"), title
                     assert daily["last"] == latest, (sid, daily["last"], latest)
                     assert "定格" in daily["stamp"], (sid, daily["stamp"])
                     assert daily["stamp"].count(":") <= 1, (sid, daily["stamp"])

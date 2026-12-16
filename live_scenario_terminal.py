@@ -753,11 +753,14 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
     )
     payload = view.to_dict()
     closed, session = chart_bars(df)
-    name = ""
+    from market_board import resolve_stock_name, usable_stock_name
+
+    hints = []
     try:
-        name = str(df["stock_name"].iloc[-1] or "").strip()
+        hints.append(df["stock_name"].iloc[-1])
     except Exception:
-        name = ""
+        pass
+    name = resolve_stock_name(db_path, sid, *hints) or usable_stock_name(hints[0] if hints else "")
     dates = list(df["date"]) if "date" in getattr(df, "columns", []) else []
     majors = []
     for lab, piv in getattr(res, "major_pivots", None) or []:

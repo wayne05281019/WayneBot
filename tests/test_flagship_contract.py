@@ -324,6 +324,78 @@ def test_phone_cards_are_portrait_and_full_size():
     plt.close(fig)
 
 
+def test_same_fine_and_theme_print_once():
+    from industry_fine import unified_industry_header
+
+    same = unified_industry_header({
+        "market_zh": "上市",
+        "official_industry": "半導體業",
+        "fine_chain": "記憶體製造",
+        "primary_theme": "記憶體製造",
+    })
+    assert same.count("記憶體製造") == 1
+    assert "★" not in same
+    different = unified_industry_header({
+        "market_zh": "上櫃",
+        "official_industry": "通信網路業",
+        "fine_chain": "LED照明及光元件",
+        "primary_theme": "低軌衛星",
+    })
+    assert "LED照明及光元件" in different and "★低軌衛星" in different
+
+
+def test_nan_name_falls_back_to_emerging_table(tmp_path):
+    from market_board import resolve_stock_name, usable_stock_name
+
+    assert usable_stock_name(None) == ""
+    assert usable_stock_name(float("nan")) == ""
+    assert usable_stock_name("nan") == ""
+    assert usable_stock_name("NaN") == ""
+    db = tmp_path / "names.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE stock_universe (stock_id TEXT, stock_name TEXT)")
+    con.execute("CREATE TABLE emerging_quotes (date TEXT, stock_id TEXT, stock_name TEXT)")
+    con.execute("CREATE TABLE daily_quotes (date TEXT, stock_id TEXT, stock_name TEXT)")
+    con.execute("INSERT INTO emerging_quotes VALUES ('20261216','1260','富味鄉')")
+    con.commit()
+    con.close()
+    assert resolve_stock_name(str(db), "1260", "nan") == "富味鄉"
+    assert resolve_stock_name(str(db), "1260", None, "NaN") == "富味鄉"
+
+
+def test_price_label_dodge_keeps_y_and_clears_boxes():
+    import matplotlib
+    matplotlib.use("Agg", force=False)
+    import matplotlib.pyplot as plt
+
+    from chart_audit import assert_price_labels_match_lines, dodge_axis_and_inset_text
+
+    fig = plt.figure(figsize=(7.5, 10.5))
+    ax = fig.add_axes([0.07, 0.56, 0.38, 0.28])
+    ax._wayne_role = "main"
+    ax.set_ylim(200, 700)
+    ax.axhline(526.5)
+    ax.axhline(578.3)
+    tf = ax.get_yaxis_transform()
+    a = ax.text(1.01, 526.5, "型態目標 1.0x 526.5", transform=tf, fontsize=9, clip_on=False)
+    b = ax.text(1.01, 578.3, "型態目標 1.382x 578.3", transform=tf, fontsize=9, clip_on=False)
+    a._wayne_price = 526.5
+    b._wayne_price = 578.3
+    inset = fig.add_axes([0.73, 0.49, 0.18, 0.35])
+    inset._wayne_inset = True
+    inset.set_ylim(500, 900)
+    inset.axhline(575)
+    left = inset.text(0.02, 575, "失效 575.0", transform=inset.get_yaxis_transform(), fontsize=8)
+    right = inset.text(0.55, 575, "破575.0", transform=inset.get_yaxis_transform(), fontsize=8)
+    left._wayne_price = 575.0
+    right._wayne_price = 575.0
+    assert dodge_axis_and_inset_text(fig) == []
+    assert assert_price_labels_match_lines(fig) == []
+    assert abs(a.get_position()[1] - 526.5) <= 526.5 * 0.005
+    assert abs(right.get_position()[1] - 575.0) <= 575.0 * 0.005
+    plt.close(fig)
+
+
 @pytest.mark.production_db
 def test_foundry_chain_prefers_main_business(production_db):
     from industry_fine import resolve_unified_industry_identity
@@ -373,6 +445,8 @@ def test_seven_names_share_one_defense_and_fill_every_field(production_db, tmp_p
             "【控盤中繼洗盤（第4浪鎖碼）】", "【誘多假突破】", "【拉高派發／出貨】",
         }, (sid, intent)
         if sid == "1260":
+            assert "富味鄉" in str(view.get("stock_name") or "")
+            assert "nan" not in str(view.get("stock_name") or "").lower()
             assert view.get("limit_up") is None and view.get("limit_down") is None
             assert view["board"]["freeze_hhmm"] == "15:05"
             assert view["board"]["close_hhmm"] == "15:00"

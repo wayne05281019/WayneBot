@@ -919,6 +919,10 @@ def resolve_unified_industry_identity(
     }
 
 
+def _plain_label(text: Any) -> str:
+    return str(text or "").replace("★", "").replace(" ", "").strip()
+
+
 def unified_industry_header(ident: Dict[str, Any]) -> str:
     bits = [
         str((ident or {}).get("market_zh") or "").strip(),
@@ -927,6 +931,9 @@ def unified_industry_header(ident: Dict[str, Any]) -> str:
     ]
     line = "｜".join(x for x in bits if x and x != "其他")
     star = str((ident or {}).get("primary_theme") or "").strip()
+    fine = _plain_label((ident or {}).get("fine_chain"))
+    if star and _plain_label(star) == fine:
+        star = ""
     if star:
         line = f"{line}　★{star}" if line else f"★{star}"
     return line

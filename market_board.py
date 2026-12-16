@@ -114,7 +114,7 @@ def extend_symbol_closes(df: Any, sid: str, db_path: str) -> Any:
         con = sqlite3.connect(db_path, timeout=4)
         try:
             rows = con.execute(
-                "SELECT date, open, high, low, close, volume, avg_price "
+                "SELECT date, open, high, low, close, volume, avg_price, stock_name "
                 "FROM emerging_quotes WHERE stock_id=? AND REPLACE(CAST(date AS TEXT), '-', '')>? "
                 "ORDER BY date",
                 (str(sid), last),
@@ -124,7 +124,7 @@ def extend_symbol_closes(df: Any, sid: str, db_path: str) -> Any:
     except sqlite3.Error:
         return df
     extra = []
-    for date, opn, high, low, close, volume, avg in rows:
+    for date, opn, high, low, close, volume, avg, raw_name in rows:
         try:
             px = float(avg or close or 0)
             close_f = float(close or px or 0)
@@ -142,10 +142,68 @@ def extend_symbol_closes(df: Any, sid: str, db_path: str) -> Any:
             "avg_price": px,
             "stock_id": str(sid),
             "quote_source": "emerging_quotes",
+            "stock_name": usable_stock_name(raw_name),
         })
     if not extra:
         return df
     return pd.concat([df, pd.DataFrame(extra)], ignore_index=True)
+
+
+_EMPTY_NAMES = {"", "none", "nan", "nat", "<na>", "null"}
+
+
+def usable_stock_name(raw: Any) -> str:
+    """None、NaN、字串 nan 都當沒有股名。"""
+    if raw is None:
+        return ""
+    if isinstance(raw, float):
+        try:
+            if raw != raw:
+                return ""
+        except Exception:
+            return ""
+    text = str(raw).strip()
+    if text.lower() in _EMPTY_NAMES:
+        return ""
+    return text
+
+
+def resolve_stock_name(db_path: str, stock_id: str, *hints: Any) -> str:
+    """先用列上的真名，沒有就讀興櫃名稱表，再讀上市櫃名稱。"""
+    for raw in hints:
+        name = usable_stock_name(raw)
+        if name:
+            return name
+    sid = str(stock_id or "").strip()
+    path = str(db_path or "").strip()
+    if not sid or not path:
+        return ""
+    import sqlite3
+
+    queries = (
+        "SELECT stock_name FROM stock_universe WHERE stock_id=? LIMIT 1",
+        "SELECT stock_name FROM emerging_quotes WHERE stock_id=? "
+        "AND stock_name IS NOT NULL ORDER BY date DESC LIMIT 8",
+        "SELECT stock_name FROM daily_quotes WHERE stock_id=? "
+        "AND stock_name IS NOT NULL ORDER BY date DESC LIMIT 8",
+    )
+    try:
+        con = sqlite3.connect(path, timeout=4)
+    except sqlite3.Error:
+        return ""
+    try:
+        for sql in queries:
+            try:
+                rows = con.execute(sql, (sid,)).fetchall()
+            except sqlite3.Error:
+                continue
+            for (raw,) in rows:
+                name = usable_stock_name(raw)
+                if name:
+                    return name
+    finally:
+        con.close()
+    return ""
 
 
 def limits_for(profile: MarketBoardProfile, up: Any = None, down: Any = None) -> dict:
