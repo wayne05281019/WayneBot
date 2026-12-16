@@ -225,8 +225,78 @@ def _cheap_health_data() -> dict:
 
 
 class HealthHandler(BaseHTTPRequestHandler):
+    def _json(self, code: int, payload: dict) -> None:
+        import json
+
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except BrokenPipeError:
+            pass
+
+    def _serve_live_scenario(self, route: str) -> None:
+        from live_scenario_terminal import (
+            build_init,
+            cached_tick,
+            page_html,
+            presented_token,
+            token_matches,
+        )
+
+        if route.startswith("/live/terminal"):
+            tail = route[len("/live/terminal"):].strip("/")
+            sid = tail.split("/")[0] if tail else ""
+            body = page_html(sid).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except BrokenPipeError:
+                pass
+            return
+        if not token_matches(presented_token(self.headers)):
+            self._json(401, {"error": "unauthorized"})
+            return
+        parts = [p for p in route.split("/") if p]
+        # api / live-scenario / <id> / init|tick
+        if len(parts) < 4 or parts[0] != "api" or parts[1] != "live-scenario":
+            self._json(404, {"error": "not_found"})
+            return
+        sid, action = parts[2], parts[3]
+        if action == "init":
+            try:
+                from config import get_db_path
+
+                view = build_init(str(get_db_path() or ""), sid)
+            except Exception:
+                view = None
+            if not view:
+                self._json(404, {"error": "no_view"})
+                return
+            self._json(200, view)
+            return
+        if action == "tick":
+            def _fetch():
+                from config import get_db_path
+                from live_scenario_terminal import load_tick
+
+                return load_tick(sid, str(get_db_path() or ""))
+
+            self._json(200, cached_tick(sid, _fetch))
+            return
+        self._json(404, {"error": "not_found"})
+
     def do_GET(self):
         route = self.path.split("?")[0]
+        if route.startswith("/live/terminal") or route.startswith("/api/live-scenario/"):
+            self._serve_live_scenario(route)
+            return
         if route == "/live":
             body = b'{"live":true}'
             self.send_response(200)
