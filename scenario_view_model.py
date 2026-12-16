@@ -196,6 +196,46 @@ def _first_target(res: Any, last_c: float) -> float:
     return best
 
 
+def structure_side(res: Any) -> str:
+    """結構多空以型態編碼優先、其次浪型編碼。bull／bear／both。"""
+    from wave_registry import entry
+
+    cp = getattr(res, "chart_pattern", None)
+    row = entry(str(getattr(cp, "code", "") or "")) if cp is not None else None
+    side = str((row or {}).get("side") or getattr(cp, "side", "") or "")
+    if side in ("bull", "bear"):
+        return side
+    row = entry(str(getattr(res, "mode", "") or ""))
+    return str((row or {}).get("side") or "both")
+
+
+def _bear_wave_no(res: Any) -> int:
+    """空頭主跌最後一個大浪號；看不出就回 0。"""
+    best = 0
+    for lab, _piv in getattr(res, "major_pivots", None) or []:
+        hit = re.search(r"\(([0-5])\)", str(lab))
+        if hit:
+            best = int(hit.group(1))
+    return best
+
+
+def bear_phase(res: Any, last_c: float) -> str:
+    """exhaustion＝空頭五波已走到第 4／5 浪；rebound＝空方型態跌破後的反彈；impulse＝主跌初段；其餘空字串。"""
+    mode = str(getattr(res, "mode", "") or "")
+    if mode == "IMPULSE_BEAR":
+        return "exhaustion" if _bear_wave_no(res) >= 4 else "impulse"
+    if structure_side(res) != "bear":
+        return ""
+    cp = getattr(res, "chart_pattern", None)
+    neck = _f(getattr(cp, "neck", 0)) if cp is not None else 0.0
+    if neck and last_c and last_c < neck:
+        return "rebound"
+    return ""
+
+
+_BULL_INTENTS = ("【低檔吸籌建倉】", "【點火攻擊突破】", "【控盤中繼洗盤（第4浪鎖碼）】")
+
+
 def _readout(res: Any, last_c: float, bars_n: int) -> Dict[str, Any]:
     target = _first_target(res, last_c)
     inv = _f(getattr(res, "invalidation_price", None))
@@ -215,19 +255,20 @@ def _readout(res: Any, last_c: float, bars_n: int) -> Dict[str, Any]:
     if not progress:
         progress = "內部 5 小波進度沿結構碼滾動，未標滿前不補假浪號。非買訊。"
     mode = str(getattr(res, "mode", "") or "")
-    spring = str(getattr(res, "spring", "") or "")
     sub4_lo, sub4_hi = _sub4_band(res)
-    cp_side = str(getattr(getattr(res, "chart_pattern", None), "side", "") or "")
-    neck_px = _f(getattr(getattr(res, "chart_pattern", None), "neck", 0))
-    under_neck = cp_side == "bull" and neck_px > 0 and last_c < neck_px
+    phase = bear_phase(res, last_c)
+    zone = f"{_px(sub4_lo)}～{_px(sub4_hi)} 元" if sub4_lo and sub4_hi else ""
     bear = ""
-    if sub4_lo and sub4_hi and (mode == "BOTTOM_ABC_BOUNCE" or spring or under_neck or mode == "IMPULSE_BEAR"):
-        zone = f"{_px(sub4_lo)}～{_px(sub4_hi)} 元"
+    if phase == "exhaustion" and zone:
         bear = (
-            f"【禁恐慌殺低】空頭五波已近尾聲，避免市價砍低；反彈目標 {zone}，抵達該區再執行解套或分批減碼。"
-            f"空手觀望：屬空頭結構反彈波，不追高；抵達 {zone} 壓力區嚴禁進場。非買訊。"
+            f"【禁恐慌殺低】空頭五波已近尾聲，避免市價砍低。反彈目標 {zone}，到區再解套或分批減碼。"
+            f"空手不追高，{zone} 壓力區禁進場。非買訊。"
         )
-    elif mode == "IMPULSE_BEAR":
+    elif phase == "rebound" and zone:
+        bear = f"空頭型態跌破後的反彈波，不追高。反彈壓力 {zone}，到區減碼。非買訊。"
+    elif phase == "exhaustion":
+        bear = "空頭五波已近尾聲，避免市價砍低；反彈不追高。非買訊。"
+    elif phase == "impulse":
         bear = "空頭第 1／3 浪主跌初段，嚴守停損與減碼，禁止攤平。非買訊。"
     regime = "恐慌破防盤" if "破防" in str(getattr(res, "title_badge", "") or "") else (
         "兩分盤震盪洗盤" if mode in ("FALLBACK_FIB_BOX", "FALLBACK_VPA") else "趨勢推動盤"
@@ -279,6 +320,8 @@ def _readout(res: Any, last_c: float, bars_n: int) -> Dict[str, Any]:
             break
     if not intent:
         intent = "【低檔吸籌建倉】" if mode in ("BOTTOM_ABC_BOUNCE", "FALLBACK_VPA", "CHART_PATTERN") else "【控盤中繼洗盤（第4浪鎖碼）】"
+    if (phase or structure_side(res) == "bear") and intent in _BULL_INTENTS:
+        intent = "【破底洗盤甩轎】" if phase == "exhaustion" else "【拉高派發／出貨】"
     if cp is not None and _f(getattr(cp, "neck", 0)):
         fib_basis = "費波測幅基準：頸線到極值的垂直高度 H，目標用等幅與 0.618 倍 H"
     else:

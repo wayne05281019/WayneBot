@@ -286,20 +286,29 @@ def _header_accent_and_candle(fig, badge_art, quote_art, y: float, *, accent: st
         fig.canvas.draw()
         edge = probe.get_window_extent().x1 / fw + 0.008
         probe.set_visible(False)
-        width = min(0.22, 0.011 * len(star) + 0.028)
         badge_h = 26 / fh
         cy = y - 0.012 - badge_h * 0.35
+        pad_x = 0.012
+        label = fig.text(
+            edge + pad_x, cy, star,
+            fontproperties=cjk_font(True), fontsize=11, color="#0F172A",
+            ha="left", va="center", zorder=7,
+        )
+        # 膠囊寬度量真字寬；右緣不得碰到現價，放不下就縮字到 9pt。
+        right_lim = quote_art.get_window_extent().x0 / fw - 0.07
+        for _fs in (11, 10, 9):
+            label.set_fontsize(_fs)
+            fig.canvas.draw()
+            text_w = label.get_window_extent().width / fw
+            if edge + pad_x * 2 + text_w <= right_lim:
+                break
+        width = text_w + pad_x * 2
         fig.patches.append(FancyBboxPatch(
             (edge, cy - badge_h / 2), width, badge_h,
             boxstyle="round,pad=0.002,rounding_size=0.006",
             facecolor="#FBBF24", edgecolor="#FBBF24", linewidth=0,
             transform=fig.transFigure, zorder=6, clip_on=False,
         ))
-        fig.text(
-            edge + width / 2, cy, star,
-            fontproperties=cjk_font(True), fontsize=11, color="#0F172A",
-            ha="center", va="center", zorder=7,
-        )
     if not mini_ohlc or len(mini_ohlc) < 4:
         return
     o, hi, lo, cl = (float(v) for v in mini_ohlc[:4])
