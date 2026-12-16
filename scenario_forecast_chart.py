@@ -2912,15 +2912,23 @@ def _paint_classic_measure(ax, res: Any, crop: int, n: int, last_c: float, span:
 
 
 def _paint_unified_future(ax, res, n, last_c, crop, is_bear):
-    """全波型只畫一條未來路徑。時間長度跟當前浪段走。"""
+    """全波型只畫一條未來路徑。有主劇本時用主劇本第一目標與它的箭頭色。"""
+    from dual_scenario import live_targets
     from unified_wave_contract import build_contract
 
     contract = build_contract(res, None, last_c=float(last_c))
     px = float(contract.future_price or 0)
+    color = "#F43F5E" if is_bear or (px and px < float(last_c)) else "#E7C98A"
+    dual = getattr(res, "dual_scenario", None)
+    primary = getattr(dual, "primary", None) if dual is not None and getattr(dual, "enabled", False) else None
+    if primary is not None:
+        tgts = [float(v) for v in (live_targets(primary, float(last_c)) or []) if float(v) > 0]
+        if tgts:
+            px = tgts[0]
+            color = str(getattr(primary, "arrow_color", "") or color)
     if px <= 0 or n < 1:
         return None
     x_end = (n - 1) + future_span_bars(res, n, crop)
-    color = "#F43F5E" if is_bear or px < float(last_c) else "#E7C98A"
     ax.annotate(
         "", xy=(x_end, px), xytext=(float(n - 1), float(last_c)), zorder=8,
         arrowprops=dict(arrowstyle="-|>", color=color, lw=1.8, ls="--", mutation_scale=14),
