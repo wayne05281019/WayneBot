@@ -506,6 +506,8 @@ def _readout(res: Any, last_c: float, bars_n: int) -> Dict[str, Any]:
         sub4_lo, sub4_hi = 0.0, 0.0
     if thin_volume_locked(res):
         intent = "【量縮觀望・暫不判主力】"
+        if grade == "A+":
+            grade = "B"
     zh = display_name(mode, str(getattr(cp, "name", "") or ""))
     return {
         "structure_code": code_now,
@@ -861,7 +863,18 @@ def _card_clean(text: str) -> str:
     for phrase in _CARD_BANNED:
         out = out.replace(phrase, "")
     out = re.sub(r"[。；\s]{2,}", "。", out)
-    return out.strip("。； ")
+    out = re.sub(r"，。", "。", out)
+    return out.strip("。；， ")
+
+
+def _zh_measure(label: str) -> str:
+    text = str(label or "").replace("_", "")
+    text = text.replace("W5", "第5浪").replace("W3", "第3浪").replace("W1", "第1浪")
+    text = text.replace("C波", "C波")
+    text = re.sub(r"0\.618x?", " 0.618倍", text)
+    text = re.sub(r"1\.000x?|1\.00x?|1\.0x?", " 等幅", text)
+    text = re.sub(r"\s{2,}", " ", text).strip()
+    return text
 
 
 def _measure_line(res: Any) -> str:
@@ -869,12 +882,12 @@ def _measure_line(res: Any) -> str:
 
     bits: List[str] = []
     for key, val in list((getattr(res, "targets", None) or {}).items()):
-        label = str(key)
-        if any(tok in label for tok in ("0.618", "1.000", "1.00", "1.0", "等幅")):
+        label = _zh_measure(str(key))
+        if any(tok in str(key) for tok in ("0.618", "1.000", "1.00", "1.0", "等幅")):
             bits.append(f"{label} {fmt_px(float(val))}")
     if not bits:
         for key, val in list((getattr(res, "fib_levels", None) or {}).items())[:2]:
-            bits.append(f"{key} {fmt_px(float(val))}")
+            bits.append(f"{_zh_measure(str(key))} {fmt_px(float(val))}")
     return "｜".join(bits[:3])
 
 
@@ -936,8 +949,22 @@ def portrait_card_rows(res: Any) -> Tuple[List[str], List[str]]:
         lo = float(getattr(res, "rebound_lo", 0) or 0)
         hi = float(getattr(res, "rebound_hi", 0) or 0)
     px_now = float(getattr(vm, "last_close", 0) or 0)
+    shelf = bool(lo and hi and hi > lo)
     if lo and hi and px_now > 0 and hi < px_now * 0.97 and defense and defense < px_now:
         lo, hi = defense, px_now
+    if px_now > 0 and lo and hi and not (min(lo, hi) <= px_now <= max(lo, hi)):
+        bounds = [float(lo), float(hi), px_now]
+        if defense and 0 < defense <= px_now:
+            bounds.append(defense)
+        lo, hi = min(bounds), max(bounds)
+    neck = 0.0
+    cp = getattr(res, "chart_pattern", None)
+    if cp is not None:
+        try:
+            neck = float(getattr(cp, "neck", 0) or 0)
+        except (TypeError, ValueError):
+            neck = 0.0
+    chg = float(getattr(vm, "change_pct", 0) or 0)
     right: List[str] = []
     names = ("劇本甲", "劇本乙", "劇本丙")
     for i, name_i in enumerate(names):
@@ -946,20 +973,31 @@ def portrait_card_rows(res: Any) -> Tuple[List[str], List[str]]:
             brief = "收盤守住才留在主路徑"
             right.append(f"劇本甲 {prob}%：守穩 {fmt_px(defense) if defense else '—'}（{brief}）")
         elif name_i == "劇本乙":
-            if lo and hi and hi > lo:
+            if lo and hi and hi > lo and px_now and min(lo, hi) <= px_now <= max(lo, hi):
                 right.append(f"劇本乙 {prob}%：{fmt_px(lo)}～{fmt_px(hi)} 整理消化")
+            elif px_now:
+                right.append(f"劇本乙 {prob}%：{fmt_px(px_now)} 附近整理消化")
             else:
                 right.append(f"劇本乙 {prob}%：區間整理消化")
         else:
-            confirm = fmt_px(defense) if defense else "前高"
-            seen = fmt_px(target) if target else "主目標"
-            right.append(f"劇本丙 {prob}%：站穩 {confirm} 看 {seen}")
+            seen = fmt_px(target) if target and target > px_now else ""
+            neck_is_defense = bool(defense and abs(neck - defense) <= max(abs(defense) * 0.002, 0.05))
+            if neck > px_now > 0 and not neck_is_defense:
+                look = f"看 {seen}" if seen and target > neck else "再看延伸"
+                right.append(f"劇本丙 {prob}%：突破頸線 {fmt_px(neck)} {look}")
+            elif chg >= 5.0 and px_now > 0 and seen:
+                right.append(f"劇本丙 {prob}%：站穩 {fmt_px(px_now)} 看 {seen}")
+            elif seen and target > px_now > 0:
+                right.append(f"劇本丙 {prob}%：突破 {seen} 再看延伸")
+            else:
+                right.append(f"劇本丙 {prob}%：突破確認待收盤")
     right.append(f"核心防守：{fmt_px(defense) if defense else '—'}（收盤跌破即失效）")
-    if lo and hi and hi > lo:
+    if shelf and lo and hi and hi > lo:
         right.append(f"前段關鍵區：{fmt_px(lo)}～{fmt_px(hi)}")
-    else:
-        right.append("前段關鍵區：前段平台待收盤")
     disc = _card_clean(str(getattr(vm, "entry", "") or ""))
+    for prefix in ("執行紀律：", "進場："):
+        if disc.startswith(prefix):
+            disc = disc[len(prefix):].lstrip("：").strip()
     right.append(f"執行紀律：{disc or '守防守觀察，收盤跌破即失效'}")
     trail = float(getattr(vm, "trailing_stop", 0) or 0)
     disp = getattr(res, "disposition", None)

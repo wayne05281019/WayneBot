@@ -7,6 +7,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 
+import pytest  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
@@ -155,7 +156,8 @@ def test_w_feet_merge_onto_the_defense_slot():
         (100.0, "0.618 100.0", "#ffffff"),
     ]
     texts = " ".join(label for _, label, _ in _key_levels(ax, levels, 260.0))
-    assert "右腳底／防守 260.0" in texts
+    assert "防守 260.0" in texts
+    assert "右腳底／防守" not in texts
     assert "左腳底 280.0" in texts
     assert "0.618" not in texts
 
@@ -372,3 +374,63 @@ def test_logic_contracts_cover_the_four_names():
     disc = " ".join(right)
     assert "守" in vm.entry and "435.5" in vm.entry and "不追高" in vm.entry
     assert "減碼" not in vm.entry and "減碼" not in disc
+
+
+def test_script_c_breaks_above_price_and_range_holds_price():
+    from scenario_view_model import portrait_card_rows
+
+    vm = SimpleNamespace(
+        structure_zh="W底", week_seat="", subwave_progress="內部 5 小波進度，沿結構碼滾動。非買訊。",
+        midway_plan="", naked_line="帶量長下影拉升收高", intent_tag="【低檔吸籌建倉】",
+        mtf_resonance="A+", rr_ratio=5.66, scripts=(), defense=260.0, last_close=300.0,
+        sub4_lo=324.0, sub4_hi=417.0, entry="進場：守區間", trailing_stop=0, change_pct=7.72,
+        fib_wait_days=0,
+    )
+    res = SimpleNamespace(
+        scenario_view=vm, chart_pattern=SimpleNamespace(neck=391.0, name="W底"),
+        targets={"型態目標": 526.5}, fib_levels={}, rebound_lo=324.0, rebound_hi=417.0,
+        disposition=None, main_force_asof="", face={},
+    )
+    _left, right = portrait_card_rows(res)
+    text = "\n".join(right)
+    script_c = next(line for line in right if line.startswith("劇本丙"))
+    script_b = next(line for line in right if line.startswith("劇本乙"))
+    assert "391" in script_c and "526.5" in script_c and "260" not in script_c
+    assert "260" in script_b and "417" in script_b
+    assert "執行紀律：進場：" not in text
+    assert "前段平台待收盤" not in text
+    assert not any(line.endswith("，") for line in _left)
+
+
+def test_thin_volume_resonance_stops_at_b():
+    from scenario_view_model import _readout
+
+    res = _view_res(
+        main_force=SimpleNamespace(tag="量能不足", detail="<20張 不判帶量"),
+        targets={"目標": 80.0}, fib_levels={"防守": 20.0},
+    )
+    out = _readout(res, 30.0, 40)
+    assert out["intent_tag"] == "【量縮觀望・暫不判主力】"
+    assert out["mtf_resonance"] == "B"
+
+
+def test_measure_labels_are_chinese_without_underscores():
+    from scenario_view_model import _measure_line
+
+    line = _measure_line(SimpleNamespace(targets={"W5_0.618x": 860.0, "C波_0.618x": 90.0}, fib_levels={}))
+    assert "_" not in line
+    assert "第5浪" in line and "0.618倍" in line
+
+
+def test_cycle_peak_eps_stays_inside_two_and_a_half_times_price():
+    from valuation_river import _scenario_track, cycle_basis_eps
+
+    river = [{"px": 11.17 * 20, "pe": 20.0}] * 8 + [{"px": 300.0, "pe": 300.0 / 52.86}]
+    used, note = cycle_basis_eps(52.86, river)
+    assert used == pytest.approx(11.17, rel=0.01)
+    assert "極端週期" in note
+    boxes, _cap = _scenario_track(
+        300.0, used, {"p25": 14.5, "p50": 19.0, "p75": 41.0, "p95": 130.0}, 40.0,
+    )
+    assert boxes[-1]["price"] <= 300.0 * 2.5 + 0.01
+    assert boxes[-1]["price"] < 1000

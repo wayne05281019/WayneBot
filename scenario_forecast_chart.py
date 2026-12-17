@@ -1577,8 +1577,8 @@ _PORTRAIT_FIGSIZE = (7.5, 11.25)
 _PLOT_L, _PLOT_W = 0.0300, 0.8000
 _PORTRAIT_MAIN_RECT = (_PLOT_L, 0.5989, _PLOT_W, 0.2722)
 _PORTRAIT_VOL_RECT = (_PLOT_L, 0.5333, _PLOT_W, 0.0600)
-_PORTRAIT_MICRO_TITLE_Y = 0.4889
-_PORTRAIT_INSET_RECT = (_PLOT_L, 0.3067, _PLOT_W, 0.1722)
+_PORTRAIT_MICRO_TITLE_Y = 0.5000
+_PORTRAIT_INSET_RECT = (_PLOT_L, 0.2989, _PLOT_W, 0.1680)
 _PORTRAIT_CARD_L = (0.0300, 0.0189, 0.4600, 0.2556)
 _PORTRAIT_CARD_R = (0.5100, 0.0189, 0.4600, 0.2556)
 
@@ -1977,31 +1977,29 @@ def _paint_portrait_header(
     fig.text(0.970, 0.942, move, color=move_color, fontsize=12, ha="right", va="center")
     fig.text(0.030, 0.916, capsules, color="#E7C98A", fontsize=12, ha="left", va="center")
     stamp = str(pack.get("stamp") or "")
-    bits = [b for b in (stamp, notice, ohlc, volume, "滾動推論・非買訊") if b]
-    line = fig.text(0.030, 0.886, "｜".join(bits), color="#CBD5E1", fontsize=11, ha="left", va="center")
-    _fit_header_line(fig, line)
+    meta = [b for b in (stamp, notice, "滾動推論・非買訊") if b]
+    tape = [b for b in (ohlc, volume) if b]
+    line_meta = fig.text(0.030, 0.902, "｜".join(meta), color="#CBD5E1", fontsize=10.5, ha="left", va="center")
+    line_tape = fig.text(0.030, 0.880, "｜".join(tape), color="#CBD5E1", fontsize=10.5, ha="left", va="center")
+    _fit_header_line(fig, line_meta)
+    _fit_header_line(fig, line_tape)
 
 
 def _fit_header_line(fig: Any, line: Any) -> None:
-    """第三行要停在畫布內。五位數報價先縮字，仍出框就拿掉預估量括號。"""
+    """表頭兩行維持 10.5pt。出框只拿掉括號裡的預估量，不准再縮成螞蟻字。"""
     fig.canvas.draw()
     rend = fig.canvas.get_renderer()
     limit = float(fig.bbox.width) * 0.97
-
-    def _over() -> bool:
-        fig.canvas.draw()
-        return line.get_window_extent(rend).x1 > limit
-
-    while _over() and line.get_fontsize() > 6.4:
-        line.set_fontsize(line.get_fontsize() - 0.35)
-    if not _over():
+    if line.get_fontsize() < 10.5:
+        line.set_fontsize(10.5)
+    fig.canvas.draw()
+    if line.get_window_extent(rend).x1 <= limit:
         return
     raw = str(line.get_text() or "")
     short = re.sub(r"（[^）]*）", "", raw)
     if short != raw:
         line.set_text(short)
-    while _over() and line.get_fontsize() > 6.0:
-        line.set_fontsize(line.get_fontsize() - 0.3)
+        fig.canvas.draw()
 
 
 def _theme_capsules(stock: Dict[str, Any]) -> str:
@@ -2182,23 +2180,6 @@ def _key_levels(ax: Any, levels: Sequence[Tuple[float, str, str]], defense: floa
     feet = [lv for lv in levels if any(k in str(lv[1]) for k in ("左腳", "右腳"))]
     if defense > 0:
         label = f"防守 {fmt_px(defense)}"
-        same = [
-            lv for lv in feet
-            if abs(float(lv[0]) - float(defense)) <= max(abs(float(defense)), 1.0) * 0.005
-        ]
-        if same:
-            names: List[str] = []
-            for lv in same:
-                nm = re.sub(r"\s*[0-9]+(?:\.[0-9]+)?\s*$", "", str(lv[1])).strip()
-                nm = nm.split("/")[0].split("／")[0]
-                if "右腳" in nm:
-                    nm = "右腳底"
-                elif "左腳" in nm:
-                    nm = "左腳底"
-                if nm and nm not in names:
-                    names.append(nm)
-            if names:
-                label = f"{'／'.join(names)}／防守 {fmt_px(defense)}"
         out.append((float(defense), label, _DEF_YELLOW))
     tgt = getattr(ax, "_wayne_target", None)
     if tgt and float(tgt[0]) > 0:
@@ -2412,8 +2393,6 @@ def _lift_ticks_off_tags(ax: Any) -> None:
     ]
     if not tags:
         return
-    y0, y1 = ax.get_ylim()
-    step = abs(y1 - y0) * 0.045 or 1.0
 
     def _ticks():
         out = []
@@ -2423,15 +2402,16 @@ def _lift_ticks_off_tags(ax: Any) -> None:
                     out.append(lab)
         return out
 
-    for text in tags:
-        for _ in range(5):
-            fig.canvas.draw()
-            bb = text.get_window_extent(rend)
-            if not any(bb.overlaps(lab.get_window_extent(rend)) for lab in _ticks()):
-                break
-            x, y = text.get_position()
-            text.set_position((x, float(y) + step))
     fig.canvas.draw()
+    for text in tags:
+        bb = text.get_window_extent(rend)
+        visible = _ticks()
+        for lab in visible:
+            if len(_ticks()) <= 4:
+                break
+            if bb.overlaps(lab.get_window_extent(rend)):
+                lab.set_visible(False)
+                fig.canvas.draw()
     ticks = _ticks()
     spare = len(ticks) - 4
     if spare <= 0:
@@ -3172,10 +3152,38 @@ def _merge_same_price(levels: Sequence[Tuple[float, str, str]]) -> List[Tuple[fl
         names: List[str] = []
         for raw in texts:
             name = re.sub(r"\s*[0-9]+(?:\.[0-9]+)?\s*$", "", str(raw)).strip()
+            if "右腳" in name:
+                name = "右腳底"
+            elif "左腳" in name:
+                name = "左腳底"
             if name and name not in names:
                 names.append(name)
+        if any(name == "防守" for name in names):
+            names = [name for name in names if "腳" not in name]
         out.append((float(y), f"{'／'.join(names)} {fmt_px(float(y))}".strip(), col))
     return out
+
+
+def _hide_prices_printed_twice(fig: Any) -> None:
+    """右槽已印的價，主圖內不再印第二次。"""
+    for ax in fig.axes:
+        if getattr(ax, "_wayne_role", "") != "main":
+            continue
+        slot = set()
+        for text in ax.texts:
+            if not text.get_visible():
+                continue
+            if type(text.get_transform()).__name__ != "BlendedGenericTransform":
+                continue
+            hit = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*$", str(text.get_text() or ""))
+            if hit:
+                slot.add(hit.group(1))
+        for text in ax.texts:
+            if not text.get_visible() or text.get_transform() != ax.transData:
+                continue
+            hit = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*$", str(text.get_text() or ""))
+            if hit and hit.group(1) in slot:
+                text.set_visible(False)
 
 
 def _tag_span(ax, y: float, text: str, color: str) -> None:
@@ -3186,11 +3194,17 @@ def _tag_span(ax, y: float, text: str, color: str) -> None:
         return
     if yy != yy:
         return
+    y0, y1 = ax.get_ylim()
+    lo_y, hi_y = (y0, y1) if y0 <= y1 else (y1, y0)
+    if yy < lo_y or yy > hi_y:
+        return
     portrait = ax.figure.get_figheight() > ax.figure.get_figwidth()
+    if any(t.get_visible() and str(t.get_text() or "") == text for t in ax.texts):
+        return
     ax.text(
         0.03 if portrait else 1.02,
         yy, text, transform=ax.get_yaxis_transform(), color=color, fontsize=8,
-        fontweight="bold", va="center", ha="left", clip_on=False, zorder=8,
+        fontweight="bold", va="center", ha="left", clip_on=True, zorder=8,
         bbox=dict(boxstyle="square,pad=0.12", facecolor="#0b0e14", edgecolor="none", alpha=1.0),
     )
 
@@ -3524,6 +3538,7 @@ def _assert_canvas(fig, res: Any) -> None:
             empty_shell_hits,
         )
 
+        _hide_prices_printed_twice(fig)
         bad.extend(assert_phone_layout(fig))
         bad.extend(assert_portrait_stack(fig))
         bad.extend(dodge_axis_and_inset_text(fig))
@@ -4195,8 +4210,14 @@ def render_scenario_layout(
         a.spines["right"].set_color("#363a45")
         a.spines["bottom"].set_color("#363a45")
     ax.yaxis.set_major_locator(MaxNLocator(nbins=6, prune="lower"))
-    fig.text(0.838, _PORTRAIT_MAIN_RECT[1] + _PORTRAIT_MAIN_RECT[3] + 0.002, "元", color=_LAYOUT_MUTED, fontsize=8, ha="left", va="bottom")
-    fig.text(0.838, _PORTRAIT_VOL_RECT[1] + _PORTRAIT_VOL_RECT[3] - 0.006, "張", color=_LAYOUT_MUTED, fontsize=8, ha="left", va="top")
+    fig.text(
+        0.838, _PORTRAIT_MAIN_RECT[1] + _PORTRAIT_MAIN_RECT[3] + 0.006, "元",
+        color=_LAYOUT_MUTED, fontsize=8, ha="left", va="bottom",
+    )
+    fig.text(
+        0.838, _PORTRAIT_VOL_RECT[1] + _PORTRAIT_VOL_RECT[3] + 0.004, "張",
+        color=_LAYOUT_MUTED, fontsize=8, ha="left", va="bottom",
+    )
     _style_volume_ticks(ax_vol)
     plt.setp(ax.get_xticklabels(), visible=False)
 
@@ -4345,11 +4366,11 @@ def _paint_header_badge(fig, badge: Tuple[str, str, str, str]) -> None:
     for t in fig.texts:
         if "非買訊" not in str(t.get_text() or ""):
             continue
-        for _ in range(12):
+        for _ in range(4):
             if t.get_window_extent(rend).x1 < badge_left - 6:
                 break
             nxt = float(t.get_fontsize()) - 0.35
-            if nxt < 6.0:
+            if nxt < 10.5:
                 break
             t.set_fontsize(nxt)
             fig.canvas.draw()
@@ -4425,6 +4446,15 @@ def _draw_chart_pattern(
                     ha="center", va="top", zorder=8,
                     bbox=dict(boxstyle="round,pad=0.15", facecolor="#0b0e14", edgecolor="none", alpha=1),
                 )
+        neck_y = float(getattr(cp, "neck", 0) or 0)
+        if neck_y > 0 and len(feet) == 2:
+            left_f, right_f = feet[0], feet[1]
+            mid_x = (float(left_f[0]) + float(right_f[0])) / 2.0
+            ax.plot(
+                [float(left_f[0]), mid_x, float(right_f[0])],
+                [float(left_f[1]), neck_y, float(right_f[1])],
+                color="#fdba74", lw=1.6, zorder=6,
+            )
     if len(vis) >= 2:
         ax.plot([v[0] for v in vis], [v[1] for v in vis], color="#fdba74", lw=1.1, alpha=0.7, zorder=5)
     hi_side = {lab: y >= max(v[1] for v in vis) - span * 0.25 for _, y, lab in vis} if vis else {}
@@ -5818,12 +5848,62 @@ def _paint_subwave_inset(
         if ax_in.lines:
             y0, y1 = ax_in.get_ylim()
             if y1 > y0:
-                span = y1 - y0
-                ax_in.set_yticks([y0 + span * i / 4.0 for i in range(5)])
+                pad = (y1 - y0) * 0.08
+                ax_in.set_ylim(y0 - pad * 0.25, y1 + pad)
+                import math
+
+                lo_b, hi_b = ax_in.get_ylim()
+                span_b = abs(hi_b - lo_b) or 1.0
+                raw_step = span_b / 5.0
+                mag = 10 ** math.floor(math.log10(raw_step))
+                step = mag
+                for cand in (1, 2, 2.5, 5, 10):
+                    if cand * mag <= raw_step:
+                        step = cand * mag
+
+                def _nice_ticks(step_now: float) -> List[float]:
+                    start = math.ceil((min(lo_b, hi_b) + span_b * 0.04) / step_now) * step_now
+                    out_ticks: List[float] = []
+                    cursor = start
+                    limit = max(lo_b, hi_b) - span_b * 0.04
+                    while cursor <= limit + 1e-9 and len(out_ticks) < 6:
+                        out_ticks.append(round(cursor, 6))
+                        cursor += step_now
+                    return out_ticks
+
+                ticks = _nice_ticks(step)
+                guard = 0
+                while len(ticks) < 5 and guard < 6:
+                    step = step / 2.0
+                    ticks = _nice_ticks(step)
+                    guard += 1
+                if len(ticks) < 5:
+                    ticks = [round(min(lo_b, hi_b) + span_b * (i + 1) / 6.0, 4) for i in range(5)]
+                ax_in.set_yticks(ticks[:6])
                 ax_in.yaxis.tick_right()
                 ax_in.tick_params(axis="y", labelleft=False, labelright=True, colors="#94A3B8", labelsize=8)
                 ax_in.yaxis.set_major_formatter(plt.FuncFormatter(lambda v, _p: fmt_px(v)))
+                fig.canvas.draw()
+                from chart_audit import _visible_ticklabels
+
+                if len(_visible_ticklabels(ax_in.yaxis)) < 5:
+                    lo_f, hi_f = sorted(ax_in.get_ylim())
+                    span_f = (hi_f - lo_f) or 1.0
+                    forced = [lo_f + span_f * (i + 1) / 6.0 for i in range(5)]
+                    ax_in.set_yticks(forced)
                 ax_in.grid(True, color=_LAYOUT_GRID, ls="--", lw=0.35, alpha=0.16)
+                cp = getattr(res, "chart_pattern", None)
+                neck = float(getattr(cp, "neck", 0) or 0) if cp is not None else 0.0
+                pat = str(getattr(cp, "name", "") or "") if cp is not None else ""
+                if neck > 0 and ("W" in pat or "雙重底" in pat):
+                    lo_y, hi_y = ax_in.get_ylim()
+                    head = min(max(neck, lo_y), hi_y)
+                    x1 = ax_in.get_xlim()[1]
+                    ax_in.annotate(
+                        "", xy=(x1 - 0.35, head), xytext=(x1 - 1.8, (lo_y + hi_y) / 2.0),
+                        arrowprops=dict(arrowstyle="-|>", color="#E7C98A", lw=1.2),
+                        clip_on=True, zorder=6,
+                    )
             ax_in._wayne_micro = "plot"
         yaxis = ax_in.get_yaxis_transform()
         fig.canvas.draw()

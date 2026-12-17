@@ -553,6 +553,17 @@ def _is_emerging(sid: str, db_path: str) -> bool:
     return str(row[0] if row else "").upper() in {"EM", "EMG", "EMERGING", "ROTC"} or "興櫃" in str(row[0] if row else "")
 
 
+def _vol_ratio(df: Any) -> float:
+    try:
+        vols = [float(x or 0) for x in df["volume"].tolist()]
+    except Exception:
+        return 0.0
+    if len(vols) < 6:
+        return 0.0
+    base = sum(vols[-6:-1]) / 5.0
+    return (vols[-1] / base) if base > 0 else 0.0
+
+
 def _num(raw: Any) -> float:
     try:
         val = float(raw or 0)
@@ -719,14 +730,13 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
         quote = dict(fetch_mis_quote(sid) or {})
     except Exception:
         quote = {}
-    if session_open_for_daily():
-        df = memory_daily(df, quote, today)
+    frame = df
+    shown = memory_daily(df, quote, today) if session_open_for_daily() else df
     bars60: List[Dict[str, Any]] = []
     try:
         from kline_hop import load_minute_bars
 
-        series60 = list(load_minute_bars(sid, "60", db_path) or [])
-        bars60 = splice_minute(series60, quote, today, interval="60") if session_open_for_daily() else series60
+        bars60 = list(load_minute_bars(sid, "60", db_path) or [])
     except Exception:
         bars60 = []
     disp = None
@@ -752,12 +762,27 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
     except Exception:
         ex_div = False
     res = analyze_wave_structure(
-        df, str(sid), "", disposition=disp, bars60=bars60, ex_dividend=ex_div,
+        frame, str(sid), "", disposition=disp, bars60=bars60, ex_dividend=ex_div,
     )
-    attach_rebound_shelf(res, df)
-    apply_script_probs(res, df)
-    prev = quote_prev_close(df, today)
-    last = df.iloc[-1]
+    attach_rebound_shelf(res, frame)
+    apply_script_probs(res, frame)
+    session_prev = quote_prev_close(frame, today)
+    last = frame.iloc[-1]
+    last_ymd = "".join(ch for ch in str(last.get("date") or "") if ch.isdigit())[:8]
+    official_pct = None
+    try:
+        from scenario_forecast_chart import _official_change_pct
+
+        official_pct = _official_change_pct(
+            str(db_path or ""), str(sid), last_ymd, _is_emerging(str(sid), str(db_path or "")),
+        )
+    except Exception:
+        official_pct = None
+    last_c = float(last["close"] or 0)
+    if official_pct is not None and last_c > 0:
+        prev = last_c / (1.0 + float(official_pct) / 100.0)
+    else:
+        prev = session_prev
     view = build_scenario_view(
         res,
         db_path=str(db_path or ""),
@@ -772,19 +797,23 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
             "low": float(last.get("low") or last["close"]),
             "close": float(last["close"]),
             "volume": float(last.get("volume") or 0),
+            "vol_ratio": _vol_ratio(df),
         },
     )
     payload = view.to_dict()
-    closed, session = chart_bars(df)
+    payload["prev_close"] = session_prev
+    if official_pct is not None:
+        payload["official_pct"] = float(official_pct)
+    closed, session = chart_bars(shown)
     from market_board import resolve_stock_name, usable_stock_name
 
     hints = []
     try:
-        hints.append(df["stock_name"].iloc[-1])
+        hints.append(frame["stock_name"].iloc[-1])
     except Exception:
         pass
     name = resolve_stock_name(db_path, sid, *hints) or usable_stock_name(hints[0] if hints else "")
-    dates = list(df["date"]) if "date" in getattr(df, "columns", []) else []
+    dates = list(shown["date"]) if "date" in getattr(shown, "columns", []) else []
     majors = []
     for lab, piv in getattr(res, "major_pivots", None) or []:
         row = _pivot_row(lab, piv, "major", dates)
@@ -821,7 +850,7 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
     pair = limits_for(board, raw_pair.get("limit_up"), raw_pair.get("limit_down"))
     last_vol = float(last.get("volume") or 0)
     trail = []
-    for rec in df.tail(20).to_dict("records"):
+    for rec in shown.tail(20).to_dict("records"):
         px = _num(rec.get("avg_price")) or _num(rec.get("close"))
         if px <= 0:
             continue
@@ -848,7 +877,8 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
         "anchor": str(getattr(res, "anchor_note", "") or "") or "未過起點，不定錨",
         "alternation": str(getattr(res, "alternation_note", "") or "") or "未走完，不判交替",
         "wave4": (f"{w4.label}｜{w4.note}" if w4 is not None else "非第4浪，不適用"),
-        "main_force": (f"{mf.tag}｜{mf.detail}" if mf is not None else "日K不足，不判"),
+        "main_force": (payload.get("naked_line") or (f"{mf.tag}｜{mf.detail}" if mf is not None else "日K不足，不判")),
+        "tape_note": payload.get("naked_line") or payload.get("tape_note") or "",
         "us_anchor": _us_line(str(sid), str(db_path or "")),
         "minutes": {
             tf: (
@@ -884,6 +914,16 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
         "extended": bool(getattr(res, "extended", False)),
         "trail_text": "未進延伸浪" if float(payload.get("trailing_stop") or 0) <= 0 else "",
     })
+    try:
+        from scenario_view_model import portrait_card_rows
+
+        res.scenario_view = view
+        left_rows, right_rows = portrait_card_rows(res)
+        payload["portrait_left"] = left_rows
+        payload["portrait_right"] = right_rows
+    except Exception:
+        payload["portrait_left"] = []
+        payload["portrait_right"] = []
     return payload
 
 

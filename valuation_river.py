@@ -347,7 +347,11 @@ class ValuationRiverView:
     pe: Optional[float] = None
     ps: Optional[float] = None
     pe_hidden: bool = True
-    lead: str = "PS leads"
+    lead: str = "股價營收比主導"
+    basis_note: str = ""
+    basis_eps: float = 0.0
+    pe_scenarios: List[Dict[str, Any]] = field(default_factory=list)
+    ps_scenarios: List[Dict[str, Any]] = field(default_factory=list)
     ps_role: str = "primary"
     pe_role: str = "hidden"
     is_etf: bool = False
@@ -386,6 +390,10 @@ class ValuationRiverView:
             "ps": self.ps,
             "pe_hidden": self.pe_hidden,
             "lead": self.lead,
+            "basis_note": self.basis_note,
+            "basis_eps": self.basis_eps,
+            "pe_scenarios": self.pe_scenarios,
+            "ps_scenarios": self.ps_scenarios,
             "ps_role": self.ps_role,
             "pe_role": self.pe_role,
             "is_etf": self.is_etf,
@@ -415,27 +423,42 @@ def _apply_mode(view: ValuationRiverView, mode: str) -> ValuationRiverView:
     pe = (view.price / active) if (view.price > 0 and active > 0) else None
     pe_hidden = view.is_etf or active <= 0 or pe is None
     if view.is_etf:
-        lead, pe_role, ps_role = "PS leads", "hidden", "hidden"
+        lead, pe_role, ps_role = "股價營收比主導", "hidden", "hidden"
         note = _ETF_NOTE
     elif pe_hidden:
-        lead, pe_role = "PS leads", "hidden"
+        lead, pe_role = "股價營收比主導", "hidden"
         ps_role = "reference" if view.is_financial else "primary"
-        note = "PS leads"
+        note = "股價營收比主導"
     else:
-        lead, pe_role = "PE leads", "leads"
+        lead, pe_role = "本益比主導", "leads"
         ps_role = "reference" if view.is_financial else "co"
-        note = "PE leads" if not estimated else "Forward PE"
+        note = "預估本益比" if estimated else "本益比主導"
     shown_pe = None if pe_hidden else pe
     peg = None if pe_hidden else peg_ratio(shown_pe, view.ttm_eps, view.forward_eps)
     pe_pct = None if shown_pe is None else rank_pct(view.pe_sample, shown_pe)
-    scenarios = _scenarios(
-        view.price,
-        shown_pe is not None,
-        active if shown_pe is not None else 0.0,
-        view.ttm_rev_per_share,
-        view.pe_bands,
-        view.ps_bands,
-    )
+    if view.is_etf:
+        used_eps, cycle_note = 0.0, ""
+    else:
+        used_eps, cycle_note = cycle_basis_eps(active if shown_pe is not None else 0.0, view.river)
+    used_sps, sps_note = cycle_basis_ps(view.ttm_rev_per_share, view.river)
+    pe_boxes, pe_cap = _scenario_track(view.price, used_eps, view.pe_bands, _PE_MULT_CAP)
+    ps_boxes, ps_cap = _scenario_track(view.price, used_sps, view.ps_bands, _PS_MULT_CAP)
+    scenarios = pe_boxes if shown_pe is not None else ps_boxes
+    basis_bits = [
+        f"資料日 {view.as_of}" if view.as_of else "",
+        f"近四季EPS {view.ttm_eps:.2f}" if view.ttm_eps else "近四季EPS —",
+        f"採用EPS {used_eps:.2f}" if used_eps else "",
+        f"每股營收 {view.ttm_rev_per_share:.2f}" if view.ttm_rev_per_share else "",
+        f"採用每股營收 {used_sps:.2f}" if used_sps and abs(used_sps - view.ttm_rev_per_share) > 0.01 else "",
+        cycle_note,
+        sps_note,
+        pe_cap,
+        ps_cap,
+    ]
+    basis_note = "｜".join(bit for bit in basis_bits if bit)
+    bias_label, bias_hex = view.bias_label, view.bias_hex
+    if pe_pct is not None and pe_pct <= 25 and bias_label in ("空頭漸強", "強勢空頭", "溫和偏空", "弱勢偏空"):
+        bias_label, bias_hex = "低估觀察", "#F6C445"
     river = view.river
     if estimated:
         river = []
@@ -457,6 +480,12 @@ def _apply_mode(view: ValuationRiverView, mode: str) -> ValuationRiverView:
         lead=lead,
         pe_role=pe_role,
         ps_role=ps_role,
+        basis_note=basis_note,
+        basis_eps=used_eps,
+        pe_scenarios=pe_boxes,
+        ps_scenarios=ps_boxes,
+        bias_label=bias_label,
+        bias_hex=bias_hex,
         estimated_pe_river=estimated,
         peg=peg,
         pe_pct=pe_pct,
@@ -466,35 +495,81 @@ def _apply_mode(view: ValuationRiverView, mode: str) -> ValuationRiverView:
     )
 
 
-def _scenarios(
+_PE_MULT_CAP = 40.0
+_PS_MULT_CAP = 12.0
+_PRICE_CAP = 2.5
+
+
+def cycle_basis_eps(eps: float, river: Sequence[Dict[str, Any]]) -> Tuple[float, str]:
+    """景氣循環股的高峰 EPS 不再乘上景氣谷底的高本益比。"""
+    if eps <= 0:
+        return 0.0, "近四季虧損，不給本益比目標"
+    samples: List[float] = []
+    for row in river or ():
+        try:
+            pe = float(row.get("pe") or 0)
+            px = float(row.get("px") or 0)
+        except (TypeError, ValueError):
+            continue
+        if pe > 0 and px > 0:
+            samples.append(px / pe)
+    if len(samples) >= 8:
+        med = float(statistics.median(samples))
+        if med > 0 and eps > med * 2.0:
+            return med, f"極端週期：近四季EPS {eps:.2f} 高於中位 {med:.2f}，目標改用中位EPS"
+    return float(eps), ""
+
+
+def cycle_basis_ps(sps: float, river: Sequence[Dict[str, Any]]) -> Tuple[float, str]:
+    """營收也在高峰時，不用高峰每股營收去乘景氣谷底的高股價營收比。"""
+    if sps <= 0:
+        return 0.0, ""
+    samples: List[float] = []
+    for row in river or ():
+        try:
+            ps = float(row.get("ps") or 0)
+            px = float(row.get("px") or 0)
+        except (TypeError, ValueError):
+            continue
+        if ps > 0 and px > 0:
+            samples.append(px / ps)
+    if len(samples) >= 8:
+        med = float(statistics.median(samples))
+        if med > 0 and sps > med * 2.0:
+            return med, f"極端週期：每股營收 {sps:.2f} 高於中位 {med:.2f}，目標改用中位每股營收"
+    return float(sps), ""
+
+
+def _scenario_track(
     price: float,
-    pe_leads: bool,
-    eps: float,
-    rev_ps: float,
-    pe_bands: Dict[str, Optional[float]],
-    ps_bands: Dict[str, Optional[float]],
-) -> List[Dict[str, Any]]:
+    basis: float,
+    bands: Dict[str, Optional[float]],
+    mult_cap: float,
+) -> Tuple[List[Dict[str, Any]], str]:
     names = (("保守", "p25"), ("基準", "p50"), ("偏多", "p75"), ("樂觀", "p95"))
-    boxes = []
+    boxes: List[Dict[str, Any]] = []
+    capped = False
+    ceiling = float(price) * _PRICE_CAP if price > 0 else 0.0
     for name, key in names:
-        if pe_leads and eps > 0 and pe_bands.get(key):
-            level = float(pe_bands[key]) * eps
-        elif rev_ps > 0 and ps_bands.get(key):
-            level = float(ps_bands[key]) * rev_ps
-        else:
-            level = 0.0
-        fill = 0.0
-        if level > 0 and price > 0:
-            fill = max(0.0, min(1.0, price / level))
-        boxes.append({"name": name, "price": level, "progress": fill})
+        raw = bands.get(key) if bands else None
+        level = 0.0
+        if basis > 0 and raw:
+            mult = min(float(raw), mult_cap)
+            if mult < float(raw):
+                capped = True
+            level = mult * float(basis)
+            if ceiling and level > ceiling:
+                level = ceiling
+                capped = True
+        fill = max(0.0, min(1.0, price / level)) if level > 0 and price > 0 else 0.0
+        boxes.append({"name": name, "price": level, "progress": fill, "multiple": raw})
     lo = boxes[0]["price"]
     hi = boxes[-1]["price"]
-    span = 0.0
-    if hi > lo and price > 0:
-        span = max(0.0, min(1.0, (price - lo) / (hi - lo)))
+    span = max(0.0, min(1.0, (price - lo) / (hi - lo))) if hi > lo and price > 0 else 0.0
     for box in boxes:
         box["span"] = span
-    return boxes
+    note = "極端倍數已封頂" if capped else ""
+    return boxes, note
 
 
 def reprice(view: ValuationRiverView, price: float, *, mode: Optional[str] = None) -> ValuationRiverView:
@@ -639,7 +714,7 @@ def _build_from_conn(
         label, color = BIAS_STEPS[4]
         return _empty(
             sid, is_etf=True, is_financial=financial, note=_ETF_NOTE,
-            lead="PS leads", pe_hidden=True, pe_role="hidden", ps_role="hidden",
+            lead="股價營收比主導", pe_hidden=True, pe_role="hidden", ps_role="hidden",
             bias_label=label, bias_hex=color,
         )
     income_rows: List[Dict[str, Any]] = []

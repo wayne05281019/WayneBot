@@ -147,9 +147,12 @@ def aggregate(stocks: Sequence[Dict[str, Any]], *, mode: str = "official") -> Li
                     "stock_id": m.get("stock_id"),
                     "name": m.get("name") or m.get("stock_id"),
                     "turnover_yi": m.get("turnover_yi"),
+                    "close": m.get("close"),
+                    "ret5": m.get("ret5"),
                 }
                 for m in top
             ],
+            "three_net_yi": sum(float(m.get("three_net_yi") or 0) for m in members),
         })
     out.sort(key=lambda row: float(row["turnover_yi"]), reverse=True)
     return out
@@ -196,6 +199,29 @@ class HeatmapPump:
         return build_heatmap(db_path, now=now)
 
 
+def _full_market_days(conn: Any, today: str) -> set:
+    """只有少數代號的補檔日不當全市場。測試庫每天都很少時，仍用當天。"""
+    try:
+        rows = conn.execute(
+            """
+            SELECT replace(date, '-', ''),
+                   SUM(CASE WHEN IFNULL(volume, 0) > 0 THEN 1 ELSE 0 END)
+            FROM daily_quotes
+            WHERE replace(date, '-', '') <= ?
+            GROUP BY 1
+            """,
+            (today,),
+        ).fetchall()
+    except Exception:
+        return set()
+    counts = [(str(row[0]), int(row[1] or 0)) for row in rows if row[0]]
+    if not counts:
+        return set()
+    peak = max(n for _, n in counts)
+    floor = max(1, int(peak * 0.4))
+    return {day for day, n in counts if n >= floor}
+
+
 def _table(conn: Any, name: str) -> bool:
     return bool(conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
@@ -216,6 +242,9 @@ def _load_rows(db_path: str, now: datetime):
             _ymd(r[0]) for r in conn.execute("SELECT DISTINCT date FROM daily_quotes")
         ]
         dates = sorted({d for d in raw_dates if d and d <= today})
+        full = _full_market_days(conn, today)
+        if full:
+            dates = [d for d in dates if d in full]
         if in_session:
             chip_dates = [d for d in dates if d < today]
         else:
@@ -245,6 +274,10 @@ def _load_rows(db_path: str, now: datetime):
         if _table(conn, "stock_fine"):
             for row in conn.execute("SELECT stock_id, chain, theme FROM stock_fine"):
                 fine[str(row[0])] = {"chain": str(row[1] or ""), "theme": str(row[2] or "")}
+        elif _table(conn, "stock_fine_industry"):
+            for row in conn.execute("SELECT stock_id, chain FROM stock_fine_industry"):
+                chain = str(row[1] or "")
+                fine[str(row[0])] = {"chain": chain, "theme": chain}
         marks = ",".join("?" for _ in wanted)
         quotes: Dict[tuple, Dict[str, float]] = {}
         for row in conn.execute(
@@ -318,6 +351,7 @@ def _load_rows(db_path: str, now: datetime):
             "close": px,
             "turnover_yi": turnover_yi(lots, px),
             "three_net": net,
+            "three_net_yi": turnover_yi(net, px),
             "three_delta": net - prev_net,
             "foreign_net": float(chip.get("foreign") or 0),
             "trust_net": float(chip.get("trust") or 0),

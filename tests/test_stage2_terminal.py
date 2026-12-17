@@ -189,13 +189,13 @@ def test_loss_making_ttm_hides_pe_and_forward_draws_estimated_river(tmp_path):
     ttm = build_valuation(str(path), "3000", as_of="20261216", mode="ttm")
     assert ttm.ttm_eps < 0
     assert ttm.pe is None and ttm.pe_hidden
-    assert ttm.lead == "PS leads"
+    assert ttm.lead == "股價營收比主導"
     assert ttm.estimated_pe_river is False
     fwd = reprice(ttm, 20, mode="forward")
     assert fwd.forward_eps == 2
     assert fwd.pe == pytest.approx(10)
     assert fwd.estimated_pe_river is True
-    assert fwd.lead == "PE leads"
+    assert fwd.lead == "本益比主導"
     assert fwd.river and fwd.river[-1]["pe"] == pytest.approx(10)
     assert fwd is not ttm
 
@@ -216,7 +216,7 @@ def test_etf_0050_is_flagged_without_error_and_financials_let_pe_lead(tmp_path):
     assert etf.pe is None
     bank = build_valuation(str(path), "2882", as_of="20261216")
     assert bank.is_financial is True
-    assert bank.lead == "PE leads"
+    assert bank.lead == "本益比主導"
     assert bank.ps_role == "reference"
     assert bank.pe == pytest.approx(10)
 
@@ -391,7 +391,8 @@ def test_micro_vwap_orb_ratio_alpha_margin_and_attention():
     early = buy_ratio(series[:2], datetime(2026, 12, 16, 9, 3, tzinfo=_TZ), emerging=False, in_session=True)
     assert early["mode"] == "cumulative" and early["hidden"] is False
     assert buy_ratio(series, datetime(2026, 12, 16, 9, 10, tzinfo=_TZ), emerging=True, in_session=True)["hidden"]
-    assert buy_ratio(series, datetime(2026, 12, 16, 9, 10, tzinfo=_TZ), emerging=False, in_session=False)["hidden"]
+    settled = buy_ratio(series, datetime(2026, 12, 16, 9, 10, tzinfo=_TZ), emerging=False, in_session=False)
+    assert settled["hidden"] is False and settled["mode"] == "session"
 
     assert benchmark_for("上市") == "TWII" and benchmark_for("TWSE") == "TWII"
     assert benchmark_for("上櫃") == "TPEx" and benchmark_for("TWO") == "TPEx"
@@ -477,11 +478,11 @@ def test_face_static_rules_and_page_load_timeout():
     assert "Math.min(dpr || 1, 2)" in html
     assert "BAR_CAP = 1500" in html
     assert "LOG_CAP = 30" in html
-    assert "浪浪情境終端" in html
+    assert "📈 波浪情境終端" in html
     assert "雙軌估值河流（PE+PS 四情境）" in html
     assert "資金輪動熱力圖" in html
     assert "ETF 不適用 PE/PS" in html
-    assert "PS leads" in html
+    assert "股價營收比主導" in html
     for label, color in (
         ("強勢多頭", "#00E5FF"), ("多頭漸強", "#00802B"), ("溫和偏多", "#4CAF50"),
         ("弱勢偏多", "#76FF03"), ("盤整/轉折", "#FFEB3B"), ("弱勢偏空", "#FFB74D"),
@@ -498,7 +499,7 @@ def test_face_static_rules_and_page_load_timeout():
     assert "#121824" in html
     assert "sessionStorage" in html
     assert "multiScaleSwings" in html
-    assert "官方產業" in html and "星鏈題材" in html
+    assert "官方產業" in html and "★主題題材" in html
     for tab in ("全部", "電子上游", "中游", "下游", "傳產", "金融", "軟體"):
         assert tab in html
     assert "class=\"buy\"" in html and "class=\"sell\"" in html or ".buy" in html and ".sell" in html
@@ -511,7 +512,7 @@ def test_face_static_rules_and_page_load_timeout():
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
-        assert "浪浪情境終端" in html
+        assert "📈 波浪情境終端" in html
         return
     import http.server
     import socketserver
@@ -538,7 +539,7 @@ def test_face_static_rules_and_page_load_timeout():
             try:
                 page = browser.new_page(viewport={"width": 1600, "height": 900})
                 page.goto(f"http://127.0.0.1:{port}/live_terminal_face.html", wait_until="domcontentloaded", timeout=15000)
-                assert page.locator("text=浪浪情境終端").count() >= 1
+                assert page.locator("text=波浪情境終端").count() >= 1
                 assert page.locator("text=資金輪動熱力圖").count() >= 1
                 overflow = page.evaluate("() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1")
                 assert overflow

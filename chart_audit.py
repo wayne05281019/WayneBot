@@ -2106,9 +2106,15 @@ def assert_portrait_stack(fig) -> List[str]:
         bad.append("主題膠囊含底線")
     if blob.count("非買訊") != 1:
         bad.append(f"非買訊出現 {blob.count('非買訊')} 次")
-    for phrase in ("未標滿前不補假浪號", "週線只看位階", "垂直高度 H"):
+    for phrase in ("未標滿前不補假浪號", "週線只看位階", "垂直高度 H", "執行紀律：進場：", "前段平台待收盤", "W5_", "C波_"):
         if phrase in blob:
             bad.append(f"卡片留了說明書字：{phrase}")
+    for text in fig.texts:
+        raw = str(text.get_text() or "")
+        y = float(text.get_position()[1])
+        if 0.86 <= y <= 0.92 and text.get_fontsize() < 10.5 and "非買訊" in raw:
+            bad.append("表頭字級低於 10.5pt")
+            break
     fig.canvas.draw()
     rend = fig.canvas.get_renderer()
     limit = 0.975 * float(fig.bbox.width)
