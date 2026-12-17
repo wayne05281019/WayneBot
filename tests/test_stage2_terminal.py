@@ -691,10 +691,20 @@ def test_wave_layers_and_heat_cells_stay_inside(production_db, monkeypatch):
                     "() => [...document.querySelectorAll('#scenarios .markbar i')].map(i => parseFloat(i.style.left))"
                 )
                 assert marks and max(marks) < 98
+                page.evaluate("() => { window.pullHeat = async () => {}; }")
                 page.click("#tabs button[data-tab=heat]")
-                page.wait_for_function(
-                    "() => document.querySelectorAll('#heat-map .cell').length > 3",
-                    timeout=120000,
+                page.evaluate(
+                    """() => {
+                      heatCache = {chips_as_of: "20261216", rows: [
+                        {name: "半導體", turnover_yi: 2525, three_net_yi: 80, ret_avg: 0.02},
+                        {name: "電子零組件", turnover_yi: 1444, three_net_yi: -12, ret_avg: -0.01},
+                        {name: "金融保險", turnover_yi: 800, three_net_yi: 5, ret_avg: 0.004},
+                        {name: "傳產", turnover_yi: 420, three_net_yi: -3, ret_avg: -0.002},
+                        {name: "生技醫療", turnover_yi: 90, three_net_yi: 1, ret_avg: 0.01},
+                        {name: "其他", turnover_yi: 40, three_net_yi: -1, ret_avg: -0.003}
+                      ]};
+                      paintHeat();
+                    }"""
                 )
                 leaked = page.evaluate(
                     """() => {

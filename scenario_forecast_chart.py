@@ -4955,7 +4955,7 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
     drop_zz = bool(pts)
     for k, y, kind in ([] if detailed or drop_zz else used):
         mm = f"{bars[k][0][4:6]}/{bars[k][0][6:8]}" if bars and 0 <= k < len(bars) and len(str(bars[k][0])) >= 8 else ""
-        zz_pts.append((k, y, kind, fmt_px(y)))
+        zz_pts.append((k, y, kind, f"轉 {fmt_px(y)}"))
     if pts and not detailed:
         ax_in.scatter([p[0] for p in pts], [p[1] for p in pts], color="#e5e7eb", s=16, zorder=6)
     span = (hi - lo) or 1.0
@@ -5026,9 +5026,7 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
         if not struct and price_txt in [t0 for _, _, t0 in shown]:
             continue
         marked = _pivot_mark(text)
-        # 斜線標被剝成裸價才略過。60 分 K 之字折線本來就只標價，要留在圖上。
-        source = str(text or "").split("\n")[0].strip()
-        if re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", marked.strip()) and marked.strip() != source:
+        if re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", marked.strip()):
             continue
         shown.append((k, y, price_txt))
         fs = 8.6 if struct else 8.0
