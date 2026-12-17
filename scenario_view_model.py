@@ -510,6 +510,14 @@ def _readout(res: Any, last_c: float, bars_n: int) -> Dict[str, Any]:
             grade = "B"
     if intent in _BULL_INTENTS and "續抱" in progress:
         progress = progress.replace("未破前一小波高點前續抱", "未破前低防守前續觀察")
+    if "未標滿" in progress or "沿結構碼滾動" in progress:
+        progress = ""
+    if defense and last_c:
+        watch = f"守 {_px(defense)} 觀察"
+        if target and abs(float(target) - float(last_c)) > max(abs(float(last_c)), 1.0) * 0.004:
+            watch += f"，目標 {_px(target)}"
+        if watch not in progress:
+            progress = (progress.rstrip("。") + "。" + watch) if progress else watch
     zh = display_name(mode, str(getattr(cp, "name", "") or ""))
     return {
         "structure_code": code_now,
@@ -873,7 +881,9 @@ def _zh_measure(label: str) -> str:
     text = str(label or "")
     text = text.replace("W5", "第5波").replace("W3", "第3波").replace("W1", "第1波")
     text = re.sub(r"第([0-9])(?!波)", r"第\1波", text)
+    text = re.sub(r"0\.382x?", " 0.382倍", text)
     text = re.sub(r"0\.618x?", " 0.618倍", text)
+    text = re.sub(r"0\.500x?|0\.50x?", " 0.5倍", text)
     text = re.sub(r"1\.000x?|1\.00x?|1\.0x?", " 等幅", text)
     text = text.replace("_", "")
     text = re.sub(r"\s{2,}", " ", text).strip()
@@ -884,10 +894,35 @@ def _measure_line(res: Any) -> str:
     from elliott_wave_engine import fmt_px
 
     bits: List[str] = []
-    for key, val in list((getattr(res, "targets", None) or {}).items()):
-        label = _zh_measure(str(key))
-        if any(tok in str(key) for tok in ("0.618", "1.000", "1.00", "1.0", "等幅")):
-            bits.append(f"{label} {fmt_px(float(val))}")
+    seen: List[float] = []
+    pairs = list((getattr(res, "targets", None) or {}).items())
+    tokens = ("0.382", "0.500", "0.50", "0.5", "0.618", "1.000", "1.00", "1.0", "等幅")
+    for key, val in pairs:
+        if not any(tok in str(key) for tok in tokens):
+            continue
+        try:
+            px = float(val)
+        except (TypeError, ValueError):
+            continue
+        bits.append(f"{_zh_measure(str(key))} {fmt_px(px)}")
+        seen.append(px)
+    target = 0.0
+    try:
+        last = float(getattr(res, "last_close", 0) or 0)
+        target = float(chart_target_price(res, last) or 0)
+    except Exception:
+        target = 0.0
+    if target > 0 and not any(abs(px - target) <= max(abs(target), 1.0) * 0.004 for px in seen):
+        label = "型態目標"
+        pool = pairs + list((getattr(res, "fib_levels", None) or {}).items())
+        for key, val in pool:
+            try:
+                if abs(float(val) - target) <= max(abs(target), 1.0) * 0.004:
+                    label = _zh_measure(str(key)) or label
+                    break
+            except (TypeError, ValueError):
+                continue
+        bits.insert(0, f"{label} {fmt_px(target)}")
     if not bits:
         for key, val in list((getattr(res, "fib_levels", None) or {}).items())[:2]:
             bits.append(f"{_zh_measure(str(key))} {fmt_px(float(val))}")

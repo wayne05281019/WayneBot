@@ -73,10 +73,11 @@ def chip_badge(three_net: float, three_delta: float, foreign_net: float, trust_n
     return "買氣降溫"
 
 
-def divergence_tag(five_day_net: float, ret_5d: float) -> str:
-    if float(five_day_net) > 0 and float(ret_5d) < 0:
+def divergence_tag(net_yi: float, ret_5d: float) -> str:
+    """三大法人合計淨額（億元）大於 0 且族群下跌，才是法人逆勢吸籌。淨流出不准掛這句。"""
+    if float(net_yi) > 0 and float(ret_5d) < 0:
         return "法人逆勢吸籌"
-    if float(ret_5d) > 0 and float(five_day_net) < 0:
+    if float(ret_5d) > 0 and float(net_yi) < 0:
         return "拉高調節"
     return ""
 
@@ -174,7 +175,9 @@ def aggregate(stocks: Sequence[Dict[str, Any]], *, mode: str = "official") -> Li
             "trust_net": trust,
             "badge": chip_badge(three, delta, foreign, trust),
             "ret_avg": ret,
-            "divergence": divergence_tag(five, ret),
+            "divergence": divergence_tag(
+                sum(float(m.get("three_net_yi") or 0) for m in members), ret,
+            ),
             "top5": [
                 {
                     "stock_id": m.get("stock_id"),

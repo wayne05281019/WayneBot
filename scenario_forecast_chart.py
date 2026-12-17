@@ -1575,12 +1575,12 @@ _INSET_RECT = (_RIGHT_X, 0.060, _RIGHT_W, 0.465)
 # 直式 1200×1800：日K、量、近端結構同一條全寬，右側 168px 專放座標與價籤。
 _PORTRAIT_FIGSIZE = (7.5, 11.25)
 _PLOT_L, _PLOT_W = 0.0300, 0.8000
-_PORTRAIT_MAIN_RECT = (_PLOT_L, 0.5989, _PLOT_W, 0.2540)
-_PORTRAIT_VOL_RECT = (_PLOT_L, 0.5333, _PLOT_W, 0.0600)
-_PORTRAIT_MICRO_TITLE_Y = 0.5000
-_PORTRAIT_INSET_RECT = (_PLOT_L, 0.2989, _PLOT_W, 0.1680)
-_PORTRAIT_CARD_L = (0.0300, 0.0189, 0.4600, 0.2556)
-_PORTRAIT_CARD_R = (0.5100, 0.0189, 0.4600, 0.2556)
+_PORTRAIT_MAIN_RECT = (_PLOT_L, 0.5377, _PLOT_W, 0.3083)
+_PORTRAIT_VOL_RECT = (_PLOT_L, 0.4720, _PLOT_W, 0.0580)
+_PORTRAIT_MICRO_TITLE_Y = 0.4520
+_PORTRAIT_INSET_RECT = (_PLOT_L, 0.2348, _PLOT_W, 0.1972)
+_PORTRAIT_CARD_L = (0.0300, 0.0189, 0.4600, 0.1978)
+_PORTRAIT_CARD_R = (0.5100, 0.0189, 0.4600, 0.1978)
 
 
 def _px_digits_release() -> None:
@@ -2419,15 +2419,22 @@ def _lift_ticks_off_tags(ax: Any) -> None:
                 fig.canvas.draw()
     ticks = _ticks()
     spare = len(ticks) - 4
-    if spare <= 0:
-        return
-    for lab in ticks:
-        if spare <= 0:
-            break
-        bb = lab.get_window_extent(rend)
-        if any(bb.overlaps(t.get_window_extent(rend)) for t in tags):
-            lab.set_visible(False)
-            spare -= 1
+    if spare > 0:
+        for lab in ticks:
+            if spare <= 0:
+                break
+            bb = lab.get_window_extent(rend)
+            if any(bb.overlaps(t.get_window_extent(rend)) for t in tags):
+                lab.set_visible(False)
+                spare -= 1
+    for tk in ax.yaxis.get_major_ticks():
+        shown = any(
+            lab.get_visible() and str(lab.get_text() or "").strip()
+            for lab in (tk.label1, tk.label2)
+        )
+        if not shown:
+            tk.tick1line.set_visible(False)
+            tk.tick2line.set_visible(False)
 
 
 def _fit_slot_label(fig: Any, lab: Any, left_px: float) -> None:
@@ -4236,10 +4243,11 @@ def render_scenario_layout(
         0.838, _PORTRAIT_MAIN_RECT[1] + _PORTRAIT_MAIN_RECT[3] + 0.006, "元",
         color=_LAYOUT_MUTED, fontsize=8, ha="left", va="bottom",
     )
-    fig.text(
-        0.030, _PORTRAIT_VOL_RECT[1] + _PORTRAIT_VOL_RECT[3] + 0.010, "張",
-        color=_LAYOUT_MUTED, fontsize=8, ha="left", va="bottom",
-    )
+    if fig.get_figheight() <= fig.get_figwidth():
+        fig.text(
+            0.030, _PORTRAIT_VOL_RECT[1] + _PORTRAIT_VOL_RECT[3] + 0.010, "張",
+            color=_LAYOUT_MUTED, fontsize=8, ha="left", va="bottom",
+        )
     _style_volume_ticks(ax_vol)
     plt.setp(ax.get_xticklabels(), visible=False)
 
@@ -4250,7 +4258,14 @@ def render_scenario_layout(
     date_labels = [_d(i) for i in range(n)]
     picked = _spaced_ticks(list(range(n)), n, 4, date_labels)
     ax_vol.set_xticks(picked)
-    ax_vol.set_xticklabels([date_labels[i] for i in picked], color=_LAYOUT_MUTED, fontsize=9)
+    portrait = fig.get_figheight() > fig.get_figwidth()
+    ax_vol.set_xticklabels(
+        [date_labels[i] for i in picked], color=_LAYOUT_MUTED, fontsize=8 if portrait else 9,
+    )
+    if portrait:
+        ax_vol.tick_params(axis="x", pad=-12)
+        for lab in ax_vol.get_xticklabels():
+            lab.set_va("bottom")
 
     inset_market = str((_scenario_header_stock(stock_id, stock_name, db_path) or {}).get("market") or "")
     inset_df = df
@@ -4336,11 +4351,24 @@ def _vol_tick_text(v: float, _pos: Any = None) -> str:
 
 
 def _style_volume_ticks(ax_vol: Any) -> None:
-    """量軸只留兩個刻度、用萬張短寫，跟價軸分開一段空帶，不會被讀成價格。"""
+    """量軸只留兩個刻度、用萬張短寫，跟價軸分開一段空帶，不會被讀成價格。
+
+    直式把「張」寫進右軸刻度，不再在圖左留一顆孤字。
+    """
     from matplotlib.ticker import FuncFormatter, MaxNLocator
 
+    portrait = ax_vol.figure.get_figheight() > ax_vol.figure.get_figwidth()
+
+    def _fmt(v: float, pos: Any = None) -> str:
+        text = _vol_tick_text(v, pos)
+        if not portrait:
+            return text
+        if text in {"0", "-0"}:
+            return "0"
+        return f"{text}張"
+
     ax_vol.yaxis.set_major_locator(MaxNLocator(nbins=3, min_n_ticks=2, prune="upper"))
-    ax_vol.yaxis.set_major_formatter(FuncFormatter(_vol_tick_text))
+    ax_vol.yaxis.set_major_formatter(FuncFormatter(_fmt))
     ax_vol.tick_params(axis="y", labelsize=8.5)
 
 
@@ -5020,10 +5048,8 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
         except (TypeError, ValueError, IndexError):
             vis_lo, vis_hi = lo, hi
         if band_hi >= vis_lo and band_lo <= vis_hi:
-            ax_in.axhspan(band_lo, band_hi, color="#A78BFA", alpha=0.16, zorder=1)
-            mid = (band_lo + band_hi) / 2.0
-            if vis_lo <= mid <= vis_hi:
-                _tag_span(ax_in, mid, "爆量區", "#C4B5FD")
+            span_art = ax_in.axhspan(band_lo, band_hi, color="#A78BFA", alpha=0.28, zorder=1)
+            ax_in._wayne_vol_band = (band_lo, band_hi, span_art)
     if trail is not None and not def_merged:
         guides.append((float(trail), f"防守 {fmt_px(trail)}", _DEF_YELLOW))
     neck_px = 0.0
@@ -5086,6 +5112,17 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
         y_lo = min(y_lo, float(live_px) - span * 0.14)
         y_hi = max(y_hi, float(live_px) + span * 0.16)
     ax_in.set_ylim(y_lo, y_hi)
+    band = getattr(ax_in, "_wayne_vol_band", None)
+    if band:
+        y0, y1 = ax_in.get_ylim()
+        lo_y, hi_y = (y0, y1) if y0 <= y1 else (y1, y0)
+        span_y = max(hi_y - lo_y, 1e-9)
+        overlap = min(float(band[1]), hi_y) - max(float(band[0]), lo_y)
+        if overlap >= span_y * 0.08:
+            mid = (max(float(band[0]), lo_y) + min(float(band[1]), hi_y)) / 2.0
+            _tag_span(ax_in, mid, "爆量區", "#C4B5FD")
+        else:
+            band[2].set_visible(False)
     if live_px:
         ax_in.axhline(float(live_px), color="#f8fafc", lw=1.0, zorder=6)
         face_in = getattr(res, "face", None) or {}

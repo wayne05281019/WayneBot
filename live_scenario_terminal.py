@@ -801,7 +801,7 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
         },
     )
     payload = view.to_dict()
-    payload["prev_close"] = session_prev
+    payload["prev_close"] = prev if official_pct is not None else session_prev
     payload["observe_date"] = last_ymd
     payload["observe_ohlc"] = {
         "o": float(last.get("open") or last_c),
@@ -852,7 +852,7 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
 
     emerging = _is_emerging(str(sid), str(db_path or ""))
     board = profile_for("興櫃" if emerging else "TWSE")
-    prev_px = _num(quote.get("yesterday_close") or prev)
+    prev_px = _num(prev if official_pct is not None and prev and prev > 0 else (quote.get("yesterday_close") or prev))
     raw_pair = {} if board.limit_pct is None else limit_pair(prev_px, False)
     pair = limits_for(board, raw_pair.get("limit_up"), raw_pair.get("limit_down"))
     last_vol = float(last.get("volume") or 0)
@@ -898,6 +898,7 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
         "script_probs": list((((getattr(res, "face", None) or {}).get("audit") or {}).get("script_probs") or [])),
         "limit_up": pair.get("limit_up"),
         "limit_down": pair.get("limit_down"),
+        "limit_basis": "當日" if official_pct is not None else "",
         "board": board.to_dict(),
         "volume_text": format_lots(last_vol, board),
         "no_trade": bool(no_trade_label(last_vol)),

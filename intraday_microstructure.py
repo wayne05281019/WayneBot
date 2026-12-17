@@ -257,6 +257,54 @@ def compact_micro(view: IntradayMicroView) -> Dict[str, Any]:
     }
 
 
+def _vwap_from_bars(minute_bars: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    num = den = 0.0
+    for bar in minute_bars or ():
+        vol = _vol(bar)
+        try:
+            typ = (float(bar["h"]) + float(bar["l"]) + float(bar["c"])) / 3.0
+        except (KeyError, TypeError, ValueError):
+            continue
+        if vol > 0 and typ > 0:
+            num += typ * vol
+            den += vol
+    if den <= 0:
+        return {"vwap": None, "vwap_kind": "", "sanity": "missing", "scaled": False}
+    return {"vwap": num / den, "vwap_kind": "當日結算", "sanity": "ok", "scaled": False}
+
+
+def _inside_day(value: Any, lo: float, hi: float) -> bool:
+    try:
+        px = float(value)
+    except (TypeError, ValueError):
+        return False
+    return float(lo) - 1e-6 <= px <= float(hi) + 1e-6
+
+
+def _clip_session(vwap: Dict[str, Any], orb: Dict[str, Any], day_low: float, day_high: float) -> None:
+    """收盤定格的 VWAP／ORB 必須落在當日低到當日高。落在外面就清空，不准留次日價。"""
+    try:
+        lo, hi = float(day_low), float(day_high)
+    except (TypeError, ValueError):
+        return
+    if not (lo > 0 and hi >= lo):
+        return
+    if not _inside_day(vwap.get("vwap"), lo, hi):
+        vwap["vwap"] = None
+        vwap["vwap_kind"] = ""
+        vwap["sanity"] = "outside_day"
+    for key in ("orb15", "orb30"):
+        box = orb.get(key) or {}
+        if not isinstance(box, dict):
+            continue
+        if box.get("high") is None and box.get("low") is None:
+            continue
+        if not (_inside_day(box.get("high"), lo, hi) and _inside_day(box.get("low"), lo, hi)):
+            box["high"] = None
+            box["low"] = None
+            box["status"] = "ready"
+
+
 def build_micro(
     db_path: str,
     stock_id: str,
@@ -264,6 +312,9 @@ def build_micro(
     quote: Optional[Dict[str, Any]] = None,
     minute_bars: Optional[Sequence[Dict[str, Any]]] = None,
     now: Optional[datetime] = None,
+    session_day: str = "",
+    day_low: float = 0.0,
+    day_high: float = 0.0,
 ) -> IntradayMicroView:
     from valuation_river import ro_connect, ymd
 
@@ -348,17 +399,21 @@ def build_micro(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='minute_bars'",
             ).fetchone()
             if minute_bars is None and has_minutes:
-                day = clock.strftime("%Y%m%d")
-                hit = conn.execute(
-                    "SELECT ts FROM minute_bars WHERE stock_id=? AND interval='1' AND ts LIKE ? LIMIT 1",
-                    (sid, day + "%"),
-                ).fetchone()
-                if not hit:
-                    last = conn.execute(
-                        "SELECT ts FROM minute_bars WHERE stock_id=? AND interval='1' ORDER BY ts DESC LIMIT 1",
-                        (sid,),
+                forced = "".join(ch for ch in str(session_day or "") if ch.isdigit())[:8]
+                if forced:
+                    day = forced
+                else:
+                    day = clock.strftime("%Y%m%d")
+                    hit = conn.execute(
+                        "SELECT ts FROM minute_bars WHERE stock_id=? AND interval='1' AND ts LIKE ? LIMIT 1",
+                        (sid, day + "%"),
                     ).fetchone()
-                    day = str(last[0])[:8] if last else ""
+                    if not hit:
+                        last = conn.execute(
+                            "SELECT ts FROM minute_bars WHERE stock_id=? AND interval='1' ORDER BY ts DESC LIMIT 1",
+                            (sid,),
+                        ).fetchone()
+                        day = str(last[0])[:8] if last else ""
                 if day:
                     loaded_minutes = [
                         {"t": str(r[0]), "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]}
@@ -389,29 +444,21 @@ def build_micro(
         disp = False
     has_margin = not emerging
     closed = clock.hour * 60 + clock.minute >= (15 * 60 if emerging else 13 * 60 + 30)
-    vw = vwap_yuan(quote, emerging=emerging, prev_close=float(quote.get("prev_close") or prev or 0))
-    if vw.get("vwap") is None:
-        num = den = 0.0
-        for bar in minute_bars or ():
-            vol = _vol(bar)
-            try:
-                typ = (float(bar["h"]) + float(bar["l"]) + float(bar["c"])) / 3.0
-            except (KeyError, TypeError, ValueError):
-                continue
-            if vol > 0:
-                num += typ * vol
-                den += vol
-        if den > 0:
-            vw = {
-                "vwap": num / den,
-                "vwap_kind": "當日結算" if closed else "盤中",
-                "sanity": "ok",
-                "scaled": False,
-            }
+    locked_day = "".join(ch for ch in str(session_day or "") if ch.isdigit())[:8]
+    if locked_day:
+        vw = _vwap_from_bars(minute_bars or ())
+    else:
+        vw = vwap_yuan(quote, emerging=emerging, prev_close=float(quote.get("prev_close") or prev or 0))
+        if vw.get("vwap") is None:
+            vw = _vwap_from_bars(minute_bars or ())
+            if vw.get("vwap") is not None and not closed:
+                vw["vwap_kind"] = "盤中"
+    orb = orb_state(minute_bars or [], clock, y_high, y_low)
+    _clip_session(vw, orb, day_low, day_high)
     return IntradayMicroView(
         stock_id=sid,
         vwap=vw,
-        orb=orb_state(minute_bars or [], clock, y_high, y_low),
+        orb=orb,
         buy=buy_ratio(minute_bars or [], clock, emerging=emerging, in_session=in_session),
         alpha=alpha_block(market, stock_ret, bench_ret),
         margin=margin_factor(

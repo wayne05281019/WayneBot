@@ -428,6 +428,7 @@ def test_bull_subwave_progress_watches_the_prior_low():
     )
     out = _readout(res, 300.0, 40)
     assert "未破前低防守前續觀察" in out["subwave_progress"]
+    assert "守" in out["subwave_progress"] and "目標" in out["subwave_progress"]
     assert "續抱" not in out["subwave_progress"]
 
 
@@ -439,6 +440,8 @@ def test_measure_labels_are_chinese_without_underscores():
     assert "第5波" in line and "0.618倍" in line
     bare = _measure_line(SimpleNamespace(targets={"第5_0.618x": 860.0}, fib_levels={}))
     assert "第5波 0.618倍" in bare
+    ratio = _measure_line(SimpleNamespace(targets={"0.382x": 819.2}, fib_levels={}))
+    assert "0.382倍" in ratio and "819.2" in ratio
 
 
 def test_cycle_peak_eps_stays_inside_two_and_a_half_times_price():

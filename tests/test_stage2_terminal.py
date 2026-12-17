@@ -286,12 +286,13 @@ def test_heatmap_yi_badges_divergence_prior_day_and_asleep_thread(tmp_path):
     assert chip_badge(100, -20, 10, 10) == "買氣降溫"
     assert chip_badge(100, 10, 20, -5) == "土洋對作"
     assert divergence_tag(100, -0.02) == "法人逆勢吸籌"
+    assert divergence_tag(-11.98, -0.02) == ""
     assert divergence_tag(-100, 0.03) == "拉高調節"
     assert stock_bucket("半導體業", "電子上游-IC", "") == "電子上游"
     members = [
         {"stock_id": str(i), "name": f"N{i}", "industry": "半導體業", "chain": "電子上游",
-         "theme": "晶圓", "turnover_yi": float(i), "three_net": 10, "three_delta": 4,
-         "foreign_net": 6, "trust_net": 4, "five_net": 10, "ret5": -0.01}
+         "theme": "晶圓", "turnover_yi": float(i), "three_net": 10, "three_net_yi": 0.4,
+         "three_delta": 4, "foreign_net": 6, "trust_net": 4, "five_net": 10, "ret5": -0.01}
         for i in range(1, 7)
     ]
     grouped = aggregate(members, mode="official")
@@ -299,6 +300,8 @@ def test_heatmap_yi_badges_divergence_prior_day_and_asleep_thread(tmp_path):
     assert grouped[0]["top5"][0]["stock_id"] == "6"
     assert grouped[0]["badge"] == "持續加碼"
     assert grouped[0]["divergence"] == "法人逆勢吸籌"
+    outflow = [dict(m, industry="通信網路", three_net_yi=-2.0, five_net=10) for m in members[:3]]
+    assert aggregate(outflow)[0]["divergence"] == ""
     assert apply_tab(grouped, "電子上游") and not apply_tab(grouped, "金融")
 
     listed = profile_for("上市")
@@ -505,12 +508,14 @@ def test_face_static_rules_and_page_load_timeout():
     ):
         assert label in html and color in html
     assert "週K｜日K｜60分｜15分" in html
+    assert "當日漲停" in html and "近四季" in html and "function squarify" in html
+    assert "現價 " in html and "距防守" in html and "view.official_pct" in html
     assert "slice(0, 12)" in html and "localStorage" in html
     assert "new Notification" in html
     assert "visibilitychange" in html
     assert "11000" in html and "30000" in html and "5000" in html
     assert "freeze_hhmm" in html and "15:05" in html
-    assert "300px minmax(0, 1fr) 360px" in html
+    assert "200px minmax(0, 1fr) minmax(380px, 30%)" in html
     assert "#121824" in html
     assert "sessionStorage" in html
     assert "multiScaleSwings" in html
@@ -602,3 +607,22 @@ def test_heatmap_route_requires_the_same_token(monkeypatch, tmp_path):
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def test_frozen_quote_stays_inside_the_official_day():
+    from intraday_microstructure import build_micro
+    from live_scenario_terminal import limit_pair
+
+    bars = [{"t": "202612170930", "o": 312, "h": 322, "l": 310, "c": 318, "v": 100}]
+    view = build_micro(
+        "/tmp/wayne-no-such.db", "2408", minute_bars=bars, session_day="20261216",
+        day_low=260, day_high=305.5, quote={"close": 318, "prev_close": 300, "market": "TW"},
+    )
+    assert view.vwap.get("vwap") is None
+    for key in ("orb15", "orb30"):
+        box = view.orb.get(key) or {}
+        assert box.get("high") is None and box.get("low") is None
+    same = limit_pair(300 / 1.0772, False)
+    nxt = limit_pair(300, False)
+    assert same["limit_down"] < 260 < same["limit_up"]
+    assert nxt["limit_down"] > 260
