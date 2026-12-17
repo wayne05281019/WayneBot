@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hmac
 import os
+import re
 import threading
 import time
 from datetime import datetime
@@ -281,43 +282,85 @@ def splice_minute(
     return rows
 
 
-def apply_script_probs(res: Any, df: Any) -> None:
-    """用現況快照重算甲乙丙。合計 100 的比例原樣留下，不退回固定 46/32/22。"""
-    if df is None or getattr(df, "empty", True) or len(df) < 2:
+def _pct_from_anchor(text: str) -> float:
+    hit = re.search(r"([+-]?\d+(?:\.\d+)?)\s*%", str(text or ""))
+    try:
+        return float(hit.group(1)) if hit else 0.0
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _minute_pivot_rows(bars: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """60 分 K 之字折線跟放大鏡共用這一組價。"""
+    try:
+        from elliott_wave_engine import fmt_px
+        from wave_confirm_60m import zz60
+    except Exception:
+        return []
+    rows = list(bars or [])
+    pivots = list(zz60(rows))
+    labeled = set()
+    try:
+        from wave_confirm_60m import recent_structure
+
+        _kind, _line, used = recent_structure(rows, fmt_px, pivots)
+        labeled = {(str(p.get("t") or ""), str(p.get("kind") or "")) for p in used}
+    except Exception:
+        labeled = set()
+    out: List[Dict[str, Any]] = []
+    for piv in pivots:
+        px = _num(piv.get("price"))
+        if px <= 0:
+            continue
+        key = (str(piv.get("t") or ""), str(piv.get("kind") or ""))
+        out.append({
+            "t": key[0],
+            "price": px,
+            "kind": key[1],
+            "label": f"轉 {fmt_px(px)}" if key in labeled or not labeled else "",
+        })
+    return out
+
+
+def apply_script_probs(res: Any, df: Any, *, us_pct: float = 0.0, market: str = "") -> None:
+    """劇本機率跟靜態圖同一份官方收盤快照，含美股錨。"""
+    if df is None or getattr(df, "empty", True) or "close" not in getattr(df, "columns", []) or len(df) < 2:
         return
     try:
-        from chart_audit import AnalysisSnapshot, compute_scenario_probabilities
+        from types import SimpleNamespace
 
-        prev = float(df["close"].iloc[-2])
-        price = float(df["close"].iloc[-1])
-        face_now = getattr(res, "face", None) or {}
-        audit_now = face_now.get("audit") if isinstance(face_now, dict) else {}
-        broke = bool((audit_now or {}).get("broke_defense"))
-        defense = _num(getattr(res, "invalidation_price", 0))
-        targets = [float(v) for v in (getattr(res, "targets", None) or {}).values() if _num(v) > price]
-        snap = AnalysisSnapshot(
-            prev_close=prev,
-            change_pct=((price / prev - 1.0) * 100.0) if prev else 0.0,
-            b_retracement_pct=0.0,
-            primary_defense=defense,
-            primary_resistance=min(targets) if targets else 0.0,
-            invalidation=defense,
-            kline_verdict=str(getattr(getattr(res, "main_force", None), "tag", "") or ""),
-            market="TW",
-            is_bearish=str(getattr(res, "mode", "")) == "IMPULSE_BEAR",
-            level="L2" if broke else "L4",
-            level_line="",
-            price=price,
-            broke_defense=broke,
+        from chart_audit import build_snapshot, compute_scenario_probabilities
+
+        def _at(col: str, i: int, fallback: float) -> float:
+            if col not in df.columns:
+                return fallback
+            try:
+                return float(df[col].iloc[i])
+            except (TypeError, ValueError):
+                return fallback
+
+        last = _at("close", -1, 0.0)
+        prev = _at("close", -2, last)
+        quote = SimpleNamespace(
+            price=last,
+            open=_at("open", -1, last),
+            high=_at("high", -1, last),
+            low=_at("low", -1, last),
+            ref_price=prev,
+            t1_close=prev,
+            market=market or ("興櫃" if getattr(res, "open_is_ref", False) else "上市"),
+            cum_lots=_at("volume", -1, 0.0),
         )
-        probs = compute_scenario_probabilities(res, snap, getattr(res, "main_force", None))
+        audit = build_snapshot(res, quote)
+        audit.script_probs = compute_scenario_probabilities(
+            res, audit, getattr(res, "main_force", None), float(us_pct or 0.0),
+        )
     except Exception:
         return
     face = dict(getattr(res, "face", None) or {})
-    audit = dict(face.get("audit") or {})
-    audit["script_probs"] = tuple(probs)
-    face["audit"] = audit
+    face["audit"] = audit.as_meta()
     res.face = face
+    res._live_audit = audit
 
 
 def limit_pair(ref: float, emerging: bool) -> Dict[str, float]:
@@ -817,7 +860,11 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
         frame, str(sid), "", disposition=disp, bars60=bars60, ex_dividend=ex_div,
     )
     attach_rebound_shelf(res, frame)
-    apply_script_probs(res, frame)
+    apply_script_probs(
+        res, frame,
+        us_pct=_pct_from_anchor(_us_line(str(sid), str(db_path or ""))),
+        market="興櫃" if _is_emerging(str(sid), str(db_path or "")) else "上市",
+    )
     session_prev = quote_prev_close(frame, today)
     last = frame.iloc[-1]
     last_ymd = "".join(ch for ch in str(last.get("date") or "") if ch.isdigit())[:8]
@@ -948,8 +995,13 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
                 if session_open_for_daily()
                 else _minute_series(str(sid), str(db_path or ""), tf)
             )
-            for tf in ("60", "30", "15", "1")
+            for tf in (            "60", "30", "15", "1")
         },
+        "minute_pivots": _minute_pivot_rows(
+            splice_minute(_minute_series(str(sid), str(db_path or ""), "60"), quote, today, interval="60")
+            if session_open_for_daily()
+            else _minute_series(str(sid), str(db_path or ""), "60")
+        ),
         "script_probs": list((((getattr(res, "face", None) or {}).get("audit") or {}).get("script_probs") or [])),
         "limit_up": pair.get("limit_up"),
         "limit_down": pair.get("limit_down"),
@@ -1048,10 +1100,10 @@ def load_tick(sid: str, db_path: str = "") -> Dict[str, Any]:
             from vol_zone_chart import load_official_ohlc, official_work
 
             today = datetime.now(_TZ).strftime("%Y%m%d")
-            frame = _attach_session_close(official_work(load_official_ohlc(sid, db_path, 400)), sid, db_path)
-            if session_open_for_daily():
-                frame = memory_daily(frame, quote, today)
-            if frame is not None and not getattr(frame, "empty", True):
+            closed = _attach_session_close(official_work(load_official_ohlc(sid, db_path, 400)), sid, db_path)
+            frame = memory_daily(closed, quote, today) if session_open_for_daily() else closed
+            basis = closed if closed is not None and not getattr(closed, "empty", True) else frame
+            if basis is not None and not getattr(basis, "empty", True):
                 from disposition_status import disposition_for
 
                 info = None
@@ -1063,13 +1115,17 @@ def load_tick(sid: str, db_path: str = "") -> Dict[str, Any]:
                 if session_open_for_daily():
                     series = splice_minute(series, quote, today, interval="60")
                 res = analyze_wave_structure(
-                    frame, str(sid), "", disposition=info,
+                    basis, str(sid), "", disposition=info,
                     bars60=series,
                 )
-                apply_script_probs(res, frame)
+                apply_script_probs(
+                    res, basis,
+                    us_pct=_pct_from_anchor(_us_line(str(sid), str(db_path or ""))),
+                    market="興櫃" if emerging else "上市",
+                )
                 quote["script_probs"] = ((res.face or {}).get("audit") or {}).get("script_probs")
                 if not quote.get("yesterday_close"):
-                    quote["yesterday_close"] = quote_prev_close(frame, today)
+                    quote["yesterday_close"] = quote_prev_close(basis, today)
         except Exception:
             pass
     return build_tick(

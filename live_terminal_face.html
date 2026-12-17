@@ -92,7 +92,7 @@
   #tools-a, #tools-b { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
   #page-wave.on #right { display: flex; flex-direction: column; overflow: hidden; min-height: 0; height: 100%; }
   #main { flex: 1; width: 100%; min-height: 220px; background: #0b0f17; }
-  #mag { width: 100%; background: #121824; border-radius: 8px; flex: 0 0 64%; height: 64%; min-height: 0; }
+  #mag { width: 100%; background: #121824; border-radius: 8px; flex: 0 0 72%; height: 72%; min-height: 0; }
   #right-rest { flex: 1 1 0; min-height: 0; overflow-y: auto; }
   .row { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
   .bar { height: 6px; background: #273246; border-radius: 3px; overflow: hidden; margin: 2px 0 6px; }
@@ -393,6 +393,20 @@ function pastFreeze() {
   const now = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Taipei" }));
   return now.getHours() * 60 + now.getMinutes() >= Number(parts[0]) * 60 + Number(parts[1]);
 }
+function ensureWaveWindow() {
+  if (chartTf !== "D" || !view || window.__waveFit) return;
+  const all = sourceRows();
+  let earliest = all.length;
+  (view.pivots || []).forEach(p => {
+    const i = indexOfDate(all, p.date, p.price);
+    if (i >= 0) earliest = Math.min(earliest, i);
+  });
+  if (earliest < all.length) {
+    winCount = Math.max(90, Math.min(all.length, all.length - earliest + 6));
+    winStart = Math.max(0, earliest - 3);
+  }
+  window.__waveFit = true;
+}
 function visiblePack() {
   const all = sourceRows();
   const count = Math.max(20, Math.min(winCount, all.length || 1));
@@ -556,7 +570,7 @@ function paintBook() {
   const bid = ((book && book.bid) || []).filter(r => inDay(r.px)).slice(0, 5);
   const ask = ((book && book.ask) || []).filter(r => inDay(r.px)).slice(0, 5);
   if (!bid.length && !ask.length) {
-    box.innerHTML = "<p class=\"note\">收盤定格，五檔不混入次日報價</p>";
+    box.innerHTML = "<p class=\"note\">收盤定格，僅顯示當日收盤資料</p>";
     return;
   }
   const line = (row, cls) => "<div class=\"row " + cls + "\"><span>" + fmt(row.px, 2) + "</span><span>" + (row.lots == null ? "—" : fmt(row.lots, 0)) + "</span></div>";
@@ -618,7 +632,7 @@ function drawProjection(ctx, rows, xAt, yAt, plot) {
   }
   if (!(tgt > px * 1.01)) return;
   const rawT = yAt(tgt);
-  const topLim = 22;
+  const topLim = ctx.canvas.id === "mag" ? 36 : 22;
   const botLim = (ctx.canvas.clientHeight || 0) - 10;
   const yT = Math.max(topLim, Math.min(botLim, rawT));
   const x0 = xAt(rows.length - 1);
@@ -645,7 +659,7 @@ function drawProjection(ctx, rows, xAt, yAt, plot) {
   ctx.fill();
   if (ctx.canvas.id === "mag" && rawT < topLim) {
     ctx.font = "12px sans-serif";
-    ctx.fillText("目標 " + fmt(tgt, tgt < 50 ? 2 : 1), Math.max(8, x1 - 78), topLim + 2);
+    ctx.fillText("目標 " + fmt(tgt, tgt < 50 ? 2 : 1), Math.max(8, x1 - 88), topLim + 16);
   }
   ctx.restore();
 }
@@ -735,7 +749,7 @@ function drawCandles(ctx, rows, extra, marks, links) {
     labelW = Math.max(labelW, ctx.measureText(text).width);
   });
   const mag = ctx.canvas.id === "mag";
-  const axis = mag ? 76 : Math.min(Math.max(120, Math.floor(w * 0.34)), Math.max(168, Math.ceil(labelW + 20)));
+  const axis = mag ? 58 : Math.min(Math.max(120, Math.floor(w * 0.34)), Math.max(168, Math.ceil(labelW + 20)));
   if (ctx === mctx) window.__mainAxis = axis;
   const plot = Math.max(40, w - axis);
   const sc = scale(rows, extra);
@@ -796,6 +810,7 @@ function drawCandles(ctx, rows, extra, marks, links) {
   links.forEach(link => {
     ctx.strokeStyle = link.color;
     ctx.lineWidth = 1.6;
+    ctx.setLineDash(link.dash ? [5, 4] : []);
     ctx.beginPath();
     link.pts.forEach((p, i) => {
       const x = xAt(p.i);
@@ -803,15 +818,28 @@ function drawCandles(ctx, rows, extra, marks, links) {
       if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     });
     ctx.stroke();
+    ctx.setLineDash([]);
     ctx.fillStyle = link.color;
+    link.pts.forEach(p => {
+      ctx.beginPath();
+      ctx.arc(xAt(p.i), yAt(p.price), 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    });
     ctx.font = "11px sans-serif";
+    const placed = [];
     link.pts.forEach(p => {
       const lab = p.label || "";
       if (!lab || lab === "高" || lab === "低") return;
       const piled = (marks || []).some(m => Math.abs(Number(m.y) - Number(p.price)) <= Math.max(0.05, Number(p.price) * 0.004));
-      if (piled) return;
       const text = /\d/.test(lab) ? lab : (lab + " " + fmt(p.price, p.price < 50 ? 2 : 1));
-      ctx.fillText(text, xAt(p.i) + 4, yAt(p.price) - 4);
+      const x = xAt(p.i) + 4;
+      let ly = yAt(p.price) - (piled ? 18 : 8);
+      placed.forEach(prev => {
+        if (Math.abs(prev.x - x) < 78 && Math.abs(prev.y - ly) < 13) ly = prev.y - 13;
+      });
+      if (ly < top + 14) ly = yAt(p.price) + 14;
+      ctx.fillText(text, x, ly);
+      placed.push({ x: x, y: ly });
     });
   });
   const vmax = Math.max.apply(null, rows.map(b => b.v || 0).concat([1]));
@@ -1008,7 +1036,7 @@ function pivotLinks(rows, role) {
     const i = indexOfDate(rows, p.date, p.price);
     if (i >= 0 && p.price > 0) pts.push({ i: i, price: p.price, label: p.label || "" });
   });
-  return pts.length >= 2 ? [{ color: role === "sub" ? "#93c5fd" : "#E7C98A", pts: pts }] : [];
+  return pts.length >= 2 ? [{ color: role === "sub" ? "#93c5fd" : "#E7C98A", dash: role === "sub", pts: pts }] : [];
 }
 function swingLinks(rows) {
   if (!rows || rows.length < 8) return [];
@@ -1030,8 +1058,19 @@ function swingLinks(rows) {
 function paintMtf() {
   document.querySelectorAll("#mtf button").forEach(btn => btn.classList.toggle("on", btn.dataset.tf === chartTf));
 }
+function minuteLinks(rows) {
+  if (tf !== "60") return null;
+  const src = (view && view.minute_pivots) || [];
+  const pts = [];
+  src.forEach(p => {
+    const i = rows.findIndex(r => String(r.t || "") === String(p.t || ""));
+    if (i >= 0 && Number(p.price) > 0) pts.push({ i: i, price: Number(p.price), label: p.label || ("轉 " + fmt(p.price, 1)) });
+  });
+  return pts.length >= 2 ? [{ color: "#F8FAFC", pts: pts }] : null;
+}
 function drawMain() {
   paintMtf();
+  ensureWaveWindow();
   const pack = visiblePack();
   const rows = pack.rows;
   const marks = levels();
@@ -1119,7 +1158,8 @@ function drawMag() {
     return false;
   });
   const sub = pivotLinks(rows, "sub");
-  const links = sub.length ? sub : swingLinks(rows);
+  const zz = minuteLinks(rows);
+  const links = zz || (sub.length ? sub : swingLinks(rows));
   drawCandles(gctx, rows, marks.map(m => m.y), marks, links);
   publishAudit();
   if (!rows.length) {
@@ -1544,7 +1584,7 @@ function paintVal() {
   bias.style.color = "#0b0f17";
   const lead = v.lead || (v.is_etf ? "ETF 不適用 PE/PS" : "股價營收比主導");
   document.getElementById("val-lead").textContent = lead + (v.is_financial ? "　金融股參考股價營收比" : "");
-  const pegTxt = v.peg == null ? "PEG —" : ("PEG " + Number(v.peg).toFixed(2));
+  const pegTxt = (v.peg == null || v.peg === "") ? "" : ("PEG " + Number(v.peg).toFixed(2));
   document.getElementById("peg").textContent = "";
   const basis = document.getElementById("val-basis");
   if (basis) basis.textContent = [v.basis_note || "", pegTxt].filter(Boolean).join("　");
@@ -1633,7 +1673,29 @@ function paintRiver(v, px) {
     legendX += 22;
   });
   ctx.fillStyle = "#E8EEF7";
-  ctx.fillText(legend, legendX, 16);
+  ctx.fillText(legend + "　基準線", legendX, 16);
+  function basisOf(list) {
+    const hit = (list || []).find(row => String(row.name || "").indexOf("基準") >= 0);
+    return hit ? Number(hit.price) : 0;
+  }
+  const basisPx = riverMode === "ps" ? basisOf(v.ps_scenarios) : (basisOf(v.pe_scenarios) || basisOf(v.ps_scenarios));
+  if (basisPx > lo && basisPx < hi) {
+    const yb = yAt(basisPx);
+    ctx.save();
+    ctx.setLineDash([2, 4]);
+    ctx.strokeStyle = "#F8FAFC";
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.moveTo(x0, yb);
+    ctx.lineTo(x1, yb);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#F8FAFC";
+    ctx.font = "12px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText("基準線 " + fmt(basisPx, basisPx < 50 ? 2 : 1), x0 + 8, Math.max(24, yb - 6));
+    ctx.restore();
+  }
   ctx.strokeStyle = "#F8FAFC";
   ctx.lineWidth = 1.6;
   ctx.beginPath();
@@ -1774,12 +1836,13 @@ function paintHeat() {
       const hot = Math.max(0.55, Math.min(0.96, 0.5 + 0.45 * Number(row.turnover_yi) / maxYi));
       const bg = net >= 0 ? "rgba(122,28,42," + hot.toFixed(2) + ")" : "rgba(7,56,46," + hot.toFixed(2) + ")";
       const avg = row.ret_avg == null ? "" : ((Number(row.ret_avg) >= 0 ? "+" : "") + (Number(row.ret_avg) * 100).toFixed(2) + "%");
-      const netTxt = (net > 0 ? "+" : "") + net.toFixed(2) + "億";
+      const netTxt = (net > 0 ? "+" : "") + net.toFixed(2) + " 億";
       const tip = (row.name || "") + " " + Number(row.turnover_yi).toFixed(2) + "億 法人" + netTxt + (avg ? (" " + avg) : "");
       const roomy = w >= 160 && h >= 72;
       const named = w >= 110 && h >= 44;
       const scale = Math.sqrt(Math.max(w, 1) * Math.max(h, 1));
-      const namePx = Math.round(Math.max(20, Math.min(26, scale / 9)));
+      const share = Number(row.turnover_yi) / maxYi;
+      const namePx = Math.round(Math.max(20, Math.min(30, 16 + share * 10 + scale / 14)));
       const metaPx = Math.round(Math.max(16, Math.min(20, namePx * 0.78)));
       const inner = !named ? "" : ("<b style=\"font-size:" + (roomy ? namePx : 13) + "px\">" + (row.name || "") + "</b>" +
         (roomy ? ("<span class=\"ln\" style=\"font-size:" + metaPx + "px\">" + Number(row.turnover_yi).toFixed(2) +

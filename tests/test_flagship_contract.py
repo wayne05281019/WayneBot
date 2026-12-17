@@ -498,3 +498,43 @@ def test_seven_names_share_one_defense_and_fill_every_field(production_db, tmp_p
         w, h = struct.unpack(">II", head[16:24])
         assert h > w, sid
         assert w >= 1100 and h >= 1500, (sid, w, h)
+
+
+def test_structure_marks_keep_the_five_wave_and_ab():
+    from scenario_forecast_chart import _structure_mark_pts
+
+    pts = []
+    for i, name in enumerate(("空(0)", "空(1)", "空(2)", "空(3)", "空(4)", "空(5)", "A", "B")):
+        kind = "H" if i % 2 == 0 else "L"
+        pole = "頂" if kind == "H" else "底"
+        pts.append((float(i * 12), 500 - i * 20, kind, f"{name}{pole}/{500 - i * 20:.1f}"))
+    kept = _structure_mark_pts(pts, 360)
+    blob = " ".join(p[3] for p in kept)
+    for name in ("空(0)", "空(1)", "空(2)", "空(3)", "空(4)", "空(5)", "A頂", "B底"):
+        assert name in blob
+
+
+def test_terminal_script_probs_use_the_chart_snapshot_and_us_anchor():
+    from chart_audit import build_snapshot, compute_scenario_probabilities
+    from live_scenario_terminal import apply_script_probs
+    from types import SimpleNamespace
+
+    res = type("R", (), {
+        "mode": "BOTTOM_ABC_BOUNCE", "title_badge": "", "targets": {"C": 140},
+        "invalidation_price": 90, "main_force": type("M", (), {"tag": ""})(),
+        "face": {}, "chart_pattern": None, "open_is_ref": False,
+    })()
+    df = pd.DataFrame({
+        "open": [100, 110], "high": [112, 118], "low": [98, 108],
+        "close": [108, 116], "volume": [1000, 1200],
+    })
+    apply_script_probs(res, df, us_pct=1.2, market="上市")
+    quote = SimpleNamespace(
+        price=116, open=110, high=118, low=108, ref_price=108, t1_close=108,
+        market="上市", cum_lots=1200,
+    )
+    audit = build_snapshot(res, quote)
+    want = compute_scenario_probabilities(res, audit, res.main_force, 1.2)
+    assert res.face["audit"]["script_probs"] == want
+    bare = compute_scenario_probabilities(res, audit, res.main_force, 0.0)
+    assert want != bare

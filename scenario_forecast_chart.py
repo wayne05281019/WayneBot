@@ -2695,6 +2695,42 @@ def _pivot_mark(text: str) -> str:
 
 
 _MARK_STEPS = (0.0, -1.5, 1.5, -3.0, 3.0, -4.5, 4.5, -6.0, 6.0, -8.0, 8.0, -10.0, 10.0)
+_KEEP_MARK = re.compile(r"(?:大|空)?\([0-5]\)|(?:^|[^A-Za-z0-9])[AB](?:頂|底)")
+
+
+def _lift_off_close(ax: Any, labs: Sequence[Any], closes: Sequence[float]) -> None:
+    """標籤框若跨過收盤線，整顆挪到線的外側，價位字還在。"""
+    levels = [float(v) for v in closes if v]
+    if not labs or not levels:
+        return
+    fig = ax.figure
+    fig.canvas.draw()
+    rend = fig.canvas.get_renderer()
+    inv = ax.transData.inverted()
+    for lab in labs:
+        if not str(lab.get_text() or "").strip():
+            continue
+        for _ in range(3):
+            bb = lab.get_window_extent(rend)
+            hit = None
+            for lv in levels:
+                cpy = float(ax.transData.transform((0.0, lv))[1])
+                if bb.y0 + 1 < cpy < bb.y1 - 1:
+                    hit = cpy
+                    break
+            if hit is None:
+                break
+            ax_box = ax.get_window_extent(rend)
+            above = hit + 8
+            below = hit - 8
+            if above + 4 <= ax_box.y1:
+                lab.set_va("bottom")
+                lab.set_y(float(inv.transform((0.0, above))[1]))
+            else:
+                lab.set_va("top")
+                lab.set_y(float(inv.transform((0.0, below))[1]))
+            fig.canvas.draw()
+            rend = fig.canvas.get_renderer()
 
 
 def _seat_pivot_marks(
@@ -2738,8 +2774,33 @@ def _seat_pivot_marks(
         ax, foot_labs, bars=bars, hard_ys=hard_ys, soft_ys=soft_ys, obstacles=obstacles,
         steps=(0.0, -1.2, -2.4, -3.6),
     )
+    struct, rest = [], []
+    for lab in labs:
+        raw = str(lab.get_text() or "")
+        if raw.startswith("細") or _KEEP_MARK.search(raw):
+            struct.append(lab)
+        else:
+            rest.append(lab)
+    # 靠近收盤線的結構標先整顆挪開，再入座。橫移躲不開那條橫線。
+    kept_text = {id(lab): str(lab.get_text() or "") for lab in struct}
+    _lift_off_close(ax, struct, hard_ys)
     seated += seat_x_only(
-        ax, labs, bars=bars, hard_ys=hard_ys, soft_ys=soft_ys,
+        ax, struct, bars=bars, hard_ys=hard_ys, soft_ys=soft_ys,
+        obstacles=list(obstacles) + seated, steps=_MARK_STEPS,
+    )
+    missed = [lab for lab in struct if lab not in seated]
+    for lab in missed:
+        lab.set_text(kept_text.get(id(lab), ""))
+        lab.set_visible(True)
+        lab.set_fontsize(max(7.0, float(lab.get_fontsize() or 8) - 1.2))
+    if missed:
+        _lift_off_close(ax, missed, hard_ys)
+        seated += seat_x_only(
+            ax, missed, bars=bars, hard_ys=hard_ys, soft_ys=soft_ys,
+            obstacles=list(obstacles) + seated, steps=_MARK_STEPS,
+        )
+    seated += seat_x_only(
+        ax, rest, bars=bars, hard_ys=hard_ys, soft_ys=soft_ys,
         obstacles=list(obstacles) + seated, steps=_MARK_STEPS,
     )
     for lab in labs:
@@ -2756,6 +2817,20 @@ def _key_pivots(pts: Sequence[Tuple[float, float, str, str]], price: float, limi
     keep = rows[-(limit - 1):]
     far = max(rows[:-(limit - 1)], key=lambda p: abs(float(p[1]) - float(price)))
     return list(reversed(keep)) + [far]
+
+
+def _structure_mark_pts(
+    pts: Sequence[Tuple[float, float, str, str]], price: float, limit: int = 16,
+) -> List[Tuple[float, float, str, str]]:
+    """空頭五浪與 A、B 全部留在圖上。沒有這串結構時才退回近端五顆。"""
+    rows = list(pts)
+    keep = [p for p in rows if _KEEP_MARK.search(str(p[3] or ""))]
+    if len(keep) < 3:
+        return _key_pivots(rows, price, min(limit, 5))
+    rest = [p for p in rows if p not in keep]
+    room = max(0, limit - len(keep))
+    chosen = list(keep) + list(rest[-room:])
+    return list(reversed(chosen))
 
 
 def _label_token(text: str) -> str:
@@ -3208,9 +3283,32 @@ def _hide_prices_printed_twice(fig: Any) -> None:
         for text in ax.texts:
             if not text.get_visible() or text.get_transform() != ax.transData:
                 continue
-            hit = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*$", str(text.get_text() or ""))
+            raw = str(text.get_text() or "")
+            if _KEEP_MARK.search(raw) or raw.startswith("細") or raw.startswith("轉 "):
+                continue
+            hit = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*$", raw)
             if hit and hit.group(1) in slot:
                 text.set_visible(False)
+
+
+def _queue_span(ax, yy: float, text: str, color: str, lo: float, hi: float) -> None:
+    bag = getattr(ax, "_wayne_span_tags", None)
+    if bag is None:
+        bag = []
+        ax._wayne_span_tags = bag
+    bag.append((float(yy), str(text), str(color), float(min(lo, hi)), float(max(lo, hi))))
+
+
+def _flush_span_tags(ax) -> None:
+    """色帶跟最終座標重疊不到一截就不掛標，避免價軸外還浮著爆量區。"""
+    y0, y1 = ax.get_ylim()
+    lo_y, hi_y = (y0, y1) if y0 <= y1 else (y1, y0)
+    span = max(hi_y - lo_y, 1e-6)
+    for yy, text, color, lo, hi in list(getattr(ax, "_wayne_span_tags", []) or []):
+        overlap = max(0.0, min(hi, hi_y) - max(lo, lo_y))
+        if overlap < span * 0.04:
+            continue
+        _tag_span(ax, yy, text, color)
 
 
 def _tag_span(ax, y: float, text: str, color: str) -> None:
@@ -3241,11 +3339,12 @@ def _paint_gate2_bands(ax, res: Any, crop: int, n: int) -> None:
     if res.vol_zone and len(res.vol_zone) >= 3:
         lo, hi = float(res.vol_zone[1]), float(res.vol_zone[2])
         ax.axhspan(min(lo, hi), max(lo, hi), color="#A78BFA", alpha=0.055, zorder=1)
-        _tag_span(ax, (lo + hi) / 2.0, "爆量區", "#C4B5FD")
+        _queue_span(ax, (lo + hi) / 2.0, "爆量區", "#C4B5FD", min(lo, hi), max(lo, hi))
     soft = face.get("soft")
     if soft:
         ax.axhspan(min(soft), max(soft), color="#FDE047", alpha=0.055, zorder=1)
-        _tag_span(ax, sum(soft) / max(len(soft), 1), "前壓區", "#FDE047")
+        mid = sum(soft) / max(len(soft), 1)
+        _queue_span(ax, mid, "前壓區", "#FDE047", min(soft), max(soft))
     from elliott_wave_engine import WAVE_COLORS
 
     active = getattr(res, "active", None)
@@ -3970,8 +4069,25 @@ def render_scenario_layout(
                 col, lw = WAVE_COLORS[role]
             ax.plot([x0, x1], [pa.price, pb.price], color=col, lw=lw, alpha=0.95, zorder=6)
         if pts:
-            ax.scatter([p[0] for p in pts], [p[1] for p in pts], color=main_col, s=28, zorder=7)
-        mark_pts = [(x, y, k, _pivot_mark(t)) for x, y, k, t in _key_pivots(pts, float(c_[-1]))]
+            ax.scatter(
+                [p[0] for p in pts], [p[1] for p in pts],
+                color=main_col, s=28, marker="o", zorder=7,
+            )
+        mark_pts = [(x, y, k, _pivot_mark(t)) for x, y, k, t in _structure_mark_pts(pts, float(c_[-1]))]
+        seen_marks = {t for *_, t in mark_pts}
+        for leg in ([getattr(res, "active", None)] if getattr(res, "active", None) is not None else []):
+            for lab, piv in list(getattr(leg, "sub_waves", None) or [])[-8:]:
+                rx = float(getattr(piv, "idx", -1)) - crop
+                if not 0 <= rx < n:
+                    continue
+                text = _pivot_mark(_major_text(
+                    str(lab), piv.price, getattr(piv, "date_str", ""), str(getattr(piv, "kind", "") or ""),
+                ))
+                if not text or text in seen_marks or not re.search(r"[ABab0-9]", text):
+                    continue
+                shown = text if text.startswith("細") else f"細{text}"
+                mark_pts.append((rx, float(piv.price), str(getattr(piv, "kind", "") or "L"), shown))
+                seen_marks.add(text)
         fib_items = list((res.fib_levels or {}).items())
         fib_cols = (
             ["#F87171", "#FB923C", "#FBBF24", "#38BDF8", "#34D399"]
@@ -4133,6 +4249,7 @@ def render_scenario_layout(
     top = True
     y_lo = max(0.0, y_lo)
     ax.set_ylim(y_lo, y_hi)
+    _flush_span_tags(ax)
     levels = _merge_same_price(levels)
 
     for lv_y, _, col in levels:
@@ -4929,7 +5046,7 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
             mm = f"{bars[k][0][4:6]}/{bars[k][0][6:8]}" if len(bars[k][0]) >= 8 else ""
             y = bars[k][2] if piv.kind == "H" else bars[k][3]
             pts.append((k, y, piv.kind, _major_text(short, float(piv.price), mm, str(getattr(piv, "kind", "") or ""))))
-    pts = _cap_inset_cores(pts, 5)
+    pts = _cap_inset_cores(pts, 8 if is_bounce else 5)
     detailed = _paint_inset_w4_detail(ax_in, bars, res, df, n_all)
     if pts and not detailed:
         for (ka, ya, _, _), (kb, yb, _, tb) in zip(pts, pts[1:]):
@@ -4952,8 +5069,7 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
         ax_in.plot([z[0] for z in zz], [z[1] for z in zz], color="#94a3b8", lw=1.1 if pts else 1.3,
                    alpha=0.55 if pts else 0.9, zorder=4)
     zz_pts = []
-    drop_zz = bool(pts)
-    for k, y, kind in ([] if detailed or drop_zz else used):
+    for k, y, kind in ([] if detailed else used):
         mm = f"{bars[k][0][4:6]}/{bars[k][0][6:8]}" if bars and 0 <= k < len(bars) and len(str(bars[k][0])) >= 8 else ""
         zz_pts.append((k, y, kind, f"轉 {fmt_px(y)}"))
     if pts and not detailed:
@@ -5664,6 +5780,9 @@ def _paint_phone_cards(fig, res: Any) -> None:
         y = top
         x = box[0] + 0.012
         for raw, parts in zip(lines, packed):
+            if raw.startswith("結構與位階") and len(parts) > 1:
+                wide = _wrap_cjk(raw, wrap_w / 0.92, indent="") or [raw]
+                parts = wide if len(wide) == 1 else parts
             if raw.startswith("轉折時間窗"):
                 fig.text(
                     x, y, "\n".join(parts), color="#F8FAFC", fontsize=body_pt,

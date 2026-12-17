@@ -497,6 +497,13 @@ def test_face_static_rules_and_page_load_timeout():
     assert "flex-wrap: wrap" in html
     assert "#watch { display: flex; flex-wrap: wrap;" in html
     assert "13:30 收盤定格" in html
+    assert "收盤定格，僅顯示當日收盤資料" in html
+    assert "五檔不混入次日報價" not in html
+    assert "PEG —" not in html
+    assert "基準線" in html
+    assert "ensureWaveWindow" in html
+    assert "minute_pivots" in html
+    assert " 億" in html
     assert "雙軌估值河流（PE+PS 四情境）" in html
     assert "資金輪動熱力圖" in html
     assert "ETF 不適用 PE/PS" in html
