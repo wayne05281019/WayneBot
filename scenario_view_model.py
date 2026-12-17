@@ -184,6 +184,80 @@ def _structure_code(res: Any) -> str:
     return _MODE_CODE.get(str(getattr(res, "mode", "") or ""), "5-3-5")
 
 
+def shown_rr(price: float, target: float, defense: float) -> float:
+    """圖上賺賠比：(主目標 − 現價) / (現價 − 防守)。目標與防守必須在現價兩側。"""
+    try:
+        px, tgt, dfn = float(price), float(target), float(defense)
+    except (TypeError, ValueError):
+        return 0.0
+    if px <= 0 or tgt <= 0 or dfn <= 0 or tgt == px or dfn == px:
+        return 0.0
+    if (tgt - px) * (px - dfn) <= 0:
+        return 0.0
+    risk = abs(px - dfn)
+    if risk <= 0:
+        return 0.0
+    return round(abs(tgt - px) / risk, 2)
+
+
+def passed_major_three(res: Any, last_c: float) -> bool:
+    """現價已站上大(3)頂，第 4 浪與次級 4 浪區間就不是現況。"""
+    try:
+        px = float(last_c)
+    except (TypeError, ValueError):
+        return False
+    top = 0.0
+    for lab, piv in (getattr(res, "major_pivots", None) or []):
+        if "(3)" not in str(lab):
+            continue
+        kind = str(getattr(piv, "kind", "") or "")
+        if kind not in ("", "H"):
+            continue
+        try:
+            top = max(top, float(getattr(piv, "price", 0) or 0))
+        except (TypeError, ValueError):
+            continue
+    return bool(top and px > top)
+
+
+def chart_target_price(res: Any, last_c: float) -> float:
+    """主圖會畫出去的那一個目標價。空的主劇本不改去拿隱藏目標。"""
+    try:
+        price = float(last_c)
+    except (TypeError, ValueError):
+        return 0.0
+    bear = str(getattr(res, "mode", "") or "") == "IMPULSE_BEAR"
+    dual = getattr(res, "dual_scenario", None)
+    primary = getattr(dual, "primary", None) if dual is not None and getattr(dual, "enabled", False) else None
+    if primary is not None and not list(getattr(primary, "target_prices", None) or []):
+        return 0.0
+    if primary is not None:
+        from dual_scenario import live_targets
+
+        picked = [float(v) for v in (live_targets(primary, price) or []) if float(v) > 0]
+        if picked:
+            return float(picked[0])
+    from wave_plan_v7 import merge_close_targets
+
+    raw = {}
+    for key, val in (getattr(res, "targets", None) or {}).items():
+        try:
+            raw[str(key)] = float(val)
+        except (TypeError, ValueError):
+            continue
+    merged = merge_close_targets(raw)
+    vals = [float(v) for v in merged.values() if float(v) > 0]
+    side = [v for v in vals if v < price] if bear else [v for v in vals if v > price]
+    if side:
+        return max(side) if bear else min(side)
+    cp = getattr(res, "chart_pattern", None)
+    try:
+        pattern_target = float(getattr(cp, "target", 0) or 0)
+    except (TypeError, ValueError):
+        pattern_target = 0.0
+    return pattern_target if pattern_target > 0 else 0.0
+
+
 def _first_target(res: Any, last_c: float) -> float:
     best = 0.0
     for val in (getattr(res, "targets", None) or {}).values():
@@ -237,11 +311,12 @@ _BULL_INTENTS = ("【低檔吸籌建倉】", "【點火攻擊突破】", "【控
 
 
 def _readout(res: Any, last_c: float, bars_n: int) -> Dict[str, Any]:
-    target = _first_target(res, last_c)
+    from chart_audit import defense_price
+
+    target = chart_target_price(res, last_c) or _first_target(res, last_c)
     inv = _f(getattr(res, "invalidation_price", None))
-    risk = (last_c - inv) if last_c and inv and inv < last_c else 0.0
-    reward = (target - last_c) if target and last_c and target > last_c else 0.0
-    rr = (reward / risk) if risk > 0 else 0.0
+    defense = defense_price(res)
+    rr = shown_rr(last_c, target, defense)
     band = 0.015 if "ETF" in str(getattr(res, "title_badge", "") or "") else 0.025
     pre_exit = bool(target and last_c and band <= (target - last_c) / target <= band + 0.01)
     labels = [str(lab) for lab, _ in (getattr(res, "active_sub_pivots", None) or [])]
@@ -326,6 +401,16 @@ def _readout(res: Any, last_c: float, bars_n: int) -> Dict[str, Any]:
         fib_basis = "費波測幅基準：頸線到極值的垂直高度 H，目標用等幅與 0.618 倍 H"
     else:
         fib_basis = "費波測幅基準：第 1 浪起點到極值的垂直高度 H，目標用 0.618 倍與 1.000 倍 H"
+    if mode == "FALLBACK_VPA":
+        if "第4浪" in intent or "第1浪" in intent:
+            intent = "【低檔吸籌建倉】"
+        fib_basis = "測幅基準：爆量日高低區間，目標看區間上緣"
+        progress = "沿爆量區間觀察，收盤站回上緣再看延伸。非買訊。"
+        sub4_lo, sub4_hi = 0.0, 0.0
+    elif passed_major_three(res, last_c):
+        if "第4小波" in progress:
+            progress = "已過大(3)頂，沿第 5 浪目標。非買訊。"
+        sub4_lo, sub4_hi = 0.0, 0.0
     zh = display_name(mode, str(getattr(cp, "name", "") or ""))
     return {
         "structure_code": code_now,

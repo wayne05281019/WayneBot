@@ -1962,7 +1962,11 @@ def painted_badge(res: Any) -> Tuple[str, ...]:
     if override:
         title = str(override[0] or "")
         sub = str(override[1] or "") if len(override) > 1 else ""
-        if not ("跌停鎖死" in f"{title}{sub}" and (not locked or chg > 0)):
+        price = _f(audit.get("price"))
+        defense = defense_price(res)
+        if "破原防守" in f"{title}{sub}" and defense > 0 and price >= defense:
+            override = None
+        elif not ("跌停鎖死" in f"{title}{sub}" and (not locked or chg > 0)):
             return _with_bear_sub(res, tuple(override))
     if face.get("zero_volume"):
         return ("無成交・流動性凍結・量價不判", "", "#334155", "#E2E8F0")
@@ -1998,7 +2002,17 @@ def painted_badge(res: Any) -> Tuple[str, ...]:
         bg, fg = (spec[2], spec[3]) if spec and len(spec) >= 4 else ("#f59e0b", "#1f1400")
         return _with_bear_sub(res, ("高檔換手・先降風險", " / ".join(bits), bg, fg))
     if spec:
-        return _with_bear_sub(res, tuple(spec))
+        title, sub = str(spec[0] or ""), str(spec[1] or "") if len(spec) > 1 else ""
+        price = _f(audit.get("price"))
+        defense = defense_price(res)
+        if defense > 0 and price >= defense and any(w in f"{title}{sub}" for w in ("跌破", "破原", "破位")):
+            sub = re.sub(r"帶量跌破[・|/]?", "", sub).strip("・ ")
+            if any(w in title for w in ("跌破", "破原", "破位")):
+                spec = None
+            else:
+                spec = (title, sub, spec[2], spec[3])
+        if spec:
+            return _with_bear_sub(res, tuple(spec))
     return ()
 
 _EMPTY_SHELL = re.compile(r"（([^）]*)）")
@@ -2289,6 +2303,11 @@ def assert_no_future_dates(fig, asof_ymd: str) -> List[str]:
     for ax in fig.axes:
         blobs.extend(t.get_text() for t in ax.texts)
         blobs.extend(t.get_text() for t in ax.get_xticklabels())
+    exempt_tokens = set()
+    for raw in blobs:
+        src = str(raw or "").replace("\n", " ")
+        if any(k in src for k in _OFFICIAL_DATE_NOTE):
+            exempt_tokens.update(match.group(0) for match in _FUTURE_DATE.finditer(src))
     seen = set()
     for raw in blobs:
         src = str(raw or "").replace("\n", " ")
@@ -2296,7 +2315,7 @@ def assert_no_future_dates(fig, asof_ymd: str) -> List[str]:
             continue
         for match in _FUTURE_DATE.finditer(src):
             token = match.group(0)
-            if token in seen:
+            if token in seen or token in exempt_tokens:
                 continue
             if match.group(1):
                 day = datetime(int(match.group(1)), int(match.group(2)), int(match.group(3))).date()
@@ -2427,6 +2446,131 @@ def assert_main_marks_clear(fig) -> List[str]:
             for b, bb in boxes[i + 1:]:
                 if _box_area((ba.x0, ba.y0, ba.x1, ba.y1), (bb.x0, bb.y0, bb.x1, bb.y1)) > 1.0:
                     bad.append(f"主圖標互壓 {str(a.get_text())[:8]}|{str(b.get_text())[:8]}")
+    return bad
+
+
+def assert_reward_risk(fig) -> List[str]:
+    """卡片賺賠比必須等於 (主目標 − 現價) / (現價 − 防守)，不准改用失效價。"""
+    from scenario_view_model import shown_rr
+
+    blob = "\n".join(
+        str(t.get_text() or "")
+        for ax in list(fig.axes) + [fig]
+        for t in getattr(ax, "texts", [])
+        if t.get_visible()
+    )
+    rr_hit = re.search(r"賺賠比\s*([0-9]+(?:\.[0-9]+)?)", blob)
+    tgt_hit = None
+    def_hit = None
+    for ax in fig.axes:
+        if getattr(ax, "_wayne_role", "") != "main":
+            continue
+        for text in ax.texts:
+            raw = str(text.get_text() or "")
+            if tgt_hit is None:
+                tgt_hit = re.search(r"目標\s*([0-9]+(?:\.[0-9]+)?)", raw)
+            if def_hit is None:
+                def_hit = re.search(r"防守\s*([0-9]+(?:\.[0-9]+)?)", raw)
+    px_hit = re.search(r"現價\s*([0-9]+(?:\.[0-9]+)?)", blob)
+    if px_hit is None:
+        px_hit = re.search(r"(?<!昨)收\s*([0-9]+(?:\.[0-9]+)?)", blob)
+    if px_hit is None:
+        px_hit = re.search(r"(?<!昨)均\s*([0-9]+(?:\.[0-9]+)?)", blob)
+    if not (rr_hit and tgt_hit and def_hit and px_hit):
+        return []
+    price = float(px_hit.group(1))
+    expect = shown_rr(price, float(tgt_hit.group(1)), float(def_hit.group(1)))
+    if expect <= 0:
+        return []
+    shown = float(rr_hit.group(1))
+    if abs(shown - expect) > 0.011:
+        return [f"賺賠比 {shown:.2f} 不等於 (目標-現價)/(現價-防守) {expect:.2f}"]
+    return []
+
+
+def assert_header_move(fig) -> List[str]:
+    """興櫃漲跌跟昨均／均；上市櫃單日漲跌幅落在板別限制內。"""
+    texts = [str(t.get_text() or "") for t in fig.texts if t.get_visible()]
+    blob = "\n".join(texts)
+    move = re.search(r"([▲▼])\s*([0-9]+(?:\.[0-9]+)?)\s*\(([+-][0-9]+(?:\.[0-9]+)?)%\)", blob)
+    if not move:
+        return []
+    sign = -1.0 if move.group(1) == "▼" else 1.0
+    points = sign * float(move.group(2))
+    pct = float(move.group(3))
+    bad: List[str] = []
+    em = re.search(r"昨均\s*([0-9]+(?:\.[0-9]+)?).{0,40}?均\s*([0-9]+(?:\.[0-9]+)?)", blob)
+    if em:
+        prev, last = float(em.group(1)), float(em.group(2))
+        if prev > 0:
+            expect_pts = last - prev
+            expect_pct = expect_pts / prev * 100.0
+            if abs(points - expect_pts) > 0.02 or abs(pct - expect_pct) > 0.02:
+                bad.append(
+                    f"興櫃漲跌 {points:.2f} ({pct:+.2f}%) 不等於均-昨均 {expect_pts:.2f} ({expect_pct:+.2f}%)"
+                )
+    limit = getattr(fig, "_wayne_limit_pct", None)
+    bars = int(getattr(fig, "_wayne_bar_count", 0) or 0)
+    if limit is not None and bars >= 40 and abs(pct) > float(limit) * 100.0 + 0.05:
+        bad.append(f"上市櫃漲跌幅 {pct:+.2f}% 超出板別 ±{float(limit) * 100:.0f}%")
+    official = getattr(fig, "_wayne_official_pct", None)
+    if official is not None and em is None and abs(pct - float(official)) > 0.05:
+        bad.append(f"漲跌幅 {pct:+.2f}% 不等於官方 {float(official):+.2f}%")
+    return bad
+
+
+def assert_break_below_defense(fig) -> List[str]:
+    """破原防守只在收盤／現價低於同一條防守價時出現。"""
+    blob = "\n".join(
+        str(t.get_text() or "")
+        for ax in list(fig.axes) + [fig]
+        for t in getattr(ax, "texts", [])
+        if t.get_visible()
+    )
+    if "破原防守" not in blob:
+        return []
+    price = 0.0
+    defense = 0.0
+    px_hit = re.search(r"(?:現價|收)\s*([0-9]+(?:\.[0-9]+)?)", blob)
+    def_hit = re.search(r"防守\s*([0-9]+(?:\.[0-9]+)?)", blob)
+    if px_hit:
+        price = float(px_hit.group(1))
+    if def_hit:
+        defense = float(def_hit.group(1))
+    if price > 0 and defense > 0 and price >= defense:
+        return [f"未跌破防守 {defense} 卻亮破原防守（現價 {price}）"]
+    return []
+
+
+def assert_no_bare_inset_prices(fig) -> List[str]:
+    """放大鏡不准只留沒有名稱的裸數字。"""
+    bad: List[str] = []
+    for ax in fig.axes:
+        if not getattr(ax, "_wayne_inset", False):
+            continue
+        for text in ax.texts:
+            if not text.get_visible():
+                continue
+            raw = str(text.get_text() or "").strip()
+            if re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", raw):
+                bad.append(f"放大鏡裸數字 {raw}")
+    return bad
+
+
+def assert_defense_label_box(fig) -> List[str]:
+    """放大鏡防守字要有不透明底，蓋住黃色虛線。"""
+    bad: List[str] = []
+    for ax in fig.axes:
+        if not getattr(ax, "_wayne_inset", False):
+            continue
+        for text in ax.texts:
+            raw = str(text.get_text() or "")
+            if not text.get_visible() or not re.search(r"防守\s*[0-9]", raw):
+                continue
+            patch = text.get_bbox_patch()
+            alpha = float(patch.get_alpha() or 0) if patch is not None else 0.0
+            if patch is None or alpha < 0.99 or float(text.get_zorder() or 0) < 10:
+                bad.append(f"防守標沒有不透明底 {str(text.get_text())[:16]}")
     return bad
 
 
