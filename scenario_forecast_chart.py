@@ -4848,7 +4848,7 @@ def _sync_shown_rr(res: Any, ax: Any, price: float) -> None:
     """卡片賺賠比改成主圖真正畫出去的目標與防守，不沿用失效價。"""
     from dataclasses import replace
 
-    from scenario_view_model import shown_rr
+    from scenario_view_model import painted_rr
 
     vm = getattr(res, "scenario_view", None)
     tgt = getattr(ax, "_wayne_target", None)
@@ -4859,7 +4859,7 @@ def _sync_shown_rr(res: Any, ax: Any, price: float) -> None:
     except (TypeError, ValueError, IndexError):
         return
     defense = float(getattr(vm, "defense", 0) or 0)
-    res.scenario_view = replace(vm, rr_ratio=shown_rr(price, target, defense))
+    res.scenario_view = replace(vm, rr_ratio=painted_rr(price, target, defense))
 
 
 def _official_change_pct(db_path: str, sid: str, ymd: str, emerging: bool):

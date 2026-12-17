@@ -200,6 +200,26 @@ def shown_rr(price: float, target: float, defense: float) -> float:
     return round(abs(tgt - px) / risk, 2)
 
 
+def _painted_number(v: float, *, close: bool = False) -> float:
+    """跟圖上標籤同一套四捨五入，賺賠比不准用沒印出來的尾數。"""
+    from elliott_wave_engine import fmt_close, fmt_px
+
+    try:
+        text = fmt_close(float(v)) if close else fmt_px(float(v))
+        return float(text)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def painted_rr(price: float, target: float, defense: float) -> float:
+    """用圖上會印出的現價、目標、防守算賺賠比。"""
+    return shown_rr(
+        _painted_number(price, close=True),
+        _painted_number(target),
+        _painted_number(defense),
+    )
+
+
 def passed_major_three(res: Any, last_c: float) -> bool:
     """現價已站上大(3)頂，第 4 浪與次級 4 浪區間就不是現況。"""
     try:
@@ -316,7 +336,7 @@ def _readout(res: Any, last_c: float, bars_n: int) -> Dict[str, Any]:
     target = chart_target_price(res, last_c) or _first_target(res, last_c)
     inv = _f(getattr(res, "invalidation_price", None))
     defense = defense_price(res)
-    rr = shown_rr(last_c, target, defense)
+    rr = painted_rr(last_c, target, defense)
     band = 0.015 if "ETF" in str(getattr(res, "title_badge", "") or "") else 0.025
     pre_exit = bool(target and last_c and band <= (target - last_c) / target <= band + 0.01)
     labels = [str(lab) for lab, _ in (getattr(res, "active_sub_pivots", None) or [])]

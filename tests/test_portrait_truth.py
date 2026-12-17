@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from decision_card_signals import session_reference_price
-from scenario_view_model import build_scenario_view, passed_major_three, shown_rr
+from scenario_view_model import build_scenario_view, painted_rr, passed_major_three, shown_rr
 
 
 def test_shown_rr_uses_painted_target_and_defense():
@@ -15,6 +15,8 @@ def test_shown_rr_uses_painted_target_and_defense():
     assert shown_rr(212, 257, 152) == 0.75 or shown_rr(212, 257.0, 152.0) == pytest.approx(0.75, abs=0.01)
     assert shown_rr(2020, 2194.6, 1960) == pytest.approx(2.91, abs=0.01)
     assert shown_rr(2020, 2465, 1960) != shown_rr(2020, 2194.6, 1960)
+    # 圖上防守印到一位小數；卡片必須用印出來的 170.3，不准用沒畫出的 170.28。
+    assert painted_rr(172, 191.94, 170.28) == shown_rr(172.0, 191.9, 170.3) == 11.71
 
 
 def test_emerging_change_follows_printed_prev_avg_not_older_close():
@@ -148,3 +150,23 @@ def test_disposition_window_is_not_a_future_axis_date():
     assert assert_no_future_dates(fig, "20261209") == []
     ax.set_xticklabels(["12/26"])
     assert any("12/26" in item for item in assert_no_future_dates(fig, "20261216"))
+
+
+def test_listed_limit_uses_official_pct_and_ignores_a_resume_gap():
+    import matplotlib
+    matplotlib.use("Agg")
+    from matplotlib.figure import Figure
+
+    from chart_audit import assert_header_move
+
+    fig = Figure()
+    fig.text(0.1, 0.9, "▲ 12.00 (+70.00%)")
+    fig._wayne_limit_pct = 0.10
+    fig._wayne_bar_count = 50
+    assert assert_header_move(fig) == []
+    fig._wayne_official_pct = 10.0
+    bad = assert_header_move(fig)
+    assert any("不等於官方" in item for item in bad)
+    assert any("超出板別" in item for item in bad)
+    fig.texts[0].set_text("▲ 73.00 (+10.00%)")
+    assert assert_header_move(fig) == []

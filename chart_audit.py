@@ -2509,13 +2509,21 @@ def assert_header_move(fig) -> List[str]:
                 bad.append(
                     f"興櫃漲跌 {points:.2f} ({pct:+.2f}%) 不等於均-昨均 {expect_pts:.2f} ({expect_pct:+.2f}%)"
                 )
+    official = getattr(fig, "_wayne_official_pct", None)
     limit = getattr(fig, "_wayne_limit_pct", None)
     bars = int(getattr(fig, "_wayne_bar_count", 0) or 0)
-    if limit is not None and bars >= 40 and abs(pct) > float(limit) * 100.0 + 0.05:
-        bad.append(f"上市櫃漲跌幅 {pct:+.2f}% 超出板別 ±{float(limit) * 100:.0f}%")
-    official = getattr(fig, "_wayne_official_pct", None)
+    # 沒有官方漲跌幅的合成缺口（恢復交易、短樣本）不是單日板別。有官方數才核對。
     if official is not None and em is None and abs(pct - float(official)) > 0.05:
         bad.append(f"漲跌幅 {pct:+.2f}% 不等於官方 {float(official):+.2f}%")
+    if (
+        official is not None
+        and em is None
+        and limit is not None
+        and bars >= 40
+        and abs(float(official)) <= float(limit) * 100.0 + 0.05
+        and abs(pct) > float(limit) * 100.0 + 0.05
+    ):
+        bad.append(f"上市櫃漲跌幅 {pct:+.2f}% 超出板別 ±{float(limit) * 100:.0f}%")
     return bad
 
 
