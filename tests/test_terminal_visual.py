@@ -98,10 +98,10 @@ def test_terminal_canvas_and_catalog(production_db, monkeypatch, tmp_path):
             try:
                 page = browser.new_page(viewport={"width": 1600, "height": 1200})
                 for sid in ("2408", "7717", "1260"):
-                    latest = _latest_trade_day(str(copy), sid)
                     url = f"http://127.0.0.1:{port}/live/terminal/{sid}?tf=D&mag=60#{_TOKEN}"
                     page.goto(url, wait_until="domcontentloaded", timeout=15000)
                     daily = _audit(page, "D")
+                    latest = _latest_trade_day(str(copy), sid)
                     title = page.locator("#name").inner_text()
                     assert "nan" not in title.lower(), (sid, title)
                     if sid == "1260":

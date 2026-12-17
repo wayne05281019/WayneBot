@@ -524,6 +524,8 @@ def _readout(res: Any, last_c: float, bars_n: int) -> Dict[str, Any]:
         if watch not in progress and not already:
             progress = (progress.rstrip("。") + "。" + watch) if progress else watch
     zh = display_name(mode, str(getattr(cp, "name", "") or ""))
+    if "週線" not in zh:
+        zh = f"{zh}｜短線沿日K結構，週線大格局只嵌套位階"
     return {
         "structure_code": code_now,
         "structure_zh": zh,

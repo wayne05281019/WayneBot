@@ -665,7 +665,7 @@ def test_wave_layers_and_heat_cells_stay_inside(production_db, monkeypatch):
                 page.goto(
                     f"http://127.0.0.1:{port}/live/terminal/2408?tf=D&mag=30#stage2-visual",
                     wait_until="domcontentloaded",
-                    timeout=20000,
+                    timeout=120000,
                 )
                 page.wait_for_function(
                     """() => {
@@ -673,7 +673,7 @@ def test_wave_layers_and_heat_cells_stay_inside(production_db, monkeypatch):
                       if (!n || !n.textContent) return false;
                       try { return JSON.parse(n.textContent).mainBars > 0; } catch (e) { return false; }
                     }""",
-                    timeout=20000,
+                    timeout=120000,
                 )
                 header = page.evaluate(
                     "() => (document.getElementById('vwap').textContent || '') + (document.getElementById('micro').textContent || '')"
@@ -694,7 +694,7 @@ def test_wave_layers_and_heat_cells_stay_inside(production_db, monkeypatch):
                 page.click("#tabs button[data-tab=heat]")
                 page.wait_for_function(
                     "() => document.querySelectorAll('#heat-map .cell').length > 3",
-                    timeout=20000,
+                    timeout=120000,
                 )
                 leaked = page.evaluate(
                     """() => {

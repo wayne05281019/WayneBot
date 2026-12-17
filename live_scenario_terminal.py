@@ -414,6 +414,45 @@ def _ymd(raw: Any) -> str:
     return digits[:8] if len(digits) >= 8 else digits
 
 
+def _bar_is_live(raw: Any) -> bool:
+    """未收旗標。pandas／numpy 的真值不能只用 is True。"""
+    if raw is True:
+        return True
+    try:
+        if raw == True:  # noqa: E712
+            return True
+    except Exception:
+        return False
+    return str(raw).strip().lower() in {"true", "1", "1.0"}
+
+
+def official_last_ymd(db_path: str, sid: str) -> str:
+    """這檔已寫進官方日 K 的最後一天。沒寫進庫的日子不當收盤。"""
+    import sqlite3
+
+    if not db_path or not sid:
+        return ""
+    try:
+        con = sqlite3.connect(str(db_path), timeout=4)
+    except sqlite3.Error:
+        return ""
+    try:
+        for table in ("daily_quotes", "emerging_quotes"):
+            row = con.execute(
+                f"SELECT MAX(date) FROM {table} WHERE stock_id=?",
+                (str(sid),),
+            ).fetchone()
+            if row and row[0]:
+                digits = "".join(ch for ch in str(row[0]) if ch.isdigit())
+                if len(digits) >= 8:
+                    return digits[:8]
+    except sqlite3.Error:
+        return ""
+    finally:
+        con.close()
+    return ""
+
+
 def chart_bars(df: Any) -> tuple:
     """已收盤日K與盤中未收那根分開。未收不當收盤。"""
     closed: List[Dict[str, Any]] = []
@@ -434,14 +473,27 @@ def chart_bars(df: Any) -> tuple:
             continue
         if not item["t"] or item["c"] <= 0:
             continue
-        live = row.get("is_live")
-        if live is True or str(live).lower() == "true":
+        if _bar_is_live(row.get("is_live")):
             item["live"] = True
             session = item
         else:
             item["live"] = False
             closed.append(item)
     return closed, session
+
+
+def drop_unofficial_tail(closed: List[Dict[str, Any]], session: Any, cap: str) -> tuple:
+    """比官方日 K 還新的柱留在未收，不當最後一根收盤。"""
+    if not cap:
+        return closed, session
+    kept: List[Dict[str, Any]] = []
+    for item in closed:
+        if str(item.get("t") or "") > cap:
+            item["live"] = True
+            session = item
+            continue
+        kept.append(item)
+    return kept, session
 
 
 def _pivot_row(label: Any, piv: Any, role: str, dates: Optional[Sequence] = None) -> Optional[Dict[str, Any]]:
@@ -812,6 +864,9 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
     if official_pct is not None:
         payload["official_pct"] = float(official_pct)
     closed, session = chart_bars(shown)
+    closed, session = drop_unofficial_tail(
+        closed, session, official_last_ymd(str(db_path or ""), str(sid)),
+    )
     from market_board import resolve_stock_name, usable_stock_name
 
     hints = []
