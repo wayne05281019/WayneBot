@@ -428,8 +428,37 @@ def test_bull_subwave_progress_watches_the_prior_low():
     )
     out = _readout(res, 300.0, 40)
     assert "未破前低防守前續觀察" in out["subwave_progress"]
-    assert "守" in out["subwave_progress"] and "目標" in out["subwave_progress"]
+    assert "守 260.00" not in out["subwave_progress"] and "526.50" not in out["subwave_progress"]
+    assert out["subwave_progress"].count("觀察") == 1
     assert "續抱" not in out["subwave_progress"]
+
+
+def test_volume_date_bbox_must_not_cover_bars_or_cards():
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import FancyBboxPatch
+
+    from chart_audit import assert_portrait_dates_clear
+
+    fig = plt.figure(figsize=(7.5, 11.25), dpi=80)
+    ax = fig.add_axes([0.05, 0.50, 0.8, 0.08])
+    ax._wayne_role = "volume"
+    ax.bar([0, 1, 2], [3, 5, 4])
+    ax.set_xticks([1])
+    ax.set_xticklabels(["07/02"])
+    ax.tick_params(axis="x", pad=-18)
+    for lab in ax.get_xticklabels():
+        lab.set_va("bottom")
+    covered = assert_portrait_dates_clear(fig)
+    assert any("量柱" in item for item in covered)
+    ax.tick_params(axis="x", pad=2, length=0)
+    for lab in ax.get_xticklabels():
+        lab.set_va("top")
+    fig.add_artist(FancyBboxPatch((0.05, 0.02), 0.9, 0.55, boxstyle="round,pad=0.01", transform=fig.transFigure))
+    cut = assert_portrait_dates_clear(fig)
+    assert any("卡片" in item for item in cut)
+    plt.close(fig)
 
 
 def test_measure_labels_are_chinese_without_underscores():
@@ -456,4 +485,5 @@ def test_cycle_peak_eps_stays_inside_two_and_a_half_times_price():
     )
     assert boxes[-1]["price"] <= 300.0 * 2.5 + 0.01
     assert boxes[-1]["price"] < 1000
+    assert boxes[0]["span"] == boxes[1]["span"] < 0.98
     assert boxes[2]["price"] < boxes[3]["price"]

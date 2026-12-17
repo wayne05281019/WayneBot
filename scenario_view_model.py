@@ -513,10 +513,15 @@ def _readout(res: Any, last_c: float, bars_n: int) -> Dict[str, Any]:
     if "未標滿" in progress or "沿結構碼滾動" in progress:
         progress = ""
     if defense and last_c:
-        watch = f"守 {_px(defense)} 觀察"
+        from elliott_wave_engine import fmt_px as _tick_px
+
+        watch = f"守 {_tick_px(defense)} 觀察"
         if target and abs(float(target) - float(last_c)) > max(abs(float(last_c)), 1.0) * 0.004:
-            watch += f"，目標 {_px(target)}"
-        if watch not in progress:
+            watch += f"，目標 {_tick_px(target)}"
+        already = re.search(r"守\s*\d+(?:\.\d+)?\s*觀察", progress or "") or (
+            "觀察" in (progress or "") and ("防守" in progress or "守" in progress)
+        )
+        if watch not in progress and not already:
             progress = (progress.rstrip("。") + "。" + watch) if progress else watch
     zh = display_name(mode, str(getattr(cp, "name", "") or ""))
     return {

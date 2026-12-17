@@ -1575,12 +1575,13 @@ _INSET_RECT = (_RIGHT_X, 0.060, _RIGHT_W, 0.465)
 # 直式 1200×1800：日K、量、近端結構同一條全寬，右側 168px 專放座標與價籤。
 _PORTRAIT_FIGSIZE = (7.5, 11.25)
 _PLOT_L, _PLOT_W = 0.0300, 0.8000
-_PORTRAIT_MAIN_RECT = (_PLOT_L, 0.5377, _PLOT_W, 0.3083)
-_PORTRAIT_VOL_RECT = (_PLOT_L, 0.4720, _PLOT_W, 0.0580)
-_PORTRAIT_MICRO_TITLE_Y = 0.4520
-_PORTRAIT_INSET_RECT = (_PLOT_L, 0.2348, _PLOT_W, 0.1972)
-_PORTRAIT_CARD_L = (0.0300, 0.0189, 0.4600, 0.1978)
-_PORTRAIT_CARD_R = (0.5100, 0.0189, 0.4600, 0.1978)
+# 日 K 約 526px、30 分 K 約 338px。日期溝分開量柱與卡片。卡片約 410px，7 行折行後仍放得下。
+_PORTRAIT_MAIN_RECT = (_PLOT_L, 0.5520, _PLOT_W, 0.2920)
+_PORTRAIT_VOL_RECT = (_PLOT_L, 0.4880, _PLOT_W, 0.0560)
+_PORTRAIT_MICRO_TITLE_Y = 0.4700
+_PORTRAIT_INSET_RECT = (_PLOT_L, 0.2700, _PLOT_W, 0.1860)
+_PORTRAIT_CARD_L = (0.0300, 0.0120, 0.4600, 0.2200)
+_PORTRAIT_CARD_R = (0.5100, 0.0120, 0.4600, 0.2200)
 
 
 def _px_digits_release() -> None:
@@ -2378,7 +2379,7 @@ def _short_axis_name(fname: str) -> str:
 
 
 def _lift_ticks_off_tags(ax: Any) -> None:
-    """右側槽裡價籤先往上讓過刻度；讓不開再拿掉刻度，仍留至少 4 個。"""
+    """價籤蓋住的刻度連字帶短橫線一起拿掉，不留殘筆。其餘刻度仍盡量留 4 個。"""
     try:
         fig = ax.figure
         fig.canvas.draw()
@@ -2405,36 +2406,37 @@ def _lift_ticks_off_tags(ax: Any) -> None:
         return out
 
     fig.canvas.draw()
+    covered = []
     for text in tags:
         bb = text.get_window_extent(rend)
-        visible = _ticks()
-        for lab in visible:
-            if len(_ticks()) <= 4:
-                break
+        for lab in list(_ticks()):
             tb = lab.get_window_extent(rend)
-            gap = max(0.0, bb.y0 - tb.y1, tb.y0 - bb.y1)
             near_x = tb.x1 >= bb.x0 - 36 and tb.x0 <= bb.x1 + 48
-            if near_x and (gap < 12 or bb.overlaps(tb)):
-                lab.set_visible(False)
-                fig.canvas.draw()
-    ticks = _ticks()
-    spare = len(ticks) - 4
-    if spare > 0:
-        for lab in ticks:
-            if spare <= 0:
-                break
-            bb = lab.get_window_extent(rend)
-            if any(bb.overlaps(t.get_window_extent(rend)) for t in tags):
-                lab.set_visible(False)
-                spare -= 1
+            overlap = min(bb.y1, tb.y1) - max(bb.y0, tb.y0)
+            if near_x and overlap > 0 and all(lab is not item[1] for item in covered):
+                covered.append((overlap, lab))
+    covered.sort(key=lambda item: item[0], reverse=True)
+    spare = len(_ticks()) - 4
+    for _overlap, lab in covered:
+        if spare <= 0:
+            break
+        lab.set_visible(False)
+        lab.set_text("")
+        spare -= 1
+    fig.canvas.draw()
     for tk in ax.yaxis.get_major_ticks():
         shown = any(
             lab.get_visible() and str(lab.get_text() or "").strip()
             for lab in (tk.label1, tk.label2)
         )
         if not shown:
+            tk.label1.set_visible(False)
+            tk.label2.set_visible(False)
             tk.tick1line.set_visible(False)
             tk.tick2line.set_visible(False)
+            grid = getattr(tk, "gridline", None)
+            if grid is not None:
+                grid.set_visible(False)
 
 
 def _fit_slot_label(fig: Any, lab: Any, left_px: float) -> None:
@@ -3547,6 +3549,8 @@ def _assert_canvas(fig, res: Any) -> None:
             assert_break_below_defense,
             assert_card_side,
             assert_date_ticks,
+            assert_portrait_dates_clear,
+            assert_portrait_card_lines,
             assert_defense_label_box,
             assert_header_face,
             assert_header_move,
@@ -3576,6 +3580,8 @@ def _assert_canvas(fig, res: Any) -> None:
         bad.extend(assert_no_bare_inset_prices(fig))
         bad.extend(assert_defense_label_box(fig))
         bad.extend(assert_date_ticks(fig))
+        bad.extend(assert_portrait_dates_clear(fig))
+        bad.extend(assert_portrait_card_lines(fig, res))
         bad.extend(assert_axis_ticks_apart(fig))
         bad.extend(assert_card_side(fig, res))
         bad.extend(assert_main_marks_clear(fig))
@@ -4263,9 +4269,12 @@ def render_scenario_layout(
         [date_labels[i] for i in picked], color=_LAYOUT_MUTED, fontsize=8 if portrait else 9,
     )
     if portrait:
-        ax_vol.tick_params(axis="x", pad=-12)
-        for lab in ax_vol.get_xticklabels():
-            lab.set_va("bottom")
+        ax_vol.tick_params(axis="x", pad=1, length=0)
+        labels = list(ax_vol.get_xticklabels())
+        for i, lab in enumerate(labels):
+            lab.set_va("top")
+            lab.set_clip_on(False)
+            lab.set_ha("left" if i == 0 else ("right" if i == len(labels) - 1 else "center"))
 
     inset_market = str((_scenario_header_stock(stock_id, stock_name, db_path) or {}).get("market") or "")
     inset_df = df
@@ -5229,6 +5238,13 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
     day_first = _spaced_ticks(day_first, len(bars), 4)
     ax_in.set_xticks(day_first)
     ax_in.set_xticklabels([f"{bars[i][0][4:6]}/{bars[i][0][6:8]}" for i in day_first], fontsize=8, color=_LAYOUT_MUTED)
+    if ax_in.figure.get_figheight() > ax_in.figure.get_figwidth():
+        ax_in.tick_params(axis="x", pad=1, length=0)
+        labels = list(ax_in.get_xticklabels())
+        for i, lab in enumerate(labels):
+            lab.set_va("top")
+            lab.set_clip_on(False)
+            lab.set_ha("left" if i == 0 else ("right" if i == len(labels) - 1 else "center"))
     ax_in.tick_params(axis="y", colors=_LAYOUT_MUTED, labelsize=8)
     ax_in.yaxis.tick_right()
     ax_in.grid(True, color=_LAYOUT_GRID, ls=":", lw=0.4, alpha=0.10)
@@ -5636,19 +5652,23 @@ def _paint_phone_cards(fig, res: Any) -> None:
         ))
         fig.text(x + 0.012, y + h - 0.010, title, color="#E7C98A", fontsize=13, fontweight="bold", va="top", zorder=7)
     body_pt = 11.0
-    step = body_pt * 1.35 / (float(fig.get_figheight()) * 72.0)
+    natural = body_pt * 1.28 / (float(fig.get_figheight()) * 72.0)
     wrap_w = (boxes[0][2] - 0.028) * float(fig.get_figwidth()) * 72.0 / body_pt * 0.92
 
     def _write(box: Tuple[float, float, float, float], lines: Sequence[str]) -> None:
-        y = box[1] + box[3] - 0.010 - step * 1.35
-        floor = box[1] + 0.012
+        packed = [_wrap_cjk(raw, wrap_w) or [raw] for raw in lines]
+        count = sum(len(parts) for parts in packed) or 1
+        top = box[1] + box[3] - 0.034
+        floor = box[1] + 0.008
+        step = min(natural, max(0.012, (top - floor) / count))
+        y = top
         x = box[0] + 0.012
-        for raw in lines:
-            parts = _wrap_cjk(raw, wrap_w) or [raw]
-            if y - step * (len(parts) - 1) < floor:
-                return
+        for raw, parts in zip(lines, packed):
             if raw.startswith("轉折時間窗"):
-                fig.text(x, y, "\n".join(parts), color="#F8FAFC", fontsize=body_pt, va="top", zorder=7, linespacing=1.35)
+                fig.text(
+                    x, y, "\n".join(parts), color="#F8FAFC", fontsize=body_pt,
+                    va="top", zorder=7, linespacing=1.15,
+                )
                 y -= step * len(parts)
                 continue
             for part in parts:

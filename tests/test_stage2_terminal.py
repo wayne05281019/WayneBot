@@ -515,7 +515,15 @@ def test_face_static_rules_and_page_load_timeout():
     assert "visibilitychange" in html
     assert "11000" in html and "30000" in html and "5000" in html
     assert "freeze_hhmm" in html and "15:05" in html
-    assert "200px minmax(0, 1fr) minmax(380px, 30%)" in html
+    assert "132px minmax(0, 1fr) minmax(460px, 34%)" in html
+    assert "當日結算" not in html
+    micro_src = Path("intraday_microstructure.py").read_text(encoding="utf-8")
+    assert "當日均價" in micro_src and "當日結算" not in micro_src
+    assert "黃燈盤整" in html and "收盤 " in html and "function niceTicks" in html
+    assert "中位常態區間" in html and "row.span" in html and "overflow: hidden" in html
+    assert "rgba(7,56,46," in html and "white-space: nowrap" in html
+    assert "spansYears" in html and "目標 " in html
+    assert "sc-px" in html and 'id="heat-bar"' in html
     assert "#121824" in html
     assert "sessionStorage" in html
     assert "multiScaleSwings" in html
@@ -626,3 +634,84 @@ def test_frozen_quote_stays_inside_the_official_day():
     nxt = limit_pair(300, False)
     assert same["limit_down"] < 260 < same["limit_up"]
     assert nxt["limit_down"] > 260
+
+
+@pytest.mark.production_db
+def test_wave_layers_and_heat_cells_stay_inside(production_db, monkeypatch):
+    """真庫開終端：放大鏡有墨水、熱力圖方塊不得伸出容器、估值游標不頂死右緣。"""
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        pytest.skip("沒有 playwright")
+    monkeypatch.setenv("WAYNE_SKIP_POLLING", "1")
+    monkeypatch.setenv("WAYNE_DB_PATH", str(production_db))
+    monkeypatch.delenv("DB_PATH", raising=False)
+    monkeypatch.setenv("LIVE_TERMINAL_TOKEN", "stage2-visual")
+    import main
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), main.HealthHandler)
+    port = httpd.server_address[1]
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        with sync_playwright() as pw:
+            try:
+                browser = pw.chromium.launch(headless=True)
+            except Exception as exc:
+                if "Executable doesn't exist" in str(exc):
+                    pytest.skip("沒有 chromium")
+                raise
+            try:
+                page = browser.new_page(viewport={"width": 1680, "height": 1100})
+                page.goto(
+                    f"http://127.0.0.1:{port}/live/terminal/2408?tf=D&mag=30#stage2-visual",
+                    wait_until="domcontentloaded",
+                    timeout=20000,
+                )
+                page.wait_for_function(
+                    """() => {
+                      const n = document.getElementById('audit');
+                      if (!n || !n.textContent) return false;
+                      try { return JSON.parse(n.textContent).mainBars > 0; } catch (e) { return false; }
+                    }""",
+                    timeout=20000,
+                )
+                header = page.evaluate(
+                    "() => (document.getElementById('vwap').textContent || '') + (document.getElementById('micro').textContent || '')"
+                )
+                assert "當日結算" not in header
+                if "VWAP" in header and "—" not in header.split("｜")[0]:
+                    assert "當日均價" in header
+                scripts = page.locator("#scripts").inner_text()
+                assert "劇本甲" in scripts and "劇本乙" in scripts and "劇本丙" in scripts
+                audit = json.loads(page.locator("#audit").inner_text())
+                assert audit["mag"]["ink"] > 0
+                page.click("#tabs button[data-tab=val]")
+                page.wait_for_timeout(300)
+                marks = page.evaluate(
+                    "() => [...document.querySelectorAll('#scenarios .markbar i')].map(i => parseFloat(i.style.left))"
+                )
+                assert marks and max(marks) < 98
+                page.click("#tabs button[data-tab=heat]")
+                page.wait_for_function(
+                    "() => document.querySelectorAll('#heat-map .cell').length > 3",
+                    timeout=20000,
+                )
+                leaked = page.evaluate(
+                    """() => {
+                      const map = document.getElementById('heat-map').getBoundingClientRect();
+                      return [...document.querySelectorAll('#heat-map .cell')].filter(c => {
+                        const r = c.getBoundingClientRect();
+                        return r.right > map.right + 1 || r.bottom > map.bottom + 1
+                          || r.left < map.left - 1 || r.top < map.top - 1;
+                      }).length;
+                    }"""
+                )
+                assert leaked == 0
+                assert page.evaluate(
+                    "() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1"
+                )
+            finally:
+                browser.close()
+    finally:
+        httpd.shutdown()
+        httpd.server_close()

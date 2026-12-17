@@ -270,7 +270,7 @@ def _vwap_from_bars(minute_bars: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
             den += vol
     if den <= 0:
         return {"vwap": None, "vwap_kind": "", "sanity": "missing", "scaled": False}
-    return {"vwap": num / den, "vwap_kind": "當日結算", "sanity": "ok", "scaled": False}
+    return {"vwap": num / den, "vwap_kind": "當日均價", "sanity": "ok", "scaled": False}
 
 
 def _inside_day(value: Any, lo: float, hi: float) -> bool:

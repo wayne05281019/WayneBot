@@ -2429,6 +2429,63 @@ def _visible_ticklabels(axis) -> List[Any]:
     return out
 
 
+def assert_portrait_dates_clear(fig) -> List[str]:
+    """直式 X 軸日期不得壓進量柱，也不得被下方卡片切到。"""
+    if float(fig.get_figheight()) <= float(fig.get_figwidth()):
+        return []
+    fig.canvas.draw()
+    rend = fig.canvas.get_renderer()
+    bad: List[str] = []
+    cards = [
+        artist.get_window_extent(rend)
+        for artist in getattr(fig, "artists", [])
+        if artist.__class__.__name__ == "FancyBboxPatch" and artist.get_visible()
+    ]
+
+    def _hit(label, boxes, phrase: str) -> None:
+        if not label.get_visible() or not str(label.get_text() or "").strip():
+            return
+        bb = label.get_window_extent(rend)
+        for box in boxes:
+            overlap_y = min(bb.y1, box.y1) - max(bb.y0, box.y0)
+            overlap_x = min(bb.x1, box.x1) - max(bb.x0, box.x0)
+            if overlap_y > 3 and overlap_x > 3:
+                bad.append(phrase)
+                return
+
+    vol = next((ax for ax in fig.axes if getattr(ax, "_wayne_role", "") == "volume"), None)
+    if vol is not None:
+        bars = [patch.get_window_extent(rend) for patch in vol.patches if patch.get_visible()]
+        for lab in vol.get_xticklabels():
+            _hit(lab, bars, "成交量日期壓到量柱")
+            _hit(lab, cards, "成交量日期壓到卡片")
+            if bad:
+                return bad
+    inset = next((ax for ax in fig.axes if getattr(ax, "_wayne_inset", False)), None)
+    if inset is not None:
+        for lab in inset.get_xticklabels():
+            _hit(lab, cards, "近端日期被卡片切到")
+            if bad:
+                return bad
+    return bad
+
+
+def assert_portrait_card_lines(fig, res: Any) -> List[str]:
+    """左卡寫進去的每一列前綴都要留在畫布上，不准寫到一半被框裁掉。"""
+    if float(fig.get_figheight()) <= float(fig.get_figwidth()):
+        return []
+    from scenario_view_model import portrait_card_rows
+
+    left, _right = portrait_card_rows(res)
+    blob = "\n".join(str(text.get_text() or "") for text in fig.texts if text.get_visible())
+    bad: List[str] = []
+    for line in left:
+        prefix = str(line).split("：", 1)[0]
+        if prefix and prefix not in blob:
+            bad.append(f"左卡缺行 {prefix}")
+    return bad
+
+
 def assert_date_ticks(fig) -> List[str]:
     """底部 X 軸只寫日期 MM/DD：不准浪名、不准字黏在一起。"""
     fig.canvas.draw()

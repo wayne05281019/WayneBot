@@ -39,8 +39,17 @@
     background: #1C2430; color: #E7C98A; border-color: #E7C98A;
   }
   #river { width: 100%; height: 280px; background: #0b0f17; border-radius: 8px; display: block; margin: 8px 0; }
-  #heat-map { position: relative; height: 460px; margin: 10px 0; }
-  #heat-map .cell { position: absolute; box-sizing: border-box; overflow: hidden; border-radius: 6px; padding: 6px 8px; color: #F8FAFC; }
+  #heat-map { position: relative; height: 460px; margin: 10px 0; overflow: hidden; }
+  #heat-map .cell { position: absolute; box-sizing: border-box; overflow: hidden; border-radius: 6px; padding: 6px 8px; color: #F8FAFC; line-height: 1.25; }
+  #heat-map .cell b, #heat-map .cell .ln { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  #heat-bar { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+  #heat-line { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: baseline; margin: 6px 0; }
+  #heat-table td, #heat-table th { color: #F8FAFC; }
+  #heat-table td.net.buy, #heat-table .sym .buy { color: #f87171; }
+  #heat-table td.net.sell, #heat-table .sym .sell { color: #4ade80; }
+  #heat-table .sym { background: #0f172a; color: #F8FAFC; border: 1px solid #334155; border-radius: 6px; padding: 3px 8px; margin: 2px; }
+  .sc-px { margin: 0; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .sc-meta { margin: 2px 0 6px; font-size: 15px; font-variant-numeric: tabular-nums; }
   #watch { display: flex; flex-wrap: wrap; gap: 8px; overflow: visible; max-width: 100%; }
   #watch .w { white-space: nowrap; font-size: 12px; }
   .adot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: #64748b; }
@@ -50,12 +59,13 @@
   #lamps i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 3px; background: #f59e0b; }
   #lamps i.up { background: #f87171; }
   #lamps i.dn { background: #4ade80; }
-  #body { display: grid; grid-template-columns: 188px minmax(0, 1fr) minmax(340px, 32%); min-height: 0; }
+  #body { display: grid; grid-template-columns: 132px minmax(0, 1fr) minmax(400px, 36%); min-height: 0; }
   #pages { min-height: 0; min-width: 0; height: 100%; }
   #page-wave.on #body { flex: 1; min-height: 0; }
   .page { display: none; height: 100%; min-width: 0; }
   .page.on { display: block; }
   #page-wave.on { display: flex; flex-direction: column; min-height: 0; }
+  #page-heat.on { height: 100%; overflow: auto; }
   #val-grid, #heat-wrap { padding: 12px; }
   #scenarios { display: block; }
   #scenarios .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 0 14px; }
@@ -64,7 +74,8 @@
   #heat-table { width: 100%; border-collapse: collapse; }
   #heat-table th, #heat-table td { border-bottom: 1px solid #273246; padding: 4px 6px; text-align: right; }
   #heat-tabs button, #heat-mode button { margin-right: 6px; }
-  #left, #right { overflow: auto; padding: 10px 12px; background: #121824; border: 1px solid #273246; }
+  #left, #right { overflow: auto; padding: 8px 8px 8px 10px; background: #121824; border: 1px solid #273246; }
+  #right { padding-right: 2px; }
   #tf button { background: #0b0f17; border: 1px solid #273246; border-radius: 8px; padding: 4px 10px; }
   #tf button.on { background: #E7C98A; color: #0b0f17; }
   #left { border-right: 1px solid #273246; }
@@ -81,7 +92,7 @@
   #tools-a, #tools-b { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
   #page-wave.on #right { display: flex; flex-direction: column; overflow: hidden; min-height: 0; height: 100%; }
   #main { flex: 1; width: 100%; min-height: 220px; background: #0b0f17; }
-  #mag { width: 100%; background: #121824; border-radius: 8px; flex: 0 0 52%; height: 52%; min-height: 0; }
+  #mag { width: 100%; background: #121824; border-radius: 8px; flex: 0 0 64%; height: 64%; min-height: 0; }
   #right-rest { flex: 1 1 0; min-height: 0; overflow-y: auto; }
   .row { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
   .bar { height: 6px; background: #273246; border-radius: 3px; overflow: hidden; margin: 2px 0 6px; }
@@ -98,8 +109,11 @@
   #legend .wave { background: #E7C98A; }
   #legend .sub { background: #93c5fd; }
   #legend .dead { background: #f87171; }
-  #lamps::after { content: "　紅燈轉強　綠燈轉弱"; color: #94a3b8; font-size: 12px; }
+  #lamps::after { content: "　紅燈轉強　黃燈盤整　綠燈轉弱"; color: #94a3b8; font-size: 12px; }
+  #legend .yel { background: #f59e0b; height: 8px; width: 8px; border-radius: 50%; }
   #bias, #val-lead, #peg { display: inline-block; margin: 0 8px 6px 0; vertical-align: middle; }
+  #peg:empty { display: none; }
+  #heat-line .note { margin: 0; }
   #bias { border-radius: 999px; padding: 2px 10px; font-weight: 700; }
   #nav { width: 100%; height: 36px; background: #0b0f17; }
   #banner { display: none; margin: 0; padding: 6px 12px; background: #7F1D1D; color: #FECACA; }
@@ -116,7 +130,7 @@
   #log li { padding: 2px 0; border-bottom: 1px solid #273246; }
   #tip { position: fixed; display: none; background: #121824; border: 1px solid #E7C98A; border-radius: 8px; padding: 8px 10px; font-size: 12px; pointer-events: none; z-index: 4; }
   @media (min-width: 1440px) {
-    #body { grid-template-columns: 200px minmax(0, 1fr) minmax(380px, 30%); }
+    #body { grid-template-columns: 132px minmax(0, 1fr) minmax(460px, 34%); }
     #app, #pages, #body { overflow-x: hidden; }
   }
   @media (max-width: 900px) {
@@ -176,7 +190,7 @@
         <label><input id="fib" type="checkbox" checked/> 斐波網格</label>
         <label><input id="ma" type="checkbox"/> 均線 MA5/10/20/60</label>
         <button id="lib-btn" type="button">📐 16大編碼庫</button>
-        <span id="legend"><i class="swatch wave"></i>主推動浪<i class="swatch sub"></i>子浪<i class="swatch dead"></i>失效線</span>
+        <span id="legend"><i class="swatch wave"></i>主推動浪<i class="swatch sub"></i>子浪<i class="swatch dead"></i>失效線<i class="swatch yel"></i>黃燈盤整</span>
         <button id="png" type="button">下載 PNG</button>
         <span id="hover"></span>
         </div>
@@ -198,9 +212,9 @@
       <div id="right-rest">
       <h2>五檔</h2>
       <div id="book"></div>
-      <div id="tactical"></div>
       <h2>劇本</h2>
       <div id="scripts"></div>
+      <div id="tactical"></div>
       <h2>異動</h2>
       <ul id="log"></ul>
       </div>
@@ -228,22 +242,26 @@
   </div>
   <div id="page-heat" class="page">
     <div id="heat-wrap">
-      <div id="heat-mode">
-        <button type="button" data-mode="official">官方產業</button>
-        <button type="button" data-mode="star">★主題題材</button>
+      <div id="heat-bar">
+        <div id="heat-mode">
+          <button type="button" data-mode="official">官方產業</button>
+          <button type="button" data-mode="star">★主題題材</button>
+        </div>
+        <div id="heat-tabs">
+          <button type="button" data-htab="全部">全部</button>
+          <button type="button" data-htab="電子上游">電子上游</button>
+          <button type="button" data-htab="中游">中游</button>
+          <button type="button" data-htab="下游">下游</button>
+          <button type="button" data-htab="傳產">傳產</button>
+          <button type="button" data-htab="金融">金融</button>
+          <button type="button" data-htab="軟體">軟體</button>
+        </div>
+        <button id="heat-refresh" type="button">重新整理</button>
       </div>
-      <div id="heat-tabs">
-        <button type="button" data-htab="全部">全部</button>
-        <button type="button" data-htab="電子上游">電子上游</button>
-        <button type="button" data-htab="中游">中游</button>
-        <button type="button" data-htab="下游">下游</button>
-        <button type="button" data-htab="傳產">傳產</button>
-        <button type="button" data-htab="金融">金融</button>
-        <button type="button" data-htab="軟體">軟體</button>
+      <div id="heat-line">
+        <p id="heat-asof" class="note"></p>
+        <p id="heat-legend" class="note">紅＝法人淨流入　綠＝法人淨流出　面積＝成交金額　色愈深愈熱</p>
       </div>
-      <button id="heat-refresh" type="button">重新整理</button>
-      <p id="heat-asof" class="note"></p>
-      <p id="heat-legend" class="note">紅＝法人淨流入　綠＝法人淨流出　面積＝成交金額　色愈深愈熱</p>
       <div id="heat-map"></div>
       <table id="heat-table"><thead><tr>
         <th data-sort="name">族群</th>
@@ -383,9 +401,14 @@ function visiblePack() {
   winStart = start;
   return { rows: all.slice(start, start + count), start: start, all: all };
 }
-function ymdLabel(t) {
+function ymdLabel(t, withYear) {
   const s = String(t || "");
-  return s.length >= 8 ? s.slice(4, 6) + "/" + s.slice(6, 8) : s;
+  if (s.length < 8) return s;
+  return withYear ? (s.slice(2, 4) + "/" + s.slice(4, 6) + "/" + s.slice(6, 8)) : (s.slice(4, 6) + "/" + s.slice(6, 8));
+}
+function spansYears(rows) {
+  if (!rows || rows.length < 2) return false;
+  return String(rows[0].t || "").slice(0, 4) !== String(rows[rows.length - 1].t || "").slice(0, 4);
 }
 
 function paintHeader() {
@@ -561,6 +584,71 @@ function pushLog() {
   document.getElementById("log").innerHTML = logLines.map(t => "<li>" + t + "</li>").join("");
 }
 
+function niceTicks(lo, hi) {
+  const span = Math.abs(hi - lo) || 1;
+  const raw = span / 5;
+  const pow = Math.pow(10, Math.floor(Math.log10(Math.max(raw, 1e-9))));
+  const n = raw / pow;
+  const step = (n >= 5 ? 5 : n >= 2 ? 2 : 1) * pow;
+  const out = [];
+  let v = Math.ceil(lo / step) * step;
+  const end = hi - step * 0.08;
+  for (; v <= end + step * 0.001 && out.length < 8; v += step) {
+    out.push(Math.round(v * 1000) / 1000);
+  }
+  return out;
+}
+function drawProjection(ctx, rows, xAt, yAt, plot) {
+  if (!view || !rows.length || (ctx !== mctx && ctx.canvas.id !== "mag")) return;
+  const px = quotePx();
+  if (!(px > 0)) return;
+  let neck = 0;
+  (view.targets || []).forEach(t => {
+    if (String(t.name || "").indexOf("頸") >= 0) neck = Number(t.price) || neck;
+  });
+  let tgt = 0;
+  const dual = view.dual_scenario && view.dual_scenario.primary;
+  if (dual && dual.targets && dual.targets.length) tgt = Number(dual.targets[0]) || 0;
+  if (!(tgt > px)) {
+    (view.targets || []).forEach(t => {
+      const name = String(t.name || "");
+      const y = Number(t.price) || 0;
+      if (y > px && (name.indexOf("目標") >= 0 || name.indexOf("等幅") >= 0) && (!tgt || y < tgt)) tgt = y;
+    });
+  }
+  if (!(tgt > px * 1.01)) return;
+  const rawT = yAt(tgt);
+  const topLim = 22;
+  const botLim = (ctx.canvas.clientHeight || 0) - 10;
+  const yT = Math.max(topLim, Math.min(botLim, rawT));
+  const x0 = xAt(rows.length - 1);
+  const x1 = Math.min(plot - 12, x0 + Math.max(36, (plot - x0) * 0.72));
+  ctx.save();
+  ctx.setLineDash([6, 4]);
+  ctx.strokeStyle = "#E7C98A";
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(x0, yAt(px));
+  if (neck > px && neck < tgt) {
+    const yN = Math.max(topLim, Math.min(botLim, yAt(neck)));
+    ctx.lineTo((x0 + x1) / 2, yN);
+  }
+  ctx.lineTo(x1, yT);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = "#E7C98A";
+  ctx.beginPath();
+  ctx.moveTo(x1 + 7, yT);
+  ctx.lineTo(x1 - 5, yT - 4);
+  ctx.lineTo(x1 - 5, yT + 4);
+  ctx.closePath();
+  ctx.fill();
+  if (ctx.canvas.id === "mag" && rawT < topLim) {
+    ctx.font = "12px sans-serif";
+    ctx.fillText("目標 " + fmt(tgt, tgt < 50 ? 2 : 1), Math.max(8, x1 - 78), topLim + 2);
+  }
+  ctx.restore();
+}
 function scale(rows, extra) {
   let lo = Infinity, hi = -Infinity;
   rows.forEach(b => { lo = Math.min(lo, b.l); hi = Math.max(hi, b.h); });
@@ -626,6 +714,11 @@ function drawCandles(ctx, rows, extra, marks, links) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = "#0b0f17";
   ctx.fillRect(0, 0, w, h);
+  if (ctx.canvas.id === "nav") {
+    const axis = window.__mainAxis || 168;
+    drawSpark(ctx, rows, Math.max(40, w - axis), h);
+    return;
+  }
   if (h < 64) { drawSpark(ctx, rows, w, h); return; }
   if (!rows.length) {
     ctx.fillStyle = "#94a3b8";
@@ -641,8 +734,9 @@ function drawCandles(ctx, rows, extra, marks, links) {
     const text = (m.name || "") + " " + fmt(m.y, m.y < 50 ? 2 : 1);
     labelW = Math.max(labelW, ctx.measureText(text).width);
   });
-  const axisCap = Math.max(120, Math.floor(w * 0.42));
-  const axis = Math.min(axisCap, Math.max(168, Math.ceil(labelW + 20)));
+  const mag = ctx.canvas.id === "mag";
+  const axis = mag ? 76 : Math.min(Math.max(120, Math.floor(w * 0.34)), Math.max(168, Math.ceil(labelW + 20)));
+  if (ctx === mctx) window.__mainAxis = axis;
   const plot = Math.max(40, w - axis);
   const sc = scale(rows, extra);
   const slot = plot / rows.length;
@@ -650,17 +744,17 @@ function drawCandles(ctx, rows, extra, marks, links) {
   const yAt = v => top + (sc.hi - v) / (sc.hi - sc.lo) * (bot - top);
   ctx.strokeStyle = "#273246";
   ctx.setLineDash([3, 5]);
-  for (let g = 0; g < 4; g++) {
-    const gy = top + (bot - top) * g / 3;
+  ctx.font = "13px sans-serif";
+  niceTicks(sc.lo, sc.hi).forEach(px => {
+    const gy = yAt(px);
+    if (gy < top + 2 || gy > bot - 2) return;
     ctx.beginPath();
     ctx.moveTo(8, gy);
     ctx.lineTo(plot - 4, gy);
     ctx.stroke();
-    const px = sc.hi - (sc.hi - sc.lo) * g / 3;
     ctx.fillStyle = "#94a3b8";
-    ctx.font = "11px sans-serif";
-    ctx.fillText(fmt(px, px < 50 ? 2 : 1), plot + 6, gy + 4);
-  }
+    ctx.fillText(fmt(px, px < 50 ? 2 : 0), plot + 6, gy + 4);
+  });
   ctx.setLineDash([]);
   const caps = marks.map(m => ({
     line: yAt(m.y),
@@ -713,8 +807,11 @@ function drawCandles(ctx, rows, extra, marks, links) {
     ctx.font = "11px sans-serif";
     link.pts.forEach(p => {
       const lab = p.label || "";
-      if (lab.indexOf("腳") >= 0) return;
-      ctx.fillText(lab, xAt(p.i) + 4, yAt(p.price) - 4);
+      if (!lab || lab === "高" || lab === "低") return;
+      const piled = (marks || []).some(m => Math.abs(Number(m.y) - Number(p.price)) <= Math.max(0.05, Number(p.price) * 0.004));
+      if (piled) return;
+      const text = /\d/.test(lab) ? lab : (lab + " " + fmt(p.price, p.price < 50 ? 2 : 1));
+      ctx.fillText(text, xAt(p.i) + 4, yAt(p.price) - 4);
     });
   });
   const vmax = Math.max.apply(null, rows.map(b => b.v || 0).concat([1]));
@@ -737,15 +834,41 @@ function drawCandles(ctx, rows, extra, marks, links) {
     const vh = (b.v || 0) / vmax * (volH - 4);
     ctx.fillRect(x - bw / 2, h - 8 - vh, bw, vh);
   });
-  if (live && num(live.price)) {
-    const y = yAt(live.price);
-    ctx.strokeStyle = "#F8FAFC";
-    ctx.setLineDash([2, 3]);
-    ctx.beginPath();
-    ctx.moveTo(8, y);
-    ctx.lineTo(plot - 4, y);
-    ctx.stroke();
-    ctx.setLineDash([]);
+  if (mag) {
+    const vwRaw = (((view && view.micro) || {}).vwap || {}).vwap;
+    if (inDay(vwRaw)) {
+      const y = yAt(Number(vwRaw));
+      ctx.strokeStyle = "#F8FAFC";
+      ctx.setLineDash([2, 3]);
+      ctx.beginPath();
+      ctx.moveTo(8, y);
+      ctx.lineTo(plot - 4, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = "#F8FAFC";
+      ctx.font = "12px sans-serif";
+      ctx.fillText("均價 " + fmt(Number(vwRaw), 2), 10, Math.max(16, y - 4));
+    }
+  }
+  drawProjection(ctx, rows, xAt, yAt, plot);
+  if (ctx === mctx) {
+    const cpx = quotePx();
+    if (cpx > 0) {
+      const y = yAt(cpx);
+      const label = "收盤 " + fmt(cpx, cpx < 50 ? 2 : 1);
+      ctx.font = "bold 13px sans-serif";
+      const tw = ctx.measureText(label).width;
+      ctx.fillStyle = "#0b0f17";
+      ctx.strokeStyle = "#F8FAFC";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(plot + 2, y - 10, tw + 10, 20, 4);
+      else ctx.rect(plot + 2, y - 10, tw + 10, 20);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#F8FAFC";
+      ctx.fillText(label, plot + 7, y + 4);
+    }
   }
   if (ctx === mctx && view && view.dual_scenario && view.dual_scenario.primary) {
     const tg = (view.dual_scenario.primary.targets || [])[0];
@@ -813,16 +936,21 @@ function drawCandles(ctx, rows, extra, marks, links) {
   if (ctx.canvas.id === "mag") drawGuides(ctx, yAt, plot);
   ctx.fillStyle = "#94a3b8";
   ctx.font = "11px sans-serif";
+  const year = spansYears(rows);
   const step = Math.max(1, Math.ceil(rows.length / 6));
+  const idxs = [];
+  for (let i = 0; i < rows.length; i += step) idxs.push(i);
+  if (idxs[idxs.length - 1] !== rows.length - 1) idxs.push(rows.length - 1);
   let lastX = -999;
-  for (let i = 0; i < rows.length; i += step) {
-    const label = ymdLabel(rows[i].t);
+  idxs.forEach(i => {
+    const label = ymdLabel(rows[i].t, year);
     const width = ctx.measureText(label).width;
-    const lx = xAt(i) - 8;
-    if (lx < 4 || lx + width > plot - 2 || lx < lastX + width + 8) continue;
+    let lx = xAt(i) - width / 2;
+    if (i === rows.length - 1) lx = Math.min(lx, plot - width - 2);
+    if (lx < 4 || lx + width > plot - 2 || lx < lastX + width + 6) return;
     ctx.fillText(label, lx, bot + 14);
     lastX = lx;
-  }
+  });
 }
 function drawSpark(ctx, rows, w, h) {
   if (!rows.length) return;
@@ -840,18 +968,20 @@ function drawSpark(ctx, rows, w, h) {
   ctx.stroke();
   ctx.fillStyle = "#94a3b8";
   ctx.font = "10px sans-serif";
-  const step = Math.max(1, Math.ceil(rows.length / 4));
-  for (let i = 0; i < rows.length; i += step) {
-    const label = ymdLabel(rows[i].t);
-    const x = Math.max(2, Math.min(w - 40, slot * i));
+  const year = spansYears(rows);
+  [0, Math.floor((rows.length - 1) / 2), rows.length - 1].forEach((i, n, arr) => {
+    const label = ymdLabel(rows[i].t, year);
+    const tw = ctx.measureText(label).width;
+    const cx = slot * i + slot / 2;
+    let x = cx - tw / 2;
+    if (n === 0) x = Math.max(2, x);
+    if (n === arr.length - 1) x = Math.min(w - tw - 2, Math.max(2, cx - tw));
     ctx.fillText(label, x, h - 2);
-  }
+  });
 }
 function drawGuides(ctx, yAt, plot) {
   const m = (view && view.micro) || {};
   const lines = [];
-  const vw = m.vwap || {};
-  if (vw.vwap > 0 && vw.vwap_kind !== "hidden") lines.push({ y: Number(vw.vwap), color: "#E7C98A", name: "VWAP" });
   ["orb15", "orb30"].forEach(key => {
     const o = (m.orb || {})[key] || {};
     if (o.status === "forming" || o.high == null) return;
@@ -979,7 +1109,15 @@ function paintTf() {
 function drawMag() {
   paintTf();
   const rows = minuteRows();
-  const marks = levels().filter(m => m.name === "防守" || m.name === "失效");
+  let hi = -Infinity, lo = Infinity;
+  rows.forEach(b => { hi = Math.max(hi, b.h); lo = Math.min(lo, b.l); });
+  const marks = levels().filter(m => {
+    if (!(m.y > 0) || !Number.isFinite(hi)) return false;
+    if (m.name === "防守" || m.name === "失效" || String(m.name).indexOf("腳") >= 0 || String(m.name).indexOf("頸") >= 0) {
+      return m.y >= lo * 0.92 && m.y <= hi * 1.12;
+    }
+    return false;
+  });
   const sub = pivotLinks(rows, "sub");
   const links = sub.length ? sub : swingLinks(rows);
   drawCandles(gctx, rows, marks.map(m => m.y), marks, links);
@@ -1406,9 +1544,10 @@ function paintVal() {
   bias.style.color = "#0b0f17";
   const lead = v.lead || (v.is_etf ? "ETF 不適用 PE/PS" : "股價營收比主導");
   document.getElementById("val-lead").textContent = lead + (v.is_financial ? "　金融股參考股價營收比" : "");
-  document.getElementById("peg").textContent = v.peg == null ? "PEG —" : ("PEG " + Number(v.peg).toFixed(2));
+  const pegTxt = v.peg == null ? "PEG —" : ("PEG " + Number(v.peg).toFixed(2));
+  document.getElementById("peg").textContent = "";
   const basis = document.getElementById("val-basis");
-  if (basis) basis.textContent = v.basis_note || "";
+  if (basis) basis.textContent = [v.basis_note || "", pegTxt].filter(Boolean).join("　");
   const px = Number(v.price) || Number(view && view.last_close) || 0;
   function cards(rows, title) {
     const list = rows || [];
@@ -1416,11 +1555,13 @@ function paintVal() {
     return "<p class=\"note\">" + title + "</p><div class=\"cards\">" + list.map(row => {
       const level = Number(row.price) || 0;
       const mult = Number(row.multiple) > 0 ? (Number(row.multiple).toFixed(1) + "倍") : "";
-      const gap = row.gap_pct == null ? "" : ((Number(row.gap_pct) > 0 ? "+" : "") + Number(row.gap_pct).toFixed(1) + "%");
-      const spanPx = Math.max(level, px, 1);
-      const mark = px > 0 ? Math.max(2, Math.min(98, px / spanPx * 100)) : 0;
-      return "<section class=\"card\"><h2>" + (row.name || "") + "</h2><p class=\"note\">" + (level ? fmt(level, 2) : "—") +
-        (mult ? ("　" + mult) : "") + (gap ? ("　" + gap) : "") +
+      const gapN = row.gap_pct == null ? null : Number(row.gap_pct);
+      const gap = gapN == null ? "" : ((gapN > 0 ? "+" : "") + gapN.toFixed(1) + "%");
+      const gapCls = gapN == null ? "" : (gapN > 0.05 ? "buy" : (gapN < -0.05 ? "sell" : ""));
+      const span = row.span == null ? null : Number(row.span);
+      const mark = span == null ? 0 : Math.max(2, Math.min(98, span * 100));
+      return "<section class=\"card\"><h2>" + (row.name || "") + "</h2><p class=\"sc-px\">" + (level ? fmt(level, level < 50 ? 2 : 1) : "—") +
+        "</p><p class=\"sc-meta " + gapCls + "\">" + mult + (gap ? ("　" + gap) : "") +
         "</p><div class=\"bar markbar\"><i style=\"left:" + mark.toFixed(1) + "%\"></i></div></section>";
     }).join("") + "</div>";
   }
@@ -1451,58 +1592,55 @@ function paintRiver(v, px) {
     return;
   }
   const prices = rows.map(row => Number(row.px));
+  const cycle = String(v.basis_note || "").indexOf("極端週期") >= 0;
   const tracks = [];
   if (riverMode !== "ps") tracks.push({ rows: v.pe_scenarios || [], color: "rgba(231,201,138,0.28)", ink: "#E7C98A", name: "本益比" });
   if (riverMode !== "pe") tracks.push({ rows: v.ps_scenarios || [], color: "rgba(96,165,250,0.22)", ink: "#60A5FA", name: "股價營收比" });
-  function basisAt(row, kind) {
-    const price = Number(row.px);
-    const ratio = kind === "pe" ? Number(row.pe) : Number(row.ps);
-    return (price > 0 && ratio > 0) ? price / ratio : 0;
-  }
-  const steps = tracks.map(track => {
+  const bands = tracks.map(track => {
+    const vals = (track.rows || []).map(row => Number(row.price)).filter(x => x > 0);
     const mults = (track.rows || []).map(row => Number(row.multiple)).filter(m => m > 0);
-    if (mults.length < 2) return { track: track, pts: [] };
-    const loM = Math.min.apply(null, mults);
-    const hiM = Math.max.apply(null, mults);
-    const kind = track.name === "本益比" ? "pe" : "ps";
-    const pts = [];
-    rows.forEach((row, i) => {
-      const basis = basisAt(row, kind);
-      if (basis > 0) pts.push({ i: i, lo: basis * loM, hi: basis * hiM });
-    });
-    return { track: track, pts: pts, loM: loM, hiM: hiM };
-  });
+    if (vals.length < 2) return { track: track, lo: 0, hi: 0, loM: 0, hiM: 0 };
+    return {
+      track: track,
+      lo: Math.min.apply(null, vals),
+      hi: Math.max.apply(null, vals),
+      loM: Math.min.apply(null, mults),
+      hiM: Math.max.apply(null, mults)
+    };
+  }).filter(b => b.hi > b.lo);
   const bag = prices.slice();
   if (px > 0) bag.push(px);
-  steps.forEach(step => step.pts.forEach(pt => { bag.push(pt.lo, pt.hi); }));
-  const cap = px > 0 ? px * 3 : 0;
-  const finite = bag.filter(val => val > 0 && (!cap || val < cap));
+  bands.forEach(b => { bag.push(b.lo, b.hi); });
+  const finite = bag.filter(val => val > 0);
   const lo = Math.min.apply(null, finite) * 0.92;
-  const hi = Math.max.apply(null, finite) * 1.06;
+  const hi = Math.max.apply(null, finite) * 1.08;
   const span = (hi - lo) || 1;
-  const left = 56;
-  const yAt = val => 22 + (hi - val) / span * (h - 48);
-  const xAt = i => left + i / (rows.length - 1) * (w - left - 64);
-  steps.forEach(step => {
-    if (step.pts.length < 2) return;
-    ctx.beginPath();
-    step.pts.forEach((pt, k) => { const x = xAt(pt.i), y = yAt(pt.hi); if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
-    for (let k = step.pts.length - 1; k >= 0; k--) ctx.lineTo(xAt(step.pts[k].i), yAt(step.pts[k].lo));
-    ctx.closePath();
-    ctx.fillStyle = step.track.color;
-    ctx.fill();
-    const last = step.pts[step.pts.length - 1];
-    ctx.fillStyle = step.track.ink;
-    ctx.font = "11px sans-serif";
-    ctx.fillText(step.track.name + " " + step.loM.toFixed(1) + "～" + step.hiM.toFixed(1) + "倍", left + 4, yAt(last.hi) - 4);
+  const left = 72;
+  const yAt = val => 28 + (hi - val) / span * (h - 56);
+  const xAt = i => left + i / (rows.length - 1) * (w - left - 78);
+  const x0 = xAt(0);
+  const x1 = xAt(rows.length - 1);
+  bands.forEach(b => {
+    ctx.fillStyle = b.track.color;
+    ctx.fillRect(x0, yAt(b.hi), Math.max(1, x1 - x0), Math.max(1, yAt(b.lo) - yAt(b.hi)));
   });
+  ctx.font = "14px sans-serif";
+  let legendX = left + 8;
+  const legend = (cycle ? "中位常態區間　" : "") + bands.map(b => b.track.name + " " + b.loM.toFixed(1) + "～" + b.hiM.toFixed(1) + "倍").join("　");
+  bands.forEach(b => {
+    ctx.fillStyle = b.track.ink;
+    ctx.fillRect(legendX, 8, 16, 4);
+    legendX += 22;
+  });
+  ctx.fillStyle = "#E8EEF7";
+  ctx.fillText(legend, legendX, 16);
   ctx.strokeStyle = "#F8FAFC";
-  ctx.lineWidth = 1.4;
+  ctx.lineWidth = 1.6;
   ctx.beginPath();
   prices.forEach((val, i) => { const x = xAt(i), y = yAt(val); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
   ctx.stroke();
   ctx.fillStyle = "#94a3b8";
-  ctx.font = "11px sans-serif";
+  ctx.font = "14px sans-serif";
   ctx.textAlign = "right";
   const rawStep = (hi - lo) / 4;
   const pow = Math.pow(10, Math.floor(Math.log10(Math.max(rawStep, 1e-6))));
@@ -1621,19 +1759,34 @@ function paintHeat() {
   }
   const maxYi = Math.max.apply(null, rows.map(row => Number(row.turnover_yi) || 0).concat([1]));
   if (map) {
+    const mapW = map.clientWidth || 640;
+    const mapH = map.clientHeight || 460;
     const items = rows.filter(row => Number(row.turnover_yi) > 0).map(row => ({ row: row, value: Number(row.turnover_yi) }));
-    const laid = squarify(items, 0, 0, map.clientWidth || 640, map.clientHeight || 460);
+    const laid = squarify(items, 0, 0, mapW, mapH);
     map.innerHTML = laid.map(cell => {
       const row = cell.row;
+      const x = Math.max(1, Math.min(mapW - 4, cell.x));
+      const y = Math.max(1, Math.min(mapH - 4, cell.y));
+      const w = Math.max(0, Math.min(cell.w, mapW - x - 1) - 2);
+      const h = Math.max(0, Math.min(cell.h, mapH - y - 1) - 2);
+      if (w < 8 || h < 8) return "";
       const net = Number(row.three_net_yi != null ? row.three_net_yi : row.three_net) || 0;
-      const hot = Math.max(0.35, Math.min(1, Number(row.turnover_yi) / maxYi));
-      const bg = net >= 0 ? "rgba(248,113,113," + hot.toFixed(2) + ")" : "rgba(74,222,128," + hot.toFixed(2) + ")";
+      const hot = Math.max(0.55, Math.min(0.96, 0.5 + 0.45 * Number(row.turnover_yi) / maxYi));
+      const bg = net >= 0 ? "rgba(122,28,42," + hot.toFixed(2) + ")" : "rgba(7,56,46," + hot.toFixed(2) + ")";
       const avg = row.ret_avg == null ? "" : ((Number(row.ret_avg) >= 0 ? "+" : "") + (Number(row.ret_avg) * 100).toFixed(2) + "%");
-      const wide = cell.w > 120 && cell.h > 48;
-      return "<div class=\"cell\" style=\"background:" + bg + ";left:" + cell.x.toFixed(1) + "px;top:" + cell.y.toFixed(1) +
-        "px;width:" + Math.max(0, cell.w - 3).toFixed(1) + "px;height:" + Math.max(0, cell.h - 3).toFixed(1) + "px\"><b>" +
-        (row.name || "") + "</b>" + (wide ? ("<div>" + Number(row.turnover_yi).toFixed(2) + " 億" + (avg ? ("　" + avg) : "") +
-        "</div><div>" + (row.badge || "") + (row.divergence ? ("｜" + row.divergence) : "") + "</div>") : "") + "</div>";
+      const netTxt = (net > 0 ? "+" : "") + net.toFixed(2) + "億";
+      const tip = (row.name || "") + " " + Number(row.turnover_yi).toFixed(2) + "億 法人" + netTxt + (avg ? (" " + avg) : "");
+      const roomy = w >= 160 && h >= 72;
+      const named = w >= 110 && h >= 44;
+      const scale = Math.sqrt(Math.max(w, 1) * Math.max(h, 1));
+      const namePx = Math.round(Math.max(20, Math.min(26, scale / 9)));
+      const metaPx = Math.round(Math.max(16, Math.min(20, namePx * 0.78)));
+      const inner = !named ? "" : ("<b style=\"font-size:" + (roomy ? namePx : 13) + "px\">" + (row.name || "") + "</b>" +
+        (roomy ? ("<span class=\"ln\" style=\"font-size:" + metaPx + "px\">" + Number(row.turnover_yi).toFixed(2) +
+        " 億" + (avg ? ("　" + avg) : "") + "</span><span class=\"ln\" style=\"font-size:" + metaPx + "px\">法人 " +
+        netTxt + (row.badge ? ("　" + row.badge) : "") + (row.divergence ? ("　" + row.divergence) : "") + "</span>") : ""));
+      return "<div class=\"cell\" title=\"" + tip.replace(/\"/g, "") + "\" style=\"background:" + bg + ";left:" + x.toFixed(1) +
+        "px;top:" + y.toFixed(1) + "px;width:" + w.toFixed(1) + "px;height:" + h.toFixed(1) + "px\">" + inner + "</div>";
     }).join("");
   }
   body.innerHTML = rows.map(row => {
@@ -1644,11 +1797,11 @@ function paintHeat() {
       const pct = pctN == null ? "" : ((pctN > 0 ? "+" : "") + (pctN * 100).toFixed(2) + "%");
       const tone = pctN == null ? "" : (pctN > 0 ? "buy" : (pctN < 0 ? "sell" : ""));
       const px = s.close == null ? "" : fmt(s.close, Number(s.close) < 50 ? 2 : 1);
-      return "<button type=\"button\" class=\"sym " + tone + "\" data-sid=\"" + s.stock_id + "\">" + s.stock_id + " " + (s.name || "") +
+      return "<button type=\"button\" class=\"sym\" data-sid=\"" + s.stock_id + "\">" + s.stock_id + " " + (s.name || "") +
         " " + px + " <span class=\"" + tone + "\">" + pct + "</span> " + Number(s.turnover_yi || 0).toFixed(2) + "億</button>";
     }).join(" ");
-    return "<tr class=\"" + cls + "\"><td>" + (row.name || "") + "</td><td>" + Number(row.turnover_yi || 0).toFixed(2) +
-      "</td><td class=\"" + cls + "\">" + net.toFixed(2) + "</td><td>" + (row.badge || "") +
+    return "<tr><td>" + (row.name || "") + "</td><td>" + Number(row.turnover_yi || 0).toFixed(2) +
+      "</td><td class=\"net " + cls + "\">" + net.toFixed(2) + "</td><td>" + (row.badge || "") +
       "</td><td>" + (row.divergence || "") + "</td></tr><tr class=\"top5\" hidden><td colspan=\"5\">" + top + "</td></tr>";
   }).join("");
 }
