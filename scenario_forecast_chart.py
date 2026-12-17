@@ -1979,14 +1979,29 @@ def _paint_portrait_header(
     stamp = str(pack.get("stamp") or "")
     bits = [b for b in (stamp, notice, ohlc, volume, "滾動推論・非買訊") if b]
     line = fig.text(0.030, 0.886, "｜".join(bits), color="#CBD5E1", fontsize=11, ha="left", va="center")
+    _fit_header_line(fig, line)
+
+
+def _fit_header_line(fig: Any, line: Any) -> None:
+    """第三行要停在畫布內。五位數報價先縮字，仍出框就拿掉預估量括號。"""
     fig.canvas.draw()
     rend = fig.canvas.get_renderer()
     limit = float(fig.bbox.width) * 0.97
-    for size in (11, 10, 9, 8):
-        line.set_fontsize(size)
+
+    def _over() -> bool:
         fig.canvas.draw()
-        if line.get_window_extent(rend).x1 <= limit:
-            break
+        return line.get_window_extent(rend).x1 > limit
+
+    while _over() and line.get_fontsize() > 6.4:
+        line.set_fontsize(line.get_fontsize() - 0.35)
+    if not _over():
+        return
+    raw = str(line.get_text() or "")
+    short = re.sub(r"（[^）]*）", "", raw)
+    if short != raw:
+        line.set_text(short)
+    while _over() and line.get_fontsize() > 6.0:
+        line.set_fontsize(line.get_fontsize() - 0.3)
 
 
 def _theme_capsules(stock: Dict[str, Any]) -> str:
@@ -2430,6 +2445,29 @@ def _lift_ticks_off_tags(ax: Any) -> None:
             spare -= 1
 
 
+def _fit_slot_label(fig: Any, lab: Any, left_px: float) -> None:
+    """右對齊的近端價籤若往左穿出繪圖區，就縮小；仍太長只留價。"""
+    try:
+        r = fig.canvas.get_renderer()
+    except Exception:
+        return
+
+    def _over() -> bool:
+        fig.canvas.draw()
+        return lab.get_window_extent(r).x0 < left_px
+
+    while _over() and lab.get_fontsize() > 6.4:
+        lab.set_fontsize(lab.get_fontsize() - 0.35)
+    if not _over():
+        return
+    raw = str(lab.get_text() or "")
+    px = raw.rsplit(" ", 1)[-1]
+    if px and px != raw:
+        lab.set_text(px)
+        while _over() and lab.get_fontsize() > 6.4:
+            lab.set_fontsize(lab.get_fontsize() - 0.35)
+
+
 def _fit_axis_label(fig: Any, lab: Any, right_frac: float) -> None:
     """右軸價位標不准伸進放大鏡／切邊：先拿掉名稱內括號說明，仍太長再截名稱；價位永遠保留。"""
     import re
@@ -2442,6 +2480,7 @@ def _fit_axis_label(fig: Any, lab: Any, right_frac: float) -> None:
     pad = lab.get_fontsize() * 0.22 * fig.dpi / 72.0 + 2.0
 
     def _over() -> bool:
+        fig.canvas.draw()
         return lab.get_window_extent(r).x1 + pad > limit
 
     full = lab.get_text()
@@ -4306,11 +4345,15 @@ def _paint_header_badge(fig, badge: Tuple[str, str, str, str]) -> None:
     for t in fig.texts:
         if "非買訊" not in str(t.get_text() or ""):
             continue
-        for _ in range(8):
+        for _ in range(12):
             if t.get_window_extent(rend).x1 < badge_left - 6:
                 break
-            t.set_fontsize(max(7.0, float(t.get_fontsize()) - 0.5))
+            nxt = float(t.get_fontsize()) - 0.35
+            if nxt < 6.0:
+                break
+            t.set_fontsize(nxt)
             fig.canvas.draw()
+        _fit_header_line(fig, t)
 
 
 def _paint_status_badge(fig, ax, badge: Tuple[str, str, str, str]) -> None:
@@ -5783,6 +5826,11 @@ def _paint_subwave_inset(
                 ax_in.grid(True, color=_LAYOUT_GRID, ls="--", lw=0.35, alpha=0.16)
             ax_in._wayne_micro = "plot"
         yaxis = ax_in.get_yaxis_transform()
+        fig.canvas.draw()
+        rend = fig.canvas.get_renderer()
+        slot_px = float(fig.bbox.width) * 0.962
+        slot_x = float(yaxis.inverted().transform((slot_px, 0.0))[0])
+        spine_px = ax_in.get_window_extent(rend).x1 + 2
         for text in list(ax_in.texts):
             raw = str(text.get_text() or "")
             if text.get_transform() == ax_in.transAxes or "暫缺" in raw or "爆量" in raw or "前壓" in raw:
@@ -5791,9 +5839,10 @@ def _paint_subwave_inset(
             on_axis = type(text.get_transform()).__name__ == "BlendedGenericTransform"
             if on_axis or any(k in raw for k in ("頸線", "防守", "現價")):
                 text.set_transform(yaxis)
-                text.set_position((1.10, y))
-                text.set_ha("left")
+                text.set_position((slot_x, y))
+                text.set_ha("right")
                 text.set_clip_on(False)
+                _fit_slot_label(fig, text, spine_px)
         fig.canvas.draw()
         rend = fig.canvas.get_renderer()
         right_edge = ax_in.get_window_extent(rend).x1 - 8

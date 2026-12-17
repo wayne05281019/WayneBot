@@ -915,7 +915,9 @@ def portrait_card_rows(res: Any) -> Tuple[List[str], List[str]]:
     left = [
         f"結構與位階：{name}{seat_bit}",
         f"量價裸K：{_card_clean(getattr(vm, 'naked_line', '') or '') or '量價待收盤'}",
-        f"主力判讀：{getattr(vm, 'intent_tag', '') or '【控盤中繼洗盤（第4浪鎖碼）】'}",
+        "主力判讀："
+        + (f"{asof}：" if (asof := str(getattr(res, 'main_force_asof', '') or '')) else "")
+        + f"{getattr(vm, 'intent_tag', '') or '【控盤中繼洗盤（第4浪鎖碼）】'}",
         f"關鍵測幅：{measure or '測幅價待收盤'}",
         f"波浪進度：{wave_line or '小波位置隨收盤更新'}",
     ]

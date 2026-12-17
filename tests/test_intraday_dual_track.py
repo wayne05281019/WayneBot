@@ -318,9 +318,9 @@ def test_i_30m_heal_and_early_magnifier(env):
     p, cap, meta = _render(env, s, "i")
     assert p and meta["magnifier_tf"] == "30m"
     fig = "\n".join(env.grab["all"])
-    # 放大鏡實際是 30 分 K 時，表頭副列與右欄同一週期。
-    assert "30分K細浪放大鏡" in fig
-    assert "【近端細微結構：30分K】" in fig
+    # 放大鏡實際是 30 分 K 時，近端抬頭用同一週期。
+    assert "近端細微結構：30分K" in fig
+    assert "近端細微結構：60分K" not in fig
     assert "60分K細浪放大鏡" not in fig
     assert "30分K確認（早盤／缺檔補位）" in meta["report"]
 
@@ -490,12 +490,11 @@ def test_q_t1_disposition_split_from_today(env, monkeypatch):
     assert p and meta["self_check_bad"] == []
     assert seen and seen[0] is on_t1
     texts = env.grab["all"]
-    assert any(t.startswith("[出關第1日・換手震盪期]") for t in texts)
-    assert not any(t.startswith("[5分盤處置") for t in texts)
-    summary = next(t for t in texts if "主力心態與量價裸K" in t)
-    mf_part = summary.split("主力心態與量價裸K", 1)[1].split("•", 1)[0]
-    assert f"前日（{t1d[4:6]}/{t1d[6:]}）收盤" in mf_part
-    assert "出關" not in mf_part
+    assert any("[出關第1日・換手震盪期]" in t for t in texts)
+    assert not any("[5分盤處置" in t for t in texts)
+    summary = next(t for t in texts if t.startswith("主力判讀"))
+    assert f"前日（{t1d[4:6]}/{t1d[6:]}）收盤" in summary
+    assert "出關" not in summary
     assert "處置狀態：出關第1日・換手震盪期" in cap
     assert "處置狀態：5分盤處置" not in cap
     assert env.grab["layout"][0] == []

@@ -2707,6 +2707,94 @@ def _merge_name(raw: Any) -> str:
     return name if len(name) >= 2 else ""
 
 
+def _seat_portrait_inset_tags(fig) -> None:
+    """直式近端價籤右對齊收進右側槽，左緣讓過刻度，避免撞 Y 軸也避免溢出畫布。"""
+    if fig.get_figheight() <= fig.get_figwidth():
+        return
+    slot_right = float(fig.bbox.width) * 0.968
+    for ax in fig.axes:
+        if not getattr(ax, "_wayne_inset", False):
+            continue
+        ax.tick_params(axis="y", labelsize=7, pad=1)
+        fig.canvas.draw()
+        renderer = fig.canvas.get_renderer()
+        ticks = _visible_ticklabels(ax.yaxis)
+        tick_right = ax.get_window_extent(renderer).x1 + 4
+        if ticks:
+            tick_right = max(t.get_window_extent(renderer).x1 for t in ticks) + 3
+        yaxis = ax.get_yaxis_transform()
+        slot_x = float(yaxis.inverted().transform((slot_right, 0.0))[0])
+        tags = []
+        for text in ax.texts:
+            raw = str(text.get_text() or "")
+            if not text.get_visible() or not raw.strip():
+                continue
+            if text.get_transform() == ax.transAxes or any(k in raw for k in ("爆量", "前壓", "暫缺")):
+                continue
+            if type(text.get_transform()).__name__ != "BlendedGenericTransform":
+                continue
+            tags.append(text)
+        for text in tags:
+            y = text.get_position()[1]
+            text.set_transform(yaxis)
+            text.set_ha("right")
+            text.set_clip_on(False)
+            text.set_position((slot_x, y))
+            for _ in range(14):
+                fig.canvas.draw()
+                bb = text.get_window_extent(renderer)
+                if bb.x0 >= tick_right - 0.5 and bb.x1 <= slot_right + 1:
+                    break
+                if text.get_fontsize() <= 6.2:
+                    raw = str(text.get_text() or "")
+                    if "｜" in raw:
+                        text.set_text(raw.split("｜")[0])
+                        continue
+                    break
+                text.set_fontsize(text.get_fontsize() - 0.3)
+        fig.canvas.draw()
+        visible = _visible_ticklabels(ax.yaxis)
+        spare = len(visible) - 4
+        if spare <= 0:
+            continue
+        boxes = [t.get_window_extent(renderer) for t in tags if t.get_visible()]
+        for tick in visible:
+            if spare <= 0:
+                break
+            tb = tick.get_window_extent(renderer)
+            if any(tb.overlaps(b) for b in boxes):
+                tick.set_visible(False)
+                spare -= 1
+
+
+def _nudge_left_foot_off_defense(fig) -> None:
+    """左腳底留在自己的 K 棒旁，往左讓到不壓右側槽的防守價籤。"""
+    if fig.get_figheight() <= fig.get_figwidth():
+        return
+    main = next((ax for ax in fig.axes if getattr(ax, "_wayne_role", "") == "main"), None)
+    if main is None:
+        return
+    feet = [
+        t for t in main.texts
+        if t.get_visible() and "左腳" in str(t.get_text() or "") and "防守" not in str(t.get_text() or "")
+    ]
+    defs = [t for t in main.texts if t.get_visible() and "防守" in str(t.get_text() or "")]
+    if not feet or not defs:
+        return
+    for foot in feet:
+        for _ in range(18):
+            fig.canvas.draw()
+            renderer = fig.canvas.get_renderer()
+            fb = foot.get_window_extent(renderer)
+            if not any(fb.overlaps(d.get_window_extent(renderer).padded(2)) for d in defs):
+                break
+            x, y = foot.get_position()
+            px, py = foot.get_transform().transform((x, y))
+            nx, _ny = foot.get_transform().inverted().transform((px - 12.0, py))
+            anchor = _price_anchor(foot)
+            foot.set_position((float(nx), float(anchor if anchor is not None else y)))
+
+
 def dodge_axis_and_inset_text(fig) -> List[str]:
     """右軸與放大鏡文字框零重疊。鎖價標籤只准橫向退讓，Y 留在 0.5% 內。"""
     fig.canvas.draw()
@@ -2775,14 +2863,15 @@ def dodge_axis_and_inset_text(fig) -> List[str]:
         lock = getattr(text, "_wayne_lock_y", None)
         if lock is not None and _price_anchor(text) is None:
             if portrait and type(text.get_transform()).__name__ == "BlendedGenericTransform":
-                text.set_position((slot_x, float(lock)))
-            else:
-                text.set_y(float(lock))
+                continue
+            text.set_y(float(lock))
             continue
         anchor = _price_anchor(text)
         if anchor is None:
             continue
         if text.get_transform() == ax.get_yaxis_transform():
+            if portrait:
+                continue
             text.set_ha("left")
             text.set_position((slot_x, float(anchor)))
     fig.canvas.draw()
@@ -2798,7 +2887,11 @@ def dodge_axis_and_inset_text(fig) -> List[str]:
             other is not text and bb.overlaps(other.get_window_extent(renderer).padded(1))
             for other in line_labels[:i]
         ):
-            text.set_position((slot_x if portrait else 0.46, float(_price_anchor(text))))
+            if portrait:
+                if text.get_fontsize() > 6.4:
+                    text.set_fontsize(text.get_fontsize() - 0.35)
+            else:
+                text.set_position((0.46, float(_price_anchor(text))))
     pivots = [
         t for t in targets
         if t.get_visible() and getattr(t.axes, "_wayne_inset", False)
@@ -2813,6 +2906,8 @@ def dodge_axis_and_inset_text(fig) -> List[str]:
         if host is None:
             continue
         name = _merge_name(piv.get_text())
+        if re.fullmatch(r"[0-9]+-[a-e]", name or ""):
+            name = ""
         if name and name not in str(host.get_text() or ""):
             host.set_text(f"{host.get_text()}｜{name}")
         piv.set_visible(False)
@@ -2857,7 +2952,10 @@ def dodge_axis_and_inset_text(fig) -> List[str]:
     for text in targets:
         if _price_anchor(text) is None:
             continue
+        raw = str(text.get_text() or "")
         if main is not None and text.axes is main:
+            if fig.get_figheight() > fig.get_figwidth() and "左腳" in raw and "防守" not in raw:
+                continue
             text.set_ha("left")
             text.set_position((1.008, float(_price_anchor(text))))
         groups.setdefault(id(text.axes), []).append(text)
@@ -3020,6 +3118,8 @@ def dodge_axis_and_inset_text(fig) -> List[str]:
                     changed = True
             if not changed:
                 break
+    _seat_portrait_inset_tags(fig)
+    _nudge_left_foot_off_defense(fig)
     leftover = []
     paired = boxes()
     for i in range(len(paired)):
