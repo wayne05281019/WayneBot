@@ -2518,39 +2518,39 @@ def _lift_ticks_off_tags(ax: Any) -> None:
         lab.set_text("")
     fig.canvas.draw()
     if len(_ticks()) < 4:
+        import math
+
         lo_y, hi_y = sorted(float(v) for v in ax.get_ylim())
         span_y = hi_y - lo_y or 1.0
         taken = []
         for text in tags:
             bb = text.get_window_extent(rend)
-            if bb.x0 < right_edge - 4:
+            if bb.x1 < right_edge - 8:
                 continue
-            taken.append((bb.y0 - 1, bb.y1 + 1))
-        extras = []
-        step = (
-            1.0 if span_y < 12 else
-            5.0 if span_y < 40 else
-            10.0 if span_y < 120 else
-            25.0 if span_y < 300 else 50.0
-        )
-        cursor = step * (int(lo_y / step) + 1)
-        while cursor < hi_y and len(extras) < 6:
-            px = float(cursor)
-            cursor += step
-            py = float(ax.transData.transform((0.0, px))[1])
-            if any(a <= py <= b for a, b in taken):
+            taken.append((bb.y0 - 2, bb.y1 + 2))
+        raw_step = max(span_y / 5.0, 0.5)
+        mag = 10 ** math.floor(math.log10(raw_step))
+        extras: List[float] = []
+        for mult in (5.0, 2.0, 1.0, 0.5, 0.2):
+            step = mult * mag
+            if step <= 0:
                 continue
-            if extras and abs(px - extras[-1]) < step * 0.9:
-                continue
-            extras.append(px)
-            if len(_ticks()) + len(extras) >= 5:
+            trial: List[float] = []
+            cursor = step * (math.floor(lo_y / step) + 1)
+            while cursor < hi_y - step * 0.05 and len(trial) < 6:
+                px = round(float(cursor), 4)
+                cursor += step
+                if px <= lo_y + span_y * 0.02 or px >= hi_y - span_y * 0.02:
+                    continue
+                py = float(ax.transData.transform((0.0, px))[1])
+                if any(a <= py <= b for a, b in taken):
+                    continue
+                trial.append(px)
+            extras = trial
+            if len(trial) >= 4:
                 break
-        if extras:
-            kept = [
-                float(tk.get_loc()) for tk in ax.yaxis.get_major_ticks()
-                if any(lab.get_visible() and str(lab.get_text() or "").strip() for lab in (tk.label1, tk.label2))
-            ]
-            ax.set_yticks(sorted(kept + extras))
+        if len(extras) >= 4:
+            ax.set_yticks(extras[:6])
             ax.tick_params(axis="y", labelleft=False, labelright=True, colors="#B8C4D4", labelsize=11)
             fig.canvas.draw()
     fig.canvas.draw()
@@ -5811,7 +5811,7 @@ def _spaced_ticks(firsts: Sequence[int], m: int, most: int, labels: Optional[Seq
     return sorted(set(chosen))
 
 
-_INSET_MAX_BARS = 90
+_INSET_MAX_BARS = 60
 _INSET_MIN_BARS = 20
 _INSET_30M_CAP = 110
 
