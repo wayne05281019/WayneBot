@@ -1314,16 +1314,12 @@ function drawMain() {
 }
 function focusMag(rows) {
   if (tf !== "60" || !rows.length) return rows;
+  const floor = Math.max(0, rows.length - 60);
   const pivots = (view && view.pivots) || [];
   const turn = pivots.filter(p => String(p.label || "").indexOf("A") === 0).pop();
   const day = turn ? String(turn.date || "").slice(0, 8) : "";
   let start = day ? rows.findIndex(r => String(r.t || "").slice(0, 8) >= day) : -1;
-  if (start < 0) {
-    const tail = rows.slice(Math.max(0, rows.length - 70));
-    let best = 0, hi = -Infinity;
-    tail.forEach((b, i) => { if (Number(b.h) > hi) { hi = Number(b.h); best = i; } });
-    start = Math.max(0, rows.length - tail.length + best - 2);
-  }
+  if (start < 0 || start > floor) start = floor;
   return rows.slice(start);
 }
 function minuteRows() {

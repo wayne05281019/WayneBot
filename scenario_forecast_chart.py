@@ -5507,25 +5507,12 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
         line_labels.append(guide)
     face_px = (getattr(res, "face", None) or {}).get("live_px")
     bar_px = 0.0
-    bar_day = ""
     if bars:
         try:
             bar_px = float(bars[-1][4])
-            bar_day = str(bars[-1][0])[:8]
         except (TypeError, ValueError, IndexError):
             bar_px = 0.0
-    official_close = 0.0
-    official_day = ""
-    if df is not None and not getattr(df, "empty", True):
-        try:
-            official_close = float(df["close"].iloc[-1])
-            official_day = _ymd8(df["date"].iloc[-1])
-        except (TypeError, ValueError, IndexError, KeyError):
-            official_close = 0.0
-    if official_close > 0 and official_day and bar_day == official_day:
-        live_px = official_close
-    else:
-        live_px = official_close or bar_px or face_px
+    live_px = face_px or bar_px
     emerging_settled = (not face_px) and (
         getattr(res, "open_is_ref", False) or getattr(res, "quote_basis", "") == "emerging"
     )
