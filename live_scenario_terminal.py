@@ -928,11 +928,48 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
         row = _pivot_row(lab, piv, "major", dates)
         if row:
             majors.append(row)
+    if not majors:
+        from types import SimpleNamespace
+
+        cp = getattr(res, "chart_pattern", None)
+        for item in list(getattr(cp, "points", None) or []):
+            if len(item) < 3:
+                continue
+            try:
+                idx, price = int(item[0]), float(item[1])
+            except (TypeError, ValueError):
+                continue
+            lab = str(item[2] or "")
+            name = lab.split()[0] if lab.split() else lab
+            kind = "L" if ("底" in name or "下軌" in name) else "H"
+            row = _pivot_row(name, SimpleNamespace(price=price, idx=idx, kind=kind), "major", dates)
+            if row:
+                majors.append(row)
     subs = []
+    seen_sub = set()
+    legs = list(getattr(res, "all_leg_reports", None) or [])
+    active_leg = getattr(res, "active", None)
+    if active_leg is not None:
+        legs.append(active_leg)
+    for leg in legs:
+        for lab, piv in getattr(leg, "sub_waves", None) or []:
+            row = _pivot_row(lab, piv, "sub", dates)
+            if not row:
+                continue
+            key = (row.get("date"), round(float(row.get("price") or 0), 2))
+            if key in seen_sub:
+                continue
+            seen_sub.add(key)
+            subs.append(row)
     for lab, piv in getattr(res, "active_sub_pivots", None) or []:
         row = _pivot_row(lab, piv, "sub", dates)
-        if row:
-            subs.append(row)
+        if not row:
+            continue
+        key = (row.get("date"), round(float(row.get("price") or 0), 2))
+        if key in seen_sub:
+            continue
+        seen_sub.add(key)
+        subs.append(row)
     w4 = getattr(res, "wave4_state", None)
     mf = getattr(res, "main_force", None)
     targets = []

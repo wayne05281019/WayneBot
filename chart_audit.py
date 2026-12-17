@@ -2566,16 +2566,46 @@ def assert_main_marks_clear(fig) -> List[str]:
             t for t in ax.texts
             if t.get_visible() and str(t.get_text() or "").strip() and t.get_transform() == ax.transData
         ]
-        close_px = [
-            float(ax.transData.transform((0.0, ln.get_ydata()[0]))[1])
-            for ln in ax.lines if getattr(ln, "_wayne_close_line", False)
-        ]
+        segments = []
+        for ln in ax.lines:
+            if not getattr(ln, "_wayne_close_line", False):
+                continue
+            seg = []
+            for xv, yv in zip(ln.get_xdata(), ln.get_ydata()):
+                try:
+                    fx, fy = float(xv), float(yv)
+                except (TypeError, ValueError):
+                    seg = []
+                    continue
+                if fx != fx or fy != fy:
+                    if len(seg) >= 2:
+                        segments.append(seg)
+                    seg = []
+                    continue
+                seg.append((fx, fy))
+            if len(seg) >= 2:
+                segments.append(seg)
         boxes = [(t, t.get_window_extent(rend)) for t in marks]
         for t, bb in boxes:
             name = str(t.get_text())[:12]
             if bb.x0 < box.x0 - 1 or bb.x1 > box.x1 + 1 or bb.y0 < box.y0 - 1 or bb.y1 > box.y1 + 1:
                 bad.append(f"主圖標出界 {name}")
-            if _price_anchor(t) is not None and any(bb.y0 + 1 < cp < bb.y1 - 1 for cp in close_px):
+            struck = False
+            if _price_anchor(t) is not None:
+                for seg in segments:
+                    for (x0, y0), (x1, y1) in zip(seg, seg[1:]):
+                        py = float(ax.transData.transform((0.0, y0))[1])
+                        if not (bb.y0 + 1 < py < bb.y1 - 1):
+                            continue
+                        px0 = float(ax.transData.transform((x0, y0))[0])
+                        px1 = float(ax.transData.transform((x1, y1))[0])
+                        lo, hi = min(px0, px1), max(px0, px1)
+                        if min(bb.x1, hi) - max(bb.x0, lo) > 2:
+                            struck = True
+                            break
+                    if struck:
+                        break
+            if struck:
                 bad.append(f"主圖標壓收盤線 {name}")
         for i, (a, ba) in enumerate(boxes):
             for b, bb in boxes[i + 1:]:
@@ -2601,14 +2631,16 @@ def assert_reward_risk(fig) -> List[str]:
         if getattr(ax, "_wayne_role", "") != "main":
             continue
         for text in ax.texts:
-            raw = str(text.get_text() or "")
-            if tgt_hit is None:
-                tgt_hit = re.search(r"目標\s*([0-9]+(?:\.[0-9]+)?)", raw)
+            raw = str(text.get_text() or "").strip()
+            if tgt_hit is None and raw.startswith("目標"):
+                tgt_hit = re.match(r"目標\s*([0-9]+(?:\.[0-9]+)?)", raw)
             if def_hit is None:
                 def_hit = re.search(r"防守\s*([0-9]+(?:\.[0-9]+)?)", raw)
-    px_hit = re.search(r"現價\s*([0-9]+(?:\.[0-9]+)?)", blob)
+    px_hit = re.search(r"收盤\s*([0-9]+(?:\.[0-9]+)?)", blob)
     if px_hit is None:
         px_hit = re.search(r"(?<!昨)收\s*([0-9]+(?:\.[0-9]+)?)", blob)
+    if px_hit is None:
+        px_hit = re.search(r"現價\s*([0-9]+(?:\.[0-9]+)?)", blob)
     if px_hit is None:
         px_hit = re.search(r"(?<!昨)均\s*([0-9]+(?:\.[0-9]+)?)", blob)
     if not (rr_hit and tgt_hit and def_hit and px_hit):

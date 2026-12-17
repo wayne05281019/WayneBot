@@ -522,7 +522,10 @@ def test_face_static_rules_and_page_load_timeout():
     assert "visibilitychange" in html
     assert "11000" in html and "30000" in html and "5000" in html
     assert "freeze_hhmm" in html and "15:05" in html
-    assert "132px minmax(0, 1fr) minmax(460px, 34%)" in html
+    assert "96px minmax(0, 1fr) minmax(560px, 46%)" in html
+    assert "#B8C4D4" in html
+    assert "bold 12px sans-serif" in html
+    assert "globalAlpha = 0.12" in html
     assert "當日結算" not in html
     micro_src = Path("intraday_microstructure.py").read_text(encoding="utf-8")
     assert "當日均價" in micro_src and "當日結算" not in micro_src

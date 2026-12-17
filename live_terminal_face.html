@@ -59,7 +59,7 @@
   #lamps i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 3px; background: #f59e0b; }
   #lamps i.up { background: #f87171; }
   #lamps i.dn { background: #4ade80; }
-  #body { display: grid; grid-template-columns: 132px minmax(0, 1fr) minmax(400px, 36%); min-height: 0; }
+  #body { display: grid; grid-template-columns: 96px minmax(0, 1fr) minmax(520px, 48%); min-height: 0; }
   #pages { min-height: 0; min-width: 0; height: 100%; }
   #page-wave.on #body { flex: 1; min-height: 0; }
   .page { display: none; height: 100%; min-width: 0; }
@@ -130,7 +130,7 @@
   #log li { padding: 2px 0; border-bottom: 1px solid #273246; }
   #tip { position: fixed; display: none; background: #121824; border: 1px solid #E7C98A; border-radius: 8px; padding: 8px 10px; font-size: 12px; pointer-events: none; z-index: 4; }
   @media (min-width: 1440px) {
-    #body { grid-template-columns: 132px minmax(0, 1fr) minmax(460px, 34%); }
+    #body { grid-template-columns: 96px minmax(0, 1fr) minmax(560px, 46%); }
     #app, #pages, #body { overflow-x: hidden; }
   }
   @media (max-width: 900px) {
@@ -666,7 +666,13 @@ function drawProjection(ctx, rows, xAt, yAt, plot) {
 function scale(rows, extra) {
   let lo = Infinity, hi = -Infinity;
   rows.forEach(b => { lo = Math.min(lo, b.l); hi = Math.max(hi, b.h); });
-  (extra || []).forEach(v => { if (v > 0) { lo = Math.min(lo, v); hi = Math.max(hi, v); } });
+  const span = Math.max(hi - lo, (hi || 1) * 0.04, 1);
+  (extra || []).forEach(v => {
+    if (!(v > 0)) return;
+    if (v < lo - span * 0.35 || v > hi + span * 0.55) return;
+    lo = Math.min(lo, v);
+    hi = Math.max(hi, v);
+  });
   if (!Number.isFinite(lo) || lo === hi) { lo = (hi || 1) * 0.98; hi = (hi || 1) * 1.02; }
   const pad = (hi - lo) * 0.08;
   return { lo: lo - pad, hi: hi + pad };
@@ -676,7 +682,7 @@ function levels() {
   if (view.defense) out.push({ y: view.defense, color: "#4ade80", name: "防守" });
   if (view.invalidation) out.push({ y: view.invalidation, color: "#f87171", name: "失效" });
   (view.targets || []).forEach(t => {
-    const name = String(t.name || "");
+    const name = String(t.name || "").replace(/_/g, " ").replace(/(\d+(?:\.\d+)?)x\b/g, "$1倍");
     if (name.indexOf("腳") >= 0 && view.defense && Math.abs(Number(t.price) - Number(view.defense)) <= Math.max(0.05, Number(view.defense) * 0.004)) return;
     out.push({ y: t.price, color: "#fdba74", name: name });
   });
@@ -749,16 +755,19 @@ function drawCandles(ctx, rows, extra, marks, links) {
     labelW = Math.max(labelW, ctx.measureText(text).width);
   });
   const mag = ctx.canvas.id === "mag";
-  const axis = mag ? 58 : Math.min(Math.max(120, Math.floor(w * 0.34)), Math.max(168, Math.ceil(labelW + 20)));
+  const axis = mag ? Math.max(96, Math.ceil(labelW + 18)) : Math.min(Math.max(120, Math.floor(w * 0.34)), Math.max(168, Math.ceil(labelW + 20)));
   if (ctx === mctx) window.__mainAxis = axis;
   const plot = Math.max(40, w - axis);
   const sc = scale(rows, extra);
-  const slot = plot / rows.length;
+  const runway = mag ? 0.12 : 0;
+  const used = plot * (1 - runway);
+  const slot = used / Math.max(rows.length, 1);
   const xAt = i => slot * i + slot / 2;
   const yAt = v => top + (sc.hi - v) / (sc.hi - sc.lo) * (bot - top);
   ctx.strokeStyle = "#273246";
   ctx.setLineDash([3, 5]);
-  ctx.font = "13px sans-serif";
+  ctx.font = "12px sans-serif";
+  const tickBoxes = [];
   niceTicks(sc.lo, sc.hi).forEach(px => {
     const gy = yAt(px);
     if (gy < top + 2 || gy > bot - 2) return;
@@ -766,8 +775,10 @@ function drawCandles(ctx, rows, extra, marks, links) {
     ctx.moveTo(8, gy);
     ctx.lineTo(plot - 4, gy);
     ctx.stroke();
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText(fmt(px, px < 50 ? 2 : 0), plot + 6, gy + 4);
+    ctx.fillStyle = "#B8C4D4";
+    const tick = fmt(px, px < 50 ? 2 : 0);
+    ctx.fillText(tick, plot + 6, gy + 4);
+    tickBoxes.push({ y: gy, text: tick });
   });
   ctx.setLineDash([]);
   const caps = marks.map(m => ({
@@ -776,11 +787,22 @@ function drawCandles(ctx, rows, extra, marks, links) {
     text: m.name + " " + fmt(m.y, m.y < 50 ? 2 : 1),
     color: m.color
   }));
-  caps.sort((a, b) => a.y - b.y);
-  for (let i = 1; i < caps.length; i++) {
-    if (caps[i].y - caps[i - 1].y < 16) caps[i].y = caps[i - 1].y + 16;
-  }
+  const rankCap = text => {
+    if (text.indexOf("收盤") >= 0) return 0;
+    if (text.indexOf("目標") >= 0 && text.indexOf("回測") < 0) return 1;
+    if (text.indexOf("頸") >= 0) return 2;
+    if (text.indexOf("防守") >= 0) return 3;
+    if (text.indexOf("失效") >= 0) return 4;
+    return 9;
+  };
+  caps.sort((a, b) => rankCap(a.text) - rankCap(b.text) || a.line - b.line);
+  const keptCaps = [];
   caps.forEach(m => {
+    if (keptCaps.some(p => Math.abs(p.line - m.line) < 16)) return;
+    keptCaps.push(m);
+  });
+  keptCaps.forEach(m => {
+    if (m.line < top + 4 || m.line > bot - 4) return;
     ctx.save();
     ctx.strokeStyle = m.color;
     ctx.setLineDash([4, 4]);
@@ -789,24 +811,29 @@ function drawCandles(ctx, rows, extra, marks, links) {
     ctx.lineTo(plot - 4, m.line);
     ctx.stroke();
     ctx.setLineDash([]);
-    let fontPx = 12;
-    ctx.font = fontPx + "px sans-serif";
-    while (fontPx > 9 && ctx.measureText(m.text).width > axis - 18) {
-      fontPx -= 1;
-      ctx.font = fontPx + "px sans-serif";
-    }
-    const tw = Math.min(axis - 12, ctx.measureText(m.text).width + 10);
-    ctx.fillStyle = "#121824";
+    ctx.font = "bold 12px sans-serif";
+    let shown = m.text;
+    while (ctx.measureText(shown).width > axis - 16 && shown.indexOf(" ") > 0) shown = shown.slice(shown.indexOf(" ") + 1);
+    const tw = Math.min(axis - 12, ctx.measureText(shown).width + 10);
+    ctx.fillStyle = "rgba(11,15,23,0.92)";
     ctx.strokeStyle = m.color;
     ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(plot + 2, m.y - 8, tw, 16, 8);
-    else ctx.rect(plot + 2, m.y - 8, tw, 16);
+    if (ctx.roundRect) ctx.roundRect(plot + 2, m.y - 9, tw, 18, 4);
+    else ctx.rect(plot + 2, m.y - 9, tw, 18);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = m.color;
-    ctx.fillText(m.text, plot + 6, m.y + 4);
+    ctx.fillText(shown, plot + 6, m.y + 4);
+    tickBoxes.forEach(tk => {
+      if (Math.abs(tk.y - m.y) < 11) tk.hide = true;
+    });
     ctx.restore();
   });
+  ctx.fillStyle = mag ? "#121824" : "#0b0f17";
+  tickBoxes.forEach(tk => {
+    if (tk.hide) ctx.fillRect(plot + 1, tk.y - 9, axis, 18);
+  });
+  const placed = [];
   links.forEach(link => {
     ctx.strokeStyle = link.color;
     ctx.lineWidth = 1.6;
@@ -825,21 +852,27 @@ function drawCandles(ctx, rows, extra, marks, links) {
       ctx.arc(xAt(p.i), yAt(p.price), 3.2, 0, Math.PI * 2);
       ctx.fill();
     });
-    ctx.font = "11px sans-serif";
-    const placed = [];
+    ctx.font = "bold 12px sans-serif";
     link.pts.forEach(p => {
       const lab = p.label || "";
       if (!lab || lab === "高" || lab === "低") return;
-      const piled = (marks || []).some(m => Math.abs(Number(m.y) - Number(p.price)) <= Math.max(0.05, Number(p.price) * 0.004));
       const text = /\d/.test(lab) ? lab : (lab + " " + fmt(p.price, p.price < 50 ? 2 : 1));
-      const x = xAt(p.i) + 4;
-      let ly = yAt(p.price) - (piled ? 18 : 8);
-      placed.forEach(prev => {
-        if (Math.abs(prev.x - x) < 78 && Math.abs(prev.y - ly) < 13) ly = prev.y - 13;
-      });
-      if (ly < top + 14) ly = yAt(p.price) + 14;
-      ctx.fillText(text, x, ly);
-      placed.push({ x: x, y: ly });
+      const tw = ctx.measureText(text).width;
+      const x = Math.max(8, Math.min(plot - tw - 8, xAt(p.i) + 6));
+      const ly = yAt(p.price);
+      const box = { x: x - 3, y: ly - 14, w: tw + 8, h: 18 };
+      if (placed.some(prev => box.x < prev.x + prev.w && prev.x < box.x + box.w && box.y < prev.y + prev.h && prev.y < box.y + box.h)) return;
+      ctx.fillStyle = "rgba(11,15,23,0.92)";
+      ctx.strokeStyle = link.color;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(box.x, box.y, box.w, box.h, 4);
+      else ctx.rect(box.x, box.y, box.w, box.h);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#F8FAFC";
+      ctx.fillText(text, x, ly - 1);
+      placed.push(box);
     });
   });
   const vmax = Math.max.apply(null, rows.map(b => b.v || 0).concat([1]));
@@ -862,6 +895,13 @@ function drawCandles(ctx, rows, extra, marks, links) {
     const vh = (b.v || 0) / vmax * (volH - 4);
     ctx.fillRect(x - bw / 2, h - 8 - vh, bw, vh);
   });
+  ctx.fillStyle = "#B8C4D4";
+  ctx.font = "12px sans-serif";
+  [1, 0.5].forEach(f => {
+    const y = h - 8 - f * (volH - 4);
+    const word = vmax >= 10000 ? ((vmax * f / 10000).toFixed(1) + "萬") : String(Math.round(vmax * f));
+    ctx.fillText(word, plot + 6, y + 4);
+  });
   if (mag) {
     const vwRaw = (((view && view.micro) || {}).vwap || {}).vwap;
     if (inDay(vwRaw)) {
@@ -873,13 +913,22 @@ function drawCandles(ctx, rows, extra, marks, links) {
       ctx.lineTo(plot - 4, y);
       ctx.stroke();
       ctx.setLineDash([]);
+      const word = "均價 " + fmt(Number(vwRaw), 2);
+      ctx.font = "bold 12px sans-serif";
+      const tw = ctx.measureText(word).width;
+      ctx.fillStyle = "rgba(11,15,23,0.92)";
+      ctx.strokeStyle = "#F8FAFC";
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(8, y - 16, tw + 8, 16, 4);
+      else ctx.rect(8, y - 16, tw + 8, 16);
+      ctx.fill();
+      ctx.stroke();
       ctx.fillStyle = "#F8FAFC";
-      ctx.font = "12px sans-serif";
-      ctx.fillText("均價 " + fmt(Number(vwRaw), 2), 10, Math.max(16, y - 4));
+      ctx.fillText(word, 12, y - 4);
     }
   }
   drawProjection(ctx, rows, xAt, yAt, plot);
-  if (ctx === mctx) {
+  if (ctx === mctx || mag) {
     const cpx = quotePx();
     if (cpx > 0) {
       const y = yAt(cpx);
@@ -939,12 +988,20 @@ function drawCandles(ctx, rows, extra, marks, links) {
     let prevDay = "";
     rows.forEach((b, i) => {
       const day = String(b.t || "").slice(0, 8);
-      if (prevDay && day && day !== prevDay) {
-        ctx.strokeStyle = "#334155";
-        ctx.beginPath();
-        ctx.moveTo(xAt(i) - slot / 2, top);
-        ctx.lineTo(xAt(i) - slot / 2, bot);
-        ctx.stroke();
+      if (prevDay && day && day !== prevDay && day.length === 8 && prevDay.length === 8) {
+        const a = new Date(+day.slice(0, 4), +day.slice(4, 6) - 1, +day.slice(6, 8));
+        const bdt = new Date(+prevDay.slice(0, 4), +prevDay.slice(4, 6) - 1, +prevDay.slice(6, 8));
+        const gap = (a - bdt) / 86400000;
+        if (gap >= 3 || a.getDay() === 1) {
+          ctx.save();
+          ctx.globalAlpha = 0.12;
+          ctx.strokeStyle = "#B8C4D4";
+          ctx.beginPath();
+          ctx.moveTo(xAt(i) - slot / 2, top);
+          ctx.lineTo(xAt(i) - slot / 2, bot);
+          ctx.stroke();
+          ctx.restore();
+        }
       }
       prevDay = day;
     });
@@ -960,10 +1017,18 @@ function drawCandles(ctx, rows, extra, marks, links) {
       ctx.fillStyle = "#E7C98A";
       ctx.fillText(label, 10, 15);
     }
+    ctx.font = "bold 13px sans-serif";
+    ctx.fillStyle = "#E7C98A";
+    const title = tf + "分K";
+    const tw = ctx.measureText(title).width;
+    ctx.fillStyle = "rgba(11,15,23,0.92)";
+    ctx.fillRect(8, 24, tw + 10, 18);
+    ctx.fillStyle = "#E7C98A";
+    ctx.fillText(title, 12, 37);
   }
   if (ctx.canvas.id === "mag") drawGuides(ctx, yAt, plot);
-  ctx.fillStyle = "#94a3b8";
-  ctx.font = "11px sans-serif";
+  ctx.fillStyle = "#B8C4D4";
+  ctx.font = "12px sans-serif";
   const year = spansYears(rows);
   const step = Math.max(1, Math.ceil(rows.length / 6));
   const idxs = [];
@@ -1016,16 +1081,35 @@ function drawGuides(ctx, yAt, plot) {
     lines.push({ y: Number(o.high), color: "#38bdf8", name: key.toUpperCase() + "高" });
     if (o.low != null) lines.push({ y: Number(o.low), color: "#38bdf8", name: key.toUpperCase() + "低" });
   });
+  const kept = [];
   lines.forEach(g => {
     if (!(g.y > 0) || !inDay(g.y)) return;
+    if (kept.length >= 3) return;
+    if (kept.some(old => Math.abs(old - g.y) <= Math.max(0.05, g.y * 0.004))) return;
+    kept.push(g.y);
+    const y = yAt(g.y);
     ctx.save();
     ctx.strokeStyle = g.color;
     ctx.globalAlpha = 0.85;
     ctx.setLineDash([2, 3]);
     ctx.beginPath();
-    ctx.moveTo(8, yAt(g.y));
-    ctx.lineTo(plot - 4, yAt(g.y));
+    ctx.moveTo(8, y);
+    ctx.lineTo(plot - 4, y);
     ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.font = "bold 12px sans-serif";
+    const word = g.name;
+    const tw = ctx.measureText(word).width;
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = "rgba(11,15,23,0.92)";
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(10, y - 16, tw + 8, 16, 4);
+    else ctx.rect(10, y - 16, tw + 8, 16);
+    ctx.fill();
+    ctx.strokeStyle = g.color;
+    ctx.stroke();
+    ctx.fillStyle = "#F8FAFC";
+    ctx.fillText(word, 14, y - 4);
     ctx.restore();
   });
 }
@@ -1034,8 +1118,20 @@ function pivotLinks(rows, role) {
   const pts = [];
   src.forEach(p => {
     const i = indexOfDate(rows, p.date, p.price);
-    if (i >= 0 && p.price > 0) pts.push({ i: i, price: p.price, label: p.label || "" });
+    if (i < 0 || !(p.price > 0)) return;
+    const bar = rows[i];
+    const hi = String(p.kind || "") === "H" || String(p.label || "").indexOf("頂") >= 0;
+    const lo = String(p.kind || "") === "L" || String(p.label || "").indexOf("底") >= 0;
+    const stated = Number(p.price);
+    const near = Math.max(0.5, stated * 0.012);
+    let price = stated;
+    if (hi && Math.abs(Number(bar.h) - stated) <= near) price = Number(bar.h);
+    else if (lo && Math.abs(Number(bar.l) - stated) <= near) price = Number(bar.l);
+    const raw = String(p.label || "").replace(/\s*\d+(?:\.\d+)?\s*$/, "").trim();
+    const priceTxt = fmt(price, price < 50 ? 2 : 1);
+    pts.push({ i: i, price: price, label: raw ? (raw + " " + priceTxt) : priceTxt });
   });
+  pts.sort((a, b) => a.i - b.i);
   return pts.length >= 2 ? [{ color: role === "sub" ? "#93c5fd" : "#E7C98A", dash: role === "sub", pts: pts }] : [];
 }
 function swingLinks(rows) {
@@ -1064,7 +1160,38 @@ function minuteLinks(rows) {
   const pts = [];
   src.forEach(p => {
     const i = rows.findIndex(r => String(r.t || "") === String(p.t || ""));
-    if (i >= 0 && Number(p.price) > 0) pts.push({ i: i, price: Number(p.price), label: p.label || ("轉 " + fmt(p.price, 1)) });
+    if (i >= 0 && Number(p.price) > 0) pts.push({ i: i, price: Number(p.price), label: "" });
+  });
+  const a = ((view && view.pivots) || []).filter(p => String(p.label || "").indexOf("A") === 0).pop();
+  if (a && rows.length) {
+    const i = rows.findIndex(r => String(r.t || "").slice(0, 8) === String(a.date || "").slice(0, 8));
+    if (i >= 0 && !pts.some(p => p.i === i && Math.abs(p.price - Number(a.price)) < 0.6)) {
+      pts.unshift({ i: i, price: Number(rows[i].h), label: "" });
+    }
+  }
+  pts.sort((a0, b0) => a0.i - b0.i);
+  const keep = new Set();
+  if (pts.length) {
+    keep.add(0);
+    keep.add(pts.length - 1);
+    const swings = pts.map((p, i) => {
+      if (i === 0 || i === pts.length - 1) return { i: i, amp: 0 };
+      return { i: i, amp: Math.abs(p.price - pts[i - 1].price) + Math.abs(pts[i + 1].price - p.price) };
+    }).sort((a0, b0) => b0.amp - a0.amp);
+    swings.slice(0, 4).forEach(s => keep.add(s.i));
+  }
+  const names = ["a", "b", "c", "d", "e", "f"];
+  let n = 0;
+  const labeled = [];
+  pts.forEach((p, i) => {
+    if (!keep.has(i)) return;
+    if (labeled.some(px => Math.abs(px - p.price) <= Math.max(0.4, p.price * 0.008))) {
+      p.label = "";
+      return;
+    }
+    const name = i === 0 && a ? "A" : names[n++] || "轉";
+    p.label = name + " " + fmt(p.price, p.price < 50 ? 2 : 1);
+    labeled.push(p.price);
   });
   return pts.length >= 2 ? [{ color: "#F8FAFC", pts: pts }] : null;
 }
@@ -1092,15 +1219,18 @@ function drawMain() {
       const b = ln.d1 ? indexOfDate(pack.all || rows, ln.d1, ln.y1) : -1;
       const i0 = a >= 0 ? a - pack.start : (ln.x0 - pack.start);
       const i1 = b >= 0 ? b - pack.start : (ln.x1 - pack.start);
+      const rail = String(ln.label || "");
+      const named = rail && rail.indexOf("上軌") < 0 && rail.indexOf("下軌") < 0;
       links.push({ color: "#fdba74", pts: [
-        { i: i0, price: ln.y0, label: ln.label || "頸線" },
+        { i: i0, price: ln.y0, label: named ? rail : "" },
         { i: i1, price: ln.y1, label: "" }
       ]});
     });
   }
   if (showSub) {
     const sub = pivotLinks(rows, "sub");
-    links = links.concat(sub.length ? sub : swingLinks(rows));
+    if (sub.length) links = links.concat(sub);
+    else if (!pivotLinks(rows, "major").length) links = links.concat(swingLinks(rows));
   }
   if (chartTf !== "D") links = links.concat(multiScaleSwings(rows));
   const extra = marks.map(m => m.y).concat(live && live.price ? [live.price] : []);
@@ -1124,6 +1254,15 @@ function drawMain() {
   banner.textContent = on ? ((view && view.alert_banner) || "結構觀察") : "";
   publishAudit();
 }
+function focusMag(rows) {
+  if (tf !== "60" || !rows.length) return rows;
+  const pivots = (view && view.pivots) || [];
+  const turn = pivots.filter(p => String(p.label || "").indexOf("A") === 0).pop();
+  const day = turn ? String(turn.date || "").slice(0, 8) : "";
+  let start = day ? rows.findIndex(r => String(r.t || "").slice(0, 8) >= day) : -1;
+  if (start < 0) start = Math.max(0, rows.length - 15 * 5);
+  return rows.slice(start);
+}
 function minuteRows() {
   const pack = (view && view.minutes) || {};
   let rows = (pack[tf] || []).map(b => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v, live: false }));
@@ -1137,7 +1276,7 @@ function minuteRows() {
     const row = { t: last.t, o: last.o, h: last.h, l: last.l, c: last.c, v: last.v, live: true };
     if (hit >= 0) rows[hit] = row; else rows.push(row);
   }
-  return capBars(rows);
+  return focusMag(capBars(rows));
 }
 function paintTf() {
   ["60", "30", "15", "1"].forEach(k => {
@@ -1838,13 +1977,17 @@ function paintHeat() {
       const avg = row.ret_avg == null ? "" : ((Number(row.ret_avg) >= 0 ? "+" : "") + (Number(row.ret_avg) * 100).toFixed(2) + "%");
       const netTxt = (net > 0 ? "+" : "") + net.toFixed(2) + " 億";
       const tip = (row.name || "") + " " + Number(row.turnover_yi).toFixed(2) + "億 法人" + netTxt + (avg ? (" " + avg) : "");
-      const roomy = w >= 160 && h >= 72;
-      const named = w >= 110 && h >= 44;
+      const roomy = w >= 180 && h >= 92;
+      const named = w >= 132 && h >= 56;
       const scale = Math.sqrt(Math.max(w, 1) * Math.max(h, 1));
       const share = Number(row.turnover_yi) / maxYi;
       const namePx = Math.round(Math.max(20, Math.min(30, 16 + share * 10 + scale / 14)));
       const metaPx = Math.round(Math.max(16, Math.min(20, namePx * 0.78)));
-      const inner = !named ? "" : ("<b style=\"font-size:" + (roomy ? namePx : 13) + "px\">" + (row.name || "") + "</b>" +
+      const px = roomy ? namePx : 13;
+      let title = String(row.name || "");
+      const maxChars = Math.max(2, Math.floor((w - 16) / Math.max(px, 12)));
+      if (title.length > maxChars) title = title.slice(0, maxChars - 1) + "…";
+      const inner = !named ? "" : ("<b style=\"font-size:" + px + "px\">" + title + "</b>" +
         (roomy ? ("<span class=\"ln\" style=\"font-size:" + metaPx + "px\">" + Number(row.turnover_yi).toFixed(2) +
         " 億" + (avg ? ("　" + avg) : "") + "</span><span class=\"ln\" style=\"font-size:" + metaPx + "px\">法人 " +
         netTxt + (row.badge ? ("　" + row.badge) : "") + (row.divergence ? ("　" + row.divergence) : "") + "</span>") : ""));

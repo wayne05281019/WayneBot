@@ -538,3 +538,74 @@ def test_terminal_script_probs_use_the_chart_snapshot_and_us_anchor():
     assert res.face["audit"]["script_probs"] == want
     bare = compute_scenario_probabilities(res, audit, res.main_force, 0.0)
     assert want != bare
+
+
+def test_official_gap_days_match_the_minute_extreme(tmp_path, monkeypatch):
+    import sqlite3
+
+    from scenario_forecast_chart import _attach_session_close
+
+    db = tmp_path / "q.db"
+    con = sqlite3.connect(db)
+    con.execute(
+        "CREATE TABLE daily_quotes (date TEXT, stock_id TEXT, open REAL, high REAL, low REAL, close REAL, volume REAL)"
+    )
+    con.execute("INSERT INTO daily_quotes VALUES ('20261209','2408',323,329,308,314.5,10)")
+    con.execute("INSERT INTO daily_quotes VALUES ('20261216','2408',277,305.5,270,300,20)")
+    con.execute("INSERT INTO daily_quotes VALUES ('20261217','2408',314,322,303.5,317.5,30)")
+    con.execute(
+        "CREATE TABLE minute_bars (stock_id TEXT, interval TEXT, ts TEXT, o REAL, h REAL, l REAL, c REAL, v REAL, source TEXT)"
+    )
+    con.execute("INSERT INTO minute_bars VALUES ('2408','60','202612161000',277,290,260,275,1,'t')")
+    con.commit()
+    con.close()
+    monkeypatch.setattr("trading_calendar.fuse_end_trading_date", lambda *a, **k: "20261217")
+    frame = pd.DataFrame([{
+        "date": "20261209", "open": 323.0, "high": 329.0, "low": 308.0, "close": 314.5, "volume": 10.0,
+    }])
+    out = _attach_session_close(frame, "2408", str(db))
+    days = out["date"].astype(str).str.replace("-", "", regex=False).str[:8].tolist()
+    assert days == ["20261209", "20261216", "20261217"]
+    row = out.iloc[1]
+    assert float(row["low"]) == 260.0
+    assert float(row["high"]) == 305.5
+
+
+def test_abc_primary_target_is_the_c_wave():
+    from types import SimpleNamespace
+
+    from dual_scenario import _bounce
+    from scenario_view_model import chart_target_price, portrait_card_rows
+
+    piv = lambda px: SimpleNamespace(price=px, kind="H")
+    res = SimpleNamespace(
+        mode="BOTTOM_ABC_BOUNCE",
+        invalidation_price=255.5,
+        fib_levels={"B回測 0.618": 360.0, "B回測 0.500": 323.2, "B回測 0.382": 339.0},
+        targets={"C波_0.618x": 387.2, "C波_1.00x": 439.0},
+        major_pivots=[("A", piv(391.0)), ("B", SimpleNamespace(price=303.5, kind="L"))],
+        chart_pattern=None,
+        rebound_lo=0,
+        rebound_hi=0,
+        main_force_asof="",
+        face={},
+        active=None,
+    )
+    plan = _bounce(res, 317.5)
+    assert plan is not None
+    assert plan.primary.target_prices[0] == pytest.approx(387.2)
+    assert 323.2 not in plan.primary.target_prices
+    assert chart_target_price(res, 317.5) == pytest.approx(387.2)
+    script = SimpleNamespace(probability=36)
+    vm = SimpleNamespace(
+        structure_zh="底部 A-B-C 反彈", week_seat="低檔", subwave_progress="", midway_plan="",
+        naked_line="", intent_tag="【低檔吸籌建倉】", last_close=317.5, change_pct=5.8,
+        defense=303.5, sub4_lo=0, sub4_hi=0, fib_wait_days=0, entry="守防守觀察",
+        trailing_stop=0, mtf_resonance="C", rr_ratio=4.98, scripts=(script, script, script),
+    )
+    res.scenario_view = vm
+    _left, right = portrait_card_rows(res)
+    blob = "\n".join(right)
+    assert "站穩 317.5" not in blob
+    assert "323.2" not in blob
+    assert "387.2" in blob

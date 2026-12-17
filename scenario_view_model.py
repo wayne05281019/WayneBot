@@ -319,6 +319,18 @@ def chart_target_price(res: Any, last_c: float) -> float:
         price = float(last_c)
     except (TypeError, ValueError):
         return 0.0
+    c_above = []
+    for key, val in (getattr(res, "targets", None) or {}).items():
+        if not str(key).startswith("C波_"):
+            continue
+        try:
+            c_px = float(val)
+        except (TypeError, ValueError):
+            continue
+        if c_px > price:
+            c_above.append(c_px)
+    if c_above:
+        return min(c_above)
     bear = str(getattr(res, "mode", "") or "") == "IMPULSE_BEAR"
     dual = getattr(res, "dual_scenario", None)
     primary = getattr(dual, "primary", None) if dual is not None and getattr(dual, "enabled", False) else None
@@ -970,6 +982,27 @@ def portrait_card_rows(res: Any) -> Tuple[List[str], List[str]]:
         wave_line = progress or midway
     else:
         wave_line = progress or midway
+    if not wave_line or "內部走到第" in wave_line or wave_line == "小波位置隨收盤更新":
+        bits = []
+        active = getattr(res, "active", None)
+        for lab, piv in list(getattr(active, "sub_waves", None) or [])[-4:]:
+            try:
+                bits.append(f"{lab} {fmt_px(float(getattr(piv, 'price', 0) or 0))}")
+            except (TypeError, ValueError):
+                continue
+        if not bits:
+            for lab, piv in list(getattr(res, "major_pivots", None) or [])[-4:]:
+                try:
+                    bits.append(f"{lab} {fmt_px(float(getattr(piv, 'price', 0) or 0))}")
+                except (TypeError, ValueError):
+                    continue
+        if not bits:
+            cp = getattr(res, "chart_pattern", None)
+            for item in list(getattr(cp, "points", None) or [])[-4:]:
+                if len(item) >= 3 and str(item[2]).strip():
+                    bits.append(str(item[2]).strip())
+        if bits:
+            wave_line = "細微波 " + " → ".join(bits)
     measure = _measure_line(res)
     left = [
         f"結構與位階：{name}{seat_bit}",
@@ -1028,11 +1061,19 @@ def portrait_card_rows(res: Any) -> Tuple[List[str], List[str]]:
         else:
             seen = fmt_px(target) if target and target > px_now else ""
             neck_is_defense = bool(defense and abs(neck - defense) <= max(abs(defense) * 0.002, 0.05))
+            a_px = 0.0
+            for lab, piv in (getattr(res, "major_pivots", None) or []):
+                if str(lab).startswith("A"):
+                    try:
+                        a_px = float(getattr(piv, "price", 0) or 0)
+                    except (TypeError, ValueError):
+                        a_px = 0.0
+                    break
             if neck > px_now > 0 and not neck_is_defense:
                 look = f"看 {seen}" if seen and target > neck else "再看延伸"
                 right.append(f"劇本丙 {prob}%：突破頸線 {fmt_px(neck)} {look}")
-            elif chg >= 5.0 and px_now > 0 and seen:
-                right.append(f"劇本丙 {prob}%：站穩 {fmt_px(px_now)} 看 {seen}")
+            elif a_px > px_now > 0 and seen and target > a_px:
+                right.append(f"劇本丙 {prob}%：突破 A頂 {fmt_px(a_px)} 看 {seen}")
             elif seen and target > px_now > 0:
                 right.append(f"劇本丙 {prob}%：突破 {seen} 再看延伸")
             else:
