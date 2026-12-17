@@ -145,6 +145,21 @@ def _view_res(**kw):
     return SimpleNamespace(**base)
 
 
+def test_w_feet_merge_onto_the_defense_slot():
+    from scenario_forecast_chart import _key_levels
+
+    ax = SimpleNamespace(_wayne_target=(526.5, "目標", "#FB923C"))
+    levels = [
+        (260.0, "右腳底 260.0", "#fdba74"),
+        (280.0, "左腳底 280.0", "#fdba74"),
+        (100.0, "0.618 100.0", "#ffffff"),
+    ]
+    texts = " ".join(label for _, label, _ in _key_levels(ax, levels, 260.0))
+    assert "右腳底／防守 260.0" in texts
+    assert "左腳底 280.0" in texts
+    assert "0.618" not in texts
+
+
 def test_bull_pattern_under_neck_never_says_bear_five_waves_done():
     from scenario_view_model import _readout, bear_phase
 
@@ -274,3 +289,86 @@ def test_official_window_is_not_a_future_axis_date():
     assert any("12/26" in item for item in assert_no_future_dates(future_tick, asof))
     pivot = _Fig([_T("大(3)頂 803(12/26)")], [])
     assert any("12/26" in item for item in assert_no_future_dates(pivot, "20261216"))
+
+
+def test_portrait_stack_is_full_width(tmp_path):
+    from chart_audit import assert_portrait_stack
+
+    fig, _res = _render_portrait(tmp_path, _swing())
+    assert assert_portrait_stack(fig) == []
+    main = next(ax for ax in fig.axes if getattr(ax, "_wayne_role", "") == "main")
+    inset = next(ax for ax in fig.axes if getattr(ax, "_wayne_inset", False))
+    assert main.get_position().y0 > inset.get_position().y1
+
+
+def test_logic_contracts_cover_the_four_names():
+    from chart_audit import painted_badge
+    from scenario_view_model import build_scenario_view, portrait_card_rows
+
+    thin = SimpleNamespace(
+        mode="FALLBACK_VPA", title_badge="爆量", extended=False, trailing_stop=0,
+        invalidation_price=28.0, plan=SimpleNamespace(trail_stop=29.4), targets={},
+        major_pivots=[], active_sub_pivots=[], face={"audit": {"script_probs": (34, 33, 33)}},
+        main_force=SimpleNamespace(tag="興櫃量能不足", detail="量 12 張 < 20，不判帶量", bias="neutral"),
+        disposition=None, chart_pattern=None, dual_scenario=None, stage_lines=[],
+    )
+    vm = build_scenario_view(
+        thin, db_path="", stock_id="1260",
+        prev_close=30.2, last_bar={"open": 30.2, "high": 30.75, "low": 30.0, "close": 30.1, "volume": 12},
+    )
+    left, _right = portrait_card_rows(thin)
+    blob = " ".join(left)
+    assert vm.intent_tag == "【量縮觀望・暫不判主力】"
+    assert "低檔吸籌" not in blob and "出貨" not in blob
+
+    strong = SimpleNamespace(
+        mode="CHART_PATTERN", title_badge="W底", extended=False, trailing_stop=0,
+        invalidation_price=250.0, plan=SimpleNamespace(trail_stop=260.0),
+        targets={"0.618x": 391.0, "1.000x": 450.0},
+        major_pivots=[], active_sub_pivots=[], face={"audit": {"script_probs": (40, 30, 30)}},
+        main_force=SimpleNamespace(tag="裸K中性整理", detail="量為 5 日均量 1.8 倍，K 棒無明確表態", bias="neutral"),
+        disposition=None, chart_pattern=SimpleNamespace(name="W底（雙重底）", neck=391.0, code="W", side="bull"),
+        dual_scenario=None, stage_lines=[],
+    )
+    vm = build_scenario_view(
+        strong, db_path="", stock_id="2408", prev_close=278.5,
+        last_bar={"open": 277, "high": 305.5, "low": 260, "close": 300, "volume": 9000, "vol_ratio": 1.8},
+    )
+    assert "中性整理" not in vm.naked_line and "無明確表態" not in vm.naked_line
+    assert "強勢" in vm.naked_line or "下影" in vm.naked_line
+
+    top = SimpleNamespace(price=739.0, kind="H", idx=8, date_str="20261101")
+    breakout = SimpleNamespace(
+        mode="IMPULSE_BULL", title_badge="多頭", extended=False, trailing_stop=0,
+        invalidation_price=575.0, plan=SimpleNamespace(trail_stop=600.0, period="洗盤／換手觀察期"),
+        targets={"W5_1.000x": 860.0},
+        major_pivots=[("(3)", top)], active_sub_pivots=[],
+        face={"audit": {"script_probs": (40, 30, 30), "price": 803}, "limit": "漲停"},
+        main_force=SimpleNamespace(tag="點火突破", detail="爆量漲停", bias="bullish"),
+        disposition=None, chart_pattern=None, dual_scenario=None, stage_lines=[],
+    )
+    build_scenario_view(
+        breakout, db_path="", stock_id="7717", prev_close=730,
+        last_bar={"open": 729, "high": 803, "low": 682, "close": 803, "volume": 5000, "vol_ratio": 2.2},
+    )
+    badge = painted_badge(breakout)
+    assert badge and badge[0] == "攻擊突破期／主升推進期"
+    assert "洗盤" not in badge[0]
+
+    locked = SimpleNamespace(
+        mode="BOTTOM_ABC_BOUNCE", title_badge="洗盤", extended=False, trailing_stop=0,
+        invalidation_price=400.0, plan=SimpleNamespace(trail_stop=435.5),
+        targets={"1.000x": 819.2}, major_pivots=[], active_sub_pivots=[],
+        face={"audit": {"script_probs": (45, 30, 25)}},
+        main_force=SimpleNamespace(tag="處置縮量鎖碼", detail="籌碼未鬆", bias="bullish"),
+        disposition=SimpleNamespace(is_disposition=True, tag="2分盤處置"),
+        chart_pattern=None, dual_scenario=None, stage_lines=[],
+    )
+    vm = build_scenario_view(
+        locked, db_path="", stock_id="8046", prev_close=483.5,
+        last_bar={"open": 490, "high": 510, "low": 470, "close": 503, "volume": 800, "vol_ratio": 0.4},
+    )
+    _left, right = portrait_card_rows(locked)
+    disc = " ".join(right)
+    assert "守" in vm.entry and "435.5" in vm.entry and "不追高" in vm.entry
+    assert "減碼" not in vm.entry and "減碼" not in disc

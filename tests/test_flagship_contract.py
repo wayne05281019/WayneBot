@@ -336,7 +336,9 @@ def test_phone_cards_are_portrait_and_full_size():
     _paint_phone_cards(fig, res)
     assert assert_phone_layout(fig) == []
     blob = "\n".join(t.get_text() for t in fig.texts)
-    assert "未進延伸浪" in blob
+    assert "未進延伸浪" not in blob
+    assert "核心防守" in blob
+    assert "垂直高度 H" not in blob
     assert "（前級" not in blob
     plt.close(fig)
 

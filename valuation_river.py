@@ -15,6 +15,8 @@ PRODUCTION_DB = os.path.realpath("/workspace/data/wayne_market.db")
 ABOUT_FIVE_YEARS_DAYS = 5 * 366
 PE_MAX = 150.0
 PS_MAX = 30.0
+# 月營收庫與公開觀測站同一套：金額是千元。PS 分母要元。
+REVENUE_THOUSAND_TO_YUAN = 1000.0
 SHARE_STEP = 0.05
 EPS_SHARE_FLOOR = 0.20
 
@@ -249,6 +251,11 @@ def ttm_revenue(months: Sequence[Dict[str, Any]], as_of: str, n: int = 12) -> fl
         picked.append((key, rev))
     picked.sort()
     return float(sum(rev for _, rev in picked[-n:]))
+
+
+def revenue_yuan(stored_thousand: float) -> float:
+    """庫內月營收千元 → 元。ttm_revenue 本身不加這層。"""
+    return float(stored_thousand or 0) * REVENUE_THOUSAND_TO_YUAN
 
 
 def ps_ratio(price: float, shares: float, revenue: float) -> Optional[float]:
@@ -682,7 +689,7 @@ def _build_from_conn(
     river: List[Dict[str, Any]] = []
     for day, px, _vol in window:
         eps = _ttm_eps_asof(quarters, day)
-        rev = ttm_revenue(months, day)
+        rev = revenue_yuan(ttm_revenue(months, day))
         pe = (px / eps) if eps > 0 else None
         ps = ps_ratio(px, shares, rev)
         if keep_pe(pe):
@@ -701,7 +708,7 @@ def _build_from_conn(
     last_px = window[-1][1] if window else (prices[-1][1] if prices else 0.0)
     last_day = window[-1][0] if window else stamp
     ttm_eps = _ttm_eps_asof(quarters, last_day or stamp or "99991231")
-    ttm_rev = ttm_revenue(months, last_day or stamp or "999912")
+    ttm_rev = revenue_yuan(ttm_revenue(months, last_day or stamp or "999912"))
     rev_ps = (ttm_rev / shares) if shares > 0 and ttm_rev > 0 else 0.0
     closes = tuple(px for _, px, _ in (window or prices)[-61:])
     label, color = bias_from_closes(closes)

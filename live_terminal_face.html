@@ -47,7 +47,8 @@
   .page.on { display: block; }
   #page-wave.on { display: flex; flex-direction: column; min-height: 0; }
   #val-grid, #heat-wrap { padding: 12px; }
-  #scenarios { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  #scenarios { display: block; }
+  #scenarios .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 0 14px; }
   .buy { color: #f87171; }
   .sell { color: #4ade80; }
   #heat-table { width: 100%; border-collapse: collapse; }
@@ -60,7 +61,8 @@
   section.card { background: #121824; border: 1px solid #273246; border-radius: 10px; padding: 8px 10px; margin: 0 0 8px; }
   section.card h2 { margin: 0 0 4px; }
   section.card.ladder { border-color: #E7C98A; }
-  #legend { color: #E7C98A; font-size: 12px; }
+  #legend, #micro { color: #E7C98A; font-size: 12px; }
+  #micro { margin-left: 8px; }
   #right { border-left: 1px solid #273246; }
   h2 { margin: 12px 0 4px; font-size: 13px; color: #E7C98A; font-weight: 600; }
   p.note { margin: 0 0 8px; font-size: 13px; line-height: 1.45; color: #e2e8f0; }
@@ -150,6 +152,7 @@
         <label><input id="ma" type="checkbox"/> 均線 MA5/10/20/60</label>
         <button id="lib-btn" type="button">📐 16大編碼庫</button>
         <span id="legend">主推動浪　子浪　失效線</span>
+        <span id="micro"></span>
         <button id="png" type="button">下載 PNG</button>
         <span id="hover"></span>
       </div>
@@ -542,7 +545,14 @@ function drawCandles(ctx, rows, extra, marks, links) {
   }
   const volH = Math.round(h * 0.16);
   const top = 28, bot = h - volH - 18;
-  const axis = 110;
+  ctx.font = "12px sans-serif";
+  let labelW = 72;
+  (marks || []).forEach(m => {
+    const text = (m.name || "") + " " + fmt(m.y, m.y < 50 ? 2 : 1);
+    labelW = Math.max(labelW, ctx.measureText(text).width);
+  });
+  const axisCap = Math.max(120, Math.floor(w * 0.42));
+  const axis = Math.min(axisCap, Math.max(168, Math.ceil(labelW + 20)));
   const plot = Math.max(40, w - axis);
   const sc = scale(rows, extra);
   const slot = plot / rows.length;
@@ -581,8 +591,13 @@ function drawCandles(ctx, rows, extra, marks, links) {
     ctx.lineTo(plot - 4, m.line);
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.font = "11px sans-serif";
-    const tw = Math.min(axis - 10, ctx.measureText(m.text).width + 10);
+    let fontPx = 12;
+    ctx.font = fontPx + "px sans-serif";
+    while (fontPx > 9 && ctx.measureText(m.text).width > axis - 18) {
+      fontPx -= 1;
+      ctx.font = fontPx + "px sans-serif";
+    }
+    const tw = Math.min(axis - 12, ctx.measureText(m.text).width + 10);
     ctx.fillStyle = "#121824";
     ctx.strokeStyle = m.color;
     ctx.beginPath();
@@ -812,8 +827,28 @@ function drawMag() {
     gctx.fillText(tf === "30" ? "30分K未入庫" : "60分K未入庫", 12, 28);
   }
 }
+function paintMicro() {
+  const el = document.getElementById("micro");
+  if (!el) return;
+  const m = (view && view.micro) || {};
+  const vw = m.vwap || {};
+  const orb = m.orb || {};
+  const buy = m.buy_ratio || {};
+  const al = m.alpha || {};
+  const vtxt = (vw.vwap == null || vw.vwap_kind === "hidden") ? "VWAP —" : ("VWAP " + (vw.vwap_kind || "") + " " + fmt(vw.vwap, 2));
+  const one = (key, name) => {
+    const o = orb[key] || {};
+    if (o.status === "forming") return name + " 形成中";
+    if (o.high == null || o.low == null) return name + " —";
+    return name + " " + fmt(o.high, 1) + "～" + fmt(o.low, 1);
+  };
+  const ratio = (buy.hidden || buy.ratio == null) ? "外盤比 —" : ("外盤比 " + Math.round(Number(buy.ratio) * 100) + "%");
+  const ax = al.alpha == null ? "Alpha —" : ("Alpha " + (Number(al.alpha) * 100).toFixed(2) + "% " + (al.benchmark || ""));
+  el.textContent = [vtxt, one("orb15", "ORB15"), one("orb30", "ORB30"), ratio, ax].join("｜");
+}
 function render() {
   paintHeader();
+  paintMicro();
   paintLeft();
   paintTactical();
   paintScripts();
@@ -1172,17 +1207,26 @@ function paintVal() {
   const lead = v.is_etf ? "ETF 不適用 PE/PS" : (eps > 0 ? "PE leads" : "PS leads");
   document.getElementById("val-lead").textContent = lead + (v.is_financial ? "　PS reference" : "");
   document.getElementById("peg").textContent = v.peg == null ? "PEG —" : ("PEG " + Number(v.peg).toFixed(2));
-  const peOn = !v.is_etf && eps > 0;
-  const bands = peOn ? (v.pe_bands || {}) : (v.ps_bands || {});
-  const mult = peOn ? eps : Number(v.ttm_rev_per_share || 0);
   const px = Number(v.price) || Number(view && view.last_close) || 0;
   const names = [["保守", "p25"], ["基準", "p50"], ["偏多", "p75"], ["樂觀", "p95"]];
-  document.getElementById("scenarios").innerHTML = names.map(pair => {
-    const level = Number(bands[pair[1]] || 0) * mult;
-    const progress = level > 0 ? Math.max(0, Math.min(1, px / level)) : 0;
-    return "<section class=\"card\"><h2>" + pair[0] + "</h2><p class=\"note\">" + (level ? fmt(level, 2) : "—") +
-      "</p><div class=\"bar\"><i class=\"bid\" style=\"width:" + Math.round(progress * 100) + "%\"></i></div></section>";
-  }).join("");
+  function bandCards(bands, mult) {
+    return "<div class=\"cards\">" + names.map(pair => {
+      const level = Number((bands || {})[pair[1]] || 0) * mult;
+      const progress = level > 0 ? Math.max(0, Math.min(1, px / level)) : 0;
+      return "<section class=\"card\"><h2>" + pair[0] + "</h2><p class=\"note\">" + (level ? fmt(level, 2) : "—") +
+        "</p><div class=\"bar\"><i class=\"bid\" style=\"width:" + Math.round(progress * 100) + "%\"></i></div></section>";
+    }).join("") + "</div>";
+  }
+  const peMult = (!v.is_etf && eps > 0) ? eps : 0;
+  const psMult = v.is_etf ? 0 : Number(v.ttm_rev_per_share || 0);
+  function hasBand(bands) {
+    return names.some(pair => Number((bands || {})[pair[1]] || 0) > 0);
+  }
+  const parts = [];
+  if (peMult > 0 && hasBand(v.pe_bands)) parts.push("<p class=\"note\">PE</p>" + bandCards(v.pe_bands, peMult));
+  if (psMult > 0 && hasBand(v.ps_bands)) parts.push("<p class=\"note\">PS</p>" + bandCards(v.ps_bands, psMult));
+  if (!parts.length) parts.push(bandCards(peMult > 0 ? v.pe_bands : v.ps_bands, peMult || psMult));
+  document.getElementById("scenarios").innerHTML = parts.join("");
 }
 let heatCache = null;
 let heatMode = "official";

@@ -134,10 +134,9 @@ def test_emerging_river_uses_avg_price_and_listed_ps_uses_twelve_month_revenue(t
     conn.close()
 
     listed = build_valuation(str(path), "2330", as_of="20261216")
-    assert listed.ttm_rev == 1200
-    assert listed.ttm_rev != 1200 * 1000
+    assert listed.ttm_rev == 1200 * 1000
     assert listed.shares == 1000
-    assert listed.ps == pytest.approx(25)
+    assert listed.ps == pytest.approx(0.025)
     assert listed.price == 30
     assert 200 not in listed.pe_sample
     assert 10 in listed.pe_sample

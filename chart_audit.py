@@ -1490,6 +1490,8 @@ def assert_painted_canvas(
             if not any(k in raw for k in ("現價", "過", "破", "距防守", "距前低")):
                 continue
             if boxes[i][2] > inset_right_px + 2:
+                if fig_x1 and boxes[i][0] >= inset_right_px - 8 and boxes[i][2] <= fig_x1 - 1:
+                    continue
                 bad.append(f"放大鏡右側越界 {raw[:12]}")
     for mark in ("劇本甲", "劇本乙", "劇本丙"):
         if mark not in joined:
@@ -1528,6 +1530,8 @@ def assert_painted_canvas(
     for i in range(n):
         x0, y0, x1, y1 = boxes[i]
         if axes_box and (x1 < axes_box[0] or x0 > axes_box[2] or y1 < axes_box[1] or y0 > axes_box[3]):
+            if fig_x1 and x0 >= axes_box[2] - 8 and x1 <= fig_x1 - 1:
+                continue
             if "現價" in texts[i] or "大(" in texts[i] or texts[i][:1] in "ABC":
                 bad.append(f"放大鏡文字超出邊界 {texts[i][:12]}")
         for j in range(i + 1, n):
@@ -2025,6 +2029,7 @@ _FUTURE_DATE = re.compile(
 )
 # 公開公告／官方收盤基準上的日期，不是把未來軸索引換算成的假日期。
 _OFFICIAL_DATE_NOTE = ("處置", "出關", "分盤", "官方收盤", "觀測基準", "即時報價")
+_FORECAST_DATE_NOTE = ("起算第", "交易日約")
 _DEFENSE_TAG = re.compile(
     r"(?:距防守|(?<![移動])防守)\s*([0-9]+(?:\.[0-9]+)?)(?!\d)|(?<![突跌])破\s+([0-9]+(?:\.[0-9]+)?)(?!\.?\d)(?!\s*失效)"
 )
@@ -2059,6 +2064,65 @@ def defense_price(res: Any) -> float:
     return inv if inv > 0 else 0.0
 
 
+def assert_portrait_stack(fig) -> List[str]:
+    """直式必須是 1200×1800 全寬上下堆疊，近端抬頭不壓圖，非買訊只出現一次。"""
+    bad: List[str] = []
+    dpi = float(getattr(fig, "dpi", 0) or 0)
+    px = (round(float(fig.get_figwidth()) * dpi), round(float(fig.get_figheight()) * dpi))
+    if px != (1200, 1800):
+        bad.append(f"畫布不是 1200×1800（{px[0]}×{px[1]}）")
+    main = next((ax for ax in fig.axes if getattr(ax, "_wayne_role", "") == "main"), None)
+    inset = next((ax for ax in fig.axes if getattr(ax, "_wayne_inset", False)), None)
+    for ax, name in ((main, "日K"), (inset, "近端")):
+        if ax is None:
+            bad.append(f"缺{name}繪圖區")
+            continue
+        box = ax.get_position()
+        if abs(float(box.x0) - 0.0300) > 0.008 or abs(float(box.width) - 0.8000) > 0.008:
+            bad.append(f"{name}寬度不是畫布 80%")
+    if main is not None and inset is not None and abs(float(main.get_position().x0) - float(inset.get_position().x0)) > 0.008:
+        bad.append("日K與近端結構 X 範圍不一致")
+    title = next((t for t in fig.texts if "近端細微結構" in str(t.get_text() or "")), None)
+    gap = next((
+        t for t in fig.texts
+        if "距防守" in str(t.get_text() or "") and str(t.get_text() or "").startswith("現價")
+    ), None)
+    if title is None or gap is None or not str(gap.get_text() or "").strip():
+        bad.append("近端抬頭缺標題或現價距防守")
+    elif inset is not None:
+        fig.canvas.draw()
+        rend = fig.canvas.get_renderer()
+        ib = inset.get_window_extent(rend)
+        for text in (title, gap):
+            if text.get_window_extent(rend).overlaps(ib):
+                bad.append("現價距防守壓到近端繪圖區")
+                break
+        if getattr(inset, "_wayne_micro", "") == "plot":
+            ticks = _visible_ticklabels(inset.yaxis)
+            if len(ticks) < 4:
+                bad.append("近端刻度少於 4")
+    blob = "\n".join(str(t.get_text() or "") for t in fig.texts if t.get_visible())
+    if any("_" in str(t.get_text() or "") and float(t.get_position()[1]) >= 0.90 for t in fig.texts):
+        bad.append("主題膠囊含底線")
+    if blob.count("非買訊") != 1:
+        bad.append(f"非買訊出現 {blob.count('非買訊')} 次")
+    for phrase in ("未標滿前不補假浪號", "週線只看位階", "垂直高度 H"):
+        if phrase in blob:
+            bad.append(f"卡片留了說明書字：{phrase}")
+    fig.canvas.draw()
+    rend = fig.canvas.get_renderer()
+    limit = 0.975 * float(fig.bbox.width)
+    for ax in fig.axes:
+        artists = list(getattr(ax, "texts", [])) + _visible_ticklabels(ax.yaxis)
+        for text in artists:
+            if not text.get_visible():
+                continue
+            if text.get_window_extent(rend).x1 > limit + 1:
+                bad.append("右側座標槽文字溢位")
+                return bad
+    return bad
+
+
 def assert_phone_layout(fig) -> List[str]:
     """直式畫布、主圖與放大鏡不被長文蓋住、下半部雙卡字級與三劇本。"""
     bad: List[str] = []
@@ -2087,15 +2151,18 @@ def assert_phone_layout(fig) -> List[str]:
             if top <= float(y) <= top + 0.05 and raw.count("\n") >= 1:
                 bad.append("放大鏡上方有多行小字")
                 break
-    titles = {str(t.get_text() or ""): t for t in fig.texts}
-    if "結構" not in titles or "戰術" not in titles:
+    titles = {
+        "結構": next((t for t in fig.texts if str(t.get_text() or "").startswith("結構")), None),
+        "戰術": next((t for t in fig.texts if str(t.get_text() or "").startswith("戰術")), None),
+    }
+    if titles["結構"] is None or titles["戰術"] is None:
         bad.append("下半部缺結構卡或戰術卡")
     else:
         if float(titles["結構"].get_fontsize() or 0) < 13 or float(titles["戰術"].get_fontsize() or 0) < 13:
             bad.append("卡片標題小於 13pt")
-        if abs(float(titles["結構"].get_position()[0]) - 0.06) > 0.08:
+        if float(titles["結構"].get_position()[0]) > 0.20:
             bad.append("左卡不在左半")
-        if abs(float(titles["戰術"].get_position()[0]) - 0.54) > 0.08:
+        if float(titles["戰術"].get_position()[0]) < 0.45:
             bad.append("右卡不在右半")
     for text in fig.texts:
         y = float(text.get_position()[1])
@@ -2137,7 +2204,9 @@ def _price_anchor(text) -> Optional[float]:
         except (TypeError, ValueError):
             pass
     raw = str(text.get_text() or "")
-    if raw.startswith("現價") or "距防守" in raw or "～" in raw or "~" in raw:
+    if text.axes is not None and text.get_transform() == text.axes.transAxes:
+        return None
+    if raw.startswith("現價") or "距防守" in raw or "～" in raw or "~" in raw or "暫缺" in raw:
         return None
     return _label_price(raw)
 
@@ -2274,7 +2343,7 @@ def _axis_text_fits(fig) -> List[str]:
         if getattr(ax, "_wayne_role", "") == "main":
             pool = [t for t in ax.texts if t.get_transform() == yaxis and str(t.get_text() or "").strip()]
         elif getattr(ax, "_wayne_inset", False):
-            pool = [t for t in ax.get_yticklabels() if str(t.get_text() or "").strip()]
+            pool = _visible_ticklabels(ax.yaxis)
         for text in pool:
             box = text.get_window_extent(renderer)
             if box.x1 > limit:
@@ -2311,7 +2380,7 @@ def assert_no_future_dates(fig, asof_ymd: str) -> List[str]:
     seen = set()
     for raw in blobs:
         src = str(raw or "").replace("\n", " ")
-        if any(k in src for k in _OFFICIAL_DATE_NOTE):
+        if any(k in src for k in _OFFICIAL_DATE_NOTE + _FORECAST_DATE_NOTE):
             continue
         for match in _FUTURE_DATE.finditer(src):
             token = match.group(0)
@@ -2343,6 +2412,9 @@ def _visible_ticklabels(axis) -> List[Any]:
     out = []
     for tick in axis.get_major_ticks():
         lab = tick.label1
+        right = getattr(tick, "label2", None)
+        if right is not None and right.get_visible() and str(right.get_text() or "").strip():
+            lab = right
         if not (tick.get_visible() and lab.get_visible() and str(lab.get_text() or "").strip()):
             continue
         loc = float(tick.get_loc())
@@ -2694,20 +2766,25 @@ def dodge_axis_and_inset_text(fig) -> List[str]:
             text.set_text("")
 
     merge_same_price()
+    portrait = fig.get_figheight() > fig.get_figwidth()
+    slot_x = 1.10 if portrait else 0.01
     for text in targets:
         ax = text.axes
         if not getattr(ax, "_wayne_inset", False) or not text.get_visible():
             continue
         lock = getattr(text, "_wayne_lock_y", None)
         if lock is not None and _price_anchor(text) is None:
-            text.set_y(float(lock))
+            if portrait and type(text.get_transform()).__name__ == "BlendedGenericTransform":
+                text.set_position((slot_x, float(lock)))
+            else:
+                text.set_y(float(lock))
             continue
         anchor = _price_anchor(text)
         if anchor is None:
             continue
         if text.get_transform() == ax.get_yaxis_transform():
             text.set_ha("left")
-            text.set_position((0.01, float(anchor)))
+            text.set_position((slot_x, float(anchor)))
     fig.canvas.draw()
     line_labels = [
         t for t in targets
@@ -2721,7 +2798,7 @@ def dodge_axis_and_inset_text(fig) -> List[str]:
             other is not text and bb.overlaps(other.get_window_extent(renderer).padded(1))
             for other in line_labels[:i]
         ):
-            text.set_position((0.46, float(_price_anchor(text))))
+            text.set_position((slot_x if portrait else 0.46, float(_price_anchor(text))))
     pivots = [
         t for t in targets
         if t.get_visible() and getattr(t.axes, "_wayne_inset", False)
@@ -2834,6 +2911,22 @@ def dodge_axis_and_inset_text(fig) -> List[str]:
             continue
         if not overflow:
             break
+    if fig.get_figheight() > fig.get_figwidth() and main is not None:
+        for text in targets:
+            if text.axes is not main or not text.get_visible() or _price_anchor(text) is None:
+                continue
+            for _ in range(6):
+                fig.canvas.draw()
+                if text.get_window_extent(renderer).x1 <= fig.bbox.width * 0.968:
+                    break
+                if text.get_fontsize() > 6.6:
+                    text.set_fontsize(text.get_fontsize() - 0.4)
+                    continue
+                raw = str(text.get_text() or "")
+                if "｜" in raw:
+                    text.set_text(raw.split("｜")[0])
+                    continue
+                break
     for _ in range(8):
         paired = boxes()
         moved = False
@@ -2865,13 +2958,16 @@ def dodge_axis_and_inset_text(fig) -> List[str]:
                 continue
             ax_box = ax.get_window_extent(renderer)
             bb = text.get_window_extent(renderer)
-            if bb.x1 <= ax_box.x1 - 2 and bb.x0 >= ax_box.x0:
+            portrait_ax = fig.get_figheight() > fig.get_figwidth()
+            right_limit = fig.bbox.width - 2 if portrait_ax else ax_box.x1 - 2
+            left_limit = ax_box.x0 if portrait_ax else ax_box.x0
+            if bb.x1 <= right_limit and bb.x0 >= left_limit:
                 continue
             dx = 0.0
-            if bb.x1 > ax_box.x1 - 2:
-                dx = (ax_box.x1 - 2) - bb.x1
-            elif bb.x0 < ax_box.x0:
-                dx = ax_box.x0 - bb.x0
+            if bb.x1 > right_limit:
+                dx = right_limit - bb.x1
+            elif bb.x0 < left_limit:
+                dx = left_limit - bb.x0
             x, y = text.get_position()
             px, py = text.get_transform().transform((x, y))
             nx, _ny = text.get_transform().inverted().transform((px + dx, py))
@@ -2895,6 +2991,35 @@ def dodge_axis_and_inset_text(fig) -> List[str]:
                     changed = True
         if not changed:
             break
+    if fig.get_figheight() > fig.get_figwidth():
+        for _ in range(10):
+            fig.canvas.draw()
+            changed = False
+            limit = fig.bbox.width * 0.968
+            for ax in fig.axes:
+                edge = ax.get_window_extent(renderer).x1 - 10
+                for text in ax.texts:
+                    if not text.get_visible() or text.get_transform() == ax.transAxes:
+                        continue
+                    blended = type(text.get_transform()).__name__ == "BlendedGenericTransform"
+                    bb = text.get_window_extent(renderer)
+                    if blended and bb.x1 > limit:
+                        if text.get_fontsize() > 6.6:
+                            text.set_fontsize(text.get_fontsize() - 0.4)
+                        elif "｜" in str(text.get_text() or ""):
+                            text.set_text(str(text.get_text()).split("｜")[0])
+                        changed = True
+                        continue
+                    if blended or bb.x1 <= edge:
+                        continue
+                    dx = edge - bb.x1
+                    x, y = text.get_position()
+                    px, py = text.get_transform().transform((x, y))
+                    nx, _ny = text.get_transform().inverted().transform((px + dx, py))
+                    text.set_position((nx, y))
+                    changed = True
+            if not changed:
+                break
     leftover = []
     paired = boxes()
     for i in range(len(paired)):
