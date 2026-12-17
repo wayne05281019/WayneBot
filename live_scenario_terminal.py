@@ -802,6 +802,13 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
     )
     payload = view.to_dict()
     payload["prev_close"] = session_prev
+    payload["observe_date"] = last_ymd
+    payload["observe_ohlc"] = {
+        "o": float(last.get("open") or last_c),
+        "h": float(last.get("high") or last_c),
+        "l": float(last.get("low") or last_c),
+        "c": last_c,
+    }
     if official_pct is not None:
         payload["official_pct"] = float(official_pct)
     closed, session = chart_bars(shown)

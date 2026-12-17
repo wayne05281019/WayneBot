@@ -444,6 +444,13 @@ def _apply_mode(view: ValuationRiverView, mode: str) -> ValuationRiverView:
     pe_boxes, pe_cap = _scenario_track(view.price, used_eps, view.pe_bands, _PE_MULT_CAP)
     ps_boxes, ps_cap = _scenario_track(view.price, used_sps, view.ps_bands, _PS_MULT_CAP)
     scenarios = pe_boxes if shown_pe is not None else ps_boxes
+    if used_eps > 0 and view.price > 0 and abs(used_eps - float(active or 0)) > 0.05 and not pe_hidden:
+        shown_pe = view.price / used_eps
+        pe_pct = rank_pct(view.pe_sample, shown_pe)
+    ps_pct = view.ps_pct
+    if used_sps > 0 and view.price > 0 and abs(used_sps - float(view.ttm_rev_per_share or 0)) > 0.05:
+        ps_pct = rank_pct(view.ps_sample, view.price / used_sps)
+    cap_note = pe_cap or ps_cap
     basis_bits = [
         f"資料日 {view.as_of}" if view.as_of else "",
         f"近四季EPS {view.ttm_eps:.2f}" if view.ttm_eps else "近四季EPS —",
@@ -452,13 +459,10 @@ def _apply_mode(view: ValuationRiverView, mode: str) -> ValuationRiverView:
         f"採用每股營收 {used_sps:.2f}" if used_sps and abs(used_sps - view.ttm_rev_per_share) > 0.01 else "",
         cycle_note,
         sps_note,
-        pe_cap,
-        ps_cap,
+        cap_note,
     ]
     basis_note = "｜".join(bit for bit in basis_bits if bit)
-    bias_label, bias_hex = view.bias_label, view.bias_hex
-    if pe_pct is not None and pe_pct <= 25 and bias_label in ("空頭漸強", "強勢空頭", "溫和偏空", "弱勢偏空"):
-        bias_label, bias_hex = "低估觀察", "#F6C445"
+    bias_label, bias_hex = _seat_bias(view.price, scenarios, view.bias_label, view.bias_hex)
     river = view.river
     if estimated:
         river = []
@@ -489,6 +493,7 @@ def _apply_mode(view: ValuationRiverView, mode: str) -> ValuationRiverView:
         estimated_pe_river=estimated,
         peg=peg,
         pe_pct=pe_pct,
+        ps_pct=ps_pct,
         scenarios=scenarios,
         note=note if view.is_etf or pe_hidden or estimated else view.note or note,
         river=river,
@@ -540,6 +545,28 @@ def cycle_basis_ps(sps: float, river: Sequence[Dict[str, Any]]) -> Tuple[float, 
     return float(sps), ""
 
 
+def _seat_bias(
+    price: float,
+    boxes: Sequence[Dict[str, Any]],
+    fallback_label: str,
+    fallback_hex: str,
+) -> Tuple[str, str]:
+    """橫幅跟四情境同一套價。現價高於基準就不再寫低估。"""
+    by = {str(box.get("name")): float(box.get("price") or 0) for box in boxes or ()}
+    base = by.get("基準") or 0.0
+    cons = by.get("保守") or 0.0
+    bull = by.get("偏多") or 0.0
+    if price <= 0 or base <= 0:
+        return fallback_label, fallback_hex
+    if cons and price < cons:
+        return "低估觀察", "#F6C445"
+    if price < base:
+        return "低於基準", "#FFB74D"
+    if bull and price < bull:
+        return "高於基準", "#4CAF50"
+    return "偏高", "#FF7043"
+
+
 def _scenario_track(
     price: float,
     basis: float,
@@ -550,19 +577,35 @@ def _scenario_track(
     boxes: List[Dict[str, Any]] = []
     capped = False
     ceiling = float(price) * _PRICE_CAP if price > 0 else 0.0
-    for name, key in names:
+    mults: List[float] = []
+    for _name, key in names:
         raw = bands.get(key) if bands else None
-        level = 0.0
-        if basis > 0 and raw:
-            mult = min(float(raw), mult_cap)
-            if mult < float(raw):
-                capped = True
-            level = mult * float(basis)
-            if ceiling and level > ceiling:
-                level = ceiling
-                capped = True
+        try:
+            raw_f = float(raw) if raw else 0.0
+        except (TypeError, ValueError):
+            raw_f = 0.0
+        mult = min(raw_f, mult_cap) if raw_f > 0 else 0.0
+        if raw_f > mult_cap:
+            capped = True
+        mults.append(mult)
+    if len(mults) == 4 and mults[3] > 0 and mults[2] >= mults[3] - 1e-9 and mults[3] > mults[1] > 0:
+        mults[2] = mults[1] + (mults[3] - mults[1]) * 0.5
+    for name, mult in zip((item[0] for item in names), mults):
+        level = mult * float(basis) if basis > 0 and mult > 0 else 0.0
+        if ceiling and level > ceiling:
+            level = ceiling
+            capped = True
         fill = max(0.0, min(1.0, price / level)) if level > 0 and price > 0 else 0.0
-        boxes.append({"name": name, "price": level, "progress": fill, "multiple": raw})
+        gap = ((level - price) / price * 100.0) if level > 0 and price > 0 else None
+        boxes.append({
+            "name": name, "price": level, "progress": fill, "multiple": mult, "gap_pct": gap,
+        })
+    if len(boxes) == 4 and boxes[2]["price"] and boxes[3]["price"] and boxes[2]["price"] >= boxes[3]["price"] - 0.05:
+        mid = (float(boxes[1]["price"]) + float(boxes[3]["price"])) / 2.0
+        if boxes[1]["price"] < mid < boxes[3]["price"]:
+            boxes[2]["price"] = mid
+            boxes[2]["multiple"] = (mid / float(basis)) if basis else boxes[2]["multiple"]
+            boxes[2]["gap_pct"] = ((mid - price) / price * 100.0) if price else None
     lo = boxes[0]["price"]
     hi = boxes[-1]["price"]
     span = max(0.0, min(1.0, (price - lo) / (hi - lo))) if hi > lo and price > 0 else 0.0

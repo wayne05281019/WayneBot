@@ -1575,7 +1575,7 @@ _INSET_RECT = (_RIGHT_X, 0.060, _RIGHT_W, 0.465)
 # 直式 1200×1800：日K、量、近端結構同一條全寬，右側 168px 專放座標與價籤。
 _PORTRAIT_FIGSIZE = (7.5, 11.25)
 _PLOT_L, _PLOT_W = 0.0300, 0.8000
-_PORTRAIT_MAIN_RECT = (_PLOT_L, 0.5989, _PLOT_W, 0.2722)
+_PORTRAIT_MAIN_RECT = (_PLOT_L, 0.5989, _PLOT_W, 0.2540)
 _PORTRAIT_VOL_RECT = (_PLOT_L, 0.5333, _PLOT_W, 0.0600)
 _PORTRAIT_MICRO_TITLE_Y = 0.5000
 _PORTRAIT_INSET_RECT = (_PLOT_L, 0.2989, _PLOT_W, 0.1680)
@@ -1975,12 +1975,12 @@ def _paint_portrait_header(
     fig.text(0.030, 0.958, f"{sid} {name}".strip(), color="#F8FAFC", fontsize=20, fontweight="bold", ha="left", va="center")
     fig.text(0.970, 0.968, quote, color="#F8FAFC", fontsize=22, fontweight="bold", ha="right", va="center")
     fig.text(0.970, 0.942, move, color=move_color, fontsize=12, ha="right", va="center")
-    fig.text(0.030, 0.916, capsules, color="#E7C98A", fontsize=12, ha="left", va="center")
+    fig.text(0.030, 0.914, capsules, color="#E7C98A", fontsize=12, ha="left", va="center")
     stamp = str(pack.get("stamp") or "")
     meta = [b for b in (stamp, notice, "滾動推論・非買訊") if b]
     tape = [b for b in (ohlc, volume) if b]
-    line_meta = fig.text(0.030, 0.902, "｜".join(meta), color="#CBD5E1", fontsize=10.5, ha="left", va="center")
-    line_tape = fig.text(0.030, 0.880, "｜".join(tape), color="#CBD5E1", fontsize=10.5, ha="left", va="center")
+    line_meta = fig.text(0.030, 0.886, "｜".join(meta), color="#CBD5E1", fontsize=10.5, ha="left", va="center")
+    line_tape = fig.text(0.030, 0.864, "｜".join(tape), color="#CBD5E1", fontsize=10.5, ha="left", va="center")
     _fit_header_line(fig, line_meta)
     _fit_header_line(fig, line_tape)
 
@@ -2385,12 +2385,14 @@ def _lift_ticks_off_tags(ax: Any) -> None:
         rend = fig.canvas.get_renderer()
     except Exception:
         return
-    tags = [
-        t for t in ax.texts
-        if t.get_visible()
-        and type(t.get_transform()).__name__ == "BlendedGenericTransform"
-        and str(t.get_text() or "").strip()
-    ]
+    right_edge = float(ax.get_window_extent(rend).x1)
+    tags = []
+    for t in ax.texts:
+        if not t.get_visible() or not str(t.get_text() or "").strip():
+            continue
+        bb = t.get_window_extent(rend)
+        if type(t.get_transform()).__name__ == "BlendedGenericTransform" or bb.x0 >= right_edge - 48:
+            tags.append(t)
     if not tags:
         return
 
@@ -2409,7 +2411,10 @@ def _lift_ticks_off_tags(ax: Any) -> None:
         for lab in visible:
             if len(_ticks()) <= 4:
                 break
-            if bb.overlaps(lab.get_window_extent(rend)):
+            tb = lab.get_window_extent(rend)
+            gap = max(0.0, bb.y0 - tb.y1, tb.y0 - bb.y1)
+            near_x = tb.x1 >= bb.x0 - 36 and tb.x0 <= bb.x1 + 48
+            if near_x and (gap < 12 or bb.overlaps(tb)):
                 lab.set_visible(False)
                 fig.canvas.draw()
     ticks = _ticks()
@@ -2703,18 +2708,31 @@ def _seat_pivot_marks(
     from chart_audit import seat_x_only
 
     labs: List[Any] = []
+    foot_labs: List[Any] = []
     for x, y, kind, text in marks:
         if not text:
             continue
         up = kind == "H"
+        left_foot = "左腳" in str(text)
         lab = ax.text(
-            x, y, text, color=color, fontsize=fontsize, fontweight="bold", ha="center",
+            x, y, text, color=color, fontsize=fontsize, fontweight="bold",
+            ha="right" if left_foot else "center",
             va="bottom" if up else "top", zorder=10, clip_on=False,
             bbox=dict(boxstyle="round,pad=0.18", facecolor="#121824", edgecolor=edge, lw=0.7, alpha=0.88),
         )
         _lock_price(lab, y)
-        labs.append(lab)
-    seated = seat_x_only(ax, labs, bars=bars, hard_ys=hard_ys, soft_ys=soft_ys, obstacles=obstacles, steps=_MARK_STEPS)
+        if "左腳" in str(text):
+            foot_labs.append(lab)
+        else:
+            labs.append(lab)
+    seated = seat_x_only(
+        ax, foot_labs, bars=bars, hard_ys=hard_ys, soft_ys=soft_ys, obstacles=obstacles,
+        steps=(0.0, -1.2, -2.4, -3.6),
+    )
+    seated += seat_x_only(
+        ax, labs, bars=bars, hard_ys=hard_ys, soft_ys=soft_ys,
+        obstacles=list(obstacles) + seated, steps=_MARK_STEPS,
+    )
     for lab in labs:
         if lab not in seated:
             lab.remove()
@@ -4058,7 +4076,10 @@ def render_scenario_layout(
             for mx, my, mk, mt in mark_pts:
                 mname = re.sub(r"\s*[0-9]+(?:\.[0-9]+)?\s*$", "", str(mt)).strip()
                 same = any(fmt_px(float(lv[0])) == fmt_px(float(my)) for lv in levels)
-                if mname in ("左腳底", "右腳底") or same:
+                if mname == "左腳底":
+                    kept_marks.append((mx, my, "L", f"左腳底 {fmt_px(float(my))}"))
+                    continue
+                if mname == "右腳底" or same:
                     levels.append((float(my), f"{mname} {fmt_px(float(my))}", "#fdba74"))
                     continue
                 kept_marks.append((mx, my, mk, mt))
@@ -4210,12 +4231,13 @@ def render_scenario_layout(
         a.spines["right"].set_color("#363a45")
         a.spines["bottom"].set_color("#363a45")
     ax.yaxis.set_major_locator(MaxNLocator(nbins=6, prune="lower"))
+    _lift_ticks_off_tags(ax)
     fig.text(
         0.838, _PORTRAIT_MAIN_RECT[1] + _PORTRAIT_MAIN_RECT[3] + 0.006, "元",
         color=_LAYOUT_MUTED, fontsize=8, ha="left", va="bottom",
     )
     fig.text(
-        0.838, _PORTRAIT_VOL_RECT[1] + _PORTRAIT_VOL_RECT[3] + 0.004, "張",
+        0.030, _PORTRAIT_VOL_RECT[1] + _PORTRAIT_VOL_RECT[3] + 0.010, "張",
         color=_LAYOUT_MUTED, fontsize=8, ha="left", va="bottom",
     )
     _style_volume_ticks(ax_vol)
@@ -4336,11 +4358,11 @@ def _paint_header_badge(fig, badge: Tuple[str, str, str, str]) -> None:
     t2 = None
     if sub:
         t2 = fig.text(
-            0.97, 0.916, sub, ha="right", va="center", fontsize=11, fontweight="bold", color="#FFE600", zorder=30,
+            0.97, 0.914, sub, ha="right", va="center", fontsize=11, fontweight="bold", color="#FFE600", zorder=30,
             bbox=dict(boxstyle="round,pad=0.24", facecolor="#0b0f17", edgecolor=bg or "#E7C98A", lw=0.85, alpha=0.96),
         )
     t1 = fig.text(
-        0.97, 0.916, str(title), ha="right", va="center", fontsize=16, fontweight="bold", color=fg, zorder=30,
+        0.97, 0.914, str(title), ha="right", va="center", fontsize=16, fontweight="bold", color=fg, zorder=30,
         bbox=dict(boxstyle="round,pad=0.26", facecolor=bg, edgecolor=bg, lw=0.85, alpha=0.96),
     )
     t1._wayne_badge = True
@@ -4989,10 +5011,19 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
     y_lo, y_hi = lo - span * 0.22, hi + span * 0.34
     guides: List[Tuple[float, str, str]] = []
     zone = getattr(res, "vol_zone", None)
-    if zone and len(zone) >= 3:
+    if zone and len(zone) >= 3 and bars:
         vlo, vhi = float(zone[1]), float(zone[2])
-        ax_in.axhspan(min(vlo, vhi), max(vlo, vhi), color="#A78BFA", alpha=0.055, zorder=1)
-        _tag_span(ax_in, (min(vlo, vhi) + max(vlo, vhi)) / 2.0, "爆量區", "#C4B5FD")
+        band_lo, band_hi = min(vlo, vhi), max(vlo, vhi)
+        try:
+            vis_lo = min(float(b[3]) for b in bars)
+            vis_hi = max(float(b[2]) for b in bars)
+        except (TypeError, ValueError, IndexError):
+            vis_lo, vis_hi = lo, hi
+        if band_hi >= vis_lo and band_lo <= vis_hi:
+            ax_in.axhspan(band_lo, band_hi, color="#A78BFA", alpha=0.16, zorder=1)
+            mid = (band_lo + band_hi) / 2.0
+            if vis_lo <= mid <= vis_hi:
+                _tag_span(ax_in, mid, "爆量區", "#C4B5FD")
     if trail is not None and not def_merged:
         guides.append((float(trail), f"防守 {fmt_px(trail)}", _DEF_YELLOW))
     neck_px = 0.0

@@ -414,12 +414,31 @@ def test_thin_volume_resonance_stops_at_b():
     assert out["mtf_resonance"] == "B"
 
 
+def test_bull_subwave_progress_watches_the_prior_low():
+    from scenario_view_model import _readout
+
+    res = SimpleNamespace(
+        mode="CHART_PATTERN", title_badge="W底", extended=False, trailing_stop=0,
+        invalidation_price=250.0, plan=SimpleNamespace(trail_stop=260.0),
+        targets={"目標": 526.5}, major_pivots=[],
+        active_sub_pivots=[("2", SimpleNamespace())],
+        face={}, main_force=SimpleNamespace(tag="低檔吸籌", detail="", bias="bull"),
+        disposition=None, chart_pattern=SimpleNamespace(name="W底", neck=391.0, code="W", side="bull"),
+        dual_scenario=None, stage_lines=[], tape_note="",
+    )
+    out = _readout(res, 300.0, 40)
+    assert "未破前低防守前續觀察" in out["subwave_progress"]
+    assert "續抱" not in out["subwave_progress"]
+
+
 def test_measure_labels_are_chinese_without_underscores():
     from scenario_view_model import _measure_line
 
     line = _measure_line(SimpleNamespace(targets={"W5_0.618x": 860.0, "C波_0.618x": 90.0}, fib_levels={}))
     assert "_" not in line
-    assert "第5浪" in line and "0.618倍" in line
+    assert "第5波" in line and "0.618倍" in line
+    bare = _measure_line(SimpleNamespace(targets={"第5_0.618x": 860.0}, fib_levels={}))
+    assert "第5波 0.618倍" in bare
 
 
 def test_cycle_peak_eps_stays_inside_two_and_a_half_times_price():
@@ -434,3 +453,4 @@ def test_cycle_peak_eps_stays_inside_two_and_a_half_times_price():
     )
     assert boxes[-1]["price"] <= 300.0 * 2.5 + 0.01
     assert boxes[-1]["price"] < 1000
+    assert boxes[2]["price"] < boxes[3]["price"]

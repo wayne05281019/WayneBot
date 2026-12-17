@@ -508,6 +508,8 @@ def _readout(res: Any, last_c: float, bars_n: int) -> Dict[str, Any]:
         intent = "【量縮觀望・暫不判主力】"
         if grade == "A+":
             grade = "B"
+    if intent in _BULL_INTENTS and "續抱" in progress:
+        progress = progress.replace("未破前一小波高點前續抱", "未破前低防守前續觀察")
     zh = display_name(mode, str(getattr(cp, "name", "") or ""))
     return {
         "structure_code": code_now,
@@ -868,11 +870,12 @@ def _card_clean(text: str) -> str:
 
 
 def _zh_measure(label: str) -> str:
-    text = str(label or "").replace("_", "")
-    text = text.replace("W5", "第5浪").replace("W3", "第3浪").replace("W1", "第1浪")
-    text = text.replace("C波", "C波")
+    text = str(label or "")
+    text = text.replace("W5", "第5波").replace("W3", "第3波").replace("W1", "第1波")
+    text = re.sub(r"第([0-9])(?!波)", r"第\1波", text)
     text = re.sub(r"0\.618x?", " 0.618倍", text)
     text = re.sub(r"1\.000x?|1\.00x?|1\.0x?", " 等幅", text)
+    text = text.replace("_", "")
     text = re.sub(r"\s{2,}", " ", text).strip()
     return text
 

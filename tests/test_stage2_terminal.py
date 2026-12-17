@@ -253,6 +253,16 @@ def test_reprice_does_not_write_sqlite_and_refuses_production(tmp_path):
         assert os.path.getmtime(PRODUCTION_DB) == before
 
 
+def test_listed_session_return_stays_inside_ten_percent():
+    from sector_heatmap_live import session_return
+
+    assert session_return(314.5, 369.0, -4.26, listed=True) == pytest.approx(-0.0426)
+    assert session_return(314.5, 328.5, None, listed=True) == pytest.approx(314.5 / 328.5 - 1.0)
+    assert session_return(314.5, 369.0, None, listed=True) == pytest.approx(-0.10)
+    assert session_return(314.5, 369.0, None, listed=True, exempt=True) == pytest.approx(314.5 / 369.0 - 1.0)
+    assert abs(session_return(300.0, 278.5, 7.72, listed=True)) <= 0.10
+
+
 def test_heatmap_yi_badges_divergence_prior_day_and_asleep_thread(tmp_path):
     from sector_heatmap_live import (
         HeatmapPump,
@@ -479,6 +489,11 @@ def test_face_static_rules_and_page_load_timeout():
     assert "BAR_CAP = 1500" in html
     assert "LOG_CAP = 30" in html
     assert "📈 波浪情境終端" in html
+    assert 'id="tools-b"' in html
+    assert 'id="heat-asof"' in html
+    assert "flex-wrap: wrap" in html
+    assert "#watch { display: flex; flex-wrap: wrap;" in html
+    assert "13:30 收盤定格" in html
     assert "雙軌估值河流（PE+PS 四情境）" in html
     assert "資金輪動熱力圖" in html
     assert "ETF 不適用 PE/PS" in html
