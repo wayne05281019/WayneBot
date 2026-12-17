@@ -659,7 +659,7 @@ function drawProjection(ctx, rows, xAt, yAt, plot) {
   ctx.fill();
   if (ctx.canvas.id === "mag" && rawT < topLim) {
     ctx.font = "12px sans-serif";
-    ctx.fillText("目標 " + fmt(tgt, tgt < 50 ? 2 : 1), Math.max(8, x1 - 88), topLim + 16);
+    ctx.fillText("↑ 向上延伸目標 " + fmt(tgt, tgt < 50 ? 2 : 1), Math.max(8, x1 - 150), topLim + 16);
   }
   ctx.restore();
 }
@@ -669,7 +669,7 @@ function scale(rows, extra) {
   const span = Math.max(hi - lo, (hi || 1) * 0.04, 1);
   (extra || []).forEach(v => {
     if (!(v > 0)) return;
-    if (v < lo - span * 0.35 || v > hi + span * 0.55) return;
+    if (v < lo - span * 0.35 || v > hi + span * 1.2) return;
     lo = Math.min(lo, v);
     hi = Math.max(hi, v);
   });
@@ -682,7 +682,7 @@ function levels() {
   if (view.defense) out.push({ y: view.defense, color: "#4ade80", name: "防守" });
   if (view.invalidation) out.push({ y: view.invalidation, color: "#f87171", name: "失效" });
   (view.targets || []).forEach(t => {
-    const name = String(t.name || "").replace(/_/g, " ").replace(/(\d+(?:\.\d+)?)x\b/g, "$1倍");
+    const name = String(t.name || "").replace(/_/g, " ").replace(/(\d+(?:\.\d+)?)x\b/g, "$1倍").replace(/1(?:\.0+)?倍/g, "等幅");
     if (name.indexOf("腳") >= 0 && view.defense && Math.abs(Number(t.price) - Number(view.defense)) <= Math.max(0.05, Number(view.defense) * 0.004)) return;
     out.push({ y: t.price, color: "#fdba74", name: name });
   });
@@ -759,7 +759,7 @@ function drawCandles(ctx, rows, extra, marks, links) {
   if (ctx === mctx) window.__mainAxis = axis;
   const plot = Math.max(40, w - axis);
   const sc = scale(rows, extra);
-  const runway = mag ? 0.12 : 0;
+  const runway = 0.12;
   const used = plot * (1 - runway);
   const slot = used / Math.max(rows.length, 1);
   const xAt = i => slot * i + slot / 2;
@@ -775,9 +775,7 @@ function drawCandles(ctx, rows, extra, marks, links) {
     ctx.moveTo(8, gy);
     ctx.lineTo(plot - 4, gy);
     ctx.stroke();
-    ctx.fillStyle = "#B8C4D4";
     const tick = fmt(px, px < 50 ? 2 : 0);
-    ctx.fillText(tick, plot + 6, gy + 4);
     tickBoxes.push({ y: gy, text: tick });
   });
   ctx.setLineDash([]);
@@ -798,11 +796,35 @@ function drawCandles(ctx, rows, extra, marks, links) {
   caps.sort((a, b) => rankCap(a.text) - rankCap(b.text) || a.line - b.line);
   const keptCaps = [];
   caps.forEach(m => {
-    if (keptCaps.some(p => Math.abs(p.line - m.line) < 16)) return;
+    const must = rankCap(m.text) <= 4;
+    if (!must && keptCaps.some(p => Math.abs(p.line - m.line) < 16)) return;
     keptCaps.push(m);
   });
   keptCaps.forEach(m => {
-    if (m.line < top + 4 || m.line > bot - 4) return;
+    tickBoxes.forEach(tk => {
+      if (Math.abs(tk.y - m.y) < 12) tk.hide = true;
+    });
+  });
+  ctx.font = "12px sans-serif";
+  tickBoxes.forEach(tk => {
+    if (tk.hide) return;
+    ctx.fillStyle = "#B8C4D4";
+    ctx.fillText(tk.text, plot + 6, tk.y + 4);
+  });
+  keptCaps.forEach(m => {
+    if (m.line < top + 4) {
+      if (m.text.indexOf("目標") >= 0) {
+        ctx.font = "bold 12px sans-serif";
+        const word = "↑ 向上延伸目標 " + m.text.split(" ").pop();
+        ctx.fillStyle = "rgba(11,15,23,0.94)";
+        const tw = ctx.measureText(word).width;
+        ctx.fillRect(plot - tw - 16, top + 2, tw + 10, 18);
+        ctx.fillStyle = "#fdba74";
+        ctx.fillText(word, plot - tw - 12, top + 15);
+      }
+      return;
+    }
+    if (m.line > bot - 4) return;
     ctx.save();
     ctx.strokeStyle = m.color;
     ctx.setLineDash([4, 4]);
@@ -824,57 +846,23 @@ function drawCandles(ctx, rows, extra, marks, links) {
     ctx.stroke();
     ctx.fillStyle = m.color;
     ctx.fillText(shown, plot + 6, m.y + 4);
-    tickBoxes.forEach(tk => {
-      if (Math.abs(tk.y - m.y) < 11) tk.hide = true;
-    });
     ctx.restore();
   });
-  ctx.fillStyle = mag ? "#121824" : "#0b0f17";
-  tickBoxes.forEach(tk => {
-    if (tk.hide) ctx.fillRect(plot + 1, tk.y - 9, axis, 18);
-  });
   const placed = [];
+  let labelJobs = [];
   links.forEach(link => {
-    ctx.strokeStyle = link.color;
-    ctx.lineWidth = 1.6;
-    ctx.setLineDash(link.dash ? [5, 4] : []);
-    ctx.beginPath();
-    link.pts.forEach((p, i) => {
-      const x = xAt(p.i);
-      const y = yAt(p.price);
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    });
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = link.color;
-    link.pts.forEach(p => {
-      ctx.beginPath();
-      ctx.arc(xAt(p.i), yAt(p.price), 3.2, 0, Math.PI * 2);
-      ctx.fill();
-    });
-    ctx.font = "bold 12px sans-serif";
     link.pts.forEach(p => {
       const lab = p.label || "";
       if (!lab || lab === "高" || lab === "低") return;
-      const text = /\d/.test(lab) ? lab : (lab + " " + fmt(p.price, p.price < 50 ? 2 : 1));
-      const tw = ctx.measureText(text).width;
-      const x = Math.max(8, Math.min(plot - tw - 8, xAt(p.i) + 6));
-      const ly = yAt(p.price);
-      const box = { x: x - 3, y: ly - 14, w: tw + 8, h: 18 };
-      if (placed.some(prev => box.x < prev.x + prev.w && prev.x < box.x + box.w && box.y < prev.y + prev.h && prev.y < box.y + box.h)) return;
-      ctx.fillStyle = "rgba(11,15,23,0.92)";
-      ctx.strokeStyle = link.color;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      if (ctx.roundRect) ctx.roundRect(box.x, box.y, box.w, box.h, 4);
-      else ctx.rect(box.x, box.y, box.w, box.h);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = "#F8FAFC";
-      ctx.fillText(text, x, ly - 1);
-      placed.push(box);
+      labelJobs.push({ link: link, p: p });
     });
   });
+  const prior = labelJobs.filter(job => /^前[高低]/.test(job.p.label || ""));
+  if (prior.length > 2) {
+    const hi = prior.reduce((a, b) => a.p.price >= b.p.price ? a : b);
+    const lo = prior.reduce((a, b) => a.p.price <= b.p.price ? a : b);
+    labelJobs = labelJobs.filter(job => prior.indexOf(job) < 0 || job === hi || job === lo);
+  }
   const vmax = Math.max.apply(null, rows.map(b => b.v || 0).concat([1]));
   rows.forEach((b, i) => {
     const up = b.c >= b.o;
@@ -897,10 +885,12 @@ function drawCandles(ctx, rows, extra, marks, links) {
   });
   ctx.fillStyle = "#B8C4D4";
   ctx.font = "12px sans-serif";
-  [1, 0.5].forEach(f => {
-    const y = h - 8 - f * (volH - 4);
-    const word = vmax >= 10000 ? ((vmax * f / 10000).toFixed(1) + "萬") : String(Math.round(vmax * f));
-    ctx.fillText(word, plot + 6, y + 4);
+  const volStep = [1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000].find(s => vmax / s <= 2.2) || 100000;
+  const volTop = Math.max(volStep, Math.ceil(vmax / volStep) * volStep);
+  const volWord = v => v <= 0 ? "0" : (v >= 10000 ? (Math.round(v / 10000) + "萬張") : (Math.round(v) + "張"));
+  [volTop, volTop / 2, 0].forEach(v => {
+    const y = v === 0 ? h - 10 : (h - 8 - (v / volTop) * (volH - 4));
+    ctx.fillText(volWord(v), plot + 6, y + 4);
   });
   if (mag) {
     const vwRaw = (((view && view.micro) || {}).vwap || {}).vwap;
@@ -947,15 +937,63 @@ function drawCandles(ctx, rows, extra, marks, links) {
       ctx.fillText(label, plot + 7, y + 4);
     }
   }
+  links.forEach(link => {
+    ctx.strokeStyle = link.color;
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash(link.dash ? [5, 4] : []);
+    ctx.beginPath();
+    link.pts.forEach((p, i) => {
+      const x = xAt(p.i);
+      const y = yAt(p.price);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+    ctx.setLineDash([]);
+  });
+  labelJobs.forEach(job => {
+    const p = job.p;
+    const text = /\d/.test(p.label) ? p.label : (p.label + " " + fmt(p.price, p.price < 50 ? 2 : 1));
+    ctx.font = "bold 12px sans-serif";
+    const tw = ctx.measureText(text).width;
+    const x = Math.max(8, Math.min(plot - tw - 8, xAt(p.i) + 6));
+    const ly = yAt(p.price);
+    const box = { x: x - 3, y: ly - 14, w: tw + 8, h: 18, key: text.split(" ").pop() };
+    if (placed.some(prev => prev.key === box.key)) return;
+    const hits = prev => box.x < prev.x + prev.w && prev.x < box.x + box.w && box.y < prev.y + prev.h && prev.y < box.y + box.h;
+    const origin = box.x;
+    let guard = 0;
+    while (placed.some(hits) && guard < 3 && box.x > origin - 160) {
+      box.x -= box.w + 6;
+      guard += 1;
+    }
+    if (box.x < 8 || placed.some(hits)) return;
+    ctx.fillStyle = "rgba(11,15,23,0.94)";
+    ctx.strokeStyle = job.link.color;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(box.x, box.y, box.w, box.h, 4);
+    else ctx.rect(box.x, box.y, box.w, box.h);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#F8FAFC";
+    ctx.fillText(text, box.x + 3, ly - 1);
+    ctx.beginPath();
+    ctx.arc(xAt(p.i), yAt(p.price), 3.2, 0, Math.PI * 2);
+    ctx.fillStyle = job.link.color;
+    ctx.fill();
+    placed.push(box);
+  });
   if (ctx === mctx && view && view.dual_scenario && view.dual_scenario.primary) {
     const tg = (view.dual_scenario.primary.targets || [])[0];
     if (tg) {
       ctx.save();
       ctx.setLineDash([6, 4]);
       ctx.strokeStyle = view.dual_scenario.primary.rising ? "#E7C98A" : "#f87171";
+      const x0 = xAt(rows.length - 1);
+      const x1 = Math.min(plot - 6, x0 + Math.max(28, plot * 0.12));
       ctx.beginPath();
-      ctx.moveTo(xAt(rows.length - 1), yAt(rows[rows.length - 1].c));
-      ctx.lineTo(plot - 8, yAt(tg));
+      ctx.moveTo(x0, yAt(rows[rows.length - 1].c));
+      ctx.lineTo(x1, yAt(tg));
       ctx.stroke();
       ctx.restore();
     }
@@ -1035,8 +1073,11 @@ function drawCandles(ctx, rows, extra, marks, links) {
   for (let i = 0; i < rows.length; i += step) idxs.push(i);
   if (idxs[idxs.length - 1] !== rows.length - 1) idxs.push(rows.length - 1);
   let lastX = -999;
+  let lastDay = "";
   idxs.forEach(i => {
     const label = ymdLabel(rows[i].t, year);
+    if (!label || label === lastDay) return;
+    lastDay = label;
     const width = ctx.measureText(label).width;
     let lx = xAt(i) - width / 2;
     if (i === rows.length - 1) lx = Math.min(lx, plot - width - 2);
@@ -1078,8 +1119,8 @@ function drawGuides(ctx, yAt, plot) {
   ["orb15", "orb30"].forEach(key => {
     const o = (m.orb || {})[key] || {};
     if (o.status === "forming" || o.high == null) return;
-    lines.push({ y: Number(o.high), color: "#38bdf8", name: key.toUpperCase() + "高" });
-    if (o.low != null) lines.push({ y: Number(o.low), color: "#38bdf8", name: key.toUpperCase() + "低" });
+    lines.push({ y: Number(o.high), color: "#38bdf8", name: key.toUpperCase() + "高 " + fmt(Number(o.high), 1) });
+    if (o.low != null) lines.push({ y: Number(o.low), color: "#38bdf8", name: key.toUpperCase() + "低 " + fmt(Number(o.low), 1) });
   });
   const kept = [];
   lines.forEach(g => {
@@ -1100,16 +1141,20 @@ function drawGuides(ctx, yAt, plot) {
     ctx.font = "bold 12px sans-serif";
     const word = g.name;
     const tw = ctx.measureText(word).width;
+    const vw = (((view && view.micro) || {}).vwap || {}).vwap;
+    const vwY = (vw != null && inDay(vw)) ? yAt(Number(vw)) : null;
+    let topY = y - 16;
+    if (vwY != null && Math.abs(topY - (vwY - 16)) < 18) topY = y + 4;
     ctx.globalAlpha = 1;
     ctx.fillStyle = "rgba(11,15,23,0.92)";
     ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(10, y - 16, tw + 8, 16, 4);
-    else ctx.rect(10, y - 16, tw + 8, 16);
+    if (ctx.roundRect) ctx.roundRect(10, topY, tw + 8, 16, 4);
+    else ctx.rect(10, topY, tw + 8, 16);
     ctx.fill();
     ctx.strokeStyle = g.color;
     ctx.stroke();
     ctx.fillStyle = "#F8FAFC";
-    ctx.fillText(word, 14, y - 4);
+    ctx.fillText(word, 14, topY + 12);
     ctx.restore();
   });
 }
@@ -1156,6 +1201,15 @@ function paintMtf() {
 }
 function minuteLinks(rows) {
   if (tf !== "60") return null;
+  const marks = (view && view.micro_marks) || [];
+  if (marks.length >= 2) {
+    const pts = [];
+    marks.forEach(p => {
+      const i = rows.findIndex(r => String(r.t || "") === String(p.t || ""));
+      if (i >= 0 && Number(p.price) > 0) pts.push({ i: i, price: Number(p.price), label: String(p.label || "") });
+    });
+    if (pts.length >= 2) return [{ color: "#F8FAFC", pts: pts }];
+  }
   const src = (view && view.minute_pivots) || [];
   const pts = [];
   src.forEach(p => {
@@ -1221,9 +1275,13 @@ function drawMain() {
       const i1 = b >= 0 ? b - pack.start : (ln.x1 - pack.start);
       const rail = String(ln.label || "");
       const named = rail && rail.indexOf("上軌") < 0 && rail.indexOf("下軌") < 0;
+      const dx = i1 - i0;
+      const run = Math.max(4, rows.length * 0.12);
+      const yExt = dx ? ln.y1 + (ln.y1 - ln.y0) / dx * run : ln.y1;
       links.push({ color: "#fdba74", pts: [
         { i: i0, price: ln.y0, label: named ? rail : "" },
-        { i: i1, price: ln.y1, label: "" }
+        { i: i1, price: ln.y1, label: "" },
+        { i: i1 + run, price: yExt, label: "" }
       ]});
     });
   }
@@ -1260,7 +1318,12 @@ function focusMag(rows) {
   const turn = pivots.filter(p => String(p.label || "").indexOf("A") === 0).pop();
   const day = turn ? String(turn.date || "").slice(0, 8) : "";
   let start = day ? rows.findIndex(r => String(r.t || "").slice(0, 8) >= day) : -1;
-  if (start < 0) start = Math.max(0, rows.length - 15 * 5);
+  if (start < 0) {
+    const tail = rows.slice(Math.max(0, rows.length - 70));
+    let best = 0, hi = -Infinity;
+    tail.forEach((b, i) => { if (Number(b.h) > hi) { hi = Number(b.h); best = i; } });
+    start = Math.max(0, rows.length - tail.length + best - 2);
+  }
   return rows.slice(start);
 }
 function minuteRows() {
@@ -1274,7 +1337,9 @@ function minuteRows() {
   if (last && last.c) {
     const hit = rows.findIndex(r => r.t === last.t);
     const row = { t: last.t, o: last.o, h: last.h, l: last.l, c: last.c, v: last.v, live: true };
-    if (hit >= 0) rows[hit] = row; else rows.push(row);
+    const closed = (document.getElementById("state-txt").textContent || "").indexOf("已收盤") >= 0;
+    if (hit >= 0) rows[hit] = row;
+    else if (!closed) rows.push(row);
   }
   return focusMag(capBars(rows));
 }

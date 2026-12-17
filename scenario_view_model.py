@@ -891,7 +891,9 @@ def _card_clean(text: str) -> str:
     out = str(text or "")
     for phrase in _CARD_BANNED:
         out = out.replace(phrase, "")
+    out = re.sub(r"(承接)(?:…|\.{2,}|、)?\1+", r"\1", out)
     out = re.sub(r"：{2,}", "：", out)
+    out = out.replace("_", "")
     out = re.sub(r"[。；\s]{2,}", "。", out)
     out = re.sub(r"，。", "。", out)
     return out.strip("。；， ")
@@ -906,6 +908,7 @@ def _zh_measure(label: str) -> str:
     text = re.sub(r"0\.500x?|0\.50x?", " 0.5倍", text)
     text = re.sub(r"1\.000x?|1\.00x?|1\.0x?", " 等幅", text)
     text = text.replace("_", "")
+    text = re.sub(r"(\d+(?:\.\d+)?)x\b", r"\1倍", text)
     text = re.sub(r"\s{2,}", " ", text).strip()
     return text
 
@@ -918,6 +921,8 @@ def _measure_line(res: Any) -> str:
     pairs = list((getattr(res, "targets", None) or {}).items())
     tokens = ("0.382", "0.500", "0.50", "0.5", "0.618", "1.000", "1.00", "1.0", "等幅")
     for key, val in pairs:
+        if any(bad in str(key) for bad in ("1.382", "1.618", "跌破")):
+            continue
         if not any(tok in str(key) for tok in tokens):
             continue
         try:
@@ -963,7 +968,7 @@ def _turn_window(res: Any, vm: Any) -> str:
         end = start + pd.tseries.offsets.BDay(days)
     except Exception:
         return ""
-    return f"自 {start:%m/%d} 起算第 {days} 交易日約 {end:%m/%d}"
+    return f"第{days}交易日"
 
 
 def portrait_card_rows(res: Any) -> Tuple[List[str], List[str]]:
@@ -1004,9 +1009,18 @@ def portrait_card_rows(res: Any) -> Tuple[List[str], List[str]]:
         if bits:
             wave_line = "細微波 " + " → ".join(bits)
     measure = _measure_line(res)
+    naked = _card_clean(getattr(vm, "naked_line", "") or "")
+    if naked.count("承接") > 1 and "。" in naked:
+        head, _, tail = naked.partition("。")
+        if "承接" in head:
+            tail = re.sub(r"[，、][^，、]*承接[^，、]*$", "", tail).strip("。；， ")
+            naked = tail or head
+    nums = re.findall(r"\d+\.\d+", wave_line or "")
+    if len(wave_line or "") > 18 and len(nums) >= 2:
+        wave_line = "→".join(nums[-4:])
     left = [
         f"結構與位階：{name}{seat_bit}",
-        f"量價裸K：{_card_clean(getattr(vm, 'naked_line', '') or '') or '量價待收盤'}",
+        f"量價裸K：{naked or '量價待收盤'}",
         "主力判讀："
         + (f"{asof} " if (asof := str(getattr(res, 'main_force_asof', '') or '')) else "")
         + f"{getattr(vm, 'intent_tag', '') or '【控盤中繼洗盤（第4浪鎖碼）】'}",
@@ -1049,7 +1063,7 @@ def portrait_card_rows(res: Any) -> Tuple[List[str], List[str]]:
     for i, name_i in enumerate(names):
         prob = int(getattr(scripts[i], "probability", 0) or 0) if i < len(scripts) else 0
         if name_i == "劇本甲":
-            brief = "收盤守住才留在主路徑"
+            brief = "收盤守住"
             right.append(f"劇本甲 {prob}%：守穩 {fmt_px(defense) if defense else '—'}（{brief}）")
         elif name_i == "劇本乙":
             if lo and hi and hi > lo and px_now and min(lo, hi) <= px_now <= max(lo, hi):

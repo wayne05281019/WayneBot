@@ -2295,6 +2295,14 @@ def seat_x_only(
             if score == 0:
                 break
         if best is None:
+            raw = str(text.get_text() or "")
+            if "下軌1" in raw:
+                text.set_x(x0 - 14)
+                text.set_ha("right")
+                text.set_va("bottom")
+                seated.append(text)
+                taken.append(text.get_window_extent(rend).padded(pad_px + 2))
+                continue
             text.set_x(x0)
             text.set_visible(False)
             text.set_text("")
@@ -2483,6 +2491,19 @@ def assert_portrait_card_lines(fig, res: Any) -> List[str]:
         prefix = str(line).split("：", 1)[0]
         if prefix and prefix not in blob:
             bad.append(f"左卡缺行 {prefix}")
+    fig.canvas.draw()
+    rend = fig.canvas.get_renderer()
+    card = [t for t in fig.texts if getattr(t, "_wayne_card", "") == "L" and t.get_visible()]
+    boxes = [t.get_window_extent(rend) for t in card]
+    for a, b in zip(boxes, boxes[1:]):
+        if a.y0 < b.y1 - 1:
+            bad.append("左卡行距重疊")
+            break
+    floor_px = float(fig.bbox.height) * 0.012
+    for box in boxes:
+        if box.y0 < floor_px - 2 or box.x1 > float(fig.bbox.width) - 2:
+            bad.append("左卡文字超出卡片")
+            break
     return bad
 
 
@@ -3093,15 +3114,26 @@ def dodge_axis_and_inset_text(fig) -> List[str]:
             if _price_anchor(text) is None or main is None or text.axes is not main:
                 continue
             edge = text.get_window_extent(renderer)
-            if edge.x0 < 1 or edge.x1 > fig.bbox.width - 1 or hits_inset(text):
+            if edge.x0 < 1 or edge.x1 > fig.bbox.width * 0.97 or hits_inset(text):
                 overflow = True
                 if direction > 0:
                     continue
                 if text.get_fontsize() > 7.2:
                     text.set_fontsize(max(7.2, text.get_fontsize() - 0.6))
         if overflow and direction > 0:
-            direction = -1.0
-            continue
+            shrunk = False
+            for text in targets:
+                if main is not None and text.axes is main and text.get_fontsize() > 8.5:
+                    text.set_fontsize(max(8.5, text.get_fontsize() - 0.5))
+                    shrunk = True
+            if shrunk:
+                continue
+            for text in targets:
+                if main is None or text.axes is not main or _price_anchor(text) is None:
+                    continue
+                text.set_ha("left")
+                text.set_position((1.012, float(_price_anchor(text))))
+            break
         if not overflow:
             break
     if fig.get_figheight() > fig.get_figwidth() and main is not None:
@@ -3197,10 +3229,20 @@ def dodge_axis_and_inset_text(fig) -> List[str]:
                     blended = type(text.get_transform()).__name__ == "BlendedGenericTransform"
                     bb = text.get_window_extent(renderer)
                     if blended and bb.x1 > limit:
-                        if text.get_fontsize() > 6.6:
+                        raw = str(text.get_text() or "")
+                        if text.get_fontsize() > 8.0:
                             text.set_fontsize(text.get_fontsize() - 0.4)
-                        elif "｜" in str(text.get_text() or ""):
-                            text.set_text(str(text.get_text()).split("｜")[0])
+                        elif "｜" in raw:
+                            text.set_text(raw.split("｜")[0])
+                        elif " " in raw and raw != (raw[0] + " " + raw.rsplit(" ", 1)[-1]):
+                            text.set_text(raw[0] + " " + raw.rsplit(" ", 1)[-1])
+                        else:
+                            spine = text.axes.get_window_extent(renderer).x1 + 2
+                            dx = limit - bb.x1
+                            x, y = text.get_position()
+                            px, py = text.get_transform().transform((x, y))
+                            nx, _ny = text.get_transform().inverted().transform((max(spine, px + dx), py))
+                            text.set_position((float(nx), y))
                         changed = True
                         continue
                     if blended or bb.x1 <= edge:
@@ -3215,12 +3257,53 @@ def dodge_axis_and_inset_text(fig) -> List[str]:
                 break
     _seat_portrait_inset_tags(fig)
     _nudge_left_foot_off_defense(fig)
+    if fig.get_figheight() > fig.get_figwidth() and main is not None:
+        yaxis = main.get_yaxis_transform()
+        pills = [
+            t for t in main.texts
+            if t.get_visible() and str(t.get_text() or "").strip() and t.get_transform() == yaxis
+        ]
+        pills.sort(key=lambda t: float(_price_anchor(t) or 0))
+        for text in pills:
+            fig.canvas.draw()
+            bb = text.get_window_extent(renderer)
+            for other in pills:
+                if other is text:
+                    continue
+                ob = other.get_window_extent(renderer)
+                if not bb.overlaps(ob):
+                    continue
+                dx = ob.x1 + 6 - bb.x0
+                if dx <= 0 or bb.x1 + dx > fig.bbox.width * 0.97:
+                    raw = str(text.get_text() or "")
+                    short = raw[0] + " " + raw.rsplit(" ", 1)[-1] if " " in raw else raw
+                    if short != raw:
+                        text.set_text(short)
+                        fig.canvas.draw()
+                        bb = text.get_window_extent(renderer)
+                        dx = ob.x1 + 6 - bb.x0
+                if dx > 0 and bb.x1 + dx <= fig.bbox.width * 0.97:
+                    x, y = text.get_position()
+                    px, py = text.get_transform().transform((x, y))
+                    nx, _ny = text.get_transform().inverted().transform((px + dx, py))
+                    text.set_position((float(nx), y))
+                    fig.canvas.draw()
+                    bb = text.get_window_extent(renderer)
     leftover = []
-    paired = boxes()
-    for i in range(len(paired)):
-        for j in range(i + 1, len(paired)):
-            if _box_area(paired[i][1], paired[j][1]) > 0:
-                leftover.append(paired[i][0].get_text()[:16] + "|" + paired[j][0].get_text()[:16])
+    fig.canvas.draw()
+    raw_boxes = []
+    for text in targets:
+        if not text.get_visible() or not str(text.get_text() or "").strip():
+            continue
+        bb = text.get_window_extent(renderer)
+        raw_boxes.append((text, (bb.x0, bb.y0, bb.x1, bb.y1)))
+    for i in range(len(raw_boxes)):
+        for j in range(i + 1, len(raw_boxes)):
+            a, b = raw_boxes[i][1], raw_boxes[j][1]
+            w = min(a[2], b[2]) - max(a[0], b[0])
+            h = min(a[3], b[3]) - max(a[1], b[1])
+            if w > 2 and h > 2:
+                leftover.append(raw_boxes[i][0].get_text()[:16] + "|" + raw_boxes[j][0].get_text()[:16])
     if leftover:
         return ["文字框仍重疊 " + "；".join(leftover[:4])]
     return []

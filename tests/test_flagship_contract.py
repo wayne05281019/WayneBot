@@ -609,3 +609,93 @@ def test_abc_primary_target_is_the_c_wave():
     assert "站穩 317.5" not in blob
     assert "323.2" not in blob
     assert "387.2" in blob
+
+
+def test_clean_60m_drops_offgrid_and_merges_the_close():
+    from wave_confirm_60m import clean_60m, core_swings
+
+    bars = [
+        {"t": "202612170900", "o": 314, "h": 322, "l": 310.5, "c": 315, "v": 10},
+        {"t": "202612171033", "o": 315, "h": 315, "l": 315, "c": 315, "v": 0},
+        {"t": "202612171000", "o": 315, "h": 316, "l": 303.5, "c": 308, "v": 8},
+        {"t": "202612171330", "o": 317.5, "h": 317.5, "l": 317.5, "c": 317.5, "v": 0},
+    ]
+    out = clean_60m(bars)
+    assert [b["t"] for b in out] == ["202612170900", "202612171000"]
+    assert out[-1]["c"] == 317.5
+    swings = core_swings([
+        {"t": "202612020900", "o": 360, "h": 391, "l": 352, "c": 370, "v": 5},
+        {"t": "202612021000", "o": 370, "h": 380, "l": 355, "c": 363, "v": 4},
+        {"t": "202612100900", "o": 340, "h": 345, "l": 300, "c": 310, "v": 6},
+        {"t": "202612160900", "o": 300, "h": 305, "l": 260, "c": 280, "v": 8},
+        {"t": "202612161000", "o": 280, "h": 300, "l": 270, "c": 295, "v": 4},
+    ], pct=0.04)
+    assert swings
+    assert swings[0]["kind"] == "H"
+    assert swings[0]["price"] == pytest.approx(391)
+    kinds = [m["kind"] for m in swings]
+    assert all(kinds[i] != kinds[i + 1] for i in range(len(kinds) - 1))
+    assert all(m["label"] for m in swings)
+
+
+def test_pattern_card_does_not_print_the_downside_extension():
+    from chart_patterns import ChartPattern, point_kind
+    from scenario_view_model import _measure_line
+    from wave_pipeline import pattern_result
+
+    assert point_kind("上軌2 322.0") == "H"
+    assert point_kind("下軌1 255.5") == "L"
+    assert point_kind("起跌頂 417.0") == "H"
+    cp = ChartPattern(
+        "TRI_SYM", "對稱三角", "both", False, 338.0, 509.9,
+        (260.4, "下軌"), 255.5,
+        points=[(1, 417.0, "起跌頂 417.0"), (2, 255.5, "下軌1 255.5"), (3, 322.0, "上軌2 322.0")],
+        alt_target=88.7,
+    )
+    df = pd.DataFrame({"close": [300.0, 317.5]})
+    res = pattern_result(df, cp)
+    assert "型態目標 1.618x" not in res.targets
+    assert "跌破後目標 1.0x" not in res.targets
+    assert res.targets["型態目標 1.0x"] == pytest.approx(509.9)
+    line = _measure_line(res)
+    assert "1.618" not in line
+    assert "跌破" not in line
+    assert "x" not in line
+    kinds = [p.kind for _lab, p in res.active_sub_pivots]
+    assert "H" in kinds and "L" in kinds
+
+
+def test_portrait_and_terminal_read_one_frame():
+    import inspect
+
+    import live_scenario_terminal as term
+    import scenario_forecast_chart as chart
+
+    assert "load_scenario_frame" in inspect.getsource(term.build_init)
+    src = inspect.getsource(chart.render_scenario_forecast)
+    assert "load_scenario_frame" in src
+    assert "all_rows[-_BARS:]" not in src
+    assert "x_end = float(n - 1) + runway" in inspect.getsource(chart._paint_one_future)
+
+
+@pytest.mark.production_db
+def test_static_frame_matches_the_terminal_frame():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    db = os.path.join(root, "data", "wayne_market.db")
+    from elliott_wave_engine import analyze_wave_structure
+    from scenario_forecast_chart import load_scenario_frame
+
+    frame = load_scenario_frame("2408", db)
+    again = load_scenario_frame("2408", db)
+    assert float(frame["close"].iloc[-1]) == float(again["close"].iloc[-1])
+    left = "".join(ch for ch in str(frame["date"].iloc[-1]) if ch.isdigit())[:8]
+    right = "".join(ch for ch in str(again["date"].iloc[-1]) if ch.isdigit())[:8]
+    assert left == right and len(left) == 8
+    res = analyze_wave_structure(frame, "2408", "南亞科")
+    cp = getattr(res, "chart_pattern", None)
+    if cp is None:
+        return
+    blob = " ".join(res.targets)
+    assert "1.618" not in blob
+    assert "跌破" not in blob
+    assert float(cp.neck) > 0

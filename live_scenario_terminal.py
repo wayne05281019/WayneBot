@@ -585,12 +585,27 @@ def _minute_series(sid: str, db_path: str, tf: str) -> List[Dict[str, Any]]:
         rows = load_minute_bars(sid, tf, db_path) or []
     except Exception:
         return []
+    if str(tf) in ("60", "60m"):
+        from wave_confirm_60m import clean_60m
+
+        rows = clean_60m(rows)
     out: List[Dict[str, Any]] = []
     for row in rows[-240:]:
         bar = minute_bar(row)
         if bar:
             out.append(bar)
     return out
+
+
+def _micro_marks(sid: str, db_path: str) -> List[Dict[str, Any]]:
+    """60 分 K 放大鏡與靜態圖區 4 共用的細微波。"""
+    from wave_confirm_60m import core_swings
+
+    swings = core_swings(_minute_series(sid, db_path, "60")[-70:])
+    return [
+        {"t": m["t"], "price": m["price"], "kind": m["kind"], "label": m["label"]}
+        for m in swings
+    ]
 
 
 def _us_line(sid: str, db_path: str) -> str:
@@ -714,20 +729,31 @@ def _ymd_at(dates: Sequence[Any], idx: Any) -> str:
 
 
 def _pattern_lines(res: Any, dates: Sequence[Any] | None = None) -> List[Dict[str, Any]]:
+    """軌道用轉折的真實價，不用回歸線外推到空白處。"""
+    from chart_patterns import point_kind
+
     cp = getattr(res, "chart_pattern", None)
     out: List[Dict[str, Any]] = []
     days = list(dates or [])
-    for item in list(getattr(cp, "lines", None) or []):
-        try:
-            (x0, y0), (x1, y1) = item[0]
-            out.append({
-                "label": str(item[1] if len(item) > 1 else ""),
-                "x0": float(x0), "y0": float(y0), "x1": float(x1), "y1": float(y1),
-                "d0": _ymd_at(days, x0),
-                "d1": _ymd_at(days, x1),
-            })
-        except (TypeError, ValueError, IndexError):
+    groups: Dict[str, List[tuple]] = {"H": [], "L": []}
+    for item in list(getattr(cp, "points", None) or []):
+        if len(item) < 3:
             continue
+        try:
+            idx, price = int(item[0]), float(item[1])
+        except (TypeError, ValueError):
+            continue
+        groups[point_kind(str(item[2]))].append((idx, price))
+    for rows in groups.values():
+        rows.sort()
+        for a, b in zip(rows, rows[1:]):
+            out.append({
+                "label": "",
+                "x0": float(a[0]), "y0": float(a[1]),
+                "x1": float(b[0]), "y1": float(b[1]),
+                "d0": _ymd_at(days, a[0]),
+                "d1": _ymd_at(days, b[0]),
+            })
     return out
 
 
@@ -802,8 +828,7 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
     """波浪算完後的 ScenarioViewModel。沒有官方日 K 就空，不補假數。"""
     from elliott_wave_engine import analyze_wave_structure
     from scenario_view_model import attach_rebound_shelf, build_scenario_view
-    from scenario_forecast_chart import _attach_session_close
-    from vol_zone_chart import load_official_ohlc, official_work
+    from scenario_forecast_chart import load_scenario_frame
 
     try:
         from kline_hop import ensure_scenario_minutes
@@ -811,10 +836,7 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
         ensure_scenario_minutes(str(sid), str(db_path or ""))
     except Exception:
         pass
-    from market_board import extend_symbol_closes
-
-    raw = load_official_ohlc(sid, db_path, 400)
-    df = _attach_session_close(extend_symbol_closes(official_work(raw), sid, db_path), sid, db_path)
+    df = load_scenario_frame(sid, db_path)
     if df is None or getattr(df, "empty", True):
         return None
     today = datetime.now(_TZ).strftime("%Y%m%d")
@@ -932,6 +954,22 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
         from types import SimpleNamespace
 
         cp = getattr(res, "chart_pattern", None)
+        ctx = list(getattr(cp, "context", None) or [])
+        keep_ctx = []
+        if ctx:
+            keep_ctx.append(max(ctx, key=lambda item: float(item[1])))
+            low_ctx = min(ctx, key=lambda item: float(item[1]))
+            if low_ctx is not keep_ctx[0]:
+                keep_ctx.append(low_ctx)
+        for idx, price, kind in keep_ctx:
+            word = "前高" if str(kind) == "H" else "前低"
+            row = _pivot_row(
+                f"{word} {float(price):.1f}",
+                SimpleNamespace(price=float(price), idx=int(idx), kind=str(kind)),
+                "major", dates,
+            )
+            if row:
+                majors.append(row)
         for item in list(getattr(cp, "points", None) or []):
             if len(item) < 3:
                 continue
@@ -941,7 +979,11 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
                 continue
             lab = str(item[2] or "")
             name = lab.split()[0] if lab.split() else lab
-            kind = "L" if ("底" in name or "下軌" in name) else "H"
+            from chart_patterns import point_kind
+
+            kind = point_kind(name)
+            if not name.endswith(("頂", "底")):
+                name = name + ("頂" if kind == "H" else "底")
             row = _pivot_row(name, SimpleNamespace(price=price, idx=idx, kind=kind), "major", dates)
             if row:
                 majors.append(row)
@@ -1060,6 +1102,7 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
         "alert_banner": _FLASH_ZH.get(flash, ""),
         "is_emerging": emerging,
         "pattern_lines": _pattern_lines(res, dates),
+        "micro_marks": _micro_marks(str(sid), str(db_path or "")),
         "dual_scenario": _dual_brief(res),
         "structure": _structure_name(res),
         "tactical": _tactical(res),

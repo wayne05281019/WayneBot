@@ -480,15 +480,14 @@ def pattern_result(df: pd.DataFrame, cp: Any) -> WaveAnalysisResult:
     fibs: Dict[str, float] = {"頸線": _rp(cp.neck)}
     if abs(cp.defense[0] - cp.neck) > max(cp.neck, 1e-6) * 0.002:
         fibs[cp.defense[1]] = _rp(cp.defense[0])
-    height = abs(float(cp.target) - float(cp.neck))
-    sign = 1.0 if bull else -1.0
-    targets: Dict[str, float] = {
-        "型態目標 1.0x": _rp(cp.target),
-        "型態目標 1.382x": _rp(float(cp.neck) + sign * 1.382 * height),
-        "型態目標 1.618x": _rp(float(cp.neck) + sign * 1.618 * height),
-    }
-    if cp.alt_target is not None:
-        targets["跌破後目標 1.0x"] = _rp(cp.alt_target)
+    close = float(df["close"].iloc[-1])
+    primary = float(cp.target)
+    targets: Dict[str, float] = {}
+    # 未確認三角的 1.618 延伸會落到頸線下方，不能當成多頭目標。跌破測幅另記在 alt_target，不進卡片。
+    if (bull or cp.side == "both") and primary > close:
+        targets["型態目標 1.0x"] = _rp(primary)
+    elif cp.side == "bear" and primary < close:
+        targets["型態目標 1.0x"] = _rp(primary)
     pts_txt = " → ".join(lab for _, _, lab in cp.points)
     if cp.confirmed:
         status = f"【{cp.name}】已確認（{'站穩' if bull else '收破'}頸線 {fmt_px(cp.neck)}）"
@@ -498,9 +497,7 @@ def pattern_result(df: pd.DataFrame, cp: Any) -> WaveAnalysisResult:
     else:
         status = f"潛在【{cp.name}】醞釀中（觀察頸線 {fmt_px(cp.neck)}）"
         if cp.side == "both":
-            tgt_line = (
-                f"站穩上軌後看漲目標 {fmt_px(cp.target)}；收破下軌後看跌目標 {fmt_px(cp.alt_target)}（1.0x 等幅測距）"
-            )
+            tgt_line = f"站穩上軌後看漲目標 {fmt_px(cp.target)}（等幅）"
         else:
             tgt_line = f"{'站穩' if bull else '收破'}頸線後{'看漲' if bull else '看跌'}目標 {fmt_px(cp.target)}（1.0x 等幅測距）"
     stage = [f"經典型態：{status}", f"型態轉折：{pts_txt}", f"目標：{tgt_line}"]
@@ -527,9 +524,14 @@ def pattern_result(df: pd.DataFrame, cp: Any) -> WaveAnalysisResult:
         defense_level=(_rp(cp.defense[0]), cp.defense[1]),
     )
     res.chart_pattern = cp
+    from chart_patterns import point_kind
+
     subs = []
+    for i, y, kind in list(getattr(cp, "context", None) or []):
+        word = "前高" if str(kind) == "H" else "前低"
+        subs.append((f"{word} {fmt_px(float(y))}", Pivot(int(i), "", float(y), str(kind))))
     for i, y, lab in list(getattr(cp, "points", None) or []):
-        kind = "H" if ("高" in str(lab) or "頂" in str(lab) or "頸" in str(lab)) else "L"
+        kind = point_kind(str(lab))
         subs.append((str(lab), Pivot(int(i), "", float(y), kind)))
     res.active_sub_pivots = subs
     neck = float(cp.neck)
