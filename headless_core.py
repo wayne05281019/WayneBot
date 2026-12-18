@@ -269,9 +269,11 @@ def _rail_distance(df: pd.DataFrame) -> Tuple[Optional[float], Optional[float]]:
     return above, below
 
 
-def classify_nonwave(df: pd.DataFrame, *, vol_reliable: bool = True, disposition: bool = False, ex_rights: bool = False, emerging_lots: Optional[float] = None, failed: bool = False, post_break: bool = False) -> str:
+def classify_nonwave(df: pd.DataFrame, *, vol_reliable: bool = True, disposition: bool = False, ex_rights: bool = False, emerging_lots: Optional[float] = None, failed: bool = False, post_break: bool = False, emerging: bool = False) -> str:
     if df is None or len(df) < 20:
         return "INSUFFICIENT_DATA"
+    if emerging and not vol_reliable:
+        return "LIQUIDITY_FROZEN"
     if emerging_lots is not None and emerging_lots < 20:
         return "LIQUIDITY_FROZEN"
     if not vol_reliable and float(df["volume"].iloc[-1] or 0) <= 0:
@@ -401,7 +403,7 @@ def attach_headless(res: Any, df: pd.DataFrame, *, minute_bars: Optional[Sequenc
     from chart_patterns import scan_patterns_v1
 
     vol_ok = True
-    if emerging_lots is not None and emerging_lots < 20:
+    if str(market).upper() in ("EM", "EMERGING") or (emerging_lots is not None and emerging_lots < 20):
         vol_ok = False
     scan = scan_patterns_v1(df, vol_reliable=vol_ok and not disposition, disposition=disposition, emerging_lots=emerging_lots)
     atr = atr_pct(df)
@@ -438,6 +440,7 @@ def attach_headless(res: Any, df: pd.DataFrame, *, minute_bars: Optional[Sequenc
         emerging_lots=emerging_lots,
         failed=bool(scan.get("failed")),
         post_break=bool(scan.get("post_break")),
+        emerging=str(market).upper() in ("EM", "EMERGING") or emerging_lots is not None,
     )
     res.nonwave_state = nonwave
     res.state_match = state_match(res, df, scan, nonwave)
