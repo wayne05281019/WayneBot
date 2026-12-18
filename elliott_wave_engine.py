@@ -1627,6 +1627,62 @@ def _b_volume_spring(df: pd.DataFrame, prior_idx: int, a_idx: int, b_idx: int, p
     return "fail"
 
 
+def _b_volume_upthrust(df: pd.DataFrame, prior_idx: int, a_idx: int, b_idx: int, prior_high: float, b_high: float) -> str:
+    """頂部破頭翻：B 高過前高、深度 ≤5%，且 B 均量 < A 的 0.8 倍。薄量 <20 張不判。"""
+    if prior_high <= 0 or b_high <= 0:
+        return "fail"
+    if b_high < prior_high:
+        return "hold"
+    depth = (b_high - prior_high) / prior_high
+    if "volume" not in df.columns or depth > 0.05:
+        return "fail"
+    vol = df["volume"].astype(float)
+    a_leg = vol.iloc[int(prior_idx) + 1 : int(a_idx) + 1]
+    b_leg = vol.iloc[int(a_idx) + 1 : int(b_idx) + 1]
+    if a_leg.empty or b_leg.empty:
+        return "fail"
+    vol_a = float(a_leg.mean())
+    vol_b = float(b_leg.mean())
+    if vol_a < 20 or vol_b < 20:
+        return "fail"
+    if vol_a > 0 and vol_b < 0.8 * vol_a:
+        return "upthrust"
+    return "fail"
+
+
+def _bull_done_abc(df: pd.DataFrame, wave5_idx: int) -> Optional[Dict[str, Any]]:
+    """多頭五波走完後的 A下 → B上 → C下。不改既有空頭 `_bear_done_abc` 的回傳。"""
+    from headless_core import bull_done_abc
+
+    return bull_done_abc(df, int(wave5_idx))
+
+
+def _downward_corrective_abc(df: pd.DataFrame) -> Optional[Dict[str, Any]]:
+    """自高點 H 的向下 A-B-C，與向上 L-H-L 對稱。"""
+    from headless_core import downward_corrective
+
+    return downward_corrective(df)
+
+
+def classify_wave4_state_bear(
+    df: pd.DataFrame,
+    p1: Pivot,
+    p3: Pivot,
+    end_idx: Optional[int] = None,
+    disp: Optional[DispositionInfo] = None,
+) -> Wave4State:
+    """空頭第4浪＝向上修正。價格翻面後沿用多頭第4浪狀態機，多頭函式本身不改。"""
+    cap = float(df["high"].astype(float).max()) + float(df["low"].astype(float).min())
+    inv = df.copy()
+    inv["high"] = cap - df["low"].astype(float)
+    inv["low"] = cap - df["high"].astype(float)
+    inv["open"] = cap - df["open"].astype(float)
+    inv["close"] = cap - df["close"].astype(float)
+    p1i = Pivot(p1.idx, p1.date_str, cap - float(p1.price), "L" if p1.kind == "H" else "H")
+    p3i = Pivot(p3.idx, p3.date_str, cap - float(p3.price), "L" if p3.kind == "H" else "H")
+    return classify_wave4_state(inv, p1i, p3i, end_idx, disp)
+
+
 def _bear_done_abc(
     df: pd.DataFrame, five: List[Pivot], stock_id: str, stock_name: str
 ) -> Optional[WaveAnalysisResult]:

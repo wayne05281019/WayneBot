@@ -72,7 +72,7 @@ def _targets(res) -> list:
     return out
 
 
-def _one(symbol: str, regime: dict) -> dict:
+def _one(symbol: str, regime: dict, headless: bool = False) -> dict:
     frame = _load(symbol)
     market = "EM" if symbol == "1260" else "TWSE"
     row = {
@@ -133,15 +133,39 @@ def _one(symbol: str, regime: dict) -> dict:
         "mtf_resonance": getattr(res, "mtf_60_dir", None) or None,
         "conf60_conflict": conflict,
     })
+    if headless:
+        from headless_core import attach_headless
+
+        market_code = "TWII" if symbol == "TWII" else market
+        lots = float(frame["volume"].iloc[-1]) if symbol == "1260" else None
+        attach_headless(
+            res, frame, minute_bars=None, market=market_code,
+            disposition=False, emerging_lots=lots,
+        )
+        contract = getattr(res, "level_contract", {}) or {}
+        targets = row["targets"]
+        row["level_contract"] = contract
+        row["nonwave_state"] = getattr(res, "nonwave_state", None)
+        row["structure_role"] = getattr(res, "structure_role", None)
+        row["negative_target"] = any(float(t["price"]) <= 0 for t in targets)
+        pack = getattr(res, "fib_pack", {}) or {}
+        hidden = ((pack.get("extension") or {}).get("linear_target") or {})
+        row["negative_projection"] = any(float(v) <= 0 for v in hidden.values())
     return row
 
 
 def main() -> None:
+    phase2b = len(sys.argv) > 1 and sys.argv[1] == "phase2b"
     regime = load_market_regime_context(str(DB))
-    payload = {"as_of_cap": AS_OF, "frozen": "daily_close", "symbols": [_one(s, regime) for s in SYMBOLS]}
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(OUT)
+    payload = {
+        "as_of_cap": AS_OF,
+        "frozen": "daily_close",
+        "symbols": [_one(s, regime, headless=phase2b) for s in SYMBOLS],
+    }
+    out = ROOT / "artifacts" / "phase2b_snapshot.json" if phase2b else OUT
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(out)
 
 
 if __name__ == "__main__":

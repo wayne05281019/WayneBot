@@ -305,3 +305,37 @@ def build_dual_scenario(res: Any, close: float) -> Optional[DualScenarioPlan]:
     except Exception:
         plan = None
     return plan if plan is not None and plan.enabled else None
+
+
+def build_core_scenario(res: Any, close: float, scan: Optional[Dict[str, Any]] = None) -> Optional[DualScenarioPlan]:
+    """核心型態、向下 A-B-C、楔形與貼軌。既有四種波型仍走 build_dual_scenario。"""
+    mode = str(getattr(res, "mode", ""))
+    if mode in ("IMPULSE_BULL", "IMPULSE_BEAR", "MAJOR_WAVE2_PULLBACK", "BOTTOM_ABC_BOUNCE"):
+        return None
+    scan = scan or {}
+    primary = scan.get("primary") or {}
+    code = str(primary.get("code") or "")
+    wedge = code.startswith("WEDGE") or code.startswith("TRI_")
+    box = code.startswith("BOX_")
+    abc = getattr(res, "downward_abc", None)
+    bull_abc = getattr(res, "bull_done_abc", None)
+    if not (wedge or box or abc or bull_abc or code.startswith("BROKEN_") or code.startswith("V_")):
+        return None
+    try:
+        inv = float(primary.get("invalidation_level") or getattr(res, "invalidation_price", None) or 0)
+        start = float(primary.get("defense_level") or close)
+        target = primary.get("target_1x")
+        targets = [float(target)] if target else []
+        if bull_abc and bull_abc.get("c_targets"):
+            targets.extend(float(v) for v in bull_abc["c_targets"].values())
+        if abc and abc.get("c_target"):
+            targets.append(float(abc["c_target"]))
+        rising = str(primary.get("direction") or "") != "bear" and not abc
+        branch = ScenarioBranch("PRIMARY", code or "核心型態", "結構界線", start, guard_targets(targets, start, rising), inv or None, rising=rising)
+        alt = ScenarioBranch("ALTERNATE", "貼軌失效", "收盤穿越失效線", inv or start, [], None, arrow_color=ALTERNATE_COL, rising=not rising)
+        if inv <= 0:
+            return None
+        plan = _plan(start, code or mode or "core", inv, branch, alt)
+        return plan if plan.enabled else None
+    except (TypeError, ValueError):
+        return None
