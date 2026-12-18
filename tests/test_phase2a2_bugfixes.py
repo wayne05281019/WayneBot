@@ -164,13 +164,19 @@ def test_triple_broken_bottom_keeps_middle_foot():
     pv = [
         (10, 100.0, "L"), (16, 112.0, "H"),
         (24, 101.0, "L"), (32, 111.0, "H"),
-        (42, 80.0, "L"),
+        (42, 98.2, "L"),
     ]
     cp = _double_triple(df, pv, True)
     assert cp is not None and cp.code == "BROKEN_BOTTOM"
     labels = " ".join(p[2] for p in cp.points)
     assert "左腳" in labels and "中腳" in labels and "右腳" in labels
     assert len(cp.points) == 3
+    deep = [
+        (10, 100.0, "L"), (16, 112.0, "H"),
+        (24, 101.0, "L"), (32, 111.0, "H"),
+        (42, 80.0, "L"),
+    ]
+    assert _double_triple(df, deep, True) is None
 
 
 def test_unconfirmed_bear_defense_is_right_high():

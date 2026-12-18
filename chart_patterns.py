@@ -116,8 +116,11 @@ def _double_triple(df, pv, bull: bool) -> Optional[ChartPattern]:
         if any(b[0] - a[0] < 6 for a, b in zip(legs, legs[1:])):
             continue
         if bull and legs[-1][1] < legs[0][1] * 0.995:
-            # 右腳破底可以離開 3% 帶；中腳仍須貼左腳，三腳點全部留在 pts。
-            if count == 3 and not _near(legs[0][1], legs[1][1], 0.03):
+            # 右腳只允許貼著左腳的小幅破底。中腳必須貼左腳，三腳都留在 pts。深跌不當破底翻。
+            peers = legs[:-1]
+            if not all(_near(legs[0][1], x[1], 0.03) for x in peers):
+                continue
+            if not _near(legs[0][1], legs[-1][1], 0.03):
                 continue
             mids = [p for p in pv if p[2] == kind_mid and legs[0][0] < p[0] < legs[-1][0]]
             neck = max((m[1] for m in mids), default=legs[0][1] * 1.06)

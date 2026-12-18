@@ -292,7 +292,10 @@ def sync_breakout_badge(res: Any, intent: str, change_pct: float, vol_ratio: flo
 
 
 def defensive_watch_entry(res: Any, intent: str, grade: str, rr: float, defense: float, entry: str) -> str:
-    """鎖碼或破底洗盤、共振 A+、賺賠比至少 2 時，紀律是守價觀察，不准寫減碼。"""
+    """鎖碼或破底洗盤、賺賠比至少 2、又沒有 60 分矛盾時，紀律是守價觀察，不准寫減碼。
+
+    共振等級不再當這句的開關。沒有 60 分 K 時等級不會是 A+，鎖碼仍要守價。
+    """
     mf = getattr(res, "main_force", None)
     blob = " ".join((
         str(intent or ""),
@@ -300,7 +303,12 @@ def defensive_watch_entry(res: Any, intent: str, grade: str, rr: float, defense:
         str(getattr(mf, "detail", "") or ""),
     ))
     locked = any(k in blob for k in ("處置縮量鎖碼", "籌碼未鬆", "破底洗盤"))
-    if locked and str(grade or "") == "A+" and float(rr or 0) >= 2.0 and float(defense or 0) > 0:
+    conflict = bool(
+        getattr(res, "conf60_conflict", False)
+        or getattr(res, "conf60_conflict_bull", False)
+        or getattr(res, "conf60_conflict_bear", False)
+    )
+    if locked and not conflict and float(rr or 0) >= 2.0 and float(defense or 0) > 0:
         from elliott_wave_engine import fmt_px
 
         return f"守 {fmt_px(defense)} 區間觀察，處置期不追高"
