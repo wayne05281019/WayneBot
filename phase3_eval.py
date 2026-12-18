@@ -1,0 +1,261 @@
+"""Phase 3 盲測與對質的共用計分。只讀傳入的 K 棒，不偷看切片之後的資料。"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+
+import pandas as pd
+
+QUOTA_CLASSES = ("bull", "bear", "chop", "reversal", "exception")
+SHADOW_CODES = (
+    "ROUNDING_TOP", "ROUNDING_BOTTOM", "CUP_HANDLE", "FLAG_BULL", "FLAG_BEAR",
+    "ISLAND_BOTTOM", "ISLAND_TOP", "COMPOUND_HNS_B", "COMPOUND_HNS_T",
+    "DIAMOND_TOP", "DIAMOND_BOTTOM", "BROADENING",
+)
+BASELINE_DEFENSE_PCT = 0.08
+
+
+def ymd(value: Any) -> str:
+    return "".join(ch for ch in str(value or "") if ch.isdigit())[:8]
+
+
+def slice_frame(df: pd.DataFrame, as_of: str) -> pd.DataFrame:
+    """只留 as_of 當天與之前。"""
+    if df is None or df.empty:
+        return df
+    out = df.copy()
+    out["_ymd"] = out["date"].map(ymd)
+    out = out[out["_ymd"] <= ymd(as_of)].drop(columns=["_ymd"]).reset_index(drop=True)
+    return out
+
+
+def future_frame(df: pd.DataFrame, as_of: str, horizon: int) -> pd.DataFrame:
+    out = df.copy()
+    out["_ymd"] = out["date"].map(ymd)
+    later = out[out["_ymd"] > ymd(as_of)].drop(columns=["_ymd"]).head(int(horizon))
+    return later.reset_index(drop=True)
+
+
+def baseline_levels(df: pd.DataFrame) -> Dict[str, float]:
+    """極簡對照：60 日爆量高低、20 日高低、收盤下方 8% 防守。"""
+    close = float(df["close"].iloc[-1])
+    win60 = df.tail(60)
+    win20 = df.tail(20)
+    vol_i = int(win60["volume"].astype(float).idxmax())
+    vol_row = df.loc[vol_i]
+    return {
+        "vol_high": float(vol_row["high"]),
+        "vol_low": float(vol_row["low"]),
+        "high20": float(win20["high"].max()),
+        "low20": float(win20["low"].min()),
+        "defense": close * (1.0 - BASELINE_DEFENSE_PCT),
+        "close": close,
+    }
+
+
+def excursion(close: float, future: pd.DataFrame, *, bull: bool) -> Dict[str, Optional[float]]:
+    if future is None or future.empty or close <= 0:
+        return {"mfe": None, "mae": None, "max_drawdown": None}
+    high = float(future["high"].max())
+    low = float(future["low"].min())
+    if bull:
+        mfe = high / close - 1.0
+        mae = low / close - 1.0
+        dd = low / close - 1.0
+    else:
+        mfe = 1.0 - low / close
+        mae = 1.0 - high / close
+        dd = high / close - 1.0
+    return {"mfe": mfe, "mae": mae, "max_drawdown": dd}
+
+
+def horizon_scores(close: float, future: pd.DataFrame, *, bull: bool) -> Dict[str, Dict[str, Optional[float]]]:
+    out = {}
+    for h in (5, 10, 20):
+        out[str(h)] = excursion(close, future.head(h) if future is not None else future, bull=bull)
+    return out
+
+
+def negative_prices(values: Iterable[Any]) -> List[float]:
+    bad = []
+    for raw in values:
+        try:
+            px = float(raw)
+        except (TypeError, ValueError):
+            continue
+        if px <= 0:
+            bad.append(px)
+    return bad
+
+
+def collect_targets(res: Any) -> List[float]:
+    vals: List[float] = []
+    for raw in (getattr(res, "targets", None) or {}).values():
+        try:
+            vals.append(float(raw))
+        except (TypeError, ValueError):
+            continue
+    pack = getattr(res, "fib_pack", None) or {}
+    ext = pack.get("extension") or {}
+    for bucket in ("linear_target", "log_target"):
+        for raw in (ext.get(bucket) or {}).values():
+            try:
+                vals.append(float(raw))
+            except (TypeError, ValueError):
+                continue
+    return vals
+
+
+def launch_allowed(res: Any) -> bool:
+    """未確認就不准當成已確認突破。"""
+    role = str(getattr(res, "structure_role", "") or "")
+    match = getattr(res, "state_match", None) or {}
+    if role == "CANDIDATE":
+        return False
+    return str(match.get("match_status") or "") == "confirmed"
+
+
+def fingerprint(res: Any) -> Dict[str, Any]:
+    match = getattr(res, "state_match", None) or {}
+    levels = getattr(res, "level_contract", None) or {}
+    return {
+        "mode": getattr(res, "mode", None),
+        "primary": match.get("primary_code"),
+        "defense": levels.get("defense_level"),
+        "invalidation": levels.get("invalidation_level"),
+        "nonwave": getattr(res, "nonwave_state", None),
+        "role": getattr(res, "structure_role", None),
+        "targets": [round(v, 4) for v in collect_targets(res)],
+    }
+
+
+def primary_key(res: Any) -> str:
+    match = getattr(res, "state_match", None) or {}
+    return f"{getattr(res, 'mode', '')}|{match.get('primary_code') or ''}"
+
+
+def unexplained_flip(prev_key: str, key: str, prev_close: float, close: float, defense: Optional[float]) -> bool:
+    if prev_key == key:
+        return False
+    if prev_close <= 0:
+        return False
+    moved = abs(close / prev_close - 1.0) >= 0.02
+    broke = defense is not None and defense > 0 and close < float(defense)
+    return (not moved) and (not broke)
+
+
+def shadow_false_positive(side: str, close: float, future_close: Optional[float]) -> Optional[bool]:
+    if future_close is None or close <= 0:
+        return None
+    if side == "bull":
+        return future_close < close
+    if side == "bear":
+        return future_close > close
+    return None
+
+
+def recommend_shadow(stats: Dict[str, Dict[str, Any]]) -> Dict[str, List[str]]:
+    keep, drop = [], []
+    for code in SHADOW_CODES:
+        row = stats.get(code) or {}
+        n = int(row.get("n") or 0)
+        rate = row.get("false_positive_rate")
+        if n >= 8 and rate is not None and float(rate) >= 0.55:
+            drop.append(code)
+        else:
+            keep.append(code)
+    return {"keep_shadow": keep, "drop": drop}
+
+
+def classify_quota(df: pd.DataFrame, *, exception: bool) -> Optional[str]:
+    if exception:
+        return "exception"
+    if df is None or len(df) < 60:
+        return None
+    close = df["close"].astype(float)
+    last = float(close.iloc[-1])
+    ma60 = float(close.tail(60).mean())
+    ret60 = last / float(close.iloc[-60]) - 1.0
+    ret20 = last / float(close.iloc[-20]) - 1.0
+    prev20 = float(close.iloc[-20]) / float(close.iloc[-40]) - 1.0
+    span20 = float(close.tail(20).max() / max(float(close.tail(20).min()), 1e-9) - 1.0)
+    if ret20 * prev20 < 0 and abs(ret20) >= 0.04:
+        return "reversal"
+    if last > ma60 and ret60 >= 0.08:
+        return "bull"
+    if last < ma60 and ret60 <= -0.08:
+        return "bear"
+    if abs(ret60) < 0.06 and span20 < 0.12:
+        return "chop"
+    return None
+
+
+def balanced_pick(candidates: Sequence[Dict[str, Any]], per_class: int) -> List[Dict[str, Any]]:
+    """每類先取 per_class 筆，並盡量跨年度。"""
+    picked: List[Dict[str, Any]] = []
+    for name in QUOTA_CLASSES:
+        rows = [r for r in candidates if r.get("quota") == name]
+        years: Dict[str, List[Dict[str, Any]]] = {}
+        for row in rows:
+            years.setdefault(str(row.get("as_of"))[:4], []).append(row)
+        chosen: List[Dict[str, Any]] = []
+        used: Dict[str, int] = {}
+        while len(chosen) < per_class and any(years.values()):
+            for year in sorted(years):
+                bucket = years[year]
+                if not bucket or len(chosen) >= per_class:
+                    continue
+                bucket.sort(key=lambda r: (used.get(str(r.get("symbol")), 0), str(r.get("as_of")), str(r.get("symbol"))))
+                row = bucket.pop(0)
+                used[str(row.get("symbol"))] = used.get(str(row.get("symbol")), 0) + 1
+                chosen.append(row)
+        picked.extend(chosen)
+    return picked
+
+
+def load_jsonl(path: Path) -> List[Dict[str, Any]]:
+    if not path.exists():
+        return []
+    rows = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            rows.append(json.loads(line))
+    return rows
+
+
+def upsert_snapshots(path: Path, incoming: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """同日同代號重跑只留一列。"""
+    rows = load_jsonl(path)
+    index = {(str(r.get("as_of")), str(r.get("symbol"))): i for i, r in enumerate(rows)}
+    for row in incoming:
+        key = (str(row.get("as_of")), str(row.get("symbol")))
+        if key in index:
+            rows[index[key]] = row
+        else:
+            index[key] = len(rows)
+            rows.append(row)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    return rows
+
+
+def score_snapshot(snap: Dict[str, Any], future: pd.DataFrame) -> Dict[str, Any]:
+    close = float(snap["close"])
+    bull = str(snap.get("direction") or "bull") != "bear"
+    engine = horizon_scores(close, future, bull=bull)
+    base = snap.get("baseline") or {}
+    base_def = float(base.get("defense") or close * (1.0 - BASELINE_DEFENSE_PCT))
+    engine_def = snap.get("defense")
+    def _hit(level: Optional[float]) -> Optional[bool]:
+        if level is None or future is None or future.empty:
+            return None
+        return bool(float(future["low"].min()) < float(level))
+    return {
+        "as_of": snap.get("as_of"),
+        "symbol": snap.get("symbol"),
+        "engine": engine,
+        "baseline_defense_hit_20": _hit(base_def),
+        "engine_defense_hit_20": _hit(None if engine_def is None else float(engine_def)),
+        "horizon_bars": 0 if future is None else int(len(future)),
+    }
