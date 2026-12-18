@@ -1,0 +1,461 @@
+"""Phase 2B 無頭契約。只加 JSON 欄，不改主判回傳順序，不畫圖。"""
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+import pandas as pd
+
+from fib_projection_engine import (
+    confluence_clusters,
+    conservative_rr,
+    filter_w4_overlap,
+    flat_b_band,
+    measured_targets,
+    retrace_levels,
+)
+from wave_price_basis import round_tw_tick
+
+SCALES = {
+    "low": ((0.10, 1.8), (0.08, 1.5), (0.06, 1.3), (0.05, 1.1)),
+    "mid": ((0.16, 1.8), (0.13, 1.5), (0.10, 1.3), (0.08, 1.1)),
+    "high": ((0.18, 2.0), (0.16, 1.7), (0.14, 1.4), (0.12, 1.2)),
+}
+INDEX_MARKETS = {"TWII", "OTC", "INDEX"}
+LOW_ETF = {"0050", "0056", "006208", "00878"}
+KINETIC_SLOW = "動能異常／提防平台整理或假突破"
+REBOUND_C = "反彈 C 波"
+MINUTE_MISSING = "分K暫缺，僅日K單段"
+BULL_LEVEL_NOTE = "多方 defense 是先碰到的支撐，invalidation 是更深的取消線"
+
+NONWAVE_ORDER = (
+    "LIQUIDITY_FROZEN",
+    "DISPOSITION_RANGE",
+    "EX_RIGHTS_RESET",
+    "INSUFFICIENT_DATA",
+    "PARABOLIC_RUN",
+    "PANIC_CAPITULATION",
+    "APPROACHING_DOWN_BREAKOUT",
+    "APPROACHING_UP_BREAKDOWN",
+    "COILING_SQUEEZE_WAIT",
+    "BOX_ACCUMULATION",
+    "BOX_CONTINUATION",
+    "BOX_DISTRIBUTION",
+    "CHANNEL_DRIFT",
+    "TREND_DRIFT",
+    "GAP_DISLOCATION_DIGEST",
+    "POST_BREAK_UNDECIDED",
+    "FAILED_PATTERN_DIGEST",
+    "CHOP_WHIPSAW",
+    "NO_CLEAR_STRUCTURE",
+)
+
+
+def _tick(px: float) -> float:
+    return float(round_tw_tick(px)) if px and px > 0 else 0.0
+
+
+def atr_pct(df: pd.DataFrame) -> Optional[float]:
+    if df is None or len(df) < 15:
+        return None
+    high = df["high"].astype(float)
+    low = df["low"].astype(float)
+    close = df["close"].astype(float)
+    prev = close.shift(1)
+    tr = pd.concat([(high - low), (high - prev).abs(), (low - prev).abs()], axis=1).max(axis=1)
+    atr = float(tr.tail(14).mean())
+    last = float(close.iloc[-1])
+    if last <= 0 or not np.isfinite(atr):
+        return None
+    return atr / last * 100.0
+
+
+def raw_scale_tier(atr: Optional[float], market: str = "") -> str:
+    code = str(market or "").upper()
+    if code in INDEX_MARKETS or code in LOW_ETF:
+        return "low"
+    if atr is None:
+        return "mid"
+    if atr < 1.8:
+        return "low"
+    if atr <= 3.5:
+        return "mid"
+    return "high"
+
+
+def scale_tier(atr: Optional[float], market: str = "", prev: Optional[str] = None, hold_days: int = 0) -> str:
+    """跨門檻要超過 ±0.25 個百分點，或新側連續 5 日，才換檔。大盤鎖低波動。"""
+    code = str(market or "").upper()
+    if code in INDEX_MARKETS:
+        return "low"
+    raw = raw_scale_tier(atr, market)
+    if prev not in SCALES or prev == raw or atr is None:
+        return raw
+    if int(hold_days) >= 5:
+        return raw
+    if prev == "low" and atr >= 2.05:
+        return "mid"
+    if prev == "mid" and atr <= 1.55:
+        return "low"
+    if prev == "mid" and atr >= 3.75:
+        return "high"
+    if prev == "high" and atr <= 3.25:
+        return "mid"
+    return prev
+
+
+def align_levels(close: float, defense: Optional[float], invalidation: Optional[float], *, bull: bool) -> Dict[str, Any]:
+    """多方：較近的支撐當 defense，較深的取消線當 invalidation。原始兩欄照留。"""
+    px = float(close)
+    raw = {"raw_defense": defense, "raw_invalidation": invalidation, "semantics": BULL_LEVEL_NOTE if bull else "空方 defense 是先碰到的壓力，invalidation 是更遠的取消線"}
+    vals = []
+    for v in (defense, invalidation):
+        try:
+            f = float(v)
+        except (TypeError, ValueError):
+            continue
+        if f > 0:
+            vals.append(f)
+    if bull:
+        below = [v for v in vals if v < px]
+        if len(below) >= 2:
+            raw["defense_level"] = max(below)
+            raw["invalidation_level"] = min(below)
+            return raw
+    else:
+        above = [v for v in vals if v > px]
+        if len(above) >= 2:
+            raw["defense_level"] = min(above)
+            raw["invalidation_level"] = max(above)
+            return raw
+    raw["defense_level"] = defense
+    raw["invalidation_level"] = invalidation
+    return raw
+
+
+def leg_kinetics(start_px: float, end_px: float, bars: int, vol_leg: Optional[float], vol_base: Optional[float], *, role: str = "") -> Dict[str, Any]:
+    bars = max(int(bars), 1)
+    slope = ((float(end_px) - float(start_px)) / max(abs(float(start_px)), 1e-9) * 100.0) / bars
+    vr = None
+    if vol_leg is not None and vol_base and vol_base > 0:
+        vr = float(vol_leg) / float(vol_base)
+    slow = role in ("W3", "ZIGZAG_C") and abs(slope) < 0.35 and vr is not None and vr < 0.8
+    return {
+        "role": role,
+        "slope_pct_per_day": round(slope, 4),
+        "vol_ratio": None if vr is None else round(vr, 4),
+        "flag": KINETIC_SLOW if slow else None,
+    }
+
+
+def bull_done_abc(df: pd.DataFrame, wave5_idx: int) -> Optional[Dict[str, Any]]:
+    """多頭五波走完後：A 下、B 上、C 下。B 站上第5浪高且沒放量＝破頭翻。"""
+    if df is None or wave5_idx < 5 or wave5_idx >= len(df) - 6:
+        return None
+    top = float(df["high"].iloc[wave5_idx])
+    after = df.iloc[wave5_idx + 1 :]
+    if len(after) < 6:
+        return None
+    a_idx = wave5_idx + 1 + int(np.argmin(after["low"].to_numpy()))
+    a_px = float(df["low"].iloc[a_idx])
+    if a_idx >= len(df) - 2 or a_px >= top:
+        return None
+    mid = df.iloc[a_idx + 1 :]
+    if len(mid) < 2:
+        return None
+    b_idx = a_idx + 1 + int(np.argmax(mid["high"].to_numpy()))
+    b_px = float(df["high"].iloc[b_idx])
+    c_idx = len(df) - 1
+    c_px = float(df["close"].iloc[c_idx])
+    a_vol = float(df["volume"].iloc[wave5_idx + 1 : a_idx + 1].mean())
+    b_vol = float(df["volume"].iloc[a_idx + 1 : b_idx + 1].mean()) if b_idx > a_idx else a_vol
+    upthrust = b_px > top * 1.001 and b_vol < a_vol * 0.9
+    targets = measured_targets(b_px, a_px, bull=False)
+    return {
+        "kind": "BULL_DONE_ABC",
+        "A": {"idx": a_idx, "price": _tick(a_px)},
+        "B": {"idx": b_idx, "price": _tick(b_px), "upthrust": upthrust},
+        "C": {"idx": c_idx, "price": _tick(c_px)},
+        "c_targets": targets["linear_target"],
+        "label": "破頭翻" if upthrust else "A下B上C下",
+    }
+
+
+def downward_corrective(df: pd.DataFrame) -> Optional[Dict[str, Any]]:
+    """自高點 H 抓 H-L-H，與向上 L-H-L 對稱。回撤 0.30–0.85 才算。"""
+    if df is None or len(df) < 30:
+        return None
+    high = df["high"].astype(float).to_numpy()
+    low = df["low"].astype(float).to_numpy()
+    h1 = int(np.argmax(high[:-8]))
+    seg = low[h1 + 1 :]
+    if len(seg) < 4:
+        return None
+    l_idx = h1 + 1 + int(np.argmin(seg[:-2]))
+    h2 = l_idx + 1 + int(np.argmax(high[l_idx + 1 :]))
+    drop = float(high[h1] - low[l_idx])
+    bounce = float(high[h2] - low[l_idx])
+    if drop <= 0:
+        return None
+    ratio = bounce / drop
+    if not (0.30 <= ratio <= 0.85):
+        return None
+    if high[h2] >= high[h1]:
+        return None
+    c_target = _tick(high[h2] - drop)
+    return {
+        "kind": "CORRECTIVE_ABC_DOWN",
+        "H": _tick(float(high[h1])),
+        "L": _tick(float(low[l_idx])),
+        "B": _tick(float(high[h2])),
+        "retrace": round(ratio, 4),
+        "c_target": c_target if c_target > 0 else None,
+    }
+
+
+def c_follow_state(
+    *,
+    clean_five: bool,
+    volume_break: bool,
+    pullback_three_holds: bool,
+) -> str:
+    """三關都過才離開反彈 C 波。"""
+    if clean_five and volume_break and pullback_three_holds:
+        return "新推動"
+    return REBOUND_C
+
+
+def split_subwaves(done: bool, minute_bars: Optional[Sequence[Any]], nodes: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """走完的大浪釘端點；進行中的浪才用 60 分 K。沒有分 K 不拿日 K 充數。"""
+    if done:
+        kinds = [str(n.get("kind") or "") for n in nodes]
+        alt = all(kinds[i] != kinds[i + 1] for i in range(len(kinds) - 1)) if len(kinds) >= 2 else True
+        return {
+            "confirmed_subwaves": list(nodes),
+            "active_subwaves": [],
+            "alternation_ok": alt,
+            "minute_note": None,
+        }
+    if not minute_bars:
+        return {
+            "confirmed_subwaves": [],
+            "active_subwaves": [],
+            "alternation_ok": False,
+            "minute_note": MINUTE_MISSING,
+        }
+    active = [dict(n, status="進行中暫定") for n in nodes]
+    return {
+        "confirmed_subwaves": [],
+        "active_subwaves": active,
+        "alternation_ok": True,
+        "minute_note": "進行中暫定",
+    }
+
+
+def _rail_distance(df: pd.DataFrame) -> Tuple[Optional[float], Optional[float]]:
+    if len(df) < 20:
+        return None, None
+    y = np.arange(len(df))
+    high = df["high"].astype(float).to_numpy()
+    low = df["low"].astype(float).to_numpy()
+    up = np.polyfit(y[-30:], high[-30:], 1)
+    dn = np.polyfit(y[-30:], low[-30:], 1)
+    last = len(df) - 1
+    close = float(df["close"].iloc[-1])
+    up_px = float(np.polyval(up, last))
+    dn_px = float(np.polyval(dn, last))
+    above = (up_px - close) / close if up_px > close else None
+    below = (close - dn_px) / close if close > dn_px else None
+    return above, below
+
+
+def classify_nonwave(df: pd.DataFrame, *, vol_reliable: bool = True, disposition: bool = False, ex_rights: bool = False, emerging_lots: Optional[float] = None, failed: bool = False, post_break: bool = False) -> str:
+    if df is None or len(df) < 20:
+        return "INSUFFICIENT_DATA"
+    if emerging_lots is not None and emerging_lots < 20:
+        return "LIQUIDITY_FROZEN"
+    if not vol_reliable and float(df["volume"].iloc[-1] or 0) <= 0:
+        return "LIQUIDITY_FROZEN"
+    if disposition:
+        return "DISPOSITION_RANGE"
+    if ex_rights:
+        return "EX_RIGHTS_RESET"
+    close = df["close"].astype(float)
+    if len(close) >= 20:
+        chg = float(close.iloc[-1] / close.iloc[-20] - 1.0)
+        if chg >= 0.40:
+            return "PARABOLIC_RUN"
+        if chg <= -0.25:
+            return "PANIC_CAPITULATION"
+    above, below = _rail_distance(df)
+    if below is not None and below <= 0.030 and (above is None or below < (above or 1)):
+        return "APPROACHING_DOWN_BREAKOUT"
+    if above is not None and above <= 0.030:
+        return "APPROACHING_UP_BREAKDOWN"
+    span = float(close.tail(20).max() / max(close.tail(20).min(), 1e-9) - 1.0)
+    ma5 = float(close.tail(5).mean())
+    ma10 = float(close.tail(10).mean())
+    ma20 = float(close.tail(20).mean())
+    tangle = max(ma5, ma10, ma20) / max(min(ma5, ma10, ma20), 1e-9) - 1.0
+    if span <= 0.06 and tangle <= 0.02:
+        return "COILING_SQUEEZE_WAIT"
+    if 0.04 <= span <= 0.25 and len(df) >= 20:
+        pos = (float(close.iloc[-1]) - float(close.tail(20).min())) / max(float(close.tail(20).max() - close.tail(20).min()), 1e-9)
+        if pos <= 0.33:
+            return "BOX_ACCUMULATION"
+        if pos >= 0.67:
+            return "BOX_DISTRIBUTION"
+        return "BOX_CONTINUATION"
+    if above is not None and below is not None and above > 0.03 and below > 0.03:
+        return "CHANNEL_DRIFT"
+    if abs(float(close.iloc[-1] / close.iloc[-10] - 1.0)) >= 0.08:
+        gap = abs(float(df["open"].iloc[-1]) - float(close.iloc[-2])) / max(float(close.iloc[-2]), 1e-9)
+        if gap >= 0.03:
+            return "GAP_DISLOCATION_DIGEST"
+        return "TREND_DRIFT"
+    if post_break:
+        return "POST_BREAK_UNDECIDED"
+    if failed:
+        return "FAILED_PATTERN_DIGEST"
+    if span > 0.12:
+        return "CHOP_WHIPSAW"
+    return "NO_CLEAR_STRUCTURE"
+
+
+def thumbnail_def(res: Any, minute_bars: Optional[Sequence[Any]]) -> Dict[str, Any]:
+    nodes = []
+    for lab, piv in getattr(res, "major_pivots", None) or []:
+        nodes.append({"label": str(lab), "idx": int(getattr(piv, "idx", 0)), "price": float(getattr(piv, "price", 0))})
+    markers = []
+    for name, px in (getattr(res, "targets", None) or {}).items():
+        try:
+            markers.append({"name": str(name), "price": float(px)})
+        except (TypeError, ValueError):
+            continue
+    has_min = bool(minute_bars)
+    return {
+        "macro_tf": "D",
+        "macro_waves_done": bool(nodes) and str(getattr(res, "structure_role", "")) != "CANDIDATE",
+        "macro_wave_label": str(getattr(res, "stage_label", "") or getattr(res, "title", "") or ""),
+        "sub_tf_source": "60m" if has_min else None,
+        "sub_waves_count": len(getattr(res, "active_subwaves", None) or []) if has_min else 0,
+        "macro_nodes": nodes,
+        "projection_markers": markers,
+        "minute_note": None if has_min else MINUTE_MISSING,
+    }
+
+
+def _candidate(res: Any) -> str:
+    mode = str(getattr(res, "mode", ""))
+    labels = [str(lab) for lab, _ in (getattr(res, "major_pivots", None) or [])]
+    has4 = any(lab.startswith("(4)") or lab.startswith("空(4)") for lab in labels)
+    if mode in ("IMPULSE_BULL", "IMPULSE_BEAR") and not has4:
+        return "CANDIDATE"
+    if mode in ("IMPULSE_BULL", "IMPULSE_BEAR", "BOTTOM_ABC_BOUNCE", "CORRECTIVE_ABC"):
+        return "CONFIRMED"
+    return "UNSET"
+
+
+def state_match(res: Any, df: pd.DataFrame, scan: Dict[str, Any], nonwave: str) -> Dict[str, Any]:
+    primary = scan.get("primary")
+    prev = getattr(res, "prev_day_primary", None)
+    code = primary["code"] if primary else nonwave
+    name = (primary.get("name") or primary.get("code")) if primary else nonwave
+    changed = prev is not None and prev != code
+    return {
+        "matched_layer": "pattern" if primary else "nonwave",
+        "primary_code": code,
+        "primary_name_zh": name,
+        "match_status": "confirmed" if primary and primary.get("price_confirmed") else "open",
+        "direction": (primary or {}).get("direction") or getattr(res, "direction", None),
+        "summary_1line": str(getattr(res, "stage_label", "") or name),
+        "prev_day_primary": prev,
+        "state_change_reason": "主判更換" if changed else None,
+        "vol_tag": scan.get("vol_tag"),
+        "near_miss": (scan.get("near_miss") or [None])[0],
+        "alternatives": (scan.get("alternatives") or [])[:2],
+        "elim_rows": scan.get("elim_rows") or [],
+    }
+
+
+def projection_pack(df: pd.DataFrame, *, bull: bool, wave1_extreme: Optional[float] = None, unlocked: bool = False) -> Dict[str, Any]:
+    if df is None or len(df) < 10:
+        return {}
+    start = float(df["low"].iloc[:10].min()) if bull else float(df["high"].iloc[:10].max())
+    end = float(df["high"].astype(float).max()) if bull else float(df["low"].astype(float).min())
+    # 只用傳入這段，不看呼叫端外面的未來棒。
+    w4 = filter_w4_overlap(retrace_levels(start, end, kind="w4"), wave1_extreme, bull=bull)
+    ext = measured_targets(start, end, bull=bull, unlocked=unlocked)
+    marks = [{"price": px, "family": "retrace", "anchor": f"{start:.4f}-{end:.4f}", "name": f"回撤{k}"} for k, px in retrace_levels(start, end).items()]
+    marks += [{"price": px, "family": "extension", "anchor": f"{start:.4f}-{end:.4f}", "name": f"等幅{k}"} for k, px in ext["linear_target"].items()]
+    atr = None
+    pct = atr_pct(df)
+    if pct is not None:
+        atr = pct / 100.0 * float(df["close"].iloc[-1])
+    clusters = confluence_clusters(marks, float(df["close"].iloc[-1]), atr)
+    return {"w4": w4, "extension": ext, "clusters": clusters, "flat_b": flat_b_band(start, end)}
+
+
+def attach_headless(res: Any, df: pd.DataFrame, *, minute_bars: Optional[Sequence[Any]] = None, market: str = "", prev_tier: Optional[str] = None, hold_days: int = 0, disposition: bool = False, ex_rights: bool = False, emerging_lots: Optional[float] = None) -> Any:
+    """把 2B 契約掛到既有結果上。主 mode 與既有目標數字不動。"""
+    from chart_patterns import scan_patterns_v1
+
+    vol_ok = True
+    if emerging_lots is not None and emerging_lots < 20:
+        vol_ok = False
+    scan = scan_patterns_v1(df, vol_reliable=vol_ok and not disposition, disposition=disposition, emerging_lots=emerging_lots)
+    atr = atr_pct(df)
+    tier = scale_tier(atr, market, prev_tier, hold_days)
+    role = _candidate(res)
+    res.structure_role = role
+    try:
+        from chart_audit import defense_price as _defense_price
+
+        raw_defense = _defense_price(res)
+    except Exception:
+        raw_defense = getattr(res, "trailing_stop", None)
+    try:
+        raw_defense = float(raw_defense)
+    except (TypeError, ValueError):
+        raw_defense = None
+    if raw_defense is not None and raw_defense <= 0:
+        raw_defense = None
+    levels = align_levels(
+        float(df["close"].iloc[-1]),
+        raw_defense,
+        getattr(res, "invalidation_price", None),
+        bull=str(getattr(res, "direction", "")) != "bear",
+    )
+    res.level_contract = levels
+    res.scale_tier = tier
+    res.scale_ladder = list(SCALES[tier])
+    res.atr_pct = None if atr is None else round(atr, 4)
+    nonwave = classify_nonwave(
+        df,
+        vol_reliable=vol_ok,
+        disposition=disposition,
+        ex_rights=ex_rights,
+        emerging_lots=emerging_lots,
+        failed=bool(scan.get("failed")),
+        post_break=bool(scan.get("post_break")),
+    )
+    res.nonwave_state = nonwave
+    res.state_match = state_match(res, df, scan, nonwave)
+    res.thumbnail_def = thumbnail_def(res, minute_bars)
+    res.subwave_split = split_subwaves(role == "CONFIRMED", minute_bars, [])
+    res.c_follow = c_follow_state(clean_five=False, volume_break=False, pullback_three_holds=False)
+    try:
+        abc = bull_done_abc(df, int(np.argmax(df["high"].astype(float).to_numpy()[:-5]))) if len(df) > 20 else None
+    except Exception:
+        abc = None
+    res.bull_done_abc = abc
+    res.downward_abc = downward_corrective(df)
+    res.fib_pack = projection_pack(df, bull=str(getattr(res, "direction", "")) != "bear")
+    if getattr(res, "dual_scenario", None) is None:
+        try:
+            from dual_scenario import build_core_scenario
+
+            res.dual_scenario = build_core_scenario(res, float(df["close"].iloc[-1]), scan)
+        except Exception:
+            pass
+    return res

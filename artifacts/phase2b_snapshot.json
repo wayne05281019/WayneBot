@@ -1,0 +1,362 @@
+{
+  "as_of_cap": "20261217",
+  "frozen": "daily_close",
+  "symbols": [
+    {
+      "symbol": "2330",
+      "as_of_date": "20261217",
+      "bar_count": 400,
+      "close": 2090.0,
+      "mode": "BOTTOM_ABC_BOUNCE",
+      "direction": "bull",
+      "primary_code": "BOTTOM_ABC_BOUNCE",
+      "pattern_confirmed": null,
+      "defense_px": 1960.0,
+      "invalidation_px": 1970.0,
+      "targets": [
+        {
+          "price": 2194.8,
+          "source": "C波_0.618x"
+        },
+        {
+          "price": 2340.0,
+          "source": "C波_1.00x重疊"
+        }
+      ],
+      "subwave_summary": {
+        "progress": null,
+        "done": null,
+        "node_count": 2
+      },
+      "mtf_resonance": null,
+      "conf60_conflict": {
+        "bull": false,
+        "bear": false,
+        "any": false
+      },
+      "vol_reliable": true,
+      "naked_k_tag": "REGULAR",
+      "market_regime_context": {
+        "twii_regime": "bear",
+        "us_sox_night_flag": "headwind",
+        "headwind_warning": true,
+        "as_of": "20261210"
+      },
+      "level_contract": {
+        "raw_defense": 1960.0,
+        "raw_invalidation": 1970.0,
+        "semantics": "多方 defense 是先碰到的支撐，invalidation 是更深的取消線",
+        "defense_level": 1970.0,
+        "invalidation_level": 1960.0
+      },
+      "nonwave_state": "APPROACHING_UP_BREAKDOWN",
+      "structure_role": "CONFIRMED",
+      "negative_target": false,
+      "negative_projection": false
+    },
+    {
+      "symbol": "2317",
+      "as_of_date": "20261217",
+      "bar_count": 400,
+      "close": 216.0,
+      "mode": "BOTTOM_ABC_BOUNCE",
+      "direction": "bull",
+      "primary_code": "BOTTOM_ABC_BOUNCE",
+      "pattern_confirmed": null,
+      "defense_px": 201.0,
+      "invalidation_px": 204.0,
+      "targets": [
+        {
+          "price": 220.2,
+          "source": "C波_0.618x"
+        },
+        {
+          "price": 232.0,
+          "source": "C波_1.00x重疊"
+        }
+      ],
+      "subwave_summary": {
+        "progress": null,
+        "done": null,
+        "node_count": 2
+      },
+      "mtf_resonance": null,
+      "conf60_conflict": {
+        "bull": false,
+        "bear": false,
+        "any": false
+      },
+      "vol_reliable": true,
+      "naked_k_tag": "REGULAR",
+      "market_regime_context": {
+        "twii_regime": "bear",
+        "us_sox_night_flag": "headwind",
+        "headwind_warning": true,
+        "as_of": "20261210"
+      },
+      "level_contract": {
+        "raw_defense": 201.0,
+        "raw_invalidation": 204.0,
+        "semantics": "多方 defense 是先碰到的支撐，invalidation 是更深的取消線",
+        "defense_level": 204.0,
+        "invalidation_level": 201.0
+      },
+      "nonwave_state": "BOX_CONTINUATION",
+      "structure_role": "CONFIRMED",
+      "negative_target": false,
+      "negative_projection": false
+    },
+    {
+      "symbol": "2408",
+      "as_of_date": "20261217",
+      "bar_count": 400,
+      "close": 317.5,
+      "mode": "CHART_PATTERN",
+      "direction": null,
+      "primary_code": "TRI_SYM",
+      "pattern_confirmed": false,
+      "defense_px": 260.3,
+      "invalidation_px": 255.5,
+      "targets": [
+        {
+          "price": 503.4,
+          "source": "型態目標 1.0x"
+        }
+      ],
+      "subwave_summary": {
+        "progress": null,
+        "done": null,
+        "node_count": 11
+      },
+      "mtf_resonance": null,
+      "conf60_conflict": {
+        "bull": false,
+        "bear": false,
+        "any": false
+      },
+      "vol_reliable": true,
+      "naked_k_tag": "LOWER_WICK",
+      "market_regime_context": {
+        "twii_regime": "bear",
+        "us_sox_night_flag": "headwind",
+        "headwind_warning": true,
+        "as_of": "20261210"
+      },
+      "level_contract": {
+        "raw_defense": 260.3,
+        "raw_invalidation": 255.5,
+        "semantics": "多方 defense 是先碰到的支撐，invalidation 是更深的取消線",
+        "defense_level": 260.3,
+        "invalidation_level": 255.5
+      },
+      "nonwave_state": "GAP_DISLOCATION_DIGEST",
+      "structure_role": "UNSET",
+      "negative_target": false,
+      "negative_projection": false
+    },
+    {
+      "symbol": "7717",
+      "as_of_date": "20261217",
+      "bar_count": 264,
+      "close": 780.0,
+      "mode": "IMPULSE_BULL",
+      "direction": "bull",
+      "primary_code": "IMPULSE_BULL",
+      "pattern_confirmed": null,
+      "defense_px": 600.0,
+      "invalidation_px": 575.0,
+      "targets": [
+        {
+          "price": 761.0,
+          "source": "W5_0.618x"
+        },
+        {
+          "price": 860.0,
+          "source": "W5_1.00x"
+        }
+      ],
+      "subwave_summary": {
+        "progress": null,
+        "done": null,
+        "node_count": 1
+      },
+      "mtf_resonance": null,
+      "conf60_conflict": {
+        "bull": false,
+        "bear": false,
+        "any": false
+      },
+      "vol_reliable": true,
+      "naked_k_tag": "REGULAR",
+      "market_regime_context": {
+        "twii_regime": "bear",
+        "us_sox_night_flag": "headwind",
+        "headwind_warning": true,
+        "as_of": "20261210"
+      },
+      "level_contract": {
+        "raw_defense": 600.0,
+        "raw_invalidation": 575.0,
+        "semantics": "多方 defense 是先碰到的支撐，invalidation 是更深的取消線",
+        "defense_level": 600.0,
+        "invalidation_level": 575.0
+      },
+      "nonwave_state": "PARABOLIC_RUN",
+      "structure_role": "CONFIRMED",
+      "negative_target": false,
+      "negative_projection": false
+    },
+    {
+      "symbol": "8046",
+      "as_of_date": "20261217",
+      "bar_count": 400,
+      "close": 539.0,
+      "mode": "CHART_PATTERN",
+      "direction": "bull",
+      "primary_code": "WEDGE_FALLING",
+      "pattern_confirmed": false,
+      "defense_px": 427.6,
+      "invalidation_px": 427.65,
+      "targets": [
+        {
+          "price": 1080.0,
+          "source": "型態目標 1.0x"
+        }
+      ],
+      "subwave_summary": {
+        "progress": null,
+        "done": null,
+        "node_count": 11
+      },
+      "mtf_resonance": null,
+      "conf60_conflict": {
+        "bull": false,
+        "bear": false,
+        "any": false
+      },
+      "vol_reliable": true,
+      "naked_k_tag": "STRONG_RED",
+      "market_regime_context": {
+        "twii_regime": "bear",
+        "us_sox_night_flag": "headwind",
+        "headwind_warning": true,
+        "as_of": "20261210"
+      },
+      "level_contract": {
+        "raw_defense": 427.6,
+        "raw_invalidation": 427.65,
+        "semantics": "多方 defense 是先碰到的支撐，invalidation 是更深的取消線",
+        "defense_level": 427.65,
+        "invalidation_level": 427.6
+      },
+      "nonwave_state": "APPROACHING_UP_BREAKDOWN",
+      "structure_role": "UNSET",
+      "negative_target": false,
+      "negative_projection": false
+    },
+    {
+      "symbol": "1260",
+      "as_of_date": "20261217",
+      "bar_count": 322,
+      "close": 30.8,
+      "mode": "FALLBACK_VPA",
+      "direction": null,
+      "primary_code": "FALLBACK_VPA",
+      "pattern_confirmed": null,
+      "defense_px": 29.4,
+      "invalidation_px": 29.4,
+      "targets": [
+        {
+          "price": 29.4,
+          "source": "爆量下緣支撐"
+        },
+        {
+          "price": 32.0,
+          "source": "爆量上緣壓力"
+        }
+      ],
+      "subwave_summary": {
+        "progress": null,
+        "done": null,
+        "node_count": 0
+      },
+      "mtf_resonance": null,
+      "conf60_conflict": {
+        "bull": false,
+        "bear": false,
+        "any": false
+      },
+      "vol_reliable": false,
+      "naked_k_tag": "LIQUIDITY_FROZEN",
+      "market_regime_context": {
+        "twii_regime": "bear",
+        "us_sox_night_flag": "headwind",
+        "headwind_warning": true,
+        "as_of": "20261210"
+      },
+      "level_contract": {
+        "raw_defense": 29.4,
+        "raw_invalidation": 29.4,
+        "semantics": "多方 defense 是先碰到的支撐，invalidation 是更深的取消線",
+        "defense_level": 29.4,
+        "invalidation_level": 29.4
+      },
+      "nonwave_state": "LIQUIDITY_FROZEN",
+      "structure_role": "UNSET",
+      "negative_target": false,
+      "negative_projection": false
+    },
+    {
+      "symbol": "TWII",
+      "as_of_date": "20261210",
+      "bar_count": 400,
+      "close": 38880.12,
+      "mode": "BOTTOM_ABC_BOUNCE",
+      "direction": "bull",
+      "primary_code": "BOTTOM_ABC_BOUNCE",
+      "pattern_confirmed": null,
+      "defense_px": 38243.98046875,
+      "invalidation_px": 35442.41015625,
+      "targets": [
+        {
+          "price": 42655.4,
+          "source": "A波前高重疊"
+        },
+        {
+          "price": 45456.9,
+          "source": "C波_1.00x"
+        }
+      ],
+      "subwave_summary": {
+        "progress": null,
+        "done": null,
+        "node_count": 1
+      },
+      "mtf_resonance": null,
+      "conf60_conflict": {
+        "bull": false,
+        "bear": false,
+        "any": false
+      },
+      "vol_reliable": true,
+      "naked_k_tag": "UPPER_WICK",
+      "market_regime_context": {
+        "twii_regime": "bear",
+        "us_sox_night_flag": "headwind",
+        "headwind_warning": true,
+        "as_of": "20261210"
+      },
+      "level_contract": {
+        "raw_defense": 38243.98046875,
+        "raw_invalidation": 35442.41015625,
+        "semantics": "多方 defense 是先碰到的支撐，invalidation 是更深的取消線",
+        "defense_level": 38243.98046875,
+        "invalidation_level": 35442.41015625
+      },
+      "nonwave_state": "APPROACHING_UP_BREAKDOWN",
+      "structure_role": "CONFIRMED",
+      "negative_target": false,
+      "negative_projection": false
+    }
+  ]
+}

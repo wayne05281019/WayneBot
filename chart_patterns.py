@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
@@ -18,6 +18,21 @@ from elliott_wave_engine import fmt_px
 from wave_confirm_60m import zigzag
 
 Line = Tuple[Tuple[int, float], Tuple[int, float]]
+
+# 80/20：低頻型態只進刪去表，不搶主判。
+SHADOW_PATTERNS = frozenset({
+    "ROUNDING_TOP", "ROUNDING_BOTTOM", "CUP_HANDLE", "FLAG_BULL", "FLAG_BEAR",
+    "ISLAND_BOTTOM", "ISLAND_TOP", "COMPOUND_HNS_B", "COMPOUND_HNS_T",
+    "DIAMOND_TOP", "DIAMOND_BOTTOM", "BROADENING", "CHANNEL", "N_UP", "N_DOWN",
+})
+ENABLED_PATTERNS_V1 = frozenset({
+    "DOUBLE_BOTTOM", "DOUBLE_TOP", "TRIPLE_BOTTOM", "TRIPLE_TOP",
+    "HS_BOTTOM", "HS_TOP", "BROKEN_BOTTOM", "BROKEN_TOP",
+    "V_BOTTOM", "V_TOP", "TRI_SYM", "TRI_ASC", "TRI_DESC",
+    "WEDGE_FALLING", "WEDGE_RISING", "BOX_RANGE",
+    "BOX_ACCUMULATION", "BOX_CONTINUATION", "BOX_DISTRIBUTION",
+    "GAP_BREAKAWAY", "GAP_MEASURING", "GAP_EXHAUSTION",
+})
 
 BOTTOM_NOTE = "底部型態：右腳／柄部須量縮；突破頸線須帶量（>5日均量1.3倍）；突破後防回測頸線洗盤，收盤不破才算站穩，跌破右腳／柄底則型態失效"
 TOP_NOTE = "頂部型態：右頭／右肩量價背離；跌破頸線不需放量即成立；反抽頸線不過須嚴格減碼或停損"
@@ -40,6 +55,10 @@ class ChartPattern:
     last_idx: int = 0
     alt_target: Optional[float] = None
     context: List[Tuple[int, float, str]] = field(default_factory=list)
+    price_confirmed: bool = False
+    vol_confirmed: Any = False
+    phase: str = ""
+    role: str = "core"
 
 
 def point_kind(label: str) -> str:
@@ -692,6 +711,289 @@ def _compound_hns(df, pv, bull: bool) -> Optional[ChartPattern]:
         [(((tail[0][0], neck), (tail[4][0], neck)), "複合頸線")],
         [BOTTOM_NOTE if bull else TOP_NOTE], len(df) - 1,
     )
+
+
+def _atr14(df: pd.DataFrame) -> float:
+    high = df["high"].astype(float)
+    low = df["low"].astype(float)
+    close = df["close"].astype(float)
+    prev = close.shift(1)
+    tr = pd.concat([(high - low), (high - prev).abs(), (low - prev).abs()], axis=1).max(axis=1)
+    return float(tr.tail(14).mean()) if len(df) else 0.0
+
+
+def _spring_depth_cap(atr: float, price: float) -> float:
+    if price <= 0:
+        return 0.03
+    return float(min(0.06, max(0.03, 1.5 * atr / price)))
+
+
+def _spring_break(df: pd.DataFrame, *, bull: bool, vol_reliable: bool = True, disposition: bool = False, emerging_lots: Optional[float] = None) -> Optional[ChartPattern]:
+    """破底翻／破頭翻。深度上限 clamp(1.5×ATR14/價, 3%, 6%)。A 量縮或 B 爆量長影。"""
+    if df is None or len(df) < 25:
+        return None
+    if emerging_lots is not None and emerging_lots < 20:
+        return None
+    price = float(df["low" if bull else "high"].iloc[-12:].min() if bull else df["high"].iloc[-12:].max())
+    atr = _atr14(df)
+    cap = _spring_depth_cap(atr, price)
+    window = df.iloc[-25:]
+    if bull:
+        prior = float(window["low"].iloc[:-8].min())
+        poke_at = int(np.argmin(window["low"].astype(float).to_numpy()[-8:]))
+        poke_idx = len(df) - 8 + poke_at
+        poke = float(df["low"].iloc[poke_idx])
+        depth = (prior - poke) / prior if prior else 0.0
+        reclaimed = float(df["close"].iloc[-1]) >= prior
+        holds = bool((df["close"].astype(float).iloc[-2:] >= prior).all())
+        wick = float(df["close"].iloc[poke_idx] - df["low"].iloc[poke_idx]) >= (float(df["high"].iloc[poke_idx]) - float(df["low"].iloc[poke_idx])) * 0.45
+    else:
+        prior = float(window["high"].iloc[:-8].max())
+        poke_at = int(np.argmax(window["high"].astype(float).to_numpy()[-8:]))
+        poke_idx = len(df) - 8 + poke_at
+        poke = float(df["high"].iloc[poke_idx])
+        depth = (poke - prior) / prior if prior else 0.0
+        reclaimed = float(df["close"].iloc[-1]) <= prior
+        holds = bool((df["close"].astype(float).iloc[-2:] <= prior).all())
+        wick = float(df["high"].iloc[poke_idx] - df["close"].iloc[poke_idx]) >= (float(df["high"].iloc[poke_idx]) - float(df["low"].iloc[poke_idx])) * 0.45
+    if depth <= 0:
+        return None
+    if depth > cap:
+        if depth <= cap + 0.01:
+            return ChartPattern(
+                "BROKEN_BOTTOM" if bull else "BROKEN_TOP",
+                "破底翻" if bull else "破頭翻",
+                "bull" if bull else "bear",
+                False, prior, prior, (poke, "刺破過深"), poke,
+                [(poke_idx, poke, "刺破")], [], ["深度超上限"],
+                len(df) - 1, price_confirmed=False, vol_confirmed=False, phase="rejected",
+            )
+        return None
+    vol = df["volume"].astype(float)
+    base = float(vol.iloc[-20:-1].mean() or 0)
+    poke_vol = float(vol.iloc[poke_idx])
+    dry = base > 0 and poke_vol < base * 0.7
+    climax = base > 0 and poke_vol > base * 1.5 and wick
+    if disposition or not vol_reliable:
+        vol_flag: Any = "skipped_disposition"
+        price_ok = True
+    else:
+        price_ok = dry or climax
+        vol_flag = bool(price_ok)
+    if not price_ok:
+        return None
+    phase = "spring_confirmed" if reclaimed and holds else ("spring_watch" if reclaimed else "poke")
+    if phase == "poke":
+        return None
+    neck = prior
+    code = "BROKEN_BOTTOM" if bull else "BROKEN_TOP"
+    return ChartPattern(
+        code, "破底翻" if bull else "破頭翻", "bull" if bull else "bear",
+        phase == "spring_confirmed", neck,
+        neck + abs(neck - poke) if bull else neck - abs(poke - neck),
+        (poke, "刺破極值"), poke,
+        [(poke_idx, poke, "刺破")], [],
+        [BOTTOM_NOTE if bull else TOP_NOTE, phase],
+        len(df) - 1, price_confirmed=phase == "spring_confirmed", vol_confirmed=vol_flag, phase=phase,
+    )
+
+
+def _v_top(df: pd.DataFrame) -> Optional[ChartPattern]:
+    """V 頂：左低搜尋放寬，要有長上影或量能，確認後防守移到頸線。"""
+    n = len(df)
+    if n < 40:
+        return None
+    for span in (24, 36, 48):
+        if n < span + 15:
+            continue
+        seg = df.iloc[-span:]
+        tip_at = int(np.argmax(seg["high"].astype(float).to_numpy()))
+        if tip_at < 4 or tip_at > span - 5:
+            continue
+        tip = float(seg["high"].iloc[tip_at])
+        left = float(seg["low"].iloc[:tip_at].min())
+        right = float(seg["close"].iloc[-1])
+        if tip <= 0 or (tip - left) / tip < 0.08:
+            continue
+        if right > tip * 0.97:
+            continue
+        bar = seg.iloc[tip_at]
+        upper = float(bar["high"] - max(bar["open"], bar["close"]))
+        lower = float(min(bar["open"], bar["close"]) - bar["low"])
+        vol = float(bar["volume"])
+        base = float(seg["volume"].astype(float).mean() or 0)
+        # 長上影要明顯長過下影，量能也要放大。開收同價的 1% 高低帶不算。
+        if upper < max(lower * 1.5, float(bar["close"]) * 0.015):
+            continue
+        if not (base > 0 and vol > base * 1.3):
+            continue
+        neck = (left + right) / 2.0
+        confirmed = right < neck
+        defense = neck if confirmed else tip
+        return ChartPattern(
+            "V_TOP", "V型頂", "bear", confirmed, neck, neck - (tip - neck),
+            (defense, "頸線" if confirmed else "尖頂"), tip,
+            [(n - span + tip_at, tip, "尖頂")], [], [TOP_NOTE], n - 1,
+            price_confirmed=confirmed, vol_confirmed=bool(base > 0 and vol > base),
+        )
+    return None
+
+
+def _wide_box(df: pd.DataFrame) -> Optional[ChartPattern]:
+    """位階箱。振幅上限 25%，至少 20 根，上下各觸及 2 次。"""
+    if df is None or len(df) < 20:
+        return None
+    seg = df.iloc[-40:]
+    top = float(seg["high"].max())
+    bot = float(seg["low"].min())
+    if bot <= 0:
+        return None
+    span = (top - bot) / bot
+    if span < 0.04 or span > 0.25:
+        return None
+    hi_touch = int((seg["high"].astype(float) >= top * 0.99).sum())
+    lo_touch = int((seg["low"].astype(float) <= bot * 1.01).sum())
+    if hi_touch < 2 or lo_touch < 2:
+        return None
+    close = float(seg["close"].iloc[-1])
+    pos = (close - bot) / max(top - bot, 1e-9)
+    if pos <= 0.33:
+        code, name, side = "BOX_ACCUMULATION", "低檔箱", "bull"
+    elif pos >= 0.67:
+        code, name, side = "BOX_DISTRIBUTION", "高檔箱", "bear"
+    else:
+        code, name, side = "BOX_CONTINUATION", "中繼箱", "both"
+    return ChartPattern(
+        code, name, side, False, (top + bot) / 2.0, top if side != "bear" else bot,
+        (bot if side != "bear" else top, "箱緣"), bot if side != "bear" else top,
+        [], [], [MID_NOTE], len(df) - 1, price_confirmed=False, vol_confirmed=False,
+    )
+
+
+def _gap_kind(df: pd.DataFrame) -> Optional[ChartPattern]:
+    """突破／測量／竭盡。島狀反轉仍留給 _gaps，這裡不搶那個代碼。"""
+    if df is None or len(df) < 15:
+        return None
+    prev_high = float(df["high"].iloc[-2])
+    prev_low = float(df["low"].iloc[-2])
+    prev = float(df["close"].iloc[-2])
+    today_high = float(df["high"].iloc[-1])
+    today_low = float(df["low"].iloc[-1])
+    if prev <= 0:
+        return None
+    if today_low > prev_high:
+        bull = True
+        gap = (today_low - prev_high) / prev
+    elif today_high < prev_low:
+        bull = False
+        gap = (prev_low - today_high) / prev
+    else:
+        return None
+    if abs(gap) < 0.02:
+        return None
+    op = float(df["open"].iloc[-1])
+    vol = df["volume"].astype(float)
+    base = float(vol.iloc[-10:-1].mean() or 0)
+    last = float(vol.iloc[-1])
+    close = float(df["close"].iloc[-1])
+    back = (bull and close < op) or ((not bull) and close > op)
+    climax = base > 0 and last > base * 1.8
+    if back and climax:
+        code, name = "GAP_EXHAUSTION", "竭盡缺口"
+        confirmed = True
+    elif abs(gap) >= 0.04:
+        code, name = "GAP_BREAKAWAY", "突破缺口"
+        confirmed = True
+    else:
+        code, name = "GAP_MEASURING", "測量缺口"
+        confirmed = False
+    target = op + abs(op - prev) if bull else op - abs(op - prev)
+    if target <= 0:
+        return None
+    return ChartPattern(
+        code, name, "bull" if bull else "bear", confirmed, prev, target,
+        (prev, "缺口沿"), prev if bull else op,
+        [], [], ["缺口"], len(df) - 1, price_confirmed=confirmed, vol_confirmed=bool(base and last > base),
+    )
+
+
+def _elim_row(cp: ChartPattern, *, eligible: bool, reasons: Optional[List[str]] = None) -> Dict[str, Any]:
+    return {
+        "code": cp.code,
+        "name": cp.name,
+        "direction": cp.side,
+        "role": "shadow_only" if cp.code in SHADOW_PATTERNS else cp.role,
+        "phase": cp.phase,
+        "position_ok": eligible,
+        "price_confirmed": bool(cp.price_confirmed or cp.confirmed),
+        "vol_confirmed": cp.vol_confirmed,
+        "defense_level": cp.defense[0] if cp.defense else None,
+        "invalidation_level": cp.invalidation,
+        "target_1x": cp.target,
+        "reject_reasons": list(reasons or ([] if eligible else ["shadow_only"])),
+    }
+
+
+def scan_patterns_v1(df: pd.DataFrame, vol_reliable: bool = True, disposition: bool = False, emerging_lots: Optional[float] = None) -> Dict[str, Any]:
+    """核心與 shadow 一起掃。shadow 進刪去表，不進 primary。"""
+    empty = {"primary": None, "alternatives": [], "elim_rows": [], "near_miss": [], "vol_tag": None, "failed": False, "post_break": False}
+    if df is None or len(df) < 40:
+        return empty
+    pv, _ = _pv(df)
+    makers = [
+        lambda: _head_shoulders(df, pv, True), lambda: _head_shoulders(df, pv, False),
+        lambda: _double_triple(df, pv, True), lambda: _double_triple(df, pv, False),
+        lambda: _converging(df, pv, vol_reliable),
+        lambda: _box_range(df), lambda: _v_reversal(df), lambda: _v_top(df),
+        lambda: _wide_box(df), lambda: _gap_kind(df),
+        lambda: _spring_break(df, bull=True, vol_reliable=vol_reliable, disposition=disposition, emerging_lots=emerging_lots),
+        lambda: _spring_break(df, bull=False, vol_reliable=vol_reliable, disposition=disposition, emerging_lots=emerging_lots),
+        lambda: _rounding_top(df, vol_reliable), lambda: _rounding_bottom(df) if vol_reliable else None,
+        lambda: _cup_handle(df, pv) if vol_reliable else None, lambda: _flag(df) if vol_reliable else None,
+        lambda: _gaps(df), lambda: _diamond_or_broad(df),
+        lambda: _compound_hns(df, pv, True), lambda: _compound_hns(df, pv, False),
+    ]
+    hits: List[ChartPattern] = []
+    for fn in makers:
+        try:
+            cp = fn()
+        except (ValueError, IndexError, np.linalg.LinAlgError, TypeError):
+            cp = None
+        if cp is not None:
+            hits.append(cp)
+    rows = []
+    core = []
+    near = []
+    for cp in hits:
+        shadow = cp.code in SHADOW_PATTERNS or cp.code not in ENABLED_PATTERNS_V1
+        rejected = cp.phase == "rejected"
+        reasons = ["shadow_only"] if shadow else (["深度超上限"] if rejected else [])
+        rows.append(_elim_row(cp, eligible=not shadow and not rejected, reasons=reasons))
+        if shadow or rejected:
+            if cp.phase == "rejected" and not near:
+                near.append({"code": cp.code, "miss": 1, "reason": "深度超上限"})
+            continue
+        core.append(cp)
+    primary = None
+    alts = []
+    if core:
+        best = max(core, key=lambda p: (p.confirmed, p.last_idx))
+        primary = _elim_row(best, eligible=True)
+        alts = [_elim_row(p, eligible=True) for p in core if p is not best][:2]
+    vol_tag = None
+    if len(df) >= 6:
+        vol = df["volume"].astype(float)
+        if float(vol.iloc[-5:-1].mean() or 0) > float(vol.iloc[-15:-5].mean() or 1) * 1.8 and float(df["close"].iloc[-1]) < float(df["close"].iloc[-5]):
+            vol_tag = "POST_SURGE_DIGEST"
+    return {
+        "primary": primary,
+        "alternatives": alts,
+        "elim_rows": rows,
+        "near_miss": near[:1],
+        "vol_tag": vol_tag,
+        "failed": False,
+        "post_break": False,
+    }
 
 
 def detect_chart_pattern(df: pd.DataFrame, vol_reliable: bool = True) -> Optional[ChartPattern]:
