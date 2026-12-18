@@ -134,10 +134,9 @@ def test_emerging_river_uses_avg_price_and_listed_ps_uses_twelve_month_revenue(t
     conn.close()
 
     listed = build_valuation(str(path), "2330", as_of="20261216")
-    assert listed.ttm_rev == 1200
-    assert listed.ttm_rev != 1200 * 1000
+    assert listed.ttm_rev == 1200 * 1000
     assert listed.shares == 1000
-    assert listed.ps == pytest.approx(25)
+    assert listed.ps == pytest.approx(0.025)
     assert listed.price == 30
     assert 200 not in listed.pe_sample
     assert 10 in listed.pe_sample
@@ -190,13 +189,13 @@ def test_loss_making_ttm_hides_pe_and_forward_draws_estimated_river(tmp_path):
     ttm = build_valuation(str(path), "3000", as_of="20261216", mode="ttm")
     assert ttm.ttm_eps < 0
     assert ttm.pe is None and ttm.pe_hidden
-    assert ttm.lead == "PS leads"
+    assert ttm.lead == "股價營收比主導"
     assert ttm.estimated_pe_river is False
     fwd = reprice(ttm, 20, mode="forward")
     assert fwd.forward_eps == 2
     assert fwd.pe == pytest.approx(10)
     assert fwd.estimated_pe_river is True
-    assert fwd.lead == "PE leads"
+    assert fwd.lead == "本益比主導"
     assert fwd.river and fwd.river[-1]["pe"] == pytest.approx(10)
     assert fwd is not ttm
 
@@ -217,7 +216,7 @@ def test_etf_0050_is_flagged_without_error_and_financials_let_pe_lead(tmp_path):
     assert etf.pe is None
     bank = build_valuation(str(path), "2882", as_of="20261216")
     assert bank.is_financial is True
-    assert bank.lead == "PE leads"
+    assert bank.lead == "本益比主導"
     assert bank.ps_role == "reference"
     assert bank.pe == pytest.approx(10)
 
@@ -254,6 +253,16 @@ def test_reprice_does_not_write_sqlite_and_refuses_production(tmp_path):
         assert os.path.getmtime(PRODUCTION_DB) == before
 
 
+def test_listed_session_return_stays_inside_ten_percent():
+    from sector_heatmap_live import session_return
+
+    assert session_return(314.5, 369.0, -4.26, listed=True) == pytest.approx(-0.0426)
+    assert session_return(314.5, 328.5, None, listed=True) == pytest.approx(314.5 / 328.5 - 1.0)
+    assert session_return(314.5, 369.0, None, listed=True) == pytest.approx(-0.10)
+    assert session_return(314.5, 369.0, None, listed=True, exempt=True) == pytest.approx(314.5 / 369.0 - 1.0)
+    assert abs(session_return(300.0, 278.5, 7.72, listed=True)) <= 0.10
+
+
 def test_heatmap_yi_badges_divergence_prior_day_and_asleep_thread(tmp_path):
     from sector_heatmap_live import (
         HeatmapPump,
@@ -277,12 +286,13 @@ def test_heatmap_yi_badges_divergence_prior_day_and_asleep_thread(tmp_path):
     assert chip_badge(100, -20, 10, 10) == "買氣降溫"
     assert chip_badge(100, 10, 20, -5) == "土洋對作"
     assert divergence_tag(100, -0.02) == "法人逆勢吸籌"
+    assert divergence_tag(-11.98, -0.02) == ""
     assert divergence_tag(-100, 0.03) == "拉高調節"
     assert stock_bucket("半導體業", "電子上游-IC", "") == "電子上游"
     members = [
         {"stock_id": str(i), "name": f"N{i}", "industry": "半導體業", "chain": "電子上游",
-         "theme": "晶圓", "turnover_yi": float(i), "three_net": 10, "three_delta": 4,
-         "foreign_net": 6, "trust_net": 4, "five_net": 10, "ret5": -0.01}
+         "theme": "晶圓", "turnover_yi": float(i), "three_net": 10, "three_net_yi": 0.4,
+         "three_delta": 4, "foreign_net": 6, "trust_net": 4, "five_net": 10, "ret5": -0.01}
         for i in range(1, 7)
     ]
     grouped = aggregate(members, mode="official")
@@ -290,6 +300,8 @@ def test_heatmap_yi_badges_divergence_prior_day_and_asleep_thread(tmp_path):
     assert grouped[0]["top5"][0]["stock_id"] == "6"
     assert grouped[0]["badge"] == "持續加碼"
     assert grouped[0]["divergence"] == "法人逆勢吸籌"
+    outflow = [dict(m, industry="通信網路", three_net_yi=-2.0, five_net=10) for m in members[:3]]
+    assert aggregate(outflow)[0]["divergence"] == ""
     assert apply_tab(grouped, "電子上游") and not apply_tab(grouped, "金融")
 
     listed = profile_for("上市")
@@ -392,7 +404,8 @@ def test_micro_vwap_orb_ratio_alpha_margin_and_attention():
     early = buy_ratio(series[:2], datetime(2026, 12, 16, 9, 3, tzinfo=_TZ), emerging=False, in_session=True)
     assert early["mode"] == "cumulative" and early["hidden"] is False
     assert buy_ratio(series, datetime(2026, 12, 16, 9, 10, tzinfo=_TZ), emerging=True, in_session=True)["hidden"]
-    assert buy_ratio(series, datetime(2026, 12, 16, 9, 10, tzinfo=_TZ), emerging=False, in_session=False)["hidden"]
+    settled = buy_ratio(series, datetime(2026, 12, 16, 9, 10, tzinfo=_TZ), emerging=False, in_session=False)
+    assert settled["hidden"] is False and settled["mode"] == "session"
 
     assert benchmark_for("上市") == "TWII" and benchmark_for("TWSE") == "TWII"
     assert benchmark_for("上櫃") == "TPEx" and benchmark_for("TWO") == "TPEx"
@@ -478,11 +491,23 @@ def test_face_static_rules_and_page_load_timeout():
     assert "Math.min(dpr || 1, 2)" in html
     assert "BAR_CAP = 1500" in html
     assert "LOG_CAP = 30" in html
-    assert "浪浪情境終端" in html
+    assert "📈 波浪情境終端" in html
+    assert 'id="tools-b"' in html
+    assert 'id="heat-asof"' in html
+    assert "flex-wrap: wrap" in html
+    assert "#watch { display: flex; flex-wrap: wrap;" in html
+    assert "13:30 收盤定格" in html
+    assert "收盤定格，僅顯示當日收盤資料" in html
+    assert "五檔不混入次日報價" not in html
+    assert "PEG —" not in html
+    assert "基準線" in html
+    assert "ensureWaveWindow" in html
+    assert "minute_pivots" in html
+    assert " 億" in html
     assert "雙軌估值河流（PE+PS 四情境）" in html
     assert "資金輪動熱力圖" in html
     assert "ETF 不適用 PE/PS" in html
-    assert "PS leads" in html
+    assert "股價營收比主導" in html
     for label, color in (
         ("強勢多頭", "#00E5FF"), ("多頭漸強", "#00802B"), ("溫和偏多", "#4CAF50"),
         ("弱勢偏多", "#76FF03"), ("盤整/轉折", "#FFEB3B"), ("弱勢偏空", "#FFB74D"),
@@ -490,16 +515,31 @@ def test_face_static_rules_and_page_load_timeout():
     ):
         assert label in html and color in html
     assert "週K｜日K｜60分｜15分" in html
+    assert "當日漲停" in html and "近四季" in html and "function squarify" in html
+    assert "現價 " in html and "距防守" in html and "view.official_pct" in html
     assert "slice(0, 12)" in html and "localStorage" in html
     assert "new Notification" in html
     assert "visibilitychange" in html
     assert "11000" in html and "30000" in html and "5000" in html
     assert "freeze_hhmm" in html and "15:05" in html
-    assert "300px minmax(0, 1fr) 360px" in html
+    assert "minmax(240px, 18%) minmax(0, 1fr) minmax(480px, 42%)" in html
+    assert "96px minmax(0, 1fr)" not in html
+    assert "#right-rest { flex: 0 0 auto; min-height: 280px;" in html
+    assert "#B8C4D4" in html
+    assert "bold 12px sans-serif" in html
+    assert "globalAlpha = 0.12" in html
+    assert "當日結算" not in html
+    micro_src = Path("intraday_microstructure.py").read_text(encoding="utf-8")
+    assert "當日均價" in micro_src and "當日結算" not in micro_src
+    assert "黃燈盤整" in html and "收盤 " in html and "function niceTicks" in html
+    assert "中位常態區間" in html and "row.span" in html and "overflow: hidden" in html
+    assert "rgba(7,56,46," in html and "white-space: nowrap" in html
+    assert "spansYears" in html and "目標 " in html
+    assert "sc-px" in html and 'id="heat-bar"' in html
     assert "#121824" in html
     assert "sessionStorage" in html
     assert "multiScaleSwings" in html
-    assert "官方產業" in html and "星鏈題材" in html
+    assert "官方產業" in html and "★主題題材" in html
     for tab in ("全部", "電子上游", "中游", "下游", "傳產", "金融", "軟體"):
         assert tab in html
     assert "class=\"buy\"" in html and "class=\"sell\"" in html or ".buy" in html and ".sell" in html
@@ -512,7 +552,7 @@ def test_face_static_rules_and_page_load_timeout():
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
-        assert "浪浪情境終端" in html
+        assert "📈 波浪情境終端" in html
         return
     import http.server
     import socketserver
@@ -539,7 +579,7 @@ def test_face_static_rules_and_page_load_timeout():
             try:
                 page = browser.new_page(viewport={"width": 1600, "height": 900})
                 page.goto(f"http://127.0.0.1:{port}/live_terminal_face.html", wait_until="domcontentloaded", timeout=15000)
-                assert page.locator("text=浪浪情境終端").count() >= 1
+                assert page.locator("text=波浪情境終端").count() >= 1
                 assert page.locator("text=資金輪動熱力圖").count() >= 1
                 overflow = page.evaluate("() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1")
                 assert overflow
@@ -584,6 +624,116 @@ def test_heatmap_route_requires_the_same_token(monkeypatch, tmp_path):
         payload = json.loads(body)
         assert payload["tab"] == "全部"
         assert "rows" in payload
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def test_frozen_quote_stays_inside_the_official_day():
+    from intraday_microstructure import build_micro
+    from live_scenario_terminal import limit_pair
+
+    bars = [{"t": "202612170930", "o": 312, "h": 322, "l": 310, "c": 318, "v": 100}]
+    view = build_micro(
+        "/tmp/wayne-no-such.db", "2408", minute_bars=bars, session_day="20261216",
+        day_low=260, day_high=305.5, quote={"close": 318, "prev_close": 300, "market": "TW"},
+    )
+    assert view.vwap.get("vwap") is None
+    for key in ("orb15", "orb30"):
+        box = view.orb.get(key) or {}
+        assert box.get("high") is None and box.get("low") is None
+    same = limit_pair(300 / 1.0772, False)
+    nxt = limit_pair(300, False)
+    assert same["limit_down"] < 260 < same["limit_up"]
+    assert nxt["limit_down"] > 260
+
+
+@pytest.mark.production_db
+def test_wave_layers_and_heat_cells_stay_inside(production_db, monkeypatch):
+    """真庫開終端：放大鏡有墨水、熱力圖方塊不得伸出容器、估值游標不頂死右緣。"""
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        pytest.skip("沒有 playwright")
+    monkeypatch.setenv("WAYNE_SKIP_POLLING", "1")
+    monkeypatch.setenv("WAYNE_DB_PATH", str(production_db))
+    monkeypatch.delenv("DB_PATH", raising=False)
+    monkeypatch.setenv("LIVE_TERMINAL_TOKEN", "stage2-visual")
+    import main
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), main.HealthHandler)
+    port = httpd.server_address[1]
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        with sync_playwright() as pw:
+            try:
+                browser = pw.chromium.launch(headless=True)
+            except Exception as exc:
+                if "Executable doesn't exist" in str(exc):
+                    pytest.skip("沒有 chromium")
+                raise
+            try:
+                page = browser.new_page(viewport={"width": 1680, "height": 1100})
+                page.goto(
+                    f"http://127.0.0.1:{port}/live/terminal/2408?tf=D&mag=30#stage2-visual",
+                    wait_until="domcontentloaded",
+                    timeout=120000,
+                )
+                page.wait_for_function(
+                    """() => {
+                      const n = document.getElementById('audit');
+                      if (!n || !n.textContent) return false;
+                      try { return JSON.parse(n.textContent).mainBars > 0; } catch (e) { return false; }
+                    }""",
+                    timeout=120000,
+                )
+                header = page.evaluate(
+                    "() => (document.getElementById('vwap').textContent || '') + (document.getElementById('micro').textContent || '')"
+                )
+                assert "當日結算" not in header
+                if "VWAP" in header and "—" not in header.split("｜")[0]:
+                    assert "當日均價" in header
+                scripts = page.locator("#scripts").inner_text()
+                assert "劇本甲" in scripts and "劇本乙" in scripts and "劇本丙" in scripts
+                audit = json.loads(page.locator("#audit").inner_text())
+                assert audit["mag"]["ink"] > 0
+                page.click("#tabs button[data-tab=val]")
+                page.wait_for_timeout(300)
+                marks = page.evaluate(
+                    "() => [...document.querySelectorAll('#scenarios .markbar i')].map(i => parseFloat(i.style.left))"
+                )
+                assert marks and max(marks) < 98
+                page.evaluate("() => { window.pullHeat = async () => {}; }")
+                page.click("#tabs button[data-tab=heat]")
+                page.evaluate(
+                    """() => {
+                      heatCache = {chips_as_of: "20261216", rows: [
+                        {name: "半導體", turnover_yi: 2525, three_net_yi: 80, ret_avg: 0.02},
+                        {name: "電子零組件", turnover_yi: 1444, three_net_yi: -12, ret_avg: -0.01},
+                        {name: "金融保險", turnover_yi: 800, three_net_yi: 5, ret_avg: 0.004},
+                        {name: "傳產", turnover_yi: 420, three_net_yi: -3, ret_avg: -0.002},
+                        {name: "生技醫療", turnover_yi: 90, three_net_yi: 1, ret_avg: 0.01},
+                        {name: "其他", turnover_yi: 40, three_net_yi: -1, ret_avg: -0.003}
+                      ]};
+                      paintHeat();
+                    }"""
+                )
+                leaked = page.evaluate(
+                    """() => {
+                      const map = document.getElementById('heat-map').getBoundingClientRect();
+                      return [...document.querySelectorAll('#heat-map .cell')].filter(c => {
+                        const r = c.getBoundingClientRect();
+                        return r.right > map.right + 1 || r.bottom > map.bottom + 1
+                          || r.left < map.left - 1 || r.top < map.top - 1;
+                      }).length;
+                    }"""
+                )
+                assert leaked == 0
+                assert page.evaluate(
+                    "() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1"
+                )
+            finally:
+                browser.close()
     finally:
         httpd.shutdown()
         httpd.server_close()

@@ -318,9 +318,9 @@ def test_i_30m_heal_and_early_magnifier(env):
     p, cap, meta = _render(env, s, "i")
     assert p and meta["magnifier_tf"] == "30m"
     fig = "\n".join(env.grab["all"])
-    # 放大鏡實際是 30 分 K 時，表頭副列與右欄同一週期。
-    assert "30分K細浪放大鏡" in fig
-    assert "【近端細微結構：30分K】" in fig
+    # 放大鏡實際是 30 分 K 時，近端抬頭用同一週期。
+    assert "近端細微結構：30分K" in fig
+    assert "近端細微結構：60分K" not in fig
     assert "60分K細浪放大鏡" not in fig
     assert "30分K確認（早盤／缺檔補位）" in meta["report"]
 
@@ -373,6 +373,19 @@ def test_l_tick_limits_disposition_and_ex_dividend():
         0.01, 0.05, 0.05, 0.1, 0.1, 0.5, 0.5, 1.0, 1.0, 5.0]
     assert idt.limit_prices(109.0) == (119.5, 98.1)
     assert idt.limit_prices(11915.0) == (13105.0, 10725.0)
+    # 昨收 300 的跌停是 270.00。漲跌幅只留 5.83% 回推會變成 300.009，不能進成 270.50。
+    assert idt.limit_prices(300.0) == (330.0, 270.0)
+    assert idt.limit_prices(317.5 / 1.0583) == (330.0, 270.0)
+    assert idt.limit_prices(9.5) == (10.45, 8.55)
+    assert idt.limit_prices(10.0) == (11.0, 9.0)
+    assert idt.limit_prices(49.9) == (54.8, 44.95)
+    assert idt.limit_prices(50.0) == (55.0, 45.0)
+    assert idt.limit_prices(99.5) == (109.0, 89.6)
+    assert idt.limit_prices(100.0) == (110.0, 90.0)
+    assert idt.limit_prices(499.5) == (549.0, 450.0)
+    assert idt.limit_prices(500.0) == (550.0, 450.0)
+    assert idt.limit_prices(999.0) == (1095.0, 900.0)
+    assert idt.limit_prices(1000.0) == (1100.0, 900.0)
     assert idt.limit_lock_note(_snap(119.5, ref=109.0, hi=119.5, lo=110.0)).startswith("漲停鎖死（量能受限")
     assert idt.limit_lock_note(_snap(98.1, ref=109.0, hi=105.0, lo=98.1)).startswith("跌停鎖死（量能受限")
     assert idt.limit_lock_note(_snap(119.0, ref=109.0, hi=119.5)) == ""
@@ -490,12 +503,11 @@ def test_q_t1_disposition_split_from_today(env, monkeypatch):
     assert p and meta["self_check_bad"] == []
     assert seen and seen[0] is on_t1
     texts = env.grab["all"]
-    assert any(t.startswith("[出關第1日・換手震盪期]") for t in texts)
-    assert not any(t.startswith("[5分盤處置") for t in texts)
-    summary = next(t for t in texts if "主力心態與量價裸K" in t)
-    mf_part = summary.split("主力心態與量價裸K", 1)[1].split("•", 1)[0]
-    assert f"前日（{t1d[4:6]}/{t1d[6:]}）收盤" in mf_part
-    assert "出關" not in mf_part
+    assert any("[出關第1日・換手震盪期]" in t for t in texts)
+    assert not any("[5分盤處置" in t for t in texts)
+    summary = next(t for t in texts if t.startswith("主力判讀"))
+    assert f"前日（{t1d[4:6]}/{t1d[6:]}）收盤" in summary
+    assert "出關" not in summary
     assert "處置狀態：出關第1日・換手震盪期" in cap
     assert "處置狀態：5分盤處置" not in cap
     assert env.grab["layout"][0] == []

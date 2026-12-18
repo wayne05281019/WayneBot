@@ -39,6 +39,17 @@ class ChartPattern:
     notes: List[str] = field(default_factory=list)
     last_idx: int = 0
     alt_target: Optional[float] = None
+    context: List[Tuple[int, float, str]] = field(default_factory=list)
+
+
+def point_kind(label: str) -> str:
+    """上軌、頂、起跌是高點；下軌、底、起漲是低點。不靠價格在區間的上下四分位猜。"""
+    text = str(label or "")
+    if any(k in text for k in ("下軌", "起漲")) or ("底" in text and "頂" not in text):
+        return "L"
+    if any(k in text for k in ("上軌", "頂", "起跌", "高")):
+        return "H"
+    return "L" if "低" in text else "H"
 
 
 def _pv(df: pd.DataFrame, look: int = 120) -> Tuple[List[Tuple[int, float, str]], int]:
@@ -640,4 +651,7 @@ def detect_chart_pattern(df: pd.DataFrame, vol_reliable: bool = True) -> Optiona
                 found.append(cp)
     if not found:
         return None
-    return max(found, key=lambda p: (p.confirmed, p.last_idx))
+    best = max(found, key=lambda p: (p.confirmed, p.last_idx))
+    first = min((int(p[0]) for p in best.points), default=10**9)
+    best.context = [(int(i), float(y), str(k)) for i, y, k in pv if int(i) < first][-6:]
+    return best

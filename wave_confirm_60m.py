@@ -14,21 +14,27 @@ import pandas as pd
 
 RECENT_MAX = 60
 RECENT_MIN = 36
+# 台股日盤 60 分 K 只留整點時段。1033 這類零量快照不是一根 K。
+_SESSION_CLOCK = {"0900", "1000", "1100", "1200", "1300"}
 
 
 def clean_60m(bars: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """13:30 收盤撮合柱併入當日最後一根；價位去浮點雜訊。"""
+    """13:30 收盤撮合柱併入當日最後一根；非整點、零量空棒丟掉。"""
     out: List[Dict[str, Any]] = []
     for b in bars:
         t = str(b.get("t") or "")
-        row = {
-            "t": t,
-            "o": round(float(b["o"]), 2),
-            "h": round(float(b["h"]), 2),
-            "l": round(float(b["l"]), 2),
-            "c": round(float(b["c"]), 2),
-            "v": float(b.get("v") or 0.0),
-        }
+        try:
+            row = {
+                "t": t,
+                "o": round(float(b["o"]), 2),
+                "h": round(float(b["h"]), 2),
+                "l": round(float(b["l"]), 2),
+                "c": round(float(b["c"]), 2),
+                "v": float(b.get("v") or 0.0),
+            }
+        except (TypeError, ValueError, KeyError):
+            continue
+        clock = t[8:12] if len(t) >= 12 else ""
         if t.endswith("1330") and out and out[-1]["t"][:8] == t[:8]:
             prev = out[-1]
             prev["h"] = max(prev["h"], row["h"])
@@ -36,7 +42,65 @@ def clean_60m(bars: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
             prev["c"] = row["c"]
             prev["v"] += row["v"]
             continue
+        if clock and clock not in _SESSION_CLOCK:
+            continue
+        if row["v"] <= 0 and row["h"] == row["l"] == row["o"] == row["c"] and out and out[-1]["t"][:8] == t[:8]:
+            continue
         out.append(row)
+    return out
+
+
+def _alternate(swings: List[Tuple[int, float, str]], pct: float) -> List[Dict[str, Any]]:
+    kept: List[Dict[str, Any]] = []
+    for idx, price, kind in swings:
+        if kept and kept[-1]["kind"] == kind:
+            better = (kind == "H" and price >= kept[-1]["price"]) or (kind == "L" and price <= kept[-1]["price"])
+            if better:
+                kept[-1] = {"i": idx, "price": float(price), "kind": kind}
+            continue
+        if kept and abs(float(price) - kept[-1]["price"]) / max(abs(kept[-1]["price"]), 1.0) < pct:
+            continue
+        kept.append({"i": idx, "price": float(price), "kind": kind})
+    return kept
+
+
+def core_swings(bars: Sequence[Dict[str, Any]], pct: float = 0.045) -> List[Dict[str, Any]]:
+    """60 分 K 細微波：先洗掉雜訊，從窗內最高的那個高點起算，之後嚴格高低交替。"""
+    clean = clean_60m(bars)
+    zz = zigzag(clean, pct)
+    if len(zz) < 2:
+        return []
+    highs = [i for i, item in enumerate(zz) if item[2] == "H"]
+    start = max(highs, key=lambda i: zz[i][1]) if highs else 0
+    tail = zz[start:]
+    kept: List[Dict[str, Any]] = []
+    for pct_try in (pct, 0.06, 0.08, 0.10, 0.14):
+        kept = _alternate(tail, pct_try)
+        if len(kept) <= 8:
+            break
+    while len(kept) > 8:
+        moves = [
+            abs(kept[i]["price"] - kept[i - 1]["price"])
+            for i in range(1, len(kept))
+        ]
+        drop = 1 + moves.index(min(moves))
+        del kept[drop]
+        kept = _alternate([(item["i"], item["price"], item["kind"]) for item in kept], 0.0)
+    names = "abcdefgh"
+    try:
+        from elliott_wave_engine import fmt_px
+    except Exception:
+        fmt_px = lambda v: f"{float(v):.1f}"
+    out: List[Dict[str, Any]] = []
+    for n, item in enumerate(kept[:8]):
+        i = int(item["i"])
+        out.append({
+            "i": i,
+            "t": str(clean[i].get("t") or ""),
+            "price": float(item["price"]),
+            "kind": str(item["kind"]),
+            "label": f"{names[n]} {fmt_px(item['price'])}",
+        })
     return out
 
 

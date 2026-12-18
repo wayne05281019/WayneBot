@@ -17,7 +17,9 @@ def test_bearish_marubozu_shared_gate():
 
 def test_axis_names_keep_ratio_and_date():
     assert _short_axis_name("W5延伸 0.382") == "W5_0.382x"
-    assert _short_axis_name("C波延伸 0.618") == "C波_0.618x"
+    assert _short_axis_name("C波延伸 0.618") == "C波 0.618倍"
+    assert _short_axis_name("C波_1.00x") == "C波 1.0倍"
+    assert _short_axis_name("C波_0.618x重疊") == "C波 0.618倍重疊"
     assert _short_axis_name("爆量壓 (10/05)") == "爆量壓(10/05)"
     assert _short_axis_name("W4回測 0.382") == "W4回測0.382"
     assert _short_axis_name("爆量撐 (10/05)") == "爆量撐(10/05)"

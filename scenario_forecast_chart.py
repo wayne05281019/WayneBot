@@ -344,8 +344,81 @@ def _rows_from_df(df) -> List[Dict[str, Any]]:
     return rows
 
 
+def _stored_official_rows(db_path: str, sid: str, after_ymd: str, through_ymd: str) -> List[Dict[str, Any]]:
+    """這檔已經寫進官方日 K、卻被全市場完整日上限裁掉的柱。沒寫入的日期不補。"""
+    import sqlite3
+
+    rows: List[Dict[str, Any]] = []
+    seen = set()
+    try:
+        con = sqlite3.connect(db_path)
+        for table in ("daily_quotes", "emerging_quotes"):
+            try:
+                hits = con.execute(
+                    f"SELECT date, open, high, low, close, volume FROM {table} "
+                    "WHERE stock_id=? AND date>? AND date<=? ORDER BY date",
+                    (str(sid), after_ymd, through_ymd),
+                ).fetchall()
+            except Exception:
+                hits = []
+            for hit in hits:
+                ymd = "".join(ch for ch in str(hit[0] or "") if ch.isdigit())[:8]
+                if len(ymd) != 8 or ymd in seen or float(hit[4] or 0) <= 0:
+                    continue
+                seen.add(ymd)
+                rows.append({
+                    "date": ymd,
+                    "open": float(hit[1]),
+                    "high": float(hit[2]),
+                    "low": float(hit[3]),
+                    "close": float(hit[4]),
+                    "volume": float(hit[5] or 0),
+                })
+        con.close()
+    except Exception:
+        return []
+    rows.sort(key=lambda item: item["date"])
+    return rows
+
+
+def _widen_bar_to_minutes(db_path: str, sid: str, bar: Dict[str, Any]) -> Dict[str, Any]:
+    """同日分 K 極值比日 K 更外時，日 K 高低跟分 K 對齊。沒有分 K 就不動官方柱。"""
+    ymd = "".join(ch for ch in str(bar.get("date") or "") if ch.isdigit())[:8]
+    if len(ymd) != 8:
+        return bar
+    try:
+        import sqlite3
+
+        con = sqlite3.connect(db_path)
+        hit = con.execute(
+            "SELECT MIN(l), MAX(h) FROM minute_bars "
+            "WHERE stock_id=? AND substr(ts,1,8)=? AND interval IN ('1','60')",
+            (str(sid), ymd),
+        ).fetchone()
+        con.close()
+    except Exception:
+        return bar
+    if not hit or hit[0] is None or hit[1] is None:
+        return bar
+    lo, hi = float(hit[0]), float(hit[1])
+    if lo > 0 and float(bar.get("low") or 0) > lo + 0.001:
+        bar["low"] = lo
+    if hi > 0 and float(bar.get("high") or 0) < hi - 0.001:
+        bar["high"] = hi
+    return bar
+
+
+def load_scenario_frame(sid: str, db_path: str, limit: int = 400):
+    """靜態圖與網頁終端共用的官方日 K。不准一邊裁 320 根、另一邊用全段，否則頸線會漂。"""
+    from market_board import extend_symbol_closes
+    from vol_zone_chart import load_official_ohlc, official_work
+
+    raw = load_official_ohlc(sid, db_path, limit)
+    return _attach_session_close(extend_symbol_closes(official_work(raw), sid, db_path), sid, db_path)
+
+
 def _attach_session_close(df: Any, sid: str, db_path: str) -> Any:
-    """官方日 K 還沒寫到本交易日收盤時，把證交所／櫃買月表或興櫃 15:00 均價接成最後一根。"""
+    """官方日 K 還沒寫到本交易日收盤時，把中間已寫入的官方柱與當日收盤一起接回。"""
     if df is None or getattr(df, "empty", True) or not db_path:
         return df
     try:
@@ -448,25 +521,43 @@ def _attach_session_close(df: Any, sid: str, db_path: str) -> Any:
                 upsert_fetched_quotes(db_path, [hit_row])
         except Exception:
             logger.debug("上市櫃收盤補柱略過 sid=%s", sid, exc_info=True)
-    if not bar:
+    gap = [item for item in _stored_official_rows(db_path, sid, last_ymd, today) if item["date"] < today]
+    for item in gap:
+        _widen_bar_to_minutes(db_path, sid, item)
+    if bar:
+        today_bar = {
+            "date": today,
+            "open": float(bar["open"]),
+            "high": float(bar["high"]),
+            "low": float(bar["low"]),
+            "close": float(bar["close"]),
+            "volume": float(bar.get("volume") or 0),
+        }
+        _widen_bar_to_minutes(db_path, sid, today_bar)
+        gap.append(today_bar)
+    if not gap:
         return df
     try:
         import pandas as pd
 
-        row = {c: df.iloc[-1][c] for c in df.columns}
+        frames = []
         date_cell = df.iloc[-1]["date"]
-        if hasattr(date_cell, "strftime"):
-            row["date"] = pd.Timestamp(f"{today[:4]}-{today[4:6]}-{today[6:]}")
-        else:
-            row["date"] = today
-        for key in ("open", "high", "low", "close"):
-            if key in row:
-                row[key] = float(bar[key])
-        if "volume" in row:
-            row["volume"] = float(bar.get("volume") or 0)
-        if "stock_id" in row:
-            row["stock_id"] = str(sid)
-        return pd.concat([df, pd.DataFrame([row])], ignore_index=True)
+        for item in gap:
+            row = {c: df.iloc[-1][c] for c in df.columns}
+            ymd = str(item["date"])
+            if hasattr(date_cell, "strftime"):
+                row["date"] = pd.Timestamp(f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:]}")
+            else:
+                row["date"] = ymd
+            for key in ("open", "high", "low", "close"):
+                if key in row:
+                    row[key] = float(item[key])
+            if "volume" in row:
+                row["volume"] = float(item.get("volume") or 0)
+            if "stock_id" in row:
+                row["stock_id"] = str(sid)
+            frames.append(row)
+        return pd.concat([df, pd.DataFrame(frames)], ignore_index=True)
     except Exception:
         logger.debug("收盤柱接序列略過 sid=%s", sid, exc_info=True)
         return df
@@ -1572,10 +1663,16 @@ _INV_COL = "#ef4444"
 _RIGHT_X = 0.678
 _RIGHT_W = 0.292
 _INSET_RECT = (_RIGHT_X, 0.060, _RIGHT_W, 0.465)
-# 直式：主圖與量圖之間留 0.025 的空帶，價刻度與量刻度分屬兩軸、不相貼；量圖下緣對齊放大鏡下緣
-_PORTRAIT_MAIN_RECT = (0.09, 0.575, 0.34, 0.265)
-_PORTRAIT_VOL_RECT = (0.09, 0.49, 0.34, 0.06)
-_PORTRAIT_INSET_RECT = (0.64, 0.49, 0.28, 0.35)
+# 直式 1200×1800：日K、量、近端結構同一條全寬，右側 168px 專放座標與價籤。
+_PORTRAIT_FIGSIZE = (7.5, 11.25)
+_PLOT_L, _PLOT_W = 0.0300, 0.8000
+# 日 K 約 526px、30 分 K 約 338px。日期溝分開量柱與卡片。卡片約 410px，7 行折行後仍放得下。
+_PORTRAIT_MAIN_RECT = (_PLOT_L, 0.5600, _PLOT_W, 0.2840)
+_PORTRAIT_VOL_RECT = (_PLOT_L, 0.5080, _PLOT_W, 0.0440)
+_PORTRAIT_MICRO_TITLE_Y = 0.4580
+_PORTRAIT_INSET_RECT = (_PLOT_L, 0.2580, _PLOT_W, 0.1760)
+_PORTRAIT_CARD_L = (0.0300, 0.0120, 0.4600, 0.2200)
+_PORTRAIT_CARD_R = (0.5100, 0.0120, 0.4600, 0.2200)
 
 
 def _px_digits_release() -> None:
@@ -1718,7 +1815,9 @@ def _disp_w(s: str) -> float:
 
 
 _WRAP_ATOM = re.compile(
-    r"前日（\d{1,2}/\d{1,2}）收盤"
+    r"[（(]?量\s*[+-]?\d[\d,]*(?:\.\d+)?\s*倍[）)]?"
+    r"|約\s*\d{1,2}/\d{1,2}"
+    r"|前日（\d{1,2}/\d{1,2}）收盤"
     r"|[（【「《(\[]*"
     r"(?:[A-Za-z0-9]+(?:[-/][A-Za-z0-9]+)+"
     r"|[+-]?\d[\d,]*(?:\.\d+)?(?:[～~][+-]?\d[\d,]*(?:\.\d+)?)?(?:\s?(?:%|[xX]|倍|元|張|點|日|根|個))?"
@@ -1856,7 +1955,14 @@ def _paint_one_future(ax, res: Any, n: int, last_c: float, crop: int, is_bear: b
         )
     if is_bear or px < float(last_c):
         color = "#F43F5E" if primary is None else color
-    x_end = (n - 1) + future_span_bars(res, n, crop)
+    runway = max(6.0, 0.12 * float(n))
+    x_end = float(n - 1) + runway
+    try:
+        x0, x1 = ax.get_xlim()
+        if x_end > float(x1) - 0.4:
+            ax.set_xlim(x0, x_end + 0.8)
+    except Exception:
+        pass
     ax.annotate(
         "", xy=(x_end, px), xytext=(float(n - 1), float(last_c)), zorder=8,
         arrowprops=dict(arrowstyle="-|>", color=color, lw=1.8, ls="--", mutation_scale=14),
@@ -1912,6 +2018,103 @@ def future_span_bars(res: Any, n: int, crop: int = 0) -> float:
     if span < 4:
         span = 8.0
     return min(max(span, 6.0), 24.0)
+
+
+def _weekly_seat(df: Any, last_c: float) -> str:
+    """收盤在近 26 週高低區間的位置：低檔／中段／高檔。"""
+    try:
+        import pandas as pd
+
+        dates = pd.to_datetime(df["date"].astype(str).str.replace("-", "", regex=False), format="%Y%m%d", errors="coerce")
+        tmp = df.assign(_d=dates).dropna(subset=["_d"])
+        if len(tmp) < 10:
+            return "中段"
+        wk = tmp.set_index("_d").resample("W")
+        hi = float(wk["high"].max().tail(26).max())
+        lo = float(wk["low"].min().tail(26).min())
+    except Exception:
+        return "中段"
+    if not hi or hi <= lo:
+        return "中段"
+    pos = (float(last_c) - lo) / (hi - lo)
+    if pos <= 0.33:
+        return "低檔"
+    if pos >= 0.67:
+        return "高檔"
+    return "中段"
+
+
+def _paint_portrait_header(
+    fig,
+    *,
+    stock: Dict[str, Any],
+    price: float,
+    change: float,
+    pct: float,
+    pack: Dict[str, Any],
+    capsules: str,
+    notice: str,
+    ohlc: str,
+    volume: str,
+) -> None:
+    """直式標頭三行：名稱與收盤、產業膠囊與徽章位、基準時間與單行 OHLCV。非買訊只放這一行。"""
+    from ui_theme import LABEL, UP, DN
+
+    sid = str(stock.get("sid") or "")
+    name = str(stock.get("name") or "")
+    mkt = str(stock.get("market") or "")
+    quote = f"{price:.2f}" if mkt in ("興櫃", "EM") or abs(float(price)) < 50 else f"{price:.1f}"
+    arrow = "▲" if change >= 0 else "▼"
+    move = f"{arrow} {abs(change):.2f} ({pct:+.2f}%)"
+    move_color = DN if change < 0 else UP if change > 0 else LABEL
+    fig.text(0.030, 0.958, f"{sid} {name}".strip(), color="#F8FAFC", fontsize=20, fontweight="bold", ha="left", va="center")
+    fig.text(0.970, 0.968, quote, color="#F8FAFC", fontsize=22, fontweight="bold", ha="right", va="center")
+    fig.text(0.970, 0.942, move, color=move_color, fontsize=12, ha="right", va="center")
+    fig.text(0.030, 0.914, capsules, color="#E7C98A", fontsize=12, ha="left", va="center")
+    stamp = str(pack.get("stamp") or "")
+    meta = [b for b in (stamp, notice, "滾動推論・非買訊") if b]
+    tape = [b for b in (ohlc, volume) if b]
+    line_meta = fig.text(0.030, 0.886, "｜".join(meta), color="#CBD5E1", fontsize=10.5, ha="left", va="center")
+    line_tape = fig.text(0.030, 0.864, "｜".join(tape), color="#CBD5E1", fontsize=10.5, ha="left", va="center")
+    _fit_header_line(fig, line_meta)
+    _fit_header_line(fig, line_tape)
+
+
+def _fit_header_line(fig: Any, line: Any) -> None:
+    """表頭兩行維持 10.5pt。出框只拿掉括號裡的預估量，不准再縮成螞蟻字。"""
+    fig.canvas.draw()
+    rend = fig.canvas.get_renderer()
+    limit = float(fig.bbox.width) * 0.97
+    if line.get_fontsize() < 10.5:
+        line.set_fontsize(10.5)
+    fig.canvas.draw()
+    if line.get_window_extent(rend).x1 <= limit:
+        return
+    raw = str(line.get_text() or "")
+    short = re.sub(r"（[^）]*）", "", raw)
+    if short != raw:
+        line.set_text(short)
+        fig.canvas.draw()
+
+
+def _theme_capsules(stock: Dict[str, Any]) -> str:
+    raw = "｜".join(str(stock.get(k) or "") for k in ("market", "chain", "fine"))
+    raw = raw.replace("_", "・")
+    parts: List[str] = []
+    for bit in re.split(r"[｜・]", raw):
+        bit = bit.strip()
+        if bit and bit not in parts:
+            parts.append(bit)
+    return "・".join(parts)
+
+
+def _stack_xlim(n: int) -> Tuple[float, float]:
+    """歷史 K 佔軸寬 88%，右側 12% 留給推演箭頭，箭頭停在框內。"""
+    left = -0.6
+    if n < 2:
+        return left, left + 8.0
+    right = left + (float(n - 1) - left) / 0.88
+    return left, right
 
 
 def draw_scenario_arrows(ax: Any, dual: Any, n: int, price: float, x_max: float) -> List[Any]:
@@ -2069,13 +2272,20 @@ def _key_levels(ax: Any, levels: Sequence[Tuple[float, str, str]], defense: floa
     兩者都沒有時退回失效線，主圖至少有一條可守的價。
     """
     out: List[Tuple[float, str, str]] = []
+    feet = [lv for lv in levels if any(k in str(lv[1]) for k in ("左腳", "右腳"))]
     if defense > 0:
-        out.append((float(defense), f"防守 {fmt_px(defense)}", _DEF_YELLOW))
+        label = f"防守 {fmt_px(defense)}"
+        out.append((float(defense), label, _DEF_YELLOW))
     tgt = getattr(ax, "_wayne_target", None)
     if tgt and float(tgt[0]) > 0:
         px = float(tgt[0])
         if not out or abs(px - out[0][0]) > max(abs(px), 1.0) * 0.005:
             out.append((px, f"目標 {fmt_px(px)}", str(tgt[2] or "#FB923C")))
+    for lv in feet:
+        py = float(lv[0])
+        if any(abs(py - float(o[0])) <= max(abs(py), 1.0) * 0.005 for o in out):
+            continue
+        out.append(lv)
     if not out:
         out = [lv for lv in levels if lv[2] == _INV_COL][:1]
     return out
@@ -2207,7 +2417,7 @@ def _short_axis_name(fname: str) -> str:
 
     raw = str(fname or "").strip()
     ratio = ""
-    rm = re.search(r"(0\.\d{3})", raw)
+    rm = re.search(r"(0\.\d{3}|1\.00\d*)", raw)
     if rm:
         ratio = rm.group(1)
     if "爆量" in raw:
@@ -2217,7 +2427,9 @@ def _short_axis_name(fname: str) -> str:
     if re.search(r"W5", raw) and ratio:
         return f"W5_{ratio}x"
     if "C波" in raw and ratio:
-        return f"C波_{ratio}x"
+        shown = "1.0" if ratio.startswith("1") else ratio
+        tail = "重疊" if "重疊" in raw else ""
+        return f"C波 {shown}倍{tail}"
     if re.search(r"大\s*[（(]\s*[IⅠ1]\s*[）)]", raw) or "大(1)" in raw or "大（1）" in raw:
         if ratio:
             return f"大(1){ratio}"
@@ -2235,12 +2447,13 @@ def _short_axis_name(fname: str) -> str:
         return f"{word}{ratio}"
     if re.search(r"(^|[^A-Z])B", raw) and ratio and "箱" not in raw:
         return f"B{ratio}"
+    if "跌破後" in raw:
+        return "破後測幅"
     if "型態目標" in raw or "等幅" in raw:
         xm = re.search(r"(\d+(?:\.\d+)?)x", raw) or re.search(r"(1\.0+)", raw)
         bit = xm.group(1) if xm else "1.0"
-        if not bit.endswith("x"):
-            bit = f"{bit}x"
-        return f"型態目標 {bit}"
+        shown = "等幅" if bit.startswith("1.0") or bit.startswith("1") else f"{bit}倍"
+        return f"型態目標 {shown}"
     if "失效" in raw:
         return "失效"
     s = raw.replace("W4回測", "W4").replace("W4受彈壓", "W4壓")
@@ -2262,6 +2475,131 @@ def _short_axis_name(fname: str) -> str:
     return s
 
 
+def _lift_ticks_off_tags(ax: Any) -> None:
+    """價籤蓋住的刻度連字帶短橫線一起拿掉，不留殘筆。其餘刻度仍盡量留 4 個。"""
+    try:
+        fig = ax.figure
+        fig.canvas.draw()
+        rend = fig.canvas.get_renderer()
+    except Exception:
+        return
+    right_edge = float(ax.get_window_extent(rend).x1)
+    tags = []
+    for t in ax.texts:
+        if not t.get_visible() or not str(t.get_text() or "").strip():
+            continue
+        bb = t.get_window_extent(rend)
+        if type(t.get_transform()).__name__ == "BlendedGenericTransform" or bb.x0 >= right_edge - 48:
+            tags.append(t)
+    if not tags:
+        return
+
+    def _ticks():
+        out = []
+        for tk in ax.yaxis.get_major_ticks():
+            for lab in (tk.label1, tk.label2):
+                if lab.get_visible() and str(lab.get_text() or "").strip():
+                    out.append(lab)
+        return out
+
+    fig.canvas.draw()
+    covered = []
+    for text in tags:
+        bb = text.get_window_extent(rend)
+        for lab in list(_ticks()):
+            tb = lab.get_window_extent(rend)
+            near_x = tb.x1 >= bb.x0 - 36 and tb.x0 <= bb.x1 + 48
+            overlap = min(bb.y1, tb.y1) - max(bb.y0, tb.y0)
+            if near_x and overlap > 0 and all(lab is not item[1] for item in covered):
+                covered.append((overlap, lab))
+    covered.sort(key=lambda item: item[0], reverse=True)
+    for _overlap, lab in covered:
+        lab.set_visible(False)
+        lab.set_text("")
+    fig.canvas.draw()
+    if len(_ticks()) < 4:
+        import math
+
+        lo_y, hi_y = sorted(float(v) for v in ax.get_ylim())
+        span_y = hi_y - lo_y or 1.0
+        taken = []
+        for text in tags:
+            bb = text.get_window_extent(rend)
+            if bb.x1 < right_edge - 8:
+                continue
+            taken.append((bb.y0 - 2, bb.y1 + 2))
+        raw_step = max(span_y / 5.0, 0.5)
+        mag = 10 ** math.floor(math.log10(raw_step))
+        extras: List[float] = []
+        for mult in (5.0, 2.0, 1.0, 0.5, 0.2):
+            step = mult * mag
+            if step <= 0:
+                continue
+            trial: List[float] = []
+            cursor = step * (math.floor(lo_y / step) + 1)
+            while cursor < hi_y - step * 0.05 and len(trial) < 6:
+                px = round(float(cursor), 4)
+                cursor += step
+                if px <= lo_y + span_y * 0.02 or px >= hi_y - span_y * 0.02:
+                    continue
+                py = float(ax.transData.transform((0.0, px))[1])
+                if any(a <= py <= b for a, b in taken):
+                    continue
+                trial.append(px)
+            extras = trial
+            if len(trial) >= 4:
+                break
+        if len(extras) >= 4:
+            ax.set_yticks(extras[:6])
+            ax.tick_params(axis="y", labelleft=False, labelright=True, colors="#B8C4D4", labelsize=11)
+            fig.canvas.draw()
+    fig.canvas.draw()
+    for tk in ax.yaxis.get_major_ticks():
+        texts = [str(lab.get_text() or "").strip() for lab in (tk.label1, tk.label2)]
+        if any(texts) and not any(lab.get_visible() for lab in (tk.label1, tk.label2)):
+            tk.label2.set_visible(True)
+            continue
+        shown = any(
+            lab.get_visible() and str(lab.get_text() or "").strip()
+            for lab in (tk.label1, tk.label2)
+        )
+        if not shown:
+            tk.label1.set_visible(False)
+            tk.label2.set_visible(False)
+            tk.tick1line.set_visible(False)
+            tk.tick2line.set_visible(False)
+            grid = getattr(tk, "gridline", None)
+            if grid is not None:
+                grid.set_visible(False)
+
+
+def _fit_slot_label(fig: Any, lab: Any, left_px: float) -> None:
+    """右對齊的近端價籤若往左穿出繪圖區，就縮小；仍太長只留價。"""
+    try:
+        r = fig.canvas.get_renderer()
+    except Exception:
+        return
+
+    def _over() -> bool:
+        fig.canvas.draw()
+        return lab.get_window_extent(r).x0 < left_px
+
+    floor = 11.0 if fig.get_figheight() > fig.get_figwidth() else 6.4
+    while _over() and lab.get_fontsize() > floor + 0.05:
+        lab.set_fontsize(max(floor, lab.get_fontsize() - 0.35))
+    if not _over():
+        return
+    raw = str(lab.get_text() or "")
+    px = raw.rsplit(" ", 1)[-1]
+    if px and px != raw:
+        head = "防守" if "防守" in raw else (raw.split()[0] if raw.split() else "")
+        lab.set_text(f"{head} {px}".strip())
+        while _over() and lab.get_fontsize() > floor + 0.05:
+            lab.set_fontsize(max(floor, lab.get_fontsize() - 0.35))
+        if _over():
+            lab.set_visible(False)
+
+
 def _fit_axis_label(fig: Any, lab: Any, right_frac: float) -> None:
     """右軸價位標不准伸進放大鏡／切邊：先拿掉名稱內括號說明，仍太長再截名稱；價位永遠保留。"""
     import re
@@ -2274,6 +2612,7 @@ def _fit_axis_label(fig: Any, lab: Any, right_frac: float) -> None:
     pad = lab.get_fontsize() * 0.22 * fig.dpi / 72.0 + 2.0
 
     def _over() -> bool:
+        fig.canvas.draw()
         return lab.get_window_extent(r).x1 + pad > limit
 
     full = lab.get_text()
@@ -2286,12 +2625,16 @@ def _fit_axis_label(fig: Any, lab: Any, right_frac: float) -> None:
         lab.set_text(f"{pre}{name} {px}")
         if not _over():
             return
-    while _over() and lab.get_fontsize() > 7.4:
-        lab.set_fontsize(lab.get_fontsize() - 0.3)
+    floor = 11.0 if fig.get_figheight() > fig.get_figwidth() else 7.4
+    while _over() and lab.get_fontsize() > floor + 0.05:
+        lab.set_fontsize(max(floor, lab.get_fontsize() - 0.3))
     if not _over():
         return
-    while _over() and lab.get_fontsize() > 6.4:
-        lab.set_fontsize(lab.get_fontsize() - 0.25)
+    if _over() and "｜" in lab.get_text():
+        kept = lab.get_text().rsplit(" ", 1)
+        lab.set_text(lab.get_text().split("｜")[0] + (" " + kept[-1] if len(kept) == 2 else ""))
+        while _over() and lab.get_fontsize() > floor + 0.05:
+            lab.set_fontsize(max(floor, lab.get_fontsize() - 0.25))
 
 
 def _dodge_text_clear(ax: Any, txt: Any, others: Sequence[Any], pad_px: float = 3.0, down: bool = False) -> None:
@@ -2490,6 +2833,77 @@ def _pivot_mark(text: str) -> str:
 
 
 _MARK_STEPS = (0.0, -1.5, 1.5, -3.0, 3.0, -4.5, 4.5, -6.0, 6.0, -8.0, 8.0, -10.0, 10.0)
+_KEEP_MARK = re.compile(r"(?:大|空)?\([0-5]\)|(?:^|[^A-Za-z0-9])[AB](?:頂|底)")
+
+
+def _gap_close_around_marks(ax: Any, labs: Sequence[Any]) -> None:
+    """收盤線在標籤框的橫向範圍讓路，標籤本身仍釘在真實價位。"""
+    line = next((ln for ln in ax.lines if getattr(ln, "_wayne_close_line", False)), None)
+    if line is None:
+        return
+    fig = ax.figure
+    fig.canvas.draw()
+    rend = fig.canvas.get_renderer()
+    try:
+        y = float(line.get_ydata()[0])
+    except (TypeError, ValueError, IndexError):
+        return
+    cy = float(ax.transData.transform((0.0, y))[1])
+    x0, x1 = sorted(float(v) for v in ax.get_xlim())
+    cuts = []
+    inv = ax.transData.inverted()
+    for lab in labs or []:
+        if not lab.get_visible() or not str(lab.get_text() or "").strip():
+            continue
+        bb = lab.get_window_extent(rend)
+        if not (bb.y0 - 1 < cy < bb.y1 + 1):
+            continue
+        left = float(inv.transform((bb.x0 - 3, cy))[0])
+        right = float(inv.transform((bb.x1 + 3, cy))[0])
+        cuts.append((min(left, right), max(left, right)))
+    if not cuts:
+        return
+    xs = [x0]
+    for left, right in sorted(cuts):
+        xs.extend((left, float("nan"), right))
+    xs.append(x1)
+    line.set_data(xs, [y] * len(xs))
+    line._wayne_close_line = True
+
+
+def _lift_off_close(ax: Any, labs: Sequence[Any], closes: Sequence[float]) -> None:
+    """標籤框若跨過收盤線，整顆挪到線的外側，價位字還在。"""
+    levels = [float(v) for v in closes if v]
+    if not labs or not levels:
+        return
+    fig = ax.figure
+    fig.canvas.draw()
+    rend = fig.canvas.get_renderer()
+    inv = ax.transData.inverted()
+    for lab in labs:
+        if not str(lab.get_text() or "").strip():
+            continue
+        for _ in range(3):
+            bb = lab.get_window_extent(rend)
+            hit = None
+            for lv in levels:
+                cpy = float(ax.transData.transform((0.0, lv))[1])
+                if bb.y0 + 1 < cpy < bb.y1 - 1:
+                    hit = cpy
+                    break
+            if hit is None:
+                break
+            ax_box = ax.get_window_extent(rend)
+            above = hit + 8
+            below = hit - 8
+            if above + 4 <= ax_box.y1:
+                lab.set_va("bottom")
+                lab.set_y(float(inv.transform((0.0, above))[1]))
+            else:
+                lab.set_va("top")
+                lab.set_y(float(inv.transform((0.0, below))[1]))
+            fig.canvas.draw()
+            rend = fig.canvas.get_renderer()
 
 
 def _seat_pivot_marks(
@@ -2502,7 +2916,7 @@ def _seat_pivot_marks(
     obstacles: Sequence[Any] = (),
     color: str = "#F8E7B0",
     edge: str = "#E7C98A",
-    fontsize: float = 8.2,
+    fontsize: float = 11,
 ) -> List[Any]:
     """浪點標錨在轉折價上（高點標在上、低點標在下），只准橫移。
 
@@ -2512,18 +2926,46 @@ def _seat_pivot_marks(
     from chart_audit import seat_x_only
 
     labs: List[Any] = []
+    foot_labs: List[Any] = []
     for x, y, kind, text in marks:
         if not text:
             continue
         up = kind == "H"
+        left_foot = "左腳" in str(text)
+        x_right = float(ax.get_xlim()[1])
+        near_axis = float(x) > x_right * 0.72
+        lo_y, hi_y = sorted(float(v) for v in ax.get_ylim())
+        near_floor = (not up) and (float(y) - lo_y) < max(hi_y - lo_y, 1.0) * 0.08
         lab = ax.text(
-            x, y, text, color=color, fontsize=fontsize, fontweight="bold", ha="center",
-            va="bottom" if up else "top", zorder=10, clip_on=False,
-            bbox=dict(boxstyle="round,pad=0.18", facecolor="#121824", edgecolor=edge, lw=0.7, alpha=0.88),
+            x, y, text, color=color, fontsize=fontsize, fontweight="bold",
+            ha="right" if (left_foot or near_axis) else "center",
+            va="bottom" if (up or near_floor) else "top", zorder=10, clip_on=False,
+            bbox=dict(boxstyle="round,pad=0.18", facecolor="#121824", edgecolor=edge, lw=0.7, alpha=0.94),
         )
         _lock_price(lab, y)
-        labs.append(lab)
-    seated = seat_x_only(ax, labs, bars=bars, hard_ys=hard_ys, soft_ys=soft_ys, obstacles=obstacles, steps=_MARK_STEPS)
+        if "左腳" in str(text):
+            foot_labs.append(lab)
+        else:
+            labs.append(lab)
+    seated = seat_x_only(
+        ax, foot_labs, bars=bars, hard_ys=hard_ys, soft_ys=soft_ys, obstacles=obstacles,
+        steps=(0.0, -1.2, -2.4, -3.6),
+    )
+    struct, rest = [], []
+    for lab in labs:
+        raw = str(lab.get_text() or "")
+        if raw.startswith("細") or _KEEP_MARK.search(raw):
+            struct.append(lab)
+        else:
+            rest.append(lab)
+    seated += seat_x_only(
+        ax, struct, bars=bars, hard_ys=hard_ys, soft_ys=soft_ys,
+        obstacles=list(obstacles) + seated, steps=_MARK_STEPS,
+    )
+    seated += seat_x_only(
+        ax, rest, bars=bars, hard_ys=hard_ys, soft_ys=soft_ys,
+        obstacles=list(obstacles) + seated, steps=_MARK_STEPS,
+    )
     for lab in labs:
         if lab not in seated:
             lab.remove()
@@ -2538,6 +2980,20 @@ def _key_pivots(pts: Sequence[Tuple[float, float, str, str]], price: float, limi
     keep = rows[-(limit - 1):]
     far = max(rows[:-(limit - 1)], key=lambda p: abs(float(p[1]) - float(price)))
     return list(reversed(keep)) + [far]
+
+
+def _structure_mark_pts(
+    pts: Sequence[Tuple[float, float, str, str]], price: float, limit: int = 16,
+) -> List[Tuple[float, float, str, str]]:
+    """空頭五浪與 A、B 全部留在圖上。沒有這串結構時才退回近端五顆。"""
+    rows = list(pts)
+    keep = [p for p in rows if _KEEP_MARK.search(str(p[3] or ""))]
+    if len(keep) < 3:
+        return _key_pivots(rows, price, min(limit, 5))
+    rest = [p for p in rows if p not in keep]
+    room = max(0, limit - len(keep))
+    chosen = list(keep) + list(rest[-room:])
+    return list(reversed(chosen))
 
 
 def _label_token(text: str) -> str:
@@ -2944,17 +3400,124 @@ def _face_lines(res: Any, limit_note: str, anchor_line: str) -> List[str]:
     return out
 
 
+def _merge_same_price(levels: Sequence[Tuple[float, str, str]]) -> List[Tuple[float, str, str]]:
+    """同一價只留一顆籤。轉折與防守同價時合成「B底／防守 1960.0」。"""
+    groups: List[List[Any]] = []
+    for y, text, col in levels:
+        key = fmt_px(float(y))
+        hit = next((g for g in groups if fmt_px(float(g[0])) == key), None)
+        if hit is None:
+            groups.append([float(y), [str(text)], col])
+            continue
+        if "防守" in str(text):
+            hit[2] = col
+        hit[1].append(str(text))
+    out: List[Tuple[float, str, str]] = []
+    for y, texts, col in groups:
+        names: List[str] = []
+        for raw in texts:
+            name = re.sub(r"\s*[0-9]+(?:\.[0-9]+)?\s*$", "", str(raw)).strip()
+            if "右腳" in name:
+                name = "右腳底"
+            elif "左腳" in name:
+                name = "左腳底"
+            if name and name not in names:
+                names.append(name)
+        if any(name == "防守" for name in names):
+            names = [name for name in names if "腳" not in name]
+        out.append((float(y), f"{'／'.join(names)} {fmt_px(float(y))}".strip(), col))
+    return out
+
+
+def _hide_prices_printed_twice(fig: Any) -> None:
+    """右槽已印的價，主圖內不再印第二次。"""
+    for ax in fig.axes:
+        if getattr(ax, "_wayne_role", "") != "main":
+            continue
+        slot = set()
+        for text in ax.texts:
+            if not text.get_visible():
+                continue
+            if type(text.get_transform()).__name__ != "BlendedGenericTransform":
+                continue
+            hit = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*$", str(text.get_text() or ""))
+            if hit:
+                slot.add(hit.group(1))
+        for text in ax.texts:
+            if not text.get_visible() or text.get_transform() != ax.transData:
+                continue
+            raw = str(text.get_text() or "")
+            hit = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*$", raw)
+            if hit and re.search(r"B底", raw) and hit.group(1) in slot:
+                text.set_visible(False)
+                continue
+            if _KEEP_MARK.search(raw) or raw.startswith("細") or raw.startswith("轉 "):
+                continue
+            if hit and hit.group(1) in slot:
+                text.set_visible(False)
+
+
+def _queue_span(ax, yy: float, text: str, color: str, lo: float, hi: float) -> None:
+    bag = getattr(ax, "_wayne_span_tags", None)
+    if bag is None:
+        bag = []
+        ax._wayne_span_tags = bag
+    bag.append((float(yy), str(text), str(color), float(min(lo, hi)), float(max(lo, hi))))
+
+
+def _flush_span_tags(ax) -> None:
+    """色帶跟最終座標重疊不到一截就不掛標，避免價軸外還浮著爆量區。"""
+    y0, y1 = ax.get_ylim()
+    lo_y, hi_y = (y0, y1) if y0 <= y1 else (y1, y0)
+    span = max(hi_y - lo_y, 1e-6)
+    for yy, text, color, lo, hi in list(getattr(ax, "_wayne_span_tags", []) or []):
+        overlap = max(0.0, min(hi, hi_y) - max(lo, lo_y))
+        if overlap < span * 0.04:
+            continue
+        _tag_span(ax, yy, text, color)
+
+
+def _tag_span(ax, y: float, text: str, color: str) -> None:
+    """色帶必須帶短標，放進右側槽，不准留沒有名字的色塊。"""
+    try:
+        yy = float(y)
+    except (TypeError, ValueError):
+        return
+    if yy != yy:
+        return
+    y0, y1 = ax.get_ylim()
+    lo_y, hi_y = (y0, y1) if y0 <= y1 else (y1, y0)
+    if yy < lo_y or yy > hi_y:
+        return
+    portrait = ax.figure.get_figheight() > ax.figure.get_figwidth()
+    if any(t.get_visible() and str(t.get_text() or "") == text for t in ax.texts):
+        return
+    ax.text(
+        0.03 if portrait else 1.02,
+        yy, text, transform=ax.get_yaxis_transform(), color=color,
+        fontsize=11 if portrait else 8,
+        fontweight="bold", va="center", ha="left", clip_on=True, zorder=8,
+        bbox=dict(boxstyle="square,pad=0.12", facecolor="#0b0e14", edgecolor="none", alpha=1.0),
+    )
+
+
 def _paint_gate2_bands(ax, res: Any, crop: int, n: int) -> None:
     face = getattr(res, "face", None) or {}
     if res.vol_zone and len(res.vol_zone) >= 3:
         lo, hi = float(res.vol_zone[1]), float(res.vol_zone[2])
         ax.axhspan(min(lo, hi), max(lo, hi), color="#A78BFA", alpha=0.055, zorder=1)
+        from elliott_wave_engine import fmt_px as _zone_px
+
+        _queue_span(
+            ax, (lo + hi) / 2.0,
+            f"爆量區 {_zone_px(min(lo, hi))}～{_zone_px(max(lo, hi))}",
+            "#C4B5FD", min(lo, hi), max(lo, hi),
+        )
     soft = face.get("soft")
     if soft:
         ax.axhspan(min(soft), max(soft), color="#FDE047", alpha=0.055, zorder=1)
-    crisis = face.get("crisis")
-    if crisis:
-        ax.axhline(float(crisis), color="#FB923C", ls="--", lw=1.0, zorder=2)
+        mid = sum(soft) / max(len(soft), 1)
+        _queue_span(ax, mid, "前壓區", "#FDE047", min(soft), max(soft))
     from elliott_wave_engine import WAVE_COLORS
 
     active = getattr(res, "active", None)
@@ -3205,7 +3768,7 @@ def _assert_canvas(fig, res: Any) -> None:
                 continue
             inset_right_px = ax.get_window_extent(rend).x1
             for tick in ax.get_yticklabels():
-                if not str(tick.get_text()).strip():
+                if not tick.get_visible() or not str(tick.get_text()).strip():
                     continue
                 bb = tick.get_window_extent(rend)
                 ytick_boxes.append((bb.x0, bb.y0, bb.x1, bb.y1))
@@ -3255,25 +3818,42 @@ def _assert_canvas(fig, res: Any) -> None:
     if fig.get_figheight() > fig.get_figwidth():
         from chart_audit import (
             assert_axis_ticks_apart,
+            assert_break_below_defense,
             assert_card_side,
             assert_date_ticks,
+            assert_portrait_dates_clear,
+            assert_portrait_card_lines,
+            assert_defense_label_box,
             assert_header_face,
+            assert_header_move,
             assert_main_marks_clear,
+            assert_no_bare_inset_prices,
             assert_no_future_dates,
             assert_one_defense_text,
+            assert_reward_risk,
             assert_phone_layout,
+            assert_portrait_stack,
             assert_price_labels_match_lines,
             defense_price,
             dodge_axis_and_inset_text,
             empty_shell_hits,
         )
 
+        _hide_prices_printed_twice(fig)
         bad.extend(assert_phone_layout(fig))
+        bad.extend(assert_portrait_stack(fig))
         bad.extend(dodge_axis_and_inset_text(fig))
         bad.extend(assert_price_labels_match_lines(fig))
         bad.extend(assert_no_future_dates(fig, str(getattr(fig, "_wayne_asof", "") or "")))
         bad.extend(assert_header_face(fig))
+        bad.extend(assert_header_move(fig))
+        bad.extend(assert_reward_risk(fig))
+        bad.extend(assert_break_below_defense(fig))
+        bad.extend(assert_no_bare_inset_prices(fig))
+        bad.extend(assert_defense_label_box(fig))
         bad.extend(assert_date_ticks(fig))
+        bad.extend(assert_portrait_dates_clear(fig))
+        bad.extend(assert_portrait_card_lines(fig, res))
         bad.extend(assert_axis_ticks_apart(fig))
         bad.extend(assert_card_side(fig, res))
         bad.extend(assert_main_marks_clear(fig))
@@ -3449,22 +4029,39 @@ def render_scenario_layout(
     v_ = view["volume"].astype(float).tolist()
     x_max = max(n + 8, (n - 1) + future_span_bars(res, n, crop) + 3)
 
-    fig = plt.figure(figsize=(7.5, 10.5), dpi=160, facecolor=_LAYOUT_BG)
+    fig = plt.figure(figsize=_PORTRAIT_FIGSIZE, dpi=160, facecolor=_LAYOUT_BG)
     ax = fig.add_axes(list(_PORTRAIT_MAIN_RECT), facecolor=_LAYOUT_BG)
     ax._wayne_role = "main"
     ax_vol = fig.add_axes(list(_PORTRAIT_VOL_RECT), facecolor=_LAYOUT_BG, sharex=ax)
     ax_vol._wayne_role = "volume"
+    ax.set_xlim(*_stack_xlim(n))
 
     last_c = c_[-1]
-    prev_c = c_[-2] if n > 1 else o_[-1]
-    _audit_face = (getattr(res, "face", None) or {}).get("audit") or {}
-    if _audit_face.get("prev_close"):
-        prev_c = float(_audit_face["prev_close"])
+    bar_prev = c_[-2] if n > 1 else 0.0
+    emerging_hdr = bool(getattr(res, "open_is_ref", False))
+    stored_pct = (getattr(res, "face", None) or {}).get("official_pct")
+    try:
+        stored_pct = None if stored_pct is None else float(stored_pct)
+    except (TypeError, ValueError):
+        stored_pct = None
+    from decision_card_signals import session_reference_price
+
+    prev_c = session_reference_price(
+        float(last_c),
+        open_px=float(o_[-1] or 0),
+        bar_prev=float(bar_prev or 0),
+        stored_pct=stored_pct,
+        emerging=emerging_hdr,
+    )
     chg = (last_c - prev_c) / prev_c * 100 if prev_c else 0.0
     try:
         from scenario_view_model import attach_rebound_shelf, build_scenario_view
 
         attach_rebound_shelf(res, df)
+        if not isinstance(getattr(res, "face", None), dict):
+            res.face = {}
+        res.face["week_seat"] = _weekly_seat(df, float(last_c))
+        res.face["turn_asof"] = _ymd8(view["date"].iloc[-1])
         res.scenario_view = build_scenario_view(
             res,
             db_path=str(db_path or ""),
@@ -3483,6 +4080,11 @@ def render_scenario_layout(
                 "close": float(last_c),
                 "volume": float(v_[-1] or 0),
                 "is_live": bool(is_live),
+                "vol_ratio": (
+                    float(v_[-1]) / float(df["volume"].astype(float).iloc[-6:-1].mean())
+                    if len(df) >= 6 and float(df["volume"].astype(float).iloc[-6:-1].mean() or 0) > 0
+                    else 0.0
+                ),
             },
         )
     except Exception:
@@ -3495,7 +4097,7 @@ def render_scenario_layout(
     iv = intraday or {}
     frozen_hdr = bool(iv.get("frozen"))
     try:
-        from ui_theme import render_unified_header
+        from ui_theme import observation_stamp
 
         bar_when = None
         live_when = str((getattr(res, "face", None) or {}).get("live_when") or "")
@@ -3508,31 +4110,26 @@ def render_scenario_layout(
                 hour=15 if em_close else 13, minute=0 if em_close else 30, tzinfo=ZoneInfo("Asia/Taipei")
             )
         stock = _scenario_header_stock(stock_id, stock_name, db_path)
-        fine_bits = [p for p in str(stock.get("fine") or "").split("｜") if p]
-        stars = [p for p in fine_bits if p.startswith("★")]
-        stock["fine"] = "｜".join(p for p in fine_bits if not p.startswith("★"))
         if getattr(res, "open_is_ref", False):
             from elliott_wave_engine import _px_digits
             _px_digits.set(2)
-        render_unified_header(
-            fig,
-            stock=stock,
-            module="情境預估",
-            price=float(last_c),
-            change=float(last_c - prev_c),
-            pct=float(chg),
-            when=bar_when,
-            closed=not is_live or frozen_hdr,
-            live=is_live and not frozen_hdr,
-            frozen=frozen_hdr,
-            market=str(stock.get("market") or ""),
-            quote_note="無成交" if float(v_[-1] or 0) < 1 else "",
-            accent=stars[0] if stars else "",
-            mini_ohlc=(float(o_[-1]), float(h_[-1]), float(l_[-1]), float(last_c)),
-            mini_prev=float(prev_c),
-        )
+        fig._wayne_header = {
+            "stock": stock,
+            "when": bar_when,
+            "closed": not is_live or frozen_hdr,
+            "live": is_live and not frozen_hdr,
+            "frozen": frozen_hdr,
+            "stamp": observation_stamp(
+                bar_when,
+                closed=not is_live or frozen_hdr,
+                live=is_live and not frozen_hdr,
+                frozen=frozen_hdr,
+                market=str(stock.get("market") or ""),
+            ),
+        }
     except Exception:
         logger.debug("情境預估表頭略過", exc_info=True)
+        stock = _scenario_header_stock(stock_id, stock_name, db_path)
     disp = getattr(res, "disposition", None)
     disp_tag = ""
     if disp is not None and getattr(disp, "is_disposition", False):
@@ -3572,6 +4169,10 @@ def render_scenario_layout(
         from market_board import format_lots, no_trade_label, profile_for
 
         board = profile_for(str((_scenario_header_stock(stock_id, stock_name, db_path) or {}).get("market") or ""))
+        fig._wayne_limit_pct = board.limit_pct
+        fig._wayne_bar_count = int(n)
+        fig._wayne_official_pct = stored_pct
+        fig._wayne_board = board.code
         if board.code == "EM":
             quiet = no_trade_label(vol_n)
             vol_txt = quiet or format_lots(vol_n, board)
@@ -3580,25 +4181,17 @@ def render_scenario_layout(
     from chart_audit import defense_price as _defense_price
 
     shared_def = _defense_price(res)
-    if shared_def > 0:
-        flash_bits.append(f"防守 {fmt_px(shared_def)}")
-    fig.text(
-        0.06, 0.895, "｜".join(b for b in flash_bits if b),
-        color="#E2E8F0", fontsize=11, va="center",
-    )
-    fig.text(
-        0.06, 0.875, f"{ohlc}",
-        color="#E2E8F0", fontsize=11, va="center",
-    )
-    mag_label = f"{_tf_word(sub_tf)}細浪放大鏡"
-    try:
-        if board.code == "EM":
-            mag_label = "近期均價軌跡"
-    except Exception:
-        pass
-    fig.text(
-        0.06, 0.855, f"{vol_txt}｜{mag_label}｜滾動推論・非買訊",
-        color="#94A3B8", fontsize=11, va="center",
+    _paint_portrait_header(
+        fig,
+        stock=stock,
+        price=float(last_c),
+        change=float(last_c - prev_c),
+        pct=float(chg),
+        pack=getattr(fig, "_wayne_header", {}) or {},
+        capsules=_theme_capsules(stock),
+        notice=" ".join(b for b in flash_bits if b),
+        ohlc=ohlc,
+        volume=vol_txt,
     )
 
     _layout_candles(ax, o_, h_, l_, c_)
@@ -3612,7 +4205,10 @@ def render_scenario_layout(
     span = (max(h_) - min(l_)) or 1.0
     pat = getattr(res, "pattern", None)
     over = pat[1] if pat else None
-    if over is not None and over.upper_line and over.lower_line and not is_wave:
+    if (
+        over is not None and over.upper_line and over.lower_line and not is_wave
+        and fig.get_figheight() <= fig.get_figwidth()
+    ):
         for (p0, p1), col in ((over.upper_line, "#fb923c"), (over.lower_line, "#38bdf8")):
             x0, x1 = p0[0] - crop, p1[0] - crop
             if x1 > 0:
@@ -3645,9 +4241,48 @@ def render_scenario_layout(
                 role = "main_impulse" if _leg_role(lab_b) == "impulse" else "main_corrective"
                 col, lw = WAVE_COLORS[role]
             ax.plot([x0, x1], [pa.price, pb.price], color=col, lw=lw, alpha=0.95, zorder=6)
+        sub_xy = []
+        leg_src = list(getattr(res, "all_leg_reports", None) or [])
+        active_leg = getattr(res, "active", None)
+        if active_leg is not None and active_leg not in leg_src:
+            leg_src.append(active_leg)
+        for leg in leg_src:
+            for _lab, piv in list(getattr(leg, "sub_waves", None) or []):
+                try:
+                    rx = int(getattr(piv, "idx", -1)) - crop
+                    kind = str(getattr(piv, "kind", "") or "")
+                except (TypeError, ValueError):
+                    continue
+                if not 0 <= rx < n:
+                    continue
+                y = float(h_[rx] if kind == "H" else l_[rx])
+                sub_xy.append((rx, y))
+        sub_xy.sort()
+        if len(sub_xy) >= 2:
+            ax.plot(
+                [p[0] for p in sub_xy], [p[1] for p in sub_xy],
+                color="#93c5fd", lw=1.15, ls="--", alpha=0.9, zorder=5,
+            )
         if pts:
-            ax.scatter([p[0] for p in pts], [p[1] for p in pts], color=main_col, s=28, zorder=7)
-        mark_pts = [(x, y, k, _pivot_mark(t)) for x, y, k, t in _key_pivots(pts, float(c_[-1]))]
+            ax.scatter(
+                [p[0] for p in pts], [p[1] for p in pts],
+                color=main_col, s=28, marker="o", zorder=7,
+            )
+        mark_pts = [(x, y, k, _pivot_mark(t)) for x, y, k, t in _structure_mark_pts(pts, float(c_[-1]))]
+        seen_marks = {t for *_, t in mark_pts}
+        for leg in ([getattr(res, "active", None)] if getattr(res, "active", None) is not None else []):
+            for lab, piv in list(getattr(leg, "sub_waves", None) or [])[-8:]:
+                rx = float(getattr(piv, "idx", -1)) - crop
+                if not 0 <= rx < n:
+                    continue
+                text = _pivot_mark(_major_text(
+                    str(lab), piv.price, getattr(piv, "date_str", ""), str(getattr(piv, "kind", "") or ""),
+                ))
+                if not text or text in seen_marks or not re.search(r"[ABab0-9]", text):
+                    continue
+                shown = text if text.startswith("細") else f"細{text}"
+                mark_pts.append((rx, float(piv.price), str(getattr(piv, "kind", "") or "L"), shown))
+                seen_marks.add(text)
         fib_items = list((res.fib_levels or {}).items())
         fib_cols = (
             ["#F87171", "#FB923C", "#FBBF24", "#38BDF8", "#34D399"]
@@ -3694,8 +4329,11 @@ def render_scenario_layout(
         broken_up = bool(face_now.get("live_break")) or "失效" in badge0
         reclaimed = "站回" in badge0
         prior_def = _broke_prior_defense(res, df)
-        if prior_def and float(c_[-1]) < prior_def:
-            _mark_broke_prior(res, float(prior_def))
+        from chart_audit import defense_price as _break_defense
+
+        break_px = _break_defense(res)
+        if prior_def and break_px > 0 and float(c_[-1]) < break_px:
+            _mark_broke_prior(res, float(break_px))
             face_now = getattr(res, "face", None) or face_now
             badge0 = "破原防守警戒"
         limit_lock = bool(face_now.get("limit_lock")) or "跌停" in badge0
@@ -3757,16 +4395,52 @@ def render_scenario_layout(
                 _s = _ymd8(_d)
                 _dates.append(f"{_s[4:6]}/{_s[6:8]}" if len(_s) == 8 else "")
             _draw_chart_pattern(ax, cp, crop, n, span, _dates, marks=mark_pts)
-            mark_pts = [(x, y, k, _pivot_mark(t)) for x, y, k, t in _key_pivots(mark_pts, float(c_[-1]))]
+            must = [
+                p for p in mark_pts
+                if any(k in str(p[3]) for k in ("軌", "起跌", "起漲", "前高", "前低"))
+            ]
+            chosen = list(reversed(must)) if len(must) >= 3 else _key_pivots(mark_pts, float(c_[-1]))
+            mark_pts = [(x, y, k, _pivot_mark(t)) for x, y, k, t in chosen]
+            kept_marks = []
+            for mx, my, mk, mt in mark_pts:
+                mname = re.sub(r"\s*[0-9]+(?:\.[0-9]+)?\s*$", "", str(mt)).strip()
+                same = any(fmt_px(float(lv[0])) == fmt_px(float(my)) for lv in levels)
+                if any(k in mname for k in ("軌", "起跌", "起漲", "前高", "前低")):
+                    kept_marks.append((mx, my, mk, mt))
+                    continue
+                if mname == "左腳底":
+                    kept_marks.append((mx, my, "L", f"左腳底 {fmt_px(float(my))}"))
+                    continue
+                if mname == "右腳底" or same:
+                    levels.append((float(my), f"{mname} {fmt_px(float(my))}", "#fdba74"))
+                    continue
+                kept_marks.append((mx, my, mk, mt))
+            mark_pts = kept_marks
         _paint_one_future(ax, res, n, float(c_[-1]), crop, False)
-    if res.vol_zone and not is_wave:
+    if res.vol_zone and not is_wave and not getattr(ax, "_wayne_span_tags", None):
         vd, vlo, vhi = res.vol_zone
         ax.axhspan(vlo, vhi, color="#F97316", alpha=0.10, zorder=1, lw=0)
+        from elliott_wave_engine import fmt_px as _zone_px
+
+        _tag_span(
+            ax, (float(vlo) + float(vhi)) / 2.0,
+            f"爆量區 {_zone_px(min(vlo, vhi))}～{_zone_px(max(vlo, vhi))}",
+            "#FDBA74",
+        )
 
     from chart_audit import defense_price as _key_defense
 
     key_def = _key_defense(res)
     levels = _key_levels(ax, levels, key_def)
+    neck_main = 0.0
+    cp_main = getattr(res, "chart_pattern", None)
+    if cp_main is not None:
+        try:
+            neck_main = float(getattr(cp_main, "neck", 0) or 0)
+        except (TypeError, ValueError):
+            neck_main = 0.0
+    if neck_main > 0 and not any(abs(neck_main - lv[0]) <= max(abs(neck_main), 1.0) * 0.005 for lv in levels):
+        levels.append((neck_main, f"頸線 {fmt_px(neck_main)}", "#fdba74"))
     y_cands_hi = [max(h_), *[lv[0] for lv in levels]]
     y_cands_lo = [min(l_), *[lv[0] for lv in levels]]
     # 上下各留約一個浪點標高度，轉折標錨在價上也不出軸
@@ -3784,7 +4458,8 @@ def render_scenario_layout(
     top = True
     y_lo = max(0.0, y_lo)
     ax.set_ylim(y_lo, y_hi)
-    ax.set_xlim(-1.5, x_max)
+    _flush_span_tags(ax)
+    levels = _merge_same_price(levels)
 
     for lv_y, _, col in levels:
         if col == _VOL_SUP_COL:
@@ -3824,7 +4499,7 @@ def render_scenario_layout(
     placed = _open_defense_invalid(placed, y_lo, y_hi, trail_txt)
     y_rng = max(y_hi - y_lo, 1e-9)
     led = [abs(yy - y0) / y_rng > _AXIS_LEADER_DY for y0, yy, _, _ in placed]
-    lab_x = 1.008
+    lab_x = 1.045 if fig.get_figheight() > fig.get_figwidth() else 1.008
     axis_labs: List[Any] = []
     for (y0, yy, text, col), bent in zip(placed, led):
         if bent:
@@ -3841,7 +4516,8 @@ def render_scenario_layout(
         elif is_inv:
             face, edge, fcol = "#b91c1c", "#fecaca", "#ffffff"
         lab = ax.text(
-            lab_x, yy, text, transform=tf_y, color=fcol, fontsize=9.2, fontweight="bold",
+            lab_x, yy, text, transform=tf_y, color=fcol,
+            fontsize=11 if fig.get_figheight() > fig.get_figwidth() else 9.2, fontweight="bold",
             va="center", ha="left", clip_on=False, zorder=11,
             bbox=dict(
                 boxstyle="round,pad=0.22", facecolor=face,
@@ -3849,14 +4525,15 @@ def render_scenario_layout(
             ),
         )
         _lock_price(lab, y0)
-        _fit_axis_label(fig, lab, 0.635 if fig.get_figheight() > fig.get_figwidth() else 0.985)
+        _fit_axis_label(fig, lab, 0.968 if fig.get_figheight() > fig.get_figwidth() else 0.985)
         axis_labs.append(lab)
 
     obstacles = [t for t in ax.texts if t.get_transform() == ax.transData and str(t.get_text() or "").strip()]
-    _seat_pivot_marks(
-        ax, mark_pts, bars=list(zip(l_, h_)), hard_ys=[float(last_c)],
-        soft_ys=[lv[0] for lv in levels], obstacles=obstacles,
+    seated_marks = _seat_pivot_marks(
+        ax, mark_pts, bars=list(zip(l_, h_)), hard_ys=[],
+        soft_ys=[float(last_c)] + [lv[0] for lv in levels], obstacles=obstacles,
     )
+    _gap_close_around_marks(ax, seated_marks)
 
     if face_lines and fig.get_figheight() <= fig.get_figwidth():
         _paint_diag_box(ax, face_lines, 1.0, y_hi if top else y_lo, top=top)
@@ -3868,26 +4545,47 @@ def render_scenario_layout(
 
         title, sub, bg, fg = drawn
         shared = _badge_defense(res)
-        if shared > 0 and sub:
+        if shared > 0 and sub and float(last_c) < shared:
             sub = re.sub(r"破\s*[0-9]+(?:\.[0-9]+)?", f"破 {fmt_px(shared)}", str(sub))
         _paint_status_badge(fig, ax, (title, sub, bg, fg))
 
     ax_vol.bar(range(n), v_, color=[_LAYOUT_UP if c >= o else _LAYOUT_DN for o, c in zip(o_, c_)], width=0.6, alpha=0.8)
+    ma5v = df["volume"].astype(float).rolling(5, min_periods=1).mean().iloc[crop:].to_numpy()
+    ax_vol.plot(range(len(ma5v)), ma5v, color="#F5C542", lw=1.15, zorder=4)
     proj_lots = (getattr(res, "face", None) or {}).get("proj_lots")
     if is_live and proj_lots and not bool((iv or {}).get("frozen")) and not disp_tag:
         ax_vol.bar(
             [n - 1], [float(proj_lots)], width=0.55, fill=False,
             edgecolor="#FDE047", linestyle="--", linewidth=1.3, zorder=5,
         )
+    from matplotlib.ticker import MaxNLocator
+
     for a in (ax, ax_vol):
         a.grid(True, color=_LAYOUT_GRID, ls="--", lw=0.4, alpha=0.10)
-        a.tick_params(colors=_LAYOUT_MUTED, labelsize=9)
-        for sp in ("top", "right"):
-            a.spines[sp].set_visible(False)
-        for sp in ("bottom", "left"):
-            a.spines[sp].set_color("#363a45")
-    ax.set_ylabel("價格 (元)", color=_LAYOUT_MUTED, fontsize=10)
-    ax_vol.set_ylabel("量(張)", color=_LAYOUT_MUTED, fontsize=10)
+        portrait_face = fig.get_figheight() > fig.get_figwidth()
+        a.tick_params(
+            colors="#B8C4D4" if portrait_face else _LAYOUT_MUTED,
+            labelsize=10.5 if portrait_face else 9,
+        )
+        a.yaxis.tick_right()
+        a.yaxis.set_label_position("right")
+        a.tick_params(axis="y", labelleft=False, labelright=True, left=False, right=True)
+        a.spines["left"].set_visible(False)
+        a.spines["top"].set_visible(False)
+        a.spines["right"].set_visible(True)
+        a.spines["right"].set_color("#363a45")
+        a.spines["bottom"].set_color("#363a45")
+    ax.yaxis.set_major_locator(MaxNLocator(nbins=6, prune="lower"))
+    _lift_ticks_off_tags(ax)
+    fig.text(
+        0.838, _PORTRAIT_MAIN_RECT[1] + _PORTRAIT_MAIN_RECT[3] + 0.006, "元",
+        color=_LAYOUT_MUTED, fontsize=8, ha="left", va="bottom",
+    )
+    if fig.get_figheight() <= fig.get_figwidth():
+        fig.text(
+            0.030, _PORTRAIT_VOL_RECT[1] + _PORTRAIT_VOL_RECT[3] + 0.010, "張",
+            color=_LAYOUT_MUTED, fontsize=8, ha="left", va="bottom",
+        )
     _style_volume_ticks(ax_vol)
     plt.setp(ax.get_xticklabels(), visible=False)
 
@@ -3895,9 +4593,20 @@ def render_scenario_layout(
         s = _ymd8(view["date"].iloc[i])
         return f"{s[4:6]}/{s[6:8]}" if len(s) == 8 else str(view["date"].iloc[i])
 
-    picked = _spaced_ticks(list(range(n)), n, 4)
+    date_labels = [_d(i) for i in range(n)]
+    picked = _spaced_ticks(list(range(n)), n, 4, date_labels)
     ax_vol.set_xticks(picked)
-    ax_vol.set_xticklabels([_d(i) for i in picked], color=_LAYOUT_MUTED, fontsize=9)
+    portrait = fig.get_figheight() > fig.get_figwidth()
+    ax_vol.set_xticklabels(
+        [date_labels[i] for i in picked], color=_LAYOUT_MUTED, fontsize=8 if portrait else 9,
+    )
+    if portrait:
+        ax_vol.tick_params(axis="x", pad=1, length=0)
+        labels = list(ax_vol.get_xticklabels())
+        for i, lab in enumerate(labels):
+            lab.set_va("top")
+            lab.set_clip_on(False)
+            lab.set_ha("left" if i == 0 else ("right" if i == len(labels) - 1 else "center"))
 
     inset_market = str((_scenario_header_stock(stock_id, stock_name, db_path) or {}).get("market") or "")
     inset_df = df
@@ -3905,6 +4614,7 @@ def render_scenario_layout(
 
     if _inset_board(inset_market).code == "EM":
         inset_df = _with_emerging_avg(df, db_path, stock_id)
+    _sync_shown_rr(res, ax, float(c_[-1]))
     _paint_subwave_inset(
         fig, inset_df, res, active, sub_bars, sub_tf, n_all, want_tf=want_tf, panel=iv.get("panel"),
         market=inset_market, live=bool(is_live and not frozen_hdr),
@@ -3982,11 +4692,24 @@ def _vol_tick_text(v: float, _pos: Any = None) -> str:
 
 
 def _style_volume_ticks(ax_vol: Any) -> None:
-    """量軸只留兩個刻度、用萬張短寫，跟價軸分開一段空帶，不會被讀成價格。"""
+    """量軸只留兩個刻度、用萬張短寫，跟價軸分開一段空帶，不會被讀成價格。
+
+    直式把「張」寫進右軸刻度，不再在圖左留一顆孤字。
+    """
     from matplotlib.ticker import FuncFormatter, MaxNLocator
 
-    ax_vol.yaxis.set_major_locator(MaxNLocator(nbins=2, min_n_ticks=2))
-    ax_vol.yaxis.set_major_formatter(FuncFormatter(_vol_tick_text))
+    portrait = ax_vol.figure.get_figheight() > ax_vol.figure.get_figwidth()
+
+    def _fmt(v: float, pos: Any = None) -> str:
+        text = _vol_tick_text(v, pos)
+        if not portrait:
+            return text
+        if text in {"0", "-0"}:
+            return "0"
+        return f"{text}張"
+
+    ax_vol.yaxis.set_major_locator(MaxNLocator(nbins=3, min_n_ticks=2, prune="upper"))
+    ax_vol.yaxis.set_major_formatter(FuncFormatter(_fmt))
     ax_vol.tick_params(axis="y", labelsize=8.5)
 
 
@@ -4004,16 +4727,16 @@ def _paint_header_badge(fig, badge: Tuple[str, str, str, str]) -> None:
     t2 = None
     if sub:
         t2 = fig.text(
-            0.97, 0.905, sub, ha="right", va="top", fontsize=11, fontweight="bold", color="#FFE600", zorder=30,
+            0.97, 0.914, sub, ha="right", va="center", fontsize=11, fontweight="bold", color="#FFE600", zorder=30,
             bbox=dict(boxstyle="round,pad=0.24", facecolor="#0b0f17", edgecolor=bg or "#E7C98A", lw=0.85, alpha=0.96),
         )
     t1 = fig.text(
-        0.97, 0.905, str(title), ha="right", va="top", fontsize=16, fontweight="bold", color=fg, zorder=30,
+        0.97, 0.914, str(title), ha="right", va="center", fontsize=16, fontweight="bold", color=fg, zorder=30,
         bbox=dict(boxstyle="round,pad=0.26", facecolor=bg, edgecolor=bg, lw=0.85, alpha=0.96),
     )
     t1._wayne_badge = True
     inv = fig.transFigure.inverted()
-    for fs in (16, 15, 14, 13):
+    for fs in (16, 15, 14):
         t1.set_fontsize(fs)
         fig.canvas.draw()
         rend = fig.canvas.get_renderer()
@@ -4026,6 +4749,23 @@ def _paint_header_badge(fig, badge: Tuple[str, str, str, str]) -> None:
             mine.append(t2.get_bbox_patch().get_window_extent(rend))
         if not any(m.overlaps(o.get_window_extent(rend)) for m in mine for o in others):
             break
+    fig.canvas.draw()
+    rend = fig.canvas.get_renderer()
+    badge_left = t1.get_bbox_patch().get_window_extent(rend).x0
+    if t2 is not None:
+        badge_left = min(badge_left, t2.get_bbox_patch().get_window_extent(rend).x0)
+    for t in fig.texts:
+        if "非買訊" not in str(t.get_text() or ""):
+            continue
+        for _ in range(4):
+            if t.get_window_extent(rend).x1 < badge_left - 6:
+                break
+            nxt = float(t.get_fontsize()) - 0.35
+            if nxt < 10.5:
+                break
+            t.set_fontsize(nxt)
+            fig.canvas.draw()
+        _fit_header_line(fig, t)
 
 
 def _paint_status_badge(fig, ax, badge: Tuple[str, str, str, str]) -> None:
@@ -4073,29 +4813,82 @@ def _draw_chart_pattern(
     ax, cp: Any, crop: int, n: int, span: float, dates: Optional[Sequence[str]] = None,
     marks: Optional[List[Tuple[float, float, str, str]]] = None,
 ) -> None:
-    """經典型態：頸線／收斂上下軌（斜線延伸到最新）＋型態轉折點。給 marks 時轉折字交回呼叫端統一排位。"""
-    for ((x0, y0), (x1, y1)), name in cp.lines:
-        a0, a1 = x0 - crop, x1 - crop
-        if a1 < 0:
-            continue
-        slope = (y1 - y0) / max(a1 - a0, 1)
-        xe = n + 2
-        ax.plot([max(a0, 0), xe], [y0 + slope * (max(a0, 0) - a0), y0 + slope * (xe - a0)],
-                color="#f97316", lw=1.4, ls="--", alpha=0.95, zorder=5)
+    """經典型態：軌道貼著真實高低點，只向右延伸；轉折字交回呼叫端統一排位。"""
+    from chart_patterns import point_kind
+
+    def _rail(group: List[Tuple[float, float]]) -> None:
+        if len(group) < 2:
+            return
+        xs = [p[0] for p in group]
+        ys = [p[1] for p in group]
+        dx = xs[-1] - xs[-2]
+        run = max(4.0, n * 0.12)
+        if dx == 0:
+            x_ext, y_ext = xs[-1] + run, ys[-1]
+        else:
+            x_ext = xs[-1] + run
+            y_ext = ys[-1] + (ys[-1] - ys[-2]) / dx * run
+        ax.plot(xs + [x_ext], ys + [y_ext], color="#f97316", lw=1.4, ls="--", alpha=0.95, zorder=5)
+
+    upper: List[Tuple[float, float]] = []
+    lower: List[Tuple[float, float]] = []
     vis = [(i - crop, y, lab) for i, y, lab in cp.points if 0 <= i - crop < n]
+    pat_name = str(getattr(cp, "name", "") or "")
+    foot_at = set()
+    if vis and ("W底" in pat_name or "雙重底" in pat_name):
+        feet = sorted(sorted(vis, key=lambda item: item[1])[:2], key=lambda item: item[0])
+        for (x, y, _lab), word in zip(feet, ("左腳底", "右腳底")):
+            foot_at.add((round(float(x), 3), round(float(y), 3)))
+            if marks is not None:
+                marks.append((float(x), float(y), "L", f"{word} {fmt_px(y)}"))
+            else:
+                ax.text(
+                    x, y, f"{word} {fmt_px(y)}", color="#fdba74", fontsize=8, fontweight="bold",
+                    ha="center", va="top", zorder=8,
+                    bbox=dict(boxstyle="round,pad=0.15", facecolor="#0b0e14", edgecolor="none", alpha=1),
+                )
+        neck_y = float(getattr(cp, "neck", 0) or 0)
+        if neck_y > 0 and len(feet) == 2:
+            left_f, right_f = feet[0], feet[1]
+            mid_x = (float(left_f[0]) + float(right_f[0])) / 2.0
+            ax.plot(
+                [float(left_f[0]), mid_x, float(right_f[0])],
+                [float(left_f[1]), neck_y, float(right_f[1])],
+                color="#fdba74", lw=1.6, zorder=6,
+            )
     if len(vis) >= 2:
         ax.plot([v[0] for v in vis], [v[1] for v in vis], color="#fdba74", lw=1.1, alpha=0.7, zorder=5)
-    hi_side = {lab: y >= max(v[1] for v in vis) - span * 0.25 for _, y, lab in vis} if vis else {}
-    prev_y = None
-    flip = False
     for x, y, lab in vis:
-        if prev_y is not None and abs(y - prev_y) <= span * 0.06:
-            flip = not flip
+        if point_kind(lab) == "H":
+            upper.append((float(x), float(y)))
         else:
-            flip = False
-        prev_y = y
-        up = bool(hi_side.get(lab, False)) != bool(flip)
+            lower.append((float(x), float(y)))
+    _rail(upper)
+    _rail(lower)
+    ctx_pts = []
+    for i, y, kind in list(getattr(cp, "context", None) or []):
+        x = int(i) - crop
+        if 0 <= x < n:
+            ctx_pts.append((float(x), float(y), str(kind)))
+    if len(ctx_pts) >= 2:
+        ax.plot([p[0] for p in ctx_pts], [p[1] for p in ctx_pts], color="#93c5fd", lw=1.15, alpha=0.9, zorder=4)
+        if vis:
+            ax.plot([ctx_pts[-1][0], vis[0][0]], [ctx_pts[-1][1], vis[0][1]], color="#93c5fd", lw=1.15, alpha=0.9, zorder=4)
+    labeled_ctx = []
+    if ctx_pts:
+        labeled_ctx.append(max(ctx_pts, key=lambda p: p[1]))
+        low_pt = min(ctx_pts, key=lambda p: p[1])
+        if low_pt is not labeled_ctx[0]:
+            labeled_ctx.append(low_pt)
+    for x, y, kind in labeled_ctx:
+        word = "前高" if kind == "H" else "前低"
+        if marks is not None:
+            marks.append((float(x), float(y), kind, f"{word} {fmt_px(y)}"))
+    for x, y, lab in vis:
+        up = point_kind(lab) == "H"
         ax.scatter([x], [y], color="#fdba74", s=24, zorder=7)
+        if (round(float(x), 3), round(float(y), 3)) in foot_at:
+            continue
         mm = ""
         if dates and 0 <= int(x + crop) < len(dates):
             mm = str(dates[int(x + crop)])
@@ -4238,7 +5031,7 @@ def _inset_scenario_arrows(ax_in: Any, dual: Any, price: float, m: int, y_lo: fl
             from chart_audit import _merge_name
 
             extra = _merge_name(caption)
-            if extra and extra not in prev:
+            if extra and extra not in prev and not prev.startswith("轉"):
                 old.set_text(f"{prev}｜{extra}")
             merged = True
             break
@@ -4496,7 +5289,12 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
             mm = f"{bars[k][0][4:6]}/{bars[k][0][6:8]}" if len(bars[k][0]) >= 8 else ""
             y = bars[k][2] if piv.kind == "H" else bars[k][3]
             pts.append((k, y, piv.kind, _major_text(short, float(piv.price), mm, str(getattr(piv, "kind", "") or ""))))
-    pts = _cap_inset_cores(pts, 5)
+    if (
+        getattr(res, "chart_pattern", None) is not None
+        and res.mode not in ("BOTTOM_ABC_BOUNCE", "MAJOR_WAVE2_PULLBACK")
+    ):
+        pts = []
+    pts = _cap_inset_cores(pts, 8 if is_bounce else 5)
     detailed = _paint_inset_w4_detail(ax_in, bars, res, df, n_all)
     if pts and not detailed:
         for (ka, ya, _, _), (kb, yb, _, tb) in zip(pts, pts[1:]):
@@ -4515,14 +5313,34 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
     t_idx = {b[0]: i for i, b in enumerate(bars)}
     zz = [(t_idx[z["t"]], float(z["price"]), z["kind"]) for z in (getattr(res, "zz60", None) or []) if z["t"] in t_idx]
     used = [(t_idx[z["t"]], float(z["price"]), z["kind"]) for z in (getattr(res, "zz60_used", None) or []) if z["t"] in t_idx]
-    if zz and not detailed:
-        ax_in.plot([z[0] for z in zz], [z[1] for z in zz], color="#94a3b8", lw=1.1 if pts else 1.3,
-                   alpha=0.55 if pts else 0.9, zorder=4)
     zz_pts = []
-    drop_zz = bool(pts)
-    for k, y, kind in ([] if detailed or drop_zz else used):
-        mm = f"{bars[k][0][4:6]}/{bars[k][0][6:8]}" if bars and 0 <= k < len(bars) and len(str(bars[k][0])) >= 8 else ""
-        zz_pts.append((k, y, kind, fmt_px(y)))
+    if bars and not detailed:
+        from wave_confirm_60m import core_swings
+
+        swing_src = [
+            {"t": b[0], "o": b[1], "h": b[2], "l": b[3], "c": b[4], "v": 1}
+            for b in bars
+        ]
+        for sw in core_swings(swing_src):
+            k = int(sw["i"])
+            if 0 <= k < len(bars):
+                zz_pts.append((k, float(sw["price"]), str(sw["kind"]), str(sw["label"])))
+        if getattr(res, "chart_pattern", None) is None:
+            from elliott_wave_engine import fmt_px as _px
+
+            for u in (getattr(res, "zz60_used", None) or []):
+                stamp = str(u.get("t") or "")
+                if stamp not in t_idx:
+                    continue
+                px = float(u.get("price") or 0)
+                if any(abs(px - p[1]) <= max(abs(px), 1.0) * 0.004 for p in zz_pts):
+                    continue
+                zz_pts.append((t_idx[stamp], px, str(u.get("kind") or "L"), f"波 {_px(px)}"))
+        if len(zz_pts) >= 2:
+            ax_in.plot(
+                [p[0] for p in zz_pts], [p[1] for p in zz_pts],
+                color="#c4b5fd", lw=1.4, zorder=5,
+            )
     if pts and not detailed:
         ax_in.scatter([p[0] for p in pts], [p[1] for p in pts], color="#e5e7eb", s=16, zorder=6)
     span = (hi - lo) or 1.0
@@ -4539,10 +5357,13 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
             def_merged = trail is not None and abs(trail - cp) <= cp * _SAME_LEVEL_PCT
             head = "4-b已帶量站上" if w4.label == "失敗C確認" else "4-b確認"
             ax_in.axhline(cp, color="#facc15", ls="--", lw=1.1, zorder=4)
+            guide_txt = f"4-b＝防守 {fmt_px(cp)}" if def_merged else f"{head} {fmt_px(cp)}"
             guide = ax_in.text(
-                0.02, cp, f"4-b＝防守 {fmt_px(cp)}" if def_merged else f"{head} {fmt_px(cp)}",
+                0.02, cp, guide_txt,
                 color="#E7C98A", fontsize=8.2, fontweight="bold", va="center", ha="left",
-                transform=ax_in.get_yaxis_transform(), zorder=8, clip_on=False,
+                transform=ax_in.get_yaxis_transform(), zorder=12, clip_on=False,
+                bbox=dict(boxstyle="square,pad=0.18", facecolor="#0b0e14", edgecolor="none", alpha=1.0)
+                if "防守" in guide_txt else None,
             )
             _lock_price(guide, cp)
             line_labels.append(guide)
@@ -4564,8 +5385,6 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
                 slope = (y1 - y0) / (k1 - k0)
                 x_end = m - 1 + _INSET_EXT
                 ax_in.plot([k0, x_end], [y0, y0 + slope * (x_end - k0)], color="#facc15", ls="--", lw=1.0, zorder=4)
-    if zz_pts:
-        ax_in.scatter([p[0] for p in zz_pts], [p[1] for p in zz_pts], color="#cbd5e1", s=12, zorder=6)
     shown: List[Tuple[int, float, str]] = []
     price_labels: List[Any] = []
     merged_pts = []
@@ -4585,12 +5404,18 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
         price_txt = text.split("\n")[-1]
         up = kind == "H"
         clash = [t0 for k0, y0, t0 in shown if abs(k - k0) < 4 and abs(y - y0) < span * 0.12]
-        if clash and (struct or price_txt in clash):
+        floor = min(float(b[3]) for b in bars) if bars else y
+        keep_floor = kind == "L" and abs(y - floor) <= max(abs(floor), 1.0) * 0.004
+        if clash and (struct or price_txt in clash) and not keep_floor and not str(text).startswith("波 "):
             continue
         if not struct and price_txt in [t0 for _, _, t0 in shown]:
             continue
+        marked = _pivot_mark(text)
+        if re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", marked.strip()):
+            continue
         shown.append((k, y, price_txt))
-        fs = 8.6 if struct else 8.0
+        ax_in.scatter([k], [y], color="#e5e7eb", s=14, zorder=6)
+        fs = 11
         half = _disp_w(max(text.split("\n"), key=_disp_w)) * fs / 72 / 2 * (m + 1) / (_INSET_RECT[2] * 16)
         ha, kx = "center", float(k)
         if k + half > m - 0.4:
@@ -4598,9 +5423,10 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
         elif k - half < -0.6:
             ha, kx = "left", k - 0.4
         piv = ax_in.text(
-            kx, y, _pivot_mark(text), color="#81d4fa" if struct else "#cbd5e1",
+            kx, y, marked, color="#F8FAFC",
             fontsize=fs, fontweight="bold", ha=ha, va="bottom" if up else "top",
             zorder=7, linespacing=1.25,
+            bbox=dict(boxstyle="round,pad=0.16", facecolor="#121824", edgecolor="#E7C98A", lw=0.7, alpha=0.92),
         )
         _lock_price(piv, y)
         price_labels.append(piv)
@@ -4609,11 +5435,28 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
     y_lo, y_hi = lo - span * 0.22, hi + span * 0.34
     guides: List[Tuple[float, str, str]] = []
     zone = getattr(res, "vol_zone", None)
-    if zone and len(zone) >= 3:
+    if zone and len(zone) >= 3 and bars:
         vlo, vhi = float(zone[1]), float(zone[2])
-        ax_in.axhspan(min(vlo, vhi), max(vlo, vhi), color="#A78BFA", alpha=0.055, zorder=1)
+        band_lo, band_hi = min(vlo, vhi), max(vlo, vhi)
+        try:
+            vis_lo = min(float(b[3]) for b in bars)
+            vis_hi = max(float(b[2]) for b in bars)
+        except (TypeError, ValueError, IndexError):
+            vis_lo, vis_hi = lo, hi
+        if band_hi >= vis_lo and band_lo <= vis_hi:
+            span_art = ax_in.axhspan(band_lo, band_hi, color="#A78BFA", alpha=0.28, zorder=1)
+            ax_in._wayne_vol_band = (band_lo, band_hi, span_art)
     if trail is not None and not def_merged:
         guides.append((float(trail), f"防守 {fmt_px(trail)}", _DEF_YELLOW))
+    neck_px = 0.0
+    cp_neck = getattr(res, "chart_pattern", None)
+    if cp_neck is not None:
+        try:
+            neck_px = float(getattr(cp_neck, "neck", 0) or 0)
+        except (TypeError, ValueError):
+            neck_px = 0.0
+    if neck_px > 0 and not any(abs(neck_px - gy) <= max(abs(gy), 1.0) * 0.006 for gy, _t, _c in guides):
+        guides.append((neck_px, f"頸線 {fmt_px(neck_px)}", "#fdba74"))
     for lab in price_labels:
         raw = str(lab.get_text())
         if not any(k in raw for k in ("失效", "防守", "分界", "頸")):
@@ -4638,14 +5481,38 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
         ):
             txt = f"防守 {fmt_px(trail)}"
         ax_in.axhline(yv, color=col, ls="--", lw=1.2, zorder=4)
+        cover = "防守" in str(txt)
+        if cover:
+            for lab, piv in (getattr(res, "major_pivots", None) or []):
+                if not str(lab).startswith("B"):
+                    continue
+                try:
+                    b_px = float(getattr(piv, "price", 0) or 0)
+                except (TypeError, ValueError):
+                    continue
+                if abs(b_px - float(yv)) <= max(abs(b_px), 1.0) * 0.004:
+                    txt = f"防守｜B底 {fmt_px(float(yv))}"
+                    break
         guide = ax_in.text(
-            0.02, y_draw, txt, color=col, fontsize=8.2, fontweight="bold", va="center", ha="left",
-            transform=ax_in.get_yaxis_transform(), zorder=8, clip_on=False,
+            0.02, y_draw, txt, color="#F8E7B5" if cover else col, fontsize=11 if cover else 8.2,
+            fontweight="bold",
+            va="center", ha="left", transform=ax_in.get_yaxis_transform(),
+            zorder=12 if cover else 8, clip_on=False,
+            bbox=dict(
+                boxstyle="round,pad=0.18", facecolor="#0b0e14",
+                edgecolor=_DEF_YELLOW if cover else "none", lw=1.1, alpha=1.0,
+            ) if cover else None,
         )
         _lock_price(guide, yv)
         line_labels.append(guide)
     face_px = (getattr(res, "face", None) or {}).get("live_px")
-    live_px = face_px
+    bar_px = 0.0
+    if bars:
+        try:
+            bar_px = float(bars[-1][4])
+        except (TypeError, ValueError, IndexError):
+            bar_px = 0.0
+    live_px = face_px or bar_px
     emerging_settled = (not face_px) and (
         getattr(res, "open_is_ref", False) or getattr(res, "quote_basis", "") == "emerging"
     )
@@ -4662,6 +5529,17 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
         y_lo = min(y_lo, float(live_px) - span * 0.14)
         y_hi = max(y_hi, float(live_px) + span * 0.16)
     ax_in.set_ylim(y_lo, y_hi)
+    band = getattr(ax_in, "_wayne_vol_band", None)
+    if band:
+        y0, y1 = ax_in.get_ylim()
+        lo_y, hi_y = (y0, y1) if y0 <= y1 else (y1, y0)
+        span_y = max(hi_y - lo_y, 1e-9)
+        overlap = min(float(band[1]), hi_y) - max(float(band[0]), lo_y)
+        if overlap >= span_y * 0.08:
+            mid = (max(float(band[0]), lo_y) + min(float(band[1]), hi_y)) / 2.0
+            _tag_span(ax_in, mid, "爆量區", "#C4B5FD")
+        else:
+            band[2].set_visible(False)
     if live_px:
         ax_in.axhline(float(live_px), color="#f8fafc", lw=1.0, zorder=6)
         face_in = getattr(res, "face", None) or {}
@@ -4728,11 +5606,15 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
         if str(audit_in.get("level") or "") == "L2" and broken > float(live_px) and shared_px <= 0:
             dist = f" 破原防守 {level_gap_pct(live_px, broken):+.1f}%"
         right_pad = max(_INSET_XLIM_PAD, m * 0.22)
+        portrait_now = ax_in.figure.get_figheight() > ax_in.figure.get_figwidth()
+        live_txt = f"現價 {fmt_px(live_px)}" if portrait_now else f"現價 {fmt_px(live_px)}{dist}"
         live_lbl = ax_in.text(
-            0.02, float(live_px), f"現價 {fmt_px(live_px)}{dist}", color="#f8fafc", fontsize=8,
-            fontweight="bold", ha="left", va="bottom", zorder=5.5, clip_on=False,
+            1.02 if portrait_now else 0.02, float(live_px), live_txt, color="#f8fafc",
+            fontsize=11 if portrait_now else 8,
+            fontweight="bold", ha="left", va="center" if portrait_now else "bottom", zorder=5.5, clip_on=False,
             transform=ax_in.get_yaxis_transform(),
-            bbox=dict(boxstyle="square,pad=0.12", facecolor="#121824", edgecolor="none", alpha=0.85),
+            bbox=dict(boxstyle="round,pad=0.18", facecolor="#121824", edgecolor="#334155",
+                      alpha=0.92 if portrait_now else 0.85),
         )
         live_lbl._wayne_lock_y = float(live_px)
     dual = getattr(res, "dual_scenario", None)
@@ -4763,30 +5645,157 @@ def _paint_inset_60m(ax_in, df, res, active, bars, n_all: int) -> None:
         if d not in seen:
             seen.add(d)
             day_first.append(i)
-    day_first = _spaced_ticks(day_first, len(bars), 4 if ax_in.figure.get_figheight() > ax_in.figure.get_figwidth() else 5)
+    day_first = _spaced_ticks(day_first, len(bars), 4)
     ax_in.set_xticks(day_first)
-    ax_in.set_xticklabels([f"{bars[i][0][4:6]}/{bars[i][0][6:8]}" for i in day_first], fontsize=8, color=_LAYOUT_MUTED)
-    ax_in.tick_params(axis="y", colors=_LAYOUT_MUTED, labelsize=8)
+    _inset_tick = 10.5 if ax_in.figure.get_figheight() > ax_in.figure.get_figwidth() else 8
+    ax_in.set_xticklabels(
+        [f"{bars[i][0][4:6]}/{bars[i][0][6:8]}" for i in day_first],
+        fontsize=_inset_tick, color="#B8C4D4",
+    )
+    if ax_in.figure.get_figheight() > ax_in.figure.get_figwidth():
+        ax_in.tick_params(axis="x", pad=1, length=0)
+        labels = list(ax_in.get_xticklabels())
+        for i, lab in enumerate(labels):
+            lab.set_va("top")
+            lab.set_clip_on(False)
+            lab.set_ha("left" if i == 0 else ("right" if i == len(labels) - 1 else "center"))
+    ax_in.tick_params(axis="y", colors="#B8C4D4", labelsize=_inset_tick)
     ax_in.yaxis.tick_right()
+    from matplotlib.ticker import MultipleLocator
+
+    y0, y1 = ax_in.get_ylim()
+    lo_y, hi_y = (y0, y1) if y0 <= y1 else (y1, y0)
+    if lo > 0 and lo_y < 0:
+        ax_in.set_ylim(0, hi_y)
+        lo_y = 0
+    span_y = max(hi_y - lo_y, 1.0)
+    step = 10.0 if span_y < 80 else (25.0 if span_y < 200 else 50.0)
+    ax_in.yaxis.set_major_locator(MultipleLocator(step))
     ax_in.grid(True, color=_LAYOUT_GRID, ls=":", lw=0.4, alpha=0.10)
 
 
-def _spaced_ticks(firsts: Sequence[int], m: int, most: int) -> List[int]:
-    """每日第一根當刻度，相鄰至少隔 m/(most+1) 根；最後一天若太近就取代前一個，不讓日期字黏在一起。"""
-    if not firsts:
+def _card_progress(res: Any, vm: Any, field: str, fallback: str) -> str:
+    """過了大(3)頂或爆量區間模式，卡片不再寫已走過的第 4 浪字。"""
+    from scenario_view_model import passed_major_three
+
+    text = str(getattr(vm, field, "") or "") or fallback
+    price = float(getattr(vm, "last_close", 0) or 0)
+    if str(getattr(res, "mode", "") or "") == "FALLBACK_VPA":
+        if any(w in text for w in ("第4浪", "第1浪", "第4小波", "次級4")):
+            return "沿爆量區間觀察，收盤站回上緣再看延伸。非買訊。"
+    if passed_major_three(res, price) and any(w in text for w in ("第4小波", "次級4", "次級 4")):
+        if field == "subwave_progress":
+            return "已過大(3)頂，沿第 5 浪目標。非買訊。"
+        return "已過大(3)頂，中途沿第 5 浪目標。非買訊。"
+    return text
+
+
+def _sync_shown_rr(res: Any, ax: Any, price: float) -> None:
+    """卡片賺賠比改成主圖真正畫出去的目標與防守，不沿用失效價。"""
+    from dataclasses import replace
+
+    from scenario_view_model import painted_rr
+
+    vm = getattr(res, "scenario_view", None)
+    tgt = getattr(ax, "_wayne_target", None)
+    if vm is None or not tgt:
+        return
+    try:
+        target = float(tgt[0])
+    except (TypeError, ValueError, IndexError):
+        return
+    defense = float(getattr(vm, "defense", 0) or 0)
+    res.scenario_view = replace(vm, rr_ratio=painted_rr(price, target, defense))
+
+
+def _official_change_pct(db_path: str, sid: str, ymd: str, emerging: bool):
+    """當日官方漲跌幅。缺欄或查不到就回 None，不准拿別日的數充。"""
+    if not db_path or not sid or len(str(ymd)) != 8 or not os.path.isfile(db_path):
+        return None
+    import sqlite3
+
+    table = "emerging_quotes" if emerging else "daily_quotes"
+    try:
+        conn = sqlite3.connect(db_path, timeout=10.0)
+        try:
+            row = conn.execute(
+                f"SELECT pct_change FROM {table} WHERE stock_id=? AND replace(date, '-', '')=? LIMIT 1",
+                (str(sid), str(ymd)),
+            ).fetchone()
+        finally:
+            conn.close()
+    except Exception:
+        return None
+    if not row or row[0] is None:
+        return None
+    try:
+        val = float(row[0])
+    except (TypeError, ValueError):
+        return None
+    if val != val:
+        return None
+    return val
+
+
+def _spaced_ticks(firsts: Sequence[int], m: int, most: int, labels: Optional[Sequence[str]] = None) -> List[int]:
+    """頭尾都留。有月份時一個月一格，格子不夠就均勻抽月份，不准只刪掉 11 月。"""
+    pts = [int(x) for x in firsts]
+    if not pts:
         return []
-    gap = max(1.0, m / float(most + 1))
-    out = [int(firsts[0])]
-    for i in firsts[1:]:
-        if i - out[-1] >= gap:
-            out.append(int(i))
-    last = int(firsts[-1])
-    if out[-1] != last:
-        if last - out[-1] < gap and len(out) > 1:
-            out[-1] = last
-        elif last - out[-1] >= gap:
-            out.append(last)
-    return out
+    if labels and len(labels) == len(pts):
+        groups: List[List[Any]] = []
+        for idx, lab in zip(pts, labels):
+            month = str(lab)[:2]
+            if not groups or groups[-1][0] != month:
+                groups.append([month, idx])
+        groups[-1][1] = pts[-1]
+        if len(groups) <= max(int(most), 1):
+            chosen = groups
+        else:
+            # 最後一個月一定留，前一個月也留，其餘往前均勻抽。
+            preceding = groups[:-1]
+            slots = max(int(most) - 1, 1)
+            if len(preceding) <= slots:
+                chosen = preceding + [groups[-1]]
+            else:
+                span = len(preceding) - 1
+                idxs = [int(round(span * i / float(slots - 1))) for i in range(slots)] if slots > 1 else [0]
+                idxs[0] = 0
+                idxs[-1] = span
+                chosen = [preceding[i] for i in sorted(set(idxs))] + [groups[-1]]
+        picked = [int(g[1]) for g in chosen]
+        min_gap = max(1, int(m / float(max(int(most), 1) + 2)))
+        kept = [picked[0]]
+        for idx in picked[1:]:
+            if idx - kept[-1] < min_gap:
+                if idx == picked[-1]:
+                    kept[-1] = idx
+                continue
+            kept.append(idx)
+        if picked[-1] not in kept:
+            kept.append(picked[-1])
+        return kept
+    if len(pts) <= max(int(most), 1):
+        return pts
+    slots = max(int(most), 2)
+    span = pts[-1] - pts[0]
+    if span <= 0:
+        return [pts[-1]]
+    chosen: List[int] = []
+    used = set()
+    for i in range(slots):
+        want = pts[0] + span * i / float(slots - 1)
+        left = [p for p in pts if p not in used]
+        if not left:
+            break
+        pick = min(left, key=lambda p: (abs(p - want), p))
+        used.add(pick)
+        chosen.append(pick)
+    if pts[0] not in used:
+        chosen[0] = pts[0]
+    if pts[-1] not in chosen:
+        chosen[-1] = pts[-1]
+    return sorted(set(chosen))
 
 
 _INSET_MAX_BARS = 60
@@ -4916,6 +5925,22 @@ def _inset_window(sub_bars, df, res, active, n_all: int) -> List[Dict[str, Any]]
     """放大鏡取窗。現況第4浪左緣釘在主浪(3)當日；30 分 K 至少留 110 根，避免切掉起跌。"""
     src = list(sub_bars or [])
     cap = _INSET_30M_CAP if _inset_is_30m(src) else _INSET_MAX_BARS
+    if getattr(res, "mode", "") == "BOTTOM_ABC_BOUNCE":
+        day = ""
+        for lab, piv in (getattr(res, "major_pivots", None) or []):
+            if str(lab).startswith("A"):
+                day = _ymd8(getattr(piv, "date_str", "") or "")
+                if len(day) < 8:
+                    try:
+                        idx = int(getattr(piv, "idx", -1))
+                    except (TypeError, ValueError):
+                        idx = -1
+                    if 0 <= idx < len(df):
+                        day = _ymd8(df["date"].iloc[idx])
+                break
+        if len(day) == 8:
+            first = next((i for i, b in enumerate(src) if str(b.get("t") or "")[:8] >= day), 0)
+            src = src[first:]
     wn = str(getattr(active, "wave_name", "") or "") if active is not None else ""
     if "現況" in wn and "4" in wn and res.mode != "BOTTOM_ABC_BOUNCE":
         idx = int(active.start_piv.idx)
@@ -5051,86 +6076,54 @@ def _strategy_rows(res: Any, panel: Optional[Sequence[Tuple[str, str]]]) -> List
 
 
 def _paint_phone_cards(fig, res: Any) -> None:
-    """直式下半部：左結構、右戰術，各約半寬。標題 13pt、正文 11pt，不縮字。"""
+    """直式下半部：左結構量價、右劇本紀律。標題 13pt、正文 11pt。"""
     from matplotlib.patches import FancyBboxPatch
 
-    vm = getattr(res, "scenario_view", None)
-    zh = str(getattr(vm, "structure_zh", "") or "結構觀察")
-    name, _sep, scope = zh.partition("｜")
-    fib = str(getattr(vm, "fib_basis", "") or "費波測幅基準：第 1 浪垂直高度 H")
-    bear = str(getattr(vm, "bear_note", "") or "")
-    left = [f"結構：{name.strip() or '結構觀察'}"]
-    sentence = _main_force_sentence(res)
-    if sentence:
-        left.append(sentence)
-    if scope:
-        left.append("級別：日K定結構，週線只看位階")
-    left += [
-        f"細微波：{getattr(vm, 'structure_code', '') or '5-3-5'}",
-        f"主力：{getattr(vm, 'intent_tag', '') or '【控盤中繼洗盤（第4浪鎖碼）】'}",
-        "測幅：" + fib.split("：", 1)[-1],
-        f"時間：費波等待 {int(getattr(vm, 'fib_wait_days', 0) or 0)} 個交易日",
-        f"中途：{getattr(vm, 'midway_plan', '') or '中途路徑隨收盤滾動'}",
-        f"小波：{getattr(vm, 'subwave_progress', '') or '內部 5 小波進度沿結構碼滾動'}",
-    ]
-    lo_s = float(getattr(vm, "sub4_lo", 0) or 0)
-    hi_s = float(getattr(vm, "sub4_hi", 0) or 0)
-    if lo_s > 0 and hi_s > lo_s:
-        band = f"{fmt_px(lo_s)}～{fmt_px(hi_s)} 元"
-        said = {round(float(v), 2) for v in re.findall(r"\d+(?:\.\d+)?", bear)}
-        if not {round(lo_s, 2), round(hi_s, 2)} <= said:
-            word = "次級4浪" if str(getattr(res, "mode", "") or "") in ("IMPULSE_BULL", "EXTENDED_WAVE") else "前段反彈平台"
-            left.append(f"{word}：{band}")
-    left.append(f"共振：{getattr(vm, 'mtf_resonance', '') or 'C'}｜賺賠比 {float(getattr(vm, 'rr_ratio', 0) or 0):.2f}")
-    scripts = tuple(getattr(vm, "scripts", ()) or ())[:3]
-    right = []
-    for sc in scripts:
-        right.append(f"{sc.name} {int(sc.probability)}%：{sc.trigger}")
-    trail = float(getattr(vm, "trailing_stop", 0) or 0)
-    right.append("延伸停利：未進延伸浪" if trail <= 0 else f"延伸停利：{trail:.1f}")
-    defense = float(getattr(vm, "defense", 0) or 0)
-    if defense > 0:
-        right.append(f"防守 {fmt_px(defense)}")
-    entry = str(getattr(vm, "entry", "") or "")
-    if entry:
-        right.append(entry)
-    if bear:
-        right.append(bear)
-    fig.add_artist(FancyBboxPatch(
-        (0.04, 0.02), 0.44, 0.42, boxstyle="round,pad=0.008,rounding_size=0.012",
-        transform=fig.transFigure, facecolor="#121824", edgecolor="#334155", lw=0.8, zorder=5,
-    ))
-    fig.add_artist(FancyBboxPatch(
-        (0.52, 0.02), 0.44, 0.42, boxstyle="round,pad=0.008,rounding_size=0.012",
-        transform=fig.transFigure, facecolor="#121824", edgecolor="#334155", lw=0.8, zorder=5,
-    ))
-    fig.text(0.06, 0.425, "結構", color="#E7C98A", fontsize=13, fontweight="bold", va="top", zorder=7)
-    fig.text(0.54, 0.425, "戰術", color="#E7C98A", fontsize=13, fontweight="bold", va="top", zorder=7)
+    from scenario_view_model import portrait_card_rows
 
+    left_rows, right_rows = portrait_card_rows(res)
+    boxes = (_PORTRAIT_CARD_L, _PORTRAIT_CARD_R)
+    titles = ("結構與量價", "戰術")
+    rows = (left_rows, right_rows)
+    for (x, y, w, h), title in zip(boxes, titles):
+        fig.add_artist(FancyBboxPatch(
+            (x, y), w, h, boxstyle="round,pad=0.006,rounding_size=0.008",
+            transform=fig.transFigure, facecolor="#121824", edgecolor="#334155", lw=0.8, zorder=5,
+        ))
+        fig.text(x + 0.012, y + h - 0.010, title, color="#E7C98A", fontsize=13, fontweight="bold", va="top", zorder=7)
     body_pt = 11.0
-    step = body_pt * 1.45 / (float(fig.get_figheight()) * 72.0)
-    wrap_w = (0.44 - 0.035) * float(fig.get_figwidth()) * 72.0 / body_pt * 0.94
+    natural = body_pt * 1.35 / (float(fig.get_figheight()) * 72.0)
+    wrap_w = (boxes[0][2] - 0.028) * float(fig.get_figwidth()) * 72.0 / body_pt * 0.92
 
-    def _write(x: float, rows: Sequence[str]) -> None:
-        y = 0.392
-        for raw in rows:
-            parts = _wrap_cjk(raw, wrap_w) or [raw]
-            if y - step * (len(parts) - 1) < 0.028:
-                return
-            # 主力句是一整句：視覺折行，文字物件仍是同一句，方便對質前日收盤。
-            if raw.startswith("主力心態與量價裸K"):
-                fig.text(
-                    x, y, "\n".join(parts), color="#F8FAFC", fontsize=body_pt,
-                    va="top", zorder=7, linespacing=1.45,
-                )
-                y -= step * len(parts)
-                continue
+    def _write(box: Tuple[float, float, float, float], lines: Sequence[str]) -> None:
+        def _one_line(raw: str) -> str:
+            text = raw
+            while len(text) > 8:
+                parts = _wrap_cjk(text, wrap_w) or [text]
+                if len(parts) <= 1:
+                    return parts[0]
+                text = text[:-1].rstrip("，、。； ")
+            return text
+
+        packed = [[_one_line(raw)] for raw in lines]
+        top = box[1] + box[3] - 0.034
+        floor = box[1] + 0.008
+        step = natural
+        y = top
+        x = box[0] + 0.012
+        for raw, parts in zip(lines, packed):
+            if raw.startswith("結構與位階") and len(parts) > 1:
+                wide = _wrap_cjk(raw, wrap_w / 0.92, indent="") or [raw]
+                parts = wide if len(wide) == 1 else parts
             for part in parts:
-                fig.text(x, y, part, color="#F8FAFC", fontsize=body_pt, va="top", zorder=7)
+                if y < floor:
+                    return
+                text = fig.text(x, y, part, color="#F8FAFC", fontsize=body_pt, va="top", zorder=7)
+                text._wayne_card = "L" if box[0] < 0.4 else "R"
                 y -= step
 
-    _write(0.06, left)
-    _write(0.54, right)
+    _write(boxes[0], rows[0])
+    _write(boxes[1], rows[1])
 
 
 def _paint_strategy_panel(fig, res: Any, panel: Optional[Sequence[Tuple[str, str]]]) -> None:
@@ -5280,8 +6273,8 @@ def _avg_trail_points(df, tail: int = 20) -> List[Tuple[str, float]]:
     return out
 
 
-def _paint_avg_trail(ax, df) -> None:
-    """興櫃沒有分K歷史時，放大鏡改畫近期官方均價：自己的價軸、只有一條線，不混量。"""
+def _paint_avg_trail(ax, df, res=None) -> None:
+    """興櫃沒有分K歷史時，放大鏡畫近期官方均價：價軸在右，並標防守與現價。"""
     pts = _avg_trail_points(df)
     if len(pts) < 2:
         ax.set_xticks([])
@@ -5297,15 +6290,46 @@ def _paint_avg_trail(ax, df) -> None:
             ax.plot([i], [ys[i]], marker="o", color="#93c5fd", ms=3)
         elif ys[i] <= ys[i - 1] and ys[i] <= ys[i + 1]:
             ax.plot([i], [ys[i]], marker="o", color="#86efac", ms=3)
+    price = ys[-1]
+    defense = 0.0
+    if res is not None:
+        from chart_audit import defense_price
+
+        defense = float(defense_price(res) or 0)
+        try:
+            last = float(df["close"].iloc[-1])
+        except (TypeError, ValueError, IndexError, KeyError):
+            last = 0.0
+        if last > 0:
+            price = last
     lo, hi = min(ys), max(ys)
-    pad = max((hi - lo) * 0.12, hi * 0.01)
-    ax.set_xlim(-0.5, len(ys) - 0.5)
+    if defense > 0:
+        lo, hi = min(lo, defense), max(hi, defense)
+    lo, hi = min(lo, price), max(hi, price)
+    pad = max((hi - lo) * 0.18, hi * 0.01)
+    ax.set_xlim(-0.5, max(len(ys) - 0.5, 1))
     ax.set_ylim(lo - pad, hi + pad)
     ax.tick_params(colors="#94A3B8", labelsize=8)
-    from matplotlib.ticker import MaxNLocator
-
-    ax.yaxis.set_major_locator(MaxNLocator(nbins=4))
-    ticks = sorted({0, len(ys) // 2, len(ys) - 1})
+    ax.yaxis.tick_right()
+    ax.yaxis.set_label_position("right")
+    ax.tick_params(axis="y", labelleft=False, labelright=True, left=False, right=True)
+    span = max(hi + pad - (lo - pad), 1e-6)
+    ticks = [lo - pad + span * i / 4.0 for i in range(5)]
+    ax.set_yticks(ticks)
+    ax.yaxis.set_major_formatter(plt.FuncFormatter(lambda v, _p: fmt_px(v)))
+    ax.grid(True, color=_LAYOUT_GRID, ls="--", lw=0.4, alpha=0.16)
+    if defense > 0:
+        ax.axhline(defense, color=_DEF_YELLOW, ls="--", lw=1.1, zorder=4)
+        gap = (price - defense) / defense * 100.0
+        ax.text(
+            1.02, defense, f"防守 {fmt_px(defense)}", color="#F8E7B5", fontsize=8.2,
+            fontweight="bold", va="center", ha="left", zorder=12, clip_on=False,
+            transform=ax.get_yaxis_transform(),
+            bbox=dict(boxstyle="square,pad=0.18", facecolor="#0b0e14", edgecolor="none", alpha=1.0),
+        )
+        ax.axhline(price, color="#f8fafc", lw=1.0, zorder=6)
+        ax.figure._wayne_micro_gap = f"現價 {fmt_px(price)}｜距防守 {gap:+.1f}%"
+    ticks = _spaced_ticks([0, len(ys) // 2, len(ys) - 1], len(ys), 3)
     ax.set_xticks(ticks)
     ax.set_xticklabels(
         [f"{pts[i][0][4:6]}/{pts[i][0][6:8]}" if len(pts[i][0]) == 8 else "" for i in ticks],
@@ -5321,9 +6345,11 @@ def _paint_subwave_inset(
 ) -> None:
     """右欄中段放大鏡，右欄頂是結構結論與滾動應對。"""
     tf_label = "30分K" if sub_tf == "30m" else "60分K"
+    official_day = _ymd8(df["date"].iloc[-1]) if df is not None and not getattr(df, "empty", True) else ""
     raw_bars = [
         (str(b["t"]), float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]))
         for b in _inset_window(sub_bars, df, res, active, n_all)
+        if not official_day or str(b.get("t") or "")[:8] <= official_day
     ] if sub_tf in ("60m", "30m") else []
     closes = sorted(b[4] for b in raw_bars) or [0.0]
     med = closes[len(closes) // 2] or 1.0
@@ -5346,7 +6372,7 @@ def _paint_subwave_inset(
         sp.set_linewidth(0.6)
     m = len(bars)
     if board.code == "EM" or (m < 2 and not board.has_intraday_history):
-        _paint_avg_trail(ax_in, df)
+        _paint_avg_trail(ax_in, df, res)
     elif m >= 2:
         _paint_inset_60m(ax_in, df, res, active, bars, n_all)
     else:
@@ -5356,11 +6382,103 @@ def _paint_subwave_inset(
                    ha="center", va="center", color=_LAYOUT_MUTED, fontsize=11, fontweight="bold")
     _paint_strategy_panel(fig, res, panel)
     if portrait:
-        title = "近期均價" if board.code == "EM" else _tf_word(sub_tf)
+        if ax_in.lines:
+            y0, y1 = ax_in.get_ylim()
+            if y1 > y0:
+                pad = (y1 - y0) * 0.08
+                ax_in.set_ylim(y0 - pad * 0.25, y1 + pad)
+                import math
+
+                lo_b, hi_b = sorted(ax_in.get_ylim())
+                span_b = abs(hi_b - lo_b) or 1.0
+                step = 50.0
+                ticks: List[float] = []
+                for cand in (100.0, 50.0, 25.0, 20.0, 10.0, 5.0, 2.0, 1.0, 0.5):
+                    start = math.ceil(lo_b / cand) * cand
+                    trial = []
+                    cursor = start
+                    while cursor < hi_b - cand * 0.15 and len(trial) < 6:
+                        if cursor > lo_b + span_b * 0.02:
+                            trial.append(float(cursor))
+                        cursor += cand
+                    step, ticks = cand, trial
+                    if len(trial) >= 4:
+                        break
+                ax_in.set_yticks(ticks[:6])
+                ax_in.yaxis.tick_right()
+                ax_in.tick_params(axis="y", labelleft=False, labelright=True, colors="#B8C4D4", labelsize=11)
+                ax_in.yaxis.set_major_formatter(plt.FuncFormatter(
+                    lambda v, _p: f"{float(v):.0f}" if abs(float(v) - round(float(v))) < 1e-6 else f"{float(v):.1f}"
+                ))
+                ax_in.grid(True, color=_LAYOUT_GRID, ls="--", lw=0.35, alpha=0.16)
+                cp = getattr(res, "chart_pattern", None)
+                neck = float(getattr(cp, "neck", 0) or 0) if cp is not None else 0.0
+                pat = str(getattr(cp, "name", "") or "") if cp is not None else ""
+                if neck > 0 and ("W" in pat or "雙重底" in pat):
+                    lo_y, hi_y = ax_in.get_ylim()
+                    head = min(max(neck, lo_y), hi_y)
+                    x1 = ax_in.get_xlim()[1]
+                    ax_in.annotate(
+                        "", xy=(x1 - 0.35, head), xytext=(x1 - 1.8, (lo_y + hi_y) / 2.0),
+                        arrowprops=dict(arrowstyle="-|>", color="#E7C98A", lw=1.2),
+                        clip_on=True, zorder=6,
+                    )
+            ax_in._wayne_micro = "plot"
+        yaxis = ax_in.get_yaxis_transform()
+        fig.canvas.draw()
+        rend = fig.canvas.get_renderer()
+        slot_px = float(fig.bbox.width) * 0.962
+        slot_x = float(yaxis.inverted().transform((slot_px, 0.0))[0])
+        spine_px = ax_in.get_window_extent(rend).x1 + 2
+        for text in list(ax_in.texts):
+            raw = str(text.get_text() or "")
+            if text.get_transform() == ax_in.transAxes or "暫缺" in raw or "爆量" in raw or "前壓" in raw:
+                continue
+            y = text.get_position()[1]
+            on_axis = type(text.get_transform()).__name__ == "BlendedGenericTransform"
+            if on_axis or any(k in raw for k in ("頸線", "防守", "現價")):
+                text.set_transform(yaxis)
+                text.set_position((slot_x, y))
+                text.set_ha("right")
+                text.set_clip_on(False)
+                _fit_slot_label(fig, text, spine_px)
+        fig.canvas.draw()
+        rend = fig.canvas.get_renderer()
+        right_edge = ax_in.get_window_extent(rend).x1 - 8
+        for text in list(ax_in.texts):
+            if not text.get_visible() or text.get_transform() == ax_in.transAxes:
+                continue
+            if type(text.get_transform()).__name__ == "BlendedGenericTransform":
+                continue
+            bb = text.get_window_extent(rend)
+            if bb.x1 <= right_edge:
+                continue
+            dx = right_edge - bb.x1
+            x, y = text.get_position()
+            px, py = text.get_transform().transform((x, y))
+            nx, _ny = text.get_transform().inverted().transform((px + dx, py))
+            text.set_position((nx, y))
+        _lift_ticks_off_tags(ax_in)
+        if not getattr(fig, "_wayne_micro_gap", ""):
+            from chart_audit import defense_price as _gap_defense
+
+            gap_px = float(df["close"].iloc[-1]) if len(df) else 0.0
+            gap_def = _gap_defense(res)
+            if gap_px > 0 and gap_def > 0:
+                fig._wayne_micro_gap = f"現價 {fmt_px(gap_px)}｜距防守 {(gap_px - gap_def) / gap_def * 100:+.1f}%"
+        if board.code == "EM":
+            title = "近端細微結構：近20日官方均價"
+        else:
+            word = "60分K" if str(want_tf or sub_tf) == "60m" else "30分K"
+            title = f"近端細微結構：{word}"
         fig.text(
-            0.64, 0.848,
-            f"【近端細微結構：{title}】",
-            color="#E7C98A", fontsize=11, fontweight="bold", va="bottom", zorder=7,
+            0.030, _PORTRAIT_MICRO_TITLE_Y, title,
+            color="#E7C98A", fontsize=11, fontweight="bold", va="center", ha="left", zorder=8,
+        )
+        fig.text(
+            0.970, _PORTRAIT_MICRO_TITLE_Y,
+            str(getattr(fig, "_wayne_micro_gap", "") or ""),
+            color="#F8FAFC", fontsize=11, fontweight="bold", va="center", ha="right", zorder=8,
         )
 
 
@@ -6302,12 +7420,7 @@ def render_scenario_forecast(
             ohlcv_from_rows,
             render_wave_forecast_chart,
         )
-        from vol_zone_chart import load_official_ohlc, official_work
-
-        from market_board import extend_symbol_closes
-
-        raw = load_official_ohlc(sid, path, max(_BARS + 40, 720))
-        work = _attach_session_close(extend_symbol_closes(official_work(raw), sid, path), sid, path)
+        work = load_scenario_frame(sid, path)
         all_rows = _rows_from_df(work)
         # 查詢當下：決策卡盤中真開高低收＋量疊臉柱（與圖一～四同源），不准假柱。
         if isinstance(card, dict) and card.get("is_live"):
@@ -6355,7 +7468,7 @@ def render_scenario_forecast(
                 f"{sid}　情境預估暫略（官方日K不足）。不是買訊。",
                 empty_meta,
             )
-        rows = all_rows[-_BARS:] if len(all_rows) > _BARS else all_rows
+        rows = list(all_rows)
         rows, break_note = _crop_price_break(rows)
         from market_board import resolve_stock_name, usable_stock_name
 
@@ -6390,17 +7503,25 @@ def render_scenario_forecast(
                 if tf60 != "60m":
                     bars60 = []
             route_bars = list(bars60)
+            from wave_confirm_60m import clean_60m as _clean_60
+
+            raw60 = _clean_60(bars60)
             if bars60:
                 from wave_confirm_60m import snap_to_daily
 
                 bars60 = snap_to_daily(bars60, df)
-            if sub_tf == "none" and bars60:
+            if raw60:
+                sub_bars, sub_tf = raw60, "60m"
+            elif sub_tf == "none" and bars60:
                 sub_bars, sub_tf = bars60, "60m"
         except Exception:
             logger.debug("分K載入略過 sid=%s", sid, exc_info=True)
             bars60, route_bars, sub_bars, sub_tf = [], [], [], "none"
-        is_em = "quote_source" in raw.columns and str(raw["quote_source"].iloc[-1]) == "emerging_quotes"
+        is_em = "quote_source" in work.columns and str(work["quote_source"].iloc[-1]) == "emerging_quotes"
         res = analyze_wave_structure(df, sid, name, disposition=disp, bars60=route_bars, open_is_ref=is_em)
+        if not isinstance(getattr(res, "face", None), dict):
+            res.face = {}
+        res.face["official_pct"] = _official_change_pct(path, sid, last_ymd, is_em)
         if stale_days > 5:
             stamp = f"{last_ymd[:4]}/{last_ymd[4:6]}/{last_ymd[6:8]}" if len(last_ymd) == 8 else last_ymd
             note = f"資料過期：最新日K {stamp} 落後市場最新交易日 {stale_days} 日"

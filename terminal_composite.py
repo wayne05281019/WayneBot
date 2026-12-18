@@ -50,7 +50,21 @@ def compose(db_path: str, sid: str, scenario: Optional[Dict[str, Any]]) -> Termi
     except Exception:
         valuation = {"stock_id": str(sid), "note": "資料不足", "is_etf": False, "wave_degree": ""}
     try:
-        micro = build_micro(db_path, sid).to_dict()
+        ohlc = face.get("observe_ohlc") or {}
+        micro = build_micro(
+            db_path,
+            sid,
+            session_day=str(face.get("observe_date") or ""),
+            day_low=float(ohlc.get("l") or 0),
+            day_high=float(ohlc.get("h") or 0),
+            quote={
+                "close": ohlc.get("c"),
+                "high": ohlc.get("h"),
+                "low": ohlc.get("l"),
+                "open": ohlc.get("o"),
+                "market": "EM" if emerging else "TW",
+            },
+        ).to_dict()
     except Exception:
         micro = {"stock_id": str(sid)}
     return TerminalCompositePayload(scenario=face, board=board, valuation=valuation, micro=micro)

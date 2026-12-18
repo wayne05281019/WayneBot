@@ -356,6 +356,28 @@ def prev_close_from_change_pct(close: float, change_pct: Optional[float]) -> flo
     return round(c / denom, 4)
 
 
+def session_reference_price(
+    close: float,
+    *,
+    open_px: float = 0.0,
+    bar_prev: float = 0.0,
+    stored_pct: Optional[float] = None,
+    emerging: bool = False,
+) -> float:
+    """表頭漲跌的基準價。
+
+    興櫃圖上「昨均」是當根開盤欄，漲跌必須跟那一欄，不准拿上一筆庫內收盤。
+    上市櫃用官方漲跌幅反推昨收；庫內上一根對不上官方％時，不拿缺日的舊收盤充數。
+    """
+    if emerging:
+        prev_avg = float(open_px or 0)
+        if prev_avg > 0:
+            return prev_avg
+    return display_prev_close_for_card(
+        close, stored_pct=stored_pct, bar_prev_close=bar_prev,
+    )
+
+
 def display_prev_close_for_card(
     close: float,
     *,
@@ -379,6 +401,23 @@ def display_prev_close_for_card(
             return bar
     official = prev_close_from_change_pct(c, stored)
     if official > 0:
+        if official < 10:
+            tick = 0.01
+        elif official < 50:
+            tick = 0.05
+        elif official < 100:
+            tick = 0.1
+        elif official < 500:
+            tick = 0.5
+        elif official < 1000:
+            tick = 1.0
+        else:
+            tick = 5.0
+        snapped = round(official / tick) * tick
+        if stored is not None and snapped > 0 and abs(snapped - official) <= tick:
+            back = round((c - snapped) / snapped * 100.0, 2)
+            if back == round(float(stored), 2):
+                return round(snapped, 2)
         return official
     return bar if bar > 0 else 0.0
 

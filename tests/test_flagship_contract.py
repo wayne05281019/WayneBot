@@ -336,7 +336,9 @@ def test_phone_cards_are_portrait_and_full_size():
     _paint_phone_cards(fig, res)
     assert assert_phone_layout(fig) == []
     blob = "\n".join(t.get_text() for t in fig.texts)
-    assert "未進延伸浪" in blob
+    assert "未進延伸浪" not in blob
+    assert "核心防守" in blob
+    assert "垂直高度 H" not in blob
     assert "（前級" not in blob
     plt.close(fig)
 
@@ -496,3 +498,218 @@ def test_seven_names_share_one_defense_and_fill_every_field(production_db, tmp_p
         w, h = struct.unpack(">II", head[16:24])
         assert h > w, sid
         assert w >= 1100 and h >= 1500, (sid, w, h)
+
+
+def test_structure_marks_keep_the_five_wave_and_ab():
+    from scenario_forecast_chart import _structure_mark_pts
+
+    pts = []
+    for i, name in enumerate(("空(0)", "空(1)", "空(2)", "空(3)", "空(4)", "空(5)", "A", "B")):
+        kind = "H" if i % 2 == 0 else "L"
+        pole = "頂" if kind == "H" else "底"
+        pts.append((float(i * 12), 500 - i * 20, kind, f"{name}{pole}/{500 - i * 20:.1f}"))
+    kept = _structure_mark_pts(pts, 360)
+    blob = " ".join(p[3] for p in kept)
+    for name in ("空(0)", "空(1)", "空(2)", "空(3)", "空(4)", "空(5)", "A頂", "B底"):
+        assert name in blob
+
+
+def test_terminal_script_probs_use_the_chart_snapshot_and_us_anchor():
+    from chart_audit import build_snapshot, compute_scenario_probabilities
+    from live_scenario_terminal import apply_script_probs
+    from types import SimpleNamespace
+
+    res = type("R", (), {
+        "mode": "BOTTOM_ABC_BOUNCE", "title_badge": "", "targets": {"C": 140},
+        "invalidation_price": 90, "main_force": type("M", (), {"tag": ""})(),
+        "face": {}, "chart_pattern": None, "open_is_ref": False,
+    })()
+    df = pd.DataFrame({
+        "open": [100, 110], "high": [112, 118], "low": [98, 108],
+        "close": [108, 116], "volume": [1000, 1200],
+    })
+    apply_script_probs(res, df, us_pct=1.2, market="上市")
+    quote = SimpleNamespace(
+        price=116, open=110, high=118, low=108, ref_price=108, t1_close=108,
+        market="上市", cum_lots=1200,
+    )
+    audit = build_snapshot(res, quote)
+    want = compute_scenario_probabilities(res, audit, res.main_force, 1.2)
+    assert res.face["audit"]["script_probs"] == want
+    bare = compute_scenario_probabilities(res, audit, res.main_force, 0.0)
+    assert want != bare
+
+
+def test_official_gap_days_match_the_minute_extreme(tmp_path, monkeypatch):
+    import sqlite3
+
+    from scenario_forecast_chart import _attach_session_close
+
+    db = tmp_path / "q.db"
+    con = sqlite3.connect(db)
+    con.execute(
+        "CREATE TABLE daily_quotes (date TEXT, stock_id TEXT, open REAL, high REAL, low REAL, close REAL, volume REAL)"
+    )
+    con.execute("INSERT INTO daily_quotes VALUES ('20261209','2408',323,329,308,314.5,10)")
+    con.execute("INSERT INTO daily_quotes VALUES ('20261216','2408',277,305.5,270,300,20)")
+    con.execute("INSERT INTO daily_quotes VALUES ('20261217','2408',314,322,303.5,317.5,30)")
+    con.execute(
+        "CREATE TABLE minute_bars (stock_id TEXT, interval TEXT, ts TEXT, o REAL, h REAL, l REAL, c REAL, v REAL, source TEXT)"
+    )
+    con.execute("INSERT INTO minute_bars VALUES ('2408','60','202612161000',277,290,260,275,1,'t')")
+    con.commit()
+    con.close()
+    monkeypatch.setattr("trading_calendar.fuse_end_trading_date", lambda *a, **k: "20261217")
+    frame = pd.DataFrame([{
+        "date": "20261209", "open": 323.0, "high": 329.0, "low": 308.0, "close": 314.5, "volume": 10.0,
+    }])
+    out = _attach_session_close(frame, "2408", str(db))
+    days = out["date"].astype(str).str.replace("-", "", regex=False).str[:8].tolist()
+    assert days == ["20261209", "20261216", "20261217"]
+    row = out.iloc[1]
+    assert float(row["low"]) == 260.0
+    assert float(row["high"]) == 305.5
+
+
+def test_abc_primary_target_is_the_c_wave():
+    from types import SimpleNamespace
+
+    from dual_scenario import _bounce
+    from scenario_view_model import chart_target_price, portrait_card_rows
+
+    piv = lambda px: SimpleNamespace(price=px, kind="H")
+    res = SimpleNamespace(
+        mode="BOTTOM_ABC_BOUNCE",
+        invalidation_price=255.5,
+        fib_levels={"B回測 0.618": 360.0, "B回測 0.500": 323.2, "B回測 0.382": 339.0},
+        targets={"C波_0.618x": 387.2, "C波_1.00x": 439.0},
+        major_pivots=[("A", piv(391.0)), ("B", SimpleNamespace(price=303.5, kind="L"))],
+        chart_pattern=None,
+        rebound_lo=0,
+        rebound_hi=0,
+        main_force_asof="",
+        face={},
+        active=None,
+    )
+    plan = _bounce(res, 317.5)
+    assert plan is not None
+    assert plan.primary.target_prices[0] == pytest.approx(387.2)
+    assert 323.2 not in plan.primary.target_prices
+    assert chart_target_price(res, 317.5) == pytest.approx(387.2)
+    script = SimpleNamespace(probability=36)
+    vm = SimpleNamespace(
+        structure_zh="底部 A-B-C 反彈", week_seat="低檔", subwave_progress="", midway_plan="",
+        naked_line="", intent_tag="【低檔吸籌建倉】", last_close=317.5, change_pct=5.8,
+        defense=303.5, sub4_lo=0, sub4_hi=0, fib_wait_days=0, entry="守防守觀察",
+        trailing_stop=0, mtf_resonance="C", rr_ratio=4.98, scripts=(script, script, script),
+    )
+    res.scenario_view = vm
+    _left, right = portrait_card_rows(res)
+    blob = "\n".join(right)
+    assert "站穩 317.5" not in blob
+    assert "323.2" not in blob
+    assert "387.2" in blob
+
+
+def test_clean_60m_drops_offgrid_and_merges_the_close():
+    from wave_confirm_60m import clean_60m, core_swings
+
+    bars = [
+        {"t": "202612170900", "o": 314, "h": 322, "l": 310.5, "c": 315, "v": 10},
+        {"t": "202612171033", "o": 315, "h": 315, "l": 315, "c": 315, "v": 0},
+        {"t": "202612171000", "o": 315, "h": 316, "l": 303.5, "c": 308, "v": 8},
+        {"t": "202612171330", "o": 317.5, "h": 317.5, "l": 317.5, "c": 317.5, "v": 0},
+    ]
+    out = clean_60m(bars)
+    assert [b["t"] for b in out] == ["202612170900", "202612171000"]
+    assert out[-1]["c"] == 317.5
+    swings = core_swings([
+        {"t": "202612020900", "o": 360, "h": 391, "l": 352, "c": 370, "v": 5},
+        {"t": "202612021000", "o": 370, "h": 380, "l": 355, "c": 363, "v": 4},
+        {"t": "202612100900", "o": 340, "h": 345, "l": 300, "c": 310, "v": 6},
+        {"t": "202612160900", "o": 300, "h": 305, "l": 260, "c": 280, "v": 8},
+        {"t": "202612161000", "o": 280, "h": 300, "l": 270, "c": 295, "v": 4},
+    ], pct=0.04)
+    assert swings
+    assert swings[0]["kind"] == "H"
+    assert swings[0]["price"] == pytest.approx(391)
+    kinds = [m["kind"] for m in swings]
+    assert all(kinds[i] != kinds[i + 1] for i in range(len(kinds) - 1))
+    assert all(m["label"] for m in swings)
+
+
+def test_pattern_caption_does_not_replace_the_stock_name():
+    import inspect
+
+    from live_scenario_terminal import build_init, pattern_point_caption
+
+    stock_name = "南亞科"
+    captions = [pattern_point_caption(x) for x in ("起跌頂 417.0", "下軌1 255.5", "上軌2 322.0")]
+    assert stock_name == "南亞科"
+    assert captions == ["起跌頂", "下軌1底", "上軌2頂"]
+    src = inspect.getsource(build_init)
+    assert "name = lab.split" not in src
+    assert "pattern_point_caption" in src
+
+
+def test_pattern_card_does_not_print_the_downside_extension():
+    from chart_patterns import ChartPattern, point_kind
+    from scenario_view_model import _measure_line
+    from wave_pipeline import pattern_result
+
+    assert point_kind("上軌2 322.0") == "H"
+    assert point_kind("下軌1 255.5") == "L"
+    assert point_kind("起跌頂 417.0") == "H"
+    cp = ChartPattern(
+        "TRI_SYM", "對稱三角", "both", False, 338.0, 509.9,
+        (260.4, "下軌"), 255.5,
+        points=[(1, 417.0, "起跌頂 417.0"), (2, 255.5, "下軌1 255.5"), (3, 322.0, "上軌2 322.0")],
+        alt_target=88.7,
+    )
+    df = pd.DataFrame({"close": [300.0, 317.5]})
+    res = pattern_result(df, cp)
+    assert "型態目標 1.618x" not in res.targets
+    assert "跌破後目標 1.0x" not in res.targets
+    assert res.targets["型態目標 1.0x"] == pytest.approx(509.9)
+    line = _measure_line(res)
+    assert "1.618" not in line
+    assert "跌破" not in line
+    assert "x" not in line
+    kinds = [p.kind for _lab, p in res.active_sub_pivots]
+    assert "H" in kinds and "L" in kinds
+
+
+def test_portrait_and_terminal_read_one_frame():
+    import inspect
+
+    import live_scenario_terminal as term
+    import scenario_forecast_chart as chart
+
+    assert "load_scenario_frame" in inspect.getsource(term.build_init)
+    src = inspect.getsource(chart.render_scenario_forecast)
+    assert "load_scenario_frame" in src
+    assert "all_rows[-_BARS:]" not in src
+    assert "x_end = float(n - 1) + runway" in inspect.getsource(chart._paint_one_future)
+
+
+@pytest.mark.production_db
+def test_static_frame_matches_the_terminal_frame():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    db = os.path.join(root, "data", "wayne_market.db")
+    from elliott_wave_engine import analyze_wave_structure
+    from scenario_forecast_chart import load_scenario_frame
+
+    frame = load_scenario_frame("2408", db)
+    again = load_scenario_frame("2408", db)
+    assert float(frame["close"].iloc[-1]) == float(again["close"].iloc[-1])
+    left = "".join(ch for ch in str(frame["date"].iloc[-1]) if ch.isdigit())[:8]
+    right = "".join(ch for ch in str(again["date"].iloc[-1]) if ch.isdigit())[:8]
+    assert left == right and len(left) == 8
+    res = analyze_wave_structure(frame, "2408", "南亞科")
+    cp = getattr(res, "chart_pattern", None)
+    if cp is None:
+        return
+    blob = " ".join(res.targets)
+    assert "1.618" not in blob
+    assert "跌破" not in blob
+    assert float(cp.neck) > 0

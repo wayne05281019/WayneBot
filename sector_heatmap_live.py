@@ -26,6 +26,38 @@ def turnover_yi(lots: float, close: float) -> float:
     return float(lots or 0) * float(close or 0) * 1000.0 / 1e8
 
 
+_LISTED_LIMIT = 0.10
+
+
+def session_return(
+    close: float,
+    prev_close: float,
+    official_pct: Optional[float],
+    *,
+    listed: bool = True,
+    exempt: bool = False,
+) -> Optional[float]:
+    """一日漲跌。有官方漲跌幅就用官方，否則只用前一個交易日收盤。
+
+    上市櫃非新股前五日、非除權息，不得超出 ±10%。
+    """
+    ret: Optional[float] = None
+    if official_pct is not None:
+        try:
+            raw = float(official_pct)
+        except (TypeError, ValueError):
+            raw = float("nan")
+        if raw == raw:
+            ret = raw / 100.0
+    if ret is None and close > 0 and prev_close > 0:
+        ret = float(close) / float(prev_close) - 1.0
+    if ret is None:
+        return None
+    if listed and not exempt:
+        ret = max(-_LISTED_LIMIT, min(_LISTED_LIMIT, ret))
+    return ret
+
+
 def chip_badge(three_net: float, three_delta: float, foreign_net: float, trust_net: float) -> str:
     foreign = float(foreign_net or 0)
     trust = float(trust_net or 0)
@@ -41,10 +73,11 @@ def chip_badge(three_net: float, three_delta: float, foreign_net: float, trust_n
     return "買氣降溫"
 
 
-def divergence_tag(five_day_net: float, ret_5d: float) -> str:
-    if float(five_day_net) > 0 and float(ret_5d) < 0:
+def divergence_tag(net_yi: float, ret_5d: float) -> str:
+    """三大法人合計淨額（億元）大於 0 且族群下跌，才是法人逆勢吸籌。淨流出不准掛這句。"""
+    if float(net_yi) > 0 and float(ret_5d) < 0:
         return "法人逆勢吸籌"
-    if float(ret_5d) > 0 and float(five_day_net) < 0:
+    if float(ret_5d) > 0 and float(net_yi) < 0:
         return "拉高調節"
     return ""
 
@@ -141,15 +174,21 @@ def aggregate(stocks: Sequence[Dict[str, Any]], *, mode: str = "official") -> Li
             "foreign_net": foreign,
             "trust_net": trust,
             "badge": chip_badge(three, delta, foreign, trust),
-            "divergence": divergence_tag(five, ret),
+            "ret_avg": ret,
+            "divergence": divergence_tag(
+                sum(float(m.get("three_net_yi") or 0) for m in members), ret,
+            ),
             "top5": [
                 {
                     "stock_id": m.get("stock_id"),
                     "name": m.get("name") or m.get("stock_id"),
                     "turnover_yi": m.get("turnover_yi"),
+                    "close": m.get("close"),
+                    "ret5": m.get("ret5"),
                 }
                 for m in top
             ],
+            "three_net_yi": sum(float(m.get("three_net_yi") or 0) for m in members),
         })
     out.sort(key=lambda row: float(row["turnover_yi"]), reverse=True)
     return out
@@ -196,6 +235,29 @@ class HeatmapPump:
         return build_heatmap(db_path, now=now)
 
 
+def _full_market_days(conn: Any, today: str) -> set:
+    """只有少數代號的補檔日不當全市場。測試庫每天都很少時，仍用當天。"""
+    try:
+        rows = conn.execute(
+            """
+            SELECT replace(date, '-', ''),
+                   SUM(CASE WHEN IFNULL(volume, 0) > 0 THEN 1 ELSE 0 END)
+            FROM daily_quotes
+            WHERE replace(date, '-', '') <= ?
+            GROUP BY 1
+            """,
+            (today,),
+        ).fetchall()
+    except Exception:
+        return set()
+    counts = [(str(row[0]), int(row[1] or 0)) for row in rows if row[0]]
+    if not counts:
+        return set()
+    peak = max(n for _, n in counts)
+    floor = max(1, int(peak * 0.4))
+    return {day for day, n in counts if n >= floor}
+
+
 def _table(conn: Any, name: str) -> bool:
     return bool(conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
@@ -216,6 +278,9 @@ def _load_rows(db_path: str, now: datetime):
             _ymd(r[0]) for r in conn.execute("SELECT DISTINCT date FROM daily_quotes")
         ]
         dates = sorted({d for d in raw_dates if d and d <= today})
+        full = _full_market_days(conn, today)
+        if full:
+            dates = [d for d in dates if d in full]
         if in_session:
             chip_dates = [d for d in dates if d < today]
         else:
@@ -245,23 +310,47 @@ def _load_rows(db_path: str, now: datetime):
         if _table(conn, "stock_fine"):
             for row in conn.execute("SELECT stock_id, chain, theme FROM stock_fine"):
                 fine[str(row[0])] = {"chain": str(row[1] or ""), "theme": str(row[2] or "")}
+        elif _table(conn, "stock_fine_industry"):
+            for row in conn.execute("SELECT stock_id, chain FROM stock_fine_industry"):
+                chain = str(row[1] or "")
+                fine[str(row[0])] = {"chain": chain, "theme": chain}
         marks = ",".join("?" for _ in wanted)
+        quote_cols = {str(row[1]) for row in conn.execute("PRAGMA table_info(daily_quotes)")}
+        pct_sql = ", pct_change" if "pct_change" in quote_cols else ""
         quotes: Dict[tuple, Dict[str, float]] = {}
         for row in conn.execute(
             f"""
-            SELECT date, stock_id, close, volume, foreign_net, trust_net, dealer_net
+            SELECT date, stock_id, close, volume, foreign_net, trust_net, dealer_net{pct_sql}
             FROM daily_quotes WHERE replace(date, '-', '') IN ({marks})
             """,
             tuple(wanted),
         ):
             day = _ymd(row[0])
-            quotes[(day, str(row[1]))] = {
+            slot = {
                 "close": float(row[2] or 0),
                 "volume": float(row[3] or 0),
                 "foreign": float(row[4] or 0),
                 "trust": float(row[5] or 0),
                 "dealer": float(row[6] or 0),
             }
+            if pct_sql:
+                try:
+                    slot["pct"] = float(row[7]) if row[7] is not None else None
+                except (TypeError, ValueError):
+                    slot["pct"] = None
+            quotes[(day, str(row[1]))] = slot
+        chip_day = chip_dates[-1] if chip_dates else ""
+        price_day = today if (in_session and any(d == today for d, _s in quotes)) else chip_day
+        exempt_ids = set()
+        if _table(conn, "ex_rights") and price_day:
+            try:
+                for row in conn.execute(
+                    "SELECT stock_id FROM ex_rights WHERE replace(ex_date, '-', '')=?",
+                    (price_day,),
+                ):
+                    exempt_ids.add(str(row[0]))
+            except Exception:
+                exempt_ids = set()
         emerging_px: Dict[tuple, float] = {}
         if _table(conn, "emerging_quotes"):
             for row in conn.execute(
@@ -281,10 +370,7 @@ def _load_rows(db_path: str, now: datetime):
                 slot["em_px"] = px
                 if not slot["volume"]:
                     slot["volume"] = float(row[4] or 0)
-    chip_day = chip_dates[-1] if chip_dates else ""
     prev_chip = chip_dates[-2] if len(chip_dates) > 1 else ""
-    price_day = today if (in_session and any(d == today for d, _s in quotes)) else chip_day
-    older = chip_dates[0] if chip_dates else ""
     sids = sorted({sid for day, sid in quotes if day in set(chip_dates + [price_day])})
     stocks = []
     for sid in sids:
@@ -301,11 +387,18 @@ def _load_rows(db_path: str, now: datetime):
         for day in chip_dates:
             bar = quotes.get((day, sid), {})
             five_net += float(bar.get("foreign") or 0) + float(bar.get("trust") or 0) + float(bar.get("dealer") or 0)
-        px = float(price_row.get("em_px") or 0) if str(meta.get("market") or "").upper() in {"EM", "EMG"} or "興櫃" in str(meta.get("market") or "") else 0.0
+        market = str(meta.get("market") or "")
+        emerging = market.upper() in {"EM", "EMG", "EMERGING", "ROTC"} or "興櫃" in market
+        px = float(price_row.get("em_px") or 0) if emerging else 0.0
         if px <= 0:
             px = float(price_row.get("close") or chip.get("close") or 0)
-        base_px = float(quotes.get((older, sid), {}).get("close") or 0) if older and older != price_day else 0.0
-        ret = ((px / base_px) - 1.0) if px > 0 and base_px > 0 else 0.0
+        prev_px = float(prev.get("close") or 0)
+        official = price_row.get("pct")
+        if official is None:
+            official = chip.get("pct") if price_day == chip_day else None
+        ret = session_return(
+            px, prev_px, official, listed=not emerging, exempt=sid in exempt_ids,
+        )
         lots = float(price_row.get("volume") or 0)
         stocks.append({
             "chips_as_of": chip_day,
@@ -318,6 +411,7 @@ def _load_rows(db_path: str, now: datetime):
             "close": px,
             "turnover_yi": turnover_yi(lots, px),
             "three_net": net,
+            "three_net_yi": turnover_yi(net, px),
             "three_delta": net - prev_net,
             "foreign_net": float(chip.get("foreign") or 0),
             "trust_net": float(chip.get("trust") or 0),

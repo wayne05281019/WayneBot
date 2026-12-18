@@ -65,6 +65,8 @@ class ScenarioViewModel:
     ladder: str = ""
     intent_tag: str = ""
     fib_basis: str = ""
+    naked_line: str = ""
+    week_seat: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -106,6 +108,8 @@ class ScenarioViewModel:
             "ladder": self.ladder,
             "intent_tag": self.intent_tag,
             "fib_basis": self.fib_basis,
+            "naked_line": self.naked_line,
+            "week_seat": self.week_seat,
         }
 
 
@@ -184,6 +188,195 @@ def _structure_code(res: Any) -> str:
     return _MODE_CODE.get(str(getattr(res, "mode", "") or ""), "5-3-5")
 
 
+def shown_rr(price: float, target: float, defense: float) -> float:
+    """圖上賺賠比：(主目標 − 現價) / (現價 − 防守)。目標與防守必須在現價兩側。"""
+    try:
+        px, tgt, dfn = float(price), float(target), float(defense)
+    except (TypeError, ValueError):
+        return 0.0
+    if px <= 0 or tgt <= 0 or dfn <= 0 or tgt == px or dfn == px:
+        return 0.0
+    if (tgt - px) * (px - dfn) <= 0:
+        return 0.0
+    risk = abs(px - dfn)
+    if risk <= 0:
+        return 0.0
+    return round(abs(tgt - px) / risk, 2)
+
+
+def _painted_number(v: float, *, close: bool = False) -> float:
+    """跟圖上標籤同一套四捨五入，賺賠比不准用沒印出來的尾數。"""
+    from elliott_wave_engine import fmt_close, fmt_px
+
+    try:
+        text = fmt_close(float(v)) if close else fmt_px(float(v))
+        return float(text)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def painted_rr(price: float, target: float, defense: float) -> float:
+    """用圖上會印出的現價、目標、防守算賺賠比。"""
+    return shown_rr(
+        _painted_number(price, close=True),
+        _painted_number(target),
+        _painted_number(defense),
+    )
+
+
+def thin_volume_locked(res: Any) -> bool:
+    """興櫃量能不足、已寫明不判帶量。"""
+    mf = getattr(res, "main_force", None)
+    blob = f"{getattr(mf, 'tag', '')} {getattr(mf, 'detail', '')}"
+    return "量能不足" in blob and ("不判帶量" in blob or "< 20" in blob or "<20" in blob)
+
+
+def emerging_thin_lots(res: Any, volume_lots: Any = None) -> bool:
+    """興櫃成交不足 20 張。沒帶量就不看文字，也不准落到低檔吸籌。"""
+    emerging = bool(getattr(res, "open_is_ref", False))
+    market = f"{getattr(res, 'quote_basis', '')} {getattr(res, 'market', '')}"
+    if not emerging and "emerging" not in market and "興櫃" not in market:
+        return False
+    if volume_lots is None:
+        return False
+    try:
+        return float(volume_lots) < 20
+    except (TypeError, ValueError):
+        return False
+
+
+def resolve_naked_line(
+    res: Any,
+    *,
+    change_pct: float,
+    vol_ratio: float,
+    lower_wick: float,
+    close_pos: float,
+) -> str:
+    """強勢或帶量長下影收高時，不准再寫中性整理、無明確表態。"""
+    mf = getattr(res, "main_force", None)
+    tag = str(getattr(mf, "tag", "") or "")
+    detail = str(getattr(mf, "detail", "") or "")
+    if thin_volume_locked(res):
+        return "量能不足，不判帶量"
+    strong_day = float(change_pct or 0) >= 5.0
+    spring = (
+        float(vol_ratio or 0) >= 1.5
+        and float(lower_wick or 0) >= 0.35
+        and float(close_pos or 0) >= 0.55
+        and float(change_pct or 0) > 0
+    )
+    neutral = "中性整理" in tag or "無明確表態" in f"{tag} {detail}"
+    if (strong_day or spring) and neutral:
+        if spring:
+            return f"帶量長下影拉升收高，下影佔 {float(lower_wick) * 100:.0f}%"
+        return f"強勢表態，漲 {float(change_pct):.2f}%"
+    if tag and detail:
+        return f"{tag}。{detail}"
+    return tag or detail or "量價待收盤"
+
+
+def sync_breakout_badge(res: Any, intent: str, change_pct: float, vol_ratio: float, last_c: float) -> None:
+    """爆量漲停、點火突破、已過大(3)頂時，徽章改成攻擊突破，不准留洗盤。"""
+    face = getattr(res, "face", None)
+    if not isinstance(face, dict):
+        return
+    limit_up = float(change_pct or 0) >= 9.5 or "漲停" in str(face.get("limit") or "")
+    if not (limit_up and float(vol_ratio or 0) >= 1.5):
+        return
+    if "點火攻擊突破" not in str(intent or ""):
+        return
+    if not passed_major_three(res, last_c):
+        return
+    face["badge_override"] = ("攻擊突破期／主升推進期", "", "#14532D", "#BBF7D0")
+
+
+def defensive_watch_entry(res: Any, intent: str, grade: str, rr: float, defense: float, entry: str) -> str:
+    """鎖碼或破底洗盤、共振 A+、賺賠比至少 2 時，紀律是守價觀察，不准寫減碼。"""
+    mf = getattr(res, "main_force", None)
+    blob = " ".join((
+        str(intent or ""),
+        str(getattr(mf, "tag", "") or ""),
+        str(getattr(mf, "detail", "") or ""),
+    ))
+    locked = any(k in blob for k in ("處置縮量鎖碼", "籌碼未鬆", "破底洗盤"))
+    if locked and str(grade or "") == "A+" and float(rr or 0) >= 2.0 and float(defense or 0) > 0:
+        from elliott_wave_engine import fmt_px
+
+        return f"守 {fmt_px(defense)} 區間觀察，處置期不追高"
+    return entry
+
+
+def passed_major_three(res: Any, last_c: float) -> bool:
+    """現價已站上大(3)頂，第 4 浪與次級 4 浪區間就不是現況。"""
+    try:
+        px = float(last_c)
+    except (TypeError, ValueError):
+        return False
+    top = 0.0
+    for lab, piv in (getattr(res, "major_pivots", None) or []):
+        if "(3)" not in str(lab):
+            continue
+        kind = str(getattr(piv, "kind", "") or "")
+        if kind not in ("", "H"):
+            continue
+        try:
+            top = max(top, float(getattr(piv, "price", 0) or 0))
+        except (TypeError, ValueError):
+            continue
+    return bool(top and px > top)
+
+
+def chart_target_price(res: Any, last_c: float) -> float:
+    """主圖會畫出去的那一個目標價。空的主劇本不改去拿隱藏目標。"""
+    try:
+        price = float(last_c)
+    except (TypeError, ValueError):
+        return 0.0
+    c_above = []
+    for key, val in (getattr(res, "targets", None) or {}).items():
+        if not str(key).startswith("C波_"):
+            continue
+        try:
+            c_px = float(val)
+        except (TypeError, ValueError):
+            continue
+        if c_px > price:
+            c_above.append(c_px)
+    if c_above:
+        return min(c_above)
+    bear = str(getattr(res, "mode", "") or "") == "IMPULSE_BEAR"
+    dual = getattr(res, "dual_scenario", None)
+    primary = getattr(dual, "primary", None) if dual is not None and getattr(dual, "enabled", False) else None
+    if primary is not None and not list(getattr(primary, "target_prices", None) or []):
+        return 0.0
+    if primary is not None:
+        from dual_scenario import live_targets
+
+        picked = [float(v) for v in (live_targets(primary, price) or []) if float(v) > 0]
+        if picked:
+            return float(picked[0])
+    from wave_plan_v7 import merge_close_targets
+
+    raw = {}
+    for key, val in (getattr(res, "targets", None) or {}).items():
+        try:
+            raw[str(key)] = float(val)
+        except (TypeError, ValueError):
+            continue
+    merged = merge_close_targets(raw)
+    vals = [float(v) for v in merged.values() if float(v) > 0]
+    side = [v for v in vals if v < price] if bear else [v for v in vals if v > price]
+    if side:
+        return max(side) if bear else min(side)
+    cp = getattr(res, "chart_pattern", None)
+    try:
+        pattern_target = float(getattr(cp, "target", 0) or 0)
+    except (TypeError, ValueError):
+        pattern_target = 0.0
+    return pattern_target if pattern_target > 0 else 0.0
+
+
 def _first_target(res: Any, last_c: float) -> float:
     best = 0.0
     for val in (getattr(res, "targets", None) or {}).values():
@@ -236,12 +429,13 @@ def bear_phase(res: Any, last_c: float) -> str:
 _BULL_INTENTS = ("【低檔吸籌建倉】", "【點火攻擊突破】", "【控盤中繼洗盤（第4浪鎖碼）】")
 
 
-def _readout(res: Any, last_c: float, bars_n: int) -> Dict[str, Any]:
-    target = _first_target(res, last_c)
+def _readout(res: Any, last_c: float, bars_n: int, *, volume_lots: Any = None) -> Dict[str, Any]:
+    from chart_audit import defense_price
+
+    target = chart_target_price(res, last_c) or _first_target(res, last_c)
     inv = _f(getattr(res, "invalidation_price", None))
-    risk = (last_c - inv) if last_c and inv and inv < last_c else 0.0
-    reward = (target - last_c) if target and last_c and target > last_c else 0.0
-    rr = (reward / risk) if risk > 0 else 0.0
+    defense = defense_price(res)
+    rr = painted_rr(last_c, target, defense)
     band = 0.015 if "ETF" in str(getattr(res, "title_badge", "") or "") else 0.025
     pre_exit = bool(target and last_c and band <= (target - last_c) / target <= band + 0.01)
     labels = [str(lab) for lab, _ in (getattr(res, "active_sub_pivots", None) or [])]
@@ -326,10 +520,41 @@ def _readout(res: Any, last_c: float, bars_n: int) -> Dict[str, Any]:
         fib_basis = "費波測幅基準：頸線到極值的垂直高度 H，目標用等幅與 0.618 倍 H"
     else:
         fib_basis = "費波測幅基準：第 1 浪起點到極值的垂直高度 H，目標用 0.618 倍與 1.000 倍 H"
+    if mode == "FALLBACK_VPA":
+        if "第4浪" in intent or "第1浪" in intent:
+            intent = "【低檔吸籌建倉】"
+        fib_basis = "測幅基準：爆量日高低區間，目標看區間上緣"
+        progress = "沿爆量區間觀察，收盤站回上緣再看延伸。非買訊。"
+        sub4_lo, sub4_hi = 0.0, 0.0
+    elif passed_major_three(res, last_c):
+        if "第4小波" in progress:
+            progress = "已過大(3)頂，沿第 5 浪目標。非買訊。"
+        sub4_lo, sub4_hi = 0.0, 0.0
+    if thin_volume_locked(res) or emerging_thin_lots(res, volume_lots):
+        intent = "【量縮觀望・暫不判主力】"
+        if grade == "A+":
+            grade = "B"
+    if intent in _BULL_INTENTS and "續抱" in progress:
+        progress = progress.replace("未破前一小波高點前續抱", "未破前低防守前續觀察")
+    if "未標滿" in progress or "沿結構碼滾動" in progress:
+        progress = ""
+    if defense and last_c:
+        from elliott_wave_engine import fmt_px as _tick_px
+
+        watch = f"守 {_tick_px(defense)} 觀察"
+        if target and abs(float(target) - float(last_c)) > max(abs(float(last_c)), 1.0) * 0.004:
+            watch += f"，目標 {_tick_px(target)}"
+        already = re.search(r"守\s*\d+(?:\.\d+)?\s*觀察", progress or "") or (
+            "觀察" in (progress or "") and ("防守" in progress or "守" in progress)
+        )
+        if watch not in progress and not already:
+            progress = (progress.rstrip("。") + "。" + watch) if progress else watch
     zh = display_name(mode, str(getattr(cp, "name", "") or ""))
+    if "週線" not in zh:
+        zh = f"{zh}｜短線沿日K結構，週線大格局只嵌套位階"
     return {
         "structure_code": code_now,
-        "structure_zh": f"{zh}｜短線沿日K結構，週線大格局只嵌套位階",
+        "structure_zh": zh,
         "intent_tag": intent,
         "fib_basis": fib_basis,
         "midway_plan": midway,
@@ -605,7 +830,23 @@ def build_scenario_view(
     while len(probs_raw) < 3:
         probs_raw = tuple(list(probs_raw) + [0])
     probs = _spread_probs(int(probs_raw[0]), int(probs_raw[1]), int(probs_raw[2]))
-    ops = _readout(res, last_c, int(bars_n or 0))
+    ops = _readout(res, last_c, int(bars_n or 0), volume_lots=last.get("volume"))
+    o, h, lo = _f(last.get("open")), _f(last.get("high")), _f(last.get("low"))
+    rng = max(h - lo, 1e-9)
+    lower_wick = (min(o, last_c) - lo) / rng if h > lo else 0.0
+    close_pos = (last_c - lo) / rng if h > lo else 0.0
+    vol_ratio = _f(last.get("vol_ratio"))
+    naked = resolve_naked_line(
+        res, change_pct=chg_pct, vol_ratio=vol_ratio, lower_wick=lower_wick, close_pos=close_pos,
+    )
+    sync_breakout_badge(res, str(ops.get("intent_tag") or ""), chg_pct, vol_ratio, last_c)
+    seat = ""
+    if isinstance(face, dict):
+        seat = str(face.get("week_seat") or "")
+    entry = defensive_watch_entry(
+        res, str(ops.get("intent_tag") or ""), str(ops.get("mtf_resonance") or ""),
+        float(ops.get("rr_ratio") or 0), defense, _entry_line(res, risk),
+    )
     return ScenarioViewModel(
         industry_line=line,
         market_zh=str(ident.get("market_zh") or ""),
@@ -614,7 +855,7 @@ def build_scenario_view(
         primary_theme=str(ident.get("primary_theme") or ""),
         cause=_cause_line(res, last),
         scripts=_scripts(res, probs, defense, invalid, last_c),
-        entry=_entry_line(res, risk),
+        entry=entry,
         period=_period_line(sub_tf, bars_n),
         defense=defense or None,
         invalidation=invalid or None,
@@ -645,4 +886,240 @@ def build_scenario_view(
         ladder=str(ops.get("ladder") or ""),
         intent_tag=str(ops.get("intent_tag") or ""),
         fib_basis=str(ops.get("fib_basis") or ""),
+        naked_line=naked,
+        week_seat=seat,
     )
+
+
+_CARD_BANNED = (
+    "未標滿前不補假浪號",
+    "週線只看位階",
+    "週線大格局只嵌套位階",
+    "垂直高度 H",
+    "沿結構碼滾動",
+    "非買訊",
+)
+
+
+def _card_clean(text: str) -> str:
+    out = str(text or "")
+    for phrase in _CARD_BANNED:
+        out = out.replace(phrase, "")
+    out = re.sub(r"(承接)(?:…|\.{2,}|、)?\1+", r"\1", out)
+    out = re.sub(r"：{2,}", "：", out)
+    out = out.replace("_", "")
+    out = re.sub(r"[。；\s]{2,}", "。", out)
+    out = re.sub(r"，。", "。", out)
+    return out.strip("。；， ")
+
+
+def _zh_measure(label: str) -> str:
+    text = str(label or "")
+    text = text.replace("W5", "第5波").replace("W3", "第3波").replace("W1", "第1波")
+    text = re.sub(r"第([0-9])(?!波)", r"第\1波", text)
+    text = re.sub(r"0\.382x?", " 0.382倍", text)
+    text = re.sub(r"0\.618x?", " 0.618倍", text)
+    text = re.sub(r"0\.500x?|0\.50x?", " 0.5倍", text)
+    text = re.sub(r"1\.000x?|1\.00x?|1\.0x?", " 等幅", text)
+    text = text.replace("_", "")
+    text = re.sub(r"(\d+(?:\.\d+)?)x\b", r"\1倍", text)
+    text = re.sub(r"\s{2,}", " ", text).strip()
+    return text
+
+
+def _measure_line(res: Any) -> str:
+    from elliott_wave_engine import fmt_px
+
+    bits: List[str] = []
+    seen: List[float] = []
+    pairs = list((getattr(res, "targets", None) or {}).items())
+    tokens = ("0.382", "0.500", "0.50", "0.5", "0.618", "1.000", "1.00", "1.0", "等幅")
+    for key, val in pairs:
+        if any(bad in str(key) for bad in ("1.382", "1.618", "跌破")):
+            continue
+        if not any(tok in str(key) for tok in tokens):
+            continue
+        try:
+            px = float(val)
+        except (TypeError, ValueError):
+            continue
+        bits.append(f"{_zh_measure(str(key))} {fmt_px(px)}")
+        seen.append(px)
+    target = 0.0
+    try:
+        last = float(getattr(res, "last_close", 0) or 0)
+        target = float(chart_target_price(res, last) or 0)
+    except Exception:
+        target = 0.0
+    if target > 0 and not any(abs(px - target) <= max(abs(target), 1.0) * 0.004 for px in seen):
+        label = "型態目標"
+        pool = pairs + list((getattr(res, "fib_levels", None) or {}).items())
+        for key, val in pool:
+            try:
+                if abs(float(val) - target) <= max(abs(target), 1.0) * 0.004:
+                    label = _zh_measure(str(key)) or label
+                    break
+            except (TypeError, ValueError):
+                continue
+        bits.insert(0, f"{label} {fmt_px(target)}")
+    if not bits:
+        for key, val in list((getattr(res, "fib_levels", None) or {}).items())[:2]:
+            bits.append(f"{_zh_measure(str(key))} {fmt_px(float(val))}")
+    return "｜".join(bits[:3])
+
+
+def _turn_window(res: Any, vm: Any) -> str:
+    days = int(getattr(vm, "fib_wait_days", 0) or 0)
+    face = getattr(res, "face", None) or {}
+    raw = str(face.get("turn_asof") or "") if isinstance(face, dict) else ""
+    digits = "".join(ch for ch in raw if ch.isdigit())
+    if days <= 0 or len(digits) < 8:
+        return ""
+    try:
+        import pandas as pd
+
+        start = pd.Timestamp(digits[:8])
+        end = start + pd.tseries.offsets.BDay(days)
+    except Exception:
+        return ""
+    return f"第{days}交易日"
+
+
+def portrait_card_rows(res: Any) -> Tuple[List[str], List[str]]:
+    """直式底部雙欄。左 6～7 行結構量價，右 6～7 行劇本與紀律。"""
+    from elliott_wave_engine import fmt_px
+
+    vm = getattr(res, "scenario_view", None)
+    if vm is None:
+        return ["結構與位階：結構觀察"], ["核心防守：—"]
+    name = str(getattr(vm, "structure_zh", "") or "結構觀察").split("｜")[0].strip() or "結構觀察"
+    seat = str(getattr(vm, "week_seat", "") or "")
+    seat_bit = f"｜週線{seat}位階" if seat else ""
+    progress = _card_clean(str(getattr(vm, "subwave_progress", "") or ""))
+    midway = _card_clean(str(getattr(vm, "midway_plan", "") or ""))
+    if progress and midway and (progress in midway or midway in progress):
+        wave_line = progress or midway
+    else:
+        wave_line = progress or midway
+    if not wave_line or "內部走到第" in wave_line or wave_line == "小波位置隨收盤更新":
+        bits = []
+        active = getattr(res, "active", None)
+        for lab, piv in list(getattr(active, "sub_waves", None) or [])[-4:]:
+            try:
+                bits.append(f"{lab} {fmt_px(float(getattr(piv, 'price', 0) or 0))}")
+            except (TypeError, ValueError):
+                continue
+        if not bits:
+            for lab, piv in list(getattr(res, "major_pivots", None) or [])[-4:]:
+                try:
+                    bits.append(f"{lab} {fmt_px(float(getattr(piv, 'price', 0) or 0))}")
+                except (TypeError, ValueError):
+                    continue
+        if not bits:
+            cp = getattr(res, "chart_pattern", None)
+            for item in list(getattr(cp, "points", None) or [])[-4:]:
+                if len(item) >= 3 and str(item[2]).strip():
+                    bits.append(str(item[2]).strip())
+        if bits:
+            wave_line = "細微波 " + " → ".join(bits)
+    measure = _measure_line(res)
+    naked = _card_clean(getattr(vm, "naked_line", "") or "")
+    if naked.count("承接") > 1 and "。" in naked:
+        head, _, tail = naked.partition("。")
+        if "承接" in head:
+            tail = re.sub(r"[，、][^，、]*承接[^，、]*$", "", tail).strip("。；， ")
+            naked = tail or head
+    nums = re.findall(r"\d+\.\d+", wave_line or "")
+    if len(wave_line or "") > 18 and len(nums) >= 2:
+        wave_line = "→".join(nums[-4:])
+    left = [
+        f"結構與位階：{name}{seat_bit}",
+        f"量價裸K：{naked or '量價待收盤'}",
+        "主力判讀："
+        + (f"{asof} " if (asof := str(getattr(res, 'main_force_asof', '') or '')) else "")
+        + f"{getattr(vm, 'intent_tag', '') or '【控盤中繼洗盤（第4浪鎖碼）】'}",
+        f"關鍵測幅：{measure or '測幅價待收盤'}",
+        f"波浪進度：{wave_line or '小波位置隨收盤更新'}",
+    ]
+    window = _turn_window(res, vm)
+    if window:
+        left.append(f"轉折時間窗：{window}")
+    left.append(
+        f"共振與賺賠：共振 {getattr(vm, 'mtf_resonance', '') or 'C'}｜賺賠比 {float(getattr(vm, 'rr_ratio', 0) or 0):.2f}"
+    )
+    scripts = tuple(getattr(vm, "scripts", ()) or ())
+    defense = float(getattr(vm, "defense", 0) or 0)
+    target = chart_target_price(res, float(getattr(vm, "last_close", 0) or 0))
+    lo = float(getattr(vm, "sub4_lo", 0) or 0)
+    hi = float(getattr(vm, "sub4_hi", 0) or 0)
+    if not (lo and hi and hi > lo):
+        lo = float(getattr(res, "rebound_lo", 0) or 0)
+        hi = float(getattr(res, "rebound_hi", 0) or 0)
+    px_now = float(getattr(vm, "last_close", 0) or 0)
+    shelf = bool(lo and hi and hi > lo)
+    if lo and hi and px_now > 0 and hi < px_now * 0.97 and defense and defense < px_now:
+        lo, hi = defense, px_now
+    if px_now > 0 and lo and hi and not (min(lo, hi) <= px_now <= max(lo, hi)):
+        bounds = [float(lo), float(hi), px_now]
+        if defense and 0 < defense <= px_now:
+            bounds.append(defense)
+        lo, hi = min(bounds), max(bounds)
+    neck = 0.0
+    cp = getattr(res, "chart_pattern", None)
+    if cp is not None:
+        try:
+            neck = float(getattr(cp, "neck", 0) or 0)
+        except (TypeError, ValueError):
+            neck = 0.0
+    chg = float(getattr(vm, "change_pct", 0) or 0)
+    right: List[str] = []
+    names = ("劇本甲", "劇本乙", "劇本丙")
+    for i, name_i in enumerate(names):
+        prob = int(getattr(scripts[i], "probability", 0) or 0) if i < len(scripts) else 0
+        if name_i == "劇本甲":
+            brief = "收盤守住"
+            right.append(f"劇本甲 {prob}%：守穩 {fmt_px(defense) if defense else '—'}（{brief}）")
+        elif name_i == "劇本乙":
+            if lo and hi and hi > lo and px_now and min(lo, hi) <= px_now <= max(lo, hi):
+                right.append(f"劇本乙 {prob}%：{fmt_px(lo)}～{fmt_px(hi)} 整理消化")
+            elif px_now:
+                right.append(f"劇本乙 {prob}%：{fmt_px(px_now)} 附近整理消化")
+            else:
+                right.append(f"劇本乙 {prob}%：區間整理消化")
+        else:
+            seen = fmt_px(target) if target and target > px_now else ""
+            neck_is_defense = bool(defense and abs(neck - defense) <= max(abs(defense) * 0.002, 0.05))
+            a_px = 0.0
+            for lab, piv in (getattr(res, "major_pivots", None) or []):
+                if str(lab).startswith("A"):
+                    try:
+                        a_px = float(getattr(piv, "price", 0) or 0)
+                    except (TypeError, ValueError):
+                        a_px = 0.0
+                    break
+            if neck > px_now > 0 and not neck_is_defense:
+                look = f"看 {seen}" if seen and target > neck else "再看延伸"
+                right.append(f"劇本丙 {prob}%：突破頸線 {fmt_px(neck)} {look}")
+            elif a_px > px_now > 0 and seen and target > a_px:
+                right.append(f"劇本丙 {prob}%：突破 A頂 {fmt_px(a_px)} 看 {seen}")
+            elif seen and target > px_now > 0:
+                right.append(f"劇本丙 {prob}%：突破 {seen} 再看延伸")
+            else:
+                right.append(f"劇本丙 {prob}%：突破確認待收盤")
+    right.append(f"核心防守：{fmt_px(defense) if defense else '—'}（收盤跌破即失效）")
+    if shelf and lo and hi and hi > lo:
+        right.append(f"前段關鍵區：{fmt_px(lo)}～{fmt_px(hi)}")
+    disc = _card_clean(str(getattr(vm, "entry", "") or ""))
+    for prefix in ("執行紀律：", "進場："):
+        if disc.startswith(prefix):
+            disc = disc[len(prefix):].lstrip("：").strip()
+    right.append(f"執行紀律：{disc or '守防守觀察，收盤跌破即失效'}")
+    trail = float(getattr(vm, "trailing_stop", 0) or 0)
+    disp = getattr(res, "disposition", None)
+    disp_on = bool(disp is not None and (getattr(disp, "is_disposition", False) or getattr(disp, "tag", "")))
+    if trail > 0:
+        right.append(f"延伸停利：{fmt_px(trail)}")
+    elif disp_on:
+        tag = str(getattr(disp, "tag", "") or getattr(disp, "post_tag", "") or "分盤處置")
+        right.append(f"分盤處置：{tag}")
+    return left, right
