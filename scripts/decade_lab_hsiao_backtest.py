@@ -33,18 +33,9 @@ TICK_CUTOVER = pd.Timestamp("2020-03-23")  # 逐筆交易實施
 
 
 def get_tw_tick_size(price: float) -> float:
-    p = float(price)
-    if p < 10:
-        return 0.01
-    if p < 50:
-        return 0.05
-    if p < 100:
-        return 0.1
-    if p < 500:
-        return 0.5
-    if p < 1000:
-        return 1.0
-    return 5.0
+    from wave_price_basis import tw_tick_size
+
+    return tw_tick_size(price)
 
 
 def _slip_ticks(ts) -> float:

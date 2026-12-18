@@ -60,7 +60,16 @@ def _bar_ctx(df: pd.DataFrame) -> Dict[str, float]:
     v = df["volume"].astype(float).values if "volume" in df.columns else np.zeros(len(df))
     n = len(df)
     rng = max(h[-1] - lo[-1], 1e-6)
+    from wave_core_guard import get_effective_volume
+
+    vol_info = get_effective_volume(df, -1)
     vol5 = float(v[-6:-1].mean()) if n >= 6 else float(v[:-1].mean() if n > 1 else 0.0)
+    if vol_info["vol_reliable"]:
+        last_v = float(vol_info["effective_vol"])
+        vr = float(vol_info["vr5"] or 0)
+    else:
+        last_v = float(v[-1])
+        vr = 0.0
     ma5 = float(np.mean(c[-5:])) if n >= 5 else float(c[-1])
     ma20 = float(np.mean(c[-20:])) if n >= 20 else float(np.mean(c))
     ma20_prev = float(np.mean(c[-25:-5])) if n >= 25 else ma20
@@ -69,7 +78,7 @@ def _bar_ctx(df: pd.DataFrame) -> Dict[str, float]:
         "pc": float(c[-2]) if n >= 2 else float(o[-1]),
         "po": float(o[-2]) if n >= 2 else float(o[-1]),
         "pl": float(lo[-2]) if n >= 2 else float(lo[-1]),
-        "v": float(v[-1]), "vol5": vol5, "vr": float(v[-1] / vol5) if vol5 > 0 else 0.0,
+        "v": last_v, "vol5": vol5, "vr": vr, "vol_reliable": 1.0 if vol_info["vol_reliable"] else 0.0,
         "body": float(c[-1] - o[-1]), "body_ratio": abs(c[-1] - o[-1]) / rng,
         "upper": (h[-1] - max(o[-1], c[-1])) / rng,
         "ma5": ma5, "ma20": ma20, "ma20_down": float(ma20 < ma20_prev * 0.995),
@@ -190,7 +199,10 @@ def detect_consolidation(df: pd.DataFrame, look: int = 12) -> Optional[PatternTa
     rng_b = float(hi[half:].max() - lo[half:].min())
     mid = float(np.mean(cl)) or 1.0
     converge = (k_hi <= mid * 0.0005 and k_lo >= -mid * 0.0005 and k_hi - k_lo < 0) or (rng_b <= 0.6 * rng_a)
-    vol_fade = float(vol[half:].mean()) <= 0.8 * float(vol[:half].mean()) if vol[:half].mean() > 0 else False
+    from wave_core_guard import get_effective_volume
+
+    reliable = bool(get_effective_volume(df, -1)["vol_reliable"])
+    vol_fade = reliable and float(vol[half:].mean()) <= 0.8 * float(vol[:half].mean()) if vol[:half].mean() > 0 else False
     drift = abs(float(cl[-1]) - float(cl[0])) / mid
     if not (converge and vol_fade and drift < 0.08 and (rng_b / mid) < 0.15):
         return None
@@ -314,7 +326,14 @@ def _period_for(base: PatternTag, over: Optional[PatternTag]) -> str:
 
 def _downgrade(df: pd.DataFrame, res: Any, disp: Any) -> str:
     ctx = _bar_ctx(df)
-    heavy_black = ctx["body"] < 0 and ctx["body_ratio"] >= 0.55 and ctx["vr"] >= 1.5
+    # 興櫃開盤是昨均，實體是假的；量能不可比也不拿來降級。
+    heavy_black = (
+        not getattr(res, "open_is_ref", False)
+        and ctx.get("vol_reliable", 1) >= 1
+        and ctx["body"] < 0
+        and ctx["body_ratio"] >= 0.55
+        and ctx["vr"] >= 1.5
+    )
     if heavy_black and (ctx["c"] < ctx["pl"] or ctx["c"] < ctx["ma20"]):
         where = "前日低" if ctx["c"] < ctx["pl"] else "月線"
         return f"量價異常降級：放量 {ctx['vr']:.1f} 倍長黑收破{where} → 減碼／停損防守"

@@ -419,6 +419,41 @@ def build_tick(
         out["limit_down"] = None
         out.update(limit_pair(ref, False))
     out["alert_flash"] = "none"
+    out["market_regime_context"] = {
+        "twii_regime": "unavailable",
+        "us_sox_night_flag": "unavailable",
+        "headwind_warning": False,
+        "as_of": None,
+    }
+    try:
+        from wave_core_guard import get_effective_volume
+        import pandas as pd
+
+        live_now = bool(out["is_live"]) and not emerging and not disposition
+        probe = pd.DataFrame({"volume": [volume, volume], "is_live": [False, live_now]})
+        vol = get_effective_volume(
+            probe, -1, is_live=live_now, market_type="興櫃" if emerging else "TWSE",
+        )
+        out["effective_volume"] = vol
+    except Exception:
+        out["effective_volume"] = {
+            "raw_vol": volume, "effective_vol": volume, "is_projected": False,
+            "vol_reliable": False, "vr5": None, "vr20": None, "dvr": None, "shrink": None,
+        }
+    lock = macro_lock_decision(
+        str(sid),
+        price=price,
+        confirm=_num(quote.get("confirm_price")),
+        invalid=_num(quote.get("invalid_price")),
+        bar15=str((bar_15 or {}).get("t") or ""),
+        bar60=str((bar or {}).get("t") or ""),
+        frozen=not bool(out["is_live"]),
+        pending_macro=str(quote.get("pending_macro") or ""),
+    )
+    out.update(lock)
+    defense = _num(quote.get("invalid_price") or quote.get("defense") or 0)
+    if defense:
+        out["defense_distance_pct"] = round((price - defense) / defense * 100.0, 2)
     probs = quote.get("script_probs")
     if isinstance(probs, (list, tuple)) and len(probs) == 3:
         out["script_probs"] = [int(probs[0]), int(probs[1]), int(probs[2])]
@@ -496,13 +531,127 @@ def official_last_ymd(db_path: str, sid: str) -> str:
     return ""
 
 
-def chart_bars(df: Any) -> tuple:
+DAILY_BARS = 360
+
+
+def _regime_or_empty(db_path: str) -> Dict[str, Any]:
+    try:
+        from wave_core_guard import load_market_regime_context
+
+        return load_market_regime_context(db_path)
+    except Exception:
+        return {
+            "twii_regime": "unavailable",
+            "us_sox_night_flag": "unavailable",
+            "headwind_warning": False,
+            "as_of": None,
+        }
+_CLOSED_CACHE: Dict[tuple, Any] = {}
+_MACRO_STATE: Dict[str, Dict[str, Any]] = {}
+
+
+def cached_closed_frame(sid: str, last_closed: str, loader):
+    """同一檔、同一個已收盤日，360 根日 K 不跟著 4 秒輪詢重掃。"""
+    key = (str(sid or ""), str(last_closed or "")[:8])
+    if key[1] and key in _CLOSED_CACHE:
+        return _CLOSED_CACHE[key]
+    frame = loader()
+    if key[1] and frame is not None:
+        for old in [item for item in _CLOSED_CACHE if item[0] == key[0] and item != key]:
+            _CLOSED_CACHE.pop(old, None)
+        _CLOSED_CACHE[key] = frame
+    return frame
+
+
+def clip_frozen_minutes(series, last_closed: str, *, frozen: bool):
+    """收盤定格只留已收盤日以前的分 K，隔日盤中那根不混進來。"""
+    rows = list(series or [])
+    if not frozen:
+        return rows
+    cap = str(last_closed or "")[:8]
+    if not cap:
+        return rows
+    kept = []
+    for bar in rows:
+        raw = str((bar or {}).get("t") or (bar or {}).get("date") or "")
+        day = "".join(ch for ch in raw if ch.isdigit())[:8]
+        if day and day > cap:
+            continue
+        kept.append(bar)
+    return kept
+
+
+def macro_lock_decision(
+    sid: str,
+    *,
+    price: float,
+    confirm: float = 0.0,
+    invalid: float = 0.0,
+    bar15: str = "",
+    bar60: str = "",
+    frozen: bool = False,
+    mode_changed: bool = False,
+    pending_macro: str = "",
+) -> Dict[str, Any]:
+    """4 秒輪詢不翻大級別。收盤、關鍵價超過 0.5%、或 15／60 分換根才重評。"""
+    prev = dict(_MACRO_STATE.get(str(sid)) or {})
+    if not confirm:
+        confirm = float(prev.get("confirm") or 0)
+    if not invalid:
+        invalid = float(prev.get("invalid") or 0)
+    if prev.get("frozen") is not None and bool(prev.get("frozen")) != bool(frozen):
+        mode_changed = True
+    alert = ""
+    if invalid and price < invalid:
+        alert = "跌破失效線"
+    elif confirm and abs(price - confirm) / max(confirm, 1e-9) <= 0.003 and price >= confirm * 0.997:
+        alert = "觸及確認價"
+    elif invalid and price >= invalid and (price - invalid) / max(invalid, 1e-9) <= 0.003:
+        alert = "逼近防守線"
+    reason = "維持快取"
+    recompute = False
+    if frozen or mode_changed:
+        recompute = True
+        reason = "收盤定格" if frozen else "模式切換"
+    else:
+        prev_px = float(prev.get("price") or price)
+        if confirm and abs(price - confirm) / max(confirm, 1e-9) > 0.005 and (price > confirm) != (prev_px > confirm):
+            recompute = True
+            reason = "突破確認價超過 0.5%"
+        elif invalid and price < invalid * 0.995 and not (prev_px < invalid * 0.995):
+            recompute = True
+            reason = "跌破失效價超過 0.5%"
+        elif prev.get("bar15") is not None and (bar15 != prev.get("bar15") or bar60 != prev.get("bar60")):
+            recompute = True
+            reason = "15 分或 60 分換根"
+    macro = str(prev.get("macro_primary") or pending_macro or "")
+    if recompute and pending_macro:
+        macro = pending_macro
+    state = {
+        "price": price,
+        "bar15": bar15,
+        "bar60": bar60,
+        "macro_primary": macro,
+        "confirm": confirm,
+        "invalid": invalid,
+        "frozen": bool(frozen),
+    }
+    _MACRO_STATE[str(sid)] = state
+    return {
+        "macro_primary": macro,
+        "macro_locked_reason": reason,
+        "intraday_trigger_alert": alert,
+        "recompute": recompute,
+    }
+
+
+def chart_bars(df: Any, limit: int = DAILY_BARS) -> tuple:
     """已收盤日K與盤中未收那根分開。未收不當收盤。"""
     closed: List[Dict[str, Any]] = []
     session = None
     if df is None or getattr(df, "empty", True):
         return closed, session
-    for _, row in df.tail(400).iterrows():
+    for _, row in df.tail(int(limit or DAILY_BARS)).iterrows():
         try:
             item = {
                 "t": _ymd(row.get("date")),
@@ -850,7 +999,10 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
         ensure_scenario_minutes(str(sid), str(db_path or ""))
     except Exception:
         pass
-    df = load_scenario_frame(sid, db_path)
+    df = cached_closed_frame(
+        sid, official_last_ymd(str(db_path or ""), str(sid)),
+        lambda: load_scenario_frame(sid, db_path, limit=DAILY_BARS),
+    )
     if df is None or getattr(df, "empty", True):
         return None
     today = datetime.now(_TZ).strftime("%Y%m%d")
@@ -867,7 +1019,14 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
     try:
         from kline_hop import load_minute_bars
 
-        bars60 = list(load_minute_bars(sid, "60", db_path) or [])
+        cap = ""
+        if "date" in getattr(df, "columns", []) and len(df):
+            cap = "".join(ch for ch in str(df["date"].iloc[-1]) if ch.isdigit())[:8]
+        bars60 = clip_frozen_minutes(
+            list(load_minute_bars(sid, "60", db_path) or []),
+            cap,
+            frozen=not session_open_for_daily(),
+        )
     except Exception:
         bars60 = []
     disp = None
@@ -946,7 +1105,7 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
     }
     if official_pct is not None:
         payload["official_pct"] = float(official_pct)
-    closed, session = chart_bars(shown)
+    closed, session = chart_bars(shown, DAILY_BARS)
     closed, session = drop_unofficial_tail(
         closed, session, official_last_ymd(str(db_path or ""), str(sid)),
     )
@@ -1081,17 +1240,25 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
         "tape_note": payload.get("naked_line") or payload.get("tape_note") or "",
         "us_anchor": _us_line(str(sid), str(db_path or "")),
         "minutes": {
-            tf: (
-                splice_minute(_minute_series(str(sid), str(db_path or ""), tf), quote, today, interval=tf)
-                if session_open_for_daily()
-                else _minute_series(str(sid), str(db_path or ""), tf)
+            tf: clip_frozen_minutes(
+                (
+                    splice_minute(_minute_series(str(sid), str(db_path or ""), tf), quote, today, interval=tf)
+                    if session_open_for_daily()
+                    else _minute_series(str(sid), str(db_path or ""), tf)
+                ),
+                last_ymd,
+                frozen=not session_open_for_daily(),
             )
-            for tf in (            "60", "30", "15", "1")
+            for tf in ("60", "30", "15", "1")
         },
         "minute_pivots": _minute_pivot_rows(
-            splice_minute(_minute_series(str(sid), str(db_path or ""), "60"), quote, today, interval="60")
-            if session_open_for_daily()
-            else _minute_series(str(sid), str(db_path or ""), "60")
+            clip_frozen_minutes(
+                splice_minute(_minute_series(str(sid), str(db_path or ""), "60"), quote, today, interval="60")
+                if session_open_for_daily()
+                else _minute_series(str(sid), str(db_path or ""), "60"),
+                last_ymd,
+                frozen=not session_open_for_daily(),
+            )
         ),
         "script_probs": list((((getattr(res, "face", None) or {}).get("audit") or {}).get("script_probs") or [])),
         "limit_up": pair.get("limit_up"),
@@ -1111,6 +1278,7 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
         ],
         "vol_anchors": _vol_anchors(res),
         "alert_flash": flash,
+        "market_regime_context": _regime_or_empty(str(db_path or "")),
         "alert_banner": _FLASH_ZH.get(flash, ""),
         "is_emerging": emerging,
         "pattern_lines": _pattern_lines(res, dates),
@@ -1164,7 +1332,11 @@ def load_tick(sid: str, db_path: str = "") -> Dict[str, Any]:
         today_tick = datetime.now(_TZ).strftime("%Y%m%d")
 
         def _last_live(tf: str) -> Optional[Dict[str, Any]]:
-            series = list(load_minute_bars(sid, tf, db_path) or [])
+            series = clip_frozen_minutes(
+                list(load_minute_bars(sid, tf, db_path) or []),
+                official_last_ymd(str(db_path or ""), str(sid)),
+                frozen=not session_open_for_daily(),
+            )
             merged = splice_minute(series, quote, today_tick, interval=tf) if session_open_for_daily() else series
             return merged[-1] if merged else None
 
@@ -1192,7 +1364,12 @@ def load_tick(sid: str, db_path: str = "") -> Dict[str, Any]:
             from vol_zone_chart import load_official_ohlc, official_work
 
             today = datetime.now(_TZ).strftime("%Y%m%d")
-            closed = _attach_session_close(official_work(load_official_ohlc(sid, db_path, 400)), sid, db_path)
+            closed = cached_closed_frame(
+                sid, official_last_ymd(str(db_path or ""), str(sid)),
+                lambda: _attach_session_close(
+                    official_work(load_official_ohlc(sid, db_path, DAILY_BARS)), sid, db_path,
+                ),
+            )
             frame = memory_daily(closed, quote, today) if session_open_for_daily() else closed
             basis = closed if closed is not None and not getattr(closed, "empty", True) else frame
             if basis is not None and not getattr(basis, "empty", True):
@@ -1203,7 +1380,11 @@ def load_tick(sid: str, db_path: str = "") -> Dict[str, Any]:
                     info = disposition_for(sid, db_path)
                 except Exception:
                     info = None
-                series = list(load_minute_bars(sid, "60", db_path) or [])
+                series = clip_frozen_minutes(
+                    list(load_minute_bars(sid, "60", db_path) or []),
+                    official_last_ymd(str(db_path or ""), str(sid)),
+                    frozen=not session_open_for_daily(),
+                )
                 if session_open_for_daily():
                     series = splice_minute(series, quote, today, interval="60")
                 res = analyze_wave_structure(
@@ -1216,14 +1397,20 @@ def load_tick(sid: str, db_path: str = "") -> Dict[str, Any]:
                     market="興櫃" if emerging else "上市",
                 )
                 quote["script_probs"] = ((res.face or {}).get("audit") or {}).get("script_probs")
+                quote["pending_macro"] = str(getattr(res, "mode", "") or "")
+                quote["invalid_price"] = float(getattr(res, "invalidation_price", 0) or 0)
+                w4 = getattr(res, "wave4_state", None)
+                quote["confirm_price"] = float(getattr(w4, "confirm_price", 0) or 0)
                 if not quote.get("yesterday_close"):
                     quote["yesterday_close"] = quote_prev_close(basis, today)
         except Exception:
             pass
-    return build_tick(
+    tick = build_tick(
         sid, quote, market=market, emerging=emerging,
         bar=bar, bar_30=bar_30, bar_15=bar_15, bar_1=bar_1, disposition=disposition,
     )
+    tick["market_regime_context"] = _regime_or_empty(str(db_path or ""))
+    return tick
 
 
 def terminal_url(sid: str) -> str:

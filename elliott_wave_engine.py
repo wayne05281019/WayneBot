@@ -696,8 +696,12 @@ def _red_k_word(df: pd.DataFrame) -> str:
     return "開低收紅K" if c < prev_c else "收紅"
 
 
-def _breakout_reject_readout(df: pd.DataFrame, feat: Dict[str, float]) -> Optional[MainForceReadout]:
+def _breakout_reject_readout(
+    df: pd.DataFrame, feat: Dict[str, float], open_is_ref: bool = False
+) -> Optional[MainForceReadout]:
     """當日過前高又留上影、收盤沒站穩：用今天的事實，不沿用舊洗盤句。"""
+    if open_is_ref:
+        return None
     highs = df["high"].astype(float).values
     closes = df["close"].astype(float).values
     if len(highs) < 8:
@@ -778,7 +782,7 @@ def analyze_main_force_and_naked_k(
                 f"出關第{post}日{why}，防解禁獲利盤派發、勿盲目追高",
                 "bearish_warn",
             )
-        rejected = _breakout_reject_readout(df, f)
+        rejected = _breakout_reject_readout(df, f, open_is_ref=open_is_ref)
         if rejected is not None:
             return rejected
         held = c >= key
@@ -791,9 +795,16 @@ def analyze_main_force_and_naked_k(
             f"出關第{post}日恢復逐筆撮合放量震盪，{why}，屬換手洗盤（以收盤為準，不看盤中假跌破）",
             "bullish" if (kept and held) else "neutral",
         )
-    v = float(vols[-1])
-    ma5 = float(vols[-6:-1].mean())
-    vol_ratio = v / ma5 if ma5 > 0 else 0.0
+    from wave_core_guard import get_effective_volume
+
+    live = "is_live" in df.columns and str(df["is_live"].iloc[-1]).lower() in {"true", "1"}
+    vol_info = get_effective_volume(
+        df, -1, disp_info=disp, is_live=live, market_type="興櫃" if open_is_ref else "TWSE",
+    )
+    # 不可比時把量比放在 1，放量門檻與縮量門檻都不成立。
+    vol_ratio = float(vol_info["vr5"] or 0) if vol_info["vol_reliable"] else 1.0
+    ratio_on = bool(vol_info["vol_reliable"])
+    v = float(vol_info["effective_vol"] if vol_info["vol_reliable"] else vols[-1])
     feats3 = [naked_k_features(df, -k) for k in (1, 2, 3)]
     upper_run = sum(
         1 for x in feats3 if x["upper_wick"] >= 0.45 and x["upper_wick"] >= 2.0 * x["lower_wick"]
@@ -894,7 +905,7 @@ def analyze_main_force_and_naked_k(
         and f["upper_wick"] >= 1.6 * max(f["lower_wick"], 0.01)
         and f["close_pos"] <= 0.45
     )
-    if long_upper and vol_ratio >= 1.3:
+    if long_upper and ratio_on and vol_ratio >= 1.3:
         return MainForceReadout(
             "爆量長上影換手遇壓",
             f"量 {vol_ratio:.2f} 倍、上影 {f['upper_wick'] * 100:.0f}%。原因：衝高留影收不上去，先降風險看收盤",
@@ -906,29 +917,29 @@ def analyze_main_force_and_naked_k(
             f"上影 {f['upper_wick'] * 100:.0f}%、量 {vol_ratio:.1f} 倍。原因：衝高留影收不上去",
             "bearish_warn",
         )
-    if vol_ratio >= 1.5 and f["body"] < 0 and f["body_ratio"] >= 0.55:
+    if ratio_on and vol_ratio >= 1.5 and f["body"] < 0 and f["body_ratio"] >= 0.55:
         return MainForceReadout(
             "帶量長黑",
             f"量 {vol_ratio:.1f} 倍收長黑。原因：空方主導",
             "bearish_warn",
         )
-    if vol_ratio >= 1.3 and f["body"] > 0 and f["body_ratio"] >= 0.55:
+    if ratio_on and vol_ratio >= 1.3 and f["body"] > 0 and f["body_ratio"] >= 0.55:
         return MainForceReadout(
             "帶量裸K表態",
             f"量增 {vol_ratio:.1f} 倍、實體紅K佔 {f['body_ratio'] * 100:.0f}%，收在高檔 {f['close_pos'] * 100:.0f}%",
             "bullish",
         )
     if upper_run >= 2:
-        tag = "長上影遇壓" if vol_ratio >= 0.8 else "無量反彈／上影線出貨"
+        tag = "長上影遇壓" if ratio_on and vol_ratio >= 0.8 else "無量反彈／上影線出貨"
         return MainForceReadout(tag, f"近 3 根有 {upper_run} 根長上影，上檔賣壓沉重。原因：衝高留影", "bearish_warn")
     if (
         f["lower_wick"] >= 0.45
         and f["lower_wick"] >= 2.0 * f["upper_wick"]
         and closes[-1] >= float(df["open"].iloc[-1]) * 0.99
     ):
-        tag = "帶量裸K表態" if vol_ratio >= 1.3 else "裸K長下影承接"
+        tag = "帶量裸K表態" if ratio_on and vol_ratio >= 1.3 else "裸K長下影承接"
         return MainForceReadout(tag, f"長下影佔 {f['lower_wick'] * 100:.0f}%（量 {vol_ratio:.1f} 倍），低檔有承接", "bullish")
-    if f["body"] > 0 and vol_ratio < 0.6 and closes[-1] < ma20:
+    if ratio_on and f["body"] > 0 and vol_ratio < 0.6 and closes[-1] < ma20:
         return MainForceReadout(
             "無量反彈／上影線出貨", f"量僅 5 日均量 {vol_ratio * 100:.0f}% 的反彈、仍在 20 日均線下", "bearish_warn"
         )
@@ -1124,16 +1135,28 @@ def classify_wave4_state(
         above = [i for i in range(pc.idx + 1, n) if closes[i] > pb.price]
         if above:
             i = above[0]
+            from wave_core_guard import get_effective_volume
+
+            vol_info = get_effective_volume(df, i, disp_info=disp)
             in_win = [k for k in range(i) if _in_disp_window(df, k, disp)] if _in_disp_window(df, i, disp) else []
             base = vols[in_win[-5:]] if len(in_win) >= 2 else vols[max(0, i - 5):i]
             basis = "處置期均量" if len(in_win) >= 2 else "前5日均量"
-            ratio = float(vols[i] / base.mean()) if len(base) and base.mean() > 0 else 0.0
+            if not vol_info["vol_reliable"]:
+                ratio = 0.0
+                basis = "量能不可比"
+            else:
+                ratio = float(vol_info["effective_vol"] / base.mean()) if len(base) and base.mean() > 0 else 0.0
             d = pd.to_datetime(df["date"].iloc[i]).strftime("%m/%d")
             if ratio >= 1.2:
                 label = "失敗C確認"
                 note = (
                     f"4-c {fmt_px(pc.price)} 高於 4-a {fmt_px(pa.price)}；{d} 收 {fmt_px(closes[i])} 帶量（{basis} {ratio:.1f} 倍）"
                     f"站上 4-b {fmt_px(pb.price)} → 第 5 浪啟動"
+                )
+            elif basis == "量能不可比":
+                note = (
+                    f"4-c {fmt_px(pc.price)} 高於 4-a {fmt_px(pa.price)}；{d} 收 {fmt_px(closes[i])} 站上 4-b {fmt_px(pb.price)}"
+                    f"，量能不可比，不套常規量比"
                 )
             else:
                 note = (
@@ -1163,8 +1186,13 @@ def _break_vol_confirmed(df: pd.DataFrame, level: float, i0: int, i1: int) -> bo
     vols = df["volume"].astype(float).values
     for i in range(max(i0 + 1, 0), min(i1, len(df) - 1) + 1):
         if closes[i] > level:
+            from wave_core_guard import get_effective_volume
+
+            info = get_effective_volume(df, i)
+            if not info["vol_reliable"]:
+                return False
             base = vols[max(0, i - 5):i]
-            return bool(len(base) and base.mean() > 0 and vols[i] >= 1.2 * base.mean())
+            return bool(len(base) and base.mean() > 0 and info["effective_vol"] >= 1.2 * base.mean())
     return False
 
 
@@ -1212,16 +1240,26 @@ def _bull_start_gate(
             f"起點確認：(2) {fmt_px(p2.price)} 守穩 (0) {fmt_px(p0.price)}，{brk_d} 處置期收破 (1) {fmt_px(p1.price)}（{why}）"
         )
     elif float(vols.sum()) > 0:
+        from wave_core_guard import get_effective_volume
+
+        brk_info = get_effective_volume(df, brk, disp_info=disp)
         base = vols[max(0, brk - 20):brk]
         base_avg = float(base.mean()) if len(base) >= 5 else 0.0
-        win_max = float(vols[brk:min(brk + 3, p3.idx + 1)].max())
-        if base_avg > 0 and win_max < base_avg:
-            return False, [], f"突破 (1) 高 {fmt_px(p1.price)} 未帶量（量縮突破）"
-        vr = win_max / base_avg if base_avg > 0 else 0.0
-        lines.append(
-            f"起點確認：(2) {fmt_px(p2.price)} 守穩 (0) {fmt_px(p0.price)}，{brk_d} 帶量收破 (1) {fmt_px(p1.price)}"
-            + (f"（量 {vr:.1f} 倍）" if vr else "")
-        )
+        if not brk_info["vol_reliable"]:
+            lines.append(
+                f"起點確認：(2) {fmt_px(p2.price)} 守穩 (0) {fmt_px(p0.price)}，{brk_d} 收破 (1) {fmt_px(p1.price)}（量能不可比，不套常規量比）"
+            )
+        else:
+            win_max = float(vols[brk:min(brk + 3, p3.idx + 1)].max())
+            if brk_info["is_projected"]:
+                win_max = max(win_max, float(brk_info["effective_vol"]))
+            if base_avg > 0 and win_max < base_avg:
+                return False, [], f"突破 (1) 高 {fmt_px(p1.price)} 未帶量（量縮突破）"
+            vr = win_max / base_avg if base_avg > 0 else 0.0
+            lines.append(
+                f"起點確認：(2) {fmt_px(p2.price)} 守穩 (0) {fmt_px(p0.price)}，{brk_d} 帶量收破 (1) {fmt_px(p1.price)}"
+                + (f"（量 {vr:.1f} 倍）" if vr else "")
+            )
     else:
         lines.append(f"起點確認：(2) {fmt_px(p2.price)} 守穩 (0) {fmt_px(p0.price)}，已收盤站上 (1) {fmt_px(p1.price)}")
     prior_h = [p for p in prior if p.kind == "H" and p.idx < p0.idx and p.price > p0.price]
@@ -1573,6 +1611,8 @@ def _b_volume_spring(df: pd.DataFrame, prior_idx: int, a_idx: int, b_idx: int, p
         return "fail"
     vol_a = float(a_leg.mean())
     vol_b = float(b_leg.mean())
+    if vol_a < 20 or vol_b < 20:
+        return "fail"
     if vol_a > 0 and vol_b < 0.8 * vol_a:
         return "spring"
     return "fail"
