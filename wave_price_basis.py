@@ -1,0 +1,164 @@
+"""點時前復權與台股升降單位。只在記憶體計算，不寫資料庫。"""
+from __future__ import annotations
+
+from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP
+from typing import Any, Dict, List, Optional, Sequence
+
+import pandas as pd
+
+# 現股六段。ETF 的 0.01／0.05 留在 live_quote，不塞進這張表。
+_TICKS = (
+    (Decimal("10"), Decimal("0.01")),
+    (Decimal("50"), Decimal("0.05")),
+    (Decimal("100"), Decimal("0.1")),
+    (Decimal("500"), Decimal("0.5")),
+    (Decimal("1000"), Decimal("1")),
+)
+_TOP_TICK = Decimal("5")
+
+
+def _dec(value: Any) -> Decimal:
+    if isinstance(value, Decimal):
+        return value
+    return Decimal(str(value))
+
+
+def tw_tick_size(price: Any) -> float:
+    """現股升降單位。負價取絕對值，壞值回 0.01。"""
+    try:
+        p = abs(_dec(price))
+    except Exception:
+        return 0.01
+    for bound, tick in _TICKS:
+        if p < bound:
+            return float(tick)
+    return float(_TOP_TICK)
+
+
+def _tick_of(price: Decimal) -> Decimal:
+    p = abs(price)
+    for bound, tick in _TICKS:
+        if p < bound:
+            return tick
+    return _TOP_TICK
+
+
+def round_tw_tick(price: Any, mode: str = "nearest") -> float:
+    """對到合法檔。mode＝nearest／floor／ceil。用 Decimal，避免 300×1.1 漂成 330.0000001。"""
+    try:
+        value = _dec(price)
+    except Exception:
+        return 0.0
+    if value <= 0:
+        return 0.0
+    tick = _tick_of(value)
+    units = value / tick
+    how = {"floor": ROUND_FLOOR, "ceil": ROUND_CEILING}.get(str(mode or "nearest"), ROUND_HALF_UP)
+    snapped = units.quantize(Decimal("1"), rounding=how) * tick
+    if snapped <= 0:
+        snapped = tick
+    # 跨檔後升降單位可能變了，再對一次。
+    tick2 = _tick_of(snapped)
+    if tick2 != tick:
+        snapped = (snapped / tick2).quantize(Decimal("1"), rounding=how) * tick2
+    return float(snapped.quantize(Decimal("0.01")))
+
+
+def _ymd(value: Any) -> str:
+    return "".join(ch for ch in str(value or "") if ch.isdigit())[:8]
+
+
+def _factor(row: Dict[str, Any]) -> Optional[float]:
+    """前復權乘數。有前收與參考價就用 ref/close_before，否則用已存 factor。"""
+    try:
+        before = float(row.get("close_before") or 0)
+        ref = float(row.get("ref_price") or 0)
+    except (TypeError, ValueError):
+        before, ref = 0.0, 0.0
+    if before > 0 and ref > 0:
+        return ref / before
+    try:
+        fac = float(row.get("factor") or 0)
+    except (TypeError, ValueError):
+        return None
+    if fac <= 0:
+        return None
+    return fac
+
+
+def build_pit_adjusted_ohlc(
+    df_raw: pd.DataFrame,
+    ex_rights_rows: Sequence[Dict[str, Any]] | None = None,
+    as_of_date: Optional[str] = None,
+) -> pd.DataFrame:
+    """由新到舊回推前復權。as_of 當天還原價等於原始價；之後的除權息不讀。"""
+    out = df_raw.copy()
+    for src, raw_name in (("open", "raw_open"), ("high", "raw_high"), ("low", "raw_low"), ("close", "raw_close")):
+        out[raw_name] = pd.to_numeric(out[src], errors="coerce")
+    dates = out["date"].map(_ymd) if "date" in out.columns else pd.Series([""] * len(out))
+    out["_ymd"] = dates
+    as_of = _ymd(as_of_date) or next((d for d in reversed(list(dates)) if d), "")
+    events: List[tuple] = []
+    for row in ex_rights_rows or []:
+        day = _ymd(row.get("ex_date"))
+        fac = _factor(row)
+        if not day or fac is None or day > as_of:
+            continue
+        events.append((day, fac, row))
+    events.sort(key=lambda item: item[0])
+    adj = {name: pd.to_numeric(out[name], errors="coerce").astype(float).tolist() for name in ("open", "high", "low", "close")}
+    ymds = list(dates)
+    for ex_day, fac, _row in events:
+        for i, bar_day in enumerate(ymds):
+            if bar_day and bar_day < ex_day:
+                for name in adj:
+                    if adj[name][i] == adj[name][i]:
+                        adj[name][i] = float(adj[name][i]) * fac
+    for name in ("open", "high", "low", "close"):
+        out[f"adj_{name}"] = adj[name]
+    latest = None
+    for ex_day, _fac, row in reversed(events):
+        if ex_day <= as_of:
+            latest = (ex_day, row)
+            break
+    days_since = None
+    if latest is not None:
+        days_since = sum(1 for d in ymds if latest[0] < d <= as_of)
+    kind = str(latest[1].get("kind") or "") if latest else None
+    in_window = days_since is not None and days_since < 20
+    if in_window:
+        note = f"除息後第 {days_since} 日（填息觀察窗），結構採還原價、防守同步對照原價"
+    else:
+        note = "不在填息觀察窗，結構與防守都用當日原始價"
+    out.attrs["ex_rights_window"] = {
+        "in_fill_window": bool(in_window),
+        "days_since_ex": days_since,
+        "latest_ex_date": latest[0] if latest else None,
+        "kind": kind or None,
+        "close_before": _num(latest[1].get("close_before")) if latest else None,
+        "ref_price": _num(latest[1].get("ref_price")) if latest else None,
+        "dual_basis_note": note,
+    }
+    return out.drop(columns=["_ymd"])
+
+
+def ex_rights_window(frame: pd.DataFrame) -> Dict[str, Any]:
+    window = dict(getattr(frame, "attrs", {}).get("ex_rights_window") or {})
+    window.setdefault("in_fill_window", False)
+    window.setdefault("days_since_ex", None)
+    window.setdefault("latest_ex_date", None)
+    window.setdefault("kind", None)
+    window.setdefault("close_before", None)
+    window.setdefault("ref_price", None)
+    window.setdefault("dual_basis_note", "")
+    return window
+
+
+def _num(value: Any) -> Optional[float]:
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return None
+    if num != num:
+        return None
+    return num

@@ -281,7 +281,7 @@ def _fit_line(pts: Sequence[Tuple[int, float, str]]) -> Line:
     return ((int(xs[0]), float(k * xs[0] + b)), (int(xs[-1]), float(k * xs[-1] + b)))
 
 
-def _converging(df, pv) -> Optional[ChartPattern]:
+def _converging(df, pv, vol_reliable: bool = True) -> Optional[ChartPattern]:
     """三角收斂（對稱／上升／下降）與上升／下降楔形：最後 5 個轉折、兩軌收斂。"""
     n = len(df)
     tail = pv[-5:]
@@ -362,8 +362,12 @@ def _converging(df, pv) -> Optional[ChartPattern]:
     ) if len(ls) >= 2 else False
     vol_now = _vol(df, n - 3, n)
     vol_base = _vol(df, max(0, n - 15), n - 3)
-    thin = vol_base > 0 and vol_now < vol_base
-    late = prog >= 0.75 or broke or (prog >= 0.66 and not thin)
+    if vol_reliable:
+        thin = vol_base > 0 and vol_now < vol_base
+        late = prog >= 0.75 or broke or (prog >= 0.66 and not thin)
+    else:
+        thin = False
+        late = prog >= 0.75 or broke
     if late:
         conf = False
         name = "破底非對稱（不確認三角）" if broke else f"{name}（未確認）"
@@ -375,7 +379,10 @@ def _converging(df, pv) -> Optional[ChartPattern]:
     if not conf:
         cp.alt_target = round(l_now - w0, 2)
     if late:
-        cp.notes.append(f"總長 {prog * 100:.0f}% 處，量能{'不足' if not thin else '未達確認'}，不標已確認")
+        if vol_reliable:
+            cp.notes.append(f"總長 {prog * 100:.0f}% 處，量能{'不足' if not thin else '未達確認'}，不標已確認")
+        else:
+            cp.notes.append(f"總長 {prog * 100:.0f}% 處，量能不可比，不套縮量確認")
     return cp
 
 
@@ -625,7 +632,7 @@ def detect_chart_pattern(df: pd.DataFrame, vol_reliable: bool = True) -> Optiona
     fns = [
         lambda: _head_shoulders(df, pv, True), lambda: _head_shoulders(df, pv, False),
         lambda: _double_triple(df, pv, True), lambda: _double_triple(df, pv, False),
-        lambda: _converging(df, pv),
+        lambda: _converging(df, pv, vol_reliable),
     ]
     extra = [
         lambda: _box_range(df), lambda: _rounding_top(df), lambda: _v_reversal(df),

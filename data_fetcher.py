@@ -1067,7 +1067,7 @@ class DataFetcher:
                 tw_t86 = merged
                 two_t86 = merged
             except Exception as e:
-                print(f"⚠️ 法人籌碼抓取異常：{e}")
+                print(f"❌ 法人籌碼未達全市場，行情仍寫入、籌碼不算成功：{e}")
 
         # 4. 組合並寫入資料庫（末兩欄是溯源，出現可疑數字時要查得出哪來的）
         fetched_at = datetime.now().isoformat(timespec="seconds")

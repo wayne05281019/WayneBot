@@ -24,6 +24,22 @@ HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
 }
 
+# 20261217 官方實測：上市 T86 約 1340、上櫃約 880。低於這條就是斷檔，不准當成功。
+MIN_TW_CHIPS = 1000
+MIN_TP_CHIPS = 600
+MIN_CHIP_NAMES = 1000
+
+
+class ChipsCoverageError(RuntimeError):
+    """法人來源或落檔家數不夠。呼叫端不准把這次當成成功。"""
+
+    def __init__(self, day: str, message: str, *, tw: int = 0, tpex: int = 0, written: int = 0):
+        self.day = str(day or "")
+        self.tw = int(tw or 0)
+        self.tpex = int(tpex or 0)
+        self.written = int(written or 0)
+        super().__init__(message)
+
 
 def _clean_int(val) -> int:
     s = str(val).replace(",", "").replace("+", "").replace("X", "").strip()
@@ -148,18 +164,49 @@ def roc_date(yyyymmdd: str) -> str:
     return f"{int(yyyymmdd[:4]) - 1911}/{yyyymmdd[4:6]}/{yyyymmdd[6:]}"
 
 
-def fetch_chips_for_date(session: requests.Session, yyyymmdd: str) -> Dict[str, Dict[str, int]]:
-    merged: Dict[str, Dict[str, int]] = {}
-    tw_url = f"https://www.twse.com.tw/rwd/zh/fund/T86?date={yyyymmdd}&selectType=ALLBUT0999&response=json"
-    try:
-        resp = session.get(tw_url, timeout=40)
-        if resp.status_code == 200:
-            merged.update(parse_twse_t86(resp.json()))
-    except Exception as e:
-        logger.warning("上市 T86 失敗 %s: %s", yyyymmdd, e)
-    n_tw = len(merged)
-    roc = roc_date(yyyymmdd)
-    yyyy, mm, dd = yyyymmdd[:4], yyyymmdd[4:6], yyyymmdd[6:]
+def _payload_closed(payload: Any) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    stat = str(payload.get("stat") or "")
+    return "沒有符合" in stat or "很抱歉" in stat
+
+
+def _get_json(session: requests.Session, url: str, *, tries: int = 3) -> Optional[dict]:
+    """來源偶發 5xx／空包就重試。最後仍失敗回 None，並留下錯誤，不准假裝抓到了。"""
+    last: Any = None
+    for i in range(max(1, int(tries))):
+        try:
+            resp = session.get(url, timeout=40)
+            if resp.status_code != 200:
+                last = f"HTTP {resp.status_code}"
+            else:
+                body = resp.json()
+                if isinstance(body, dict):
+                    return body
+                last = "非 JSON 物件"
+        except Exception as e:
+            last = e
+        if i + 1 < tries:
+            time.sleep(0.4 * (i + 1))
+    logger.error("法人來源失敗 %s：%s", url.split("?")[0], last)
+    return None
+
+
+def fetch_chips_for_date(
+    session: requests.Session,
+    yyyymmdd: str,
+    *,
+    min_tw: int = MIN_TW_CHIPS,
+    min_tpex: int = MIN_TP_CHIPS,
+    tries: int = 3,
+) -> Dict[str, Dict[str, int]]:
+    """上市＋上櫃都要達全市場家數才回傳。一邊不夠就丟 ChipsCoverageError，不准回個位數當成功。"""
+    day = str(yyyymmdd or "").replace("-", "")[:8]
+    tw_url = f"https://www.twse.com.tw/rwd/zh/fund/T86?date={day}&selectType=ALLBUT0999&response=json"
+    tw_payload = _get_json(session, tw_url, tries=tries)
+    tw_map = parse_twse_t86(tw_payload) if isinstance(tw_payload, dict) else {}
+    roc = roc_date(day)
+    yyyy, mm, dd = day[:4], day[4:6], day[6:]
     two_urls = [
         f"https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade?date={yyyy}/{mm}/{dd}&type=Daily&id=&response=json",
         (
@@ -167,18 +214,30 @@ def fetch_chips_for_date(session: requests.Session, yyyymmdd: str) -> Dict[str, 
             f"?l=zh-tw&d={roc}&se=EW&t=D&_={int(time.time() * 1000)}"
         ),
     ]
+    tp_payload = None
+    tp_map: Dict[str, Dict[str, int]] = {}
     for two_url in two_urls:
-        try:
-            resp = session.get(two_url, timeout=40)
-            if resp.status_code != 200:
-                continue
-            parsed = parse_tpex_t86(resp.json())
-            if parsed:
-                merged.update(parsed)
-                break
-        except Exception as e:
-            logger.warning("上櫃法人失敗 %s: %s", yyyymmdd, e)
-    logger.info("法人 %s 上市後 %s 檔，合併後 %s 檔", yyyymmdd, n_tw, len(merged))
+        payload = _get_json(session, two_url, tries=tries)
+        parsed = parse_tpex_t86(payload) if isinstance(payload, dict) else {}
+        if payload is not None:
+            tp_payload = payload
+        if len(parsed) > len(tp_map):
+            tp_map = parsed
+        if len(tp_map) >= int(min_tpex):
+            break
+    n_tw, n_tp = len(tw_map), len(tp_map)
+    tw_closed = _payload_closed(tw_payload)
+    tp_closed = _payload_closed(tp_payload)
+    if n_tw < int(min_tw) or n_tp < int(min_tpex):
+        if tw_closed and tp_closed and n_tw == 0 and n_tp == 0:
+            logger.info("法人 %s 兩邊官方都說沒有資料，當休市", day)
+            return {}
+        msg = f"法人 {day} 未達全市場：上市 {n_tw}/{min_tw}、上櫃 {n_tp}/{min_tpex}"
+        logger.error(msg)
+        raise ChipsCoverageError(day, msg, tw=n_tw, tpex=n_tp)
+    merged = dict(tw_map)
+    merged.update(tp_map)
+    logger.info("法人 %s 上市 %s 檔、上櫃 %s 檔，合併 %s 檔", day, n_tw, n_tp, len(merged))
     return merged
 
 
@@ -234,14 +293,128 @@ def apply_chips_to_quotes(db_path: str, yyyymmdd: str, chips: Dict[str, Dict[str
     return 0
 
 
-def update_chips_for_date(db_path: str, yyyymmdd: str, session: Optional[requests.Session] = None) -> int:
+def update_chips_for_date(
+    db_path: str,
+    yyyymmdd: str,
+    session: Optional[requests.Session] = None,
+    *,
+    min_names: int = MIN_CHIP_NAMES,
+) -> int:
+    """寫進 daily_quotes 既有列（同鍵覆蓋，不新增列、不改表）。家數不夠就丟錯。"""
     sess = session or requests.Session()
     sess.headers.update(HEADERS)
     day = str(yyyymmdd or "").replace("-", "")[:8]
     chips = fetch_chips_for_date(sess, day)
+    if not chips:
+        logger.warning("法人 %s 官方無資料，不寫庫", day)
+        return 0
     n = apply_chips_to_quotes(db_path, day, chips)
     logger.info("籌碼寫入 %s：API %s 檔，更新 quotes %s 列", day, len(chips), n)
+    if n < int(min_names):
+        msg = f"法人 {day} 抓到 {len(chips)} 檔，只寫進 {n} 列（日K沒有全市場列，不能當成功）"
+        logger.error(msg)
+        raise ChipsCoverageError(day, msg, tw=len(chips), written=n)
     return n
+
+
+def _chip_nonzero(conn: sqlite3.Connection, day: str) -> int:
+    row = conn.execute(
+        """
+        SELECT COUNT(*) FROM daily_quotes
+        WHERE replace(date,'-','')=?
+          AND (ABS(COALESCE(foreign_net,0))+ABS(COALESCE(trust_net,0))+ABS(COALESCE(dealer_net,0)))>0
+        """,
+        (day,),
+    ).fetchone()
+    return int(row[0] or 0) if row else 0
+
+
+def check_institutional_coverage(
+    db_path: str,
+    yyyymmdd: str,
+    *,
+    min_ratio: float = 0.8,
+    min_names: int = MIN_CHIP_NAMES,
+    baseline_days: int = 5,
+) -> Dict[str, Any]:
+    """交易日法人家數對前幾個正常日的中位數。不夠就是 ALERT，休市是 SKIP。"""
+    day = str(yyyymmdd or "").replace("-", "")[:8]
+    out: Dict[str, Any] = {
+        "date": day,
+        "expected_baseline": 0,
+        "actual_count": 0,
+        "coverage_ratio": 0.0,
+        "status": "ALERT",
+        "message": "",
+    }
+    if len(day) != 8:
+        out["status"] = "SKIP"
+        out["message"] = "日期無效，不判法人覆蓋"
+        return out
+    try:
+        from trading_calendar import is_tw_open_calendar_day
+
+        open_day = bool(is_tw_open_calendar_day(day))
+    except Exception:
+        open_day = datetime_weekday_open(day)
+    if not open_day:
+        out["status"] = "SKIP"
+        out["message"] = f"{day} 非交易日，不報法人斷檔"
+        return out
+    path = db_path or get_db_path()
+    conn = sqlite3.connect(path, timeout=15.0)
+    try:
+        actual = _chip_nonzero(conn, day)
+        rows = conn.execute(
+            """
+            SELECT replace(date,'-','') AS d,
+                   SUM(CASE WHEN (ABS(COALESCE(foreign_net,0))+ABS(COALESCE(trust_net,0))+ABS(COALESCE(dealer_net,0)))>0
+                        THEN 1 ELSE 0 END) AS n
+            FROM daily_quotes
+            WHERE replace(date,'-','') < ?
+            GROUP BY d
+            ORDER BY d DESC
+            LIMIT 40
+            """,
+            (day,),
+        ).fetchall()
+    finally:
+        conn.close()
+    normals = [int(n or 0) for _d, n in rows if int(n or 0) >= int(min_names)]
+    normals = normals[: max(1, int(baseline_days))]
+    baseline = 0
+    if normals:
+        ordered = sorted(normals)
+        baseline = int(ordered[len(ordered) // 2])
+    ratio = (actual / baseline) if baseline else (1.0 if actual >= int(min_names) else 0.0)
+    status = "OK"
+    if actual < int(min_names) or (baseline and actual < baseline * float(min_ratio)):
+        status = "ALERT"
+    if status == "ALERT":
+        message = (
+            f"{day} 法人 {actual} 檔，基準 {baseline}，覆蓋 {ratio:.0%}，低於門檻"
+        )
+        logger.error(message)
+    else:
+        message = f"{day} 法人 {actual} 檔，基準 {baseline}，覆蓋 {ratio:.0%}"
+        logger.info(message)
+    out.update({
+        "expected_baseline": baseline,
+        "actual_count": actual,
+        "coverage_ratio": round(ratio, 4),
+        "status": status,
+        "message": message,
+    })
+    return out
+
+
+def datetime_weekday_open(day: str) -> bool:
+    try:
+        from datetime import datetime as _dt
+
+        return _dt.strptime(day, "%Y%m%d").weekday() < 5
+    except ValueError:
+        return False
 
 
 def backfill_chips(db_path: str = None, days: int = 30, sleep_s: float = 0.45) -> Dict[str, Any]:
@@ -259,13 +432,26 @@ def backfill_chips(db_path: str = None, days: int = 30, sleep_s: float = 0.45) -
     sess.headers.update(HEADERS)
     total = 0
     done = []
+    failed: List[str] = []
     for i, d in enumerate(dates):
-        n = update_chips_for_date(path, d, sess)
+        try:
+            n = update_chips_for_date(path, d, sess)
+        except ChipsCoverageError as e:
+            logger.error("法人回補 %s 未達全市場：%s", d, e)
+            failed.append(str(d))
+            n = 0
         total += n
         done.append((d, n))
         if i < len(dates) - 1:
             time.sleep(sleep_s)
-    return {"dates": len(dates), "updated_rows": total, "detail": done[:8]}
+    return {
+        "dates": len(dates),
+        "updated_rows": total,
+        "detail": done[:8],
+        "failed_dates": failed[:12],
+        "failed_n": len(failed),
+        "ok": not failed,
+    }
 
 
 def major_player_rows(db_path: str, stock_id: str, limit: int = 15) -> List[Dict[str, Any]]:

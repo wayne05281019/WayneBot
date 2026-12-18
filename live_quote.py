@@ -51,17 +51,20 @@ def _first_book(side: str) -> float:
     return 0.0
 
 
-_STOCK_TICKS = ((10.0, 0.01), (50.0, 0.05), (100.0, 0.1), (500.0, 0.5), (1000.0, 1.0))
 _ETF_TICKS = ((50.0, 0.01),)
 
 
 def tw_tick_size(price: float, *, etf: bool = False) -> float:
-    """台股升降單位：股票 0.01／0.05／0.1／0.5／1／5；ETF 50 元以下 0.01、以上 0.05。"""
+    """台股升降單位：股票走共用六段；ETF 50 元以下 0.01、以上 0.05。"""
+    if not etf:
+        from wave_price_basis import tw_tick_size as _stock_tick
+
+        return _stock_tick(price)
     p = float(price or 0)
-    for bound, tick in _ETF_TICKS if etf else _STOCK_TICKS:
+    for bound, tick in _ETF_TICKS:
         if p < bound:
             return tick
-    return 0.05 if etf else 5.0
+    return 0.05
 
 
 def snap_tw_tick(price: float, *, etf: bool = False) -> float:

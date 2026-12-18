@@ -2360,33 +2360,16 @@ def paint_lookup_volume_bars(
 
 
 def _tw_tick(px) -> float:
-    """證交所現股升降單位。漲跌停價四捨五入用這一檔。"""
-    try:
-        p = abs(float(px))
-    except (TypeError, ValueError):
-        return 0.01
-    if p < 10:
-        return 0.01
-    if p < 50:
-        return 0.05
-    if p < 100:
-        return 0.10
-    if p < 500:
-        return 0.50
-    if p < 1000:
-        return 1.0
-    return 5.0
+    """證交所現股升降單位。與 wave_price_basis 同一張表。"""
+    from wave_price_basis import tw_tick_size
+
+    return tw_tick_size(px)
 
 
 def _round_tw_tick(px) -> float:
-    try:
-        v = float(px)
-    except (TypeError, ValueError):
-        return 0.0
-    tick = _tw_tick(v)
-    if tick <= 0:
-        return v
-    return round(int(v / tick + 0.5) * tick, 6)
+    from wave_price_basis import round_tw_tick
+
+    return round_tw_tick(px, "nearest")
 
 
 def _limit_band_px(prev, band: float):

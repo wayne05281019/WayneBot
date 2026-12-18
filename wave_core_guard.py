@@ -1,0 +1,267 @@
+"""量能、裸 K、大盤環境。處置與無量興櫃不套上市櫃的 5 日／20 日量比。"""
+from __future__ import annotations
+
+import sqlite3
+from typing import Any, Dict, Optional
+
+BODY_LONG_MIN = 0.55
+BODY_STRONG_MIN = 0.65
+CLOSE_EXTREME_MAX = 0.25
+UPPER_WICK_MIN = 0.45
+UPPER_WICK_PRESSURE_MIN = 0.35
+WICK_DOMINANCE_RATIO = 1.6
+UPPER_CLOSE_POS_MAX = 0.45
+LOWER_WICK_MIN = 0.45
+LOWER_CLOSE_POS_MIN = 0.50
+GAP_PCT_MIN = 0.012
+THIN_LOTS = 20.0
+
+
+def _vols(df) -> list:
+    if df is None or "volume" not in getattr(df, "columns", []):
+        return []
+    return [float(x or 0) for x in df["volume"].tolist()]
+
+
+def _at(vols: list, idx: int) -> tuple:
+    if not vols:
+        return 0, 0.0
+    i = idx if idx >= 0 else len(vols) + idx
+    i = max(0, min(len(vols) - 1, i))
+    return i, float(vols[i] or 0)
+
+
+def _emerging(market_type: str) -> bool:
+    return str(market_type or "").upper() in {"EM", "EMG", "EMERGING", "興櫃"}
+
+
+def _live_flag(df, idx: int, is_live: bool) -> bool:
+    if is_live:
+        return True
+    if df is None or "is_live" not in getattr(df, "columns", []):
+        return False
+    i = idx if idx >= 0 else len(df) + idx
+    try:
+        return str(df["is_live"].iloc[i]).lower() in {"1", "true", "yes"}
+    except Exception:
+        return False
+
+
+def get_effective_volume(
+    df,
+    idx: int = -1,
+    disp_info=None,
+    is_live: bool = False,
+    market_type: str = "TWSE",
+    now_tw=None,
+) -> Dict[str, Any]:
+    """上市櫃盤中用預估全日量。處置、興櫃、不足 20 張維持實際量，量比留空。"""
+    vols = _vols(df)
+    i, raw = _at(vols, idx)
+    prev5 = vols[max(0, i - 5):i]
+    prev20 = vols[max(0, i - 20):i]
+    disposition = bool(getattr(disp_info, "is_disposition", False))
+    emerging = _emerging(market_type)
+    reliable = not disposition and not emerging and raw >= THIN_LOTS
+    projected = False
+    effective = raw
+    if reliable and _live_flag(df, i, is_live):
+        from main_force_intent import project_session_volume
+
+        effective = float(project_session_volume(raw, now_tw))
+        projected = True
+    def _vr(base: list) -> Optional[float]:
+        if not reliable or not base or sum(base) <= 0:
+            return None
+        return effective / (sum(base) / len(base))
+    dvr = shrink = None
+    if disposition and prev5 and sum(prev5) > 0:
+        dvr = raw / (sum(prev5) / len(prev5))
+    if disposition and prev20 and sum(prev20) > 0:
+        shrink = raw / (sum(prev20) / len(prev20))
+    return {
+        "raw_vol": raw,
+        "effective_vol": float(effective),
+        "is_projected": projected,
+        "vol_reliable": reliable,
+        "vr5": _vr(prev5),
+        "vr20": _vr(prev20),
+        "dvr": dvr,
+        "shrink": shrink,
+    }
+
+
+def _bar(df, idx: int) -> Dict[str, float]:
+    i = idx if idx >= 0 else len(df) + idx
+    row = df.iloc[i]
+    o = float(row["open"])
+    h = float(row["high"])
+    lo = float(row["low"])
+    c = float(row["close"])
+    rng = max(h - lo, 1e-9)
+    body = abs(c - o) / rng
+    return {
+        "o": o, "h": h, "l": lo, "c": c,
+        "body": body,
+        "upper": (h - max(o, c)) / rng,
+        "lower": (min(o, c) - lo) / rng,
+        "close_pos": (c - lo) / rng,
+        "prev_c": float(df["close"].iloc[i - 1]) if i >= 1 else c,
+        "prev_h": float(df["high"].iloc[i - 1]) if i >= 1 else h,
+        "prev_l": float(df["low"].iloc[i - 1]) if i >= 1 else lo,
+    }
+
+
+def _limit_pair(prev: float) -> tuple:
+    from decimal import Decimal
+
+    from wave_price_basis import round_tw_tick
+
+    if prev <= 0:
+        return 0.0, 0.0
+    up = round_tw_tick(Decimal(str(prev)) * Decimal("1.1"), "floor")
+    dn = round_tw_tick(Decimal(str(prev)) * Decimal("0.9"), "ceil")
+    return up, dn
+
+
+def naked_k_classify(
+    df,
+    idx: int = -1,
+    market_type: str = "TWSE",
+    disp_info=None,
+    ex_rights_window: Optional[Dict[str, Any]] = None,
+    is_live: bool = False,
+    open_is_ref: bool = False,
+) -> Dict[str, Any]:
+    """七階閘門。前面的凍結、均價、除權、鎖死，蓋過後面的裸 K。"""
+    bar = _bar(df, idx)
+    vol = get_effective_volume(df, idx, disp_info, is_live, market_type)
+    day = ""
+    if "date" in df.columns:
+        i = idx if idx >= 0 else len(df) + idx
+        day = "".join(ch for ch in str(df["date"].iloc[i]) if ch.isdigit())[:8]
+    window = ex_rights_window or {}
+    chg = (bar["c"] - bar["prev_c"]) / bar["prev_c"] if bar["prev_c"] else 0.0
+    strong_body = BODY_STRONG_MIN
+    strong_pos = CLOSE_EXTREME_MAX
+    if abs(chg) >= 0.07:
+        strong_body, strong_pos = 0.60, 0.30
+    gap = None
+    move = abs(bar["c"] - bar["prev_c"]) / bar["prev_c"] if bar["prev_c"] else 0.0
+    if move >= GAP_PCT_MIN and (bar["l"] > bar["prev_h"] or bar["h"] < bar["prev_l"]):
+        gap = "up" if bar["l"] > bar["prev_h"] else "down"
+    up, dn = _limit_pair(bar["prev_c"])
+    locked_up = up > 0 and bar["c"] >= up - 1e-6 and abs(bar["c"] - bar["h"]) <= max(bar["c"] * 0.001, 0.02)
+    locked_dn = dn > 0 and bar["c"] <= dn + 1e-6 and abs(bar["c"] - bar["l"]) <= max(bar["c"] * 0.001, 0.02)
+    post = int(getattr(disp_info, "post_disposition_days", 0) or 0)
+    base = {
+        "body": bar["body"], "upper_wick": bar["upper"], "lower_wick": bar["lower"],
+        "close_pos": bar["close_pos"], "gap_dir": gap, "locked_up": locked_up, "locked_dn": locked_dn,
+        "allow_wick": True, "allow_force": True, "vol_reliable": vol["vol_reliable"],
+    }
+    if vol["raw_vol"] <= 0 or (_emerging(market_type) and vol["raw_vol"] < THIN_LOTS):
+        return {**base, "code": "LIQUIDITY_FROZEN", "allow_wick": False, "allow_force": False,
+                "gap_dir": None, "note": "零成交或興櫃不足 20 張，禁判主力、實體與影線"}
+    if _emerging(market_type) and open_is_ref:
+        return {**base, "code": "EMERGING_AVG_ONLY", "allow_wick": False, "gap_dir": None,
+                "note": "興櫃開盤是昨均，只看均價位移與量"}
+    ex_day = "".join(ch for ch in str(window.get("latest_ex_date") or "") if ch.isdigit())[:8]
+    if ex_day and day and ex_day == day:
+        return {**base, "code": "EX_RIGHTS_GAP", "gap_dir": None,
+                "note": "當日除權息或減資，不當常規缺口"}
+    if locked_up or locked_dn:
+        side = "locked_up" if locked_up else "locked_dn"
+        return {**base, "code": side, "allow_wick": False, "gap_dir": None,
+                "note": "鎖死無換手，禁標洗盤或換手"}
+    if bool(getattr(disp_info, "is_disposition", False)):
+        return {**base, "code": "DISPOSITION_BAR", "vol_reliable": False,
+                "note": "處置分盤，不套常規 5 日量比"}
+    if 1 <= post <= 3:
+        return {**base, "code": "POST_DISPOSITION_TURNOVER",
+                "note": f"出關第 {post} 日，放量換手先看收盤"}
+    long_red = bar["c"] >= bar["o"] and bar["body"] >= BODY_LONG_MIN
+    long_black = bar["c"] < bar["o"] and bar["body"] >= BODY_LONG_MIN
+    strong = bar["body"] >= strong_body and (
+        (bar["c"] >= bar["o"] and bar["close_pos"] >= 1 - strong_pos)
+        or (bar["c"] < bar["o"] and bar["close_pos"] <= strong_pos)
+    )
+    upper = (
+        bar["upper"] >= UPPER_WICK_MIN
+        and bar["upper"] >= WICK_DOMINANCE_RATIO * max(bar["lower"], 0.01)
+        and bar["close_pos"] <= UPPER_CLOSE_POS_MAX
+    )
+    lower = (
+        bar["lower"] >= LOWER_WICK_MIN
+        and bar["lower"] >= WICK_DOMINANCE_RATIO * max(bar["upper"], 0.01)
+        and bar["close_pos"] >= LOWER_CLOSE_POS_MIN
+    )
+    if upper:
+        code = "UPPER_WICK"
+    elif lower:
+        code = "LOWER_WICK"
+    elif strong and long_red:
+        code = "STRONG_RED"
+    elif strong and long_black:
+        code = "STRONG_BLACK"
+    elif long_red:
+        code = "LONG_RED"
+    elif long_black:
+        code = "LONG_BLACK"
+    else:
+        code = "REGULAR"
+    return {**base, "code": code, "note": "常規裸K"}
+
+
+def load_market_regime_context(db_path: str = "") -> Dict[str, Any]:
+    """加權對月線、費半夜盤漲跌。缺表或缺列就標 unavailable，不擋主流程。"""
+    out = {
+        "twii_regime": "unavailable",
+        "us_sox_night_flag": "unavailable",
+        "headwind_warning": False,
+        "as_of": None,
+    }
+    if not db_path:
+        return out
+    try:
+        con = sqlite3.connect(str(db_path), timeout=2)
+        con.row_factory = sqlite3.Row
+    except Exception:
+        return out
+    try:
+        tw = con.execute(
+            "SELECT date, close, ma20 FROM index_daily WHERE symbol='TWII' "
+            "AND close>0 ORDER BY date DESC LIMIT 1"
+        ).fetchone()
+        if tw and tw["close"] and tw["ma20"]:
+            close, ma = float(tw["close"]), float(tw["ma20"])
+            if close < ma * 0.95:
+                out["twii_regime"] = "broken"
+            elif close < ma * 0.995:
+                out["twii_regime"] = "bear"
+            elif close > ma * 1.005:
+                out["twii_regime"] = "bull"
+            else:
+                out["twii_regime"] = "neutral"
+            out["as_of"] = str(tw["date"])
+        row = con.execute("SELECT as_of, payload FROM us_overnight ORDER BY as_of DESC LIMIT 1").fetchone()
+        if row and row["payload"]:
+            import json
+            payload = json.loads(row["payload"]) if isinstance(row["payload"], str) else row["payload"]
+            pct = payload.get("sox_pct")
+            if pct is None:
+                pct = payload.get("soxx_post_pct")
+            if pct is not None:
+                pct = float(pct)
+                if pct >= 0.5:
+                    out["us_sox_night_flag"] = "tailwind"
+                elif pct <= -0.5:
+                    out["us_sox_night_flag"] = "headwind"
+                else:
+                    out["us_sox_night_flag"] = "neutral"
+                out["as_of"] = out["as_of"] or str(row["as_of"])
+    except Exception:
+        return out
+    finally:
+        con.close()
+    out["headwind_warning"] = out["twii_regime"] in {"bear", "broken"}
+    return out

@@ -159,6 +159,21 @@ def parse_tpex_row(fields: Sequence[str], row: Sequence[Any]) -> Optional[Dict[s
     }
 
 
+def _get_ok(session: requests.Session, url: str, timeout: float, tries: int = 3):
+    """官方除權息偶發 SSL 中斷就重試。最後一次仍失敗才把例外丟回去。"""
+    last = None
+    for i in range(max(1, int(tries))):
+        try:
+            resp = session.get(url, timeout=float(timeout or 40))
+            resp.raise_for_status()
+            return resp
+        except Exception as exc:
+            last = exc
+            if i + 1 < tries:
+                time.sleep(0.2 * (i + 1))
+    raise last
+
+
 def fetch_twse_month(
     session: requests.Session, start: str, end: str, timeout: float = 40
 ) -> List[Dict[str, Any]]:
@@ -166,8 +181,7 @@ def fetch_twse_month(
         "https://www.twse.com.tw/rwd/zh/exRight/TWT49U"
         f"?response=json&startDate={start}&endDate={end}"
     )
-    resp = session.get(url, timeout=float(timeout or 40))
-    resp.raise_for_status()
+    resp = _get_ok(session, url, timeout)
     payload = resp.json() or {}
     fields = payload.get("fields") or []
     out = []
@@ -187,8 +201,7 @@ def fetch_tpex_month(
         "https://www.tpex.org.tw/www/zh-tw/bulletin/exDailyQ"
         f"?startDate={a}&endDate={b}&response=json"
     )
-    resp = session.get(url, timeout=float(timeout or 40))
-    resp.raise_for_status()
+    resp = _get_ok(session, url, timeout)
     payload = resp.json() or {}
     tables = payload.get("tables") or []
     if not tables:
