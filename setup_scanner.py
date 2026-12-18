@@ -1,0 +1,636 @@
+"""四類型態共振掃描。只讀 as_of 當天與之前的資料，分數是 match_score，不是勝率。"""
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence
+
+import pandas as pd
+
+from phase3_eval import upsert_snapshots, ymd
+from wave_core_guard import get_effective_volume
+from wave_price_basis import build_pit_adjusted_ohlc, round_tw_tick
+
+SETUP_TYPES = ("WAVE_2_TO_3", "WAVE_4_TO_5", "BOTTOM_REBOUND", "BREAKOUT_READY")
+EXHAUST_NOTE = "末段耗盡警戒，勿追高"
+SNAPSHOT = "artifacts/shadow_eval/scanner_snapshots.jsonl"
+PUBLIC_FIELDS = (
+    "symbol", "name", "market", "sector", "as_of_date",
+    "setup_type", "sub_tag", "match_score", "score_breakdown", "matched_factors",
+    "entry_ref_px", "defense_px", "invalidation_px", "confirm_px", "next_stage",
+    "trigger_mode", "in_fill_window", "dual_basis_note", "heatmap_as_of",
+    "heatmap_stale", "heatmap_rank", "chip_summary", "vol_reliable",
+    "mtf_unavailable", "headwind_warning", "risk_note",
+)
+
+
+def _px(value: Any) -> Optional[float]:
+    try:
+        px = float(value)
+    except (TypeError, ValueError):
+        return None
+    if px <= 0 or px != px:
+        return None
+    tick = float(round_tw_tick(px))
+    return tick if tick > 0 else None
+
+
+def _f(value: Any) -> Optional[float]:
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return None
+    if num != num:
+        return None
+    return num
+
+
+def latest_complete_date(db_path: str) -> Optional[str]:
+    con = sqlite3.connect(db_path)
+    try:
+        rows = con.execute(
+            "SELECT date, COUNT(*) FROM daily_quotes GROUP BY date ORDER BY date DESC LIMIT 12"
+        ).fetchall()
+    finally:
+        con.close()
+    for day, n in rows:
+        if int(n) >= 1000:
+            return ymd(day)
+    return None
+
+
+def order_bull_levels(defense: Optional[float], invalidation: Optional[float]) -> tuple:
+    """多方恆滿足 invalidation_px <= defense_px。缺一邊就維持缺值。"""
+    if defense is None or invalidation is None:
+        return defense, invalidation
+    if invalidation > defense:
+        return invalidation, defense
+    return defense, invalidation
+
+
+def mtf_points(daily_up: bool, bars60: Optional[Sequence[Any]], conflict: bool = False) -> Dict[str, Any]:
+    if conflict:
+        return {"points": 0, "mtf_unavailable": False, "warning": "conf60_conflict"}
+    if not bars60 or len(bars60) < 2:
+        return {"points": 0, "mtf_unavailable": True, "warning": "mtf_unavailable"}
+    def _close(bar: Any) -> Optional[float]:
+        if isinstance(bar, dict):
+            return _f(bar.get("c", bar.get("close")))
+        return _f(bar)
+    first, last = _close(bars60[0]), _close(bars60[-1])
+    if first is None or last is None:
+        return {"points": 0, "mtf_unavailable": True, "warning": "mtf_unavailable"}
+    if (last >= first) == bool(daily_up):
+        return {"points": 10, "mtf_unavailable": False, "warning": None}
+    return {"points": 0, "mtf_unavailable": False, "warning": "conf60_conflict"}
+
+
+def volume_points(df: pd.DataFrame, *, vol_reliable: bool) -> Dict[str, Any]:
+    empty = {"points": 0, "factors": [], "confirm_zeroed": False}
+    if not vol_reliable or df is None or len(df) < 21:
+        return empty
+    vol = df["volume"].astype(float)
+    close = float(df["close"].iloc[-1])
+    high = float(df["high"].iloc[-1])
+    low = float(df["low"].iloc[-1])
+    open_ = float(df["open"].iloc[-1])
+    prev_close = float(df["close"].iloc[-2])
+    prev_open = float(df["open"].iloc[-2])
+    avg5 = float(vol.iloc[-6:-1].mean() or 0)
+    avg20 = float(vol.iloc[-21:-1].mean() or 0)
+    last_vol = float(vol.iloc[-1])
+    vr5 = last_vol / avg5 if avg5 > 0 else None
+    vr20 = last_vol / avg20 if avg20 > 0 else None
+    span = max(high - low, 1e-9)
+    upper = (high - max(open_, close)) / span
+    lower = (min(open_, close) - low) / span
+    prior_high = float(df["high"].iloc[-21:-1].max())
+    low60 = float(df["low"].tail(min(60, len(df))).min())
+    high_zone = high >= prior_high * 0.97
+    climax_wick = high_zone and upper >= 0.45 and vr20 is not None and vr20 >= 1.8
+    engulf = (
+        high_zone and close < open_ and prev_close > prev_open
+        and open_ >= prev_close and close <= prev_open
+    )
+    factors: List[str] = []
+    confirm = 12 if ((vr5 is not None and vr5 >= 1.3) or (vr20 is not None and vr20 >= 1.2)) else 0
+    if climax_wick or engulf:
+        confirm = 0
+    elif confirm:
+        factors.append("量能確認")
+    pull = 0
+    shrink = avg5 > 0 and float(vol.tail(3).mean()) < avg5 * 0.8
+    low_wick = close <= low60 * 1.08 and lower >= 0.45 and vr20 is not None and vr20 >= 1.5
+    if shrink or low_wick:
+        pull = 8
+        factors.append("回撤量縮或低位承接")
+    gap = abs(open_ - prev_close) / prev_close if prev_close else 0.0
+    clean = 0
+    if gap < 0.04 and not climax_wick:
+        clean = 5
+        factors.append("無竭盡缺口與高檔長上影")
+    return {
+        "points": confirm + pull + clean,
+        "factors": factors,
+        "confirm_zeroed": bool(climax_wick or engulf),
+        "vr5": vr5,
+        "vr20": vr20,
+    }
+
+
+def heatmap_points(
+    *,
+    sector_rank: Optional[int],
+    sector_n: int,
+    inflow_today: Optional[float],
+    overnight_sign: bool,
+    stale: bool,
+) -> Dict[str, Any]:
+    if stale or sector_rank is None or sector_n <= 0:
+        return {"points": 0, "heatmap_stale": True, "factors": []}
+    factors: List[str] = []
+    points = 0
+    cutoff = max(1, int(sector_n * 0.25 + 0.999))
+    if sector_rank <= cutoff:
+        points += 12
+        factors.append("產業資金前25%")
+    if inflow_today is not None and inflow_today > 0 and not overnight_sign:
+        points += 8
+        factors.append("當日正流入")
+    return {"points": points, "heatmap_stale": False, "factors": factors}
+
+
+def chip_points(nets: Sequence[Optional[float]], regime: str) -> Dict[str, Any]:
+    points = 0
+    factors: List[str] = []
+    last5 = list(nets)[-5:]
+    known5 = [v for v in last5 if v is not None]
+    buys = sum(1 for v in known5 if v > 0)
+    if len(known5) == 5 and buys >= 3:
+        points += 10
+        factors.append("近5日法人買超至少3日")
+    last3 = list(nets)[-3:]
+    known3 = len(last3) == 3 and all(v is not None for v in last3)
+    continuous_sell = known3 and all(float(v) < 0 for v in last3)
+    if known3 and not continuous_sell:
+        points += 5
+        factors.append("近3日無連續大賣")
+    headwind = str(regime or "") in ("bear", "broken")
+    if not headwind and str(regime or "") in ("bull", "neutral"):
+        points += 5
+        factors.append("大盤非空頭")
+    summary = f"近5日買超{buys}日" if known5 else None
+    return {"points": points, "factors": factors, "headwind_warning": headwind, "chip_summary": summary}
+
+
+def overnight_sign(df: pd.DataFrame) -> bool:
+    """漲停收在最高，視為明顯隔日沖跡象。缺前收就不判。"""
+    if df is None or len(df) < 2:
+        return False
+    prev = float(df["close"].iloc[-2])
+    close = float(df["close"].iloc[-1])
+    high = float(df["high"].iloc[-1])
+    if prev <= 0:
+        return False
+    return close >= prev * 1.095 and close >= high * 0.999
+
+
+def classify_setup(df: pd.DataFrame) -> Optional[Dict[str, Any]]:
+    if df is None or len(df) < 60:
+        return None
+    close = df["close"].astype(float)
+    last = float(close.iloc[-1])
+    ma20 = float(close.tail(20).mean())
+    ma60 = float(close.tail(60).mean())
+    high20 = float(df["high"].tail(20).max())
+    low60 = float(df["low"].tail(60).min())
+    low10 = float(df["low"].tail(10).min())
+    low40 = float(df["low"].tail(40).min())
+    base = float(close.iloc[-60])
+    if base <= 0 or high20 <= 0 or last <= 0:
+        return None
+    ret60 = last / base - 1.0
+    pull = (high20 - last) / high20
+    span10 = (float(df["high"].tail(10).max()) - float(df["low"].tail(10).min())) / last
+    vol = df["volume"].astype(float)
+    avg20 = float(vol.tail(20).mean() or 0)
+    vr = float(vol.iloc[-1]) / avg20 if avg20 > 0 else 0.0
+    span = max(float(df["high"].iloc[-1]) - float(df["low"].iloc[-1]), 1e-9)
+    upper = (float(df["high"].iloc[-1]) - max(float(df["open"].iloc[-1]), last)) / span
+    prior_high = float(df["high"].iloc[-21:-1].max())
+    last_high = float(df["high"].iloc[-1])
+    climax = last_high >= prior_high * 0.97 and ((upper >= 0.45 and vr >= 1.8) or vr >= 1.8)
+    exhaust = (ret60 >= 0.25 or last >= ma60 * 1.15) and (climax or (ret60 >= 0.40 and last >= high20 * 0.98))
+    if last > ma60 and ret60 >= 0.08 and 0.03 <= pull <= 0.15 and low10 > low40:
+        tag = "W4_TO_5_EXHAUST_WARN" if exhaust else "W4_TO_5_EXTEND"
+        return {
+            "setup_type": "WAVE_4_TO_5",
+            "sub_tag": tag,
+            "confirm": high20,
+            "defense": low10,
+            "invalidation": low40,
+        }
+    if last >= high20 * 0.97 and span10 <= 0.08 and last > ma20:
+        return {
+            "setup_type": "BREAKOUT_READY",
+            "sub_tag": None,
+            "confirm": high20,
+            "defense": float(df["low"].tail(10).min()),
+            "invalidation": float(df["low"].tail(20).min()),
+        }
+    if last > ma20 and low10 > low40 and 0.02 <= pull <= 0.12 and last > float(df["low"].tail(5).min()):
+        return {
+            "setup_type": "WAVE_2_TO_3",
+            "sub_tag": None,
+            "confirm": high20,
+            "defense": low10,
+            "invalidation": low40,
+        }
+    if last <= low60 * 1.08 and last > float(close.iloc[-4]) and float(df["low"].tail(5).min()) <= low60 * 1.02:
+        return {
+            "setup_type": "BOTTOM_REBOUND",
+            "sub_tag": None,
+            "confirm": float(df["high"].tail(10).max()),
+            "defense": low60,
+            "invalidation": low60 * 0.97,
+        }
+    return None
+
+
+def rank_candidates(rows: List[Dict[str, Any]], *, limit: int = 10, per_setup_limit: int = 4) -> List[Dict[str, Any]]:
+    def key(row: Dict[str, Any]):
+        close = float(row.get("entry_ref_px") or 0) or 1.0
+        confirm = row.get("confirm_px")
+        dist = abs(float(confirm) - close) / close if confirm else 9.0
+        vol = float(row.get("_avg_vol20") or 0)
+        return (-int(row.get("match_score") or 0), dist, -vol)
+
+    ordered = sorted(rows, key=key)
+    kept: List[Dict[str, Any]] = []
+    used: Dict[str, int] = {}
+    for row in ordered:
+        setup = str(row.get("setup_type") or "")
+        if used.get(setup, 0) >= int(per_setup_limit):
+            continue
+        used[setup] = used.get(setup, 0) + 1
+        kept.append(row)
+        if len(kept) >= int(limit):
+            break
+    return kept
+
+
+def _limit_locked(df: pd.DataFrame) -> bool:
+    if len(df) < 3:
+        return False
+    flags = []
+    for i in (-1, -2):
+        prev = float(df["close"].iloc[i - 1])
+        close = float(df["close"].iloc[i])
+        high = float(df["high"].iloc[i])
+        low = float(df["low"].iloc[i])
+        if prev <= 0:
+            return False
+        up = close >= prev * 1.095 and close >= high * 0.999
+        down = close <= prev * 0.905 and close <= low * 1.001
+        flags.append(up or down)
+    return all(flags)
+
+
+def regime_as_of(db_path: str, as_of: str) -> Dict[str, Any]:
+    """只讀 as_of 當天與之前的加權。缺列標 unavailable。"""
+    out = {"twii_regime": "unavailable", "headwind_warning": False, "as_of": None}
+    con = sqlite3.connect(db_path)
+    try:
+        row = con.execute(
+            "SELECT date, close, ma20 FROM index_daily WHERE symbol='TWII' AND date<=? AND close>0 "
+            "ORDER BY date DESC LIMIT 1",
+            (as_of,),
+        ).fetchone()
+    except sqlite3.OperationalError:
+        return out
+    finally:
+        con.close()
+    if not row or not row[1] or not row[2]:
+        return out
+    close, ma = float(row[1]), float(row[2])
+    if close < ma * 0.95:
+        regime = "broken"
+    elif close < ma * 0.995:
+        regime = "bear"
+    elif close > ma * 1.005:
+        regime = "bull"
+    else:
+        regime = "neutral"
+    out.update({"twii_regime": regime, "headwind_warning": regime in ("bear", "broken"), "as_of": ymd(row[0])})
+    return out
+
+
+def _table_exists(con: sqlite3.Connection, name: str) -> bool:
+    row = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone()
+    return row is not None
+
+
+def _master(con: sqlite3.Connection) -> List[Dict[str, Any]]:
+    rows = con.execute(
+        "SELECT stock_id, stock_name, market_type, industry FROM stock_universe "
+        "WHERE is_active=1 AND asset_type='STOCK'"
+    ).fetchall()
+    out = []
+    for sid, name, market, sector in rows:
+        sid = str(sid or "").strip()
+        name = str(name or "").strip()
+        bad = (not sid.isdigit()) or len(sid) != 4 or (not name)
+        out.append({
+            "symbol": sid,
+            "name": name or None,
+            "market": str(market or "") or None,
+            "sector": str(sector or "").strip() or None,
+            "mapping_unverified": bad,
+        })
+    return out
+
+
+def _nets(frame: pd.DataFrame) -> List[Optional[float]]:
+    nets: List[Optional[float]] = []
+    for rec in frame.tail(5).itertuples():
+        parts = [_f(getattr(rec, col, None)) for col in ("foreign_net", "trust_net", "dealer_net")]
+        if all(p is None for p in parts):
+            nets.append(None)
+        else:
+            nets.append(sum(p or 0.0 for p in parts))
+    return nets
+
+
+def _public(row: Dict[str, Any]) -> Dict[str, Any]:
+    return {key: row.get(key) for key in PUBLIC_FIELDS}
+
+
+def scan_setup_candidates(
+    db_path: str,
+    *,
+    as_of_date: Optional[str] = None,
+    limit: int = 10,
+    per_setup_limit: int = 4,
+    bars60: Optional[Dict[str, List[Any]]] = None,
+) -> Dict[str, Any]:
+    as_of = ymd(as_of_date) or latest_complete_date(db_path)
+    if not as_of:
+        return {"as_of_date": None, "candidates": [], "exhaust_warnings": [], "disposition_watchlist": [], "excluded": {}}
+    con = sqlite3.connect(db_path)
+    try:
+        master = _master(con)
+        sessions = [ymd(r[0]) for r in con.execute(
+            "SELECT DISTINCT date FROM daily_quotes WHERE date<=? ORDER BY date", (as_of,)
+        )]
+        start = sessions[-90] if len(sessions) >= 90 else (sessions[0] if sessions else as_of)
+        quotes = pd.read_sql_query(
+            "SELECT stock_id, date, open, high, low, close, volume, foreign_net, trust_net, dealer_net "
+            "FROM daily_quotes WHERE date<=? AND date>=?",
+            con,
+            params=(as_of, start),
+        )
+        emerging = pd.DataFrame()
+        if _table_exists(con, "emerging_quotes"):
+            emerging = pd.read_sql_query(
+                "SELECT stock_id, date, open, high, low, close, volume, foreign_net, trust_net, dealer_net "
+                "FROM emerging_quotes WHERE date<=? AND date>=?",
+                con,
+                params=(as_of, start),
+            )
+        disp = set()
+        if _table_exists(con, "disposition_notices"):
+            disp = {
+                str(r[0])
+                for r in con.execute(
+                    "SELECT stock_id FROM disposition_notices WHERE start_ymd<=? AND end_ymd>=?",
+                    (as_of, as_of),
+                )
+                if str(r[0]).isdigit() and len(str(r[0])) == 4
+            }
+        events = []
+        ex_rows: Dict[str, List[Dict[str, Any]]] = {}
+        if _table_exists(con, "ex_rights"):
+            events = con.execute(
+                "SELECT stock_id, ex_date, kind FROM ex_rights WHERE ex_date<=? AND kind IN ('減資','分割')",
+                (as_of,),
+            ).fetchall()
+            for rec in con.execute(
+                "SELECT stock_id, ex_date, kind, close_before, ref_price, factor, source FROM ex_rights WHERE ex_date<=?",
+                (as_of,),
+            ):
+                ex_rows.setdefault(str(rec[0]), []).append({
+                    "ex_date": rec[1], "kind": rec[2], "close_before": rec[3],
+                    "ref_price": rec[4], "factor": rec[5], "source": rec[6],
+                })
+        flow = pd.DataFrame()
+        if _table_exists(con, "daily_sector_flow"):
+            flow = pd.read_sql_query(
+                "SELECT date, industry, three_net FROM daily_sector_flow WHERE date<=?",
+                con,
+                params=(as_of,),
+            )
+        minute: Dict[str, List[Dict[str, Any]]] = {}
+        if bars60 is None and _table_exists(con, "minute_bars"):
+            prev = sessions[-2] if len(sessions) >= 2 else as_of
+            for sid, ts, close in con.execute(
+                "SELECT stock_id, ts, c FROM minute_bars WHERE interval='60' AND substr(ts,1,8)<=? AND substr(ts,1,8)>=? ORDER BY ts",
+                (as_of, prev),
+            ):
+                minute.setdefault(str(sid), []).append({"ts": str(ts), "c": close})
+        else:
+            minute = bars60 or {}
+    finally:
+        con.close()
+
+    quotes["date"] = quotes["date"].map(ymd)
+    quotes = quotes[quotes["date"] <= as_of]
+    if not emerging.empty:
+        emerging["date"] = emerging["date"].map(ymd)
+        emerging = emerging[emerging["date"] <= as_of]
+    regime = regime_as_of(db_path, as_of)
+    heat_as_of = None if flow.empty else ymd(flow["date"].max())
+    gap = 99
+    if heat_as_of and heat_as_of in sessions and as_of in sessions:
+        gap = sessions.index(as_of) - sessions.index(heat_as_of)
+    elif heat_as_of and as_of in sessions:
+        earlier = [d for d in sessions if d <= heat_as_of]
+        gap = sessions.index(as_of) - sessions.index(earlier[-1]) if earlier else 99
+    stale = heat_as_of is None or gap > 2
+    rank_map: Dict[str, int] = {}
+    inflow_map: Dict[str, float] = {}
+    sector_n = 0
+    if not flow.empty and not stale and as_of in sessions:
+        flow = flow.copy()
+        flow["date"] = flow["date"].map(ymd)
+        window = sessions[max(0, sessions.index(as_of) - 4): sessions.index(as_of) + 1]
+        part = flow[flow["date"].isin(window)]
+        if not part.empty:
+            summed = part.groupby("industry")["three_net"].sum().sort_values(ascending=False)
+            sector_n = int(len(summed))
+            rank_map = {str(k): i + 1 for i, k in enumerate(list(summed.index))}
+        today = flow[flow["date"] == heat_as_of]
+        inflow_map = {str(r.industry): float(r.three_net or 0) for r in today.itertuples()}
+    recent_cut = sessions[-20] if len(sessions) >= 20 else (sessions[0] if sessions else as_of)
+    unverified = {str(sid) for sid, day, _kind in events if ymd(day) >= recent_cut}
+    grouped = {str(k): g.sort_values("date") for k, g in quotes.groupby("stock_id")} if not quotes.empty else {}
+    em_grouped = {str(k): g.sort_values("date") for k, g in emerging.groupby("stock_id")} if not emerging.empty else {}
+    scored: List[Dict[str, Any]] = []
+    warnings: List[Dict[str, Any]] = []
+    watch: List[Dict[str, Any]] = []
+    excluded = {"mapping_unverified": 0, "LIQUIDITY_FROZEN": 0, "DISPOSITION_RANGE": 0, "limit_lock": 0, "thin": 0, "no_setup": 0}
+    names = {item["symbol"]: item for item in master}
+    for sid in sorted(disp):
+        item = names.get(sid) or {}
+        watch.append({"symbol": sid, "name": item.get("name"), "reason": "DISPOSITION_RANGE"})
+    for item in master:
+        sid = item["symbol"]
+        if item["mapping_unverified"] or sid in unverified or not item["name"]:
+            excluded["mapping_unverified"] += 1
+            continue
+        market = str(item["market"] or "")
+        frame = grouped.get(sid)
+        if frame is None and market in ("EM", "EMERGING"):
+            frame = em_grouped.get(sid)
+        if frame is None or len(frame) < 60:
+            excluded["no_setup"] += 1
+            continue
+        frame = frame[frame["date"] <= as_of].tail(80).reset_index(drop=True)
+        if frame.empty or ymd(frame["date"].iloc[-1]) != as_of:
+            excluded["no_setup"] += 1
+            continue
+        last_vol = float(frame["volume"].iloc[-1] or 0)
+        if market in ("EM", "EMERGING") and last_vol < 20:
+            excluded["LIQUIDITY_FROZEN"] += 1
+            continue
+        if sid in disp:
+            excluded["DISPOSITION_RANGE"] += 1
+            continue
+        if _limit_locked(frame):
+            excluded["limit_lock"] += 1
+            continue
+        avg20 = float(frame["volume"].astype(float).tail(20).mean() or 0)
+        if market not in ("EM", "EMERGING") and avg20 < 300:
+            excluded["thin"] += 1
+            continue
+        raw_close = float(frame["close"].iloc[-1])
+        pit = build_pit_adjusted_ohlc(frame, ex_rows.get(sid) or [], as_of)
+        work = frame.copy()
+        for col in ("open", "high", "low", "close"):
+            if f"adj_{col}" in pit.columns:
+                work[col] = pit[f"adj_{col}"]
+        setup = classify_setup(work)
+        if setup is None:
+            excluded["no_setup"] += 1
+            continue
+        vol = get_effective_volume(
+            frame, -1, market_type="EM" if market in ("EM", "EMERGING") else "TWSE"
+        )
+        daily_up = float(work["close"].iloc[-1]) >= float(work["close"].iloc[-2])
+        bars = minute.get(sid) or []
+        if bars and isinstance(bars[0], dict) and bars[0].get("ts"):
+            last_day = ymd(str(bars[-1].get("ts"))[:8])
+            prev_day = sessions[-2] if len(sessions) >= 2 else as_of
+            if last_day not in (as_of, prev_day):
+                bars = []
+        mtf = mtf_points(daily_up, bars)
+        vol_score = volume_points(work, vol_reliable=bool(vol.get("vol_reliable")))
+        sector = str(item["sector"] or "")
+        heat = heatmap_points(
+            sector_rank=rank_map.get(sector),
+            sector_n=sector_n,
+            inflow_today=inflow_map.get(sector),
+            overnight_sign=overnight_sign(frame),
+            stale=stale,
+        )
+        chips = chip_points(_nets(frame), str(regime.get("twii_regime") or ""))
+        structure = 15 + 10 + int(mtf["points"])
+        breakdown = {
+            "structure_score": structure,
+            "vol_naked_k_score": int(vol_score["points"]),
+            "heatmap_score": int(heat["points"]),
+            "chip_regime_score": int(chips["points"]),
+        }
+        defense, invalidation = order_bull_levels(_px(setup["defense"]), _px(setup["invalidation"]))
+        factors = ["型態吻合", "結構完整", *vol_score["factors"], *heat["factors"], *chips["factors"]]
+        if mtf["points"] == 10:
+            factors.append("跨時框一致")
+        risk = None
+        if setup["sub_tag"] == "W4_TO_5_EXHAUST_WARN":
+            risk = EXHAUST_NOTE
+        elif mtf["warning"]:
+            risk = mtf["warning"]
+        adj_close = float(work["close"].iloc[-1])
+        dual = None
+        if abs(adj_close - raw_close) > 1e-6:
+            dual = "還原價與成交價並列"
+        row = {
+            "symbol": sid,
+            "name": item["name"],
+            "market": market or None,
+            "sector": item["sector"],
+            "as_of_date": as_of,
+            "setup_type": setup["setup_type"],
+            "sub_tag": setup["sub_tag"],
+            "match_score": min(100, sum(breakdown.values())),
+            "score_breakdown": breakdown,
+            "matched_factors": factors,
+            "entry_ref_px": _px(raw_close),
+            "defense_px": defense,
+            "invalidation_px": invalidation,
+            "confirm_px": _px(setup["confirm"]),
+            "next_stage": setup["sub_tag"] or setup["setup_type"],
+            "trigger_mode": "close_confirmed" if raw_close >= float(setup["confirm"]) else "intraday_alert",
+            "in_fill_window": False,
+            "dual_basis_note": dual,
+            "heatmap_as_of": heat_as_of,
+            "heatmap_stale": bool(stale),
+            "heatmap_rank": None if stale else rank_map.get(sector),
+            "chip_summary": chips["chip_summary"],
+            "vol_reliable": bool(vol.get("vol_reliable")),
+            "mtf_unavailable": bool(mtf["mtf_unavailable"]),
+            "headwind_warning": bool(chips["headwind_warning"]),
+            "risk_note": risk,
+            "_avg_vol20": avg20,
+        }
+        if setup["sub_tag"] == "W4_TO_5_EXHAUST_WARN":
+            warnings.append(row)
+        else:
+            scored.append(row)
+    picked = rank_candidates(scored, limit=limit, per_setup_limit=per_setup_limit)
+    warned = rank_candidates(warnings, limit=limit, per_setup_limit=per_setup_limit)
+    return {
+        "as_of_date": as_of,
+        "candidates": [_public(r) for r in picked],
+        "exhaust_warnings": [_public(r) for r in warned],
+        "disposition_watchlist": watch,
+        "excluded": excluded,
+        "heatmap_as_of": heat_as_of,
+        "heatmap_stale": stale,
+        "regime": regime,
+    }
+
+
+def write_scanner_snapshot(rows: Sequence[Dict[str, Any]], path: str = SNAPSHOT) -> List[Dict[str, Any]]:
+    incoming = []
+    for row in rows:
+        incoming.append({
+            "as_of": row.get("as_of_date"),
+            "symbol": row.get("symbol"),
+            "written_before_peek": True,
+            "setup_type": row.get("setup_type"),
+            "sub_tag": row.get("sub_tag"),
+            "match_score": row.get("match_score"),
+            "defense": row.get("defense_px"),
+            "invalidation": row.get("invalidation_px"),
+            "confirm_px": row.get("confirm_px"),
+        })
+    return upsert_snapshots(Path(path), incoming)
+
+
+def snapshot_text(path: str) -> str:
+    return Path(path).read_text(encoding="utf-8") if Path(path).exists() else ""
+
+
+def dumps_result(result: Dict[str, Any]) -> str:
+    return json.dumps(result, ensure_ascii=False, indent=2)
