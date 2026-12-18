@@ -152,11 +152,22 @@ def _tick_ceil(v: float) -> float:
     return round(out, 2)
 
 
+def _snap_tick(v: float) -> float:
+    """參考價先對到合法檔。漲跌幅只留兩位時回推會多出零點零零幾，不能拿去進位。"""
+    t = tick_size(v)
+    if t <= 0:
+        return v
+    return round(math.floor(v / t + 0.5 + 1e-9) * t, 2)
+
+
 def limit_prices(ref: float) -> Tuple[float, float]:
-    """法定漲跌停：參考價 ±10%，漲停無條件捨去、跌停無條件進位到合法檔位。"""
+    """法定漲跌停：參考價先對齊升降單位，再 ±10%。漲停無條件捨去、跌停無條件進位。"""
     if ref <= 0:
         return 0.0, 0.0
-    return _tick_floor(ref * 1.1), _tick_ceil(ref * 0.9)
+    base = _snap_tick(ref)
+    if base <= 0:
+        return 0.0, 0.0
+    return _tick_floor(base * 1.1), _tick_ceil(base * 0.9)
 
 
 def limit_lock_note(snap: "IntradaySnapshot") -> str:

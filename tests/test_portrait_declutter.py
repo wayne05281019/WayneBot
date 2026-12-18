@@ -402,6 +402,39 @@ def test_script_c_breaks_above_price_and_range_holds_price():
     assert not any(line.endswith("，") for line in _left)
 
 
+def test_emerging_under_20_lots_blocks_accumulation():
+    from scenario_view_model import _readout, portrait_card_rows
+
+    res = _view_res(
+        open_is_ref=True,
+        mode="CHART_PATTERN",
+        main_force=SimpleNamespace(tag="低檔吸籌", detail="探底", bias="bull"),
+        chart_pattern=SimpleNamespace(name="對稱三角", code="TRI_SYM", side="both", neck=33.0),
+        targets={"目標": 40.0},
+    )
+    blocked = _readout(res, 30.1, 40, volume_lots=12)
+    assert blocked["intent_tag"] == "【量縮觀望・暫不判主力】"
+    assert "低檔吸籌" not in blocked["intent_tag"]
+    assert blocked["mtf_resonance"] in ("B", "C")
+    edge = _readout(res, 30.1, 40, volume_lots=19.9)
+    assert "低檔吸籌" not in edge["intent_tag"]
+    listed = _readout(
+        _view_res(main_force=SimpleNamespace(tag="低檔吸籌", detail="", bias="bull")),
+        30.1, 40, volume_lots=12,
+    )
+    assert listed["intent_tag"] == "【低檔吸籌建倉】"
+    enough = _readout(res, 30.1, 40, volume_lots=20)
+    assert enough["intent_tag"] == "【低檔吸籌建倉】"
+    res.scenario_view = SimpleNamespace(
+        structure_zh="整理", week_seat="", subwave_progress="", midway_plan="",
+        naked_line="量能不足", intent_tag=blocked["intent_tag"], mtf_resonance="B",
+        rr_ratio=1.2, scripts=(), defense=28.0, last_close=30.1, sub4_lo=0, sub4_hi=0,
+        entry="守區間", trailing_stop=0, change_pct=0.3, fib_wait_days=0,
+    )
+    left, _right = portrait_card_rows(res)
+    assert "低檔吸籌" not in " ".join(left)
+
+
 def test_thin_volume_resonance_stops_at_b():
     from scenario_view_model import _readout
 

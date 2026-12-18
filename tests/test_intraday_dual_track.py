@@ -373,6 +373,19 @@ def test_l_tick_limits_disposition_and_ex_dividend():
         0.01, 0.05, 0.05, 0.1, 0.1, 0.5, 0.5, 1.0, 1.0, 5.0]
     assert idt.limit_prices(109.0) == (119.5, 98.1)
     assert idt.limit_prices(11915.0) == (13105.0, 10725.0)
+    # 昨收 300 的跌停是 270.00。漲跌幅只留 5.83% 回推會變成 300.009，不能進成 270.50。
+    assert idt.limit_prices(300.0) == (330.0, 270.0)
+    assert idt.limit_prices(317.5 / 1.0583) == (330.0, 270.0)
+    assert idt.limit_prices(9.5) == (10.45, 8.55)
+    assert idt.limit_prices(10.0) == (11.0, 9.0)
+    assert idt.limit_prices(49.9) == (54.8, 44.95)
+    assert idt.limit_prices(50.0) == (55.0, 45.0)
+    assert idt.limit_prices(99.5) == (109.0, 89.6)
+    assert idt.limit_prices(100.0) == (110.0, 90.0)
+    assert idt.limit_prices(499.5) == (549.0, 450.0)
+    assert idt.limit_prices(500.0) == (550.0, 450.0)
+    assert idt.limit_prices(999.0) == (1095.0, 900.0)
+    assert idt.limit_prices(1000.0) == (1100.0, 900.0)
     assert idt.limit_lock_note(_snap(119.5, ref=109.0, hi=119.5, lo=110.0)).startswith("漲停鎖死（量能受限")
     assert idt.limit_lock_note(_snap(98.1, ref=109.0, hi=105.0, lo=98.1)).startswith("跌停鎖死（量能受限")
     assert idt.limit_lock_note(_snap(119.0, ref=109.0, hi=119.5)) == ""

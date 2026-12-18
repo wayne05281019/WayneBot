@@ -539,6 +539,20 @@ def drop_unofficial_tail(closed: List[Dict[str, Any]], session: Any, cap: str) -
     return kept, session
 
 
+def pattern_point_caption(label: str) -> str:
+    """型態點的顯示名。跟股票名稱分開，避免「上軌2頂」寫進頂欄。"""
+    text = str(label or "").strip()
+    token = text.split()[0] if text.split() else text
+    if not token:
+        return ""
+    from chart_patterns import point_kind
+
+    kind = point_kind(token)
+    if not token.endswith(("頂", "底")):
+        token = token + ("頂" if kind == "H" else "底")
+    return token
+
+
 def _pivot_row(label: Any, piv: Any, role: str, dates: Optional[Sequence] = None) -> Optional[Dict[str, Any]]:
     try:
         price = float(getattr(piv, "price", 0) or 0)
@@ -978,13 +992,11 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
             except (TypeError, ValueError):
                 continue
             lab = str(item[2] or "")
-            name = lab.split()[0] if lab.split() else lab
+            caption = pattern_point_caption(lab)
             from chart_patterns import point_kind
 
-            kind = point_kind(name)
-            if not name.endswith(("頂", "底")):
-                name = name + ("頂" if kind == "H" else "底")
-            row = _pivot_row(name, SimpleNamespace(price=price, idx=idx, kind=kind), "major", dates)
+            kind = point_kind(caption)
+            row = _pivot_row(caption, SimpleNamespace(price=price, idx=idx, kind=kind), "major", dates)
             if row:
                 majors.append(row)
     subs = []

@@ -522,7 +522,9 @@ def test_face_static_rules_and_page_load_timeout():
     assert "visibilitychange" in html
     assert "11000" in html and "30000" in html and "5000" in html
     assert "freeze_hhmm" in html and "15:05" in html
-    assert "96px minmax(0, 1fr) minmax(560px, 46%)" in html
+    assert "minmax(240px, 18%) minmax(0, 1fr) minmax(480px, 42%)" in html
+    assert "96px minmax(0, 1fr)" not in html
+    assert "#right-rest { flex: 0 0 auto; min-height: 280px;" in html
     assert "#B8C4D4" in html
     assert "bold 12px sans-serif" in html
     assert "globalAlpha = 0.12" in html

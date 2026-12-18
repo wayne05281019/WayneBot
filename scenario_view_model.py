@@ -231,6 +231,20 @@ def thin_volume_locked(res: Any) -> bool:
     return "量能不足" in blob and ("不判帶量" in blob or "< 20" in blob or "<20" in blob)
 
 
+def emerging_thin_lots(res: Any, volume_lots: Any = None) -> bool:
+    """興櫃成交不足 20 張。沒帶量就不看文字，也不准落到低檔吸籌。"""
+    emerging = bool(getattr(res, "open_is_ref", False))
+    market = f"{getattr(res, 'quote_basis', '')} {getattr(res, 'market', '')}"
+    if not emerging and "emerging" not in market and "興櫃" not in market:
+        return False
+    if volume_lots is None:
+        return False
+    try:
+        return float(volume_lots) < 20
+    except (TypeError, ValueError):
+        return False
+
+
 def resolve_naked_line(
     res: Any,
     *,
@@ -415,7 +429,7 @@ def bear_phase(res: Any, last_c: float) -> str:
 _BULL_INTENTS = ("【低檔吸籌建倉】", "【點火攻擊突破】", "【控盤中繼洗盤（第4浪鎖碼）】")
 
 
-def _readout(res: Any, last_c: float, bars_n: int) -> Dict[str, Any]:
+def _readout(res: Any, last_c: float, bars_n: int, *, volume_lots: Any = None) -> Dict[str, Any]:
     from chart_audit import defense_price
 
     target = chart_target_price(res, last_c) or _first_target(res, last_c)
@@ -516,7 +530,7 @@ def _readout(res: Any, last_c: float, bars_n: int) -> Dict[str, Any]:
         if "第4小波" in progress:
             progress = "已過大(3)頂，沿第 5 浪目標。非買訊。"
         sub4_lo, sub4_hi = 0.0, 0.0
-    if thin_volume_locked(res):
+    if thin_volume_locked(res) or emerging_thin_lots(res, volume_lots):
         intent = "【量縮觀望・暫不判主力】"
         if grade == "A+":
             grade = "B"
@@ -816,7 +830,7 @@ def build_scenario_view(
     while len(probs_raw) < 3:
         probs_raw = tuple(list(probs_raw) + [0])
     probs = _spread_probs(int(probs_raw[0]), int(probs_raw[1]), int(probs_raw[2]))
-    ops = _readout(res, last_c, int(bars_n or 0))
+    ops = _readout(res, last_c, int(bars_n or 0), volume_lots=last.get("volume"))
     o, h, lo = _f(last.get("open")), _f(last.get("high")), _f(last.get("low"))
     rng = max(h - lo, 1e-9)
     lower_wick = (min(o, last_c) - lo) / rng if h > lo else 0.0

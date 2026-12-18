@@ -59,7 +59,7 @@
   #lamps i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 3px; background: #f59e0b; }
   #lamps i.up { background: #f87171; }
   #lamps i.dn { background: #4ade80; }
-  #body { display: grid; grid-template-columns: 96px minmax(0, 1fr) minmax(520px, 48%); min-height: 0; }
+  #body { display: grid; grid-template-columns: minmax(220px, 16%) minmax(0, 1fr) minmax(440px, 40%); min-height: 0; }
   #pages { min-height: 0; min-width: 0; height: 100%; }
   #page-wave.on #body { flex: 1; min-height: 0; }
   .page { display: none; height: 100%; min-width: 0; }
@@ -92,8 +92,8 @@
   #tools-a, #tools-b { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
   #page-wave.on #right { display: flex; flex-direction: column; overflow: hidden; min-height: 0; height: 100%; }
   #main { flex: 1; width: 100%; min-height: 220px; background: #0b0f17; }
-  #mag { width: 100%; background: #121824; border-radius: 8px; flex: 0 0 72%; height: 72%; min-height: 0; }
-  #right-rest { flex: 1 1 0; min-height: 0; overflow-y: auto; }
+  #mag { width: 100%; background: #121824; border-radius: 8px; flex: 1 1 0; height: auto; min-height: 160px; }
+  #right-rest { flex: 0 0 auto; min-height: 280px; max-height: 48%; overflow-y: auto; }
   .row { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
   .bar { height: 6px; background: #273246; border-radius: 3px; overflow: hidden; margin: 2px 0 6px; }
   .bar > i { display: block; height: 100%; }
@@ -130,7 +130,7 @@
   #log li { padding: 2px 0; border-bottom: 1px solid #273246; }
   #tip { position: fixed; display: none; background: #121824; border: 1px solid #E7C98A; border-radius: 8px; padding: 8px 10px; font-size: 12px; pointer-events: none; z-index: 4; }
   @media (min-width: 1440px) {
-    #body { grid-template-columns: 96px minmax(0, 1fr) minmax(560px, 46%); }
+    #body { grid-template-columns: minmax(240px, 18%) minmax(0, 1fr) minmax(480px, 42%); }
     #app, #pages, #body { overflow-x: hidden; }
   }
   @media (max-width: 900px) {

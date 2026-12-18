@@ -638,6 +638,20 @@ def test_clean_60m_drops_offgrid_and_merges_the_close():
     assert all(m["label"] for m in swings)
 
 
+def test_pattern_caption_does_not_replace_the_stock_name():
+    import inspect
+
+    from live_scenario_terminal import build_init, pattern_point_caption
+
+    stock_name = "南亞科"
+    captions = [pattern_point_caption(x) for x in ("起跌頂 417.0", "下軌1 255.5", "上軌2 322.0")]
+    assert stock_name == "南亞科"
+    assert captions == ["起跌頂", "下軌1底", "上軌2頂"]
+    src = inspect.getsource(build_init)
+    assert "name = lab.split" not in src
+    assert "pattern_point_caption" in src
+
+
 def test_pattern_card_does_not_print_the_downside_extension():
     from chart_patterns import ChartPattern, point_kind
     from scenario_view_model import _measure_line
