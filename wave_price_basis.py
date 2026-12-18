@@ -86,6 +86,45 @@ def _factor(row: Dict[str, Any]) -> Optional[float]:
     return fac
 
 
+def orient_heuristic_factor(stored: float, prev_close: float, event_close: float) -> float:
+    """heuristic_gap 應存「事件收／前收」，乘上後消除跳空。
+
+    舊列若存成前收／事件收（倒數），方向會把跳空放大約兩倍。只有存值更靠近倒數、
+    而不是更靠近事件收／前收時才翻正。官方 ref／前收 不走這裡。
+    """
+    try:
+        stored_f = float(stored)
+        prev_f = float(prev_close)
+        event_f = float(event_close)
+    except (TypeError, ValueError):
+        return float(stored or 0)
+    if stored_f <= 0 or prev_f <= 0 or event_f <= 0:
+        return stored_f
+    direct = event_f / prev_f
+    if direct <= 0:
+        return stored_f
+    reciprocal = 1.0 / direct
+    if abs(stored_f - direct) <= abs(stored_f - reciprocal):
+        return stored_f
+    flipped = 1.0 / stored_f
+    if abs(flipped - direct) < abs(stored_f - direct):
+        return flipped
+    return stored_f
+
+
+def _raw_gap_pair(frame: pd.DataFrame, ex_day: str) -> tuple:
+    ymds = list(frame["_ymd"]) if "_ymd" in frame.columns else []
+    closes = pd.to_numeric(frame["close"], errors="coerce").tolist()
+    event_i = next((i for i, day in enumerate(ymds) if day == ex_day), None)
+    if event_i is None or event_i <= 0:
+        return None, None
+    prev = closes[event_i - 1]
+    event = closes[event_i]
+    if prev != prev or event != event or float(prev) <= 0 or float(event) <= 0:
+        return None, None
+    return float(prev), float(event)
+
+
 def build_pit_adjusted_ohlc(
     df_raw: pd.DataFrame,
     ex_rights_rows: Sequence[Dict[str, Any]] | None = None,
@@ -104,6 +143,13 @@ def build_pit_adjusted_ohlc(
         fac = _factor(row)
         if not day or fac is None or day > as_of:
             continue
+        src = str(row.get("source") or "")
+        before = _num(row.get("close_before")) or 0.0
+        ref = _num(row.get("ref_price")) or 0.0
+        if src == "heuristic_gap" and (before <= 0 or ref <= 0):
+            prev_c, event_c = _raw_gap_pair(out, day)
+            if prev_c and event_c:
+                fac = orient_heuristic_factor(fac, prev_c, event_c)
         events.append((day, fac, row))
     events.sort(key=lambda item: item[0])
     adj = {name: pd.to_numeric(out[name], errors="coerce").astype(float).tolist() for name in ("open", "high", "low", "close")}

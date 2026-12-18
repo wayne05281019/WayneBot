@@ -119,6 +119,10 @@ class WaveAnalysisResult:
     plan: Optional[Any] = None  # wave_plan_v7.HoldingPlan
     defense_level: Optional[Tuple[float, str]] = None
     conf60_conflict: bool = False
+    conf60_conflict_bull: bool = False
+    conf60_conflict_bear: bool = False
+    mtf_60_dir: str = ""
+    w5_divergence_warn: str = ""
     bars60: List[Dict[str, Any]] = field(default_factory=list)
     layer: int = 0
     zz60: List[Dict[str, Any]] = field(default_factory=list)
@@ -649,14 +653,19 @@ def _w5_targets(
     cap = 0.999 * w3_len if w3_len < w1_len else float("inf")
 
     def _px(dist: float) -> float:
-        return _rp(max(1.0, w4 + sign * dist))
+        raw = w4 + sign * dist
+        if raw <= 0:
+            return 0.0
+        from wave_price_basis import round_tw_tick
+
+        return round_tw_tick(raw)
 
     def _beyond(v: float) -> bool:
         return v > p3 + 1e-6 if bull else v < p3 - 1e-6
 
     out = [
         ("W5_0.618x", _px(0.618 * w1_len), "0.618倍", "標準滿足區（0.618 × W1）"),
-        ("W5_1.00x", _px(min(1.000 * w1_len, cap) if bull else w1_len), "等浪", "等浪延伸區（1.000 × W1）"),
+        ("W5_1.00x", _px(min(1.000 * w1_len, cap)), "等浪", "等浪延伸區（1.000 × W1）"),
     ]
     if not all(_beyond(v) for _, v, _, _ in out):
         span = abs(p3 - p0)
@@ -669,7 +678,7 @@ def _w5_targets(
     seen: set = set()
     kept = []
     for row in sorted(out, key=lambda r: r[1], reverse=not bull):
-        if _beyond(row[1]) and row[1] not in seen:
+        if row[1] > 0 and _beyond(row[1]) and row[1] not in seen:
             seen.add(row[1])
             kept.append(row)
     return kept
@@ -2067,22 +2076,54 @@ def attach_huang_face(res: WaveAnalysisResult, df: pd.DataFrame) -> None:
     }
 
 
+def _wilder_rsi(closes: Sequence[float], period: int = 14) -> List[float]:
+    """標準 Wilder 平滑 RSI。第一段用前 period 根漲跌均值當種子，其後遞推。"""
+    if len(closes) < period + 1:
+        return []
+    diffs = [float(closes[i]) - float(closes[i - 1]) for i in range(1, len(closes))]
+    gains = [max(d, 0.0) for d in diffs]
+    losses = [max(-d, 0.0) for d in diffs]
+    avg_gain = sum(gains[:period]) / period
+    avg_loss = sum(losses[:period]) / period
+
+    def _rsi(gain: float, loss: float) -> float:
+        if loss <= 0:
+            return 100.0
+        return 100.0 - 100.0 / (1.0 + gain / loss)
+
+    out = [_rsi(avg_gain, avg_loss)]
+    for i in range(period, len(diffs)):
+        avg_gain = (avg_gain * (period - 1) + gains[i]) / period
+        avg_loss = (avg_loss * (period - 1) + losses[i]) / period
+        out.append(_rsi(avg_gain, avg_loss))
+    return out
+
+
 def _no_top_divergence(closes: Sequence[float]) -> bool:
-    if len(closes) < 24:
+    """價創新高但 Wilder 14 期 RSI 沒跟上，才算頂背離。回 True 代表沒有背離。"""
+    if len(closes) < 30:
         return True
     window, older = closes[-12:], closes[-24:-12]
     if max(window) <= max(older):
         return True
-    diffs = [closes[i] - closes[i - 1] for i in range(1, len(closes))]
-    if len(diffs) < 14:
+    rsis = _wilder_rsi(closes, 14)
+    if len(rsis) < 16:
         return True
-    gain = sum(max(d, 0.0) for d in diffs[:14]) / 14
-    loss = sum(max(-d, 0.0) for d in diffs[:14]) / 14
-    rsi_old = 100.0 if loss == 0 else 100.0 - 100.0 / (1.0 + gain / max(loss, 1e-9))
-    gain = sum(max(d, 0.0) for d in diffs[-14:]) / 14
-    loss = sum(max(-d, 0.0) for d in diffs[-14:]) / 14
-    rsi_now = 100.0 if loss == 0 else 100.0 - 100.0 / (1.0 + gain / max(loss, 1e-9))
+    rsi_now = max(rsis[-12:])
+    rsi_old = max(rsis[-24:-12]) if len(rsis) >= 24 else max(rsis[:-12])
     return not (rsi_now < rsi_old)
+
+
+def _pivot_prefixed(labeled: Sequence[Tuple[str, Any]], prefixes: Sequence[str]) -> Any:
+    """標籤可以帶中文後綴。(3) 不誤吃 (3-2)；(3-2) 只在明確列入時才當分界後備。"""
+    for pref in prefixes:
+        for lab, piv in labeled:
+            text = str(lab).strip()
+            if text == pref or (pref.startswith("(") and text.startswith(pref)):
+                if pref == "(3)" and text.startswith("(3-"):
+                    continue
+                return piv
+    return None
 
 
 def apply_extended_wave(res: WaveAnalysisResult, df: pd.DataFrame) -> None:
@@ -2092,10 +2133,10 @@ def apply_extended_wave(res: WaveAnalysisResult, df: pd.DataFrame) -> None:
     close = float(df["close"].iloc[-1])
     vol = float(df["volume"].iloc[-1])
     base = 0.0
-    labeled = {str(lab): piv for lab, piv in (res.major_pivots or [])}
-    p0 = labeled.get("(0)") or labeled.get("0")
-    p1 = labeled.get("(1)") or labeled.get("1")
-    p4 = labeled.get("(4)") or labeled.get("4")
+    labeled = [(str(lab), piv) for lab, piv in (res.major_pivots or [])]
+    p0 = _pivot_prefixed(labeled, ("(0)", "0"))
+    p1 = _pivot_prefixed(labeled, ("(1)", "1"))
+    p4 = _pivot_prefixed(labeled, ("(4)", "4", "(3-2)"))
     if p0 is not None and p1 is not None and p4 is not None:
         span = float(p1.price) - float(p0.price)
         if span > 0:
@@ -2118,6 +2159,7 @@ def apply_extended_wave(res: WaveAnalysisResult, df: pd.DataFrame) -> None:
     if mv5 <= 0 or vol < 1.2 * mv5:
         return
     if not _no_top_divergence([float(x) for x in df["close"].astype(float).tolist()]):
+        res.w5_divergence_warn = "第5浪行進中，Wilder RSI 頂背離。移動防守上移，不是賣訊"
         return
     sub4 = 0.0
     upper = base + (close - base) * 0.62
@@ -2270,8 +2312,64 @@ def analyze_wave_structure(
     return res
 
 
+def _sparse_prefix(name: str) -> str:
+    text = str(name or "").replace(" ", "")
+    for n in ("5", "4", "3", "2", "1"):
+        if f"第{n}" in text:
+            return n
+    for token, key in (("A波", "a"), ("A浪", "a"), ("B波", "b"), ("B浪", "b"), ("C波", "c"), ("C浪", "c")):
+        if token in text:
+            return key
+    return ""
+
+
+def _sparse_zz_pct(seg: Sequence[Dict[str, Any]]) -> float:
+    """ZigZag 門檻＝max(1.5%, 1.5×ATR14/收)。ATR 不穩就退回 2%。"""
+    if len(seg) < 16:
+        return 0.02
+    prev = float(seg[0].get("c") or seg[0].get("h") or 0)
+    trs: List[float] = []
+    for bar in seg[1:]:
+        high = float(bar.get("h") or 0)
+        low = float(bar.get("l") or 0)
+        close = float(bar.get("c") or high or prev)
+        trs.append(max(high - low, abs(high - prev), abs(low - prev)))
+        prev = close
+    atr = sum(trs[-14:]) / 14.0
+    close = float(seg[-1].get("c") or 0)
+    if atr <= 0 or close <= 0:
+        return 0.02
+    return max(0.015, 1.5 * atr / close)
+
+
+def _keep_significant_turns(use: List[Tuple[Any, ...]], limit: int = 4) -> List[Tuple[Any, ...]]:
+    """轉折太多時留最新一根，其餘依振幅挑，不准直接切掉尾端。再去掉連續同向。"""
+    if len(use) <= limit:
+        picked = list(use)
+    else:
+        last = use[-1]
+        rest = list(use[:-1])
+
+        def _amp(i: int) -> float:
+            prev = rest[i - 1][1] if i else use[0][1]
+            return abs(float(rest[i][1]) - float(prev))
+
+        rank = sorted(range(len(rest)), key=lambda i: (_amp(i), rest[i][0]), reverse=True)
+        chosen = {i for i in rank[: max(0, limit - 1)]}
+        picked = [rest[i] for i in range(len(rest)) if i in chosen]
+        picked.append(last)
+        picked.sort(key=lambda item: item[0])
+    out: List[Tuple[Any, ...]] = []
+    for item in picked:
+        if out and out[-1][2] == item[2]:
+            out[-1] = item
+            continue
+        out.append(item)
+    return out
+
+
 def backfill_sparse_subwaves(res: WaveAnalysisResult, df: pd.DataFrame, bars60: Sequence[Dict[str, Any]]) -> None:
-    """日 K 太短或拆不出子浪時，用涵蓋該段的 60 分 K 補 3 或 5 段。直線段不硬畫。"""
+    """日 K 太短或拆不出子浪時，用涵蓋該段的 60 分 K 補子浪。1～5、空 1～5、A/B/C 都補。直線段不硬畫。"""
     if not bars60 or df is None or len(df) < 5:
         return
     from wave_confirm_60m import zigzag
@@ -2280,7 +2378,8 @@ def backfill_sparse_subwaves(res: WaveAnalysisResult, df: pd.DataFrame, bars60: 
     day_idx = {str(dates.iloc[i]): i for i in range(len(df))}
     for leg in res.all_leg_reports or []:
         name = str(leg.wave_name)
-        if not any(k in name for k in ("第 1", "第 2", "第 3", "空頭第 1", "空頭第 2", "空頭第 3")):
+        prefix = _sparse_prefix(name)
+        if not prefix:
             continue
         named = {str(lab) for lab, _ in (leg.sub_waves or [])}
         if {"2-a", "2-b", "2-c"} <= named and len(leg.sub_waves or []) == 3:
@@ -2293,7 +2392,7 @@ def backfill_sparse_subwaves(res: WaveAnalysisResult, df: pd.DataFrame, bars60: 
         seg = [b for b in bars60 if d0 <= str(b.get("t") or "")[:8] <= d1]
         if len(seg) < 8:
             continue
-        turns = zigzag(seg, 0.02)
+        turns = zigzag(seg, _sparse_zz_pct(seg))
         if len(turns) < 4:
             continue
         if len(leg.sub_waves or []) >= 3 and len(turns) <= len(leg.sub_waves) + 1:
@@ -2303,11 +2402,8 @@ def backfill_sparse_subwaves(res: WaveAnalysisResult, df: pd.DataFrame, bars60: 
         bounce = max(abs(b - a) for a, b in zip(prices, prices[1:]))
         if bounce < max(net * 0.12, prices[0] * 0.015):
             continue
-        prefix = "2" if "第 2" in name or "空頭第 2" in name else ("3" if "第 3" in name or "空頭第 3" in name else "1")
         roman = ["a", "b", "c", "d", "e"] if prefix == "2" else ["i", "ii", "iii", "iv", "v"]
-        use = list(turns[1:-1])
-        if len(use) > 4:
-            use = use[:4]
+        use = _keep_significant_turns(list(turns[1:-1]), 4)
         subs = []
         for ki, px, kd in use:
             t = str(seg[ki].get("t") or "")
@@ -2318,14 +2414,19 @@ def backfill_sparse_subwaves(res: WaveAnalysisResult, df: pd.DataFrame, bars60: 
             idx = float(base) + frac
             if idx <= float(leg.start_piv.idx) + 0.02 or idx >= float(leg.end_piv.idx) - 0.02:
                 continue
-            if subs and idx <= float(subs[-1][1].idx):
+            if subs and (idx <= float(subs[-1][1].idx) or kd == subs[-1][1].kind):
                 continue
             subs.append((f"{prefix}-{roman[min(len(subs), len(roman) - 2)]}", Pivot(
                 idx, f"{day[4:6]}/{day[6:8]}" if len(day) == 8 else "", float(px), kd,
             )))
+        while subs and subs[-1][1].kind == leg.end_piv.kind:
+            subs.pop()
         end_lab = f"{prefix}-{roman[min(len(subs), len(roman) - 1)]}"
         subs.append((end_lab, leg.end_piv))
-        if len(subs) >= 3 and all(float(b.idx) > float(a.idx) for (_la, a), (_lb, b) in zip(subs, subs[1:])):
+        kinds = [p.kind for _lab, p in subs]
+        ordered = all(float(b.idx) > float(a.idx) for (_la, a), (_lb, b) in zip(subs, subs[1:]))
+        alternate = all(a != b for a, b in zip(kinds, kinds[1:]))
+        if len(subs) >= 3 and ordered and alternate:
             leg.sub_waves = subs
 
 

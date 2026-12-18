@@ -333,7 +333,10 @@ def upsert_heuristic_event(
     *,
     kind: str = "啟發式",
 ) -> None:
-    """跳空偵測只寫還原因子。kind 參數保留相容，實際固定啟發式。"""
+    """跳空偵測只寫還原因子。kind 參數保留相容，實際固定啟發式。
+
+    factor 必須是事件收盤／前一日收盤（消除跳空）。倒數（前收／事件收）會把跳空放大，不准寫入。
+    """
     if not stock_id or len(str(ex_date)) != 8:
         return
     try:

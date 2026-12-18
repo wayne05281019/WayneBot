@@ -292,7 +292,10 @@ def sync_breakout_badge(res: Any, intent: str, change_pct: float, vol_ratio: flo
 
 
 def defensive_watch_entry(res: Any, intent: str, grade: str, rr: float, defense: float, entry: str) -> str:
-    """鎖碼或破底洗盤、共振 A+、賺賠比至少 2 時，紀律是守價觀察，不准寫減碼。"""
+    """鎖碼或破底洗盤、賺賠比至少 2、又沒有 60 分矛盾時，紀律是守價觀察，不准寫減碼。
+
+    共振等級不再當這句的開關。沒有 60 分 K 時等級不會是 A+，鎖碼仍要守價。
+    """
     mf = getattr(res, "main_force", None)
     blob = " ".join((
         str(intent or ""),
@@ -300,7 +303,12 @@ def defensive_watch_entry(res: Any, intent: str, grade: str, rr: float, defense:
         str(getattr(mf, "detail", "") or ""),
     ))
     locked = any(k in blob for k in ("處置縮量鎖碼", "籌碼未鬆", "破底洗盤"))
-    if locked and str(grade or "") == "A+" and float(rr or 0) >= 2.0 and float(defense or 0) > 0:
+    conflict = bool(
+        getattr(res, "conf60_conflict", False)
+        or getattr(res, "conf60_conflict_bull", False)
+        or getattr(res, "conf60_conflict_bear", False)
+    )
+    if locked and not conflict and float(rr or 0) >= 2.0 and float(defense or 0) > 0:
         from elliott_wave_engine import fmt_px
 
         return f"守 {fmt_px(defense)} 區間觀察，處置期不追高"
@@ -429,6 +437,25 @@ def bear_phase(res: Any, last_c: float) -> str:
 _BULL_INTENTS = ("【低檔吸籌建倉】", "【點火攻擊突破】", "【控盤中繼洗盤（第4浪鎖碼）】")
 
 
+def _structured_subwave(pivots: Sequence[Any]) -> Tuple[str, Any]:
+    """只讀子浪序號／方向／完成旗標。日期與 (3-2) 裡的數字不算浪號。"""
+    for lab, piv in reversed(list(pivots or [])):
+        idx = getattr(piv, "sub_index", None)
+        if idx in (1, 2, 3, 4, 5):
+            return str(idx), getattr(piv, "done", None)
+        if isinstance(idx, str) and idx in {"1", "2", "3", "4", "5"}:
+            return idx, getattr(piv, "done", None)
+        text = str(lab or "").strip()
+        matched = (
+            re.fullmatch(r"(?:第\s*)?([1-5])(?:浪|小波)?", text)
+            or re.fullmatch(r"([1-5])-[ivx]+", text, re.I)
+            or re.fullmatch(r"\(([1-5])\)(?:起漲|分界|測底|高|低)?", text)
+        )
+        if matched:
+            return matched.group(1), getattr(piv, "done", None)
+    return "", None
+
+
 def _readout(res: Any, last_c: float, bars_n: int, *, volume_lots: Any = None) -> Dict[str, Any]:
     from chart_audit import defense_price
 
@@ -438,14 +465,12 @@ def _readout(res: Any, last_c: float, bars_n: int, *, volume_lots: Any = None) -
     rr = painted_rr(last_c, target, defense)
     band = 0.015 if "ETF" in str(getattr(res, "title_badge", "") or "") else 0.025
     pre_exit = bool(target and last_c and band <= (target - last_c) / target <= band + 0.01)
-    labels = [str(lab) for lab, _ in (getattr(res, "active_sub_pivots", None) or [])]
+    step, _done = _structured_subwave(getattr(res, "active_sub_pivots", None) or [])
     progress = ""
-    if labels:
-        last = labels[-1]
-        for n in ("5", "4", "3", "2", "1"):
-            if n in last:
-                progress = "內部 5 小波走滿，背離則減碼" if n == "5" else f"內部走到第{n}小波；未破前一小波高點前續抱"
-                break
+    if step == "5":
+        progress = "內部 5 小波走滿，背離則減碼"
+    elif step:
+        progress = f"內部走到第{step}小波；未破前一小波高點前續抱"
     if not progress:
         progress = "內部 5 小波進度沿結構碼滾動，未標滿前不補假浪號。非買訊。"
     mode = str(getattr(res, "mode", "") or "")
@@ -473,11 +498,18 @@ def _readout(res: Any, last_c: float, bars_n: int, *, volume_lots: Any = None) -
         discipline = "兩分盤：黑K觀察、紅K不追，過前高不追價，目標縮到區間上緣。非買訊。"
     else:
         discipline = ""
-    grade = "C"
-    if rr >= 2.5 and mode not in ("IMPULSE_BEAR",):
+    d60 = str(getattr(res, "mtf_60_dir", "") or "")
+    conflict_bull = bool(getattr(res, "conf60_conflict_bull", False)) or (d60 == "down" and mode != "IMPULSE_BEAR")
+    conflict_bear = bool(getattr(res, "conf60_conflict_bear", False)) or (d60 == "up" and mode == "IMPULSE_BEAR")
+    aligned = (d60 == "up" and mode != "IMPULSE_BEAR") or (d60 == "down" and mode == "IMPULSE_BEAR")
+    if conflict_bull or conflict_bear or getattr(res, "conf60_conflict", False):
+        grade = "B" if bars_n >= 20 else "C"
+    elif aligned and bars_n >= 20:
         grade = "A+"
     elif bars_n >= 20 and mode not in ("IMPULSE_BEAR",):
         grade = "B"
+    else:
+        grade = "C"
     from wave_registry import display_name, midway_for
 
     cp = getattr(res, "chart_pattern", None)

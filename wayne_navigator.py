@@ -635,6 +635,7 @@ def normalize_ohlc(df: pd.DataFrame, db_path: str = None) -> tuple:
         mild_up = 1.15 <= r <= 1.65 and low_i > p * 1.08
         if not (down or up or mild_down or mild_up):
             continue
+        # 事件收／前收，消除跳空。不准存前收／事件收的倒數。
         factor = cur / p
         if not (0.05 <= factor <= 20):
             continue

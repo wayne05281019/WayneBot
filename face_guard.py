@@ -670,19 +670,44 @@ def apply_script_guard(res: Any, df: Any) -> None:
                 if fv and fv > close and (tgt is None or fv < tgt):
                     tgt = fv
         if w4l and w3h and w4l < close:
+            iv = None
+            for lab, piv in getattr(res, "active_sub_pivots", None) or []:
+                token = str(lab).lower().replace(" ", "")
+                if token.startswith("5-iv") or "5-iv" in token or token.startswith("5-4"):
+                    px = _f(getattr(piv, "price", None))
+                    if px and px < close:
+                        iv = px
             if close > w3h:
+                anchor = iv if iv else w4l
+                anchor_name = "次級5-iv低" if iv else "第4浪低"
                 c_txt = f"帶量上看 {fmt_px(tgt)}" if tgt and tgt > close else f"收盤已過前高 {fmt_px(w3h)}"
+                caution = "第5浪耗盡警戒：只上移移動防守，不是賣訊"
+                face["scripts"] = [
+                    _card(
+                        "甲〔主觀察〕",
+                        f"守{anchor_name}",
+                        (f"守 {fmt_px(anchor)}｜破守看失效線 {fmt_px(inv)}" if inv else f"守 {fmt_px(anchor)}") + f"。{caution}",
+                        "未破移動防守前只減碼",
+                    ),
+                    _card("乙〔次觀察〕", "第5浪行進", f"守過 {fmt_px(anchor)} 再看前高 {fmt_px(w3h)}，不把第4浪低當唯一防守", "區間內不追價"),
+                    _card("丙〔條件翻多〕", "續看目標", c_txt, "未站穩前高前不升格"),
+                ]
+                face["boundary"] = anchor
+                face["w5_caution"] = caution
+                if plan is not None:
+                    plan.trail_stop = anchor
+                    plan.trail_name = anchor_name
             else:
                 c_txt = f"帶量突破 {fmt_px(w3h)} 上看 {fmt_px(tgt)}" if tgt else f"帶量突破 {fmt_px(w3h)}"
-            face["scripts"] = [
-                _card("甲〔主觀察〕", "守第4浪低", f"守 {fmt_px(w4l)}｜破守看失效線 {fmt_px(inv)}" if inv else f"守 {fmt_px(w4l)}", "未破第4浪低前只減碼"),
-                _card("乙〔次觀察〕", "回檔整理", f"{fmt_px(w4l)}～{fmt_px(w3h)} 第4浪低至前高", "區間內不追價"),
-                _card("丙〔條件翻多〕", "續看目標", c_txt, "未站穩前高前不升格"),
-            ]
-            face["boundary"] = w4l
-            if plan is not None:
-                plan.trail_stop = w4l
-                plan.trail_name = "第4浪低"
+                face["scripts"] = [
+                    _card("甲〔主觀察〕", "守第4浪低", f"守 {fmt_px(w4l)}｜破守看失效線 {fmt_px(inv)}" if inv else f"守 {fmt_px(w4l)}", "未破第4浪低前只減碼"),
+                    _card("乙〔次觀察〕", "回檔整理", f"{fmt_px(w4l)}～{fmt_px(w3h)} 第4浪低至前高", "區間內不追價"),
+                    _card("丙〔條件翻多〕", "續看目標", c_txt, "未站穩前高前不升格"),
+                ]
+                face["boundary"] = w4l
+                if plan is not None:
+                    plan.trail_stop = w4l
+                    plan.trail_name = "第4浪低"
             return
     if mode == "FALLBACK_FIB_BOX":
         fibs = getattr(res, "fib_levels", None) or {}

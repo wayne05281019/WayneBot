@@ -82,13 +82,13 @@ def test_w5_targets_fallback_to_total_span_when_below_w3_high():
     vals = [v for _, v, *_ in w5]
     assert keys == ["W5_0.382×(0→3)", "W5_0.618×(0→3)"]
     assert all(v > 114.0 for v in vals) and vals == sorted(vals)
-    assert vals == [round(99.1 + 0.382 * 41, 1), round(99.1 + 0.618 * 41, 1)]
+    assert vals == [115.0, 124.5]
 
 
 def test_w5_targets_keep_w1_based_when_valid():
     w5 = _w5_targets(150.0, 100.0, 170.0, 40.0, 60.0, bull=True)
     assert [k for k, *_ in w5] == ["W5_0.618x", "W5_1.00x"]
-    assert [v for _, v, *_ in w5] == [174.7, 190.0]
+    assert [v for _, v, *_ in w5] == [174.5, 190.0]
 
 
 def test_w5_targets_bear_beyond_w3_low():

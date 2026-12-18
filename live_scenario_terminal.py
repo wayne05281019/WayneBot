@@ -531,7 +531,7 @@ def official_last_ymd(db_path: str, sid: str) -> str:
     return ""
 
 
-DAILY_BARS = 360
+DAILY_BARS = 400
 
 
 def _regime_or_empty(db_path: str) -> Dict[str, Any]:
@@ -551,7 +551,7 @@ _MACRO_STATE: Dict[str, Dict[str, Any]] = {}
 
 
 def cached_closed_frame(sid: str, last_closed: str, loader):
-    """同一檔、同一個已收盤日，360 根日 K 不跟著 4 秒輪詢重掃。"""
+    """同一檔、同一個已收盤日，400 根日 K 不跟著 4 秒輪詢重掃。"""
     key = (str(sid or ""), str(last_closed or "")[:8])
     if key[1] and key in _CLOSED_CACHE:
         return _CLOSED_CACHE[key]

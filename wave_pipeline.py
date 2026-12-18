@@ -280,10 +280,10 @@ def unify_bottom_abc(res: Any, df: pd.DataFrame) -> None:
 
 
 def _bb_stall(df: pd.DataFrame, pa: Pivot, pb: Pivot) -> Tuple[str, Optional[Pivot]]:
-    """B 波內 b-b 反彈量縮、受阻 0.618 關卡（b-a 跌幅的 0.618 反彈位）→ 提防 b-c 再探底。"""
+    """A 頂到 B 低是 b-a／b-b／b-c。B 低之後尚未確認的反彈標反彈觀察，確認後才是 c-i。"""
     n = len(df)
     if pb.idx >= n - 1:
-        return "B 低剛出現，b-b 反彈未展開", None
+        return "B 低剛出現，反彈觀察未展開", None
     hi = df["high"].astype(float).values
     v = df["volume"].astype(float).values
     k = pb.idx + 1 + int(np.argmax(hi[pb.idx + 1:]))
@@ -294,14 +294,14 @@ def _bb_stall(df: pd.DataFrame, pa: Pivot, pb: Pivot) -> Tuple[str, Optional[Piv
     v_ref = float(v[max(0, pb.idx - 5): pb.idx + 1].mean())
     if bb_hi < gate and v_ref > 0 and v_bb <= 0.8 * v_ref:
         return (
-            f"b-b 反彈 {fmt_px(bb_hi)} 量縮（{v_bb / v_ref:.2f} 倍）受阻 0.618 關卡 {fmt_px(gate)} → 提防 b-c 再探底",
+            f"反彈觀察 {fmt_px(bb_hi)} 量縮（{v_bb / v_ref:.2f} 倍）受阻 0.618 關卡 {fmt_px(gate)} → 提防 b-c 再探底",
             bb_piv,
         )
-    return f"b-b 反彈高 {fmt_px(bb_hi)}（0.618 關卡 {fmt_px(gate)}）", bb_piv
+    return f"c-i 已啟動 {fmt_px(bb_hi)}（0.618 關卡 {fmt_px(gate)}）", bb_piv
 
 
 def _sync_b_micro(res: Any, pb: Pivot, bb_piv: Optional[Pivot], stall: bool) -> None:
-    """B 波現況腳的細微波改用第 2 層同一組 b-a／b-b／b-c 定義（b-a＝B 低、b-b＝其後反彈）。"""
+    """B 低是 b-c 端點。其後反彈未確認標反彈觀察，確認啟動才標 c-i。"""
     leg = next(
         (
             lr
@@ -312,14 +312,15 @@ def _sync_b_micro(res: Any, pb: Pivot, bb_piv: Optional[Pivot], stall: bool) -> 
     )
     if leg is None:
         return
-    parts = [f"b-a {pb.date_str} 低 {fmt_px(pb.price)}"]
-    subs: List[Tuple[str, Pivot]] = [("b-a", pb)]
+    parts = [f"B 端點 {pb.date_str} 低 {fmt_px(pb.price)}（b-c）"]
+    subs: List[Tuple[str, Pivot]] = [("b-c", pb)]
     if bb_piv is None:
-        parts.append("b-b 反彈未展開")
+        parts.append("反彈觀察未展開")
+    elif stall:
+        parts.append(f"反彈觀察 {bb_piv.date_str} 高 {fmt_px(bb_piv.price)}（量縮受阻）")
     else:
-        parts.append(f"b-b 反彈 {bb_piv.date_str} 高 {fmt_px(bb_piv.price)}" + ("（量縮受阻）" if stall else ""))
-        parts.append("b-c 待確認（提防再探底）" if stall else "b-c 待確認")
-        subs.append(("b-b", bb_piv))
+        parts.append(f"c-i {bb_piv.date_str} 高 {fmt_px(bb_piv.price)}")
+        subs.append(("c-i", bb_piv))
     leg.structure_note = "B 波內部（同第 2 層口徑）：" + " → ".join(parts)
     leg.sub_waves = subs
     res.active_sub_pivots = list(subs)
@@ -628,11 +629,15 @@ def route_layers(
         res.stage_lines.append(line)
     elif not bars:
         res.stage_lines.append("60分K確認：資料暫缺（不以日K充數，僅日K單段判讀）")
-    trending = (res.mode == "IMPULSE_BULL" and "第5浪啟動" in str(res.title_badge)) or res.mode == "CHART_PATTERN" and getattr(
-        getattr(res, "chart_pattern", None), "side", ""
-    ) == "bull"
-    if kind == "下降" and trending:
+    res.mtf_60_dir = {"上升": "up", "下降": "down"}.get(kind, "flat" if kind else "")
+    daily_bear = res.mode == "IMPULSE_BEAR"
+    if kind == "下降" and not daily_bear:
         res.conf60_conflict = True
+        res.conf60_conflict_bull = True
         res.stage_lines.append("日K與60分K矛盾（日K偏多、60分K高低點轉弱）→ 以修正級別保守看待")
+    elif kind == "上升" and daily_bear:
+        res.conf60_conflict = True
+        res.conf60_conflict_bear = True
+        res.stage_lines.append("日K與60分K矛盾（日K偏空、60分K轉強）→ 以修正級別保守看待")
     res.stage_lines.insert(0, f"結構路由：第{layer}層・{_LAYER_NAME[layer]}")
     return res

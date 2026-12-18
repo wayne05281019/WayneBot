@@ -82,10 +82,11 @@ def _mk_reversal(df, code, name, bull, neck, extreme, right, pts, last_idx, neck
     height = (neck - extreme) if bull else (extreme - neck)
     target = neck_now + height if bull else neck_now - height
     confirmed = c > neck_now if bull else c < neck_now
-    if bull:
-        defense = (neck_now, "頸線") if confirmed else (right[1], right[0])
-    else:
+    if confirmed:
         defense = (neck_now, "頸線")
+    else:
+        # 空頭未跌破頸線前，防守在右頭／右肩高（現價上方），不能先放在下方頸線。
+        defense = (right[1], right[0])
     lines = [((neck_line or ((pts[0][0], neck), (n - 1, neck))), "頸線")]
     return ChartPattern(
         code, name, "bull" if bull else "bear", confirmed, round(neck_now, 2), round(target, 2),
@@ -112,17 +113,28 @@ def _double_triple(df, pv, bull: bool) -> Optional[ChartPattern]:
         if len(ext) < count:
             continue
         legs = ext[-count:]
-        if not all(_near(legs[0][1], x[1], 0.03) for x in legs[1:]):
-            continue
         if any(b[0] - a[0] < 6 for a, b in zip(legs, legs[1:])):
             continue
         if bull and legs[-1][1] < legs[0][1] * 0.995:
+            # 右腳只允許貼著左腳的小幅破底。中腳必須貼左腳，三腳都留在 pts。深跌不當破底翻。
+            peers = legs[:-1]
+            if not all(_near(legs[0][1], x[1], 0.03) for x in peers):
+                continue
+            if not _near(legs[0][1], legs[-1][1], 0.03):
+                continue
             mids = [p for p in pv if p[2] == kind_mid and legs[0][0] < p[0] < legs[-1][0]]
             neck = max((m[1] for m in mids), default=legs[0][1] * 1.06)
             foot = legs[-1][1]
             if abs(neck - foot) <= max(neck, 1) * 0.01:
                 neck = foot * 1.04
-            pts = [(legs[0][0], legs[0][1], f"左腳 {fmt_px(legs[0][1])}"), (legs[-1][0], foot, f"右腳 {fmt_px(foot)}")]
+            if count == 3:
+                pts = [
+                    (legs[0][0], legs[0][1], f"左腳 {fmt_px(legs[0][1])}"),
+                    (legs[1][0], legs[1][1], f"中腳 {fmt_px(legs[1][1])}"),
+                    (legs[-1][0], foot, f"右腳 {fmt_px(foot)}"),
+                ]
+            else:
+                pts = [(legs[0][0], legs[0][1], f"左腳 {fmt_px(legs[0][1])}"), (legs[-1][0], foot, f"右腳 {fmt_px(foot)}")]
             inv = round(foot * 0.97, 2)
             target = round(neck + (neck - foot), 2)
             return ChartPattern(
@@ -135,6 +147,8 @@ def _double_triple(df, pv, bull: bool) -> Optional[ChartPattern]:
                 ],
                 legs[-1][0],
             )
+        if not all(_near(legs[0][1], x[1], 0.03) for x in legs[1:]):
+            continue
         if not bull and legs[-1][1] > legs[0][1] * 1.01:
             continue
         mids = [p for p in pv if p[2] == kind_mid and legs[0][0] < p[0] < legs[-1][0]]
@@ -215,6 +229,8 @@ def _rounding_bottom(df) -> Optional[ChartPattern]:
         vl, vm, vr = v[:t].mean(), v[t: 2 * t].mean(), v[2 * t:].mean()
         if not (vl > vm * 1.2 and vr > vm * 1.05):
             continue
+        if not _at_extreme(df, bottom, True):
+            continue
         off = n - win
         rim_i = off + int(np.argmax(hi[: max(3, win // 5)]))
         pts = [(rim_i, rim, f"碗緣 {fmt_px(rim)}"), (off + k, bottom, f"碗底 {fmt_px(bottom)}")]
@@ -281,6 +297,29 @@ def _fit_line(pts: Sequence[Tuple[int, float, str]]) -> Line:
     return ((int(xs[0]), float(k * xs[0] + b)), (int(xs[-1]), float(k * xs[-1] + b)))
 
 
+def _rail_broke(hs, ls) -> bool:
+    """下軌跌破與上軌假突破／真突破都算軌道破位。"""
+    broke_down = any(
+        ls[i][1] < min(p[1] for p in ls[:i]) * 0.995 for i in range(1, len(ls))
+    ) if len(ls) >= 2 else False
+    broke_up = any(
+        hs[i][1] > max(p[1] for p in hs[:i]) * 1.005 for i in range(1, len(hs))
+    ) if len(hs) >= 2 else False
+    return broke_down or broke_up
+
+
+def _converge_late(df, n, prog, broke, vol_reliable: bool):
+    vol_now = _vol(df, n - 3, n)
+    vol_base = _vol(df, max(0, n - 15), n - 3)
+    if vol_reliable:
+        thin = vol_base > 0 and vol_now < vol_base
+        late = prog >= 0.75 or broke or (prog >= 0.66 and not thin)
+    else:
+        thin = False
+        late = prog >= 0.75 or broke
+    return late, thin
+
+
 def _converging(df, pv, vol_reliable: bool = True) -> Optional[ChartPattern]:
     """三角收斂（對稱／上升／下降）與上升／下降楔形：最後 5 個轉折、兩軌收斂。"""
     n = len(df)
@@ -323,22 +362,30 @@ def _converging(df, pv, vol_reliable: bool = True) -> Optional[ChartPattern]:
             role = f"下軌{lo_n}"
         named_pts.append((p[0], p[1], f"{role} {fmt_px(p[1])}"))
     pts = named_pts
+    broke = _rail_broke(hs, ls)
+    late, thin = _converge_late(df, n, prog, broke, vol_reliable)
     if ku < -flat and kl < -flat:
         start_hi = max(p[1] for p in hs)
-        confirmed = c > u_now
-        return ChartPattern(
-            "WEDGE_FALLING", "下降楔形", "bull", confirmed, round(u_now, 2), round(start_hi, 2),
+        confirmed = c > u_now and not late
+        cp = ChartPattern(
+            "WEDGE_FALLING", "下降楔形" if not late else "下降楔形（未確認）", "bull", confirmed, round(u_now, 2), round(start_hi, 2),
             (round(u_now if confirmed else l_now, 2), "上軌" if confirmed else "下軌"), round(min(p[1] for p in ls), 2),
             pts, lines, [MID_NOTE, f"突破上緣看漲，目標回測楔形起跌高點 {fmt_px(start_hi)}；{when}"], tail[-1][0],
         )
+        if late:
+            cp.notes.append("逼近末端或軌道已破，楔形不標已確認")
+        return cp
     if ku > flat and kl > flat:
         start_lo = min(p[1] for p in ls)
-        confirmed = c < l_now
-        return ChartPattern(
-            "WEDGE_RISING", "上升楔形", "bear", confirmed, round(l_now, 2), round(start_lo, 2),
+        confirmed = c < l_now and not late
+        cp = ChartPattern(
+            "WEDGE_RISING", "上升楔形" if not late else "上升楔形（未確認）", "bear", confirmed, round(l_now, 2), round(start_lo, 2),
             (round(l_now, 2), "下軌"), round(max(p[1] for p in hs), 2),
             pts, lines, [MID_NOTE, f"跌破下緣看跌，目標回測楔形起漲低點 {fmt_px(start_lo)}；{when}"], tail[-1][0],
         )
+        if late:
+            cp.notes.append("逼近末端或軌道已破，楔形不標已確認")
+        return cp
     if abs(ku) <= flat and kl > flat:
         code, name = "TRI_ASC", "上升三角收斂"
     elif abs(kl) <= flat and ku < -flat:
@@ -357,17 +404,8 @@ def _converging(df, pv, vol_reliable: bool = True) -> Optional[ChartPattern]:
     else:
         conf, side, neck, tgt, dfn = False, "both", u_now, u_now + w0, (l_now, "下軌")
         inv_px = min(p[1] for p in ls)
-    broke = any(
-        ls[i][1] < min(p[1] for p in ls[:i]) * 0.995 for i in range(1, len(ls))
-    ) if len(ls) >= 2 else False
-    vol_now = _vol(df, n - 3, n)
-    vol_base = _vol(df, max(0, n - 15), n - 3)
-    if vol_reliable:
-        thin = vol_base > 0 and vol_now < vol_base
-        late = prog >= 0.75 or broke or (prog >= 0.66 and not thin)
-    else:
-        thin = False
-        late = prog >= 0.75 or broke
+    broke = _rail_broke(hs, ls)
+    late, thin = _converge_late(df, n, prog, broke, vol_reliable)
     if late:
         conf = False
         name = "破底非對稱（不確認三角）" if broke else f"{name}（未確認）"
@@ -456,33 +494,54 @@ def _box_range(df) -> Optional[ChartPattern]:
     )
 
 
-def _rounding_top(df) -> Optional[ChartPattern]:
+def _rounding_top(df, vol_reliable: bool = True) -> Optional[ChartPattern]:
+    """與圓弧底同一套：多視窗、開口向下且 R²≥0.6、高檔、量能、左前 1/5 低點當 rim。"""
+    if not vol_reliable:
+        return None
     n = len(df)
-    win = 60
-    if n < win + 2:
-        return None
-    seg = df.tail(win)
-    hi = seg["high"].astype(float).values
-    cl = seg["close"].astype(float).values
-    k = int(np.argmax(hi))
-    if not 0.3 * win <= k <= 0.7 * win:
-        return None
-    peak = float(hi[k])
-    rim = float(min(cl[0], cl[-1]))
-    if peak <= 0 or (peak - rim) / peak < 0.12 or cl[-1] > rim * 1.04:
-        return None
-    xs = np.arange(win, dtype=float)
-    coef = np.polyfit(xs, cl, 2)
-    if coef[0] >= 0:
-        return None
-    off = n - win
-    return ChartPattern(
-        "ROUNDING_TOP", "圓弧頂", "bear", cl[-1] < rim, round(rim, 2), round(rim - (peak - rim), 2),
-        (round(rim, 2), "頸線"), round(peak, 2),
-        [(off + k, peak, f"圓弧頂 {fmt_px(peak)}")],
-        [(((off, rim), (n - 1, rim)), "圓弧頂頸線")],
-        [TOP_NOTE], n - 1,
-    )
+    for win in (80, 60, 45):
+        if n < win + 2:
+            continue
+        seg = df.tail(win)
+        hi = seg["high"].astype(float).values
+        lo = seg["low"].astype(float).values
+        cl = seg["close"].astype(float).values
+        v = seg["volume"].astype(float).values
+        k = int(np.argmax(hi))
+        if not 0.3 * win <= k <= 0.7 * win:
+            continue
+        edge = max(3, win // 5)
+        rim = float(lo[:edge].min())
+        peak = float(hi[k])
+        if peak <= 0 or (peak - rim) / peak < 0.12 or cl[-1] > rim * 1.04:
+            continue
+        if not _at_extreme(df, peak, False):
+            continue
+        xs = np.arange(win, dtype=float)
+        coef = np.polyfit(xs, cl, 2)
+        fit = np.polyval(coef, xs)
+        ss_res = float(((cl - fit) ** 2).sum())
+        ss_tot = float(((cl - cl.mean()) ** 2).sum()) or 1.0
+        if coef[0] >= 0 or 1 - ss_res / ss_tot < 0.6:
+            continue
+        t = win // 3
+        vl, vm, vr = float(v[:t].mean()), float(v[t: 2 * t].mean()), float(v[2 * t:].mean())
+        if not (vl > vm * 1.2 and vr > vm * 1.05):
+            continue
+        off = n - win
+        rim_i = off + int(np.argmin(lo[:edge]))
+        right_hi = float(hi[-edge:].max())
+        c = float(cl[-1])
+        confirmed = c < rim
+        defense = (rim, "頸線") if confirmed else (right_hi, "右弧高點")
+        return ChartPattern(
+            "ROUNDING_TOP", "圓弧頂", "bear", confirmed, round(rim, 2), round(rim - (peak - rim), 2),
+            (round(defense[0], 2), defense[1]), round(peak, 2),
+            [(rim_i, rim, f"左緣低 {fmt_px(rim)}"), (off + k, peak, f"圓弧頂 {fmt_px(peak)}")],
+            [(((rim_i, rim), (n - 1, rim)), "圓弧頂頸線")],
+            [TOP_NOTE, f"量能左高 {vl:,.0f}／中縮 {vm:,.0f}／右溫和放大 {vr:,.0f}（張）"], n - 1,
+        )
+    return None
 
 
 def _v_reversal(df) -> Optional[ChartPattern]:
@@ -555,14 +614,23 @@ def _diamond_or_broad(df) -> Optional[ChartPattern]:
     off = n - 30
     top = float(hi.max())
     bot = float(lo.min())
-    if spans[1] > spans[0] * 1.3 and spans[1] > spans[2] * 1.3:
+    diamond = (spans[1] > spans[0] * 1.3) and (spans[1] > spans[2] * 1.3)
+    broadening = (spans[2] > spans[1] * 1.15) and (spans[1] > spans[0] * 1.15)
+    if diamond:
         code, name = "DIAMOND_TOP", "鑽石頂"
-    elif spans[2] > spans[1] > spans[0] * 1.15:
+    elif broadening:
         code, name = "BROADENING", "擴散喇叭"
     else:
         return None
+    c = float(df["close"].iloc[-1])
+    if c > top:
+        side, confirmed = "bull", True
+    elif c < bot:
+        side, confirmed = "bear", True
+    else:
+        side, confirmed = "both", False
     return ChartPattern(
-        code, name, "bear", False, round((top + bot) / 2, 2), round(bot, 2),
+        code, name, side, confirmed, round((top + bot) / 2, 2), round(bot if side != "bull" else top, 2),
         (round(bot, 2), "下軌"), round(bot * 0.98, 2),
         [(off + int(np.argmax(hi)), top, "上軌極值"), (off + int(np.argmin(lo)), bot, "下軌極值")],
         [(((off, top), (n - 1, float(hi[-1]))), "上軌"), (((off, bot), (n - 1, float(lo[-1]))), "下軌")],
@@ -580,10 +648,16 @@ def _compound_neck(pv, tail, bull: bool) -> float:
         if mids:
             spans.append(sum(mids) / len(mids))
     if spans:
-        return sum(spans) / len(spans)
-    left = [p for _, p in tail[:2]]
-    right = [p for _, p in tail[3:]]
-    return (min(left) + min(right)) / 2 if bull else (max(left) + max(right)) / 2
+        neck = sum(spans) / len(spans)
+    else:
+        left = [p for _, p in tail[:2]]
+        right = [p for _, p in tail[3:]]
+        if not left or not right:
+            return 0.0
+        neck = (min(left) + min(right)) / 2 if bull else (max(left) + max(right)) / 2
+    if neck != neck or neck < 0:
+        return 0.0
+    return neck
 
 
 def _compound_hns(df, pv, bull: bool) -> Optional[ChartPattern]:
@@ -635,7 +709,7 @@ def detect_chart_pattern(df: pd.DataFrame, vol_reliable: bool = True) -> Optiona
         lambda: _converging(df, pv, vol_reliable),
     ]
     extra = [
-        lambda: _box_range(df), lambda: _rounding_top(df), lambda: _v_reversal(df),
+        lambda: _box_range(df), lambda: _rounding_top(df, vol_reliable), lambda: _v_reversal(df),
         lambda: _gaps(df), lambda: _diamond_or_broad(df),
         lambda: _compound_hns(df, pv, True), lambda: _compound_hns(df, pv, False),
     ]

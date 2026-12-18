@@ -137,10 +137,11 @@ def test_bottom_abc_bb_stall_warns_bc_retest():
     assert any("提防 b-c 再探底" in ln for ln in res.stage_lines)
     _, _, pb = wpl._abc_pivots(res)
     leg = res.all_leg_reports[0]
-    assert leg.structure_note.startswith("B 波內部（同第 2 層口徑）：b-a")
-    assert f"b-a {pb.date_str} 低" in leg.structure_note and "（量縮受阻）" in leg.structure_note
-    assert [lab for lab, _ in leg.sub_waves] == ["b-a", "b-b"]
-    assert leg.sub_waves[0][1].idx == pb.idx and leg.sub_waves[1][1].idx > pb.idx
+    assert leg.structure_note.startswith("B 波內部（同第 2 層口徑）：B 端點")
+    assert f"B 端點 {pb.date_str} 低" in leg.structure_note and "（b-c）" in leg.structure_note
+    assert "反彈觀察" in leg.structure_note and "b-b" not in leg.structure_note
+    assert [lab for lab, _ in leg.sub_waves] == ["b-c"]
+    assert leg.sub_waves[0][1].idx == pb.idx
 
 
 def test_bottom_abc_fresh_b_low_micro_says_bb_not_started():
@@ -149,7 +150,7 @@ def test_bottom_abc_fresh_b_low_micro_says_bb_not_started():
     assert res is not None
     wpl.unify_bottom_abc(res, df)
     note = res.all_leg_reports[0].structure_note
-    assert "b-b 反彈未展開" in note and "b-c" not in note
+    assert "反彈觀察未展開" in note and "（b-c）" in note and "b-b" not in note
 
 
 def test_engine_bear_five_bottom_uses_same_unified_wording():
