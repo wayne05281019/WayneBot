@@ -1578,9 +1578,13 @@ class MainRunner:
             )
 
         try:
-            from chips import update_chips_for_date, backfill_chips
-            n = update_chips_for_date(self.db_path, self.today_str)
-            logger.info(f"當日法人更新 {n} 列")
+            from chips import ChipsCoverageError, update_chips_for_date, backfill_chips
+            try:
+                n = update_chips_for_date(self.db_path, self.today_str)
+                logger.info(f"當日法人更新 {n} 列")
+            except ChipsCoverageError as e_cov:
+                logger.error("當日法人未達全市場，不當成功：%s", e_cov)
+                n = 0
             conn = sqlite3.connect(self.db_path)
             cur = conn.cursor()
             try:
@@ -1613,6 +1617,16 @@ class MainRunner:
                 logger.warning("法人殘值重抓略過：%s", e_rb)
         except Exception as e:
             logger.error(f"法人籌碼更新失敗: {e}", exc_info=True)
+        try:
+            from chips import check_institutional_coverage
+
+            chip_health = check_institutional_coverage(self.db_path, fuse_to)
+            if chip_health.get("status") == "ALERT":
+                logger.error("法人覆蓋告警：%s", chip_health.get("message"))
+            elif chip_health.get("status") == "OK":
+                logger.info("法人覆蓋：%s", chip_health.get("message"))
+        except Exception as e:
+            logger.error("法人覆蓋檢查失敗: %s", e, exc_info=True)
 
         try:
             from industry_fine import sync_all_fine_industry
