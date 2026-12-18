@@ -275,16 +275,24 @@ def detect_bear_bounce_resistance(df: pd.DataFrame, res: Any, base: PatternTag) 
         return None
     r = min(near, key=lambda t: t[0])
     engulf = ctx["body"] < 0 and ctx["o"] >= ctx["pc"] and ctx["c"] <= ctx["po"] and ctx["pc"] > ctx["po"]
-    weak = ctx["vr"] < 1.0 or ctx["upper"] >= 0.35 or engulf
-    if not weak:
-        return None
-    # 興櫃開盤欄是昨均，會低於最低價，影線是假的。
+    # 興櫃開盤欄是昨均，會低於最低價，影線是假的。處置／無量不可比時 vr 被清成 0，不准當成量弱。
     fake_open = ctx["o"] < ctx["l"] - max(ctx["c"] * 0.002, 0.05)
-    if getattr(res, "open_is_ref", False) or fake_open:
+    reliable = bool(ctx.get("vol_reliable"))
+    if not reliable:
+        if engulf:
+            why = "吞噬黑K"
+        elif ctx["upper"] >= 0.35 and not fake_open and not getattr(res, "open_is_ref", False):
+            why = f"長上影 {ctx['upper'] * 100:.0f}%"
+        else:
+            return None
+    elif getattr(res, "open_is_ref", False) or fake_open:
         if ctx["vr"] >= 1.3:
             return None
         why = f"量僅 {ctx['vr']:.1f} 倍"
     else:
+        weak = ctx["vr"] < 1.0 or ctx["upper"] >= 0.35 or engulf
+        if not weak:
+            return None
         why = "吞噬黑K" if engulf else (f"長上影 {ctx['upper'] * 100:.0f}%" if ctx["upper"] >= 0.35 else f"量僅 {ctx['vr']:.1f} 倍")
     ups = sorted({round(v, 2) for v, _ in above if v >= c * 0.995})[:2]
     downs = [round(v, 2) for v, _ in below[:2]]
