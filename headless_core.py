@@ -298,6 +298,93 @@ def _rail_distance(df: pd.DataFrame) -> Tuple[Optional[float], Optional[float]]:
     return above, below
 
 
+def _limit_locked(df: pd.DataFrame, idx: int, *, up: bool) -> bool:
+    if df is None or idx < 1 or idx >= len(df):
+        return False
+    from wave_core_guard import _limit_pair
+
+    prev = float(df["close"].iloc[idx - 1])
+    hi = float(df["high"].iloc[idx])
+    lo = float(df["low"].iloc[idx])
+    close = float(df["close"].iloc[idx])
+    limit_up, limit_dn = _limit_pair(prev)
+    if up:
+        return limit_up > 0 and close >= limit_up - 1e-6 and abs(close - hi) <= max(close * 0.001, 0.02)
+    return limit_dn > 0 and close <= limit_dn + 1e-6 and abs(close - lo) <= max(close * 0.001, 0.02)
+
+
+def _long_body(df: pd.DataFrame, idx: int, *, bull: bool) -> bool:
+    from wave_core_guard import BODY_LONG_MIN
+
+    o = float(df["open"].iloc[idx])
+    h = float(df["high"].iloc[idx])
+    lo = float(df["low"].iloc[idx])
+    c = float(df["close"].iloc[idx])
+    rng = max(h - lo, 1e-9)
+    body = abs(c - o) / rng
+    if bull:
+        return c > o and body >= BODY_LONG_MIN
+    return c < o and body >= BODY_LONG_MIN
+
+
+def parabolic_run_hit(df: pd.DataFrame) -> bool:
+    """§8.3 高乖離：連漲停、MA20 乖離加連續長紅，或 20 日漲幅達 40%。"""
+    if df is None or len(df) < 20:
+        return False
+    close = df["close"].astype(float)
+    chg = float(close.iloc[-1] / close.iloc[-20] - 1.0)
+    if chg >= 0.40:
+        return True
+    if _limit_locked(df, len(df) - 1, up=True) and _limit_locked(df, len(df) - 2, up=True):
+        return True
+    ma20 = float(close.tail(20).mean())
+    bias = float(close.iloc[-1] / ma20 - 1.0) if ma20 else 0.0
+    if bias >= 0.18 and _long_body(df, len(df) - 1, bull=True) and _long_body(df, len(df) - 2, bull=True):
+        return True
+    return False
+
+
+def panic_capitulation_hit(df: pd.DataFrame) -> bool:
+    """與 PARABOLIC_RUN 對稱的恐慌殺盤，不得計入一般多空啟動。"""
+    if df is None or len(df) < 20:
+        return False
+    close = df["close"].astype(float)
+    chg = float(close.iloc[-1] / close.iloc[-20] - 1.0)
+    if chg <= -0.25:
+        return True
+    if _limit_locked(df, len(df) - 1, up=False) and _limit_locked(df, len(df) - 2, up=False):
+        return True
+    ma20 = float(close.tail(20).mean())
+    bias = float(close.iloc[-1] / ma20 - 1.0) if ma20 else 0.0
+    if bias <= -0.18 and _long_body(df, len(df) - 1, bull=False) and _long_body(df, len(df) - 2, bull=False):
+        return True
+    return False
+
+
+def parabolic_sub_tag(df: pd.DataFrame) -> str:
+    """連漲停或強勢紅 K 為延續；當日轉黑、長上影或吞噬則警戒。"""
+    if df is None or len(df) < 2:
+        return "PARABOLIC_CONTINUATION"
+    from wave_core_guard import naked_k_classify
+
+    last = naked_k_classify(df, -1)
+    o = float(df["open"].iloc[-1])
+    c = float(df["close"].iloc[-1])
+    prev_c = float(df["close"].iloc[-2])
+    prev_o = float(df["open"].iloc[-2])
+    code = str(last.get("code") or "")
+    engulf = c < o and o >= max(prev_o, prev_c) and c <= min(prev_o, prev_c)
+    exhaust = (
+        c < o
+        or c < prev_c
+        or code in {"UPPER_WICK", "LONG_BLACK", "STRONG_BLACK"}
+        or engulf
+    )
+    if exhaust and not bool(last.get("locked_up")):
+        return "PARABOLIC_EXHAUST_WARN"
+    return "PARABOLIC_CONTINUATION"
+
+
 def classify_nonwave(df: pd.DataFrame, *, vol_reliable: bool = True, disposition: bool = False, ex_rights: bool = False, emerging_lots: Optional[float] = None, failed: bool = False, post_break: bool = False, emerging: bool = False) -> str:
     if df is None or len(df) < 20:
         return "INSUFFICIENT_DATA"
@@ -312,12 +399,13 @@ def classify_nonwave(df: pd.DataFrame, *, vol_reliable: bool = True, disposition
     if ex_rights:
         return "EX_RIGHTS_RESET"
     close = df["close"].astype(float)
-    if len(close) >= 20:
-        chg = float(close.iloc[-1] / close.iloc[-20] - 1.0)
-        if chg >= 0.40:
-            return "PARABOLIC_RUN"
-        if chg <= -0.25:
-            return "PANIC_CAPITULATION"
+    # 規格 §8.3：PARABOLIC_RUN 任一成立即歸入，且不得當啟動買訊。
+    # (a) 連 2 日漲停鎖死；(b) MA20 正乖離 >= 18% 且近端連續長紅實體；
+    # (c) 近 20 交易日漲幅 >= 40%（既有實碼條件）。PANIC 對稱用跌停／負乖離／-25%。
+    if parabolic_run_hit(df):
+        return "PARABOLIC_RUN"
+    if panic_capitulation_hit(df):
+        return "PANIC_CAPITULATION"
     above, below = _rail_distance(df)
     if below is not None and below <= 0.030 and (above is None or below < (above or 1)):
         return "APPROACHING_DOWN_BREAKOUT"

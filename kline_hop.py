@@ -316,12 +316,53 @@ def _minute_key(interval: str) -> str:
     return norm if norm in ("1", "15", "30", "60") else "60"
 
 
+def _load_stored_interval(
+    stock_id: str, interval: str, db_path: Optional[str] = None
+) -> List[Dict[str, Any]]:
+    sid = str(stock_id or "").strip()
+    if not sid or not db_path:
+        return []
+    ensure_minute_bars_table(db_path)
+    try:
+        conn = sqlite3.connect(db_path)
+        rows = conn.execute(
+            """
+            SELECT ts, o, h, l, c, v FROM minute_bars
+            WHERE stock_id=? AND interval=?
+            ORDER BY ts
+            """,
+            (sid, str(interval)),
+        ).fetchall()
+        conn.close()
+    except Exception:
+        return []
+    out: List[Dict[str, Any]] = []
+    for ts, o, h, l, c, v in rows:
+        try:
+            out.append(
+                {
+                    "t": str(ts),
+                    "o": float(o),
+                    "h": float(h),
+                    "l": float(l),
+                    "c": float(c),
+                    "v": float(v or 0),
+                }
+            )
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
 def load_minute_bars(
     stock_id: str, interval: str, db_path: Optional[str] = None
 ) -> List[Dict[str, Any]]:
     sid = str(stock_id or "").strip()
     key = _minute_key(interval)
     if key == "30":
+        stored = _load_stored_interval(sid, "30", db_path)
+        if stored:
+            return stored
         from intraday_dual_track import bars30_from_15
 
         return bars30_from_15(load_minute_bars(sid, "15", db_path))
@@ -450,7 +491,7 @@ def parse_yahoo_chart_bars(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
 def _yahoo_minute_ranges(yahoo_iv: str) -> tuple:
     if yahoo_iv == "1m":
         return ("5d", "1d")
-    if yahoo_iv == "15m":
+    if yahoo_iv in {"15m", "30m"}:
         return ("60d", "3mo", "1mo", "5d")
     return ("2y", "1y", "6mo", "1mo")
 
@@ -480,7 +521,7 @@ def _download_yahoo_minutes(
     if not sid:
         return []
     key = _minute_key(interval)
-    yahoo_iv = {"1": "1m", "15": "15m", "60": "60m"}.get(key, "60m")
+    yahoo_iv = {"1": "1m", "15": "15m", "30": "30m", "60": "60m"}.get(key, "60m")
     yid = yahoo_chart_symbol(sid, db_path)
     last: List[Dict[str, Any]] = []
     ua = {

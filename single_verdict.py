@@ -382,8 +382,24 @@ def resolve_single_verdict(
             "role": alt.get("role") or "alternative",
             "reason": "not_primary",
         })
+    sub_tag = None
+    risk_note = None
+    if str(chosen.get("primary_code") or "") == "PARABOLIC_RUN":
+        from headless_core import parabolic_sub_tag
+
+        sub_tag = parabolic_sub_tag(df)
+        if sub_tag == "PARABOLIC_EXHAUST_WARN":
+            chosen["direction"] = None
+            risk_note = "高乖離轉黑警戒・防回吐倒貨"
+        else:
+            risk_note = "高乖離・勿追高"
+    elif str(chosen.get("primary_code") or "") == "PANIC_CAPITULATION":
+        sub_tag = "PANIC_CAPITULATION"
+        risk_note = "恐慌殺盤・不計入啟動"
     bars_present = bool(minute_bars) or bool(getattr(res, "bars60", None))
     mtf = mtf_decision(chosen.get("direction"), getattr(res, "mtf_60_dir", None), bars_present=bars_present, nonwave=nonwave)
+    if sub_tag == "PARABOLIC_EXHAUST_WARN":
+        mtf = {"mtf_resonance": None, "mtf_reason": "parabolic_exhaust_warn"}
     elim = []
     for row in scan.get("elim_rows") or []:
         item = dict(row)
@@ -412,4 +428,6 @@ def resolve_single_verdict(
         "mtf_resonance": mtf["mtf_resonance"],
         "mtf_reason": mtf["mtf_reason"],
         "structure_role": raw.get("role"),
+        "sub_tag": sub_tag,
+        "risk_note": risk_note,
     }

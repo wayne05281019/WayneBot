@@ -1822,6 +1822,13 @@ class MainRunner:
             logger.info("台指期15/60分：%s", {k: mins.get(k) for k in ("ok", "saved", "tx")})
         except Exception as e_min:
             logger.warning("15分回補略過：%s", e_min)
+        try:
+            from intraday_coverage import refresh_coverage_minutes
+
+            cov = refresh_coverage_minutes(self.db_path)
+            logger.info("核心與掃描前排 30/60 分：%s", {k: cov.get(k) for k in ("ok", "saved", "as_of", "skipped")})
+        except Exception as e_cov:
+            logger.warning("30/60 分覆蓋略過：%s", e_cov)
 
         return inserted_count
 
