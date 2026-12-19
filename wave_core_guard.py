@@ -169,6 +169,9 @@ def naked_k_classify(
     if ex_day and day and ex_day == day:
         return {**base, "code": "EX_RIGHTS_GAP", "gap_dir": None,
                 "note": "當日除權息或減資，不當常規缺口"}
+    if window.get("in_fill_window"):
+        return {**base, "code": "EX_RIGHTS_FILL", "gap_dir": None,
+                "note": "除權息後 20 日填息觀察窗，並列還原與原始價"}
     if locked_up or locked_dn:
         side = "locked_up" if locked_up else "locked_dn"
         return {**base, "code": side, "allow_wick": False, "gap_dir": None,

@@ -2600,9 +2600,13 @@ def _analyze_core(
         )
 
     # 由粗到細。近窗每個低點都試，留下最後一個成立的推動浪（現況第4浪）。
+    # 指數鎖低波動階，與 headless SCALES["low"] 同一組。
+    scales = _SCALES
+    if str(stock_id or "").upper() in {"TWII", "OTC", "TWOII", "^TWII", "INDEX"}:
+        scales = ((0.10, 1.8), (0.08, 1.5), (0.06, 1.3), (0.05, 1.1))
     major_hit: Optional[WaveAnalysisResult] = None
     gate_why: List[str] = []
-    for pct_t, atr_m in _SCALES:
+    for pct_t, atr_m in scales:
         raw = extract_adaptive_zigzag(df, pct_thresh=pct_t, atr_mult=atr_m)
         pivs = collapse_composite_corrections(raw)
         recent_cut = max(0, n - 95)
@@ -2627,7 +2631,7 @@ def _analyze_core(
     if major_hit is not None:
         return major_hit
 
-    for pct_t, atr_m in _SCALES:
+    for pct_t, atr_m in scales:
         raw = extract_adaptive_zigzag(df, pct_thresh=pct_t, atr_mult=atr_m)
         pivs = collapse_composite_corrections(raw)
         # 近窗最高點之外，次高點／主跌段起跌點都試；留下最後一個成立的空頭結構。

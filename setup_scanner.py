@@ -366,6 +366,25 @@ def _public(row: Dict[str, Any]) -> Dict[str, Any]:
     return {key: row.get(key) for key in PUBLIC_FIELDS}
 
 
+def _align_payload_levels(rows: List[Dict[str, Any]], db_path: str, as_of: str) -> None:
+    """候選四價改讀 ChartPayload 同一組關卡，避免掃描器另算一套。"""
+    if not rows:
+        return
+    try:
+        from chart_payload_v2 import build_chart_payload_v2
+    except Exception:
+        return
+    for row in rows:
+        try:
+            payload = build_chart_payload_v2(str(row.get("symbol") or ""), as_of, db_path=db_path)
+        except Exception:
+            continue
+        levels = payload.get("levels") or {}
+        for key in ("entry_ref_px", "defense_px", "invalidation_px", "confirm_px", "next_stage", "trigger_mode"):
+            if key in levels:
+                row[key] = levels.get(key)
+
+
 def scan_setup_candidates(
     db_path: str,
     *,
@@ -530,7 +549,7 @@ def scan_setup_candidates(
 
             known = [e for e in (ex_rows.get(sid) or []) if ymd(e.get("ex_date")) <= as_of]
             wave = analyze_wave_structure(frame, sid, str(item.get("name") or sid), bars60=None, ex_rights_rows=known)
-            attach_headless(wave, frame, minute_bars=minute.get(sid) or None, market=market, emerging_lots=last_vol if market in ("EM", "EMERGING") else None, ex_rights_rows=known)
+            attach_headless(wave, frame, minute_bars=minute.get(sid) or None, market=market, disposition=sid in disp, emerging_lots=last_vol if market in ("EM", "EMERGING") else None, ex_rights_rows=known)
             verdict = getattr(wave, "single_verdict", None) or {}
         except Exception:
             verdict = None
@@ -622,6 +641,8 @@ def scan_setup_candidates(
             scored.append(row)
     picked = rank_candidates(scored, limit=limit, per_setup_limit=per_setup_limit)
     warned = rank_candidates(warnings, limit=limit, per_setup_limit=per_setup_limit)
+    _align_payload_levels(picked, db_path, as_of)
+    _align_payload_levels(warned, db_path, as_of)
     return {
         "as_of_date": as_of,
         "candidates": [_public(r) for r in picked],
@@ -641,6 +662,7 @@ def write_scanner_snapshot(rows: Sequence[Dict[str, Any]], path: str = SNAPSHOT)
             "as_of": row.get("as_of_date"),
             "symbol": row.get("symbol"),
             "written_before_peek": True,
+            "is_live": True,
             "setup_type": row.get("setup_type"),
             "sub_tag": row.get("sub_tag"),
             "match_score": row.get("match_score"),

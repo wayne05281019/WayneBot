@@ -1,0 +1,515 @@
+"""ChartPayload 共用讀出：處置點時、測距錨、確認價、防守階梯、週線背景。
+
+只讀已載入的日 K 與單一真相，不改 daily_quotes，不寫個股特判。
+"""
+from __future__ import annotations
+
+import sqlite3
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import pandas as pd
+
+from fib_projection_engine import fib_projection_engine
+from wave_price_basis import round_tw_tick
+
+PRICE_BASIS_NOTE = (
+    "結構／波浪／型態／均線／Fib 測距／overlay_segments 皆採截至當日 T 之點時前復權還原價（adj）；"
+    "現價／漲跌停／掛單參考／60 日爆量區顯示採原始價（raw）；"
+    "除權息後 20 個交易日填息觀察窗強制並列還原與原始雙口徑與價差。"
+)
+INDEX_IDS = {"TWII", "OTC", "TWOII", "^TWII", "INDEX"}
+
+
+def _ymd(value: Any) -> str:
+    return "".join(ch for ch in str(value or "") if ch.isdigit())[:8]
+
+
+def _tick(value: Any, market: str = "") -> Optional[float]:
+    try:
+        px = float(value)
+    except (TypeError, ValueError):
+        return None
+    if px <= 0 or px != px:
+        return None
+    out = float(round_tw_tick(px, market=market))
+    return out if out > 0 else None
+
+
+def is_index_symbol(symbol: str) -> bool:
+    return str(symbol or "").strip().upper() in INDEX_IDS
+
+
+def lookup_disposition_pit(symbol: str, as_of: str, db_path: str) -> Dict[str, Any]:
+    """點時處置：只認 start_ymd <= as_of <= end_ymd。T+1 才開始的列不影響 T。"""
+    empty = {
+        "is_disposition": False,
+        "start_date": None,
+        "end_date": None,
+        "match_interval_min": None,
+        "reason": None,
+        "post_disposition_day": 0,
+    }
+    day = _ymd(as_of)
+    sid = str(symbol or "").strip()
+    if not day or not sid or not db_path or is_index_symbol(sid):
+        return empty
+    rows: List[Tuple[Any, ...]] = []
+    try:
+        con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        try:
+            rows = con.execute(
+                "SELECT start_ymd, end_ymd, interval_min, measure FROM disposition_notices WHERE stock_id=?",
+                (sid,),
+            ).fetchall()
+        except sqlite3.Error:
+            rows = []
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return empty
+    hits = [r for r in rows if _ymd(r[0]) and _ymd(r[0]) <= day <= _ymd(r[1])]
+    if hits:
+        start, end, interval, measure = max(hits, key=lambda r: (int(r[2] or 0), _ymd(r[0])))
+        return {
+            "is_disposition": True,
+            "start_date": _ymd(start),
+            "end_date": _ymd(end),
+            "match_interval_min": int(interval or 0) or None,
+            "reason": str(measure or "") or None,
+            "post_disposition_day": 0,
+        }
+    ended = [r for r in rows if _ymd(r[1]) and _ymd(r[1]) < day]
+    if not ended:
+        return empty
+    start, end, interval, measure = max(ended, key=lambda r: _ymd(r[1]))
+    post = 0
+    try:
+        con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        try:
+            days = [
+                _ymd(r[0])
+                for r in con.execute(
+                    "SELECT DISTINCT date FROM daily_quotes WHERE stock_id=? AND date>? AND date<=? ORDER BY date",
+                    (sid, _ymd(end), day),
+                )
+            ]
+        finally:
+            con.close()
+        post = len([d for d in days if d])
+    except sqlite3.Error:
+        post = 0
+    if 1 <= post <= 3:
+        return {
+            "is_disposition": False,
+            "start_date": _ymd(start),
+            "end_date": _ymd(end),
+            "match_interval_min": int(interval or 0) or None,
+            "reason": str(measure or "") or None,
+            "post_disposition_day": post,
+        }
+    return empty
+
+
+def disposition_volume_stats(df: pd.DataFrame, info: Dict[str, Any]) -> Dict[str, Optional[float]]:
+    """處置自身均量比 dvr，以及相對處置前 20 日均量的 shrink。算不出就 null。"""
+    if df is None or df.empty or not info.get("is_disposition"):
+        return {"dvr": None, "shrink": None}
+    start = _ymd(info.get("start_date"))
+    dates = df["date"].map(_ymd) if "date" in df.columns else pd.Series([""] * len(df))
+    vol = df["volume"].astype(float)
+    in_win = [i for i, d in enumerate(dates) if start and start <= d <= _ymd(df["date"].iloc[-1])]
+    pre = [i for i, d in enumerate(dates) if start and d < start]
+    last = float(vol.iloc[-1] or 0)
+    dvr = None
+    shrink = None
+    if in_win:
+        base = [float(vol.iloc[i]) for i in in_win[:-1] if float(vol.iloc[i]) > 0]
+        if base:
+            dvr = last / (sum(base) / len(base))
+    if len(pre) >= 5:
+        prev = [float(vol.iloc[i]) for i in pre[-20:]]
+        avg = sum(prev) / len(prev)
+        if avg > 0:
+            shrink = last / avg
+    return {"dvr": None if dvr is None else round(dvr, 4), "shrink": None if shrink is None else round(shrink, 4)}
+
+
+def detect_post_break(df: pd.DataFrame) -> Dict[str, Any]:
+    """上升支撐跌破後 1–5 日、尚未站回，標破位未定。只用 df[:T]。"""
+    out = {"active": False, "broken_level": None, "bars_since": None}
+    if df is None or len(df) < 30:
+        return out
+    low = df["low"].astype(float)
+    close = df["close"].astype(float)
+    n = len(df)
+    # 破位當日往回算，第 1–5 個交易日都留在過渡態；支撐取破位前 7 根低點。
+    for end in range(n - 1, max(n - 7, 12) - 1, -1):
+        support = float(low.iloc[end - 7:end].min())
+        if float(close.iloc[end]) < support:
+            bars_since = (n - 1) - end
+            if bars_since <= 5:
+                out.update({"active": True, "broken_level": support, "bars_since": bars_since})
+                return out
+    return out
+
+
+def evaluate_c_follow(df: pd.DataFrame) -> Dict[str, Any]:
+    """C 後分流三關。任一關無法用已收盤柱證實，就維持反彈 C 波。"""
+    flags = {"clean_five": False, "volume_break": False, "pullback_three_holds": False}
+    if df is None or len(df) < 40:
+        return flags
+    high = df["high"].astype(float)
+    low = df["low"].astype(float)
+    close = df["close"].astype(float)
+    vol = df["volume"].astype(float)
+    # 近段低點之後的反彈。
+    c_idx = int(low.iloc[-25:].idxmin()) if len(df) >= 25 else int(low.idxmin())
+    after = df.loc[c_idx:]
+    if len(after) < 8:
+        return flags
+    # ① 反彈段內部高低交替至少走出可數的推動，且第 4 段低點不回到起漲低點之上的重疊區：用收盤創新高次數近似，不足 5 個轉折就不算乾淨 5 波。
+    turns = 0
+    direction = 0
+    prev = float(after["close"].iloc[0])
+    for px in after["close"].astype(float).iloc[1:]:
+        step = 1 if px > prev else (-1 if px < prev else 0)
+        if step and step != direction:
+            turns += 1
+            direction = step
+        prev = px
+    flags["clean_five"] = turns >= 5 and float(after["low"].min()) >= float(low.loc[c_idx]) - 1e-9
+    decline_high = float(high.iloc[max(0, c_idx - 20):c_idx + 1].max())
+    decline_low = float(low.loc[c_idx])
+    fib = decline_low + (decline_high - decline_low) * 0.618
+    avg5 = float(vol.iloc[-6:-1].mean() or 0)
+    flags["volume_break"] = float(close.iloc[-1]) > decline_high and float(close.iloc[-1]) > fib and avg5 > 0 and float(vol.iloc[-1]) > avg5 * 1.3
+    # ③ 上漲後第一段回撤：近 4 根收低、量縮、低點仍高於反彈起點。
+    if len(df) >= 6:
+        pull = close.iloc[-4:]
+        flags["pullback_three_holds"] = (
+            float(pull.iloc[-1]) < float(pull.iloc[0])
+            and float(vol.iloc[-3:].mean()) < float(vol.iloc[-8:-3].mean() or 1)
+            and float(low.iloc[-4:].min()) > decline_low
+            and flags["volume_break"]
+        )
+    return flags
+
+
+def _pivot_price(piv: Any) -> Optional[float]:
+    try:
+        px = float(getattr(piv, "price", None))
+    except (TypeError, ValueError):
+        return None
+    return px if px > 0 else None
+
+
+def wave_leg(res: Any) -> Optional[Dict[str, Any]]:
+    """從主浪轉折取最近一段可測距的腿，不用全窗高低點。"""
+    pivots = list(getattr(res, "major_pivots", None) or [])
+    pts = []
+    for lab, piv in pivots:
+        px = _pivot_price(piv)
+        if px is None:
+            continue
+        pts.append((str(lab), px, int(getattr(piv, "idx", 0) or 0)))
+    if len(pts) < 2:
+        return None
+    # W5：有 (1) 與 (4) 時，用第 1 浪長度從第 4 浪錨點外推。
+    labels = {lab: px for lab, px, _ in pts}
+    w1_end = next((px for lab, px, _ in pts if lab.startswith("(1)") or lab == "1"), None)
+    w0 = next((px for lab, px, _ in pts if lab.startswith("(0)") or lab in {"0", "起"}), None)
+    w4 = next((px for lab, px, _ in pts if lab.startswith("(4)")), None)
+    w3 = next((px for lab, px, _ in pts if lab.startswith("(3)")), None)
+    bull = str(getattr(res, "direction", "") or "") != "bear"
+    if w0 and w1_end and w4:
+        return {
+            "leg_start": w0,
+            "leg_end": w1_end,
+            "anchor": w4,
+            "bull": w1_end >= w0,
+            "family": "w5_equal",
+            "w1_span": abs(w1_end - w0),
+            "w3_span": None if w3 is None or w1_end is None else abs(w3 - w1_end),
+            "w5_passed_w3": bool(w3 is not None and ((bull and float(getattr(res, "close", 0) or 0) > w3) or (not bull and float(getattr(res, "close", 0) or 0) < w3))),
+        }
+    a, b = pts[-2], pts[-1]
+    return {
+        "leg_start": a[1],
+        "leg_end": b[1],
+        "anchor": b[1],
+        "bull": b[1] >= a[1],
+        "family": "swing_equal",
+        "w1_span": None,
+        "w3_span": None,
+        "w5_passed_w3": True,
+    }
+
+
+def recent_swing_leg(df: pd.DataFrame, *, bull: bool) -> Optional[Dict[str, Any]]:
+    if df is None or len(df) < 15:
+        return None
+    high = df["high"].astype(float)
+    low = df["low"].astype(float)
+    look = min(len(df), 60)
+    hi_i = int(high.iloc[-look:].idxmax())
+    lo_i = int(low.iloc[-look:].idxmin())
+    if bull:
+        # 最近一段上漲：低點在高點之前才用；否則用近 20 根低到高。
+        if lo_i < hi_i:
+            start, end = float(low.loc[lo_i]), float(high.loc[hi_i])
+        else:
+            start, end = float(low.iloc[-20:].min()), float(high.iloc[-20:].max())
+        anchor = float(low.iloc[-10:].min())
+    else:
+        if hi_i < lo_i:
+            start, end = float(high.loc[hi_i]), float(low.loc[lo_i])
+        else:
+            start, end = float(high.iloc[-20:].max()), float(low.iloc[-20:].min())
+        anchor = float(high.iloc[-10:].max())
+    if start <= 0 or end <= 0 or abs(end - start) / max(start, 1e-9) < 0.01:
+        return None
+    return {"leg_start": start, "leg_end": end, "anchor": anchor, "bull": bull, "family": "swing_equal", "w1_span": None, "w3_span": None, "w5_passed_w3": True}
+
+
+def build_targets(
+    res: Any,
+    df: pd.DataFrame,
+    *,
+    close: float,
+    invalidation: Optional[float],
+    market: str,
+    frozen: bool,
+) -> Dict[str, Any]:
+    if frozen:
+        return {"targets": [], "markers": [], "suppressed": "liquidity_frozen"}
+    leg = wave_leg(res) if res is not None else None
+    if leg is None:
+        leg = recent_swing_leg(df, bull=str(getattr(res, "direction", "") or "") != "bear")
+    if leg is None:
+        return {"targets": [], "markers": [], "suppressed": None}
+    rows = fib_projection_engine(
+        leg["leg_start"],
+        leg["leg_end"],
+        anchor=float(leg["anchor"]),
+        bull=bool(leg["bull"]),
+        trigger_px=float(close),
+        invalidation_px=invalidation,
+        market=market,
+        method_family=str(leg["family"]),
+        w1_span=leg.get("w1_span"),
+        w3_span=leg.get("w3_span"),
+        w5_passed_w3=bool(leg.get("w5_passed_w3", True)),
+    )
+    markers = [{"name": f"{row['method_family']}_{row['ratio']:.2f}x", "price": row["target_px"]} for row in rows if row.get("ratio") is not None]
+    return {"targets": rows, "markers": markers, "suppressed": None, "leg": leg}
+
+
+def separate_defense(df: pd.DataFrame, defense: Optional[float], invalidation: Optional[float], *, bull: bool, market: str) -> Tuple[Optional[float], Optional[float], Optional[str]]:
+    """第一防守與結構失效若被收成同一檔，且下方／上方仍有更遠的已收盤極值，就拆開。"""
+    if defense is None or invalidation is None or df is None or df.empty:
+        return defense, invalidation, None
+    if abs(float(defense) - float(invalidation)) > 1e-9:
+        return defense, invalidation, None
+    close = float(df["close"].iloc[-1])
+    if bull:
+        deeper = float(df["low"].astype(float).iloc[-60:].min())
+        deeper_px = _tick(deeper, market)
+        if deeper_px is not None and deeper_px < float(defense) and deeper_px < close:
+            return defense, deeper_px, "invalidation_deepened_to_swing_low"
+    else:
+        higher = float(df["high"].astype(float).iloc[-60:].max())
+        higher_px = _tick(higher, market)
+        if higher_px is not None and higher_px > float(defense) and higher_px > close:
+            return defense, higher_px, "invalidation_raised_to_swing_high"
+    return defense, invalidation, "defense_equals_invalidation_same_structure"
+
+
+def confirm_stage(primary: str, direction: Any, df: pd.DataFrame, scan: Dict[str, Any], post_break: Dict[str, Any], market: str) -> Dict[str, Any]:
+    frozen = primary in {"LIQUIDITY_FROZEN", "INSUFFICIENT_DATA"}
+    if frozen or df is None or df.empty:
+        return {"confirm_px": None, "next_stage": None, "confirm_reason": "frozen_or_insufficient", "trigger_mode": None}
+    close = float(df["close"].iloc[-1])
+    pattern = scan.get("primary") if isinstance(scan.get("primary"), dict) else {}
+    neck = pattern.get("neckline") or pattern.get("confirm") or pattern.get("neck")
+    confirm = _tick(neck, market) if neck else None
+    stage = None
+    reason = None
+    if primary == "DISPOSITION_RANGE":
+        return {"confirm_px": None, "next_stage": None, "confirm_reason": "disposition_range_no_launch", "trigger_mode": None}
+    if primary == "POST_BREAK_UNDECIDED" and post_break.get("broken_level"):
+        confirm = _tick(post_break.get("broken_level"), market)
+        stage = "脫離破位警戒"
+        reason = "站回破位軌"
+    elif primary == "PARABOLIC_RUN":
+        ma5 = _tick(float(df["close"].astype(float).tail(5).mean()), market)
+        confirm = ma5
+        stage = "高乖離降溫確認"
+        reason = "收盤回到 MA5 且乖離收斂"
+    elif confirm:
+        stage = "確認型態啟動" if direction in ("bull", "bear") else "突破待變區間"
+        reason = "站穩頸線或確認價"
+    else:
+        hi = _tick(float(df["high"].astype(float).iloc[-20:].max()), market)
+        lo = _tick(float(df["low"].astype(float).iloc[-20:].min()), market)
+        if direction == "bear":
+            confirm, stage, reason = lo, "確認向下破底", "收盤跌破近 20 日低"
+        else:
+            confirm, stage, reason = hi, "確認向上突破", "收盤站上近 20 日高"
+    mode = "close_confirmed" if confirm and close >= float(confirm) and direction != "bear" else "intraday_alert"
+    if direction == "bear" and confirm and close <= float(confirm):
+        mode = "close_confirmed"
+    return {"confirm_px": confirm, "next_stage": stage, "confirm_reason": reason, "trigger_mode": mode}
+
+
+def support_ladder(df: pd.DataFrame, res: Any, *, market: str, defense: Optional[float], invalidation: Optional[float]) -> List[Dict[str, Any]]:
+    if df is None or df.empty:
+        return []
+    rows = []
+
+    def add(price, role, label, date, source):
+        px = _tick(price, market)
+        if px is None:
+            return
+        if any(abs(px - float(r["price"])) < 1e-9 for r in rows):
+            return
+        rows.append({"price": px, "price_basis": "adj", "role": role, "label": label, "date": date, "source": source})
+
+    high = df["high"].astype(float)
+    low = df["low"].astype(float)
+    close = df["close"].astype(float)
+    # 近 20 日高點轉支撐候選
+    hi_i = int(high.iloc[-20:].idxmax())
+    add(float(high.loc[hi_i]), "wash_mid", "近期前高轉支撐", _ymd(df["date"].loc[hi_i]) if "date" in df.columns else None, "prior_swing_high")
+    # 近端長紅實體低點
+    for i in range(len(df) - 1, max(-1, len(df) - 15), -1):
+        o = float(df["open"].iloc[i])
+        c = float(close.iloc[i])
+        if c > o and (c - o) / max(o, 1e-9) >= 0.03:
+            add(float(low.iloc[i]), "wash_mid", "長紅實體低點", _ymd(df["date"].iloc[i]) if "date" in df.columns else None, "breakout_candle_low")
+            break
+    # 近端次低
+    if len(df) >= 8:
+        pivot_i = int(low.iloc[-12:-2].idxmin())
+        add(float(low.loc[pivot_i]), "wash_mid", "回檔次低", _ymd(df["date"].loc[pivot_i]) if "date" in df.columns else None, "higher_low_pivot")
+    for lab, piv in list(getattr(res, "major_pivots", None) or []):
+        px = _pivot_price(piv)
+        if px is None:
+            continue
+        idx = int(getattr(piv, "idx", 0) or 0)
+        day = _ymd(df["date"].iloc[max(0, min(idx, len(df) - 1))]) if "date" in df.columns else None
+        role = "structure_floor" if str(lab).startswith("(4)") or str(lab).startswith("(1)") else "wash_mid"
+        add(px, role, f"主浪錨點 {lab}", day, "wave_anchor")
+    if invalidation:
+        add(invalidation, "structure_floor", "結構失效底線", None, "iron_invalidation_floor")
+    if defense:
+        add(defense, "wash_mid", "短線洗盤觀察中軸", None, "defense")
+    vol = df["volume"].astype(float)
+    if len(df) >= 20:
+        window = vol.iloc[-60:] if len(df) >= 60 else vol
+        gi = int(window.idxmax())
+        add(float(low.loc[gi]), "wash_mid", "巨量K低點", _ymd(df["date"].loc[gi]) if "date" in df.columns else None, "gigavol_level")
+    rows.sort(key=lambda r: float(r["price"]), reverse=True)
+    return rows
+
+
+def wave_anchor_note(res: Any, df: pd.DataFrame, market: str) -> Optional[str]:
+    leg = wave_leg(res)
+    if not leg or leg.get("family") != "w5_equal" or df is None or df.empty:
+        return None
+    w4 = float(leg["anchor"])
+    w1 = abs(float(leg["leg_end"]) - float(leg["leg_start"]))
+    higher = float(df["low"].astype(float).iloc[-8:].min())
+    eq_w4 = _tick(w4 + w1, market)
+    eq_hi = _tick(higher + w1, market)
+    return (
+        f"主浪第4浪錨點 {_tick(w4, market)}，近端次低 {_tick(higher, market)}。"
+        f"以第4浪錨點外推 1.00 倍為 {eq_w4}，以次低外推為 {eq_hi}。"
+        "跌破次低失效的是細浪假設，跌破第4浪錨點失效的是第4浪定位，跌破第1浪高才違反 1-4 不重疊鐵律。"
+    )
+
+
+def macro_weekly_levels(full: pd.DataFrame, adj: pd.DataFrame, *, market: str, close_raw: Optional[float]) -> Dict[str, Any]:
+    if full is None or full.empty:
+        return {"history_start": None, "history_end": None, "total_daily_bars": 0, "window_400_covers_all": False, "is_truncated_history": True, "all_time_db_high": None, "all_time_db_low": None, "weekly_pivots": []}
+    raw_hi_i = int(full["high"].astype(float).idxmax())
+    raw_lo_i = int(full["low"].astype(float).idxmin())
+    close = float(close_raw or full["close"].iloc[-1])
+
+    def pack(frame, idx, col):
+        px = float(frame[col].iloc[idx]) if idx < len(frame) else float(full[col].iloc[idx])
+        day = _ymd(full["date"].iloc[idx])
+        return {
+            "price_raw": _tick(float(full[col].iloc[idx]), market) or float(full[col].iloc[idx]),
+            "price_adj": _tick(px, market) or px,
+            "date": day,
+            "dist_from_close_pct": None if close <= 0 else round((float(full[col].iloc[idx]) / close - 1.0) * 100.0, 2),
+        }
+
+    adj_frame = adj if adj is not None and len(adj) == len(full) else full
+    pivots = []
+    weekly = full.copy()
+    weekly["date"] = weekly["date"].map(_ymd)
+    weekly["_w"] = pd.to_datetime(weekly["date"], format="%Y%m%d", errors="coerce").dt.strftime("%Y-%W")
+    for _, grp in weekly.groupby("_w"):
+        pivots.append({
+            "week": str(grp["_w"].iloc[0]),
+            "high": _tick(float(grp["high"].max()), market),
+            "low": _tick(float(grp["low"].min()), market),
+            "close": _tick(float(grp["close"].iloc[-1]), market),
+        })
+    n = int(len(full))
+    return {
+        "history_start": _ymd(full["date"].iloc[0]),
+        "history_end": _ymd(full["date"].iloc[-1]),
+        "total_daily_bars": n,
+        "window_400_covers_all": n <= 400,
+        "is_truncated_history": n < 400,
+        "all_time_db_high": pack(adj_frame, raw_hi_i, "high"),
+        "all_time_db_low": pack(adj_frame, raw_lo_i, "low"),
+        "weekly_pivots": pivots[-12:],
+    }
+
+
+def dual_scenarios_payload(res: Any, *, frozen: bool, targets: Sequence[Dict[str, Any]], defense: Optional[float], invalidation: Optional[float]) -> Dict[str, Any]:
+    if frozen:
+        return {"primary_case": None, "alt_or_bear_case": None, "suppressed_reason": "liquidity_frozen"}
+    dual = getattr(res, "dual_scenario", None) if res is not None else None
+    primary = getattr(dual, "primary", None)
+    alt = getattr(dual, "alternate", None)
+    tpx = [row.get("target_px") for row in targets if row.get("target_px")]
+    return {
+        "primary_case": {
+            "title": getattr(primary, "label", None) or "主劇本",
+            "condition_px": defense,
+            "invalidation_px": invalidation,
+            "targets": list(getattr(primary, "target_prices", None) or tpx)[:3],
+            "status": "open",
+            "note": getattr(primary, "condition_text", None) or "",
+        },
+        "alt_or_bear_case": {
+            "title": getattr(alt, "label", None) or "備用劇本",
+            "condition_px": getattr(alt, "start_price", None) or defense,
+            "invalidation_px": invalidation,
+            "targets": list(getattr(alt, "target_prices", None) or [])[:3],
+            "note": getattr(alt, "condition_text", None) or "",
+        },
+        "suppressed_reason": None,
+    }
+
+
+def split_elim_rows(rows: Sequence[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    core, shadow = [], []
+    for row in rows or []:
+        item = dict(row)
+        reasons = [r for r in (item.get("reject_reasons") or []) if r]
+        if not reasons:
+            reasons = ["not_primary"]
+        item["reject_reasons"] = reasons
+        tier = str(item.get("tier") or item.get("role") or "")
+        if tier == "shadow_only" or item.get("role") == "shadow_only":
+            item["tier"] = "shadow_only"
+            shadow.append(item)
+        else:
+            item["tier"] = "core_v1"
+            core.append(item)
+    return core, shadow

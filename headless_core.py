@@ -411,6 +411,9 @@ def classify_nonwave(df: pd.DataFrame, *, vol_reliable: bool = True, disposition
         return "APPROACHING_DOWN_BREAKOUT"
     if above is not None and above <= 0.030:
         return "APPROACHING_UP_BREAKDOWN"
+    # 跌破後若仍落在貼軌窗之外，不可掉進趨勢漂移，否則未確認反彈會遞補主判。
+    if post_break:
+        return "POST_BREAK_UNDECIDED"
     span = float(close.tail(20).max() / max(close.tail(20).min(), 1e-9) - 1.0)
     ma5 = float(close.tail(5).mean())
     ma10 = float(close.tail(10).mean())
@@ -432,8 +435,6 @@ def classify_nonwave(df: pd.DataFrame, *, vol_reliable: bool = True, disposition
         if gap >= 0.03:
             return "GAP_DISLOCATION_DIGEST"
         return "TREND_DRIFT"
-    if post_break:
-        return "POST_BREAK_UNDECIDED"
     if failed:
         return "FAILED_PATTERN_DIGEST"
     if span > 0.12:
@@ -511,11 +512,18 @@ def state_match(res: Any, df: pd.DataFrame, scan: Dict[str, Any], nonwave: str) 
 def projection_pack(df: pd.DataFrame, *, bull: bool, wave1_extreme: Optional[float] = None, unlocked: bool = False) -> Dict[str, Any]:
     if df is None or len(df) < 10:
         return {}
-    start = float(df["low"].iloc[:10].min()) if bull else float(df["high"].iloc[:10].max())
-    end = float(df["high"].astype(float).max()) if bull else float(df["low"].astype(float).min())
-    # 只用傳入這段，不看呼叫端外面的未來棒。
+    from structure_readout import recent_swing_leg
+
+    leg = recent_swing_leg(df, bull=bull)
+    if leg is None:
+        start = float(df["low"].iloc[-20:].min()) if bull else float(df["high"].iloc[-20:].max())
+        end = float(df["high"].iloc[-20:].max()) if bull else float(df["low"].iloc[-20:].min())
+        anchor = end
+    else:
+        start, end, anchor = float(leg["leg_start"]), float(leg["leg_end"]), float(leg["anchor"])
+    # 只用傳入這段的近端波段，不用全窗最低到最高，避免把歷史振幅再加一次。
     w4 = filter_w4_overlap(retrace_levels(start, end, kind="w4"), wave1_extreme, bull=bull)
-    ext = measured_targets(start, end, bull=bull, unlocked=unlocked)
+    ext = measured_targets(start, end, bull=bull, unlocked=unlocked, anchor=anchor)
     marks = [{"price": px, "family": "retrace", "anchor": f"{start:.4f}-{end:.4f}", "name": f"回撤{k}"} for k, px in retrace_levels(start, end).items()]
     marks += [{"price": px, "family": "extension", "anchor": f"{start:.4f}-{end:.4f}", "name": f"等幅{k}"} for k, px in ext["linear_target"].items()]
     atr = None
@@ -596,7 +604,18 @@ def attach_headless(res: Any, df: pd.DataFrame, *, minute_bars: Optional[Sequenc
     vol_ok = True
     if str(market).upper() in ("EM", "EMERGING") or (emerging_lots is not None and emerging_lots < 20):
         vol_ok = False
+    from structure_readout import detect_post_break, evaluate_c_follow
+
     scan = scan_patterns_v1(df, vol_reliable=vol_ok and not disposition, disposition=disposition, emerging_lots=emerging_lots)
+    broken = detect_post_break(df)
+    scan["post_break"] = bool(broken.get("active"))
+    scan["post_break_level"] = broken.get("broken_level")
+    follow = evaluate_c_follow(df)
+    res.c_follow = c_follow_state(
+        clean_five=bool(follow.get("clean_five")),
+        volume_break=bool(follow.get("volume_break")),
+        pullback_three_holds=bool(follow.get("pullback_three_holds")),
+    )
     atr = atr_pct(df)
     tier = scale_tier(atr, market, prev_tier, hold_days)
     role = _candidate(res)
@@ -686,7 +705,6 @@ def attach_headless(res: Any, df: pd.DataFrame, *, minute_bars: Optional[Sequenc
     res.mtf_reason = verdict.get("mtf_reason")
     res.thumbnail_def = thumbnail_def(res, minute_bars)
     res.subwave_split = split_subwaves(role == "CONFIRMED", minute_bars, [])
-    res.c_follow = c_follow_state(clean_five=False, volume_break=False, pullback_three_holds=False)
     try:
         abc = bull_done_abc(df, int(np.argmax(df["high"].astype(float).to_numpy()[:-5]))) if len(df) > 20 else None
     except Exception:
@@ -694,6 +712,7 @@ def attach_headless(res: Any, df: pd.DataFrame, *, minute_bars: Optional[Sequenc
     res.bull_done_abc = abc
     res.downward_abc = downward_corrective(df)
     res.fib_pack = projection_pack(df, bull=str(getattr(res, "direction", "")) != "bear")
+    res.post_break = broken
     if getattr(res, "dual_scenario", None) is None:
         try:
             from dual_scenario import build_core_scenario

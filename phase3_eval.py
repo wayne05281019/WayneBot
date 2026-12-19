@@ -112,7 +112,7 @@ def launch_allowed(res: Any) -> bool:
     role = str(getattr(res, "structure_role", "") or "")
     match = getattr(res, "state_match", None) or {}
     primary = str(match.get("primary_code") or "")
-    if primary in ("PARABOLIC_RUN", "PANIC_CAPITULATION", "LIQUIDITY_FROZEN"):
+    if primary in ("PARABOLIC_RUN", "PANIC_CAPITULATION", "LIQUIDITY_FROZEN", "DISPOSITION_RANGE", "INSUFFICIENT_DATA", "EX_RIGHTS_RESET", "POST_BREAK_UNDECIDED"):
         return False
     if primary in ("BOTTOM_ABC_BOUNCE", "CORRECTIVE_ABC") and str(getattr(res, "c_follow", "") or "") != "新推動":
         return False
@@ -217,6 +217,43 @@ def balanced_pick(candidates: Sequence[Dict[str, Any]], per_class: int) -> List[
                 chosen.append(row)
         picked.extend(chosen)
     return picked
+
+
+def row_is_live(row: Dict[str, Any]) -> bool:
+    """歷史盲測切片不算上線日。舊列沒有 is_live 時，2026-12 起且非盲測年才視為上線。"""
+    if "is_live" in row:
+        return bool(row.get("is_live"))
+    as_of = "".join(ch for ch in str(row.get("as_of") or "") if ch.isdigit())[:8]
+    return bool(row.get("written_before_peek")) and as_of >= "20261201"
+
+
+def shadow_live_summary(
+    snap_path: Path,
+    scanner_path: Path,
+) -> Dict[str, Any]:
+    snaps = load_jsonl(snap_path)
+    scans = load_jsonl(scanner_path)
+    live_dates = sorted({str(r.get("as_of")) for r in snaps if row_is_live(r)})
+    scan_dates = sorted({str(r.get("as_of")) for r in scans if row_is_live(r)})
+    shadow_counts: Dict[str, int] = {}
+    shadow_codes = set(SHADOW_CODES) if "SHADOW_CODES" in globals() else set()
+    for row in snaps:
+        hits = list(row.get("shadow_hits") or [])
+        if not hits:
+            hits = [alt for alt in (row.get("alternatives") or []) if str((alt or {}).get("code") or "") in shadow_codes]
+        for hit in hits:
+            code = str((hit or {}).get("code") or "")
+            if code and (not shadow_codes or code in shadow_codes):
+                shadow_counts[code] = shadow_counts.get(code, 0) + 1
+    return {
+        "live_independent_days_count": len(live_dates),
+        "live_dates": live_dates,
+        "live_scanner_days_count": len(scan_dates),
+        "blind_anti_flap_ratio": None,
+        "live_anti_flap_ratio": None if len(live_dates) < 20 else None,
+        "shadow_pattern_counts": shadow_counts,
+        "shadow_ready": any(n >= 8 for n in shadow_counts.values()),
+    }
 
 
 def load_jsonl(path: Path) -> List[Dict[str, Any]]:

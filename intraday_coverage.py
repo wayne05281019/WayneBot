@@ -83,13 +83,21 @@ def clean_session_bars(bars: Sequence[Dict[str, Any]], *, interval: str, market:
                 continue
             out.append(row)
             continue
-        if str(interval) in {"60", "60m"} and kind != "emerging" and clock == "1330":
+        close_clock = "1500" if kind == "emerging" else "1330"
+        if clock == close_clock and kind != "emerging":
+            row = dict(row)
+            row["bar_role"] = "close_print"
             pending_close[day] = row
+            if str(interval) in {"30", "30m"}:
+                out.append(row)
             continue
         if clock not in allow:
+            # 離格且零量的雜棒直接丟棄，不併進正式時段。
             continue
-        if row["v"] <= 0 and row["h"] == row["l"] == row["o"] == row["c"]:
+        if row["v"] <= 0 and row["h"] == row["l"] == row["o"] == row["c"] and clock != close_clock:
             continue
+        row = dict(row)
+        row.setdefault("bar_role", "close_print" if clock == close_clock else "regular")
         out.append(row)
     if pending_close:
         by_day = {}
@@ -146,6 +154,7 @@ def aggregate_30m_to_60m(
             "l": min(item["l"] for item in chunk),
             "c": chunk[-1]["c"],
             "v": float(sum(item["v"] for item in chunk)),
+            "bar_role": "regular",
             "trade_date": _day(stamp),
             "source": "aggregated_from_30m",
         })
@@ -165,7 +174,10 @@ def day_coverage(
         need = 1
     else:
         need = len(_clocks_30(kind) if str(interval) in {"30", "30m"} else _clocks_60(kind))
-    rows = [row for row in clean_session_bars(bars, interval=interval, market=market) if _day(row["t"]) == day]
+    rows = [
+        row for row in clean_session_bars(bars, interval=interval, market=market)
+        if _day(row["t"]) == day and str(row.get("bar_role") or "regular") != "close_print"
+    ]
     status = "unavailable"
     if rows:
         status = "ok" if len(rows) >= need else "partial"
@@ -340,3 +352,102 @@ def refresh_coverage_minutes(
         rows.append(item)
     stats.update({"ok": True, "saved": saved, "as_of": day, "rows": rows})
     return stats
+
+
+def purge_offgrid_zero_bars(db_path: str) -> Dict[str, int]:
+    """冪等清除離格且 volume=0 的雜棒。不刪 13:30／15:00 收盤參考棒。"""
+    before = after = 0
+    if not db_path:
+        return {"before": 0, "after": 0, "deleted": 0}
+    conn = sqlite3.connect(db_path, timeout=15.0)
+    try:
+        try:
+            before = int(conn.execute("SELECT COUNT(*) FROM minute_bars").fetchone()[0])
+        except sqlite3.Error:
+            return {"before": 0, "after": 0, "deleted": 0}
+        emerging = set()
+        try:
+            emerging = {str(r[0]) for r in conn.execute("SELECT DISTINCT stock_id FROM emerging_quotes")}
+        except sqlite3.Error:
+            emerging = set()
+        rows = conn.execute("SELECT rowid, stock_id, interval, ts, v FROM minute_bars WHERE v<=0").fetchall()
+        drop = []
+        listed_ok = set(LISTED_30) | set(LISTED_60) | {"1330"}
+        emerging_ok = set(EMERGING_30) | set(EMERGING_60) | {"1500"}
+        for rowid, sid, interval, ts, vol in rows:
+            clock = _clock(ts)
+            allow = emerging_ok if str(sid) in emerging else listed_ok
+            if clock in allow:
+                continue
+            drop.append(rowid)
+        if drop:
+            conn.executemany("DELETE FROM minute_bars WHERE rowid=?", [(i,) for i in drop])
+            conn.commit()
+        after = int(conn.execute("SELECT COUNT(*) FROM minute_bars").fetchone()[0])
+    finally:
+        conn.close()
+    return {"before": before, "after": after, "deleted": before - after}
+
+
+_COVERAGE_CACHE: Dict[str, Any] = {"at": 0.0, "payload": None}
+
+
+def intraday_coverage_summary(db_path: str) -> Dict[str, Any]:
+    """給 /health 的輕量摘要。不快取個股清單，不回路徑。"""
+    import time
+
+    now = time.time()
+    cached = _COVERAGE_CACHE.get("payload")
+    if cached is not None and now - float(_COVERAGE_CACHE.get("at") or 0) < 60:
+        return dict(cached)
+    empty = {"latest_date": None, "symbols_30m": 0, "symbols_60m": 0, "last_refresh_at": None, "missing_symbols_count": 0}
+    if not db_path:
+        return empty
+    try:
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=2.0)
+        try:
+            day_row = conn.execute("SELECT MAX(substr(ts,1,8)) FROM minute_bars").fetchone()
+            day = str(day_row[0] or "") if day_row else ""
+            if not day:
+                _COVERAGE_CACHE.update({"at": now, "payload": empty})
+                return dict(empty)
+            n30 = int(conn.execute(
+                "SELECT COUNT(DISTINCT stock_id) FROM minute_bars WHERE interval='30' AND substr(ts,1,8)=?",
+                (day,),
+            ).fetchone()[0])
+            n60 = int(conn.execute(
+                "SELECT COUNT(DISTINCT stock_id) FROM minute_bars WHERE interval='60' AND substr(ts,1,8)=?",
+                (day,),
+            ).fetchone()[0])
+            have = {
+                str(r[0])
+                for r in conn.execute(
+                    "SELECT DISTINCT stock_id FROM minute_bars WHERE interval='30' AND substr(ts,1,8)=?",
+                    (day,),
+                )
+            }
+        finally:
+            conn.close()
+    except Exception:
+        return empty
+    missing = sum(1 for sid in CORE_SIDS if sid not in have and sid != "1260")
+    out = {
+        "latest_date": day,
+        "symbols_30m": n30,
+        "symbols_60m": n60,
+        "last_refresh_at": None,
+        "missing_symbols_count": missing,
+    }
+    _COVERAGE_CACHE.update({"at": now, "payload": out})
+    return dict(out)
+
+
+def catch_up_intraday_if_missing(db_path: str) -> Dict[str, Any]:
+    """盤後才部署時，背景補最新完整日的 30/60 分。冪等，不阻塞呼叫端。"""
+    from setup_scanner import latest_complete_date
+
+    day = str(latest_complete_date(db_path) or "")
+    summary = intraday_coverage_summary(db_path)
+    if day and summary.get("latest_date") == day and int(summary.get("missing_symbols_count") or 0) == 0:
+        return {"ok": True, "skipped": "already_covered", "as_of": day}
+    return refresh_coverage_minutes(db_path, as_of=day)

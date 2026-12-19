@@ -1,0 +1,274 @@
+# -*- coding: utf-8 -*-
+"""Phase 3.5C：處置點時、破位銜接、測距同源、口徑與分 K 誠實覆蓋。"""
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from chart_payload_v2 import build_chart_payload_v2
+from fib_projection_engine import fib_projection_engine, measured_targets
+from headless_core import classify_nonwave
+from intraday_coverage import aggregate_30m_to_60m, clean_session_bars, intraday_coverage_summary, purge_offgrid_zero_bars
+from phase3_eval import shadow_live_summary
+from single_verdict import mtf_decision, resolve_single_verdict
+from structure_readout import detect_post_break, lookup_disposition_pit
+from wave_core_guard import naked_k_classify
+
+pytestmark = pytest.mark.smoke
+DB = Path("data/wayne_market.db")
+
+
+def _dates(n: int, start: str = "2026-01-02") -> list[str]:
+    return [d.strftime("%Y%m%d") for d in pd.bdate_range(start, periods=n)]
+
+
+def _write_db(path: Path, symbol: str, frame: pd.DataFrame) -> None:
+    con = sqlite3.connect(path)
+    con.execute(
+        "CREATE TABLE daily_quotes (stock_id TEXT, date TEXT, open REAL, high REAL, low REAL, close REAL, volume REAL, stock_name TEXT, market TEXT)"
+    )
+    con.execute(
+        "CREATE TABLE disposition_notices (stock_id TEXT, start_ymd TEXT, end_ymd TEXT, interval_min INTEGER, measure TEXT, market TEXT)"
+    )
+    for row in frame.itertuples(index=False):
+        con.execute(
+            "INSERT INTO daily_quotes VALUES (?,?,?,?,?,?,?,?,?)",
+            (symbol, row.date, row.open, row.high, row.low, row.close, row.volume, symbol, "TWSE"),
+        )
+    con.commit()
+    con.close()
+
+
+def _climb(n: int = 80, start: float = 100.0) -> pd.DataFrame:
+    rows = []
+    px = start
+    for day in _dates(n):
+        rows.append({"date": day, "open": px, "high": px + 1.5, "low": px - 1.0, "close": px + 0.4, "volume": 2000})
+        px += 0.4
+    return pd.DataFrame(rows)
+
+
+def test_disposition_pit_overrides_parabolic_and_ignores_future_row(tmp_path):
+    frame = _climb()
+    # 末段拉出高乖離，但處置窗蓋過過熱主狀態。
+    frame.loc[frame.index[-1], ["open", "high", "low", "close", "volume"]] = [180, 198, 179, 196, 400]
+    db = tmp_path / "m.db"
+    _write_db(db, "8888", frame)
+    as_of = str(frame["date"].iloc[-1])
+    con = sqlite3.connect(db)
+    con.execute(
+        "INSERT INTO disposition_notices VALUES (?,?,?,?,?,?)",
+        ("8888", as_of, as_of, 2, "再次處置", "TWSE"),
+    )
+    con.execute(
+        "INSERT INTO disposition_notices VALUES (?,?,?,?,?,?)",
+        ("8888", "20990101", "20990110", 5, "未來處置", "TWSE"),
+    )
+    con.commit()
+    con.close()
+    info = lookup_disposition_pit("8888", as_of, str(db))
+    assert info["is_disposition"] is True
+    assert info["match_interval_min"] == 2
+    future = lookup_disposition_pit("8888", as_of, str(db))
+    assert future["start_date"] == as_of
+    payload = build_chart_payload_v2("8888", as_of, db_path=str(db))
+    assert payload["meta"]["is_disposition"] is True
+    assert payload["verdict"]["primary_code"] == "DISPOSITION_RANGE"
+    assert payload["verdict"]["launch_allowed"] is False
+    assert payload["bars_daily"][-1]["vol_reliable"] is False
+    assert payload["bars_daily"][-1]["naked_k_tag"] == "DISPOSITION_BAR"
+    assert payload["dual_scenarios"]["primary_case"] is not None
+    assert payload["support_ladder"]
+    assert payload["macro_weekly_levels"]["total_daily_bars"] == len(frame)
+    assert "處置分盤" in str(payload["verdict"]["risk_note"])
+
+
+def test_naked_k_disposition_is_fifth_gate():
+    frame = _climb(30)
+    frame.loc[frame.index[-1], "volume"] = 500
+    disp = type("D", (), {"is_disposition": True, "post_disposition_days": 0})()
+    got = naked_k_classify(frame, -1, disp_info=disp)
+    assert got["code"] == "DISPOSITION_BAR"
+    assert got["vol_reliable"] is False
+
+
+def test_post_break_does_not_promote_unconfirmed_abc():
+    rows = []
+    px = 100.0
+    for i, day in enumerate(_dates(40)):
+        if i < 32:
+            px += 0.6
+        elif i == 36:
+            px -= 12
+        else:
+            px -= 0.3
+        rows.append({"date": day, "open": px, "high": px + 1, "low": px - 1.5, "close": px, "volume": 1500})
+    frame = pd.DataFrame(rows)
+    broken = detect_post_break(frame)
+    assert broken["active"] is True
+    assert classify_nonwave(frame, post_break=True) == "POST_BREAK_UNDECIDED"
+    res = type("R", (), {
+        "mode": "BOTTOM_ABC_BOUNCE",
+        "c_follow": "反彈 C 波",
+        "direction": "bull",
+        "major_pivots": [],
+        "structure_role": "UNSET",
+        "targets": {},
+        "bars60": [{"t": "1"}],
+        "mtf_60_dir": "up",
+        "invalidation_price": 90,
+    })()
+    verdict = resolve_single_verdict(
+        res, frame, {"primary": None, "alternatives": [], "elim_rows": []}, "POST_BREAK_UNDECIDED",
+        defense=92, invalidation=90, minute_bars=[{"t": "1"}],
+    )
+    assert verdict["primary_code"] == "POST_BREAK_UNDECIDED"
+    assert verdict["direction"] != "bull"
+    assert verdict["mtf_resonance"] != "aligned"
+    mtf = mtf_decision("bull", "up", bars_present=True, nonwave="CHANNEL_DRIFT", match_status="open", launch_allowed=False, primary="BOTTOM_ABC_BOUNCE")
+    assert mtf["mtf_resonance"] is None
+    assert mtf["mtf_reason"] == "candidate_unconfirmed"
+    down = resolve_single_verdict(
+        res, frame, {"primary": None, "alternatives": [], "elim_rows": []}, "APPROACHING_DOWN_BREAKOUT",
+        defense=92, invalidation=90, minute_bars=[{"t": "1"}],
+    )
+    assert down["primary_code"] != "BOTTOM_ABC_BOUNCE"
+    assert down["direction"] != "bull"
+    quiet = frame.copy()
+    quiet.loc[quiet.index[-1], "close"] = float(quiet["close"].iloc[-2]) * 1.004
+    from single_verdict import apply_hysteresis
+
+    held = apply_hysteresis(
+        {"primary_code": "BOTTOM_ABC_BOUNCE", "direction": "bull", "layer": "abc_candidate"},
+        {"primary_code": "POST_BREAK_UNDECIDED", "direction": None, "layer": "nonwave", "defense_px": 1},
+        None,
+        quiet,
+        "APPROACHING_DOWN_BREAKOUT",
+    )
+    assert held["primary_code"] == "POST_BREAK_UNDECIDED"
+    assert held["direction"] is None
+
+
+def test_fib_log_formula_floor_and_w5_cap():
+    pack = measured_targets(100, 160, bull=True, anchor=150)
+    assert pack["log_active"] is True
+    # anchor × (leg_end／leg_start) ** 1
+    assert pack["log_target"]["1.000"] == pytest.approx(150 * (160 / 100), rel=0.02)
+    bear = measured_targets(100, 40, bull=False, anchor=40)
+    assert all(v > 0 for v in bear["linear_target"].values())
+    rows = fib_projection_engine(
+        100, 140, anchor=130, bull=True, trigger_px=135, invalidation_px=120,
+        w1_span=40, w3_span=20, w5_passed_w3=True,
+    )
+    assert rows
+    assert max(r["target_px"] for r in rows) <= 150 + 1e-6
+
+
+def test_wave5_low_below_wave4_high_is_not_iron_overlap():
+    from fib_projection_engine import filter_w4_overlap
+
+    # 第 4 浪低點 120 仍高於第 1 浪高點 110；第 5 浪低點可以低於第 4 浪高點。
+    kept = filter_w4_overlap({"0.382": 120.0}, 110.0, bull=True)
+    assert kept["0.382"] == 120.0
+    w5_low, w4_high, w1_high = 118.0, 125.0, 110.0
+    assert w5_low < w4_high
+    assert w5_low > w1_high
+
+
+def test_offgrid_zero_bar_dropped_and_close_print_kept():
+    bars = [
+        {"t": "202612180900", "o": 10, "h": 11, "l": 9, "c": 10.5, "v": 3},
+        {"t": "202612181049", "o": 10, "h": 10, "l": 10, "c": 10, "v": 0},
+        {"t": "202612181300", "o": 10, "h": 11, "l": 9, "c": 10.2, "v": 4},
+        {"t": "202612181330", "o": 10.2, "h": 10.2, "l": 10.2, "c": 10.8, "v": 0},
+    ]
+    cleaned = clean_session_bars(bars, interval="30", market="twse")
+    clocks = [b["t"][-4:] for b in cleaned]
+    assert "1049" not in clocks
+    assert "1330" in clocks
+    assert next(b for b in cleaned if b["t"].endswith("1330"))["bar_role"] == "close_print"
+    out = aggregate_30m_to_60m(bars, market="twse")
+    assert [b["t"][-4:] for b in out] == ["0900", "1300"]
+    assert out[-1]["c"] == 10.8
+
+
+def test_purge_offgrid_is_idempotent(tmp_path):
+    db = tmp_path / "m.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE minute_bars (stock_id TEXT, interval TEXT, ts TEXT, o REAL, h REAL, l REAL, c REAL, v REAL)")
+    con.execute("INSERT INTO minute_bars VALUES ('2408','60','202612181049',1,1,1,1,0)")
+    con.execute("INSERT INTO minute_bars VALUES ('2408','60','202612180900',1,1,1,1,5)")
+    con.commit()
+    con.close()
+    first = purge_offgrid_zero_bars(str(db))
+    second = purge_offgrid_zero_bars(str(db))
+    assert first["deleted"] == 1
+    assert second["deleted"] == 0
+
+
+def test_health_coverage_summary_has_no_secrets(tmp_path):
+    db = tmp_path / "m.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE minute_bars (stock_id TEXT, interval TEXT, ts TEXT, o REAL, h REAL, l REAL, c REAL, v REAL)")
+    con.execute("INSERT INTO minute_bars VALUES ('2330','30','202612180900',1,1,1,1,5)")
+    con.execute("INSERT INTO minute_bars VALUES ('2330','60','202612180900',1,1,1,1,5)")
+    con.commit()
+    con.close()
+    got = intraday_coverage_summary(str(db))
+    assert got["latest_date"] == "20261218"
+    assert isinstance(got["symbols_30m"], int)
+    blob = str(got)
+    assert "wayne_market" not in blob
+    assert "TELEGRAM" not in blob
+    assert "2330" not in blob
+
+
+def test_shadow_live_split_ignores_blind_rows(tmp_path):
+    snap = tmp_path / "snapshots.jsonl"
+    scan = tmp_path / "scanner_snapshots.jsonl"
+    snap.write_text(
+        '{"as_of":"20240301","symbol":"2330","written_before_peek":true,"is_live":false}\n'
+        '{"as_of":"20261218","symbol":"2330","written_before_peek":true,"is_live":true}\n',
+        encoding="utf-8",
+    )
+    scan.write_text('{"as_of":"20261217","symbol":"2330","written_before_peek":true,"is_live":true}\n', encoding="utf-8")
+    got = shadow_live_summary(snap, scan)
+    assert got["live_independent_days_count"] == 1
+    assert got["live_dates"] == ["20261218"]
+    assert got["live_scanner_days_count"] == 1
+
+
+@pytest.mark.skipif(not DB.exists(), reason="no quote db")
+def test_live_payload_contracts_for_core_symbols():
+    frozen = build_chart_payload_v2("1260", "20261218", db_path=str(DB))
+    assert frozen["verdict"]["primary_code"] == "LIQUIDITY_FROZEN"
+    assert frozen["levels"]["targets"] == []
+    assert frozen["levels"]["targets_suppressed_reason"] == "liquidity_frozen"
+    disp = build_chart_payload_v2("7717", "20261218", db_path=str(DB))
+    assert disp["meta"]["is_disposition"] is True
+    assert disp["verdict"]["primary_code"] == "DISPOSITION_RANGE"
+    assert disp["meta"]["price_basis_note"].startswith("結構／波浪")
+    assert all(seg.get("start_date") and seg.get("end_date") for seg in disp["overlay_segments"])
+    assert all(row.get("tier") == "core_v1" and row.get("reject_reasons") for row in disp["verdict"]["elim_rows"])
+    assert all(row.get("tier") == "shadow_only" for row in disp["verdict"]["shadow_elim_rows"])
+    tsmc = build_chart_payload_v2("2330", "20261218", db_path=str(DB))
+    assert tsmc["levels"]["targets"]
+    marks = [m["price"] for m in tsmc["thumbnail_def"]["projection_markers"]]
+    targets = [t["target_px"] for t in tsmc["levels"]["targets"]]
+    assert marks == targets
+    assert tsmc["levels"]["confirm_px"] or tsmc["levels"]["confirm_reason"]
+    twii = build_chart_payload_v2("TWII", "20261218", db_path=str(DB))
+    assert twii["verdict"]["primary_code"] != "BOTTOM_ABC_BOUNCE" or twii["verdict"]["match_status"] == "confirmed"
+    assert twii["verdict"]["mtf_resonance"] != "aligned" or twii["verdict"]["launch_allowed"]
+    for key in ("defense_px", "invalidation_px"):
+        px = twii["levels"][key]
+        if px is not None:
+            assert abs(px * 100 - round(px * 100)) < 1e-6
+    day = build_chart_payload_v2("2408", "20261218", db_path=str(DB))
+    avail = day["meta"]["intraday_availability"]
+    assert avail["vol_ratio_vs_daily"] is None or avail["vol_ratio_vs_daily"] < 0.85
+    assert avail["intraday_vol_reliable"] is False
+    assert any(a.get("code") == "intraday_vol_low_coverage" for a in day["meta"]["freshness_alerts"])
