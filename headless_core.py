@@ -452,11 +452,45 @@ def _prior_verdicts(df: pd.DataFrame, *, minute_bars, market, disposition, ex_ri
         )
         return getattr(prev_res, "single_verdict", None)
 
-    yesterday = _one(df.iloc[:-1].reset_index(drop=True))
+    # 沿近窗把已接受主判往前推，避免只拿昨天 raw 造成單日雜訊隔日翻盤。
+    from single_verdict import apply_hysteresis
+
+    held = None
+    prev_raw = None
+    yesterday_raw_verdict = None
+    start = max(2, len(df) - 6)
+    for end in range(start, len(df)):
+        cut = df.iloc[:end].reset_index(drop=True)
+        raw_verdict = _one(cut)
+        if end == len(df) - 1:
+            yesterday_raw_verdict = raw_verdict
+        if raw_verdict is None:
+            continue
+        if held is None:
+            held = raw_verdict
+        else:
+            held = apply_hysteresis(
+                raw_verdict,
+                held,
+                prev_raw,
+                cut,
+                str(raw_verdict.get("nonwave_state") or ""),
+            )
+        prev_raw = {
+            "raw_primary": raw_verdict.get("raw_primary"),
+            "raw_direction": raw_verdict.get("raw_direction"),
+            "primary_code": raw_verdict.get("raw_primary"),
+            "direction": raw_verdict.get("raw_direction"),
+        }
     raw = None
-    if yesterday is not None:
-        raw = {"raw_primary": yesterday.get("raw_primary"), "raw_direction": yesterday.get("raw_direction"), "primary_code": yesterday.get("raw_primary"), "direction": yesterday.get("raw_direction")}
-    return yesterday, raw
+    if yesterday_raw_verdict is not None:
+        raw = {
+            "raw_primary": yesterday_raw_verdict.get("raw_primary"),
+            "raw_direction": yesterday_raw_verdict.get("raw_direction"),
+            "primary_code": yesterday_raw_verdict.get("raw_primary"),
+            "direction": yesterday_raw_verdict.get("raw_direction"),
+        }
+    return held, raw
 
 
 def attach_headless(res: Any, df: pd.DataFrame, *, minute_bars: Optional[Sequence[Any]] = None, market: str = "", prev_tier: Optional[str] = None, hold_days: int = 0, disposition: bool = False, ex_rights: bool = False, emerging_lots: Optional[float] = None, anti_flap: bool = True, ex_rights_rows: Optional[Sequence[Any]] = None) -> Any:
@@ -543,6 +577,7 @@ def attach_headless(res: Any, df: pd.DataFrame, *, minute_bars: Optional[Sequenc
         minute_bars=minute_bars if bars_present else None,
         prev=prev,
         prev_raw=yesterday_raw,
+        market=market,
     )
     base = state_match(res, df, scan, nonwave)
     base.update({

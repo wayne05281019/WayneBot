@@ -574,7 +574,10 @@ def scan_setup_candidates(
         if mtf["points"] == 10:
             factors.append("跨時框一致")
         risk = None
-        if setup["sub_tag"] == "W4_TO_5_EXHAUST_WARN":
+        parabolic = str((verdict or {}).get("primary_code") or "") == "PARABOLIC_RUN"
+        if parabolic:
+            risk = "高乖離不追高"
+        elif setup["sub_tag"] == "W4_TO_5_EXHAUST_WARN":
             risk = EXHAUST_NOTE
         elif mtf["warning"]:
             risk = mtf["warning"]
@@ -613,7 +616,7 @@ def scan_setup_candidates(
             "risk_note": risk,
             "_avg_vol20": avg20,
         }
-        if setup["sub_tag"] == "W4_TO_5_EXHAUST_WARN":
+        if parabolic or setup["sub_tag"] == "W4_TO_5_EXHAUST_WARN":
             warnings.append(row)
         else:
             scored.append(row)

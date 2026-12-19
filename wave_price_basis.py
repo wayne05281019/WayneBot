@@ -43,14 +43,20 @@ def _tick_of(price: Decimal) -> Decimal:
     return _TOP_TICK
 
 
-def round_tw_tick(price: Any, mode: str = "nearest") -> float:
-    """對到合法檔。mode＝nearest／floor／ceil。用 Decimal，避免 300×1.1 漂成 330.0000001。"""
+INDEX_MARKETS = {"TWII", "OTC", "INDEX", "TPEX", "^TWII", "TWOII"}
+
+
+def round_tw_tick(price: Any, mode: str = "nearest", *, market: str = "") -> float:
+    """對到合法檔。mode＝nearest／floor／ceil。用 Decimal，避免 300×1.1 漂成 330.0000001。指數只留小數 2 位。"""
     try:
         value = _dec(price)
     except Exception:
         return 0.0
     if value <= 0:
         return 0.0
+    if str(market or "").upper() in INDEX_MARKETS:
+        how = {"floor": ROUND_FLOOR, "ceil": ROUND_CEILING}.get(str(mode or "nearest"), ROUND_HALF_UP)
+        return float(value.quantize(Decimal("0.01"), rounding=how))
     tick = _tick_of(value)
     units = value / tick
     how = {"floor": ROUND_FLOOR, "ceil": ROUND_CEILING}.get(str(mode or "nearest"), ROUND_HALF_UP)

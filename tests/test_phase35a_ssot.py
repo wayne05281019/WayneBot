@@ -10,8 +10,9 @@ import pytest
 
 from elliott_wave_engine import analyze_wave_structure
 from headless_core import attach_headless
-from single_verdict import apply_hysteresis, mtf_decision
-from wave_price_basis import build_pit_adjusted_ohlc, structure_frame
+from phase3_eval import launch_allowed
+from single_verdict import apply_hysteresis, mtf_decision, resolve_single_verdict
+from wave_price_basis import build_pit_adjusted_ohlc, round_tw_tick, structure_frame
 
 DB = Path("/workspace/data/wayne_market.db")
 
@@ -49,13 +50,13 @@ def _load(symbol: str, as_of: str = "20261217") -> pd.DataFrame:
     return frame.dropna(subset=["close"])
 
 
-def _verdict(symbol: str):
+def _verdict(symbol: str, *, anti_flap: bool = True):
     frame = _load(symbol)
     events = [e for e in _events(symbol) if e["ex_date"] <= "20261217"]
     market = "EM" if symbol == "1260" else ("TWII" if symbol == "TWII" else "TWSE")
     lots = float(frame["volume"].iloc[-1]) if symbol == "1260" else None
     res = analyze_wave_structure(frame, symbol, symbol, bars60=None, ex_rights_rows=events)
-    attach_headless(res, frame, minute_bars=[{"t": "202612171000", "o": 1, "h": 1, "l": 1, "c": 1, "v": 1}] * 40, market=market, emerging_lots=lots, ex_rights_rows=events)
+    attach_headless(res, frame, minute_bars=[{"t": "202612171000", "o": 1, "h": 1, "l": 1, "c": 1, "v": 1}] * 40, market=market, emerging_lots=lots, ex_rights_rows=events, anti_flap=anti_flap)
     return res.single_verdict
 
 
@@ -74,9 +75,9 @@ def test_native_headless_scanner_share_one_verdict(symbol):
         assert alt.get("reason")
     for row in verdict["elim_rows"]:
         assert row.get("reject_reasons")
-    if symbol == "2330" and verdict["primary_code"] in ("BOTTOM_ABC_BOUNCE", "IMPULSE_BULL"):
-        codes = [alt.get("code") for alt in verdict["alternatives"]]
-        assert "HS_TOP" in codes or verdict["raw_primary"] != "HS_TOP"
+    if symbol == "2330":
+        assert verdict["primary_code"] != "BOTTOM_ABC_BOUNCE"
+        assert verdict["direction"] == "bear"
 
 
 def test_pit_gap_does_not_use_future_event_and_keeps_dual_basis():
@@ -124,6 +125,16 @@ def test_hysteresis_holds_noise_but_releases_on_invalidation_break():
     assert released["primary_code"] == "TREND_DRIFT"
     regime = apply_hysteresis(today, prev, None, calm, "LIQUIDITY_FROZEN")
     assert regime["primary_code"] == "TREND_DRIFT"
+    abc_prev = {"primary_code": "BOTTOM_ABC_BOUNCE", "direction": "bull", "defense_px": 95.0, "invalidation_px": 90.0, "layer": "abc_candidate"}
+    risk_today = {"primary_code": "HS_TOP", "direction": "bear", "layer": "pattern"}
+    released = apply_hysteresis(risk_today, abc_prev, {"primary_code": "BOTTOM_ABC_BOUNCE", "direction": "bull"}, calm, "APPROACHING_UP_BREAKDOWN")
+    assert released["held"] is False
+    assert released["primary_code"] == "HS_TOP"
+    bear_hold = {"primary_code": "IMPULSE_BEAR", "direction": "bear", "defense_px": 105.0, "invalidation_px": 110.0, "layer": "wave"}
+    bottom = {"primary_code": "HS_BOTTOM", "direction": "bull", "layer": "pattern"}
+    lifted = apply_hysteresis(bottom, bear_hold, {"primary_code": "IMPULSE_BEAR", "direction": "bear"}, calm, "TREND_DRIFT")
+    assert lifted["held"] is False
+    assert lifted["primary_code"] == "HS_BOTTOM"
 
 
 @pytest.mark.skipif(not DB.exists(), reason="no quote db")
@@ -132,9 +143,110 @@ def test_frozen_and_neutral_names_are_not_aligned():
     assert frozen["primary_code"] == "LIQUIDITY_FROZEN"
     assert frozen["direction"] is None
     assert frozen["mtf_resonance"] == "unavailable"
-    twii = _verdict("TWII")
+    twii = _verdict("TWII", anti_flap=False)
     if twii["direction"] in (None, "both"):
         assert twii["mtf_resonance"] is None
-    tri = _verdict("2408")
-    if tri["direction"] in (None, "both"):
-        assert tri["mtf_resonance"] is None
+    tri = _verdict("2408", anti_flap=False)
+    assert tri["direction"] == "both"
+    assert tri["primary_code"] != "BOTTOM_ABC_BOUNCE"
+    assert tri["mtf_resonance"] is None
+    assert tri["mtf_reason"] == "neutral_both"
+
+
+def test_index_tick_keeps_hundredths_and_stocks_keep_brackets():
+    assert round_tw_tick(38243.98046875, market="TWII") == 38243.98
+    assert round_tw_tick(35442.41015625, market="TWII") == 35442.41
+    assert round_tw_tick(38243.98046875, market="OTC") == 38243.98
+    assert round_tw_tick(38243.98046875, market="INDEX") == 38243.98
+    assert round_tw_tick(38243.98046875) == 38245.0
+    assert round_tw_tick(260.5) == 260.5
+    assert round_tw_tick(427.5) == 427.5
+
+
+def _abc_res(**kwargs):
+    base = dict(
+        mode="BOTTOM_ABC_BOUNCE",
+        direction="bull",
+        invalidation_price=90.0,
+        trailing_stop=95.0,
+        major_pivots=[],
+        targets={},
+        structure_role="CONFIRMED",
+        mtf_60_dir="up",
+        bars60=[{"c": 1}],
+        c_follow="反彈 C 波",
+        bull_done_abc={"kind": "BULL_DONE_ABC"},
+    )
+    base.update(kwargs)
+    return type("R", (), base)()
+
+
+def test_unconfirmed_bottom_abc_cannot_override_bear_or_both_pattern():
+    df = pd.DataFrame([{"open": 100, "high": 101, "low": 99, "close": 100, "volume": 1000}] * 5)
+    bear = resolve_single_verdict(
+        _abc_res(),
+        df,
+        {"primary": {"code": "HS_TOP", "direction": "bear", "price_confirmed": False}, "alternatives": [], "elim_rows": []},
+        "APPROACHING_UP_BREAKDOWN",
+        defense=95.0,
+        invalidation=105.0,
+        minute_bars=[{"c": 1}],
+    )
+    assert bear["primary_code"] == "HS_TOP"
+    assert bear["direction"] == "bear"
+    assert any(item.get("code") == "BOTTOM_ABC_BOUNCE" for item in bear["alternatives"])
+    both = resolve_single_verdict(
+        _abc_res(mode="CHART_PATTERN"),
+        df,
+        {"primary": {"code": "TRI_SYM", "direction": "both", "price_confirmed": False}, "alternatives": [], "elim_rows": []},
+        "BOX_CONTINUATION",
+        defense=95.0,
+        invalidation=90.0,
+        minute_bars=[{"c": 1}],
+    )
+    assert both["primary_code"] == "TRI_SYM"
+    assert both["direction"] == "both"
+    assert both["mtf_resonance"] is None
+    assert both["mtf_reason"] == "neutral_both"
+    index_df = pd.DataFrame([{"open": 37000, "high": 37100, "low": 36900, "close": 37000, "volume": 1000}] * 5)
+    breakdown = resolve_single_verdict(
+        _abc_res(mode="FALLBACK_FIB_BOX"),
+        index_df,
+        {"primary": None, "alternatives": [], "elim_rows": []},
+        "APPROACHING_UP_BREAKDOWN",
+        defense=38243.98046875,
+        invalidation=35442.41015625,
+        minute_bars=[{"c": 1}],
+        market="TWII",
+    )
+    assert breakdown["primary_code"] == "APPROACHING_UP_BREAKDOWN"
+    assert breakdown["direction"] is None
+    bull_pattern_breakdown = resolve_single_verdict(
+        _abc_res(mode="FALLBACK_FIB_BOX"),
+        index_df,
+        {"primary": {"code": "BROKEN_BOTTOM", "direction": "bull", "price_confirmed": False}, "alternatives": [], "elim_rows": []},
+        "APPROACHING_UP_BREAKDOWN",
+        defense=36000.0,
+        invalidation=35000.0,
+        minute_bars=[{"c": 1}],
+        market="TWII",
+    )
+    assert bull_pattern_breakdown["primary_code"] == "APPROACHING_UP_BREAKDOWN"
+    assert bull_pattern_breakdown["direction"] is None
+    assert breakdown["defense_px"] == 38243.98
+    assert breakdown["invalidation_px"] == 35442.41
+    parabolic = type("P", (), {"structure_role": "CONFIRMED", "c_follow": "", "state_match": {"primary_code": "PARABOLIC_RUN", "match_status": "confirmed"}})()
+    assert launch_allowed(parabolic) is False
+    bounce = type("B", (), {"structure_role": "CONFIRMED", "c_follow": "反彈 C 波", "state_match": {"primary_code": "BOTTOM_ABC_BOUNCE", "match_status": "confirmed"}})()
+    assert launch_allowed(bounce) is False
+    impulse = resolve_single_verdict(
+        _abc_res(mode="IMPULSE_BULL", bull_done_abc=None, major_pivots=[("(4)", None)]),
+        df,
+        {"primary": {"code": "BROKEN_TOP", "direction": "bear", "price_confirmed": True}, "alternatives": [], "elim_rows": []},
+        "CHOP_WHIPSAW",
+        defense=95.0,
+        invalidation=105.0,
+        minute_bars=[{"c": 1}],
+    )
+    assert impulse["primary_code"] == "BROKEN_TOP"
+    assert impulse["direction"] == "bear"

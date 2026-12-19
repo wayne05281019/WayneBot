@@ -29,14 +29,14 @@ NONWAVE_8 = {
 }
 
 
-def _tick(value: Any) -> Optional[float]:
+def _tick(value: Any, market: str = "") -> Optional[float]:
     try:
         px = float(value)
     except (TypeError, ValueError):
         return None
     if px <= 0 or px != px:
         return None
-    tick = float(round_tw_tick(px))
+    tick = float(round_tw_tick(px, market=market))
     return tick if tick > 0 else None
 
 
@@ -69,15 +69,34 @@ def _direction_for(primary: str, mode: str, pattern_dir: Any, nonwave: str) -> O
         return "bull"
     if primary == "PANIC_CAPITULATION":
         return "bear"
+    if primary == "APPROACHING_UP_BREAKDOWN":
+        return None
     side = str(pattern_dir or "")
     if side in ("bull", "bear", "both"):
         return side
     if primary in ("APPROACHING_DOWN_BREAKOUT", "TREND_DRIFT") and mode == "IMPULSE_BULL":
         return "bull"
-    if primary == "APPROACHING_UP_BREAKDOWN":
-        return None
     if nonwave in REGIME:
         return None
+    return None
+
+
+def _pattern_confirmed(row: Optional[Dict[str, Any]]) -> bool:
+    if not row:
+        return False
+    return bool(row.get("price_confirmed") or row.get("confirmed"))
+
+
+def _abc_confirmed(res: Any) -> bool:
+    return str(getattr(res, "c_follow", "") or "") == "新推動"
+
+
+def _abc_code(res: Any) -> Optional[str]:
+    mode = str(getattr(res, "mode", "") or "")
+    if mode in ABC_MODES:
+        return mode
+    if getattr(res, "bull_done_abc", None):
+        return "BOTTOM_ABC_BOUNCE"
     return None
 
 
@@ -85,20 +104,43 @@ def _raw_choice(res: Any, scan: Dict[str, Any], nonwave: str) -> Dict[str, Any]:
     mode = str(getattr(res, "mode", "") or "")
     role = _role(res)
     pattern = scan.get("primary") if _pattern_ok(scan.get("primary")) else None
+    pattern_dir = str((pattern or {}).get("direction") or "")
+    abc = _abc_code(res)
+    abc_ok = bool(abc) and _abc_confirmed(res)
+    bear_pattern = bool(pattern) and pattern_dir == "bear"
+    both_pending = bool(pattern) and pattern_dir == "both" and not bool((pattern or {}).get("price_confirmed"))
+    breakdown = nonwave == "APPROACHING_UP_BREAKDOWN"
     if nonwave in REGIME:
         primary, layer = nonwave, "regime"
     elif nonwave in EXTREME:
         primary, layer = nonwave, "extreme"
     elif mode in WAVE_MODES and role == "CONFIRMED":
-        primary, layer = mode, "wave"
-    elif mode in ABC_MODES or getattr(res, "bull_done_abc", None):
-        primary = mode if mode in ABC_MODES else "BOTTOM_ABC_BOUNCE"
-        layer = "abc"
+        impulse_dir = "bull" if mode == "IMPULSE_BULL" else "bear"
+        if _pattern_confirmed(pattern) and pattern_dir in ("bull", "bear") and pattern_dir != impulse_dir:
+            primary, layer = str(pattern.get("code")), "pattern"
+        else:
+            primary, layer = mode, "wave"
+    elif _pattern_confirmed(pattern) or abc_ok:
+        if abc_ok and not _pattern_confirmed(pattern):
+            primary, layer = abc, "abc"
+        else:
+            primary, layer = str(pattern.get("code")), "pattern"
+    elif abc or (mode in WAVE_MODES and role == "CANDIDATE"):
+        if bear_pattern or both_pending:
+            primary, layer = str(pattern.get("code")), "pattern"
+        elif breakdown:
+            primary, layer = nonwave, "nonwave"
+        elif abc:
+            primary, layer = abc, "abc_candidate"
+        else:
+            primary, layer = mode, "wave_candidate"
     elif pattern:
         primary, layer = str(pattern.get("code")), "pattern"
     else:
-        primary, layer = NONWAVE_8.get(nonwave, "NO_CLEAR_STRUCTURE"), "nonwave"
+        primary, layer = nonwave if nonwave in ("APPROACHING_UP_BREAKDOWN", "APPROACHING_DOWN_BREAKOUT", "CHOP_WHIPSAW") else NONWAVE_8.get(nonwave, "NO_CLEAR_STRUCTURE"), "nonwave"
     direction = _direction_for(primary, mode, (pattern or {}).get("direction"), nonwave)
+    if primary == abc and not abc_ok and pattern_dir in ("bear", "both"):
+        direction = pattern_dir
     if layer in ("wave", "abc") and pattern and str(pattern.get("direction") or "") not in ("", str(direction or "")):
         warning = pattern
     elif layer in ("wave", "abc") and pattern and str(pattern.get("code")) != primary:
@@ -152,6 +194,35 @@ def apply_hysteresis(today: Dict[str, Any], prev: Optional[Dict[str, Any]], yest
     if nonwave in REGIME or _broken(prev, df):
         out["hold_reason"] = "break_or_regime"
         return out
+    prev_abc = str(prev.get("primary_code") or "") in ABC_MODES
+    today_code = str(today.get("primary_code") or "")
+    box_codes = ("BOX_RANGE", "BOX_CONTINUATION", "BOX_ACCUMULATION", "BOX_DISTRIBUTION")
+    if str(prev.get("layer") or "") == "pattern" and str(prev.get("direction") or "") in ("bull", "bear") and today_code in box_codes:
+        held = dict(today)
+        held["primary_code"] = prev.get("primary_code")
+        held["direction"] = prev.get("direction")
+        held["layer"] = prev.get("layer")
+        held["held"] = True
+        held["hold_reason"] = "await_second_day"
+        held["raw_primary"] = today.get("primary_code")
+        held["raw_direction"] = today.get("direction")
+        return held
+    today_risk = today.get("direction") == "bear" or today_code == "APPROACHING_UP_BREAKDOWN" or (today.get("direction") == "both" and today_code.startswith("TRI"))
+    if prev_abc and today_code not in ABC_MODES and today_risk:
+        out["hold_reason"] = "reverse_risk_release"
+        return out
+    held_over = str(prev.get("primary_code") or "") in WAVE_MODES + ABC_MODES or str(prev.get("primary_code") or "") == "APPROACHING_UP_BREAKDOWN"
+    opposite = (
+        (str(prev.get("direction") or "") == "bull" and today.get("direction") == "bear")
+        or (str(prev.get("direction") or "") == "bear" and today.get("direction") == "bull")
+        or (today.get("direction") == "both" and str(prev.get("direction") or "") in ("bull", "bear"))
+        or (str(prev.get("primary_code") or "") == "APPROACHING_UP_BREAKDOWN" and today.get("direction") == "bear")
+    )
+    # 多頭推動裡的單日反向型態先等第二日，避免隔日破防又翻回。空頭推動的底部確認仍即刻接手。
+    impulse_bull_fade = str(prev.get("primary_code") or "") == "IMPULSE_BULL" and today.get("direction") == "bear"
+    if today.get("layer") == "pattern" and held_over and opposite and not impulse_bull_fade:
+        out["hold_reason"] = "reverse_risk_release"
+        return out
     if today.get("primary_code") == prev.get("primary_code") and today.get("direction") == prev.get("direction"):
         return out
     y_primary = None if not yesterday_raw else yesterday_raw.get("raw_primary", yesterday_raw.get("primary_code"))
@@ -170,13 +241,13 @@ def apply_hysteresis(today: Dict[str, Any], prev: Optional[Dict[str, Any]], yest
     return held
 
 
-def _levels(close: float, defense: Any, invalidation: Any, direction: Optional[str]) -> Dict[str, Any]:
+def _levels(close: float, defense: Any, invalidation: Any, direction: Optional[str], market: str = "") -> Dict[str, Any]:
     from headless_core import align_levels
 
     bull = str(direction or "") != "bear"
     aligned = align_levels(close, defense, invalidation, bull=bull)
-    defense_px = _tick(aligned.get("defense_level"))
-    invalidation_px = _tick(aligned.get("invalidation_level"))
+    defense_px = _tick(aligned.get("defense_level"), market)
+    invalidation_px = _tick(aligned.get("invalidation_level"), market)
     if defense_px is not None and invalidation_px is not None:
         if bull and invalidation_px > defense_px:
             defense_px, invalidation_px = invalidation_px, defense_px
@@ -189,17 +260,17 @@ def _levels(close: float, defense: Any, invalidation: Any, direction: Optional[s
     return aligned
 
 
-def _targets(res: Any) -> List[Dict[str, Any]]:
+def _targets(res: Any, market: str = "") -> List[Dict[str, Any]]:
     out = []
     for key, val in (getattr(res, "targets", None) or {}).items():
-        px = _tick(val)
+        px = _tick(val, market)
         if px is None:
             continue
         out.append({"name": str(key), "price": px})
     return out
 
 
-def _raw_level(frame: pd.DataFrame, adj_px: Optional[float]) -> Optional[float]:
+def _raw_level(frame: pd.DataFrame, adj_px: Optional[float], market: str = "") -> Optional[float]:
     if adj_px is None or frame is None or frame.empty or "raw_close" not in frame.columns:
         return adj_px
     best_i = None
@@ -222,7 +293,7 @@ def _raw_level(frame: pd.DataFrame, adj_px: Optional[float]) -> Optional[float]:
         return adj_px
     if adj_c <= 0:
         return adj_px
-    return _tick(float(adj_px) * raw_c / adj_c)
+    return _tick(float(adj_px) * raw_c / adj_c, market)
 
 
 def mtf_decision(direction: Any, mtf_dir: Any, *, bars_present: bool, nonwave: str) -> Dict[str, Any]:
@@ -256,21 +327,22 @@ def resolve_single_verdict(
     minute_bars: Optional[Any] = None,
     prev: Optional[Dict[str, Any]] = None,
     prev_raw: Optional[Dict[str, Any]] = None,
+    market: str = "",
 ) -> Dict[str, Any]:
     close = float(df["close"].iloc[-1])
     raw = _raw_choice(res, scan, nonwave)
     raw["raw_primary"] = raw["primary_code"]
     raw["raw_direction"] = raw["direction"]
     chosen = apply_hysteresis(raw, prev, prev_raw, df, nonwave)
-    levels = _levels(close, defense, invalidation if invalidation is not None else getattr(res, "invalidation_price", None), chosen.get("direction"))
+    levels = _levels(close, defense, invalidation if invalidation is not None else getattr(res, "invalidation_price", None), chosen.get("direction"), market)
     window = ex_rights_window(df)
     dual = {}
     if window.get("in_fill_window"):
         dual = {
             "defense_adj": levels.get("defense_px"),
             "invalidation_adj": levels.get("invalidation_px"),
-            "defense_raw": _raw_level(df, levels.get("defense_px")),
-            "invalidation_raw": _raw_level(df, levels.get("invalidation_px")),
+            "defense_raw": _raw_level(df, levels.get("defense_px"), market),
+            "invalidation_raw": _raw_level(df, levels.get("invalidation_px"), market),
             "dual_basis_note": window.get("dual_basis_note"),
             "basis_gap": None,
         }
@@ -278,6 +350,14 @@ def resolve_single_verdict(
             dual["basis_gap"] = round(float(dual["defense_raw"]) - float(dual["defense_adj"]), 4)
     alternatives = []
     warning = raw.get("pattern_warning")
+    abc_code = _abc_code(res)
+    if abc_code and chosen.get("primary_code") != abc_code and not any(item.get("code") == abc_code for item in alternatives):
+        alternatives.append({
+            "code": abc_code,
+            "direction": "bull" if abc_code == "BOTTOM_ABC_BOUNCE" else "bear",
+            "role": "candidate_rebound",
+            "reason": "unconfirmed_abc_not_primary",
+        })
     if warning is None and chosen.get("layer") in ("wave", "abc", "regime", "extreme"):
         candidate = scan.get("primary") if _pattern_ok(scan.get("primary")) else None
         if candidate and str(candidate.get("code")) != str(chosen.get("primary_code")):
@@ -323,7 +403,7 @@ def resolve_single_verdict(
         "defense_px": levels.get("defense_px"),
         "invalidation_px": levels.get("invalidation_px"),
         "level_contract": levels,
-        "targets": _targets(res),
+        "targets": _targets(res, market),
         "alternatives": alternatives[:2],
         "elim_rows": elim,
         "nonwave_state": nonwave,
