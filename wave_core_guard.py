@@ -75,10 +75,27 @@ def get_effective_volume(
             return None
         return effective / (sum(base) / len(base))
     dvr = shrink = None
-    if disposition and prev5 and sum(prev5) > 0:
-        dvr = raw / (sum(prev5) / len(prev5))
-    if disposition and prev20 and sum(prev20) > 0:
-        shrink = raw / (sum(prev20) / len(prev20))
+    if disposition:
+        # 處置 dvr 只比處置窗內先前交易日；首日沒有前一日就留空。不准拿常規 vr5 冒充。
+        start = ""
+        if isinstance(disp_info, dict):
+            start = str(disp_info.get("start_date") or disp_info.get("start_ymd") or "")
+        else:
+            start = str(getattr(disp_info, "start_date", "") or getattr(disp_info, "start_ymd", "") or "")
+        start = "".join(ch for ch in start if ch.isdigit())[:8]
+        dates = []
+        if "date" in getattr(df, "columns", []):
+            dates = ["".join(ch for ch in str(v) if ch.isdigit())[:8] for v in df["date"].tolist()]
+        if start and dates and i < len(dates):
+            prior = [vols[j] for j in range(i) if dates[j] >= start and vols[j] > 0]
+            if prior:
+                dvr = raw / (sum(prior) / len(prior))
+            pre = [vols[j] for j in range(i) if dates[j] < start and vols[j] > 0][-20:]
+            if len(pre) >= 5 and sum(pre) > 0:
+                shrink = raw / (sum(pre) / len(pre))
+        elif not start:
+            dvr = None
+            shrink = None
     return {
         "raw_vol": raw,
         "effective_vol": float(effective),

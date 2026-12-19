@@ -385,7 +385,7 @@ def parabolic_sub_tag(df: pd.DataFrame) -> str:
     return "PARABOLIC_CONTINUATION"
 
 
-def classify_nonwave(df: pd.DataFrame, *, vol_reliable: bool = True, disposition: bool = False, ex_rights: bool = False, emerging_lots: Optional[float] = None, failed: bool = False, post_break: bool = False, emerging: bool = False) -> str:
+def classify_nonwave(df: pd.DataFrame, *, vol_reliable: bool = True, disposition: bool = False, ex_rights: bool = False, emerging_lots: Optional[float] = None, failed: bool = False, post_break: bool = False, emerging: bool = False, reclaim_watch: bool = False) -> str:
     if df is None or len(df) < 20:
         return "INSUFFICIENT_DATA"
     if emerging and not vol_reliable:
@@ -406,6 +406,8 @@ def classify_nonwave(df: pd.DataFrame, *, vol_reliable: bool = True, disposition
         return "PARABOLIC_RUN"
     if panic_capitulation_hit(df):
         return "PANIC_CAPITULATION"
+    if reclaim_watch:
+        return "POST_BREAK_RECLAIM_WATCH"
     above, below = _rail_distance(df)
     if below is not None and below <= 0.030 and (above is None or below < (above or 1)):
         return "APPROACHING_DOWN_BREAKOUT"
@@ -571,6 +573,7 @@ def _prior_verdicts(df: pd.DataFrame, *, minute_bars, market, disposition, ex_ri
                 prev_raw,
                 cut,
                 str(raw_verdict.get("nonwave_state") or ""),
+                released=str(raw_verdict.get("post_break_phase") or "") == "released",
             )
         prev_raw = {
             "raw_primary": raw_verdict.get("raw_primary"),
@@ -608,7 +611,9 @@ def attach_headless(res: Any, df: pd.DataFrame, *, minute_bars: Optional[Sequenc
 
     scan = scan_patterns_v1(df, vol_reliable=vol_ok and not disposition, disposition=disposition, emerging_lots=emerging_lots)
     broken = detect_post_break(df)
-    scan["post_break"] = bool(broken.get("active"))
+    res.post_break = broken
+    scan["post_break"] = bool(broken.get("active")) and broken.get("phase") != "reclaim_watch"
+    scan["reclaim_watch"] = broken.get("phase") == "reclaim_watch"
     scan["post_break_level"] = broken.get("broken_level")
     follow = evaluate_c_follow(df)
     res.c_follow = c_follow_state(
@@ -650,6 +655,7 @@ def attach_headless(res: Any, df: pd.DataFrame, *, minute_bars: Optional[Sequenc
         failed=bool(scan.get("failed")),
         post_break=bool(scan.get("post_break")),
         emerging=str(market).upper() in ("EM", "EMERGING") or emerging_lots is not None,
+        reclaim_watch=bool(scan.get("reclaim_watch")),
     )
     res.nonwave_state = nonwave
     try:
@@ -712,7 +718,6 @@ def attach_headless(res: Any, df: pd.DataFrame, *, minute_bars: Optional[Sequenc
     res.bull_done_abc = abc
     res.downward_abc = downward_corrective(df)
     res.fib_pack = projection_pack(df, bull=str(getattr(res, "direction", "")) != "bear")
-    res.post_break = broken
     if getattr(res, "dual_scenario", None) is None:
         try:
             from dual_scenario import build_core_scenario

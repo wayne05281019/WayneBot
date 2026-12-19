@@ -23,6 +23,7 @@ NONWAVE_8 = {
     "TREND_DRIFT": "TREND_DRIFT",
     "GAP_DISLOCATION_DIGEST": "GAP_DISLOCATION_DIGEST",
     "POST_BREAK_UNDECIDED": "POST_BREAK_UNDECIDED",
+    "POST_BREAK_RECLAIM_WATCH": "POST_BREAK_RECLAIM_WATCH",
     "FAILED_PATTERN_DIGEST": "NO_CLEAR_STRUCTURE",
     "CHOP_WHIPSAW": "NO_CLEAR_STRUCTURE",
     "NO_CLEAR_STRUCTURE": "NO_CLEAR_STRUCTURE",
@@ -69,7 +70,7 @@ def _direction_for(primary: str, mode: str, pattern_dir: Any, nonwave: str) -> O
         return "bull"
     if primary == "PANIC_CAPITULATION":
         return "bear"
-    if primary in ("APPROACHING_UP_BREAKDOWN", "POST_BREAK_UNDECIDED"):
+    if primary in ("APPROACHING_UP_BREAKDOWN", "POST_BREAK_UNDECIDED", "POST_BREAK_RECLAIM_WATCH"):
         return None
     side = str(pattern_dir or "")
     if side in ("bull", "bear", "both"):
@@ -109,7 +110,7 @@ def _raw_choice(res: Any, scan: Dict[str, Any], nonwave: str) -> Dict[str, Any]:
     abc_ok = bool(abc) and _abc_confirmed(res)
     bear_pattern = bool(pattern) and pattern_dir == "bear"
     both_pending = bool(pattern) and pattern_dir == "both" and not bool((pattern or {}).get("price_confirmed"))
-    breakdown = nonwave in ("APPROACHING_UP_BREAKDOWN", "APPROACHING_DOWN_BREAKOUT", "POST_BREAK_UNDECIDED")
+    breakdown = nonwave in ("APPROACHING_UP_BREAKDOWN", "APPROACHING_DOWN_BREAKOUT", "POST_BREAK_UNDECIDED", "POST_BREAK_RECLAIM_WATCH")
     if nonwave in REGIME:
         primary, layer = nonwave, "regime"
     elif nonwave in EXTREME:
@@ -137,7 +138,7 @@ def _raw_choice(res: Any, scan: Dict[str, Any], nonwave: str) -> Dict[str, Any]:
     elif pattern:
         primary, layer = str(pattern.get("code")), "pattern"
     else:
-        primary, layer = nonwave if nonwave in ("APPROACHING_UP_BREAKDOWN", "APPROACHING_DOWN_BREAKOUT", "POST_BREAK_UNDECIDED", "CHOP_WHIPSAW") else NONWAVE_8.get(nonwave, "NO_CLEAR_STRUCTURE"), "nonwave"
+        primary, layer = nonwave if nonwave in ("APPROACHING_UP_BREAKDOWN", "APPROACHING_DOWN_BREAKOUT", "POST_BREAK_UNDECIDED", "POST_BREAK_RECLAIM_WATCH", "CHOP_WHIPSAW") else NONWAVE_8.get(nonwave, "NO_CLEAR_STRUCTURE"), "nonwave"
     direction = _direction_for(primary, mode, (pattern or {}).get("direction"), nonwave)
     if primary == abc and not abc_ok and pattern_dir in ("bear", "both"):
         direction = pattern_dir
@@ -185,7 +186,7 @@ def _broken(prev: Optional[Dict[str, Any]], df: pd.DataFrame) -> bool:
     return low <= inv_px or close <= inv_px
 
 
-def apply_hysteresis(today: Dict[str, Any], prev: Optional[Dict[str, Any]], yesterday_raw: Optional[Dict[str, Any]], df: pd.DataFrame, nonwave: str) -> Dict[str, Any]:
+def apply_hysteresis(today: Dict[str, Any], prev: Optional[Dict[str, Any]], yesterday_raw: Optional[Dict[str, Any]], df: pd.DataFrame, nonwave: str, *, released: bool = False) -> Dict[str, Any]:
     """未破防且非制度例外時，新主判要連續兩日才接手。"""
     out = dict(today)
     out["held"] = False
@@ -195,11 +196,27 @@ def apply_hysteresis(today: Dict[str, Any], prev: Optional[Dict[str, Any]], yest
         out["hold_reason"] = "break_or_regime"
         return out
     # 破位過渡態在收盤變動未滿 2% 時維持，避免無量價理由的隔日翻盤。
-    if str(prev.get("primary_code") or "") == "POST_BREAK_UNDECIDED" and str(today.get("primary_code") or "") != "POST_BREAK_UNDECIDED":
+    if str(prev.get("primary_code") or "") in ("POST_BREAK_UNDECIDED", "POST_BREAK_RECLAIM_WATCH") and str(today.get("primary_code") or "") not in ("POST_BREAK_UNDECIDED", "POST_BREAK_RECLAIM_WATCH"):
+        if released:
+            prev_close = float(df["close"].iloc[-2]) if df is not None and len(df) >= 2 else 0.0
+            close = float(df["close"].iloc[-1]) if df is not None and len(df) else 0.0
+            moved = prev_close > 0 and abs(close / prev_close - 1.0) >= 0.02
+            if not moved and not _broken(prev, df):
+                held = dict(today)
+                held["primary_code"] = prev.get("primary_code")
+                held["direction"] = prev.get("direction")
+                held["layer"] = prev.get("layer") or "nonwave"
+                held["held"] = True
+                held["hold_reason"] = "post_break_quiet"
+                held["raw_primary"] = today.get("primary_code")
+                held["raw_direction"] = today.get("direction")
+                return held
+            out["hold_reason"] = "post_break_released"
+            return out
         prev_close = float(df["close"].iloc[-2]) if df is not None and len(df) >= 2 else 0.0
         close = float(df["close"].iloc[-1]) if df is not None and len(df) else 0.0
         moved = prev_close > 0 and abs(close / prev_close - 1.0) >= 0.02
-        if not moved:
+        if not moved and str(prev.get("primary_code") or "") == "POST_BREAK_UNDECIDED":
             held = dict(today)
             held["primary_code"] = "POST_BREAK_UNDECIDED"
             held["direction"] = None
@@ -212,9 +229,18 @@ def apply_hysteresis(today: Dict[str, Any], prev: Optional[Dict[str, Any]], yest
     if _broken(prev, df):
         out["hold_reason"] = "break_or_regime"
         return out
-    if nonwave == "POST_BREAK_UNDECIDED":
+    if nonwave in ("POST_BREAK_UNDECIDED", "POST_BREAK_RECLAIM_WATCH") and str(prev.get("primary_code") or "") != "PARABOLIC_RUN":
         out["hold_reason"] = "break_or_regime"
         return out
+    if str(today.get("primary_code") or "") == "PARABOLIC_RUN":
+        out["hold_reason"] = "parabolic_priority"
+        return out
+    if prev and today.get("primary_code") != prev.get("primary_code"):
+        prev_close = float(df["close"].iloc[-2]) if df is not None and len(df) >= 2 else 0.0
+        close = float(df["close"].iloc[-1]) if df is not None and len(df) else 0.0
+        if prev_close > 0 and abs(close / prev_close - 1.0) >= 0.02:
+            out["hold_reason"] = "price_moved"
+            return out
     if str(prev.get("primary_code") or "") == "POST_BREAK_UNDECIDED" and today.get("direction") in ("bear", "both"):
         out["hold_reason"] = "reverse_risk_release"
         return out
@@ -330,7 +356,7 @@ def mtf_decision(direction: Any, mtf_dir: Any, *, bars_present: bool, nonwave: s
         str(match_status or "") == "open"
         and not launch_allowed
         and str(direction or "") in ("bull", "bear")
-        and str(primary or "") not in ("APPROACHING_UP_BREAKDOWN", "APPROACHING_DOWN_BREAKOUT", "POST_BREAK_UNDECIDED")
+        and str(primary or "") not in ("APPROACHING_UP_BREAKDOWN", "APPROACHING_DOWN_BREAKOUT", "POST_BREAK_UNDECIDED", "POST_BREAK_RECLAIM_WATCH")
     ):
         return {"mtf_resonance": None, "mtf_reason": "candidate_unconfirmed"}
     side = str(direction or "")
@@ -362,9 +388,24 @@ def resolve_single_verdict(
 ) -> Dict[str, Any]:
     close = float(df["close"].iloc[-1])
     raw = _raw_choice(res, scan, nonwave)
+    released = str((getattr(res, "post_break", None) or {}).get("phase") or "") == "released"
+    if released and raw.get("primary_code") == "BOTTOM_ABC_BOUNCE" and not _abc_confirmed(res):
+        raw["primary_code"] = nonwave if nonwave else "NO_CLEAR_STRUCTURE"
+        raw["direction"] = None
+        raw["layer"] = "nonwave"
+    if nonwave not in REGIME:
+        try:
+            from headless_core import parabolic_run_hit
+
+            if parabolic_run_hit(df):
+                raw["primary_code"] = "PARABOLIC_RUN"
+                raw["direction"] = "bull"
+                raw["layer"] = "extreme"
+        except Exception:
+            pass
     raw["raw_primary"] = raw["primary_code"]
     raw["raw_direction"] = raw["direction"]
-    chosen = apply_hysteresis(raw, prev, prev_raw, df, nonwave)
+    chosen = apply_hysteresis(raw, prev, prev_raw, df, nonwave, released=released)
     levels = _levels(close, defense, invalidation if invalidation is not None else getattr(res, "invalidation_price", None), chosen.get("direction"), market)
     window = ex_rights_window(df)
     dual = {}
@@ -433,6 +474,9 @@ def resolve_single_verdict(
     elif str(chosen.get("primary_code") or "") == "POST_BREAK_UNDECIDED":
         risk_note = "有效破位・方向未定（偏空防守）"
         chosen["direction"] = None
+    elif str(chosen.get("primary_code") or "") == "POST_BREAK_RECLAIM_WATCH":
+        risk_note = "收盤剛站回破位軌・收回觀察"
+        chosen["direction"] = None
     secondary = []
     if str(chosen.get("primary_code") or "") == "DISPOSITION_RANGE":
         try:
@@ -463,7 +507,7 @@ def resolve_single_verdict(
     match_status = "confirmed" if str(chosen.get("layer") or "") in ("wave", "abc", "pattern") and _pattern_confirmed(scan.get("primary") if isinstance(scan.get("primary"), dict) else None) else "open"
     if str(chosen.get("primary_code") or "") in ABC_MODES and _abc_confirmed(res):
         match_status = "confirmed"
-    launch_ok = match_status == "confirmed" and str(chosen.get("primary_code") or "") not in REGIME + EXTREME + ("POST_BREAK_UNDECIDED",)
+    launch_ok = match_status == "confirmed" and str(chosen.get("primary_code") or "") not in REGIME + EXTREME + ("POST_BREAK_UNDECIDED", "POST_BREAK_RECLAIM_WATCH")
     if str(chosen.get("primary_code") or "") in ABC_MODES and not _abc_confirmed(res):
         launch_ok = False
         match_status = "open"
@@ -492,6 +536,7 @@ def resolve_single_verdict(
         "layer": chosen.get("layer"),
         "held": bool(chosen.get("held")),
         "hold_reason": chosen.get("hold_reason"),
+        "post_break_phase": (getattr(res, "post_break", None) or {}).get("phase"),
         "raw_primary": raw.get("primary_code"),
         "raw_direction": raw.get("direction"),
         "defense_px": levels.get("defense_px"),

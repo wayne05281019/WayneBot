@@ -92,6 +92,7 @@ def measured_targets(
     anchor: Optional[float] = None,
     market: str = "",
     cap_span: Optional[float] = None,
+    ratios: Optional[Sequence[float]] = None,
 ) -> Dict[str, Any]:
     """等幅／延伸。對數式固定為 anchor × (leg_end／leg_start) ** ratio。
 
@@ -102,7 +103,7 @@ def measured_targets(
     span = b - a
     base = float(anchor) if anchor is not None else b
     use_log = abs(span) / max(abs(a), 1e-9) >= LOG_MOVE
-    ratios = list(EXTENSION) + (list(EXTENSION_UNLOCK) if unlocked else [])
+    ratios = list(ratios) if ratios is not None else list(EXTENSION) + (list(EXTENSION_UNLOCK) if unlocked else [])
     linear: Dict[str, float] = {}
     log_map: Dict[str, float] = {}
     ratio_used = abs(b / a) if a > 0 and b > 0 else None
@@ -165,23 +166,23 @@ def fib_projection_engine(
     ratios_force = None
     if w1_span and w3_span and w3_span < w1_span:
         cap = float(w3_span)
-    if not w5_passed_w3 and w3_span:
+    if method_family == "w5_equal" and w5_passed_w3:
+        ratios_force = (0.618, 1.000)
+    elif method_family == "w5_equal" and not w5_passed_w3:
+        # 未過第 3 浪：腿就是 (0→3)，比例 0.382／0.618，不再拿 |W3−W1| 另算一條。
         ratios_force = (0.382, 0.618)
         cap = None
     pack = measured_targets(
         leg_start, leg_end, bull=bull, unlocked=unlocked, anchor=anchor, market=market, cap_span=cap,
+        ratios=ratios_force,
     )
     rows = []
-    items = list((pack.get("linear_target") or {}).items())
-    if ratios_force:
-        items = []
-        span = abs(float(w3_span or 0))
-        for r in ratios_force:
-            raw = float(anchor) + span * r if bull else float(anchor) - span * r
-            px = _tick(raw, market)
-            if px > 0:
-                items.append((f"{r:.3f}", px))
+    linear_map = pack.get("linear_target") or {}
     log_map = pack.get("log_target") or {}
+    if ratios_force:
+        items = [(f"{r:.3f}", linear_map[f"{r:.3f}"]) for r in ratios_force if f"{r:.3f}" in linear_map]
+    else:
+        items = list(linear_map.items())
     for name, lin in items:
         try:
             ratio = float(name)
@@ -190,8 +191,10 @@ def fib_projection_engine(
         target = _tick(lin, market)
         if target <= 0:
             continue
+        entry = float(trigger_px)
+        reached = (target <= entry) if bull else (target >= entry)
         rr = None
-        if invalidation_px and trigger_px and abs(float(trigger_px) - float(invalidation_px)) > 1e-9:
+        if not reached and invalidation_px and trigger_px and abs(float(trigger_px) - float(invalidation_px)) > 1e-9:
             risk = abs(float(trigger_px) - float(invalidation_px))
             reward = (target - float(trigger_px)) if bull else (float(trigger_px) - target)
             rr = None if reward <= 0 or risk <= 0 else round(reward / risk, 4)
@@ -205,7 +208,7 @@ def fib_projection_engine(
             "target_px": target,
             "invalidation_px": None if invalidation_px is None else _tick(invalidation_px, market),
             "rr_ratio": rr,
-            "status": "open",
+            "status": "reached" if reached else "open",
             "wave_start_px": float(leg_start),
             "wave_end_px": float(leg_end),
         })

@@ -212,7 +212,7 @@ def _daily_bars(raw: pd.DataFrame, adj: pd.DataFrame, *, market: str, dispositio
             "naked_k_tag": naked.get("code"),
             "bar_role": "regular",
             "dvr": vol.get("dvr"),
-            "shrink": vol.get("shrink"),
+            "shrink": None if vol.get("shrink") is None else round(float(vol.get("shrink")), 4),
             "event_flags": _event_flags(raw, i, naked, window, disposition),
         })
     return out
@@ -624,6 +624,9 @@ def build_chart_payload_v2(
     disp_obj = type("Disp", (), {
         "is_disposition": bool(disposition),
         "post_disposition_days": int(disp_info.get("post_disposition_day") or 0),
+        "start_ymd": str(disp_info.get("start_date") or ""),
+        "end_ymd": str(disp_info.get("end_date") or ""),
+        "start_date": str(disp_info.get("start_date") or ""),
     })()
     daily_bars = _daily_bars(raw, adj if not adj.empty else raw, market=market, disposition=disposition, window=window, disp_info=disp_obj) if not raw.empty else []
     structure = adj.tail(60) if not adj.empty else raw.tail(60)
@@ -744,17 +747,6 @@ def build_chart_payload_v2(
         raw_inv_f = float(raw_inv)
     except (TypeError, ValueError):
         raw_def_f = raw_inv_f = None
-    if (
-        defense is not None and invalidation is not None
-        and abs(float(defense) - float(invalidation)) < 1e-9
-        and raw_def_f and raw_inv_f
-        and str(direction or "") != "bear"
-        and raw_inv_f < raw_def_f
-    ):
-        stepped = float(round_tw_tick(raw_inv_f, mode="floor", market=tick_market))
-        if 0 < stepped < float(defense):
-            invalidation = stepped
-            level_note = "invalidation_separated_by_tick"
     pack = build_targets(
         res, adj if not adj.empty else raw,
         close=float((adj["close"].iloc[-1] if not adj.empty else close) or 0),
@@ -863,7 +855,7 @@ def build_chart_payload_v2(
         },
         "dual_scenarios": dual_scenarios_payload(res, frozen=frozen_primary, targets=levels.get("targets") or [], defense=defense, invalidation=invalidation),
         "support_ladder": [] if frozen_primary else support_ladder(adj if not adj.empty else raw, res, market=tick_market, defense=defense, invalidation=invalidation),
-        "wave_anchor_note": None if frozen_primary else wave_anchor_note(res, adj if not adj.empty else raw, tick_market),
+        "wave_anchor_note": None if frozen_primary else wave_anchor_note(res, adj if not adj.empty else raw, tick_market, targets=levels.get("targets") or []),
         "macro_weekly_levels": macro_weekly_levels(_load_full_daily(sid, path, as_of), adj if not adj.empty else raw, market=tick_market, close_raw=close),
         "levels": levels,
         "anchors_vs_view_extremes": {

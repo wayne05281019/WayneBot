@@ -639,10 +639,11 @@ def scan_setup_candidates(
             warnings.append(row)
         else:
             scored.append(row)
+    # 排序前先換成單一真相的確認價，避免用一套距離排序、再用另一套顯示。
+    _align_payload_levels(scored, db_path, as_of)
+    _align_payload_levels(warnings, db_path, as_of)
     picked = rank_candidates(scored, limit=limit, per_setup_limit=per_setup_limit)
     warned = rank_candidates(warnings, limit=limit, per_setup_limit=per_setup_limit)
-    _align_payload_levels(picked, db_path, as_of)
-    _align_payload_levels(warned, db_path, as_of)
     return {
         "as_of_date": as_of,
         "candidates": [_public(r) for r in picked],

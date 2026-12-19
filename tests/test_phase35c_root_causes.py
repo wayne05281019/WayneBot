@@ -241,6 +241,110 @@ def test_shadow_live_split_ignores_blind_rows(tmp_path):
     assert got["live_scanner_days_count"] == 1
 
 
+def test_wave5_leg_same_basis_and_reached_status():
+    from fib_projection_engine import fib_projection_engine
+    from structure_readout import wave_leg
+
+    piv = lambda px: type("P", (), {"price": px, "idx": 1})()
+    res = type("R", (), {"major_pivots": [("(0)", piv(315)), ("(1)", piv(575)), ("(2)", piv(416)), ("(3)", piv(739)), ("(4)", piv(600))], "direction": None})()
+    passed = wave_leg(res, close=765)
+    assert passed["w5_passed_w3"] is True
+    assert passed["leg_end"] == 575
+    waiting = wave_leg(res, close=700)
+    assert waiting["w5_passed_w3"] is False
+    assert waiting["leg_start"] == 315 and waiting["leg_end"] == 739
+    rows = fib_projection_engine(
+        waiting["leg_start"], waiting["leg_end"], anchor=600, bull=True, trigger_px=700,
+        invalidation_px=575, method_family="w5_equal", w1_span=260, w3_span=323, w5_passed_w3=False,
+    )
+    assert rows
+    assert all(row["wave_start_px"] == 315 and row["wave_end_px"] == 739 for row in rows)
+    assert all(row["log_target"] is None or row["linear_target"] for row in rows)
+    reached = fib_projection_engine(100, 140, anchor=130, bull=True, trigger_px=222.5, invalidation_px=200)
+    hit = [row for row in reached if row["target_px"] <= 222.5]
+    assert hit and all(row["status"] == "reached" and row["rr_ratio"] is None for row in hit)
+    bear = fib_projection_engine(140, 100, anchor=110, bull=False, trigger_px=80, invalidation_px=120)
+    bear_hit = [row for row in bear if row["target_px"] >= 80]
+    assert bear_hit and all(row["status"] == "reached" and row["rr_ratio"] is None for row in bear_hit)
+
+
+def test_post_break_releases_after_two_reclaim_closes():
+    rows = []
+    px = 100.0
+    for i, day in enumerate(_dates(40)):
+        if i < 32:
+            px += 0.6
+        elif i == 36:
+            px -= 12
+        elif i >= 38:
+            px = 120
+        else:
+            px -= 0.3
+        rows.append({"date": day, "open": px, "high": px + 1, "low": px - 1.5, "close": px, "volume": 1500})
+    frame = pd.DataFrame(rows)
+    # 最後兩日收盤站回破位前支撐之上。
+    support = float(frame["low"].iloc[29:36].min())
+    frame.loc[frame.index[-2], "close"] = support + 1
+    frame.loc[frame.index[-1], "close"] = support + 2
+    got = detect_post_break(frame)
+    assert got["active"] is False
+    assert got["phase"] == "released"
+    watch = frame.iloc[:-1].copy()
+    watch.loc[watch.index[-1], "close"] = support + 1
+    one = detect_post_break(watch)
+    assert one["phase"] == "reclaim_watch"
+    assert classify_nonwave(watch, reclaim_watch=True) == "POST_BREAK_RECLAIM_WATCH"
+
+
+def test_no_floor_tick_patch_in_payload_source():
+    text = Path("chart_payload_v2.py").read_text(encoding="utf-8")
+    assert "invalidation_separated_by_tick" not in text
+    assert 'mode="floor"' not in text
+
+
+@pytest.mark.skipif(not DB.exists(), reason="no quote db")
+def test_live_root_cause_contracts():
+    from headless_core import parabolic_run_hit
+    from chart_payload_v2 import _load_daily, _events
+    from wave_price_basis import structure_frame
+
+    seven = build_chart_payload_v2("7717", "20261218", db_path=str(DB))
+    leg = seven["levels"]["targets"][0]
+    assert seven["levels"]["targets"]
+    assert leg["wave_start_px"] == seven["levels"]["targets"][0]["wave_start_px"]
+    dual = (seven.get("dual_scenarios") or {}).get("primary_case") or {}
+    assert dual.get("targets") == [row["target_px"] for row in seven["levels"]["targets"]][:3]
+    assert seven["verdict"]["dvr"] is None
+    assert seven["bars_daily"][-1]["dvr"] is None
+    roles = {row["price"]: row["role"] for row in seven["support_ladder"]}
+    assert roles.get(600.0) == "wave_anchor"
+    assert roles.get(654.0) == "higher_low_pivot"
+    assert roles.get(575.0) == "structure_floor"
+    assert roles.get(416.0) != "wash_mid"
+    assert roles.get(315.0) != "wash_mid"
+    twii = build_chart_payload_v2("TWII", "20261218", db_path=str(DB))
+    assert twii["verdict"]["primary_code"] not in ("POST_BREAK_UNDECIDED", "POST_BREAK_RECLAIM_WATCH")
+    for key in ("defense_px", "invalidation_px"):
+        px = twii["levels"][key]
+        if px is not None:
+            assert abs(px * 100 - round(px * 100)) < 1e-6
+    board = build_chart_payload_v2("8046", "20261218", db_path=str(DB))
+    assert board["levels"].get("level_note") != "invalidation_separated_by_tick"
+    if board["levels"]["defense_px"] == board["levels"]["invalidation_px"]:
+        assert board["levels"]["defense_px"] is not None
+    fox = build_chart_payload_v2("2317", "20261218", db_path=str(DB))
+    first = fox["levels"]["targets"][0]
+    if first["target_px"] <= fox["levels"]["entry_ref_px"]:
+        assert first["status"] == "reached" and first["rr_ratio"] is None
+    raw = _load_daily("3533", str(DB), "20261218")
+    events = _events("3533", str(DB), "20261218")
+    adj = structure_frame(raw, events, as_of_date="20261218")
+    # 當日高乖離條件若成立，主判不得被型態蓋掉。
+    if parabolic_run_hit(adj):
+        got = build_chart_payload_v2("3533", "20261218", db_path=str(DB))
+        assert got["verdict"]["primary_code"] == "PARABOLIC_RUN"
+
+
 @pytest.mark.skipif(not DB.exists(), reason="no quote db")
 def test_live_payload_contracts_for_core_symbols():
     frozen = build_chart_payload_v2("1260", "20261218", db_path=str(DB))
@@ -267,6 +371,20 @@ def test_live_payload_contracts_for_core_symbols():
         px = twii["levels"][key]
         if px is not None:
             assert abs(px * 100 - round(px * 100)) < 1e-6
+    from elliott_wave_engine import _index_px, _rp
+    from setup_scanner import rank_candidates
+
+    token = _index_px.set(True)
+    try:
+        assert _rp(34847.88) == 34847.88
+        assert _rp(34150.92) == 34150.92
+    finally:
+        _index_px.reset(token)
+    ranked = rank_candidates([
+        {"match_score": 50, "confirm_px": 110, "entry_ref_px": 100, "setup_type": "WAVE_4_TO_5", "_avg_vol20": 1},
+        {"match_score": 50, "confirm_px": 140, "entry_ref_px": 100, "setup_type": "WAVE_2_TO_3", "_avg_vol20": 1},
+    ])
+    assert ranked[0]["confirm_px"] == 110
     day = build_chart_payload_v2("2408", "20261218", db_path=str(DB))
     avail = day["meta"]["intraday_availability"]
     assert avail["vol_ratio_vs_daily"] is None or avail["vol_ratio_vs_daily"] < 0.85

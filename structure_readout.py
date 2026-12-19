@@ -135,8 +135,8 @@ def disposition_volume_stats(df: pd.DataFrame, info: Dict[str, Any]) -> Dict[str
 
 
 def detect_post_break(df: pd.DataFrame) -> Dict[str, Any]:
-    """上升支撐跌破後 1–5 日、尚未站回，標破位未定。只用 df[:T]。"""
-    out = {"active": False, "broken_level": None, "bars_since": None}
+    """上升支撐跌破後追蹤收回。連 2 日收盤站回就解除；只站回 1 日標收回觀察。"""
+    out = {"active": False, "broken_level": None, "bars_since": None, "reclaim_days": 0, "phase": None}
     if df is None or len(df) < 30:
         return out
     low = df["low"].astype(float)
@@ -147,9 +147,20 @@ def detect_post_break(df: pd.DataFrame) -> Dict[str, Any]:
         support = float(low.iloc[end - 7:end].min())
         if float(close.iloc[end]) < support:
             bars_since = (n - 1) - end
-            if bars_since <= 5:
-                out.update({"active": True, "broken_level": support, "bars_since": bars_since})
+            if bars_since > 5:
                 return out
+            reclaim = 0
+            for j in range(n - 1, end, -1):
+                if float(close.iloc[j]) >= support:
+                    reclaim += 1
+                else:
+                    break
+            if reclaim >= 2:
+                out.update({"active": False, "broken_level": support, "bars_since": bars_since, "reclaim_days": reclaim, "phase": "released"})
+                return out
+            phase = "reclaim_watch" if reclaim == 1 else "undecided"
+            out.update({"active": True, "broken_level": support, "bars_since": bars_since, "reclaim_days": reclaim, "phase": phase})
+            return out
     return out
 
 
@@ -203,7 +214,7 @@ def _pivot_price(piv: Any) -> Optional[float]:
     return px if px > 0 else None
 
 
-def wave_leg(res: Any) -> Optional[Dict[str, Any]]:
+def wave_leg(res: Any, close: Optional[float] = None) -> Optional[Dict[str, Any]]:
     """從主浪轉折取最近一段可測距的腿，不用全窗高低點。"""
     pivots = list(getattr(res, "major_pivots", None) or [])
     pts = []
@@ -220,17 +231,31 @@ def wave_leg(res: Any) -> Optional[Dict[str, Any]]:
     w0 = next((px for lab, px, _ in pts if lab.startswith("(0)") or lab in {"0", "起"}), None)
     w4 = next((px for lab, px, _ in pts if lab.startswith("(4)")), None)
     w3 = next((px for lab, px, _ in pts if lab.startswith("(3)")), None)
-    bull = str(getattr(res, "direction", "") or "") != "bear"
+    w2 = next((px for lab, px, _ in pts if lab.startswith("(2)")), None)
+    bull = w1_end >= w0 if (w0 and w1_end) else str(getattr(res, "direction", "") or "") != "bear"
+    last = close
+    if last is None:
+        last = getattr(res, "close", None)
+    try:
+        last_px = float(last) if last is not None else None
+    except (TypeError, ValueError):
+        last_px = None
     if w0 and w1_end and w4:
+        passed = bool(
+            w3 is not None and last_px is not None
+            and ((bull and last_px > w3) or ((not bull) and last_px < w3))
+        )
+        # 已過 (3)：腿是第 1 浪。未過：腿是 (0→3) 全推幅。W3 長度只拿來在短於 W1 時封頂。
+        leg_end = w1_end if passed or w3 is None else w3
         return {
             "leg_start": w0,
-            "leg_end": w1_end,
+            "leg_end": leg_end,
             "anchor": w4,
-            "bull": w1_end >= w0,
+            "bull": bull,
             "family": "w5_equal",
             "w1_span": abs(w1_end - w0),
-            "w3_span": None if w3 is None or w1_end is None else abs(w3 - w1_end),
-            "w5_passed_w3": bool(w3 is not None and ((bull and float(getattr(res, "close", 0) or 0) > w3) or (not bull and float(getattr(res, "close", 0) or 0) < w3))),
+            "w3_span": None if w3 is None or w2 is None else abs(w3 - w2),
+            "w5_passed_w3": passed,
         }
     a, b = pts[-2], pts[-1]
     return {
@@ -282,7 +307,7 @@ def build_targets(
 ) -> Dict[str, Any]:
     if frozen:
         return {"targets": [], "markers": [], "suppressed": "liquidity_frozen"}
-    leg = wave_leg(res) if res is not None else None
+    leg = wave_leg(res, close=close) if res is not None else None
     if leg is None:
         leg = recent_swing_leg(df, bull=str(getattr(res, "direction", "") or "") != "bear")
     if leg is None:
@@ -336,6 +361,11 @@ def confirm_stage(primary: str, direction: Any, df: pd.DataFrame, scan: Dict[str
     reason = None
     if primary == "DISPOSITION_RANGE":
         return {"confirm_px": None, "next_stage": None, "confirm_reason": "disposition_range_no_launch", "trigger_mode": None}
+    if primary == "POST_BREAK_RECLAIM_WATCH" and post_break.get("broken_level"):
+        confirm = _tick(post_break.get("broken_level"), market)
+        stage = "收回觀察"
+        reason = "收盤剛站回破位軌，尚未連續兩日"
+        return {"confirm_px": confirm, "next_stage": stage, "confirm_reason": reason, "trigger_mode": "reclaim_watch"}
     if primary == "POST_BREAK_UNDECIDED" and post_break.get("broken_level"):
         confirm = _tick(post_break.get("broken_level"), market)
         stage = "脫離破位警戒"
@@ -387,18 +417,43 @@ def support_ladder(df: pd.DataFrame, res: Any, *, market: str, defense: Optional
         if c > o and (c - o) / max(o, 1e-9) >= 0.03:
             add(float(low.iloc[i]), "wash_mid", "長紅實體低點", _ymd(df["date"].iloc[i]) if "date" in df.columns else None, "breakout_candle_low")
             break
-    # 近端次低
-    if len(df) >= 8:
-        pivot_i = int(low.iloc[-12:-2].idxmin())
-        add(float(low.loc[pivot_i]), "wash_mid", "回檔次低", _ymd(df["date"].loc[pivot_i]) if "date" in df.columns else None, "higher_low_pivot")
+    floor_px = None
+    w4_idx = None
+    w4_px = None
+    for lab, piv in list(getattr(res, "major_pivots", None) or []):
+        if str(lab).startswith("(1)"):
+            floor_px = _pivot_price(piv)
     for lab, piv in list(getattr(res, "major_pivots", None) or []):
         px = _pivot_price(piv)
         if px is None:
             continue
         idx = int(getattr(piv, "idx", 0) or 0)
         day = _ymd(df["date"].iloc[max(0, min(idx, len(df) - 1))]) if "date" in df.columns else None
-        role = "structure_floor" if str(lab).startswith("(4)") or str(lab).startswith("(1)") else "wash_mid"
-        add(px, role, f"主浪錨點 {lab}", day, "wave_anchor")
+        label = str(lab)
+        if label.startswith("(1)"):
+            floor_px = px
+            add(px, "structure_floor", f"主浪錨點 {lab}", day, "wave_anchor")
+        elif label.startswith("(4)"):
+            w4_idx, w4_px = idx, px
+            add(px, "wave_anchor", f"主浪錨點 {lab}", day, "wave_anchor")
+        elif floor_px is not None and px < floor_px:
+            add(px, "historical_prior_wave", f"歷史前波 {lab}", day, "wave_anchor")
+        else:
+            add(px, "wash_mid", f"主浪錨點 {lab}", day, "wave_anchor")
+    # 第 4 浪之後、高於第 4 浪低點的近端轉折，才是次低。
+    if w4_idx is not None and w4_px is not None and w4_idx + 2 < len(df):
+        higher_i = None
+        for i in range(len(df) - 2, w4_idx, -1):
+            lo = float(low.iloc[i])
+            if lo <= float(w4_px):
+                continue
+            prev_lo = float(low.iloc[i - 1])
+            next_lo = float(low.iloc[i + 1])
+            if lo <= prev_lo and lo <= next_lo:
+                higher_i = i
+                break
+        if higher_i is not None:
+            add(float(low.iloc[higher_i]), "higher_low_pivot", "回檔次低", _ymd(df["date"].iloc[higher_i]) if "date" in df.columns else None, "higher_low_pivot")
     if invalidation:
         add(invalidation, "structure_floor", "結構失效底線", None, "iron_invalidation_floor")
     if defense:
@@ -412,18 +467,35 @@ def support_ladder(df: pd.DataFrame, res: Any, *, market: str, defense: Optional
     return rows
 
 
-def wave_anchor_note(res: Any, df: pd.DataFrame, market: str) -> Optional[str]:
-    leg = wave_leg(res)
+def wave_anchor_note(res: Any, df: pd.DataFrame, market: str, targets: Optional[Sequence[Dict[str, Any]]] = None) -> Optional[str]:
+    close = float(df["close"].iloc[-1]) if df is not None and not df.empty else None
+    leg = wave_leg(res, close=close)
     if not leg or leg.get("family") != "w5_equal" or df is None or df.empty:
         return None
     w4 = float(leg["anchor"])
-    w1 = abs(float(leg["leg_end"]) - float(leg["leg_start"]))
-    higher = float(df["low"].astype(float).iloc[-8:].min())
-    eq_w4 = _tick(w4 + w1, market)
-    eq_hi = _tick(higher + w1, market)
+    rows = list(targets or [])
+    one = next((row for row in rows if row.get("ratio") == 1.0), None)
+    span = abs(float(leg["leg_end"]) - float(leg["leg_start"]))
+    higher = None
+    w4_idx = None
+    for lab, piv in list(getattr(res, "major_pivots", None) or []):
+        if str(lab).startswith("(4)"):
+            w4_idx = int(getattr(piv, "idx", 0) or 0)
+    if w4_idx is not None:
+        low = df["low"].astype(float)
+        for i in range(len(df) - 2, w4_idx, -1):
+            lo = float(low.iloc[i])
+            if lo <= w4:
+                continue
+            if lo <= float(low.iloc[i - 1]) and lo <= float(low.iloc[i + 1]):
+                higher = lo
+                break
+    eq_w4 = one.get("target_px") if one else _tick(w4 + span, market)
+    eq_hi = _tick(float(higher) + span, market) if higher is not None else None
+    hi_txt = f"近端次低 {_tick(higher, market)}，以次低外推同一腿長為 {eq_hi}。" if higher is not None else "近端尚無高於第4浪的次低。"
     return (
-        f"主浪第4浪錨點 {_tick(w4, market)}，近端次低 {_tick(higher, market)}。"
-        f"以第4浪錨點外推 1.00 倍為 {eq_w4}，以次低外推為 {eq_hi}。"
+        f"主浪第4浪錨點 {_tick(w4, market)}，{hi_txt}"
+        f"以第4浪錨點外推同一條腿為 {eq_w4}。"
         "跌破次低失效的是細浪假設，跌破第4浪錨點失效的是第4浪定位，跌破第1浪高才違反 1-4 不重疊鐵律。"
     )
 
@@ -482,7 +554,7 @@ def dual_scenarios_payload(res: Any, *, frozen: bool, targets: Sequence[Dict[str
             "title": getattr(primary, "label", None) or "主劇本",
             "condition_px": defense,
             "invalidation_px": invalidation,
-            "targets": list(getattr(primary, "target_prices", None) or tpx)[:3],
+            "targets": list(tpx)[:3],
             "status": "open",
             "note": getattr(primary, "condition_text", None) or "",
         },
