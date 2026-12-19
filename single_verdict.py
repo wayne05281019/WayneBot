@@ -235,7 +235,7 @@ def apply_hysteresis(today: Dict[str, Any], prev: Optional[Dict[str, Any]], yest
     if str(today.get("primary_code") or "") == "PARABOLIC_RUN":
         out["hold_reason"] = "parabolic_priority"
         return out
-    if prev and today.get("primary_code") != prev.get("primary_code"):
+    if prev and str(prev.get("primary_code") or "") != "PARABOLIC_RUN" and today.get("primary_code") != prev.get("primary_code"):
         prev_close = float(df["close"].iloc[-2]) if df is not None and len(df) >= 2 else 0.0
         close = float(df["close"].iloc[-1]) if df is not None and len(df) else 0.0
         if prev_close > 0 and abs(close / prev_close - 1.0) >= 0.02:
