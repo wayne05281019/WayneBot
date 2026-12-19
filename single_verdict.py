@@ -229,13 +229,17 @@ def apply_hysteresis(today: Dict[str, Any], prev: Optional[Dict[str, Any]], yest
     if _broken(prev, df):
         out["hold_reason"] = "break_or_regime"
         return out
-    if nonwave in ("POST_BREAK_UNDECIDED", "POST_BREAK_RECLAIM_WATCH") and str(prev.get("primary_code") or "") != "PARABOLIC_RUN":
+    # 高乖離只看當日條件。條件消失就交棒，不因前一日是 PARABOLIC_RUN 再黏一天。
+    if str(prev.get("primary_code") or "") == "PARABOLIC_RUN" and str(today.get("primary_code") or "") != "PARABOLIC_RUN":
+        out["hold_reason"] = "parabolic_cooled"
+        return out
+    if nonwave in ("POST_BREAK_UNDECIDED", "POST_BREAK_RECLAIM_WATCH"):
         out["hold_reason"] = "break_or_regime"
         return out
     if str(today.get("primary_code") or "") == "PARABOLIC_RUN":
         out["hold_reason"] = "parabolic_priority"
         return out
-    if prev and str(prev.get("primary_code") or "") != "PARABOLIC_RUN" and today.get("primary_code") != prev.get("primary_code"):
+    if prev and today.get("primary_code") != prev.get("primary_code"):
         prev_close = float(df["close"].iloc[-2]) if df is not None and len(df) >= 2 else 0.0
         close = float(df["close"].iloc[-1]) if df is not None and len(df) else 0.0
         if prev_close > 0 and abs(close / prev_close - 1.0) >= 0.02:

@@ -370,6 +370,24 @@ def confirm_stage(primary: str, direction: Any, df: pd.DataFrame, scan: Dict[str
         confirm = _tick(post_break.get("broken_level"), market)
         stage = "脫離破位警戒"
         reason = "站回破位軌"
+    elif primary in ("APPROACHING_DOWN_BREAKOUT", "APPROACHING_UP_BREAKDOWN"):
+        from headless_core import rail_prices
+
+        up_px, dn_px = rail_prices(df)
+        if primary == "APPROACHING_DOWN_BREAKOUT":
+            confirm = _tick(dn_px, market)
+            stage = "確認向下跌破"
+            reason = "收盤跌破下軌"
+        else:
+            confirm = _tick(up_px, market)
+            stage = "確認向上突破壓力軌"
+            reason = "收盤站上壓力軌"
+        mode = "intraday_alert"
+        if primary == "APPROACHING_DOWN_BREAKOUT" and confirm and close <= float(confirm):
+            mode = "close_confirmed"
+        if primary == "APPROACHING_UP_BREAKDOWN" and confirm and close >= float(confirm):
+            mode = "close_confirmed"
+        return {"confirm_px": confirm, "next_stage": stage, "confirm_reason": reason, "trigger_mode": mode}
     elif primary == "PARABOLIC_RUN":
         ma5 = _tick(float(df["close"].astype(float).tail(5).mean()), market)
         confirm = ma5
@@ -463,6 +481,11 @@ def support_ladder(df: pd.DataFrame, res: Any, *, market: str, defense: Optional
         window = vol.iloc[-60:] if len(df) >= 60 else vol
         gi = int(window.idxmax())
         add(float(low.loc[gi]), "wash_mid", "巨量K低點", _ymd(df["date"].loc[gi]) if "date" in df.columns else None, "gigavol_level")
+    last_close = float(close.iloc[-1])
+    for row in rows:
+        if float(row["price"]) > last_close:
+            row["role"] = "overhead_reference"
+            row["label"] = "上方壓力／前高參考"
     rows.sort(key=lambda r: float(r["price"]), reverse=True)
     return rows
 
@@ -509,12 +532,13 @@ def macro_weekly_levels(full: pd.DataFrame, adj: pd.DataFrame, *, market: str, c
 
     def pack(frame, idx, col):
         px = float(frame[col].iloc[idx]) if idx < len(frame) else float(full[col].iloc[idx])
+        raw_px = float(full[col].iloc[idx])
         day = _ymd(full["date"].iloc[idx])
         return {
-            "price_raw": _tick(float(full[col].iloc[idx]), market) or float(full[col].iloc[idx]),
-            "price_adj": _tick(px, market) or px,
+            "price_raw": round(raw_px, 2),
+            "price_adj": round(px, 2),
             "date": day,
-            "dist_from_close_pct": None if close <= 0 else round((float(full[col].iloc[idx]) / close - 1.0) * 100.0, 2),
+            "dist_from_close_pct": None if close <= 0 else round((raw_px / close - 1.0) * 100.0, 2),
         }
 
     adj_frame = adj if adj is not None and len(adj) == len(full) else full

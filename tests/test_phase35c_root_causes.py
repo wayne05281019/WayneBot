@@ -339,10 +339,21 @@ def test_live_root_cause_contracts():
     raw = _load_daily("3533", str(DB), "20261218")
     events = _events("3533", str(DB), "20261218")
     adj = structure_frame(raw, events, as_of_date="20261218")
-    # 當日高乖離條件若成立，主判不得被型態蓋掉。
+    got = build_chart_payload_v2("3533", "20261218", db_path=str(DB))
+    # 當日仍符合高乖離才維持 Priority 2；條件消失就交棒，不黏前一日。
     if parabolic_run_hit(adj):
-        got = build_chart_payload_v2("3533", "20261218", db_path=str(DB))
         assert got["verdict"]["primary_code"] == "PARABOLIC_RUN"
+    else:
+        assert got["verdict"]["primary_code"] != "PARABOLIC_RUN"
+    close = float(seven["levels"]["entry_ref_px"])
+    for row in seven["support_ladder"]:
+        if float(row["price"]) > close:
+            assert row["role"] == "overhead_reference"
+            assert "支撐" not in str(row["label"])
+    assert seven["macro_weekly_levels"]["all_time_db_high"]["price_raw"] == 952.66
+    twii_confirm = twii["levels"]["confirm_px"]
+    assert twii_confirm != 42655.36
+    assert twii["levels"]["confirm_reason"] != "收盤站上近 20 日高"
 
 
 @pytest.mark.skipif(not DB.exists(), reason="no quote db")

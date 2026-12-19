@@ -778,7 +778,7 @@ def build_chart_payload_v2(
         "confirm_px": stage.get("confirm_px"),
         "next_stage": stage.get("next_stage"),
         "confirm_reason": stage.get("confirm_reason"),
-        "trigger_mode": stage.get("trigger_mode") or "close_confirmed",
+        "trigger_mode": stage.get("trigger_mode"),
         "targets": [] if frozen_primary else list(pack.get("targets") or []),
         "targets_suppressed_reason": pack.get("suppressed") if frozen_primary else None,
         "confluence_zones": [] if frozen_primary else list((getattr(res, "fib_pack", None) or {}).get("clusters") or []),

@@ -281,8 +281,9 @@ def split_subwaves(done: bool, minute_bars: Optional[Sequence[Any]], nodes: Sequ
     }
 
 
-def _rail_distance(df: pd.DataFrame) -> Tuple[Optional[float], Optional[float]]:
-    if len(df) < 20:
+def rail_prices(df: pd.DataFrame) -> Tuple[Optional[float], Optional[float]]:
+    """近 30 根高低點迴歸軌在最後一根的價位。"""
+    if df is None or len(df) < 20:
         return None, None
     y = np.arange(len(df))
     high = df["high"].astype(float).to_numpy()
@@ -290,9 +291,14 @@ def _rail_distance(df: pd.DataFrame) -> Tuple[Optional[float], Optional[float]]:
     up = np.polyfit(y[-30:], high[-30:], 1)
     dn = np.polyfit(y[-30:], low[-30:], 1)
     last = len(df) - 1
+    return float(np.polyval(up, last)), float(np.polyval(dn, last))
+
+
+def _rail_distance(df: pd.DataFrame) -> Tuple[Optional[float], Optional[float]]:
+    up_px, dn_px = rail_prices(df)
+    if up_px is None or dn_px is None:
+        return None, None
     close = float(df["close"].iloc[-1])
-    up_px = float(np.polyval(up, last))
-    dn_px = float(np.polyval(dn, last))
     above = (up_px - close) / close if up_px > close else None
     below = (close - dn_px) / close if close > dn_px else None
     return above, below
