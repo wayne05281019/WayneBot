@@ -853,8 +853,9 @@ def build_scenario_view(
     chg_pct = (chg_pts / prev * 100.0) if prev else 0.0
     from chart_audit import defense_price
 
-    defense = defense_price(res)
-    invalid = _f(getattr(res, "invalidation_price", None))
+    verdict = getattr(res, "single_verdict", None) or {}
+    defense = verdict.get("defense_px") if verdict.get("defense_px") else defense_price(res)
+    invalid = verdict.get("invalidation_px") if verdict.get("invalidation_px") else _f(getattr(res, "invalidation_price", None))
     face = getattr(res, "face", None) or {}
     audit = face.get("audit") or {}
     risk = build_cross_card_risk_state(card, scenario_audit=audit if isinstance(audit, dict) else None)

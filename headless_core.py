@@ -155,17 +155,11 @@ def align_levels(close: float, defense: Optional[float], invalidation: Optional[
     return raw
 
 
-def mtf_resonance_label(direction: Any, mtf_dir: Any, *, bars_present: bool) -> Optional[str]:
-    """有 60 分 K 才給共振標。多方遇 60 分轉弱、空方遇 60 分轉強，其餘 aligned。"""
-    if not bars_present:
-        return None
-    side = str(direction or "")
-    kind = str(mtf_dir or "")
-    if side == "bear" and kind == "up":
-        return "conf60_conflict_bear"
-    if side in ("bull", "both") and kind == "down":
-        return "conf60_conflict_bull"
-    return "aligned"
+def mtf_resonance_label(direction: Any, mtf_dir: Any, *, bars_present: bool, nonwave: str = "") -> Optional[str]:
+    """共振標只從單一判定出口產生。凍結或缺少 60 分 K 回 unavailable。"""
+    from single_verdict import mtf_decision
+
+    return mtf_decision(direction, mtf_dir, bars_present=bars_present, nonwave=nonwave).get("mtf_resonance")
 
 
 def leg_kinetics(start_px: float, end_px: float, bars: int, vol_leg: Optional[float], vol_base: Optional[float], *, role: str = "") -> Dict[str, Any]:
@@ -444,10 +438,39 @@ def projection_pack(df: pd.DataFrame, *, bull: bool, wave1_extreme: Optional[flo
     return {"w4": w4, "extension": ext, "clusters": clusters, "flat_b": flat_b_band(start, end)}
 
 
-def attach_headless(res: Any, df: pd.DataFrame, *, minute_bars: Optional[Sequence[Any]] = None, market: str = "", prev_tier: Optional[str] = None, hold_days: int = 0, disposition: bool = False, ex_rights: bool = False, emerging_lots: Optional[float] = None) -> Any:
+def _prior_verdicts(df: pd.DataFrame, *, minute_bars, market, disposition, ex_rights, emerging_lots, ex_rights_rows, stock_id: str):
+    from elliott_wave_engine import analyze_wave_structure
+
+    def _one(cut: pd.DataFrame):
+        kwargs = {"bars60": None}
+        if ex_rights_rows is not None:
+            kwargs["ex_rights_rows"] = ex_rights_rows
+        prev_res = analyze_wave_structure(cut, stock_id, stock_id, **kwargs)
+        attach_headless(
+            prev_res, cut, minute_bars=None, market=market, disposition=disposition,
+            ex_rights=ex_rights, emerging_lots=emerging_lots, anti_flap=False, ex_rights_rows=ex_rights_rows,
+        )
+        return getattr(prev_res, "single_verdict", None)
+
+    yesterday = _one(df.iloc[:-1].reset_index(drop=True))
+    raw = None
+    if yesterday is not None:
+        raw = {"raw_primary": yesterday.get("raw_primary"), "raw_direction": yesterday.get("raw_direction"), "primary_code": yesterday.get("raw_primary"), "direction": yesterday.get("raw_direction")}
+    return yesterday, raw
+
+
+def attach_headless(res: Any, df: pd.DataFrame, *, minute_bars: Optional[Sequence[Any]] = None, market: str = "", prev_tier: Optional[str] = None, hold_days: int = 0, disposition: bool = False, ex_rights: bool = False, emerging_lots: Optional[float] = None, anti_flap: bool = True, ex_rights_rows: Optional[Sequence[Any]] = None) -> Any:
     """把 2B 契約掛到既有結果上。主 mode 與既有目標數字不動。"""
     from chart_patterns import scan_patterns_v1
 
+    raw_df = df
+    if df is not None and "raw_close" in getattr(df, "columns", []):
+        raw_df = df.copy()
+        for col in ("open", "high", "low", "close"):
+            raw_df[col] = df[f"raw_{col}"]
+    structure = getattr(res, "structure_df", None)
+    if structure is not None and len(structure):
+        df = structure
     vol_ok = True
     if str(market).upper() in ("EM", "EMERGING") or (emerging_lots is not None and emerging_lots < 20):
         vol_ok = False
@@ -488,14 +511,11 @@ def attach_headless(res: Any, df: pd.DataFrame, *, minute_bars: Optional[Sequenc
         emerging=str(market).upper() in ("EM", "EMERGING") or emerging_lots is not None,
     )
     res.nonwave_state = nonwave
-    res.state_match = state_match(res, df, scan, nonwave)
-    matched_dir = (res.state_match or {}).get("direction")
-    res.level_contract = align_levels(
-        float(df["close"].iloc[-1]),
-        raw_defense,
-        getattr(res, "invalidation_price", None),
-        bull=str(matched_dir or "") != "bear",
-    )
+    try:
+        abc = bull_done_abc(df, int(np.argmax(df["high"].astype(float).to_numpy()[:-5]))) if len(df) > 20 else None
+    except Exception:
+        abc = None
+    res.bull_done_abc = abc
     bars_present = bool(minute_bars) or bool(getattr(res, "bars60", None))
     if bars_present and not str(getattr(res, "mtf_60_dir", "") or ""):
         try:
@@ -506,8 +526,41 @@ def attach_headless(res: Any, df: pd.DataFrame, *, minute_bars: Optional[Sequenc
             res.mtf_60_dir = {"上升": "up", "下降": "down"}.get(kind, "flat")
         except Exception:
             res.mtf_60_dir = "flat"
-    res.mtf_resonance = mtf_resonance_label(matched_dir, getattr(res, "mtf_60_dir", None), bars_present=bars_present)
-    res.state_match["mtf_resonance"] = res.mtf_resonance
+    from single_verdict import resolve_single_verdict
+
+    prev = None
+    yesterday_raw = None
+    if anti_flap and len(df) > 45:
+        prev, yesterday_raw = _prior_verdicts(
+            raw_df, minute_bars=minute_bars, market=market, disposition=disposition,
+            ex_rights=ex_rights, emerging_lots=emerging_lots, ex_rights_rows=ex_rights_rows,
+            stock_id=str(getattr(res, "stock_id", "") or ""),
+        )
+    verdict = resolve_single_verdict(
+        res, df, scan, nonwave,
+        defense=raw_defense,
+        invalidation=getattr(res, "invalidation_price", None),
+        minute_bars=minute_bars if bars_present else None,
+        prev=prev,
+        prev_raw=yesterday_raw,
+    )
+    base = state_match(res, df, scan, nonwave)
+    base.update({
+        "matched_layer": verdict.get("layer"),
+        "primary_code": verdict.get("primary_code"),
+        "primary_name_zh": verdict.get("primary_code"),
+        "direction": verdict.get("direction"),
+        "alternatives": verdict.get("alternatives") or [],
+        "elim_rows": verdict.get("elim_rows") or [],
+        "mtf_resonance": verdict.get("mtf_resonance"),
+        "mtf_reason": verdict.get("mtf_reason"),
+    })
+    res.single_verdict = verdict
+    res.state_match = base
+    res.level_contract = verdict.get("level_contract") or {}
+    res.direction = verdict.get("direction")
+    res.mtf_resonance = verdict.get("mtf_resonance")
+    res.mtf_reason = verdict.get("mtf_reason")
     res.thumbnail_def = thumbnail_def(res, minute_bars)
     res.subwave_split = split_subwaves(role == "CONFIRMED", minute_bars, [])
     res.c_follow = c_follow_state(clean_five=False, volume_break=False, pullback_three_holds=False)

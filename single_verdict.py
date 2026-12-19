@@ -1,0 +1,335 @@
+"""單一真相仲裁。原生速讀、無頭核心與掃描器共用這一份結論。"""
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+
+import pandas as pd
+
+from chart_patterns import ENABLED_PATTERNS_V1, SHADOW_PATTERNS
+from wave_price_basis import ex_rights_window, round_tw_tick
+
+REGIME = ("LIQUIDITY_FROZEN", "DISPOSITION_RANGE", "EX_RIGHTS_RESET", "INSUFFICIENT_DATA")
+EXTREME = ("PARABOLIC_RUN", "PANIC_CAPITULATION")
+WAVE_MODES = ("IMPULSE_BULL", "IMPULSE_BEAR")
+ABC_MODES = ("BOTTOM_ABC_BOUNCE", "CORRECTIVE_ABC")
+NONWAVE_8 = {
+    "APPROACHING_DOWN_BREAKOUT": "APPROACHING_DOWN_BREAKOUT",
+    "APPROACHING_UP_BREAKDOWN": "APPROACHING_UP_BREAKDOWN",
+    "COILING_SQUEEZE_WAIT": "COILING_SQUEEZE_WAIT",
+    "BOX_ACCUMULATION": "BOX_RANGE",
+    "BOX_CONTINUATION": "BOX_RANGE",
+    "BOX_DISTRIBUTION": "BOX_RANGE",
+    "CHANNEL_DRIFT": "CHANNEL_DRIFT",
+    "TREND_DRIFT": "TREND_DRIFT",
+    "GAP_DISLOCATION_DIGEST": "GAP_DISLOCATION_DIGEST",
+    "POST_BREAK_UNDECIDED": "NO_CLEAR_STRUCTURE",
+    "FAILED_PATTERN_DIGEST": "NO_CLEAR_STRUCTURE",
+    "CHOP_WHIPSAW": "NO_CLEAR_STRUCTURE",
+    "NO_CLEAR_STRUCTURE": "NO_CLEAR_STRUCTURE",
+}
+
+
+def _tick(value: Any) -> Optional[float]:
+    try:
+        px = float(value)
+    except (TypeError, ValueError):
+        return None
+    if px <= 0 or px != px:
+        return None
+    tick = float(round_tw_tick(px))
+    return tick if tick > 0 else None
+
+
+def _role(res: Any) -> str:
+    mode = str(getattr(res, "mode", "") or "")
+    labels = [str(lab) for lab, _ in (getattr(res, "major_pivots", None) or [])]
+    has4 = any(lab.startswith("(4)") or lab.startswith("空(4)") for lab in labels)
+    if mode in WAVE_MODES and not has4:
+        return "CANDIDATE"
+    if mode in WAVE_MODES + ABC_MODES:
+        return "CONFIRMED"
+    return str(getattr(res, "structure_role", "") or "UNSET")
+
+
+def _pattern_ok(row: Optional[Dict[str, Any]]) -> bool:
+    if not row:
+        return False
+    code = str(row.get("code") or "")
+    return code in ENABLED_PATTERNS_V1 and code not in SHADOW_PATTERNS
+
+
+def _direction_for(primary: str, mode: str, pattern_dir: Any, nonwave: str) -> Optional[str]:
+    if primary in REGIME or primary in ("INSUFFICIENT_DATA",):
+        return None
+    if primary == "IMPULSE_BULL" or primary == "BOTTOM_ABC_BOUNCE":
+        return "bull"
+    if primary == "IMPULSE_BEAR" or primary == "CORRECTIVE_ABC":
+        return "bear"
+    if primary == "PARABOLIC_RUN":
+        return "bull"
+    if primary == "PANIC_CAPITULATION":
+        return "bear"
+    side = str(pattern_dir or "")
+    if side in ("bull", "bear", "both"):
+        return side
+    if primary in ("APPROACHING_DOWN_BREAKOUT", "TREND_DRIFT") and mode == "IMPULSE_BULL":
+        return "bull"
+    if primary == "APPROACHING_UP_BREAKDOWN":
+        return None
+    if nonwave in REGIME:
+        return None
+    return None
+
+
+def _raw_choice(res: Any, scan: Dict[str, Any], nonwave: str) -> Dict[str, Any]:
+    mode = str(getattr(res, "mode", "") or "")
+    role = _role(res)
+    pattern = scan.get("primary") if _pattern_ok(scan.get("primary")) else None
+    if nonwave in REGIME:
+        primary, layer = nonwave, "regime"
+    elif nonwave in EXTREME:
+        primary, layer = nonwave, "extreme"
+    elif mode in WAVE_MODES and role == "CONFIRMED":
+        primary, layer = mode, "wave"
+    elif mode in ABC_MODES or getattr(res, "bull_done_abc", None):
+        primary = mode if mode in ABC_MODES else "BOTTOM_ABC_BOUNCE"
+        layer = "abc"
+    elif pattern:
+        primary, layer = str(pattern.get("code")), "pattern"
+    else:
+        primary, layer = NONWAVE_8.get(nonwave, "NO_CLEAR_STRUCTURE"), "nonwave"
+    direction = _direction_for(primary, mode, (pattern or {}).get("direction"), nonwave)
+    if layer in ("wave", "abc") and pattern and str(pattern.get("direction") or "") not in ("", str(direction or "")):
+        warning = pattern
+    elif layer in ("wave", "abc") and pattern and str(pattern.get("code")) != primary:
+        warning = pattern
+    else:
+        warning = None
+    return {
+        "primary_code": primary,
+        "direction": direction,
+        "layer": layer,
+        "role": role,
+        "pattern_warning": warning,
+        "mode": mode,
+    }
+
+
+def _broken(prev: Optional[Dict[str, Any]], df: pd.DataFrame) -> bool:
+    if not prev or df is None or df.empty:
+        return False
+    inv = prev.get("invalidation_px")
+    try:
+        inv_px = float(inv)
+    except (TypeError, ValueError):
+        return False
+    if inv_px <= 0:
+        return False
+    low = float(df["low"].iloc[-1])
+    high = float(df["high"].iloc[-1])
+    close = float(df["close"].iloc[-1])
+    side = str(prev.get("direction") or "")
+    if side == "bear":
+        return high >= inv_px or close >= inv_px
+    if side == "bull":
+        return low <= inv_px or close <= inv_px
+    defense = prev.get("defense_px")
+    try:
+        defense_px = float(defense)
+    except (TypeError, ValueError):
+        defense_px = None
+    if defense_px is not None and inv_px > defense_px:
+        return high >= inv_px or close >= inv_px
+    return low <= inv_px or close <= inv_px
+
+
+def apply_hysteresis(today: Dict[str, Any], prev: Optional[Dict[str, Any]], yesterday_raw: Optional[Dict[str, Any]], df: pd.DataFrame, nonwave: str) -> Dict[str, Any]:
+    """未破防且非制度例外時，新主判要連續兩日才接手。"""
+    out = dict(today)
+    out["held"] = False
+    if not prev:
+        return out
+    if nonwave in REGIME or _broken(prev, df):
+        out["hold_reason"] = "break_or_regime"
+        return out
+    if today.get("primary_code") == prev.get("primary_code") and today.get("direction") == prev.get("direction"):
+        return out
+    y_primary = None if not yesterday_raw else yesterday_raw.get("raw_primary", yesterday_raw.get("primary_code"))
+    y_direction = None if not yesterday_raw else yesterday_raw.get("raw_direction", yesterday_raw.get("direction"))
+    if y_primary == today.get("primary_code") and y_direction == today.get("direction"):
+        out["hold_reason"] = "confirmed_two_days"
+        return out
+    held = dict(today)
+    held["primary_code"] = prev.get("primary_code")
+    held["direction"] = prev.get("direction")
+    held["layer"] = prev.get("layer") or today.get("layer")
+    held["held"] = True
+    held["hold_reason"] = "await_second_day"
+    held["raw_primary"] = today.get("primary_code")
+    held["raw_direction"] = today.get("direction")
+    return held
+
+
+def _levels(close: float, defense: Any, invalidation: Any, direction: Optional[str]) -> Dict[str, Any]:
+    from headless_core import align_levels
+
+    bull = str(direction or "") != "bear"
+    aligned = align_levels(close, defense, invalidation, bull=bull)
+    defense_px = _tick(aligned.get("defense_level"))
+    invalidation_px = _tick(aligned.get("invalidation_level"))
+    if defense_px is not None and invalidation_px is not None:
+        if bull and invalidation_px > defense_px:
+            defense_px, invalidation_px = invalidation_px, defense_px
+        if (not bull) and direction == "bear" and invalidation_px < defense_px:
+            defense_px, invalidation_px = invalidation_px, defense_px
+    aligned["defense_px"] = defense_px
+    aligned["invalidation_px"] = invalidation_px
+    aligned["defense_level"] = defense_px
+    aligned["invalidation_level"] = invalidation_px
+    return aligned
+
+
+def _targets(res: Any) -> List[Dict[str, Any]]:
+    out = []
+    for key, val in (getattr(res, "targets", None) or {}).items():
+        px = _tick(val)
+        if px is None:
+            continue
+        out.append({"name": str(key), "price": px})
+    return out
+
+
+def _raw_level(frame: pd.DataFrame, adj_px: Optional[float]) -> Optional[float]:
+    if adj_px is None or frame is None or frame.empty or "raw_close" not in frame.columns:
+        return adj_px
+    best_i = None
+    best_gap = None
+    for i in range(len(frame)):
+        for col in ("close", "low", "high"):
+            try:
+                gap = abs(float(frame[col].iloc[i]) - float(adj_px))
+            except (TypeError, ValueError):
+                continue
+            if best_gap is None or gap < best_gap:
+                best_gap = gap
+                best_i = i
+    if best_i is None:
+        return adj_px
+    try:
+        raw_c = float(frame["raw_close"].iloc[best_i])
+        adj_c = float(frame["close"].iloc[best_i])
+    except (TypeError, ValueError):
+        return adj_px
+    if adj_c <= 0:
+        return adj_px
+    return _tick(float(adj_px) * raw_c / adj_c)
+
+
+def mtf_decision(direction: Any, mtf_dir: Any, *, bars_present: bool, nonwave: str) -> Dict[str, Any]:
+    if nonwave in ("LIQUIDITY_FROZEN", "INSUFFICIENT_DATA"):
+        reason = "liquidity_frozen" if nonwave == "LIQUIDITY_FROZEN" else "insufficient_data"
+        return {"mtf_resonance": "unavailable", "mtf_reason": reason}
+    if not bars_present:
+        return {"mtf_resonance": "unavailable", "mtf_reason": "missing_60m"}
+    side = str(direction or "")
+    if side not in ("bull", "bear"):
+        reason = "neutral_both" if side == "both" else "no_direction"
+        return {"mtf_resonance": None, "mtf_reason": reason}
+    kind = str(mtf_dir or "")
+    if side == "bear" and kind == "up":
+        label = "conf60_conflict_bear"
+    elif side == "bull" and kind == "down":
+        label = "conf60_conflict_bull"
+    else:
+        label = "aligned"
+    return {"mtf_resonance": label, "mtf_reason": "directional"}
+
+
+def resolve_single_verdict(
+    res: Any,
+    df: pd.DataFrame,
+    scan: Dict[str, Any],
+    nonwave: str,
+    *,
+    defense: Any = None,
+    invalidation: Any = None,
+    minute_bars: Optional[Any] = None,
+    prev: Optional[Dict[str, Any]] = None,
+    prev_raw: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    close = float(df["close"].iloc[-1])
+    raw = _raw_choice(res, scan, nonwave)
+    raw["raw_primary"] = raw["primary_code"]
+    raw["raw_direction"] = raw["direction"]
+    chosen = apply_hysteresis(raw, prev, prev_raw, df, nonwave)
+    levels = _levels(close, defense, invalidation if invalidation is not None else getattr(res, "invalidation_price", None), chosen.get("direction"))
+    window = ex_rights_window(df)
+    dual = {}
+    if window.get("in_fill_window"):
+        dual = {
+            "defense_adj": levels.get("defense_px"),
+            "invalidation_adj": levels.get("invalidation_px"),
+            "defense_raw": _raw_level(df, levels.get("defense_px")),
+            "invalidation_raw": _raw_level(df, levels.get("invalidation_px")),
+            "dual_basis_note": window.get("dual_basis_note"),
+            "basis_gap": None,
+        }
+        if dual["defense_adj"] is not None and dual["defense_raw"] is not None:
+            dual["basis_gap"] = round(float(dual["defense_raw"]) - float(dual["defense_adj"]), 4)
+    alternatives = []
+    warning = raw.get("pattern_warning")
+    if warning is None and chosen.get("layer") in ("wave", "abc", "regime", "extreme"):
+        candidate = scan.get("primary") if _pattern_ok(scan.get("primary")) else None
+        if candidate and str(candidate.get("code")) != str(chosen.get("primary_code")):
+            warning = candidate
+    if warning and chosen.get("layer") in ("wave", "abc", "regime", "extreme"):
+        alternatives.append({
+            "code": warning.get("code"),
+            "direction": warning.get("direction"),
+            "role": "secondary_pattern_warning",
+            "reason": "lower_priority_than_primary",
+        })
+    for alt in (scan.get("alternatives") or [])[:2]:
+        if len(alternatives) >= 2:
+            break
+        if alt.get("code") == chosen.get("primary_code"):
+            continue
+        if any(item.get("code") == alt.get("code") for item in alternatives):
+            continue
+        alternatives.append({
+            "code": alt.get("code"),
+            "direction": alt.get("direction"),
+            "role": alt.get("role") or "alternative",
+            "reason": "not_primary",
+        })
+    bars_present = bool(minute_bars) or bool(getattr(res, "bars60", None))
+    mtf = mtf_decision(chosen.get("direction"), getattr(res, "mtf_60_dir", None), bars_present=bars_present, nonwave=nonwave)
+    elim = []
+    for row in scan.get("elim_rows") or []:
+        item = dict(row)
+        reasons = list(item.get("reject_reasons") or [])
+        if not reasons:
+            reasons = ["not_primary"]
+        item["reject_reasons"] = reasons
+        elim.append(item)
+    return {
+        "primary_code": chosen.get("primary_code"),
+        "direction": chosen.get("direction"),
+        "layer": chosen.get("layer"),
+        "held": bool(chosen.get("held")),
+        "hold_reason": chosen.get("hold_reason"),
+        "raw_primary": raw.get("primary_code"),
+        "raw_direction": raw.get("direction"),
+        "defense_px": levels.get("defense_px"),
+        "invalidation_px": levels.get("invalidation_px"),
+        "level_contract": levels,
+        "targets": _targets(res),
+        "alternatives": alternatives[:2],
+        "elim_rows": elim,
+        "nonwave_state": nonwave,
+        "in_fill_window": bool(window.get("in_fill_window")),
+        "dual_basis": dual,
+        "mtf_resonance": mtf["mtf_resonance"],
+        "mtf_reason": mtf["mtf_reason"],
+        "structure_role": raw.get("role"),
+    }

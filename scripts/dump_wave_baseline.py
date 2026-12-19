@@ -63,6 +63,24 @@ def _load(symbol: str) -> pd.DataFrame:
     return frame.dropna(subset=["close"])
 
 
+def _events(symbol: str) -> list:
+    if symbol in ("TWII", "1260"):
+        return []
+    con = sqlite3.connect(str(DB))
+    try:
+        rows = con.execute(
+            "SELECT stock_id, ex_date, kind, close_before, ref_price, factor, source FROM ex_rights WHERE stock_id=?",
+            (symbol,),
+        ).fetchall()
+    finally:
+        con.close()
+    return [
+        {"stock_id": r[0], "ex_date": _ymd(r[1]), "kind": r[2], "close_before": r[3], "ref_price": r[4], "factor": r[5], "source": r[6]}
+        for r in rows
+        if _ymd(r[1]) <= AS_OF
+    ]
+
+
 def _bars60(symbol: str) -> list:
     rows = load_minute_bars(symbol, "60", str(DB)) or []
     return [bar for bar in rows if _ymd(bar.get("t")) <= AS_OF]
@@ -108,7 +126,8 @@ def _one(symbol: str, regime: dict, headless: bool = False) -> dict:
     row["vol_reliable"] = bool(vol.get("vol_reliable"))
     row["naked_k_tag"] = naked.get("code")
     bars = _bars60(symbol)
-    res = analyze_wave_structure(frame, symbol, symbol, bars60=bars)
+    events = _events(symbol)
+    res = analyze_wave_structure(frame, symbol, symbol, bars60=bars, ex_rights_rows=events)
     cp = getattr(res, "chart_pattern", None)
     step, done = _structured_subwave(getattr(res, "active_sub_pivots", None) or [])
     mode = str(getattr(res, "mode", "") or "")
@@ -158,14 +177,15 @@ def _one(symbol: str, regime: dict, headless: bool = False) -> dict:
         "conf60_conflict": conflict,
         "nonwave_state": nonwave,
     })
-    if headless:
-        from headless_core import attach_headless
+    from headless_core import attach_headless
 
-        market_code = "TWII" if symbol == "TWII" else market
-        attach_headless(
-            res, frame, minute_bars=bars, market=market_code,
-            disposition=False, emerging_lots=lots,
-        )
+    market_code = "TWII" if symbol == "TWII" else market
+    attach_headless(
+        res, frame, minute_bars=bars, market=market_code,
+        disposition=False, emerging_lots=lots, ex_rights_rows=events,
+    )
+    if True:
+        verdict = getattr(res, "single_verdict", {}) or {}
         contract = getattr(res, "level_contract", {}) or {}
         matched = getattr(res, "state_match", {}) or {}
         targets = row["targets"]
@@ -175,7 +195,12 @@ def _one(symbol: str, regime: dict, headless: bool = False) -> dict:
         row["nonwave_state"] = getattr(res, "nonwave_state", None)
         row["primary_code"] = matched.get("primary_code") or row["primary_code"]
         row["direction"] = matched.get("direction")
-        row["mtf_resonance"] = matched.get("mtf_resonance") or getattr(res, "mtf_resonance", None)
+        row["mtf_resonance"] = matched.get("mtf_resonance")
+        row["mtf_reason"] = matched.get("mtf_reason")
+        row["alternatives"] = matched.get("alternatives") or []
+        row["elim_rows"] = matched.get("elim_rows") or []
+        row["in_fill_window"] = bool(verdict.get("in_fill_window"))
+        row["dual_basis"] = verdict.get("dual_basis") or {}
         row["structure_role"] = getattr(res, "structure_role", None)
         row["negative_target"] = any(float(t["price"]) <= 0 for t in targets)
         pack = getattr(res, "fib_pack", {}) or {}

@@ -45,7 +45,10 @@ def test_mtf_labels_when_sixty_minute_bars_exist():
     assert mtf_resonance_label("bear", "up", bars_present=True) == "conf60_conflict_bear"
     assert mtf_resonance_label("bear", "down", bars_present=True) == "aligned"
     assert mtf_resonance_label("bull", "flat", bars_present=True) == "aligned"
-    assert mtf_resonance_label("bull", "up", bars_present=False) is None
+    assert mtf_resonance_label("bull", "up", bars_present=False) == "unavailable"
+    assert mtf_resonance_label("both", "up", bars_present=True) is None
+    assert mtf_resonance_label(None, "up", bars_present=True) is None
+    assert mtf_resonance_label("bear", "down", bars_present=True, nonwave="LIQUIDITY_FROZEN") == "unavailable"
 
 
 def _spring_frame(poke_low=97.2, n=45):
@@ -92,7 +95,8 @@ def test_liquidity_frozen_locks_primary_and_clears_direction():
     assert res.nonwave_state == "LIQUIDITY_FROZEN"
     assert res.state_match["primary_code"] == "LIQUIDITY_FROZEN"
     assert res.state_match["direction"] is None
-    assert res.mtf_resonance in ("aligned", "conf60_conflict_bull", "conf60_conflict_bear")
+    assert res.mtf_resonance == "unavailable"
+    assert res.mtf_reason == "liquidity_frozen"
     matched = state_match(res, df, {"primary": {"code": "V_TOP", "direction": "bear", "name": "V_TOP"}, "elim_rows": []}, "LIQUIDITY_FROZEN")
     assert matched["primary_code"] == "LIQUIDITY_FROZEN"
     assert matched["direction"] is None

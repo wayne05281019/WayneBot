@@ -188,6 +188,21 @@ def build_pit_adjusted_ohlc(
     return out.drop(columns=["_ymd"])
 
 
+def structure_frame(
+    df_raw: pd.DataFrame,
+    ex_rights_rows: Sequence[Dict[str, Any]] | None = None,
+    as_of_date: Optional[str] = None,
+) -> pd.DataFrame:
+    """結構運算改吃點時前復權價，原始價留在 raw_*。"""
+    adj = build_pit_adjusted_ohlc(df_raw, ex_rights_rows, as_of_date=as_of_date)
+    out = df_raw.copy()
+    for col in ("open", "high", "low", "close"):
+        out[f"raw_{col}"] = pd.to_numeric(df_raw[col], errors="coerce")
+        out[col] = pd.to_numeric(adj[f"adj_{col}"], errors="coerce")
+    out.attrs["ex_rights_window"] = dict(adj.attrs.get("ex_rights_window") or {})
+    return out
+
+
 def ex_rights_window(frame: pd.DataFrame) -> Dict[str, Any]:
     window = dict(getattr(frame, "attrs", {}).get("ex_rights_window") or {})
     window.setdefault("in_fill_window", False)
