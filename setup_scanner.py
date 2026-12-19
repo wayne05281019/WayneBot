@@ -380,7 +380,13 @@ def _align_payload_levels(rows: List[Dict[str, Any]], db_path: str, as_of: str) 
         except Exception:
             continue
         levels = payload.get("levels") or {}
-        for key in ("entry_ref_px", "defense_px", "invalidation_px", "confirm_px", "next_stage", "trigger_mode"):
+        verdict = payload.get("verdict") or {}
+        # 主榜四類都是多方 setup。payload 若是空方主判，確認價仍留 setup 自己的突破價，
+        # 避免把「收盤跌破近 20 日低」接到多方列上。
+        keys = ("entry_ref_px", "defense_px", "invalidation_px", "confirm_px", "next_stage", "trigger_mode")
+        if str(verdict.get("direction") or "") == "bear":
+            keys = ("entry_ref_px", "defense_px", "invalidation_px")
+        for key in keys:
             if key in levels:
                 row[key] = levels.get(key)
 

@@ -375,17 +375,17 @@ def confirm_stage(primary: str, direction: Any, df: pd.DataFrame, scan: Dict[str
 
         up_px, dn_px = rail_prices(df)
         if primary == "APPROACHING_DOWN_BREAKOUT":
-            confirm = _tick(dn_px, market)
-            stage = "確認向下跌破"
-            reason = "收盤跌破下軌"
-        else:
             confirm = _tick(up_px, market)
             stage = "確認向上突破壓力軌"
-            reason = "收盤站上壓力軌"
+            reason = "收盤帶量站穩壓力軌"
+        else:
+            confirm = _tick(dn_px, market)
+            stage = "確認向下跌破"
+            reason = "收盤跌破支撐軌"
         mode = "intraday_alert"
-        if primary == "APPROACHING_DOWN_BREAKOUT" and confirm and close <= float(confirm):
+        if primary == "APPROACHING_DOWN_BREAKOUT" and confirm and close >= float(confirm):
             mode = "close_confirmed"
-        if primary == "APPROACHING_UP_BREAKDOWN" and confirm and close >= float(confirm):
+        if primary == "APPROACHING_UP_BREAKDOWN" and confirm and close <= float(confirm):
             mode = "close_confirmed"
         return {"confirm_px": confirm, "next_stage": stage, "confirm_reason": reason, "trigger_mode": mode}
     elif primary == "PARABOLIC_RUN":

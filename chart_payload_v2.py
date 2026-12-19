@@ -28,6 +28,33 @@ def _ymd(value: Any) -> str:
     return "".join(ch for ch in str(value or "") if ch.isdigit())[:8]
 
 
+def _confirm_raw(frame: pd.DataFrame, confirm_px: Optional[float], market: str = "") -> Optional[float]:
+    """填息窗內把還原確認價換回同一根的原始價。"""
+    if confirm_px is None or frame is None or frame.empty or "raw_close" not in frame.columns:
+        return confirm_px
+    best_i = None
+    best_gap = None
+    for i in range(len(frame)):
+        for col in ("close", "low", "high"):
+            try:
+                gap = abs(float(frame[col].iloc[i]) - float(confirm_px))
+            except (TypeError, ValueError):
+                continue
+            if best_gap is None or gap < best_gap:
+                best_gap = gap
+                best_i = i
+    if best_i is None:
+        return confirm_px
+    try:
+        raw_c = float(frame["raw_close"].iloc[best_i])
+        adj_c = float(frame["close"].iloc[best_i])
+    except (TypeError, ValueError):
+        return confirm_px
+    if adj_c <= 0:
+        return confirm_px
+    return _tick(float(confirm_px) * raw_c / adj_c, market)
+
+
 def _tick(value: Any, market: str = "") -> Optional[float]:
     try:
         px = float(value)
@@ -790,6 +817,8 @@ def build_chart_payload_v2(
             "defense_raw": dual.get("defense_raw"),
             "invalidation_adj": dual.get("invalidation_adj", invalidation),
             "invalidation_raw": dual.get("invalidation_raw"),
+            "confirm_adj": stage.get("confirm_px"),
+            "confirm_raw": _confirm_raw(adj if not adj.empty else raw, stage.get("confirm_px"), tick_market),
             "dual_basis_note": dual.get("dual_basis_note") or window.get("dual_basis_note"),
         })
     thumb = thumbnail_def(res, None if frozen_or_missing else bars60) if res is not None else {}

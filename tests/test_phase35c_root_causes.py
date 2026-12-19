@@ -10,7 +10,8 @@ import pytest
 
 from chart_payload_v2 import build_chart_payload_v2
 from fib_projection_engine import fib_projection_engine, measured_targets
-from headless_core import classify_nonwave
+from headless_core import classify_nonwave, rail_fit
+from structure_readout import confirm_stage
 from intraday_coverage import aggregate_30m_to_60m, clean_session_bars, intraday_coverage_summary, purge_offgrid_zero_bars
 from phase3_eval import shadow_live_summary
 from single_verdict import mtf_decision, resolve_single_verdict
@@ -19,6 +20,14 @@ from wave_core_guard import naked_k_classify
 
 pytestmark = pytest.mark.smoke
 DB = Path("data/wayne_market.db")
+_LIVE_PAYLOADS = {}
+
+
+def _live_payload(symbol: str, as_of: str = "20261218"):
+    key = (symbol, as_of, str(DB))
+    if key not in _LIVE_PAYLOADS:
+        _LIVE_PAYLOADS[key] = build_chart_payload_v2(symbol, as_of, db_path=str(DB))
+    return _LIVE_PAYLOADS[key]
 
 
 def _dates(n: int, start: str = "2026-01-02") -> list[str]:
@@ -308,7 +317,7 @@ def test_live_root_cause_contracts():
     from chart_payload_v2 import _load_daily, _events
     from wave_price_basis import structure_frame
 
-    seven = build_chart_payload_v2("7717", "20261218", db_path=str(DB))
+    seven = _live_payload("7717")
     leg = seven["levels"]["targets"][0]
     assert seven["levels"]["targets"]
     assert leg["wave_start_px"] == seven["levels"]["targets"][0]["wave_start_px"]
@@ -322,24 +331,24 @@ def test_live_root_cause_contracts():
     assert roles.get(575.0) == "structure_floor"
     assert roles.get(416.0) != "wash_mid"
     assert roles.get(315.0) != "wash_mid"
-    twii = build_chart_payload_v2("TWII", "20261218", db_path=str(DB))
+    twii = _live_payload("TWII")
     assert twii["verdict"]["primary_code"] not in ("POST_BREAK_UNDECIDED", "POST_BREAK_RECLAIM_WATCH")
     for key in ("defense_px", "invalidation_px"):
         px = twii["levels"][key]
         if px is not None:
             assert abs(px * 100 - round(px * 100)) < 1e-6
-    board = build_chart_payload_v2("8046", "20261218", db_path=str(DB))
+    board = _live_payload("8046")
     assert board["levels"].get("level_note") != "invalidation_separated_by_tick"
     if board["levels"]["defense_px"] == board["levels"]["invalidation_px"]:
         assert board["levels"]["defense_px"] is not None
-    fox = build_chart_payload_v2("2317", "20261218", db_path=str(DB))
+    fox = _live_payload("2317")
     first = fox["levels"]["targets"][0]
     if first["target_px"] <= fox["levels"]["entry_ref_px"]:
         assert first["status"] == "reached" and first["rr_ratio"] is None
     raw = _load_daily("3533", str(DB), "20261218")
     events = _events("3533", str(DB), "20261218")
     adj = structure_frame(raw, events, as_of_date="20261218")
-    got = build_chart_payload_v2("3533", "20261218", db_path=str(DB))
+    got = _live_payload("3533")
     # 當日仍符合高乖離才維持 Priority 2；條件消失就交棒，不黏前一日。
     if parabolic_run_hit(adj):
         assert got["verdict"]["primary_code"] == "PARABOLIC_RUN"
@@ -352,30 +361,37 @@ def test_live_root_cause_contracts():
             assert "支撐" not in str(row["label"])
     assert seven["macro_weekly_levels"]["all_time_db_high"]["price_raw"] == 952.66
     twii_confirm = twii["levels"]["confirm_px"]
-    assert twii_confirm != 42655.36
-    assert twii["levels"]["confirm_reason"] != "收盤站上近 20 日高"
+    assert twii["verdict"]["direction"] is None
+    if twii["verdict"]["primary_code"] not in ("APPROACHING_DOWN_BREAKOUT", "APPROACHING_UP_BREAKDOWN"):
+        assert twii["levels"]["confirm_reason"] != "收盤跌破下軌"
+    if twii["verdict"]["primary_code"] == "APPROACHING_DOWN_BREAKOUT":
+        assert twii["levels"]["confirm_px"] > twii["levels"]["entry_ref_px"]
+        assert "向上突破" in str(twii["levels"]["next_stage"])
+    if twii["verdict"]["primary_code"] == "APPROACHING_UP_BREAKDOWN":
+        assert twii["levels"]["confirm_px"] < twii["levels"]["entry_ref_px"]
+        assert "向下跌破" in str(twii["levels"]["next_stage"])
 
 
 @pytest.mark.skipif(not DB.exists(), reason="no quote db")
 def test_live_payload_contracts_for_core_symbols():
-    frozen = build_chart_payload_v2("1260", "20261218", db_path=str(DB))
+    frozen = _live_payload("1260")
     assert frozen["verdict"]["primary_code"] == "LIQUIDITY_FROZEN"
     assert frozen["levels"]["targets"] == []
     assert frozen["levels"]["targets_suppressed_reason"] == "liquidity_frozen"
-    disp = build_chart_payload_v2("7717", "20261218", db_path=str(DB))
+    disp = _live_payload("7717")
     assert disp["meta"]["is_disposition"] is True
     assert disp["verdict"]["primary_code"] == "DISPOSITION_RANGE"
     assert disp["meta"]["price_basis_note"].startswith("結構／波浪")
     assert all(seg.get("start_date") and seg.get("end_date") for seg in disp["overlay_segments"])
     assert all(row.get("tier") == "core_v1" and row.get("reject_reasons") for row in disp["verdict"]["elim_rows"])
     assert all(row.get("tier") == "shadow_only" for row in disp["verdict"]["shadow_elim_rows"])
-    tsmc = build_chart_payload_v2("2330", "20261218", db_path=str(DB))
+    tsmc = _live_payload("2330")
     assert tsmc["levels"]["targets"]
     marks = [m["price"] for m in tsmc["thumbnail_def"]["projection_markers"]]
     targets = [t["target_px"] for t in tsmc["levels"]["targets"]]
     assert marks == targets
     assert tsmc["levels"]["confirm_px"] or tsmc["levels"]["confirm_reason"]
-    twii = build_chart_payload_v2("TWII", "20261218", db_path=str(DB))
+    twii = _live_payload("TWII")
     assert twii["verdict"]["primary_code"] != "BOTTOM_ABC_BOUNCE" or twii["verdict"]["match_status"] == "confirmed"
     assert twii["verdict"]["mtf_resonance"] != "aligned" or twii["verdict"]["launch_allowed"]
     for key in ("defense_px", "invalidation_px"):
@@ -396,8 +412,88 @@ def test_live_payload_contracts_for_core_symbols():
         {"match_score": 50, "confirm_px": 140, "entry_ref_px": 100, "setup_type": "WAVE_2_TO_3", "_avg_vol20": 1},
     ])
     assert ranked[0]["confirm_px"] == 110
-    day = build_chart_payload_v2("2408", "20261218", db_path=str(DB))
+    day = _live_payload("2408")
     avail = day["meta"]["intraday_availability"]
     assert avail["vol_ratio_vs_daily"] is None or avail["vol_ratio_vs_daily"] < 0.85
     assert avail["intraday_vol_reliable"] is False
     assert any(a.get("code") == "intraday_vol_low_coverage" for a in day["meta"]["freshness_alerts"])
+
+
+def _channel(n: int, *, rising: bool) -> pd.DataFrame:
+    rows = []
+    for i, day in enumerate(_dates(n)):
+        mid = (100.0 + i * 0.8) if rising else (300.0 - i * 0.35)
+        rows.append({"date": day, "open": mid, "high": mid + 1.2, "low": mid - 1.2, "close": mid, "volume": 3000})
+    return pd.DataFrame(rows)
+
+
+def test_approaching_down_breakout_uses_descending_resistance():
+    frame = _channel(40, rising=False)
+    fit = rail_fit(frame)
+    assert fit["up_slope"] < 0
+    frame.loc[frame.index[-1], "close"] = fit["up_px"] * 0.985
+    frame.loc[frame.index[-1], "high"] = fit["up_px"] * 0.990
+    frame.loc[frame.index[-1], "low"] = fit["up_px"] * 0.970
+    assert classify_nonwave(frame) == "APPROACHING_DOWN_BREAKOUT"
+    stage = confirm_stage("APPROACHING_DOWN_BREAKOUT", None, frame, {"primary": None}, {}, "TWSE")
+    close = float(frame["close"].iloc[-1])
+    assert stage["confirm_px"] > close
+    assert "向上突破" in str(stage["next_stage"])
+    assert "壓力軌" in str(stage["confirm_reason"])
+
+
+def test_approaching_up_breakdown_uses_ascending_support():
+    frame = _channel(40, rising=True)
+    fit = rail_fit(frame)
+    assert fit["dn_slope"] > 0
+    frame.loc[frame.index[-1], "close"] = fit["dn_px"] * 1.015
+    frame.loc[frame.index[-1], "low"] = fit["dn_px"] * 1.010
+    frame.loc[frame.index[-1], "high"] = fit["dn_px"] * 1.030
+    assert classify_nonwave(frame) == "APPROACHING_UP_BREAKDOWN"
+    stage = confirm_stage("APPROACHING_UP_BREAKDOWN", None, frame, {"primary": None}, {}, "TWSE")
+    close = float(frame["close"].iloc[-1])
+    assert stage["confirm_px"] < close
+    assert "向下跌破" in str(stage["next_stage"])
+    assert "支撐軌" in str(stage["confirm_reason"])
+
+
+def test_descending_lower_rail_is_not_down_breakout():
+    frame = _channel(40, rising=False)
+    fit = rail_fit(frame)
+    assert fit["dn_slope"] < 0
+    frame.loc[frame.index[-1], "close"] = fit["dn_px"] * 1.015
+    frame.loc[frame.index[-1], "low"] = fit["dn_px"] * 1.005
+    frame.loc[frame.index[-1], "high"] = fit["up_px"] * 0.96
+    assert classify_nonwave(frame) != "APPROACHING_DOWN_BREAKOUT"
+    assert classify_nonwave(frame) != "APPROACHING_UP_BREAKDOWN"
+
+
+def test_stale_heuristic_gap_does_not_rescale_flat_closes():
+    from wave_price_basis import build_pit_adjusted_ohlc, structure_frame
+
+    rows = []
+    for i, day in enumerate(_dates(8)):
+        rows.append({"date": day, "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0, "volume": 1000})
+    raw = pd.DataFrame(rows)
+    event = {"ex_date": rows[4]["date"], "factor": 0.73, "source": "heuristic_gap", "close_before": 0, "ref_price": 0}
+    built = build_pit_adjusted_ohlc(raw, [event], as_of_date=rows[-1]["date"])
+    assert float(built["adj_close"].iloc[0]) == pytest.approx(100.0)
+    once = structure_frame(raw, [event], as_of_date=rows[-1]["date"])
+    twice = structure_frame(once, [event], as_of_date=rows[-1]["date"])
+    assert list(once["close"]) == list(twice["close"])
+    assert list(once["raw_close"]) == list(twice["raw_close"])
+
+
+def test_real_heuristic_gap_still_adjusts_and_stays_idempotent():
+    from wave_price_basis import structure_frame
+
+    raw = pd.DataFrame([
+        {"date": "20250402", "open": 81.91, "high": 82.0, "low": 81.5, "close": 81.91, "volume": 1000},
+        {"date": "20250408", "open": 66.44, "high": 67.0, "low": 66.0, "close": 66.44, "volume": 1000},
+    ])
+    event = {"ex_date": "20250408", "factor": 81.91 / 66.44, "source": "heuristic_gap", "close_before": 0, "ref_price": 0}
+    once = structure_frame(raw, [event], as_of_date="20250408")
+    twice = structure_frame(once, [event], as_of_date="20250408")
+    assert float(once["close"].iloc[0]) == pytest.approx(66.44, rel=1e-4)
+    assert float(twice["close"].iloc[0]) == pytest.approx(float(once["close"].iloc[0]))
+    assert float(twice["raw_close"].iloc[0]) == pytest.approx(81.91)

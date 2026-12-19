@@ -281,17 +281,34 @@ def split_subwaves(done: bool, minute_bars: Optional[Sequence[Any]], nodes: Sequ
     }
 
 
-def rail_prices(df: pd.DataFrame) -> Tuple[Optional[float], Optional[float]]:
-    """近 30 根高低點迴歸軌在最後一根的價位。"""
+def rail_fit(df: pd.DataFrame) -> Optional[Dict[str, float]]:
+    """近 30 根高低點迴歸軌：最後一根價位、斜率、窗首擬合價。"""
     if df is None or len(df) < 20:
-        return None, None
+        return None
+    n = min(30, len(df))
     y = np.arange(len(df))
     high = df["high"].astype(float).to_numpy()
     low = df["low"].astype(float).to_numpy()
-    up = np.polyfit(y[-30:], high[-30:], 1)
-    dn = np.polyfit(y[-30:], low[-30:], 1)
+    up = np.polyfit(y[-n:], high[-n:], 1)
+    dn = np.polyfit(y[-n:], low[-n:], 1)
     last = len(df) - 1
-    return float(np.polyval(up, last)), float(np.polyval(dn, last))
+    first = last - n + 1
+    return {
+        "up_px": float(np.polyval(up, last)),
+        "dn_px": float(np.polyval(dn, last)),
+        "up_slope": float(up[0]),
+        "dn_slope": float(dn[0]),
+        "up_start": float(np.polyval(up, first)),
+        "dn_start": float(np.polyval(dn, first)),
+    }
+
+
+def rail_prices(df: pd.DataFrame) -> Tuple[Optional[float], Optional[float]]:
+    """近 30 根高低點迴歸軌在最後一根的價位。"""
+    fit = rail_fit(df)
+    if not fit:
+        return None, None
+    return fit["up_px"], fit["dn_px"]
 
 
 def _rail_distance(df: pd.DataFrame) -> Tuple[Optional[float], Optional[float]]:
@@ -334,7 +351,12 @@ def _long_body(df: pd.DataFrame, idx: int, *, bull: bool) -> bool:
 
 
 def parabolic_run_hit(df: pd.DataFrame) -> bool:
-    """§8.3 高乖離：連漲停、MA20 乖離加連續長紅，或 20 日漲幅達 40%。"""
+    """§8.3 高乖離：連漲停、MA20 乖離加連續長紅，或 20 日漲幅達 40%。
+
+    MA20、乖離、20 日漲幅都讀傳入框的 close。attach_headless 傳入 structure_df，
+    也就是點時前復權收盤。未對上當日原始跳空的 heuristic_gap 不進入還原，
+    避免把假缺口算成假過熱。
+    """
     if df is None or len(df) < 20:
         return False
     close = df["close"].astype(float)
@@ -351,7 +373,10 @@ def parabolic_run_hit(df: pd.DataFrame) -> bool:
 
 
 def panic_capitulation_hit(df: pd.DataFrame) -> bool:
-    """與 PARABOLIC_RUN 對稱的恐慌殺盤，不得計入一般多空啟動。"""
+    """與 PARABOLIC_RUN 對稱的恐慌殺盤，不得計入一般多空啟動。
+
+    20 日跌幅、MA20、乖離都讀傳入框的 close，與 parabolic_run_hit 同一口徑。
+    """
     if df is None or len(df) < 20:
         return False
     close = df["close"].astype(float)
@@ -414,14 +439,29 @@ def classify_nonwave(df: pd.DataFrame, *, vol_reliable: bool = True, disposition
         return "PANIC_CAPITULATION"
     if reclaim_watch:
         return "POST_BREAK_RECLAIM_WATCH"
-    above, below = _rail_distance(df)
-    if below is not None and below <= 0.030 and (above is None or below < (above or 1)):
-        return "APPROACHING_DOWN_BREAKOUT"
-    if above is not None and above <= 0.030:
-        return "APPROACHING_UP_BREAKDOWN"
+    # §8.3 Priority 3／4：下降壓力軌下方準備向上突破；上升支撐軌上方準備向下跌破。
+    # 距離用 (upper_rail - close) / close 與 (close - lower_rail) / close。
+    fit = rail_fit(df)
+    if fit:
+        close_px = float(close.iloc[-1])
+        high_px = float(df["high"].iloc[-1])
+        low_px = float(df["low"].iloc[-1])
+        up_px = float(fit["up_px"])
+        dn_px = float(fit["dn_px"])
+        if fit["up_slope"] < 0 and close_px > 0 and up_px > close_px:
+            dist_below = (up_px - close_px) / close_px
+            pierced = high_px >= up_px
+            if dist_below <= 0.030 or pierced:
+                return "APPROACHING_DOWN_BREAKOUT"
+        if fit["dn_slope"] > 0 and dn_px > 0 and close_px > dn_px:
+            dist_above = (close_px - dn_px) / close_px
+            pierced = low_px <= dn_px
+            if dist_above <= 0.030 or pierced:
+                return "APPROACHING_UP_BREAKDOWN"
     # 跌破後若仍落在貼軌窗之外，不可掉進趨勢漂移，否則未確認反彈會遞補主判。
     if post_break:
         return "POST_BREAK_UNDECIDED"
+    above, below = _rail_distance(df)
     span = float(close.tail(20).max() / max(close.tail(20).min(), 1e-9) - 1.0)
     ma5 = float(close.tail(5).mean())
     ma10 = float(close.tail(10).mean())
