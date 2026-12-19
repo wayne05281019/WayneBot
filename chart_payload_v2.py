@@ -1,0 +1,707 @@
+"""ChartPayload v2：只消費既有單一真相與官方柱，不另寫判斷大腦。"""
+from __future__ import annotations
+
+import sqlite3
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import pandas as pd
+
+from elliott_wave_engine import analyze_wave_structure
+from headless_core import attach_headless, thumbnail_def
+from intraday_coverage import (
+    clean_session_bars,
+    day_coverage,
+    load_native_minutes,
+    resolve_60m_bars,
+    session_kind,
+)
+from phase3_eval import launch_allowed
+from setup_scanner import latest_complete_date
+from wave_core_guard import get_effective_volume, load_market_regime_context, naked_k_classify
+from wave_price_basis import build_pit_adjusted_ohlc, round_tw_tick, structure_frame
+
+DAILY_BARS = 400
+SCHEMA = "2.0"
+
+
+def _ymd(value: Any) -> str:
+    return "".join(ch for ch in str(value or "") if ch.isdigit())[:8]
+
+
+def _tick(value: Any, market: str = "") -> Optional[float]:
+    try:
+        px = float(value)
+    except (TypeError, ValueError):
+        return None
+    if px <= 0 or px != px:
+        return None
+    out = float(round_tw_tick(px, market=market))
+    return out if out > 0 else None
+
+
+def _name(symbol: str, db_path: str) -> str:
+    try:
+        con = sqlite3.connect(db_path)
+        for sql in (
+            "SELECT name FROM stocks WHERE stock_id=? LIMIT 1",
+            "SELECT stock_name FROM daily_quotes WHERE stock_id=? ORDER BY date DESC LIMIT 1",
+            "SELECT name FROM emerging_quotes WHERE stock_id=? ORDER BY date DESC LIMIT 1",
+        ):
+            try:
+                row = con.execute(sql, (symbol,)).fetchone()
+            except sqlite3.Error:
+                row = None
+            if row and row[0]:
+                con.close()
+                return str(row[0])
+        con.close()
+    except Exception:
+        pass
+    return str(symbol)
+
+
+def _market_code(symbol: str, db_path: str) -> str:
+    sid = str(symbol or "").strip().upper()
+    if sid in {"TWII", "OTC", "TWOII", "SOX", "^TWII"}:
+        return "index"
+    try:
+        con = sqlite3.connect(db_path)
+        hit = con.execute("SELECT 1 FROM emerging_quotes WHERE stock_id=? LIMIT 1", (symbol,)).fetchone()
+        con.close()
+        if hit:
+            return "emerging"
+    except Exception:
+        pass
+    try:
+        from stock_links import quote_market
+
+        raw = str(quote_market(symbol, db_path) or "").upper()
+    except Exception:
+        raw = ""
+    if raw in {"EM", "EMERGING"}:
+        return "emerging"
+    if raw in {"TWO", "TPEX", "OTC"}:
+        return "tpex"
+    return "twse"
+
+
+def _tick_market(market: str, symbol: str) -> str:
+    if market == "index" or str(symbol).upper() in {"TWII", "OTC", "TWOII"}:
+        return "TWII"
+    return ""
+
+
+def _load_daily(symbol: str, db_path: str, as_of: str) -> pd.DataFrame:
+    con = sqlite3.connect(db_path)
+    try:
+        if str(symbol).upper() in {"TWII", "OTC", "TWOII"}:
+            frame = pd.read_sql_query(
+                "SELECT date, open, high, low, close, volume FROM index_daily WHERE symbol=? AND close>0 ORDER BY date",
+                con,
+                params=("TWII" if str(symbol).upper() in {"TWII", "^TWII"} else str(symbol).upper(),),
+            )
+        elif _market_code(symbol, db_path) == "emerging":
+            frame = pd.read_sql_query(
+                "SELECT date, open, high, low, close, volume FROM emerging_quotes WHERE stock_id=? ORDER BY date",
+                con,
+                params=(symbol,),
+            )
+        else:
+            frame = pd.read_sql_query(
+                "SELECT date, open, high, low, close, volume FROM daily_quotes WHERE stock_id=? ORDER BY date",
+                con,
+                params=(symbol,),
+            )
+    finally:
+        con.close()
+    if frame.empty:
+        return frame
+    frame["date"] = frame["date"].map(_ymd)
+    if as_of:
+        frame = frame[frame["date"] <= as_of]
+    frame = frame.tail(DAILY_BARS).reset_index(drop=True)
+    for col in ("open", "high", "low", "close", "volume"):
+        frame[col] = pd.to_numeric(frame[col], errors="coerce")
+    return frame.dropna(subset=["close"])
+
+
+def _events(symbol: str, db_path: str, as_of: str) -> List[Dict[str, Any]]:
+    if _market_code(symbol, db_path) in {"index", "emerging"}:
+        return []
+    try:
+        con = sqlite3.connect(db_path)
+        rows = con.execute(
+            "SELECT stock_id, ex_date, kind, close_before, ref_price, factor, source FROM ex_rights WHERE stock_id=?",
+            (symbol,),
+        ).fetchall()
+        con.close()
+    except Exception:
+        return []
+    out = []
+    for rec in rows:
+        day = _ymd(rec[1])
+        if day and as_of and day > as_of:
+            continue
+        out.append({
+            "stock_id": rec[0], "ex_date": day, "kind": rec[2],
+            "close_before": rec[3], "ref_price": rec[4], "factor": rec[5], "source": rec[6],
+        })
+    return out
+
+
+def _iso(ts: str) -> str:
+    digits = "".join(ch for ch in str(ts or "") if ch.isdigit())
+    if len(digits) >= 12:
+        return f"{digits[:4]}-{digits[4:6]}-{digits[6:8]} {digits[8:10]}:{digits[10:12]}"
+    if len(digits) >= 8:
+        return f"{digits[:4]}-{digits[4:6]}-{digits[6:8]}"
+    return str(ts or "")
+
+
+def _event_flags(frame: pd.DataFrame, idx: int, naked: Dict[str, Any], window: Dict[str, Any], disposition: bool) -> List[str]:
+    flags: List[str] = []
+    day = _ymd(frame["date"].iloc[idx])
+    if window.get("latest_ex_date") and _ymd(window.get("latest_ex_date")) == day:
+        flags.append("ex_date")
+    if window.get("in_fill_window"):
+        flags.append("in_fill_window")
+    if disposition:
+        flags.append("disposition")
+    if naked.get("locked_up"):
+        flags.append("locked_up")
+    if naked.get("locked_dn"):
+        flags.append("locked_dn")
+    vol = frame["volume"].astype(float)
+    if idx >= 1:
+        prior = vol.iloc[max(0, idx - 60):idx]
+        if len(prior) and float(vol.iloc[idx]) >= float(prior.max()):
+            flags.append("gigavol_60d")
+    return flags
+
+
+def _daily_bars(raw: pd.DataFrame, adj: pd.DataFrame, *, market: str, disposition: bool, window: Dict[str, Any]) -> List[Dict[str, Any]]:
+    mkt = "EM" if market == "emerging" else "TWSE"
+    out = []
+    for i in range(len(raw)):
+        vol = get_effective_volume(raw, i, market_type=mkt)
+        naked = naked_k_classify(raw, i, market_type=mkt)
+        day = _ymd(raw["date"].iloc[i])
+        out.append({
+            "trade_date": day,
+            "timestamp": _iso(day),
+            "ohlc_raw": {
+                "o": float(raw["open"].iloc[i]), "h": float(raw["high"].iloc[i]),
+                "l": float(raw["low"].iloc[i]), "c": float(raw["close"].iloc[i]),
+            },
+            "ohlc_adj": {
+                "o": float(adj["open"].iloc[i]), "h": float(adj["high"].iloc[i]),
+                "l": float(adj["low"].iloc[i]), "c": float(adj["close"].iloc[i]),
+            },
+            "volume": float(raw["volume"].iloc[i] or 0),
+            "est_volume": float(vol.get("effective_vol") or raw["volume"].iloc[i] or 0),
+            "vr5": vol.get("vr5"),
+            "vr20": vol.get("vr20"),
+            "vol_reliable": bool(vol.get("vol_reliable")),
+            "naked_k_tag": naked.get("code"),
+            "event_flags": _event_flags(raw, i, naked, window, disposition),
+        })
+    return out
+
+
+def _minute_payload(bars: Sequence[Dict[str, Any]], daily_adj: pd.DataFrame, *, market: str = "") -> List[Dict[str, Any]]:
+    factor_by_day = {}
+    if daily_adj is not None and not daily_adj.empty and "raw_close" in daily_adj.columns:
+        for _, row in daily_adj.iterrows():
+            raw_c = float(row.get("raw_close") or 0)
+            adj_c = float(row.get("close") or 0)
+            if raw_c > 0:
+                factor_by_day[_ymd(row["date"])] = adj_c / raw_c
+    frame = pd.DataFrame([
+        {
+            "date": _ymd(bar.get("t")),
+            "open": float(bar["o"]),
+            "high": float(bar["h"]),
+            "low": float(bar["l"]),
+            "close": float(bar["c"]),
+            "volume": float(bar.get("v") or 0),
+        }
+        for bar in bars
+    ])
+    mkt = "EM" if market == "emerging" else "TWSE"
+    out = []
+    for i, bar in enumerate(bars):
+        day = _ymd(bar.get("t"))
+        fac = float(factor_by_day.get(day) or 1.0)
+        raw = {"o": float(bar["o"]), "h": float(bar["h"]), "l": float(bar["l"]), "c": float(bar["c"])}
+        vol = get_effective_volume(frame, i, market_type=mkt) if not frame.empty else {}
+        naked = naked_k_classify(frame, i, market_type=mkt) if not frame.empty else {}
+        flags = []
+        if naked.get("locked_up"):
+            flags.append("locked_up")
+        if naked.get("locked_dn"):
+            flags.append("locked_dn")
+        out.append({
+            "trade_date": day,
+            "timestamp": _iso(str(bar.get("t") or "")),
+            "ohlc_raw": raw,
+            "ohlc_adj": {k: raw[k] * fac for k in raw},
+            "volume": float(bar.get("v") or 0),
+            "est_volume": float(vol.get("effective_vol") or bar.get("v") or 0),
+            "vr5": vol.get("vr5"),
+            "vr20": vol.get("vr20"),
+            "vol_reliable": bool(vol.get("vol_reliable")),
+            "naked_k_tag": naked.get("code"),
+            "event_flags": flags,
+        })
+    return out
+
+
+def _pin_price(frame: pd.DataFrame, idx: int, kind: str) -> Tuple[float, str]:
+    i = max(0, min(int(idx), len(frame) - 1))
+    if str(kind).upper().startswith("H") or str(kind).upper() == "TOP":
+        return float(frame["high"].iloc[i]), "TOP"
+    return float(frame["low"].iloc[i]), "BOTTOM"
+
+
+def _point(time: str, trade_date: str, price: float, kind: str, label: str) -> Dict[str, Any]:
+    side = "頂" if kind == "TOP" else "底"
+    text = f"{label} {side} {price:.1f}" if price < 1000 else f"{label} {side} {price:.1f}"
+    if abs(price - round(price)) < 1e-9:
+        shown = f"{price:.1f}" if price < 1000 else f"{price:.2f}".rstrip("0").rstrip(".")
+        text = f"{label} {side} {shown}"
+    else:
+        text = f"{label} {side} {price:.1f}" if price < 1000 else f"{label} {side} {price:.2f}"
+    return {
+        "time": time,
+        "trade_date": trade_date,
+        "price": float(price),
+        "price_basis": "adj",
+        "kind": kind,
+        "label": label,
+        "display_text": text,
+    }
+
+
+def _segments_from_pivots(
+    pivots: Sequence[Tuple[str, Any]],
+    frame: pd.DataFrame,
+    *,
+    layer: str,
+    source_tf: str,
+    status: str,
+) -> List[Dict[str, Any]]:
+    nodes = []
+    for lab, piv in pivots or []:
+        idx = int(getattr(piv, "idx", 0) or 0)
+        kind_raw = str(getattr(piv, "kind", "") or "")
+        price, kind = _pin_price(frame, idx, kind_raw)
+        day = _ymd(frame["date"].iloc[max(0, min(idx, len(frame) - 1))])
+        nodes.append((str(lab), day, price, kind))
+    cleaned = []
+    for node in nodes:
+        if cleaned and cleaned[-1][3] == node[3]:
+            prev = cleaned[-1]
+            if (node[3] == "TOP" and node[2] >= prev[2]) or (node[3] == "BOTTOM" and node[2] <= prev[2]):
+                cleaned[-1] = node
+            continue
+        cleaned.append(node)
+    segs = []
+    for i in range(len(cleaned) - 1):
+        a, b = cleaned[i], cleaned[i + 1]
+        segs.append({
+            "id": f"{layer}-{i}",
+            "layer": layer,
+            "source_tf": source_tf,
+            "status": status,
+            "style_hint": "solid" if status == "confirmed" else "dashed",
+            "start_point": _point(_iso(a[1]), a[1], a[2], a[3], a[0]),
+            "end_point": _point(_iso(b[1]), b[1], b[2], b[3], b[0]),
+        })
+    return segs
+
+
+def _subwave_segments(bars: Sequence[Dict[str, Any]], *, source_tf: str) -> List[Dict[str, Any]]:
+    if not bars:
+        return []
+    from wave_confirm_60m import core_swings, zigzag
+
+    if source_tf == "30m":
+        zz = zigzag(list(bars), 0.03)
+        swings = [{"i": i, "kind": kind, "label": kind, "price": px} for i, px, kind in zz]
+    else:
+        swings = core_swings(list(bars))
+    nodes = []
+    by_t = {str(b["t"]): b for b in bars}
+    ordered = list(bars)
+    for item in swings:
+        idx = int(item.get("i") or item.get("idx") or 0)
+        kind_raw = str(item.get("kind") or "")
+        if 0 <= idx < len(ordered):
+            bar = ordered[idx]
+        else:
+            bar = by_t.get(str(item.get("t") or "")) or (ordered[-1] if ordered else None)
+        if not bar:
+            continue
+        kind = "TOP" if kind_raw.upper().startswith("H") else "BOTTOM"
+        price = float(bar["h"] if kind == "TOP" else bar["l"])
+        nodes.append((str(item.get("label") or kind_raw), str(bar["t"]), price, kind))
+    cleaned = []
+    for node in nodes:
+        if cleaned and cleaned[-1][3] == node[3]:
+            continue
+        cleaned.append(node)
+    segs = []
+    for i in range(len(cleaned) - 1):
+        a, b = cleaned[i], cleaned[i + 1]
+        segs.append({
+            "id": f"subwave-{source_tf}-{i}",
+            "layer": "subwave_60m_30m",
+            "source_tf": source_tf,
+            "status": "candidate_or_active",
+            "style_hint": "dashed",
+            "start_point": _point(_iso(a[1]), _ymd(a[1]), a[2], a[3], a[0]),
+            "end_point": _point(_iso(b[1]), _ymd(b[1]), b[2], b[3], b[0]),
+        })
+    return segs
+
+
+def _window_extreme(bars: Sequence[Dict[str, Any]], structural_low: Optional[float]) -> Optional[Dict[str, Any]]:
+    if not bars:
+        return None
+    hi = max(bars, key=lambda b: float(b["h"] if "h" in b else b["ohlc_raw"]["h"]))
+    lo = min(bars, key=lambda b: float(b["l"] if "l" in b else b["ohlc_raw"]["l"]))
+    def _px(bar, key):
+        if key in bar:
+            return float(bar[key])
+        return float(bar["ohlc_raw"][key])
+    def _t(bar):
+        return str(bar.get("t") or bar.get("timestamp") or bar.get("trade_date") or "")
+    low_px = _px(lo, "l")
+    match = structural_low is not None and abs(low_px - float(structural_low)) <= 0.01
+    return {
+        "window_start": _t(bars[0]),
+        "window_end": _t(bars[-1]),
+        "bar_count": len(bars),
+        "visible_high": {"time": _t(hi), "price": _px(hi, "h")},
+        "visible_low": {"time": _t(lo), "price": low_px},
+        "matches_structural_low": bool(match),
+        "note": "視窗可見極值，不是全區間結構錨點" if not match else "視窗低點與結構錨點相同",
+    }
+
+
+def check_post_close_recheck_alerts(
+    *,
+    latest_daily_date: str,
+    market_latest_complete_date: str,
+    bars_daily: Sequence[Dict[str, Any]],
+    defense_px: Optional[float],
+    intraday_60: str,
+    intraday_30: str,
+) -> List[Dict[str, Any]]:
+    alerts: List[Dict[str, Any]] = []
+    if latest_daily_date and market_latest_complete_date and latest_daily_date < market_latest_complete_date:
+        alerts.append({"code": "stale_daily", "recheck_required": True, "reason": "latest_daily_behind_market"})
+    if intraday_60 != "ok" or intraday_30 != "ok":
+        alerts.append({"code": "intraday_missing", "recheck_required": False, "reason": "minute_bars_incomplete"})
+    if not bars_daily:
+        return alerts
+    last = bars_daily[-1]
+    prev = bars_daily[-2] if len(bars_daily) >= 2 else None
+    vr5 = last.get("vr5")
+    vr20 = last.get("vr20")
+    vol_up = (vr5 is not None and float(vr5) >= 1.3) or (vr20 is not None and float(vr20) >= 1.2)
+    raw = last.get("ohlc_raw") or {}
+    o, h, l, c = float(raw.get("o") or 0), float(raw.get("h") or 0), float(raw.get("l") or 0), float(raw.get("c") or 0)
+    rng = max(h - l, 1e-9)
+    long_black = c < o and abs(c - o) / rng >= 0.55
+    upper = (h - max(o, c)) / rng >= 0.45 and c <= o
+    broke_prev_low = bool(prev) and c < float((prev.get("ohlc_raw") or {}).get("l") or 0)
+    broke_defense = defense_px is not None and c < float(defense_px)
+    if vol_up and (long_black or upper or broke_prev_low or broke_defense):
+        alerts.append({
+            "code": "high_vol_reversal_recheck",
+            "recheck_required": True,
+            "reason": "high_volume_bearish_reversal",
+        })
+    return alerts
+
+
+def _targets(res: Any, verdict: Dict[str, Any], close: float, market: str) -> List[Dict[str, Any]]:
+    pack = getattr(res, "fib_pack", None) or {}
+    ext = pack.get("extension") or {}
+    linear = ext.get("linear_target") or {}
+    logt = ext.get("log_target") or {}
+    inv = verdict.get("invalidation_px")
+    defense = verdict.get("defense_px")
+    out = []
+    names = list(linear) or [item.get("name") for item in (verdict.get("targets") or [])]
+    for name in names:
+        lin = _tick(linear.get(name), market) if name in linear else None
+        lg = _tick(logt.get(name), market) if name in logt else None
+        target = lin or next((item.get("price") for item in (verdict.get("targets") or []) if item.get("name") == name), None)
+        target = _tick(target, market)
+        if target is None:
+            continue
+        rr = None
+        if defense and inv and close and abs(close - float(inv)) > 1e-9:
+            rr = abs(target - close) / abs(close - float(inv))
+        try:
+            ratio = float(str(name).replace("等幅", "").replace("回撤", "") or 0) or None
+        except ValueError:
+            ratio = None
+        out.append({
+            "trigger_px": _tick(close, market),
+            "anchor_px": _tick(defense, market),
+            "method_family": "extension",
+            "ratio": ratio,
+            "linear_target": lin,
+            "log_target": lg,
+            "target_px": target,
+            "invalidation_px": inv,
+            "rr_ratio": None if rr is None else round(float(rr), 4),
+            "status": "open",
+        })
+    return out
+
+
+def build_chart_payload_v2(
+    symbol: str,
+    as_of_date: Optional[str] = None,
+    *,
+    db_path: str = "",
+    disposition: bool = False,
+) -> Dict[str, Any]:
+    from config import get_db_path
+
+    path = db_path or get_db_path()
+    sid = str(symbol or "").strip()
+    market = _market_code(sid, path)
+    tick_market = _tick_market(market, sid)
+    market_latest = _ymd(latest_complete_date(path) or "")
+    as_of = _ymd(as_of_date) or market_latest
+    raw = _load_daily(sid, path, as_of)
+    events = _events(sid, path, as_of)
+    adj = structure_frame(raw, events, as_of_date=as_of) if not raw.empty else raw
+    window = dict(getattr(adj, "attrs", {}).get("ex_rights_window") or {})
+    latest_daily = _ymd(raw["date"].iloc[-1]) if not raw.empty else ""
+    bars30_all = load_native_minutes(sid, "30", path)
+    bars60_native = load_native_minutes(sid, "60", path)
+    if as_of:
+        bars30_all = [b for b in bars30_all if _ymd(b.get("t")) <= as_of]
+        bars60_native = [b for b in bars60_native if _ymd(b.get("t")) <= as_of]
+    session_market = "us" if sid.upper() in {"SOX", "^SOX"} else market
+    resolved = resolve_60m_bars(bars60_native, bars30_all, market=session_market)
+    bars60 = resolved["bars"]
+    bars30 = clean_session_bars(bars30_all, interval="30", market=session_market)
+    cov60 = day_coverage(bars60, latest_daily or as_of, interval="60", market=session_market)
+    cov30 = day_coverage(bars30, latest_daily or as_of, interval="30", market=session_market)
+    missing_reason = None
+    if cov60["status"] == "unavailable" and cov30["status"] == "unavailable":
+        missing_reason = "emerging_no_minute_source" if market == "emerging" else "missing_60m"
+    lots = float(raw["volume"].iloc[-1]) if market == "emerging" and not raw.empty else None
+    frozen = market == "emerging" and (lots is None or lots < 20)
+    res = None
+    verdict: Dict[str, Any] = {}
+    scan = {"primary": None, "alternatives": [], "elim_rows": [], "near_miss": [], "vol_tag": None}
+    if not adj.empty:
+        minute_for_engine = bars60 or None
+        res = analyze_wave_structure(adj, sid, sid, bars60=minute_for_engine, ex_rights_rows=events)
+        attach_headless(
+            res, adj, minute_bars=minute_for_engine, market="TWII" if market == "index" else ("EM" if market == "emerging" else "TWSE"),
+            disposition=disposition, emerging_lots=lots, ex_rights_rows=events,
+        )
+        verdict = dict(getattr(res, "single_verdict", {}) or {})
+        scan = dict(getattr(res, "state_match", {}) or {})
+    direction = verdict.get("direction")
+    defense = _tick(verdict.get("defense_px"), tick_market)
+    invalidation = _tick(verdict.get("invalidation_px"), tick_market)
+    if defense is not None and invalidation is not None:
+        if direction == "bear":
+            if invalidation < defense:
+                defense, invalidation = invalidation, defense
+        elif direction != "bear":
+            if invalidation > defense:
+                defense, invalidation = invalidation, defense
+    close = float(raw["close"].iloc[-1]) if not raw.empty else None
+    daily_bars = _daily_bars(raw, adj if not adj.empty else raw, market=market, disposition=disposition, window=window) if not raw.empty else []
+    structure = adj.tail(60) if not adj.empty else raw.tail(60)
+    structural_low = None
+    structural_high = None
+    low_day = latest_daily
+    high_day = latest_daily
+    if not structure.empty:
+        low_idx = structure["low"].astype(float).idxmin()
+        high_idx = structure["high"].astype(float).idxmax()
+        structural_low = float(structure.loc[low_idx, "low"])
+        structural_high = float(structure.loc[high_idx, "high"])
+        low_day = _ymd(structure.loc[low_idx, "date"])
+        high_day = _ymd(structure.loc[high_idx, "date"])
+    daily_window = (adj if not adj.empty else raw).tail(60) if not raw.empty else raw
+    daily_bars_win = [{"t": _ymd(r.date), "h": float(r.high), "l": float(r.low)} for r in daily_window.itertuples()] if not raw.empty else []
+    win60 = bars60[-40:] if bars60 else []
+    last30_day = _ymd(bars30[-1].get("t")) if bars30 else ""
+    win30 = [b for b in bars30 if _ymd(b.get("t")) == last30_day] if last30_day else []
+    frozen_or_missing = frozen or not bars60
+    overlays: List[Dict[str, Any]] = []
+    if res is not None and not adj.empty:
+        status = "confirmed" if str(getattr(res, "structure_role", "")) == "CONFIRMED" else "candidate_or_active"
+        macros = list(getattr(res, "major_pivots", None) or [])
+        overlays.extend(_segments_from_pivots(macros, adj, layer="macro_wave", source_tf="D", status=status))
+        if not frozen_or_missing:
+            overlays.extend(_subwave_segments(bars60, source_tf="60m"))
+            if bars30:
+                overlays.extend(_subwave_segments(bars30, source_tf="30m"))
+        pattern = getattr(res, "chart_pattern", None)
+        if pattern is not None:
+            if not macros:
+                ctx = []
+                for idx, px, kind in list(getattr(pattern, "context", None) or []):
+                    ctx.append((str(kind), type("P", (), {"idx": idx, "kind": kind, "date_str": str(adj["date"].iloc[max(0, min(int(idx), len(adj) - 1))])})()))
+                overlays.extend(_segments_from_pivots(ctx, adj, layer="macro_wave", source_tf="D", status="candidate_or_active"))
+            pts = list(getattr(pattern, "points", None) or [])
+            fake = []
+            for idx, px, lab in pts:
+                i = max(0, min(int(idx), len(adj) - 1))
+                hi = float(adj["high"].iloc[i])
+                lo = float(adj["low"].iloc[i])
+                kind = "H" if abs(float(px) - hi) <= abs(float(px) - lo) else "L"
+                fake.append((str(lab), type("P", (), {"idx": i, "kind": kind, "date_str": str(adj["date"].iloc[i])})()))
+            overlays.extend(_segments_from_pivots(fake, adj, layer="pattern_bound", source_tf="D", status="confirmed" if getattr(pattern, "confirmed", False) else "candidate_or_active"))
+            for n, line in enumerate(list(getattr(pattern, "lines", None) or [])):
+                ends, lab = line if isinstance(line, (list, tuple)) and len(line) == 2 else (None, "")
+                if not ends or len(ends) != 2:
+                    continue
+                fake_line = []
+                for idx, px in ends:
+                    i = max(0, min(int(idx), len(adj) - 1))
+                    hi = float(adj["high"].iloc[i])
+                    lo = float(adj["low"].iloc[i])
+                    kind = "H" if abs(float(px) - hi) <= abs(float(px) - lo) else "L"
+                    fake_line.append((str(lab or "頸線"), type("P", (), {"idx": i, "kind": kind, "date_str": str(adj["date"].iloc[i])})()))
+                overlays.extend(_segments_from_pivots(fake_line, adj, layer="pattern_bound", source_tf="D", status="candidate_or_active"))
+        for i, cluster in enumerate((getattr(res, "fib_pack", None) or {}).get("clusters") or []):
+            px = _tick(cluster.get("price") if isinstance(cluster, dict) else cluster, tick_market)
+            if px is None:
+                continue
+            overlays.append({
+                "id": f"fib-{i}",
+                "layer": "fib_zone",
+                "source_tf": "D",
+                "status": "candidate_or_active",
+                "style_hint": "band",
+                "price_low": px,
+                "price_high": px,
+                "sources": [cluster] if isinstance(cluster, dict) else [{"price": px}],
+                "start_point": _point(_iso(latest_daily), latest_daily, px, "BOUND", "fib"),
+                "end_point": _point(_iso(latest_daily), latest_daily, px, "BOUND", "fib"),
+            })
+    data_status = "complete"
+    if not latest_daily:
+        data_status = "stale"
+    elif market_latest and latest_daily < market_latest:
+        data_status = "stale"
+    elif cov60["status"] != "ok":
+        data_status = "partial"
+    alerts = check_post_close_recheck_alerts(
+        latest_daily_date=latest_daily,
+        market_latest_complete_date=market_latest,
+        bars_daily=daily_bars,
+        defense_px=defense,
+        intraday_60=cov60["status"],
+        intraday_30=cov30["status"],
+    )
+    dual = dict(verdict.get("dual_basis") or {})
+    levels = {
+        "entry_ref_px": _tick(close, tick_market),
+        "defense_px": defense,
+        "invalidation_px": invalidation,
+        "confirm_px": _tick((scan.get("primary") or {}).get("confirm") if isinstance(scan.get("primary"), dict) else None, tick_market),
+        "next_stage": None,
+        "trigger_mode": "close_confirmed",
+        "targets": _targets(res, verdict, float(close or 0), tick_market) if res is not None else [],
+        "confluence_zones": list((getattr(res, "fib_pack", None) or {}).get("clusters") or []) if res is not None else [],
+    }
+    if window.get("in_fill_window"):
+        levels.update({
+            "defense_adj": dual.get("defense_adj", defense),
+            "defense_raw": dual.get("defense_raw"),
+            "invalidation_adj": dual.get("invalidation_adj", invalidation),
+            "invalidation_raw": dual.get("invalidation_raw"),
+            "dual_basis_note": dual.get("dual_basis_note") or window.get("dual_basis_note"),
+        })
+    thumb = thumbnail_def(res, None if frozen_or_missing else bars60) if res is not None else {}
+    mtf_res = verdict.get("mtf_resonance")
+    mtf_reason = verdict.get("mtf_reason")
+    if not bars60 and not frozen:
+        mtf_res, mtf_reason = "unavailable", "missing_60m"
+    if frozen:
+        mtf_res, mtf_reason = "unavailable", "liquidity_frozen"
+    launch_obj = type("L", (), {
+        "structure_role": verdict.get("structure_role"),
+        "c_follow": getattr(res, "c_follow", "") if res is not None else "",
+        "state_match": {"primary_code": verdict.get("primary_code"), "match_status": scan.get("match_status")},
+    })()
+    return {
+        "meta": {
+            "schema_version": SCHEMA,
+            "symbol": sid,
+            "name": _name(sid, path),
+            "market": market,
+            "as_of_date": as_of,
+            "latest_daily_date": latest_daily,
+            "market_latest_complete_date": market_latest,
+            "data_status": data_status,
+            "is_index": market == "index",
+            "is_disposition": bool(disposition),
+            "is_liquidity_frozen": bool(frozen or verdict.get("primary_code") == "LIQUIDITY_FROZEN"),
+            "in_fill_window": bool(window.get("in_fill_window")),
+            "price_basis_note": window.get("dual_basis_note") or "結構與防守都用當日原始價",
+            "dual_basis_note": window.get("dual_basis_note") or "",
+            "intraday_availability": {
+                "60m": cov60["status"],
+                "30m": cov30["status"],
+                "source_60m": resolved["intraday_source"] if cov60["count"] else "unavailable",
+                "count_60m": int(cov60["count"]),
+                "count_30m": int(cov30["count"]),
+                "missing_reason": missing_reason,
+            },
+            "market_regime_context": load_market_regime_context(path),
+            "freshness_alerts": alerts,
+        },
+        "verdict": {
+            "matched_layer": verdict.get("layer") or scan.get("matched_layer"),
+            "primary_code": verdict.get("primary_code"),
+            "primary_name_zh": scan.get("primary_name_zh") or verdict.get("primary_code"),
+            "sub_tag": verdict.get("sub_tag"),
+            "match_status": scan.get("match_status"),
+            "direction": direction,
+            "launch_allowed": bool(launch_allowed(launch_obj)),
+            "summary_1line": scan.get("summary_1line") or verdict.get("primary_code"),
+            "prev_day_primary": scan.get("prev_day_primary"),
+            "state_change_reason": scan.get("state_change_reason") or verdict.get("hold_reason"),
+            "vol_tag": scan.get("vol_tag"),
+            "near_miss": scan.get("near_miss"),
+            "alternatives": list(verdict.get("alternatives") or [])[:2],
+            "elim_rows": list(verdict.get("elim_rows") or []),
+            "mtf_resonance": mtf_res,
+            "mtf_reason": mtf_reason,
+            "risk_note": verdict.get("risk_note"),
+        },
+        "levels": levels,
+        "anchors_vs_view_extremes": {
+            "structural_anchors": {
+                "high": {"time": high_day, "trade_date": high_day, "price": structural_high, "source_tf": "D", "basis": "adj", "role": "structure_high"},
+                "low": {"time": low_day, "trade_date": low_day, "price": structural_low, "source_tf": "D", "basis": "adj", "role": "structure_low"},
+            },
+            "window_extremes": {
+                "daily": _window_extreme(daily_bars_win, structural_low),
+                "60m": None if frozen_or_missing else (_window_extreme(win60, structural_low) if win60 else None),
+                "30m": None if frozen or not win30 else _window_extreme(win30, structural_low),
+            },
+        },
+        "overlay_segments": overlays,
+        "bars_daily": daily_bars,
+        "bars_60m": _minute_payload(bars60, adj if not adj.empty else raw, market=market),
+        "bars_30m": _minute_payload(bars30, adj if not adj.empty else raw, market=market),
+        "thumbnail_def": thumb,
+    }

@@ -576,7 +576,7 @@ def scan_setup_candidates(
         risk = None
         parabolic = str((verdict or {}).get("primary_code") or "") == "PARABOLIC_RUN"
         if parabolic:
-            risk = "高乖離不追高"
+            risk = str((verdict or {}).get("risk_note") or "高乖離不追高")
         elif setup["sub_tag"] == "W4_TO_5_EXHAUST_WARN":
             risk = EXHAUST_NOTE
         elif mtf["warning"]:
