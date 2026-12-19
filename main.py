@@ -457,6 +457,16 @@ class HealthHandler(BaseHTTPRequestHandler):
                     payload["data_ok"] = data.get("data_ok")
                     payload["cap"] = data.get("cap") or ""
                     payload["latest_complete"] = data.get("latest_complete") or ""
+                    try:
+                        from config import get_db_path
+                        from intraday_coverage import intraday_coverage_summary
+
+                        payload["intraday_coverage"] = intraday_coverage_summary(str(get_db_path() or ""))
+                    except Exception:
+                        payload["intraday_coverage"] = {
+                            "latest_date": None, "symbols_30m": 0, "symbols_60m": 0,
+                            "last_refresh_at": None, "missing_symbols_count": 0,
+                        }
                     payload["reasons"] = list(data.get("reasons") or [])
                     payload["biaoke_n"] = int(data.get("biaoke_n") or 0)
                     payload["biaoke_replies"] = int(data.get("biaoke_replies") or 0)
@@ -2072,6 +2082,18 @@ def run_web():
     # 健檢必須比任何 DB／重模組 import 更早綁埠。
     # wayne_db 等 import 若卡住或炸，Render /live 會一直 502 → update_failed 空轉。
     start_health_server(get_port())
+    try:
+        import threading
+        from config import get_db_path
+        from intraday_coverage import catch_up_intraday_if_missing
+
+        threading.Thread(
+            target=lambda: catch_up_intraday_if_missing(str(get_db_path() or "")),
+            name="intraday-catchup",
+            daemon=True,
+        ).start()
+    except Exception:
+        logger.exception("分K背景補抓啟動失敗（不擋開機）")
     # 新版一上線就跟兩支話筒說「正在更新：…」（只 sendMessage，不搶 getUpdates）
     try:
         from bot_servers import push_phone_update_starting

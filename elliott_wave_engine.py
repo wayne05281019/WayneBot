@@ -17,6 +17,8 @@ import numpy as np
 import pandas as pd
 
 _px_digits: contextvars.ContextVar[int] = contextvars.ContextVar("wayne_px_digits", default=0)
+_index_px: contextvars.ContextVar[bool] = contextvars.ContextVar("wayne_index_px", default=False)
+_INDEX_IDS = {"TWII", "OTC", "INDEX", "TPEX", "^TWII", "TWOII"}
 
 import matplotlib
 
@@ -159,9 +161,9 @@ class WaveAnalysisResult:
 
 
 def _rp(v: float) -> float:
-    """價位存值：50 元以下留兩位（0.05 跳動），其餘一位。興櫃鎖兩位。"""
+    """價位存值：50 元以下留兩位（0.05 跳動），其餘一位。興櫃與指數鎖兩位。"""
     x = float(v)
-    if _px_digits.get() == 2:
+    if _px_digits.get() == 2 or _index_px.get():
         return round(x, 2)
     return round(x, 2) if abs(x) < 50 else round(x, 1)
 
@@ -2283,6 +2285,14 @@ def analyze_wave_structure(
     res_structure = df
     if _kwargs.get("open_is_ref"):
         _px_digits.set(2)
+    index_token = _index_px.set(str(stock_id or "").upper() in _INDEX_IDS)
+    try:
+        return _analyze_wave_structure_body(df, stock_id, stock_name, disposition, _kwargs)
+    finally:
+        _index_px.reset(index_token)
+
+
+def _analyze_wave_structure_body(df, stock_id, stock_name, disposition, _kwargs):
     res = _analyze_core(df, stock_id, stock_name, disposition)
     res.open_is_ref = bool(_kwargs.get("open_is_ref"))
     try:
@@ -2600,9 +2610,13 @@ def _analyze_core(
         )
 
     # 由粗到細。近窗每個低點都試，留下最後一個成立的推動浪（現況第4浪）。
+    # 指數鎖低波動階，與 headless SCALES["low"] 同一組。
+    scales = _SCALES
+    if str(stock_id or "").upper() in {"TWII", "OTC", "TWOII", "^TWII", "INDEX"}:
+        scales = ((0.10, 1.8), (0.08, 1.5), (0.06, 1.3), (0.05, 1.1))
     major_hit: Optional[WaveAnalysisResult] = None
     gate_why: List[str] = []
-    for pct_t, atr_m in _SCALES:
+    for pct_t, atr_m in scales:
         raw = extract_adaptive_zigzag(df, pct_thresh=pct_t, atr_mult=atr_m)
         pivs = collapse_composite_corrections(raw)
         recent_cut = max(0, n - 95)
@@ -2627,7 +2641,7 @@ def _analyze_core(
     if major_hit is not None:
         return major_hit
 
-    for pct_t, atr_m in _SCALES:
+    for pct_t, atr_m in scales:
         raw = extract_adaptive_zigzag(df, pct_thresh=pct_t, atr_mult=atr_m)
         pivs = collapse_composite_corrections(raw)
         # 近窗最高點之外，次高點／主跌段起跌點都試；留下最後一個成立的空頭結構。

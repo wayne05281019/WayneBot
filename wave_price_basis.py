@@ -118,6 +118,23 @@ def orient_heuristic_factor(stored: float, prev_close: float, event_close: float
     return stored_f
 
 
+def heuristic_matches_raw_gap(stored: float, prev_close: float, event_close: float) -> bool:
+    """heuristic_gap 只有在因子對得上當日原始跳空時才還原。
+
+    原始收盤沒有對應跳空時，舊因子會把後段漲跌放大。官方除權息不走這道檢查。
+    """
+    try:
+        prev_f = float(prev_close)
+        event_f = float(event_close)
+    except (TypeError, ValueError):
+        return False
+    if prev_f <= 0 or event_f <= 0:
+        return False
+    direct = event_f / prev_f
+    oriented = orient_heuristic_factor(stored, prev_f, event_f)
+    return abs(oriented - direct) <= max(0.03, abs(direct) * 0.05)
+
+
 def _raw_gap_pair(frame: pd.DataFrame, ex_day: str) -> tuple:
     ymds = list(frame["_ymd"]) if "_ymd" in frame.columns else []
     closes = pd.to_numeric(frame["close"], errors="coerce").tolist()
@@ -154,8 +171,9 @@ def build_pit_adjusted_ohlc(
         ref = _num(row.get("ref_price")) or 0.0
         if src == "heuristic_gap" and (before <= 0 or ref <= 0):
             prev_c, event_c = _raw_gap_pair(out, day)
-            if prev_c and event_c:
-                fac = orient_heuristic_factor(fac, prev_c, event_c)
+            if not prev_c or not event_c or not heuristic_matches_raw_gap(fac, prev_c, event_c):
+                continue
+            fac = orient_heuristic_factor(fac, prev_c, event_c)
         events.append((day, fac, row))
     events.sort(key=lambda item: item[0])
     adj = {name: pd.to_numeric(out[name], errors="coerce").astype(float).tolist() for name in ("open", "high", "low", "close")}
@@ -199,11 +217,21 @@ def structure_frame(
     ex_rights_rows: Sequence[Dict[str, Any]] | None = None,
     as_of_date: Optional[str] = None,
 ) -> pd.DataFrame:
-    """結構運算改吃點時前復權價，原始價留在 raw_*。"""
-    adj = build_pit_adjusted_ohlc(df_raw, ex_rights_rows, as_of_date=as_of_date)
-    out = df_raw.copy()
+    """結構運算改吃點時前復權價，原始價留在 raw_*。
+
+    已帶 raw_* 的框再進來時，從原始價重算，避免同一事件被乘兩次。
+    """
+    source = df_raw
+    if df_raw is not None and "raw_close" in getattr(df_raw, "columns", []):
+        source = df_raw.copy()
+        for col in ("open", "high", "low", "close"):
+            raw_col = f"raw_{col}"
+            if raw_col in source.columns:
+                source[col] = pd.to_numeric(source[raw_col], errors="coerce")
+    adj = build_pit_adjusted_ohlc(source, ex_rights_rows, as_of_date=as_of_date)
+    out = source.copy()
     for col in ("open", "high", "low", "close"):
-        out[f"raw_{col}"] = pd.to_numeric(df_raw[col], errors="coerce")
+        out[f"raw_{col}"] = pd.to_numeric(source[col], errors="coerce")
         out[col] = pd.to_numeric(adj[f"adj_{col}"], errors="coerce")
     out.attrs["ex_rights_window"] = dict(adj.attrs.get("ex_rights_window") or {})
     return out

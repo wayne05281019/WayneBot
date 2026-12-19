@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import sqlite3
+from pathlib import Path
 
 import pandas as pd
 
 from setup_scanner import (
     EXHAUST_NOTE,
+    bear_conflict_reason,
     chip_points,
     classify_setup,
     heatmap_points,
@@ -279,3 +281,157 @@ def test_chip_headwind_and_required_fields(tmp_path):
     assert row["score_breakdown"]["structure_score"] == 25
     assert "勝率" not in str(row)
     assert "probability" not in str(row).lower()
+
+
+def test_bear_verdict_cannot_enter_bull_board(tmp_path, monkeypatch):
+    db = tmp_path / "bear.db"
+    _db(db, [{"id": "2330", "name": "台積電", "market": "TW", "sector": "半導體業", "frame": _bars(_trend(), volume=900)}])
+
+    class _Wave:
+        single_verdict = {
+            "primary_code": "V_TOP",
+            "direction": "bear",
+            "match_status": "confirmed",
+            "launch_allowed": True,
+            "defense_px": 90.0,
+            "invalidation_px": 95.0,
+        }
+
+    monkeypatch.setattr("elliott_wave_engine.analyze_wave_structure", lambda *a, **k: _Wave())
+    monkeypatch.setattr("headless_core.attach_headless", lambda *a, **k: None)
+    monkeypatch.setattr(
+        "chart_payload_v2.build_chart_payload_v2",
+        lambda *a, **k: {
+            "verdict": {"primary_code": "V_TOP", "direction": "bear", "match_status": "confirmed", "launch_allowed": True},
+            "levels": {
+                "entry_ref_px": 127.6,
+                "defense_px": 90.0,
+                "invalidation_px": 95.0,
+                "confirm_px": 80.0,
+                "next_stage": "確認向下破底",
+                "trigger_mode": "close_confirmed",
+            },
+        },
+    )
+    result = scan_setup_candidates(str(db), as_of_date="20260170")
+    assert result["candidates"] == []
+    assert result["excluded"]["single_verdict_bear_conflict"] >= 1
+    hit = result["bear_conflict_watchlist"][0]
+    assert hit["symbol"] == "2330"
+    assert hit["setup_type"] in ("WAVE_2_TO_3", "WAVE_4_TO_5", "BREAKOUT_READY", "BOTTOM_REBOUND")
+    assert hit["reason"] == "single_verdict_bear_conflict: V_TOP"
+    assert bear_conflict_reason({"primary_code": "HS_TOP", "direction": "bear"}) == "single_verdict_bear_conflict: HS_TOP"
+    assert bear_conflict_reason({"primary_code": "IMPULSE_BULL", "direction": "bull"}) is None
+    assert bear_conflict_reason({"primary_code": "APPROACHING_UP_BREAKDOWN", "direction": None}) == "single_verdict_downside_conflict: APPROACHING_UP_BREAKDOWN"
+    source = Path("setup_scanner.py").read_text(encoding="utf-8")
+    assert "確認價仍留 setup" not in source
+    assert 'keys = ("entry_ref_px", "defense_px", "invalidation_px")' not in source
+
+
+def test_hs_top_bear_payload_cannot_keep_bull_confirm(tmp_path, monkeypatch):
+    db = tmp_path / "hs.db"
+    _db(db, [{"id": "2454", "name": "聯發科", "market": "TW", "sector": "半導體業", "frame": _bars(_trend(), volume=900)}])
+
+    class _Wave:
+        single_verdict = {
+            "primary_code": "IMPULSE_BULL",
+            "direction": "bull",
+            "match_status": "open",
+            "launch_allowed": False,
+            "defense_px": 120.0,
+            "invalidation_px": 118.0,
+        }
+
+    monkeypatch.setattr("elliott_wave_engine.analyze_wave_structure", lambda *a, **k: _Wave())
+    monkeypatch.setattr("headless_core.attach_headless", lambda *a, **k: None)
+    monkeypatch.setattr(
+        "chart_payload_v2.build_chart_payload_v2",
+        lambda *a, **k: {
+            "verdict": {"primary_code": "HS_TOP", "direction": "bear", "match_status": "confirmed", "launch_allowed": True},
+            "levels": {
+                "entry_ref_px": 127.6,
+                "defense_px": 140.0,
+                "invalidation_px": 145.0,
+                "confirm_px": 110.0,
+                "next_stage": "確認向下破底",
+                "trigger_mode": "close_confirmed",
+            },
+        },
+    )
+    result = scan_setup_candidates(str(db), as_of_date="20260170")
+    assert result["candidates"] == []
+    hit = result["bear_conflict_watchlist"][0]
+    assert hit["symbol"] == "2454"
+    assert hit["reason"] == "single_verdict_bear_conflict: HS_TOP"
+    assert hit["direction"] == "bear"
+
+
+def test_approaching_down_breakdown_stays_off_bull_board(tmp_path, monkeypatch):
+    db = tmp_path / "down.db"
+    _db(db, [{"id": "1301", "name": "台塑", "market": "TW", "sector": "塑膠工業", "frame": _bars(_trend(), volume=900)}])
+
+    class _Wave:
+        single_verdict = {
+            "primary_code": "APPROACHING_UP_BREAKDOWN",
+            "direction": None,
+            "match_status": "open",
+            "launch_allowed": False,
+            "defense_px": 120.0,
+            "invalidation_px": 118.0,
+        }
+
+    monkeypatch.setattr("elliott_wave_engine.analyze_wave_structure", lambda *a, **k: _Wave())
+    monkeypatch.setattr("headless_core.attach_headless", lambda *a, **k: None)
+    result = scan_setup_candidates(str(db), as_of_date="20260170")
+    assert result["candidates"] == []
+    hit = result["bear_conflict_watchlist"][0]
+    assert hit["symbol"] == "1301"
+    assert hit["reason"] == "single_verdict_downside_conflict: APPROACHING_UP_BREAKDOWN"
+
+
+def test_bull_board_levels_match_chart_payload(tmp_path, monkeypatch):
+    db = tmp_path / "bull.db"
+    _db(db, [{"id": "2330", "name": "台積電", "market": "TW", "sector": "半導體業", "frame": _bars(_trend(), volume=900)}])
+
+    class _Wave:
+        single_verdict = {
+            "primary_code": "IMPULSE_BULL",
+            "direction": "bull",
+            "match_status": "open",
+            "launch_allowed": False,
+            "defense_px": 120.0,
+            "invalidation_px": 118.0,
+        }
+
+    payload = {
+        "verdict": {
+            "primary_code": "IMPULSE_BULL",
+            "direction": "bull",
+            "match_status": "open",
+            "launch_allowed": False,
+        },
+        "levels": {
+            "entry_ref_px": 127.6,
+            "defense_px": 121.5,
+            "invalidation_px": 119.0,
+            "confirm_px": 130.0,
+            "next_stage": "確認向上突破",
+            "trigger_mode": "intraday_alert",
+        },
+    }
+    monkeypatch.setattr("elliott_wave_engine.analyze_wave_structure", lambda *a, **k: _Wave())
+    monkeypatch.setattr("headless_core.attach_headless", lambda *a, **k: None)
+    monkeypatch.setattr("chart_payload_v2.build_chart_payload_v2", lambda *a, **k: payload)
+    result = scan_setup_candidates(str(db), as_of_date="20260170")
+    assert result["candidates"]
+    row = result["candidates"][0]
+    levels = payload["levels"]
+    verdict = payload["verdict"]
+    assert row["direction"] == verdict["direction"] == "bull"
+    assert row["primary_code"] == verdict["primary_code"]
+    assert row["match_status"] == verdict["match_status"]
+    assert row["launch_allowed"] is False
+    for key in ("entry_ref_px", "defense_px", "invalidation_px", "confirm_px", "next_stage", "trigger_mode"):
+        assert row[key] == levels[key]
+    assert row["invalidation_px"] <= row["defense_px"]
+    assert result["bear_conflict_watchlist"] == []

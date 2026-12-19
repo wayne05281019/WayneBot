@@ -281,18 +281,41 @@ def split_subwaves(done: bool, minute_bars: Optional[Sequence[Any]], nodes: Sequ
     }
 
 
-def _rail_distance(df: pd.DataFrame) -> Tuple[Optional[float], Optional[float]]:
-    if len(df) < 20:
-        return None, None
+def rail_fit(df: pd.DataFrame) -> Optional[Dict[str, float]]:
+    """近 30 根高低點迴歸軌：最後一根價位、斜率、窗首擬合價。"""
+    if df is None or len(df) < 20:
+        return None
+    n = min(30, len(df))
     y = np.arange(len(df))
     high = df["high"].astype(float).to_numpy()
     low = df["low"].astype(float).to_numpy()
-    up = np.polyfit(y[-30:], high[-30:], 1)
-    dn = np.polyfit(y[-30:], low[-30:], 1)
+    up = np.polyfit(y[-n:], high[-n:], 1)
+    dn = np.polyfit(y[-n:], low[-n:], 1)
     last = len(df) - 1
+    first = last - n + 1
+    return {
+        "up_px": float(np.polyval(up, last)),
+        "dn_px": float(np.polyval(dn, last)),
+        "up_slope": float(up[0]),
+        "dn_slope": float(dn[0]),
+        "up_start": float(np.polyval(up, first)),
+        "dn_start": float(np.polyval(dn, first)),
+    }
+
+
+def rail_prices(df: pd.DataFrame) -> Tuple[Optional[float], Optional[float]]:
+    """近 30 根高低點迴歸軌在最後一根的價位。"""
+    fit = rail_fit(df)
+    if not fit:
+        return None, None
+    return fit["up_px"], fit["dn_px"]
+
+
+def _rail_distance(df: pd.DataFrame) -> Tuple[Optional[float], Optional[float]]:
+    up_px, dn_px = rail_prices(df)
+    if up_px is None or dn_px is None:
+        return None, None
     close = float(df["close"].iloc[-1])
-    up_px = float(np.polyval(up, last))
-    dn_px = float(np.polyval(dn, last))
     above = (up_px - close) / close if up_px > close else None
     below = (close - dn_px) / close if close > dn_px else None
     return above, below
@@ -328,7 +351,12 @@ def _long_body(df: pd.DataFrame, idx: int, *, bull: bool) -> bool:
 
 
 def parabolic_run_hit(df: pd.DataFrame) -> bool:
-    """§8.3 高乖離：連漲停、MA20 乖離加連續長紅，或 20 日漲幅達 40%。"""
+    """§8.3 高乖離：連漲停、MA20 乖離加連續長紅，或 20 日漲幅達 40%。
+
+    MA20、乖離、20 日漲幅都讀傳入框的 close。attach_headless 傳入 structure_df，
+    也就是點時前復權收盤。未對上當日原始跳空的 heuristic_gap 不進入還原，
+    避免把假缺口算成假過熱。
+    """
     if df is None or len(df) < 20:
         return False
     close = df["close"].astype(float)
@@ -345,7 +373,10 @@ def parabolic_run_hit(df: pd.DataFrame) -> bool:
 
 
 def panic_capitulation_hit(df: pd.DataFrame) -> bool:
-    """與 PARABOLIC_RUN 對稱的恐慌殺盤，不得計入一般多空啟動。"""
+    """與 PARABOLIC_RUN 對稱的恐慌殺盤，不得計入一般多空啟動。
+
+    20 日跌幅、MA20、乖離都讀傳入框的 close，與 parabolic_run_hit 同一口徑。
+    """
     if df is None or len(df) < 20:
         return False
     close = df["close"].astype(float)
@@ -385,7 +416,7 @@ def parabolic_sub_tag(df: pd.DataFrame) -> str:
     return "PARABOLIC_CONTINUATION"
 
 
-def classify_nonwave(df: pd.DataFrame, *, vol_reliable: bool = True, disposition: bool = False, ex_rights: bool = False, emerging_lots: Optional[float] = None, failed: bool = False, post_break: bool = False, emerging: bool = False) -> str:
+def classify_nonwave(df: pd.DataFrame, *, vol_reliable: bool = True, disposition: bool = False, ex_rights: bool = False, emerging_lots: Optional[float] = None, failed: bool = False, post_break: bool = False, emerging: bool = False, reclaim_watch: bool = False) -> str:
     if df is None or len(df) < 20:
         return "INSUFFICIENT_DATA"
     if emerging and not vol_reliable:
@@ -406,11 +437,31 @@ def classify_nonwave(df: pd.DataFrame, *, vol_reliable: bool = True, disposition
         return "PARABOLIC_RUN"
     if panic_capitulation_hit(df):
         return "PANIC_CAPITULATION"
+    if reclaim_watch:
+        return "POST_BREAK_RECLAIM_WATCH"
+    # §8.3 Priority 3／4：下降壓力軌下方準備向上突破；上升支撐軌上方準備向下跌破。
+    # 距離用 (upper_rail - close) / close 與 (close - lower_rail) / close。
+    fit = rail_fit(df)
+    if fit:
+        close_px = float(close.iloc[-1])
+        high_px = float(df["high"].iloc[-1])
+        low_px = float(df["low"].iloc[-1])
+        up_px = float(fit["up_px"])
+        dn_px = float(fit["dn_px"])
+        if fit["up_slope"] < 0 and close_px > 0 and up_px > close_px:
+            dist_below = (up_px - close_px) / close_px
+            pierced = high_px >= up_px
+            if dist_below <= 0.030 or pierced:
+                return "APPROACHING_DOWN_BREAKOUT"
+        if fit["dn_slope"] > 0 and dn_px > 0 and close_px > dn_px:
+            dist_above = (close_px - dn_px) / close_px
+            pierced = low_px <= dn_px
+            if dist_above <= 0.030 or pierced:
+                return "APPROACHING_UP_BREAKDOWN"
+    # 跌破後若仍落在貼軌窗之外，不可掉進趨勢漂移，否則未確認反彈會遞補主判。
+    if post_break:
+        return "POST_BREAK_UNDECIDED"
     above, below = _rail_distance(df)
-    if below is not None and below <= 0.030 and (above is None or below < (above or 1)):
-        return "APPROACHING_DOWN_BREAKOUT"
-    if above is not None and above <= 0.030:
-        return "APPROACHING_UP_BREAKDOWN"
     span = float(close.tail(20).max() / max(close.tail(20).min(), 1e-9) - 1.0)
     ma5 = float(close.tail(5).mean())
     ma10 = float(close.tail(10).mean())
@@ -432,8 +483,6 @@ def classify_nonwave(df: pd.DataFrame, *, vol_reliable: bool = True, disposition
         if gap >= 0.03:
             return "GAP_DISLOCATION_DIGEST"
         return "TREND_DRIFT"
-    if post_break:
-        return "POST_BREAK_UNDECIDED"
     if failed:
         return "FAILED_PATTERN_DIGEST"
     if span > 0.12:
@@ -511,11 +560,18 @@ def state_match(res: Any, df: pd.DataFrame, scan: Dict[str, Any], nonwave: str) 
 def projection_pack(df: pd.DataFrame, *, bull: bool, wave1_extreme: Optional[float] = None, unlocked: bool = False) -> Dict[str, Any]:
     if df is None or len(df) < 10:
         return {}
-    start = float(df["low"].iloc[:10].min()) if bull else float(df["high"].iloc[:10].max())
-    end = float(df["high"].astype(float).max()) if bull else float(df["low"].astype(float).min())
-    # 只用傳入這段，不看呼叫端外面的未來棒。
+    from structure_readout import recent_swing_leg
+
+    leg = recent_swing_leg(df, bull=bull)
+    if leg is None:
+        start = float(df["low"].iloc[-20:].min()) if bull else float(df["high"].iloc[-20:].max())
+        end = float(df["high"].iloc[-20:].max()) if bull else float(df["low"].iloc[-20:].min())
+        anchor = end
+    else:
+        start, end, anchor = float(leg["leg_start"]), float(leg["leg_end"]), float(leg["anchor"])
+    # 只用傳入這段的近端波段，不用全窗最低到最高，避免把歷史振幅再加一次。
     w4 = filter_w4_overlap(retrace_levels(start, end, kind="w4"), wave1_extreme, bull=bull)
-    ext = measured_targets(start, end, bull=bull, unlocked=unlocked)
+    ext = measured_targets(start, end, bull=bull, unlocked=unlocked, anchor=anchor)
     marks = [{"price": px, "family": "retrace", "anchor": f"{start:.4f}-{end:.4f}", "name": f"回撤{k}"} for k, px in retrace_levels(start, end).items()]
     marks += [{"price": px, "family": "extension", "anchor": f"{start:.4f}-{end:.4f}", "name": f"等幅{k}"} for k, px in ext["linear_target"].items()]
     atr = None
@@ -563,6 +619,7 @@ def _prior_verdicts(df: pd.DataFrame, *, minute_bars, market, disposition, ex_ri
                 prev_raw,
                 cut,
                 str(raw_verdict.get("nonwave_state") or ""),
+                released=str(raw_verdict.get("post_break_phase") or "") == "released",
             )
         prev_raw = {
             "raw_primary": raw_verdict.get("raw_primary"),
@@ -596,7 +653,20 @@ def attach_headless(res: Any, df: pd.DataFrame, *, minute_bars: Optional[Sequenc
     vol_ok = True
     if str(market).upper() in ("EM", "EMERGING") or (emerging_lots is not None and emerging_lots < 20):
         vol_ok = False
+    from structure_readout import detect_post_break, evaluate_c_follow
+
     scan = scan_patterns_v1(df, vol_reliable=vol_ok and not disposition, disposition=disposition, emerging_lots=emerging_lots)
+    broken = detect_post_break(df)
+    res.post_break = broken
+    scan["post_break"] = bool(broken.get("active")) and broken.get("phase") != "reclaim_watch"
+    scan["reclaim_watch"] = broken.get("phase") == "reclaim_watch"
+    scan["post_break_level"] = broken.get("broken_level")
+    follow = evaluate_c_follow(df)
+    res.c_follow = c_follow_state(
+        clean_five=bool(follow.get("clean_five")),
+        volume_break=bool(follow.get("volume_break")),
+        pullback_three_holds=bool(follow.get("pullback_three_holds")),
+    )
     atr = atr_pct(df)
     tier = scale_tier(atr, market, prev_tier, hold_days)
     role = _candidate(res)
@@ -631,6 +701,7 @@ def attach_headless(res: Any, df: pd.DataFrame, *, minute_bars: Optional[Sequenc
         failed=bool(scan.get("failed")),
         post_break=bool(scan.get("post_break")),
         emerging=str(market).upper() in ("EM", "EMERGING") or emerging_lots is not None,
+        reclaim_watch=bool(scan.get("reclaim_watch")),
     )
     res.nonwave_state = nonwave
     try:
@@ -686,7 +757,6 @@ def attach_headless(res: Any, df: pd.DataFrame, *, minute_bars: Optional[Sequenc
     res.mtf_reason = verdict.get("mtf_reason")
     res.thumbnail_def = thumbnail_def(res, minute_bars)
     res.subwave_split = split_subwaves(role == "CONFIRMED", minute_bars, [])
-    res.c_follow = c_follow_state(clean_five=False, volume_break=False, pullback_three_holds=False)
     try:
         abc = bull_done_abc(df, int(np.argmax(df["high"].astype(float).to_numpy()[:-5]))) if len(df) > 20 else None
     except Exception:

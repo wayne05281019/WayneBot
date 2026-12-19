@@ -28,6 +28,33 @@ def _ymd(value: Any) -> str:
     return "".join(ch for ch in str(value or "") if ch.isdigit())[:8]
 
 
+def _confirm_raw(frame: pd.DataFrame, confirm_px: Optional[float], market: str = "") -> Optional[float]:
+    """填息窗內把還原確認價換回同一根的原始價。"""
+    if confirm_px is None or frame is None or frame.empty or "raw_close" not in frame.columns:
+        return confirm_px
+    best_i = None
+    best_gap = None
+    for i in range(len(frame)):
+        for col in ("close", "low", "high"):
+            try:
+                gap = abs(float(frame[col].iloc[i]) - float(confirm_px))
+            except (TypeError, ValueError):
+                continue
+            if best_gap is None or gap < best_gap:
+                best_gap = gap
+                best_i = i
+    if best_i is None:
+        return confirm_px
+    try:
+        raw_c = float(frame["raw_close"].iloc[best_i])
+        adj_c = float(frame["close"].iloc[best_i])
+    except (TypeError, ValueError):
+        return confirm_px
+    if adj_c <= 0:
+        return confirm_px
+    return _tick(float(confirm_px) * raw_c / adj_c, market)
+
+
 def _tick(value: Any, market: str = "") -> Optional[float]:
     try:
         px = float(value)
@@ -179,23 +206,30 @@ def _event_flags(frame: pd.DataFrame, idx: int, naked: Dict[str, Any], window: D
     return flags
 
 
-def _daily_bars(raw: pd.DataFrame, adj: pd.DataFrame, *, market: str, disposition: bool, window: Dict[str, Any]) -> List[Dict[str, Any]]:
+def _index_px(value: Any, market: str) -> float:
+    px = float(value)
+    if market == "index":
+        return float(round_tw_tick(px, market="TWII"))
+    return px
+
+
+def _daily_bars(raw: pd.DataFrame, adj: pd.DataFrame, *, market: str, disposition: bool, window: Dict[str, Any], disp_info: Any = None) -> List[Dict[str, Any]]:
     mkt = "EM" if market == "emerging" else "TWSE"
     out = []
     for i in range(len(raw)):
-        vol = get_effective_volume(raw, i, market_type=mkt)
-        naked = naked_k_classify(raw, i, market_type=mkt)
+        vol = get_effective_volume(raw, i, disp_info, market_type=mkt)
+        naked = naked_k_classify(raw, i, market_type=mkt, disp_info=disp_info, ex_rights_window=window)
         day = _ymd(raw["date"].iloc[i])
         out.append({
             "trade_date": day,
             "timestamp": _iso(day),
             "ohlc_raw": {
-                "o": float(raw["open"].iloc[i]), "h": float(raw["high"].iloc[i]),
-                "l": float(raw["low"].iloc[i]), "c": float(raw["close"].iloc[i]),
+                "o": _index_px(raw["open"].iloc[i], market), "h": _index_px(raw["high"].iloc[i], market),
+                "l": _index_px(raw["low"].iloc[i], market), "c": _index_px(raw["close"].iloc[i], market),
             },
             "ohlc_adj": {
-                "o": float(adj["open"].iloc[i]), "h": float(adj["high"].iloc[i]),
-                "l": float(adj["low"].iloc[i]), "c": float(adj["close"].iloc[i]),
+                "o": _index_px(adj["open"].iloc[i], market), "h": _index_px(adj["high"].iloc[i], market),
+                "l": _index_px(adj["low"].iloc[i], market), "c": _index_px(adj["close"].iloc[i], market),
             },
             "volume": float(raw["volume"].iloc[i] or 0),
             "est_volume": float(vol.get("effective_vol") or raw["volume"].iloc[i] or 0),
@@ -203,6 +237,9 @@ def _daily_bars(raw: pd.DataFrame, adj: pd.DataFrame, *, market: str, dispositio
             "vr20": vol.get("vr20"),
             "vol_reliable": bool(vol.get("vol_reliable")),
             "naked_k_tag": naked.get("code"),
+            "bar_role": "regular",
+            "dvr": vol.get("dvr"),
+            "shrink": None if vol.get("shrink") is None else round(float(vol.get("shrink")), 4),
             "event_flags": _event_flags(raw, i, naked, window, disposition),
         })
     return out
@@ -232,7 +269,7 @@ def _minute_payload(bars: Sequence[Dict[str, Any]], daily_adj: pd.DataFrame, *, 
     for i, bar in enumerate(bars):
         day = _ymd(bar.get("t"))
         fac = float(factor_by_day.get(day) or 1.0)
-        raw = {"o": float(bar["o"]), "h": float(bar["h"]), "l": float(bar["l"]), "c": float(bar["c"])}
+        raw = {"o": _index_px(bar["o"], market), "h": _index_px(bar["h"], market), "l": _index_px(bar["l"], market), "c": _index_px(bar["c"], market)}
         vol = get_effective_volume(frame, i, market_type=mkt) if not frame.empty else {}
         naked = naked_k_classify(frame, i, market_type=mkt) if not frame.empty else {}
         flags = []
@@ -251,6 +288,7 @@ def _minute_payload(bars: Sequence[Dict[str, Any]], daily_adj: pd.DataFrame, *, 
             "vr20": vol.get("vr20"),
             "vol_reliable": bool(vol.get("vol_reliable")),
             "naked_k_tag": naked.get("code"),
+            "bar_role": bar.get("bar_role") or "regular",
             "event_flags": flags,
         })
     return out
@@ -263,7 +301,7 @@ def _pin_price(frame: pd.DataFrame, idx: int, kind: str) -> Tuple[float, str]:
     return float(frame["low"].iloc[i]), "BOTTOM"
 
 
-def _point(time: str, trade_date: str, price: float, kind: str, label: str) -> Dict[str, Any]:
+def _point(time: str, trade_date: str, price: float, kind: str, label: str, price_basis: str = "adj") -> Dict[str, Any]:
     side = "頂" if kind == "TOP" else "底"
     text = f"{label} {side} {price:.1f}" if price < 1000 else f"{label} {side} {price:.1f}"
     if abs(price - round(price)) < 1e-9:
@@ -275,7 +313,7 @@ def _point(time: str, trade_date: str, price: float, kind: str, label: str) -> D
         "time": time,
         "trade_date": trade_date,
         "price": float(price),
-        "price_basis": "adj",
+        "price_basis": price_basis,
         "kind": kind,
         "label": label,
         "display_text": text,
@@ -314,6 +352,9 @@ def _segments_from_pivots(
             "source_tf": source_tf,
             "status": status,
             "style_hint": "solid" if status == "confirmed" else "dashed",
+            "price_basis": "adj",
+            "start_date": a[1],
+            "end_date": b[1],
             "start_point": _point(_iso(a[1]), a[1], a[2], a[3], a[0]),
             "end_point": _point(_iso(b[1]), b[1], b[2], b[3], b[0]),
         })
@@ -359,8 +400,11 @@ def _subwave_segments(bars: Sequence[Dict[str, Any]], *, source_tf: str) -> List
             "source_tf": source_tf,
             "status": "candidate_or_active",
             "style_hint": "dashed",
-            "start_point": _point(_iso(a[1]), _ymd(a[1]), a[2], a[3], a[0]),
-            "end_point": _point(_iso(b[1]), _ymd(b[1]), b[2], b[3], b[0]),
+            "price_basis": "raw",
+            "start_date": _ymd(a[1]),
+            "end_date": _ymd(b[1]),
+            "start_point": _point(_iso(a[1]), _ymd(a[1]), a[2], a[3], a[0], "raw"),
+            "end_point": _point(_iso(b[1]), _ymd(b[1]), b[2], b[3], b[0], "raw"),
         })
     return segs
 
@@ -464,6 +508,82 @@ def _targets(res: Any, verdict: Dict[str, Any], close: float, market: str) -> Li
     return out
 
 
+def _load_full_daily(symbol: str, db_path: str, as_of: str) -> pd.DataFrame:
+    """週線背景用全歷史，不受 400 根視窗截斷。"""
+    con = sqlite3.connect(db_path)
+    try:
+        if str(symbol).upper() in {"TWII", "OTC", "TWOII"}:
+            frame = pd.read_sql_query(
+                "SELECT date, open, high, low, close, volume FROM index_daily WHERE symbol=? AND close>0 ORDER BY date",
+                con,
+                params=("TWII" if str(symbol).upper() in {"TWII", "^TWII"} else str(symbol).upper(),),
+            )
+        elif _market_code(symbol, db_path) == "emerging":
+            frame = pd.read_sql_query(
+                "SELECT date, open, high, low, close, volume FROM emerging_quotes WHERE stock_id=? ORDER BY date",
+                con,
+                params=(symbol,),
+            )
+        else:
+            frame = pd.read_sql_query(
+                "SELECT date, open, high, low, close, volume FROM daily_quotes WHERE stock_id=? ORDER BY date",
+                con,
+                params=(symbol,),
+            )
+    finally:
+        con.close()
+    if frame.empty:
+        return frame
+    frame["date"] = frame["date"].map(_ymd)
+    if as_of:
+        frame = frame[frame["date"] <= as_of]
+    return frame.reset_index(drop=True)
+
+
+def _intraday_honesty(raw, bars30, cov60, cov30, resolved, missing_reason, disposition, frozen, market) -> Dict[str, Any]:
+    day = _ymd(raw["date"].iloc[-1]) if raw is not None and not raw.empty else ""
+    daily_vol = float(raw["volume"].iloc[-1]) if raw is not None and not raw.empty else None
+    day_bars = [b for b in (bars30 or []) if _ymd(b.get("t")) == day]
+    intra = float(sum(float(b.get("v") or 0) for b in day_bars)) if day_bars else None
+    ratio = None
+    if daily_vol and intra is not None and daily_vol > 0:
+        ratio = round(intra / daily_vol, 4)
+    close_bar = next((b for b in day_bars if str(b.get("bar_role") or "") == "close_print" or str(b.get("t") or "")[-4:] in {"1330", "1500"}), None)
+    daily_close = float(raw["close"].iloc[-1]) if raw is not None and not raw.empty else None
+    auction_missing = bool(close_bar is not None and float(close_bar.get("v") or 0) <= 0 and daily_close and abs(float(close_bar.get("c") or 0) - daily_close) >= 0)
+    if close_bar is None and day_bars and daily_close:
+        last = day_bars[-1]
+        auction_missing = abs(float(last.get("c") or 0) - daily_close) > 1e-6
+    reliable = True
+    if disposition or frozen or market == "emerging":
+        reliable = False
+    elif ratio is None or ratio < 0.85:
+        reliable = False
+    note = "分 K 量覆蓋足夠，仍以官方日量為準"
+    if disposition:
+        note = "處置期間停用常規量比"
+    elif frozen or market == "emerging":
+        note = "興櫃或凍結標的不使用分 K 量比"
+    elif ratio is not None and ratio < 0.85:
+        note = f"分 K 量僅佔官方日量 {ratio * 100:.1f}%，尾盤撮合未計入，慎用分 K vr5/vr20"
+    elif ratio is None:
+        note = "分 K 量缺，不計算覆蓋比"
+    return {
+        "60m": cov60["status"],
+        "30m": cov30["status"],
+        "source_60m": resolved["intraday_source"] if cov60["count"] else "unavailable",
+        "count_60m": int(cov60["count"]),
+        "count_30m": int(cov30["count"]),
+        "missing_reason": missing_reason,
+        "daily_vol_raw": daily_vol,
+        "intraday_vol_sum": intra,
+        "vol_ratio_vs_daily": ratio,
+        "closing_auction_missing": bool(auction_missing),
+        "intraday_vol_reliable": bool(reliable),
+        "vol_coverage_note": note,
+    }
+
+
 def build_chart_payload_v2(
     symbol: str,
     as_of_date: Optional[str] = None,
@@ -479,7 +599,12 @@ def build_chart_payload_v2(
     tick_market = _tick_market(market, sid)
     market_latest = _ymd(latest_complete_date(path) or "")
     as_of = _ymd(as_of_date) or market_latest
+    from structure_readout import lookup_disposition_pit
+
     raw = _load_daily(sid, path, as_of)
+    disp_info = lookup_disposition_pit(sid, as_of, path)
+    if disp_info.get("is_disposition"):
+        disposition = True
     events = _events(sid, path, as_of)
     adj = structure_frame(raw, events, as_of_date=as_of) if not raw.empty else raw
     window = dict(getattr(adj, "attrs", {}).get("ex_rights_window") or {})
@@ -523,7 +648,14 @@ def build_chart_payload_v2(
             if invalidation > defense:
                 defense, invalidation = invalidation, defense
     close = float(raw["close"].iloc[-1]) if not raw.empty else None
-    daily_bars = _daily_bars(raw, adj if not adj.empty else raw, market=market, disposition=disposition, window=window) if not raw.empty else []
+    disp_obj = type("Disp", (), {
+        "is_disposition": bool(disposition),
+        "post_disposition_days": int(disp_info.get("post_disposition_day") or 0),
+        "start_ymd": str(disp_info.get("start_date") or ""),
+        "end_ymd": str(disp_info.get("end_date") or ""),
+        "start_date": str(disp_info.get("start_date") or ""),
+    })()
+    daily_bars = _daily_bars(raw, adj if not adj.empty else raw, market=market, disposition=disposition, window=window, disp_info=disp_obj) if not raw.empty else []
     structure = adj.tail(60) if not adj.empty else raw.tail(60)
     structural_low = None
     structural_high = None
@@ -592,6 +724,9 @@ def build_chart_payload_v2(
                 "price_low": px,
                 "price_high": px,
                 "sources": [cluster] if isinstance(cluster, dict) else [{"price": px}],
+                "price_basis": "adj",
+                "start_date": latest_daily,
+                "end_date": latest_daily,
                 "start_point": _point(_iso(latest_daily), latest_daily, px, "BOUND", "fib"),
                 "end_point": _point(_iso(latest_daily), latest_daily, px, "BOUND", "fib"),
             })
@@ -602,6 +737,7 @@ def build_chart_payload_v2(
         data_status = "stale"
     elif cov60["status"] != "ok":
         data_status = "partial"
+    honesty = _intraday_honesty(raw, bars30, cov60, cov30, resolved, missing_reason, disposition, frozen, market)
     alerts = check_post_close_recheck_alerts(
         latest_daily_date=latest_daily,
         market_latest_complete_date=market_latest,
@@ -610,16 +746,70 @@ def build_chart_payload_v2(
         intraday_60=cov60["status"],
         intraday_30=cov30["status"],
     )
+    if not honesty.get("intraday_vol_reliable"):
+        alerts.append({"code": "intraday_vol_low_coverage", "recheck_required": False, "reason": honesty.get("vol_coverage_note")})
     dual = dict(verdict.get("dual_basis") or {})
+    from structure_readout import (
+        PRICE_BASIS_NOTE,
+        build_targets,
+        confirm_stage,
+        dual_scenarios_payload,
+        macro_weekly_levels,
+        separate_defense,
+        split_elim_rows,
+        support_ladder,
+        wave_anchor_note,
+        disposition_volume_stats,
+    )
+
+    frozen_primary = bool(frozen or verdict.get("primary_code") in ("LIQUIDITY_FROZEN", "INSUFFICIENT_DATA"))
+    defense, invalidation, level_note = separate_defense(
+        adj if not adj.empty else raw, defense, invalidation,
+        bull=str(direction or "") != "bear", market=tick_market,
+    )
+    raw_def = (getattr(res, "level_contract", None) or {}).get("raw_defense")
+    raw_inv = (getattr(res, "level_contract", None) or {}).get("raw_invalidation")
+    try:
+        raw_def_f = float(raw_def)
+        raw_inv_f = float(raw_inv)
+    except (TypeError, ValueError):
+        raw_def_f = raw_inv_f = None
+    pack = build_targets(
+        res, adj if not adj.empty else raw,
+        close=float((adj["close"].iloc[-1] if not adj.empty else close) or 0),
+        invalidation=invalidation, market=tick_market, frozen=frozen_primary,
+    )
+    stage = confirm_stage(
+        str(verdict.get("primary_code") or ""),
+        direction,
+        adj if not adj.empty else raw,
+        scan.get("primary") and scan or {"primary": scan.get("primary")},
+        getattr(res, "post_break", None) or {},
+        tick_market,
+    )
+    # scan_patterns primary lives on res scan, not state_match. Prefer pattern neck from elim/primary if present.
+    locked_confirm = str(verdict.get("primary_code") or "") in ("LIQUIDITY_FROZEN", "INSUFFICIENT_DATA", "DISPOSITION_RANGE")
+    if (not locked_confirm) and stage.get("confirm_px") is None and isinstance(getattr(res, "chart_pattern", None), object):
+        neck = getattr(getattr(res, "chart_pattern", None), "neck", None)
+        if neck:
+            stage["confirm_px"] = _tick(neck, tick_market)
+            stage["next_stage"] = stage.get("next_stage") or "確認型態啟動"
+            stage["confirm_reason"] = stage.get("confirm_reason") or "站穩頸線"
     levels = {
         "entry_ref_px": _tick(close, tick_market),
         "defense_px": defense,
         "invalidation_px": invalidation,
-        "confirm_px": _tick((scan.get("primary") or {}).get("confirm") if isinstance(scan.get("primary"), dict) else None, tick_market),
-        "next_stage": None,
-        "trigger_mode": "close_confirmed",
-        "targets": _targets(res, verdict, float(close or 0), tick_market) if res is not None else [],
-        "confluence_zones": list((getattr(res, "fib_pack", None) or {}).get("clusters") or []) if res is not None else [],
+        "defense_basis": "adj",
+        "invalidation_basis": "adj",
+        "targets_basis": "adj",
+        "confirm_px": stage.get("confirm_px"),
+        "next_stage": stage.get("next_stage"),
+        "confirm_reason": stage.get("confirm_reason"),
+        "trigger_mode": stage.get("trigger_mode"),
+        "targets": [] if frozen_primary else list(pack.get("targets") or []),
+        "targets_suppressed_reason": pack.get("suppressed") if frozen_primary else None,
+        "confluence_zones": [] if frozen_primary else list((getattr(res, "fib_pack", None) or {}).get("clusters") or []),
+        "level_note": level_note,
     }
     if window.get("in_fill_window"):
         levels.update({
@@ -627,9 +817,13 @@ def build_chart_payload_v2(
             "defense_raw": dual.get("defense_raw"),
             "invalidation_adj": dual.get("invalidation_adj", invalidation),
             "invalidation_raw": dual.get("invalidation_raw"),
+            "confirm_adj": stage.get("confirm_px"),
+            "confirm_raw": _confirm_raw(adj if not adj.empty else raw, stage.get("confirm_px"), tick_market),
             "dual_basis_note": dual.get("dual_basis_note") or window.get("dual_basis_note"),
         })
     thumb = thumbnail_def(res, None if frozen_or_missing else bars60) if res is not None else {}
+    if thumb:
+        thumb["projection_markers"] = [] if frozen_primary else list(pack.get("markers") or [])
     mtf_res = verdict.get("mtf_resonance")
     mtf_reason = verdict.get("mtf_reason")
     if not bars60 and not frozen:
@@ -639,7 +833,7 @@ def build_chart_payload_v2(
     launch_obj = type("L", (), {
         "structure_role": verdict.get("structure_role"),
         "c_follow": getattr(res, "c_follow", "") if res is not None else "",
-        "state_match": {"primary_code": verdict.get("primary_code"), "match_status": scan.get("match_status")},
+        "state_match": {"primary_code": verdict.get("primary_code"), "match_status": verdict.get("match_status") or scan.get("match_status")},
     })()
     return {
         "meta": {
@@ -653,18 +847,12 @@ def build_chart_payload_v2(
             "data_status": data_status,
             "is_index": market == "index",
             "is_disposition": bool(disposition),
+            "disposition_info": disp_info,
             "is_liquidity_frozen": bool(frozen or verdict.get("primary_code") == "LIQUIDITY_FROZEN"),
             "in_fill_window": bool(window.get("in_fill_window")),
-            "price_basis_note": window.get("dual_basis_note") or "結構與防守都用當日原始價",
+            "price_basis_note": PRICE_BASIS_NOTE,
             "dual_basis_note": window.get("dual_basis_note") or "",
-            "intraday_availability": {
-                "60m": cov60["status"],
-                "30m": cov30["status"],
-                "source_60m": resolved["intraday_source"] if cov60["count"] else "unavailable",
-                "count_60m": int(cov60["count"]),
-                "count_30m": int(cov30["count"]),
-                "missing_reason": missing_reason,
-            },
+            "intraday_availability": honesty,
             "market_regime_context": load_market_regime_context(path),
             "freshness_alerts": alerts,
         },
@@ -673,20 +861,31 @@ def build_chart_payload_v2(
             "primary_code": verdict.get("primary_code"),
             "primary_name_zh": scan.get("primary_name_zh") or verdict.get("primary_code"),
             "sub_tag": verdict.get("sub_tag"),
-            "match_status": scan.get("match_status"),
+            "match_status": verdict.get("match_status") or scan.get("match_status"),
             "direction": direction,
-            "launch_allowed": bool(launch_allowed(launch_obj)),
+            "launch_allowed": bool(launch_allowed(launch_obj)) and not disposition,
+            "secondary_flags": list(verdict.get("secondary_flags") or []),
+            "dvr": disposition_volume_stats(raw, disp_info).get("dvr") if disposition else None,
+            "shrink": disposition_volume_stats(raw, disp_info).get("shrink") if disposition else None,
             "summary_1line": scan.get("summary_1line") or verdict.get("primary_code"),
             "prev_day_primary": scan.get("prev_day_primary"),
             "state_change_reason": scan.get("state_change_reason") or verdict.get("hold_reason"),
             "vol_tag": scan.get("vol_tag"),
             "near_miss": scan.get("near_miss"),
             "alternatives": list(verdict.get("alternatives") or [])[:2],
-            "elim_rows": list(verdict.get("elim_rows") or []),
+            "elim_rows": split_elim_rows(verdict.get("elim_rows") or [])[0],
+            "shadow_elim_rows": split_elim_rows(verdict.get("elim_rows") or [])[1],
             "mtf_resonance": mtf_res,
             "mtf_reason": mtf_reason,
-            "risk_note": verdict.get("risk_note"),
+            "risk_note": (
+                f"處置分盤期間（{disp_info.get('start_date')}～{disp_info.get('end_date')}，{disp_info.get('match_interval_min') or '—'} 分盤）停用常規量比"
+                if disposition else verdict.get("risk_note")
+            ),
         },
+        "dual_scenarios": dual_scenarios_payload(res, frozen=frozen_primary, targets=levels.get("targets") or [], defense=defense, invalidation=invalidation),
+        "support_ladder": [] if frozen_primary else support_ladder(adj if not adj.empty else raw, res, market=tick_market, defense=defense, invalidation=invalidation),
+        "wave_anchor_note": None if frozen_primary else wave_anchor_note(res, adj if not adj.empty else raw, tick_market, targets=levels.get("targets") or []),
+        "macro_weekly_levels": macro_weekly_levels(_load_full_daily(sid, path, as_of), adj if not adj.empty else raw, market=tick_market, close_raw=close),
         "levels": levels,
         "anchors_vs_view_extremes": {
             "structural_anchors": {

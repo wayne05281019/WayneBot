@@ -215,6 +215,7 @@ def main() -> None:
     guard_bad = 0
     flips = 0
     pairs = 0
+    flip_pairs = []
     shadow_stats = {code: {"n": 0, "false": 0} for code in SHADOW_CODES}
     defense_rows = []
     launch_rows = []
@@ -253,6 +254,14 @@ def main() -> None:
             pairs += 1
             if unexplained_flip(keys[i - 1], keys[i], closes[i - 1], closes[i], got.get("defense")):
                 flips += 1
+                flip_pairs.append({
+                    "symbol": symbol,
+                    "as_of": as_of,
+                    "prev_key": keys[i - 1],
+                    "key": keys[i],
+                    "prev_close": closes[i - 1],
+                    "close": closes[i],
+                })
         fut = future_frame(frame, as_of, FORWARD)
         bull = str(got.get("direction") or "") != "bear"
         scores = horizon_scores(got["close"], fut, bull=bull) if len(fut) else {}
@@ -316,7 +325,16 @@ def main() -> None:
             "candidate_confirmed_launch": launch_bad,
             "emerging_guard_breaks": guard_bad,
         },
-        "anti_flap": {"pairs": pairs, "unexplained_flips": flips, "rate": None if pairs == 0 else flips / pairs},
+        "anti_flap": {
+            "pairs": pairs,
+            "unexplained_flips": flips,
+            "rate": None if pairs == 0 else flips / pairs,
+            "unexplained_flip_pairs": flip_pairs,
+        },
+        "baseline_launch_rows": [
+            {"symbol": row["symbol"], "as_of": row["as_of"], "mfe_20": ((row.get("scores") or {}).get("20") or {}).get("mfe")}
+            for row in baseline_launch
+        ],
         "defense_value": {
             "n": len(defense_rows),
             "alert_decline_20": _avg(defense_rows, ("decline", "20")),

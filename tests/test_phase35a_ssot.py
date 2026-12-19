@@ -137,6 +137,19 @@ def test_hysteresis_holds_noise_but_releases_on_invalidation_break():
     assert lifted["primary_code"] == "HS_BOTTOM"
 
 
+def test_parabolic_releases_when_today_condition_cools_even_after_large_move():
+    prev = {"primary_code": "PARABOLIC_RUN", "direction": "bull", "defense_px": 95.0, "invalidation_px": 90.0, "layer": "extreme"}
+    today = {"primary_code": "TREND_DRIFT", "direction": None, "layer": "nonwave"}
+    moved = pd.DataFrame([
+        {"open": 100, "high": 101, "low": 99, "close": 100, "volume": 1000},
+        {"open": 100, "high": 104, "low": 99, "close": 103, "volume": 1000},
+    ])
+    cooled = apply_hysteresis(today, prev, {"primary_code": "PARABOLIC_RUN", "direction": "bull"}, moved, "TREND_DRIFT")
+    assert cooled["held"] is False
+    assert cooled["primary_code"] == "TREND_DRIFT"
+    assert cooled["hold_reason"] == "parabolic_cooled"
+
+
 @pytest.mark.skipif(not DB.exists(), reason="no quote db")
 def test_frozen_and_neutral_names_are_not_aligned():
     frozen = _verdict("1260")

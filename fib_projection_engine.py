@@ -18,11 +18,11 @@ EXTENSION_HIDDEN = (3.618,)
 LOG_MOVE = 0.40
 
 
-def _tick(px: float) -> float:
+def _tick(px: float, market: str = "") -> float:
     px = float(px)
     if px <= 0:
         return 0.0
-    return float(round_tw_tick(px))
+    return float(round_tw_tick(px, market=market))
 
 
 def band_pct(price: float, atr14: Optional[float]) -> float:
@@ -41,6 +41,18 @@ def retrace_levels(start: float, end: float, *, kind: str = "retrace") -> Dict[s
     out: Dict[str, float] = {}
     for r in ratios:
         px = _tick(b - span * r)
+        if px > 0:
+            out[f"{r:.3f}"] = px
+    return out
+
+
+def retrace_levels_market(start: float, end: float, *, kind: str = "retrace", market: str = "") -> Dict[str, float]:
+    a, b = float(start), float(end)
+    span = b - a
+    ratios = W4_RETRACE if kind == "w4" else RETRACE
+    out: Dict[str, float] = {}
+    for r in ratios:
+        px = _tick(b - span * r, market)
         if px > 0:
             out[f"{r:.3f}"] = px
     return out
@@ -77,33 +89,130 @@ def measured_targets(
     *,
     bull: bool,
     unlocked: bool = False,
+    anchor: Optional[float] = None,
+    market: str = "",
+    cap_span: Optional[float] = None,
+    ratios: Optional[Sequence[float]] = None,
 ) -> Dict[str, Any]:
-    """等幅／延伸。預設到 1.618；帶量站上 1.618 且無背離才解鎖 2.000／2.618。3.618 只進 hidden。"""
+    """等幅／延伸。對數式固定為 anchor × (leg_end／leg_start) ** ratio。
+
+    預設到 1.618；帶量站上 1.618 且無背離才解鎖 2.000／2.618。3.618 只進 hidden。
+    cap_span：W5／空5 在 W3 短於 W1 時，延伸幅度不得超過 W3 腿長。
+    """
     a, b = float(start), float(end)
     span = b - a
+    base = float(anchor) if anchor is not None else b
     use_log = abs(span) / max(abs(a), 1e-9) >= LOG_MOVE
-    ratios = list(EXTENSION) + (list(EXTENSION_UNLOCK) if unlocked else [])
+    ratios = list(ratios) if ratios is not None else list(EXTENSION) + (list(EXTENSION_UNLOCK) if unlocked else [])
     linear: Dict[str, float] = {}
     log_map: Dict[str, float] = {}
+    ratio_used = abs(b / a) if a > 0 and b > 0 else None
+
+    def _cap(raw: float) -> float:
+        if cap_span is None or cap_span <= 0:
+            return raw
+        if bull:
+            return min(raw, base + float(cap_span))
+        return max(raw, base - float(cap_span))
+
     for r in ratios:
-        raw = b + span * r if bull else b - abs(span) * r
-        px = _tick(raw)
-        if not bull and px <= 0:
+        raw = base + abs(span) * r if bull else base - abs(span) * r
+        raw = _cap(raw)
+        px = _tick(raw, market)
+        if px <= 0:
             continue
-        if px > 0:
-            linear[f"{r:.3f}"] = px
-        if use_log and a > 0 and b > 0:
-            log_raw = math.exp(math.log(b) + (math.log(b) - math.log(a)) * r) if bull else math.exp(math.log(b) - abs(math.log(b) - math.log(a)) * r)
-            log_px = _tick(log_raw)
+        linear[f"{r:.3f}"] = px
+        if use_log and ratio_used and base > 0:
+            # 多頭 leg_end>leg_start；空頭 leg_end<leg_start。結果必須維持正價。
+            log_raw = base * (ratio_used ** r) if bull else base * ((b / a) ** r)
+            log_raw = _cap(log_raw)
+            log_px = _tick(log_raw, market)
             if log_px > 0:
                 log_map[f"{r:.3f}"] = log_px
     hidden: Dict[str, float] = {}
     for r in EXTENSION_HIDDEN:
-        raw = b + span * r if bull else b - abs(span) * r
-        px = _tick(raw)
+        raw = _cap(base + abs(span) * r if bull else base - abs(span) * r)
+        px = _tick(raw, market)
         if px > 0:
             hidden[f"{r:.3f}"] = px
-    return {"linear_target": linear, "log_target": log_map if use_log else {}, "hidden": hidden, "log_active": use_log}
+    return {
+        "linear_target": linear,
+        "log_target": log_map if use_log else {},
+        "hidden": hidden,
+        "log_active": use_log,
+        "leg_start": a,
+        "leg_end": b,
+        "anchor": base,
+    }
+
+
+def fib_projection_engine(
+    leg_start: float,
+    leg_end: float,
+    *,
+    anchor: float,
+    bull: bool,
+    trigger_px: float,
+    invalidation_px: Optional[float],
+    market: str = "",
+    unlocked: bool = False,
+    method_family: str = "extension",
+    w1_span: Optional[float] = None,
+    w3_span: Optional[float] = None,
+    w5_passed_w3: bool = True,
+) -> List[Dict[str, Any]]:
+    """levels.targets 與 thumbnail 測距的唯一出口。"""
+    cap = None
+    ratios_force = None
+    if w1_span and w3_span and w3_span < w1_span:
+        cap = float(w3_span)
+    if method_family == "w5_equal" and w5_passed_w3:
+        ratios_force = (0.618, 1.000)
+    elif method_family == "w5_equal" and not w5_passed_w3:
+        # 未過第 3 浪：腿就是 (0→3)，比例 0.382／0.618，不再拿 |W3−W1| 另算一條。
+        ratios_force = (0.382, 0.618)
+        cap = None
+    pack = measured_targets(
+        leg_start, leg_end, bull=bull, unlocked=unlocked, anchor=anchor, market=market, cap_span=cap,
+        ratios=ratios_force,
+    )
+    rows = []
+    linear_map = pack.get("linear_target") or {}
+    log_map = pack.get("log_target") or {}
+    if ratios_force:
+        items = [(f"{r:.3f}", linear_map[f"{r:.3f}"]) for r in ratios_force if f"{r:.3f}" in linear_map]
+    else:
+        items = list(linear_map.items())
+    for name, lin in items:
+        try:
+            ratio = float(name)
+        except ValueError:
+            ratio = None
+        target = _tick(lin, market)
+        if target <= 0:
+            continue
+        entry = float(trigger_px)
+        reached = (target <= entry) if bull else (target >= entry)
+        rr = None
+        if not reached and invalidation_px and trigger_px and abs(float(trigger_px) - float(invalidation_px)) > 1e-9:
+            risk = abs(float(trigger_px) - float(invalidation_px))
+            reward = (target - float(trigger_px)) if bull else (float(trigger_px) - target)
+            rr = None if reward <= 0 or risk <= 0 else round(reward / risk, 4)
+        rows.append({
+            "trigger_px": _tick(trigger_px, market),
+            "anchor_px": _tick(anchor, market),
+            "method_family": method_family,
+            "ratio": ratio,
+            "linear_target": target,
+            "log_target": log_map.get(name),
+            "target_px": target,
+            "invalidation_px": None if invalidation_px is None else _tick(invalidation_px, market),
+            "rr_ratio": rr,
+            "status": "reached" if reached else "open",
+            "wave_start_px": float(leg_start),
+            "wave_end_px": float(leg_end),
+        })
+    return rows
 
 
 def confluence_clusters(

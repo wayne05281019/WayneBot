@@ -24,20 +24,119 @@
   "anti_flap": {
     "pairs": 120,
     "unexplained_flips": 10,
-    "rate": 0.08333333333333333
+    "rate": 0.08333333333333333,
+    "unexplained_flip_pairs": [
+      {
+        "symbol": "2330",
+        "as_of": "20240102",
+        "prev_key": "FALLBACK_FIB_BOX|IMPULSE_BULL",
+        "key": "FALLBACK_FIB_BOX|BOX_DISTRIBUTION",
+        "prev_close": 593.0,
+        "close": 593.0
+      },
+      {
+        "symbol": "6213",
+        "as_of": "20240102",
+        "prev_key": "FALLBACK_FIB_BOX|BOTTOM_ABC_BOUNCE",
+        "key": "FALLBACK_FIB_BOX|BOX_CONTINUATION",
+        "prev_close": 83.7,
+        "close": 84.8
+      },
+      {
+        "symbol": "2317",
+        "as_of": "20250205",
+        "prev_key": "IMPULSE_BULL|GAP_EXHAUSTION",
+        "key": "IMPULSE_BULL|IMPULSE_BULL",
+        "prev_close": 165.5,
+        "close": 165.0
+      },
+      {
+        "symbol": "2313",
+        "as_of": "20210416",
+        "prev_key": "CHART_PATTERN|TRIPLE_BOTTOM",
+        "key": "CHART_PATTERN|BOX_RANGE",
+        "prev_close": 42.1,
+        "close": 42.5
+      },
+      {
+        "symbol": "8046",
+        "as_of": "20240102",
+        "prev_key": "FALLBACK_FIB_BOX|POST_BREAK_RECLAIM_WATCH",
+        "key": "BOTTOM_ABC_BOUNCE|POST_BREAK_RECLAIM_WATCH",
+        "prev_close": 248.0,
+        "close": 251.5
+      },
+      {
+        "symbol": "8046",
+        "as_of": "20240102",
+        "prev_key": "BOTTOM_ABC_BOUNCE|POST_BREAK_RECLAIM_WATCH",
+        "key": "BOTTOM_ABC_BOUNCE|APPROACHING_UP_BREAKDOWN",
+        "prev_close": 251.5,
+        "close": 250.0
+      },
+      {
+        "symbol": "6213",
+        "as_of": "20220105",
+        "prev_key": "FALLBACK_FIB_BOX|BOTTOM_ABC_BOUNCE",
+        "key": "FALLBACK_FIB_BOX|APPROACHING_UP_BREAKDOWN",
+        "prev_close": 141.0,
+        "close": 138.5
+      },
+      {
+        "symbol": "6213",
+        "as_of": "20220105",
+        "prev_key": "FALLBACK_FIB_BOX|APPROACHING_UP_BREAKDOWN",
+        "key": "BOTTOM_ABC_BOUNCE|BROKEN_TOP",
+        "prev_close": 138.5,
+        "close": 139.5
+      },
+      {
+        "symbol": "8046",
+        "as_of": "20240111",
+        "prev_key": "CHART_PATTERN|BROKEN_BOTTOM",
+        "key": "CHART_PATTERN|BOX_ACCUMULATION",
+        "prev_close": 226.0,
+        "close": 225.5
+      },
+      {
+        "symbol": "2317",
+        "as_of": "20240703",
+        "prev_key": "CHART_PATTERN|BOTTOM_ABC_BOUNCE",
+        "key": "CHART_PATTERN|DOUBLE_TOP",
+        "prev_close": 204.5,
+        "close": 203.0
+      }
+    ]
   },
+  "baseline_launch_rows": [
+    {
+      "symbol": "2330",
+      "as_of": "20240102",
+      "mfe_20": 0.03204047217537942
+    },
+    {
+      "symbol": "2313",
+      "as_of": "20210407",
+      "mfe_20": 0.16179775280898878
+    },
+    {
+      "symbol": "8046",
+      "as_of": "20260625",
+      "mfe_20": 0.3540669856459331
+    }
+  ],
   "defense_value": {
-    "n": 33,
-    "alert_decline_20": -0.06529611244240767,
+    "n": 27,
+    "alert_decline_20": -0.049291391700764055,
     "all_decline_20": -0.0753400053685512
   },
   "launch": {
-    "n": 8,
-    "mfe_20": 0.22962268171168407,
-    "mae_20": -0.019328861209050058,
+    "n": 10,
+    "mfe_20": 0.19754967845164956,
+    "mae_20": -0.03372111299449486,
     "baseline_n": 3,
-    "baseline_mfe_20": 0.13619312264455738,
-    "baseline_mae_20": -0.0944182073416
+    "baseline_mfe_20": 0.18263507021010042,
+    "baseline_mae_20": -0.04797625977605694
   },
   "shadow": {
     "ROUNDING_TOP": {
@@ -51,14 +150,14 @@
       "false_positive_rate": null
     },
     "CUP_HANDLE": {
-      "n": 5,
-      "false": 3,
-      "false_positive_rate": 0.6
+      "n": 10,
+      "false": 8,
+      "false_positive_rate": 0.8
     },
     "FLAG_BULL": {
-      "n": 1,
-      "false": 1,
-      "false_positive_rate": 1.0
+      "n": 0,
+      "false": 0,
+      "false_positive_rate": null
     },
     "FLAG_BEAR": {
       "n": 0,
@@ -105,7 +204,6 @@
     "keep_shadow": [
       "ROUNDING_TOP",
       "ROUNDING_BOTTOM",
-      "CUP_HANDLE",
       "FLAG_BULL",
       "FLAG_BEAR",
       "ISLAND_BOTTOM",
@@ -116,33 +214,32 @@
       "DIAMOND_BOTTOM",
       "BROADENING"
     ],
-    "drop": []
+    "drop": [
+      "CUP_HANDLE"
+    ]
   },
   "rows": [
     {
       "symbol": "TWII",
       "as_of": "20210104",
       "close": 14902.0302734375,
-      "mode": "CHART_PATTERN",
+      "mode": "IMPULSE_BULL",
       "direction": "both",
       "primary": "BOX_RANGE",
-      "primary_key": "CHART_PATTERN|BOX_RANGE",
-      "defense": 13608.7,
-      "invalidation": 13336.5,
+      "primary_key": "IMPULSE_BULL|BOX_RANGE",
+      "defense": 12144.76,
+      "invalidation": 10710.15,
       "targets": [
-        14937.1,
-        17645.0,
-        19315.0,
-        20510.0,
-        22025.0,
-        18510.0,
-        21135.0,
-        23225.0,
-        26190.0
+        13525.0,
+        14380.0,
+        15655.0,
+        16590.0,
+        17260.0,
+        18110.0
       ],
       "vol_reliable": true,
-      "nonwave": "APPROACHING_DOWN_BREAKOUT",
-      "role": "UNSET",
+      "nonwave": "APPROACHING_UP_BREAKDOWN",
+      "role": "CONFIRMED",
       "launch_confirmed": false,
       "vol_tag": null,
       "near_miss": {
@@ -174,22 +271,19 @@
         "close": 14902.0302734375
       },
       "fingerprint": {
-        "mode": "CHART_PATTERN",
+        "mode": "IMPULSE_BULL",
         "primary": "BOX_RANGE",
-        "defense": 13608.7,
-        "invalidation": 13336.5,
-        "nonwave": "APPROACHING_DOWN_BREAKOUT",
-        "role": "UNSET",
+        "defense": 12144.76,
+        "invalidation": 10710.15,
+        "nonwave": "APPROACHING_UP_BREAKDOWN",
+        "role": "CONFIRMED",
         "targets": [
-          14937.1,
-          17645.0,
-          19315.0,
-          20510.0,
-          22025.0,
-          18510.0,
-          21135.0,
-          23225.0,
-          26190.0
+          13525.0,
+          14380.0,
+          15655.0,
+          16590.0,
+          17260.0,
+          18110.0
         ]
       },
       "negative": [],
@@ -216,7 +310,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -231,13 +325,13 @@
       "invalidation": 45.7,
       "targets": [
         33.9,
-        21.2,
-        14.7,
-        10.1,
-        4.19
+        42.95,
+        41.6,
+        40.65,
+        39.4
       ],
       "vol_reliable": true,
-      "nonwave": "BOX_CONTINUATION",
+      "nonwave": "POST_BREAK_UNDECIDED",
       "role": "UNSET",
       "launch_confirmed": false,
       "vol_tag": null,
@@ -264,14 +358,14 @@
         "primary": "DOUBLE_TOP",
         "defense": 39.8,
         "invalidation": 45.7,
-        "nonwave": "BOX_CONTINUATION",
+        "nonwave": "POST_BREAK_UNDECIDED",
         "role": "UNSET",
         "targets": [
           33.9,
-          21.2,
-          14.7,
-          10.1,
-          4.19
+          42.95,
+          41.6,
+          40.65,
+          39.4
         ]
       },
       "negative": [],
@@ -298,7 +392,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -313,14 +407,14 @@
       "invalidation": 67.6,
       "targets": [
         88.5,
-        201.5,
-        221.0,
-        234.5,
-        252.0,
-        212.0,
-        242.5,
-        266.5,
-        301.0
+        86.8,
+        97.3,
+        105.0,
+        114.5,
+        90.9,
+        107.0,
+        120.5,
+        139.5
       ],
       "vol_reliable": true,
       "nonwave": "BOX_CONTINUATION",
@@ -348,6 +442,9 @@
           "name": "杯柄型態",
           "direction": "bull",
           "role": "shadow_only",
+          "tier": "shadow_only",
+          "neckline": 77.3,
+          "confirm": 77.3,
           "phase": "",
           "position_ok": false,
           "price_confirmed": false,
@@ -381,14 +478,14 @@
         "role": "UNSET",
         "targets": [
           88.5,
-          201.5,
-          221.0,
-          234.5,
-          252.0,
-          212.0,
-          242.5,
-          266.5,
-          301.0
+          86.8,
+          97.3,
+          105.0,
+          114.5,
+          90.9,
+          107.0,
+          120.5,
+          139.5
         ]
       },
       "negative": [],
@@ -415,7 +512,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -433,13 +530,13 @@
         550.5,
         566.7,
         593.0,
-        251.5,
-        179.0,
-        127.5,
-        62.3
+        574.0,
+        563.0,
+        555.0,
+        545.0
       ],
       "vol_reliable": true,
-      "nonwave": "APPROACHING_DOWN_BREAKOUT",
+      "nonwave": "APPROACHING_UP_BREAKDOWN",
       "role": "UNSET",
       "launch_confirmed": false,
       "vol_tag": null,
@@ -466,17 +563,17 @@
         "primary": "BOX_DISTRIBUTION",
         "defense": 524.0,
         "invalidation": 567.0,
-        "nonwave": "APPROACHING_DOWN_BREAKOUT",
+        "nonwave": "APPROACHING_UP_BREAKDOWN",
         "role": "UNSET",
         "targets": [
           524.3,
           550.5,
           566.7,
           593.0,
-          251.5,
-          179.0,
-          127.5,
-          62.3
+          574.0,
+          563.0,
+          555.0,
+          545.0
         ]
       },
       "negative": [],
@@ -503,29 +600,29 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
       "symbol": "8046",
       "as_of": "20250307",
       "close": 133.5,
-      "mode": "IMPULSE_BULL",
+      "mode": "CHART_PATTERN",
       "direction": "bear",
       "primary": "BROKEN_TOP",
-      "primary_key": "IMPULSE_BULL|BROKEN_TOP",
-      "defense": 103.0,
-      "invalidation": 103.5,
+      "primary_key": "CHART_PATTERN|BROKEN_TOP",
+      "defense": 127.0,
+      "invalidation": 148.0,
       "targets": [
-        137.5,
-        148.0,
-        163.5,
-        0.22,
-        41.95
+        104.8,
+        134.5,
+        126.5,
+        120.5,
+        113.0
       ],
       "vol_reliable": true,
-      "nonwave": "CHOP_WHIPSAW",
-      "role": "CONFIRMED",
+      "nonwave": "POST_BREAK_UNDECIDED",
+      "role": "UNSET",
       "launch_confirmed": true,
       "vol_tag": null,
       "near_miss": null,
@@ -537,7 +634,7 @@
           "reason": "unconfirmed_abc_not_primary"
         },
         {
-          "code": "WEDGE_RISING",
+          "code": "HS_TOP",
           "direction": "bear",
           "role": "core",
           "reason": "not_primary"
@@ -545,37 +642,20 @@
       ],
       "shadow_hits": [
         {
-          "code": "FLAG_BULL",
-          "name": "多頭旗型",
+          "code": "CUP_HANDLE",
+          "name": "杯柄型態",
           "direction": "bull",
           "role": "shadow_only",
+          "tier": "shadow_only",
+          "neckline": 148.0,
+          "confirm": 148.0,
           "phase": "",
           "position_ok": false,
           "price_confirmed": false,
           "vol_confirmed": false,
           "defense_level": 126.5,
-          "invalidation_level": 126.5,
-          "target_1x": 199.42,
-          "reject_reasons": [
-            "shadow_only",
-            "unconfirmed",
-            "volume",
-            "position",
-            "not_primary"
-          ]
-        },
-        {
-          "code": "DIAMOND_TOP",
-          "name": "鑽石頂",
-          "direction": "both",
-          "role": "shadow_only",
-          "phase": "",
-          "position_ok": false,
-          "price_confirmed": false,
-          "vol_confirmed": false,
-          "defense_level": 90.16,
-          "invalidation_level": 88.35,
-          "target_1x": 90.16,
+          "invalidation_level": 104.0,
+          "target_1x": 192.0,
           "reject_reasons": [
             "shadow_only",
             "unconfirmed",
@@ -586,26 +666,26 @@
         }
       ],
       "baseline": {
-        "vol_high": 107.31,
-        "vol_low": 103.295,
+        "vol_high": 147.0,
+        "vol_low": 141.5,
         "high20": 148.0,
-        "low20": 93.075,
+        "low20": 126.5,
         "defense": 122.82000000000001,
         "close": 133.5
       },
       "fingerprint": {
-        "mode": "IMPULSE_BULL",
+        "mode": "CHART_PATTERN",
         "primary": "BROKEN_TOP",
-        "defense": 103.0,
-        "invalidation": 103.5,
-        "nonwave": "CHOP_WHIPSAW",
-        "role": "CONFIRMED",
+        "defense": 127.0,
+        "invalidation": 148.0,
+        "nonwave": "POST_BREAK_UNDECIDED",
+        "role": "UNSET",
         "targets": [
-          137.5,
-          148.0,
-          163.5,
-          0.22,
-          41.95
+          104.8,
+          134.5,
+          126.5,
+          120.5,
+          113.0
         ]
       },
       "negative": [],
@@ -632,7 +712,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -648,14 +728,14 @@
       "targets": [
         180.0,
         198.5,
-        321.5,
-        389.0,
-        436.5,
-        497.5,
-        626.0,
-        1220.0,
-        1960.0,
-        3590.0
+        239.5,
+        282.0,
+        312.5,
+        351.5,
+        269.5,
+        359.0,
+        439.5,
+        569.0
       ],
       "vol_reliable": true,
       "nonwave": "TREND_DRIFT",
@@ -683,14 +763,14 @@
         "targets": [
           180.0,
           198.5,
-          321.5,
-          389.0,
-          436.5,
-          497.5,
-          626.0,
-          1220.0,
-          1960.0,
-          3590.0
+          239.5,
+          282.0,
+          312.5,
+          351.5,
+          269.5,
+          359.0,
+          439.5,
+          569.0
         ]
       },
       "negative": [],
@@ -717,7 +797,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -732,17 +812,13 @@
       "invalidation": 96.5,
       "targets": [
         143.5,
-        167.0,
-        187.0,
-        201.5,
-        219.5,
-        183.0,
-        221.0,
-        253.0,
-        300.0
+        122.5,
+        131.5,
+        137.5,
+        145.5
       ],
       "vol_reliable": true,
-      "nonwave": "APPROACHING_UP_BREAKDOWN",
+      "nonwave": "APPROACHING_DOWN_BREAKOUT",
       "role": "UNSET",
       "launch_confirmed": false,
       "vol_tag": null,
@@ -767,6 +843,9 @@
           "name": "杯柄型態",
           "direction": "bull",
           "role": "shadow_only",
+          "tier": "shadow_only",
+          "neckline": 120.0,
+          "confirm": 120.0,
           "phase": "",
           "position_ok": false,
           "price_confirmed": false,
@@ -787,6 +866,9 @@
           "name": "鑽石頂",
           "direction": "both",
           "role": "shadow_only",
+          "tier": "shadow_only",
+          "neckline": 114.25,
+          "confirm": 114.25,
           "phase": "",
           "position_ok": false,
           "price_confirmed": false,
@@ -816,18 +898,14 @@
         "primary": "BOX_RANGE",
         "defense": 108.5,
         "invalidation": 96.5,
-        "nonwave": "APPROACHING_UP_BREAKDOWN",
+        "nonwave": "APPROACHING_DOWN_BREAKOUT",
         "role": "UNSET",
         "targets": [
           143.5,
-          167.0,
-          187.0,
-          201.5,
-          219.5,
-          183.0,
-          221.0,
-          253.0,
-          300.0
+          122.5,
+          131.5,
+          137.5,
+          145.5
         ]
       },
       "negative": [],
@@ -854,7 +932,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -868,18 +946,14 @@
       "defense": 18240.99,
       "invalidation": 16823.9,
       "targets": [
-        18379.7,
-        22025.0,
-        24280.0,
-        25885.0,
-        27925.0,
-        23345.0,
-        27065.0,
-        30070.0,
-        34380.0
+        18379.69,
+        18785.0,
+        19395.0,
+        19830.0,
+        20380.0
       ],
       "vol_reliable": true,
-      "nonwave": "APPROACHING_DOWN_BREAKOUT",
+      "nonwave": "APPROACHING_UP_BREAKDOWN",
       "role": "UNSET",
       "launch_confirmed": false,
       "vol_tag": null,
@@ -912,18 +986,14 @@
         "primary": "BOX_RANGE",
         "defense": 18240.99,
         "invalidation": 16823.9,
-        "nonwave": "APPROACHING_DOWN_BREAKOUT",
+        "nonwave": "APPROACHING_UP_BREAKDOWN",
         "role": "UNSET",
         "targets": [
-          18379.7,
-          22025.0,
-          24280.0,
-          25885.0,
-          27925.0,
-          23345.0,
-          27065.0,
-          30070.0,
-          34380.0
+          18379.69,
+          18785.0,
+          19395.0,
+          19830.0,
+          20380.0
         ]
       },
       "negative": [],
@@ -950,7 +1020,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -964,10 +1034,14 @@
       "defense": 51.5,
       "invalidation": 73.1,
       "targets": [
-        103.5
+        103.5,
+        72.7,
+        69.7,
+        67.6,
+        64.9
       ],
       "vol_reliable": true,
-      "nonwave": "APPROACHING_UP_BREAKDOWN",
+      "nonwave": "APPROACHING_DOWN_BREAKOUT",
       "role": "UNSET",
       "launch_confirmed": false,
       "vol_tag": null,
@@ -992,6 +1066,9 @@
           "name": "杯柄型態",
           "direction": "bull",
           "role": "shadow_only",
+          "tier": "shadow_only",
+          "neckline": 77.5,
+          "confirm": 77.5,
           "phase": "",
           "position_ok": false,
           "price_confirmed": false,
@@ -1021,10 +1098,14 @@
         "primary": "TRIPLE_TOP",
         "defense": 51.5,
         "invalidation": 73.1,
-        "nonwave": "APPROACHING_UP_BREAKDOWN",
+        "nonwave": "APPROACHING_DOWN_BREAKOUT",
         "role": "UNSET",
         "targets": [
-          103.5
+          103.5,
+          72.7,
+          69.7,
+          67.6,
+          64.9
         ]
       },
       "negative": [],
@@ -1051,7 +1132,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -1068,17 +1149,17 @@
         78.0,
         83.2,
         92.1,
-        97.5,
-        109.5,
-        118.0,
-        129.0,
-        107.5,
-        131.0,
-        151.0,
-        180.5
+        86.0,
+        96.5,
+        104.0,
+        113.5,
+        90.3,
+        106.5,
+        120.0,
+        139.5
       ],
       "vol_reliable": true,
-      "nonwave": "BOX_ACCUMULATION",
+      "nonwave": "POST_BREAK_UNDECIDED",
       "role": "CONFIRMED",
       "launch_confirmed": false,
       "vol_tag": null,
@@ -1111,20 +1192,20 @@
         "primary": "IMPULSE_BULL",
         "defense": 69.0,
         "invalidation": 54.7,
-        "nonwave": "BOX_ACCUMULATION",
+        "nonwave": "POST_BREAK_UNDECIDED",
         "role": "CONFIRMED",
         "targets": [
           78.0,
           83.2,
           92.1,
-          97.5,
-          109.5,
-          118.0,
-          129.0,
-          107.5,
-          131.0,
-          151.0,
-          180.5
+          86.0,
+          96.5,
+          104.0,
+          113.5,
+          90.3,
+          106.5,
+          120.0,
+          139.5
         ]
       },
       "negative": [],
@@ -1151,7 +1232,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -1162,17 +1243,17 @@
       "direction": "bear",
       "primary": "WEDGE_RISING",
       "primary_key": "CHART_PATTERN|WEDGE_RISING",
-      "defense": 1065.0,
-      "invalidation": 1160.0,
+      "defense": 806.0,
+      "invalidation": 1095.0,
       "targets": [
-        988.2,
-        600.0,
-        573.0,
-        553.0,
-        528.0
+        1383.7,
+        1085.0,
+        1035.0,
+        1000.0,
+        958.0
       ],
       "vol_reliable": true,
-      "nonwave": "APPROACHING_DOWN_BREAKOUT",
+      "nonwave": "APPROACHING_UP_BREAKDOWN",
       "role": "UNSET",
       "launch_confirmed": false,
       "vol_tag": null,
@@ -1185,7 +1266,30 @@
           "reason": "unconfirmed_abc_not_primary"
         }
       ],
-      "shadow_hits": [],
+      "shadow_hits": [
+        {
+          "code": "CUP_HANDLE",
+          "name": "杯柄型態",
+          "direction": "bull",
+          "role": "shadow_only",
+          "tier": "shadow_only",
+          "neckline": 1095.0,
+          "confirm": 1095.0,
+          "phase": "",
+          "position_ok": false,
+          "price_confirmed": true,
+          "vol_confirmed": false,
+          "defense_level": 1095.0,
+          "invalidation_level": 806.28,
+          "target_1x": 1383.72,
+          "reject_reasons": [
+            "shadow_only",
+            "volume",
+            "position",
+            "not_primary"
+          ]
+        }
+      ],
       "baseline": {
         "vol_high": 1095.7894736842104,
         "vol_low": 1070.8851674641148,
@@ -1197,16 +1301,16 @@
       "fingerprint": {
         "mode": "CHART_PATTERN",
         "primary": "WEDGE_RISING",
-        "defense": 1065.0,
-        "invalidation": 1160.0,
-        "nonwave": "APPROACHING_DOWN_BREAKOUT",
+        "defense": 806.0,
+        "invalidation": 1095.0,
+        "nonwave": "APPROACHING_UP_BREAKDOWN",
         "role": "UNSET",
         "targets": [
-          988.2,
-          600.0,
-          573.0,
-          553.0,
-          528.0
+          1383.7,
+          1085.0,
+          1035.0,
+          1000.0,
+          958.0
         ]
       },
       "negative": [],
@@ -1233,7 +1337,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -1248,14 +1352,14 @@
       "invalidation": 17.85,
       "targets": [
         12.1,
-        27.85,
-        30.45,
-        32.3,
-        34.7,
-        29.15,
-        33.25,
-        36.5,
-        41.1
+        26.2,
+        29.05,
+        31.05,
+        33.6,
+        27.3,
+        31.55,
+        34.95,
+        39.8
       ],
       "vol_reliable": false,
       "nonwave": "LIQUIDITY_FROZEN",
@@ -1283,6 +1387,9 @@
           "name": "複合頭肩頂",
           "direction": "bear",
           "role": "shadow_only",
+          "tier": "shadow_only",
+          "neckline": 17.85,
+          "confirm": 17.85,
           "phase": "",
           "position_ok": false,
           "price_confirmed": false,
@@ -1316,14 +1423,14 @@
         "role": "UNSET",
         "targets": [
           12.1,
-          27.85,
-          30.45,
-          32.3,
-          34.7,
-          29.15,
-          33.25,
-          36.5,
-          41.1
+          26.2,
+          29.05,
+          31.05,
+          33.6,
+          27.3,
+          31.55,
+          34.95,
+          39.8
         ]
       },
       "negative": [],
@@ -1350,7 +1457,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -1365,14 +1472,14 @@
       "invalidation": 61.9,
       "targets": [
         105.0,
-        125.0,
-        137.5,
-        146.0,
-        157.5,
-        132.0,
-        152.0,
-        168.0,
-        191.0
+        84.1,
+        94.6,
+        102.0,
+        111.5,
+        82.9,
+        94.6,
+        104.0,
+        117.0
       ],
       "vol_reliable": true,
       "nonwave": "CHOP_WHIPSAW",
@@ -1387,6 +1494,9 @@
           "name": "鑽石頂",
           "direction": "both",
           "role": "shadow_only",
+          "tier": "shadow_only",
+          "neckline": 84.5,
+          "confirm": 84.5,
           "phase": "",
           "position_ok": false,
           "price_confirmed": false,
@@ -1420,14 +1530,14 @@
         "role": "UNSET",
         "targets": [
           105.0,
-          125.0,
-          137.5,
-          146.0,
-          157.5,
-          132.0,
-          152.0,
-          168.0,
-          191.0
+          84.1,
+          94.6,
+          102.0,
+          111.5,
+          82.9,
+          94.6,
+          104.0,
+          117.0
         ]
       },
       "negative": [],
@@ -1454,7 +1564,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -1463,23 +1573,19 @@
       "close": 477.0,
       "mode": "CHART_PATTERN",
       "direction": null,
-      "primary": "BOX_RANGE",
-      "primary_key": "CHART_PATTERN|BOX_RANGE",
+      "primary": "POST_BREAK_UNDECIDED",
+      "primary_key": "CHART_PATTERN|POST_BREAK_UNDECIDED",
       "defense": 631.0,
       "invalidation": 631.0,
       "targets": [
         385.0,
-        918.0,
-        1095.0,
-        1220.0,
-        1385.0,
-        1440.0,
-        2390.0,
-        3435.0,
-        5450.0
+        551.0,
+        597.0,
+        630.0,
+        671.0
       ],
       "vol_reliable": true,
-      "nonwave": "BOX_ACCUMULATION",
+      "nonwave": "POST_BREAK_UNDECIDED",
       "role": "UNSET",
       "launch_confirmed": false,
       "vol_tag": null,
@@ -1491,6 +1597,9 @@
           "name": "圓弧頂",
           "direction": "bear",
           "role": "shadow_only",
+          "tier": "shadow_only",
+          "neckline": 508.0,
+          "confirm": 508.0,
           "phase": "",
           "position_ok": false,
           "price_confirmed": true,
@@ -1516,21 +1625,17 @@
       },
       "fingerprint": {
         "mode": "CHART_PATTERN",
-        "primary": "BOX_RANGE",
+        "primary": "POST_BREAK_UNDECIDED",
         "defense": 631.0,
         "invalidation": 631.0,
-        "nonwave": "BOX_ACCUMULATION",
+        "nonwave": "POST_BREAK_UNDECIDED",
         "role": "UNSET",
         "targets": [
           385.0,
-          918.0,
-          1095.0,
-          1220.0,
-          1385.0,
-          1440.0,
-          2390.0,
-          3435.0,
-          5450.0
+          551.0,
+          597.0,
+          630.0,
+          671.0
         ]
       },
       "negative": [],
@@ -1557,7 +1662,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -1565,21 +1670,17 @@
       "as_of": "20230522",
       "close": 42.75,
       "mode": "CHART_PATTERN",
-      "direction": "bull",
-      "primary": "BOTTOM_ABC_BOUNCE",
-      "primary_key": "CHART_PATTERN|BOTTOM_ABC_BOUNCE",
+      "direction": null,
+      "primary": "POST_BREAK_RECLAIM_WATCH",
+      "primary_key": "CHART_PATTERN|POST_BREAK_RECLAIM_WATCH",
       "defense": 41.7,
       "invalidation": 41.35,
       "targets": [
         49.09,
-        67.0,
-        74.6,
-        79.9,
-        86.8,
-        72.3,
-        85.9,
-        97.1,
-        113.5
+        43.25,
+        44.25,
+        44.95,
+        45.9
       ],
       "vol_reliable": true,
       "nonwave": "COILING_SQUEEZE_WAIT",
@@ -1589,14 +1690,14 @@
       "near_miss": null,
       "alternatives": [
         {
-          "code": "DOUBLE_BOTTOM",
+          "code": "BOTTOM_ABC_BOUNCE",
           "direction": "bull",
-          "role": "core",
-          "reason": "not_primary"
+          "role": "candidate_rebound",
+          "reason": "unconfirmed_abc_not_primary"
         },
         {
-          "code": "TRI_DESC",
-          "direction": "both",
+          "code": "DOUBLE_BOTTOM",
+          "direction": "bull",
           "role": "core",
           "reason": "not_primary"
         }
@@ -1612,21 +1713,17 @@
       },
       "fingerprint": {
         "mode": "CHART_PATTERN",
-        "primary": "BOTTOM_ABC_BOUNCE",
+        "primary": "POST_BREAK_RECLAIM_WATCH",
         "defense": 41.7,
         "invalidation": 41.35,
         "nonwave": "COILING_SQUEEZE_WAIT",
         "role": "UNSET",
         "targets": [
           49.09,
-          67.0,
-          74.6,
-          79.9,
-          86.8,
-          72.3,
-          85.9,
-          97.1,
-          113.5
+          43.25,
+          44.25,
+          44.95,
+          45.9
         ]
       },
       "negative": [],
@@ -1653,7 +1750,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -1672,10 +1769,10 @@
         87.3,
         90.1,
         99.2,
-        112.5,
-        116.0,
-        118.0,
-        121.0
+        85.6,
+        88.1,
+        89.9,
+        92.2
       ],
       "vol_reliable": true,
       "nonwave": "BOX_CONTINUATION",
@@ -1713,10 +1810,10 @@
           87.3,
           90.1,
           99.2,
-          112.5,
-          116.0,
-          118.0,
-          121.0
+          85.6,
+          88.1,
+          89.9,
+          92.2
         ]
       },
       "negative": [],
@@ -1743,7 +1840,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -1759,17 +1856,13 @@
       "targets": [
         234.5,
         248.5,
-        316.0,
-        366.0,
-        402.0,
-        447.5,
-        390.0,
-        535.0,
-        669.0,
-        890.0
+        184.0,
+        192.0,
+        197.5,
+        205.0
       ],
       "vol_reliable": true,
-      "nonwave": "BOX_ACCUMULATION",
+      "nonwave": "POST_BREAK_UNDECIDED",
       "role": "CONFIRMED",
       "launch_confirmed": false,
       "vol_tag": "POST_SURGE_DIGEST",
@@ -1800,19 +1893,15 @@
         "primary": "IMPULSE_BULL",
         "defense": 160.0,
         "invalidation": 157.5,
-        "nonwave": "BOX_ACCUMULATION",
+        "nonwave": "POST_BREAK_UNDECIDED",
         "role": "CONFIRMED",
         "targets": [
           234.5,
           248.5,
-          316.0,
-          366.0,
-          402.0,
-          447.5,
-          390.0,
-          535.0,
-          669.0,
-          890.0
+          184.0,
+          192.0,
+          197.5,
+          205.0
         ]
       },
       "negative": [],
@@ -1839,7 +1928,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -1858,13 +1947,17 @@
         727.2,
         771.2,
         913.9,
-        54.1,
-        6.24,
-        87.0,
-        67.4
+        450.5,
+        293.0,
+        181.0,
+        38.25,
+        497.0,
+        400.0,
+        343.0,
+        282.0
       ],
       "vol_reliable": true,
-      "nonwave": "APPROACHING_DOWN_BREAKOUT",
+      "nonwave": "GAP_DISLOCATION_DIGEST",
       "role": "UNSET",
       "launch_confirmed": true,
       "vol_tag": null,
@@ -1891,7 +1984,7 @@
         "primary": "V_TOP",
         "defense": 540.0,
         "invalidation": 540.0,
-        "nonwave": "APPROACHING_DOWN_BREAKOUT",
+        "nonwave": "GAP_DISLOCATION_DIGEST",
         "role": "UNSET",
         "targets": [
           540.4,
@@ -1899,10 +1992,14 @@
           727.2,
           771.2,
           913.9,
-          54.1,
-          6.24,
-          87.0,
-          67.4
+          450.5,
+          293.0,
+          181.0,
+          38.25,
+          497.0,
+          400.0,
+          343.0,
+          282.0
         ]
       },
       "negative": [],
@@ -1929,7 +2026,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -1948,14 +2045,10 @@
         75.8,
         77.9,
         84.6,
-        125.0,
-        137.5,
-        146.0,
-        157.5,
-        132.0,
-        152.0,
-        168.0,
-        191.0
+        86.9,
+        93.6,
+        98.4,
+        104.5
       ],
       "vol_reliable": true,
       "nonwave": "BOX_CONTINUATION",
@@ -1986,14 +2079,10 @@
           75.8,
           77.9,
           84.6,
-          125.0,
-          137.5,
-          146.0,
-          157.5,
-          132.0,
-          152.0,
-          168.0,
-          191.0
+          86.9,
+          93.6,
+          98.4,
+          104.5
         ]
       },
       "negative": [],
@@ -2020,7 +2109,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -2028,24 +2117,20 @@
       "as_of": "20220418",
       "close": 561.0,
       "mode": "CHART_PATTERN",
-      "direction": null,
-      "primary": "APPROACHING_UP_BREAKDOWN",
-      "primary_key": "CHART_PATTERN|APPROACHING_UP_BREAKDOWN",
+      "direction": "bull",
+      "primary": "APPROACHING_DOWN_BREAKOUT",
+      "primary_key": "CHART_PATTERN|APPROACHING_DOWN_BREAKOUT",
       "defense": 552.0,
       "invalidation": 535.0,
       "targets": [
         652.0,
-        814.0,
-        893.0,
-        948.0,
-        1020.0,
-        856.0,
-        979.0,
-        1080.0,
-        1215.0
+        583.0,
+        602.0,
+        616.0,
+        633.0
       ],
       "vol_reliable": true,
-      "nonwave": "APPROACHING_UP_BREAKDOWN",
+      "nonwave": "APPROACHING_DOWN_BREAKOUT",
       "role": "UNSET",
       "launch_confirmed": false,
       "vol_tag": null,
@@ -2069,21 +2154,17 @@
       },
       "fingerprint": {
         "mode": "CHART_PATTERN",
-        "primary": "APPROACHING_UP_BREAKDOWN",
+        "primary": "APPROACHING_DOWN_BREAKOUT",
         "defense": 552.0,
         "invalidation": 535.0,
-        "nonwave": "APPROACHING_UP_BREAKDOWN",
+        "nonwave": "APPROACHING_DOWN_BREAKOUT",
         "role": "UNSET",
         "targets": [
           652.0,
-          814.0,
-          893.0,
-          948.0,
-          1020.0,
-          856.0,
-          979.0,
-          1080.0,
-          1215.0
+          583.0,
+          602.0,
+          616.0,
+          633.0
         ]
       },
       "negative": [],
@@ -2110,7 +2191,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -2118,9 +2199,9 @@
       "as_of": "20230522",
       "close": 70.8,
       "mode": "FALLBACK_FIB_BOX",
-      "direction": "bull",
-      "primary": "WEDGE_FALLING",
-      "primary_key": "FALLBACK_FIB_BOX|WEDGE_FALLING",
+      "direction": null,
+      "primary": "BOX_RANGE",
+      "primary_key": "FALLBACK_FIB_BOX|BOX_RANGE",
       "defense": 69.0,
       "invalidation": 62.5,
       "targets": [
@@ -2129,10 +2210,10 @@
         71.0,
         73.0,
         79.5,
-        181.5,
-        194.0,
-        203.0,
-        214.5
+        68.9,
+        72.8,
+        75.6,
+        79.2
       ],
       "vol_reliable": true,
       "nonwave": "BOX_DISTRIBUTION",
@@ -2152,7 +2233,7 @@
       },
       "fingerprint": {
         "mode": "FALLBACK_FIB_BOX",
-        "primary": "WEDGE_FALLING",
+        "primary": "BOX_RANGE",
         "defense": 69.0,
         "invalidation": 62.5,
         "nonwave": "BOX_DISTRIBUTION",
@@ -2163,10 +2244,10 @@
           71.0,
           73.0,
           79.5,
-          181.5,
-          194.0,
-          203.0,
-          214.5
+          68.9,
+          72.8,
+          75.6,
+          79.2
         ]
       },
       "negative": [],
@@ -2193,33 +2274,29 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
       "symbol": "TWII",
       "as_of": "20240908",
       "close": 21144.439453125,
-      "mode": "BOTTOM_ABC_BOUNCE",
-      "direction": "both",
-      "primary": "BOX_CONTINUATION",
-      "primary_key": "BOTTOM_ABC_BOUNCE|BOX_CONTINUATION",
-      "defense": 20922.17,
-      "invalidation": 19662.74,
+      "mode": "IMPULSE_BULL",
+      "direction": "bull",
+      "primary": "IMPULSE_BULL",
+      "primary_key": "IMPULSE_BULL|IMPULSE_BULL",
+      "defense": 19662.74,
+      "invalidation": 17463.76,
       "targets": [
-        22545.9,
-        23805.3,
-        29975.0,
-        33410.0,
-        35855.0,
-        38965.0,
-        32430.0,
-        38650.0,
-        43795.0,
-        51340.0
+        24416.67,
+        25220.0,
+        21925.0,
+        22545.0,
+        22990.0,
+        23550.0
       ],
       "vol_reliable": true,
-      "nonwave": "BOX_ACCUMULATION",
+      "nonwave": "POST_BREAK_UNDECIDED",
       "role": "CONFIRMED",
       "launch_confirmed": false,
       "vol_tag": null,
@@ -2234,6 +2311,12 @@
           "direction": "bull",
           "role": "candidate_rebound",
           "reason": "unconfirmed_abc_not_primary"
+        },
+        {
+          "code": "BOX_CONTINUATION",
+          "direction": "both",
+          "role": "secondary_pattern_warning",
+          "reason": "lower_priority_than_primary"
         }
       ],
       "shadow_hits": [],
@@ -2246,23 +2329,19 @@
         "close": 21144.439453125
       },
       "fingerprint": {
-        "mode": "BOTTOM_ABC_BOUNCE",
-        "primary": "BOX_CONTINUATION",
-        "defense": 20922.17,
-        "invalidation": 19662.74,
-        "nonwave": "BOX_ACCUMULATION",
+        "mode": "IMPULSE_BULL",
+        "primary": "IMPULSE_BULL",
+        "defense": 19662.74,
+        "invalidation": 17463.76,
+        "nonwave": "POST_BREAK_UNDECIDED",
         "role": "CONFIRMED",
         "targets": [
-          22545.9,
-          23805.3,
-          29975.0,
-          33410.0,
-          35855.0,
-          38965.0,
-          32430.0,
-          38650.0,
-          43795.0,
-          51340.0
+          24416.67,
+          25220.0,
+          21925.0,
+          22545.0,
+          22990.0,
+          23550.0
         ]
       },
       "negative": [],
@@ -2289,7 +2368,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -2305,17 +2384,13 @@
       "targets": [
         234.5,
         248.5,
-        315.0,
-        364.5,
-        400.0,
-        445.0,
-        387.0,
-        527.0,
-        657.0,
-        870.0
+        181.0,
+        192.0,
+        200.0,
+        209.5
       ],
       "vol_reliable": true,
-      "nonwave": "APPROACHING_DOWN_BREAKOUT",
+      "nonwave": "POST_BREAK_RECLAIM_WATCH",
       "role": "CONFIRMED",
       "launch_confirmed": false,
       "vol_tag": null,
@@ -2348,19 +2423,15 @@
         "primary": "IMPULSE_BULL",
         "defense": 160.0,
         "invalidation": 157.5,
-        "nonwave": "APPROACHING_DOWN_BREAKOUT",
+        "nonwave": "POST_BREAK_RECLAIM_WATCH",
         "role": "CONFIRMED",
         "targets": [
           234.5,
           248.5,
-          315.0,
-          364.5,
-          400.0,
-          445.0,
-          387.0,
-          527.0,
-          657.0,
-          870.0
+          181.0,
+          192.0,
+          200.0,
+          209.5
         ]
       },
       "negative": [],
@@ -2387,7 +2458,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -2403,14 +2474,10 @@
       "targets": [
         25.85,
         27.4,
-        40.15,
-        45.65,
-        49.6,
-        54.6,
-        45.8,
-        58.1,
-        68.8,
-        85.4
+        25.5,
+        26.8,
+        27.75,
+        28.95
       ],
       "vol_reliable": false,
       "nonwave": "LIQUIDITY_FROZEN",
@@ -2451,14 +2518,10 @@
         "targets": [
           25.85,
           27.4,
-          40.15,
-          45.65,
-          49.6,
-          54.6,
-          45.8,
-          58.1,
-          68.8,
-          85.4
+          25.5,
+          26.8,
+          27.75,
+          28.95
         ]
       },
       "negative": [],
@@ -2485,7 +2548,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -2493,20 +2556,20 @@
       "as_of": "20210416",
       "close": 42.5,
       "mode": "CHART_PATTERN",
-      "direction": "bull",
-      "primary": "TRIPLE_BOTTOM",
-      "primary_key": "CHART_PATTERN|TRIPLE_BOTTOM",
+      "direction": "both",
+      "primary": "BOX_RANGE",
+      "primary_key": "CHART_PATTERN|BOX_RANGE",
       "defense": 41.5,
       "invalidation": 41.45,
       "targets": [
         49.55,
-        51.9,
-        53.9,
-        55.3,
-        57.0
+        43.95,
+        45.5,
+        46.6,
+        47.95
       ],
       "vol_reliable": true,
-      "nonwave": "APPROACHING_UP_BREAKDOWN",
+      "nonwave": "POST_BREAK_UNDECIDED",
       "role": "UNSET",
       "launch_confirmed": false,
       "vol_tag": null,
@@ -2516,6 +2579,12 @@
         "reason": "深度超上限"
       },
       "alternatives": [
+        {
+          "code": "TRIPLE_BOTTOM",
+          "direction": "bull",
+          "role": "core",
+          "reason": "not_primary"
+        },
         {
           "code": "TRIPLE_TOP",
           "direction": "bear",
@@ -2529,6 +2598,9 @@
           "name": "複合頭肩底",
           "direction": "bull",
           "role": "shadow_only",
+          "tier": "shadow_only",
+          "neckline": 45.73,
+          "confirm": 45.73,
           "phase": "",
           "position_ok": false,
           "price_confirmed": false,
@@ -2555,17 +2627,17 @@
       },
       "fingerprint": {
         "mode": "CHART_PATTERN",
-        "primary": "TRIPLE_BOTTOM",
+        "primary": "BOX_RANGE",
         "defense": 41.5,
         "invalidation": 41.45,
-        "nonwave": "APPROACHING_UP_BREAKDOWN",
+        "nonwave": "POST_BREAK_UNDECIDED",
         "role": "UNSET",
         "targets": [
           49.55,
-          51.9,
-          53.9,
-          55.3,
-          57.0
+          43.95,
+          45.5,
+          46.6,
+          47.95
         ]
       },
       "negative": [],
@@ -2592,7 +2664,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -2600,21 +2672,17 @@
       "as_of": "20220105",
       "close": 109.0,
       "mode": "CHART_PATTERN",
-      "direction": "both",
-      "primary": "BOX_RANGE",
-      "primary_key": "CHART_PATTERN|BOX_RANGE",
-      "defense": 113.0,
-      "invalidation": 101.0,
+      "direction": "bear",
+      "primary": "TRIPLE_TOP",
+      "primary_key": "CHART_PATTERN|TRIPLE_TOP",
+      "defense": 101.0,
+      "invalidation": 113.0,
       "targets": [
         89.0,
-        167.0,
-        187.0,
-        201.5,
-        219.5,
-        183.0,
-        221.0,
-        253.0,
-        300.0
+        105.5,
+        102.5,
+        100.0,
+        97.2
       ],
       "vol_reliable": true,
       "nonwave": "COILING_SQUEEZE_WAIT",
@@ -2634,8 +2702,8 @@
           "reason": "unconfirmed_abc_not_primary"
         },
         {
-          "code": "BOX_DISTRIBUTION",
-          "direction": "bear",
+          "code": "BOX_RANGE",
+          "direction": "both",
           "role": "core",
           "reason": "not_primary"
         }
@@ -2651,21 +2719,17 @@
       },
       "fingerprint": {
         "mode": "CHART_PATTERN",
-        "primary": "BOX_RANGE",
-        "defense": 113.0,
-        "invalidation": 101.0,
+        "primary": "TRIPLE_TOP",
+        "defense": 101.0,
+        "invalidation": 113.0,
         "nonwave": "COILING_SQUEEZE_WAIT",
         "role": "UNSET",
         "targets": [
           89.0,
-          167.0,
-          187.0,
-          201.5,
-          219.5,
-          183.0,
-          221.0,
-          253.0,
-          300.0
+          105.5,
+          102.5,
+          100.0,
+          97.2
         ]
       },
       "negative": [],
@@ -2673,26 +2737,26 @@
       "forward_bars": 20,
       "scores": {
         "5": {
-          "mfe": -0.004587155963302725,
-          "mae": -0.04587155963302747,
-          "max_drawdown": -0.04587155963302747
+          "mfe": 0.04587155963302747,
+          "mae": 0.004587155963302725,
+          "max_drawdown": -0.004587155963302725
         },
         "10": {
-          "mfe": -0.004587155963302725,
-          "mae": -0.05504587155963303,
-          "max_drawdown": -0.05504587155963303
+          "mfe": 0.05504587155963303,
+          "mae": 0.004587155963302725,
+          "max_drawdown": -0.004587155963302725
         },
         "20": {
-          "mfe": -0.004587155963302725,
-          "mae": -0.06422018348623848,
-          "max_drawdown": -0.06422018348623848
+          "mfe": 0.06422018348623848,
+          "mae": 0.004587155963302725,
+          "max_drawdown": -0.004587155963302725
         }
       },
       "market_regime_context": {
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -2707,10 +2771,10 @@
       "invalidation": 62.0,
       "targets": [
         43.8,
-        20.95,
-        5.9,
-        30.75,
-        24.2
+        46.95,
+        42.4,
+        39.15,
+        35.05
       ],
       "vol_reliable": true,
       "nonwave": "BOX_CONTINUATION",
@@ -2732,6 +2796,9 @@
           "name": "複合頭肩頂",
           "direction": "bear",
           "role": "shadow_only",
+          "tier": "shadow_only",
+          "neckline": 52.9,
+          "confirm": 52.9,
           "phase": "",
           "position_ok": false,
           "price_confirmed": false,
@@ -2765,10 +2832,10 @@
         "role": "UNSET",
         "targets": [
           43.8,
-          20.95,
-          5.9,
-          30.75,
-          24.2
+          46.95,
+          42.4,
+          39.15,
+          35.05
         ]
       },
       "negative": [],
@@ -2795,7 +2862,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -2811,13 +2878,13 @@
       "targets": [
         257.0,
         269.0,
-        454.5,
-        476.0,
-        491.5,
-        511.0
+        251.0,
+        257.0,
+        261.5,
+        267.0
       ],
       "vol_reliable": true,
-      "nonwave": "APPROACHING_DOWN_BREAKOUT",
+      "nonwave": "APPROACHING_UP_BREAKDOWN",
       "role": "CONFIRMED",
       "launch_confirmed": false,
       "vol_tag": null,
@@ -2844,15 +2911,15 @@
         "primary": "APPROACHING_UP_BREAKDOWN",
         "defense": 241.0,
         "invalidation": 229.0,
-        "nonwave": "APPROACHING_DOWN_BREAKOUT",
+        "nonwave": "APPROACHING_UP_BREAKDOWN",
         "role": "CONFIRMED",
         "targets": [
           257.0,
           269.0,
-          454.5,
-          476.0,
-          491.5,
-          511.0
+          251.0,
+          257.0,
+          261.5,
+          267.0
         ]
       },
       "negative": [],
@@ -2879,7 +2946,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -2893,20 +2960,16 @@
       "defense": 21192.3,
       "invalidation": 19662.74,
       "targets": [
-        24416.7,
-        24879.1,
+        24416.67,
+        24879.13,
         28103.5,
-        29370.0,
-        32435.0,
-        34615.0,
-        37390.0,
-        31225.0,
-        36355.0,
-        40515.0,
-        46495.0
+        23225.0,
+        23540.0,
+        23765.0,
+        24050.0
       ],
       "vol_reliable": true,
-      "nonwave": "APPROACHING_UP_BREAKDOWN",
+      "nonwave": "POST_BREAK_UNDECIDED",
       "role": "CONFIRMED",
       "launch_confirmed": false,
       "vol_tag": null,
@@ -2939,20 +3002,16 @@
         "primary": "BOX_RANGE",
         "defense": 21192.3,
         "invalidation": 19662.74,
-        "nonwave": "APPROACHING_UP_BREAKDOWN",
+        "nonwave": "POST_BREAK_UNDECIDED",
         "role": "CONFIRMED",
         "targets": [
-          24416.7,
-          24879.1,
+          24416.67,
+          24879.13,
           28103.5,
-          29370.0,
-          32435.0,
-          34615.0,
-          37390.0,
-          31225.0,
-          36355.0,
-          40515.0,
-          46495.0
+          23225.0,
+          23540.0,
+          23765.0,
+          24050.0
         ]
       },
       "negative": [],
@@ -2979,7 +3038,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -2997,10 +3056,10 @@
         17.03,
         17.32,
         17.8,
-        19.25,
-        19.85,
-        20.25,
-        20.8
+        17.4,
+        17.7,
+        17.9,
+        18.2
       ],
       "vol_reliable": false,
       "nonwave": "LIQUIDITY_FROZEN",
@@ -3043,10 +3102,10 @@
           17.03,
           17.32,
           17.8,
-          19.25,
-          19.85,
-          20.25,
-          20.8
+          17.4,
+          17.7,
+          17.9,
+          18.2
         ]
       },
       "negative": [],
@@ -3073,7 +3132,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -3090,17 +3149,13 @@
         679.0,
         690.8,
         765.5,
-        800.0,
-        875.0,
-        928.0,
-        995.0,
-        838.0,
-        954.0,
-        1045.0,
-        1175.0
+        624.0,
+        643.0,
+        656.0,
+        673.0
       ],
       "vol_reliable": true,
-      "nonwave": "APPROACHING_DOWN_BREAKOUT",
+      "nonwave": "APPROACHING_UP_BREAKDOWN",
       "role": "CONFIRMED",
       "launch_confirmed": false,
       "vol_tag": null,
@@ -3133,20 +3188,16 @@
         "primary": "BOX_CONTINUATION",
         "defense": 604.0,
         "invalidation": 570.0,
-        "nonwave": "APPROACHING_DOWN_BREAKOUT",
+        "nonwave": "APPROACHING_UP_BREAKDOWN",
         "role": "CONFIRMED",
         "targets": [
           679.0,
           690.8,
           765.5,
-          800.0,
-          875.0,
-          928.0,
-          995.0,
-          838.0,
-          954.0,
-          1045.0,
-          1175.0
+          624.0,
+          643.0,
+          656.0,
+          673.0
         ]
       },
       "negative": [],
@@ -3173,7 +3224,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -3190,13 +3241,13 @@
         142.6,
         147.5,
         152.0,
-        86.2,
-        74.0,
-        65.3,
-        54.2
+        133.5,
+        125.0,
+        119.0,
+        111.5
       ],
       "vol_reliable": true,
-      "nonwave": "BOX_ACCUMULATION",
+      "nonwave": "POST_BREAK_UNDECIDED",
       "role": "CONFIRMED",
       "launch_confirmed": false,
       "vol_tag": null,
@@ -3223,16 +3274,16 @@
         "primary": "V_TOP",
         "defense": 123.0,
         "invalidation": 127.5,
-        "nonwave": "BOX_ACCUMULATION",
+        "nonwave": "POST_BREAK_UNDECIDED",
         "role": "CONFIRMED",
         "targets": [
           142.6,
           147.5,
           152.0,
-          86.2,
-          74.0,
-          65.3,
-          54.2
+          133.5,
+          125.0,
+          119.0,
+          111.5
         ]
       },
       "negative": [],
@@ -3259,7 +3310,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -3274,13 +3325,13 @@
       "invalidation": 108.5,
       "targets": [
         90.5,
-        87.2,
-        80.5,
-        75.7,
-        69.7
+        95.9,
+        92.5,
+        90.1,
+        86.9
       ],
       "vol_reliable": true,
-      "nonwave": "APPROACHING_UP_BREAKDOWN",
+      "nonwave": "APPROACHING_DOWN_BREAKOUT",
       "role": "UNSET",
       "launch_confirmed": true,
       "vol_tag": null,
@@ -3313,14 +3364,14 @@
         "primary": "DOUBLE_TOP",
         "defense": 108.5,
         "invalidation": 108.5,
-        "nonwave": "APPROACHING_UP_BREAKDOWN",
+        "nonwave": "APPROACHING_DOWN_BREAKOUT",
         "role": "UNSET",
         "targets": [
           90.5,
-          87.2,
-          80.5,
-          75.7,
-          69.7
+          95.9,
+          92.5,
+          90.1,
+          86.9
         ]
       },
       "negative": [],
@@ -3347,7 +3398,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -3358,17 +3409,17 @@
       "direction": "both",
       "primary": "BOX_RANGE",
       "primary_key": "CHART_PATTERN|BOX_RANGE",
-      "defense": 17151.6,
-      "invalidation": 16808.5,
+      "defense": 17151.58,
+      "invalidation": 16808.55,
       "targets": [
-        17956.7,
-        20335.0,
-        21805.0,
-        22850.0,
-        24180.0
+        17956.74,
+        17960.0,
+        18455.0,
+        18810.0,
+        19265.0
       ],
       "vol_reliable": true,
-      "nonwave": "APPROACHING_UP_BREAKDOWN",
+      "nonwave": "APPROACHING_DOWN_BREAKOUT",
       "role": "UNSET",
       "launch_confirmed": false,
       "vol_tag": null,
@@ -3387,6 +3438,9 @@
           "name": "擴散喇叭",
           "direction": "both",
           "role": "shadow_only",
+          "tier": "shadow_only",
+          "neckline": 17554.16,
+          "confirm": 17554.16,
           "phase": "",
           "position_ok": false,
           "price_confirmed": false,
@@ -3414,16 +3468,16 @@
       "fingerprint": {
         "mode": "CHART_PATTERN",
         "primary": "BOX_RANGE",
-        "defense": 17151.6,
-        "invalidation": 16808.5,
-        "nonwave": "APPROACHING_UP_BREAKDOWN",
+        "defense": 17151.58,
+        "invalidation": 16808.55,
+        "nonwave": "APPROACHING_DOWN_BREAKOUT",
         "role": "UNSET",
         "targets": [
-          17956.7,
-          20335.0,
-          21805.0,
-          22850.0,
-          24180.0
+          17956.74,
+          17960.0,
+          18455.0,
+          18810.0,
+          19265.0
         ]
       },
       "negative": [],
@@ -3450,7 +3504,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -3466,17 +3520,13 @@
       "targets": [
         81.9,
         85.4,
-        176.5,
-        202.5,
-        220.5,
-        244.0,
-        206.5,
-        268.5,
-        323.5,
-        410.0
+        83.1,
+        86.7,
+        89.2,
+        92.4
       ],
       "vol_reliable": true,
-      "nonwave": "APPROACHING_UP_BREAKDOWN",
+      "nonwave": "COILING_SQUEEZE_WAIT",
       "role": "CONFIRMED",
       "launch_confirmed": false,
       "vol_tag": null,
@@ -3501,6 +3551,9 @@
           "name": "杯柄型態",
           "direction": "bull",
           "role": "shadow_only",
+          "tier": "shadow_only",
+          "neckline": 81.9,
+          "confirm": 81.9,
           "phase": "",
           "position_ok": false,
           "price_confirmed": false,
@@ -3530,19 +3583,15 @@
         "primary": "BOX_RANGE",
         "defense": 77.4,
         "invalidation": 73.9,
-        "nonwave": "APPROACHING_UP_BREAKDOWN",
+        "nonwave": "COILING_SQUEEZE_WAIT",
         "role": "CONFIRMED",
         "targets": [
           81.9,
           85.4,
-          176.5,
-          202.5,
-          220.5,
-          244.0,
-          206.5,
-          268.5,
-          323.5,
-          410.0
+          83.1,
+          86.7,
+          89.2,
+          92.4
         ]
       },
       "negative": [],
@@ -3569,7 +3618,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -3584,10 +3633,10 @@
       "invalidation": 16.25,
       "targets": [
         14.7,
-        19.25,
-        19.85,
-        20.25,
-        20.8
+        17.15,
+        17.7,
+        18.1,
+        18.6
       ],
       "vol_reliable": false,
       "nonwave": "LIQUIDITY_FROZEN",
@@ -3627,10 +3676,10 @@
         "role": "UNSET",
         "targets": [
           14.7,
-          19.25,
-          19.85,
-          20.25,
-          20.8
+          17.15,
+          17.7,
+          18.1,
+          18.6
         ]
       },
       "negative": [],
@@ -3657,7 +3706,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -3665,17 +3714,17 @@
       "as_of": "20210407",
       "close": 44.5,
       "mode": "CHART_PATTERN",
-      "direction": "both",
-      "primary": "BOX_RANGE",
-      "primary_key": "CHART_PATTERN|BOX_RANGE",
-      "defense": 45.5,
-      "invalidation": 44.5,
+      "direction": "bear",
+      "primary": "DOUBLE_TOP",
+      "primary_key": "CHART_PATTERN|DOUBLE_TOP",
+      "defense": 44.5,
+      "invalidation": 45.5,
       "targets": [
         38.2,
-        51.9,
-        53.9,
-        55.3,
-        57.0
+        41.0,
+        38.85,
+        37.3,
+        35.35
       ],
       "vol_reliable": true,
       "nonwave": "COILING_SQUEEZE_WAIT",
@@ -3687,6 +3736,12 @@
         {
           "code": "BROKEN_BOTTOM",
           "direction": "bull",
+          "role": "core",
+          "reason": "not_primary"
+        },
+        {
+          "code": "BOX_RANGE",
+          "direction": "both",
           "role": "core",
           "reason": "not_primary"
         }
@@ -3702,17 +3757,17 @@
       },
       "fingerprint": {
         "mode": "CHART_PATTERN",
-        "primary": "BOX_RANGE",
-        "defense": 45.5,
-        "invalidation": 44.5,
+        "primary": "DOUBLE_TOP",
+        "defense": 44.5,
+        "invalidation": 45.5,
         "nonwave": "COILING_SQUEEZE_WAIT",
         "role": "UNSET",
         "targets": [
           38.2,
-          51.9,
-          53.9,
-          55.3,
-          57.0
+          41.0,
+          38.85,
+          37.3,
+          35.35
         ]
       },
       "negative": [],
@@ -3720,26 +3775,26 @@
       "forward_bars": 20,
       "scores": {
         "5": {
-          "mfe": 0.022471910112359605,
-          "mae": -0.0674157303370787,
-          "max_drawdown": -0.0674157303370787
+          "mfe": 0.0674157303370787,
+          "mae": -0.022471910112359605,
+          "max_drawdown": 0.022471910112359605
         },
         "10": {
-          "mfe": 0.022471910112359605,
-          "mae": -0.0674157303370787,
-          "max_drawdown": -0.0674157303370787
+          "mfe": 0.0674157303370787,
+          "mae": -0.022471910112359605,
+          "max_drawdown": 0.022471910112359605
         },
         "20": {
-          "mfe": 0.022471910112359605,
-          "mae": -0.16179775280898878,
-          "max_drawdown": -0.16179775280898878
+          "mfe": 0.16179775280898878,
+          "mae": -0.022471910112359605,
+          "max_drawdown": 0.022471910112359605
         }
       },
       "market_regime_context": {
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -3758,14 +3813,10 @@
         619.5,
         631.2,
         669.0,
-        800.0,
-        875.0,
-        928.0,
-        995.0,
-        838.0,
-        954.0,
-        1045.0,
-        1175.0
+        659.0,
+        697.0,
+        724.0,
+        758.0
       ],
       "vol_reliable": true,
       "nonwave": "BOX_DISTRIBUTION",
@@ -3796,14 +3847,10 @@
           619.5,
           631.2,
           669.0,
-          800.0,
-          875.0,
-          928.0,
-          995.0,
-          838.0,
-          954.0,
-          1045.0,
-          1175.0
+          659.0,
+          697.0,
+          724.0,
+          758.0
         ]
       },
       "negative": [],
@@ -3830,7 +3877,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -3845,17 +3892,17 @@
       "invalidation": 208.5,
       "targets": [
         314.5,
-        831.0,
-        955.0,
-        1045.0,
-        1155.0,
-        985.0,
-        1295.0,
-        1580.0,
-        2025.0
+        306.0,
+        358.0,
+        395.0,
+        442.5,
+        315.0,
+        391.5,
+        457.0,
+        556.0
       ],
       "vol_reliable": true,
-      "nonwave": "CHOP_WHIPSAW",
+      "nonwave": "POST_BREAK_UNDECIDED",
       "role": "CONFIRMED",
       "launch_confirmed": false,
       "vol_tag": null,
@@ -3882,18 +3929,18 @@
         "primary": "IMPULSE_BULL",
         "defense": 221.5,
         "invalidation": 208.5,
-        "nonwave": "CHOP_WHIPSAW",
+        "nonwave": "POST_BREAK_UNDECIDED",
         "role": "CONFIRMED",
         "targets": [
           314.5,
-          831.0,
-          955.0,
-          1045.0,
-          1155.0,
-          985.0,
-          1295.0,
-          1580.0,
-          2025.0
+          306.0,
+          358.0,
+          395.0,
+          442.5,
+          315.0,
+          391.5,
+          457.0,
+          556.0
         ]
       },
       "negative": [],
@@ -3920,7 +3967,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -3928,9 +3975,9 @@
       "as_of": "20240111",
       "close": 69.4,
       "mode": "MAJOR_WAVE2_PULLBACK",
-      "direction": null,
-      "primary": "BOX_RANGE",
-      "primary_key": "MAJOR_WAVE2_PULLBACK|BOX_RANGE",
+      "direction": "bull",
+      "primary": "BOX_ACCUMULATION",
+      "primary_key": "MAJOR_WAVE2_PULLBACK|BOX_ACCUMULATION",
       "defense": 58.6,
       "invalidation": 45.25,
       "targets": [
@@ -3939,13 +3986,13 @@
         62.8,
         66.9,
         80.3,
-        90.7,
-        97.2,
-        102.0,
-        107.5
+        78.9,
+        85.7,
+        90.5,
+        96.6
       ],
       "vol_reliable": true,
-      "nonwave": "BOX_ACCUMULATION",
+      "nonwave": "POST_BREAK_UNDECIDED",
       "role": "UNSET",
       "launch_confirmed": false,
       "vol_tag": null,
@@ -3957,6 +4004,9 @@
           "name": "擴散喇叭",
           "direction": "both",
           "role": "shadow_only",
+          "tier": "shadow_only",
+          "neckline": 74.15,
+          "confirm": 74.15,
           "phase": "",
           "position_ok": false,
           "price_confirmed": false,
@@ -3983,10 +4033,10 @@
       },
       "fingerprint": {
         "mode": "MAJOR_WAVE2_PULLBACK",
-        "primary": "BOX_RANGE",
+        "primary": "BOX_ACCUMULATION",
         "defense": 58.6,
         "invalidation": 45.25,
-        "nonwave": "BOX_ACCUMULATION",
+        "nonwave": "POST_BREAK_UNDECIDED",
         "role": "UNSET",
         "targets": [
           45.25,
@@ -3994,10 +4044,10 @@
           62.8,
           66.9,
           80.3,
-          90.7,
-          97.2,
-          102.0,
-          107.5
+          78.9,
+          85.7,
+          90.5,
+          96.6
         ]
       },
       "negative": [],
@@ -4024,7 +4074,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -4032,34 +4082,40 @@
       "as_of": "20250116",
       "close": 73.5,
       "mode": "CHART_PATTERN",
-      "direction": "bull",
-      "primary": "BOTTOM_ABC_BOUNCE",
-      "primary_key": "CHART_PATTERN|BOTTOM_ABC_BOUNCE",
+      "direction": null,
+      "primary": "POST_BREAK_RECLAIM_WATCH",
+      "primary_key": "CHART_PATTERN|POST_BREAK_RECLAIM_WATCH",
       "defense": 67.4,
       "invalidation": 66.0,
       "targets": [
-        176.0,
-        201.5,
-        219.5,
-        242.0,
-        205.0,
-        264.5,
-        317.5,
-        401.0
+        76.4,
+        81.9,
+        85.8,
+        90.9
       ],
       "vol_reliable": true,
-      "nonwave": "APPROACHING_DOWN_BREAKOUT",
+      "nonwave": "POST_BREAK_RECLAIM_WATCH",
       "role": "UNSET",
       "launch_confirmed": false,
       "vol_tag": null,
       "near_miss": null,
-      "alternatives": [],
+      "alternatives": [
+        {
+          "code": "BOTTOM_ABC_BOUNCE",
+          "direction": "bull",
+          "role": "candidate_rebound",
+          "reason": "unconfirmed_abc_not_primary"
+        }
+      ],
       "shadow_hits": [
         {
           "code": "BROADENING",
           "name": "擴散喇叭",
           "direction": "both",
           "role": "shadow_only",
+          "tier": "shadow_only",
+          "neckline": 74.65,
+          "confirm": 74.65,
           "phase": "",
           "position_ok": false,
           "price_confirmed": false,
@@ -4086,20 +4142,16 @@
       },
       "fingerprint": {
         "mode": "CHART_PATTERN",
-        "primary": "BOTTOM_ABC_BOUNCE",
+        "primary": "POST_BREAK_RECLAIM_WATCH",
         "defense": 67.4,
         "invalidation": 66.0,
-        "nonwave": "APPROACHING_DOWN_BREAKOUT",
+        "nonwave": "POST_BREAK_RECLAIM_WATCH",
         "role": "UNSET",
         "targets": [
-          176.0,
-          201.5,
-          219.5,
-          242.0,
-          205.0,
-          264.5,
-          317.5,
-          401.0
+          76.4,
+          81.9,
+          85.8,
+          90.9
         ]
       },
       "negative": [],
@@ -4126,30 +4178,29 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
       "symbol": "2317",
       "as_of": "20260114",
       "close": 234.5,
-      "mode": "IMPULSE_BULL",
+      "mode": "BOTTOM_ABC_BOUNCE",
       "direction": "bear",
       "primary": "BROKEN_TOP",
-      "primary_key": "IMPULSE_BULL|BROKEN_TOP",
-      "defense": 144.5,
-      "invalidation": 213.5,
+      "primary_key": "BOTTOM_ABC_BOUNCE|BROKEN_TOP",
+      "defense": 213.5,
+      "invalidation": 226.0,
       "targets": [
-        265.0,
-        290.0,
-        337.5,
-        57.7,
-        54.5,
-        52.2,
-        49.3
+        241.5,
+        254.0,
+        209.5,
+        190.0,
+        176.0,
+        158.0
       ],
       "vol_reliable": true,
-      "nonwave": "APPROACHING_DOWN_BREAKOUT",
+      "nonwave": "POST_BREAK_RECLAIM_WATCH",
       "role": "CONFIRMED",
       "launch_confirmed": true,
       "vol_tag": null,
@@ -4168,6 +4219,9 @@
           "name": "杯柄型態",
           "direction": "bull",
           "role": "shadow_only",
+          "tier": "shadow_only",
+          "neckline": 241.5,
+          "confirm": 241.5,
           "phase": "",
           "position_ok": false,
           "price_confirmed": false,
@@ -4193,20 +4247,19 @@
         "close": 234.5
       },
       "fingerprint": {
-        "mode": "IMPULSE_BULL",
+        "mode": "BOTTOM_ABC_BOUNCE",
         "primary": "BROKEN_TOP",
-        "defense": 144.5,
-        "invalidation": 213.5,
-        "nonwave": "APPROACHING_DOWN_BREAKOUT",
+        "defense": 213.5,
+        "invalidation": 226.0,
+        "nonwave": "POST_BREAK_RECLAIM_WATCH",
         "role": "CONFIRMED",
         "targets": [
-          265.0,
-          290.0,
-          337.5,
-          57.7,
-          54.5,
-          52.2,
-          49.3
+          241.5,
+          254.0,
+          209.5,
+          190.0,
+          176.0,
+          158.0
         ]
       },
       "negative": [],
@@ -4233,7 +4286,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -4242,23 +4295,19 @@
       "close": 15670.099609375,
       "mode": "CHART_PATTERN",
       "direction": null,
-      "primary": "BOX_RANGE",
-      "primary_key": "CHART_PATTERN|BOX_RANGE",
-      "defense": 17709.2,
-      "invalidation": 15156.5,
+      "primary": "POST_BREAK_UNDECIDED",
+      "primary_key": "CHART_PATTERN|POST_BREAK_UNDECIDED",
+      "defense": 17709.23,
+      "invalidation": 15156.54,
       "targets": [
-        12699.8,
-        21375.0,
-        23640.0,
-        25255.0,
-        27305.0,
-        22785.0,
-        26630.0,
-        29755.0,
-        34265.0
+        12699.84,
+        16735.0,
+        17710.0,
+        18400.0,
+        19280.0
       ],
       "vol_reliable": true,
-      "nonwave": "BOX_ACCUMULATION",
+      "nonwave": "POST_BREAK_UNDECIDED",
       "role": "UNSET",
       "launch_confirmed": false,
       "vol_tag": null,
@@ -4275,21 +4324,17 @@
       },
       "fingerprint": {
         "mode": "CHART_PATTERN",
-        "primary": "BOX_RANGE",
-        "defense": 17709.2,
-        "invalidation": 15156.5,
-        "nonwave": "BOX_ACCUMULATION",
+        "primary": "POST_BREAK_UNDECIDED",
+        "defense": 17709.23,
+        "invalidation": 15156.54,
+        "nonwave": "POST_BREAK_UNDECIDED",
         "role": "UNSET",
         "targets": [
-          12699.8,
-          21375.0,
-          23640.0,
-          25255.0,
-          27305.0,
-          22785.0,
-          26630.0,
-          29755.0,
-          34265.0
+          12699.84,
+          16735.0,
+          17710.0,
+          18400.0,
+          19280.0
         ]
       },
       "negative": [],
@@ -4316,7 +4361,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -4332,10 +4377,10 @@
       "targets": [
         147.5,
         159.0,
-        86.2,
-        74.0,
-        65.3,
-        54.2
+        133.5,
+        125.0,
+        119.0,
+        111.0
       ],
       "vol_reliable": true,
       "nonwave": "APPROACHING_UP_BREAKDOWN",
@@ -4370,10 +4415,10 @@
         "targets": [
           147.5,
           159.0,
-          86.2,
-          74.0,
-          65.3,
-          54.2
+          133.5,
+          125.0,
+          119.0,
+          111.0
         ]
       },
       "negative": [],
@@ -4400,7 +4445,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -4408,9 +4453,9 @@
       "as_of": "20230104",
       "close": 45.35,
       "mode": "FALLBACK_FIB_BOX",
-      "direction": "bull",
-      "primary": "BOTTOM_ABC_BOUNCE",
-      "primary_key": "FALLBACK_FIB_BOX|BOTTOM_ABC_BOUNCE",
+      "direction": null,
+      "primary": "POST_BREAK_RECLAIM_WATCH",
+      "primary_key": "FALLBACK_FIB_BOX|POST_BREAK_RECLAIM_WATCH",
       "defense": 45.3,
       "invalidation": 41.3,
       "targets": [
@@ -4419,14 +4464,10 @@
         46.55,
         47.79,
         51.8,
-        65.8,
-        72.6,
-        77.5,
-        83.7,
-        69.9,
-        81.3,
-        90.6,
-        104.0
+        50.5,
+        54.5,
+        57.4,
+        61.0
       ],
       "vol_reliable": true,
       "nonwave": "APPROACHING_DOWN_BREAKOUT",
@@ -4434,7 +4475,14 @@
       "launch_confirmed": false,
       "vol_tag": null,
       "near_miss": null,
-      "alternatives": [],
+      "alternatives": [
+        {
+          "code": "BOTTOM_ABC_BOUNCE",
+          "direction": "bull",
+          "role": "candidate_rebound",
+          "reason": "unconfirmed_abc_not_primary"
+        }
+      ],
       "shadow_hits": [],
       "baseline": {
         "vol_high": 48.8,
@@ -4446,7 +4494,7 @@
       },
       "fingerprint": {
         "mode": "FALLBACK_FIB_BOX",
-        "primary": "BOTTOM_ABC_BOUNCE",
+        "primary": "POST_BREAK_RECLAIM_WATCH",
         "defense": 45.3,
         "invalidation": 41.3,
         "nonwave": "APPROACHING_DOWN_BREAKOUT",
@@ -4457,14 +4505,10 @@
           46.55,
           47.79,
           51.8,
-          65.8,
-          72.6,
-          77.5,
-          83.7,
-          69.9,
-          81.3,
-          90.6,
-          104.0
+          50.5,
+          54.5,
+          57.4,
+          61.0
         ]
       },
       "negative": [],
@@ -4491,7 +4535,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -4500,24 +4544,31 @@
       "close": 228.0,
       "mode": "CHART_PATTERN",
       "direction": "bull",
-      "primary": "BROKEN_BOTTOM",
-      "primary_key": "CHART_PATTERN|BROKEN_BOTTOM",
+      "primary": "BOX_ACCUMULATION",
+      "primary_key": "CHART_PATTERN|BOX_ACCUMULATION",
       "defense": 223.0,
       "invalidation": 216.5,
       "targets": [
         291.0,
-        422.5,
-        438.0,
-        449.0,
-        462.5
+        244.5,
+        258.0,
+        267.5,
+        279.5
       ],
       "vol_reliable": true,
-      "nonwave": "BOX_ACCUMULATION",
+      "nonwave": "POST_BREAK_RECLAIM_WATCH",
       "role": "UNSET",
       "launch_confirmed": false,
       "vol_tag": null,
       "near_miss": null,
-      "alternatives": [],
+      "alternatives": [
+        {
+          "code": "BROKEN_BOTTOM",
+          "direction": "bull",
+          "role": "core",
+          "reason": "not_primary"
+        }
+      ],
       "shadow_hits": [],
       "baseline": {
         "vol_high": 240.5,
@@ -4529,17 +4580,17 @@
       },
       "fingerprint": {
         "mode": "CHART_PATTERN",
-        "primary": "BROKEN_BOTTOM",
+        "primary": "BOX_ACCUMULATION",
         "defense": 223.0,
         "invalidation": 216.5,
-        "nonwave": "BOX_ACCUMULATION",
+        "nonwave": "POST_BREAK_RECLAIM_WATCH",
         "role": "UNSET",
         "targets": [
           291.0,
-          422.5,
-          438.0,
-          449.0,
-          462.5
+          244.5,
+          258.0,
+          267.5,
+          279.5
         ]
       },
       "negative": [],
@@ -4566,7 +4617,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -4583,10 +4634,10 @@
         5.4,
         16.15,
         24.7,
-        87.2,
-        91.4,
-        94.4,
-        98.3
+        32.6,
+        36.0,
+        38.4,
+        41.45
       ],
       "vol_reliable": true,
       "nonwave": "TREND_DRIFT",
@@ -4622,10 +4673,10 @@
           5.4,
           16.15,
           24.7,
-          87.2,
-          91.4,
-          94.4,
-          98.3
+          32.6,
+          36.0,
+          38.4,
+          41.45
         ]
       },
       "negative": [],
@@ -4652,7 +4703,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -4666,14 +4717,14 @@
       "defense": 16.2,
       "invalidation": 15.9,
       "targets": [
-        27.85,
-        30.45,
-        32.3,
-        34.7,
-        29.15,
-        33.25,
-        36.5,
-        41.1
+        20.75,
+        23.6,
+        25.6,
+        28.15,
+        20.45,
+        23.6,
+        26.15,
+        29.8
       ],
       "vol_reliable": false,
       "nonwave": "LIQUIDITY_FROZEN",
@@ -4695,6 +4746,9 @@
           "name": "擴散喇叭",
           "direction": "both",
           "role": "shadow_only",
+          "tier": "shadow_only",
+          "neckline": 19.9,
+          "confirm": 19.9,
           "phase": "",
           "position_ok": false,
           "price_confirmed": false,
@@ -4727,14 +4781,14 @@
         "nonwave": "LIQUIDITY_FROZEN",
         "role": "UNSET",
         "targets": [
-          27.85,
-          30.45,
-          32.3,
-          34.7,
-          29.15,
-          33.25,
-          36.5,
-          41.1
+          20.75,
+          23.6,
+          25.6,
+          28.15,
+          20.45,
+          23.6,
+          26.15,
+          29.8
         ]
       },
       "negative": [],
@@ -4761,7 +4815,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -4777,13 +4831,13 @@
       "targets": [
         590.9,
         651.0,
-        646.0,
-        679.0,
-        704.0,
-        734.0
+        613.0,
+        642.0,
+        662.0,
+        688.0
       ],
       "vol_reliable": true,
-      "nonwave": "APPROACHING_DOWN_BREAKOUT",
+      "nonwave": "APPROACHING_UP_BREAKDOWN",
       "role": "CONFIRMED",
       "launch_confirmed": false,
       "vol_tag": null,
@@ -4816,15 +4870,15 @@
         "primary": "IMPULSE_BULL",
         "defense": 513.0,
         "invalidation": 505.0,
-        "nonwave": "APPROACHING_DOWN_BREAKOUT",
+        "nonwave": "APPROACHING_UP_BREAKDOWN",
         "role": "CONFIRMED",
         "targets": [
           590.9,
           651.0,
-          646.0,
-          679.0,
-          704.0,
-          734.0
+          613.0,
+          642.0,
+          662.0,
+          688.0
         ]
       },
       "negative": [],
@@ -4851,7 +4905,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -4859,22 +4913,22 @@
       "as_of": "20240603",
       "close": 71.9,
       "mode": "BOTTOM_ABC_BOUNCE",
-      "direction": "bear",
-      "primary": "V_TOP",
-      "primary_key": "BOTTOM_ABC_BOUNCE|V_TOP",
-      "defense": 68.7,
-      "invalidation": 71.0,
+      "direction": null,
+      "primary": "POST_BREAK_UNDECIDED",
+      "primary_key": "BOTTOM_ABC_BOUNCE|POST_BREAK_UNDECIDED",
+      "defense": 71.0,
+      "invalidation": 68.7,
       "targets": [
         78.3,
         80.5,
         82.9,
-        36.65,
-        34.3,
-        32.6,
-        30.45
+        78.3,
+        82.9,
+        86.1,
+        90.2
       ],
       "vol_reliable": true,
-      "nonwave": "BOX_ACCUMULATION",
+      "nonwave": "POST_BREAK_UNDECIDED",
       "role": "CONFIRMED",
       "launch_confirmed": false,
       "vol_tag": null,
@@ -4904,19 +4958,19 @@
       },
       "fingerprint": {
         "mode": "BOTTOM_ABC_BOUNCE",
-        "primary": "V_TOP",
-        "defense": 68.7,
-        "invalidation": 71.0,
-        "nonwave": "BOX_ACCUMULATION",
+        "primary": "POST_BREAK_UNDECIDED",
+        "defense": 71.0,
+        "invalidation": 68.7,
+        "nonwave": "POST_BREAK_UNDECIDED",
         "role": "CONFIRMED",
         "targets": [
           78.3,
           80.5,
           82.9,
-          36.65,
-          34.3,
-          32.6,
-          30.45
+          78.3,
+          82.9,
+          86.1,
+          90.2
         ]
       },
       "negative": [],
@@ -4924,26 +4978,26 @@
       "forward_bars": 20,
       "scores": {
         "5": {
-          "mfe": 0.022253129346314404,
-          "mae": -0.0556328233657859,
-          "max_drawdown": 0.0556328233657859
+          "mfe": 0.0556328233657859,
+          "mae": -0.022253129346314404,
+          "max_drawdown": -0.022253129346314404
         },
         "10": {
-          "mfe": 0.022253129346314404,
-          "mae": -0.0556328233657859,
-          "max_drawdown": 0.0556328233657859
+          "mfe": 0.0556328233657859,
+          "mae": -0.022253129346314404,
+          "max_drawdown": -0.022253129346314404
         },
         "20": {
-          "mfe": 0.022253129346314404,
-          "mae": -0.1571627260083448,
-          "max_drawdown": 0.1571627260083448
+          "mfe": 0.1571627260083448,
+          "mae": -0.022253129346314404,
+          "max_drawdown": -0.022253129346314404
         }
       },
       "market_regime_context": {
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -4952,23 +5006,20 @@
       "close": 177.5,
       "mode": "IMPULSE_BULL",
       "direction": "bull",
-      "primary": "PARABOLIC_RUN",
-      "primary_key": "IMPULSE_BULL|PARABOLIC_RUN",
-      "defense": 80.0,
-      "invalidation": 78.7,
+      "primary": "IMPULSE_BULL",
+      "primary_key": "IMPULSE_BULL|IMPULSE_BULL",
+      "defense": 160.0,
+      "invalidation": 157.5,
       "targets": [
-        124.0,
-        266.0,
-        317.0,
-        353.0,
-        399.5,
-        407.0,
-        665.0,
-        942.0,
-        1470.0
+        234.5,
+        248.5,
+        190.0,
+        198.0,
+        203.5,
+        211.0
       ],
       "vol_reliable": true,
-      "nonwave": "PARABOLIC_RUN",
+      "nonwave": "APPROACHING_DOWN_BREAKOUT",
       "role": "CONFIRMED",
       "launch_confirmed": false,
       "vol_tag": null,
@@ -4981,32 +5032,53 @@
           "reason": "unconfirmed_abc_not_primary"
         }
       ],
-      "shadow_hits": [],
+      "shadow_hits": [
+        {
+          "code": "CUP_HANDLE",
+          "name": "杯柄型態",
+          "direction": "bull",
+          "role": "shadow_only",
+          "tier": "shadow_only",
+          "neckline": 192.0,
+          "confirm": 192.0,
+          "phase": "",
+          "position_ok": false,
+          "price_confirmed": false,
+          "vol_confirmed": false,
+          "defense_level": 177.5,
+          "invalidation_level": 163.5,
+          "target_1x": 220.5,
+          "reject_reasons": [
+            "shadow_only",
+            "unconfirmed",
+            "volume",
+            "position",
+            "not_primary"
+          ]
+        }
+      ],
       "baseline": {
-        "vol_high": 84.0,
-        "vol_low": 81.75,
-        "high20": 184.0,
-        "low20": 81.75,
+        "vol_high": 168.0,
+        "vol_low": 163.5,
+        "high20": 184.5,
+        "low20": 163.5,
         "defense": 163.3,
         "close": 177.5
       },
       "fingerprint": {
         "mode": "IMPULSE_BULL",
-        "primary": "PARABOLIC_RUN",
-        "defense": 80.0,
-        "invalidation": 78.7,
-        "nonwave": "PARABOLIC_RUN",
+        "primary": "IMPULSE_BULL",
+        "defense": 160.0,
+        "invalidation": 157.5,
+        "nonwave": "APPROACHING_DOWN_BREAKOUT",
         "role": "CONFIRMED",
         "targets": [
-          124.0,
-          266.0,
-          317.0,
-          353.0,
-          399.5,
-          407.0,
-          665.0,
-          942.0,
-          1470.0
+          234.5,
+          248.5,
+          190.0,
+          198.0,
+          203.5,
+          211.0
         ]
       },
       "negative": [],
@@ -5033,7 +5105,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -5048,14 +5120,14 @@
       "invalidation": 19.5,
       "targets": [
         27.11,
-        27.85,
-        30.45,
-        32.3,
-        34.7,
-        29.15,
-        33.25,
-        36.5,
-        41.1
+        23.75,
+        26.6,
+        28.6,
+        31.15,
+        24.25,
+        27.95,
+        31.0,
+        35.3
       ],
       "vol_reliable": false,
       "nonwave": "LIQUIDITY_FROZEN",
@@ -5083,6 +5155,9 @@
           "name": "擴散喇叭",
           "direction": "both",
           "role": "shadow_only",
+          "tier": "shadow_only",
+          "neckline": 19.9,
+          "confirm": 19.9,
           "phase": "",
           "position_ok": false,
           "price_confirmed": false,
@@ -5116,14 +5191,14 @@
         "role": "UNSET",
         "targets": [
           27.11,
-          27.85,
-          30.45,
-          32.3,
-          34.7,
-          29.15,
-          33.25,
-          36.5,
-          41.1
+          23.75,
+          26.6,
+          28.6,
+          31.15,
+          24.25,
+          27.95,
+          31.0,
+          35.3
         ]
       },
       "negative": [],
@@ -5150,7 +5225,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -5167,14 +5242,10 @@
         130.7,
         135.2,
         143.1,
-        176.0,
-        201.0,
-        219.0,
-        241.5,
-        204.0,
-        263.5,
-        316.0,
-        398.0
+        133.0,
+        147.0,
+        157.0,
+        169.5
       ],
       "vol_reliable": true,
       "nonwave": "BOX_ACCUMULATION",
@@ -5203,14 +5274,10 @@
           130.7,
           135.2,
           143.1,
-          176.0,
-          201.0,
-          219.0,
-          241.5,
-          204.0,
-          263.5,
-          316.0,
-          398.0
+          133.0,
+          147.0,
+          157.0,
+          169.5
         ]
       },
       "negative": [],
@@ -5237,29 +5304,35 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
       "symbol": "2408",
       "as_of": "20250225",
       "close": 42.9,
-      "mode": "CHART_PATTERN",
+      "mode": "IMPULSE_BEAR",
       "direction": "bull",
-      "primary": "PARABOLIC_RUN",
-      "primary_key": "CHART_PATTERN|PARABOLIC_RUN",
-      "defense": 20.05,
-      "invalidation": 15.15,
+      "primary": "HS_BOTTOM",
+      "primary_key": "IMPULSE_BEAR|HS_BOTTOM",
+      "defense": 47.25,
+      "invalidation": 40.95,
       "targets": [
-        53.9,
-        56.8,
-        58.8,
-        61.4
+        12.55,
+        24.55,
+        39.25,
+        46.6,
+        51.8,
+        58.5,
+        39.1,
+        48.7,
+        56.9,
+        69.5
       ],
       "vol_reliable": true,
-      "nonwave": "PARABOLIC_RUN",
-      "role": "UNSET",
-      "launch_confirmed": false,
+      "nonwave": "TREND_DRIFT",
+      "role": "CONFIRMED",
+      "launch_confirmed": true,
       "vol_tag": null,
       "near_miss": null,
       "alternatives": [
@@ -5268,12 +5341,6 @@
           "direction": "bull",
           "role": "candidate_rebound",
           "reason": "unconfirmed_abc_not_primary"
-        },
-        {
-          "code": "HS_BOTTOM",
-          "direction": "bull",
-          "role": "secondary_pattern_warning",
-          "reason": "lower_priority_than_primary"
         }
       ],
       "shadow_hits": [],
@@ -5281,22 +5348,28 @@
         "vol_high": 40.3,
         "vol_low": 37.3,
         "high20": 43.9,
-        "low20": 16.641706161137442,
+        "low20": 27.15,
         "defense": 39.468,
         "close": 42.9
       },
       "fingerprint": {
-        "mode": "CHART_PATTERN",
-        "primary": "PARABOLIC_RUN",
-        "defense": 20.05,
-        "invalidation": 15.15,
-        "nonwave": "PARABOLIC_RUN",
-        "role": "UNSET",
+        "mode": "IMPULSE_BEAR",
+        "primary": "HS_BOTTOM",
+        "defense": 47.25,
+        "invalidation": 40.95,
+        "nonwave": "TREND_DRIFT",
+        "role": "CONFIRMED",
         "targets": [
-          53.9,
-          56.8,
-          58.8,
-          61.4
+          12.55,
+          24.55,
+          39.25,
+          46.6,
+          51.8,
+          58.5,
+          39.1,
+          48.7,
+          56.9,
+          69.5
         ]
       },
       "negative": [],
@@ -5323,7 +5396,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -5332,23 +5405,23 @@
       "close": 1045.0,
       "mode": "IMPULSE_BULL",
       "direction": "bull",
-      "primary": "IMPULSE_BULL",
-      "primary_key": "IMPULSE_BULL|IMPULSE_BULL",
+      "primary": "PARABOLIC_RUN",
+      "primary_key": "IMPULSE_BULL|PARABOLIC_RUN",
       "defense": 759.0,
       "invalidation": 602.0,
       "targets": [
         1145.0,
-        1645.0,
-        2020.0,
-        2285.0,
-        2620.0,
-        5475.0,
-        15240.0,
-        31595.0,
-        79860.0
+        1100.0,
+        1300.0,
+        1440.0,
+        1625.0,
+        1190.0,
+        1555.0,
+        1880.0,
+        2390.0
       ],
       "vol_reliable": true,
-      "nonwave": "GAP_DISLOCATION_DIGEST",
+      "nonwave": "PARABOLIC_RUN",
       "role": "CONFIRMED",
       "launch_confirmed": false,
       "vol_tag": null,
@@ -5378,21 +5451,21 @@
       },
       "fingerprint": {
         "mode": "IMPULSE_BULL",
-        "primary": "IMPULSE_BULL",
+        "primary": "PARABOLIC_RUN",
         "defense": 759.0,
         "invalidation": 602.0,
-        "nonwave": "GAP_DISLOCATION_DIGEST",
+        "nonwave": "PARABOLIC_RUN",
         "role": "CONFIRMED",
         "targets": [
           1145.0,
-          1645.0,
-          2020.0,
-          2285.0,
-          2620.0,
-          5475.0,
-          15240.0,
-          31595.0,
-          79860.0
+          1100.0,
+          1300.0,
+          1440.0,
+          1625.0,
+          1190.0,
+          1555.0,
+          1880.0,
+          2390.0
         ]
       },
       "negative": [],
@@ -5419,7 +5492,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -5436,17 +5509,13 @@
         792.3,
         842.0,
         900.0,
-        983.0,
-        1100.0,
-        1185.0,
-        1290.0,
-        1075.0,
-        1300.0,
-        1485.0,
-        1760.0
+        886.0,
+        970.0,
+        1030.0,
+        1105.0
       ],
       "vol_reliable": true,
-      "nonwave": "APPROACHING_DOWN_BREAKOUT",
+      "nonwave": "APPROACHING_UP_BREAKDOWN",
       "role": "CONFIRMED",
       "launch_confirmed": false,
       "vol_tag": null,
@@ -5473,20 +5542,16 @@
         "primary": "IMPULSE_BULL",
         "defense": 750.0,
         "invalidation": 588.0,
-        "nonwave": "APPROACHING_DOWN_BREAKOUT",
+        "nonwave": "APPROACHING_UP_BREAKDOWN",
         "role": "CONFIRMED",
         "targets": [
           792.3,
           842.0,
           900.0,
-          983.0,
-          1100.0,
-          1185.0,
-          1290.0,
-          1075.0,
-          1300.0,
-          1485.0,
-          1760.0
+          886.0,
+          970.0,
+          1030.0,
+          1105.0
         ]
       },
       "negative": [],
@@ -5513,38 +5578,30 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
       "symbol": "2313",
       "as_of": "20250225",
       "close": 67.6,
-      "mode": "FALLBACK_FIB_BOX",
-      "direction": "bull",
-      "primary": "GAP_BREAKAWAY",
-      "primary_key": "FALLBACK_FIB_BOX|GAP_BREAKAWAY",
-      "defense": 62.9,
-      "invalidation": 51.4,
+      "mode": "CHART_PATTERN",
+      "direction": "bear",
+      "primary": "BROKEN_TOP",
+      "primary_key": "CHART_PATTERN|BROKEN_TOP",
+      "defense": 59.4,
+      "invalidation": 67.5,
       "targets": [
-        51.4,
-        58.5,
-        60.7,
-        62.9,
-        70.1,
-        106.0,
-        122.5,
-        134.0,
-        148.5,
-        127.5,
-        170.0,
-        209.0,
-        271.5
+        83.0,
+        67.9,
+        65.9,
+        64.5,
+        62.6
       ],
       "vol_reliable": true,
-      "nonwave": "BOX_DISTRIBUTION",
+      "nonwave": "APPROACHING_DOWN_BREAKOUT",
       "role": "UNSET",
-      "launch_confirmed": false,
+      "launch_confirmed": true,
       "vol_tag": null,
       "near_miss": null,
       "alternatives": [
@@ -5553,38 +5610,60 @@
           "direction": "bull",
           "role": "candidate_rebound",
           "reason": "unconfirmed_abc_not_primary"
+        },
+        {
+          "code": "V_TOP",
+          "direction": "bear",
+          "role": "core",
+          "reason": "not_primary"
         }
       ],
-      "shadow_hits": [],
+      "shadow_hits": [
+        {
+          "code": "CUP_HANDLE",
+          "name": "杯柄型態",
+          "direction": "bull",
+          "role": "shadow_only",
+          "tier": "shadow_only",
+          "neckline": 71.2,
+          "confirm": 71.2,
+          "phase": "",
+          "position_ok": false,
+          "price_confirmed": false,
+          "vol_confirmed": false,
+          "defense_level": 67.5,
+          "invalidation_level": 59.4,
+          "target_1x": 83.0,
+          "reject_reasons": [
+            "shadow_only",
+            "unconfirmed",
+            "volume",
+            "position",
+            "not_primary"
+          ]
+        }
+      ],
       "baseline": {
-        "vol_high": 60.032137189026514,
-        "vol_low": 57.43708803099943,
-        "high20": 70.1,
-        "low20": 57.00457983799492,
+        "vol_high": 69.4,
+        "vol_low": 66.4,
+        "high20": 71.2,
+        "low20": 65.9,
         "defense": 62.192,
         "close": 67.6
       },
       "fingerprint": {
-        "mode": "FALLBACK_FIB_BOX",
-        "primary": "GAP_BREAKAWAY",
-        "defense": 62.9,
-        "invalidation": 51.4,
-        "nonwave": "BOX_DISTRIBUTION",
+        "mode": "CHART_PATTERN",
+        "primary": "BROKEN_TOP",
+        "defense": 59.4,
+        "invalidation": 67.5,
+        "nonwave": "APPROACHING_DOWN_BREAKOUT",
         "role": "UNSET",
         "targets": [
-          51.4,
-          58.5,
-          60.7,
-          62.9,
-          70.1,
-          106.0,
-          122.5,
-          134.0,
-          148.5,
-          127.5,
-          170.0,
-          209.0,
-          271.5
+          83.0,
+          67.9,
+          65.9,
+          64.5,
+          62.6
         ]
       },
       "negative": [],
@@ -5592,26 +5671,26 @@
       "forward_bars": 20,
       "scores": {
         "5": {
-          "mfe": 0.031065088757396664,
-          "mae": -0.05917159763313595,
-          "max_drawdown": -0.05917159763313595
+          "mfe": 0.05917159763313595,
+          "mae": -0.031065088757396664,
+          "max_drawdown": 0.031065088757396664
         },
         "10": {
-          "mfe": 0.031065088757396664,
-          "mae": -0.06508875739644959,
-          "max_drawdown": -0.06508875739644959
+          "mfe": 0.06508875739644959,
+          "mae": -0.031065088757396664,
+          "max_drawdown": 0.031065088757396664
         },
         "20": {
-          "mfe": 0.031065088757396664,
-          "mae": -0.06508875739644959,
-          "max_drawdown": -0.06508875739644959
+          "mfe": 0.06508875739644959,
+          "mae": -0.031065088757396664,
+          "max_drawdown": 0.031065088757396664
         }
       },
       "market_regime_context": {
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -5628,10 +5707,10 @@
         264.0,
         344.5,
         410.8,
-        53.8,
-        6.2,
-        86.5,
-        67.0
+        237.0,
+        46.9,
+        333.0,
+        246.0
       ],
       "vol_reliable": true,
       "nonwave": "TREND_DRIFT",
@@ -5673,10 +5752,10 @@
           264.0,
           344.5,
           410.8,
-          53.8,
-          6.2,
-          86.5,
-          67.0
+          237.0,
+          46.9,
+          333.0,
+          246.0
         ]
       },
       "negative": [],
@@ -5703,7 +5782,7 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
@@ -5718,10 +5797,10 @@
       "invalidation": 213.0,
       "targets": [
         178.9,
-        86.5,
-        83.4,
-        81.1,
-        78.2
+        183.0,
+        164.5,
+        151.0,
+        134.0
       ],
       "vol_reliable": true,
       "nonwave": "BOX_DISTRIBUTION",
@@ -5749,6 +5828,9 @@
           "name": "鑽石頂",
           "direction": "both",
           "role": "shadow_only",
+          "tier": "shadow_only",
+          "neckline": 187.43,
+          "confirm": 187.43,
           "phase": "",
           "position_ok": false,
           "price_confirmed": false,
@@ -5782,10 +5864,10 @@
         "role": "UNSET",
         "targets": [
           178.9,
-          86.5,
-          83.4,
-          81.1,
-          78.2
+          183.0,
+          164.5,
+          151.0,
+          134.0
         ]
       },
       "negative": [],
@@ -5812,71 +5894,92 @@
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     },
     {
       "symbol": "6213",
       "as_of": "20250225",
       "close": 76.3,
-      "mode": "FALLBACK_FIB_BOX",
-      "direction": "bull",
-      "primary": "BOTTOM_ABC_BOUNCE",
-      "primary_key": "FALLBACK_FIB_BOX|BOTTOM_ABC_BOUNCE",
-      "defense": 70.1,
-      "invalidation": 54.9,
+      "mode": "CHART_PATTERN",
+      "direction": "bear",
+      "primary": "V_TOP",
+      "primary_key": "CHART_PATTERN|V_TOP",
+      "defense": 67.4,
+      "invalidation": 76.2,
       "targets": [
-        54.9,
-        64.3,
+        96.1,
+        72.7,
         67.2,
-        70.1,
-        79.5,
-        145.0,
-        167.0,
-        182.5,
-        202.0,
-        172.5,
-        227.5,
-        277.0,
-        356.5
+        63.3,
+        58.2
       ],
       "vol_reliable": true,
-      "nonwave": "TREND_DRIFT",
+      "nonwave": "BOX_CONTINUATION",
       "role": "UNSET",
       "launch_confirmed": false,
       "vol_tag": null,
       "near_miss": null,
-      "alternatives": [],
-      "shadow_hits": [],
+      "alternatives": [
+        {
+          "code": "BOTTOM_ABC_BOUNCE",
+          "direction": "bull",
+          "role": "candidate_rebound",
+          "reason": "unconfirmed_abc_not_primary"
+        },
+        {
+          "code": "HS_BOTTOM",
+          "direction": "bull",
+          "role": "core",
+          "reason": "not_primary"
+        }
+      ],
+      "shadow_hits": [
+        {
+          "code": "CUP_HANDLE",
+          "name": "杯柄型態",
+          "direction": "bull",
+          "role": "shadow_only",
+          "tier": "shadow_only",
+          "neckline": 81.9,
+          "confirm": 81.9,
+          "phase": "",
+          "position_ok": false,
+          "price_confirmed": false,
+          "vol_confirmed": false,
+          "defense_level": 76.2,
+          "invalidation_level": 67.4,
+          "target_1x": 96.4,
+          "reject_reasons": [
+            "shadow_only",
+            "unconfirmed",
+            "volume",
+            "position",
+            "not_primary"
+          ]
+        }
+      ],
       "baseline": {
-        "vol_high": 66.68599079081223,
-        "vol_low": 63.8361621245382,
-        "high20": 79.5,
-        "low20": 56.996573325480526,
+        "vol_high": 81.9,
+        "vol_low": 78.4,
+        "high20": 81.7,
+        "low20": 70.0,
         "defense": 70.196,
         "close": 76.3
       },
       "fingerprint": {
-        "mode": "FALLBACK_FIB_BOX",
-        "primary": "BOTTOM_ABC_BOUNCE",
-        "defense": 70.1,
-        "invalidation": 54.9,
-        "nonwave": "TREND_DRIFT",
+        "mode": "CHART_PATTERN",
+        "primary": "V_TOP",
+        "defense": 67.4,
+        "invalidation": 76.2,
+        "nonwave": "BOX_CONTINUATION",
         "role": "UNSET",
         "targets": [
-          54.9,
-          64.3,
+          96.1,
+          72.7,
           67.2,
-          70.1,
-          79.5,
-          145.0,
-          167.0,
-          182.5,
-          202.0,
-          172.5,
-          227.5,
-          277.0,
-          356.5
+          63.3,
+          58.2
         ]
       },
       "negative": [],
@@ -5884,26 +5987,26 @@
       "forward_bars": 20,
       "scores": {
         "5": {
-          "mfe": 0.020969855832241313,
-          "mae": -0.08256880733944949,
-          "max_drawdown": -0.08256880733944949
+          "mfe": 0.08256880733944949,
+          "mae": -0.020969855832241313,
+          "max_drawdown": 0.020969855832241313
         },
         "10": {
-          "mfe": 0.020969855832241313,
-          "mae": -0.08781127129750987,
-          "max_drawdown": -0.08781127129750987
+          "mfe": 0.08781127129750987,
+          "mae": -0.020969855832241313,
+          "max_drawdown": 0.020969855832241313
         },
         "20": {
-          "mfe": 0.020969855832241313,
-          "mae": -0.08781127129750987,
-          "max_drawdown": -0.08781127129750987
+          "mfe": 0.08781127129750987,
+          "mae": -0.020969855832241313,
+          "max_drawdown": 0.020969855832241313
         }
       },
       "market_regime_context": {
         "twii_regime": "bear",
         "us_sox_night_flag": "headwind",
         "headwind_warning": true,
-        "as_of": "20261210"
+        "as_of": "20261218"
       }
     }
   ]
