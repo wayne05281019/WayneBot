@@ -523,6 +523,20 @@ def scan_setup_candidates(
         if setup is None:
             excluded["no_setup"] += 1
             continue
+        verdict = None
+        try:
+            from elliott_wave_engine import analyze_wave_structure
+            from headless_core import attach_headless
+
+            known = [e for e in (ex_rows.get(sid) or []) if ymd(e.get("ex_date")) <= as_of]
+            wave = analyze_wave_structure(frame, sid, str(item.get("name") or sid), bars60=None, ex_rights_rows=known)
+            attach_headless(wave, frame, minute_bars=minute.get(sid) or None, market=market, emerging_lots=last_vol if market in ("EM", "EMERGING") else None, ex_rights_rows=known)
+            verdict = getattr(wave, "single_verdict", None) or {}
+        except Exception:
+            verdict = None
+        if verdict and verdict.get("primary_code") in ("LIQUIDITY_FROZEN", "DISPOSITION_RANGE", "EX_RIGHTS_RESET", "INSUFFICIENT_DATA"):
+            excluded[str(verdict.get("primary_code"))] = excluded.get(str(verdict.get("primary_code")), 0) + 1
+            continue
         vol = get_effective_volume(
             frame, -1, market_type="EM" if market in ("EM", "EMERGING") else "TWSE"
         )
@@ -552,11 +566,18 @@ def scan_setup_candidates(
             "chip_regime_score": int(chips["points"]),
         }
         defense, invalidation = order_bull_levels(_px(setup["defense"]), _px(setup["invalidation"]))
+        if verdict and verdict.get("defense_px") and verdict.get("invalidation_px"):
+            defense, invalidation = verdict.get("defense_px"), verdict.get("invalidation_px")
+            if str(verdict.get("direction") or "") != "bear":
+                defense, invalidation = order_bull_levels(defense, invalidation)
         factors = ["型態吻合", "結構完整", *vol_score["factors"], *heat["factors"], *chips["factors"]]
         if mtf["points"] == 10:
             factors.append("跨時框一致")
         risk = None
-        if setup["sub_tag"] == "W4_TO_5_EXHAUST_WARN":
+        parabolic = str((verdict or {}).get("primary_code") or "") == "PARABOLIC_RUN"
+        if parabolic:
+            risk = "高乖離不追高"
+        elif setup["sub_tag"] == "W4_TO_5_EXHAUST_WARN":
             risk = EXHAUST_NOTE
         elif mtf["warning"]:
             risk = mtf["warning"]
@@ -581,8 +602,10 @@ def scan_setup_candidates(
             "confirm_px": _px(setup["confirm"]),
             "next_stage": setup["sub_tag"] or setup["setup_type"],
             "trigger_mode": "close_confirmed" if raw_close >= float(setup["confirm"]) else "intraday_alert",
-            "in_fill_window": False,
-            "dual_basis_note": dual,
+            "in_fill_window": bool((verdict or {}).get("in_fill_window")),
+            "dual_basis_note": ((verdict or {}).get("dual_basis") or {}).get("dual_basis_note") or dual,
+            "primary_code": (verdict or {}).get("primary_code"),
+            "direction": (verdict or {}).get("direction"),
             "heatmap_as_of": heat_as_of,
             "heatmap_stale": bool(stale),
             "heatmap_rank": None if stale else rank_map.get(sector),
@@ -593,7 +616,7 @@ def scan_setup_candidates(
             "risk_note": risk,
             "_avg_vol20": avg20,
         }
-        if setup["sub_tag"] == "W4_TO_5_EXHAUST_WARN":
+        if parabolic or setup["sub_tag"] == "W4_TO_5_EXHAUST_WARN":
             warnings.append(row)
         else:
             scored.append(row)

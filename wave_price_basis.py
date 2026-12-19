@@ -43,14 +43,20 @@ def _tick_of(price: Decimal) -> Decimal:
     return _TOP_TICK
 
 
-def round_tw_tick(price: Any, mode: str = "nearest") -> float:
-    """對到合法檔。mode＝nearest／floor／ceil。用 Decimal，避免 300×1.1 漂成 330.0000001。"""
+INDEX_MARKETS = {"TWII", "OTC", "INDEX", "TPEX", "^TWII", "TWOII"}
+
+
+def round_tw_tick(price: Any, mode: str = "nearest", *, market: str = "") -> float:
+    """對到合法檔。mode＝nearest／floor／ceil。用 Decimal，避免 300×1.1 漂成 330.0000001。指數只留小數 2 位。"""
     try:
         value = _dec(price)
     except Exception:
         return 0.0
     if value <= 0:
         return 0.0
+    if str(market or "").upper() in INDEX_MARKETS:
+        how = {"floor": ROUND_FLOOR, "ceil": ROUND_CEILING}.get(str(mode or "nearest"), ROUND_HALF_UP)
+        return float(value.quantize(Decimal("0.01"), rounding=how))
     tick = _tick_of(value)
     units = value / tick
     how = {"floor": ROUND_FLOOR, "ceil": ROUND_CEILING}.get(str(mode or "nearest"), ROUND_HALF_UP)
@@ -186,6 +192,21 @@ def build_pit_adjusted_ohlc(
         "dual_basis_note": note,
     }
     return out.drop(columns=["_ymd"])
+
+
+def structure_frame(
+    df_raw: pd.DataFrame,
+    ex_rights_rows: Sequence[Dict[str, Any]] | None = None,
+    as_of_date: Optional[str] = None,
+) -> pd.DataFrame:
+    """結構運算改吃點時前復權價，原始價留在 raw_*。"""
+    adj = build_pit_adjusted_ohlc(df_raw, ex_rights_rows, as_of_date=as_of_date)
+    out = df_raw.copy()
+    for col in ("open", "high", "low", "close"):
+        out[f"raw_{col}"] = pd.to_numeric(df_raw[col], errors="coerce")
+        out[col] = pd.to_numeric(adj[f"adj_{col}"], errors="coerce")
+    out.attrs["ex_rights_window"] = dict(adj.attrs.get("ex_rights_window") or {})
+    return out
 
 
 def ex_rights_window(frame: pd.DataFrame) -> Dict[str, Any]:

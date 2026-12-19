@@ -52,6 +52,97 @@
         "defense_px": 1960.0,
         "invalidation_px": 1970.0
       },
+      "mtf_reason": "directional",
+      "alternatives": [
+        {
+          "code": "BOTTOM_ABC_BOUNCE",
+          "direction": "bull",
+          "role": "candidate_rebound",
+          "reason": "unconfirmed_abc_not_primary"
+        },
+        {
+          "code": "BROKEN_BOTTOM",
+          "direction": "bull",
+          "role": "core",
+          "reason": "not_primary"
+        }
+      ],
+      "elim_rows": [
+        {
+          "code": "HS_TOP",
+          "name": "頭肩頂",
+          "direction": "bear",
+          "role": "core",
+          "phase": "",
+          "position_ok": true,
+          "price_confirmed": false,
+          "vol_confirmed": false,
+          "defense_level": 2105.0,
+          "invalidation_level": 2350.0,
+          "target_1x": 1606.0,
+          "reject_reasons": [
+            "unconfirmed",
+            "volume"
+          ]
+        },
+        {
+          "code": "BROKEN_BOTTOM",
+          "name": "破底翻觀察（高風險）",
+          "direction": "bull",
+          "role": "core",
+          "phase": "",
+          "position_ok": true,
+          "price_confirmed": false,
+          "vol_confirmed": false,
+          "defense_level": 1960.0,
+          "invalidation_level": 1901.2,
+          "target_1x": 2740.0,
+          "reject_reasons": [
+            "unconfirmed",
+            "volume",
+            "not_primary"
+          ]
+        },
+        {
+          "code": "BOX_ACCUMULATION",
+          "name": "低檔箱",
+          "direction": "bull",
+          "role": "core",
+          "phase": "",
+          "position_ok": true,
+          "price_confirmed": false,
+          "vol_confirmed": false,
+          "defense_level": 1960.0,
+          "invalidation_level": 1960.0,
+          "target_1x": 2435.0,
+          "reject_reasons": [
+            "unconfirmed",
+            "volume",
+            "not_primary"
+          ]
+        },
+        {
+          "code": "ISLAND_TOP",
+          "name": "島狀反轉頂",
+          "direction": "bear",
+          "role": "shadow_only",
+          "phase": "",
+          "position_ok": false,
+          "price_confirmed": true,
+          "vol_confirmed": false,
+          "defense_level": 2230.0,
+          "invalidation_level": 2274.6,
+          "target_1x": 2110.0,
+          "reject_reasons": [
+            "shadow_only",
+            "volume",
+            "position",
+            "not_primary"
+          ]
+        }
+      ],
+      "in_fill_window": false,
+      "dual_basis": {},
       "structure_role": "CONFIRMED",
       "negative_target": false,
       "negative_projection": false
@@ -63,7 +154,7 @@
       "close": 216.0,
       "mode": "BOTTOM_ABC_BOUNCE",
       "direction": "bull",
-      "primary_code": "BROKEN_BOTTOM",
+      "primary_code": "BOTTOM_ABC_BOUNCE",
       "pattern_confirmed": null,
       "defense_px": 204.0,
       "invalidation_px": 201.0,
@@ -106,6 +197,29 @@
         "defense_px": 204.0,
         "invalidation_px": 201.0
       },
+      "mtf_reason": "directional",
+      "alternatives": [],
+      "elim_rows": [
+        {
+          "code": "BROKEN_BOTTOM",
+          "name": "破底翻觀察（高風險）",
+          "direction": "bull",
+          "role": "core",
+          "phase": "",
+          "position_ok": true,
+          "price_confirmed": false,
+          "vol_confirmed": false,
+          "defense_level": 201.0,
+          "invalidation_level": 194.97,
+          "target_1x": 269.0,
+          "reject_reasons": [
+            "unconfirmed",
+            "volume"
+          ]
+        }
+      ],
+      "in_fill_window": false,
+      "dual_basis": {},
       "structure_role": "CONFIRMED",
       "negative_target": false,
       "negative_projection": false
@@ -119,7 +233,7 @@
       "direction": "both",
       "primary_code": "TRI_SYM",
       "pattern_confirmed": false,
-      "defense_px": 260.3,
+      "defense_px": 260.5,
       "invalidation_px": 255.5,
       "targets": [
         {
@@ -132,7 +246,7 @@
         "done": null,
         "node_count": 11
       },
-      "mtf_resonance": "aligned",
+      "mtf_resonance": null,
       "conf60_conflict": {
         "bull": false,
         "bear": false,
@@ -151,11 +265,84 @@
         "raw_defense": 260.3,
         "raw_invalidation": 255.5,
         "semantics": "多方 defense 是先碰到的支撐，invalidation 是更深的取消線",
-        "defense_level": 260.3,
+        "defense_level": 260.5,
         "invalidation_level": 255.5,
-        "defense_px": 260.3,
+        "defense_px": 260.5,
         "invalidation_px": 255.5
       },
+      "mtf_reason": "neutral_both",
+      "alternatives": [
+        {
+          "code": "BOTTOM_ABC_BOUNCE",
+          "direction": "bull",
+          "role": "candidate_rebound",
+          "reason": "unconfirmed_abc_not_primary"
+        },
+        {
+          "code": "DOUBLE_BOTTOM",
+          "direction": "bull",
+          "role": "core",
+          "reason": "not_primary"
+        }
+      ],
+      "elim_rows": [
+        {
+          "code": "DOUBLE_BOTTOM",
+          "name": "W底（雙重底）",
+          "direction": "bull",
+          "role": "core",
+          "phase": "",
+          "position_ok": true,
+          "price_confirmed": false,
+          "vol_confirmed": false,
+          "defense_level": 260.0,
+          "invalidation_level": 255.5,
+          "target_1x": 526.5,
+          "reject_reasons": [
+            "unconfirmed",
+            "volume",
+            "not_primary"
+          ]
+        },
+        {
+          "code": "TRI_SYM",
+          "name": "對稱三角收斂",
+          "direction": "both",
+          "role": "core",
+          "phase": "",
+          "position_ok": true,
+          "price_confirmed": false,
+          "vol_confirmed": false,
+          "defense_level": 260.26,
+          "invalidation_level": 255.5,
+          "target_1x": 503.4,
+          "reject_reasons": [
+            "unconfirmed",
+            "volume"
+          ]
+        },
+        {
+          "code": "ISLAND_BOTTOM",
+          "name": "島狀反轉底",
+          "direction": "bull",
+          "role": "shadow_only",
+          "phase": "",
+          "position_ok": false,
+          "price_confirmed": true,
+          "vol_confirmed": false,
+          "defense_level": 255.5,
+          "invalidation_level": 250.39,
+          "target_1x": 329.5,
+          "reject_reasons": [
+            "shadow_only",
+            "volume",
+            "position",
+            "not_primary"
+          ]
+        }
+      ],
+      "in_fill_window": false,
+      "dual_basis": {},
       "structure_role": "UNSET",
       "negative_target": false,
       "negative_projection": false
@@ -166,18 +353,18 @@
       "bar_count": 264,
       "close": 780.0,
       "mode": "IMPULSE_BULL",
-      "direction": "bear",
-      "primary_code": "WEDGE_RISING",
+      "direction": "bull",
+      "primary_code": "PARABOLIC_RUN",
       "pattern_confirmed": null,
-      "defense_px": 575.0,
-      "invalidation_px": 600.0,
+      "defense_px": 600.0,
+      "invalidation_px": 575.0,
       "targets": [
         {
-          "price": 761.0,
+          "price": 770.0,
           "source": "W5_0.618x"
         },
         {
-          "price": 860.0,
+          "price": 876.0,
           "source": "W5_1.00x"
         }
       ],
@@ -186,7 +373,7 @@
         "done": null,
         "node_count": 1
       },
-      "mtf_resonance": "conf60_conflict_bear",
+      "mtf_resonance": "aligned",
       "conf60_conflict": {
         "bull": false,
         "bear": false,
@@ -204,12 +391,86 @@
       "level_contract": {
         "raw_defense": 600.0,
         "raw_invalidation": 575.0,
-        "semantics": "空方 defense 是先碰到的壓力，invalidation 是更遠的取消線",
-        "defense_level": 575.0,
-        "invalidation_level": 600.0,
-        "defense_px": 575.0,
-        "invalidation_px": 600.0
+        "semantics": "多方 defense 是先碰到的支撐，invalidation 是更深的取消線",
+        "defense_level": 600.0,
+        "invalidation_level": 575.0,
+        "defense_px": 600.0,
+        "invalidation_px": 575.0
       },
+      "mtf_reason": "directional",
+      "alternatives": [
+        {
+          "code": "BOTTOM_ABC_BOUNCE",
+          "direction": "bull",
+          "role": "candidate_rebound",
+          "reason": "unconfirmed_abc_not_primary"
+        },
+        {
+          "code": "WEDGE_RISING",
+          "direction": "bear",
+          "role": "secondary_pattern_warning",
+          "reason": "lower_priority_than_primary"
+        }
+      ],
+      "elim_rows": [
+        {
+          "code": "WEDGE_RISING",
+          "name": "上升楔形（未確認）",
+          "direction": "bear",
+          "role": "core",
+          "phase": "",
+          "position_ok": true,
+          "price_confirmed": false,
+          "vol_confirmed": false,
+          "defense_level": 747.2,
+          "invalidation_level": 847.0,
+          "target_1x": 416.0,
+          "reject_reasons": [
+            "unconfirmed",
+            "volume"
+          ]
+        },
+        {
+          "code": "ROUNDING_BOTTOM",
+          "name": "碗公底（圓弧底）",
+          "direction": "bull",
+          "role": "shadow_only",
+          "phase": "",
+          "position_ok": false,
+          "price_confirmed": true,
+          "vol_confirmed": false,
+          "defense_level": 560.1,
+          "invalidation_level": 299.41,
+          "target_1x": 820.8,
+          "reject_reasons": [
+            "shadow_only",
+            "volume",
+            "position",
+            "not_primary"
+          ]
+        },
+        {
+          "code": "ISLAND_BOTTOM",
+          "name": "島狀反轉底",
+          "direction": "bull",
+          "role": "shadow_only",
+          "phase": "",
+          "position_ok": false,
+          "price_confirmed": true,
+          "vol_confirmed": false,
+          "defense_level": 416.0,
+          "invalidation_level": 407.68,
+          "target_1x": 606.0,
+          "reject_reasons": [
+            "shadow_only",
+            "volume",
+            "position",
+            "not_primary"
+          ]
+        }
+      ],
+      "in_fill_window": false,
+      "dual_basis": {},
       "structure_role": "CONFIRMED",
       "negative_target": false,
       "negative_projection": false
@@ -223,8 +484,8 @@
       "direction": "bull",
       "primary_code": "WEDGE_FALLING",
       "pattern_confirmed": false,
-      "defense_px": 427.65,
-      "invalidation_px": 427.6,
+      "defense_px": 427.5,
+      "invalidation_px": 427.5,
       "targets": [
         {
           "price": 1080.0,
@@ -255,11 +516,78 @@
         "raw_defense": 427.6,
         "raw_invalidation": 427.65,
         "semantics": "多方 defense 是先碰到的支撐，invalidation 是更深的取消線",
-        "defense_level": 427.65,
-        "invalidation_level": 427.6,
-        "defense_px": 427.65,
-        "invalidation_px": 427.6
+        "defense_level": 427.5,
+        "invalidation_level": 427.5,
+        "defense_px": 427.5,
+        "invalidation_px": 427.5
       },
+      "mtf_reason": "directional",
+      "alternatives": [
+        {
+          "code": "GAP_MEASURING",
+          "direction": "bull",
+          "role": "core",
+          "reason": "not_primary"
+        }
+      ],
+      "elim_rows": [
+        {
+          "code": "WEDGE_FALLING",
+          "name": "下降楔形（未確認）",
+          "direction": "bull",
+          "role": "core",
+          "phase": "",
+          "position_ok": true,
+          "price_confirmed": false,
+          "vol_confirmed": false,
+          "defense_level": 427.65,
+          "invalidation_level": 435.5,
+          "target_1x": 1080.0,
+          "reject_reasons": [
+            "unconfirmed",
+            "volume"
+          ]
+        },
+        {
+          "code": "GAP_MEASURING",
+          "name": "測量缺口",
+          "direction": "bull",
+          "role": "core",
+          "phase": "",
+          "position_ok": true,
+          "price_confirmed": false,
+          "vol_confirmed": false,
+          "defense_level": 503.0,
+          "invalidation_level": 503.0,
+          "target_1x": 543.0,
+          "reject_reasons": [
+            "unconfirmed",
+            "volume",
+            "not_primary"
+          ]
+        },
+        {
+          "code": "ISLAND_BOTTOM",
+          "name": "島狀反轉底",
+          "direction": "bull",
+          "role": "shadow_only",
+          "phase": "",
+          "position_ok": false,
+          "price_confirmed": true,
+          "vol_confirmed": false,
+          "defense_level": 435.5,
+          "invalidation_level": 426.79,
+          "target_1x": 610.5,
+          "reject_reasons": [
+            "shadow_only",
+            "volume",
+            "position",
+            "not_primary"
+          ]
+        }
+      ],
+      "in_fill_window": false,
+      "dual_basis": {},
       "structure_role": "UNSET",
       "negative_target": false,
       "negative_projection": false
@@ -290,7 +618,7 @@
         "done": null,
         "node_count": 0
       },
-      "mtf_resonance": "aligned",
+      "mtf_resonance": "unavailable",
       "conf60_conflict": {
         "bull": false,
         "bear": false,
@@ -314,6 +642,59 @@
         "defense_px": 29.4,
         "invalidation_px": 29.4
       },
+      "mtf_reason": "liquidity_frozen",
+      "alternatives": [
+        {
+          "code": "BOTTOM_ABC_BOUNCE",
+          "direction": "bull",
+          "role": "candidate_rebound",
+          "reason": "unconfirmed_abc_not_primary"
+        },
+        {
+          "code": "V_TOP",
+          "direction": "bear",
+          "role": "secondary_pattern_warning",
+          "reason": "lower_priority_than_primary"
+        }
+      ],
+      "elim_rows": [
+        {
+          "code": "V_TOP",
+          "name": "V型頂",
+          "direction": "bear",
+          "role": "core",
+          "phase": "",
+          "position_ok": true,
+          "price_confirmed": false,
+          "vol_confirmed": true,
+          "defense_level": 33.2,
+          "invalidation_level": 33.2,
+          "target_1x": 27.9,
+          "reject_reasons": [
+            "unconfirmed"
+          ]
+        },
+        {
+          "code": "BOX_CONTINUATION",
+          "name": "中繼箱",
+          "direction": "both",
+          "role": "core",
+          "phase": "",
+          "position_ok": true,
+          "price_confirmed": false,
+          "vol_confirmed": false,
+          "defense_level": 28.55,
+          "invalidation_level": 28.55,
+          "target_1x": 33.2,
+          "reject_reasons": [
+            "unconfirmed",
+            "volume",
+            "not_primary"
+          ]
+        }
+      ],
+      "in_fill_window": false,
+      "dual_basis": {},
       "structure_role": "UNSET",
       "negative_target": false,
       "negative_projection": false
@@ -327,8 +708,8 @@
       "direction": null,
       "primary_code": "APPROACHING_UP_BREAKDOWN",
       "pattern_confirmed": null,
-      "defense_px": 38243.98046875,
-      "invalidation_px": 35442.41015625,
+      "defense_px": 38243.98,
+      "invalidation_px": 35442.41,
       "targets": [
         {
           "price": 42655.4,
@@ -344,7 +725,7 @@
         "done": null,
         "node_count": 1
       },
-      "mtf_resonance": "aligned",
+      "mtf_resonance": null,
       "conf60_conflict": {
         "bull": false,
         "bear": false,
@@ -363,11 +744,23 @@
         "raw_defense": 38243.98046875,
         "raw_invalidation": 35442.41015625,
         "semantics": "多方 defense 是先碰到的支撐，invalidation 是更深的取消線",
-        "defense_level": 38243.98046875,
-        "invalidation_level": 35442.41015625,
-        "defense_px": 38243.98046875,
-        "invalidation_px": 35442.41015625
+        "defense_level": 38243.98,
+        "invalidation_level": 35442.41,
+        "defense_px": 38243.98,
+        "invalidation_px": 35442.41
       },
+      "mtf_reason": "no_direction",
+      "alternatives": [
+        {
+          "code": "BOTTOM_ABC_BOUNCE",
+          "direction": "bull",
+          "role": "candidate_rebound",
+          "reason": "unconfirmed_abc_not_primary"
+        }
+      ],
+      "elim_rows": [],
+      "in_fill_window": false,
+      "dual_basis": {},
       "structure_role": "CONFIRMED",
       "negative_target": false,
       "negative_projection": false

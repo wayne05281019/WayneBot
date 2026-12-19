@@ -1051,9 +1051,35 @@ def build_init(db_path: str, sid: str) -> Optional[Dict[str, Any]]:
             con.close()
     except Exception:
         ex_div = False
+    ex_rows = []
+    try:
+        import sqlite3
+
+        con = sqlite3.connect(str(db_path or ""), timeout=4)
+        try:
+            ex_rows = [
+                {"stock_id": r[0], "ex_date": r[1], "kind": r[2], "close_before": r[3], "ref_price": r[4], "factor": r[5], "source": r[6]}
+                for r in con.execute(
+                    "SELECT stock_id, ex_date, kind, close_before, ref_price, factor, source FROM ex_rights WHERE stock_id=?",
+                    (str(sid),),
+                ).fetchall()
+            ]
+        finally:
+            con.close()
+    except Exception:
+        ex_rows = []
     res = analyze_wave_structure(
-        frame, str(sid), "", disposition=disp, bars60=bars60, ex_dividend=ex_div,
+        frame, str(sid), "", disposition=disp, bars60=bars60, ex_dividend=ex_div, ex_rights_rows=ex_rows,
     )
+    try:
+        from headless_core import attach_headless
+
+        attach_headless(
+            res, frame, minute_bars=bars60, market="TWII" if str(sid) in ("TWII", "TSE") else "",
+            disposition=bool(disp), emerging_lots=None, ex_rights_rows=ex_rows,
+        )
+    except Exception:
+        pass
     attach_rebound_shelf(res, frame)
     apply_script_probs(
         res, frame,

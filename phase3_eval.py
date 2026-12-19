@@ -111,6 +111,11 @@ def launch_allowed(res: Any) -> bool:
     """未確認就不准當成已確認突破。"""
     role = str(getattr(res, "structure_role", "") or "")
     match = getattr(res, "state_match", None) or {}
+    primary = str(match.get("primary_code") or "")
+    if primary in ("PARABOLIC_RUN", "PANIC_CAPITULATION", "LIQUIDITY_FROZEN"):
+        return False
+    if primary in ("BOTTOM_ABC_BOUNCE", "CORRECTIVE_ABC") and str(getattr(res, "c_follow", "") or "") != "新推動":
+        return False
     if role == "CANDIDATE":
         return False
     return str(match.get("match_status") or "") == "confirmed"

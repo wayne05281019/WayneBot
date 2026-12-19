@@ -2273,6 +2273,14 @@ def analyze_wave_structure(
     **_kwargs,
 ) -> WaveAnalysisResult:
     df = _normalize_ohlcv(df)
+    if _kwargs.get("ex_rights_rows") is not None:
+        from wave_price_basis import structure_frame
+
+        as_of = None
+        if len(df) and "date" in df.columns:
+            as_of = str(df["date"].iloc[-1])
+        df = structure_frame(df, _kwargs.get("ex_rights_rows") or [], as_of_date=as_of)
+    res_structure = df
     if _kwargs.get("open_is_ref"):
         _px_digits.set(2)
     res = _analyze_core(df, stock_id, stock_name, disposition)
@@ -2365,6 +2373,7 @@ def analyze_wave_structure(
         align_lower_rail(res)
     except Exception:
         pass
+    res.structure_df = df
     return res
 
 

@@ -113,14 +113,16 @@ def _pit(frame: pd.DataFrame, events: List[Dict[str, Any]], as_of: str) -> pd.Da
 
 
 def _evaluate(symbol: str, frame: pd.DataFrame, events: List[Dict[str, Any]], as_of: str, *, disposition: bool) -> Dict[str, Any]:
+    raw = slice_frame(frame, as_of).tail(400).reset_index(drop=True)
+    known = [e for e in events if ymd(e.get("ex_date")) <= ymd(as_of)]
     pit = _pit(frame, events, as_of)
     market = "EM" if symbol == "1260" else ("TWII" if symbol == "TWII" else "TWSE")
     vol = get_effective_volume(pit, -1, market_type="EM" if symbol == "1260" else "TWSE")
     lots = float(pit["volume"].iloc[-1]) if symbol == "1260" else None
-    res = analyze_wave_structure(pit, symbol, symbol, bars60=None)
+    res = analyze_wave_structure(raw, symbol, symbol, bars60=None, ex_rights_rows=known)
     attach_headless(
-        res, pit, minute_bars=None, market=market,
-        disposition=disposition, ex_rights=False, emerging_lots=lots,
+        res, raw, minute_bars=None, market=market,
+        disposition=disposition, ex_rights=False, emerging_lots=lots, ex_rights_rows=known,
     )
     match = getattr(res, "state_match", {}) or {}
     levels = getattr(res, "level_contract", {}) or {}
