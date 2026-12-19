@@ -22,6 +22,7 @@ PUBLIC_FIELDS = (
     "trigger_mode", "in_fill_window", "dual_basis_note", "heatmap_as_of",
     "heatmap_stale", "heatmap_rank", "chip_summary", "vol_reliable",
     "mtf_unavailable", "headwind_warning", "risk_note",
+    "primary_code", "direction", "match_status", "launch_allowed",
 )
 
 
@@ -366,8 +367,58 @@ def _public(row: Dict[str, Any]) -> Dict[str, Any]:
     return {key: row.get(key) for key in PUBLIC_FIELDS}
 
 
+def bear_conflict_reason(verdict: Optional[Dict[str, Any]]) -> Optional[str]:
+    """多方 setup 不得與空方主判或向下跌破警戒同時留在多方主榜。"""
+    if not isinstance(verdict, dict):
+        return None
+    code = str(verdict.get("primary_code") or "")
+    if str(verdict.get("direction") or "") == "bear":
+        return f"single_verdict_bear_conflict: {code or 'bear'}"
+    # APPROACHING_UP_BREAKDOWN 的 direction 固定是 null，但下一階是向下跌破，不能留在多方主榜。
+    if code == "APPROACHING_UP_BREAKDOWN":
+        return f"single_verdict_downside_conflict: {code}"
+    return None
+
+
+def _drop_payload_conflicts(
+    rows: List[Dict[str, Any]],
+    bear_conflicts: List[Dict[str, Any]],
+    excluded: Dict[str, int],
+) -> List[Dict[str, Any]]:
+    """payload 對齊後若仍是空方，或多方四價順序與主判不符，移出多方主榜。"""
+    kept = []
+    for row in rows:
+        reason = bear_conflict_reason(row)
+        defense = row.get("defense_px")
+        invalidation = row.get("invalidation_px")
+        if (
+            reason is None
+            and str(row.get("direction") or "") == "bull"
+            and defense is not None
+            and invalidation is not None
+            and float(invalidation) > float(defense)
+        ):
+            reason = "payload_level_order_conflict"
+        if reason:
+            excluded["single_verdict_bear_conflict"] = excluded.get("single_verdict_bear_conflict", 0) + 1
+            bear_conflicts.append({
+                "symbol": row.get("symbol"),
+                "name": row.get("name"),
+                "setup_type": row.get("setup_type"),
+                "sub_tag": row.get("sub_tag"),
+                "primary_code": row.get("primary_code"),
+                "direction": row.get("direction"),
+                "match_status": row.get("match_status"),
+                "launch_allowed": row.get("launch_allowed"),
+                "reason": reason,
+            })
+            continue
+        kept.append(row)
+    return kept
+
+
 def _align_payload_levels(rows: List[Dict[str, Any]], db_path: str, as_of: str) -> None:
-    """候選四價改讀 ChartPayload 同一組關卡，避免掃描器另算一套。"""
+    """候選四價與方向改讀 ChartPayload 同一組結論，避免掃描器另算一套。"""
     if not rows:
         return
     try:
@@ -381,14 +432,12 @@ def _align_payload_levels(rows: List[Dict[str, Any]], db_path: str, as_of: str) 
             continue
         levels = payload.get("levels") or {}
         verdict = payload.get("verdict") or {}
-        # 主榜四類都是多方 setup。payload 若是空方主判，確認價仍留 setup 自己的突破價，
-        # 避免把「收盤跌破近 20 日低」接到多方列上。
-        keys = ("entry_ref_px", "defense_px", "invalidation_px", "confirm_px", "next_stage", "trigger_mode")
-        if str(verdict.get("direction") or "") == "bear":
-            keys = ("entry_ref_px", "defense_px", "invalidation_px")
-        for key in keys:
+        for key in ("entry_ref_px", "defense_px", "invalidation_px", "confirm_px", "next_stage", "trigger_mode"):
             if key in levels:
                 row[key] = levels.get(key)
+        for key in ("primary_code", "direction", "match_status", "launch_allowed"):
+            if key in verdict:
+                row[key] = verdict.get(key)
 
 
 def scan_setup_candidates(
@@ -401,7 +450,7 @@ def scan_setup_candidates(
 ) -> Dict[str, Any]:
     as_of = ymd(as_of_date) or latest_complete_date(db_path)
     if not as_of:
-        return {"as_of_date": None, "candidates": [], "exhaust_warnings": [], "disposition_watchlist": [], "excluded": {}}
+        return {"as_of_date": None, "candidates": [], "exhaust_warnings": [], "disposition_watchlist": [], "bear_conflict_watchlist": [], "excluded": {}}
     con = sqlite3.connect(db_path)
     try:
         master = _master(con)
@@ -503,7 +552,8 @@ def scan_setup_candidates(
     scored: List[Dict[str, Any]] = []
     warnings: List[Dict[str, Any]] = []
     watch: List[Dict[str, Any]] = []
-    excluded = {"mapping_unverified": 0, "LIQUIDITY_FROZEN": 0, "DISPOSITION_RANGE": 0, "limit_lock": 0, "thin": 0, "no_setup": 0}
+    excluded = {"mapping_unverified": 0, "LIQUIDITY_FROZEN": 0, "DISPOSITION_RANGE": 0, "limit_lock": 0, "thin": 0, "no_setup": 0, "single_verdict_bear_conflict": 0}
+    bear_conflicts: List[Dict[str, Any]] = []
     names = {item["symbol"]: item for item in master}
     for sid in sorted(disp):
         item = names.get(sid) or {}
@@ -561,6 +611,21 @@ def scan_setup_candidates(
             verdict = None
         if verdict and verdict.get("primary_code") in ("LIQUIDITY_FROZEN", "DISPOSITION_RANGE", "EX_RIGHTS_RESET", "INSUFFICIENT_DATA"):
             excluded[str(verdict.get("primary_code"))] = excluded.get(str(verdict.get("primary_code")), 0) + 1
+            continue
+        conflict = bear_conflict_reason(verdict)
+        if conflict:
+            excluded["single_verdict_bear_conflict"] += 1
+            bear_conflicts.append({
+                "symbol": sid,
+                "name": item["name"],
+                "setup_type": setup["setup_type"],
+                "sub_tag": setup["sub_tag"],
+                "primary_code": (verdict or {}).get("primary_code"),
+                "direction": (verdict or {}).get("direction"),
+                "match_status": (verdict or {}).get("match_status"),
+                "launch_allowed": (verdict or {}).get("launch_allowed"),
+                "reason": conflict,
+            })
             continue
         vol = get_effective_volume(
             frame, -1, market_type="EM" if market in ("EM", "EMERGING") else "TWSE"
@@ -631,6 +696,8 @@ def scan_setup_candidates(
             "dual_basis_note": ((verdict or {}).get("dual_basis") or {}).get("dual_basis_note") or dual,
             "primary_code": (verdict or {}).get("primary_code"),
             "direction": (verdict or {}).get("direction"),
+            "match_status": (verdict or {}).get("match_status"),
+            "launch_allowed": (verdict or {}).get("launch_allowed"),
             "heatmap_as_of": heat_as_of,
             "heatmap_stale": bool(stale),
             "heatmap_rank": None if stale else rank_map.get(sector),
@@ -645,9 +712,11 @@ def scan_setup_candidates(
             warnings.append(row)
         else:
             scored.append(row)
-    # 排序前先換成單一真相的確認價，避免用一套距離排序、再用另一套顯示。
+    # 排序前先換成單一真相的四價與方向，避免用一套距離排序、再用另一套顯示。
     _align_payload_levels(scored, db_path, as_of)
     _align_payload_levels(warnings, db_path, as_of)
+    scored = _drop_payload_conflicts(scored, bear_conflicts, excluded)
+    warnings = _drop_payload_conflicts(warnings, bear_conflicts, excluded)
     picked = rank_candidates(scored, limit=limit, per_setup_limit=per_setup_limit)
     warned = rank_candidates(warnings, limit=limit, per_setup_limit=per_setup_limit)
     return {
@@ -655,6 +724,7 @@ def scan_setup_candidates(
         "candidates": [_public(r) for r in picked],
         "exhaust_warnings": [_public(r) for r in warned],
         "disposition_watchlist": watch,
+        "bear_conflict_watchlist": bear_conflicts,
         "excluded": excluded,
         "heatmap_as_of": heat_as_of,
         "heatmap_stale": stale,

@@ -9,6 +9,7 @@ from phase3_eval import (
     baseline_levels,
     classify_quota,
     negative_prices,
+    recommend_shadow,
     score_snapshot,
     slice_frame,
     unexplained_flip,
@@ -77,3 +78,11 @@ def test_quota_pick_and_anti_flap():
     assert unexplained_flip("A", "B", 100, 100.5, 90) is True
     assert unexplained_flip("A", "B", 100, 104, 90) is False
     assert unexplained_flip("A", "A", 100, 100.2, 90) is False
+
+
+def test_shadow_drop_requires_eight_samples():
+    thin = recommend_shadow({"CUP_HANDLE": {"n": 5, "false_positive_rate": 0.8}})
+    assert "CUP_HANDLE" not in thin["drop"]
+    assert "CUP_HANDLE" in thin["keep_shadow"]
+    ready = recommend_shadow({"CUP_HANDLE": {"n": 8, "false_positive_rate": 0.8}})
+    assert "CUP_HANDLE" in ready["drop"]

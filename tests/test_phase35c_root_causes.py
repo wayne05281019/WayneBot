@@ -2,6 +2,7 @@
 """Phase 3.5C：處置點時、破位銜接、測距同源、口徑與分 K 誠實覆蓋。"""
 from __future__ import annotations
 
+import copy
 import sqlite3
 from pathlib import Path
 
@@ -23,11 +24,12 @@ DB = Path("data/wayne_market.db")
 _LIVE_PAYLOADS = {}
 
 
-def _live_payload(symbol: str, as_of: str = "20261218"):
-    key = (symbol, as_of, str(DB))
+def _live_payload(symbol: str, as_of: str = "20261218", disposition: bool = False):
+    # 快取鍵含所有會改輸出的呼叫參數；回傳深拷貝，避免測試互相改到同一份 payload。
+    key = (symbol, as_of, str(DB), bool(disposition))
     if key not in _LIVE_PAYLOADS:
-        _LIVE_PAYLOADS[key] = build_chart_payload_v2(symbol, as_of, db_path=str(DB))
-    return _LIVE_PAYLOADS[key]
+        _LIVE_PAYLOADS[key] = build_chart_payload_v2(symbol, as_of, db_path=str(DB), disposition=disposition)
+    return copy.deepcopy(_LIVE_PAYLOADS[key])
 
 
 def _dates(n: int, start: str = "2026-01-02") -> list[str]:
