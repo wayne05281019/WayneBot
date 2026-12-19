@@ -381,12 +381,20 @@ def test_live_payload_contracts_for_core_symbols():
     assert frozen["levels"]["targets"] == []
     assert frozen["levels"]["targets_suppressed_reason"] == "liquidity_frozen"
     disp = _live_payload("7717")
-    assert disp["meta"]["is_disposition"] is True
-    assert disp["verdict"]["primary_code"] == "DISPOSITION_RANGE"
-    assert disp["meta"]["price_basis_note"].startswith("結構／波浪")
-    assert all(seg.get("start_date") and seg.get("end_date") for seg in disp["overlay_segments"])
-    assert all(row.get("tier") == "core_v1" and row.get("reject_reasons") for row in disp["verdict"]["elim_rows"])
-    assert all(row.get("tier") == "shadow_only" for row in disp["verdict"]["shadow_elim_rows"])
+    from structure_readout import lookup_disposition_pit
+
+    pit = lookup_disposition_pit("7717", "20261218", str(DB))
+    # 公開 Release 庫可能沒有 disposition_notices。payload 必須跟點時查詢一致，
+    # 不能把本機庫的處置窗寫成所有庫都成立。
+    assert disp["meta"]["is_disposition"] is bool(pit["is_disposition"])
+    if pit["is_disposition"]:
+        assert disp["verdict"]["primary_code"] == "DISPOSITION_RANGE"
+        assert disp["meta"]["price_basis_note"].startswith("結構／波浪")
+        assert all(seg.get("start_date") and seg.get("end_date") for seg in disp["overlay_segments"])
+        assert all(row.get("tier") == "core_v1" and row.get("reject_reasons") for row in disp["verdict"]["elim_rows"])
+        assert all(row.get("tier") == "shadow_only" for row in disp["verdict"]["shadow_elim_rows"])
+    else:
+        assert disp["verdict"]["primary_code"] != "DISPOSITION_RANGE"
     tsmc = _live_payload("2330")
     assert tsmc["levels"]["targets"]
     marks = [m["price"] for m in tsmc["thumbnail_def"]["projection_markers"]]
