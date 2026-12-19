@@ -8,8 +8,8 @@
       "bar_count": 400,
       "close": 2090.0,
       "mode": "BOTTOM_ABC_BOUNCE",
-      "direction": "bull",
-      "primary_code": "BOTTOM_ABC_BOUNCE",
+      "direction": "bear",
+      "primary_code": "HS_TOP",
       "pattern_confirmed": null,
       "defense_px": 1960.0,
       "invalidation_px": 1970.0,
@@ -28,7 +28,7 @@
         "done": null,
         "node_count": 2
       },
-      "mtf_resonance": null,
+      "mtf_resonance": "aligned",
       "conf60_conflict": {
         "bull": false,
         "bear": false,
@@ -42,14 +42,16 @@
         "headwind_warning": true,
         "as_of": "20261210"
       },
+      "nonwave_state": "APPROACHING_UP_BREAKDOWN",
       "level_contract": {
         "raw_defense": 1960.0,
         "raw_invalidation": 1970.0,
-        "semantics": "多方 defense 是先碰到的支撐，invalidation 是更深的取消線",
-        "defense_level": 1970.0,
-        "invalidation_level": 1960.0
+        "semantics": "空方 defense 是先碰到的壓力，invalidation 是更遠的取消線",
+        "defense_level": 1960.0,
+        "invalidation_level": 1970.0,
+        "defense_px": 1960.0,
+        "invalidation_px": 1970.0
       },
-      "nonwave_state": "APPROACHING_UP_BREAKDOWN",
       "structure_role": "CONFIRMED",
       "negative_target": false,
       "negative_projection": false
@@ -61,10 +63,10 @@
       "close": 216.0,
       "mode": "BOTTOM_ABC_BOUNCE",
       "direction": "bull",
-      "primary_code": "BOTTOM_ABC_BOUNCE",
+      "primary_code": "BROKEN_BOTTOM",
       "pattern_confirmed": null,
-      "defense_px": 201.0,
-      "invalidation_px": 204.0,
+      "defense_px": 204.0,
+      "invalidation_px": 201.0,
       "targets": [
         {
           "price": 220.2,
@@ -80,7 +82,7 @@
         "done": null,
         "node_count": 2
       },
-      "mtf_resonance": null,
+      "mtf_resonance": "aligned",
       "conf60_conflict": {
         "bull": false,
         "bear": false,
@@ -94,14 +96,16 @@
         "headwind_warning": true,
         "as_of": "20261210"
       },
+      "nonwave_state": "BOX_CONTINUATION",
       "level_contract": {
         "raw_defense": 201.0,
         "raw_invalidation": 204.0,
         "semantics": "多方 defense 是先碰到的支撐，invalidation 是更深的取消線",
         "defense_level": 204.0,
-        "invalidation_level": 201.0
+        "invalidation_level": 201.0,
+        "defense_px": 204.0,
+        "invalidation_px": 201.0
       },
-      "nonwave_state": "BOX_CONTINUATION",
       "structure_role": "CONFIRMED",
       "negative_target": false,
       "negative_projection": false
@@ -112,7 +116,7 @@
       "bar_count": 400,
       "close": 317.5,
       "mode": "CHART_PATTERN",
-      "direction": null,
+      "direction": "both",
       "primary_code": "TRI_SYM",
       "pattern_confirmed": false,
       "defense_px": 260.3,
@@ -128,7 +132,7 @@
         "done": null,
         "node_count": 11
       },
-      "mtf_resonance": null,
+      "mtf_resonance": "aligned",
       "conf60_conflict": {
         "bull": false,
         "bear": false,
@@ -142,14 +146,16 @@
         "headwind_warning": true,
         "as_of": "20261210"
       },
+      "nonwave_state": "GAP_DISLOCATION_DIGEST",
       "level_contract": {
         "raw_defense": 260.3,
         "raw_invalidation": 255.5,
         "semantics": "多方 defense 是先碰到的支撐，invalidation 是更深的取消線",
         "defense_level": 260.3,
-        "invalidation_level": 255.5
+        "invalidation_level": 255.5,
+        "defense_px": 260.3,
+        "invalidation_px": 255.5
       },
-      "nonwave_state": "GAP_DISLOCATION_DIGEST",
       "structure_role": "UNSET",
       "negative_target": false,
       "negative_projection": false
@@ -160,11 +166,11 @@
       "bar_count": 264,
       "close": 780.0,
       "mode": "IMPULSE_BULL",
-      "direction": "bull",
-      "primary_code": "IMPULSE_BULL",
+      "direction": "bear",
+      "primary_code": "WEDGE_RISING",
       "pattern_confirmed": null,
-      "defense_px": 600.0,
-      "invalidation_px": 575.0,
+      "defense_px": 575.0,
+      "invalidation_px": 600.0,
       "targets": [
         {
           "price": 761.0,
@@ -180,7 +186,7 @@
         "done": null,
         "node_count": 1
       },
-      "mtf_resonance": null,
+      "mtf_resonance": "conf60_conflict_bear",
       "conf60_conflict": {
         "bull": false,
         "bear": false,
@@ -194,14 +200,16 @@
         "headwind_warning": true,
         "as_of": "20261210"
       },
+      "nonwave_state": "PARABOLIC_RUN",
       "level_contract": {
         "raw_defense": 600.0,
         "raw_invalidation": 575.0,
-        "semantics": "多方 defense 是先碰到的支撐，invalidation 是更深的取消線",
-        "defense_level": 600.0,
-        "invalidation_level": 575.0
+        "semantics": "空方 defense 是先碰到的壓力，invalidation 是更遠的取消線",
+        "defense_level": 575.0,
+        "invalidation_level": 600.0,
+        "defense_px": 575.0,
+        "invalidation_px": 600.0
       },
-      "nonwave_state": "PARABOLIC_RUN",
       "structure_role": "CONFIRMED",
       "negative_target": false,
       "negative_projection": false
@@ -215,8 +223,8 @@
       "direction": "bull",
       "primary_code": "WEDGE_FALLING",
       "pattern_confirmed": false,
-      "defense_px": 427.6,
-      "invalidation_px": 427.65,
+      "defense_px": 427.65,
+      "invalidation_px": 427.6,
       "targets": [
         {
           "price": 1080.0,
@@ -228,7 +236,7 @@
         "done": null,
         "node_count": 11
       },
-      "mtf_resonance": null,
+      "mtf_resonance": "aligned",
       "conf60_conflict": {
         "bull": false,
         "bear": false,
@@ -242,14 +250,16 @@
         "headwind_warning": true,
         "as_of": "20261210"
       },
+      "nonwave_state": "APPROACHING_UP_BREAKDOWN",
       "level_contract": {
         "raw_defense": 427.6,
         "raw_invalidation": 427.65,
         "semantics": "多方 defense 是先碰到的支撐，invalidation 是更深的取消線",
         "defense_level": 427.65,
-        "invalidation_level": 427.6
+        "invalidation_level": 427.6,
+        "defense_px": 427.65,
+        "invalidation_px": 427.6
       },
-      "nonwave_state": "APPROACHING_UP_BREAKDOWN",
       "structure_role": "UNSET",
       "negative_target": false,
       "negative_projection": false
@@ -261,7 +271,7 @@
       "close": 30.8,
       "mode": "FALLBACK_VPA",
       "direction": null,
-      "primary_code": "FALLBACK_VPA",
+      "primary_code": "LIQUIDITY_FROZEN",
       "pattern_confirmed": null,
       "defense_px": 29.4,
       "invalidation_px": 29.4,
@@ -280,7 +290,7 @@
         "done": null,
         "node_count": 0
       },
-      "mtf_resonance": null,
+      "mtf_resonance": "aligned",
       "conf60_conflict": {
         "bull": false,
         "bear": false,
@@ -294,14 +304,16 @@
         "headwind_warning": true,
         "as_of": "20261210"
       },
+      "nonwave_state": "LIQUIDITY_FROZEN",
       "level_contract": {
         "raw_defense": 29.4,
         "raw_invalidation": 29.4,
         "semantics": "多方 defense 是先碰到的支撐，invalidation 是更深的取消線",
         "defense_level": 29.4,
-        "invalidation_level": 29.4
+        "invalidation_level": 29.4,
+        "defense_px": 29.4,
+        "invalidation_px": 29.4
       },
-      "nonwave_state": "LIQUIDITY_FROZEN",
       "structure_role": "UNSET",
       "negative_target": false,
       "negative_projection": false
@@ -312,8 +324,8 @@
       "bar_count": 400,
       "close": 38880.12,
       "mode": "BOTTOM_ABC_BOUNCE",
-      "direction": "bull",
-      "primary_code": "BOTTOM_ABC_BOUNCE",
+      "direction": null,
+      "primary_code": "APPROACHING_UP_BREAKDOWN",
       "pattern_confirmed": null,
       "defense_px": 38243.98046875,
       "invalidation_px": 35442.41015625,
@@ -332,7 +344,7 @@
         "done": null,
         "node_count": 1
       },
-      "mtf_resonance": null,
+      "mtf_resonance": "aligned",
       "conf60_conflict": {
         "bull": false,
         "bear": false,
@@ -346,14 +358,16 @@
         "headwind_warning": true,
         "as_of": "20261210"
       },
+      "nonwave_state": "APPROACHING_UP_BREAKDOWN",
       "level_contract": {
         "raw_defense": 38243.98046875,
         "raw_invalidation": 35442.41015625,
         "semantics": "多方 defense 是先碰到的支撐，invalidation 是更深的取消線",
         "defense_level": 38243.98046875,
-        "invalidation_level": 35442.41015625
+        "invalidation_level": 35442.41015625,
+        "defense_px": 38243.98046875,
+        "invalidation_px": 35442.41015625
       },
-      "nonwave_state": "APPROACHING_UP_BREAKDOWN",
       "structure_role": "CONFIRMED",
       "negative_target": false,
       "negative_projection": false

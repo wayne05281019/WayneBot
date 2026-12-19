@@ -104,33 +104,68 @@ def scale_tier(atr: Optional[float], market: str = "", prev: Optional[str] = Non
     return prev
 
 
+def _level_num(value: Any) -> Optional[float]:
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return None
+    if num <= 0:
+        return None
+    return num
+
+
 def align_levels(close: float, defense: Optional[float], invalidation: Optional[float], *, bull: bool) -> Dict[str, Any]:
-    """多方：較近的支撐當 defense，較深的取消線當 invalidation。原始兩欄照留。"""
+    """多方：較近的支撐當 defense，較深的取消線當 invalidation。空方對稱。原始兩欄照留。"""
     px = float(close)
     raw = {"raw_defense": defense, "raw_invalidation": invalidation, "semantics": BULL_LEVEL_NOTE if bull else "空方 defense 是先碰到的壓力，invalidation 是更遠的取消線"}
     vals = []
     for v in (defense, invalidation):
-        try:
-            f = float(v)
-        except (TypeError, ValueError):
-            continue
-        if f > 0:
-            vals.append(f)
+        num = _level_num(v)
+        if num is not None:
+            vals.append(num)
+    ordered_def = defense
+    ordered_inv = invalidation
     if bull:
         below = [v for v in vals if v < px]
         if len(below) >= 2:
-            raw["defense_level"] = max(below)
-            raw["invalidation_level"] = min(below)
-            return raw
+            ordered_def = max(below)
+            ordered_inv = min(below)
+        elif len(vals) >= 2:
+            ordered_def = max(vals)
+            ordered_inv = min(vals)
     else:
         above = [v for v in vals if v > px]
         if len(above) >= 2:
-            raw["defense_level"] = min(above)
-            raw["invalidation_level"] = max(above)
-            return raw
-    raw["defense_level"] = defense
-    raw["invalidation_level"] = invalidation
+            ordered_def = min(above)
+            ordered_inv = max(above)
+        elif len(vals) >= 2:
+            ordered_def = min(vals)
+            ordered_inv = max(vals)
+    d_num = _level_num(ordered_def)
+    i_num = _level_num(ordered_inv)
+    if d_num is not None and i_num is not None:
+        if bull and i_num > d_num:
+            ordered_def, ordered_inv = i_num, d_num
+        elif (not bull) and d_num > i_num:
+            ordered_def, ordered_inv = i_num, d_num
+    raw["defense_level"] = ordered_def
+    raw["invalidation_level"] = ordered_inv
+    raw["defense_px"] = ordered_def
+    raw["invalidation_px"] = ordered_inv
     return raw
+
+
+def mtf_resonance_label(direction: Any, mtf_dir: Any, *, bars_present: bool) -> Optional[str]:
+    """有 60 分 K 才給共振標。多方遇 60 分轉弱、空方遇 60 分轉強，其餘 aligned。"""
+    if not bars_present:
+        return None
+    side = str(direction or "")
+    kind = str(mtf_dir or "")
+    if side == "bear" and kind == "up":
+        return "conf60_conflict_bear"
+    if side in ("bull", "both") and kind == "down":
+        return "conf60_conflict_bull"
+    return "aligned"
 
 
 def leg_kinetics(start_px: float, end_px: float, bars: int, vol_leg: Optional[float], vol_base: Optional[float], *, role: str = "") -> Dict[str, Any]:
@@ -361,21 +396,32 @@ def _candidate(res: Any) -> str:
 def state_match(res: Any, df: pd.DataFrame, scan: Dict[str, Any], nonwave: str) -> Dict[str, Any]:
     primary = scan.get("primary")
     prev = getattr(res, "prev_day_primary", None)
-    code = primary["code"] if primary else nonwave
-    name = (primary.get("name") or primary.get("code")) if primary else nonwave
+    frozen = nonwave == "LIQUIDITY_FROZEN"
+    if frozen:
+        code = "LIQUIDITY_FROZEN"
+        name = "LIQUIDITY_FROZEN"
+        direction = None
+        matched = "nonwave"
+        status = "open"
+    else:
+        code = primary["code"] if primary else nonwave
+        name = (primary.get("name") or primary.get("code")) if primary else nonwave
+        direction = (primary or {}).get("direction") or getattr(res, "direction", None)
+        matched = "pattern" if primary else "nonwave"
+        status = "confirmed" if primary and primary.get("price_confirmed") else "open"
     changed = prev is not None and prev != code
     return {
-        "matched_layer": "pattern" if primary else "nonwave",
+        "matched_layer": matched,
         "primary_code": code,
         "primary_name_zh": name,
-        "match_status": "confirmed" if primary and primary.get("price_confirmed") else "open",
-        "direction": (primary or {}).get("direction") or getattr(res, "direction", None),
+        "match_status": status,
+        "direction": direction,
         "summary_1line": str(getattr(res, "stage_label", "") or name),
         "prev_day_primary": prev,
         "state_change_reason": "主判更換" if changed else None,
         "vol_tag": scan.get("vol_tag"),
         "near_miss": (scan.get("near_miss") or [None])[0],
-        "alternatives": (scan.get("alternatives") or [])[:2],
+        "alternatives": [] if frozen else (scan.get("alternatives") or [])[:2],
         "elim_rows": scan.get("elim_rows") or [],
     }
 
@@ -422,13 +468,12 @@ def attach_headless(res: Any, df: pd.DataFrame, *, minute_bars: Optional[Sequenc
         raw_defense = None
     if raw_defense is not None and raw_defense <= 0:
         raw_defense = None
-    levels = align_levels(
+    res.level_contract = align_levels(
         float(df["close"].iloc[-1]),
         raw_defense,
         getattr(res, "invalidation_price", None),
         bull=str(getattr(res, "direction", "")) != "bear",
     )
-    res.level_contract = levels
     res.scale_tier = tier
     res.scale_ladder = list(SCALES[tier])
     res.atr_pct = None if atr is None else round(atr, 4)
@@ -444,6 +489,25 @@ def attach_headless(res: Any, df: pd.DataFrame, *, minute_bars: Optional[Sequenc
     )
     res.nonwave_state = nonwave
     res.state_match = state_match(res, df, scan, nonwave)
+    matched_dir = (res.state_match or {}).get("direction")
+    res.level_contract = align_levels(
+        float(df["close"].iloc[-1]),
+        raw_defense,
+        getattr(res, "invalidation_price", None),
+        bull=str(matched_dir or "") != "bear",
+    )
+    bars_present = bool(minute_bars) or bool(getattr(res, "bars60", None))
+    if bars_present and not str(getattr(res, "mtf_60_dir", "") or ""):
+        try:
+            from wave_confirm_60m import recent_structure
+            from wave_pipeline import fmt_px
+
+            kind, _line, _used = recent_structure(list(minute_bars or getattr(res, "bars60", None) or []), fmt_px)
+            res.mtf_60_dir = {"上升": "up", "下降": "down"}.get(kind, "flat")
+        except Exception:
+            res.mtf_60_dir = "flat"
+    res.mtf_resonance = mtf_resonance_label(matched_dir, getattr(res, "mtf_60_dir", None), bars_present=bars_present)
+    res.state_match["mtf_resonance"] = res.mtf_resonance
     res.thumbnail_def = thumbnail_def(res, minute_bars)
     res.subwave_split = split_subwaves(role == "CONFIRMED", minute_bars, [])
     res.c_follow = c_follow_state(clean_five=False, volume_break=False, pullback_three_holds=False)
