@@ -976,10 +976,29 @@ def scan_patterns_v1(df: pd.DataFrame, vol_reliable: bool = True, disposition: b
         core.append(cp)
     primary = None
     alts = []
+    primary_code = None
     if core:
         best = max(core, key=lambda p: (p.confirmed, p.last_idx))
+        primary_code = best.code
         primary = _elim_row(best, eligible=True)
         alts = [_elim_row(p, eligible=True) for p in core if p is not best][:2]
+    for row in rows:
+        reasons = list(row.get("reject_reasons") or [])
+        if not row.get("price_confirmed") and "unconfirmed" not in reasons:
+            reasons.append("unconfirmed")
+        if row.get("vol_confirmed") is False and "volume" not in reasons:
+            reasons.append("volume")
+        if not row.get("position_ok") and "position" not in reasons:
+            reasons.append("position")
+        if row.get("code") != primary_code and "not_primary" not in reasons:
+            reasons.append("not_primary")
+        if not reasons:
+            reasons.append("primary")
+        row["reject_reasons"] = reasons
+    if primary is not None:
+        primary["reject_reasons"] = next((list(r["reject_reasons"]) for r in rows if r.get("code") == primary.get("code")), ["primary"])
+    for alt in alts:
+        alt["reject_reasons"] = next((list(r["reject_reasons"]) for r in rows if r.get("code") == alt.get("code")), ["not_primary"])
     vol_tag = None
     if len(df) >= 6:
         vol = df["volume"].astype(float)

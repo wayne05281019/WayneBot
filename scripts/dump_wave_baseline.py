@@ -15,6 +15,8 @@ if str(ROOT) not in sys.path:
 
 from chart_audit import defense_price
 from elliott_wave_engine import analyze_wave_structure
+from headless_core import align_levels, classify_nonwave, mtf_resonance_label
+from kline_hop import load_minute_bars
 from scenario_view_model import _structured_subwave
 from wave_core_guard import get_effective_volume, load_market_regime_context, naked_k_classify
 
@@ -61,6 +63,11 @@ def _load(symbol: str) -> pd.DataFrame:
     return frame.dropna(subset=["close"])
 
 
+def _bars60(symbol: str) -> list:
+    rows = load_minute_bars(symbol, "60", str(DB)) or []
+    return [bar for bar in rows if _ymd(bar.get("t")) <= AS_OF]
+
+
 def _targets(res) -> list:
     out = []
     for key, val in (getattr(res, "targets", None) or {}).items():
@@ -100,7 +107,8 @@ def _one(symbol: str, regime: dict, headless: bool = False) -> dict:
     naked = naked_k_classify(frame, -1, market_type=market)
     row["vol_reliable"] = bool(vol.get("vol_reliable"))
     row["naked_k_tag"] = naked.get("code")
-    res = analyze_wave_structure(frame, symbol, symbol, bars60=None)
+    bars = _bars60(symbol)
+    res = analyze_wave_structure(frame, symbol, symbol, bars60=bars)
     cp = getattr(res, "chart_pattern", None)
     step, done = _structured_subwave(getattr(res, "active_sub_pivots", None) or [])
     mode = str(getattr(res, "mode", "") or "")
@@ -112,40 +120,62 @@ def _one(symbol: str, regime: dict, headless: bool = False) -> dict:
     else:
         direction = None
     defense = defense_price(res)
+    lots = float(frame["volume"].iloc[-1]) if symbol == "1260" else None
+    nonwave = classify_nonwave(
+        frame,
+        vol_reliable=bool(vol.get("vol_reliable")),
+        emerging_lots=lots,
+        emerging=symbol == "1260",
+    )
+    if nonwave == "LIQUIDITY_FROZEN":
+        direction = None
+    levels = align_levels(
+        float(frame["close"].iloc[-1]),
+        defense,
+        getattr(res, "invalidation_price", None),
+        bull=direction != "bear",
+    )
     conflict = {
         "bull": bool(getattr(res, "conf60_conflict_bull", False)),
         "bear": bool(getattr(res, "conf60_conflict_bear", False)),
         "any": bool(getattr(res, "conf60_conflict", False)),
     }
+    resonance = mtf_resonance_label(direction, getattr(res, "mtf_60_dir", None), bars_present=bool(bars))
     row.update({
         "mode": getattr(res, "mode", None),
         "direction": direction,
-        "primary_code": getattr(cp, "code", None) or getattr(res, "mode", None),
+        "primary_code": "LIQUIDITY_FROZEN" if nonwave == "LIQUIDITY_FROZEN" else (getattr(cp, "code", None) or getattr(res, "mode", None)),
         "pattern_confirmed": bool(getattr(cp, "confirmed", False)) if cp is not None else None,
-        "defense_px": defense or None,
-        "invalidation_px": getattr(res, "invalidation_price", None),
+        "defense_px": levels.get("defense_px"),
+        "invalidation_px": levels.get("invalidation_px"),
         "targets": _targets(res),
         "subwave_summary": {
             "progress": step or None,
             "done": done,
             "node_count": len(getattr(res, "active_sub_pivots", None) or []),
         },
-        "mtf_resonance": getattr(res, "mtf_60_dir", None) or None,
+        "mtf_resonance": resonance,
         "conf60_conflict": conflict,
+        "nonwave_state": nonwave,
     })
     if headless:
         from headless_core import attach_headless
 
         market_code = "TWII" if symbol == "TWII" else market
-        lots = float(frame["volume"].iloc[-1]) if symbol == "1260" else None
         attach_headless(
-            res, frame, minute_bars=None, market=market_code,
+            res, frame, minute_bars=bars, market=market_code,
             disposition=False, emerging_lots=lots,
         )
         contract = getattr(res, "level_contract", {}) or {}
+        matched = getattr(res, "state_match", {}) or {}
         targets = row["targets"]
         row["level_contract"] = contract
+        row["defense_px"] = contract.get("defense_px", contract.get("defense_level"))
+        row["invalidation_px"] = contract.get("invalidation_px", contract.get("invalidation_level"))
         row["nonwave_state"] = getattr(res, "nonwave_state", None)
+        row["primary_code"] = matched.get("primary_code") or row["primary_code"]
+        row["direction"] = matched.get("direction")
+        row["mtf_resonance"] = matched.get("mtf_resonance") or getattr(res, "mtf_resonance", None)
         row["structure_role"] = getattr(res, "structure_role", None)
         row["negative_target"] = any(float(t["price"]) <= 0 for t in targets)
         pack = getattr(res, "fib_pack", {}) or {}
