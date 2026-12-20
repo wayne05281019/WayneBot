@@ -148,6 +148,39 @@ def test_live_5205_and_core_seven_do_not_regress():
     assert frozen["levels"].get("level_note") is None
 
 
+def test_fill_window_cross_era_raw_guard_9706():
+    from chart_payload_v2 import guard_fill_window_raw
+
+    frame = pd.DataFrame({
+        "date": ["20260921", "20261218"],
+        "close": [20.1255, 17.65],
+        "raw_close": [17.3, 17.65],
+        "high": [20.707, 17.9],
+        "low": [20.1255, 17.55],
+    })
+    # 9706 空方：跨時代原始失效價低於防守，退回當期比值。
+    bear_raw = guard_fill_window_raw("bear", 19.85, 17.8, 20.7, frame, "TWSE")
+    assert bear_raw == 20.7
+    assert bear_raw >= 19.85
+    # 9706 多方：跨時代原始失效價高於防守，同樣退回當期比值。
+    bull_raw = guard_fill_window_raw("bull", 16.1, 17.0, 14.15, frame, "TWSE")
+    assert bull_raw == 14.15
+    assert bull_raw <= 16.1
+    # 同時代合法價位維持原換算，不被誤改。
+    assert guard_fill_window_raw("bear", 19.85, 21.0, 21.0, frame, "TWSE") == 21.0
+    assert guard_fill_window_raw("bull", 16.1, 15.85, 13.9, frame, "TWSE") == 15.85
+
+
+@pytest.mark.skipif(not DB.exists(), reason="no quote db")
+def test_live_5205_fill_window_raw_keeps_bear_order():
+    board = _live_payload("5205", as_of="20261218")
+    levels = board["levels"]
+    assert board["meta"]["in_fill_window"] is True
+    assert board["verdict"]["direction"] == "bear"
+    assert float(levels["invalidation_adj"]) >= float(levels["defense_adj"])
+    assert float(levels["invalidation_raw"]) >= float(levels["defense_raw"])
+
+
 def test_no_symbol_patch_or_tick_split_in_structure_readout():
     text = (ROOT / "structure_readout.py").read_text(encoding="utf-8")
     assert 'if symbol == "5205"' not in text
