@@ -142,6 +142,17 @@ def count_dirty_pct_change(db_path: str) -> int:
 
 def clean_dirty_pct_change(db_path: str, apply: bool = False) -> Dict[str, Any]:
     """把與前後收盤嚴重背離、且無官方參考價吻合的 pct_change 改回真實漲跌幅。"""
+    if apply and not quick_check_ok(db_path):
+        logger.error("pct cleanup aborted: PRAGMA quick_check != ok")
+        return {
+            "dirty_before": 0,
+            "updated": 0,
+            "dirty_remaining": -1,
+            "sample": [],
+            "dirty_rows": [],
+            "apply": True,
+            "aborted": True,
+        }
     conn = _connect(db_path)
     try:
         dirty = _iter_dirty_pct(conn)
@@ -291,6 +302,23 @@ def _protection_snapshot(conn: sqlite3.Connection) -> Dict[str, Any]:
 
 def clean_fake_heuristic_gaps(db_path: str, apply: bool = False) -> Dict[str, Any]:
     """只刪 source='heuristic_gap' 且對不上當日原始跳空的假列。"""
+    if apply and not quick_check_ok(db_path):
+        logger.error("heuristic cleanup aborted: PRAGMA quick_check != ok")
+        return {
+            "heuristic_before": 0,
+            "removed": 0,
+            "would_remove": 0,
+            "kept_real": 0,
+            "unknown_kept": 0,
+            "heuristic_after": 0,
+            "fake_remaining": -1,
+            "official_before": 0,
+            "official_after": 0,
+            "protected_before": {},
+            "protected_after": {},
+            "apply": True,
+            "aborted": True,
+        }
     conn = _connect(db_path)
     try:
         before_total = int(conn.execute(
@@ -623,8 +651,7 @@ def _print_pct(stats: Dict[str, Any]) -> None:
         "pct dirty_before=%s updated=%s dirty_remaining=%s"
         % (stats.get("dirty_before"), stats.get("updated"), stats.get("dirty_remaining"))
     )
-    shown = list(stats.get("sample") or [])
-    for row in shown[:10]:
+    for row in list(stats.get("sample") or [])[:10]:
         print(
             "pct sample %s %s prev=%s close=%s calc=%s stored=%s source=%s"
             % (
@@ -632,15 +659,6 @@ def _print_pct(stats: Dict[str, Any]) -> None:
                 row.get("calc_pct"), row.get("pct_change"), row.get("source"),
             )
         )
-    for row in stats.get("dirty_rows") or []:
-        if row.get("stock_id") == "8046" and row.get("date") == "20250220":
-            print(
-                "pct evidence %s %s prev=%s close=%s calc=%s stored=%s source=%s"
-                % (
-                    row.get("stock_id"), row.get("date"), row.get("prev_close"), row.get("close"),
-                    row.get("calc_pct"), row.get("pct_change"), row.get("source"),
-                )
-            )
 
 
 def _print_heuristic(stats: Dict[str, Any]) -> None:

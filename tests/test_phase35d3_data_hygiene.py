@@ -215,6 +215,18 @@ def test_no_symbol_special_case_in_hygiene_sources():
     for sid in ("8046", "5205", "3078", "9958", "3529"):
         assert f'symbol == "{sid}"' not in text
         assert f"stock_id == '{sid}'" not in text
+        assert f'stock_id == "{sid}"' not in text
+        assert f'"stock_id") == "{sid}"' not in text
+
+
+def test_apply_cleanup_refuses_when_quick_check_fails(tmp_path):
+    db = tmp_path / "broken.db"
+    db.write_bytes(b"not a sqlite database")
+    pct = clean_dirty_pct_change(str(db), apply=True)
+    heur = clean_fake_heuristic_gaps(str(db), apply=True)
+    assert pct.get("aborted") is True
+    assert heur.get("aborted") is True
+    assert db.read_bytes() == b"not a sqlite database"
 
 
 def test_official_row_not_deleted_by_heuristic_cleaner(tmp_path):
