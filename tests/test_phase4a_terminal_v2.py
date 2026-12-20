@@ -20,6 +20,7 @@ import terminal_v2_api as tv2
 
 pytestmark = pytest.mark.smoke
 ROOT = Path(__file__).resolve().parents[1]
+DB = Path("data/wayne_market.db")
 
 
 def _bar(day, o, h, l, c, *, adj_ratio=1.0, ts=None, flags=None, vol=1000.0):
@@ -460,6 +461,7 @@ def test_main_mount_serves_v2_without_touching_old_routes():
     assert 'route.startswith("/live/terminal") or route.startswith("/api/live-scenario/")' in text
 
 
+@pytest.mark.skipif(not DB.exists(), reason="no quote db")
 def test_live_payloads_keep_honesty_rules():
     from test_phase35d2_contract_fixes import _live_payload
 
