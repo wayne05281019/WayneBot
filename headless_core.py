@@ -126,21 +126,29 @@ def align_levels(close: float, defense: Optional[float], invalidation: Optional[
     ordered_def = defense
     ordered_inv = invalidation
     if bull:
-        below = [v for v in vals if v < px]
+        # 下檔防守只收 <= 收盤的價位。高於收盤的阻力或空方失效價不得回填成防守價。
+        below = [v for v in vals if v <= px]
         if len(below) >= 2:
             ordered_def = max(below)
             ordered_inv = min(below)
-        elif len(vals) >= 2:
-            ordered_def = max(vals)
-            ordered_inv = min(vals)
+        elif len(below) == 1:
+            ordered_def = below[0]
+            ordered_inv = below[0]
+        else:
+            ordered_def = None
+            ordered_inv = None
     else:
-        above = [v for v in vals if v > px]
+        # 上檔防守只收 >= 收盤的價位。低於收盤的支撐不得回填成空方防守價。
+        above = [v for v in vals if v >= px]
         if len(above) >= 2:
             ordered_def = min(above)
             ordered_inv = max(above)
-        elif len(vals) >= 2:
-            ordered_def = min(vals)
-            ordered_inv = max(vals)
+        elif len(above) == 1:
+            ordered_def = above[0]
+            ordered_inv = above[0]
+        else:
+            ordered_def = None
+            ordered_inv = None
     d_num = _level_num(ordered_def)
     i_num = _level_num(ordered_inv)
     if d_num is not None and i_num is not None:
@@ -450,13 +458,21 @@ def classify_nonwave(df: pd.DataFrame, *, vol_reliable: bool = True, disposition
         dn_px = float(fit["dn_px"])
         if fit["up_slope"] < 0 and close_px > 0 and up_px > close_px:
             dist_below = (up_px - close_px) / close_px
-            pierced = high_px >= up_px
-            if dist_below <= 0.030 or pierced:
+            # 影線刺穿仍須收盤離壓力軌不超過 6%，避免長上影爆殺後誤標準備突破。
+            pierced = high_px >= up_px and dist_below <= 0.06
+            prior_low = float(df["low"].astype(float).iloc[-21:-1].min()) if len(df) >= 21 else low_px
+            prior_high = float(df["high"].astype(float).iloc[-21:-1].max()) if len(df) >= 21 else high_px
+            # §8.3：未破近期低點，且高點未再創高。影線可以刺軌，收盤與高點仍受這兩條約束。
+            structure_ok = low_px >= prior_low and high_px <= prior_high
+            if structure_ok and dist_below <= 0.06 and (dist_below <= 0.030 or pierced):
                 return "APPROACHING_DOWN_BREAKOUT"
         if fit["dn_slope"] > 0 and dn_px > 0 and close_px > dn_px:
             dist_above = (close_px - dn_px) / close_px
-            pierced = low_px <= dn_px
-            if dist_above <= 0.030 or pierced:
+            pierced = low_px <= dn_px and dist_above <= 0.06
+            prior_low = float(df["low"].astype(float).iloc[-21:-1].min()) if len(df) >= 21 else low_px
+            prior_high = float(df["high"].astype(float).iloc[-21:-1].max()) if len(df) >= 21 else high_px
+            structure_ok = high_px <= prior_high and low_px >= prior_low
+            if structure_ok and dist_above <= 0.06 and (dist_above <= 0.030 or pierced):
                 return "APPROACHING_UP_BREAKDOWN"
     # 跌破後若仍落在貼軌窗之外，不可掉進趨勢漂移，否則未確認反彈會遞補主判。
     if post_break:
@@ -742,7 +758,8 @@ def attach_headless(res: Any, df: pd.DataFrame, *, minute_bars: Optional[Sequenc
     base.update({
         "matched_layer": verdict.get("layer"),
         "primary_code": verdict.get("primary_code"),
-        "primary_name_zh": verdict.get("primary_code"),
+        "primary_name_zh": verdict.get("primary_name_zh") or verdict.get("primary_code"),
+        "summary_1line": verdict.get("summary_1line") or verdict.get("primary_name_zh") or verdict.get("primary_code"),
         "direction": verdict.get("direction"),
         "alternatives": verdict.get("alternatives") or [],
         "elim_rows": verdict.get("elim_rows") or [],

@@ -50,7 +50,7 @@ _PATTERNS: List[Dict[str, str]] = [
     _row("ENDING_DIAGONAL", "終結楔形", "both", "只出現在浪 5 或浪 C，量縮且背離", "破軌目標 100% 回到楔形起點", "楔形內五小波後破軌", "pattern"),
     _row("BULL_FLAG", "多頭旗型", "bull", "旗桿後回撤不超過 50% 且量縮", "1.0x 旗桿等幅", "突破旗面後 a-b-c 回測", "pattern"),
     _row("BEAR_FLAG", "空頭旗型", "bear", "旗桿後反彈不超過 50% 且量縮", "1.0x 旗桿等幅", "跌破旗面後弱勢反彈", "pattern"),
-    _row("BOX_RANGE", "兩分盤箱型", "both", "區間內高低反覆，內部 W-X-Y", "上緣／下緣，不追突破", "區間內 W-X-Y 到 2/3～3/4 表態", "pattern"),
+    _row("BOX_RANGE", "區間箱型", "both", "區間內高低反覆，內部 W-X-Y", "上緣／下緣，不追突破", "區間內 W-X-Y 到 2/3～3/4 表態", "pattern"),
     _row("BROKEN_BOTTOM", "破底翻觀察", "bull", "跌破前低後迅速收復", "回到跌破前的平台上緣", "收復後 a-b-c 回測破底處", "pattern"),
 ]
 

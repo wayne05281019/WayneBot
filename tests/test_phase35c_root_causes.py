@@ -441,9 +441,11 @@ def test_approaching_down_breakout_uses_descending_resistance():
     frame = _channel(40, rising=False)
     fit = rail_fit(frame)
     assert fit["up_slope"] < 0
+    prior_low = float(frame["low"].iloc[-21:-1].min())
+    prior_high = float(frame["high"].iloc[-21:-1].max())
     frame.loc[frame.index[-1], "close"] = fit["up_px"] * 0.985
-    frame.loc[frame.index[-1], "high"] = fit["up_px"] * 0.990
-    frame.loc[frame.index[-1], "low"] = fit["up_px"] * 0.970
+    frame.loc[frame.index[-1], "high"] = min(fit["up_px"] * 0.990, prior_high)
+    frame.loc[frame.index[-1], "low"] = max(fit["up_px"] * 0.970, prior_low)
     assert classify_nonwave(frame) == "APPROACHING_DOWN_BREAKOUT"
     stage = confirm_stage("APPROACHING_DOWN_BREAKOUT", None, frame, {"primary": None}, {}, "TWSE")
     close = float(frame["close"].iloc[-1])
@@ -456,9 +458,11 @@ def test_approaching_up_breakdown_uses_ascending_support():
     frame = _channel(40, rising=True)
     fit = rail_fit(frame)
     assert fit["dn_slope"] > 0
-    frame.loc[frame.index[-1], "close"] = fit["dn_px"] * 1.015
-    frame.loc[frame.index[-1], "low"] = fit["dn_px"] * 1.010
-    frame.loc[frame.index[-1], "high"] = fit["dn_px"] * 1.030
+    prior_low = float(frame["low"].iloc[-21:-1].min())
+    prior_high = float(frame["high"].iloc[-21:-1].max())
+    frame.loc[frame.index[-1], "close"] = min(fit["dn_px"] * 1.015, prior_high)
+    frame.loc[frame.index[-1], "low"] = max(fit["dn_px"] * 1.010, prior_low)
+    frame.loc[frame.index[-1], "high"] = min(fit["dn_px"] * 1.030, prior_high)
     assert classify_nonwave(frame) == "APPROACHING_UP_BREAKDOWN"
     stage = confirm_stage("APPROACHING_UP_BREAKDOWN", None, frame, {"primary": None}, {}, "TWSE")
     close = float(frame["close"].iloc[-1])

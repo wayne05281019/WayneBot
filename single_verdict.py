@@ -12,6 +12,63 @@ REGIME = ("LIQUIDITY_FROZEN", "DISPOSITION_RANGE", "EX_RIGHTS_RESET", "INSUFFICI
 EXTREME = ("PARABOLIC_RUN", "PANIC_CAPITULATION")
 WAVE_MODES = ("IMPULSE_BULL", "IMPULSE_BEAR")
 ABC_MODES = ("BOTTOM_ABC_BOUNCE", "CORRECTIVE_ABC")
+NAME_ZH = {
+    "DOUBLE_BOTTOM": "W底／雙重底",
+    "DOUBLE_TOP": "M頭／雙重頂",
+    "TRIPLE_BOTTOM": "三重底",
+    "TRIPLE_TOP": "三重頂",
+    "HS_BOTTOM": "頭肩底",
+    "HS_TOP": "頭肩頂",
+    "BROKEN_BOTTOM": "破底翻觀察",
+    "BROKEN_TOP": "破頭翻",
+    "V_BOTTOM": "V轉底",
+    "V_TOP": "倒V頂",
+    "TRI_SYM": "對稱三角收斂",
+    "TRI_ASC": "上升三角",
+    "TRI_DESC": "下降三角",
+    "WEDGE_FALLING": "下降楔形",
+    "WEDGE_RISING": "上升楔形",
+    "BOX_RANGE": "區間箱型",
+    "BOX_ACCUMULATION": "低檔箱",
+    "BOX_CONTINUATION": "中繼箱",
+    "BOX_DISTRIBUTION": "高檔出貨箱",
+    "GAP_BREAKAWAY": "突破缺口",
+    "GAP_MEASURING": "測量缺口",
+    "GAP_EXHAUSTION": "竭盡缺口",
+    "IMPULSE_BULL": "多頭五浪推動",
+    "IMPULSE_BEAR": "空頭五浪主跌",
+    "BOTTOM_ABC_BOUNCE": "底部 A-B-C 反彈",
+    "CORRECTIVE_ABC": "三波段修正 A-B-C",
+    "LIQUIDITY_FROZEN": "流動性凍結",
+    "DISPOSITION_RANGE": "處置分盤區間",
+    "EX_RIGHTS_RESET": "除權息重設",
+    "INSUFFICIENT_DATA": "資料不足",
+    "PARABOLIC_RUN": "高乖離急漲",
+    "PANIC_CAPITULATION": "恐慌殺盤",
+    "APPROACHING_DOWN_BREAKOUT": "接近下降壓力突破",
+    "APPROACHING_UP_BREAKDOWN": "接近上升支撐跌破",
+    "COILING_SQUEEZE_WAIT": "收斂待變",
+    "CHANNEL_DRIFT": "通道漂移",
+    "TREND_DRIFT": "趨勢漂移",
+    "GAP_DISLOCATION_DIGEST": "跳空錯位消化",
+    "POST_BREAK_UNDECIDED": "有效破位・方向未定",
+    "POST_BREAK_RECLAIM_WATCH": "破位收回觀察",
+    "FAILED_PATTERN_DIGEST": "失敗型態消化",
+    "CHOP_WHIPSAW": "震盪洗盤",
+    "NO_CLEAR_STRUCTURE": "無明確結構",
+}
+FREEZE_CODES = frozenset({"LIQUIDITY_FROZEN", "INSUFFICIENT_DATA", "EX_RIGHTS_RESET"})
+DOWNSIDE_CODES = frozenset({
+    "BOX_RANGE", "TRI_SYM", "BOX_CONTINUATION", "BOX_ACCUMULATION",
+    "APPROACHING_DOWN_BREAKOUT", "GAP_EXHAUSTION",
+})
+
+
+def primary_name_zh(code: Any) -> str:
+    key = str(code or "")
+    return NAME_ZH.get(key, key)
+
+
 NONWAVE_8 = {
     "APPROACHING_DOWN_BREAKOUT": "APPROACHING_DOWN_BREAKOUT",
     "APPROACHING_UP_BREAKDOWN": "APPROACHING_UP_BREAKDOWN",
@@ -295,6 +352,72 @@ def apply_hysteresis(today: Dict[str, Any], prev: Optional[Dict[str, Any]], yest
     return held
 
 
+def _core_pattern(scan: Dict[str, Any], code: str) -> Optional[Dict[str, Any]]:
+    """只取 core_v1 勝出型態。shadow_only 列不得提供主判價位。"""
+    if not code or code in SHADOW_PATTERNS:
+        return None
+    primary = scan.get("primary") if isinstance(scan.get("primary"), dict) else None
+    if primary and str(primary.get("code") or "") == code and str(primary.get("tier") or "core_v1") != "shadow_only":
+        return primary
+    for row in scan.get("elim_rows") or []:
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("code") or "") != code:
+            continue
+        if str(row.get("tier") or "") == "shadow_only" or str(row.get("code") or "") in SHADOW_PATTERNS:
+            continue
+        return row
+    return None
+
+
+def _num(value: Any) -> Optional[float]:
+    try:
+        px = float(value)
+    except (TypeError, ValueError):
+        return None
+    if px <= 0 or px != px:
+        return None
+    return px
+
+
+def _source_levels(
+    close: float,
+    defense: Any,
+    invalidation: Any,
+    direction: Optional[str],
+    chosen: Dict[str, Any],
+    scan: Dict[str, Any],
+    df: pd.DataFrame,
+) -> tuple:
+    code = str(chosen.get("primary_code") or "")
+    pattern = _core_pattern(scan, code)
+    if pattern and pattern.get("defense_level") is not None and pattern.get("invalidation_level") is not None:
+        defense = pattern.get("defense_level")
+        invalidation = pattern.get("invalidation_level")
+    side = str(direction or "")
+    if code == "APPROACHING_UP_BREAKDOWN":
+        return defense, invalidation
+    downside = side in ("", "both", "None") or code in DOWNSIDE_CODES or code in FREEZE_CODES
+    if side == "bear":
+        return defense, invalidation
+    if downside or side != "bull":
+        kept = []
+        for raw in (defense, invalidation):
+            px = _num(raw)
+            if px is not None and px <= close:
+                kept.append(px)
+        if not kept and df is not None and not df.empty:
+            low = _num(df["low"].astype(float).iloc[-20:].min())
+            if low is not None and low <= close:
+                kept.append(low)
+        if len(kept) >= 2:
+            return max(kept), min(kept)
+        if len(kept) == 1:
+            return kept[0], kept[0]
+        return None, None
+    return defense, invalidation
+
+
 def _levels(close: float, defense: Any, invalidation: Any, direction: Optional[str], market: str = "") -> Dict[str, Any]:
     from headless_core import align_levels
 
@@ -410,7 +533,28 @@ def resolve_single_verdict(
     raw["raw_primary"] = raw["primary_code"]
     raw["raw_direction"] = raw["direction"]
     chosen = apply_hysteresis(raw, prev, prev_raw, df, nonwave, released=released)
-    levels = _levels(close, defense, invalidation if invalidation is not None else getattr(res, "invalidation_price", None), chosen.get("direction"), market)
+    src_defense, src_invalidation = _source_levels(
+        close,
+        defense,
+        invalidation if invalidation is not None else getattr(res, "invalidation_price", None),
+        chosen.get("direction"),
+        chosen,
+        scan,
+        df,
+    )
+    if str(chosen.get("primary_code") or "") == "APPROACHING_UP_BREAKDOWN":
+        defense_px = _tick(src_defense, market)
+        invalidation_px = _tick(src_invalidation, market)
+        levels = {
+            "raw_defense": src_defense,
+            "raw_invalidation": src_invalidation,
+            "defense_px": defense_px,
+            "invalidation_px": invalidation_px,
+            "defense_level": defense_px,
+            "invalidation_level": invalidation_px,
+        }
+    else:
+        levels = _levels(close, src_defense, src_invalidation, chosen.get("direction"), market)
     window = ex_rights_window(df)
     dual = {}
     if window.get("in_fill_window"):
@@ -481,6 +625,9 @@ def resolve_single_verdict(
     elif str(chosen.get("primary_code") or "") == "POST_BREAK_RECLAIM_WATCH":
         risk_note = "收盤剛站回破位軌・收回觀察"
         chosen["direction"] = None
+    elif str(chosen.get("primary_code") or "") == "GAP_EXHAUSTION":
+        risk_note = "末段竭盡缺口警戒・防假突破與回補反轉"
+        chosen["direction"] = None
     secondary = []
     if str(chosen.get("primary_code") or "") == "DISPOSITION_RANGE":
         try:
@@ -511,7 +658,7 @@ def resolve_single_verdict(
     match_status = "confirmed" if str(chosen.get("layer") or "") in ("wave", "abc", "pattern") and _pattern_confirmed(scan.get("primary") if isinstance(scan.get("primary"), dict) else None) else "open"
     if str(chosen.get("primary_code") or "") in ABC_MODES and _abc_confirmed(res):
         match_status = "confirmed"
-    launch_ok = match_status == "confirmed" and str(chosen.get("primary_code") or "") not in REGIME + EXTREME + ("POST_BREAK_UNDECIDED", "POST_BREAK_RECLAIM_WATCH")
+    launch_ok = match_status == "confirmed" and str(chosen.get("primary_code") or "") not in REGIME + EXTREME + ("POST_BREAK_UNDECIDED", "POST_BREAK_RECLAIM_WATCH", "GAP_EXHAUSTION")
     if str(chosen.get("primary_code") or "") in ABC_MODES and not _abc_confirmed(res):
         launch_ok = False
         match_status = "open"
@@ -536,7 +683,10 @@ def resolve_single_verdict(
         elim.append(item)
     return {
         "primary_code": chosen.get("primary_code"),
+        "primary_name_zh": primary_name_zh(chosen.get("primary_code")),
+        "summary_1line": primary_name_zh(chosen.get("primary_code")),
         "direction": chosen.get("direction"),
+        "launch_allowed": bool(launch_ok),
         "layer": chosen.get("layer"),
         "held": bool(chosen.get("held")),
         "hold_reason": chosen.get("hold_reason"),

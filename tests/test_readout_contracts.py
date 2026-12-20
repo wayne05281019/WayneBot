@@ -33,10 +33,13 @@ def test_bull_invalidation_stays_at_or_below_defense():
 
 
 def test_bear_defense_stays_at_or_below_invalidation():
-    levels = align_levels(780, 600, 575, bull=False)
+    levels = align_levels(780, 820, 860, bull=False)
     assert levels["defense_level"] <= levels["invalidation_level"]
-    assert levels["defense_px"] == 575
-    assert levels["invalidation_px"] == 600
+    assert levels["defense_px"] == 820
+    assert levels["invalidation_px"] == 860
+    dropped = align_levels(780, 600, 575, bull=False)
+    assert dropped["defense_px"] is None
+    assert dropped["invalidation_px"] is None
 
 
 def test_mtf_labels_when_sixty_minute_bars_exist():
