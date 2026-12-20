@@ -325,6 +325,45 @@ def sync_ex_rights(db_path: str = None, start: str = None, end: str = None) -> D
     return {"start": start, "end": end, "tw_upsert": tw_n, "two_upsert": two_n, "total": total}
 
 
+def _heuristic_raw_pair(db_path: str, stock_id: str, ex_date: str) -> Optional[Tuple[float, float, float]]:
+    """相鄰有效交易日的原始前收、事件收、事件開。不讀 pct_change。"""
+    day = "".join(ch for ch in str(ex_date or "") if ch.isdigit())[:8]
+    if len(day) != 8:
+        return None
+    conn = None
+    try:
+        conn = sqlite3.connect(db_path)
+        rows = conn.execute(
+            """
+            SELECT replace(date, '-', ''), close, open
+            FROM daily_quotes
+            WHERE stock_id=? AND replace(date, '-', '')<=? AND close>0
+            ORDER BY replace(date, '-', '') DESC
+            LIMIT 2
+            """,
+            (str(stock_id), day),
+        ).fetchall()
+    except sqlite3.Error:
+        return None
+    finally:
+        if conn is not None:
+            conn.close()
+    if len(rows) < 2:
+        return None
+    got_day = "".join(ch for ch in str(rows[0][0] or "") if ch.isdigit())[:8]
+    if got_day != day:
+        return None
+    try:
+        prev_close = float(rows[1][1])
+        event_close = float(rows[0][1])
+        event_open = float(rows[0][2] or 0)
+    except (TypeError, ValueError):
+        return None
+    if prev_close <= 0 or event_close <= 0:
+        return None
+    return prev_close, event_close, event_open
+
+
 def upsert_heuristic_event(
     db_path: str,
     stock_id: str,
@@ -335,6 +374,8 @@ def upsert_heuristic_event(
 ) -> None:
     """跳空偵測只寫還原因子。kind 參數保留相容，實際固定啟發式。
 
+    只認 daily_quotes 相鄰有效交易日的原始收盤比值，不讀 pct_change。
+    當日原始價沒有顯著跳空、或傳入因子與原始跳空方向／幅度不一致，就不寫。
     factor 必須是事件收盤／前一日收盤（消除跳空）。倒數（前收／事件收）會把跳空放大，不准寫入。
     """
     if not stock_id or len(str(ex_date)) != 8:
@@ -343,6 +384,41 @@ def upsert_heuristic_event(
         f = float(factor)
     except (TypeError, ValueError):
         return
+    if not (0.05 <= f <= 20):
+        return
+    pair = _heuristic_raw_pair(db_path, str(stock_id), str(ex_date))
+    if pair is None:
+        logger.warning("heuristic_gap 略過 %s %s：缺相鄰原始收盤", stock_id, ex_date)
+        return
+    prev_close, event_close, event_open = pair
+    close_ratio = event_close / prev_close
+    open_ratio = (event_open / prev_close) if event_open > 0 else None
+    significant = abs(close_ratio - 1.0) >= 0.08 or (
+        open_ratio is not None and abs(open_ratio - 1.0) >= 0.08
+    )
+    if not significant:
+        logger.warning(
+            "heuristic_gap 略過 %s %s：原始收盤無顯著跳空 ratio=%.4f",
+            stock_id, ex_date, close_ratio,
+        )
+        return
+    try:
+        from wave_price_basis import heuristic_matches_raw_gap, orient_heuristic_factor
+    except Exception:
+        logger.exception("heuristic_gap 檢核模組載入失敗")
+        return
+    oriented = orient_heuristic_factor(f, prev_close, event_close)
+    matched = heuristic_matches_raw_gap(oriented, prev_close, event_close)
+    if not matched and event_open > 0:
+        matched = heuristic_matches_raw_gap(oriented, prev_close, event_open)
+    if not matched:
+        logger.warning(
+            "heuristic_gap 略過 %s %s：因子 %.4f 與原始跳空 %.4f 不符",
+            stock_id, ex_date, f, close_ratio,
+        )
+        return
+    # 寫入原始收盤比值，不沿用量能改寫後的因子。
+    f = close_ratio
     if not (0.05 <= f <= 20):
         return
     try:

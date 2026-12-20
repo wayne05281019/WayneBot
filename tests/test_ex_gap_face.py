@@ -472,8 +472,17 @@ def test_listed_otc_emerging_heuristic_never_on_face(tmp_path):
 def test_heuristic_upsert_kind_is_not_split(tmp_path):
     db = str(tmp_path / "x.db")
     ensure_ex_rights_table(db)
-    upsert_heuristic_event(db, "2383", "20260803", 1.15, kind="分割")
     import sqlite3
+
+    conn = sqlite3.connect(db)
+    conn.execute(
+        "CREATE TABLE daily_quotes (date TEXT, stock_id TEXT, open REAL, high REAL, low REAL, close REAL, volume REAL)"
+    )
+    conn.execute("INSERT INTO daily_quotes VALUES ('20260730','2383',4005,4510,3930,4315,1000)")
+    conn.execute("INSERT INTO daily_quotes VALUES ('20260803','2383',5135,5195,4930,4980,1000)")
+    conn.commit()
+    conn.close()
+    upsert_heuristic_event(db, "2383", "20260803", 1.15, kind="分割")
 
     kind, src = sqlite3.connect(db).execute(
         "SELECT kind, source FROM ex_rights WHERE stock_id='2383'"
