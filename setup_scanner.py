@@ -377,6 +377,12 @@ def bear_conflict_reason(verdict: Optional[Dict[str, Any]]) -> Optional[str]:
     # APPROACHING_UP_BREAKDOWN 的 direction 固定是 null，但下一階是向下跌破，不能留在多方主榜。
     if code == "APPROACHING_UP_BREAKDOWN":
         return f"single_verdict_downside_conflict: {code}"
+    if code == "BOX_DISTRIBUTION":
+        return "single_verdict_distribution_conflict: BOX_DISTRIBUTION"
+    if code == "POST_BREAK_UNDECIDED":
+        return "single_verdict_post_break_conflict: POST_BREAK_UNDECIDED"
+    if code == "GAP_EXHAUSTION":
+        return "single_verdict_exhaustion_conflict: GAP_EXHAUSTION"
     return None
 
 
@@ -391,7 +397,21 @@ def _drop_payload_conflicts(
         reason = bear_conflict_reason(row)
         defense = row.get("defense_px")
         invalidation = row.get("invalidation_px")
-        if (
+        close = row.get("entry_ref_px")
+        confirm = row.get("confirm_px")
+        trigger = str(row.get("trigger_mode") or "")
+        if reason is None and (defense is None or invalidation is None or close is None):
+            reason = "payload_level_missing"
+        elif reason is None and not (float(invalidation) <= float(defense) <= float(close)):
+            reason = "payload_level_inversion"
+        elif (
+            reason is None
+            and confirm is not None
+            and float(confirm) < float(close)
+            and trigger not in ("reclaim_watch", "close_confirmed")
+        ):
+            reason = "payload_confirm_below_close"
+        elif (
             reason is None
             and str(row.get("direction") or "") == "bull"
             and defense is not None

@@ -766,6 +766,8 @@ def build_chart_payload_v2(
     defense, invalidation, level_note = separate_defense(
         adj if not adj.empty else raw, defense, invalidation,
         bull=str(direction or "") != "bear", market=tick_market,
+        primary_code=str(verdict.get("primary_code") or ""),
+        liquidity_frozen=bool(frozen or verdict.get("primary_code") == "LIQUIDITY_FROZEN"),
     )
     raw_def = (getattr(res, "level_contract", None) or {}).get("raw_defense")
     raw_inv = (getattr(res, "level_contract", None) or {}).get("raw_invalidation")
@@ -779,13 +781,18 @@ def build_chart_payload_v2(
         close=float((adj["close"].iloc[-1] if not adj.empty else close) or 0),
         invalidation=invalidation, market=tick_market, frozen=frozen_primary,
     )
+    daily_vol_reliable = True
+    if daily_bars:
+        daily_vol_reliable = bool(daily_bars[-1].get("vol_reliable", True))
     stage = confirm_stage(
         str(verdict.get("primary_code") or ""),
         direction,
         adj if not adj.empty else raw,
-        scan.get("primary") and scan or {"primary": scan.get("primary")},
+        {"primary": None, "elim_rows": list(verdict.get("elim_rows") or scan.get("elim_rows") or [])},
         getattr(res, "post_break", None) or {},
         tick_market,
+        vol_reliable=daily_vol_reliable and not disposition,
+        disposition=bool(disposition),
     )
     # scan_patterns primary lives on res scan, not state_match. Prefer pattern neck from elim/primary if present.
     locked_confirm = str(verdict.get("primary_code") or "") in ("LIQUIDITY_FROZEN", "INSUFFICIENT_DATA", "DISPOSITION_RANGE")
@@ -859,15 +866,15 @@ def build_chart_payload_v2(
         "verdict": {
             "matched_layer": verdict.get("layer") or scan.get("matched_layer"),
             "primary_code": verdict.get("primary_code"),
-            "primary_name_zh": scan.get("primary_name_zh") or verdict.get("primary_code"),
+            "primary_name_zh": verdict.get("primary_name_zh") or scan.get("primary_name_zh") or verdict.get("primary_code"),
             "sub_tag": verdict.get("sub_tag"),
             "match_status": verdict.get("match_status") or scan.get("match_status"),
             "direction": direction,
-            "launch_allowed": bool(launch_allowed(launch_obj)) and not disposition,
+            "launch_allowed": bool(launch_allowed(launch_obj)) and not disposition and str(verdict.get("primary_code") or "") != "GAP_EXHAUSTION",
             "secondary_flags": list(verdict.get("secondary_flags") or []),
             "dvr": disposition_volume_stats(raw, disp_info).get("dvr") if disposition else None,
             "shrink": disposition_volume_stats(raw, disp_info).get("shrink") if disposition else None,
-            "summary_1line": scan.get("summary_1line") or verdict.get("primary_code"),
+            "summary_1line": verdict.get("summary_1line") or verdict.get("primary_name_zh") or scan.get("summary_1line") or verdict.get("primary_code"),
             "prev_day_primary": scan.get("prev_day_primary"),
             "state_change_reason": scan.get("state_change_reason") or verdict.get("hold_reason"),
             "vol_tag": scan.get("vol_tag"),

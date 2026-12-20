@@ -329,8 +329,19 @@ def build_targets(
     return {"targets": rows, "markers": markers, "suppressed": None, "leg": leg}
 
 
-def separate_defense(df: pd.DataFrame, defense: Optional[float], invalidation: Optional[float], *, bull: bool, market: str) -> Tuple[Optional[float], Optional[float], Optional[str]]:
+def separate_defense(
+    df: pd.DataFrame,
+    defense: Optional[float],
+    invalidation: Optional[float],
+    *,
+    bull: bool,
+    market: str,
+    primary_code: str = "",
+    liquidity_frozen: bool = False,
+) -> Tuple[Optional[float], Optional[float], Optional[str]]:
     """第一防守與結構失效若被收成同一檔，且下方／上方仍有更遠的已收盤極值，就拆開。"""
+    if liquidity_frozen or str(primary_code or "") in {"LIQUIDITY_FROZEN", "INSUFFICIENT_DATA", "EX_RIGHTS_RESET", "GAP_EXHAUSTION"}:
+        return defense, invalidation, None
     if defense is None or invalidation is None or df is None or df.empty:
         return defense, invalidation, None
     if abs(float(defense) - float(invalidation)) > 1e-9:
@@ -349,12 +360,39 @@ def separate_defense(df: pd.DataFrame, defense: Optional[float], invalidation: O
     return defense, invalidation, "defense_equals_invalidation_same_structure"
 
 
-def confirm_stage(primary: str, direction: Any, df: pd.DataFrame, scan: Dict[str, Any], post_break: Dict[str, Any], market: str) -> Dict[str, Any]:
+def _winning_pattern_row(primary: str, scan: Dict[str, Any]) -> Dict[str, Any]:
+    pattern = scan.get("primary") if isinstance(scan.get("primary"), dict) else {}
+    if pattern and str(pattern.get("code") or "") in ("", primary) and str(pattern.get("tier") or "") != "shadow_only":
+        if pattern.get("neckline") or pattern.get("confirm") or pattern.get("neck") or str(pattern.get("code") or "") == primary:
+            if not primary or str(pattern.get("code") or primary) == primary:
+                return pattern
+    for row in scan.get("elim_rows") or []:
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("code") or "") != primary:
+            continue
+        if str(row.get("tier") or "") == "shadow_only":
+            continue
+        return row
+    return {}
+
+
+def confirm_stage(
+    primary: str,
+    direction: Any,
+    df: pd.DataFrame,
+    scan: Dict[str, Any],
+    post_break: Dict[str, Any],
+    market: str,
+    *,
+    vol_reliable: bool = True,
+    disposition: bool = False,
+) -> Dict[str, Any]:
     frozen = primary in {"LIQUIDITY_FROZEN", "INSUFFICIENT_DATA"}
     if frozen or df is None or df.empty:
         return {"confirm_px": None, "next_stage": None, "confirm_reason": "frozen_or_insufficient", "trigger_mode": None}
     close = float(df["close"].iloc[-1])
-    pattern = scan.get("primary") if isinstance(scan.get("primary"), dict) else {}
+    pattern = _winning_pattern_row(primary, scan if isinstance(scan, dict) else {})
     neck = pattern.get("neckline") or pattern.get("confirm") or pattern.get("neck")
     confirm = _tick(neck, market) if neck else None
     stage = None
@@ -374,17 +412,32 @@ def confirm_stage(primary: str, direction: Any, df: pd.DataFrame, scan: Dict[str
         from headless_core import rail_prices
 
         up_px, dn_px = rail_prices(df)
+        index_market = str(market or "").upper() in INDEX_IDS or str(market or "").upper() in {"TWII", "OTC", "INDEX", "TWOII"}
         if primary == "APPROACHING_DOWN_BREAKOUT":
             confirm = _tick(up_px, market)
             stage = "確認向上突破壓力軌"
-            reason = "收盤帶量站穩壓力軌"
+            if index_market:
+                reason = "收盤站穩壓力軌（觀察成交金額放大）"
+            elif disposition or not vol_reliable:
+                reason = "收盤實體站穩壓力軌"
+            else:
+                reason = "收盤帶量站穩壓力軌"
         else:
             confirm = _tick(dn_px, market)
             stage = "確認向下跌破"
             reason = "收盤跌破支撐軌"
         mode = "intraday_alert"
         if primary == "APPROACHING_DOWN_BREAKOUT" and confirm and close >= float(confirm):
-            mode = "close_confirmed"
+            vol_ok = True
+            if (not index_market) and vol_reliable and not disposition and "volume" in df.columns and len(df) >= 6:
+                avg5 = float(df["volume"].astype(float).iloc[-6:-1].mean() or 0)
+                last_vol = float(df["volume"].iloc[-1] or 0)
+                vol_ok = avg5 > 0 and last_vol >= avg5 * 1.3
+            body_ok = True
+            if (disposition or not vol_reliable) and not index_market and "open" in df.columns:
+                body_ok = close > float(df["open"].iloc[-1])
+            if vol_ok and body_ok:
+                mode = "close_confirmed"
         if primary == "APPROACHING_UP_BREAKDOWN" and confirm and close <= float(confirm):
             mode = "close_confirmed"
         return {"confirm_px": confirm, "next_stage": stage, "confirm_reason": reason, "trigger_mode": mode}
@@ -393,6 +446,9 @@ def confirm_stage(primary: str, direction: Any, df: pd.DataFrame, scan: Dict[str
         confirm = ma5
         stage = "高乖離降溫確認"
         reason = "收盤回到 MA5 且乖離收斂"
+    elif confirm and primary == "BOX_RANGE":
+        stage = "突破待變區間"
+        reason = "收盤站穩箱頂"
     elif confirm:
         stage = "確認型態啟動" if direction in ("bull", "bear") else "突破待變區間"
         reason = "站穩頸線或確認價"

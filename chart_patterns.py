@@ -504,7 +504,7 @@ def _box_range(df) -> Optional[ChartPattern]:
         return None
     off = n - 40
     return ChartPattern(
-        "BOX_RANGE", "兩分盤箱型", "both", False, round(top, 2), round(top, 2),
+        "BOX_RANGE", "區間箱型", "both", False, round(top, 2), round(top, 2),
         (round(bot, 2), "箱底"), round(bot * 0.98, 2),
         [(off + int(np.argmin(lo)), bot, f"箱底 {fmt_px(bot)}"), (off + int(np.argmax(hi)), top, f"箱頂 {fmt_px(top)}")],
         [(((off, top), (n - 1, top)), "箱頂"), (((off, bot), (n - 1, bot)), "箱底")],
@@ -998,6 +998,8 @@ def scan_patterns_v1(df: pd.DataFrame, vol_reliable: bool = True, disposition: b
         if not reasons:
             reasons.append("primary")
         row["reject_reasons"] = reasons
+    if primary is not None and (primary.get("tier") == "shadow_only" or primary.get("code") in SHADOW_PATTERNS):
+        primary = None
     if primary is not None:
         primary["reject_reasons"] = next((list(r["reject_reasons"]) for r in rows if r.get("code") == primary.get("code")), ["primary"])
     for alt in alts:
