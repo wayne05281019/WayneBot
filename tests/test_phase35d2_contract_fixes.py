@@ -2,6 +2,8 @@
 """Phase 3.5D-2：防守契約、shadow 隔離、名稱與掃描多方閘門。"""
 from __future__ import annotations
 
+import copy
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -17,6 +19,49 @@ from structure_readout import confirm_stage, separate_defense
 pytestmark = pytest.mark.smoke
 DB = Path("data/wayne_market.db")
 ROOT = Path(__file__).resolve().parents[1]
+_LIVE_PAYLOADS = {}
+_LIVE_WARM_SYMBOLS = (
+    "7717", "TWII", "8046", "2317", "3533", "1260", "2330", "2408",
+    "9911", "9917", "1210", "2454", "2548", "5471", "2425", "2383",
+)
+
+
+def _build_live_payload(job):
+    symbol, as_of, db_path, disposition = job
+    from chart_payload_v2 import build_chart_payload_v2
+
+    return job, build_chart_payload_v2(
+        symbol, as_of, db_path=db_path, disposition=disposition
+    )
+
+
+def warm_live_payloads(symbols, as_of: str = "20261218", disposition: bool = False) -> None:
+    db_path = str(DB)
+    missing = []
+    for symbol in symbols:
+        key = (str(symbol), str(as_of), db_path, bool(disposition))
+        if key not in _LIVE_PAYLOADS:
+            missing.append(key)
+    if not missing:
+        return
+    if len(missing) == 1:
+        key, payload = _build_live_payload(missing[0])
+        _LIVE_PAYLOADS[key] = payload
+        return
+    workers = min(4, len(missing))
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        for key, payload in pool.map(_build_live_payload, missing):
+            _LIVE_PAYLOADS[key] = payload
+
+
+def _live_payload(symbol: str, as_of: str = "20261218", disposition: bool = False):
+    # 快取鍵含所有會改輸出的呼叫參數；回傳深拷貝，避免測試互相改到同一份 payload。
+    key = (str(symbol), str(as_of), str(DB), bool(disposition))
+    if key not in _LIVE_PAYLOADS:
+        warm_live_payloads(_LIVE_WARM_SYMBOLS, as_of=as_of, disposition=disposition)
+    if key not in _LIVE_PAYLOADS:
+        warm_live_payloads((symbol,), as_of=as_of, disposition=disposition)
+    return copy.deepcopy(_LIVE_PAYLOADS[key])
 
 
 def _bars(n=40, close=100.0, volume=2000.0):
@@ -233,17 +278,8 @@ def test_confirm_stage_wording_and_volume_gate():
 
 @pytest.mark.skipif(not DB.exists(), reason="no quote db")
 def test_live_20261218_contract_symbols():
-    from chart_payload_v2 import build_chart_payload_v2
-
-    cache = {}
-
-    def payload(symbol):
-        if symbol not in cache:
-            cache[symbol] = build_chart_payload_v2(symbol, "20261218", db_path=str(DB))
-        return cache[symbol]
-
     for symbol in ("9911", "9917", "1210", "2454"):
-        item = payload(symbol)
+        item = _live_payload(symbol)
         close = item["levels"]["entry_ref_px"]
         defense = item["levels"]["defense_px"]
         invalidation = item["levels"]["invalidation_px"]
@@ -252,7 +288,7 @@ def test_live_20261218_contract_symbols():
             assert close < item["levels"]["confirm_px"]
             assert item["verdict"]["primary_name_zh"] == "區間箱型"
             assert item["verdict"]["summary_1line"] == "區間箱型"
-    gap = payload("2548")
+    gap = _live_payload("2548")
     assert gap["verdict"]["primary_code"] == "GAP_EXHAUSTION"
     assert gap["verdict"]["launch_allowed"] is False
     assert gap["levels"]["defense_px"] == gap["levels"]["invalidation_px"]
@@ -262,7 +298,7 @@ def test_live_20261218_contract_symbols():
         shadow_prices.add(row.get("invalidation_level"))
     assert gap["levels"]["defense_px"] not in shadow_prices
     assert gap["levels"]["invalidation_px"] not in shadow_prices
-    frozen = payload("1260")
+    frozen = _live_payload("1260")
     assert frozen["verdict"]["primary_code"] == "LIQUIDITY_FROZEN"
     assert frozen["levels"]["defense_px"] == 29.4
     assert frozen["levels"]["invalidation_px"] == 29.4
@@ -275,7 +311,7 @@ def test_live_20261218_contract_symbols():
         ("8046", "下降楔形"),
         ("2383", "破底非對稱"),
     ):
-        item = payload(symbol)
+        item = _live_payload(symbol)
         assert banned not in str(item["verdict"]["summary_1line"])
         assert item["verdict"]["summary_1line"] == item["verdict"]["primary_name_zh"]
         assert item["verdict"]["primary_name_zh"] != item["verdict"]["primary_code"]

@@ -2,7 +2,6 @@
 """Phase 3.5C：處置點時、破位銜接、測距同源、口徑與分 K 誠實覆蓋。"""
 from __future__ import annotations
 
-import copy
 import sqlite3
 from pathlib import Path
 
@@ -21,15 +20,13 @@ from wave_core_guard import naked_k_classify
 
 pytestmark = pytest.mark.smoke
 DB = Path("data/wayne_market.db")
-_LIVE_PAYLOADS = {}
 
 
 def _live_payload(symbol: str, as_of: str = "20261218", disposition: bool = False):
-    # 快取鍵含所有會改輸出的呼叫參數；回傳深拷貝，避免測試互相改到同一份 payload。
-    key = (symbol, as_of, str(DB), bool(disposition))
-    if key not in _LIVE_PAYLOADS:
-        _LIVE_PAYLOADS[key] = build_chart_payload_v2(symbol, as_of, db_path=str(DB), disposition=disposition)
-    return copy.deepcopy(_LIVE_PAYLOADS[key])
+    # 與 D-2 共用同一份參數鍵快取，避免 13 檔套件重複重算同一支 live payload。
+    from test_phase35d2_contract_fixes import _live_payload as _shared_live_payload
+
+    return _shared_live_payload(symbol, as_of=as_of, disposition=disposition)
 
 
 def _dates(n: int, start: str = "2026-01-02") -> list[str]:
