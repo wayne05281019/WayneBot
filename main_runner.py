@@ -1638,11 +1638,28 @@ class MainRunner:
 
         try:
             from import_health import clear_complete_date_cache
-            from money_flow import recompute_sector_flow
+            from money_flow import recompute_sector_flow, sector_flow_missing_dates
 
             clear_complete_date_cache(self.db_path)
-            n_sec = recompute_sector_flow(self.db_path, fuse_to)
-            logger.info("盤後產業資金輪動寫入 %s 列", n_sec)
+            conn_flow = sqlite3.connect(self.db_path, timeout=30.0)
+            try:
+                conn_flow.execute("PRAGMA busy_timeout=30000")
+                quote_days = [
+                    str(r[0]).replace("-", "")[:8]
+                    for r in conn_flow.execute(
+                        "SELECT DISTINCT replace(date,'-','') FROM daily_quotes WHERE replace(date,'-','')<=? ORDER BY 1 DESC LIMIT 90",
+                        (str(fuse_to or "").replace("-", "")[:8],),
+                    )
+                ]
+            finally:
+                conn_flow.close()
+            missing = sector_flow_missing_dates(self.db_path, quote_days)
+            todo = list(missing)
+            latest = str(fuse_to or "").replace("-", "")[:8]
+            if latest and latest not in todo:
+                todo.append(latest)
+            n_sec = recompute_sector_flow(self.db_path, dates=todo) if todo else 0
+            logger.info("盤後產業資金輪動寫入 %s 列 missing=%s", n_sec, len(missing))
         except Exception as e:
             logger.error("產業資金輪動失敗: %s", e, exc_info=True)
         try:
@@ -1829,8 +1846,58 @@ class MainRunner:
             logger.info("核心與掃描前排 30/60 分：%s", {k: cov.get(k) for k in ("ok", "saved", "as_of", "skipped")})
         except Exception as e_cov:
             logger.warning("30/60 分覆蓋略過：%s", e_cov)
+        try:
+            self._persist_live_eval_snapshots(fuse_to)
+        except Exception as e_snap:
+            logger.warning("上線快照落盤略過：%s", e_snap)
+        try:
+            from disposition_status import ensure_disposition_table, load_disposition_rows
+
+            ensure_disposition_table(self.db_path)
+            rows, checked = load_disposition_rows(self.db_path, force=True)
+            logger.info("處置公告落盤 checked=%s rows=%s", checked, len(rows or []))
+        except Exception as e_disp:
+            logger.warning("處置公告落盤略過：%s", e_disp)
 
         return inserted_count
+
+    def _persist_live_eval_snapshots(self, as_of: str) -> None:
+        """盤後把 shadow／scanner 上線列寫到與行情庫同一持久目錄，同日重跑不重複。"""
+        import os
+        from pathlib import Path
+
+        from phase3_eval import load_jsonl, upsert_snapshots
+        from setup_scanner import scan_setup_candidates, write_scanner_snapshot
+
+        parent = os.path.dirname(os.path.abspath(self.db_path)) or "."
+        dest_dir = Path(parent) / "shadow_eval"
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        scan_path = dest_dir / "scanner_snapshots.jsonl"
+        shadow_path = dest_dir / "snapshots.jsonl"
+        result = scan_setup_candidates(self.db_path, as_of_date=as_of)
+        write_scanner_snapshot(result.get("candidates") or [], str(scan_path))
+        try:
+            import importlib.util
+
+            script = Path(__file__).resolve().parent / "scripts" / "shadow_eval.py"
+            spec = importlib.util.spec_from_file_location("shadow_eval_persist", script)
+            if spec and spec.loader:
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                mod.write_close_snapshots()
+                incoming = [
+                    row for row in load_jsonl(Path(mod.SNAP))
+                    if str(row.get("as_of") or "") == str(as_of or "")
+                ]
+                if incoming:
+                    upsert_snapshots(shadow_path, incoming)
+        except Exception as exc:
+            logger.warning("shadow 上線快照寫入持久目錄失敗：%s", exc)
+        logger.info(
+            "上線快照已寫持久目錄 scanner=%s shadow=%s",
+            scan_path.name,
+            shadow_path.name,
+        )
 
     def _load_latest_quotes_map(self) -> Dict[str, Dict[str, Any]]:
         conn = sqlite3.connect(self.db_path, timeout=8.0)

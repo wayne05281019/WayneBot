@@ -461,11 +461,31 @@ class HealthHandler(BaseHTTPRequestHandler):
                         from config import get_db_path
                         from intraday_coverage import intraday_coverage_summary
 
-                        payload["intraday_coverage"] = intraday_coverage_summary(str(get_db_path() or ""))
+                        payload["intraday_coverage"] = intraday_coverage_summary(
+                            str(get_db_path() or ""),
+                            target_date=str(payload.get("latest_complete") or "") or None,
+                        )
                     except Exception:
                         payload["intraday_coverage"] = {
-                            "latest_date": None, "symbols_30m": 0, "symbols_60m": 0,
+                            "latest_date": None, "raw_max_minute_date": None,
+                            "symbols_30m": 0, "symbols_60m": 0,
+                            "core_missing_30m": 0, "core_missing_60m": 0,
+                            "scanner_top10_expected": 0,
+                            "scanner_top10_covered_30m": 0, "scanner_top10_covered_60m": 0,
                             "last_refresh_at": None, "missing_symbols_count": 0,
+                        }
+                    try:
+                        from intraday_coverage import table_freshness_summary
+
+                        payload["table_freshness"] = table_freshness_summary(str(get_db_path() or ""))
+                    except Exception:
+                        payload["table_freshness"] = {
+                            "daily_sector_flow_max_date": None,
+                            "disposition_table_exists": False,
+                            "disposition_max_end_date": None,
+                            "ex_rights_official_max_date": None,
+                            "shadow_live_days_count": 0,
+                            "scanner_live_days_count": 0,
                         }
                     payload["reasons"] = list(data.get("reasons") or [])
                     payload["biaoke_n"] = int(data.get("biaoke_n") or 0)
@@ -930,10 +950,12 @@ class HealthHandler(BaseHTTPRequestHandler):
                 limit = max(1, min(limit, 80))
                 rows_out = []
                 err = ""
+                conn = None
                 try:
                     if not q:
                         raise ValueError("empty q")
                     conn = sqlite3.connect(get_db_path(), timeout=30.0)
+                    conn.execute("PRAGMA busy_timeout=30000")
                     conn.row_factory = sqlite3.Row
                     sql = (
                         "SELECT id, date, time, kind, layer, parent, "
@@ -958,10 +980,12 @@ class HealthHandler(BaseHTTPRequestHandler):
                                 "text": r["text"],
                             }
                         )
-                    conn.close()
                 except Exception as exc:
                     err = str(exc)
                     logger.exception("ops /ops/biaoke-search 失敗")
+                finally:
+                    if conn is not None:
+                        conn.close()
                 result = {
                     "ok": not err,
                     "kind": "biaoke_search",
@@ -2055,18 +2079,21 @@ def start_early_biaoke_seed() -> threading.Thread:
         from import_health import db_quick_check_ok
 
         path = get_db_path()
-        for delay in (0, 2, 5, 15, 30):
-            if delay:
-                time.sleep(delay)
-            try:
-                if not db_quick_check_ok(path, min_bytes=1):
-                    ensure_market_db()
-                    continue
-                force_seed_biaoke_baseline()
-                if _biaoke_ready(path):
-                    return
-            except Exception:
-                logger.exception("提早 seed／救 biaoke／私人失敗")
+        try:
+            for delay in (0, 2, 5, 15, 30):
+                if delay:
+                    time.sleep(delay)
+                try:
+                    if not db_quick_check_ok(path, min_bytes=1):
+                        ensure_market_db()
+                        continue
+                    force_seed_biaoke_baseline()
+                    if _biaoke_ready(path):
+                        return
+                except Exception:
+                    logger.exception("提早 seed／救 biaoke／私人失敗")
+        finally:
+            logger.info("提早 seed／救回結束，仍等索引背景寫入完成後再放行分K補抓")
 
     t = threading.Thread(target=_run, daemon=True, name="biaoke-early-seed")
     t.start()
@@ -2085,8 +2112,9 @@ def run_web():
     try:
         import threading
         from config import get_db_path
-        from intraday_coverage import catch_up_intraday_if_missing
+        from intraday_coverage import catch_up_intraday_if_missing, hold_boot_writes
 
+        hold_boot_writes()
         threading.Thread(
             target=lambda: catch_up_intraday_if_missing(str(get_db_path() or "")),
             name="intraday-catchup",
@@ -2324,6 +2352,14 @@ def run_web():
                 logger.exception("公司行事建檔失敗")
         except Exception:
             logger.exception("背景資料庫索引失敗")
+        finally:
+            try:
+                from intraday_coverage import mark_boot_writes_ready
+
+                mark_boot_writes_ready()
+                logger.info("開機重寫結束，放行分K補抓")
+            except Exception:
+                logger.exception("開機寫入協調放行失敗")
 
     threading.Thread(target=_db_index_background, daemon=True, name="db-index").start()
 
