@@ -5,10 +5,14 @@ import json
 import sqlite3
 from pathlib import Path
 
+from chips import backfill_chips
 from intraday_coverage import (
+    _write_last_refresh_at,
     catch_up_intraday_if_missing,
+    hold_boot_writes,
     intraday_coverage_summary,
     table_freshness_summary,
+    wait_for_boot_writes,
 )
 from money_flow import recompute_sector_flow, sector_flow_missing_dates
 
@@ -35,6 +39,29 @@ def _minute_db(path: Path) -> None:
     con.execute("INSERT INTO minute_bars VALUES ('2330','60','202612180900',1,1,1,1,5)")
     con.execute("INSERT INTO minute_bars VALUES ('SOX','30','202612190900',1,1,1,1,5)")
     con.execute("INSERT INTO minute_bars VALUES ('SOX','60','202612191000',1,1,1,1,5)")
+    con.commit()
+    con.close()
+
+
+def _flow_db(path: Path) -> None:
+    con = sqlite3.connect(path)
+    con.execute(
+        """CREATE TABLE daily_quotes (
+            date TEXT, stock_id TEXT, stock_name TEXT, volume REAL, turnover_k REAL,
+            foreign_net REAL, trust_net REAL, dealer_net REAL, pct_change REAL
+        )"""
+    )
+    con.execute("CREATE TABLE stock_universe (stock_id TEXT, industry TEXT, asset_type TEXT)")
+    for day in ("20261209", "20261210", "20261218"):
+        for sid, industry in (("2330", "半導體"), ("2317", "電子")):
+            con.execute(
+                "INSERT INTO daily_quotes VALUES (?,?,?,?,?,?,?,?,?)",
+                (day, sid, sid, 100, 10, 1, 1, 1, 0.1),
+            )
+            con.execute(
+                "INSERT OR IGNORE INTO stock_universe VALUES (?,?,?)",
+                (sid, industry, "股票"),
+            )
     con.commit()
     con.close()
 
@@ -67,21 +94,13 @@ def test_thin_emerging_excluded_by_volume_not_symbol(tmp_path):
     src = Path("intraday_coverage.py").read_text(encoding="utf-8")
     assert '!= "1260"' not in src
     assert "!= '1260'" not in src
+    assert "sleep(15)" not in src
     import intraday_coverage as ic
 
     ic._COVERAGE_CACHE["at"] = 0
     thin = intraday_coverage_summary(str(db), target_date="20261218")
-    # 核心上市櫃缺 30m 或 60m 都算缺；低量興櫃不進分母。
     assert thin["core_missing_30m"] >= 1
-    assert thin["missing_symbols_count"] == len(
-        set()
-    ) or thin["missing_symbols_count"] >= thin["core_missing_30m"]
-    con = sqlite3.connect(db)
-    con.execute("UPDATE emerging_quotes SET volume=25 WHERE stock_id='6488'")
-    con.execute("INSERT INTO daily_quotes VALUES ('20261218', '6488', 25, 20)")
-    con.commit()
-    con.close()
-    # 6488 不在核心清單，核心缺檔數不因它改變。另用同一規則：把核心裡的興櫃代號改成有量才要求分K。
+    assert thin["missing_symbols_count"] >= thin["core_missing_30m"]
     con = sqlite3.connect(db)
     con.execute("INSERT INTO emerging_quotes VALUES ('20261218', '8046', 3, 10)")
     con.commit()
@@ -108,6 +127,19 @@ def test_last_refresh_at_reads_persisted_file(tmp_path):
     )
     got = intraday_coverage_summary(str(db), target_date="20261218")
     assert got["last_refresh_at"] == "2026-12-18T16:40:00+08:00"
+
+
+def test_last_refresh_write_survives_reread(tmp_path):
+    db = tmp_path / "m.db"
+    _minute_db(db)
+    stamp = _write_last_refresh_at(str(db), "20261218")
+    assert stamp.endswith("+08:00")
+    import intraday_coverage as ic
+
+    ic._COVERAGE_CACHE["at"] = 0
+    got = intraday_coverage_summary(str(db), target_date="20261218")
+    assert got["last_refresh_at"] == stamp
+    assert (tmp_path / "intraday_coverage_refresh.json").is_file()
 
 
 def test_core_missing_counts_60m_union(tmp_path):
@@ -173,28 +205,26 @@ def test_catch_up_skip_requires_60m_and_logs(tmp_path, monkeypatch, caplog):
     assert "分K補抓進入" in caplog.text
 
 
+def test_boot_wait_timeout_warns_and_continues(tmp_path, monkeypatch, caplog):
+    db = tmp_path / "m.db"
+    _minute_db(db)
+    hold_boot_writes()
+    assert wait_for_boot_writes(timeout_s=0.01) is False
+    monkeypatch.setattr("setup_scanner.latest_complete_date", lambda _p: "20261218")
+    monkeypatch.setattr("intraday_coverage.wait_for_boot_writes", lambda timeout_s=900.0: False)
+    monkeypatch.setattr(
+        "intraday_coverage.refresh_coverage_minutes",
+        lambda path, as_of="": {"ok": True, "saved": 1, "failed": 0, "as_of": as_of},
+    )
+    with caplog.at_level("WARNING"):
+        got = catch_up_intraday_if_missing(str(db))
+    assert got.get("saved") == 1
+    assert "逾時" in caplog.text
+
+
 def test_sector_flow_gap_recompute_is_idempotent(tmp_path):
     db = tmp_path / "flow.db"
-    con = sqlite3.connect(db)
-    con.execute(
-        """CREATE TABLE daily_quotes (
-            date TEXT, stock_id TEXT, stock_name TEXT, volume REAL, turnover_k REAL,
-            foreign_net REAL, trust_net REAL, dealer_net REAL, pct_change REAL
-        )"""
-    )
-    con.execute("CREATE TABLE stock_universe (stock_id TEXT, industry TEXT, asset_type TEXT)")
-    for day in ("20261209", "20261210", "20261218"):
-        for sid, industry in (("2330", "半導體"), ("2317", "電子")):
-            con.execute(
-                "INSERT INTO daily_quotes VALUES (?,?,?,?,?,?,?,?,?)",
-                (day, sid, sid, 100, 10, 1, 1, 1, 0.1),
-            )
-            con.execute(
-                "INSERT OR IGNORE INTO stock_universe VALUES (?,?,?)",
-                (sid, industry, "股票"),
-            )
-    con.commit()
-    con.close()
+    _flow_db(db)
     recompute_sector_flow(str(db), dates=["20261209"])
     missing = sector_flow_missing_dates(str(db), ["20261209", "20261210", "20261218"])
     assert missing == ["20261210", "20261218"]
@@ -211,6 +241,22 @@ def test_sector_flow_gap_recompute_is_idempotent(tmp_path):
     assert days == ["20261209", "20261210", "20261218"]
 
 
+def test_backfill_chips_recomputes_sector_gaps_when_no_new_chip_rows(tmp_path, monkeypatch):
+    db = tmp_path / "flow.db"
+    _flow_db(db)
+    recompute_sector_flow(str(db), dates=["20261209"])
+    monkeypatch.setattr("chips.update_chips_for_date", lambda *a, **k: 0)
+    out = backfill_chips(str(db), days=8, sleep_s=0)
+    assert out["updated_rows"] == 0
+    assert out["sector_flow"]["ok"] is True
+    assert "20261210" in out["sector_flow"]["dates"]
+    assert "20261218" in out["sector_flow"]["dates"]
+    con = sqlite3.connect(db)
+    days = [r[0] for r in con.execute("SELECT DISTINCT date FROM daily_sector_flow ORDER BY date")]
+    con.close()
+    assert days == ["20261209", "20261210", "20261218"]
+
+
 def test_table_freshness_missing_tables_are_safe(tmp_path):
     db = tmp_path / "empty.db"
     sqlite3.connect(db).close()
@@ -220,6 +266,29 @@ def test_table_freshness_missing_tables_are_safe(tmp_path):
     assert got["ex_rights_official_max_date"] is None
     assert got["shadow_live_days_count"] == 0
     assert "wayne_market" not in json.dumps(got)
+
+
+def test_table_freshness_counts_persistent_shadow_dir(tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    db = data / "m.db"
+    sqlite3.connect(db).close()
+    dest = data / "shadow_eval"
+    dest.mkdir()
+    dest.joinpath("snapshots.jsonl").write_text(
+        '{"as_of":"20261218","symbol":"2330","written_before_peek":true,"is_live":true}\n',
+        encoding="utf-8",
+    )
+    dest.joinpath("scanner_snapshots.jsonl").write_text(
+        '{"as_of":"20261218","symbol":"2330","written_before_peek":true,"is_live":true}\n',
+        encoding="utf-8",
+    )
+    import intraday_coverage as ic
+
+    ic._FRESHNESS_CACHE["at"] = 0
+    got = table_freshness_summary(str(db))
+    assert got["shadow_live_days_count"] == 1
+    assert got["scanner_live_days_count"] == 1
 
 
 def test_official_ex_rights_max_ignores_heuristic_gap(tmp_path):

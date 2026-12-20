@@ -1874,6 +1874,14 @@ class MainRunner:
         dest_dir.mkdir(parents=True, exist_ok=True)
         scan_path = dest_dir / "scanner_snapshots.jsonl"
         shadow_path = dest_dir / "snapshots.jsonl"
+        repo_shadow = Path(__file__).resolve().parent / "artifacts" / "shadow_eval"
+        for src_name, dest in (
+            ("snapshots.jsonl", shadow_path),
+            ("scanner_snapshots.jsonl", scan_path),
+        ):
+            src = repo_shadow / src_name
+            if src.is_file():
+                upsert_snapshots(dest, load_jsonl(src))
         result = scan_setup_candidates(self.db_path, as_of_date=as_of)
         write_scanner_snapshot(result.get("candidates") or [], str(scan_path))
         try:

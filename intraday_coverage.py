@@ -800,6 +800,8 @@ def catch_up_intraday_if_missing(db_path: str) -> Dict[str, Any]:
     started = time.time()
     day = str(latest_complete_date(db_path) or "")
     waited = wait_for_boot_writes()
+    if not waited:
+        logger.warning("分K補抓等待開機寫入逾時，繼續補抓以免永久卡住 target_date=%s", day)
     summary = intraday_coverage_summary(db_path, target_date=day or None)
     logger.info(
         "分K補抓進入 target_date=%s boot_ready=%s latest_date=%s core_missing_30m=%s core_missing_60m=%s scanner_top10_expected=%s covered_30m=%s covered_60m=%s missing=%s",
