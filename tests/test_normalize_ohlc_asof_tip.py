@@ -13,6 +13,14 @@ from wayne_navigator import normalize_ohlc
 def test_normalize_ohlc_ignores_ex_after_series_tip(tmp_path):
     db = str(tmp_path / "t.db")
     ensure_ex_rights_table(db)
+    conn = sqlite3.connect(db)
+    conn.execute(
+        "CREATE TABLE daily_quotes (date TEXT, stock_id TEXT, open REAL, high REAL, low REAL, close REAL, volume REAL)"
+    )
+    conn.execute("INSERT INTO daily_quotes VALUES ('20261103','3105',530,530,520,530,24060)")
+    conn.execute("INSERT INTO daily_quotes VALUES ('20261106','3105',410,420,400,406,14814)")
+    conn.commit()
+    conn.close()
     # 未來啟發式（相對序列尖端 20260901）
     upsert_heuristic_event(db, "3105", "20261106", 0.7660377358490567, kind="啟發式")
     df = pd.DataFrame(

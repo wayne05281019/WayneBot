@@ -35,6 +35,14 @@
         "close": 593.0
       },
       {
+        "symbol": "2408",
+        "as_of": "20250225",
+        "prev_key": "IMPULSE_BEAR|PARABOLIC_RUN",
+        "key": "IMPULSE_BEAR|HS_BOTTOM",
+        "prev_close": 41.45,
+        "close": 40.85
+      },
+      {
         "symbol": "8046",
         "as_of": "20220125",
         "prev_key": "CHART_PATTERN|POST_BREAK_UNDECIDED",
@@ -105,14 +113,6 @@
         "key": "CHART_PATTERN|BOX_ACCUMULATION",
         "prev_close": 226.0,
         "close": 225.5
-      },
-      {
-        "symbol": "2408",
-        "as_of": "20250225",
-        "prev_key": "IMPULSE_BEAR|PARABOLIC_RUN",
-        "key": "IMPULSE_BEAR|HS_BOTTOM",
-        "prev_close": 41.45,
-        "close": 40.85
       }
     ]
   },
@@ -126,25 +126,20 @@
       "symbol": "2313",
       "as_of": "20210407",
       "mfe_20": 0.16179775280898878
-    },
-    {
-      "symbol": "8046",
-      "as_of": "20260625",
-      "mfe_20": 0.3540669856459331
     }
   ],
   "defense_value": {
-    "n": 33,
-    "alert_decline_20": -0.08079992046379074,
-    "all_decline_20": -0.0753400053685512
+    "n": 31,
+    "alert_decline_20": -0.06928583332233079,
+    "all_decline_20": -0.07267400356435234
   },
   "launch": {
     "n": 9,
-    "mfe_20": 0.21938637961385007,
-    "mae_20": -0.033050642029221255,
-    "baseline_n": 3,
-    "baseline_mfe_20": 0.18263507021010042,
-    "baseline_mae_20": -0.04797625977605694
+    "mfe_20": 0.1806046984838212,
+    "mae_20": -0.09298557686625292,
+    "baseline_n": 2,
+    "baseline_mfe_20": 0.0969191124921841,
+    "baseline_mae_20": -0.05761032267843946
   },
   "shadow": {
     "ROUNDING_TOP": {
@@ -158,9 +153,9 @@
       "false_positive_rate": null
     },
     "CUP_HANDLE": {
-      "n": 10,
-      "false": 8,
-      "false_positive_rate": 0.8
+      "n": 6,
+      "false": 4,
+      "false_positive_rate": 0.6666666666666666
     },
     "FLAG_BULL": {
       "n": 0,
@@ -173,9 +168,9 @@
       "false_positive_rate": null
     },
     "ISLAND_BOTTOM": {
-      "n": 0,
+      "n": 3,
       "false": 0,
-      "false_positive_rate": null
+      "false_positive_rate": 0.0
     },
     "ISLAND_TOP": {
       "n": 0,
@@ -212,6 +207,7 @@
     "keep_shadow": [
       "ROUNDING_TOP",
       "ROUNDING_BOTTOM",
+      "CUP_HANDLE",
       "FLAG_BULL",
       "FLAG_BEAR",
       "ISLAND_BOTTOM",
@@ -222,9 +218,7 @@
       "DIAMOND_BOTTOM",
       "BROADENING"
     ],
-    "drop": [
-      "CUP_HANDLE"
-    ]
+    "drop": []
   },
   "rows": [
     {
@@ -612,25 +606,30 @@
       }
     },
     {
-      "symbol": "8046",
-      "as_of": "20250307",
-      "close": 133.5,
-      "mode": "CHART_PATTERN",
-      "direction": "bear",
-      "primary": "BROKEN_TOP",
-      "primary_key": "CHART_PATTERN|BROKEN_TOP",
-      "defense": 148.0,
-      "invalidation": 148.0,
+      "symbol": "2408",
+      "as_of": "20250225",
+      "close": 42.9,
+      "mode": "IMPULSE_BEAR",
+      "direction": "bull",
+      "primary": "HS_BOTTOM",
+      "primary_key": "IMPULSE_BEAR|HS_BOTTOM",
+      "defense": 32.7,
+      "invalidation": 24.7,
       "targets": [
-        104.8,
-        134.5,
-        126.5,
-        120.5,
-        113.0
+        12.55,
+        24.55,
+        39.25,
+        46.6,
+        51.8,
+        58.5,
+        39.1,
+        48.7,
+        56.9,
+        69.5
       ],
       "vol_reliable": true,
-      "nonwave": "POST_BREAK_UNDECIDED",
-      "role": "UNSET",
+      "nonwave": "TREND_DRIFT",
+      "role": "CONFIRMED",
       "launch_confirmed": true,
       "vol_tag": null,
       "near_miss": null,
@@ -640,60 +639,35 @@
           "direction": "bull",
           "role": "candidate_rebound",
           "reason": "unconfirmed_abc_not_primary"
-        },
-        {
-          "code": "HS_TOP",
-          "direction": "bear",
-          "role": "core",
-          "reason": "not_primary"
         }
       ],
-      "shadow_hits": [
-        {
-          "code": "CUP_HANDLE",
-          "name": "杯柄型態",
-          "direction": "bull",
-          "role": "shadow_only",
-          "tier": "shadow_only",
-          "neckline": 148.0,
-          "confirm": 148.0,
-          "phase": "",
-          "position_ok": false,
-          "price_confirmed": false,
-          "vol_confirmed": false,
-          "defense_level": 126.5,
-          "invalidation_level": 104.0,
-          "target_1x": 192.0,
-          "reject_reasons": [
-            "shadow_only",
-            "unconfirmed",
-            "volume",
-            "position",
-            "not_primary"
-          ]
-        }
-      ],
+      "shadow_hits": [],
       "baseline": {
-        "vol_high": 147.0,
-        "vol_low": 141.5,
-        "high20": 148.0,
-        "low20": 126.5,
-        "defense": 122.82000000000001,
-        "close": 133.5
+        "vol_high": 40.3,
+        "vol_low": 37.3,
+        "high20": 43.9,
+        "low20": 27.15,
+        "defense": 39.468,
+        "close": 42.9
       },
       "fingerprint": {
-        "mode": "CHART_PATTERN",
-        "primary": "BROKEN_TOP",
-        "defense": 148.0,
-        "invalidation": 148.0,
-        "nonwave": "POST_BREAK_UNDECIDED",
-        "role": "UNSET",
+        "mode": "IMPULSE_BEAR",
+        "primary": "HS_BOTTOM",
+        "defense": 32.7,
+        "invalidation": 24.7,
+        "nonwave": "TREND_DRIFT",
+        "role": "CONFIRMED",
         "targets": [
-          104.8,
-          134.5,
-          126.5,
-          120.5,
-          113.0
+          12.55,
+          24.55,
+          39.25,
+          46.6,
+          51.8,
+          58.5,
+          39.1,
+          48.7,
+          56.9,
+          69.5
         ]
       },
       "negative": [],
@@ -701,19 +675,19 @@
       "forward_bars": 20,
       "scores": {
         "5": {
-          "mfe": 0.05992509363295884,
-          "mae": -0.01872659176029967,
-          "max_drawdown": 0.01872659176029967
+          "mfe": 0.0011655011655011815,
+          "mae": -0.1515151515151515,
+          "max_drawdown": -0.1515151515151515
         },
         "10": {
-          "mfe": 0.05992509363295884,
-          "mae": -0.01872659176029967,
-          "max_drawdown": 0.01872659176029967
+          "mfe": 0.0011655011655011815,
+          "mae": -0.1515151515151515,
+          "max_drawdown": -0.1515151515151515
         },
         "20": {
-          "mfe": 0.42621722846441956,
-          "mae": -0.01872659176029967,
-          "max_drawdown": 0.01872659176029967
+          "mfe": 0.07342657342657333,
+          "mae": -0.1515151515151515,
+          "max_drawdown": -0.1515151515151515
         }
       },
       "market_regime_context": {
@@ -724,61 +698,86 @@
       }
     },
     {
-      "symbol": "2408",
-      "as_of": "20260105",
-      "close": 208.0,
+      "symbol": "8046",
+      "as_of": "20260303",
+      "close": 500.0,
       "mode": "IMPULSE_BULL",
       "direction": "bull",
       "primary": "IMPULSE_BULL",
       "primary_key": "IMPULSE_BULL|IMPULSE_BULL",
-      "defense": 150.5,
-      "invalidation": 145.5,
+      "defense": 491.0,
+      "invalidation": 410.0,
       "targets": [
-        180.0,
-        198.5,
-        239.5,
-        282.0,
-        312.5,
-        351.5,
-        269.5,
-        359.0,
-        439.5,
-        569.0
+        572.0,
+        610.0,
+        678.0,
+        570.0,
+        700.0,
+        792.0,
+        910.0,
+        629.0,
+        888.0,
+        1135.0,
+        1550.0
       ],
       "vol_reliable": true,
       "nonwave": "TREND_DRIFT",
       "role": "CONFIRMED",
       "launch_confirmed": false,
-      "vol_tag": null,
+      "vol_tag": "POST_SURGE_DIGEST",
       "near_miss": null,
       "alternatives": [],
-      "shadow_hits": [],
+      "shadow_hits": [
+        {
+          "code": "ISLAND_BOTTOM",
+          "name": "島狀反轉底",
+          "direction": "bull",
+          "role": "shadow_only",
+          "tier": "shadow_only",
+          "neckline": 390.0,
+          "confirm": 390.0,
+          "phase": "",
+          "position_ok": false,
+          "price_confirmed": true,
+          "vol_confirmed": false,
+          "defense_level": 360.0,
+          "invalidation_level": 352.8,
+          "target_1x": 420.0,
+          "reject_reasons": [
+            "shadow_only",
+            "volume",
+            "position",
+            "not_primary"
+          ]
+        }
+      ],
       "baseline": {
-        "vol_high": 169.5,
-        "vol_low": 144.5,
-        "high20": 213.0,
-        "low20": 146.5,
-        "defense": 191.36,
-        "close": 208.0
+        "vol_high": 349.5,
+        "vol_low": 311.5,
+        "high20": 572.0,
+        "low20": 356.5,
+        "defense": 460.0,
+        "close": 500.0
       },
       "fingerprint": {
         "mode": "IMPULSE_BULL",
         "primary": "IMPULSE_BULL",
-        "defense": 150.5,
-        "invalidation": 145.5,
+        "defense": 491.0,
+        "invalidation": 410.0,
         "nonwave": "TREND_DRIFT",
         "role": "CONFIRMED",
         "targets": [
-          180.0,
-          198.5,
-          239.5,
-          282.0,
-          312.5,
-          351.5,
-          269.5,
-          359.0,
-          439.5,
-          569.0
+          572.0,
+          610.0,
+          678.0,
+          570.0,
+          700.0,
+          792.0,
+          910.0,
+          629.0,
+          888.0,
+          1135.0,
+          1550.0
         ]
       },
       "negative": [],
@@ -786,19 +785,19 @@
       "forward_bars": 20,
       "scores": {
         "5": {
-          "mfe": 0.1923076923076923,
-          "mae": 0.024038461538461453,
-          "max_drawdown": 0.024038461538461453
+          "mfe": -0.02400000000000002,
+          "mae": -0.18200000000000005,
+          "max_drawdown": -0.18200000000000005
         },
         "10": {
-          "mfe": 0.3221153846153846,
-          "mae": 0.024038461538461453,
-          "max_drawdown": 0.024038461538461453
+          "mfe": 0.20599999999999996,
+          "mae": -0.18200000000000005,
+          "max_drawdown": -0.18200000000000005
         },
         "20": {
-          "mfe": 0.5697115384615385,
-          "mae": 0.024038461538461453,
-          "max_drawdown": 0.024038461538461453
+          "mfe": 0.20599999999999996,
+          "mae": -0.18200000000000005,
+          "max_drawdown": -0.18200000000000005
         }
       },
       "market_regime_context": {
@@ -5009,84 +5008,59 @@
       }
     },
     {
-      "symbol": "2317",
-      "as_of": "20250225",
-      "close": 177.5,
-      "mode": "IMPULSE_BULL",
-      "direction": "bull",
-      "primary": "IMPULSE_BULL",
-      "primary_key": "IMPULSE_BULL|IMPULSE_BULL",
-      "defense": 160.0,
-      "invalidation": 157.5,
+      "symbol": "6213",
+      "as_of": "20250410",
+      "close": 52.9,
+      "mode": "FALLBACK_FIB_BOX",
+      "direction": "bear",
+      "primary": "V_TOP",
+      "primary_key": "FALLBACK_FIB_BOX|V_TOP",
+      "defense": 54.8,
+      "invalidation": 66.2,
       "targets": [
-        234.5,
-        248.5,
-        190.0,
-        198.0,
-        203.5,
-        211.0
+        48.15,
+        55.1,
+        57.2,
+        59.3,
+        66.2,
+        49.6,
+        42.7,
+        37.8,
+        31.55
       ],
       "vol_reliable": true,
-      "nonwave": "APPROACHING_DOWN_BREAKOUT",
-      "role": "CONFIRMED",
-      "launch_confirmed": false,
+      "nonwave": "POST_BREAK_RECLAIM_WATCH",
+      "role": "UNSET",
+      "launch_confirmed": true,
       "vol_tag": null,
       "near_miss": null,
-      "alternatives": [
-        {
-          "code": "BOTTOM_ABC_BOUNCE",
-          "direction": "bull",
-          "role": "candidate_rebound",
-          "reason": "unconfirmed_abc_not_primary"
-        }
-      ],
-      "shadow_hits": [
-        {
-          "code": "CUP_HANDLE",
-          "name": "杯柄型態",
-          "direction": "bull",
-          "role": "shadow_only",
-          "tier": "shadow_only",
-          "neckline": 192.0,
-          "confirm": 192.0,
-          "phase": "",
-          "position_ok": false,
-          "price_confirmed": false,
-          "vol_confirmed": false,
-          "defense_level": 177.5,
-          "invalidation_level": 163.5,
-          "target_1x": 220.5,
-          "reject_reasons": [
-            "shadow_only",
-            "unconfirmed",
-            "volume",
-            "position",
-            "not_primary"
-          ]
-        }
-      ],
+      "alternatives": [],
+      "shadow_hits": [],
       "baseline": {
-        "vol_high": 168.0,
-        "vol_low": 163.5,
-        "high20": 184.5,
-        "low20": 163.5,
-        "defense": 163.3,
-        "close": 177.5
+        "vol_high": 64.03787878787878,
+        "vol_low": 57.877272727272725,
+        "high20": 60.79545454545454,
+        "low20": 48.15,
+        "defense": 48.668,
+        "close": 52.9
       },
       "fingerprint": {
-        "mode": "IMPULSE_BULL",
-        "primary": "IMPULSE_BULL",
-        "defense": 160.0,
-        "invalidation": 157.5,
-        "nonwave": "APPROACHING_DOWN_BREAKOUT",
-        "role": "CONFIRMED",
+        "mode": "FALLBACK_FIB_BOX",
+        "primary": "V_TOP",
+        "defense": 54.8,
+        "invalidation": 66.2,
+        "nonwave": "POST_BREAK_RECLAIM_WATCH",
+        "role": "UNSET",
         "targets": [
-          234.5,
-          248.5,
-          190.0,
-          198.0,
-          203.5,
-          211.0
+          48.15,
+          55.1,
+          57.2,
+          59.3,
+          66.2,
+          49.6,
+          42.7,
+          37.8,
+          31.55
         ]
       },
       "negative": [],
@@ -5094,19 +5068,19 @@
       "forward_bars": 20,
       "scores": {
         "5": {
-          "mfe": 0.022535211267605604,
-          "mae": -0.07042253521126762,
-          "max_drawdown": -0.07042253521126762
+          "mfe": 0.047258979206049156,
+          "mae": -0.12287334593572785,
+          "max_drawdown": 0.12287334593572785
         },
         "10": {
-          "mfe": 0.022535211267605604,
-          "mae": -0.07042253521126762,
-          "max_drawdown": -0.07042253521126762
+          "mfe": 0.047258979206049156,
+          "mae": -0.17769376181474472,
+          "max_drawdown": 0.17769376181474472
         },
         "20": {
-          "mfe": 0.022535211267605604,
-          "mae": -0.08169014084507042,
-          "max_drawdown": -0.08169014084507042
+          "mfe": 0.047258979206049156,
+          "mae": -0.3837429111531192,
+          "max_drawdown": 0.3837429111531192
         }
       },
       "market_regime_context": {
@@ -5237,563 +5211,6 @@
       }
     },
     {
-      "symbol": "6213",
-      "as_of": "20240712",
-      "close": 112.5,
-      "mode": "BOTTOM_ABC_BOUNCE",
-      "direction": "bull",
-      "primary": "BOTTOM_ABC_BOUNCE",
-      "primary_key": "BOTTOM_ABC_BOUNCE|BOTTOM_ABC_BOUNCE",
-      "defense": 110.5,
-      "invalidation": 102.5,
-      "targets": [
-        130.7,
-        135.2,
-        143.1,
-        133.0,
-        147.0,
-        157.0,
-        169.5
-      ],
-      "vol_reliable": true,
-      "nonwave": "BOX_ACCUMULATION",
-      "role": "CONFIRMED",
-      "launch_confirmed": false,
-      "vol_tag": null,
-      "near_miss": null,
-      "alternatives": [],
-      "shadow_hits": [],
-      "baseline": {
-        "vol_high": 122.88311688311688,
-        "vol_low": 111.03896103896103,
-        "high20": 135.2207792207792,
-        "low20": 107.0909090909091,
-        "defense": 103.5,
-        "close": 112.5
-      },
-      "fingerprint": {
-        "mode": "BOTTOM_ABC_BOUNCE",
-        "primary": "BOTTOM_ABC_BOUNCE",
-        "defense": 110.5,
-        "invalidation": 102.5,
-        "nonwave": "BOX_ACCUMULATION",
-        "role": "CONFIRMED",
-        "targets": [
-          130.7,
-          135.2,
-          143.1,
-          133.0,
-          147.0,
-          157.0,
-          169.5
-        ]
-      },
-      "negative": [],
-      "quota": "exception",
-      "forward_bars": 20,
-      "scores": {
-        "5": {
-          "mfe": 0.026666666666666616,
-          "mae": -0.053333333333333344,
-          "max_drawdown": -0.053333333333333344
-        },
-        "10": {
-          "mfe": 0.026666666666666616,
-          "mae": -0.21511111111111114,
-          "max_drawdown": -0.21511111111111114
-        },
-        "20": {
-          "mfe": 0.026666666666666616,
-          "mae": -0.376,
-          "max_drawdown": -0.376
-        }
-      },
-      "market_regime_context": {
-        "twii_regime": "bear",
-        "us_sox_night_flag": "headwind",
-        "headwind_warning": true,
-        "as_of": "20261218"
-      }
-    },
-    {
-      "symbol": "2408",
-      "as_of": "20250225",
-      "close": 42.9,
-      "mode": "IMPULSE_BEAR",
-      "direction": "bull",
-      "primary": "HS_BOTTOM",
-      "primary_key": "IMPULSE_BEAR|HS_BOTTOM",
-      "defense": 32.7,
-      "invalidation": 24.7,
-      "targets": [
-        12.55,
-        24.55,
-        39.25,
-        46.6,
-        51.8,
-        58.5,
-        39.1,
-        48.7,
-        56.9,
-        69.5
-      ],
-      "vol_reliable": true,
-      "nonwave": "TREND_DRIFT",
-      "role": "CONFIRMED",
-      "launch_confirmed": true,
-      "vol_tag": null,
-      "near_miss": null,
-      "alternatives": [
-        {
-          "code": "BOTTOM_ABC_BOUNCE",
-          "direction": "bull",
-          "role": "candidate_rebound",
-          "reason": "unconfirmed_abc_not_primary"
-        }
-      ],
-      "shadow_hits": [],
-      "baseline": {
-        "vol_high": 40.3,
-        "vol_low": 37.3,
-        "high20": 43.9,
-        "low20": 27.15,
-        "defense": 39.468,
-        "close": 42.9
-      },
-      "fingerprint": {
-        "mode": "IMPULSE_BEAR",
-        "primary": "HS_BOTTOM",
-        "defense": 32.7,
-        "invalidation": 24.7,
-        "nonwave": "TREND_DRIFT",
-        "role": "CONFIRMED",
-        "targets": [
-          12.55,
-          24.55,
-          39.25,
-          46.6,
-          51.8,
-          58.5,
-          39.1,
-          48.7,
-          56.9,
-          69.5
-        ]
-      },
-      "negative": [],
-      "quota": "exception",
-      "forward_bars": 20,
-      "scores": {
-        "5": {
-          "mfe": 0.0011655011655011815,
-          "mae": -0.1515151515151515,
-          "max_drawdown": -0.1515151515151515
-        },
-        "10": {
-          "mfe": 0.0011655011655011815,
-          "mae": -0.1515151515151515,
-          "max_drawdown": -0.1515151515151515
-        },
-        "20": {
-          "mfe": 0.07342657342657333,
-          "mae": -0.1515151515151515,
-          "max_drawdown": -0.1515151515151515
-        }
-      },
-      "market_regime_context": {
-        "twii_regime": "bear",
-        "us_sox_night_flag": "headwind",
-        "headwind_warning": true,
-        "as_of": "20261218"
-      }
-    },
-    {
-      "symbol": "8046",
-      "as_of": "20260625",
-      "close": 1045.0,
-      "mode": "IMPULSE_BULL",
-      "direction": "bull",
-      "primary": "PARABOLIC_RUN",
-      "primary_key": "IMPULSE_BULL|PARABOLIC_RUN",
-      "defense": 759.0,
-      "invalidation": 602.0,
-      "targets": [
-        1145.0,
-        1100.0,
-        1300.0,
-        1440.0,
-        1625.0,
-        1190.0,
-        1555.0,
-        1880.0,
-        2390.0
-      ],
-      "vol_reliable": true,
-      "nonwave": "PARABOLIC_RUN",
-      "role": "CONFIRMED",
-      "launch_confirmed": false,
-      "vol_tag": null,
-      "near_miss": null,
-      "alternatives": [
-        {
-          "code": "BOTTOM_ABC_BOUNCE",
-          "direction": "bull",
-          "role": "candidate_rebound",
-          "reason": "unconfirmed_abc_not_primary"
-        },
-        {
-          "code": "GAP_MEASURING",
-          "direction": "bull",
-          "role": "secondary_pattern_warning",
-          "reason": "lower_priority_than_primary"
-        }
-      ],
-      "shadow_hits": [],
-      "baseline": {
-        "vol_high": 625.6869109947644,
-        "vol_low": 562.8188481675393,
-        "high20": 1045.0,
-        "low20": 759.4062827225131,
-        "defense": 961.4000000000001,
-        "close": 1045.0
-      },
-      "fingerprint": {
-        "mode": "IMPULSE_BULL",
-        "primary": "PARABOLIC_RUN",
-        "defense": 759.0,
-        "invalidation": 602.0,
-        "nonwave": "PARABOLIC_RUN",
-        "role": "CONFIRMED",
-        "targets": [
-          1145.0,
-          1100.0,
-          1300.0,
-          1440.0,
-          1625.0,
-          1190.0,
-          1555.0,
-          1880.0,
-          2390.0
-        ]
-      },
-      "negative": [],
-      "quota": "exception",
-      "forward_bars": 20,
-      "scores": {
-        "5": {
-          "mfe": 0.22966507177033502,
-          "mae": -0.009569377990430672,
-          "max_drawdown": -0.009569377990430672
-        },
-        "10": {
-          "mfe": 0.22966507177033502,
-          "mae": -0.028708133971291905,
-          "max_drawdown": -0.028708133971291905
-        },
-        "20": {
-          "mfe": 0.3540669856459331,
-          "mae": -0.028708133971291905,
-          "max_drawdown": -0.028708133971291905
-        }
-      },
-      "market_regime_context": {
-        "twii_regime": "bear",
-        "us_sox_night_flag": "headwind",
-        "headwind_warning": true,
-        "as_of": "20261218"
-      }
-    },
-    {
-      "symbol": "2330",
-      "as_of": "20240321",
-      "close": 784.0,
-      "mode": "IMPULSE_BULL",
-      "direction": "bull",
-      "primary": "IMPULSE_BULL",
-      "primary_key": "IMPULSE_BULL|IMPULSE_BULL",
-      "defense": 750.0,
-      "invalidation": 588.0,
-      "targets": [
-        792.3,
-        842.0,
-        900.0,
-        886.0,
-        970.0,
-        1030.0,
-        1105.0
-      ],
-      "vol_reliable": true,
-      "nonwave": "APPROACHING_UP_BREAKDOWN",
-      "role": "CONFIRMED",
-      "launch_confirmed": false,
-      "vol_tag": null,
-      "near_miss": null,
-      "alternatives": [
-        {
-          "code": "BOTTOM_ABC_BOUNCE",
-          "direction": "bull",
-          "role": "candidate_rebound",
-          "reason": "unconfirmed_abc_not_primary"
-        }
-      ],
-      "shadow_hits": [],
-      "baseline": {
-        "vol_high": 624.0856573705179,
-        "vol_low": 611.1460823373174,
-        "high20": 792.3001328021248,
-        "low20": 681.8160690571049,
-        "defense": 721.2800000000001,
-        "close": 784.0
-      },
-      "fingerprint": {
-        "mode": "IMPULSE_BULL",
-        "primary": "IMPULSE_BULL",
-        "defense": 750.0,
-        "invalidation": 588.0,
-        "nonwave": "APPROACHING_UP_BREAKDOWN",
-        "role": "CONFIRMED",
-        "targets": [
-          792.3,
-          842.0,
-          900.0,
-          886.0,
-          970.0,
-          1030.0,
-          1105.0
-        ]
-      },
-      "negative": [],
-      "quota": "exception",
-      "forward_bars": 20,
-      "scores": {
-        "5": {
-          "mfe": 0.010204081632652962,
-          "mae": -0.020408163265306145,
-          "max_drawdown": -0.020408163265306145
-        },
-        "10": {
-          "mfe": 0.010204081632652962,
-          "mae": -0.020408163265306145,
-          "max_drawdown": -0.020408163265306145
-        },
-        "20": {
-          "mfe": 0.0535714285714286,
-          "mae": -0.056122448979591844,
-          "max_drawdown": -0.056122448979591844
-        }
-      },
-      "market_regime_context": {
-        "twii_regime": "bear",
-        "us_sox_night_flag": "headwind",
-        "headwind_warning": true,
-        "as_of": "20261218"
-      }
-    },
-    {
-      "symbol": "2313",
-      "as_of": "20250225",
-      "close": 67.6,
-      "mode": "CHART_PATTERN",
-      "direction": "bear",
-      "primary": "BROKEN_TOP",
-      "primary_key": "CHART_PATTERN|BROKEN_TOP",
-      "defense": 71.2,
-      "invalidation": 71.2,
-      "targets": [
-        83.0,
-        67.9,
-        65.9,
-        64.5,
-        62.6
-      ],
-      "vol_reliable": true,
-      "nonwave": "APPROACHING_DOWN_BREAKOUT",
-      "role": "UNSET",
-      "launch_confirmed": true,
-      "vol_tag": null,
-      "near_miss": null,
-      "alternatives": [
-        {
-          "code": "BOTTOM_ABC_BOUNCE",
-          "direction": "bull",
-          "role": "candidate_rebound",
-          "reason": "unconfirmed_abc_not_primary"
-        },
-        {
-          "code": "V_TOP",
-          "direction": "bear",
-          "role": "core",
-          "reason": "not_primary"
-        }
-      ],
-      "shadow_hits": [
-        {
-          "code": "CUP_HANDLE",
-          "name": "杯柄型態",
-          "direction": "bull",
-          "role": "shadow_only",
-          "tier": "shadow_only",
-          "neckline": 71.2,
-          "confirm": 71.2,
-          "phase": "",
-          "position_ok": false,
-          "price_confirmed": false,
-          "vol_confirmed": false,
-          "defense_level": 67.5,
-          "invalidation_level": 59.4,
-          "target_1x": 83.0,
-          "reject_reasons": [
-            "shadow_only",
-            "unconfirmed",
-            "volume",
-            "position",
-            "not_primary"
-          ]
-        }
-      ],
-      "baseline": {
-        "vol_high": 69.4,
-        "vol_low": 66.4,
-        "high20": 71.2,
-        "low20": 65.9,
-        "defense": 62.192,
-        "close": 67.6
-      },
-      "fingerprint": {
-        "mode": "CHART_PATTERN",
-        "primary": "BROKEN_TOP",
-        "defense": 71.2,
-        "invalidation": 71.2,
-        "nonwave": "APPROACHING_DOWN_BREAKOUT",
-        "role": "UNSET",
-        "targets": [
-          83.0,
-          67.9,
-          65.9,
-          64.5,
-          62.6
-        ]
-      },
-      "negative": [],
-      "quota": "exception",
-      "forward_bars": 20,
-      "scores": {
-        "5": {
-          "mfe": 0.05917159763313595,
-          "mae": -0.031065088757396664,
-          "max_drawdown": 0.031065088757396664
-        },
-        "10": {
-          "mfe": 0.06508875739644959,
-          "mae": -0.031065088757396664,
-          "max_drawdown": 0.031065088757396664
-        },
-        "20": {
-          "mfe": 0.06508875739644959,
-          "mae": -0.031065088757396664,
-          "max_drawdown": 0.031065088757396664
-        }
-      },
-      "market_regime_context": {
-        "twii_regime": "bear",
-        "us_sox_night_flag": "headwind",
-        "headwind_warning": true,
-        "as_of": "20261218"
-      }
-    },
-    {
-      "symbol": "7717",
-      "as_of": "20260715",
-      "close": 532.0,
-      "mode": "IMPULSE_BEAR",
-      "direction": "bear",
-      "primary": "IMPULSE_BEAR",
-      "primary_key": "IMPULSE_BEAR|IMPULSE_BEAR",
-      "defense": 537.0,
-      "invalidation": 537.0,
-      "targets": [
-        264.0,
-        344.5,
-        410.8,
-        237.0,
-        46.9,
-        333.0,
-        246.0
-      ],
-      "vol_reliable": true,
-      "nonwave": "TREND_DRIFT",
-      "role": "CONFIRMED",
-      "launch_confirmed": true,
-      "vol_tag": null,
-      "near_miss": null,
-      "alternatives": [
-        {
-          "code": "BOTTOM_ABC_BOUNCE",
-          "direction": "bull",
-          "role": "candidate_rebound",
-          "reason": "unconfirmed_abc_not_primary"
-        },
-        {
-          "code": "V_TOP",
-          "direction": "bear",
-          "role": "secondary_pattern_warning",
-          "reason": "lower_priority_than_primary"
-        }
-      ],
-      "shadow_hits": [],
-      "baseline": {
-        "vol_high": 673.0142126506023,
-        "vol_low": 581.2445142570281,
-        "high20": 576.307348192771,
-        "low20": 410.7682429718875,
-        "defense": 489.44,
-        "close": 532.0
-      },
-      "fingerprint": {
-        "mode": "IMPULSE_BEAR",
-        "primary": "IMPULSE_BEAR",
-        "defense": 537.0,
-        "invalidation": 537.0,
-        "nonwave": "TREND_DRIFT",
-        "role": "CONFIRMED",
-        "targets": [
-          264.0,
-          344.5,
-          410.8,
-          237.0,
-          46.9,
-          333.0,
-          246.0
-        ]
-      },
-      "negative": [],
-      "quota": "exception",
-      "forward_bars": 20,
-      "scores": {
-        "5": {
-          "mfe": 0.2528195488721805,
-          "mae": -0.022556390977443552,
-          "max_drawdown": 0.022556390977443552
-        },
-        "10": {
-          "mfe": 0.3223684210526315,
-          "mae": -0.022556390977443552,
-          "max_drawdown": 0.022556390977443552
-        },
-        "20": {
-          "mfe": 0.3843984962406015,
-          "mae": -0.022556390977443552,
-          "max_drawdown": 0.022556390977443552
-        }
-      },
-      "market_regime_context": {
-        "twii_regime": "bear",
-        "us_sox_night_flag": "headwind",
-        "headwind_warning": true,
-        "as_of": "20261218"
-      }
-    },
-    {
       "symbol": "2317",
       "as_of": "20240703",
       "close": 203.0,
@@ -5906,24 +5323,137 @@
       }
     },
     {
-      "symbol": "6213",
-      "as_of": "20250225",
-      "close": 76.3,
+      "symbol": "8046",
+      "as_of": "20250410",
+      "close": 84.2,
       "mode": "CHART_PATTERN",
       "direction": "bear",
       "primary": "V_TOP",
       "primary_key": "CHART_PATTERN|V_TOP",
-      "defense": 81.7,
-      "invalidation": 81.7,
+      "defense": 95.2,
+      "invalidation": 120.0,
       "targets": [
-        96.1,
-        72.7,
-        67.2,
-        63.3,
-        58.2
+        87.2,
+        79.0,
+        62.4,
+        50.7,
+        35.7
       ],
       "vol_reliable": true,
-      "nonwave": "BOX_CONTINUATION",
+      "nonwave": "POST_BREAK_RECLAIM_WATCH",
+      "role": "UNSET",
+      "launch_confirmed": true,
+      "vol_tag": null,
+      "near_miss": null,
+      "alternatives": [
+        {
+          "code": "GAP_MEASURING",
+          "direction": "bull",
+          "role": "core",
+          "reason": "not_primary"
+        }
+      ],
+      "shadow_hits": [
+        {
+          "code": "ISLAND_BOTTOM",
+          "name": "島狀反轉底",
+          "direction": "bull",
+          "role": "shadow_only",
+          "tier": "shadow_only",
+          "neckline": 81.9,
+          "confirm": 81.9,
+          "phase": "",
+          "position_ok": false,
+          "price_confirmed": true,
+          "vol_confirmed": false,
+          "defense_level": 76.6,
+          "invalidation_level": 75.07,
+          "target_1x": 87.2,
+          "reject_reasons": [
+            "shadow_only",
+            "volume",
+            "position",
+            "not_primary"
+          ]
+        }
+      ],
+      "baseline": {
+        "vol_high": 119.07000000000001,
+        "vol_low": 114.61500000000001,
+        "high20": 107.73,
+        "low20": 76.6,
+        "defense": 77.46400000000001,
+        "close": 84.2
+      },
+      "fingerprint": {
+        "mode": "CHART_PATTERN",
+        "primary": "V_TOP",
+        "defense": 95.2,
+        "invalidation": 120.0,
+        "nonwave": "POST_BREAK_RECLAIM_WATCH",
+        "role": "UNSET",
+        "targets": [
+          87.2,
+          79.0,
+          62.4,
+          50.7,
+          35.7
+        ]
+      },
+      "negative": [],
+      "quota": "exception",
+      "forward_bars": 20,
+      "scores": {
+        "5": {
+          "mfe": 0.09501187648456055,
+          "mae": -0.10451306413301653,
+          "max_drawdown": 0.10451306413301653
+        },
+        "10": {
+          "mfe": 0.09501187648456055,
+          "mae": -0.16627078384798089,
+          "max_drawdown": 0.16627078384798089
+        },
+        "20": {
+          "mfe": 0.09501187648456055,
+          "mae": -0.20546318289786214,
+          "max_drawdown": 0.20546318289786214
+        }
+      },
+      "market_regime_context": {
+        "twii_regime": "bear",
+        "us_sox_night_flag": "headwind",
+        "headwind_warning": true,
+        "as_of": "20261218"
+      }
+    },
+    {
+      "symbol": "2408",
+      "as_of": "20260707",
+      "close": 403.0,
+      "mode": "MAJOR_WAVE2_PULLBACK",
+      "direction": null,
+      "primary": "POST_BREAK_UNDECIDED",
+      "primary_key": "MAJOR_WAVE2_PULLBACK|POST_BREAK_UNDECIDED",
+      "defense": 286.0,
+      "invalidation": 198.0,
+      "targets": [
+        197.9,
+        286.2,
+        313.5,
+        340.8,
+        429.1,
+        574.0,
+        690.0,
+        773.0,
+        879.0,
+        685.0,
+        978.0,
+        1260.0,
+        1740.0
+      ],
+      "vol_reliable": true,
+      "nonwave": "POST_BREAK_UNDECIDED",
       "role": "UNSET",
       "launch_confirmed": false,
       "vol_tag": null,
@@ -5934,30 +5464,24 @@
           "direction": "bull",
           "role": "candidate_rebound",
           "reason": "unconfirmed_abc_not_primary"
-        },
-        {
-          "code": "HS_BOTTOM",
-          "direction": "bull",
-          "role": "core",
-          "reason": "not_primary"
         }
       ],
       "shadow_hits": [
         {
-          "code": "CUP_HANDLE",
-          "name": "杯柄型態",
-          "direction": "bull",
+          "code": "DIAMOND_TOP",
+          "name": "鑽石頂",
+          "direction": "both",
           "role": "shadow_only",
           "tier": "shadow_only",
-          "neckline": 81.9,
-          "confirm": 81.9,
+          "neckline": 398.97,
+          "confirm": 398.97,
           "phase": "",
           "position_ok": false,
           "price_confirmed": false,
           "vol_confirmed": false,
-          "defense_level": 76.2,
-          "invalidation_level": 67.4,
-          "target_1x": 96.4,
+          "defense_level": 294.55,
+          "invalidation_level": 288.66,
+          "target_1x": 294.55,
           "reject_reasons": [
             "shadow_only",
             "unconfirmed",
@@ -5968,26 +5492,34 @@
         }
       ],
       "baseline": {
-        "vol_high": 81.9,
-        "vol_low": 78.4,
-        "high20": 81.7,
-        "low20": 70.0,
-        "defense": 70.196,
-        "close": 76.3
+        "vol_high": 337.91165279429254,
+        "vol_low": 305.01759809750297,
+        "high20": 503.37871581450656,
+        "low20": 323.95659928656363,
+        "defense": 370.76,
+        "close": 403.0
       },
       "fingerprint": {
-        "mode": "CHART_PATTERN",
-        "primary": "V_TOP",
-        "defense": 81.7,
-        "invalidation": 81.7,
-        "nonwave": "BOX_CONTINUATION",
+        "mode": "MAJOR_WAVE2_PULLBACK",
+        "primary": "POST_BREAK_UNDECIDED",
+        "defense": 286.0,
+        "invalidation": 198.0,
+        "nonwave": "POST_BREAK_UNDECIDED",
         "role": "UNSET",
         "targets": [
-          96.1,
-          72.7,
-          67.2,
-          63.3,
-          58.2
+          197.9,
+          286.2,
+          313.5,
+          340.8,
+          429.1,
+          574.0,
+          690.0,
+          773.0,
+          879.0,
+          685.0,
+          978.0,
+          1260.0,
+          1740.0
         ]
       },
       "negative": [],
@@ -5995,19 +5527,462 @@
       "forward_bars": 20,
       "scores": {
         "5": {
-          "mfe": 0.08256880733944949,
-          "mae": -0.020969855832241313,
-          "max_drawdown": 0.020969855832241313
+          "mfe": 0.21464019851116634,
+          "mae": -0.02977667493796521,
+          "max_drawdown": -0.02977667493796521
         },
         "10": {
-          "mfe": 0.08781127129750987,
-          "mae": -0.020969855832241313,
-          "max_drawdown": 0.020969855832241313
+          "mfe": 0.21464019851116634,
+          "mae": -0.05583126550868489,
+          "max_drawdown": -0.05583126550868489
         },
         "20": {
-          "mfe": 0.08781127129750987,
-          "mae": -0.020969855832241313,
-          "max_drawdown": 0.020969855832241313
+          "mfe": 0.21464019851116634,
+          "mae": -0.20099255583126552,
+          "max_drawdown": -0.20099255583126552
+        }
+      },
+      "market_regime_context": {
+        "twii_regime": "bear",
+        "us_sox_night_flag": "headwind",
+        "headwind_warning": true,
+        "as_of": "20261218"
+      }
+    },
+    {
+      "symbol": "2330",
+      "as_of": "20240321",
+      "close": 784.0,
+      "mode": "IMPULSE_BULL",
+      "direction": "bull",
+      "primary": "IMPULSE_BULL",
+      "primary_key": "IMPULSE_BULL|IMPULSE_BULL",
+      "defense": 750.0,
+      "invalidation": 588.0,
+      "targets": [
+        792.3,
+        842.0,
+        900.0,
+        886.0,
+        970.0,
+        1030.0,
+        1105.0
+      ],
+      "vol_reliable": true,
+      "nonwave": "APPROACHING_UP_BREAKDOWN",
+      "role": "CONFIRMED",
+      "launch_confirmed": false,
+      "vol_tag": null,
+      "near_miss": null,
+      "alternatives": [
+        {
+          "code": "BOTTOM_ABC_BOUNCE",
+          "direction": "bull",
+          "role": "candidate_rebound",
+          "reason": "unconfirmed_abc_not_primary"
+        }
+      ],
+      "shadow_hits": [],
+      "baseline": {
+        "vol_high": 624.0856573705179,
+        "vol_low": 611.1460823373174,
+        "high20": 792.3001328021248,
+        "low20": 681.8160690571049,
+        "defense": 721.2800000000001,
+        "close": 784.0
+      },
+      "fingerprint": {
+        "mode": "IMPULSE_BULL",
+        "primary": "IMPULSE_BULL",
+        "defense": 750.0,
+        "invalidation": 588.0,
+        "nonwave": "APPROACHING_UP_BREAKDOWN",
+        "role": "CONFIRMED",
+        "targets": [
+          792.3,
+          842.0,
+          900.0,
+          886.0,
+          970.0,
+          1030.0,
+          1105.0
+        ]
+      },
+      "negative": [],
+      "quota": "exception",
+      "forward_bars": 20,
+      "scores": {
+        "5": {
+          "mfe": 0.010204081632652962,
+          "mae": -0.020408163265306145,
+          "max_drawdown": -0.020408163265306145
+        },
+        "10": {
+          "mfe": 0.010204081632652962,
+          "mae": -0.020408163265306145,
+          "max_drawdown": -0.020408163265306145
+        },
+        "20": {
+          "mfe": 0.0535714285714286,
+          "mae": -0.056122448979591844,
+          "max_drawdown": -0.056122448979591844
+        }
+      },
+      "market_regime_context": {
+        "twii_regime": "bear",
+        "us_sox_night_flag": "headwind",
+        "headwind_warning": true,
+        "as_of": "20261218"
+      }
+    },
+    {
+      "symbol": "2313",
+      "as_of": "20250411",
+      "close": 48.75,
+      "mode": "CHART_PATTERN",
+      "direction": "bull",
+      "primary": "GAP_BREAKAWAY",
+      "primary_key": "CHART_PATTERN|GAP_BREAKAWAY",
+      "defense": 41.05,
+      "invalidation": 40.2,
+      "targets": [
+        46.0,
+        49.1,
+        51.3,
+        54.1
+      ],
+      "vol_reliable": true,
+      "nonwave": "BOX_DISTRIBUTION",
+      "role": "UNSET",
+      "launch_confirmed": false,
+      "vol_tag": null,
+      "near_miss": null,
+      "alternatives": [
+        {
+          "code": "BOTTOM_ABC_BOUNCE",
+          "direction": "bull",
+          "role": "candidate_rebound",
+          "reason": "unconfirmed_abc_not_primary"
+        }
+      ],
+      "shadow_hits": [
+        {
+          "code": "ISLAND_BOTTOM",
+          "name": "島狀反轉底",
+          "direction": "bull",
+          "role": "shadow_only",
+          "tier": "shadow_only",
+          "neckline": 44.46,
+          "confirm": 44.46,
+          "phase": "",
+          "position_ok": false,
+          "price_confirmed": true,
+          "vol_confirmed": false,
+          "defense_level": 41.03,
+          "invalidation_level": 40.21,
+          "target_1x": 47.89,
+          "reject_reasons": [
+            "shadow_only",
+            "volume",
+            "position",
+            "not_primary"
+          ]
+        }
+      ],
+      "baseline": {
+        "vol_high": 52.778999999999996,
+        "vol_low": 50.297000000000004,
+        "high20": 49.1,
+        "low20": 41.026,
+        "defense": 44.85,
+        "close": 48.75
+      },
+      "fingerprint": {
+        "mode": "CHART_PATTERN",
+        "primary": "GAP_BREAKAWAY",
+        "defense": 41.05,
+        "invalidation": 40.2,
+        "nonwave": "BOX_DISTRIBUTION",
+        "role": "UNSET",
+        "targets": [
+          46.0,
+          49.1,
+          51.3,
+          54.1
+        ]
+      },
+      "negative": [],
+      "quota": "exception",
+      "forward_bars": 20,
+      "scores": {
+        "5": {
+          "mfe": 0.1548717948717948,
+          "mae": 0.048205128205128345,
+          "max_drawdown": 0.048205128205128345
+        },
+        "10": {
+          "mfe": 0.1548717948717948,
+          "mae": 0.042051282051281946,
+          "max_drawdown": 0.042051282051281946
+        },
+        "20": {
+          "mfe": 0.29846153846153833,
+          "mae": 0.042051282051281946,
+          "max_drawdown": 0.042051282051281946
+        }
+      },
+      "market_regime_context": {
+        "twii_regime": "bear",
+        "us_sox_night_flag": "headwind",
+        "headwind_warning": true,
+        "as_of": "20261218"
+      }
+    },
+    {
+      "symbol": "7717",
+      "as_of": "20260715",
+      "close": 532.0,
+      "mode": "IMPULSE_BEAR",
+      "direction": "bear",
+      "primary": "IMPULSE_BEAR",
+      "primary_key": "IMPULSE_BEAR|IMPULSE_BEAR",
+      "defense": 537.0,
+      "invalidation": 537.0,
+      "targets": [
+        264.0,
+        344.5,
+        410.8,
+        237.0,
+        46.9,
+        333.0,
+        246.0
+      ],
+      "vol_reliable": true,
+      "nonwave": "TREND_DRIFT",
+      "role": "CONFIRMED",
+      "launch_confirmed": true,
+      "vol_tag": null,
+      "near_miss": null,
+      "alternatives": [
+        {
+          "code": "BOTTOM_ABC_BOUNCE",
+          "direction": "bull",
+          "role": "candidate_rebound",
+          "reason": "unconfirmed_abc_not_primary"
+        },
+        {
+          "code": "V_TOP",
+          "direction": "bear",
+          "role": "secondary_pattern_warning",
+          "reason": "lower_priority_than_primary"
+        }
+      ],
+      "shadow_hits": [],
+      "baseline": {
+        "vol_high": 673.0142126506023,
+        "vol_low": 581.2445142570281,
+        "high20": 576.307348192771,
+        "low20": 410.7682429718875,
+        "defense": 489.44,
+        "close": 532.0
+      },
+      "fingerprint": {
+        "mode": "IMPULSE_BEAR",
+        "primary": "IMPULSE_BEAR",
+        "defense": 537.0,
+        "invalidation": 537.0,
+        "nonwave": "TREND_DRIFT",
+        "role": "CONFIRMED",
+        "targets": [
+          264.0,
+          344.5,
+          410.8,
+          237.0,
+          46.9,
+          333.0,
+          246.0
+        ]
+      },
+      "negative": [],
+      "quota": "exception",
+      "forward_bars": 20,
+      "scores": {
+        "5": {
+          "mfe": 0.2528195488721805,
+          "mae": -0.022556390977443552,
+          "max_drawdown": 0.022556390977443552
+        },
+        "10": {
+          "mfe": 0.3223684210526315,
+          "mae": -0.022556390977443552,
+          "max_drawdown": 0.022556390977443552
+        },
+        "20": {
+          "mfe": 0.3843984962406015,
+          "mae": -0.022556390977443552,
+          "max_drawdown": 0.022556390977443552
+        }
+      },
+      "market_regime_context": {
+        "twii_regime": "bear",
+        "us_sox_night_flag": "headwind",
+        "headwind_warning": true,
+        "as_of": "20261218"
+      }
+    },
+    {
+      "symbol": "6213",
+      "as_of": "20240712",
+      "close": 112.5,
+      "mode": "BOTTOM_ABC_BOUNCE",
+      "direction": "bull",
+      "primary": "BOTTOM_ABC_BOUNCE",
+      "primary_key": "BOTTOM_ABC_BOUNCE|BOTTOM_ABC_BOUNCE",
+      "defense": 110.5,
+      "invalidation": 102.5,
+      "targets": [
+        130.7,
+        135.2,
+        143.1,
+        133.0,
+        147.0,
+        157.0,
+        169.5
+      ],
+      "vol_reliable": true,
+      "nonwave": "BOX_ACCUMULATION",
+      "role": "CONFIRMED",
+      "launch_confirmed": false,
+      "vol_tag": null,
+      "near_miss": null,
+      "alternatives": [],
+      "shadow_hits": [],
+      "baseline": {
+        "vol_high": 122.88311688311688,
+        "vol_low": 111.03896103896103,
+        "high20": 135.2207792207792,
+        "low20": 107.0909090909091,
+        "defense": 103.5,
+        "close": 112.5
+      },
+      "fingerprint": {
+        "mode": "BOTTOM_ABC_BOUNCE",
+        "primary": "BOTTOM_ABC_BOUNCE",
+        "defense": 110.5,
+        "invalidation": 102.5,
+        "nonwave": "BOX_ACCUMULATION",
+        "role": "CONFIRMED",
+        "targets": [
+          130.7,
+          135.2,
+          143.1,
+          133.0,
+          147.0,
+          157.0,
+          169.5
+        ]
+      },
+      "negative": [],
+      "quota": "exception",
+      "forward_bars": 20,
+      "scores": {
+        "5": {
+          "mfe": 0.026666666666666616,
+          "mae": -0.053333333333333344,
+          "max_drawdown": -0.053333333333333344
+        },
+        "10": {
+          "mfe": 0.026666666666666616,
+          "mae": -0.21511111111111114,
+          "max_drawdown": -0.21511111111111114
+        },
+        "20": {
+          "mfe": 0.026666666666666616,
+          "mae": -0.376,
+          "max_drawdown": -0.376
+        }
+      },
+      "market_regime_context": {
+        "twii_regime": "bear",
+        "us_sox_night_flag": "headwind",
+        "headwind_warning": true,
+        "as_of": "20261218"
+      }
+    },
+    {
+      "symbol": "2317",
+      "as_of": "20250411",
+      "close": 134.5,
+      "mode": "FALLBACK_FIB_BOX",
+      "direction": null,
+      "primary": "POST_BREAK_RECLAIM_WATCH",
+      "primary_key": "FALLBACK_FIB_BOX|POST_BREAK_RECLAIM_WATCH",
+      "defense": 129.5,
+      "invalidation": 112.5,
+      "targets": [
+        112.5,
+        129.3,
+        134.4,
+        139.6,
+        156.4,
+        130.5,
+        141.5,
+        149.5,
+        159.5
+      ],
+      "vol_reliable": true,
+      "nonwave": "POST_BREAK_RECLAIM_WATCH",
+      "role": "UNSET",
+      "launch_confirmed": false,
+      "vol_tag": null,
+      "near_miss": null,
+      "alternatives": [],
+      "shadow_hits": [],
+      "baseline": {
+        "vol_high": 122.5,
+        "vol_low": 112.5,
+        "high20": 141.69381107491859,
+        "low20": 112.5,
+        "defense": 123.74000000000001,
+        "close": 134.5
+      },
+      "fingerprint": {
+        "mode": "FALLBACK_FIB_BOX",
+        "primary": "POST_BREAK_RECLAIM_WATCH",
+        "defense": 129.5,
+        "invalidation": 112.5,
+        "nonwave": "POST_BREAK_RECLAIM_WATCH",
+        "role": "UNSET",
+        "targets": [
+          112.5,
+          129.3,
+          134.4,
+          139.6,
+          156.4,
+          130.5,
+          141.5,
+          149.5,
+          159.5
+        ]
+      },
+      "negative": [],
+      "quota": "exception",
+      "forward_bars": 20,
+      "scores": {
+        "5": {
+          "mfe": 0.07806691449814118,
+          "mae": -0.018587360594795488,
+          "max_drawdown": -0.018587360594795488
+        },
+        "10": {
+          "mfe": 0.07806691449814118,
+          "mae": -0.022304832713754608,
+          "max_drawdown": -0.022304832713754608
+        },
+        "20": {
+          "mfe": 0.1375464684014871,
+          "mae": -0.022304832713754608,
+          "max_drawdown": -0.022304832713754608
         }
       },
       "market_regime_context": {

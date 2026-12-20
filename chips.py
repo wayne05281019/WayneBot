@@ -246,6 +246,7 @@ def _connect(db_path: str, *, timeout_s: float = 30.0, busy_ms: int = 30000) -> 
     conn = sqlite3.connect(str(db_path), timeout=max(30.0, float(timeout_s)))
     try:
         conn.execute(f"PRAGMA busy_timeout={int(busy_ms)}")
+        conn.execute("PRAGMA journal_size_limit=67108864")
     except sqlite3.Error:
         pass
     return conn

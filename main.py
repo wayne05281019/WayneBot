@@ -550,6 +550,19 @@ class HealthHandler(BaseHTTPRequestHandler):
                 payload["cmoney_comment_http"] = int(st.get("http") or 0)
             except Exception:
                 payload["cmoney_comment_http"] = 0
+            try:
+                from config import get_db_path
+                from data_hygiene import health_hygiene_summary
+
+                payload["data_hygiene"] = health_hygiene_summary(str(get_db_path() or ""))
+            except Exception:
+                payload["data_hygiene"] = {
+                    "dirty_pct_remaining": -1,
+                    "fake_heuristic_remaining": -1,
+                    "corrupt_files_count": -1,
+                    "last_hygiene_ok": None,
+                    "last_hygiene_at": None,
+                }
             payload["ok"] = bool(payload["serving"])
             payload["status"] = "healthy" if payload["serving"] else "unhealthy"
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -956,6 +969,7 @@ class HealthHandler(BaseHTTPRequestHandler):
                         raise ValueError("empty q")
                     conn = sqlite3.connect(get_db_path(), timeout=30.0)
                     conn.execute("PRAGMA busy_timeout=30000")
+                    conn.execute("PRAGMA journal_size_limit=67108864")
                     conn.row_factory = sqlite3.Row
                     sql = (
                         "SELECT id, date, time, kind, layer, parent, "
@@ -2219,6 +2233,13 @@ def run_web():
                 force_seed_biaoke_baseline()
             except Exception:
                 logger.exception("索引背景開頭 force_seed 失敗")
+            try:
+                from data_hygiene import run_boot_data_hygiene
+
+                hy = run_boot_data_hygiene(str(get_db_path() or ""))
+                logger.info("開機資料衛生 ok=%s aborted=%s", hy.get("ok"), hy.get("aborted"))
+            except Exception:
+                logger.exception("開機資料衛生失敗（不擋服務）")
             if index_delay_s > 0:
                 logger.info("Render：延後 %.0f 秒再建資料庫索引", index_delay_s)
                 time.sleep(index_delay_s)
@@ -2297,6 +2318,7 @@ def run_web():
 
                 dbp = get_db_path()
                 conn = sqlite3.connect(dbp, timeout=8.0)
+                conn.execute("PRAGMA journal_size_limit=67108864")
                 try:
                     thin = [
                         str(d)

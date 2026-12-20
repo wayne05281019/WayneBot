@@ -37,6 +37,14 @@ def test_adapt_bucket_weights_applies_regime(tmp_path):
 def test_heuristic_split_persisted(tmp_path):
     db = str(tmp_path / "x.db")
     ensure_ex_rights_table(db)
+    conn = sqlite3.connect(db)
+    conn.execute(
+        "CREATE TABLE daily_quotes (date TEXT, stock_id TEXT, open REAL, high REAL, low REAL, close REAL, volume REAL)"
+    )
+    conn.execute("INSERT INTO daily_quotes VALUES ('20260814','1234',50,50,50,50,1000)")
+    conn.execute("INSERT INTO daily_quotes VALUES ('20260815','1234',100,100,100,100,1000)")
+    conn.commit()
+    conn.close()
     upsert_heuristic_event(db, "1234", "20260815", 2.0, kind="分割")
     rows = load_ex_rights("1234", db)
     assert rows and float(rows[0]["factor"]) == 2.0

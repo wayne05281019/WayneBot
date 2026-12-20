@@ -160,7 +160,99 @@ class DataFetcher:
 
     def get_db_connection(self) -> sqlite3.Connection:
         """取得 SQLite 連線"""
-        return sqlite3.connect(self.db_path)
+        conn = sqlite3.connect(self.db_path, timeout=30.0)
+        try:
+            conn.execute("PRAGMA busy_timeout=30000")
+            conn.execute("PRAGMA journal_size_limit=67108864")
+        except sqlite3.Error:
+            pass
+        return conn
+
+    def _guard_quote_pct(self, records: list) -> list:
+        """寫入前用相鄰真實收盤核對漲跌幅。缺值或與收盤嚴重背離且無官方參考價吻合時重算。"""
+        if not records:
+            return records
+        sids = sorted({str(q.get("stock_id") or "") for q in records if q.get("stock_id")})
+        if not sids:
+            return records
+        day = "".join(ch for ch in str(records[0].get("date") or "") if ch.isdigit())[:8]
+        prev_close: Dict[str, float] = {}
+        official_ref: Dict[str, float] = {}
+        conn = None
+        try:
+            conn = self.get_db_connection()
+            qmarks = ",".join("?" * len(sids))
+            for sid, close in conn.execute(
+                f"""
+                SELECT stock_id, close FROM daily_quotes
+                WHERE stock_id IN ({qmarks}) AND replace(date,'-','') < ? AND close > 0
+                AND replace(date,'-','') = (
+                    SELECT MAX(replace(date,'-','')) FROM daily_quotes d2
+                    WHERE d2.stock_id = daily_quotes.stock_id
+                      AND replace(d2.date,'-','') < ? AND d2.close > 0
+                )
+                """,
+                (*sids, day, day),
+            ):
+                try:
+                    prev_close[str(sid)] = float(close)
+                except (TypeError, ValueError):
+                    continue
+            try:
+                for sid, ref, src in conn.execute(
+                    f"""
+                    SELECT stock_id, ref_price, ifnull(source,'')
+                    FROM ex_rights
+                    WHERE stock_id IN ({qmarks}) AND replace(ex_date,'-','')=?
+                      AND COALESCE(ref_price,0) > 0 AND ifnull(source,'') != 'heuristic_gap'
+                    """,
+                    (*sids, day),
+                ):
+                    official_ref[str(sid)] = float(ref)
+            except sqlite3.Error:
+                official_ref = {}
+        except sqlite3.Error:
+            return records
+        finally:
+            if conn is not None:
+                conn.close()
+        out = []
+        for q in records:
+            row = dict(q)
+            sid = str(row.get("stock_id") or "")
+            try:
+                close = float(row.get("close") or 0)
+            except (TypeError, ValueError):
+                out.append(row)
+                continue
+            prev = prev_close.get(sid)
+            if not prev or prev <= 0 or close <= 0:
+                out.append(row)
+                continue
+            calc = round((close - prev) / prev * 100.0, 2)
+            raw_pct = row.get("pct_change")
+            missing = raw_pct is None or raw_pct == ""
+            try:
+                stored = None if missing else float(raw_pct)
+            except (TypeError, ValueError):
+                stored = None
+                missing = True
+            diverged = stored is not None and abs(calc) < 3.0 and abs(stored) > 10.0
+            if missing or diverged:
+                ref = official_ref.get(sid)
+                official_ok = False
+                if ref and ref > 0 and stored is not None:
+                    expected = (close - ref) / ref * 100.0
+                    official_ok = abs(stored - expected) <= 0.2
+                if not official_ok:
+                    logger = __import__("logging").getLogger("WayneBot.DataFetcher")
+                    logger.warning(
+                        "pct_change 重算 %s %s stored=%s calc=%s prev=%s close=%s",
+                        sid, day, stored, calc, prev, close,
+                    )
+                    row["pct_change"] = calc
+            out.append(row)
+        return out
 
     # --------------------------------------------------------------------------
     # 2. 標的過濾與數值清洗共用工具
@@ -749,6 +841,7 @@ class DataFetcher:
     def _upsert_quote_dicts(self, records: list) -> int:
         if not records:
             return 0
+        records = self._guard_quote_pct(records)
         fetched_at = datetime.now().isoformat(timespec="seconds")
         rows = []
         for q in records:
@@ -1071,6 +1164,8 @@ class DataFetcher:
 
         # 4. 組合並寫入資料庫（末兩欄是溯源，出現可疑數字時要查得出哪來的）
         fetched_at = datetime.now().isoformat(timespec="seconds")
+        tw_records = self._guard_quote_pct(tw_records)
+        two_records = self._guard_quote_pct(two_records)
         all_records = []
         for q in tw_records:
             inst = tw_t86.get(q["stock_id"], {"foreign_net": 0, "trust_net": 0, "dealer_net": 0})

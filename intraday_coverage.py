@@ -240,7 +240,7 @@ def _market_of(symbol: str, db_path: str) -> str:
     conn = None
     try:
         conn = sqlite3.connect(db_path, timeout=30.0)
-        conn.execute("PRAGMA busy_timeout=30000")
+        _tune_write_conn(conn)
         hit = conn.execute("SELECT 1 FROM emerging_quotes WHERE stock_id=? LIMIT 1", (sid,)).fetchone()
         if hit:
             return "emerging"
@@ -279,7 +279,7 @@ def _load_interval(symbol: str, interval: str, db_path: str) -> List[Dict[str, A
     conn = None
     try:
         conn = sqlite3.connect(db_path, timeout=30.0)
-        conn.execute("PRAGMA busy_timeout=30000")
+        _tune_write_conn(conn)
         rows = conn.execute(
             "SELECT ts, o, h, l, c, v FROM minute_bars WHERE stock_id=? AND interval=? ORDER BY ts",
             (str(symbol), str(interval)),
@@ -317,6 +317,11 @@ def coverage_universe(db_path: str, as_of: str) -> List[str]:
         if sid not in seen:
             seen.append(sid)
     return seen
+
+
+def _tune_write_conn(conn: sqlite3.Connection) -> None:
+    conn.execute("PRAGMA busy_timeout=30000")
+    conn.execute("PRAGMA journal_size_limit=67108864")
 
 
 def hold_boot_writes() -> None:
@@ -390,7 +395,7 @@ def _wal_checkpoint_passive(db_path: str) -> Optional[Tuple[int, int, int]]:
     conn = None
     try:
         conn = sqlite3.connect(db_path, timeout=30.0)
-        conn.execute("PRAGMA busy_timeout=30000")
+        _tune_write_conn(conn)
         row = conn.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
         if not row:
             return None
@@ -500,7 +505,7 @@ def purge_offgrid_zero_bars(db_path: str) -> Dict[str, int]:
         return {"before": 0, "after": 0, "deleted": 0}
     conn = sqlite3.connect(db_path, timeout=30.0)
     try:
-        conn.execute("PRAGMA busy_timeout=30000")
+        _tune_write_conn(conn)
         try:
             before = int(conn.execute("SELECT COUNT(*) FROM minute_bars").fetchone()[0])
         except sqlite3.Error:
