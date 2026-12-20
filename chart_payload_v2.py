@@ -55,6 +55,46 @@ def _confirm_raw(frame: pd.DataFrame, confirm_px: Optional[float], market: str =
     return _tick(float(confirm_px) * raw_c / adj_c, market)
 
 
+def _asof_raw_level(frame: pd.DataFrame, adj_px: Optional[float], market: str = "") -> Optional[float]:
+    """用 as_of 當期最後一根有效柱的 raw_close/adj_close 換算還原價。"""
+    if adj_px is None:
+        return None
+    if frame is None or frame.empty or "raw_close" not in frame.columns or "close" not in frame.columns:
+        return _tick(adj_px, market)
+    for i in range(len(frame) - 1, -1, -1):
+        try:
+            raw_c = float(frame["raw_close"].iloc[i])
+            adj_c = float(frame["close"].iloc[i])
+        except (TypeError, ValueError):
+            continue
+        if raw_c > 0 and adj_c > 0:
+            return _tick(float(adj_px) * raw_c / adj_c, market)
+    return _tick(adj_px, market)
+
+
+def guard_fill_window_raw(
+    direction: Any,
+    defense_raw: Optional[float],
+    invalidation_raw: Optional[float],
+    invalidation_adj: Optional[float],
+    frame: pd.DataFrame,
+    market: str = "",
+) -> Optional[float]:
+    """填息窗原始失效價若跨除權時代而違反多空方向，改用當期比值換算。"""
+    if defense_raw is None or invalidation_raw is None:
+        return invalidation_raw
+    try:
+        def_raw = float(defense_raw)
+        inv_raw = float(invalidation_raw)
+    except (TypeError, ValueError):
+        return invalidation_raw
+    is_bear = str(direction or "").lower() == "bear"
+    violated = (is_bear and inv_raw < def_raw) or ((not is_bear) and inv_raw > def_raw)
+    if not violated:
+        return invalidation_raw
+    return _asof_raw_level(frame, invalidation_adj, market)
+
+
 def _tick(value: Any, market: str = "") -> Optional[float]:
     try:
         px = float(value)
@@ -819,13 +859,27 @@ def build_chart_payload_v2(
         "level_note": level_note,
     }
     if window.get("in_fill_window"):
+        frame = adj if not adj.empty else raw
+        inv_adj = invalidation if invalidation is not None else dual.get("invalidation_adj")
+        inv_raw = dual.get("invalidation_raw")
+        try:
+            prev_inv = dual.get("invalidation_adj")
+            changed = inv_adj is not None and (
+                prev_inv is None or abs(float(inv_adj) - float(prev_inv)) > 1e-9
+            )
+        except (TypeError, ValueError):
+            changed = inv_adj is not None
+        if changed:
+            inv_raw = _confirm_raw(frame, inv_adj, tick_market)
+        def_raw = dual.get("defense_raw")
+        inv_raw = guard_fill_window_raw(direction, def_raw, inv_raw, inv_adj, frame, tick_market)
         levels.update({
             "defense_adj": dual.get("defense_adj", defense),
-            "defense_raw": dual.get("defense_raw"),
-            "invalidation_adj": dual.get("invalidation_adj", invalidation),
-            "invalidation_raw": dual.get("invalidation_raw"),
+            "defense_raw": def_raw,
+            "invalidation_adj": inv_adj,
+            "invalidation_raw": inv_raw,
             "confirm_adj": stage.get("confirm_px"),
-            "confirm_raw": _confirm_raw(adj if not adj.empty else raw, stage.get("confirm_px"), tick_market),
+            "confirm_raw": _confirm_raw(frame, stage.get("confirm_px"), tick_market),
             "dual_basis_note": dual.get("dual_basis_note") or window.get("dual_basis_note"),
         })
     thumb = thumbnail_def(res, None if frozen_or_missing else bars60) if res is not None else {}
