@@ -241,9 +241,9 @@ def fetch_chips_for_date(
     return merged
 
 
-def _connect(db_path: str, *, timeout_s: float = 30.0, busy_ms: int = 15000) -> sqlite3.Connection:
+def _connect(db_path: str, *, timeout_s: float = 30.0, busy_ms: int = 30000) -> sqlite3.Connection:
     """寫籌碼要等 busy：開機／早報窗常跟海選搶鎖，不准立刻 locked 炸掉。"""
-    conn = sqlite3.connect(str(db_path), timeout=max(1.0, float(timeout_s)))
+    conn = sqlite3.connect(str(db_path), timeout=max(30.0, float(timeout_s)))
     try:
         conn.execute(f"PRAGMA busy_timeout={int(busy_ms)}")
     except sqlite3.Error:
@@ -419,15 +419,17 @@ def datetime_weekday_open(day: str) -> bool:
 
 def backfill_chips(db_path: str = None, days: int = 30, sleep_s: float = 0.45) -> Dict[str, Any]:
     path = db_path or get_db_path()
-    conn = _connect(path, timeout_s=15.0, busy_ms=8000)
-    dates = [
-        str(r[0]).replace("-", "")[:8]
-        for r in conn.execute(
-            "SELECT DISTINCT replace(date,'-','') FROM daily_quotes ORDER BY 1 DESC LIMIT ?",
-            (days,),
-        )
-    ]
-    conn.close()
+    conn = _connect(path)
+    try:
+        dates = [
+            str(r[0]).replace("-", "")[:8]
+            for r in conn.execute(
+                "SELECT DISTINCT replace(date,'-','') FROM daily_quotes ORDER BY 1 DESC LIMIT ?",
+                (days,),
+            )
+        ]
+    finally:
+        conn.close()
     sess = requests.Session()
     sess.headers.update(HEADERS)
     total = 0
@@ -444,6 +446,25 @@ def backfill_chips(db_path: str = None, days: int = 30, sleep_s: float = 0.45) -
         done.append((d, n))
         if i < len(dates) - 1:
             time.sleep(sleep_s)
+    sector = {"ok": True, "dates": [], "written": 0}
+    try:
+        from money_flow import recompute_sector_flow, sector_flow_missing_dates
+
+        missing = sector_flow_missing_dates(path, dates)
+        affected = []
+        for day, n in done:
+            if int(n or 0) > 0 and day not in affected:
+                affected.append(day)
+        todo = []
+        for day in missing + affected:
+            if day not in todo:
+                todo.append(day)
+        written = recompute_sector_flow(path, dates=todo) if todo else 0
+        sector = {"ok": True, "dates": todo, "written": written}
+        logger.info("法人回補後產業資金重算 dates=%s written=%s", len(todo), written)
+    except Exception as exc:
+        sector = {"ok": False, "dates": [], "written": 0, "error": str(exc)[:160]}
+        logger.warning("法人回補後產業資金重算失敗：%s", exc)
     return {
         "dates": len(dates),
         "updated_rows": total,
@@ -451,29 +472,33 @@ def backfill_chips(db_path: str = None, days: int = 30, sleep_s: float = 0.45) -
         "failed_dates": failed[:12],
         "failed_n": len(failed),
         "ok": not failed,
+        "sector_flow": sector,
     }
 
 
 def major_player_rows(db_path: str, stock_id: str, limit: int = 15) -> List[Dict[str, Any]]:
     sid = str(stock_id).strip()
     need = max(int(limit), 1) + 10
-    conn = sqlite3.connect(db_path)
-    cur = conn.cursor()
-    cur.execute(
-        """SELECT date, stock_name, close, volume, foreign_net, trust_net, dealer_net
-           FROM daily_quotes WHERE stock_id=? ORDER BY date DESC LIMIT ?""",
-        (sid, need),
-    )
-    raw = list(reversed(cur.fetchall()))
-    ready = None
-    if raw:
-        try:
-            from chip_tape import dates_with_market_t86
+    conn = sqlite3.connect(db_path, timeout=30.0)
+    try:
+        conn.execute("PRAGMA busy_timeout=30000")
+        cur = conn.cursor()
+        cur.execute(
+            """SELECT date, stock_name, close, volume, foreign_net, trust_net, dealer_net
+               FROM daily_quotes WHERE stock_id=? ORDER BY date DESC LIMIT ?""",
+            (sid, need),
+        )
+        raw = list(reversed(cur.fetchall()))
+        ready = None
+        if raw:
+            try:
+                from chip_tape import dates_with_market_t86
 
-            ready = dates_with_market_t86(conn, [r[0] for r in raw])
-        except Exception:
-            ready = None
-    conn.close()
+                ready = dates_with_market_t86(conn, [r[0] for r in raw])
+            except Exception:
+                ready = None
+    finally:
+        conn.close()
     if not raw:
         return []
     window: List[int] = []

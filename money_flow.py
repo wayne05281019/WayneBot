@@ -396,36 +396,86 @@ def sector_flow_ready(db_path: str, ymd: str) -> bool:
         conn.close()
 
 
-def recompute_sector_flow(db_path: str = None, ymd: str = None, lookback: int = 8) -> int:
-    """把最近幾個交易日的產業輪動寫進 daily_sector_flow，供佈局對照。
+def _norm_ymd(value: Any) -> str:
+    return "".join(ch for ch in str(value or "") if ch.isdigit())[:8]
 
-    ymd 當上限，不是只寫那一天。日 K 已有法人張但產業表漏寫時，一次回補最近 lookback 日。
+
+def sector_flow_missing_dates(
+    db_path: str,
+    dates: Sequence[str],
+) -> List[str]:
+    """回傳 daily_quotes 有列、但 daily_sector_flow 還沒有的日期。"""
+    want = []
+    for raw in dates or []:
+        day = _norm_ymd(raw)
+        if day and day not in want:
+            want.append(day)
+    if not want:
+        return []
+    conn = sqlite3.connect(db_path, timeout=30.0)
+    try:
+        conn.execute("PRAGMA busy_timeout=30000;")
+        ensure_sector_flow_table(conn)
+        have = set()
+        try:
+            have = {
+                _norm_ymd(r[0])
+                for r in conn.execute("SELECT DISTINCT date FROM daily_sector_flow")
+            }
+        except sqlite3.Error:
+            have = set()
+        quote_days = {
+            _norm_ymd(r[0])
+            for r in conn.execute("SELECT DISTINCT date FROM daily_quotes")
+        }
+    finally:
+        conn.close()
+    return [day for day in want if day in quote_days and day not in have]
+
+
+def recompute_sector_flow(
+    db_path: str = None,
+    ymd: str = None,
+    lookback: int = 8,
+    dates: Optional[Sequence[str]] = None,
+) -> int:
+    """把指定交易日或最近幾個交易日的產業輪動寫進 daily_sector_flow。
+
+    ymd 當上限，不是只寫那一天。dates 有值時只重算那些日期，同日重跑先刪再寫。
     """
     path = db_path or get_db_path()
     conn = sqlite3.connect(path, timeout=30.0)
-    conn.execute("PRAGMA busy_timeout=10000;")
+    conn.execute("PRAGMA busy_timeout=30000;")
     ensure_sector_flow_table(conn)
-    cap = str(ymd).replace("-", "") if ymd else ""
-    if not cap:
-        as_of, _ = resolve_flow_as_of(path)
-        cap = str(as_of or "").replace("-", "")
-    if cap:
-        rows = conn.execute(
-            """
-            SELECT DISTINCT date AS d FROM daily_quotes
-            WHERE date <= ?
-            ORDER BY d DESC LIMIT ?
-            """,
-            (cap, int(lookback)),
-        ).fetchall()
+    if dates is not None:
+        wanted = []
+        for raw in dates:
+            day = _norm_ymd(raw)
+            if day and day not in wanted:
+                wanted.append(day)
+        dates = wanted
     else:
-        rows = []
-    if not rows:
-        rows = conn.execute(
-            "SELECT DISTINCT date AS d FROM daily_quotes ORDER BY d DESC LIMIT ?",
-            (int(lookback),),
-        ).fetchall()
-    dates = [str(r[0]) for r in rows]
+        cap = str(ymd).replace("-", "") if ymd else ""
+        if not cap:
+            as_of, _ = resolve_flow_as_of(path)
+            cap = str(as_of or "").replace("-", "")
+        if cap:
+            rows = conn.execute(
+                """
+                SELECT DISTINCT date AS d FROM daily_quotes
+                WHERE date <= ?
+                ORDER BY d DESC LIMIT ?
+                """,
+                (cap, int(lookback)),
+            ).fetchall()
+        else:
+            rows = []
+        if not rows:
+            rows = conn.execute(
+                "SELECT DISTINCT date AS d FROM daily_quotes ORDER BY d DESC LIMIT ?",
+                (int(lookback),),
+            ).fetchall()
+        dates = [str(r[0]) for r in rows]
     written = 0
     try:
         for d in dates:
