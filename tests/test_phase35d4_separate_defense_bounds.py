@@ -169,6 +169,46 @@ def test_fill_window_cross_era_raw_guard_9706():
     assert guard_fill_window_raw("bull", 16.1, 15.85, 13.9, frame, "TWSE") == 15.85
 
 
+def test_fill_window_cross_era_confirm_raw_guard():
+    from chart_payload_v2 import guard_fill_window_confirm_raw
+
+    frame = pd.DataFrame({
+        "date": ["20260921", "20261218"],
+        "close": [20.1255, 17.65],
+        "raw_close": [17.3, 17.65],
+        "high": [20.707, 17.9],
+        "low": [20.1255, 17.55],
+    })
+    # 空方：跨時代原始確認價高於防守與失效，退回當期比值。
+    bear = guard_fill_window_confirm_raw(
+        "bear", 19.85, 20.7, 22.15, 19.45, frame, "TWSE", defense_adj=19.85,
+    )
+    assert bear == 19.45
+    assert bear <= 19.85 <= 20.7
+    # 多方：跨時代原始確認價低於防守與失效，同樣退回當期比值。
+    bull_frame = pd.DataFrame({
+        "date": ["20260921", "20261217"],
+        "close": [12.5, 14.15],
+        "raw_close": [14.2, 16.1],
+        "high": [12.8, 14.4],
+        "low": [12.2, 13.9],
+    })
+    bull = guard_fill_window_confirm_raw(
+        "bull", 16.1, 15.85, 13.0, 16.8, bull_frame, "TWSE", defense_adj=14.15,
+    )
+    from chart_payload_v2 import _asof_raw_level
+
+    assert bull == _asof_raw_level(bull_frame, 16.8, "TWSE")
+    assert bull >= 16.1
+    # 同時代合法價位維持原換算，不被誤改。
+    assert guard_fill_window_confirm_raw(
+        "bear", 19.85, 20.7, 19.45, 19.45, frame, "TWSE", defense_adj=19.85,
+    ) == 19.45
+    assert guard_fill_window_confirm_raw(
+        "bull", 16.1, 15.85, 16.8, 14.75, bull_frame, "TWSE", defense_adj=14.15,
+    ) == 16.8
+
+
 @pytest.mark.skipif(not DB.exists(), reason="no quote db")
 def test_live_5205_fill_window_raw_keeps_bear_order():
     board = _live_payload("5205", as_of="20261218")
@@ -177,10 +217,14 @@ def test_live_5205_fill_window_raw_keeps_bear_order():
     assert board["verdict"]["direction"] == "bear"
     assert float(levels["invalidation_adj"]) >= float(levels["defense_adj"])
     assert float(levels["invalidation_raw"]) >= float(levels["defense_raw"])
+    assert float(levels["confirm_raw"]) <= float(levels["defense_raw"]) <= float(levels["invalidation_raw"])
+    assert float(levels["confirm_raw"]) == float(levels["confirm_adj"])
 
 
 def test_no_symbol_patch_or_tick_split_in_structure_readout():
-    text = (ROOT / "structure_readout.py").read_text(encoding="utf-8")
-    assert 'if symbol == "5205"' not in text
-    assert 'mode="floor"' not in text
-    assert "invalidation_separated_by_tick" not in text
+    for name in ("structure_readout.py", "chart_payload_v2.py"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        assert 'if symbol == "5205"' not in text
+        assert 'mode="floor"' not in text
+        assert "invalidation_separated_by_tick" not in text
+        assert "兩分盤箱型" not in text

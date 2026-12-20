@@ -95,6 +95,59 @@ def guard_fill_window_raw(
     return _asof_raw_level(frame, invalidation_adj, market)
 
 
+def guard_fill_window_confirm_raw(
+    direction: Any,
+    defense_raw: Optional[float],
+    invalidation_raw: Optional[float],
+    confirm_raw: Optional[float],
+    confirm_adj: Optional[float],
+    frame: pd.DataFrame,
+    market: str = "",
+    *,
+    defense_adj: Optional[float] = None,
+) -> Optional[float]:
+    """填息窗原始確認價若跨除權時代而倒掛多空順序，改用當期比值換算。"""
+    if confirm_raw is None:
+        return confirm_raw
+    try:
+        conf_raw = float(confirm_raw)
+    except (TypeError, ValueError):
+        return confirm_raw
+
+    side = str(direction or "").lower()
+    if side not in ("bear", "bull"):
+        try:
+            if confirm_adj is None or defense_adj is None:
+                return confirm_raw
+            side = "bear" if float(confirm_adj) <= float(defense_adj) else "bull"
+        except (TypeError, ValueError):
+            return confirm_raw
+
+    def _above(other: Optional[float]) -> bool:
+        if other is None:
+            return False
+        try:
+            return conf_raw > float(other) + 1e-9
+        except (TypeError, ValueError):
+            return False
+
+    def _below(other: Optional[float]) -> bool:
+        if other is None:
+            return False
+        try:
+            return conf_raw < float(other) - 1e-9
+        except (TypeError, ValueError):
+            return False
+
+    if side == "bear":
+        violated = _above(defense_raw) or _above(invalidation_raw)
+    else:
+        violated = _below(defense_raw) or _below(invalidation_raw)
+    if not violated:
+        return confirm_raw
+    return _asof_raw_level(frame, confirm_adj, market)
+
+
 def _tick(value: Any, market: str = "") -> Optional[float]:
     try:
         px = float(value)
@@ -873,13 +926,19 @@ def build_chart_payload_v2(
             inv_raw = _confirm_raw(frame, inv_adj, tick_market)
         def_raw = dual.get("defense_raw")
         inv_raw = guard_fill_window_raw(direction, def_raw, inv_raw, inv_adj, frame, tick_market)
+        conf_adj = stage.get("confirm_px")
+        conf_raw = _confirm_raw(frame, conf_adj, tick_market)
+        conf_raw = guard_fill_window_confirm_raw(
+            direction, def_raw, inv_raw, conf_raw, conf_adj, frame, tick_market,
+            defense_adj=dual.get("defense_adj", defense),
+        )
         levels.update({
             "defense_adj": dual.get("defense_adj", defense),
             "defense_raw": def_raw,
             "invalidation_adj": inv_adj,
             "invalidation_raw": inv_raw,
-            "confirm_adj": stage.get("confirm_px"),
-            "confirm_raw": _confirm_raw(frame, stage.get("confirm_px"), tick_market),
+            "confirm_adj": conf_adj,
+            "confirm_raw": conf_raw,
             "dual_basis_note": dual.get("dual_basis_note") or window.get("dual_basis_note"),
         })
     thumb = thumbnail_def(res, None if frozen_or_missing else bars60) if res is not None else {}
