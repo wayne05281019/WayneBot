@@ -329,6 +329,98 @@ def build_targets(
     return {"targets": rows, "markers": markers, "suppressed": None, "leg": leg}
 
 
+def _atr14(df: pd.DataFrame) -> Optional[float]:
+    """14 日 ATR：只吃傳入日 K，不看 as_of 之後的柱。"""
+    if df is None or len(df) < 15 or not {"high", "low", "close"}.issubset(df.columns):
+        return None
+    high = df["high"].astype(float)
+    low = df["low"].astype(float)
+    close = df["close"].astype(float)
+    prev = close.shift(1)
+    tr = pd.concat([(high - low), (high - prev).abs(), (low - prev).abs()], axis=1).max(axis=1)
+    val = float(tr.iloc[-14:].mean())
+    if val != val or val <= 0:
+        return None
+    return val
+
+
+def _max_sep_pct(df: pd.DataFrame, close: float) -> float:
+    atr = _atr14(df)
+    if atr is None or close <= 0:
+        return 0.12
+    atr_pct = atr / close
+    if atr_pct <= 0:
+        return 0.12
+    return min(0.15, max(0.08, 3.0 * atr_pct))
+
+
+def _local_pivots(values: Sequence[float], *, peak: bool) -> List[float]:
+    out: List[float] = []
+    for i in range(1, len(values) - 1):
+        left, mid, right = values[i - 1], values[i], values[i + 1]
+        if peak and mid >= left and mid >= right:
+            out.append(mid)
+        elif (not peak) and mid <= left and mid <= right:
+            out.append(mid)
+    return out
+
+
+def _bear_candidate_ok(cand: float, defense: float, close: float, max_sep: float) -> bool:
+    if cand <= defense or close <= 0 or defense <= 0:
+        return False
+    if (cand - defense) / defense > max_sep + 1e-12:
+        return False
+    return cand <= close * 1.25 + 1e-12
+
+
+def _bull_candidate_ok(cand: float, defense: float, close: float, max_sep: float) -> bool:
+    if cand >= defense or close <= 0 or defense <= 0:
+        return False
+    if (defense - cand) / defense > max_sep + 1e-12:
+        return False
+    return cand >= close * 0.75 - 1e-12
+
+
+def _pick_bear_invalidation(
+    candidates: Sequence[float],
+    defense: float,
+    close: float,
+    max_sep: float,
+    market: str,
+) -> Optional[float]:
+    valid: List[float] = []
+    cap = close * 1.25
+    for cand in candidates:
+        if not _bear_candidate_ok(float(cand), defense, close, max_sep):
+            continue
+        rounded = _tick(cand, market)
+        if rounded is None:
+            continue
+        if defense < rounded <= cap + 1e-12 and (rounded - defense) / defense <= max_sep + 1e-12:
+            valid.append(rounded)
+    return min(valid) if valid else None
+
+
+def _pick_bull_invalidation(
+    candidates: Sequence[float],
+    defense: float,
+    close: float,
+    max_sep: float,
+    market: str,
+) -> Optional[float]:
+    valid: List[float] = []
+    floor = close * 0.75
+    for cand in candidates:
+        if not _bull_candidate_ok(float(cand), defense, close, max_sep):
+            continue
+        rounded = _tick(cand, market)
+        if rounded is None:
+            continue
+        if floor - 1e-12 <= rounded < defense and (defense - rounded) / defense <= max_sep + 1e-12:
+            valid.append(rounded)
+    return max(valid) if valid else None
+
+
 def separate_defense(
     df: pd.DataFrame,
     defense: Optional[float],
@@ -339,7 +431,7 @@ def separate_defense(
     primary_code: str = "",
     liquidity_frozen: bool = False,
 ) -> Tuple[Optional[float], Optional[float], Optional[str]]:
-    """第一防守與結構失效若被收成同一檔，且下方／上方仍有更遠的已收盤極值，就拆開。"""
+    """同價防守／失效只拆到最近且未超界的結構轉折；沒有合規轉折就維持同價。"""
     if liquidity_frozen or str(primary_code or "") in {"LIQUIDITY_FROZEN", "INSUFFICIENT_DATA", "EX_RIGHTS_RESET", "GAP_EXHAUSTION"}:
         return defense, invalidation, None
     if defense is None or invalidation is None or df is None or df.empty:
@@ -347,16 +439,25 @@ def separate_defense(
     if abs(float(defense) - float(invalidation)) > 1e-9:
         return defense, invalidation, None
     close = float(df["close"].iloc[-1])
+    defense_px = float(defense)
+    max_sep = _max_sep_pct(df, close)
+    window = df.iloc[-60:]
     if bull:
-        deeper = float(df["low"].astype(float).iloc[-60:].min())
-        deeper_px = _tick(deeper, market)
-        if deeper_px is not None and deeper_px < float(defense) and deeper_px < close:
-            return defense, deeper_px, "invalidation_deepened_to_swing_low"
+        lows = [float(x) for x in window["low"].astype(float).tolist()]
+        picked = _pick_bull_invalidation(_local_pivots(lows, peak=False), defense_px, close, max_sep, market)
+        if picked is None:
+            recent = [float(x) for x in df["low"].astype(float).iloc[-20:].tolist()]
+            picked = _pick_bull_invalidation(recent, defense_px, close, max_sep, market)
+        if picked is not None:
+            return defense, picked, "invalidation_deepened_to_swing_low"
     else:
-        higher = float(df["high"].astype(float).iloc[-60:].max())
-        higher_px = _tick(higher, market)
-        if higher_px is not None and higher_px > float(defense) and higher_px > close:
-            return defense, higher_px, "invalidation_raised_to_swing_high"
+        highs = [float(x) for x in window["high"].astype(float).tolist()]
+        picked = _pick_bear_invalidation(_local_pivots(highs, peak=True), defense_px, close, max_sep, market)
+        if picked is None:
+            recent = [float(x) for x in df["high"].astype(float).iloc[-20:].tolist()]
+            picked = _pick_bear_invalidation(recent, defense_px, close, max_sep, market)
+        if picked is not None:
+            return defense, picked, "invalidation_raised_to_swing_high"
     return defense, invalidation, "defense_equals_invalidation_same_structure"
 
 

@@ -819,13 +819,25 @@ def build_chart_payload_v2(
         "level_note": level_note,
     }
     if window.get("in_fill_window"):
+        frame = adj if not adj.empty else raw
+        inv_adj = invalidation if invalidation is not None else dual.get("invalidation_adj")
+        inv_raw = dual.get("invalidation_raw")
+        try:
+            prev_inv = dual.get("invalidation_adj")
+            changed = inv_adj is not None and (
+                prev_inv is None or abs(float(inv_adj) - float(prev_inv)) > 1e-9
+            )
+        except (TypeError, ValueError):
+            changed = inv_adj is not None
+        if changed:
+            inv_raw = _confirm_raw(frame, inv_adj, tick_market)
         levels.update({
             "defense_adj": dual.get("defense_adj", defense),
             "defense_raw": dual.get("defense_raw"),
-            "invalidation_adj": dual.get("invalidation_adj", invalidation),
-            "invalidation_raw": dual.get("invalidation_raw"),
+            "invalidation_adj": inv_adj,
+            "invalidation_raw": inv_raw,
             "confirm_adj": stage.get("confirm_px"),
-            "confirm_raw": _confirm_raw(adj if not adj.empty else raw, stage.get("confirm_px"), tick_market),
+            "confirm_raw": _confirm_raw(frame, stage.get("confirm_px"), tick_market),
             "dual_basis_note": dual.get("dual_basis_note") or window.get("dual_basis_note"),
         })
     thumb = thumbnail_def(res, None if frozen_or_missing else bars60) if res is not None else {}
