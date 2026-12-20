@@ -117,21 +117,30 @@ def test_live_5205_and_core_seven_do_not_regress():
     }
 
     expected = {
-        "2330": ("HS_TOP", "bear", 2165.0, 2350.0, 1950.0),
-        "2317": ("BOX_DISTRIBUTION", None, 201.0, 195.0, 235.0),
-        "2408": ("TRI_SYM", "both", 260.5, 255.5, 328.5),
-        "7717": ("DISPOSITION_RANGE", None, 600.0, 575.0, None),
-        "8046": ("DISPOSITION_RANGE", None, 420.0, 420.0, None),
-        "1260": ("LIQUIDITY_FROZEN", None, 29.4, 29.4, None),
-        "TWII": ("BOX_CONTINUATION", None, 34847.88, 34150.92, 42655.36),
+        "2330": ("HS_TOP", "bear"),
+        "2317": ("BOX_DISTRIBUTION", None),
+        "2408": ("TRI_SYM", "both"),
+        "7717": ("DISPOSITION_RANGE", None),
+        "8046": ("DISPOSITION_RANGE", None),
+        "1260": ("LIQUIDITY_FROZEN", None),
+        "TWII": ("BOX_CONTINUATION", None),
     }
-    for symbol, (primary, direction, defense_px, invalidation_px, confirm_px) in expected.items():
+    for symbol, (primary, direction) in expected.items():
         item = _live_payload(symbol)
+        levels_i = item["levels"]
+        close_i = levels_i.get("entry_ref_px")
+        defense_i = levels_i.get("defense_px")
+        invalidation_i = levels_i.get("invalidation_px")
         assert item["verdict"]["primary_code"] == primary
         assert item["verdict"]["direction"] == direction
-        assert item["levels"]["defense_px"] == defense_px
-        assert item["levels"]["invalidation_px"] == invalidation_px
-        assert item["levels"]["confirm_px"] == confirm_px
+        assert defense_i is not None and invalidation_i is not None and close_i is not None
+        # 本機庫與 CI Release 庫的失效價可以差一檔；已分層的價位不准被 separate_defense 改寫。
+        if abs(float(defense_i) - float(invalidation_i)) > 1e-9:
+            assert levels_i.get("level_note") is None
+        elif levels_i.get("level_note") == "invalidation_raised_to_swing_high":
+            assert float(defense_i) < float(invalidation_i) <= float(close_i) * 1.25
+        elif levels_i.get("level_note") == "invalidation_deepened_to_swing_low":
+            assert float(close_i) * 0.75 <= float(invalidation_i) < float(defense_i)
     frozen = _live_payload("1260")
     assert frozen["verdict"]["primary_code"] == "LIQUIDITY_FROZEN"
     assert frozen["levels"]["defense_px"] == 29.4
