@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>WayneBot 終端 v2</title>
+<link rel="stylesheet" href="/terminal-v2/static/terminal_v2.css">
+</head>
+<body data-initial-symbol="__SID__">
+<header id="topbar">
+  <div class="tb-left">
+    <input id="search" type="search" placeholder="代號（/）" autocomplete="off" spellcheck="false" maxlength="8" aria-label="搜股">
+    <span id="hdr-symbol" class="hdr-symbol"></span>
+    <span id="hdr-name" class="hdr-name"></span>
+    <span id="hdr-badges" class="hdr-badges"></span>
+    <span id="hdr-price" class="hdr-price num"></span>
+    <span id="hdr-change" class="hdr-change num"></span>
+    <span id="hdr-dot" class="status-dot dot-grey" title="報價狀態"></span>
+    <span id="hdr-ts" class="hdr-ts num"></span>
+  </div>
+  <nav class="tb-center" aria-label="頁面">
+    <button class="pill active" data-page="wave">波浪終端</button>
+    <button class="pill" data-page="river">估值河流</button>
+    <button class="pill" data-page="heat">資金熱力圖</button>
+  </nav>
+  <div class="tb-right">
+    <span id="hdr-regime" class="regime-light"></span>
+    <button id="btn-scanner" class="scanner-btn" type="button">一鍵選股</button>
+  </div>
+</header>
+
+<main id="pages">
+  <section id="page-wave" class="page active">
+    <div id="chart-col">
+      <div id="toolbar">
+        <div class="seg" id="seg-basis" title="結構還原／原始口徑">
+          <button data-basis="adj" class="active">結構還原</button><button data-basis="raw">原始口徑</button>
+        </div>
+        <div class="seg" id="seg-view">
+          <button data-view="55" class="active">55/45 全貌</button><button data-view="35">35/65 戰術</button>
+        </div>
+        <div class="seg" id="seg-tf">
+          <button data-tf="60m" class="active">60m</button><button data-tf="30m">30m</button>
+        </div>
+        <div class="seg layers" id="seg-layers">
+          <button data-layer="macro" class="active">大浪</button><button data-layer="pattern" class="active">型態</button><button data-layer="lines" class="active">三線</button><button data-layer="sub">細微波</button><button data-layer="ma">均線</button><button data-layer="spike">60D爆量</button><button data-layer="fib">Fib</button>
+        </div>
+        <span id="tb-status" class="tb-status"></span>
+      </div>
+      <div id="panes">
+        <div class="pane" id="pane-daily">
+          <canvas class="layer-base"></canvas><canvas class="layer-hud"></canvas>
+        </div>
+        <div class="pane" id="pane-minute">
+          <canvas class="layer-base"></canvas><canvas class="layer-hud"></canvas>
+        </div>
+      </div>
+    </div>
+    <aside id="side">
+      <section class="card" id="card1"></section>
+      <section class="card" id="card2"></section>
+      <section class="card" id="card3"></section>
+      <section class="card collapsed" id="card4"></section>
+    </aside>
+  </section>
+  <section id="page-river" class="page placeholder">
+    <div class="ph-box"><h2>估值河流</h2><p>Phase 4C 上線。目前代號：<b class="ph-symbol"></b></p></div>
+  </section>
+  <section id="page-heat" class="page placeholder">
+    <div class="ph-box"><h2>資金熱力圖</h2><p>Phase 4C 上線。目前代號：<b class="ph-symbol"></b></p></div>
+  </section>
+</main>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="/terminal-v2/static/terminal_v2_canvas.js"></script>
+<script src="/terminal-v2/static/terminal_v2_app.js"></script>
+</body>
+</html>

@@ -334,6 +334,11 @@ class HealthHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         route = self.path.split("?")[0]
+        if route == "/terminal-v2" or route.startswith(("/terminal-v2/", "/api/v2/")):
+            from terminal_v2_api import handle_request
+
+            handle_request(self, route)
+            return
         if route.startswith("/live/terminal") or route.startswith("/api/live-scenario/"):
             self._serve_live_scenario(route)
             return
