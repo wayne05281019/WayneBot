@@ -148,6 +148,12 @@ def _polish(page, out_dir, vp, mobile):
     assert page.locator("#why[open] h3").count() == 4
     page.screenshot(path=str(out_dir / f"{vp}_why.png"))
     page.click("#why button")
+    page.click("#more summary")
+    menu = page.locator("#seg-layers").bounding_box()
+    assert menu["x"] >= 0 and menu["x"] + menu["width"] <= page.viewport_size["width"]
+    page.click("[data-layer=ma]")
+    assert page.inner_text("#more span") == "5"
+    page.click("#more summary")
     page.click("[data-range=all]")
     page.wait_for_function("__tv2Layout.daily.visible.count === __tv2Layout.daily.visible.total")
     whole = page.evaluate("__tv2Layout.daily.visible")

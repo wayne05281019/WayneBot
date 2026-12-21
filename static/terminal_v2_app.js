@@ -128,6 +128,7 @@
     $('#why').close();
     clearTimeout(state.tickTimer);
     if (state.symbol !== sid) {
+      $('#search').value = '';
       state.viewport = {};
       setActive('#periods', 'data-range', 'latest');
       state.live = null;
@@ -639,12 +640,15 @@
     if (state.tab === 'watch' && !$('#drawer').inert) drawer(true);
   }
   function selectRow(row) {
-    if (mobile.matches) drawer(false);
+    if (mobile.matches) {
+      drawer(false);
+      window.scrollTo(0,0);
+    }
     showPage('wave');
     load(row.symbol, state.tab === 'scan' ? row : null);
     document.querySelectorAll('.stock-row').forEach(b => {
       b.classList.toggle('active', b.dataset.symbol === row.symbol);
-      if (b.classList.contains('active')) b.scrollIntoView({block:'nearest'});
+      if (!mobile.matches && b.classList.contains('active')) b.scrollIntoView({block:'nearest'});
     });
   }
   async function refreshQuotes(seq) {
@@ -757,7 +761,7 @@
     };
     function choose(sid) {
       if (!sid) return;
-      close(); input.value = sid; input.blur();
+      close(); input.value = ''; input.blur();
       drawer(false); showPage('wave'); load(sid);
       if (mobile.matches) window.scrollTo(0, 0);
     }

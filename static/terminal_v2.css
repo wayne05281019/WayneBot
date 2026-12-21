@@ -217,7 +217,9 @@ body.drawer-open #side { flex-basis: 480px; visibility: hidden; }
   #toolbar { flex-wrap:wrap; flex-basis:auto; height:auto; padding:2px 0 5px; justify-content:space-between; font-size:14px; }
   #toolbar .seg button { padding:0 6px; }
   #more summary { line-height:42px; }
-  #seg-layers { right:auto; left:50%; transform:translateX(-50%); }
+  #toolbar { position:relative; z-index:1; }
+  #more { position:static; }
+  #seg-layers { inset:100% 0 auto; width:100%; display:grid; grid-template-columns:1fr 1fr; }
   #panes .pane#pane-daily { flex:none; height:390px; }
   #panes .pane#pane-minute { flex:none; height:340px; }
   #panes { gap:6px; }

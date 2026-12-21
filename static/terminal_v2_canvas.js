@@ -885,9 +885,14 @@
     };
     const tw = ctx.measureText(b.timestamp).width+10;
     pill(Math.max(1,Math.min(plot.x1-tw,x-tw/2)),plot.y1,tw,b.timestamp);
-    const busy = capsules.some(c => c.y < y+9 && c.y+c.h > y-9);
-    const pw = busy ? ctx.measureText(px).width+10 : axisW;
-    pill(busy ? plot.x1-pw : plot.x1,Math.max(plot.y0,y-9),pw,px);
+    // 游標價位留在軸內；若相撞就用最近的空位，以細線指回原高度。
+    const candidates = [y-9, plot.y0, ...capsules.flatMap(c => [c.y-19, c.y+c.h+1])];
+    const tagY = candidates.filter(top => top >= plot.y0 && top+18 <= plot.y1 &&
+      !capsules.some(c => c.y < top+18 && c.y+c.h > top))
+      .sort((a,b)=>Math.abs(a+9-y)-Math.abs(b+9-y))[0] ?? plot.y1;
+    ctx.strokeStyle = C.confirm;
+    ctx.beginPath(); ctx.moveTo(plot.x1-5,y); ctx.lineTo(plot.x1,tagY+9); ctx.stroke();
+    pill(plot.x1,tagY,axisW,px);
     const right = plot.x1-x > x-plot.x0;
     const w = Math.min(Math.max(...rows.map(s=>ctx.measureText(s).width))+20,
                        (right ? plot.x1-x : x-plot.x0)-17);
