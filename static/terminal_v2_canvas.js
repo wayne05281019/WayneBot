@@ -153,7 +153,7 @@
       var w = ctx.measureText(rq.text).width + 6;
       var h = 19;
       var up = rq.kind !== 'BOTTOM';
-      var gaps = rq.tape ? [6, 14, 26, 42] : [6, 14];
+      var gaps = [6, 14, 26, 42, 62, 82];
       var cands = [];
       gaps.forEach(function (g) {
         var ur = { x: rq.x + 3, y: rq.y - g - h };
@@ -282,7 +282,7 @@
     return bars.length;
   }
 
-  function drawTape(ctx, bars, x, y, labels, index) {
+  function drawTape(ctx, bars, x, y, labels, index, hasQuote) {
     var high = 0, low = 0;
     bars.forEach(function (b, i) {
       if (b.h > bars[high].h) high = i;
@@ -301,7 +301,7 @@
       });
     });
     ctx.setLineDash([]);
-    const marks = [[high, 'h', '高'], [low, 'l', '低'], [bars.length - 1, 'c', '即時價']];
+    const marks = [[high, 'h', '高'], [low, 'l', '低'], [bars.length - 1, 'c', hasQuote ? '即時價' : '分時末筆']];
     const opening = marks.find(([i, k]) => i === 0 && bars[0][k] === bars[0].o);
     if (opening) opening[2] = '開／' + opening[2];
     else marks.unshift([0, 'o', '開']);
@@ -339,7 +339,7 @@
       ctx.fillText(opts.unavailable, (plot.x0 + plot.x1) / 2, (plot.y0 + plot.y1) / 2);
       ctx.textAlign = 'left';
       out.status = 'unavailable';
-      drawHud(gh, opts.hudTitle + '・' + opts.unavailable, null);
+      drawHud(gh, opts.hudTitle, null);
       return out;
     }
     var bars = opts.bars || [];
@@ -486,7 +486,7 @@
       }
     }
     var labelReq = [];
-    if (opts.tape) drawTape(ctx, bars, xOf, yOf, labelReq, index);
+    if (opts.tape) drawTape(ctx, bars, xOf, yOf, labelReq, index, live.live_status === 'ok');
     var bodyW = Math.max(1, Math.min(26, spacing * 0.68));
     for (var j = start; !opts.tape && j < end; j++) {
       var b = bars[j][key];
@@ -533,7 +533,8 @@
         var vol = Number(bv.volume) || 0;
         var hgt = vol / vmax * (plot.y1 - vy0 - 2);
         var ob = bv[key] || {};
-        ctx.fillStyle = bv.vol_reliable === false ? C.volUnreliable : (ob.c >= ob.o ? 'rgba(239,83,80,0.55)' : 'rgba(38,166,154,0.55)');
+        ctx.fillStyle = bv.vol_reliable === false ? C.volUnreliable :
+          (ob.c === ob.o ? C.axisText : ob.c > ob.o ? C.up : C.down);
         ctx.fillRect(xOf(q) - bodyW / 2, plot.y1 - hgt, bodyW, hgt);
         if (opts.layers.spike && (bv.event_flags || []).indexOf('gigavol_60d') >= 0) {
           ctx.fillStyle = C.spike;
@@ -672,10 +673,11 @@
       }
       var b = bars[idx];
       const summary = !out.highlight && end === bars.length && (opts.tape || opts.pane === 'daily');
-      const q = live.live_status === 'ok' ? live : header;
+      const q = live.live_status === 'ok' ? live : opts.tape ? null : header;
+      // A partial minute path must never inherit yesterday's volume or change.
       out.hud = drawHud(gh, opts.hudTitle, summary ? {
-        bar: live.session_ohlc || (opts.tape ? live.path_ohlc : b[key]),
-        ts: live.live_date || b.timestamp, vol:q.volume, index, quote:q
+        bar: opts.tape ? live.session_ohlc || live.path_ohlc : b[key],
+        ts: opts.tape ? live.live_date : b.timestamp, vol:opts.tape ? q?.volume : b.volume, index, quote:q
       } : {bar: b[key], vol: b.volume, ts: b.timestamp, index});
     };
     out.hover();
@@ -819,7 +821,7 @@
       var b = info.bar;
       var f = function (v) { return fmtPx(v, info.index); };
       text += '  ' + String(info.ts || '') + '  開 ' + f(b.o) + '  高 ' + f(b.h) + '  低 ' + f(b.l) + '  收 ' + f(b.c);
-      if (info.vol != null && !info.index) text += '  量 ' + Math.round(Number(info.vol));
+      if (info.vol != null && !info.index) text += '  量 ' + info.vol;
     }
     ctx.fillText(text, 8, HUD_H / 2);
     const q = info?.quote;

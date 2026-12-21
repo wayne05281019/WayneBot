@@ -13,6 +13,7 @@ import threading
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -135,23 +136,23 @@ def _interaction(page, base, out_dir, vp):
     page.wait_for_function("window.__tv2Ready?.tf === 'intraday' && __tv2Ready.live")
     tape = page.evaluate("window.__tv2Layout.minute.visible?.count || 0")
     assert tape and page.evaluate("__tv2Ready.live === 'ok'"), "需有當日真實 MIS 與分時資料，不能以空畫面驗收"
-    if tape:
-        page.mouse.move(2, 2)
-        page.screenshot(path=str(out_dir / f"{vp}_tape.png"))
-        assert page.evaluate("window.__tv2Layout.minute.price.y0 >= 26")
-        labels = page.evaluate("__tv2Layout.minute.labels.map(r=>r.text).join(' ')")
-        assert all(text in labels for text in ("開", "高", "低", "即時價")), labels
-        got = page.evaluate(CHECK_JS)
-        m, d = got["panes"]["minute"], got["panes"]["daily"]
-        assert not (m["label_overlap"] or m["cap_overlap"] or m["label_out_of_plot"] or got["topbar_overflow"])
-        assert m["time_ticks"] == [f"{t//60:02d}:{t%60:02d}" for t in range(540, 811, 30)]
-        assert len(m["y_ticks"]) >= 4
-        px = page.inner_text("#hdr-price")
-        assert "現 " + px in d["capsule_text"] and "即時 " + px in d["hud"]
-        assert "收 " + px in m["hud"] and "今日量" in page.inner_text(".tb-status")
-        if "20261221" in m["hud"]:
-            assert "開 775  高 775  低 734  收 743" in m["hud"]
-            assert page.locator(".dist").all_text_contents() == ["緩衝 19.2%", "緩衝 22.6%"]
+    page.mouse.move(2, 2)
+    page.screenshot(path=str(out_dir / f"{vp}_tape.png"))
+    assert page.evaluate("window.__tv2Layout.minute.price.y0 >= 26")
+    labels = page.evaluate("__tv2Layout.minute.labels.map(r=>r.text).join(' ')")
+    assert all(text in labels for text in ("開", "高", "低", "即時價")), labels
+    got = page.evaluate(CHECK_JS)
+    m, d = got["panes"]["minute"], got["panes"]["daily"]
+    assert not (m["label_overlap"] or m["cap_overlap"] or m["label_out_of_plot"] or got["topbar_overflow"])
+    assert got["side_height"] <= 675 and not got["clipped"]
+    assert m["time_ticks"] == [f"{t//60:02d}:{t%60:02d}" for t in range(540, 811, 30)]
+    assert len(m["y_ticks"]) >= 4
+    px = page.inner_text("#hdr-price")
+    assert "現 " + px in d["capsule_text"] and "即時 " + px in d["hud"]
+    assert "收 " + px in m["hud"] and "日量" in page.inner_text(".tb-status")
+    if "20261221" in m["hud"] and "官方 20261218" in page.inner_text("#hdr-ts"):
+        assert "開 775  高 775  低 734  收 743" in m["hud"]
+        assert page.locator(".dist").all_text_contents() == ["緩衝 19.2%", "緩衝 22.6%"]
     page.keyboard.press("m")
     page.wait_for_function("window.__tv2Ready?.tf === '60m'")
     page.click("#star")
@@ -168,7 +169,7 @@ def _interaction(page, base, out_dir, vp):
     page.locator(".stock-row").first.click()
     page.wait_for_function("window.__tv2Layout?.daily?.scan?.length === 4 && window.__tv2Ready.live")
     picked = page.evaluate("__tv2Ready.symbol")
-    assert picked == "3045" and page.evaluate("__tv2Layout.daily.scan[0].text.startsWith('切入 ')")
+    assert page.evaluate("__tv2Layout.daily.scan[0].text.startsWith('切入 ')")
     page.wait_for_function("document.querySelector('.stock-row strong').textContent !== '—'")
     assert page.evaluate(r"""[...document.querySelectorAll('#strategies button')].every(b=>/\(\d+\)$/.test(b.textContent)) &&
         [...document.querySelectorAll('.stock-row')].every(b=>{
@@ -180,6 +181,10 @@ def _interaction(page, base, out_dir, vp):
     page.wait_for_function("document.querySelector('#pane-daily').getBoundingClientRect().right <= document.querySelector('#drawer').getBoundingClientRect().left + .5")
     page.screenshot(path=str(out_dir / f"{vp}_drawer.png"))
     drawer = page.evaluate(CHECK_JS)
+    touches = page.locator(".stock-row .touch").all_text_contents()
+    if "20261218" in page.inner_text("#drawer-info") and "20261221" in m["hud"]:
+        assert picked == "3045" and "觸及確認" in touches
+        assert drawer["panes"]["daily"]["pin_text"] == ["▲ 遠目標 T2 139.5～T4 150.5"]
     assert not drawer["topbar_overflow"] and not drawer["clipped"], drawer
     assert not any(p["label_overlap"] or p["cap_overlap"] or p["cap_overflow"] for p in drawer["panes"].values())
     page.click("#clear-overlay")
@@ -200,7 +205,7 @@ def _interaction(page, base, out_dir, vp):
     return {"viewport": vp, "default_minutes": before["count"], "tape_points": tape, "linked_hover": True,
             "zoom_below_15": True, "centered_date": day["date"], "drawer_width": width,
             "picked": picked, "overlay_lines": 4, "manual_switch_cleared": True, "clear_button": True,
-            "tape_hud": m["hud"], "time_ticks": len(m["time_ticks"]), "y_ticks": len(m["y_ticks"])}
+            "touches": touches, "tape_hud": m["hud"], "time_ticks": len(m["time_ticks"]), "y_ticks": len(m["y_ticks"])}
 
 
 def _historical_fill(page, base, out_dir, vp, api):
@@ -238,7 +243,9 @@ def main() -> int:
     scan = json.loads(args.scanner.read_text()) if args.scanner else api._read_scanner_file(path, day) or api.SCAN_COMPUTE(path, day)
     if scan["as_of_date"] != day:
         raise ValueError("選股與行情日不符")
-    api.SCANNER_CACHE.put(("scan", path, day), api._shape_scanner(scan, status="ready", source="precomputed"))
+    # Use the actual scanner cache loader so watch quotes also get the trigger levels.
+    with patch.object(api, "_read_scanner_file", return_value=scan):
+        assert api.scanner_view(db_path=path)[0] == 200
     report = {"legacy_live_terminal_7717": _get(base + "/live/terminal/7717"), "runs": [], "interactions": []}
     for sym in SYMBOLS:
         _get(f"{base}/api/v2/chart-payload?symbol={sym}&tf=60m&mode=close")

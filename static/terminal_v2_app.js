@@ -345,9 +345,10 @@
         const badges = h.badges.slice();
         if (q.ex_rights_note) badges.push({level:'caution',label:q.ex_rights_note});
         renderHeader({...p,header:{...h, ...q, badges}});
-        $('#hdr-ts').textContent = '官方 ' + h.as_of_date + ' · ' + (stop ? '收盤 ' : '即時 ') + q.live_date.slice(4) + ' ' + q.update_time;
+        $('#hdr-ts').textContent = '官方 ' + h.as_of_date + ' · ' + (stop ? '收盤 ' : '即時 ') + q.live_date + ' ' + q.update_time;
         $('#hdr-dot').className = 'status-dot ' + (stop ? 'dot-grey' : 'dot-green');
-        const volume = q.volume == null ? '' : '今日量 ' + q.volume + (q.estimated_volume == null ? '' : ' · 預估 ' + q.estimated_volume);
+        const label = stop && q.live_date === h.as_of_date && !q.live_daily_bar ? '日量 ' : '今日量 ';
+        const volume = q.volume == null ? '' : label + q.volume + (q.estimated_volume == null ? '' : ' · 預估 ' + q.estimated_volume);
         $('#tb-status').textContent = volume;
         bar.hidden = q.trigger_state === 'normal';
         bar.className = q.trigger_state;
