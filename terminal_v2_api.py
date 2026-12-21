@@ -353,6 +353,7 @@ def _three_lines(payload: Dict[str, Any], close_adj: Optional[float]) -> Dict[st
         "confirm": _num(levels.get("confirm_raw")),
     }
     same = defense is not None and invalidation is not None and abs(defense - invalidation) < 1e-9
+    distances = _line_state(close_adj, {**levels, "direction": direction})[1]
 
     def _row(key: str, label: str, px: Optional[float], note: str) -> Dict[str, Any]:
         raw = raw_of.get(key) if fill else None
@@ -366,6 +367,7 @@ def _three_lines(payload: Dict[str, Any], close_adj: Optional[float]) -> Dict[st
             "raw_text": f"原{fmt_px(raw, index=index)}" if show_raw else None,
             "dist_pct": _dist_pct(px, close_adj),
             "dist_text": fmt_pct(_dist_pct(px, close_adj)),
+            "distance_text": distances.get(key, "—"),
             "note": note,
         }
 
@@ -572,6 +574,15 @@ def _health_warnings(payload: Dict[str, Any], intraday_status: Optional[str]) ->
     return out
 
 
+_K_NAMES = {
+    "REGULAR": "一般線", "UPPER_WICK": "上影線", "LOWER_WICK": "下影線",
+    "STRONG_BLACK": "強勢長黑", "STRONG_RED": "強勢長紅", "LONG_BLACK": "長黑", "LONG_RED": "長紅",
+    "DISPOSITION_BAR": "處置分盤", "LIQUIDITY_FROZEN": "流動凍結", "EX_RIGHTS_FILL": "填息中",
+    "EX_RIGHTS_GAP": "除權息缺口", "EMERGING_AVG_ONLY": "僅有均價", "POST_DISPOSITION_TURNOVER": "解禁換手",
+    "locked_up": "漲停", "locked_dn": "跌停",
+}
+
+
 def _mtf_cells(payload: Dict[str, Any], sector_rank: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
     verdict = payload.get("verdict") or {}
     meta = payload.get("meta") or {}
@@ -582,11 +593,7 @@ def _mtf_cells(payload: Dict[str, Any], sector_rank: Optional[Dict[str, Any]]) -
     mtf_text = {"aligned": "共振", "conflict": "衝突", "unavailable": "缺分K"}.get(str(mtf or ""), "未判")
     reliable = bool(last.get("vol_reliable")) and not frozen and not disp
     vr5 = _num(last.get("vr5"))
-    vol_text = f"五日量比 {vr5:.2f}" if reliable and vr5 is not None else "不可靠"
-    tag = {"REGULAR": "一般線", "UPPER_WICK": "上影線", "LOWER_WICK": "下影線",
-           "STRONG_BLACK": "強勢長黑", "STRONG_RED": "強勢長紅", "LONG_BLACK": "長黑", "LONG_RED": "長紅",
-           "DISPOSITION_BAR": "處置分盤", "LIQUIDITY_FROZEN": "流動凍結", "EX_RIGHTS_FILL": "填息中",
-           "EX_RIGHTS_GAP": "除權息缺口", "EMERGING_AVG_ONLY": "僅有均價", "POST_DISPOSITION_TURNOVER": "解禁換手"}
+    vol_text = f"{vr5:.2f} 倍" if reliable and vr5 is not None else "不可靠"
     notes = {"candidate_unconfirmed": "候選未確認", "no_direction": "無明確方向", "neutral_both": "雙向待變",
              "directional": "方向明確", "liquidity_frozen": "流動性凍結"}
     rank_text = "—"
@@ -596,10 +603,19 @@ def _mtf_cells(payload: Dict[str, Any], sector_rank: Optional[Dict[str, Any]]) -
         rank_text = f"第 {sector_rank['rank']} 名"
     return [
         {"key": "mtf", "label": "跨週期", "value": mtf_text, "note": notes.get(verdict.get("mtf_reason"))},
-        {"key": "naked_k", "label": "裸K", "value": tag.get(last.get("naked_k_tag"), "未判"), "note": None},
-        {"key": "volume", "label": "有效量能", "value": vol_text, "reliable": reliable},
+        {"key": "naked_k", "label": "裸K", "value": _K_NAMES.get(last.get("naked_k_tag"), "未判"), "note": None},
+        {"key": "volume", "label": "五日量比" if reliable else "有效量能", "value": vol_text, "reliable": reliable},
         {"key": "sector", "label": "產業資金", "value": rank_text, "note": (sector_rank or {}).get("sector")},
     ]
+
+
+def _ladder_preview(rows, close, index):
+    if not close:
+        return []
+    prices = {_num(r.get("price")) for r in rows}
+    nearest = sorted((p for p in prices if p and p > 0), key=lambda p: (abs(p - close), p))[:3]
+    return [{"px_text": fmt_px(p, index=index), "role": "壓力" if p > close else "支撐" if p < close else "平價"}
+            for p in nearest]
 
 
 def build_presentation_model(
@@ -630,6 +646,8 @@ def build_presentation_model(
         "is_index": index,
         "price_raw": quote["price_raw"],
         "price_text": fmt_px(quote["price_raw"], index=index),
+        "volume": last.get("volume"),
+        "naked_k_text": _K_NAMES.get(last.get("naked_k_tag"), "未判"),
         "change": quote["change"],
         "change_text": "—" if quote["change"] is None else (("+" if quote["change"] >= 0 else "") + fmt_px(quote["change"], index=index)),
         "change_pct": None if quote["change_pct"] is None else round(quote["change_pct"], 2),
@@ -661,6 +679,8 @@ def build_presentation_model(
         "three_lines": lines,
         "targets_view": targets,
         "conditional_scenarios": _scenarios(payload, lines, targets),
+        "scenario_tones": ["down", "up"] if verdict.get("direction") == "bear" else ["up", "down"],
+        "ladder_preview": _ladder_preview(payload.get("support_ladder") or [], quote["price_adj"], index),
         "support_ladder": [
             {
                 "price": _num(r.get("price")),
@@ -863,6 +883,7 @@ def chart_payload_view(
         presentation["ranges"] = _ranges(raw["c"], raw["h"], raw["l"], _history(path, sid, market, day))
     if not as_of:
         _LEVELS.put((path, day, sid), {**payload.get("levels", {}), "direction": presentation["verdict"]["direction"],
+                                      "fill": bool(meta.get("in_fill_window")),
                                       "frozen": bool(meta.get("is_liquidity_frozen")),
                                       "disposition": bool(meta.get("is_disposition"))})
     return 200, {
@@ -1204,14 +1225,15 @@ def _observe(bus, sid, q, now):
             "change": round(px - ref, 2) if ref else _num(q.get("change"))}
 
 
-def _trigger(price, levels, now):
+def _line_state(price, levels):
+    """共用收盤與即時口徑：從目前參考價出發，方向只決定觸價語意。"""
     state, distances = "normal", {}
     sign = -1 if levels.get("direction") == "bear" else 1
     for key, event in (("confirm", "confirm_touched"), ("defense", "defense_breached"), ("invalidation", "invalidation_breached")):
         line = _num(levels.get(key + "_px"))
-        if not line or not price:
+        if not line or not price or price <= 0:
             continue
-        delta = sign * (price - line) / line * 100
+        delta = sign * (price - line) / price * 100
         if key != "confirm":
             delta = -delta
         if delta >= 0:
@@ -1220,6 +1242,11 @@ def _trigger(price, levels, now):
         else:
             text = ("尚距" if key == "confirm" else "緩衝") + f" {-delta:.1f}%"
         distances[key] = text
+    return state, distances
+
+
+def _trigger(price, levels, now):
+    state, distances = _line_state(price, levels)
     note = "盤中暫觸・待 13:00 後尾盤確認" if state != "normal" and 9 <= now.hour < 13 else None
     return {"trigger_state": state, "distances": distances, "session_confirm_note": note}
 
@@ -1277,6 +1304,9 @@ def _stitch(bus, sid, market, yahoo, now):
             # Do not book the whole morning's turnover at a cold start.
             v = max(0, cumulative - last_v) if last_m == minute - 1 else (cumulative if minute == 540 else 0)
             data[minute] = (o, h, low, c, v)
+        elif minute == tail and minute in data:
+            yo, yh, yl, _, yv = data[minute]
+            data[minute] = (yo, max(yh, h), min(yl, low), c, yv)
         last_m, last_v = minute, cumulative
     points, qty, amount, prev = [], 0, 0, None
     for m, (o, h, low, c, v) in sorted(data.items()):
@@ -1287,6 +1317,9 @@ def _stitch(bus, sid, market, yahoo, now):
                        "gap_bridged": prev is not None and m > prev + 1})
         prev = m
     return {"intraday_points": points, "gap_bridged": any(p["gap_bridged"] for p in points),
+            "session_end_minute": 900 if market == "EM" else 810,
+            "path_ohlc": {"o": points[0]["o"], "h": max(p["h"] for p in points),
+                          "l": min(p["l"] for p in points), "c": points[-1]["c"]} if points else None,
             "live_bars_30m": _aggregate(bus.day, points, LISTED_30),
             "live_bars_60m": _aggregate(bus.day, points, LISTED_60)}
 
@@ -1312,6 +1345,22 @@ def _ranges(px, high, low, history):
                 "position": round((px - a) / (b - a) * 100, 1) if b > a else 50}
 
     return {"today": bounds(low, high), "year": bounds(min(low, lo), max(high, hi)) if lo and hi and high and low else None}
+
+
+def _live_k_text(q, market, disp, ex, levels):
+    """Only classify the current candle, without invoking a wave or volume forecast."""
+    if disp or ex or levels.get("fill"):
+        return _K_NAMES["DISPOSITION_BAR" if disp else "EX_RIGHTS_GAP" if ex else "EX_RIGHTS_FILL"]
+    up, down = _limit_prices(_num(q.get("yesterday_close")), market)
+    if q["close"] == up or q["close"] == down:
+        return _K_NAMES["locked_up" if q["close"] == up else "locked_dn"]
+    if not q.get("volume"):
+        return "未判"
+    import pandas as pd
+    from wave_core_guard import naked_k_classify
+
+    frame = pd.DataFrame([{k: q[k] for k in ("open", "high", "low", "close", "volume")}])
+    return _K_NAMES.get(naked_k_classify(frame, market_type=market)["code"], "未判")
 
 
 def live_tick_view(symbol, include_intraday=False, *, db_path=None, now=None):
@@ -1359,9 +1408,11 @@ def live_tick_view(symbol, include_intraday=False, *, db_path=None, now=None):
         result["estimated_volume"] = round(project_session_volume(result["volume"], now))
     o, h, low = (_num(q.get(k)) for k in ("open", "high", "low"))
     if o and h and low:
+        result["session_ohlc"] = dict(o=o, h=h, l=low, c=px)
+        result["naked_k_text"] = _live_k_text(q, market, disp, ex, levels)
         result["ranges"] = _ranges(px, h, low, _history(bus.path, sid, market, latest))
         if (not latest or latest < bus.day) and minute < 990:
-            bar = _overlay(bus.day, "", dict(o=o, h=h, l=low, c=px), result["volume"])
+            bar = _overlay(bus.day, "", result["session_ohlc"], result["volume"])
             if up and px == h == up:
                 bar["event_flags"].append("locked_up")
             if down and px == low == down:

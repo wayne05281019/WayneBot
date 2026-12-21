@@ -160,6 +160,49 @@ def test_directional_states(direction, confirm, defense, invalid):
     assert not api._trigger(invalid, levels, NOW.replace(hour=13))["session_confirm_note"]
 
 
+def test_7717_reference_denominator_on_card_and_tick(db, monkeypatch):
+    levels = dict(defense_px=600, invalidation_px=575)
+    expected = {"defense": "緩衝 19.2%", "invalidation": "緩衝 22.6%"}
+    api._LEVELS.put((db, "20261218", "CD"), levels)
+    monkeypatch.setattr(api, "_lookup", lambda *_: dict(QUOTE, open=775, high=775, low=734, close=743, yesterday_close=765))
+    tick = api.live_tick_view("CD", now=NOW)[1]
+    assert tick["distances"] == expected
+    assert tick["session_ohlc"] == dict(o=775, h=775, l=734, c=743)
+    assert tick["naked_k_text"] == "處置分盤"
+    card = api.build_presentation_model(dict(levels=levels, bars_daily=[tick["live_daily_bar"]]))
+    assert {r["key"]: r["distance_text"] for r in card["three_lines"]["rows"]} == expected
+    assert api._trigger(500, levels, NOW)["distances"]["defense"] == "已穿 +20.0%"
+    assert api._trigger(500, dict(direction="bear", confirm_px=600), NOW)["distances"]["confirm"] == "已穿 +20.0%"
+
+
+@pytest.mark.parametrize("hour,minute,show", [(8, 59, False), (9, 0, True), (12, 59, True), (13, 0, False)])
+def test_session_note_exact_boundary(hour, minute, show):
+    now = NOW.replace(hour=hour, minute=minute)
+    levels = dict(confirm_px=110, defense_px=95, invalidation_px=90)
+    for px in (110, 95, 90):
+        assert api._trigger(px, levels, now)["session_confirm_note"] == (
+            "盤中暫觸・待 13:00 後尾盤確認" if show else None)
+    assert api._trigger(100, levels, now)["session_confirm_note"] is None
+
+
+def test_tape_session_and_last_minute_are_distinct():
+    bus = api.QuoteBus("20261221", "")
+    bus.record("AB", 810, 743, 200)
+    data = {540: (775, 775, 755, 760, 40), 780: (750, 750, 734, 740, 20), 810: (740, 740, 740, 740, 2)}
+    tape = api._stitch(bus, "AB", "OTC", data, NOW.replace(hour=14))
+    assert tape["session_end_minute"] == 810
+    assert tape["path_ohlc"] == dict(o=775, h=775, l=734, c=743)
+    assert tape["intraday_points"][-1]["c"] == 743
+    assert tape["intraday_points"][-1]["volume"] == 2
+    assert api._stitch(bus, "AB", "EM", data, NOW.replace(hour=15))["session_end_minute"] == 900
+
+
+def test_preview_nearest_distinct_levels_in_reference_basis():
+    rows = [{"price": n} for n in (220, 80, 97, 105, 105, 91)]
+    assert api._ladder_preview(rows, 100, False) == [
+        {"role": "支撐", "px_text": "97"}, {"role": "壓力", "px_text": "105"}, {"role": "支撐", "px_text": "91"}]
+
+
 def test_timeout_does_not_wait_for_executor_shutdown():
     event = threading.Event()
     future = api._IO.submit(event.wait, 1)
