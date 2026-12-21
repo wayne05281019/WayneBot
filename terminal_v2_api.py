@@ -256,7 +256,7 @@ def _regime(payload: Dict[str, Any]) -> Dict[str, Any]:
     headwind = bool(ctx.get("headwind_warning")) and direction in ("bull", "both") and not _is_index(payload)
     parts = []
     if twii and not _is_index(payload):
-        parts.append("加權偏" + {"bear": "空", "bull": "多"}.get(twii, "盤整"))
+        parts.append("加權" + {"bear": "偏空", "bull": "偏多"}.get(twii, "盤整"))
     if sox:
         parts.append("費半" + ("偏弱" if sox == "headwind" else "偏強" if sox == "tailwind" else "持平"))
     return {
@@ -320,7 +320,7 @@ def _regime_banner(payload: Dict[str, Any], regime: Dict[str, Any]) -> Optional[
             text += f"・防守 {fmt_px(defense, index=index)}／錨低 {fmt_px(lo, index=index)}"
         context = payload.get("wave_context") or verdict.get("wave_context") or {}
         note = payload.get("wave_anchor_note") or (context.get("wave_anchor_note") if isinstance(context, dict) else context)
-        if meta.get("is_disposition") and note:
+        if meta.get("is_disposition") and isinstance(note, str) and note:
             legs = re.search(r"第4浪錨點 ([\d.]+)，近端次低 ([\d.]+)，.*?腿長為 ([\d.]+)。.*?腿為 ([\d.]+)。", note)
             if legs:
                 low, higher, upper, base = map(lambda n: fmt_px(n, index=index), legs.groups())
@@ -468,12 +468,13 @@ def _scenarios(payload: Dict[str, Any], lines: Dict[str, Any], targets: Dict[str
     suppressed = dual.get("suppressed_reason") or levels.get("targets_suppressed_reason")
     open_targets = [r for r in targets.get("rows") or [] if r.get("status") != "reached"]
     nxt = open_targets[0]["px_text"] if open_targets else None
-    if suppressed or defense is None:
+    confirmed = _bear_hold(payload, _quote_numbers(payload)["price_adj"]) if bear else None
+    if (suppressed and not confirmed) or defense is None:
         reason = {"liquidity_frozen": "流動性凍結"}.get(str(suppressed or "").lower(), "缺結構價位")
         return {"lines": [f"暫不給條件劇本（{reason}）", "等待結構與量能恢復可判讀"], "suppressed_reason": suppressed}
     fx = lambda v: fmt_px(v, index=index)  # noqa: E731
     if bear:
-        first = _bear_hold(payload, _quote_numbers(payload)["price_adj"]) or f"壓在 {fx(defense)} 之下 → 觀察 {fx(confirm) if confirm is not None else (nxt or '下一支撐')}"
+        first = confirmed or f"壓在 {fx(defense)} 之下 → 觀察 {fx(confirm) if confirm is not None else (nxt or '下一支撐')}"
         second = f"收上 {fx(invalidation)} → 空方結構失效，轉看多方重估"
     else:
         hold_to = fx(confirm) if confirm is not None else (nxt or "上方壓力")
@@ -757,17 +758,27 @@ def _prefetched(db_path: str, as_of: str) -> set:
 
 
 def _cold_fetch_minutes(symbol: str, db_path: str, as_of: str, timeout_s: float = COLD_FETCH_TIMEOUT_S) -> bool:
-    """缺歷史柱不寫庫；當日柱只在 live-tick 拼接，不重算主判。"""
+    """冷門股只檢查排程是否已補齊歷史，禁止由 HTTP 觸發寫庫。"""
     now = time.monotonic()
     with _COLD_LOCK:
         until = _COLD_NEG.get(symbol)
         if until and until > now:
             return False
+        if len(_COLD_NEG) >= 256:
+            _COLD_NEG.pop(next(iter(_COLD_NEG)))
         _COLD_NEG[symbol] = now + COLD_NEG_TTL_S
-    return False
+    try:
+        with _read(db_path, timeout=min(0.25, timeout_s)) as con:
+            return bool(_row(con, "SELECT 1 FROM minute_bars WHERE stock_id=? AND ts BETWEEN ? AND ? LIMIT 1",
+                             symbol, as_of + "0900", as_of + "1500"))
+    except sqlite3.Error:
+        return False
 
 
 def _latest_date(db_path: str) -> str:
+    if not db_path or not Path(db_path).is_file():
+        raise sqlite3.OperationalError("行情庫尚未就緒")
+
     def _load() -> str:
         from setup_scanner import latest_complete_date
 
@@ -979,7 +990,7 @@ def scanner_view(as_of: Optional[str] = None, *, db_path: Optional[str] = None) 
     found = _read_scanner_file(path, day)
     if found is not None:
         shaped = _shape_scanner(found, status="ready", source="precomputed")
-        for row in found.get("candidates", []):
+        for row in found.get("candidates", []) + found.get("exhaust_warnings", []):
             _LEVELS.put(("scanner", path, day, row["symbol"]), row)
         SCANNER_CACHE.put(("scan", path, day), shaped)
         return 200, shaped
@@ -1063,8 +1074,8 @@ def _bus(now, path):
         return _BUS
 
 
-def _read(path):
-    return closing(sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, timeout=0.25))
+def _read(path, timeout=0.25):
+    return closing(sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, timeout=timeout))
 
 
 def _row(con, sql, *args):
@@ -1092,6 +1103,8 @@ def _instrument(bus, sid, latest):
             return "INDEX", False, False, False
         with _read(bus.path) as con:
             row = _row(con, "SELECT market FROM daily_quotes WHERE stock_id=? ORDER BY date DESC LIMIT 1", sid)
+            if not row:
+                row = _row(con, "SELECT market FROM stock_directory WHERE stock_id=? LIMIT 1", sid)
             em = _row(con, "SELECT volume FROM emerging_quotes WHERE stock_id=? ORDER BY date DESC LIMIT 1", sid) if not row or row[0] == "EM" else None
             market = "EM" if em else _MARKETS.get(row[0]) if row else None
             disp = _row(con, "SELECT 1 FROM disposition_notices WHERE stock_id=? AND ? BETWEEN start_ymd AND end_ymd", sid, bus.day)
@@ -1295,7 +1308,8 @@ def _ranges(px, high, low, history):
     def bounds(a, b):
         if not a or not b or not px:
             return None
-        return {"low": a, "high": b, "position": round((px - a) / (b - a) * 100, 1) if b > a else 50}
+        return {"low": round(a, 2), "high": round(b, 2),
+                "position": round((px - a) / (b - a) * 100, 1) if b > a else 50}
 
     return {"today": bounds(low, high), "year": bounds(min(low, lo), max(high, hi)) if lo and hi and high and low else None}
 
@@ -1329,6 +1343,9 @@ def live_tick_view(symbol, include_intraday=False, *, db_path=None, now=None):
     q = _result(quote, start + 2)
     result.update(_observe(bus, sid, q, now))
     if result["live_status"] != "ok":
+        if include_intraday and result["live_status"] == "unavailable" and path.done():
+            result.update(_stitch(bus, sid, market, _result(path, start + 3), now))
+            result["live_date"] = bus.day
         return 200, result
     bus.quotes.put(sid, q)
     px = result["price"]
@@ -1403,8 +1420,18 @@ def _warm_once(bus, now):
     with bus.lock:
         active = [s for s, t in reversed(bus.active.items()) if time.monotonic() - t < 1800]
     latest = _latest_date(bus.path)
-    names = dict.fromkeys([*CORE_SIDS, *scanner_top10_from_snapshots(bus.path, bus.day), *active])
-    ids = [s for s in names if _instrument(bus, s, latest)[0] in ("TWSE", "OTC")][:40]
+    scanned = scanner_top10_from_snapshots(bus.path, bus.day)
+    if not scanned:
+        saved = _read_scanner_file(bus.path, latest) or {}
+        scanned = [r["symbol"] for r in saved.get("candidates", [])[:10]]
+    names = dict.fromkeys([*CORE_SIDS, *scanned, *active])
+    ids = []
+    for s in names:
+        market, frozen, *_ = _instrument(bus, s, latest)
+        if not frozen and market in ("TWSE", "OTC"):
+            ids.append(s)
+        if len(ids) == 40:
+            break
     if ids and not _batch(bus, ids, now):
         raise RuntimeError("MIS batch empty")
 
@@ -1488,6 +1515,8 @@ def _send_json(handler: Any, code: int, payload: Dict[str, Any], cache: str) -> 
 def handle_request(handler: Any, route: str) -> None:
     from urllib.parse import parse_qs, urlparse
 
+    if route in ("/api/v2/live-tick", "/api/v2/watchlist-quotes"):
+        return handle_live_request(handler, route)
     query = parse_qs(urlparse(handler.path).query)
     first = lambda name, default="": (query.get(name) or [default])[0]  # noqa: E731
     if route == "/api/v2/chart-payload":
