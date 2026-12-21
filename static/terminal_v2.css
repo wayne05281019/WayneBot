@@ -71,7 +71,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #side { flex: 0 0 clamp(396px, 29%, 450px); align-self: flex-start; max-height: 100%; overflow-y: auto;
   border-left: 1px solid var(--line); background: var(--panel); padding: 6px; display: flex; flex-direction: column; gap: 6px; }
 .card { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; flex: 0 0 auto; }
-#card4.collapsed { height: 36px; padding: 0 10px; }
+#card4.collapsed { padding: 0 10px; }
 #card4:not(.collapsed) { max-height: 260px; overflow-y: auto; }
 .card h3 { margin: 0 0 4px; font-size: 12px; color: var(--muted); font-weight: 600; }
 .discipline { border: 2px solid; border-radius: 6px; padding: 6px 8px; font-weight: 700; font-size: 14px; margin-bottom: 6px; }
@@ -113,10 +113,10 @@ details.ladder summary { cursor: pointer; }
 #star { color: var(--gold); font-size: 19px; padding: 0; }
 .pane { cursor: crosshair; }
 .ranges { display: flex; gap: 16px; margin: 6px 2px 2px; }
-.range { flex: 1; font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+.range { flex: 1; font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .track { position: relative; flex: 1; height: 3px; border-radius: 2px; background: #334155; }
 .track i { position: absolute; top: -2px; height: 7px; width: 3px; border-radius: 2px; background: var(--confirm); }
-.range + .range i { background: var(--pattern, #A78BFA); }
+.range + .range i { background: #A78BFA; }
 #trigger { border: 1px solid currentColor; border-radius: 5px; padding: 4px 8px; font-size: 12px; }
 .normal { color: var(--muted); }
 .confirm_touched { color: var(--confirm); }
@@ -126,6 +126,7 @@ details.ladder summary { cursor: pointer; }
   border-left: 1px solid #334155; background: var(--panel); transform: translateX(100%);
   transition: transform .18s ease-out; display: flex; flex-direction: column; }
 #drawer.open { transform: translateX(0); box-shadow: -10px 0 40px #0006; }
+body.drawer-open #side { flex-basis: 480px; visibility: hidden; }
 .drawer-head, #strategies { display: flex; align-items: center; gap: 8px; }
 .drawer-head { border-bottom: 1px solid #334155; margin-bottom: 12px; padding-bottom: 10px; }
 .drawer-head span { margin-left: auto; font-size: 11px; color: var(--muted); }

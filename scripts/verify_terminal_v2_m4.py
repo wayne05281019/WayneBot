@@ -104,7 +104,7 @@ def _get(url: str) -> int:
 
 def _interaction(page, base, out_dir, vp):
     page.goto(base + "/terminal-v2/7717")
-    page.wait_for_function("window.__tv2Ready?.symbol === '7717'")
+    page.wait_for_function("window.__tv2Ready?.symbol === '7717' && __tv2Ready.live")
     before = page.evaluate("__tv2Layout.minute.visible")
     assert page.evaluate("__tv2Layout.daily.visible.count") == 120
     assert page.evaluate("document.querySelector('[data-layer=sub]').classList.contains('active')")
@@ -123,7 +123,16 @@ def _interaction(page, base, out_dir, vp):
     page.keyboard.press("m")
     page.wait_for_function("window.__tv2Ready?.tf === '30m'")
     page.keyboard.press("m")
-    page.wait_for_function("window.__tv2Ready?.tf === 'intraday'")
+    page.wait_for_function("window.__tv2Ready?.tf === 'intraday' && __tv2Ready.live")
+    tape = page.evaluate("window.__tv2Layout.minute.visible?.count || 0")
+    if tape:
+        page.screenshot(path=str(out_dir / f"{vp}_tape.png"))
+        assert page.evaluate("window.__tv2Layout.minute.price.y0 >= 26")
+        labels = page.evaluate("__tv2Layout.minute.labels.map(r=>r.text).join(' ')")
+        assert all(text in labels for text in ("開", "高", "低", "即時價")), labels
+        assert not page.evaluate(CHECK_JS)["panes"]["minute"]["label_overlap"]
+    else:
+        assert page.evaluate("window.__tv2Layout.minute.status === 'unavailable'")
     page.keyboard.press("m")
     page.wait_for_function("window.__tv2Ready?.tf === '60m'")
     page.click("#star")
@@ -138,11 +147,14 @@ def _interaction(page, base, out_dir, vp):
     width = page.locator("#drawer").bounding_box()["width"]
     assert width == 480
     page.locator(".stock-row").first.click()
-    page.wait_for_function("window.__tv2Layout?.daily?.scan?.length === 4")
+    page.wait_for_function("window.__tv2Layout?.daily?.scan?.length === 4 && window.__tv2Ready.live")
     picked = page.evaluate("__tv2Ready.symbol")
+    page.wait_for_function("document.querySelector('#pane-daily').getBoundingClientRect().right <= document.querySelector('#drawer').getBoundingClientRect().left + .5")
     page.screenshot(path=str(out_dir / f"{vp}_drawer.png"))
     page.keyboard.press("ArrowDown")
     page.wait_for_function("window.__tv2Layout?.daily?.scan?.length === 4")
+    if page.locator(".stock-row").count() > 1:
+        assert page.evaluate("__tv2Ready.symbol") != picked
     page.keyboard.press("Escape")
     page.wait_for_function("document.querySelector('#drawer').inert")
     page.keyboard.press("/")
@@ -150,7 +162,7 @@ def _interaction(page, base, out_dir, vp):
     page.keyboard.press("Enter")
     page.wait_for_function("window.__tv2Ready?.symbol === '2330'")
     assert page.evaluate("!__tv2Layout.daily.scan && !__tv2Layout.minute.scan")
-    return {"viewport": vp, "default_minutes": before["count"], "linked_hover": True,
+    return {"viewport": vp, "default_minutes": before["count"], "tape_points": tape, "linked_hover": True,
             "zoom_below_15": True, "centered_date": day["date"], "drawer_width": width,
             "picked": picked, "overlay_lines": 4, "manual_switch_cleared": True}
 
@@ -191,7 +203,7 @@ def main() -> int:
                 errors.clear()
                 page.goto(f"{base}/terminal-v2/{sym}", wait_until="domcontentloaded")
                 page.wait_for_function(f"window.__tv2Ready && window.__tv2Ready.symbol === '{sym}'", timeout=60000)
-                page.wait_for_timeout(150)
+                page.wait_for_function("Boolean(window.__tv2Ready.live)")
                 got = page.evaluate(CHECK_JS)
                 robots = page.eval_on_selector('meta[name="robots"]', "m => m.content")
                 shot = out_dir / f"{vp['name']}_{sym}.png"
@@ -219,7 +231,7 @@ def main() -> int:
                 for name, pane in (got["panes"] or {}).items():
                     if not pane:
                         continue
-                    if pane.get("safe_top", 26) < 26:
+                    if pane["status"] == "ok" and (pane.get("safe_top") or 0) < 26:
                         problems.append(f"{name}_hud")
                     if pane["cap_overflow"]:
                         problems.append(f"{name}_capsule_overflow")

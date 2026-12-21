@@ -14,7 +14,6 @@
   var TIME_H = 18;
   var VOL_RATIO = 0.19;
   var PAD_L = 6;
-  var RIGHT_BUFFER = 10;
   var MIN_DATE_GAP = 56;
   var SUB_LOD = 90;
   var FONT = '11px -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", sans-serif';
@@ -163,7 +162,7 @@
       var w = ctx.measureText(rq.text).width + 6;
       var h = rq.small ? 13 : 15;
       var up = rq.kind !== 'BOTTOM';
-      var gaps = [6, 14];
+      var gaps = rq.tape ? [6, 14, 26, 42] : [6, 14];
       var cands = [];
       gaps.forEach(function (g) {
         var ur = { x: rq.x + 3, y: rq.y - g - h };
@@ -308,10 +307,14 @@
       });
     });
     ctx.setLineDash([]);
-    [[0, 'o', '開'], [high, 'h', '高'], [low, 'l', '低'], [bars.length - 1, 'c', '即時價']].forEach(function (a, order) {
+    const marks = [[high, 'h', '高'], [low, 'l', '低'], [bars.length - 1, 'c', '即時價']];
+    const opening = marks.find(([i, k]) => i === 0 && bars[0][k] === bars[0].o);
+    if (opening) opening[2] = '開／' + opening[2];
+    else marks.unshift([0, 'o', '開']);
+    marks.forEach(function (a, order) {
       var b = bars[a[0]], px = b[a[1]];
-      labels.push({ x: x(a[0]), y: y(px), text: a[2] + ' ' + fmtPx(px, index) + (order === 3 ? ' (' + b.time + ')' : ''),
-        kind: a[1] === 'l' ? 'low' : 'high', prio: 0, color: C.confirm, order: order });
+      labels.push({ x: x(a[0]), y: y(px), tape:true, text: a[2] + ' ' + fmtPx(px, index) + (a[1] === 'c' ? ' (' + b.time + ')' : ''),
+        kind: a[1] === 'l' ? 'BOTTOM' : 'TOP', prio: 0, color: C.confirm, order: order });
     });
   }
 
@@ -381,7 +384,8 @@
     var levels = opts.layers.lines && !opts.tape ? levelItems(pres, basisForLevels) : [];
     if (opts.scan && !opts.tape) {
       levels = opts.scan.map(function (r) {
-        return {kind: r.key, price: r.price, text: r.text, color: C[r.key] || C.macro, prio: PRIORITY[r.key] || 0};
+        return {kind: r.key, price: r.price, text: r.text,
+          color: r.key === 'invalidation' ? C.invalid : C[r.key] || C.macro, prio: PRIORITY[r.key] || 0};
       });
       out.scan = opts.scan;
     }
@@ -580,7 +584,8 @@
       ctx.lineTo(plot.x1, py);
       ctx.stroke();
       ctx.setLineDash([]);
-      axisItems.push({ y: py, text: (end < bars.length ? '收 ' : '現 ') + fmtPx(lastBar.c, index), color: lastBar.c >= lastBar.o ? C.up : C.down, prio: PRIORITY.price, kind: 'price' });
+      const current = end === bars.length && (opts.tape || bars[end - 1].is_live_overlay);
+      axisItems.push({ y: py, text: (current ? '現 ' : '收 ') + fmtPx(lastBar.c, index), color: lastBar.c >= lastBar.o ? C.up : C.down, prio: PRIORITY.price, kind: 'price' });
     }
     var axisBox = { y0: price.y0, y1: price.y1 };
     var sched = scheduleAxis(ctx, axisItems, axisBox, plot.x1, axisW);
@@ -655,6 +660,10 @@
     var segs = opts.segments || [];
     var daily = opts.pane === 'daily';
     var index = !!(((opts.presentation || {}).header) || {}).is_index;
+    function pointText(pt) {
+      const label = String(pt.label || '').replace(/\s+[\d,]+(?:\.\d+)?$/, '');
+      return ({H:'高', L:'低'}[label] || label) + ' ' + fmtPx(pt.price, index);
+    }
     var field = daily ? 'trade_date' : 'timestamp';
     var keyOf = function (pt) {
       if (daily) return String(pt.trade_date || '');
@@ -707,7 +716,7 @@
       if (startsLeft && macro) {
         var t = (price.x0 - xa) / ((xb - xa) || 1);
         var yEdge = ya + (yb - ya) * Math.max(0, Math.min(1, t));
-        labelReq.push({ x: price.x0 + 2, y: yEdge, text: '◀ ' + (s.start_point.label || '') + ' ' + fmtPx(s.start_point.price, index), kind: s.start_point.kind, prio: 0, color: color, fixed: true, order: order });
+        labelReq.push({ x: price.x0 + 2, y: yEdge, text: '◀ ' + pointText(s.start_point), kind: s.start_point.kind, prio: 0, color: color, fixed: true, order: order });
       }
       [[s.start_point, xa, ya, startsLeft], [s.end_point, xb, yb, false]].forEach(function (p) {
         var pt = p[0];
@@ -716,7 +725,7 @@
         if (seen[id]) return;
         seen[id] = true;
         if (p[1] < price.x0 || p[1] > price.x1) return;
-        labelReq.push({ x: p[1], y: p[2], text: String(pt.label) + ' ' + fmtPx(pt.price, index), kind: pt.kind, prio: prio, color: color, small: !macro, order: order });
+        labelReq.push({ x: p[1], y: p[2], text: pointText(pt), kind: pt.kind, prio: prio, color: color, small: !macro, order: order });
       });
       order += 1;
     });
@@ -733,11 +742,11 @@
       for (var i = start; i < end; i++) {
         var td = String(bars[i].trade_date || '');
         var m = td.slice(0, 6);
-        if (m === prevMonth) continue;
+        if (m === prevMonth && spacing < 30) continue;
         prevMonth = m;
         var x = xOf(i);
         if (x - lastX < MIN_DATE_GAP || x > plot.x1 - 30) continue;
-        ctx.fillText(td.slice(0, 4) + '/' + td.slice(4, 6), Math.max(plot.x0, x), y);
+        ctx.fillText(spacing < 30 ? td.slice(0, 4) + '/' + td.slice(4, 6) : td.slice(4, 6) + '/' + td.slice(6), Math.max(plot.x0, x), y);
         lastX = x;
       }
       return;
@@ -757,7 +766,7 @@
         continue;
       }
       if ((perDay[d] || 0) * spacing >= 110 && xx - lastX >= MIN_DATE_GAP && xx < plot.x1 - 30) {
-        ctx.fillText(String(bars[j].timestamp || '').slice(11, 16), xx, y);
+        ctx.fillText(bars[j].time || String(bars[j].timestamp || '').slice(11, 16), xx, y);
         lastX = xx;
       }
     }

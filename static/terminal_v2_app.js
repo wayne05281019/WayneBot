@@ -9,7 +9,7 @@
     basis: 'adj',
     page: 'wave',
     layers: { macro: true, pattern: true, lines: true, sub: true, ma: false, spike: false, fib: false },
-    viewport: {}, live: null, scanner: null, tab: 'scan', strategy: '', picks: [],
+    viewport: {}, live: null, tab: 'scan', strategy: '', picks: [],
     tickTimer: 0, drawerTimer: 0, drawerSeq: 0,
     data: null,
     controller: null,
@@ -78,6 +78,9 @@
     if (state.symbol !== sid) {
       state.viewport = {};
       state.live = null;
+      $('#side').style.visibility = 'hidden';
+      $('#hdr-symbol').textContent = sid;
+      for (const field of ['name','badges','price','change','ts','regime']) clear($('#hdr-' + field));
     }
     state.pick = pick || null;
     state.symbol = sid;
@@ -128,6 +131,7 @@
     (h.badges || []).forEach(function (b) { badges.appendChild(el('span', 'badge ' + b.level, b.label)); });
     var dir = h.change == null ? '' : (h.change >= 0 ? 'up' : 'down');
     $('#hdr-price').textContent = h.price_text || '—';
+    $('#hdr-price').title = h.limit_up == null ? '' : '漲停 ' + h.limit_up + '／跌停 ' + h.limit_down;
     $('#hdr-price').className = 'hdr-price num ' + dir;
     $('#hdr-change').textContent = (h.change_text || '—') + ' ' + (h.change_pct_text || '');
     $('#hdr-change').className = 'hdr-change num ' + dir;
@@ -274,7 +278,7 @@
       ...b, trade_date:live.live_date, timestamp:live.live_date + ' ' + b.time, ohlc_raw:b
     })) : Array.from(byTime.values());
     const unavailable = tape ? (minute.length < 2 ? live.intraday_note || '尚無今日分時' : null) :
-      (status === 'unavailable_frozen' || !minute.length ? STATUS_TEXT[status] : null);
+      (status === 'unavailable_frozen' && !minute.some(b => b.is_live_overlay) || !minute.length ? STATUS_TEXT[status] : null);
     layout.minute = window.TV2Canvas.drawPane($('#pane-minute .layer-base'), $('#pane-minute .layer-hud'), {
       pane: 'minute', bars: minute, segments: payload.overlay_segments || [], presentation: p,
       layers: state.layers, basis: 'raw', compact: false, tf: state.tf, unavailable, tape, scan,
@@ -302,10 +306,11 @@
     renderCard4(p);
     $('#tb-status').textContent = (d.as_of_date || '') + (STATUS_TEXT[d.intraday_status] ? '・' + STATUS_TEXT[d.intraday_status] : '');
     document.title = (p.header || {}).symbol + ' ' + ((p.header || {}).name || '') + '｜終端 v2';
-    $('#panes').style.visibility = '';
+    $('#panes').style.visibility = $('#side').style.visibility = '';
     renderCharts();
     window.__tv2Ready = { symbol: state.symbol, tf: state.tf, view: state.view, at: Date.now() };
-    if (!d.payload.meta.is_liquidity_frozen) pollLive(state.seq);
+    if (d.payload.meta.is_liquidity_frozen) window.__tv2Ready.live = 'frozen';
+    else pollLive(state.seq);
   }
 
   const triggers = {normal:'未觸價', confirm_touched:'觸及確認', defense_breached:'穿越防守', invalidation_breached:'穿越失效'};
@@ -317,8 +322,8 @@
       const q = await resp.json();
       if (seq !== state.seq) return;
       stop = q.skip_polling;
-      state.live = q;
       const p = state.data.presentation;
+      state.live = q;
       const bar = $('#trigger');
       bar.hidden = true;
       if (q.live_status === 'ok') {
@@ -330,7 +335,6 @@
         $('#hdr-dot').className = 'status-dot ' + (stop ? 'dot-grey' : 'dot-green');
         const volume = q.volume == null ? '' : '量 ' + q.volume + (q.estimated_volume == null ? '' : ' · 預估 ' + q.estimated_volume);
         $('#tb-status').textContent = volume;
-        if (q.limit_up != null) $('#hdr-price').title = '漲停 ' + q.limit_up + '／跌停 ' + q.limit_down;
         bar.hidden = q.trigger_state === 'normal';
         bar.className = q.trigger_state;
         bar.textContent = [triggers[q.trigger_state], q.session_confirm_note].filter(Boolean).join(' ｜ ');
@@ -344,7 +348,8 @@
         document.querySelectorAll('[data-line]').forEach((cell, i) => { cell.textContent = p.three_lines.rows[i].dist_text; });
         if (!stop || q.live_status === 'stale_prev_day') $('#tb-status').textContent = '即時行情未更新・顯示官方收盤';
       }
-      scheduleCharts();
+      renderCharts();
+      window.__tv2Ready.live = q.live_status;
     } catch (err) {
       if (seq === state.seq) $('#hdr-dot').className = 'status-dot dot-red';
     } finally {
@@ -460,6 +465,7 @@
     clearTimeout(state.drawerTimer);
     $('#drawer').inert = !open;
     $('#drawer').classList.toggle('open', open);
+    document.body.classList.toggle('drawer-open', open);
     $('#btn-scanner').setAttribute('aria-expanded', String(open));
     if (!open) return;
     const tabs = clear($('#strategies')), list = clear($('#drawer-list')), info = $('#drawer-info');
@@ -483,7 +489,7 @@
         }
         state.picks = rows(state.strategy);
         info.textContent = [s.as_of_date, s.status === 'ready' ? '型態吻合分數' : s.status === 'computing' ? '背景計算中' : '暫不可用',
-          s.heatmap_stale ? '資金表過期' : ''].filter(Boolean).join(' · ');
+          s.heatmap_stale ? '資金表過期 ' + (s.heatmap_as_of || '') : ''].filter(Boolean).join(' · ');
         if (s.status === 'computing') setTimeout(() => { if (seq === state.drawerSeq) drawer(true); }, 4000);
       } catch {
         if (seq === state.drawerSeq) info.textContent = '選股暫時無法讀取';
