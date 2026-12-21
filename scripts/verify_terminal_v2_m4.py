@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Phase 4A：/terminal-v2 MacBook 15 吋版面驗收（無頭瀏覽器，不進 pytest、不上 Render）。
+"""Phase 4B：/terminal-v2 MacBook 視窗與互動驗收（無頭瀏覽器，不進 pytest、不上 Render）。
 
 用法：PYTHONPATH=. python3 scripts/verify_terminal_v2_m4.py [--out DIR]
 """
@@ -8,10 +8,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import sys
 import threading
-import time
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -23,7 +21,7 @@ os.environ.setdefault("WAYNE_DB_PATH", str(ROOT / "data" / "wayne_market.db"))
 
 SYMBOLS = ("2408", "7717", "2330", "1260", "5205", "8046", "TWII")
 VIEWPORTS = (
-    {"name": "1440x900", "width": 1440, "height": 760, "dpr": 1},
+    {"name": "1440x900", "width": 1440, "height": 900, "dpr": 1},
     {"name": "1710x1107@2x", "width": 1710, "height": 1107, "dpr": 2},
 )
 NO_ACTOR = ("7717", "1260")
@@ -33,6 +31,9 @@ CHECK_JS = r"""
   const out = {};
   const vh = window.innerHeight;
   const side = document.querySelector('#side').getBoundingClientRect();
+  out.side_height = side.height;
+  out.clipped = [...document.querySelectorAll('#side, .card, .c-val, .hdr-badges, .tb-left')].filter(
+    e => e.scrollHeight > e.clientHeight+1 || e.scrollWidth > e.clientWidth+1).map(e => e.id || e.className);
   const c1 = document.querySelector('#card1').getBoundingClientRect();
   const disc = document.querySelector('.discipline');
   const d = disc ? disc.getBoundingClientRect() : null;
@@ -74,7 +75,7 @@ CHECK_JS = r"""
     panes[name] = {
       status: p.status, axisW: p.axisW, capsules: p.capsules.length, labels: p.labels.length, pins: p.pins.length,
       cap_overflow: capOverflow, cap_overlap: capOverlap, label_overlap: labelOverlap, label_out_of_plot: labelOut,
-      dropped: p.dropped, visible: p.visible ? p.visible.count : 0,
+      dropped: p.dropped, visible: p.visible ? p.visible.count : 0, safe_top: p.price?.y0,
       capsule_text: p.capsules.map(c => c.text), pin_text: p.pins.map(c => c.text)
     };
   }
@@ -101,10 +102,64 @@ def _get(url: str) -> int:
         return int(exc.code)
 
 
+def _interaction(page, base, out_dir, vp):
+    page.goto(base + "/terminal-v2/7717")
+    page.wait_for_function("window.__tv2Ready?.symbol === '7717'")
+    before = page.evaluate("__tv2Layout.minute.visible")
+    assert page.evaluate("__tv2Layout.daily.visible.count") == 120
+    assert page.evaluate("document.querySelector('[data-layer=sub]').classList.contains('active')")
+    canvas = page.locator("#pane-minute .layer-base")
+    canvas.hover(position={"x": 360, "y": 80})
+    page.wait_for_function("__tv2Layout.daily.highlight && __tv2Layout.daily.highlight === __tv2Layout.minute.highlight")
+    canvas.dispatch_event("wheel", {"deltaY": -120, "ctrlKey": True, "clientX": 360, "clientY": 600})
+    page.wait_for_function("__tv2Layout.minute.visible.count < 15")
+    day = page.evaluate("""() => {
+      const d = __tv2Layout.daily, v = d.visible;
+      const x = d.plot.x0 + (v.count - 9.5) * v.spacing;
+      return {x, date:d.hit(x)};
+    }""")
+    page.locator("#pane-daily .layer-base").dblclick(position={"x": day["x"], "y": 100})
+    page.wait_for_function("date => __tv2Layout.minute.visible.from <= date && __tv2Layout.minute.visible.to >= date", arg=day["date"])
+    page.keyboard.press("m")
+    page.wait_for_function("window.__tv2Ready?.tf === '30m'")
+    page.keyboard.press("m")
+    page.wait_for_function("window.__tv2Ready?.tf === 'intraday'")
+    page.keyboard.press("m")
+    page.wait_for_function("window.__tv2Ready?.tf === '60m'")
+    page.click("#star")
+    page.click("#btn-scanner")
+    page.locator("#strategies button").first.wait_for()
+    assert page.locator("#strategies button").count() == 6
+    page.click("[data-tab=watch]")
+    page.locator('.stock-row[data-symbol="7717"]').wait_for()
+    page.click("[data-tab=scan]")
+    page.locator(".stock-row").first.wait_for()
+    page.wait_for_function("document.querySelector('#drawer').getBoundingClientRect().right <= innerWidth + .5")
+    width = page.locator("#drawer").bounding_box()["width"]
+    assert width == 480
+    page.locator(".stock-row").first.click()
+    page.wait_for_function("window.__tv2Layout?.daily?.scan?.length === 4")
+    picked = page.evaluate("__tv2Ready.symbol")
+    page.screenshot(path=str(out_dir / f"{vp}_drawer.png"))
+    page.keyboard.press("ArrowDown")
+    page.wait_for_function("window.__tv2Layout?.daily?.scan?.length === 4")
+    page.keyboard.press("Escape")
+    page.wait_for_function("document.querySelector('#drawer').inert")
+    page.keyboard.press("/")
+    page.keyboard.type("2330")
+    page.keyboard.press("Enter")
+    page.wait_for_function("window.__tv2Ready?.symbol === '2330'")
+    assert page.evaluate("!__tv2Layout.daily.scan && !__tv2Layout.minute.scan")
+    return {"viewport": vp, "default_minutes": before["count"], "linked_hover": True,
+            "zoom_below_15": True, "centered_date": day["date"], "drawer_width": width,
+            "picked": picked, "overlay_lines": 4, "manual_switch_cleared": True}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--out", default="/opt/cursor/artifacts/terminal_v2_m4")
+    parser.add_argument("--scanner", type=Path, help="同交易日 scan_setup_candidates 的實數 JSON，避免重掃")
     args = parser.parse_args()
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -112,14 +167,22 @@ def main() -> int:
     base = f"http://127.0.0.1:{args.port}"
     from playwright.sync_api import sync_playwright
 
-    report = {"legacy_live_terminal_7717": _get(base + "/live/terminal/7717"), "runs": []}
+    import terminal_v2_api as api
+
+    path = api._db_path()
+    day = api._latest_date(path)
+    scan = json.loads(args.scanner.read_text()) if args.scanner else api._read_scanner_file(path, day) or api.SCAN_COMPUTE(path, day)
+    if scan["as_of_date"] != day:
+        raise ValueError("選股與行情日不符")
+    api.SCANNER_CACHE.put(("scan", path, day), api._shape_scanner(scan, status="ready", source="precomputed"))
+    report = {"legacy_live_terminal_7717": _get(base + "/live/terminal/7717"), "runs": [], "interactions": []}
     for sym in SYMBOLS:
         _get(f"{base}/api/v2/chart-payload?symbol={sym}&tf=60m&mode=close")
     failures = []
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         for vp in VIEWPORTS:
-            ctx = browser.new_context(viewport={"width": vp["width"], "height": vp["height"]}, device_scale_factor=vp["dpr"])
+            ctx = browser.new_context(viewport={"width": vp["width"], "height": vp["height"]}, device_scale_factor=vp["dpr"], timezone_id="Asia/Taipei")
             page = ctx.new_page()
             errors = []
             page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
@@ -141,8 +204,8 @@ def main() -> int:
                     problems.append("robots")
                 if got["discipline_clipped"]:
                     problems.append("discipline_clipped")
-                if got["cards_height"] > 630 + 0.5:
-                    problems.append("cards_over_630")
+                if got["side_height"] > 620 or got["clipped"]:
+                    problems.append(f"side={got['side_height']} clipped={got['clipped']}")
                 if not got["cards_fit_viewport"]:
                     problems.append("cards_off_screen")
                 if abs(got["topbar_h"] - 44) > 0.5 or abs(got["toolbar_h"] - 28) > 0.5 or got["topbar_overflow"]:
@@ -156,6 +219,8 @@ def main() -> int:
                 for name, pane in (got["panes"] or {}).items():
                     if not pane:
                         continue
+                    if pane.get("safe_top", 26) < 26:
+                        problems.append(f"{name}_hud")
                     if pane["cap_overflow"]:
                         problems.append(f"{name}_capsule_overflow")
                     if pane["cap_overlap"] or pane["label_overlap"]:
@@ -166,11 +231,10 @@ def main() -> int:
                 if problems:
                     failures.append(f"{vp['name']} {sym}: {','.join(problems)}")
                 report["runs"].append(row)
-            for sym, tf, view in (("2408", "30m", "35"), ("TWII", "30m", "55")):
-                page.goto(f"{base}/terminal-v2/{sym}?tf={tf}&view={view}", wait_until="domcontentloaded")
-                page.wait_for_function(f"window.__tv2Ready && window.__tv2Ready.symbol === '{sym}' && window.__tv2Ready.tf === '{tf}'", timeout=60000)
-                page.wait_for_timeout(150)
-                page.screenshot(path=str(out_dir / f"{vp['name']}_{sym}_{tf}_{view}.png"))
+            errors.clear()
+            report["interactions"].append(_interaction(page, base, out_dir, vp["name"]))
+            if errors:
+                failures.extend(errors)
             ctx.close()
         browser.close()
     server.shutdown()
@@ -188,6 +252,8 @@ def main() -> int:
         "fake_probability_pages": sum(1 for r in report["runs"] if r["has_prob_word"] or r["scenario_has_pct"]),
         "actor_misjudged_7717_1260": sum(1 for r in report["runs"] if r["symbol"] in NO_ACTOR and r["actor_mentions"] != r["actor_honest"]),
         "max_cards_height": round(max(r["cards_height"] for r in report["runs"]), 1),
+        "max_side_height": round(max(r["side_height"] for r in report["runs"]), 1),
+        "interactions": report["interactions"],
         "legacy_live_terminal_7717": report["legacy_live_terminal_7717"],
         "failures": failures,
     }
