@@ -3,21 +3,24 @@
   'use strict';
 
   var C = {
-    bg: '#0B0F17', bgAlt: '#131B29', grid: '#1A2333', axisText: '#94A3B8', muted: '#64748B',
-    up: '#EF5350', down: '#26A69A', gold: '#FACC15',
+    bg: '#0B0F17', bgAlt: '#131B29', grid: '#1A2333', axisText: '#CBD5E1',
+    up: '#FF5C5C', down: '#2EE6B5', gold: '#FACC15',
     confirm: '#38BDF8', defense: '#F59E0B', invalid: '#F43F5E',
     macro: '#F8FAFC', subA: '#38BDF8', subB: '#FB923C', pattern: '#A78BFA',
     target: '#94A3B8', price: '#E5E7EB', ma20: '#EAB308', ma60: '#C084FC', spike: '#F97316', fib: '#475569',
     volUnreliable: '#475569', frozen: '#1E293B'
   };
-  var HUD_H = 24;
+  var HUD_H = 28;
   var TIME_H = 18;
   var VOL_RATIO = 0.19;
   var PAD_L = 6;
   var MIN_DATE_GAP = 56;
   var SUB_LOD = 90;
-  var FONT = '11px -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", sans-serif';
-  var FONT_SMALL = '10px -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", sans-serif';
+  const FAMILY = ' -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", sans-serif';
+  const FONT = 'bold 13px' + FAMILY;
+  const FONT_SMALL = '12px' + FAMILY;
+  const FILL = {invalidation:'#E11D48', defense_invalidation:'#E11D48', target:'#4C1D95'};
+  const changeColor = n => n > 0 ? C.up : n < 0 ? C.down : C.axisText;
   var PRIORITY = { invalidation: 0, defense_invalidation: 0, defense: 1, confirm: 2, price: 3, target: 4 };
 
   function prep(canvas) {
@@ -83,9 +86,8 @@
     items.forEach(function (it) {
       ctx.font = FONT;
       var mainW = ctx.measureText(it.text).width;
-      ctx.font = FONT_SMALL;
       var subW = it.sub ? ctx.measureText(it.sub).width : 0;
-      var h = it.sub ? 27 : 16;
+      var h = it.sub ? 36 : 20;
       var w = axisW - 6;
       var textW = Math.max(mainW, subW) + 8;
       var want = it.y - h / 2;
@@ -123,30 +125,19 @@
         ctx.lineTo(r.x, cy);
         ctx.stroke();
       }
-      ctx.fillStyle = '#0F172A';
+      ctx.fillStyle = FILL[r.kind] || r.color;
       ctx.fillRect(r.x, r.y, r.w, r.h);
       ctx.lineWidth = 1.5;
-      if (r.color2) {
-        ctx.strokeStyle = r.color2;
-        ctx.strokeRect(r.x + 0.75, r.y + 0.75, r.w - 1.5, r.h - 1.5);
-        ctx.strokeStyle = r.color;
-        ctx.beginPath();
-        ctx.moveTo(r.x + 0.75, r.y + r.h - 0.75);
-        ctx.lineTo(r.x + r.w - 0.75, r.y + r.h - 0.75);
-        ctx.lineTo(r.x + r.w - 0.75, r.y + 0.75);
-        ctx.stroke();
-      } else {
-        ctx.strokeStyle = r.color;
+      if (r.color2 || r.kind === 'price') {
+        ctx.strokeStyle = r.color2 || '#FFFFFF';
         ctx.strokeRect(r.x + 0.75, r.y + 0.75, r.w - 1.5, r.h - 1.5);
       }
-      ctx.fillStyle = '#F8FAFC';
+      ctx.fillStyle = FILL[r.kind] ? '#FFFFFF' : C.bg;
       ctx.font = FONT;
       ctx.textBaseline = 'middle';
-      ctx.fillText(r.text, r.x + 4, r.sub ? r.y + 8 : r.y + r.h / 2);
+      ctx.fillText(r.text, r.x + 4, r.sub ? r.y + 10 : r.y + r.h / 2);
       if (r.sub) {
-        ctx.font = FONT_SMALL;
-        ctx.fillStyle = '#CBD5E1';
-        ctx.fillText(r.sub, r.x + 4, r.y + 20);
+        ctx.fillText(r.sub, r.x + 4, r.y + 26);
       }
     });
     return { placed: placed, dropped: dropped };
@@ -158,9 +149,9 @@
     var dropped = 0;
     requests.sort(function (a, b) { return a.prio - b.prio || b.order - a.order; });
     requests.forEach(function (rq) {
-      ctx.font = rq.small ? FONT_SMALL : FONT;
+      ctx.font = FONT;
       var w = ctx.measureText(rq.text).width + 6;
-      var h = rq.small ? 13 : 15;
+      var h = 19;
       var up = rq.kind !== 'BOTTOM';
       var gaps = rq.tape ? [6, 14, 26, 42] : [6, 14];
       var cands = [];
@@ -209,10 +200,13 @@
         ctx.arc(r.ax, r.ay, 2.4, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.fillStyle = 'rgba(11,15,23,0.82)';
+      ctx.fillStyle = 'rgba(11,15,23,0.92)';
       ctx.fillRect(r.x, r.y, r.w, r.h);
-      ctx.fillStyle = r.color;
-      ctx.font = r.small ? FONT_SMALL : FONT;
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = r.color;
+      ctx.strokeRect(r.x + .5, r.y + .5, r.w - 1, r.h - 1);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = FONT;
       ctx.textBaseline = 'middle';
       ctx.fillText(r.text, r.x + 3, r.y + r.h / 2);
     });
@@ -298,8 +292,8 @@
         var prev = bars[i - 1][key];
         if (prev == null || b[key] == null) return;
         ctx.beginPath();
-        ctx.lineWidth = key === 'c' ? 1.8 : 1;
-        ctx.strokeStyle = key === 'c' ? C.confirm : '#e2e8f0ad';
+        ctx.lineWidth = key === 'c' ? 2 : 1.5;
+        ctx.strokeStyle = key === 'c' ? C.confirm : '#E2E8F0';
         ctx.setLineDash(b.gap_bridged ? [6, 5] : key === 'c' ? [] : [3, 4]);
         ctx.moveTo(x(i - 1), y(prev));
         ctx.lineTo(x(i), y(b[key]));
@@ -328,7 +322,8 @@
     var header = pres.header || {};
     var index = !!header.is_index;
     var dual = !!((pres.three_lines || {}).dual_basis);
-    var axisW = (index || dual) ? 122 : 108;
+    var axisW = (index || dual) ? 126 : 110;
+    const live = opts.live || {};
     var out = { pane: opts.pane, W: W, H: H, axisW: axisW, capsules: [], labels: [], pins: [], status: 'ok', dropped: { capsules: 0, labels: 0 } };
     ctx.fillStyle = C.bg;
     ctx.fillRect(0, 0, W, H);
@@ -366,10 +361,11 @@
     var left = view.left == null ? bars.length - count : Math.max(0, Math.min(bars.length - count, view.left));
     var start = Math.floor(left), end = Math.min(bars.length, Math.ceil(left + count));
     var width = plotW - Math.min(72, plotW * .075);
-    var spacing = width / (opts.tape ? Math.max(1, bars[end - 1].minute - bars[0].minute + 1) : count);
+    const sessionEnd = live.session_end_minute || 810;
+    var spacing = width / (opts.tape ? sessionEnd - 540 + 1 : count);
     out.visible = { start, left, end, count, spacing, width, total: bars.length,
       from: bars[start].trade_date, to: bars[end - 1].trade_date };
-    var xOf = function (i) { return plot.x0 + ((opts.tape ? bars[i].minute - bars[0].minute : i - left) + 0.5) * spacing; };
+    var xOf = function (i) { return plot.x0 + ((opts.tape ? bars[i].minute - 540 : i - left) + 0.5) * spacing; };
     out.hit = function (x) {
       var i = opts.tape ? bars.findIndex((b, j) => xOf(j) + spacing / 2 >= x) : Math.floor(left + (x - plot.x0) / spacing);
       return i < start || i >= end ? null : bars[i].trade_date;
@@ -396,6 +392,7 @@
     var yOf = function (p) { return price.y1 - (p - range.lo) / span * (price.y1 - price.y0); };
     out.range = range;
 
+    let provisionalX;
     if (opts.pane === 'minute') {
       var day = null;
       var parity = 0;
@@ -405,6 +402,7 @@
         var x0 = Math.max(plot.x0, xOf(from) - spacing / 2);
         var x1 = Math.min(plot.x1, xOf(to) + spacing / 2);
         ctx.fillRect(x0, plot.y0, x1 - x0, plot.y1 - plot.y0);
+        if (!opts.tape && bars[to].is_live_overlay) provisionalX = x1;
       };
       for (var i = start; i < end; i++) {
         var td = bars[i].trade_date;
@@ -420,7 +418,11 @@
 
     var step = niceStep(span, Math.max(3, Math.floor((price.y1 - price.y0) / 60)));
     var ticks = [];
-    for (var t = Math.ceil(range.lo / step) * step; t <= range.hi; t += step) ticks.push(t);
+    if (opts.tape) {
+      for (let n = 1; n <= 7; n++) ticks.push(range.lo + span * n / 8);
+    } else {
+      for (var t = Math.ceil(range.lo / step) * step; t <= range.hi; t += step) ticks.push(t);
+    }
     ctx.strokeStyle = C.grid;
     ctx.lineWidth = 1;
     ctx.setLineDash([]);
@@ -490,8 +492,7 @@
       var b = bars[j][key];
       if (!b) continue;
       var x = xOf(j);
-      var upBar = b.c >= b.o;
-      var col = upBar ? C.up : C.down;
+      var col = b.c === b.o ? C.axisText : b.c > b.o ? C.up : C.down;
       ctx.strokeStyle = col;
       ctx.fillStyle = col;
       ctx.lineWidth = 1;
@@ -503,7 +504,7 @@
       var yo = yOf(b.o);
       var yc = yOf(b.c);
       ctx.fillRect(x - bodyW / 2, Math.min(yo, yc), bodyW, Math.max(1, Math.abs(yc - yo)));
-      if (bars[j].is_live_overlay) {
+      if (opts.pane === 'daily' && bars[j].is_live_overlay) {
         ctx.strokeStyle = C.price;
         ctx.setLineDash([3, 2]);
         ctx.strokeRect(x - bodyW / 2 - 2, yOf(b.h) - 2, bodyW + 4, Math.max(6, yOf(b.l) - yOf(b.h) + 4));
@@ -575,7 +576,10 @@
     });
     ctx.setLineDash([]);
     if (lastBar) {
-      var py = yOf(lastBar.c);
+      const current = end === bars.length && live.live_status === 'ok' &&
+        (opts.tape || bars[end - 1].is_live_overlay || (opts.pane === 'daily' && live.live_date >= bars[end - 1].trade_date));
+      const px = current ? live.price : lastBar.c;
+      var py = Math.max(price.y0, Math.min(price.y1, yOf(px)));
       ctx.strokeStyle = C.price;
       dash(ctx, 'price');
       ctx.lineWidth = 1;
@@ -584,8 +588,8 @@
       ctx.lineTo(plot.x1, py);
       ctx.stroke();
       ctx.setLineDash([]);
-      const current = end === bars.length && (opts.tape || bars[end - 1].is_live_overlay);
-      axisItems.push({ y: py, text: (current ? '現 ' : '收 ') + fmtPx(lastBar.c, index), color: lastBar.c >= lastBar.o ? C.up : C.down, prio: PRIORITY.price, kind: 'price' });
+      axisItems.push({ y: py, text: (current ? '現 ' : '收 ') + fmtPx(px, index),
+        color: current ? changeColor(live.change) : C.price, prio: PRIORITY.price, kind: 'price' });
     }
     var axisBox = { y0: price.y0, y1: price.y1 };
     var sched = scheduleAxis(ctx, axisItems, axisBox, plot.x1, axisW);
@@ -595,32 +599,49 @@
     ctx.fillStyle = C.axisText;
     ctx.font = FONT_SMALL;
     ctx.textBaseline = 'middle';
+    out.yTicks = [];
     ticks.forEach(function (tv) {
       var y = yOf(tv);
       var r = { x: plot.x1 + 3, y: y - 6, w: axisW - 6, h: 12 };
       if (y < price.y0 + 6 || y > price.y1 - 6) return;
       if (sched.placed.some(function (p) { return overlap(r, p); })) return;
-      ctx.fillText(fmtAxis(tv, index), plot.x1 + 6, y);
+      const label = opts.tape ? fmtPx(tv, index) : fmtAxis(tv, index);
+      if (out.yTicks.includes(label)) return;
+      out.yTicks.push(label);
+      ctx.fillText(label, plot.x1 + 6, y);
     });
 
     var pinReserved = [];
     var topX = plot.x1 - 4;
     var botX = plot.x1 - 4;
-    pins.forEach(function (lv) {
+    if (provisionalX != null) {
+      const tag = {text:'盤中暫定', x:Math.max(plot.x0, provisionalX - 56), y:price.y0, w:56, h:18};
+      ctx.fillStyle = C.bg;
+      ctx.fillRect(tag.x, tag.y, tag.w, tag.h);
+      ctx.fillStyle = C.axisText;
+      ctx.fillText(tag.text, tag.x + 4, tag.y + 9);
+      out.pins.push(tag);
+      pinReserved.push(tag);
+      topX = Math.min(topX, tag.x - 4);
+    }
+    const grouped = pins.filter(l => l.kind !== 'target');
+    for (const above of [true, false]) {
+      const far = pins.filter(l => l.kind === 'target' && (l.price > range.hi) === above);
+      if (far.length) grouped.push({...far[0], text: far.length === 1 ? far[0].text :
+        '遠目標 ' + far[0].text + '～' + far.at(-1).text});
+    }
+    grouped.forEach(function (lv) {
       var upPin = lv.price > range.hi;
       var text = (upPin ? '▲ ' : '▼ ') + lv.text;
-      ctx.font = FONT_SMALL;
+      ctx.font = FONT;
       var w = ctx.measureText(text).width + 8;
       var x = (upPin ? topX : botX) - w;
       if (x < plot.x0 + 60) return;
-      var r = { x: x, y: upPin ? price.y0 + 1 : price.y1 - 14, w: w, h: 13 };
+      var r = { x: x, y: upPin ? price.y0 + 1 : price.y1 - 21, w: w, h: 20 };
       if (upPin) topX = x - 4; else botX = x - 4;
-      ctx.fillStyle = 'rgba(15,23,42,0.9)';
+      ctx.fillStyle = FILL[lv.kind] || lv.color;
       ctx.fillRect(r.x, r.y, r.w, r.h);
-      ctx.strokeStyle = lv.color;
-      ctx.lineWidth = 1;
-      ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
-      ctx.fillStyle = lv.color;
+      ctx.fillStyle = FILL[lv.kind] ? '#FFFFFF' : C.bg;
       ctx.textBaseline = 'middle';
       ctx.fillText(text, r.x + 4, r.y + r.h / 2);
       r.text = text;
@@ -633,7 +654,7 @@
     out.labels = ls.placed.map(function (r) { return { x: r.x, y: r.y, w: r.w, h: r.h, text: r.text, prio: r.prio }; });
     out.dropped.labels = ls.dropped;
 
-    drawTimeAxis(ctx, opts, bars, start, end, xOf, plot, spacing);
+    out.timeTicks = drawTimeAxis(ctx, opts, bars, start, end, xOf, plot, spacing);
     out.hover = function (x, date) {
       gh.ctx.clearRect(0, 0, W, H);
       var cursor = date || (x != null && out.hit(x));
@@ -650,7 +671,12 @@
         }
       }
       var b = bars[idx];
-      drawHud(gh, opts.hudTitle, {bar: b[key], vol: b.volume, ts: b.timestamp, index});
+      const summary = !out.highlight && end === bars.length && (opts.tape || opts.pane === 'daily');
+      const q = live.live_status === 'ok' ? live : header;
+      out.hud = drawHud(gh, opts.hudTitle, summary ? {
+        bar: live.session_ohlc || (opts.tape ? live.path_ohlc : b[key]),
+        ts: live.live_date || b.timestamp, vol:q.volume, index, quote:q
+      } : {bar: b[key], vol: b.volume, ts: b.timestamp, index});
     };
     out.hover();
     return out;
@@ -737,6 +763,15 @@
     ctx.textBaseline = 'middle';
     var y = plot.y1 + TIME_H / 2;
     var lastX = -Infinity;
+    if (opts.tape) {
+      const ticks = [];
+      for (let m = 540; m <= opts.live.session_end_minute; m += 30) {
+        const tick = String(Math.floor(m / 60)).padStart(2, '0') + (m % 60 ? ':30' : ':00');
+        ticks.push(tick);
+        ctx.fillText(tick, plot.x0 + (m - 540 + .5) * spacing, y);
+      }
+      return ticks;
+    }
     if (opts.pane === 'daily') {
       var prevMonth = null;
       for (var i = start; i < end; i++) {
@@ -777,7 +812,7 @@
     ctx.fillStyle = 'rgba(17,24,39,0.96)';
     ctx.fillRect(0, 0, g.W, HUD_H);
     ctx.fillStyle = '#CBD5E1';
-    ctx.font = FONT;
+    ctx.font = '13px' + FAMILY;
     ctx.textBaseline = 'middle';
     var text = title || '';
     if (info && info.bar) {
@@ -787,6 +822,14 @@
       if (info.vol != null && !info.index) text += '  量 ' + Math.round(Number(info.vol));
     }
     ctx.fillText(text, 8, HUD_H / 2);
+    const q = info?.quote;
+    if (q) {
+      const extra = [q.live_date ? '即時 ' + q.price_text : '', q.change_pct_text, q.naked_k_text].filter(Boolean).join('  ');
+      ctx.fillStyle = changeColor(q.change);
+      ctx.fillText(extra, 20 + ctx.measureText(text).width, HUD_H / 2);
+      text += '  ' + extra;
+    }
+    return text;
   }
 
   window.TV2Canvas = {

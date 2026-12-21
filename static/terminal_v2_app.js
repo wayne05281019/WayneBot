@@ -83,6 +83,7 @@
       for (const field of ['name','badges','price','change','ts','regime']) clear($('#hdr-' + field));
     }
     state.pick = pick || null;
+    $('#clear-overlay').hidden = state.pick?.entry_ref_px == null;
     state.symbol = sid;
     state.data = null;
     window.__tv2Layout = {};
@@ -123,13 +124,17 @@
       });
   }
 
+  function tone(value) {
+    return value > 0 ? 'up' : value < 0 ? 'down' : 'flat';
+  }
+
   function renderHeader(p) {
     var h = p.header || {};
     $('#hdr-symbol').textContent = h.symbol || state.symbol;
     $('#hdr-name').textContent = h.name || '';
     var badges = clear($('#hdr-badges'));
     (h.badges || []).forEach(function (b) { badges.appendChild(el('span', 'badge ' + b.level, b.label)); });
-    var dir = h.change == null ? '' : (h.change >= 0 ? 'up' : 'down');
+    var dir = tone(h.change);
     $('#hdr-price').textContent = h.price_text || '—';
     $('#hdr-price').title = h.limit_up == null ? '' : '漲停 ' + h.limit_up + '／跌停 ' + h.limit_down;
     $('#hdr-price').className = 'hdr-price num ' + dir;
@@ -171,7 +176,7 @@
       if (r.raw_text) px.appendChild(el('span', 'raw-sub', r.raw_text));
       tr.appendChild(name);
       tr.appendChild(px);
-      var dist = el('td', 'dist', r.dist_text);
+      var dist = el('td', 'dist', r.distance_text);
       dist.dataset.line = r.key === 'defense_invalidation' ? 'defense' : r.key;
       tr.appendChild(dist);
       table.appendChild(tr);
@@ -191,10 +196,19 @@
     if ((tv.rows || []).length) tbox.appendChild(el('div', 'elim', tv.rr_note || ''));
     card.appendChild(tbox);
     var scen = el('div', 'scen');
-    ((p.conditional_scenarios || {}).lines || []).forEach(function (s) { scen.appendChild(el('div', null, s)); });
+    p.conditional_scenarios.lines.forEach((s, i) => {
+      const line = el('div');
+      const parts = s.split('→');
+      line.append(parts[0]);
+      if (parts.length > 1) line.append(el('span', p.scenario_tones[i], '→'), parts[1]);
+      scen.appendChild(line);
+    });
     card.appendChild(scen);
     var ladder = p.support_ladder || [];
     if (ladder.length) {
+      const preview = el('div', 'ladder-preview');
+      for (const r of p.ladder_preview) preview.appendChild(el('span', '', r.role + ' ' + r.px_text));
+      card.appendChild(preview);
       var det = el('details', 'ladder');
       det.appendChild(el('summary', null, '完整支撐壓力梯（' + ladder.length + '）'));
       ladder.forEach(function (r) { det.appendChild(el('div', null, r.px_text + '　' + (r.label || '') + '　' + r.dist_text)); });
@@ -267,7 +281,7 @@
     const daily = payload.bars_daily.slice();
     if (live.live_daily_bar && live.live_date > daily.at(-1).trade_date) daily.push(live.live_daily_bar);
     const scan = state.pick && state.pick.entry_ref_px != null ?
-      [['entry_ref', '參考'], ['defense', '防守'], ['invalidation', '失效'], ['confirm', '確認']]
+      [['entry_ref', '切入'], ['defense', '防守'], ['invalidation', '失效'], ['confirm', '確認']]
         .filter(([k]) => state.pick[k + '_px'] != null)
         .map(([k, name]) => ({key:k, price:state.pick[k + '_px'], text:name + ' ' + state.pick[k + '_px']})) : null;
     const byTime = new Map((payload['bars_' + state.tf] || []).map(b => [b.timestamp, b]));
@@ -281,7 +295,7 @@
       (status === 'unavailable_frozen' && !minute.some(b => b.is_live_overlay) || !minute.length ? STATUS_TEXT[status] : null);
     layout.minute = window.TV2Canvas.drawPane($('#pane-minute .layer-base'), $('#pane-minute .layer-hud'), {
       pane: 'minute', bars: minute, segments: payload.overlay_segments || [], presentation: p,
-      layers: state.layers, basis: 'raw', compact: false, tf: state.tf, unavailable, tape, scan,
+      layers: state.layers, basis: 'raw', compact: false, tf: state.tf, unavailable, tape, scan, live,
       viewport: state.viewport[state.tf],
       hudTitle: tape ? '分時' + (minute.some(b => b.vwap != null) ? '・虛線近似均價' : '') :
         state.tf + ' 原始' + (STATUS_TEXT[status] ? '・' + STATUS_TEXT[status] : '')
@@ -289,7 +303,7 @@
     layout.daily = window.TV2Canvas.drawPane($('#pane-daily .layer-base'), $('#pane-daily .layer-hud'), {
       pane: 'daily', bars: daily, segments: payload.overlay_segments || [], presentation: p,
       viewport: state.viewport.daily, brush: layout.minute.visible, scan: state.basis === 'adj' ? scan : null,
-      layers: state.layers, basis: state.basis, compact: compact, tf: state.tf,
+      layers: state.layers, basis: state.basis, compact: compact, tf: state.tf, live,
       hudTitle: '日K ' + (state.basis === 'adj' ? '還原' : '原始・結構線隱藏')
     });
     window.__tv2Layout = layout;
@@ -304,7 +318,7 @@
     renderCard2(p);
     renderCard3(p);
     renderCard4(p);
-    $('#tb-status').textContent = (d.as_of_date || '') + (STATUS_TEXT[d.intraday_status] ? '・' + STATUS_TEXT[d.intraday_status] : '');
+    $('#tb-status').textContent = '日量 ' + (p.header.volume ?? '—');
     document.title = (p.header || {}).symbol + ' ' + ((p.header || {}).name || '') + '｜終端 v2';
     $('#panes').style.visibility = $('#side').style.visibility = '';
     renderCharts();
@@ -331,9 +345,9 @@
         const badges = h.badges.slice();
         if (q.ex_rights_note) badges.push({level:'caution',label:q.ex_rights_note});
         renderHeader({...p,header:{...h, ...q, badges}});
-        $('#hdr-ts').textContent = '官方 ' + h.as_of_date + ' · ' + (stop ? '收盤 ' : '即時 ') + q.live_date + ' ' + q.update_time;
+        $('#hdr-ts').textContent = '官方 ' + h.as_of_date + ' · ' + (stop ? '收盤 ' : '即時 ') + q.live_date.slice(4) + ' ' + q.update_time;
         $('#hdr-dot').className = 'status-dot ' + (stop ? 'dot-grey' : 'dot-green');
-        const volume = q.volume == null ? '' : '量 ' + q.volume + (q.estimated_volume == null ? '' : ' · 預估 ' + q.estimated_volume);
+        const volume = q.volume == null ? '' : '今日量 ' + q.volume + (q.estimated_volume == null ? '' : ' · 預估 ' + q.estimated_volume);
         $('#tb-status').textContent = volume;
         bar.hidden = q.trigger_state === 'normal';
         bar.className = q.trigger_state;
@@ -345,8 +359,9 @@
       } else {
         renderHeader(p);
         renderRanges(p.ranges);
-        document.querySelectorAll('[data-line]').forEach((cell, i) => { cell.textContent = p.three_lines.rows[i].dist_text; });
-        if (!stop || q.live_status === 'stale_prev_day') $('#tb-status').textContent = '即時行情未更新・顯示官方收盤';
+        document.querySelectorAll('[data-line]').forEach((cell, i) => { cell.textContent = p.three_lines.rows[i].distance_text; });
+        $('#tb-status').textContent = '日量 ' + (p.header.volume ?? '—');
+        if (!stop || q.live_status === 'stale_prev_day') $('#hdr-ts').textContent = '即時未更新・官方 ' + p.header.as_of_date;
       }
       renderCharts();
       window.__tv2Ready.live = q.live_status;
@@ -452,7 +467,12 @@
         if (!b) continue;
         b.querySelector('i').className = q.trigger_state;
         b.querySelector('i').title = triggers[q.trigger_state];
-        b.querySelector('strong').textContent = q.price != null ? q.price + '  ' + q.change_pct_text : '無即時價';
+        const price = b.querySelector('strong');
+        price.className = tone(q.change ?? q.pct_change);
+        price.textContent = q.price != null ? q.price + '  ' + q.change_pct_text : '無即時價';
+        if (q.trigger_state !== 'normal') {
+          price.prepend(el('span', 'touch ' + q.trigger_state, triggers[q.trigger_state]));
+        }
       }
       if (data.skip_polling) return;
     } catch {
@@ -483,7 +503,7 @@
         const rows = code => s.tabs[code] || s[code] || [];
         if (!state.strategy) state.strategy = (groups.find(g => rows(g.code).length) || groups[0]).code;
         for (const group of groups) {
-          const btn = el('button', group.code === state.strategy ? 'active' : '', group.label + ' ' + rows(group.code).length);
+          const btn = el('button', group.code === state.strategy ? 'active' : '', group.label + ' (' + rows(group.code).length + ')');
           btn.onclick = () => { state.strategy = group.code; drawer(true); };
           tabs.appendChild(btn);
         }
@@ -504,8 +524,12 @@
       const b = el('button', 'stock-row' + (state.symbol === r.symbol ? ' active' : ''));
       b.dataset.symbol = r.symbol;
       b.append(el('i', 'normal'), el('span', '', r.symbol + ' ' + (r.name || '')), el('strong', '', '—'));
-      if (r.match_score != null) b.appendChild(el('small', '', '吻合 ' + r.match_score + ' · 參考 ' + (r.entry_ref_px ?? '—') +
-        '　防守 ' + (r.defense_px ?? '—') + '　失效 ' + (r.invalidation_px ?? '—') + '　確認 ' + (r.confirm_px ?? '—')));
+      if (r.match_score != null) {
+        const sub = el('small', '', '吻合 ' + r.match_score + ' · 切入 ' + (r.entry_ref_px ?? '—'));
+        sub.append('　防守 ', el('b', 'guard', r.defense_px ?? '—'), '　失效 ', el('b', 'invalid', r.invalidation_px ?? '—'),
+          '　確認 ' + (r.confirm_px ?? '—'));
+        b.appendChild(sub);
+      }
       b.onclick = () => selectRow(r);
       list.appendChild(b);
     }
@@ -527,6 +551,11 @@
   }
 
   function bind() {
+    $('#clear-overlay').onclick = () => {
+      state.pick = null;
+      $('#clear-overlay').hidden = true;
+      renderCharts();
+    };
     document.querySelectorAll('.tb-center .pill').forEach(function (b) {
       b.addEventListener('click', function () { showPage(b.getAttribute('data-page')); });
     });

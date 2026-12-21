@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="/terminal-v2/static/terminal_v2.css">
 </head>
 <body data-initial-symbol="__SID__">
-<header id="topbar">
+<header id="topbar" class="topbar">
   <div class="tb-left">
     <input id="search" type="search" placeholder="代號（/）" autocomplete="off" spellcheck="false" maxlength="8" aria-label="搜股">
     <span id="hdr-symbol" class="hdr-symbol"></span>
@@ -34,7 +34,7 @@
 <main id="pages">
   <section id="page-wave" class="page active">
     <div id="chart-col">
-      <div id="toolbar">
+      <div id="toolbar" class="chart-toolbar">
         <div class="seg" id="seg-basis" title="結構還原／原始口徑">
           <button data-basis="adj" class="active">結構還原</button><button data-basis="raw">原始口徑</button>
         </div>
@@ -47,6 +47,7 @@
         <div class="seg layers" id="seg-layers">
           <button data-layer="macro" class="active">大浪</button><button data-layer="pattern" class="active">型態</button><button data-layer="lines" class="active">三線</button><button data-layer="sub" class="active">細微波</button><button data-layer="ma">均線</button><button data-layer="spike">60D爆量</button><button data-layer="fib">Fib</button>
         </div>
+        <button id="clear-overlay" type="button" hidden>× 清除疊線</button>
         <span id="tb-status" class="tb-status"></span>
       </div>
       <div id="panes">
