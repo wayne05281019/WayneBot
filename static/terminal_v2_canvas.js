@@ -1,10 +1,10 @@
-/* 雙窗格 Retina Canvas。只畫後端給的價位，不重算波浪／型態／R/R。 */
+/* 雙窗格 Retina Canvas。只畫後端給的價位。 */
 (function () {
   'use strict';
 
   var C = {
     bg: '#0B0F17', bgAlt: '#131B29', grid: '#1A2333', axisText: '#CBD5E1',
-    up: '#FF5C5C', down: '#2EE6B5', gold: '#FACC15',
+    up: '#FF5C5C', down: '#2EE6B5', ma5:'#7DD3FC', ma10:'#FDBA74',
     confirm: '#38BDF8', defense: '#F59E0B', invalid: '#F43F5E',
     macro: '#F8FAFC', subA: '#38BDF8', subB: '#FB923C', pattern: '#A78BFA',
     target: '#94A3B8', price: '#E5E7EB', ma20: '#EAB308', ma60: '#C084FC', spike: '#F97316', fib: '#475569',
@@ -25,12 +25,12 @@
 
   function prep(canvas) {
     var rect = canvas.getBoundingClientRect();
-    var dpr = Math.max(2, window.devicePixelRatio || 1);
+    var dpr = Math.min(window.devicePixelRatio || 1, 3);
     var w = Math.max(1, Math.round(rect.width));
     var h = Math.max(1, Math.round(rect.height));
-    if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
-      canvas.width = w * dpr;
-      canvas.height = h * dpr;
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
     }
     var ctx = canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -63,10 +63,18 @@
 
   // 分 K 來源價常帶浮點尾數（17.649999…），一律收斂到兩位再去尾零；個股 ≥100 仍有 0.5 檔位，不可取整。
   function fmtPx(v, index) {
+    if (v == null) return '—';
     var n = Number(v);
     if (!isFinite(n)) return '—';
     if (index) return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     return String(Number(n.toFixed(2)));
+  }
+
+  const lots = [0,2].map(maximumFractionDigits => new Intl.NumberFormat('zh-TW', {maximumFractionDigits}));
+  const volumeText = v => v == null ? '—' : lots[v >= 10 ? 0 : 1].format(v);
+  function limitText(b) {
+    const flags = b.event_flags || [];
+    return flags.includes('locked_up') ? '漲停鎖死' : flags.includes('locked_dn') ? '跌停鎖死' : '';
   }
 
   function dash(ctx, kind) {
@@ -83,6 +91,7 @@
     var placed = [];
     var dropped = 0;
     items.sort(function (a, b) { return a.prio - b.prio || a.y - b.y; });
+    let room = box.y1 - box.y0;
     items.forEach(function (it) {
       ctx.font = FONT;
       var mainW = ctx.measureText(it.text).width;
@@ -90,20 +99,9 @@
       var h = it.sub ? 36 : 20;
       var w = axisW - 6;
       var textW = Math.max(mainW, subW) + 8;
-      var want = it.y - h / 2;
-      var lo = box.y0;
-      var hi = box.y1 - h;
-      var best = null;
-      for (var step = 0; step <= (hi - lo) && best === null; step += 1) {
-        var cands = step === 0 ? [want] : [want + step, want - step];
-        for (var k = 0; k < cands.length; k++) {
-          var top = Math.min(hi, Math.max(lo, cands[k]));
-          var r = { x: axisX + 3, y: top, w: w, h: h };
-          var clash = placed.some(function (p) { return overlap({ x: r.x, y: r.y - 1, w: r.w, h: r.h + 2 }, p); });
-          if (!clash) { best = r; break; }
-        }
-      }
-      if (!best) { dropped += 1; return; }
+      if (room < h) { dropped++; return; }
+      room -= h + 1;
+      var best = {x:axisX + 3, y:it.y - h/2, w, h, price:it.price};
       best.text = it.text;
       best.sub = it.sub || null;
       best.textW = textW;
@@ -113,6 +111,19 @@
       best.color2 = it.color2 || null;
       placed.push(best);
     });
+    // 先選保留項，再由上往下、由下往上各推一次；雙列膠囊高度也算入。
+    placed.sort((a,b) => b.price - a.price);
+    let edge = box.y0;
+    for (const r of placed) {
+      r.y = Math.max(edge, r.y);
+      edge = r.y + r.h + 1;
+    }
+    edge = box.y1;
+    for (let i = placed.length - 1; i >= 0; i--) {
+      const r = placed[i];
+      r.y = Math.min(r.y, edge - r.h);
+      edge = r.y - 1;
+    }
     placed.forEach(function (r) {
       var cy = r.y + r.h / 2;
       if (Math.abs(cy - r.trueY) > 1) {
@@ -144,7 +155,7 @@
   }
 
   /* ---------- 圖內 2D 四象限排程：大浪 > 型態 > 細微波 > Fib ---------- */
-  function scheduleLabels(ctx, requests, box, reserved) {
+  function scheduleLabels(ctx, requests, box, reserved, candles) {
     var placed = [];
     var dropped = 0;
     requests.sort(function (a, b) { return a.prio - b.prio || b.order - a.order; });
@@ -153,26 +164,28 @@
       var w = ctx.measureText(rq.text).width + 6;
       var h = 19;
       var up = rq.kind !== 'BOTTOM';
-      var gaps = [6, 14, 26, 42, 62, 82];
+      var gaps = [16, 26, 42, 62, 82, 105, 128];
       var cands = [];
       gaps.forEach(function (g) {
-        var ur = { x: rq.x + 3, y: rq.y - g - h };
-        var ul = { x: rq.x - 3 - w, y: rq.y - g - h };
-        var dr = { x: rq.x + 3, y: rq.y + g };
-        var dl = { x: rq.x - 3 - w, y: rq.y + g };
+        var ur = { x: rq.x + 3, y: (rq.top ?? rq.y) - g - h };
+        var ul = { x: rq.x - 3 - w, y: ur.y };
+        var dr = { x: rq.x + 3, y: (rq.bottom ?? rq.y) + g };
+        var dl = { x: rq.x - 3 - w, y: dr.y };
         cands = cands.concat(up ? [ur, ul, dr, dl] : [dr, dl, ur, ul]);
       });
-      if (rq.fixed) cands = [{ x: rq.x, y: rq.y - h / 2 }];
+      if (rq.fixed) cands = Array.from({length:Math.floor((box.y1-box.y0)/h)}, (_,i) =>
+        ({x:rq.x, y:box.y0+i*h})).sort((a,b)=>Math.abs(a.y-rq.y)-Math.abs(b.y-rq.y));
       var hit = null;
       for (var i = 0; i < cands.length; i++) {
         var r = { x: cands[i].x, y: cands[i].y, w: w, h: h };
         if (!inside(r, box)) continue;
         if (placed.some(function (p) { return overlap(r, p); })) continue;
         if (reserved.some(function (p) { return overlap(r, p); })) continue;
+        if (candles.some(c => overlap(r, c))) continue;
         hit = r;
         break;
       }
-      if (!hit) { dropped += 1; return; }
+      if (!hit) { dropped += 1; rq.hidden = true; return; }
       hit.text = rq.text;
       hit.prio = rq.prio;
       hit.color = rq.color;
@@ -201,10 +214,12 @@
         ctx.fill();
       }
       ctx.fillStyle = 'rgba(11,15,23,0.92)';
-      ctx.fillRect(r.x, r.y, r.w, r.h);
+      ctx.beginPath();
+      ctx.roundRect(r.x, r.y, r.w, r.h, 4);
+      ctx.fill();
       ctx.lineWidth = 1;
       ctx.strokeStyle = r.color;
-      ctx.strokeRect(r.x + .5, r.y + .5, r.w - 1, r.h - 1);
+      ctx.stroke();
       ctx.fillStyle = '#FFFFFF';
       ctx.font = FONT;
       ctx.textBaseline = 'middle';
@@ -322,12 +337,14 @@
     var header = pres.header || {};
     var index = !!header.is_index;
     var dual = !!((pres.three_lines || {}).dual_basis);
-    var axisW = (index || dual) ? 126 : 110;
+    var axisW = index ? 146 : dual ? 126 : 110;
     const live = opts.live || {};
     var out = { pane: opts.pane, W: W, H: H, axisW: axisW, capsules: [], labels: [], pins: [], status: 'ok', dropped: { capsules: 0, labels: 0 } };
     ctx.fillStyle = C.bg;
     ctx.fillRect(0, 0, W, H);
-    var plot = { x0: PAD_L, x1: W - axisW, y0: HUD_H, y1: H - TIME_H };
+    const daily = opts.pane === 'daily';
+    const narrow = W < 700;
+    var plot = { x0: PAD_L, x1: W - axisW, y0: HUD_H + (daily ? 20 : 0) + (narrow ? 22 : 0), y1: H - TIME_H };
     out.plot = plot;
     if (opts.unavailable) {
       ctx.fillStyle = C.frozen;
@@ -438,9 +455,11 @@
     ctx.beginPath();
     ctx.rect(plot.x0, price.y0, plot.x1 - plot.x0, price.y1 - price.y0);
     ctx.clip();
-    if (opts.pane === 'daily' && opts.basis === 'adj' && !opts.compact) {
+    const averages = pres.overlays?.averages?.[opts.basis] || {};
+    const average = (k,i) => averages[k]?.[i] ?? bars[i]?.averages?.[opts.basis]?.[k];
+    if (daily && !opts.compact) {
       var ov = pres.overlays || {};
-      if (opts.layers.fib) {
+      if (opts.layers.fib && opts.basis === 'adj') {
         (ov.fib_zones || []).forEach(function (z) {
           if (z.low == null) return;
           var ya = yOf(z.high);
@@ -450,22 +469,21 @@
         });
       }
       if (opts.layers.ma) {
-        [['ma20', C.ma20], ['ma60', C.ma60]].forEach(function (pair) {
-          var arr = ov[pair[0]] || [];
-          ctx.strokeStyle = pair[1];
+        ['ma5','ma10','ma20','ma60'].forEach(function (key) {
+          ctx.strokeStyle = C[key];
           ctx.lineWidth = 1.2;
           ctx.setLineDash([]);
           ctx.beginPath();
           var pen = false;
           for (var i = start; i < end; i++) {
-            var v = arr[i];
+            var v = average(key,i);
             if (v == null) { pen = false; continue; }
             if (!pen) { ctx.moveTo(xOf(i), yOf(v)); pen = true; } else ctx.lineTo(xOf(i), yOf(v));
           }
           ctx.stroke();
         });
       }
-      if (opts.layers.spike) {
+      if (opts.layers.spike && opts.basis === 'adj') {
         (ov.volume_spike_levels || []).forEach(function (s) {
           if (s.price == null || s.price < range.lo || s.price > range.hi) return;
           ctx.strokeStyle = C.spike;
@@ -488,10 +506,12 @@
     var labelReq = [];
     if (opts.tape) drawTape(ctx, bars, xOf, yOf, labelReq, index, live.live_status === 'ok');
     var bodyW = Math.max(1, Math.min(26, spacing * 0.68));
+    const candles = out.candles = [];
     for (var j = start; !opts.tape && j < end; j++) {
       var b = bars[j][key];
       if (!b) continue;
       var x = xOf(j);
+      candles.push({x:x-bodyW/2-1, y:yOf(b.h)-1, w:bodyW+2, h:yOf(b.l)-yOf(b.h)+2});
       var col = b.c === b.o ? C.axisText : b.c > b.o ? C.up : C.down;
       ctx.strokeStyle = col;
       ctx.fillStyle = col;
@@ -510,11 +530,15 @@
         ctx.strokeRect(x - bodyW / 2 - 2, yOf(b.h) - 2, bodyW + 4, Math.max(6, yOf(b.l) - yOf(b.h) + 4));
         ctx.setLineDash([]);
       }
-      var flags = bars[j].event_flags || [];
-      if (flags.indexOf('locked_up') >= 0 || flags.indexOf('locked_dn') >= 0) {
-        ctx.strokeStyle = C.gold;
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(x - bodyW / 2 - 1.5, yOf(b.h) - 1.5, bodyW + 3, Math.max(3, yOf(b.l) - yOf(b.h)) + 3);
+      if (daily && limitText(bars[j])) {
+        const up = bars[j].event_flags.includes('locked_up');
+        ctx.beginPath();
+        ctx.arc(x, up ? yOf(b.h)-4 : yOf(b.l)+4, 2, 0, Math.PI*2);
+        ctx.fillStyle = up ? C.up : C.down;
+        ctx.fill();
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = .75;
+        ctx.stroke();
       }
     }
     ctx.restore();
@@ -573,7 +597,7 @@
         ctx.lineTo(plot.x1, y + 2);
         ctx.stroke();
       }
-      axisItems.push({ y: y, text: lv.text, sub: lv.sub, color: lv.color, color2: lv.color2, prio: lv.prio, kind: lv.kind });
+      axisItems.push({...lv, y});
     });
     ctx.setLineDash([]);
     if (lastBar) {
@@ -589,12 +613,12 @@
       ctx.lineTo(plot.x1, py);
       ctx.stroke();
       ctx.setLineDash([]);
-      axisItems.push({ y: py, text: (current ? '現 ' : '收 ') + fmtPx(px, index),
+      axisItems.push({ y: py, price:px, text: (current ? '現 ' : '收 ') + fmtPx(px, index),
         color: current ? changeColor(live.change) : C.price, prio: PRIORITY.price, kind: 'price' });
     }
     var axisBox = { y0: price.y0, y1: price.y1 };
     var sched = scheduleAxis(ctx, axisItems, axisBox, plot.x1, axisW);
-    out.capsules = sched.placed.map(function (r) { return { x: r.x, y: r.y, w: r.w, h: r.h, text: r.text, sub: r.sub, textW: r.textW, kind: r.kind }; });
+    out.capsules = sched.placed;
     out.dropped.capsules = sched.dropped;
 
     ctx.fillStyle = C.axisText;
@@ -651,12 +675,12 @@
     });
 
     var labelBox = { x0: plot.x0, x1: plot.x1, y0: price.y0, y1: price.y1 };
-    var ls = scheduleLabels(ctx, labelReq, labelBox, pinReserved);
+    var ls = scheduleLabels(ctx, labelReq, labelBox, pinReserved, candles);
     out.labels = ls.placed.map(function (r) { return { x: r.x, y: r.y, w: r.w, h: r.h, text: r.text, prio: r.prio }; });
     out.dropped.labels = ls.dropped;
 
     out.timeTicks = drawTimeAxis(ctx, opts, bars, start, end, xOf, plot, spacing);
-    out.hover = function (x, date) {
+    out.hover = function (x, date, y) {
       gh.ctx.clearRect(0, 0, W, H);
       var cursor = date || (x != null && out.hit(x));
       var idx = end - 1;
@@ -671,14 +695,33 @@
           gh.ctx.fillRect(xOf(j) - spacing / 2, plot.y0, Math.max(2, spacing), plot.y1 - plot.y0);
         }
       }
-      var b = bars[idx];
+      const original = bars[idx];
+      const b = daily && key === 'ohlc_raw' && original.raw_change_text_pct
+        ? {...original, change_text_pct: original.raw_change_text_pct} : original;
       const summary = !out.highlight && end === bars.length && (opts.tape || opts.pane === 'daily');
       const q = live.live_status === 'ok' ? live : opts.tape ? null : header;
       // A partial minute path must never inherit yesterday's volume or change.
+      const shape = limitText(b) || b.shape || '';
       out.hud = drawHud(gh, opts.hudTitle, summary ? {
         bar: opts.tape ? live.session_ohlc || live.path_ohlc : b[key],
-        ts: opts.tape ? live.live_date : b.timestamp, vol:opts.tape ? q?.volume : b.volume, index, quote:q
-      } : {bar: b[key], vol: b.volume, ts: b.timestamp, index});
+        ts: opts.tape ? live.live_date : b.timestamp, vol:opts.tape ? q?.volume : b.volume, index, quote:q, shape:limitText(b)
+      } : {bar:b[key], vol:b.volume, ts:b.timestamp, index, shape, pct:b.change_text_pct});
+      if (daily) {
+        const c = gh.ctx;
+        c.font = FONT_SMALL;
+        ['ma5','ma10','ma20','ma60'].forEach((k,i) => {
+          c.fillStyle = C[k];
+          const step = Math.min(128,(W-8)/4);
+          c.fillText(k.toUpperCase()+' '+fmtPx(average(k,idx), false), 6+i*step, plot.y0-10, step-4);
+        });
+      }
+      out.cursor = null;
+      if (out.highlight && x != null && y >= plot.y0) {
+        const labels = labelReq.filter(r=>r.hidden && Math.abs(r.x-xOf(idx)) < .5).map(r=>r.text);
+        const cy = Math.min(price.y1, Math.max(price.y0, y));
+        const px = range.hi - (cy-price.y0)*span/(price.y1-price.y0);
+        out.cursor = crosshair(gh.ctx, xOf(idx), cy, fmtPx(px,index), b, b[key], shape, labels, plot, axisW, index, out.capsules);
+      }
     };
     out.hover();
     return out;
@@ -689,7 +732,8 @@
     var daily = opts.pane === 'daily';
     var index = !!(((opts.presentation || {}).header) || {}).is_index;
     function pointText(pt) {
-      const label = String(pt.label || '').replace(/\s+[\d,]+(?:\.\d+)?$/, '');
+      const label = String(pt.label || pt.display_text || '').trim().replace(/([上下]軌)\d+/, '$1')
+        .replace(/(?:\s+[\d,]+(?:\.\d+)?)+$/, '');
       return ({H:'高', L:'低'}[label] || label) + ' ' + fmtPx(pt.price, index);
     }
     var field = daily ? 'trade_date' : 'timestamp';
@@ -718,7 +762,7 @@
     chosen.forEach(function (s) {
       var a = indexOfTime(bars, field, keyOf(s.start_point));
       var b = indexOfTime(bars, field, keyOf(s.end_point));
-      if (b < start) return;
+      if (b < start || a >= end) return;
       var startsLeft = keyOf(s.start_point) < firstTime;
       var xa = startsLeft ? xOf(start) - (start - Math.max(0, a)) * ((xOf(start + 1) - xOf(start)) || 1) : xOf(a);
       if (startsLeft && a < 0) xa = xOf(start) - 40;
@@ -741,19 +785,22 @@
       ctx.stroke();
       ctx.restore();
       var prio = macro ? 0 : pattern ? 1 : 2;
-      if (startsLeft && macro) {
+      if (startsLeft && daily) {
         var t = (price.x0 - xa) / ((xb - xa) || 1);
         var yEdge = ya + (yb - ya) * Math.max(0, Math.min(1, t));
         labelReq.push({ x: price.x0 + 2, y: yEdge, text: '◀ ' + pointText(s.start_point), kind: s.start_point.kind, prio: 0, color: color, fixed: true, order: order });
       }
       [[s.start_point, xa, ya, startsLeft], [s.end_point, xb, yb, false]].forEach(function (p) {
         var pt = p[0];
-        if (p[3] || !pt || !pt.label) return;
+        if (p[3] || !pt || !(pt.label || pt.display_text)) return;
         var id = keyOf(pt) + '|' + pt.price;
         if (seen[id]) return;
         seen[id] = true;
         if (p[1] < price.x0 || p[1] > price.x1) return;
-        labelReq.push({ x: p[1], y: p[2], text: pointText(pt), kind: pt.kind, prio: prio, color: color, small: !macro, order: order });
+        const candle = bars[indexOfTime(bars, field, keyOf(pt))]?.[daily ? 'ohlc_adj' : 'ohlc_raw'];
+        if (!candle) return;
+        labelReq.push({ x: p[1], y: p[2], text: pointText(pt), top:yOf(candle.h), bottom:yOf(candle.l),
+          kind: pt.kind, prio: prio, color: color, small: !macro, order: order });
       });
       order += 1;
     });
@@ -768,6 +815,8 @@
     if (opts.tape) {
       const ticks = [];
       for (let m = 540; m <= opts.live.session_end_minute; m += 30) {
+        if ((m-540)*spacing - lastX < 44) continue;
+        lastX = (m-540)*spacing;
         const tick = String(Math.floor(m / 60)).padStart(2, '0') + (m % 60 ? ':30' : ':00');
         ticks.push(tick);
         ctx.fillText(tick, plot.x0 + (m - 540 + .5) * spacing, y);
@@ -809,32 +858,81 @@
     }
   }
 
+  function crosshair(ctx, x, y, px, b, bar, shape, labels, plot, axisW, index, capsules) {
+    const f = v => fmtPx(v, index);
+    const rows = [b.timestamp, `開 ${f(bar.o)}　高 ${f(bar.h)}`, `低 ${f(bar.l)}　收 ${f(bar.c)}`,
+      [b.change_text_pct, !index && b.volume != null && '量 '+volumeText(b.volume), shape].filter(Boolean).join('　')];
+    for (const [k, label] of [['confirm','確認'],['defense','防守'],['invalidation','失效']]) {
+      if (b.line_distances?.[k]) rows.push(label+'　'+b.line_distances[k]);
+    }
+    rows.push(...labels);
+    ctx.save();
+    ctx.strokeStyle = '#CBD5E1';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3,4]);
+    ctx.beginPath();
+    ctx.moveTo(x, plot.y0); ctx.lineTo(x, plot.y1);
+    ctx.moveTo(plot.x0, y); ctx.lineTo(plot.x1, y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.font = FONT;
+    ctx.textBaseline = 'middle';
+    const pill = (a, t, width, text) => {
+      ctx.fillStyle = C.confirm;
+      ctx.fillRect(a, t, width, 18);
+      ctx.fillStyle = C.bg;
+      ctx.fillText(text, a+5, t+9, width-10);
+    };
+    const tw = ctx.measureText(b.timestamp).width+10;
+    pill(Math.max(1,Math.min(plot.x1-tw,x-tw/2)),plot.y1,tw,b.timestamp);
+    const busy = capsules.some(c => c.y < y+9 && c.y+c.h > y-9);
+    const pw = busy ? ctx.measureText(px).width+10 : axisW;
+    pill(busy ? plot.x1-pw : plot.x1,Math.max(plot.y0,y-9),pw,px);
+    const right = plot.x1-x > x-plot.x0;
+    const w = Math.min(Math.max(...rows.map(s=>ctx.measureText(s).width))+20,
+                       (right ? plot.x1-x : x-plot.x0)-17);
+    const h = rows.length*19+12;
+    const a = right ? x+16 : x-16-w, t = Math.max(plot.y0,Math.min(y-h/2,plot.y1-h));
+    ctx.fillStyle = 'rgba(11,15,23,.95)';
+    ctx.beginPath(); ctx.roundRect(a,t,w,h,7); ctx.fill(); ctx.stroke();
+    rows.forEach((r,i) => {
+      ctx.fillStyle = i === 0 ? C.confirm : i === 3 ? changeColor(parseFloat(b.change_text_pct)) : C.macro;
+      ctx.fillText(r,a+8,t+16+i*19,w-16);
+    });
+    ctx.restore();
+    return {rows,x:a,y:t,w,h};
+  }
+
   function drawHud(g, title, info) {
     var ctx = g.ctx;
+    const narrow = g.W < 700;
     ctx.fillStyle = 'rgba(17,24,39,0.96)';
-    ctx.fillRect(0, 0, g.W, HUD_H);
+    ctx.fillRect(0, 0, g.W, HUD_H + (narrow ? 22 : 0));
     ctx.fillStyle = '#CBD5E1';
     ctx.font = '13px' + FAMILY;
     ctx.textBaseline = 'middle';
-    var text = title || '';
+    let head = title || '', text = '';
     if (info && info.bar) {
       var b = info.bar;
       var f = function (v) { return fmtPx(v, info.index); };
-      text += '  ' + String(info.ts || '') + '  開 ' + f(b.o) + '  高 ' + f(b.h) + '  低 ' + f(b.l) + '  收 ' + f(b.c);
-      if (info.vol != null && !info.index) text += '  量 ' + info.vol;
+      head += '  ' + String(info.ts || '');
+      text = '開 ' + f(b.o) + '  高 ' + f(b.h) + '  低 ' + f(b.l) + '  收 ' + f(b.c);
+      if (info.vol != null && !info.index) text += '  量 ' + volumeText(info.vol);
     }
-    ctx.fillText(text, 8, HUD_H / 2);
     const q = info?.quote;
-    if (q) {
-      const extra = [q.live_date ? '即時 ' + q.price_text : '', q.change_pct_text, q.naked_k_text].filter(Boolean).join('  ');
-      ctx.fillStyle = changeColor(q.change);
-      ctx.fillText(extra, 20 + ctx.measureText(text).width, HUD_H / 2);
-      text += '  ' + extra;
-    }
-    return text;
+    const extra = [q?.live_date ? '即時 ' + q.price_text : '', q?.change_pct_text || info?.pct,
+                   info?.shape || q?.naked_k_text].filter(Boolean).join('  ');
+    const line = narrow ? head : head + '  ' + text;
+    const space = Math.min(g.W*.49,ctx.measureText(extra).width);
+    ctx.fillText(line,8,14,g.W-space-24);
+    if (narrow) ctx.fillText(text,8,36,g.W-16);
+    ctx.fillStyle = changeColor(q?.change ?? parseFloat(info?.pct));
+    if (extra) ctx.fillText(extra, Math.min(g.W-space-8,ctx.measureText(line).width+20),14,space);
+    return [head,text,extra].join('  ');
   }
 
   window.TV2Canvas = {
+    volumeText,
     drawPane: drawPane,
     _overlap: overlap
   };
