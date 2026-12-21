@@ -59,6 +59,33 @@ def test_display_history_preserves_engine_and_as_of(monkeypatch):
     assert bars[1:] == p["bars_daily"] and p == original
 
 
+def test_frozen_reader_paths_never_allow_writes(db):
+    path = api._ReadOnlyDB(db)
+    for value in (path, str(path), f"file:{path}?mode=ro"):
+        conn = sqlite3.connect(value, uri=True)
+        try:
+            assert conn.execute("SELECT COUNT(*) FROM daily_quotes").fetchone()[0]
+            with pytest.raises(sqlite3.OperationalError, match="readonly"):
+                conn.execute("DELETE FROM daily_quotes")
+        finally:
+            conn.close()
+
+
+def test_index_history_uses_session_dates_without_mutating_engine(tmp_path):
+    path = str(tmp_path / "sessions.db")
+    days = ["20261211", "20261213", "20261214"]
+    with sqlite3.connect(path) as con:
+        con.execute("CREATE TABLE daily_quotes(date)")
+        con.execute("CREATE TABLE index_daily(symbol,date,open,high,low,close,volume)")
+        con.executemany("INSERT INTO daily_quotes VALUES(?)", [(days[0],), (days[-1],)])
+        con.executemany("INSERT INTO index_daily VALUES('OTC',?,10,12,9,11,100)", [(d,) for d in days])
+    con.close()
+    p = _payload(meta=dict(market="index", is_index=True))
+    p["bars_daily"] = [{"trade_date": d} for d in days]
+    assert [b["trade_date"] for b in api._daily_history(p, path, "OTC", days[-1])] == days[::2]
+    assert len(p["bars_daily"]) == 3
+
+
 def test_payload_single_flight_and_isolation(db):
     calls = []
 
@@ -113,7 +140,9 @@ def test_gap_and_official_dedup(hour, minute, show, db, monkeypatch):
 def test_live_rr_and_preview(db, direction, stop, goal):
     api._LEVELS.put((db, "20261218", "AB"), dict(direction=direction, invalidation_px=stop,
                     targets=[{"target_px": goal}, {"target_px": goal, "status": "reached"}, {"target_px": 105}]))
-    assert api.live_tick_view("AB", now=NOW)[1]["live_target_rrs"] == [2, None, None]
+    tick = api.live_tick_view("AB", now=NOW)[1]
+    assert tick["live_target_rrs"] == [2, None, None]
+    assert tick["live_reached"] == [False, True, True]
     assert api._target_rr(105, goal, 105, direction == "bear", False) is None
     p = _payload(support_ladder=[{"price": n} for n in (104, 108, 107, 107, 95)])
     assert [r["px_text"] for r in api.build_presentation_model(p)["ladder_preview"]] == ["107", "108", "104"]
