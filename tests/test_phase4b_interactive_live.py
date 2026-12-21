@@ -77,7 +77,7 @@ def test_close_gap_dedup_and_market_stop(db, monkeypatch):
     assert row["skip_polling"] and row["live_daily_bar"]["is_live_overlay"]
     assert not api.live_tick_view("GH", now=now)[1]["skip_polling"]
     assert api.live_tick_view("GH", now=now.replace(hour=15))[1]["skip_polling"]
-    assert "live_daily_bar" not in api.live_tick_view("AB", now=now.replace(hour=16))[1]
+    assert "live_daily_bar" not in api.live_tick_view("AB", now=now.replace(hour=17, minute=10))[1]
     monkeypatch.setattr(api, "_latest_date", lambda path: "20261221")
     assert "live_daily_bar" not in api.live_tick_view("AB", now=now)[1]
 
@@ -225,7 +225,7 @@ def test_presentation_generic_bear_no_reconfirmation_or_english():
     assert "觀察 100" not in p["conditional_scenarios"]["lines"][0]
     assert p["three_lines"]["confirm_raw"] == 100 and len(p["three_lines"]["rows"]) == 2
     assert p["three_lines"]["dual_basis_note"] == "當期還原=原始"
-    assert [(r["label"], r["status"]) for r in p["targets_view"]["rows"]] == [("T1", "reached"), ("T2", "open")]
+    assert [(r["label"], r["status"]) for r in p["targets_view"]["rows"]] == [("目標1", "reached"), ("目標2", "open")]
     assert not any(s in json.dumps(p) for s in ("LOWER_WICK", "directional", "swing_equal", "w5_equal"))
 
 

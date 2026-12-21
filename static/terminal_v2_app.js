@@ -16,6 +16,54 @@
     seq: 0
   };
   var cache = new Map();
+  const taipei = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Taipei'});
+  let cacheDay, latest = '', warming, warmTimer, motion;
+  const mobile = matchMedia('(max-width:768px), (orientation:landscape) and (pointer:coarse) and (max-height:540px)');
+  const effectiveTF = () => state.tf === 'intraday' ? '60m' : state.tf;
+  const chartURL = (sid, tf) => `/api/v2/chart-payload?symbol=${encodeURIComponent(sid)}&tf=${tf}&mode=auto`;
+  const cacheKey = (sid, tf, day) => [sid, tf, 'auto', day].join('|');
+  function checkDay() {
+    const today = taipei.format(Date.now());
+    if (cacheDay !== today) { cache.clear(); latest = ''; cacheDay = today; }
+  }
+  function remember(data) {
+    checkDay();
+    if (!data?.as_of_date || data.as_of_date < latest) return;
+    if (latest !== data.as_of_date) cache.clear();
+    latest = data.as_of_date;
+    const key = cacheKey(data.symbol, data.tf, latest);
+    cache.delete(key);
+    cache.set(key, {at:Date.now(), data});
+    if (cache.size > 25) cache.delete(cache.keys().next().value);
+  }
+  function cached(sid, tf) {
+    checkDay();
+    const key = cacheKey(sid, tf, latest), hit = cache.get(key);
+    if (!hit) return;
+    cache.delete(key);
+    if (Date.now() - hit.at >= 90000) return;
+    cache.set(key, hit);
+    return hit.data;
+  }
+  function cancelWarm() {
+    clearTimeout(warmTimer);
+    warming?.abort();
+  }
+  function warm(sid) {
+    clearTimeout(warmTimer);
+    warmTimer = setTimeout(async () => {
+      const tf = effectiveTF();
+      if (warming || cached(sid, tf) || state.symbol === sid) return;
+      const ctrl = warming = new AbortController();
+      const timeout = setTimeout(() => ctrl.abort(), 4500);
+      try {
+        const resp = await fetch(chartURL(sid, tf), {signal:ctrl.signal, cache:'no-store'});
+        const data = resp.ok && await resp.json();
+        if (data && !ctrl.signal.aborted) remember(data);
+      } catch { /* 預熱失敗不打斷目前畫面 */ }
+      finally { clearTimeout(timeout); warming = null; }
+    }, 180);
+  }
   var $ = function (sel) { return document.querySelector(sel); };
   var STATUS_TEXT = {
     ok: '',
@@ -74,9 +122,15 @@
     var sid = String(symbol || '').trim().toUpperCase();
     if (!/^[0-9A-Z]{2,8}$/.test(sid)) { toast('代號格式不對'); return; }
     var seq = ++state.seq;
+    cancelWarm();
+    cancelAnimationFrame(motion);
+    $('#progress').hidden = false;
+    $('#why').close();
     clearTimeout(state.tickTimer);
     if (state.symbol !== sid) {
+      $('#search').value = '';
       state.viewport = {};
+      setActive('#periods', 'data-range', 'latest');
       state.live = null;
       $('#side').style.visibility = 'hidden';
       $('#hdr-symbol').textContent = sid;
@@ -93,19 +147,19 @@
     updateStar();
     syncUrl();
     document.querySelectorAll('.ph-symbol').forEach(function (n) { n.textContent = sid; });
-    var tf = state.tf === 'intraday' ? '60m' : state.tf;
-    var key = sid + '|' + tf;
+    var tf = effectiveTF();
     if (state.controller) state.controller.abort();
-    var hit = cache.get(key);
+    var hit = cached(sid, tf);
     var ctrl = new AbortController();
     state.controller = ctrl;
-    if (hit && Date.now() - hit.at < 30000) {
-      state.data = hit.data;
+    if (hit) {
+      state.data = hit;
       renderAll();
+      $('#progress').hidden = true;
       return;
     }
     $('#tb-status').textContent = '載入 ' + sid + '…';
-    fetch('/api/v2/chart-payload?symbol=' + encodeURIComponent(sid) + '&tf=' + tf + '&mode=auto', { signal: ctrl.signal })
+    fetch(chartURL(sid, tf), {signal:ctrl.signal, cache:'no-store'})
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
       .then(function (res) {
         if (seq !== state.seq) return;
@@ -113,15 +167,14 @@
           $('#tb-status').textContent = sid + '：查無完整行情';
           return;
         }
-        cache.set(key, { at: Date.now(), data: res.body });
-        if (cache.size > 12) cache.delete(cache.keys().next().value);
+        remember(res.body);
         state.data = res.body;
         renderAll();
       })
       .catch(function (err) {
         if (err && err.name === 'AbortError') return;
         if (seq === state.seq) $('#tb-status').textContent = sid + '：連線失敗';
-      });
+      }).finally(() => { if (seq === state.seq) $('#progress').hidden = true; });
   }
 
   function tone(value) {
@@ -162,6 +215,31 @@
     if (b) card.appendChild(el('div', 'banner ' + b.level, b.title + (b.honesty ? '・' + b.honesty : '')));
     card.appendChild(el('div', 'quick', (p.quick_read || {}).text));
     if (b && b.underlying_structure_ref) card.appendChild(el('div', 'sub-ref', b.underlying_structure_ref.text));
+    const why = p.why_chain;
+    const line = el('div', 'why-line');
+    const more = el('button', '', '展開完整推演 ▾');
+    more.id = 'show-why';
+    more.onclick = () => {
+      const content = clear($('#why div'));
+      $('#why-title').textContent = `${p.header.symbol} ${p.header.name} · ${p.header.as_of_date} 收盤推演`;
+      for (const item of why.items) content.append(el('h3', '', item.title), el('p', '', item.text));
+      $('#why').showModal();
+      $('#why').scrollTop = 0;
+    };
+    line.append(el('span', '', why.summary_short), more);
+    card.append(line);
+  }
+
+  function ratios(p, live) {
+    const rows = p.targets_view.rows;
+    document.querySelectorAll('.t-row').forEach((row, i) => {
+      const t = rows[i], value = live ? live.live_target_rrs?.[i] : t.rr;
+      row.querySelector('.rr').textContent = '賺賠比 ' + (value == null ? '—' : value.toFixed(2));
+      const reached = t.status === 'reached' || live?.live_reached?.[i];
+      row.classList.toggle('reached', !!reached);
+      row.lastChild.textContent = reached ? '已達標' : t.status_text;
+    });
+    if ($('#rr-base')) $('#rr-base').textContent = '基準：' + (live ? '即時價 ' + live.price_text : '官方收盤 ' + p.header.price_text);
   }
 
   function renderCard2(p) {
@@ -187,14 +265,23 @@
     if (tv.empty_text) tbox.appendChild(el('div', 'elim', tv.empty_text));
     (tv.rows || []).forEach(function (t) {
       var row = el('div', 't-row ' + t.status);
-      row.appendChild(el('span', 't-px', t.label + ' ' + t.px_text + (t.log_text ? '／對數 ' + t.log_text : '')));
-      row.appendChild(el('span', null, 'R/R ' + t.rr_text));
+      row.appendChild(el('span', 't-px', t.label + ' ' + t.px_text + (t.log_text ? '／等比例 ' + t.log_text : '')));
+      row.appendChild(el('span', 'rr'));
       row.appendChild(el('span', null, t.status_text));
-      row.title = t.anchor_note || '';
+      row.title = [t.anchor_note, tv.method_note].filter(Boolean).join(' · ');
       tbox.appendChild(row);
     });
-    if ((tv.rows || []).length) tbox.appendChild(el('div', 'elim', tv.rr_note || ''));
+    if (tv.rows.length) {
+      const meta = el('div', 'target-note');
+      const base = el('span'); base.id = 'rr-base';
+      const hint = el('button', '', '怎麼算？');
+      hint.title = tv.method_note;
+      hint.onclick = () => toast(tv.method_note);
+      meta.append(base, el('span', '', tv.rr_note), hint);
+      tbox.append(meta);
+    }
     card.appendChild(tbox);
+    ratios(p);
     var scen = el('div', 'scen');
     p.conditional_scenarios.lines.forEach((s, i) => {
       const line = el('div');
@@ -239,7 +326,7 @@
 
   function renderRanges(ranges) {
     var row = clear($('.ranges'));
-    for (const [key, name] of [['today', '今日'], ['year', '52W']]) {
+    for (const [key, name] of [['today', '今日'], ['year', '52週']]) {
       const range = ranges && ranges[key];
       const label = el('span', 'range', name + (range ? ' ' + range.low + '–' + range.high : ' —'));
       if (range) {
@@ -278,7 +365,7 @@
     var compact = state.view === '35';
     const live = state.live || {};
     const tape = state.tf === 'intraday';
-    const daily = payload.bars_daily.slice();
+    const daily = (d.bars_daily_history || payload.bars_daily).slice();
     if (live.live_daily_bar && live.live_date > daily.at(-1).trade_date) daily.push(live.live_daily_bar);
     const scan = state.pick && state.pick.entry_ref_px != null ?
       [['entry_ref', '切入'], ['defense', '防守'], ['invalidation', '失效'], ['confirm', '確認']]
@@ -318,7 +405,7 @@
     renderCard2(p);
     renderCard3(p);
     renderCard4(p);
-    $('#tb-status').textContent = '日量 ' + (p.header.volume ?? '—');
+    $('#tb-status').textContent = '日量 ' + TV2Canvas.volumeText(p.header.volume);
     document.title = (p.header || {}).symbol + ' ' + ((p.header || {}).name || '') + '｜終端 v2';
     $('#panes').style.visibility = $('#side').style.visibility = '';
     renderCharts();
@@ -336,19 +423,28 @@
       const q = await resp.json();
       if (seq !== state.seq) return;
       stop = q.skip_polling;
+      if (q.official_date && q.official_date > state.data.as_of_date && q.official_date !== state.refreshDay) {
+        state.refreshDay = q.official_date;
+        cache.clear();
+        state.live = null;
+        load(state.symbol, state.pick);
+        return;
+      }
       const p = state.data.presentation;
       state.live = q;
       const bar = $('#trigger');
       bar.hidden = true;
       if (q.live_status === 'ok') {
         const h = p.header;
+        ratios(p, q);
         const badges = h.badges.slice();
         if (q.ex_rights_note) badges.push({level:'caution',label:q.ex_rights_note});
         renderHeader({...p,header:{...h, ...q, badges}});
         $('#hdr-ts').textContent = '官方 ' + h.as_of_date + ' · ' + (stop ? '收盤 ' : '即時 ') + q.live_date + ' ' + q.update_time;
         $('#hdr-dot').className = 'status-dot ' + (stop ? 'dot-grey' : 'dot-green');
         const label = stop && q.live_date === h.as_of_date && !q.live_daily_bar ? '日量 ' : '今日量 ';
-        const volume = q.volume == null ? '' : label + q.volume + (q.estimated_volume == null ? '' : ' · 預估 ' + q.estimated_volume);
+        const volume = q.volume == null ? '' : label + TV2Canvas.volumeText(q.volume) +
+          (q.estimated_volume == null ? '' : ' · 預估 ' + TV2Canvas.volumeText(q.estimated_volume));
         $('#tb-status').textContent = volume;
         bar.hidden = q.trigger_state === 'normal';
         bar.className = q.trigger_state;
@@ -359,9 +455,10 @@
         renderRanges(q.ranges || p.ranges);
       } else {
         renderHeader(p);
+        ratios(p);
         renderRanges(p.ranges);
         document.querySelectorAll('[data-line]').forEach((cell, i) => { cell.textContent = p.three_lines.rows[i].distance_text; });
-        $('#tb-status').textContent = '日量 ' + (p.header.volume ?? '—');
+        $('#tb-status').textContent = '日量 ' + TV2Canvas.volumeText(p.header.volume);
         if (!stop || q.live_status === 'stale_prev_day') $('#hdr-ts').textContent = '即時未更新・官方 ' + p.header.as_of_date;
       }
       renderCharts();
@@ -397,7 +494,9 @@
     const canvas = $('#pane-' + name + ' .layer-base');
     const pane = () => (window.__tv2Layout || {})[name];
     canvas.addEventListener('wheel', e => {
+      if (mobile.matches && !e.ctrlKey) return;
       e.preventDefault();
+      cancelAnimationFrame(motion);
       const p = pane();
       if (!p || !p.visible || (name === 'minute' && state.tf === 'intraday')) return;
       const key = name === 'daily' ? name : state.tf;
@@ -411,12 +510,104 @@
     const hover = e => {
       const p = pane();
       if (!p?.hover) return;
-      p.hover(e?.offsetX);
+      p.hover(e?.offsetX, null, e?.offsetY);
       const other = window.__tv2Layout[name === 'minute' ? 'daily' : 'minute'];
       other?.hover?.(null, p.highlight);
     };
-    canvas.addEventListener('mousemove', hover);
-    canvas.addEventListener('mouseleave', () => hover(null));
+    let drag, hold, pinch;
+    const distance = touches => Math.hypot(touches[0].clientX - touches[1].clientX,
+                                            touches[0].clientY - touches[1].clientY);
+    function begin(x, y) {
+      cancelAnimationFrame(motion);
+      clearTimeout(hold);
+      drag = pinch = null;
+      const p = pane(), key = name === 'daily' ? name : state.tf;
+      if (!p?.visible) return;
+      cancelAnimationFrame(state.viewport[key]?.frame);
+      drag = {x, y, start:x, time:performance.now(), velocity:0, key, seq:state.seq};
+    }
+    function pan(dx, key) {
+      const v = pane()?.visible;
+      if (!v || key === 'intraday') return false;
+      const left = Math.min(v.total - v.count, Math.max(0, v.left - dx / v.spacing));
+      state.viewport[key] = {left, count:v.count};
+      renderCharts();
+      return left > 0 && left < v.total - v.count;
+    }
+    function move(x) {
+      if (!drag || drag.seq !== state.seq || drag.key === 'intraday') return;
+      const now = performance.now(), dx = x - drag.x;
+      drag.velocity = dx / Math.max(8, now - drag.time);
+      drag.x = x; drag.time = now;
+      pan(dx, drag.key);
+    }
+    function release() {
+      clearTimeout(hold);
+      const d = drag;
+      drag = pinch = null;
+      if (!d || d.seq !== state.seq || performance.now() - d.time > 85) return;
+      function glide(t) {
+        const dt = Math.min(32, Math.max(1, t - d.time));
+        d.time = t;
+        d.velocity *= Math.exp(-dt / 180);
+        if (Math.abs(d.velocity) > .025 && pan(d.velocity * dt, d.key)) motion = requestAnimationFrame(glide);
+      }
+      motion = requestAnimationFrame(glide);
+    }
+    canvas.addEventListener('mousedown', e => {
+      if (e.button !== 0) return;
+      begin(e.clientX, e.clientY);
+      const onMove = ev => move(ev.clientX);
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', () => {
+        window.removeEventListener('mousemove', onMove);
+        release();
+      }, {once:true});
+    });
+    canvas.addEventListener('mousemove', e => { if (!drag) hover(e); });
+    canvas.addEventListener('mouseleave', () => { if (!drag) hover(null); });
+    const touchHover = t => {
+      const r = canvas.getBoundingClientRect();
+      hover({offsetX:t.clientX - r.left, offsetY:t.clientY - r.top});
+    };
+    canvas.addEventListener('touchstart', e => {
+      const t = e.touches[0];
+      begin(t.clientX, t.clientY);
+      if (!drag) return;
+      if (e.touches.length === 2 && drag.key !== 'intraday') {
+        e.preventDefault();
+        const p = pane(), v = p.visible;
+        const center = (t.clientX + e.touches[1].clientX) / 2 - canvas.getBoundingClientRect().left;
+        const fraction = Math.min(1, Math.max(0, (center - p.plot.x0) / v.width));
+        pinch = {distance:distance(e.touches), fraction, anchor:v.left + v.count * fraction, v};
+      } else if (e.touches.length === 1) {
+        hold = setTimeout(() => { if (drag && !drag.axis) { drag.axis = 'point'; touchHover(t); } }, 420);
+      }
+    }, {passive:false});
+    canvas.addEventListener('touchmove', e => {
+      if (!drag) return;
+      const t = e.touches[0];
+      if (pinch && e.touches.length === 2) {
+        e.preventDefault();
+        const {v, fraction, anchor} = pinch;
+        const count = Math.min(v.total, Math.max(2, v.count * pinch.distance / distance(e.touches)));
+        animateView(drag.key, v, count, anchor, fraction);
+        return;
+      }
+      const dx = Math.abs(t.clientX - drag.start), dy = Math.abs(t.clientY - drag.y);
+      if (!drag.axis && Math.max(dx, dy) > 6) drag.axis = dx > dy * 1.25 ? 'pan' : 'scroll';
+      if (!drag.axis || drag.axis === 'scroll') return;
+      if (e.cancelable) e.preventDefault();
+      if (drag.axis === 'point') touchHover(t); else move(t.clientX);
+    }, {passive:false});
+    canvas.addEventListener('touchend', e => {
+      if (drag && !pinch && !drag.axis) {
+        if (e.cancelable) e.preventDefault();
+        touchHover(e.changedTouches[0]);
+      }
+      release();
+    });
+    canvas.addEventListener('touchcancel', () => { clearTimeout(hold); drag = pinch = null; });
     if (name === 'daily') canvas.addEventListener('dblclick', e => {
       const date = pane()?.hit?.(e.offsetX);
       const m = window.__tv2Layout.minute;
@@ -449,11 +640,15 @@
     if (state.tab === 'watch' && !$('#drawer').inert) drawer(true);
   }
   function selectRow(row) {
+    if (mobile.matches) {
+      drawer(false);
+      window.scrollTo(0,0);
+    }
     showPage('wave');
     load(row.symbol, state.tab === 'scan' ? row : null);
     document.querySelectorAll('.stock-row').forEach(b => {
       b.classList.toggle('active', b.dataset.symbol === row.symbol);
-      if (b.classList.contains('active')) b.scrollIntoView({block:'nearest'});
+      if (!mobile.matches && b.classList.contains('active')) b.scrollIntoView({block:'nearest'});
     });
   }
   async function refreshQuotes(seq) {
@@ -482,6 +677,7 @@
     if (seq === state.drawerSeq) state.drawerTimer = setTimeout(() => refreshQuotes(seq), 12000);
   }
   async function drawer(open) {
+    cancelWarm();
     const seq = ++state.drawerSeq;
     clearTimeout(state.drawerTimer);
     $('#drawer').inert = !open;
@@ -491,6 +687,7 @@
     if (!open) return;
     const tabs = clear($('#strategies')), list = clear($('#drawer-list')), info = $('#drawer-info');
     setActive('.drawer-head', 'data-tab', state.tab);
+    $('#drawer-help').hidden = state.tab !== 'scan';
     state.picks = [];
     if (state.tab === 'scan') {
       info.textContent = '讀取選股…';
@@ -532,6 +729,8 @@
         b.appendChild(sub);
       }
       b.onclick = () => selectRow(r);
+      b.onmouseenter = () => warm(r.symbol);
+      b.onmouseleave = () => clearTimeout(warmTimer);
       list.appendChild(b);
     }
     refreshQuotes(seq);
@@ -551,7 +750,106 @@
     if (page === 'wave') scheduleCharts();
   }
 
+  function bindSearch(input) {
+    let items = [], sounds = {}, matches = [], active = 0, composing = false;
+    const menu = $('#matches');
+    const markets = {INDEX:'指數', TWSE:'上市', OTC:'上櫃', EM:'興櫃'};
+    const close = () => {
+      menu.hidden = true;
+      input.setAttribute('aria-expanded', 'false');
+      input.removeAttribute('aria-activedescendant');
+    };
+    function choose(sid) {
+      if (!sid) return;
+      close(); input.value = ''; input.blur();
+      drawer(false); showPage('wave'); load(sid);
+      if (mobile.matches) window.scrollTo(0, 0);
+    }
+    function focusRow(n) {
+      active = (n + matches.length) % matches.length;
+      Array.from(menu.children).forEach((b, i) => b.setAttribute('aria-selected', String(i === active)));
+      input.setAttribute('aria-activedescendant', 'match-' + active);
+      menu.children[active]?.scrollIntoView({block:'nearest'});
+    }
+    function update() {
+      if (composing) return;
+      const q = input.value.normalize('NFKC').toUpperCase().replace(/臺/g, '台').replace(/\s+/g, '').replace(/-KY$/, '');
+      if (!q) return close();
+      const key = [...q].map(c => sounds[c] || c).join('');
+      const ranked = [];
+      for (const r of items) {
+        const {symbol:s, norm_name:n, phonetic_key:k} = r;
+        let score = s === q ? 0 : s.startsWith(q) ? 1 : n === q ? 2 : n.startsWith(q) ? 3 :
+          n.includes(q) ? 4 : k === key ? 5 : k.startsWith(key) ? 6 : k.includes(key) ? 7 : 8;
+        if (score === 8) {
+          let j = 0;
+          for (const c of k) if (c === key[j]) j++;
+          if (j < key.length) {
+            if (key.length < 3 || k.length < key.length) continue;
+            let errors = 0;
+            for (let i = 0; i < key.length; i++) if (key[i] !== k[i]) errors++;
+            if (errors > 1) continue;
+            score++;
+          }
+        }
+        ranked.push({r, score});
+      }
+      ranked.sort((a,b) => a.score - b.score || a.r.norm_name.length - b.r.norm_name.length);
+      matches = ranked.slice(0,10).map(x => x.r);
+      clear(menu);
+      if (!matches.length) return close();
+      matches.forEach((r,i) => {
+        const b = el('button');
+        b.id = 'match-' + i; b.tabIndex = -1;
+        b.setAttribute('role', 'option');
+        b.append(el('b','',r.symbol), el('span','',r.name), el('small','',markets[r.market]));
+        b.onmousedown = e => e.preventDefault();
+        b.onclick = () => choose(r.symbol);
+        menu.append(b);
+      });
+      menu.hidden = false;
+      input.setAttribute('aria-expanded', 'true');
+      focusRow(0);
+    }
+    input.oncompositionstart = () => { composing = true; close(); };
+    input.oncompositionend = () => { composing = false; update(); };
+    input.oninput = e => { if (!e.isComposing) update(); };
+    input.onfocus = update;
+    input.onblur = () => setTimeout(close, 150);
+    input.onkeydown = e => {
+      if (composing || e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Escape') { e.preventDefault(); close(); }
+      if (e.key === 'Enter') choose(menu.hidden ? input.value : matches[active].symbol);
+      if (!menu.hidden && ['ArrowDown','ArrowUp'].includes(e.key)) {
+        e.preventDefault();
+        focusRow(active + (e.key === 'ArrowDown' ? 1 : -1));
+      }
+    };
+    fetch('/api/v2/symbols').then(r => r.json()).then(data => {
+      items = data.items || []; sounds = data.meta?.sounds || {};
+      if (document.activeElement === input) update();
+    }).catch(() => { input.placeholder = '請輸入代號'; });
+  }
+
   function bind() {
+    $('#why button').onclick = () => $('#why').close();
+    document.addEventListener('pointerdown', e => { if (!e.target.closest('#more')) $('#more').open = false; });
+    $('#periods').onclick = e => {
+      const range = e.target.dataset.range, v = window.__tv2Layout?.daily?.visible;
+      if (!range || !v) return;
+      cancelAnimationFrame(motion);
+      const bars = state.data.bars_daily_history;
+      if (!bars?.length) return;
+      let count = range === 'latest' ? Math.min(120, v.total) : v.total;
+      if (+range) {
+        const last = new Date(bars.at(-1).timestamp);
+        last.setUTCMonth(last.getUTCMonth() - Number(range));
+        const from = last.toISOString().slice(0,10).replaceAll('-', '');
+        count -= Math.max(0, bars.findIndex(b => b.trade_date >= from));
+      }
+      setActive('#periods', 'data-range', range);
+      animateView('daily', v, count, v.total, 1);
+    };
     $('#clear-overlay').onclick = () => {
       state.pick = null;
       $('#clear-overlay').hidden = true;
@@ -588,15 +886,14 @@
         var k = b.getAttribute('data-layer');
         state.layers[k] = !state.layers[k];
         b.classList.toggle('active', state.layers[k]);
+        $('#more span').textContent = Object.values(state.layers).filter(Boolean).length;
         scheduleCharts();
       });
     });
     var search = $('#search');
-    search.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') { drawer(false); showPage('wave'); load(search.value); search.blur(); }
-    });
+    bindSearch(search);
     document.addEventListener('keydown', function (e) {
-      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.keyCode === 229 || $('#why').open) return;
       if (e.key === '/' && document.activeElement !== search) { e.preventDefault(); search.focus(); search.select(); return; }
       if (document.activeElement === search && e.key !== 'Escape') return;
       if (['1','2','3'].includes(e.key)) showPage(['wave','river','heat'][Number(e.key)-1]);
@@ -611,6 +908,7 @@
         selectRow(state.picks[(Math.max(i, e.key === 'ArrowDown' ? -1 : 0) + (e.key === 'ArrowDown' ? 1 : -1) + n) % n]);
       }
       if (e.key === 'Escape') {
+        $('#more').open = false;
         drawer(false);
         search.blur();
         var c4 = $('#card4');

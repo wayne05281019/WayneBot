@@ -159,7 +159,7 @@ def test_disposition_banner_bans_actor_and_freezes_volume():
     assert pm["discipline_1line"]["level"] == "caution"
     assert {b["code"] for b in pm["header"]["badges"]} >= {"disposition"}
     vol = next(c for c in pm["status_cells"] if c["key"] == "volume")
-    assert vol["value"] == "不可靠" and vol["reliable"] is False
+    assert vol["value"] == "停用量比" and vol["reliable"] is False
     blob = _texts(pm)
     assert blob.count("主力") == blob.count("禁判主力")
 

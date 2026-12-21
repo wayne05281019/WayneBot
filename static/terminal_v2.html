@@ -2,7 +2,9 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="robots" content="noindex, nofollow">
 <title>WayneBot 終端 v2</title>
 <link rel="stylesheet" href="/terminal-v2/static/terminal_v2.css">
@@ -10,7 +12,11 @@
 <body data-initial-symbol="__SID__">
 <header id="topbar" class="topbar">
   <div class="tb-left">
-    <input id="search" type="search" placeholder="代號（/）" autocomplete="off" spellcheck="false" maxlength="8" aria-label="搜股">
+    <div class="lookup">
+      <input id="search" type="search" placeholder="代號或股名" autocomplete="off" spellcheck="false" maxlength="32"
+        aria-label="搜股" role="combobox" aria-autocomplete="list" aria-controls="matches" aria-expanded="false">
+      <div id="matches" hidden role="listbox" aria-label="候選股票"></div>
+    </div>
     <span id="hdr-symbol" class="hdr-symbol"></span>
     <span id="hdr-name" class="hdr-name"></span>
     <button id="star" type="button" aria-label="切換自選" title="加入／移除自選">☆</button>
@@ -27,8 +33,9 @@
   </nav>
   <div class="tb-right">
     <span id="hdr-regime" class="regime-light"></span>
-    <button id="btn-scanner" class="scanner-btn" type="button" aria-controls="drawer" aria-expanded="false">選股 ／ 自選</button>
+    <button id="btn-scanner" class="scanner-btn" type="button" aria-controls="drawer" aria-expanded="false">選股 / 自選</button>
   </div>
+  <div id="progress" hidden></div>
 </header>
 
 <main id="pages">
@@ -36,17 +43,23 @@
     <div id="chart-col">
       <div id="toolbar" class="chart-toolbar">
         <div class="seg" id="seg-basis" title="結構還原／原始口徑">
-          <button data-basis="adj" class="active">結構還原</button><button data-basis="raw">原始口徑</button>
+          <button data-basis="adj" class="active">結構還原</button><button data-basis="raw">原始</button>
         </div>
         <div class="seg" id="seg-view">
-          <button data-view="55" class="active">55/45 全貌</button><button data-view="35">35/65 戰術</button>
+          <button data-view="55" class="active">55/45</button><button data-view="35">35/65</button>
         </div>
         <div class="seg" id="seg-tf">
-          <button data-tf="60m" class="active">60m</button><button data-tf="30m">30m</button><button data-tf="intraday">分時</button>
+          <button data-tf="60m" class="active">60分</button><button data-tf="30m">30分</button><button data-tf="intraday">分時</button>
         </div>
-        <div class="seg layers" id="seg-layers">
-          <button data-layer="macro" class="active">大浪</button><button data-layer="pattern" class="active">型態</button><button data-layer="lines" class="active">三線</button><button data-layer="sub" class="active">細微波</button><button data-layer="ma">均線</button><button data-layer="spike">60D爆量</button><button data-layer="fib">Fib</button>
+        <div class="seg" id="periods">
+          <button data-range="6">半年</button><button data-range="12">1年</button><button data-range="all">全部</button><button data-range="latest" class="active">最新</button>
         </div>
+        <details id="more">
+          <summary>更多圖層 <span>4</span> ▾</summary>
+          <div id="seg-layers">
+            <button data-layer="macro" class="active">大浪</button><button data-layer="pattern" class="active">型態</button><button data-layer="lines" class="active">三線</button><button data-layer="sub" class="active">細微波</button><button data-layer="ma">均線</button><button data-layer="spike">60日爆量</button><button data-layer="fib">黃金分割</button>
+          </div>
+        </details>
         <button id="clear-overlay" type="button" hidden>× 清除疊線</button>
         <span id="tb-status" class="tb-status"></span>
       </div>
@@ -68,22 +81,27 @@
     </aside>
   </section>
   <section id="page-river" class="page placeholder">
-    <div class="ph-box"><h2>估值河流</h2><p>Phase 4C 上線。目前代號：<b class="ph-symbol"></b></p></div>
+    <div class="ph-box"><h2>估值河流</h2><p>尚未開放。目前代號：<b class="ph-symbol"></b></p></div>
   </section>
   <section id="page-heat" class="page placeholder">
-    <div class="ph-box"><h2>資金熱力圖</h2><p>Phase 4C 上線。目前代號：<b class="ph-symbol"></b></p></div>
+    <div class="ph-box"><h2>資金熱力圖</h2><p>尚未開放。目前代號：<b class="ph-symbol"></b></p></div>
   </section>
 </main>
 <aside id="drawer" aria-label="選股與自選" inert>
   <div class="drawer-head">
     <button data-tab="scan" class="active">選股</button><button data-tab="watch">自選</button>
-    <span>↑ ↓ 切股　Esc 關閉</span>
+    <span>↑ ↓ 切股　退出鍵關閉</span>
     <button id="drawer-close" aria-label="關閉抽屜">×</button>
   </div>
+  <p id="drawer-help">盤後篩出接近突破或起漲結構的標的，點選可疊線檢視</p>
   <div id="strategies"></div>
   <div id="drawer-info" role="status"></div>
   <div id="drawer-list"></div>
 </aside>
+<dialog id="why" aria-labelledby="why-title">
+  <header><strong id="why-title"></strong><button aria-label="關閉推演">關閉 ×</button></header>
+  <div></div>
+</dialog>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="/terminal-v2/static/terminal_v2_canvas.js"></script>
 <script src="/terminal-v2/static/terminal_v2_app.js"></script>

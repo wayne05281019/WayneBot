@@ -334,6 +334,9 @@ class HealthHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         route = self.path.split("?")[0]
+        if route == "/api/v2/symbols":
+            from terminal_v2_api import handle_symbols
+            return handle_symbols(self)
         if route in ("/api/v2/live-tick", "/api/v2/watchlist-quotes"):
             from terminal_v2_api import handle_live_request
             return handle_live_request(self, route)
