@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Phase 4B：/terminal-v2 MacBook 視窗與互動驗收（無頭瀏覽器，不進 pytest、不上 Render）。
+"""Phase 4B-2：/terminal-v2 桌面與手機視窗互動驗收（無頭瀏覽器，不進 pytest、不上 Render）。
 
 用法：PYTHONPATH=. python3 scripts/verify_terminal_v2_m4.py [--out DIR]
 """
@@ -25,6 +25,8 @@ VIEWPORTS = (
     {"name": "1440x750", "width": 1440, "height": 750, "dpr": 1},
     {"name": "1440x900", "width": 1440, "height": 900, "dpr": 1},
     {"name": "1710x1107@2x", "width": 1710, "height": 1107, "dpr": 2},
+    {"name": "440x956@3x", "width": 440, "height": 956, "dpr": 3},
+    {"name": "414x896@2x", "width": 414, "height": 896, "dpr": 2},
 )
 NO_ACTOR = ("7717", "1260")
 
@@ -37,6 +39,10 @@ CHECK_JS = r"""
   out.clipped = [...document.querySelectorAll('#side, .card, .c-val, .hdr-badges, .tb-left, .tb-status, .seg, .ranges, .scen div, .stock-row')].filter(
     e => e.scrollHeight > e.clientHeight+1 || e.scrollWidth > e.clientWidth+1).map(e => e.id || e.className);
   const c1 = document.querySelector('#card1').getBoundingClientRect();
+  out.width_overflow = document.documentElement.scrollWidth - innerWidth;
+  out.input_px = parseFloat(getComputedStyle(document.querySelector('#search')).fontSize);
+  const why = document.querySelector('#show-why').getBoundingClientRect();
+  out.decision_first = why.bottom <= vh && why.top >= c1.top && c1.bottom <= document.querySelector('#pane-daily').getBoundingClientRect().top;
   const disc = document.querySelector('.discipline');
   const d = disc ? disc.getBoundingClientRect() : null;
   out.discipline_text = disc ? disc.textContent : null;
@@ -50,7 +56,7 @@ CHECK_JS = r"""
   const toolbar = document.querySelector('#toolbar');
   out.toolbar_h = toolbar.getBoundingClientRect().height;
   out.bar_widths = [...document.querySelectorAll('.topbar,.chart-toolbar')].map(e=>[e.scrollWidth,e.clientWidth]);
-  out.topbar_overflow = out.bar_widths.some(([s,c])=>s>c) || [tb,toolbar].some(e=>
+  out.topbar_overflow = out.bar_widths.some(([s,c])=>s>c) || innerWidth > 768 && [tb,toolbar].some(e=>
     getComputedStyle(e).whiteSpace!=='nowrap' || e.scrollHeight>e.clientHeight ||
     [...e.children].some(c=>c.scrollHeight>c.clientHeight+1));
   const minFont = sel => Math.min(...[...document.querySelectorAll(sel)].map(e=>parseFloat(getComputedStyle(e).fontSize)));
@@ -76,6 +82,9 @@ CHECK_JS = r"""
     }
     for (let i = 0; i < p.capsules.length; i++) for (let j = i + 1; j < p.capsules.length; j++) if (overlap(p.capsules[i], p.capsules[j])) capOverlap++;
     const lab = p.labels.concat(p.pins);
+    const sorted = [...p.capsules].sort((a,b)=>a.y-b.y);
+    const inversions = sorted.filter((c,i)=>!Number.isFinite(c.price) || (i && c.price > sorted[i-1].price)).length;
+    const covered = p.labels.filter(l=>p.candles?.some(b=>overlap(l,b))).length;
     for (let i = 0; i < lab.length; i++) for (let j = i + 1; j < lab.length; j++) if (overlap(lab[i], lab[j])) labelOverlap++;
     for (const l of p.labels) {
       if (!p.price) continue;
@@ -84,6 +93,8 @@ CHECK_JS = r"""
     panes[name] = {
       status: p.status, axisW: p.axisW, capsules: p.capsules.length, labels: p.labels.length, pins: p.pins.length,
       cap_overflow: capOverflow, cap_overlap: capOverlap, label_overlap: labelOverlap, label_out_of_plot: labelOut,
+      inversions, covered, volume_tail: /量\s*[\d,]+\.\d{3}/.test(p.hud),
+      duplicate:lab.some(l=>/(\s\d+(?:\.\d+)?)(?:\.0+)?\1$/.test(l.text)),
       dropped: p.dropped, visible: p.visible ? p.visible.count : 0, safe_top: p.price?.y0,
       capsule_text: p.capsules.map(c => c.text), pin_text: p.pins.map(c => c.text), hud:p.hud,
       time_ticks:p.timeTicks, y_ticks:p.yTicks
@@ -112,12 +123,105 @@ def _get(url: str) -> int:
         return int(exc.code)
 
 
-def _interaction(page, base, out_dir, vp):
+def _polish(page, out_dir, vp, mobile):
+    search = page.locator("#search")
+    for word, expected in (("台雞", "2330"), ("紅海", "2317"), ("南壓科", "2408"),
+                           ("加權", "TWII"), ("台灣大", "3045"), ("來得光電", "7717")):
+        search.fill(word)
+        page.locator("#matches button").first.wait_for()
+        assert page.locator("#matches b").first.inner_text() == expected, word
+        assert page.locator("#matches button").count() <= 10
+    page.screenshot(path=str(out_dir / f"{vp}_search.png"))
+    requests = []
+    def track(req):
+        if "/api/v2/chart-payload?" in req.url:
+            requests.append(req.url)
+    page.on("request", track)
+    if mobile:
+        page.locator("#matches button").first.tap()
+    else:
+        search.press("Enter")
+    page.wait_for_function("window.__tv2Ready?.symbol === '7717' && __tv2Ready.live && document.querySelector('#matches').hidden")
+    page.remove_listener("request", track)
+    assert not requests, "重選快取標的不應重抓主判"
+    page.click("#show-why")
+    assert page.locator("#why[open] h3").count() == 4
+    page.screenshot(path=str(out_dir / f"{vp}_why.png"))
+    page.click("#why button")
+    page.click("[data-range=all]")
+    page.wait_for_function("__tv2Layout.daily.visible.count === __tv2Layout.daily.visible.total")
+    whole = page.evaluate("__tv2Layout.daily.visible")
+    assert whole["from"] <= "20260410" <= whole["to"]
+    def inspect_peak():
+        return page.evaluate("""() => {
+          const p=__tv2Layout.daily, i=p.centerFor('20260410');
+          if (i == null) return null;
+          p.hover(p.plot.x0+i*p.visible.spacing, null, p.price.y0+20);
+          return p.hud;
+        }""")
+    adjusted = inspect_peak()
+    assert adjusted and "2026-04-10" in adjusted
+    page.screenshot(path=str(out_dir / f"{vp}_history.png"))
+    page.click("[data-basis=raw]")
+    page.wait_for_function("__tv2Layout.daily.hud.includes('日K 原始')")
+    raw = inspect_peak()
+    assert "高 952.66" in raw
+    if whole["to"] == "20261218":
+        assert "高 946.37" in adjusted
+    page.click("[data-basis=adj]")
+    page.click("[data-range=latest]")
+    page.wait_for_function("__tv2Layout.daily.visible.count === 120")
+    canvas = page.locator("#pane-daily .layer-base")
+    if mobile:
+        canvas.tap(position={"x": 120, "y": 150})
+        page.wait_for_function("__tv2Layout.daily.cursor")
+        canvas.evaluate("""c => {
+          const r=c.getBoundingClientRect();
+          const send=(type,xs)=>c.dispatchEvent(new TouchEvent(type,{cancelable:true,
+              touches:xs.map((x,i)=>new Touch({identifier:i,target:c,clientX:r.x+x,clientY:r.y+120}))}));
+          send('touchstart',[90,160]);send('touchmove',[60,190]);send('touchend',[]);
+        }""")
+        page.wait_for_function("__tv2Layout.daily.visible.count < 80")
+        assert canvas.evaluate("""c => {
+          const r=c.getBoundingClientRect(), left=__tv2Layout.daily.visible.left;
+          const send=(type,x,y)=>c.dispatchEvent(new TouchEvent(type,{cancelable:true,
+            touches:[new Touch({identifier:0,target:c,clientX:r.x+x,clientY:r.y+y})]}));
+          send('touchstart',90,100);
+          const vertical = send('touchmove',92,150);
+          send('touchcancel',92,150);
+          send('touchstart',90,100);
+          const horizontal = send('touchmove',140,101);
+          send('touchcancel',140,101);
+          return vertical && !horizontal && __tv2Layout.daily.visible.left < left;
+        }""")
+        assert canvas.evaluate("c=>c.width===Math.round(c.getBoundingClientRect().width)*devicePixelRatio")
+        page.evaluate("window.scrollTo(0,0)")
+        page.tap("#btn-scanner")
+        page.locator(".stock-row").first.wait_for()
+        page.wait_for_function("document.querySelector('#drawer').getBoundingClientRect().bottom <= innerHeight+1")
+        assert abs(page.locator("#drawer").bounding_box()["height"] / page.viewport_size["height"] - .85) < .01
+        page.wait_for_function("document.querySelector('.stock-row strong').textContent !== '—'")
+        page.screenshot(path=str(out_dir / f"{vp}_drawer.png"))
+        page.tap("#drawer-close")
+        page.wait_for_function("document.querySelector('#drawer').inert")
+    else:
+        canvas.hover(position={"x": 360, "y": 100})
+        page.wait_for_function("__tv2Layout.daily.cursor?.rows.length >= 5")
+        page.screenshot(path=str(out_dir / f"{vp}_cursor.png"))
+    return {"viewport": vp, "search": "6/6", "why": 4, "from": whole["from"], "daily": whole["count"],
+            "peak_raw_adj": [s.split("高 ")[1].split()[0] for s in (raw, adjusted)], "cache_refetches": len(requests),
+            "interaction": "tap/pinch/pan/scroll/sheet" if mobile else "hover/zoom/drawer"}
+
+
+def _interaction(page, base, out_dir, vp, mobile):
     page.goto(base + "/terminal-v2/7717")
     page.wait_for_function("window.__tv2Ready?.symbol === '7717' && __tv2Ready.live")
     before = page.evaluate("__tv2Layout.minute.visible")
     assert page.evaluate("__tv2Layout.daily.visible.count") == 120
     assert page.evaluate("document.querySelector('[data-layer=sub]').classList.contains('active')")
+    result = _polish(page, out_dir, vp, mobile)
+    if mobile:
+        return result
     canvas = page.locator("#pane-minute .layer-base")
     canvas.hover(position={"x": 360, "y": 80})
     page.wait_for_function("__tv2Layout.daily.highlight && __tv2Layout.daily.highlight === __tv2Layout.minute.highlight")
@@ -184,7 +288,8 @@ def _interaction(page, base, out_dir, vp):
     touches = page.locator(".stock-row .touch").all_text_contents()
     if "20261218" in page.inner_text("#drawer-info") and "20261221" in m["hud"]:
         assert picked == "3045" and "觸及確認" in touches
-        assert drawer["panes"]["daily"]["pin_text"] == ["▲ 遠目標 T2 139.5～T4 150.5"]
+        assert drawer["panes"]["daily"]["pin_text"] == ["▲ 遠目標 目標2 139.5～目標4 150.5"]
+    assert not any(p["inversions"] or p["volume_tail"] for p in drawer["panes"].values())
     assert not drawer["topbar_overflow"] and not drawer["clipped"], drawer
     assert not any(p["label_overlap"] or p["cap_overlap"] or p["cap_overflow"] for p in drawer["panes"].values())
     page.click("#clear-overlay")
@@ -202,7 +307,7 @@ def _interaction(page, base, out_dir, vp):
     page.keyboard.press("Enter")
     page.wait_for_function("window.__tv2Ready?.symbol === '2330'")
     assert page.evaluate("!__tv2Layout.daily.scan && !__tv2Layout.minute.scan")
-    return {"viewport": vp, "default_minutes": before["count"], "tape_points": tape, "linked_hover": True,
+    return {**result, "default_minutes": before["count"], "tape_points": tape, "linked_hover": True,
             "zoom_below_15": True, "centered_date": day["date"], "drawer_width": width,
             "picked": picked, "overlay_lines": 4, "manual_switch_cleared": True, "clear_button": True,
             "touches": touches, "tape_hud": m["hud"], "time_ticks": len(m["time_ticks"]), "y_ticks": len(m["y_ticks"])}
@@ -253,11 +358,13 @@ def main() -> int:
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         for vp in VIEWPORTS:
-            ctx = browser.new_context(viewport={"width": vp["width"], "height": vp["height"]}, device_scale_factor=vp["dpr"], timezone_id="Asia/Taipei")
+            mobile = vp["width"] <= 768
+            ctx = browser.new_context(viewport={"width": vp["width"], "height": vp["height"]}, device_scale_factor=vp["dpr"],
+                                      timezone_id="Asia/Taipei", is_mobile=mobile, has_touch=mobile)
             page = ctx.new_page()
             errors = []
             page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
-            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("pageerror", lambda e: (print(e, flush=True), errors.append(str(e))))
             for sym in (*SYMBOLS, "5205_20261217"):
                 errors.clear()
                 if sym == "5205_20261217":
@@ -267,7 +374,7 @@ def main() -> int:
                     page.wait_for_function(f"window.__tv2Ready && window.__tv2Ready.symbol === '{sym}'", timeout=60000)
                     page.wait_for_function("Boolean(window.__tv2Ready.live)")
                     got = page.evaluate(CHECK_JS)
-                    page.screenshot(path=str(out_dir / f"{vp['name']}_{sym}.png"))
+                    page.screenshot(path=str(out_dir / f"{vp['name']}_{sym}.png"), full_page=mobile)
                 robots = page.eval_on_selector('meta[name="robots"]', "m => m.content")
                 row = {"viewport": vp["name"], "symbol": sym, "errors": list(errors), "robots": robots, **got}
                 problems = []
@@ -281,11 +388,13 @@ def main() -> int:
                     problems.append(f"side={got['side_height']} clipped={got['clipped']}")
                 if (got["level_px"] or 0) < 18 or got["aux_px"] < 12.5 or got["trigger_px"] < 13:
                     problems.append("small_type")
-                if not got["cards_fit_viewport"]:
+                if mobile and (not got["decision_first"] or got["input_px"] < 16 or got["width_overflow"] > 0):
+                    problems.append("mobile_layout")
+                if not mobile and not got["cards_fit_viewport"]:
                     problems.append("cards_off_screen")
-                if abs(got["topbar_h"] - 48) > 0.5 or abs(got["toolbar_h"] - 34) > 0.5 or got["topbar_overflow"]:
+                if got["topbar_overflow"] or (not mobile and (abs(got["topbar_h"] - 48) > 0.5 or abs(got["toolbar_h"] - 34) > 0.5)):
                     problems.append("topbar_wrap")
-                if got["body_scroll"]:
+                if not mobile and got["body_scroll"]:
                     problems.append("body_scroll")
                 if got["has_prob_word"] or got["scenario_has_pct"]:
                     problems.append("fake_probability")
@@ -293,7 +402,12 @@ def main() -> int:
                     problems.append("actor_misjudged")
                 for name, pane in (got["panes"] or {}).items():
                     if not pane:
+                        problems.append(f"{name}_missing")
                         continue
+                    if pane["inversions"] or pane["volume_tail"] or pane["covered"] or pane["duplicate"]:
+                        problems.append(f"{name}_order_format_or_collision")
+                    if sym == "7717" and not pane["visible"]:
+                        problems.append(f"{name}_blank")
                     if pane["status"] == "ok" and (pane.get("safe_top") or 0) < 26:
                         problems.append(f"{name}_hud")
                     if pane["cap_overflow"]:
@@ -305,9 +419,14 @@ def main() -> int:
                 row["problems"] = problems
                 if problems:
                     failures.append(f"{vp['name']} {sym}: {','.join(problems)}")
+                    print(failures[-1], flush=True)
                 report["runs"].append(row)
             errors.clear()
-            report["interactions"].append(_interaction(page, base, out_dir, vp["name"]))
+            interaction = _interaction(page, base, out_dir, vp["name"], mobile)
+            runs = report["runs"][-(len(SYMBOLS) + 1):]
+            interaction.update(max_side=max(r["side_height"] for r in runs), input_px=runs[0]["input_px"],
+                               overflow=max(r["width_overflow"] for r in runs), clean=sum(not r["problems"] for r in runs))
+            report["interactions"].append(interaction)
             if errors:
                 failures.extend(errors)
             ctx.close()
@@ -326,7 +445,9 @@ def main() -> int:
         "core_overlap": sum(((p or {}).get("cap_overlap", 0) + (p or {}).get("label_overlap", 0)) for r in report["runs"] for p in (r["panes"] or {}).values() if p),
         "fake_probability_pages": sum(1 for r in report["runs"] if r["has_prob_word"] or r["scenario_has_pct"]),
         "actor_misjudged_7717_1260": sum(1 for r in report["runs"] if r["symbol"] in NO_ACTOR and r["actor_mentions"] != r["actor_honest"]),
-        "max_cards_height": round(max(r["cards_height"] for r in report["runs"]), 1),
+        "inversions": sum(p["inversions"] for r in report["runs"] for p in r["panes"].values() if p),
+        "volume_tail": sum(p["volume_tail"] for r in report["runs"] for p in r["panes"].values() if p),
+        "candle_overlap": sum(p["covered"] for r in report["runs"] for p in r["panes"].values() if p),
         "max_side_height": round(max(r["side_height"] for r in report["runs"]), 1),
         "bar_overflows": sum(r["topbar_overflow"] for r in report["runs"]),
         "min_level_px": min(r["level_px"] for r in report["runs"] if r["level_px"]),
