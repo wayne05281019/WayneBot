@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import copy
 import gzip
 import json
 import logging
@@ -15,6 +16,7 @@ import sqlite3
 import struct
 import threading
 import time
+import unicodedata
 from bisect import bisect_right
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
@@ -29,8 +31,8 @@ logger = logging.getLogger(__name__)
 TAIPEI = timezone(timedelta(hours=8))
 TF_ALLOWED = ("60m", "30m")
 MODES = ("auto", "close")
-PAYLOAD_TTL_S = 60.0
-CLOSE_TTL_S = 300.0
+PAYLOAD_TTL_S = 45.0
+CLOSE_TTL_S = 180.0
 SCANNER_TTL_S = 120.0
 SCANNER_FAIL_TTL_S = 600.0
 COLD_FETCH_TIMEOUT_S = 3.0
@@ -106,6 +108,7 @@ class TTLSingleFlight:
 
 
 PAYLOAD_CACHE = TTLSingleFlight()
+_DIRECTORY = TTLSingleFlight(4)
 SCANNER_CACHE = TTLSingleFlight(max_items=8)
 _MISC_CACHE = TTLSingleFlight(max_items=16)
 _COLD_NEG: Dict[str, float] = {}
@@ -118,6 +121,91 @@ def _db_path() -> str:
     from config import get_db_path
 
     return str(get_db_path() or "")
+
+
+# 單字組可交疊；伺服器與瀏覽器共用同一張展開後的表。
+_GROUPS = """
+臺台泰太 來萊賴来莱赖 得德徳 壓亞雅押亚压 雞積機基激鸡积机 紅鴻宏弘洪鋐红鸿 光廣广
+電店典墊电垫 科克客可 聯連廉練联连练 發法罰发罚 晶金精京經经 欣新興鑫星芯心信兴
+華花滑話华话 茂貿帽贸 緯偉威微維纬伟维 技計紀際記计纪际记 嘉家佳加 世市士仕四
+智志致治 邦幫帮 瑞銳睿锐 矽系細希熙息细 立力利麗勵丽励 達大答达 奇其旗齊啟企七期齐启
+燿耀要曜 南難男楠难 海嗨 陽揚洋楊阳扬杨 漢翰瀚汉 祥翔享 碩朔數硕数 譜普浦谱 穎影盈迎颖
+旺望萬万 群勤 創窗创 詮全泉诠 健建見劍见剑 鼎頂顶 元原源圓遠圆远 富福復付复 味衛位卫
+鄉香相祥乡 哥歌 中忠終终 鋼剛岡钢刚冈 長常昌长 榮融容龍荣龙 航行 船傳传 國果国
+玉裕育宇 山三刪删 兆照召 豐風峰封丰风 永勇詠咏 合和河賀禾贺 庫酷库 仁人任 寶保堡宝
+英櫻鷹樱鹰 業葉夜业叶 昇升生聲声 研言延嚴严 伸深生申 興行 載在再载 板版 統通同统
+一億益義易亿义 二爾尔 五武伍 六陸陆 八巴 九久酒 十實時石实时 百柏伯 千謙乾谦
+灣湾 權权 買买 櫃柜 加嘉 指紙纸 潤润 網网 銀银 醫医 車车 運运 團团 點点 東东
+"""
+
+
+def _phonetics():
+    table = {}
+    for group in _GROUPS.split():
+        keys = {table.get(c, c) for c in group}
+        root = min(keys)
+        for c in list(table) + list(group):
+            if table.get(c, c) in keys:
+                table[c] = root
+    return table
+
+
+_SOUNDS = _phonetics()
+
+
+def normalize_name(text):
+    name = unicodedata.normalize("NFKC", text).upper().replace("臺", "台")
+    return re.sub(r"[-－]KY$", "", re.sub(r"\s+", "", name))
+
+
+def phonetic_key(text):
+    return "".join(_SOUNDS.get(c, c) for c in normalize_name(text))
+
+
+def symbols_view(db_path=None):
+    path = str(db_path or _db_path())
+    day = _latest_date(path)
+
+    def load():
+        rows, inactive = {}, set()
+        with _read(path) as con:
+            tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if "stock_universe" in tables:
+                for sid, name, market, active in con.execute(
+                    "SELECT stock_id,stock_name,market_type,is_active FROM stock_universe"
+                ):
+                    if not active:
+                        inactive.add(sid)
+                    elif name:
+                        rows[sid] = (name, market)
+            for table in ("daily_quotes", "emerging_quotes"):
+                if table not in tables:
+                    continue
+                cols = {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
+                name_col = "stock_name" if "stock_name" in cols else "name"
+                market_col = "'EM'" if table == "emerging_quotes" else "market"
+                if name_col not in cols:
+                    continue
+                sql = (f"SELECT stock_id,{name_col},{market_col} FROM {table} "
+                       f"WHERE date=(SELECT MAX(date) FROM {table} WHERE date<=?)")
+                for sid, name, market in con.execute(sql, (day or "99991231",)):
+                    if name and sid not in inactive:
+                        rows[sid] = (name, market)
+        rows.update({s: (INDEX_NAMES[s], "INDEX") for s in ("TWII", "OTC")})
+        items = [dict(symbol=s, name=n, market=_MARKETS.get(m, m), norm_name=normalize_name(n),
+                      phonetic_key=phonetic_key(n))
+                 for s, (n, m) in sorted(rows.items()) if _SYMBOL_RE.fullmatch(s) and m in (*_MARKETS, "INDEX")]
+        return {"meta": {"version": 1, "latest_complete": day, "count": len(items), "sounds": _SOUNDS},
+                "items": items}
+
+    return _DIRECTORY.get((path, day), 3600, load)
+
+
+def handle_symbols(handler):
+    try:
+        _send_json(handler, 200, symbols_view(), "no-cache")
+    except sqlite3.Error:
+        _send_json(handler, 503, {"error": "db_unavailable"}, "no-store")
 
 
 def _ymd(value: Any) -> str:
@@ -396,6 +484,15 @@ def _three_lines(payload: Dict[str, Any], close_adj: Optional[float]) -> Dict[st
     }
 
 
+def _target_rr(price, target, invalidation, bear, reached):
+    if reached or not price or not target or not invalidation:
+        return None
+    sign = -1 if bear else 1
+    risk = sign * (price - invalidation)
+    gain = sign * (target - price)
+    return round(gain / risk, 4) if risk > 0 and gain > 0 else None
+
+
 def _targets_view(payload: Dict[str, Any], price_adj: Optional[float]) -> Dict[str, Any]:
     levels = payload.get("levels") or {}
     verdict = payload.get("verdict") or {}
@@ -416,7 +513,7 @@ def _targets_view(payload: Dict[str, Any], price_adj: Optional[float]) -> Dict[s
         if target is not None and price_adj is not None:
             if (not bear and target <= price_adj) or (bear and target >= price_adj):
                 status = "reached"
-        rr = _num(item.get("rr_ratio"))
+        rr = _target_rr(price_adj, target, _num(levels.get("invalidation_px")), bear, status == "reached")
         ratio = _num(item.get("ratio"))
         family = str(item.get("method_family") or "")
         family = {"swing_equal": "波段等長", "w5_equal": "五浪等長", "w3_extension": "三浪延伸",
@@ -425,7 +522,7 @@ def _targets_view(payload: Dict[str, Any], price_adj: Optional[float]) -> Dict[s
         if start is not None and end is not None:
             anchor += f"（{fmt_px(start, index=index)}→{fmt_px(end, index=index)}）"
         rows.append({
-            "label": f"T{len(rows) + 1}",
+            "label": f"目標{len(rows) + 1}",
             "target_px": target,
             "px_text": fmt_px(target, index=index),
             "linear_px": linear,
@@ -445,7 +542,8 @@ def _targets_view(payload: Dict[str, Any], price_adj: Optional[float]) -> Dict[s
         "empty_text": None if rows else "目前無可用目標價",
         "suppressed_reason": levels.get("targets_suppressed_reason"),
         "basis": levels.get("targets_basis") or "adj",
-        "rr_note": "保守 R/R＝目標距離÷失效距離",
+        "rr_note": "保守賺賠比＝目標空間 ÷ 失效風險",
+        "method_note": "一般＝加相同價差；等比例＝乘相同漲幅％",
     }
 
 
@@ -542,7 +640,7 @@ def _quick_read(payload: Dict[str, Any]) -> Dict[str, Any]:
     text = f"昨 {prev_name} → 今 {now_name}"
     if reason:
         text += f"（{_REASON_ZH.get(str(reason), '結構更新')}）"
-    return {"text": text, "prev": prev, "now": verdict.get("primary_code"), "reason": reason}
+    return {"text": _plain(text), "prev": prev, "now": verdict.get("primary_code"), "reason": reason}
 
 
 def _health_warnings(payload: Dict[str, Any], intraday_status: Optional[str]) -> List[Dict[str, Any]]:
@@ -579,7 +677,7 @@ _K_NAMES = {
     "STRONG_BLACK": "強勢長黑", "STRONG_RED": "強勢長紅", "LONG_BLACK": "長黑", "LONG_RED": "長紅",
     "DISPOSITION_BAR": "處置分盤", "LIQUIDITY_FROZEN": "流動凍結", "EX_RIGHTS_FILL": "填息中",
     "EX_RIGHTS_GAP": "除權息缺口", "EMERGING_AVG_ONLY": "僅有均價", "POST_DISPOSITION_TURNOVER": "解禁換手",
-    "locked_up": "漲停", "locked_dn": "跌停",
+    "locked_up": "漲停鎖死", "locked_dn": "跌停鎖死",
 }
 
 
@@ -593,7 +691,7 @@ def _mtf_cells(payload: Dict[str, Any], sector_rank: Optional[Dict[str, Any]]) -
     mtf_text = {"aligned": "共振", "conflict": "衝突", "unavailable": "缺分K"}.get(str(mtf or ""), "未判")
     reliable = bool(last.get("vol_reliable")) and not frozen and not disp
     vr5 = _num(last.get("vr5"))
-    vol_text = f"{vr5:.2f} 倍" if reliable and vr5 is not None else "不可靠"
+    vol_text = f"{vr5:.1f}倍(5日均)" if reliable and vr5 is not None else "停用量比"
     notes = {"candidate_unconfirmed": "候選未確認", "no_direction": "無明確方向", "neutral_both": "雙向待變",
              "directional": "方向明確", "liquidity_frozen": "流動性凍結"}
     rank_text = "—"
@@ -602,9 +700,9 @@ def _mtf_cells(payload: Dict[str, Any], sector_rank: Optional[Dict[str, Any]]) -
     elif sector_rank and sector_rank.get("rank") is not None:
         rank_text = f"第 {sector_rank['rank']} 名"
     return [
-        {"key": "mtf", "label": "跨週期", "value": mtf_text, "note": notes.get(verdict.get("mtf_reason"))},
-        {"key": "naked_k", "label": "裸K", "value": _K_NAMES.get(last.get("naked_k_tag"), "未判"), "note": None},
-        {"key": "volume", "label": "五日量比" if reliable else "有效量能", "value": vol_text, "reliable": reliable},
+        {"key": "mtf", "label": "日/分K共振", "value": mtf_text, "note": notes.get(verdict.get("mtf_reason"))},
+        {"key": "naked_k", "label": "K線型態", "value": _K_NAMES.get(last.get("naked_k_tag"), "未判"), "note": None},
+        {"key": "volume", "label": "量能", "value": vol_text, "reliable": reliable},
         {"key": "sector", "label": "產業資金", "value": rank_text, "note": (sector_rank or {}).get("sector")},
     ]
 
@@ -616,6 +714,100 @@ def _ladder_preview(rows, close, index):
     nearest = sorted((p for p in prices if p and p > 0), key=lambda p: (abs(p - close), p))[:3]
     return [{"px_text": fmt_px(p, index=index), "role": "壓力" if p > close else "支撐" if p < close else "平價"}
             for p in nearest]
+
+
+def _plain(text):
+    return re.sub(r"\s*A-?B-?C\s*", "三段", str(text or ""), flags=re.I).replace("對數", "等比例")
+
+
+def _why_chain(payload, targets, close):
+    """以線價找相同的結構點；沒有相符證據時不把目標起點當防守。"""
+    meta, v, lv = (payload.get(k) or {} for k in ("meta", "verdict", "levels"))
+    name = _plain(v.get("primary_name_zh") or primary_name_zh(v.get("primary_code")))
+    if not re.search("[一-鿿]", name):
+        name = "結構尚不明確"
+    bear = v.get("direction") == "bear"
+    frozen = meta.get("is_liquidity_frozen")
+    guard, stop, confirm = (_num(lv.get(k + "_px")) for k in ("defense", "invalidation", "confirm"))
+    fx = lambda p: fmt_px(p, index=_is_index(payload))
+    segs = payload.get("overlay_segments") or []
+    fine = [s for s in segs if s.get("source_tf") == "60m" and s.get("layer") == "subwave_60m_30m"]
+    minute = "缺少可判讀的60分K細浪"
+    if frozen:
+        minute = "成交稀少，暫不判讀60分K"
+    elif fine:
+        a, b = (fine[-1].get(k) or {} for k in ("start_point", "end_point"))
+        start, end = _num(a.get("price")), _num(b.get("price"))
+        if start and end:
+            trend = "上升" if end > start else "下降" if end < start else "持平"
+            minute = f"60分K最近一段{trend}（{fx(start)}→{fx(end)}，截至{b.get('time') or b.get('trade_date') or '最近一筆'}）"
+    position = f"日K：{name}。{minute}。"
+    if meta.get("in_fill_window"):
+        position += "除權息後，結構看還原價。"
+
+    def source(px):
+        for r in payload.get("support_ladder") or []:
+            if not px or _num(r.get("price")) != px:
+                continue
+            date = _ymd(r.get("date"))
+            when = date[4:6] + "/" + date[6:] + "的" if len(date) == 8 else ""
+            label = _plain(r.get("label"))
+            if r.get("source") == "wave_anchor":
+                label = {"主浪錨點 (4)測底": "第4浪回檔低點", "主浪錨點 (1)": "第1浪高點"}.get(label, label)
+            label = label.replace("短線洗盤觀察中軸", "短線觀察中線").replace("上方壓力／前高參考", "前高壓力")
+            if label and not re.search("[A-Z_]{2,}", label):
+                return when + label
+        return "目前區間的防守界線" if px == guard else "目前結構的失效界線"
+
+    action = "收上" if bear else "收破"
+    defend = "尚未提供防守價。"
+    wrong = "尚無足夠資料訂出失效價。"
+    if guard:
+        effect = "仍壓在這裡之下，弱勢未解除" if bear else "守住才保留原本走法"
+        defend = f"{fx(guard)} 是{source(guard)}，{effect}。"
+        if meta.get("is_disposition"):
+            defend += "處置分盤期間只觀察，不追價。"
+    if stop and guard == stop:
+        wrong = f"防守與失效同為 {fx(stop)}，{action}即撤銷原假設。"
+    elif stop:
+        reason = source(stop)
+        effect = "第4浪與第1浪重疊，原五浪推動假設不成立" if (
+            not bear and "第1浪高點" in reason and "不重疊" in str(payload.get("wave_anchor_note"))
+        ) else "原本的弱勢判斷不成立" if bear else "原本的支撐失效"
+        wrong = f"{fx(stop)} 是{reason}，{action}後{effect}。"
+    if frozen:
+        defend = (f"{fx(guard)} 只作區間參考。" if guard else "") + "成交不足，不能據此進場。"
+    details = []
+    if confirm and not frozen:
+        met = v.get("match_status") == "confirmed" or (close and (close < confirm if bear else close > confirm))
+        verb = ("已跌破" if met else "等收盤跌破") if bear else ("已站上" if met else "等收盤站上")
+        details.append(f"{verb} {fx(confirm)} 確認{'轉弱' if bear else '轉強'}。")
+    raw = lv.get("targets") or []
+    last_leg = None
+    for t, r in zip(raw[:2] if not frozen else [], targets["rows"]):
+        anchor, a, b, mult = (_num(t.get(k)) for k in ("anchor_px", "wave_start_px", "wave_end_px", "ratio"))
+        if anchor and a and b and mult:
+            if last_leg != (anchor, a, b):
+                point = "第4浪低點" if t.get("method_family") == "w5_equal" else ""
+                details.append(f"自{point} {fx(anchor)} 起算，前段 {fx(a)}→{fx(b)} 相差 {fx(abs(b-a))}。")
+                last_leg = (anchor, a, b)
+            details.append(f"{'減去' if bear else '加上'} {mult:g} 倍價差，")
+        details.append(f"{r['label']} {r['linear_text'] if r['linear_px'] else r['px_text']}")
+        if r["log_text"]:
+            details.append(f"（等比例 {r['log_text']}）")
+        details.append("，已達標。" if r["status"] == "reached" else "。")
+    note = str(payload.get("wave_anchor_note") or "")
+    alt = re.search(r"近端次低 ([\d.]+)，以次低外推同一腿長為 ([\d.]+)。", note)
+    if frozen:
+        details = ["成交恢復前，不推估目標。"]
+    elif not raw:
+        details.append("目前沒有可用的目標推算依據。")
+    elif alt:
+        details.append(f"若改從次低 {fx(alt[1])} 起算，等幅為 {fx(alt[2])}。")
+    titles = ("現況定位", "為何守這價", "為何破這價算錯", "突破看哪與目標推導")
+    summary = "成交太少，先等交易恢復" if frozen else name + (f"・{'壓力' if bear else '支撐'} {fx(guard)}" if guard else "")
+    return {"summary_short": summary, "weekly_context": None, "sub60_signal": None,
+            "items": [{"title": k, "text": t} for k, t in zip(titles, (position, defend, wrong, "".join(details)))]}
 
 
 def build_presentation_model(
@@ -668,6 +860,7 @@ def build_presentation_model(
         "header": header,
         "regime_banner": _regime_banner(payload, regime),
         "quick_read": _quick_read(payload),
+        "why_chain": _why_chain(payload, targets, quote["price_adj"]),
         "discipline_1line": _discipline(payload, quote["price_adj"]),
         "verdict": {
             "primary_code": verdict.get("primary_code"),
@@ -680,7 +873,9 @@ def build_presentation_model(
         "targets_view": targets,
         "conditional_scenarios": _scenarios(payload, lines, targets),
         "scenario_tones": ["down", "up"] if verdict.get("direction") == "bear" else ["up", "down"],
-        "ladder_preview": _ladder_preview(payload.get("support_ladder") or [], quote["price_adj"], index),
+        # 先選最近三個不同價位，再保留各組由近到遠的順序。
+        "ladder_preview": sorted(_ladder_preview(payload.get("support_ladder") or [], quote["price_adj"], index),
+                                 key=lambda r: r["role"] != "壓力"),
         "support_ladder": [
             {
                 "price": _num(r.get("price")),
@@ -802,7 +997,7 @@ def _latest_date(db_path: str) -> str:
     def _load() -> str:
         from setup_scanner import latest_complete_date
 
-        return _ymd(latest_complete_date(db_path) or "")
+        return _ymd(latest_complete_date(_ReadOnlyDB(db_path)) or "")
 
     return _MISC_CACHE.get(("latest", db_path), 60.0, _load)
 
@@ -825,10 +1020,75 @@ def _sanitize(payload: Dict[str, Any], tf: str, as_of: str) -> Dict[str, Any]:
     return out
 
 
+class _ReadOnlyDB(os.PathLike):
+    """凍結模組有兩種開庫方式：直接 connect(path)，或自行拼 file:{path}?mode=ro。"""
+    def __init__(self, path):
+        self.path = Path(path).resolve()
+
+    def __str__(self):
+        return str(self.path)
+
+    def __fspath__(self):
+        return self.path.as_uri() + "?mode=ro"
+
+
 def _build_payload(symbol: str, as_of: str, db_path: str) -> Dict[str, Any]:
     from chart_payload_v2 import build_chart_payload_v2
 
-    return build_chart_payload_v2(symbol, as_of, db_path=db_path)
+    return build_chart_payload_v2(symbol, as_of, db_path=_ReadOnlyDB(db_path))
+
+
+def _daily_history(payload, path, sid, day):
+    """只補顯示窗；既有引擎棒原樣保留，永不把長窗餵回判斷。"""
+    from chart_payload_v2 import _daily_bars, _events, _load_full_daily
+    from wave_price_basis import build_pit_adjusted_ohlc
+
+    market = payload["meta"]["market"]
+    recent = payload["bars_daily"]
+    cutoff = datetime.strptime(day, "%Y%m%d")
+    try:
+        start = cutoff.replace(year=cutoff.year - 3)
+    except ValueError:  # 2/29
+        start = cutoff.replace(year=cutoff.year - 3, day=28)
+    db = _ReadOnlyDB(path)
+    frame = _load_full_daily(sid, db, day)
+    frame = frame[(frame.date >= start.strftime("%Y%m%d")) & (frame.close > 0)].reset_index(drop=True)
+    frame = frame.drop_duplicates("date", keep="last").reset_index(drop=True)
+    n = int((frame.date < recent[0]["trade_date"]).sum())
+    if not n:
+        return recent
+    pit = build_pit_adjusted_ohlc(frame, _events(sid, db, day), as_of_date=day)
+    adj = frame.copy()
+    for col in ("open", "high", "low", "close"):
+        adj[col] = pit["adj_" + col]
+    older = _daily_bars(frame.iloc[:n], adj.iloc[:n], market=market, disposition=False, window={})
+    return older + recent
+
+
+def _bar_info(bars, levels, basis):
+    """游標取值只讀後端資料，距離皆相對本次主判，並非歷史交易訊號。"""
+    prev = None
+    for b in bars:
+        price = _num((b.get(basis) or {}).get("c"))
+        if price is None:
+            continue
+        b["change_text_pct"] = fmt_pct(_dist_pct(price, prev))
+        b["shape"] = _K_NAMES.get(b.get("naked_k_tag"), "未判")
+        b["line_distances"] = _line_state(price, levels)[1]
+        prev = price
+
+
+def _chart_data(sid, day, path, build, production):
+    p = build(sid, day, path)
+    bars = p.get("bars_daily")
+    if not bars:
+        return p, [], {}
+    history = _daily_history(p, path, sid, day) if production else bars
+    averages = {}
+    for basis in ("adj", "raw"):
+        closes = [_num((b.get("ohlc_" + basis) or {}).get("c")) for b in history]
+        averages[basis] = {f"ma{n}": _ma(closes, n) for n in (5, 10, 20, 60)}
+    return p, history, averages
 
 
 def chart_payload_view(
@@ -854,9 +1114,12 @@ def chart_payload_view(
     build = builder or _build_payload
     clock = now or datetime.now(TAIPEI)
     ttl = CLOSE_TTL_S if mode == "close" else PAYLOAD_TTL_S
-    key = (sid, day, path)
+    key = (path, sid, day, tf, mode)
+    def compute():
+        return _chart_data(sid, day, path, build, builder is None)
+
     try:
-        payload = PAYLOAD_CACHE.get(key, ttl, lambda: build(sid, day, path))
+        payload, history, averages = copy.deepcopy(PAYLOAD_CACHE.get(key, ttl, compute))
     except Exception:
         logger.exception("terminal-v2 payload 失敗 sid=%s", sid)
         return 500, {"error": "payload_failed"}
@@ -869,20 +1132,26 @@ def chart_payload_view(
         cold_tried = True
         fetch = cold_fetch or _cold_fetch_minutes
         if fetch(sid, path, day):
-            payload = build(sid, day, path)
-            PAYLOAD_CACHE.put(key, payload)
+            refreshed = compute()
+            PAYLOAD_CACHE.put(key, refreshed)
+            payload, history, averages = copy.deepcopy(refreshed)
             status, status_day = intraday_status_of(payload, tf)
     live = mode == "auto" and _session_open(clock) and _ymd(clock.astimezone(TAIPEI).strftime("%Y%m%d")) == _ymd(meta.get("latest_daily_date"))
     quote_mode = "intraday_live" if live else "close_fixed"
     view = _sanitize(payload, tf, _ymd(meta.get("as_of_date")) or day)
     sector = _sector_rank(path, day, sid)
-    presentation = build_presentation_model(view, quote_mode=quote_mode, intraday_status=status, sector_rank=sector)
+    presentation = build_presentation_model(payload, quote_mode=quote_mode, intraday_status=status, sector_rank=sector)
+    levels = {**payload.get("levels", {}), "direction": presentation["verdict"]["direction"]}
+    history = list({b["trade_date"]: dict(b) for b in history}.values())
+    _bar_info(history, levels, "ohlc_adj")
+    _bar_info(view["bars_" + tf], levels, "ohlc_raw")
+    presentation["overlays"]["averages"] = averages
     if not builder:
         raw = view["bars_daily"][-1]["ohlc_raw"]
         market = {"index": "INDEX", "emerging": "EM"}.get(meta.get("market"), "TWSE")
         presentation["ranges"] = _ranges(raw["c"], raw["h"], raw["l"], _history(path, sid, market, day))
     if not as_of:
-        _LEVELS.put((path, day, sid), {**payload.get("levels", {}), "direction": presentation["verdict"]["direction"],
+        _LEVELS.put((path, day, sid), {**levels, "targets": copy.deepcopy(levels.get("targets") or []),
                                       "fill": bool(meta.get("in_fill_window")),
                                       "frozen": bool(meta.get("is_liquidity_frozen")),
                                       "disposition": bool(meta.get("is_disposition"))})
@@ -896,6 +1165,7 @@ def chart_payload_view(
         "cold_fetch_attempted": cold_tried,
         "quote_mode": quote_mode,
         "payload": view,
+        "bars_daily_history": history,
         "presentation": presentation,
     }
 
@@ -1326,12 +1596,12 @@ def _stitch(bus, sid, market, yahoo, now):
 
 def _history(path, sid, market, latest):
     def load():
-        if market == "INDEX":
-            start = (datetime.strptime(latest, "%Y%m%d") - timedelta(days=365)).strftime("%Y%m%d")
-            with _read(path) as con:
-                return _row(con, "SELECT MAX(high),MIN(low) FROM index_daily WHERE symbol=? AND date BETWEEN ? AND ?", sid, start, latest) or (None, None)
-        from intraday_open_close_chart import _hist_stats
-        return _hist_stats(sid, market, path, ymd=latest)[1:]
+        start = (datetime.strptime(latest, "%Y%m%d") - timedelta(days=365)).strftime("%Y%m%d")
+        table, key = {"INDEX": ("index_daily", "symbol"), "EM": ("emerging_quotes", "stock_id")}.get(
+            market, ("daily_quotes", "stock_id"))
+        with _read(path) as con:
+            return _row(con, f"SELECT MAX(high),MIN(low) FROM {table} WHERE {key}=? AND high>0 AND low>0 "
+                        "AND replace(date,'-','') BETWEEN ? AND ?", sid, start, latest) or (None, None)
 
     return _HISTORY.get((path, sid, latest), 86400, load) if latest else (None, None)
 
@@ -1399,6 +1669,11 @@ def live_tick_view(symbol, include_intraday=False, *, db_path=None, now=None):
     bus.quotes.put(sid, q)
     px = result["price"]
     result.update(_trigger(px, levels, now))
+    result["live_target_rrs"] = [
+        _target_rr(px, _num(t.get("target_px")), _num(levels.get("invalidation_px")),
+                   levels.get("direction") == "bear", t.get("status") == "reached")
+        for t in levels.get("targets") or []
+    ]
     up, down = _limit_prices(_num(q.get("yesterday_close")), market)
     change = result["change"]
     result.update(limit_up=up, limit_down=down, price_text=fmt_px(px, index=market == "INDEX"),
@@ -1411,15 +1686,22 @@ def live_tick_view(symbol, include_intraday=False, *, db_path=None, now=None):
         result["session_ohlc"] = dict(o=o, h=h, l=low, c=px)
         result["naked_k_text"] = _live_k_text(q, market, disp, ex, levels)
         result["ranges"] = _ranges(px, h, low, _history(bus.path, sid, market, latest))
-        if (not latest or latest < bus.day) and minute < 990:
+        if (not latest or latest < bus.day) and minute < 1030:
             bar = _overlay(bus.day, "", result["session_ohlc"], result["volume"])
             if up and px == h == up:
                 bar["event_flags"].append("locked_up")
             if down and px == low == down:
                 bar["event_flags"].append("locked_dn")
+            bar.update(change_text_pct=result.get("change_pct_text"), shape=result["naked_k_text"],
+                       line_distances=result["distances"])
             result["live_daily_bar"] = bar
     if include_intraday:
         result.update(_stitch(bus, sid, market, _result(path, start + 3), now))
+        for tf in TF_ALLOWED:
+            _bar_info(result.get("live_bars_" + tf, []), levels, "ohlc_raw")
+        for point in result.get("intraday_points", []):
+            point["change_text_pct"] = fmt_pct(_dist_pct(point["c"], _num(q.get("yesterday_close"))))
+            point["line_distances"] = _line_state(point["c"], levels)[1]
     return 200, result
 
 
@@ -1566,6 +1848,8 @@ def _send_json(handler: Any, code: int, payload: Dict[str, Any], cache: str) -> 
 def handle_request(handler: Any, route: str) -> None:
     from urllib.parse import parse_qs, urlparse
 
+    if route == "/api/v2/symbols":
+        return handle_symbols(handler)
     if route in ("/api/v2/live-tick", "/api/v2/watchlist-quotes"):
         return handle_live_request(handler, route)
     query = parse_qs(urlparse(handler.path).query)
