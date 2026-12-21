@@ -334,6 +334,9 @@ class HealthHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         route = self.path.split("?")[0]
+        if route in ("/api/v2/live-tick", "/api/v2/watchlist-quotes"):
+            from terminal_v2_api import handle_live_request
+            return handle_live_request(self, route)
         if route == "/terminal-v2" or route.startswith(("/terminal-v2/", "/api/v2/")):
             from terminal_v2_api import handle_request
 
@@ -1159,6 +1162,8 @@ def start_health_server(port: int) -> threading.Thread:
     # 必須用 ThreadingHTTPServer：/automation-health、/inventory 會跑重查詢，
     # 單執行緒 HTTPServer 會把 Render 的 /live 健檢一起卡住 → 誤殺重啟 → 話筒全死。
     server = ThreadingHTTPServer(("0.0.0.0", port), HealthHandler)
+    from terminal_v2_api import start_live_warmer
+    start_live_warmer()
 
     def _run():
         logger.info("Health server 監聽 0.0.0.0:%s (/live /health /inventory)", port)
