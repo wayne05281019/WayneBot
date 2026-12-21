@@ -1,4 +1,4 @@
-/* Phase 4A 終端 v2：雙窗格 Retina Canvas。只畫後端給的價位，不重算波浪／型態／R/R。 */
+/* 雙窗格 Retina Canvas。只畫後端給的價位，不重算波浪／型態／R/R。 */
 (function () {
   'use strict';
 
@@ -220,10 +220,6 @@
     return { placed: placed, dropped: dropped };
   }
 
-  function bearOf(pres) {
-    return ((pres.three_lines || {}).direction || '') === 'bear';
-  }
-
   function levelItems(pres, basis) {
     var out = [];
     var rows = ((pres.three_lines || {}).rows) || [];
@@ -232,7 +228,7 @@
       if (px == null) return;
       var kind = r.key;
       var color = kind === 'confirm' ? C.confirm : kind === 'defense' ? C.defense : C.invalid;
-      var label = kind === 'defense_invalidation' ? (r.merged_text || ('防守=失效 ' + r.px_text)) : (r.label + ' ' + (basis === 'raw' && r.px_raw != null ? r.raw_text.replace('原', '') : r.px_text));
+      var label = basis === 'raw' && r.raw_text ? r.label + ' ' + r.raw_text.slice(1) : r.merged_text || r.label + ' ' + r.px_text;
       out.push({
         kind: kind, price: px, color: color,
         color2: kind === 'defense_invalidation' ? C.defense : null,
@@ -247,7 +243,7 @@
   function targetItems(pres) {
     var rows = ((pres.targets_view || {}).rows) || [];
     return rows.filter(function (t) { return t.status !== 'reached' && t.target_px != null; }).map(function (t, i) {
-      return { kind: 'target', price: t.target_px, color: C.target, text: 'T' + (i + 1) + ' ' + t.px_text, prio: PRIORITY.target + i * 0.01 };
+      return { kind: 'target', price: t.target_px, color: C.target, text: t.label + ' ' + t.px_text, prio: PRIORITY.target + i * 0.01 };
     });
   }
 
@@ -283,6 +279,42 @@
     return ans;
   }
 
+  function defaultCount(bars, daily) {
+    if (daily) return Math.min(bars.length, 120);
+    var days = new Set();
+    for (var i = bars.length - 1; i >= 0; i--) {
+      days.add(bars[i].trade_date);
+      if (days.size > 12) return bars.length - 1 - i;
+    }
+    return bars.length;
+  }
+
+  function drawTape(ctx, bars, x, y, labels, index) {
+    var high = 0, low = 0;
+    bars.forEach(function (b, i) {
+      if (b.h > bars[high].h) high = i;
+      if (b.l < bars[low].l) low = i;
+      if (!i) return;
+      ['c', 'vwap'].forEach(function (key) {
+        var prev = bars[i - 1][key];
+        if (prev == null || b[key] == null) return;
+        ctx.beginPath();
+        ctx.lineWidth = key === 'c' ? 1.8 : 1;
+        ctx.strokeStyle = key === 'c' ? C.confirm : '#e2e8f0ad';
+        ctx.setLineDash(b.gap_bridged ? [6, 5] : key === 'c' ? [] : [3, 4]);
+        ctx.moveTo(x(i - 1), y(prev));
+        ctx.lineTo(x(i), y(b[key]));
+        ctx.stroke();
+      });
+    });
+    ctx.setLineDash([]);
+    [[0, 'o', '開'], [high, 'h', '高'], [low, 'l', '低'], [bars.length - 1, 'c', '即時價']].forEach(function (a, order) {
+      var b = bars[a[0]], px = b[a[1]];
+      labels.push({ x: x(a[0]), y: y(px), text: a[2] + ' ' + fmtPx(px, index) + (order === 3 ? ' (' + b.time + ')' : ''),
+        kind: a[1] === 'l' ? 'low' : 'high', prio: 0, color: C.confirm, order: order });
+    });
+  }
+
   function drawPane(canvas, hud, opts) {
     var g = prep(canvas);
     var gh = prep(hud);
@@ -293,7 +325,7 @@
     var header = pres.header || {};
     var index = !!header.is_index;
     var dual = !!((pres.three_lines || {}).dual_basis);
-    var axisW = (index || (dual && opts.pane === 'daily')) ? 112 : 96;
+    var axisW = (index || dual) ? 122 : 108;
     var out = { pane: opts.pane, W: W, H: H, axisW: axisW, capsules: [], labels: [], pins: [], status: 'ok', dropped: { capsules: 0, labels: 0 } };
     ctx.fillStyle = C.bg;
     ctx.fillRect(0, 0, W, H);
@@ -326,21 +358,36 @@
     out.price = price;
     out.volume = { y0: vy0, y1: plot.y1 };
     var plotW = plot.x1 - plot.x0;
-    var perBar = opts.pane === 'daily' ? 6 : 9;
-    var minN = opts.pane === 'daily' ? 120 : 40;
-    var maxN = opts.pane === 'daily' ? 400 : 260;
-    var count = Math.min(bars.length, Math.max(minN, Math.min(maxN, Math.round(plotW / perBar))));
-    var spacing = plotW / (count + RIGHT_BUFFER);
-    var start = bars.length - count;
-    var end = bars.length;
-    out.visible = { start: start, end: end, count: count, spacing: spacing };
-    var xOf = function (i) { return plot.x0 + (i - start + 0.5) * spacing; };
+    var view = opts.viewport || {};
+    var count = Math.min(bars.length, opts.tape ? bars.length : view.count || defaultCount(bars, opts.pane === 'daily'));
+    var left = view.left == null ? bars.length - count : Math.max(0, Math.min(bars.length - count, view.left));
+    var start = Math.floor(left), end = Math.min(bars.length, Math.ceil(left + count));
+    var width = plotW - Math.min(72, plotW * .075);
+    var spacing = width / (opts.tape ? Math.max(1, bars[end - 1].minute - bars[0].minute + 1) : count);
+    out.visible = { start, left, end, count, spacing, width, total: bars.length,
+      from: bars[start].trade_date, to: bars[end - 1].trade_date };
+    var xOf = function (i) { return plot.x0 + ((opts.tape ? bars[i].minute - bars[0].minute : i - left) + 0.5) * spacing; };
+    out.hit = function (x) {
+      var i = opts.tape ? bars.findIndex((b, j) => xOf(j) + spacing / 2 >= x) : Math.floor(left + (x - plot.x0) / spacing);
+      return i < start || i >= end ? null : bars[i].trade_date;
+    };
+    out.centerFor = function (date) {
+      var first = bars.findIndex(b => b.trade_date === date);
+      if (first < 0) return null;
+      return first + bars.filter(b => b.trade_date === date).length / 2;
+    };
 
     var basisForLevels = opts.pane === 'minute' ? 'raw' : opts.basis;
-    var levels = opts.layers.lines ? levelItems(pres, basisForLevels) : [];
+    var levels = opts.layers.lines && !opts.tape ? levelItems(pres, basisForLevels) : [];
+    if (opts.scan && !opts.tape) {
+      levels = opts.scan.map(function (r) {
+        return {kind: r.key, price: r.price, text: r.text, color: C[r.key] || C.macro, prio: PRIORITY[r.key] || 0};
+      });
+      out.scan = opts.scan;
+    }
     var targets = opts.layers.lines && basisForLevels === 'adj' ? targetItems(pres) : [];
     var lastBar = bars[end - 1][key];
-    var range = pickRange(bars, start, end, key, levels.concat(targets));
+    var range = pickRange(bars, start, end, key, count < 32 ? [] : levels.concat(targets));
     var span = range.hi - range.lo;
     var yOf = function (p) { return price.y1 - (p - range.lo) / span * (price.y1 - price.y0); };
     out.range = range;
@@ -425,8 +472,17 @@
         });
       }
     }
-    var bodyW = Math.max(1, Math.min(12, spacing * 0.68));
-    for (var j = start; j < end; j++) {
+    if (opts.brush) {
+      ctx.fillStyle = 'rgba(56,189,248,0.09)';
+      for (var a = start; a < end; a++) {
+        if (bars[a].trade_date >= opts.brush.from && bars[a].trade_date <= opts.brush.to)
+          ctx.fillRect(xOf(a) - spacing / 2, price.y0, spacing, price.y1 - price.y0);
+      }
+    }
+    var labelReq = [];
+    if (opts.tape) drawTape(ctx, bars, xOf, yOf, labelReq, index);
+    var bodyW = Math.max(1, Math.min(26, spacing * 0.68));
+    for (var j = start; !opts.tape && j < end; j++) {
       var b = bars[j][key];
       if (!b) continue;
       var x = xOf(j);
@@ -443,6 +499,12 @@
       var yo = yOf(b.o);
       var yc = yOf(b.c);
       ctx.fillRect(x - bodyW / 2, Math.min(yo, yc), bodyW, Math.max(1, Math.abs(yc - yo)));
+      if (bars[j].is_live_overlay) {
+        ctx.strokeStyle = C.price;
+        ctx.setLineDash([3, 2]);
+        ctx.strokeRect(x - bodyW / 2 - 2, yOf(b.h) - 2, bodyW + 4, Math.max(6, yOf(b.l) - yOf(b.h) + 4));
+        ctx.setLineDash([]);
+      }
       var flags = bars[j].event_flags || [];
       if (flags.indexOf('locked_up') >= 0 || flags.indexOf('locked_dn') >= 0) {
         ctx.strokeStyle = C.gold;
@@ -479,9 +541,8 @@
       }
     }
 
-    var labelReq = [];
     var structural = opts.basis === 'adj' || opts.pane === 'minute';
-    if (structural) drawSegments(ctx, opts, bars, start, end, xOf, yOf, price, labelReq);
+    if (structural && !opts.tape) drawSegments(ctx, opts, bars, start, end, xOf, yOf, price, labelReq);
 
     var axisItems = [];
     var pins = [];
@@ -519,7 +580,7 @@
       ctx.lineTo(plot.x1, py);
       ctx.stroke();
       ctx.setLineDash([]);
-      axisItems.push({ y: py, text: '現 ' + fmtPx(lastBar.c, index), color: lastBar.c >= lastBar.o ? C.up : C.down, prio: PRIORITY.price, kind: 'price' });
+      axisItems.push({ y: py, text: (end < bars.length ? '收 ' : '現 ') + fmtPx(lastBar.c, index), color: lastBar.c >= lastBar.o ? C.up : C.down, prio: PRIORITY.price, kind: 'price' });
     }
     var axisBox = { y0: price.y0, y1: price.y1 };
     var sched = scheduleAxis(ctx, axisItems, axisBox, plot.x1, axisW);
@@ -542,7 +603,7 @@
     var botX = plot.x1 - 4;
     pins.forEach(function (lv) {
       var upPin = lv.price > range.hi;
-      var text = (upPin ? '▲ ' : '▼ ') + (lv.kind === 'target' ? '遠目標 ' + lv.text.replace(/^T\d+ /, '') : lv.text);
+      var text = (upPin ? '▲ ' : '▼ ') + lv.text;
       ctx.font = FONT_SMALL;
       var w = ctx.measureText(text).width + 8;
       var x = (upPin ? topX : botX) - w;
@@ -568,8 +629,25 @@
     out.dropped.labels = ls.dropped;
 
     drawTimeAxis(ctx, opts, bars, start, end, xOf, plot, spacing);
-    var hudBar = bars[end - 1];
-    drawHud(gh, opts.hudTitle, hudBar ? { bar: hudBar[key], vol: hudBar.volume, ts: hudBar.timestamp, index: index } : null);
+    out.hover = function (x, date) {
+      gh.ctx.clearRect(0, 0, W, H);
+      var cursor = date || (x != null && out.hit(x));
+      var idx = end - 1;
+      out.highlight = null;
+      if (cursor) {
+        for (var j = start; j < end; j++) {
+          if (bars[j].trade_date !== cursor) continue;
+          if (x != null && Math.abs(xOf(j) - x) > spacing / 2) continue;
+          idx = j;
+          out.highlight = cursor;
+          gh.ctx.fillStyle = 'rgba(125,211,252,.20)';
+          gh.ctx.fillRect(xOf(j) - spacing / 2, plot.y0, Math.max(2, spacing), plot.y1 - plot.y0);
+        }
+      }
+      var b = bars[idx];
+      drawHud(gh, opts.hudTitle, {bar: b[key], vol: b.volume, ts: b.timestamp, index});
+    };
+    out.hover();
     return out;
   }
 
@@ -591,6 +669,7 @@
       return s.layer === 'subwave_60m_30m' && s.source_tf === opts.tf && opts.layers.sub;
     };
     var chosen = segs.filter(want);
+    if (!daily) chosen = chosen.filter(s => keyOf(s.start_point) <= bars[end - 1].timestamp && keyOf(s.end_point) >= bars[start].timestamp);
     var subs = chosen.filter(function (s) { return s.layer === 'subwave_60m_30m'; });
     if (subs.length > SUB_LOD) {
       var keep = subs.slice(subs.length - SUB_LOD);
@@ -658,7 +737,7 @@
         prevMonth = m;
         var x = xOf(i);
         if (x - lastX < MIN_DATE_GAP || x > plot.x1 - 30) continue;
-        ctx.fillText(td.slice(0, 4) + '/' + td.slice(4, 6), x, y);
+        ctx.fillText(td.slice(0, 4) + '/' + td.slice(4, 6), Math.max(plot.x0, x), y);
         lastX = x;
       }
       return;
