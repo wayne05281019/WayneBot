@@ -181,10 +181,52 @@ def _name(symbol: str, db_path: str) -> str:
     return str(symbol)
 
 
+_LISTED_TYPES = {"TWSE", "TW", "OTC", "TWO", "TPEX"}
+
+
+def _listed_market(symbol: str, db_path: str) -> str:
+    """興櫃轉上市櫃後 emerging_quotes 仍留舊列：上市櫃身分以 stock_universe 或較新的 daily_quotes 為準。"""
+    try:
+        con = sqlite3.connect(db_path)
+        try:
+            n_daily, daily_max = con.execute(
+                "SELECT COUNT(*), MAX(date) FROM daily_quotes WHERE stock_id=?", (symbol,),
+            ).fetchone()
+            if not n_daily:
+                return ""
+            row = con.execute(
+                "SELECT market FROM daily_quotes WHERE stock_id=? ORDER BY date DESC LIMIT 1", (symbol,),
+            ).fetchone()
+            daily_mkt = str((row or [""])[0] or "").upper()
+            try:
+                em_max = (con.execute("SELECT MAX(date) FROM emerging_quotes WHERE stock_id=?", (symbol,)).fetchone() or [None])[0]
+            except sqlite3.Error:
+                em_max = None
+            try:
+                uni = con.execute("SELECT market_type FROM stock_universe WHERE stock_id=? LIMIT 1", (symbol,)).fetchone()
+            except sqlite3.Error:
+                uni = None
+        finally:
+            con.close()
+    except Exception:
+        return ""
+    if daily_mkt in {"EM", "EMERGING"}:
+        return ""
+    uni_mkt = str((uni or [""])[0] or "").upper()
+    newer = em_max is None or _ymd(daily_max) >= _ymd(em_max)
+    if uni_mkt not in _LISTED_TYPES and not newer:
+        return ""
+    mkt = uni_mkt if uni_mkt in _LISTED_TYPES else daily_mkt
+    return "tpex" if mkt in {"OTC", "TWO", "TPEX"} else "twse"
+
+
 def _market_code(symbol: str, db_path: str) -> str:
     sid = str(symbol or "").strip().upper()
     if sid in {"TWII", "OTC", "TWOII", "SOX", "^TWII"}:
         return "index"
+    listed = _listed_market(symbol, db_path)
+    if listed:
+        return listed
     try:
         con = sqlite3.connect(db_path)
         hit = con.execute("SELECT 1 FROM emerging_quotes WHERE stock_id=? LIMIT 1", (symbol,)).fetchone()
@@ -945,6 +987,7 @@ def build_chart_payload_v2(
         res, adj if not adj.empty else raw,
         close=float((adj["close"].iloc[-1] if not adj.empty else close) or 0),
         invalidation=invalidation, market=tick_market, frozen=frozen_primary,
+        direction=direction, defense=defense,
     )
     daily_vol_reliable = True
     if daily_bars:

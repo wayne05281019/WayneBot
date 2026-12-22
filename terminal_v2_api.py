@@ -26,6 +26,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from fib_projection_engine import target_direction, target_status
+
 logger = logging.getLogger(__name__)
 
 TAIPEI = timezone(timedelta(hours=8))
@@ -331,9 +333,22 @@ def _badges(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
         a.get("code") == "high_vol_reversal_recheck" for a in meta.get("freshness_alerts") or []
     ):
         out.append({"code": "high_vol_reversal_recheck", "label": "爆量長黑警戒", "level": "caution"})
-    if str(verdict.get("primary_code") or "") == "PARABOLIC_RUN" or "parabolic_exhaust_warn" in (verdict.get("secondary_flags") or []):
+    parabolic = _parabolic_state(verdict)
+    if parabolic == "exhaust":
         out.append({"code": "high_deviation", "label": "高乖離轉黑", "level": "caution"})
+    elif parabolic == "run":
+        out.append({"code": "high_deviation_run", "label": "高乖離急漲", "level": "caution"})
     return out
+
+
+def _parabolic_state(verdict: Dict[str, Any]) -> Optional[str]:
+    """轉黑只認 PARABOLIC_EXHAUST_WARN；漲停鎖死／強勢紅 K 的 PARABOLIC_RUN 是急漲，不是轉黑。"""
+    flags = verdict.get("secondary_flags") or []
+    if str(verdict.get("sub_tag") or "") == "PARABOLIC_EXHAUST_WARN" or "parabolic_exhaust_warn" in flags:
+        return "exhaust"
+    if str(verdict.get("primary_code") or "") == "PARABOLIC_RUN":
+        return "run"
+    return None
 
 
 def _regime(payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -387,8 +402,10 @@ def _regime_banner(payload: Dict[str, Any], regime: Dict[str, Any]) -> Optional[
         }
     elif meta.get("is_liquidity_frozen"):
         banner = {"code": "liquidity_frozen", "level": "stop", "title": "興櫃流動性凍結", "honesty": "禁判主力・停用常規量比"}
-    elif primary == "PARABOLIC_RUN" or "parabolic_exhaust_warn" in (verdict.get("secondary_flags") or []):
-        banner = {"code": "high_deviation", "level": "caution", "title": "高乖離轉黑警戒", "honesty": str(verdict.get("risk_note") or "高乖離不追高")}
+    elif _parabolic_state(verdict) == "exhaust":
+        banner = {"code": "high_deviation", "level": "caution", "title": "高乖離轉黑警戒", "honesty": str(verdict.get("risk_note") or "防回吐倒貨").replace("高乖離轉黑警戒・", "")}
+    elif _parabolic_state(verdict) == "run":
+        banner = {"code": "high_deviation_run", "level": "caution", "title": "高乖離急漲警戒", "honesty": "勿追高，等量縮拉回確認支撐"}
     elif regime.get("headwind"):
         banner = {"code": "market_headwind", "level": "caution", "title": "大盤逆風", "honesty": regime.get("label")}
     elif not index and verdict.get("direction") == "bear" and regime.get("twii_regime"):
@@ -497,9 +514,11 @@ def _targets_view(payload: Dict[str, Any], price_adj: Optional[float]) -> Dict[s
     levels = payload.get("levels") or {}
     verdict = payload.get("verdict") or {}
     index = _is_index(payload)
-    bear = str(verdict.get("direction") or "") == "bear"
+    verdict_bear = str(verdict.get("direction") or "") == "bear"
     rows = []
     for item in levels.get("targets") or []:
+        side = target_direction(item)
+        bear = side == "bear" if side else verdict_bear
         target = _num(item.get("target_px"))
         linear = _num(item.get("linear_target"))
         log = _num(item.get("log_target"))
@@ -511,8 +530,7 @@ def _targets_view(payload: Dict[str, Any], price_adj: Optional[float]) -> Dict[s
         dual_track = bool(log is not None and linear is not None and leg is not None and leg >= 0.40 and abs(log - linear) > 1e-9)
         status = str(item.get("status") or "open")
         if target is not None and price_adj is not None:
-            if (not bear and target <= price_adj) or (bear and target >= price_adj):
-                status = "reached"
+            status = target_status("bear" if bear else "bull", price_adj, target)
         rr = _target_rr(price_adj, target, _num(levels.get("invalidation_px")), bear, status == "reached")
         ratio = _num(item.get("ratio"))
         family = str(item.get("method_family") or "")
@@ -1749,11 +1767,12 @@ def live_tick_view(symbol, include_intraday=False, *, db_path=None, now=None):
     bus.quotes.put(sid, q)
     px = result["price"]
     result.update(_trigger(px, levels, now))
-    bear = levels.get("direction") == "bear"
     result["live_target_rrs"], result["live_reached"] = [], []
     for t in levels.get("targets") or []:
         target = _num(t.get("target_px"))
-        reached = t.get("status") == "reached" or (target is not None and (px <= target if bear else px >= target))
+        side = target_direction(t)
+        bear = side == "bear" if side else levels.get("direction") == "bear"
+        reached = t.get("status") == "reached" or (target is not None and target_status("bear" if bear else "bull", px, target) == "reached")
         result["live_reached"].append(reached)
         result["live_target_rrs"].append(_target_rr(px, target, _num(levels.get("invalidation_px")), bear, reached))
     up, down = _limit_prices(_num(q.get("yesterday_close")), market)
