@@ -172,7 +172,10 @@ def test_bear_five_done_turns_bottom_abc():
 
 
 def test_7717_live_bars_impulse_not_box():
-    """實盤 7717 必須推進浪，不可降級箱型。庫不在時跳過。"""
+    """實盤 7717 必須推進浪，不可降級箱型。庫不在時跳過。
+
+    資料固定到 20261218：之後新增的日 K 會改變當下波段判定，不屬於這支要守的回歸。
+    """
     import sqlite3
 
     db = "data/wayne_market.db"
@@ -187,7 +190,7 @@ def test_7717_live_bars_impulse_not_box():
             return
         df = pd.read_sql_query(
             "SELECT date, open, high, low, close, volume FROM daily_quotes "
-            "WHERE stock_id='7717' ORDER BY date",
+            "WHERE stock_id='7717' AND date<='20261218' ORDER BY date",
             con,
         )
     finally:

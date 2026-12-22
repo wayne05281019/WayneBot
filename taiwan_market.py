@@ -19,6 +19,8 @@ _SESSION = requests.Session()
 _SESSION.headers.update({"User-Agent": "WayneBot/1.0"})
 _INDEX_YAHOO = "%5ETWII"
 _INDEX_SYMBOL = "TWII"
+TW_EQUITY_INDEX_SYMBOLS = frozenset({"TWII", "OTC", "TPEX"})
+_TW_NO_SATURDAY_SINCE = "20200101"
 _INDEX_TWSE_NAME = "發行量加權股價指數"
 _INDEX_CLOSE_DIFF_ALERT_PCT = 0.1
 _OFFICIAL_LOOKBACK_DAYS = 5
@@ -2287,6 +2289,18 @@ def _merge_index_closes(df: pd.DataFrame) -> Tuple[pd.DataFrame, List[str]]:
     return pd.DataFrame(rows), alerts
 
 
+def is_tw_index_off_session(symbol: str, ymd: str) -> bool:
+    """台股指數不可能有交易的日子：週日一律、2020 起的週六。匯率與海外指數不適用。"""
+    if str(symbol or "").upper() not in TW_EQUITY_INDEX_SYMBOLS:
+        return False
+    day = str(ymd or "").replace("-", "")[:8]
+    try:
+        weekday = datetime.strptime(day, "%Y%m%d").weekday()
+    except ValueError:
+        return False
+    return weekday == 6 or (weekday == 5 and day >= _TW_NO_SATURDAY_SINCE)
+
+
 def _fetch_index_daily(range_: str = "2y") -> pd.DataFrame:
     url = (
         f"https://query1.finance.yahoo.com/v8/finance/chart/{_INDEX_YAHOO}"
@@ -2311,6 +2325,9 @@ def _fetch_index_daily(range_: str = "2y") -> pd.DataFrame:
         cl = closes[i] if i < len(closes) else None
         if cl is None:
             continue
+        day = pd.Timestamp(ts, unit="s", tz="UTC").tz_convert("Asia/Taipei").strftime("%Y%m%d")
+        if is_tw_index_off_session(_INDEX_SYMBOL, day):
+            continue
         c = float(cl)
         pct = 0.0
         if prev and prev > 0:
@@ -2321,7 +2338,7 @@ def _fetch_index_daily(range_: str = "2y") -> pd.DataFrame:
         vol = vols[i] if i < len(vols) else 0
         rows.append(
             {
-                "date": pd.Timestamp(ts, unit="s", tz="UTC").tz_convert("Asia/Taipei").strftime("%Y%m%d"),
+                "date": day,
                 "open": float(op if op is not None else c),
                 "high": float(hi if hi is not None else c),
                 "low": float(lo if lo is not None else c),
@@ -2401,6 +2418,9 @@ def sync_index_daily(db_path: str, range_: str = "5y") -> Dict[str, Any]:
     if yahoo_df.empty:
         return {"ok": False, "rows": 0}
     df, alerts = _merge_index_closes(yahoo_df)
+    if not df.empty:
+        off = df["date"].map(lambda d: is_tw_index_off_session(_INDEX_SYMBOL, str(d)))
+        df = df[~off].reset_index(drop=True)
     if df.empty:
         return {"ok": False, "rows": 0, "alerts": alerts}
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

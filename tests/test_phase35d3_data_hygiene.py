@@ -202,6 +202,8 @@ def test_health_summary_has_no_paths_or_symbols(tmp_path):
         "corrupt_files_count",
         "last_hygiene_ok",
         "last_hygiene_at",
+        "twii_sunday_rows_remaining",
+        "last_twii_sunday_removed",
     }
     blob = str(summary)
     assert "wayne_market" not in blob

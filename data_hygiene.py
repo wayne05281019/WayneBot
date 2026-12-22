@@ -14,6 +14,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+from taiwan_market import TW_EQUITY_INDEX_SYMBOLS
 from wave_price_basis import heuristic_matches_raw_gap
 
 logger = logging.getLogger("WayneBot.DataHygiene")
@@ -28,7 +29,16 @@ _LAST: Dict[str, Any] = {
     "corrupt_files_count": None,
     "last_hygiene_ok": None,
     "last_hygiene_at": None,
+    "twii_sunday_rows_remaining": None,
+    "last_twii_sunday_removed": None,
 }
+_INT_STATUS_KEYS = (
+    "dirty_pct_remaining",
+    "fake_heuristic_remaining",
+    "corrupt_files_count",
+    "twii_sunday_rows_remaining",
+    "last_twii_sunday_removed",
+)
 
 
 def _ymd(value: Any) -> str:
@@ -365,6 +375,51 @@ def clean_fake_heuristic_gaps(db_path: str, apply: bool = False) -> Dict[str, An
         conn.close()
 
 
+def _monday_was_closed(conn: sqlite3.Connection, monday: str) -> bool:
+    """只有日 K 覆蓋得到、前後都有資料而當天沒有，才算週一確實沒開盤。"""
+    try:
+        first, last, n = conn.execute(
+            "SELECT MIN(date), MAX(date), SUM(date=?) FROM daily_quotes", (monday,)
+        ).fetchone()
+    except sqlite3.Error:
+        return False
+    return bool(first) and not n and _ymd(first) < monday < _ymd(last)
+
+
+def clean_twii_sunday_rows(conn: sqlite3.Connection) -> Dict[str, int]:
+    """刪台股指數的週日假列。週一有開盤卻沒有週一列者，可能是唯一一份資料，保留並告警。"""
+    try:
+        rows = conn.execute(
+            "SELECT rowid, symbol, date FROM index_daily WHERE symbol IN (%s)"
+            % ",".join("?" * len(TW_EQUITY_INDEX_SYMBOLS)),
+            tuple(TW_EQUITY_INDEX_SYMBOLS),
+        ).fetchall()
+    except sqlite3.OperationalError as exc:
+        if "no such table" not in str(exc).lower():
+            raise
+        return {"removed": 0, "remaining": 0}
+    have = {(str(sym), _ymd(day)) for _rowid, sym, day in rows}
+    drop: List[Tuple[int]] = []
+    kept = 0
+    for rowid, sym, day in rows:
+        try:
+            parsed = datetime.strptime(_ymd(day), "%Y%m%d")
+        except ValueError:
+            continue
+        if parsed.weekday() != 6:
+            continue
+        monday = (parsed + timedelta(days=1)).strftime("%Y%m%d")
+        if (str(sym), monday) in have or _monday_was_closed(conn, monday):
+            drop.append((int(rowid),))
+        else:
+            kept += 1
+            logger.warning("index_daily 週日列保留（沒有對應週一列可取代） symbol=%s date=%s", sym, _ymd(day))
+    if drop:
+        with conn:
+            conn.executemany("DELETE FROM index_daily WHERE rowid=?", drop)
+    return {"removed": len(drop), "remaining": kept}
+
+
 def _corrupt_candidates(db_path: str, min_age_days: int) -> List[Dict[str, Any]]:
     live = os.path.abspath(str(db_path))
     directory = os.path.dirname(live) or "."
@@ -548,6 +603,8 @@ def health_hygiene_summary(db_path: str = "") -> Dict[str, Any]:
         "corrupt_files_count": _LAST.get("corrupt_files_count"),
         "last_hygiene_ok": _LAST.get("last_hygiene_ok"),
         "last_hygiene_at": _LAST.get("last_hygiene_at"),
+        "twii_sunday_rows_remaining": _LAST.get("twii_sunday_rows_remaining"),
+        "last_twii_sunday_removed": _LAST.get("last_twii_sunday_removed"),
     }
     path = str(db_path or "")
     if path:
@@ -564,7 +621,7 @@ def health_hygiene_summary(db_path: str = "") -> Dict[str, Any]:
             out["corrupt_files_count"] = count_corrupt_files(path)
         except Exception:
             pass
-    for key in ("dirty_pct_remaining", "fake_heuristic_remaining", "corrupt_files_count"):
+    for key in _INT_STATUS_KEYS:
         if out[key] is None:
             out[key] = -1
         else:
@@ -589,6 +646,8 @@ def run_boot_data_hygiene(db_path: str) -> Dict[str, Any]:
                 "corrupt_files_count": count_corrupt_files(db_path),
                 "last_hygiene_ok": False,
                 "last_hygiene_at": now,
+                "twii_sunday_rows_remaining": health_hygiene_summary(db_path).get("twii_sunday_rows_remaining"),
+                "last_twii_sunday_removed": 0,
             })
             return result
     except Exception:
@@ -617,6 +676,16 @@ def run_boot_data_hygiene(db_path: str) -> Dict[str, Any]:
         logger.exception("boot hygiene heuristic cleanup failed")
 
     try:
+        conn = _connect(db_path)
+        try:
+            result["twii_sunday"] = clean_twii_sunday_rows(conn)
+        finally:
+            conn.close()
+        logger.info("boot hygiene twii sunday %s", result["twii_sunday"])
+    except Exception:
+        logger.exception("boot hygiene twii sunday cleanup failed")
+
+    try:
         result["corrupt"] = cleanup_old_corrupt_dbs(
             db_path, apply=True, min_age_days=7, quick_check_passed=True
         )
@@ -640,6 +709,8 @@ def run_boot_data_hygiene(db_path: str) -> Dict[str, Any]:
             "corrupt_files_count": corrupt_n,
             "last_hygiene_ok": ok,
             "last_hygiene_at": now,
+            "twii_sunday_rows_remaining": (result.get("twii_sunday") or {}).get("remaining"),
+            "last_twii_sunday_removed": (result.get("twii_sunday") or {}).get("removed"),
         })
     except Exception:
         logger.exception("boot hygiene status refresh failed")

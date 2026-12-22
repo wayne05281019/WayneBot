@@ -48,7 +48,7 @@ def test_sync_index_daily_writes_table(mock_twse, mock_fetch, tmp_path):
     db = str(tmp_path / "t.db")
     mock_fetch.return_value = pd.DataFrame(
         {
-            "date": ["20260829", "20260830", "20260901"],
+            "date": ["20260827", "20260828", "20260901"],
             "close": [22000.0, 22100.0, 22200.0],
             "volume": [1e9, 1.1e9, 1.2e9],
             "pct_change": [0.1, 0.45, 0.45],
