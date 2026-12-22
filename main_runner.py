@@ -3168,6 +3168,11 @@ class MainRunner:
                                 )
                             except Exception:
                                 pass
+                        # 上市櫃日 K 已齊但興櫃閘未過＝仍要補跑下游；今日未齊則落在上一完整交易日。
+                        try:
+                            self._ensure_postmarket_downstream(cap if listed_ok else None)
+                        except Exception:
+                            logger.exception("盤後待補路徑下游補跑失敗")
                         return False
                     self._mark_pipeline(
                         "success",
@@ -3223,6 +3228,10 @@ class MainRunner:
                 )
             except Exception:
                 logger.exception("盤後融合 crash 蓋戳失敗 key=%s", key)
+            try:
+                self._ensure_postmarket_downstream()
+            except Exception:
+                logger.exception("盤後融合例外後下游補跑失敗")
             return False
 
     def _run_closed_day_morning_digest(

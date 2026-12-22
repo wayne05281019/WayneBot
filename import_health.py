@@ -330,6 +330,54 @@ def list_coverage_issues(
     return out
 
 
+def list_zero_row_weekday_gaps(
+    db_path: str,
+    *,
+    start: str = "",
+    end: str = "",
+    limit: int = 0,
+) -> List[Dict[str, Any]]:
+    """歷史窗內工作日整日 0 列（GROUP BY 看不到的缺日）。週末不列入。
+
+    只讀盤點；不把國定假當成薄日去觸發重抓。窗＝庫內 MIN/MAX(date)，可覆寫。
+    """
+    from datetime import timedelta
+
+    from trading_calendar import is_trading_weekday, normalize_ymd
+
+    path = str(db_path or "").strip()
+    if not path:
+        return []
+    conn = sqlite3.connect(path)
+    try:
+        span = conn.execute(
+            "SELECT MIN(date), MAX(date) FROM daily_quotes"
+        ).fetchone()
+        have_rows = conn.execute(
+            "SELECT DISTINCT date FROM daily_quotes"
+        ).fetchall()
+    except sqlite3.Error:
+        return []
+    finally:
+        conn.close()
+    lo = normalize_ymd(start) or normalize_ymd((span or [None, None])[0])
+    hi = normalize_ymd(end) or normalize_ymd((span or [None, None])[1])
+    if not lo or not hi or lo > hi:
+        return []
+    present = {normalize_ymd(r[0]) for r in have_rows if r and r[0]}
+    present.discard("")
+    out: List[Dict[str, Any]] = []
+    cur = datetime.strptime(lo, "%Y%m%d")
+    last = datetime.strptime(hi, "%Y%m%d")
+    cap = max(0, int(limit or 0))
+    while cur <= last:
+        ds = cur.strftime("%Y%m%d")
+        if is_trading_weekday(ds) and ds not in present:
+            out.append({"date": ds, "tw": 0, "two": 0, "total": 0, "kind": "zero_row_weekday"})
+        cur += timedelta(days=1)
+    return out[:cap] if cap else out
+
+
 def audit_import(db_path: str, yyyymmdd: str = None, *, history: bool = True) -> Dict[str, Any]:
     """盤後匯入健康。history=False 略過全日覆蓋掃描，給資金頁封面用。"""
     conn = sqlite3.connect(db_path, timeout=30.0)
@@ -677,6 +725,7 @@ def inventory_payload(db_path: str) -> Dict[str, Any]:
     em_m_latest = str(health.get("em_monthly_latest") or "")
     conn.close()
     gaps = health.get("history_issues") or []
+    zero_row_gaps = list_zero_row_weekday_gaps(db_path, start=span[0] or "", end=span[1] or "")
     disk: Dict[str, Any] = {"path": str(db_path or ""), "bytes": 0, "mb": 0.0}
     try:
         nbytes = int(os.path.getsize(db_path))
@@ -729,6 +778,11 @@ def inventory_payload(db_path: str) -> Dict[str, Any]:
         "lineage": quote_lineage(db_path),
         "gap_n": int(health.get("history_issue_n") or 0),
         "gaps": [{"date": x.get("date"), "tw": x.get("tw"), "two": x.get("two"), "total": x.get("total")} for x in gaps[:50]],
+        "zero_row_weekday_gap_n": len(zero_row_gaps),
+        "zero_row_weekday_gaps": [
+            {"date": x.get("date"), "tw": x.get("tw"), "two": x.get("two"), "total": x.get("total")}
+            for x in zero_row_gaps[:50]
+        ],
         "fill": health.get("problems") or [],
     }
 
