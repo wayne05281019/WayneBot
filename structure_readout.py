@@ -331,23 +331,21 @@ def recent_swing_leg(df: pd.DataFrame, *, bull: bool) -> Optional[Dict[str, Any]
     return {"leg_start": start, "leg_end": end, "anchor": anchor, "bull": bull, "family": "swing_equal", "w1_span": None, "w3_span": None, "w5_passed_w3": True}
 
 
-def build_targets(
-    res: Any,
-    df: pd.DataFrame,
-    *,
-    close: float,
-    invalidation: Optional[float],
-    market: str,
-    frozen: bool,
-) -> Dict[str, Any]:
-    if frozen:
-        return {"targets": [], "markers": [], "suppressed": "liquidity_frozen"}
-    leg = wave_leg(res, close=close) if res is not None else None
-    if leg is None:
-        leg = recent_swing_leg(df, bull=str(getattr(res, "direction", "") or "") != "bear")
-    if leg is None:
-        return {"targets": [], "markers": [], "suppressed": None}
-    rows = fib_projection_engine(
+def _structure_side(direction: Any, close: float, defense: Optional[float]) -> Optional[str]:
+    side = str(direction or "")
+    if side in ("bull", "bear"):
+        return side
+    try:
+        d = float(defense)
+    except (TypeError, ValueError):
+        return None
+    if d <= 0 or abs(d - float(close)) < 1e-9:
+        return None
+    return "bull" if d < float(close) else "bear"
+
+
+def _project_leg(leg: Dict[str, Any], *, close: float, invalidation: Optional[float], market: str) -> List[Dict[str, Any]]:
+    return fib_projection_engine(
         leg["leg_start"],
         leg["leg_end"],
         anchor=float(leg["anchor"]),
@@ -360,6 +358,55 @@ def build_targets(
         w3_span=leg.get("w3_span"),
         w5_passed_w3=bool(leg.get("w5_passed_w3", True)),
     )
+
+
+def _aligned_rows(rows: List[Dict[str, Any]], side: Optional[str], defense: Optional[float]) -> List[Dict[str, Any]]:
+    """目標必須與現行結構同向，且不得落在防守線另一側（那是已脫離現行結構的舊腿）。"""
+    if side not in ("bull", "bear"):
+        return list(rows)
+    try:
+        d = float(defense) if defense is not None else None
+    except (TypeError, ValueError):
+        d = None
+    kept = []
+    for row in rows:
+        if row.get("direction") != side:
+            continue
+        px = float(row.get("target_px") or 0)
+        if d is not None and ((side == "bull" and px < d) or (side == "bear" and px > d)):
+            continue
+        kept.append(row)
+    return kept
+
+
+def build_targets(
+    res: Any,
+    df: pd.DataFrame,
+    *,
+    close: float,
+    invalidation: Optional[float],
+    market: str,
+    frozen: bool,
+    direction: Any = None,
+    defense: Optional[float] = None,
+) -> Dict[str, Any]:
+    if frozen:
+        return {"targets": [], "markers": [], "suppressed": "liquidity_frozen"}
+    side = _structure_side(direction, close, defense)
+    leg = wave_leg(res, close=close) if res is not None else None
+    rows: List[Dict[str, Any]] = []
+    if leg is not None:
+        raw = _project_leg(leg, close=close, invalidation=invalidation, market=market)
+        rows = _aligned_rows(raw, side, defense)
+        if raw and not rows:
+            leg = None
+    if leg is None:
+        bull = side != "bear" if side else str(getattr(res, "direction", "") or "") != "bear"
+        leg = recent_swing_leg(df, bull=bull)
+        if leg is not None:
+            rows = _aligned_rows(_project_leg(leg, close=close, invalidation=invalidation, market=market), side, defense)
+    if leg is None:
+        return {"targets": [], "markers": [], "suppressed": None}
     markers = [{"name": f"{row['method_family']}_{row['ratio']:.2f}x", "price": row["target_px"]} for row in rows if row.get("ratio") is not None]
     return {"targets": rows, "markers": markers, "suppressed": None, "leg": leg}
 

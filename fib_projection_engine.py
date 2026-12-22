@@ -146,6 +146,33 @@ def measured_targets(
     }
 
 
+def target_status(direction: Any, close: Any, target: Any) -> str:
+    """多方目標收盤 >= 目標才算達標；空方目標收盤 <= 目標才算達標。方向取目標自身那條腿，不取主判。"""
+    try:
+        px, tgt = float(close), float(target)
+    except (TypeError, ValueError):
+        return "open"
+    if px <= 0 or tgt <= 0:
+        return "open"
+    if str(direction or "") == "bear":
+        return "reached" if px <= tgt else "open"
+    return "reached" if px >= tgt else "open"
+
+
+def target_direction(row: Dict[str, Any]) -> Optional[str]:
+    """目標列自身方向：先看 direction 欄，沒有就看測距腿起訖。"""
+    side = str((row or {}).get("direction") or "")
+    if side in ("bull", "bear"):
+        return side
+    try:
+        start, end = float(row.get("wave_start_px")), float(row.get("wave_end_px"))
+    except (TypeError, ValueError):
+        return None
+    if start == end:
+        return None
+    return "bull" if end > start else "bear"
+
+
 def fib_projection_engine(
     leg_start: float,
     leg_end: float,
@@ -191,8 +218,7 @@ def fib_projection_engine(
         target = _tick(lin, market)
         if target <= 0:
             continue
-        entry = float(trigger_px)
-        reached = (target <= entry) if bull else (target >= entry)
+        reached = target_status("bull" if bull else "bear", trigger_px, target) == "reached"
         rr = None
         if not reached and invalidation_px and trigger_px and abs(float(trigger_px) - float(invalidation_px)) > 1e-9:
             risk = abs(float(trigger_px) - float(invalidation_px))
@@ -209,6 +235,7 @@ def fib_projection_engine(
             "invalidation_px": None if invalidation_px is None else _tick(invalidation_px, market),
             "rr_ratio": rr,
             "status": "reached" if reached else "open",
+            "direction": "bull" if bull else "bear",
             "wave_start_px": float(leg_start),
             "wave_end_px": float(leg_end),
         })
