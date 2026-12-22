@@ -270,6 +270,41 @@ def wave_leg(res: Any, close: Optional[float] = None) -> Optional[Dict[str, Any]
     }
 
 
+def wave_structure_anchors(res: Any, close: Optional[float]) -> Optional[Dict[str, Any]]:
+    """主浪 (4) 當防守、其前的 (1) 當失效，與 support_ladder 的 wave_anchor／structure_floor 同源。
+
+    只收多方排序 (0) < (1) <= (4) <= 收盤；(4) 已被收盤跌破或 1-4 重疊就視為無效，回 None。
+    """
+    try:
+        last = float(close)
+    except (TypeError, ValueError):
+        return None
+    pts = []
+    for lab, piv in list(getattr(res, "major_pivots", None) or []):
+        px = _pivot_price(piv)
+        if px is not None:
+            pts.append((str(lab), px, int(getattr(piv, "idx", 0) or 0)))
+    k4 = next((k for k in range(len(pts) - 1, -1, -1) if pts[k][0].startswith("(4)")), None)
+    if k4 is None:
+        return None
+    k1 = next((k for k in range(k4 - 1, -1, -1) if pts[k][0].startswith("(1)")), None)
+    if k1 is None:
+        return None
+    k0 = next((k for k in range(k1 - 1, -1, -1) if pts[k][0].startswith("(0)")), None)
+    w4, w1 = pts[k4][1], pts[k1][1]
+    if k0 is not None and not pts[k0][1] < w1:
+        return None
+    if not (w1 <= w4 <= last):
+        return None
+    return {
+        "defense": w4,
+        "invalidation": w1,
+        "defense_idx": pts[k4][2],
+        "invalidation_idx": pts[k1][2],
+        "source": "wave_structure",
+    }
+
+
 def recent_swing_leg(df: pd.DataFrame, *, bull: bool) -> Optional[Dict[str, Any]]:
     if df is None or len(df) < 15:
         return None
@@ -723,13 +758,37 @@ def macro_weekly_levels(full: pd.DataFrame, adj: pd.DataFrame, *, market: str, c
     }
 
 
-def dual_scenarios_payload(res: Any, *, frozen: bool, targets: Sequence[Dict[str, Any]], defense: Optional[float], invalidation: Optional[float]) -> Dict[str, Any]:
+def dual_scenarios_payload(res: Any, *, frozen: bool, targets: Sequence[Dict[str, Any]], defense: Optional[float], invalidation: Optional[float], anchored: bool = False) -> Dict[str, Any]:
     if frozen:
         return {"primary_case": None, "alt_or_bear_case": None, "suppressed_reason": "liquidity_frozen"}
     dual = getattr(res, "dual_scenario", None) if res is not None else None
     primary = getattr(dual, "primary", None)
     alt = getattr(dual, "alternate", None)
     tpx = [row.get("target_px") for row in targets if row.get("target_px")]
+    # 防守／失效已對齊主浪錨點時，劇本文字改由同一組價位生成，不沿用引擎另一套樞紐。
+    if anchored and defense is not None and invalidation is not None:
+        from elliott_wave_engine import fmt_px
+
+        d_txt, i_txt = fmt_px(defense), fmt_px(invalidation)
+        ups = list(tpx)[:3]
+        return {
+            "primary_case": {
+                "title": f"主劇本 (守穩 {d_txt})",
+                "condition_px": defense,
+                "invalidation_px": invalidation,
+                "targets": ups,
+                "status": "open",
+                "note": f"守穩 {d_txt}" + (f" → 上看 {' / '.join(fmt_px(t) for t in ups[:2])}" if ups else ""),
+            },
+            "alt_or_bear_case": {
+                "title": f"備用劇本 (破 {d_txt})",
+                "condition_px": defense,
+                "invalidation_px": invalidation,
+                "targets": [invalidation],
+                "note": f"收破 {d_txt} → 下看 {i_txt}；收破 {i_txt} 結構失效",
+            },
+            "suppressed_reason": None,
+        }
     return {
         "primary_case": {
             "title": getattr(primary, "label", None) or "主劇本",

@@ -542,6 +542,17 @@ def resolve_single_verdict(
         scan,
         df,
     )
+    anchor_source = None
+    if str(chosen.get("primary_code") or "") == "DISPOSITION_RANGE":
+        from structure_readout import wave_structure_anchors
+
+        # 處置只停用量比與啟動，不改結構：同輪引擎有有效主浪錨點就用它，沒有才退回區間支撐。
+        anchors = wave_structure_anchors(res, close)
+        if anchors:
+            src_defense, src_invalidation = anchors["defense"], anchors["invalidation"]
+            anchor_source = "wave_structure"
+        else:
+            anchor_source = "range_fallback"
     if str(chosen.get("primary_code") or "") == "APPROACHING_UP_BREAKDOWN":
         defense_px = _tick(src_defense, market)
         invalidation_px = _tick(src_invalidation, market)
@@ -555,6 +566,8 @@ def resolve_single_verdict(
         }
     else:
         levels = _levels(close, src_defense, src_invalidation, chosen.get("direction"), market)
+    if anchor_source:
+        levels["anchor_source"] = anchor_source
     window = ex_rights_window(df)
     dual = {}
     if window.get("in_fill_window"):
