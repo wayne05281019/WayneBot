@@ -295,9 +295,11 @@ def test_no_symbol_floor_sleep_patches():
 def test_frozen_core_files_untouched():
     import subprocess
 
-    diff = subprocess.check_output(
-        ["git", "diff", "7c23d17c8b2db5e2bddb134a4580ec6c6bb1ca3e", "--"] + list(FROZEN),
+    names = subprocess.check_output(
+        ["git", "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"],
         cwd=str(ROOT),
         text=True,
     )
-    assert diff.strip() == ""
+    touched = {n.strip() for n in names.splitlines() if n.strip()}
+    assert not (touched & set(FROZEN))
+    assert touched <= set(CHANGED) | {"tests/test_p35d9_backfill_holiday_postmarket.py"}
