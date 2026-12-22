@@ -733,13 +733,13 @@ def _empty_coverage() -> Dict[str, Any]:
     }
 
 
-def intraday_coverage_summary(db_path: str, target_date: Optional[str] = None) -> Dict[str, Any]:
-    """給 /health 的輕量摘要。不快取個股清單，不回路徑。"""
+def intraday_coverage_summary(db_path: str, target_date: Optional[str] = None, *, fresh: bool = False) -> Dict[str, Any]:
+    """給 /health 的輕量摘要。不快取個股清單，不回路徑。fresh＝剛寫過快照／分K，不吃 60 秒快取。"""
     now = time.time()
     want = _ymd8(target_date)
     cache_key = (str(db_path or ""), want)
     cached = _COVERAGE_CACHE.get("payload")
-    if cached is not None and _COVERAGE_CACHE.get("key") == cache_key and now - float(_COVERAGE_CACHE.get("at") or 0) < 60:
+    if not fresh and cached is not None and _COVERAGE_CACHE.get("key") == cache_key and now - float(_COVERAGE_CACHE.get("at") or 0) < 60:
         return dict(cached)
     empty = _empty_coverage()
     if not db_path:

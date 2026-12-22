@@ -69,6 +69,12 @@ logger = logging.getLogger("WayneBotRunner")
 # 本行程啟動牆鐘（epoch）；finished_at 早於此＝前一進程 orphan，可降 computed。
 _PROCESS_BOOT_EPOCH = time.time()
 
+# 提早返回的盤後路徑不經 try_claim_pipeline，下游補跑自己擋重入。
+_POSTMARKET_DOWNSTREAM_LOCK = threading.Lock()
+# 排程迴圈盤後每 60 秒補跑一次；缺口補不起來（掃描 0 檔、分 K 無來源）時不可每分鐘重掃重抓。
+_POSTMARKET_RETRY_COOLDOWN_SEC = 1800.0
+_POSTMARKET_ATTEMPTS: Dict[tuple, float] = {}
+
 
 def _stamp_age_seconds(raw: str, *, now=None) -> float:
     """紀錄時戳距今幾秒。含時區用該時區；舊 naive 當 UTC（Render 以前的寫法）。對比一律台北。"""
@@ -1839,17 +1845,8 @@ class MainRunner:
             logger.info("台指期15/60分：%s", {k: mins.get(k) for k in ("ok", "saved", "tx")})
         except Exception as e_min:
             logger.warning("15分回補略過：%s", e_min)
-        try:
-            from intraday_coverage import refresh_coverage_minutes
-
-            cov = refresh_coverage_minutes(self.db_path)
-            logger.info("核心與掃描前排 30/60 分：%s", {k: cov.get(k) for k in ("ok", "saved", "as_of", "skipped")})
-        except Exception as e_cov:
-            logger.warning("30/60 分覆蓋略過：%s", e_cov)
-        try:
-            self._persist_live_eval_snapshots(fuse_to)
-        except Exception as e_snap:
-            logger.warning("上線快照落盤略過：%s", e_snap)
+        # 正式融合一律重抓分 K：覆蓋檢查只看當天有沒有棒，盤中寫入的半天資料會被當成已齊。
+        self._ensure_postmarket_downstream(refresh_minutes=True)
         try:
             from disposition_status import ensure_disposition_table, load_disposition_rows
 
@@ -1906,6 +1903,145 @@ class MainRunner:
             scan_path.name,
             shadow_path.name,
         )
+
+    def _postmarket_target_day(self, target_ymd: Optional[str] = None) -> str:
+        """回傳官方日 K 已齊的台股交易日；指定日未齊或還沒收盤回空字串。"""
+        from import_health import clear_complete_date_cache, latest_complete_quote_date
+
+        clear_complete_date_cache(self.db_path)
+        latest = str(latest_complete_quote_date(self.db_path) or "").replace("-", "")[:8]
+        want = str(target_ymd or "").replace("-", "")[:8]
+        if not want:
+            return latest
+        if not latest or want > latest:
+            return ""
+        done = str(latest_complete_quote_date(self.db_path, cap=want) or "").replace("-", "")[:8]
+        return want if done == want else ""
+
+    def _sector_flow_gap(self, day: str) -> bool:
+        conn = sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True, timeout=8.0)
+        try:
+            chips = conn.execute(
+                "SELECT 1 FROM daily_quotes WHERE date=? AND "
+                "(ABS(COALESCE(foreign_net,0))+ABS(COALESCE(trust_net,0))+ABS(COALESCE(dealer_net,0)))>0 LIMIT 1",
+                (day,),
+            ).fetchone()
+            if not chips:
+                return False
+            has_table = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='daily_sector_flow'"
+            ).fetchone()
+            if not has_table:
+                return True
+            return not conn.execute("SELECT 1 FROM daily_sector_flow WHERE date=? LIMIT 1", (day,)).fetchone()
+        finally:
+            conn.close()
+
+    def _live_snapshot_gap(self, day: str) -> bool:
+        from pathlib import Path
+
+        from phase3_eval import load_jsonl
+
+        dest_dir = Path(os.path.dirname(os.path.abspath(self.db_path)) or ".") / "shadow_eval"
+        for name in ("snapshots.jsonl", "scanner_snapshots.jsonl"):
+            if not any(
+                str(row.get("as_of") or "") == day and row.get("is_live") is True
+                for row in load_jsonl(dest_dir / name)
+            ):
+                return True
+        return False
+
+    def _minute_coverage_gap(self, day: str) -> bool:
+        from intraday_coverage import _coverage_ready, intraday_coverage_summary
+
+        return not _coverage_ready(intraday_coverage_summary(self.db_path, target_date=day, fresh=True), day)
+
+    def _ensure_postmarket_downstream(
+        self,
+        target_ymd: Optional[str] = None,
+        *,
+        refresh_minutes: bool = False,
+    ) -> Dict[str, Any]:
+        """盤後下游冪等補跑：資金流 → 上線快照 → 分 K（快照先落，掃描前排才進得了補抓清單）。"""
+        report: Dict[str, Any] = {"day": "", "skipped": None, "ran": [], "failed": []}
+        try:
+            day = self._postmarket_target_day(target_ymd)
+        except Exception as exc:
+            logger.warning("盤後下游補跑找不到目標日：%s", exc)
+            report["skipped"] = "target_error"
+            return report
+        if not day:
+            logger.info("盤後下游補跑略過：沒有已收官方日 K 的交易日 target=%s", target_ymd)
+            report["skipped"] = "no_completed_session"
+            return report
+        report["day"] = day
+        if not refresh_minutes:
+            try:
+                if not (
+                    self._sector_flow_gap(day)
+                    or self._live_snapshot_gap(day)
+                    or self._minute_coverage_gap(day)
+                ):
+                    report["skipped"] = "complete"
+                    return report
+            except Exception as exc:
+                logger.warning("盤後下游快路徑檢查失敗，改走補跑 day=%s：%s", day, exc)
+        if not _POSTMARKET_DOWNSTREAM_LOCK.acquire(blocking=False):
+            logger.info("盤後下游補跑進行中，略過 day=%s", day)
+            report["skipped"] = "busy"
+            return report
+        def due(step: str) -> bool:
+            key = (self.db_path, day, step)
+            last = _POSTMARKET_ATTEMPTS.get(key)
+            if not refresh_minutes and last is not None:
+                if time.monotonic() - last < _POSTMARKET_RETRY_COOLDOWN_SEC:
+                    return False
+            return True
+
+        def attempt(step: str) -> None:
+            _POSTMARKET_ATTEMPTS[(self.db_path, day, step)] = time.monotonic()
+
+        try:
+            try:
+                if due("sector_flow") and self._sector_flow_gap(day):
+                    from money_flow import recompute_sector_flow
+
+                    attempt("sector_flow")
+                    rows = recompute_sector_flow(self.db_path, dates=[day])
+                    logger.info("盤後下游補資金流 day=%s rows=%s", day, rows)
+                    report["ran"].append("sector_flow")
+            except Exception as exc:
+                logger.warning("盤後下游資金流略過 day=%s：%s", day, exc)
+                report["failed"].append("sector_flow")
+            try:
+                if due("snapshots") and self._live_snapshot_gap(day):
+                    attempt("snapshots")
+                    self._persist_live_eval_snapshots(day)
+                    report["ran"].append("snapshots")
+            except Exception as exc:
+                logger.warning("上線快照落盤略過 day=%s：%s", day, exc)
+                report["failed"].append("snapshots")
+            try:
+                if refresh_minutes or (due("minutes") and self._minute_coverage_gap(day)):
+                    from intraday_coverage import refresh_coverage_minutes
+
+                    attempt("minutes")
+                    cov = refresh_coverage_minutes(self.db_path, as_of=day)
+                    logger.info(
+                        "核心與掃描前排 30/60 分：%s",
+                        {k: cov.get(k) for k in ("ok", "saved", "as_of", "skipped")},
+                    )
+                    report["ran"].append("minutes")
+            except Exception as exc:
+                logger.warning("30/60 分覆蓋略過 day=%s：%s", day, exc)
+                report["failed"].append("minutes")
+        finally:
+            _POSTMARKET_DOWNSTREAM_LOCK.release()
+        if report["ran"] or report["failed"]:
+            logger.info(
+                "盤後下游補跑 day=%s ran=%s failed=%s", day, report["ran"], report["failed"]
+            )
+        return report
 
     def _load_latest_quotes_map(self) -> Dict[str, Dict[str, Any]]:
         conn = sqlite3.connect(self.db_path, timeout=8.0)
@@ -2911,6 +3047,7 @@ class MainRunner:
             except Exception:
                 logger.exception("融合已成功後靜默各軌補跑失敗")
             self._refresh_screener_market_fields(label="fuse-already")
+            self._ensure_postmarket_downstream()
             return True
         try:
             from import_health import audit_import
@@ -2939,6 +3076,7 @@ class MainRunner:
             except Exception:
                 logger.exception("柱齊補蓋後靜默各軌補跑失敗")
             self._refresh_screener_market_fields(label="fuse-ready")
+            self._ensure_postmarket_downstream(cap_ready)
             return True
         if not self.try_claim_pipeline(
             fuse_key,
