@@ -1369,6 +1369,7 @@ class QuoteBus:
         self.info = TTLSingleFlight(256)
         self.active = OrderedDict()
         self.rings = OrderedDict()
+        self.last_ok_quote = OrderedDict()
         self.lock = threading.Lock()
 
     def record(self, sid, minute, price, cumulative):
@@ -1527,7 +1528,8 @@ def _observe(bus, sid, q, now):
         return {"live_status": "stale_prev_day"}
     volume = _num(q.get("volume"))
     minute = dt.hour * 60 + dt.minute
-    if 540 <= minute <= 900:
+    src = str((q or {}).get("price_source") or "")
+    if 540 <= minute <= 900 and src != "yesterday":
         bus.record(sid, minute, px, volume or 0)
     ref = _num(q.get("yesterday_close"))
     pct = _dist_pct(px, ref) if ref else _num(q.get("pct_change", q.get("pct")))
@@ -1635,6 +1637,33 @@ def _stitch(bus, sid, market, yahoo, now):
             "live_bars_60m": _aggregate(bus.day, points, LISTED_60)}
 
 
+_LAST_OK_TTL_S = 30.0
+_LAST_OK_MAX = 60
+
+
+def _store_last_ok(bus, sid, payload):
+    with bus.lock:
+        bus.last_ok_quote[(sid, bus.day)] = (time.monotonic(), dict(payload))
+        bus.last_ok_quote.move_to_end((sid, bus.day))
+        while len(bus.last_ok_quote) > _LAST_OK_MAX:
+            bus.last_ok_quote.popitem(last=False)
+
+
+def _replay_delayed(bus, sid):
+    with bus.lock:
+        hit = bus.last_ok_quote.get((sid, bus.day))
+        if not hit:
+            return None
+        written, payload = hit
+        age = time.monotonic() - written
+        if age > _LAST_OK_TTL_S:
+            return None
+        out = dict(payload)
+    out["live_status"] = "delayed"
+    out["delayed_age_s"] = round(age, 1)
+    return out
+
+
 def _history(path, sid, market, latest):
     def load():
         start = (datetime.strptime(latest, "%Y%m%d") - timedelta(days=365)).strftime("%Y%m%d")
@@ -1700,9 +1729,19 @@ def live_tick_view(symbol, include_intraday=False, *, db_path=None, now=None):
     quote = bus.job(("quote", sid), 3, lambda: _lookup(sid, market))
     if include_intraday:
         path = bus.job(("path", sid), 45, lambda: _yahoo_minutes(sid, market, bus.day), _PATH_IO)
-    q = _result(quote, start + 2)
+    q = _result(quote, start + 3.2)
+    if not q:
+        delayed = _replay_delayed(bus, sid)
+        if delayed:
+            result.update(delayed)
+            return 200, result
     result.update(_observe(bus, sid, q, now))
     if result["live_status"] != "ok":
+        if result["live_status"] == "unavailable":
+            delayed = _replay_delayed(bus, sid)
+            if delayed:
+                result.update(delayed)
+                return 200, result
         if include_intraday and result["live_status"] == "unavailable" and path.done():
             result.update(_stitch(bus, sid, market, _result(path, start + 3), now))
             result["live_date"] = bus.day
@@ -1747,13 +1786,14 @@ def live_tick_view(symbol, include_intraday=False, *, db_path=None, now=None):
         for point in result.get("intraday_points", []):
             point["change_text_pct"] = fmt_pct(_dist_pct(point["c"], _num(q.get("yesterday_close"))))
             point["line_distances"] = _line_state(point["c"], levels)[1]
+    _store_last_ok(bus, sid, result)
     return 200, result
 
 
 def _batch(bus, ids, now):
     from midday_review import fetch_mis_batch
 
-    found = fetch_mis_batch(list(ids), _ReadOnlyDB(bus.path), timeout=1.7)
+    found = fetch_mis_batch(list(ids), _ReadOnlyDB(bus.path), timeout=2.5)
     for sid, q in found.items():
         if sid in ids and _observe(bus, sid, q, now)["live_status"] == "ok":
             bus.quotes.put(sid, q)
@@ -1771,7 +1811,7 @@ def watchlist_quotes_view(symbols, *, db_path=None, now=None):
     rows = {s: bus.quotes.peek(s, 12)[1] for s in ids}
     missing = [s for s in ids if not rows[s] and info[s][0] and not info[s][1]]
     if missing and _market_open(bus, now) and now.hour >= 9:
-        deadline = time.monotonic() + 2
+        deadline = time.monotonic() + 2.8
         batch = tuple(sorted(s for s in missing if info[s][0] in ("TWSE", "OTC")))
         job = bus.job(("batch", batch), 12, lambda: _batch(bus, batch, now)) if batch else None
         single = {s: bus.job(("quote", s), 3, lambda s=s: _lookup(s, info[s][0])) for s in missing if s not in batch}

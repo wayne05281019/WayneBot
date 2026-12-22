@@ -297,6 +297,10 @@
     return bars.length;
   }
 
+  function isLiveQuote(q) {
+    return q && (q.live_status === 'ok' || q.live_status === 'delayed');
+  }
+
   function drawTape(ctx, bars, x, y, labels, index, hasQuote) {
     var high = 0, low = 0;
     bars.forEach(function (b, i) {
@@ -504,7 +508,7 @@
       }
     }
     var labelReq = [];
-    if (opts.tape) drawTape(ctx, bars, xOf, yOf, labelReq, index, live.live_status === 'ok');
+    if (opts.tape) drawTape(ctx, bars, xOf, yOf, labelReq, index, isLiveQuote(live));
     var bodyW = Math.max(1, Math.min(26, spacing * 0.68));
     const candles = out.candles = [];
     for (var j = start; !opts.tape && j < end; j++) {
@@ -601,7 +605,7 @@
     });
     ctx.setLineDash([]);
     if (lastBar) {
-      const current = end === bars.length && live.live_status === 'ok' &&
+      const current = end === bars.length && isLiveQuote(live) &&
         (opts.tape || bars[end - 1].is_live_overlay || (opts.pane === 'daily' && live.live_date >= bars[end - 1].trade_date));
       const px = current ? live.price : lastBar.c;
       var py = Math.max(price.y0, Math.min(price.y1, yOf(px)));
@@ -699,7 +703,7 @@
       const b = daily && key === 'ohlc_raw' && original.raw_change_text_pct
         ? {...original, change_text_pct: original.raw_change_text_pct} : original;
       const summary = !out.highlight && end === bars.length && (opts.tape || opts.pane === 'daily');
-      const q = live.live_status === 'ok' ? live : opts.tape ? null : header;
+      const q = isLiveQuote(live) ? live : opts.tape ? null : header;
       // A partial minute path must never inherit yesterday's volume or change.
       const shape = limitText(b) || b.shape || '';
       out.hud = drawHud(gh, opts.hudTitle, summary ? {
