@@ -13,7 +13,8 @@
     tickTimer: 0, drawerTimer: 0, drawerSeq: 0,
     data: null,
     controller: null,
-    seq: 0
+    seq: 0,
+    liveFailCount: 0
   };
   var cache = new Map();
   const taipei = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Taipei'});
@@ -122,6 +123,7 @@
     var sid = String(symbol || '').trim().toUpperCase();
     if (!/^[0-9A-Z]{2,8}$/.test(sid)) { toast('代號格式不對'); return; }
     var seq = ++state.seq;
+    state.liveFailCount = 0;
     cancelWarm();
     cancelAnimationFrame(motion);
     $('#progress').hidden = false;
@@ -324,9 +326,22 @@
     renderRanges(p.ranges);
   }
 
+  function isLiveQuote(q) {
+    return q && (q.live_status === 'ok' || q.live_status === 'delayed');
+  }
+
+  function rangeSessionLabel() {
+    if (isLiveQuote(state.live)) return '今日';
+    const asOf = String((state.data && state.data.presentation && state.data.presentation.header &&
+      state.data.presentation.header.as_of_date) || '').replace(/-/g, '');
+    const today = taipei.format(Date.now()).replace(/-/g, '');
+    if (asOf && asOf === today) return '今日';
+    return '前日';
+  }
+
   function renderRanges(ranges) {
     var row = clear($('.ranges'));
-    for (const [key, name] of [['today', '今日'], ['year', '52週']]) {
+    for (const [key, name] of [['today', rangeSessionLabel()], ['year', '52週']]) {
       const range = ranges && ranges[key];
       const label = el('span', 'range', name + (range ? ' ' + range.low + '–' + range.high : ' —'));
       if (range) {
@@ -366,14 +381,16 @@
     const live = state.live || {};
     const tape = state.tf === 'intraday';
     const daily = (d.bars_daily_history || payload.bars_daily).slice();
-    if (live.live_daily_bar && live.live_date > daily.at(-1).trade_date) daily.push(live.live_daily_bar);
+    if (isLiveQuote(live) && live.live_daily_bar && live.live_date > daily.at(-1).trade_date) daily.push(live.live_daily_bar);
     const scan = state.pick && state.pick.entry_ref_px != null ?
       [['entry_ref', '切入'], ['defense', '防守'], ['invalidation', '失效'], ['confirm', '確認']]
         .filter(([k]) => state.pick[k + '_px'] != null)
         .map(([k, name]) => ({key:k, price:state.pick[k + '_px'], text:name + ' ' + state.pick[k + '_px']})) : null;
     const byTime = new Map((payload['bars_' + state.tf] || []).map(b => [b.timestamp, b]));
-    for (const b of live['live_bars_' + state.tf] || []) {
-      if (b.trade_date > d.as_of_date) byTime.set(b.timestamp, b);
+    if (isLiveQuote(live)) {
+      for (const b of live['live_bars_' + state.tf] || []) {
+        if (b.trade_date > d.as_of_date) byTime.set(b.timestamp, b);
+      }
     }
     const minute = tape ? (live.intraday_points || []).map(b => ({
       ...b, trade_date:live.live_date, timestamp:live.live_date + ' ' + b.time, ohlc_raw:b
@@ -431,17 +448,19 @@
         return;
       }
       const p = state.data.presentation;
-      state.live = q;
       const bar = $('#trigger');
       bar.hidden = true;
-      if (q.live_status === 'ok') {
+      if (isLiveQuote(q)) {
+        state.liveFailCount = 0;
+        state.live = q;
         const h = p.header;
         ratios(p, q);
         const badges = h.badges.slice();
         if (q.ex_rights_note) badges.push({level:'caution',label:q.ex_rights_note});
         renderHeader({...p,header:{...h, ...q, badges}});
-        $('#hdr-ts').textContent = '官方 ' + h.as_of_date + ' · ' + (stop ? '收盤 ' : '即時 ') + q.live_date + ' ' + q.update_time;
-        $('#hdr-dot').className = 'status-dot ' + (stop ? 'dot-grey' : 'dot-green');
+        const delayTag = q.live_status === 'delayed' && q.delayed_age_s != null ? ' 延遲 ' + q.delayed_age_s + 's' : '';
+        $('#hdr-ts').textContent = '官方 ' + h.as_of_date + ' · ' + (stop ? '收盤 ' : '即時 ') + q.live_date + ' ' + q.update_time + delayTag;
+        $('#hdr-dot').className = 'status-dot ' + (stop ? 'dot-grey' : q.live_status === 'delayed' ? 'dot-amber' : 'dot-green');
         const label = stop && q.live_date === h.as_of_date && !q.live_daily_bar ? '日量 ' : '今日量 ';
         const volume = q.volume == null ? '' : label + TV2Canvas.volumeText(q.volume) +
           (q.estimated_volume == null ? '' : ' · 預估 ' + TV2Canvas.volumeText(q.estimated_volume));
@@ -450,21 +469,30 @@
         bar.className = q.trigger_state;
         bar.textContent = [triggers[q.trigger_state], q.session_confirm_note].filter(Boolean).join(' ｜ ');
         for (const cell of document.querySelectorAll('[data-line]')) {
-          cell.textContent = q.distances[cell.dataset.line] || '—';
+          cell.textContent = (q.distances || {})[cell.dataset.line] || '—';
         }
         renderRanges(q.ranges || p.ranges);
       } else {
-        renderHeader(p);
-        ratios(p);
-        renderRanges(p.ranges);
-        document.querySelectorAll('[data-line]').forEach((cell, i) => { cell.textContent = p.three_lines.rows[i].distance_text; });
-        $('#tb-status').textContent = '日量 ' + TV2Canvas.volumeText(p.header.volume);
-        if (!stop || q.live_status === 'stale_prev_day') $('#hdr-ts').textContent = '即時未更新・官方 ' + p.header.as_of_date;
+        state.liveFailCount = (state.liveFailCount || 0) + 1;
+        if (state.liveFailCount < 3) {
+          $('#hdr-dot').className = 'status-dot dot-amber';
+        } else {
+          state.live = q;
+          renderHeader(p);
+          ratios(p);
+          renderRanges(p.ranges);
+          document.querySelectorAll('[data-line]').forEach((cell, i) => { cell.textContent = p.three_lines.rows[i].distance_text; });
+          $('#tb-status').textContent = '日量 ' + TV2Canvas.volumeText(p.header.volume);
+          if (!stop || q.live_status === 'stale_prev_day') $('#hdr-ts').textContent = '即時未更新・官方 ' + p.header.as_of_date;
+        }
       }
       renderCharts();
-      window.__tv2Ready.live = q.live_status;
+      window.__tv2Ready.live = (state.live && state.live.live_status) || q.live_status;
     } catch (err) {
-      if (seq === state.seq) $('#hdr-dot').className = 'status-dot dot-red';
+      if (seq === state.seq) {
+        state.liveFailCount = (state.liveFailCount || 0) + 1;
+        $('#hdr-dot').className = 'status-dot ' + (state.liveFailCount < 3 ? 'dot-amber' : 'dot-red');
+      }
     } finally {
       if (!stop && seq === state.seq) {
         state.tickTimer = setTimeout(() => pollLive(seq), Math.max(250, 4000 - (performance.now() - start)));

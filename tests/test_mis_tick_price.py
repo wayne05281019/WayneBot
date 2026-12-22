@@ -35,17 +35,17 @@ def _item(z, b="-", a="-", y="325.0000", sid="2408", d="20261211"):
     return {"c": sid, "d": d, "z": z, "b": b, "a": a, "y": y}
 
 
-def test_blank_z_never_uses_bid_ask_mid():
+def test_blank_z_snaps_book_mid_not_half_tick():
     px = _last_price(_item("-", b="299.5000_299.0000_", a="300.0000_300.5000_"), 325.0)
-    assert px == 299.5
+    assert px == 300.0
     assert px != 299.75
 
 
-def test_blank_z_reuses_last_valid_trade_same_day():
-    assert _last_price(_item("300.5000"), 325.0) == 300.5
-    assert _last_price(_item("-", b="299.5000_", a="300.0000_"), 325.0) == 300.5
-    # 換日不沿用昨天最後一筆
-    assert _last_price(_item("-", b="299.5000_", a="300.0000_", d="20261212"), 325.0) == 299.5
+def test_blank_z_reuses_last_valid_trade_when_inside_spread():
+    assert _last_price(_item("300.0000"), 325.0) == 300.0
+    assert _last_price(_item("-", b="299.5000_", a="300.0000_"), 325.0) == 300.0
+    # 換日不沿用昨天最後一筆；隔日 prev 落在盤外改採五檔中價
+    assert _last_price(_item("-", b="299.5000_", a="300.0000_", d="20261212"), 325.0) == 300.0
 
 
 def test_limit_down_locked_no_bid_uses_ask():
@@ -59,8 +59,8 @@ def test_empty_book_falls_back_to_yesterday_close():
     assert _last_price(_item("-", b="-", a="-"), 0.0) == 0.0
 
 
-def test_order_prev_then_bid_then_ask_then_yclose():
+def test_stale_prev_outside_spread_uses_book_mid():
     item = _item("-", b="299.0000_", a="300.0000_")
-    assert _last_price(item, 325.0) == 299.0
+    assert _last_price(item, 325.0) == 299.5
     live_quote._LAST_TRADE[("2408", "20261211")] = 301.0
-    assert _last_price(item, 325.0) == 301.0
+    assert _last_price(item, 325.0) == 299.5

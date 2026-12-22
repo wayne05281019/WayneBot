@@ -22,7 +22,7 @@ _SESSION = requests.Session()
 _QUOTE_LOCK = threading.Lock()
 _QUOTE_CACHE: Dict[Tuple[str, str], Tuple[float, Optional[Dict[str, Any]]]] = {}
 _QUOTE_TTL_SEC = 20.0
-_MIS_TIMEOUT = float(os.getenv("WAYNE_MIS_TIMEOUT", "2.5"))
+_MIS_TIMEOUT = float(os.getenv("WAYNE_MIS_TIMEOUT", "3.0"))
 _MIS_CONNECT_TIMEOUT = float(os.getenv("WAYNE_MIS_CONNECT_TIMEOUT", "1.5"))
 _SESSION.headers.update(
     {
@@ -81,24 +81,55 @@ _LAST_TRADE: Dict[Tuple[str, str], float] = {}
 _LAST_TRADE_LOCK = threading.Lock()
 
 
-def _last_price(item: dict, yesterday: float) -> float:
-    """z 空時依序：上一筆有效成交 → 委買一 → 委賣一 → 昨收；不准取委買賣中價（會出半檔 299.75）。"""
+def _valid_two_sided_book(b1: float, a1: float) -> bool:
+    """有效雙邊五檔：兩邊都有價、買≤賣、價差 ≤5%（避開漲跌停單邊或異常試撮寬價差）。"""
+    return b1 > 0 and a1 > 0 and b1 <= a1 and (a1 - b1) / b1 <= 0.05
+
+
+def _last_price_pack(item: dict, yesterday: float) -> Tuple[float, str, float, float]:
+    """回傳 (價, price_source, bid1, ask1)。z 凍僵／空值時用五檔中價覆寫過期 prev，單邊鎖死不除以 2。"""
     sid = str(item.get("c") or "").strip()
     key = (sid, str(item.get("d") or "").strip())
     etf = sid.startswith("00")
     z = _num(item.get("z"))
-    if z > 0:
-        if sid:
-            with _LAST_TRADE_LOCK:
-                _LAST_TRADE[key] = z
-        return snap_tw_tick(z, etf=etf)
+    b1 = _first_book(item.get("b"))
+    a1 = _first_book(item.get("a"))
+    two = _valid_two_sided_book(b1, a1)
     with _LAST_TRADE_LOCK:
         prev = _LAST_TRADE.get(key, 0.0) if sid else 0.0
-    # 漲停 z='-'、賣盤空走委買一；跌停鎖死買盤空走委賣一。不要用（高+低）/2（3443 會變 6830 不是 7150）。
-    for px in (prev, _first_book(item.get("b")), _first_book(item.get("a")), _num(yesterday)):
-        if px > 0:
-            return snap_tw_tick(px, etf=etf)
-    return 0.0
+
+    def store(px: float) -> float:
+        if sid and px > 0:
+            with _LAST_TRADE_LOCK:
+                _LAST_TRADE[key] = px
+        return px
+
+    if z > 0:
+        if (not two) or (b1 * 0.99 <= z <= a1 * 1.01):
+            return store(snap_tw_tick(z, etf=etf)), "mis_z", b1, a1
+        px = store(snap_tw_tick((b1 + a1) / 2.0, etf=etf))
+        return px, "book_mid_override", b1, a1
+
+    if two:
+        if prev > 0 and b1 <= prev <= a1:
+            return snap_tw_tick(prev, etf=etf), "prev_in_spread", b1, a1
+        px = store(snap_tw_tick((b1 + a1) / 2.0, etf=etf))
+        return px, "book_mid", b1, a1
+
+    if b1 > 0 or a1 > 0:
+        px = store(snap_tw_tick(b1 if b1 > 0 else a1, etf=etf))
+        return px, "book_single", b1, a1
+    if prev > 0:
+        return snap_tw_tick(prev, etf=etf), "prev_in_spread", b1, a1
+    y = _num(yesterday)
+    if y > 0:
+        return snap_tw_tick(y, etf=etf), "yesterday", b1, a1
+    return 0.0, "yesterday", b1, a1
+
+
+def _last_price(item: dict, yesterday: float) -> float:
+    """z 與五檔交叉校驗後的現價；空 z／滯後 z 不再鎖死過期 prev。"""
+    return _last_price_pack(item, yesterday)[0]
 
 
 _OTC_MARKETS = {"TWO", "OTC", "TPEX", "ROCO", "ROCC", "上櫃"}
@@ -1200,7 +1231,7 @@ def fetch_mis_quote(stock_id: str, market: str = "") -> Optional[Dict[str, Any]]
             if not str(item.get("c") or "").strip():
                 return None
             y = _num(item.get("y"))
-            px = _last_price(item, y)
+            px, price_source, b1, a1 = _last_price_pack(item, y)
             if px <= 0:
                 return None
             vol = mis_volume_sheets(item.get("v"))
@@ -1226,6 +1257,9 @@ def fetch_mis_quote(stock_id: str, market: str = "") -> Optional[Dict[str, Any]]
                 "update_time": item.get("t") or "",
                 "is_realtime": True,
                 "last_trade": _num(item.get("z")),
+                "bid1": b1,
+                "ask1": a1,
+                "price_source": price_source,
             }
         except requests.Timeout:
             logger.debug("MIS 逾時 %s", ch)
