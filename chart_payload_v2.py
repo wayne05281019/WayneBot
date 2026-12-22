@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sqlite3
+from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import pandas as pd
@@ -306,12 +307,79 @@ def _index_px(value: Any, market: str) -> float:
     return px
 
 
-def _daily_bars(raw: pd.DataFrame, adj: pd.DataFrame, *, market: str, disposition: bool, window: Dict[str, Any], disp_info: Any = None) -> List[Dict[str, Any]]:
+def disposition_intervals(symbol: str, db_path: str, as_of: str) -> Optional[List[Tuple[str, str]]]:
+    """截至 as_of 已公告的處置區間 [start, end]，唯讀。沒有 disposition_notices 表時回 None。"""
+    day = _ymd(as_of)
+    try:
+        con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return None
+    try:
+        rows = con.execute(
+            "SELECT start_ymd, end_ymd FROM disposition_notices WHERE stock_id=?",
+            (str(symbol or "").strip(),),
+        ).fetchall()
+    except sqlite3.Error:
+        return None
+    finally:
+        con.close()
+    out = []
+    for start, end in rows:
+        s, e = _ymd(start), _ymd(end)
+        if s and e and (not day or s <= day):
+            out.append((s, e))
+    return sorted(set(out))
+
+
+def _bar_disposition(
+    raw: pd.DataFrame,
+    i: int,
+    *,
+    disposition: bool,
+    intervals: Optional[Sequence[Tuple[str, str]]],
+    disp_info: Any,
+) -> Any:
+    """逐根點時處置：只認該根落在已知處置區間內；無區間明細時只有最後一根沿用呼叫端旗標。"""
+    day = _ymd(raw["date"].iloc[i])
+    last = i == len(raw) - 1
+    hit = next(((s, e) for s, e in (intervals or []) if s <= day <= e), None)
+    if hit is None and disposition and last:
+        start = str(getattr(disp_info, "start_ymd", "") or "") or day
+        hit = (start, str(getattr(disp_info, "end_ymd", "") or "") or day)
+    post = 0
+    if hit is None:
+        ended = [e for _, e in (intervals or []) if e < day]
+        if ended:
+            end = max(ended)
+            dates = raw["date"].iloc[: i + 1].map(_ymd)
+            post = int(((dates > end) & (dates <= day)).sum())
+        elif last and not intervals:
+            post = int(getattr(disp_info, "post_disposition_days", 0) or 0)
+    return SimpleNamespace(
+        is_disposition=hit is not None,
+        post_disposition_days=post if 1 <= post <= 3 else 0,
+        start_ymd=hit[0] if hit else "",
+        end_ymd=hit[1] if hit else "",
+        start_date=hit[0] if hit else "",
+    )
+
+
+def _daily_bars(
+    raw: pd.DataFrame,
+    adj: pd.DataFrame,
+    *,
+    market: str,
+    disposition: bool,
+    window: Dict[str, Any],
+    disp_info: Any = None,
+    intervals: Optional[Sequence[Tuple[str, str]]] = None,
+) -> List[Dict[str, Any]]:
     mkt = "EM" if market == "emerging" else "TWSE"
     out = []
     for i in range(len(raw)):
-        vol = get_effective_volume(raw, i, disp_info, market_type=mkt)
-        naked = naked_k_classify(raw, i, market_type=mkt, disp_info=disp_info, ex_rights_window=window)
+        bar_disp = _bar_disposition(raw, i, disposition=disposition, intervals=intervals, disp_info=disp_info)
+        vol = get_effective_volume(raw, i, bar_disp, market_type=mkt)
+        naked = naked_k_classify(raw, i, market_type=mkt, disp_info=bar_disp, ex_rights_window=window)
         day = _ymd(raw["date"].iloc[i])
         out.append({
             "trade_date": day,
@@ -333,7 +401,7 @@ def _daily_bars(raw: pd.DataFrame, adj: pd.DataFrame, *, market: str, dispositio
             "bar_role": "regular",
             "dvr": vol.get("dvr"),
             "shrink": None if vol.get("shrink") is None else round(float(vol.get("shrink")), 4),
-            "event_flags": _event_flags(raw, i, naked, window, disposition),
+            "event_flags": _event_flags(raw, i, naked, window, bool(bar_disp.is_disposition)),
         })
     return out
 
@@ -748,7 +816,11 @@ def build_chart_payload_v2(
         "end_ymd": str(disp_info.get("end_date") or ""),
         "start_date": str(disp_info.get("start_date") or ""),
     })()
-    daily_bars = _daily_bars(raw, adj if not adj.empty else raw, market=market, disposition=disposition, window=window, disp_info=disp_obj) if not raw.empty else []
+    intervals = disposition_intervals(sid, path, as_of) if market not in {"index", "emerging"} else None
+    daily_bars = _daily_bars(
+        raw, adj if not adj.empty else raw, market=market, disposition=disposition,
+        window=window, disp_info=disp_obj, intervals=intervals,
+    ) if not raw.empty else []
     structure = adj.tail(60) if not adj.empty else raw.tail(60)
     structural_low = None
     structural_high = None
@@ -1002,7 +1074,10 @@ def build_chart_payload_v2(
                 if disposition else verdict.get("risk_note")
             ),
         },
-        "dual_scenarios": dual_scenarios_payload(res, frozen=frozen_primary, targets=levels.get("targets") or [], defense=defense, invalidation=invalidation),
+        "dual_scenarios": dual_scenarios_payload(
+            res, frozen=frozen_primary, targets=levels.get("targets") or [], defense=defense, invalidation=invalidation,
+            anchored=(getattr(res, "level_contract", None) or {}).get("anchor_source") == "wave_structure",
+        ),
         "support_ladder": [] if frozen_primary else support_ladder(adj if not adj.empty else raw, res, market=tick_market, defense=defense, invalidation=invalidation),
         "wave_anchor_note": None if frozen_primary else wave_anchor_note(res, adj if not adj.empty else raw, tick_market, targets=levels.get("targets") or []),
         "macro_weekly_levels": macro_weekly_levels(_load_full_daily(sid, path, as_of), adj if not adj.empty else raw, market=tick_market, close_raw=close),
