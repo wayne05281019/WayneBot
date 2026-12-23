@@ -40,6 +40,9 @@ SCANNER_FAIL_TTL_S = 600.0
 COLD_FETCH_TIMEOUT_S = 3.0
 COLD_NEG_TTL_S = 60.0
 CACHE_MAX_ITEMS = 48
+MINUTE_MEM_TTL_S = 90.0
+MINUTE_MEM_NEG_TTL_S = COLD_NEG_TTL_S
+MINUTE_MEM_MAX = 32
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 STATIC_FILES = {
     "terminal_v2.css": "text/css; charset=utf-8",
@@ -113,6 +116,8 @@ PAYLOAD_CACHE = TTLSingleFlight()
 _DIRECTORY = TTLSingleFlight(4)
 SCANNER_CACHE = TTLSingleFlight(max_items=8)
 _MISC_CACHE = TTLSingleFlight(max_items=16)
+MINUTE_MEM = TTLSingleFlight(max_items=MINUTE_MEM_MAX)
+_YAHOO_EXEC = ThreadPoolExecutor(max_workers=2, thread_name_prefix="tv2-yahoo")
 _COLD_NEG: Dict[str, float] = {}
 _COLD_LOCK = threading.Lock()
 _SCAN_STATE: Dict[str, Any] = {"running": set(), "failed": {}}
@@ -156,12 +161,49 @@ _SOUNDS = _phonetics()
 
 
 def normalize_name(text):
-    name = unicodedata.normalize("NFKC", text).upper().replace("臺", "台")
+    name = unicodedata.normalize("NFKC", text).upper().replace("臺", "台").replace("昇", "升")
     return re.sub(r"[-－]KY$", "", re.sub(r"\s+", "", name))
 
 
 def phonetic_key(text):
     return "".join(_SOUNDS.get(c, c) for c in normalize_name(text))
+
+
+def _fold_syllable(syl: str) -> str:
+    """台灣常見模糊音收成無聲調鍵：z/zh、c/ch、s/sh、an/ang、en/eng、in/ing、l/n、f/h。"""
+    s = re.sub(r"[^a-z]", "", str(syl or "").lower())
+    if not s:
+        return ""
+    for a, b in (("zh", "z"), ("ch", "c"), ("sh", "s")):
+        if s.startswith(a):
+            s = b + s[len(a):]
+            break
+    if s[:1] == "n" and not s.startswith("ng"):
+        s = "l" + s[1:]
+    if s[:1] == "h":
+        s = "f" + s[1:]
+    for a, b in (("ang", "an"), ("eng", "en"), ("ing", "in")):
+        if s.endswith(a):
+            s = s[: -len(a)] + b
+            break
+    return s
+
+
+def pinyin_fold(text: str) -> str:
+    core = "".join(ch for ch in normalize_name(text) if "\u4e00" <= ch <= "\u9fff")
+    if not core:
+        return _fold_syllable(normalize_name(text).lower())
+    try:
+        from pypinyin import Style, lazy_pinyin
+
+        return "".join(_fold_syllable(x) for x in lazy_pinyin(core, style=Style.NORMAL))
+    except Exception:
+        return ""
+
+
+def search_keys_for(name: str, symbol: str = "") -> List[str]:
+    keys = [phonetic_key(name), pinyin_fold(name), normalize_name(name), str(symbol or "").upper()]
+    return [k for i, k in enumerate(keys) if k and k not in keys[:i]]
 
 
 def symbols_view(db_path=None):
@@ -195,7 +237,8 @@ def symbols_view(db_path=None):
                         rows[sid] = (name, market)
         rows.update({s: (INDEX_NAMES[s], "INDEX") for s in ("TWII", "OTC")})
         items = [dict(symbol=s, name=n, market=_MARKETS.get(m, m), norm_name=normalize_name(n),
-                      phonetic_key=phonetic_key(n))
+                      phonetic_key=phonetic_key(n), pinyin_fold=pinyin_fold(n),
+                      search_keys=search_keys_for(n, s))
                  for s, (n, m) in sorted(rows.items()) if _SYMBOL_RE.fullmatch(s) and m in (*_MARKETS, "INDEX")]
         return {"meta": {"version": 1, "latest_complete": day, "count": len(items), "sounds": _SOUNDS},
                 "items": items}
@@ -203,9 +246,76 @@ def symbols_view(db_path=None):
     return _DIRECTORY.get((path, day), 3600, load)
 
 
+def _chars_in_order(needle: str, hay: str) -> bool:
+    j = 0
+    for ch in hay:
+        if j < len(needle) and ch == needle[j]:
+            j += 1
+    return bool(needle) and j == len(needle)
+
+
+def _search_rank(query: str, item: Dict[str, Any]) -> Optional[int]:
+    q = normalize_name(query)
+    if not q:
+        return None
+    sid = str(item.get("symbol") or "")
+    name = str(item.get("norm_name") or "")
+    qk = phonetic_key(query)
+    qpy = pinyin_fold(query)
+    keys = list(item.get("search_keys") or []) + [str(item.get("phonetic_key") or ""), str(item.get("pinyin_fold") or "")]
+    if q == sid:
+        return 0
+    if sid.startswith(q):
+        return 1
+    if q == name:
+        return 2
+    if name.startswith(q):
+        return 3
+    if q in name:
+        return 4
+    if len(q) >= 2 and _chars_in_order(name, q):
+        return 4
+    if qpy and qpy == str(item.get("pinyin_fold") or ""):
+        return 5
+    if qpy and str(item.get("pinyin_fold") or "").startswith(qpy) and len(qpy) >= 2:
+        return 6
+    if qk and qk == str(item.get("phonetic_key") or ""):
+        return 7
+    if qk and str(item.get("phonetic_key") or "").startswith(qk):
+        return 8
+    if qk and qk in str(item.get("phonetic_key") or "") and len(qk) >= 2:
+        return 9
+    blob = " ".join(keys)
+    if qpy and len(qpy) >= 2 and qpy in blob:
+        return 10
+    if qk and len(qk) >= 2 and qk in blob:
+        return 11
+    return None
+
+
+def search_symbols_view(query: str, *, db_path: Optional[str] = None, limit: int = 10) -> Dict[str, Any]:
+    catalog = symbols_view(db_path)
+    ranked: List[Tuple[int, int, Dict[str, Any]]] = []
+    for item in catalog.get("items") or []:
+        rank = _search_rank(query, item)
+        if rank is None:
+            continue
+        ranked.append((rank, len(str(item.get("norm_name") or "")), item))
+    ranked.sort(key=lambda row: (row[0], row[1], row[2].get("symbol") or ""))
+    items = [row[2] for row in ranked[: max(1, min(int(limit), 20))]]
+    return {"meta": {"query": query, "count": len(items), "universe": catalog.get("meta", {}).get("count")}, "items": items}
+
+
 def handle_symbols(handler):
     try:
         _send_json(handler, 200, symbols_view(), "no-cache")
+    except sqlite3.Error:
+        _send_json(handler, 503, {"error": "db_unavailable"}, "no-store")
+
+
+def handle_symbol_search(handler, query: str):
+    try:
+        _send_json(handler, 200, search_symbols_view(query), "no-cache")
     except sqlite3.Error:
         _send_json(handler, 503, {"error": "db_unavailable"}, "no-store")
 
@@ -962,21 +1072,32 @@ def build_presentation_model(
         ],
         "status_cells": _mtf_cells(payload, sector_rank),
         "alternatives": _alt_names(payload, limit=2),
-        "elim_rows": [
-            {
-                "code": r.get("code"),
-                "name": _plain(r.get("name")),
-                "direction": r.get("direction"),
-                "reject_reasons": [{"unconfirmed": "未確認", "volume": "量能不足", "not_primary": "非主判",
-                                    "position": "位置不符", "direction": "方向不符"}.get(reason, reason if re.search("[一-鿿]", reason) else "條件未符")
-                                   for reason in r.get("reject_reasons") or []],
-            }
-            for r in verdict.get("elim_rows") or []
-        ],
+        "elim_rows": _elim_rows_public(verdict),
         "health_warnings": _health_warnings(payload, intraday_status),
         "show_order_book": quote_mode == "intraday_live",
         "overlays": _overlays(payload),
     }
+
+
+def _elim_rows_public(verdict: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """刪去表不得再列已入選主判或次候選的型態碼。"""
+    claimed = {str(verdict.get("primary_code") or "")}
+    claimed.update(str(alt.get("code") or "") for alt in (verdict.get("alternatives") or [])[:2])
+    claimed.discard("")
+    out: List[Dict[str, Any]] = []
+    for r in verdict.get("elim_rows") or []:
+        code = str(r.get("code") or "")
+        if code and code in claimed:
+            continue
+        out.append({
+            "code": r.get("code"),
+            "name": _plain(r.get("name")),
+            "direction": r.get("direction"),
+            "reject_reasons": [{"unconfirmed": "未確認", "volume": "量能不足", "not_primary": "非主判",
+                                "position": "位置不符", "direction": "方向不符"}.get(reason, reason if re.search("[一-鿿]", reason) else "條件未符")
+                               for reason in r.get("reject_reasons") or []],
+        })
+    return out
 
 
 def _ma(values: Sequence[Optional[float]], n: int) -> List[Optional[float]]:
@@ -1060,6 +1181,189 @@ def _cold_fetch_minutes(symbol: str, db_path: str, as_of: str, timeout_s: float 
                              symbol, as_of + "0900", as_of + "1500"))
     except sqlite3.Error:
         return False
+
+
+def _fetch_yahoo_minutes_bounded(sid: str, interval: str) -> List[Dict[str, Any]]:
+    """Yahoo HTTP 硬逾時 ≤ COLD_FETCH_TIMEOUT_S，失敗回空；不寫庫。"""
+    def load() -> List[Dict[str, Any]]:
+        from kline_hop import _download_yahoo_minutes
+
+        return list(_download_yahoo_minutes(sid, interval) or [])
+
+    try:
+        return list(_YAHOO_EXEC.submit(load).result(timeout=COLD_FETCH_TIMEOUT_S) or [])
+    except Exception:
+        logger.warning("terminal-v2 記憶體分K逾時或失敗 sid=%s iv=%s", sid, interval)
+        return []
+
+
+def _yahoo_bars_mem(symbol: str, interval: str) -> List[Dict[str, Any]]:
+    """Yahoo 分 K 只進 TTL 記憶體，不寫 minute_bars、不碰 daily_quotes。"""
+    sid = str(symbol or "").strip().upper()
+    key = (sid, str(interval))
+    hit, cached = MINUTE_MEM.peek(key, MINUTE_MEM_TTL_S)
+    if hit and cached:
+        return list(cached)
+    if hit and not cached:
+        neg, _ = MINUTE_MEM.peek(key, MINUTE_MEM_NEG_TTL_S)
+        if neg:
+            return []
+        ttl = 0.0
+    else:
+        ttl = MINUTE_MEM_TTL_S
+    return list(MINUTE_MEM.get(key, ttl, lambda: _fetch_yahoo_minutes_bounded(sid, interval)))
+
+
+def _bucket_1m(bars: Sequence[Dict[str, Any]], clocks: Sequence[str], day: str) -> List[Dict[str, Any]]:
+    grouped: Dict[str, List[Dict[str, Any]]] = {}
+    lo, hi = (clocks[0] if clocks else "0900"), "1500"
+    for raw in bars or []:
+        ts = "".join(ch for ch in str(raw.get("t") or "") if ch.isdigit())
+        if len(ts) < 12 or ts[:8] != day:
+            continue
+        hm = ts[8:12]
+        if hm < lo or hm > hi:
+            continue
+        idx = bisect_right(list(clocks), hm) - 1
+        if idx < 0:
+            continue
+        stamp = day + clocks[idx]
+        grouped.setdefault(stamp, []).append(raw)
+    out: List[Dict[str, Any]] = []
+    for stamp in sorted(grouped):
+        chunk = grouped[stamp]
+        try:
+            out.append({
+                "t": stamp,
+                "o": float(chunk[0]["o"]),
+                "h": max(float(x["h"]) for x in chunk),
+                "l": min(float(x["l"]) for x in chunk),
+                "c": float(chunk[-1]["c"]),
+                "v": float(sum(float(x.get("v") or 0) for x in chunk)),
+            })
+        except (TypeError, ValueError, KeyError):
+            continue
+    return out
+
+
+def _session_clocks(market: str, interval: str) -> Sequence[str]:
+    from intraday_coverage import EMERGING_30, EMERGING_60, LISTED_30, LISTED_60
+
+    emerging = str(market or "") in {"emerging", "EM", "EMG"}
+    if str(interval) in {"30", "30m"}:
+        return EMERGING_30 if emerging else LISTED_30
+    return EMERGING_60 if emerging else LISTED_60
+
+
+def _payload_minutes(bars: Sequence[Dict[str, Any]], payload: Dict[str, Any]) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    for bar in bars or []:
+        digits = "".join(ch for ch in str(bar.get("t") or "") if ch.isdigit())
+        if len(digits) < 8:
+            continue
+        day, hm = digits[:8], (digits[8:12] if len(digits) >= 12 else "0900")
+        try:
+            raw = {"o": float(bar["o"]), "h": float(bar["h"]), "l": float(bar["l"]), "c": float(bar["c"])}
+            vol = float(bar.get("v") or 0)
+        except (TypeError, ValueError, KeyError):
+            continue
+        out.append({
+            "trade_date": day,
+            "timestamp": f"{day[:4]}-{day[4:6]}-{day[6:8]} {hm[:2]}:{hm[2:]}",
+            "ohlc_raw": raw,
+            "ohlc_adj": dict(raw),
+            "volume": vol,
+            "est_volume": vol,
+            "event_flags": [],
+        })
+    return out
+
+
+def _hydrate_minutes_from_memory(payload: Dict[str, Any], sid: str, day: str) -> Dict[str, Any]:
+    if payload.get("bars_60m"):
+        return payload
+    market = str((payload.get("meta") or {}).get("market") or "")
+    native60 = [b for b in _yahoo_bars_mem(sid, "60") if str(b.get("t") or "")[:8] <= day]
+    native30 = [b for b in _yahoo_bars_mem(sid, "30") if str(b.get("t") or "")[:8] <= day]
+    if not native60 and not native30:
+        ones = [b for b in _yahoo_bars_mem(sid, "1") if str(b.get("t") or "")[:8] <= day]
+        native60 = _bucket_1m(ones, _session_clocks(market, "60"), day)
+        native30 = _bucket_1m(ones, _session_clocks(market, "30"), day)
+    try:
+        from intraday_coverage import resolve_60m_bars, session_kind
+
+        session = "us" if sid.upper() in {"SOX"} else session_kind(market)
+        resolved = resolve_60m_bars(native60, native30, market=session)
+        bars60 = resolved.get("bars") or native60
+    except Exception:
+        bars60 = native60
+    if not bars60:
+        return payload
+    out = dict(payload)
+    out["bars_60m"] = _payload_minutes(bars60, payload)
+    if native30 and not out.get("bars_30m"):
+        out["bars_30m"] = _payload_minutes(native30, payload)
+    honesty = dict((out.get("meta") or {}).get("intraday_availability") or {})
+    honesty["60m"] = "partial" if len(out["bars_60m"]) < 5 else "ok"
+    honesty["missing_reason"] = None
+    honesty["source_60m"] = "memory_yahoo"
+    meta = dict(out.get("meta") or {})
+    meta["intraday_availability"] = honesty
+    out["meta"] = meta
+    return out
+
+
+def _repair_open_hour_volume(payload: Dict[str, Any], sid: str, day: str) -> Dict[str, Any]:
+    if _is_index(payload) or str(sid or "").strip().upper() in INDEX_NAMES:
+        return payload
+    daily = (payload.get("bars_daily") or [None])[-1]
+    if not daily:
+        return payload
+    d_vol = _num(daily.get("volume"))
+    d_day = _ymd(daily.get("trade_date")) or day
+    if d_vol is None or d_vol <= 0:
+        return payload
+    bars = list(payload.get("bars_60m") or [])
+    same = [b for b in bars if _ymd(b.get("trade_date")) == d_day]
+    clocks = _session_clocks(str((payload.get("meta") or {}).get("market") or ""), "60")
+    if not same:
+        filled = _bucket_1m(_yahoo_bars_mem(sid, "1"), clocks, d_day)
+        if not filled:
+            return payload
+        out = dict(payload)
+        out["bars_60m"] = bars + _payload_minutes(filled, payload)
+        return out
+    first = next((b for b in same if str(b.get("timestamp") or "").endswith("09:00")), same[0])
+    last = same[-1]
+    if _num(first.get("volume")) not in (None, 0) and _num(last.get("volume")) not in (None, 0):
+        return payload
+    filled = _bucket_1m(_yahoo_bars_mem(sid, "1"), clocks, d_day)
+    if not filled:
+        return payload
+    filled_bars = _payload_minutes(filled, payload)
+    by_stamp = {str(b.get("timestamp") or ""): b for b in filled_bars}
+
+    def _stamp_end(bar: Dict[str, Any]) -> str:
+        ts = str(bar.get("timestamp") or "")
+        return ts[-5:] if len(ts) >= 5 else ts
+
+    repaired: List[Dict[str, Any]] = []
+    for bar in same:
+        if _num(bar.get("volume")) not in (None, 0):
+            repaired.append(bar)
+            continue
+        alt = by_stamp.get(str(bar.get("timestamp") or ""))
+        if alt is None:
+            end = _stamp_end(bar)
+            alt = next((row for row in filled_bars if _stamp_end(row) == end), None)
+        if alt is not None and _num(alt.get("volume")) not in (None, 0):
+            repaired.append(alt)
+        else:
+            repaired.append(bar)
+    keep = [b for b in bars if _ymd(b.get("trade_date")) != d_day]
+    out = dict(payload)
+    out["bars_60m"] = keep + repaired
+    return out
 
 
 def _latest_date(db_path: str) -> str:
@@ -1231,6 +1535,12 @@ def chart_payload_view(
             PAYLOAD_CACHE.put(key, refreshed)
             payload, history, averages = copy.deepcopy(refreshed)
             status, status_day = intraday_status_of(payload, tf)
+        elif builder is None:
+            payload = _hydrate_minutes_from_memory(payload, sid, day)
+            status, status_day = intraday_status_of(payload, tf)
+    if builder is None:
+        payload = _repair_open_hour_volume(payload, sid, day)
+        status, status_day = intraday_status_of(payload, tf)
     live = mode == "auto" and _session_open(clock) and _ymd(clock.astimezone(TAIPEI).strftime("%Y%m%d")) == _ymd(meta.get("latest_daily_date"))
     quote_mode = "intraday_live" if live else "close_fixed"
     view = _sanitize(payload, tf, _ymd(meta.get("as_of_date")) or day)
@@ -1648,7 +1958,11 @@ def _overlay(day, hm, ohlc, volume):
 def _aggregate(day, points, buckets):
     bars = {}
     for p in points:
-        key = buckets[bisect_right(buckets, p["time"].replace(":", "")) - 1]
+        hm = p["time"].replace(":", "")
+        idx = bisect_right(buckets, hm) - 1
+        if idx < 0:
+            continue
+        key = buckets[idx]
         if key not in bars:
             bars[key] = _overlay(day, key, {k: p[k] for k in "ohlc"}, 0)
         bar = bars[key]
@@ -1991,6 +2305,9 @@ def handle_request(handler: Any, route: str) -> None:
 
     if route == "/api/v2/symbols":
         return handle_symbols(handler)
+    if route == "/api/v2/symbol-search":
+        q = parse_qs(urlparse(handler.path).query)
+        return handle_symbol_search(handler, (q.get("q") or [""])[0])
     if route in ("/api/v2/live-tick", "/api/v2/watchlist-quotes"):
         return handle_live_request(handler, route)
     query = parse_qs(urlparse(handler.path).query)
