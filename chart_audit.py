@@ -2221,7 +2221,11 @@ def _y_on_price(y: float, px: float) -> bool:
     return abs(float(y) - float(px)) <= max(abs(float(px)), 1.0) * PRICE_Y_TOL
 
 
-SEAT_STEPS = (0.0, -1.5, 1.5, -3.0, 3.0, -4.5, 4.5, -6.0, 6.0, -8.0, 8.0, -10.0, 10.0, -13.0, 13.0, -16.0, 16.0)
+SEAT_STEPS = (
+    0.0, -1.5, 1.5, -3.0, 3.0, -4.5, 4.5, -6.0, 6.0, -8.0, 8.0, -10.0, 10.0,
+    -13.0, 13.0, -16.0, 16.0, -20.0, 20.0, -24.0, 24.0, -28.0, 28.0,
+)
+_SEAT_HA = ("left", "center", "right")
 
 
 def _text_pad_px(text) -> float:
@@ -2233,6 +2237,22 @@ def _text_pad_px(text) -> float:
         except Exception:
             pad = 0.0
     return (pad * float(text.get_fontsize()) + 0.7) * text.figure.dpi / 72.0
+
+
+def _extent_xyxy(text, rend, pad: float = 0.0) -> Tuple[float, float, float, float]:
+    bb = text.get_window_extent(rend)
+    if pad:
+        bb = bb.padded(pad)
+    return (float(bb.x0), float(bb.y0), float(bb.x1), float(bb.y1))
+
+
+def _xyxy_hits(box: Tuple[float, float, float, float], taken: Sequence[Tuple[float, float, float, float]]) -> bool:
+    return any(_box_area(box, other) > 1.0 for other in taken)
+
+
+def _hide_mark(text) -> None:
+    text.set_visible(False)
+    text.set_text("")
 
 
 def seat_x_only(
@@ -2250,14 +2270,14 @@ def seat_x_only(
 
     依序入座（texts 由重要到次要）：不准互壓、不准出軸、框不准跨 hard_ys 那條橫線；
     soft_ys 與 K 棒（bars＝每根 (低, 高)，x＝索引）盡量避開。找不到乾淨位置的標直接隱藏，不往上下亂飄。
-    回傳有入座的標。
+    左右偏移可切 ha；任何入座都要對已入座可見標做 _box_area > 1.0 檢查。函式結束時不准留下兩顆互壓可見標。
     """
     fig = ax.figure
     fig.canvas.draw()
     rend = fig.canvas.get_renderer()
     ax_box = ax.get_window_extent(rend)
     taken = [
-        o.get_window_extent(rend).padded(_text_pad_px(o) + 2)
+        _extent_xyxy(o, rend, _text_pad_px(o) + 2)
         for o in obstacles if o.get_visible() and str(o.get_text() or "").strip()
     ]
     hard_px = [float(ax.transData.transform((0.0, y))[1]) for y in hard_ys]
@@ -2265,52 +2285,86 @@ def seat_x_only(
     inv = ax.transData.inverted()
     x_lo, x_hi = sorted(ax.get_xlim())
     seated: List[Any] = []
+
+    def _score_box(bb, dx: float) -> Optional[float]:
+        if bb.x0 < ax_box.x0 + 1 or bb.x1 > ax_box.x1 - 1 or bb.y0 < ax_box.y0 + 1 or bb.y1 > ax_box.y1 - 1:
+            return None
+        box = (float(bb.x0), float(bb.y0), float(bb.x1), float(bb.y1))
+        if _xyxy_hits(box, taken):
+            return None
+        if any(bb.y0 - 1 <= hp <= bb.y1 + 1 for hp in hard_px):
+            return None
+        (dx0, dy0), (dx1, dy1) = inv.transform((bb.x0, bb.y0)), inv.transform((bb.x1, bb.y1))
+        k_hits = sum(
+            1 for bx, (blo, bhi) in enumerate(bars)
+            if dx0 - 0.3 <= bx <= dx1 + 0.3 and blo <= dy1 and bhi >= dy0
+        )
+        s_hits = sum(1 for sp in soft_px if bb.y0 <= sp <= bb.y1)
+        return k_hits * 3.0 + s_hits * 20.0 + abs(float(dx))
+
     for text in texts:
         if not text.get_visible() or not str(text.get_text() or "").strip():
             continue
         x0 = float(text.get_position()[0])
+        y0 = float(text.get_position()[1])
+        ha0 = str(text.get_ha() or "center")
+        va0 = str(text.get_va() or "center")
         pad_px = _text_pad_px(text)
-        best: Optional[Tuple[float, float]] = None
-        for dx in steps:
-            nx = x0 + float(dx) * unit
-            if not x_lo - 0.5 <= nx <= x_hi + 0.5:
-                continue
-            text.set_x(nx)
-            bb = text.get_window_extent(rend).padded(pad_px)
-            if bb.x0 < ax_box.x0 + 1 or bb.x1 > ax_box.x1 - 1 or bb.y0 < ax_box.y0 + 1 or bb.y1 > ax_box.y1 - 1:
-                continue
-            if any(bb.overlaps(t) for t in taken):
-                continue
-            if any(bb.y0 - 1 <= hp <= bb.y1 + 1 for hp in hard_px):
-                continue
-            (dx0, dy0), (dx1, dy1) = inv.transform((bb.x0, bb.y0)), inv.transform((bb.x1, bb.y1))
-            k_hits = sum(
-                1 for bx, (blo, bhi) in enumerate(bars)
-                if dx0 - 0.3 <= bx <= dx1 + 0.3 and blo <= dy1 and bhi >= dy0
-            )
-            s_hits = sum(1 for sp in soft_px if bb.y0 <= sp <= bb.y1)
-            score = k_hits * 3.0 + s_hits * 20.0 + abs(float(dx))
-            if best is None or score < best[0]:
-                best = (score, nx)
-            if score == 0:
+        best: Optional[Tuple[float, float, str]] = None
+        for ha in (ha0, *[h for h in _SEAT_HA if h != ha0]):
+            text.set_ha(ha)
+            text.set_va(va0)
+            text.set_position((x0, y0))
+            for dx in steps:
+                nx = x0 + float(dx) * unit
+                if not x_lo - 0.5 <= nx <= x_hi + 0.5:
+                    continue
+                text.set_x(nx)
+                bb = text.get_window_extent(rend).padded(pad_px)
+                score = _score_box(bb, dx)
+                if score is None:
+                    continue
+                if best is None or score < best[0]:
+                    best = (score, nx, ha)
+                if score == 0:
+                    break
+            if best is not None and best[0] == 0:
                 break
         if best is None:
-            raw = str(text.get_text() or "")
-            if "下軌1" in raw:
-                text.set_x(x0 - 14)
-                text.set_ha("right")
-                text.set_va("bottom")
-                seated.append(text)
-                taken.append(text.get_window_extent(rend).padded(pad_px + 2))
-                continue
+            _hide_mark(text)
             text.set_x(x0)
-            text.set_visible(False)
-            text.set_text("")
+            text.set_ha(ha0)
+            text.set_va(va0)
             continue
-        text.set_x(best[1])
-        taken.append(text.get_window_extent(rend).padded(pad_px + 2))
+        _score, nx, ha = best
+        text.set_visible(True)
+        text.set_ha(ha)
+        text.set_va(va0)
+        text.set_position((nx, y0))
+        box = _extent_xyxy(text, rend, pad_px + 2)
+        if _xyxy_hits(box, taken):
+            _hide_mark(text)
+            text.set_x(x0)
+            text.set_ha(ha0)
+            text.set_va(va0)
+            continue
+        taken.append(box)
         seated.append(text)
-    return seated
+
+    fig.canvas.draw()
+    rend = fig.canvas.get_renderer()
+    keep: List[Any] = []
+    keep_boxes: List[Tuple[float, float, float, float]] = []
+    for text in seated:
+        if not text.get_visible() or not str(text.get_text() or "").strip():
+            continue
+        box = _extent_xyxy(text, rend)
+        if _xyxy_hits(box, keep_boxes):
+            _hide_mark(text)
+            continue
+        keep.append(text)
+        keep_boxes.append(box)
+    return keep
 
 
 def assert_price_labels_match_lines(fig) -> List[str]:

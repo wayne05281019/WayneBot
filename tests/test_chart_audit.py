@@ -788,3 +788,49 @@ def test_memo_put_uses_bar_written_during_attach(tmp_path, monkeypatch):
     assert keys[-1][3][0] == today
     warm = sf.try_scenario_forecast_memo("TMEMO", db, str(tmp_path / "b.jpg"))
     assert warm and warm[0] and os.path.isfile(warm[0])
+
+
+def test_seat_x_only_clears_near_y_main_marks():
+    """Y 錨定極近的兩顆主圖標，只准橫移／切 ha；結束後必過 assert_main_marks_clear。"""
+    import matplotlib
+
+    matplotlib.use("Agg", force=True)
+    import matplotlib.pyplot as plt
+
+    from chart_audit import assert_main_marks_clear, seat_x_only
+
+    fig = plt.figure(figsize=(8.0, 6.0), dpi=100)
+    ax = fig.add_axes([0.12, 0.12, 0.76, 0.76])
+    ax._wayne_role = "main"
+    ax.set_xlim(0, 80)
+    ax.set_ylim(240, 290)
+    style = dict(
+        fontsize=13,
+        ha="left",
+        va="bottom",
+        clip_on=False,
+        bbox=dict(boxstyle="round,pad=0.35", facecolor="white", edgecolor="0.3", alpha=1.0),
+    )
+    t1 = ax.text(40, 260.0, "下軌1底 260.0", **style)
+    t2 = ax.text(40, 260.4, "下軌2底 272.0", **style)
+    fig.canvas.draw()
+    rend = fig.canvas.get_renderer()
+    a0 = t1.get_window_extent(rend)
+    b0 = t2.get_window_extent(rend)
+    from chart_audit import _box_area
+
+    assert _box_area((a0.x0, a0.y0, a0.x1, a0.y1), (b0.x0, b0.y0, b0.x1, b0.y1)) > 1.0
+    seated = seat_x_only(ax, [t1, t2])
+    assert abs(t1.get_position()[1] - 260.0) < 1e-9
+    assert abs(t2.get_position()[1] - 260.4) < 1e-9
+    hits = assert_main_marks_clear(fig)
+    assert hits == [], hits
+    vis = [t for t in (t1, t2) if t.get_visible() and str(t.get_text() or "").strip()]
+    assert vis
+    fig.canvas.draw()
+    rend = fig.canvas.get_renderer()
+    boxes = [t.get_window_extent(rend) for t in vis]
+    for i, ba in enumerate(boxes):
+        for bb in boxes[i + 1 :]:
+            assert _box_area((ba.x0, ba.y0, ba.x1, ba.y1), (bb.x0, bb.y0, bb.x1, bb.y1)) <= 1.0
+    plt.close(fig)

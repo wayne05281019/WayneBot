@@ -503,6 +503,73 @@ def _pick_bull_invalidation(
     return max(valid) if valid else None
 
 
+def _invalidation_within_cap(
+    invalidation: float,
+    defense: float,
+    close: float,
+    *,
+    bull: bool,
+    max_sep: float,
+) -> bool:
+    if bull:
+        return _bull_candidate_ok(invalidation, defense, close, max_sep)
+    return _bear_candidate_ok(invalidation, defense, close, max_sep)
+
+
+def _nearest_capped_invalidation(
+    df: pd.DataFrame,
+    defense_px: float,
+    close: float,
+    max_sep: float,
+    market: str,
+    *,
+    bull: bool,
+) -> Tuple[Optional[float], Optional[str]]:
+    window = df.iloc[-60:]
+    if bull:
+        lows = [float(x) for x in window["low"].astype(float).tolist()]
+        picked = _pick_bull_invalidation(_local_pivots(lows, peak=False), defense_px, close, max_sep, market)
+        if picked is None:
+            recent = [float(x) for x in df["low"].astype(float).iloc[-20:].tolist()]
+            picked = _pick_bull_invalidation(recent, defense_px, close, max_sep, market)
+        return picked, ("invalidation_deepened_to_swing_low" if picked is not None else None)
+    highs = [float(x) for x in window["high"].astype(float).tolist()]
+    picked = _pick_bear_invalidation(_local_pivots(highs, peak=True), defense_px, close, max_sep, market)
+    if picked is None:
+        recent = [float(x) for x in df["high"].astype(float).iloc[-20:].tolist()]
+        picked = _pick_bear_invalidation(recent, defense_px, close, max_sep, market)
+    return picked, ("invalidation_raised_to_swing_high" if picked is not None else None)
+
+
+def clamp_invalidation_distance(
+    df: pd.DataFrame,
+    defense: Optional[float],
+    invalidation: Optional[float],
+    *,
+    bull: bool,
+    market: str,
+    primary_code: str = "",
+    liquidity_frozen: bool = False,
+) -> Tuple[Optional[float], Optional[float], Optional[str]]:
+    """已分層但超距的失效價收到上限內最近轉折；沒有合規轉折就與防守同價。同價不在這裡拆。"""
+    if liquidity_frozen or str(primary_code or "") in {"LIQUIDITY_FROZEN", "INSUFFICIENT_DATA", "EX_RIGHTS_RESET", "GAP_EXHAUSTION"}:
+        return defense, invalidation, None
+    if defense is None or invalidation is None or df is None or df.empty:
+        return defense, invalidation, None
+    defense_px = float(defense)
+    inv_px = float(invalidation)
+    if abs(defense_px - inv_px) <= 1e-9:
+        return defense, invalidation, None
+    close = float(df["close"].iloc[-1])
+    max_sep = _max_sep_pct(df, close)
+    if _invalidation_within_cap(inv_px, defense_px, close, bull=bull, max_sep=max_sep):
+        return defense, invalidation, None
+    picked, note = _nearest_capped_invalidation(df, defense_px, close, max_sep, market, bull=bull)
+    if picked is not None:
+        return defense, picked, note
+    return defense, defense, "defense_equals_invalidation_same_structure"
+
+
 def separate_defense(
     df: pd.DataFrame,
     defense: Optional[float],
@@ -513,33 +580,23 @@ def separate_defense(
     primary_code: str = "",
     liquidity_frozen: bool = False,
 ) -> Tuple[Optional[float], Optional[float], Optional[str]]:
-    """同價防守／失效只拆到最近且未超界的結構轉折；沒有合規轉折就維持同價。"""
+    """同價防守／失效只拆到最近且未超界的結構轉折；已分層超距則收口，沒有合規轉折就維持同價。"""
     if liquidity_frozen or str(primary_code or "") in {"LIQUIDITY_FROZEN", "INSUFFICIENT_DATA", "EX_RIGHTS_RESET", "GAP_EXHAUSTION"}:
         return defense, invalidation, None
     if defense is None or invalidation is None or df is None or df.empty:
         return defense, invalidation, None
-    if abs(float(defense) - float(invalidation)) > 1e-9:
-        return defense, invalidation, None
     close = float(df["close"].iloc[-1])
     defense_px = float(defense)
+    inv_px = float(invalidation)
     max_sep = _max_sep_pct(df, close)
-    window = df.iloc[-60:]
-    if bull:
-        lows = [float(x) for x in window["low"].astype(float).tolist()]
-        picked = _pick_bull_invalidation(_local_pivots(lows, peak=False), defense_px, close, max_sep, market)
-        if picked is None:
-            recent = [float(x) for x in df["low"].astype(float).iloc[-20:].tolist()]
-            picked = _pick_bull_invalidation(recent, defense_px, close, max_sep, market)
-        if picked is not None:
-            return defense, picked, "invalidation_deepened_to_swing_low"
-    else:
-        highs = [float(x) for x in window["high"].astype(float).tolist()]
-        picked = _pick_bear_invalidation(_local_pivots(highs, peak=True), defense_px, close, max_sep, market)
-        if picked is None:
-            recent = [float(x) for x in df["high"].astype(float).iloc[-20:].tolist()]
-            picked = _pick_bear_invalidation(recent, defense_px, close, max_sep, market)
-        if picked is not None:
-            return defense, picked, "invalidation_raised_to_swing_high"
+    if abs(defense_px - inv_px) > 1e-9:
+        return clamp_invalidation_distance(
+            df, defense, invalidation, bull=bull, market=market,
+            primary_code=primary_code, liquidity_frozen=liquidity_frozen,
+        )
+    picked, note = _nearest_capped_invalidation(df, defense_px, close, max_sep, market, bull=bull)
+    if picked is not None:
+        return defense, picked, note
     return defense, invalidation, "defense_equals_invalidation_same_structure"
 
 
