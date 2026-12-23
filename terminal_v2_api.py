@@ -442,6 +442,34 @@ def _regime_banner(payload: Dict[str, Any], regime: Dict[str, Any]) -> Optional[
     return banner
 
 
+def _wave_overlay_source(payload: Dict[str, Any], px: Optional[float] = None) -> Optional[str]:
+    """主圖五浪節點來源（白話）。無相符錨點就不標。"""
+    matched = []
+    for row in payload.get("support_ladder") or []:
+        if str(row.get("source") or "") != "wave_anchor":
+            continue
+        price = _num(row.get("price"))
+        if px is not None and (price is None or abs(price - px) > 1e-9):
+            continue
+        lab = str(row.get("label") or "")
+        if "(4)" in lab or "測底" in lab:
+            matched.append("第4浪測底")
+        elif "(1)" in lab:
+            matched.append("第1浪錨點")
+    for segment in payload.get("overlay_segments") or []:
+        for key in ("start_point", "end_point"):
+            pt = segment.get(key) or {}
+            lab = str(pt.get("label") or pt.get("name") or "")
+            if "(4)" in lab or "測底" in lab:
+                matched.append("第4浪測底")
+            elif "(1)" in lab:
+                matched.append("第1浪錨點")
+    for name in ("第4浪測底", "第1浪錨點"):
+        if name in matched:
+            return name
+    return None
+
+
 def _three_lines(payload: Dict[str, Any], close_adj: Optional[float]) -> Dict[str, Any]:
     meta = payload.get("meta") or {}
     levels = payload.get("levels") or {}
@@ -485,8 +513,13 @@ def _three_lines(payload: Dict[str, Any], close_adj: Optional[float]) -> Dict[st
         merged["merged_text"] = f"防守=失效 {fmt_px(defense, index=index)}"
         rows.append(merged)
     else:
+        defense_note = "第一防守"
+        wave_src = _wave_overlay_source(payload, defense)
+        primary = str(verdict.get("primary_code") or "")
+        if primary == "BOTTOM_ABC_BOUNCE" and wave_src:
+            defense_note = f"對應{wave_src}"
         if defense is not None:
-            rows.append(_row("defense", "防守", defense, "第一防守"))
+            rows.append(_row("defense", "防守", defense, defense_note))
         if invalidation is not None:
             rows.append(_row("invalidation", "失效", invalidation, "結構失效"))
     equal_basis = fill and any(v is not None for v in raw_of.values()) and not any(r["raw_text"] for r in rows)
@@ -762,6 +795,10 @@ def _why_chain(payload, targets, close):
             trend = "上升" if end > start else "下降" if end < start else "持平"
             minute = f"60分K最近一段{trend}（{fx(start)}→{fx(end)}，截至{b.get('time') or b.get('trade_date') or '最近一筆'}）"
     position = f"日K為{name}。{minute}。"
+    primary = str(v.get("primary_code") or "")
+    wave_src = _wave_overlay_source(payload, guard) or _wave_overlay_source(payload)
+    if primary == "BOTTOM_ABC_BOUNCE" and wave_src:
+        position += f"主圖波浪疊圖來自五浪結構的{wave_src}，與右卡主判分層並列。"
     if meta.get("in_fill_window"):
         position += "除權息後，結構看還原價。"
 

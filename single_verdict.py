@@ -158,6 +158,19 @@ def _abc_code(res: Any) -> Optional[str]:
     return None
 
 
+def _locked_dn_session(df: pd.DataFrame) -> bool:
+    """當日裸 K 跌停鎖死：高乖離不得再當多方急漲。隔日無鎖死即不套用。"""
+    if df is None or df.empty or len(df) < 2:
+        return False
+    try:
+        from wave_core_guard import naked_k_classify
+
+        last = naked_k_classify(df, -1)
+    except Exception:
+        return False
+    return bool(last.get("locked_dn")) or str(last.get("code") or "") == "locked_dn"
+
+
 def _raw_choice(res: Any, scan: Dict[str, Any], nonwave: str) -> Dict[str, Any]:
     mode = str(getattr(res, "mode", "") or "")
     role = _role(res)
@@ -514,17 +527,19 @@ def resolve_single_verdict(
     market: str = "",
 ) -> Dict[str, Any]:
     close = float(df["close"].iloc[-1])
-    raw = _raw_choice(res, scan, nonwave)
+    locked_dn = _locked_dn_session(df)
+    nonwave_eff = "NO_CLEAR_STRUCTURE" if locked_dn and str(nonwave or "") == "PARABOLIC_RUN" else nonwave
+    raw = _raw_choice(res, scan, nonwave_eff)
     released = str((getattr(res, "post_break", None) or {}).get("phase") or "") == "released"
     if released and raw.get("primary_code") == "BOTTOM_ABC_BOUNCE" and not _abc_confirmed(res):
-        raw["primary_code"] = nonwave if nonwave else "NO_CLEAR_STRUCTURE"
+        raw["primary_code"] = nonwave_eff if nonwave_eff else "NO_CLEAR_STRUCTURE"
         raw["direction"] = None
         raw["layer"] = "nonwave"
-    if nonwave not in REGIME:
+    if nonwave_eff not in REGIME:
         try:
             from headless_core import parabolic_run_hit
 
-            if parabolic_run_hit(df):
+            if parabolic_run_hit(df) and not locked_dn:
                 raw["primary_code"] = "PARABOLIC_RUN"
                 raw["direction"] = "bull"
                 raw["layer"] = "extreme"
@@ -532,7 +547,7 @@ def resolve_single_verdict(
             pass
     raw["raw_primary"] = raw["primary_code"]
     raw["raw_direction"] = raw["direction"]
-    chosen = apply_hysteresis(raw, prev, prev_raw, df, nonwave, released=released)
+    chosen = apply_hysteresis(raw, prev, prev_raw, df, nonwave_eff, released=released)
     src_defense, src_invalidation = _source_levels(
         close,
         defense,
@@ -566,6 +581,26 @@ def resolve_single_verdict(
         }
     else:
         levels = _levels(close, src_defense, src_invalidation, chosen.get("direction"), market)
+    try:
+        from structure_readout import clamp_invalidation_distance
+
+        d2, i2, level_note = clamp_invalidation_distance(
+            df,
+            levels.get("defense_px"),
+            levels.get("invalidation_px"),
+            bull=str(chosen.get("direction") or "") != "bear",
+            market=market,
+            primary_code=str(chosen.get("primary_code") or ""),
+            liquidity_frozen=str(chosen.get("primary_code") or "") in FREEZE_CODES,
+        )
+        levels["defense_px"] = d2
+        levels["invalidation_px"] = i2
+        levels["defense_level"] = d2
+        levels["invalidation_level"] = i2
+        if level_note:
+            levels["level_note"] = level_note
+    except Exception:
+        pass
     if anchor_source:
         levels["anchor_source"] = anchor_source
     window = ex_rights_window(df)
