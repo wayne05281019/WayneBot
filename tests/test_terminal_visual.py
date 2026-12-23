@@ -25,7 +25,10 @@ _TOKEN = "visual-gate"
 
 
 def _latest_trade_day(db_path: str, sid: str) -> str:
+    """畫布只畫已收盤柱；16:30 前庫裡若已有今日列，仍以 fuse_end 日為準。"""
     import sqlite3
+
+    from trading_calendar import fuse_end_trading_date
 
     con = sqlite3.connect(db_path)
     try:
@@ -33,15 +36,18 @@ def _latest_trade_day(db_path: str, sid: str) -> str:
             "SELECT MAX(date) FROM daily_quotes WHERE stock_id=?",
             (sid,),
         ).fetchone()
-        if row and row[0]:
-            return str(row[0]).replace("-", "")[:8]
-        row = con.execute(
-            "SELECT MAX(date) FROM emerging_quotes WHERE stock_id=?",
-            (sid,),
-        ).fetchone()
+        if not (row and row[0]):
+            row = con.execute(
+                "SELECT MAX(date) FROM emerging_quotes WHERE stock_id=?",
+                (sid,),
+            ).fetchone()
     finally:
         con.close()
-    return str((row or [""])[0] or "").replace("-", "")[:8]
+    raw = str((row or [""])[0] or "").replace("-", "")[:8]
+    cap = str(fuse_end_trading_date() or "").replace("-", "")[:8]
+    if raw and cap and raw > cap:
+        return cap
+    return raw
 
 
 def _audit(page, tf=None):
