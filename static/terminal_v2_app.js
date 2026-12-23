@@ -837,17 +837,19 @@
       return ranked.slice(0,10).map(x => x.r);
     }
     let searchTimer = 0;
+    let searchSeq = 0;
     function update() {
       if (composing) return;
       const raw = input.value;
       const q = raw.normalize('NFKC').toUpperCase().replace(/臺/g, '台').replace(/昇/g, '升').replace(/\s+/g, '').replace(/-KY$/, '');
       if (!q) return close();
       clearTimeout(searchTimer);
+      const seq = ++searchSeq;
       searchTimer = setTimeout(() => {
         fetch('/api/v2/symbol-search?q=' + encodeURIComponent(raw))
-          .then(r => r.json())
-          .then(data => paint(data.items && data.items.length ? data.items : localRank(q)))
-          .catch(() => paint(localRank(q)));
+          .then(r => { if (!r.ok) throw new Error('search'); return r.json(); })
+          .then(data => { if (seq !== searchSeq) return; paint(data.items && data.items.length ? data.items : localRank(q)); })
+          .catch(() => { if (seq !== searchSeq) return; paint(localRank(q)); });
       }, 50);
     }
     input.oncompositionstart = () => { composing = true; close(); };

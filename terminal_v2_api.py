@@ -41,6 +41,7 @@ COLD_FETCH_TIMEOUT_S = 3.0
 COLD_NEG_TTL_S = 60.0
 CACHE_MAX_ITEMS = 48
 MINUTE_MEM_TTL_S = 90.0
+MINUTE_MEM_NEG_TTL_S = COLD_NEG_TTL_S
 MINUTE_MEM_MAX = 32
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 STATIC_FILES = {
@@ -116,6 +117,7 @@ _DIRECTORY = TTLSingleFlight(4)
 SCANNER_CACHE = TTLSingleFlight(max_items=8)
 _MISC_CACHE = TTLSingleFlight(max_items=16)
 MINUTE_MEM = TTLSingleFlight(max_items=MINUTE_MEM_MAX)
+_YAHOO_EXEC = ThreadPoolExecutor(max_workers=2, thread_name_prefix="tv2-yahoo")
 _COLD_NEG: Dict[str, float] = {}
 _COLD_LOCK = threading.Lock()
 _SCAN_STATE: Dict[str, Any] = {"running": set(), "failed": {}}
@@ -1181,20 +1183,35 @@ def _cold_fetch_minutes(symbol: str, db_path: str, as_of: str, timeout_s: float 
         return False
 
 
+def _fetch_yahoo_minutes_bounded(sid: str, interval: str) -> List[Dict[str, Any]]:
+    """Yahoo HTTP 硬逾時 ≤ COLD_FETCH_TIMEOUT_S，失敗回空；不寫庫。"""
+    def load() -> List[Dict[str, Any]]:
+        from kline_hop import _download_yahoo_minutes
+
+        return list(_download_yahoo_minutes(sid, interval) or [])
+
+    try:
+        return list(_YAHOO_EXEC.submit(load).result(timeout=COLD_FETCH_TIMEOUT_S) or [])
+    except Exception:
+        logger.warning("terminal-v2 記憶體分K逾時或失敗 sid=%s iv=%s", sid, interval)
+        return []
+
+
 def _yahoo_bars_mem(symbol: str, interval: str) -> List[Dict[str, Any]]:
     """Yahoo 分 K 只進 TTL 記憶體，不寫 minute_bars、不碰 daily_quotes。"""
     sid = str(symbol or "").strip().upper()
-
-    def load() -> List[Dict[str, Any]]:
-        try:
-            from kline_hop import _download_yahoo_minutes
-
-            return list(_download_yahoo_minutes(sid, interval) or [])
-        except Exception:
-            logger.warning("terminal-v2 記憶體分K失敗 sid=%s iv=%s", sid, interval)
+    key = (sid, str(interval))
+    hit, cached = MINUTE_MEM.peek(key, MINUTE_MEM_TTL_S)
+    if hit and cached:
+        return list(cached)
+    if hit and not cached:
+        neg, _ = MINUTE_MEM.peek(key, MINUTE_MEM_NEG_TTL_S)
+        if neg:
             return []
-
-    return list(MINUTE_MEM.get((sid, str(interval)), MINUTE_MEM_TTL_S, load))
+        ttl = 0.0
+    else:
+        ttl = MINUTE_MEM_TTL_S
+    return list(MINUTE_MEM.get(key, ttl, lambda: _fetch_yahoo_minutes_bounded(sid, interval)))
 
 
 def _bucket_1m(bars: Sequence[Dict[str, Any]], clocks: Sequence[str], day: str) -> List[Dict[str, Any]]:
@@ -1297,6 +1314,8 @@ def _hydrate_minutes_from_memory(payload: Dict[str, Any], sid: str, day: str) ->
 
 
 def _repair_open_hour_volume(payload: Dict[str, Any], sid: str, day: str) -> Dict[str, Any]:
+    if _is_index(payload) or str(sid or "").strip().upper() in INDEX_NAMES:
+        return payload
     daily = (payload.get("bars_daily") or [None])[-1]
     if not daily:
         return payload
@@ -1306,8 +1325,9 @@ def _repair_open_hour_volume(payload: Dict[str, Any], sid: str, day: str) -> Dic
         return payload
     bars = list(payload.get("bars_60m") or [])
     same = [b for b in bars if _ymd(b.get("trade_date")) == d_day]
+    clocks = _session_clocks(str((payload.get("meta") or {}).get("market") or ""), "60")
     if not same:
-        filled = _bucket_1m(_yahoo_bars_mem(sid, "1"), _session_clocks(str((payload.get("meta") or {}).get("market") or ""), "60"), d_day)
+        filled = _bucket_1m(_yahoo_bars_mem(sid, "1"), clocks, d_day)
         if not filled:
             return payload
         out = dict(payload)
@@ -1317,16 +1337,32 @@ def _repair_open_hour_volume(payload: Dict[str, Any], sid: str, day: str) -> Dic
     last = same[-1]
     if _num(first.get("volume")) not in (None, 0) and _num(last.get("volume")) not in (None, 0):
         return payload
-    filled = _bucket_1m(
-        _yahoo_bars_mem(sid, "1"),
-        _session_clocks(str((payload.get("meta") or {}).get("market") or ""), "60"),
-        d_day,
-    )
+    filled = _bucket_1m(_yahoo_bars_mem(sid, "1"), clocks, d_day)
     if not filled:
         return payload
+    filled_bars = _payload_minutes(filled, payload)
+    by_stamp = {str(b.get("timestamp") or ""): b for b in filled_bars}
+
+    def _stamp_end(bar: Dict[str, Any]) -> str:
+        ts = str(bar.get("timestamp") or "")
+        return ts[-5:] if len(ts) >= 5 else ts
+
+    repaired: List[Dict[str, Any]] = []
+    for bar in same:
+        if _num(bar.get("volume")) not in (None, 0):
+            repaired.append(bar)
+            continue
+        alt = by_stamp.get(str(bar.get("timestamp") or ""))
+        if alt is None:
+            end = _stamp_end(bar)
+            alt = next((row for row in filled_bars if _stamp_end(row) == end), None)
+        if alt is not None and _num(alt.get("volume")) not in (None, 0):
+            repaired.append(alt)
+        else:
+            repaired.append(bar)
     keep = [b for b in bars if _ymd(b.get("trade_date")) != d_day]
     out = dict(payload)
-    out["bars_60m"] = keep + _payload_minutes(filled, payload)
+    out["bars_60m"] = keep + repaired
     return out
 
 

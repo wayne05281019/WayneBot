@@ -46,7 +46,10 @@ def test_elim_rows_drop_claimed_primary_and_alternatives():
 def test_open_hour_volume_repaired_from_1m_memory(monkeypatch):
     payload = _payload(
         bars_daily=[_bar("20261223", 10, 12, 9, 11, vol=5000)],
-        bars_60m=[_bar("20261223", 10, 10, 10, 10, ts="2026-12-23 09:00", vol=0)],
+        bars_60m=[
+            _bar("20261223", 10, 10, 10, 10, ts="2026-12-23 09:00", vol=0),
+            _bar("20261223", 12, 12, 11, 11.5, ts="2026-12-23 10:00", vol=50),
+        ],
     )
     payload["meta"]["as_of_date"] = "20261223"
     payload["meta"]["latest_daily_date"] = "20261223"
@@ -55,12 +58,46 @@ def test_open_hour_volume_repaired_from_1m_memory(monkeypatch):
         {"t": "202612230901", "o": 10, "h": 11, "l": 10, "c": 11, "v": 120},
         {"t": "202612230930", "o": 11, "h": 12, "l": 11, "c": 12, "v": 80},
         {"t": "202612231000", "o": 12, "h": 12, "l": 11, "c": 11.5, "v": 50},
+        {"t": "202612231030", "o": 12, "h": 12, "l": 11, "c": 11.5, "v": 1},
     ]
     monkeypatch.setattr(tv2, "_yahoo_bars_mem", lambda sid, iv: ones if str(iv) in {"1", "1m"} else [])
     out = tv2._repair_open_hour_volume(payload, "1234", "20261223")
     same = [b for b in out["bars_60m"] if b["trade_date"] == "20261223"]
-    assert same and same[0]["volume"] == 200
-    assert str(same[0]["timestamp"]).endswith("09:00")
+    by_ts = {str(b["timestamp"])[-5:]: b["volume"] for b in same}
+    assert by_ts.get("09:00") == 200
+    assert by_ts.get("10:00") == 50
+
+
+def test_yahoo_timeout_and_empty_negative_cache(monkeypatch):
+    import kline_hop
+
+    tv2.MINUTE_MEM.clear()
+    calls = []
+
+    def boom(*args, **kwargs):
+        calls.append(1)
+        raise TimeoutError("yahoo")
+
+    monkeypatch.setattr(kline_hop, "_download_yahoo_minutes", boom)
+    monkeypatch.setattr(tv2, "COLD_FETCH_TIMEOUT_S", 0.05)
+    assert tv2._yahoo_bars_mem("4576", "1") == []
+    assert tv2._yahoo_bars_mem("4576", "1") == []
+    assert len(calls) == 1
+
+
+def test_repair_skips_index_without_yahoo(monkeypatch):
+    calls = []
+    monkeypatch.setattr(tv2, "_yahoo_bars_mem", lambda *a, **k: calls.append(1) or [])
+    for sid, extra in (("TWII", {"is_index": True, "market": "index"}), ("OTC", {"is_index": True, "market": "index"})):
+        payload = _payload(
+            bars_daily=[_bar("20261223", 1, 2, 1, 2, vol=9000)],
+            bars_60m=[_bar("20261223", 1, 1, 1, 1, ts="2026-12-23 13:00", vol=0)],
+        )
+        payload["meta"].update(extra)
+        payload["meta"]["as_of_date"] = "20261223"
+        out = tv2._repair_open_hour_volume(payload, sid, "20261223")
+        assert out["bars_60m"][0]["volume"] == 0
+    assert calls == []
 
 
 def test_hydrate_minutes_uses_memory_not_disk(tmp_path, monkeypatch):
