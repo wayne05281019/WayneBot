@@ -29,6 +29,9 @@ except Exception:
 
 # 飆大公開文起始週（第一則 2023-12-04）。歷史日K從這天前一個交易週起補，已齊的日子不重抓。
 BIAOKE_QUOTE_BACKFILL_START = "20231201"
+# 有效回補交易日預算與掃描安全上限分開：休市／週末不扣預算。
+HISTORICAL_BACKFILL_MAX_SCAN_DAYS = 45
+HISTORICAL_BACKFILL_MAX_EMPTY_FETCHES = 20
 
 
 class DataFetcher:
@@ -1419,8 +1422,14 @@ class DataFetcher:
         sleep_s: float = 0.85,
         min_rows: int = 1500,
         skip_chips: bool = True,
+        max_scan_days: int = None,
+        max_empty_fetches: int = None,
     ) -> dict:
-        """從發文起始把官方上市櫃日K往回補。已齊的交易日不重抓，假日略過。不 commit db。"""
+        """從發文起始把官方上市櫃日K往回補。已齊的交易日不重抓，假日略過。不 commit db。
+
+        max_days＝有效回補交易日預算：只有成功寫入（>50 列）才遞減。
+        週末預先跳過、國定假／官方整日 0 列不扣預算。曆日掃描與連續空抓有安全上限。
+        """
         start_date = str(start_date or BIAOKE_QUOTE_BACKFILL_START).replace("-", "")[:8]
         try:
             from config import fuse_end_date
@@ -1433,31 +1442,57 @@ class DataFetcher:
         end_date = str(end_date or cap).replace("-", "")[:8]
         if end_date > cap:
             end_date = cap
+        empty = {
+            "from": start_date,
+            "to": end_date,
+            "filled": [],
+            "skipped": [],
+            "already": [],
+            "pending": 0,
+            "fetched": 0,
+            "budget_used": 0,
+            "scanned": 0,
+            "stopped": "",
+        }
         if len(start_date) != 8 or len(end_date) != 8:
-            return {
-                "from": start_date,
-                "to": end_date,
-                "filled": [],
-                "skipped": [],
-                "already": [],
-                "pending": 0,
-                "note": "日期無效",
-            }
+            empty["note"] = "日期無效"
+            return empty
         if start_date > end_date:
-            return {
-                "from": start_date,
-                "to": end_date,
-                "filled": [],
-                "skipped": [],
-                "already": [],
-                "pending": 0,
-                "note": "已齊或無需回補",
-            }
+            empty["note"] = "已齊或無需回補"
+            return empty
         filled, skipped, already = [], [], []
         fetched = 0
+        budget = max(1, int(max_days))
+        budget_used = 0
+        scanned = 0
+        empty_streak = 0
+        stopped = ""
+        scan_cap = max(
+            1,
+            int(
+                max_scan_days
+                if max_scan_days is not None
+                else HISTORICAL_BACKFILL_MAX_SCAN_DAYS
+            ),
+        )
+        empty_cap = max(
+            1,
+            int(
+                max_empty_fetches
+                if max_empty_fetches is not None
+                else HISTORICAL_BACKFILL_MAX_EMPTY_FETCHES
+            ),
+        )
         d = datetime.strptime(start_date, "%Y%m%d")
         end = datetime.strptime(end_date, "%Y%m%d")
-        while d <= end and fetched < max(1, int(max_days)):
+        while d <= end:
+            if scanned >= scan_cap:
+                stopped = "scan_cap"
+                break
+            if budget_used >= budget:
+                stopped = "budget"
+                break
+            scanned += 1
             ds = d.strftime("%Y%m%d")
             if d.weekday() >= 5:
                 skipped.append(ds)
@@ -1466,6 +1501,7 @@ class DataFetcher:
             have = self._quote_rows_on_date(ds)
             if have >= int(min_rows):
                 already.append(ds)
+                empty_streak = 0
                 d += timedelta(days=1)
                 continue
             fetched += 1
@@ -1481,9 +1517,21 @@ class DataFetcher:
                 n = 0
             if n > 50:
                 filled.append(ds)
+                budget_used += 1
+                empty_streak = 0
             else:
                 skipped.append(ds)
-            time.sleep(max(0.05, float(sleep_s)))
+                empty_streak += 1
+                if empty_streak >= empty_cap:
+                    stopped = "empty_cap"
+                    delay = max(0.0, float(sleep_s))
+                    if delay:
+                        time.sleep(delay)
+                    d += timedelta(days=1)
+                    break
+            delay = max(0.0, float(sleep_s))
+            if delay:
+                time.sleep(delay)
             d += timedelta(days=1)
         pending = 0
         if d <= end:
@@ -1511,6 +1559,7 @@ class DataFetcher:
         print(
             f"📦 歷史日K {start_date}→{end_date} 本輪補 {len(filled)} 日"
             f" 已齊 {len(already)} 略過 {len(skipped)} 尚餘約 {pending} 個交易日"
+            f" scanned={scanned} stopped={stopped or 'done'}"
         )
         return {
             "from": start_date,
@@ -1520,6 +1569,9 @@ class DataFetcher:
             "already": already,
             "pending": pending,
             "fetched": fetched,
+            "budget_used": budget_used,
+            "scanned": scanned,
+            "stopped": stopped,
         }
 
     def sync_paired_markets(self, min_tw: int = 800, min_two: int = 600) -> list:
