@@ -799,31 +799,8 @@
       input.setAttribute('aria-activedescendant', 'match-' + active);
       menu.children[active]?.scrollIntoView({block:'nearest'});
     }
-    function update() {
-      if (composing) return;
-      const q = input.value.normalize('NFKC').toUpperCase().replace(/臺/g, '台').replace(/\s+/g, '').replace(/-KY$/, '');
-      if (!q) return close();
-      const key = [...q].map(c => sounds[c] || c).join('');
-      const ranked = [];
-      for (const r of items) {
-        const {symbol:s, norm_name:n, phonetic_key:k} = r;
-        let score = s === q ? 0 : s.startsWith(q) ? 1 : n === q ? 2 : n.startsWith(q) ? 3 :
-          n.includes(q) ? 4 : k === key ? 5 : k.startsWith(key) ? 6 : k.includes(key) ? 7 : 8;
-        if (score === 8) {
-          let j = 0;
-          for (const c of k) if (c === key[j]) j++;
-          if (j < key.length) {
-            if (key.length < 3 || k.length < key.length) continue;
-            let errors = 0;
-            for (let i = 0; i < key.length; i++) if (key[i] !== k[i]) errors++;
-            if (errors > 1) continue;
-            score++;
-          }
-        }
-        ranked.push({r, score});
-      }
-      ranked.sort((a,b) => a.score - b.score || a.r.norm_name.length - b.r.norm_name.length);
-      matches = ranked.slice(0,10).map(x => x.r);
+    function paint(rows) {
+      matches = rows || [];
       clear(menu);
       if (!matches.length) return close();
       matches.forEach((r,i) => {
@@ -838,6 +815,40 @@
       menu.hidden = false;
       input.setAttribute('aria-expanded', 'true');
       focusRow(0);
+    }
+    function localRank(q) {
+      const key = [...q].map(c => sounds[c] || c).join('');
+      const ranked = [];
+      for (const r of items) {
+        const n = r.norm_name, s = r.symbol;
+        const keys = (r.search_keys || []).concat(r.phonetic_key || '', r.pinyin_fold || '');
+        let score = s === q ? 0 : s.startsWith(q) ? 1 : n === q ? 2 : n.startsWith(q) ? 3 :
+          n.includes(q) ? 4 : 99;
+        for (const k of keys) {
+          if (!k) continue;
+          if (k === key) score = Math.min(score, 5);
+          else if (k.startsWith(key)) score = Math.min(score, 6);
+          else if (key.length >= 2 && k.includes(key)) score = Math.min(score, 7);
+        }
+        if (score === 99) continue;
+        ranked.push({r, score});
+      }
+      ranked.sort((a,b) => a.score - b.score || a.r.norm_name.length - b.r.norm_name.length);
+      return ranked.slice(0,10).map(x => x.r);
+    }
+    let searchTimer = 0;
+    function update() {
+      if (composing) return;
+      const raw = input.value;
+      const q = raw.normalize('NFKC').toUpperCase().replace(/臺/g, '台').replace(/昇/g, '升').replace(/\s+/g, '').replace(/-KY$/, '');
+      if (!q) return close();
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        fetch('/api/v2/symbol-search?q=' + encodeURIComponent(raw))
+          .then(r => r.json())
+          .then(data => paint(data.items && data.items.length ? data.items : localRank(q)))
+          .catch(() => paint(localRank(q)));
+      }, 50);
     }
     input.oncompositionstart = () => { composing = true; close(); };
     input.oncompositionend = () => { composing = false; update(); };
