@@ -19,7 +19,7 @@ from wave_core_guard import _limit_pair, naked_k_classify
 
 pytestmark = pytest.mark.smoke
 ROOT = Path(__file__).resolve().parents[1]
-PROD = ("single_verdict.py", "structure_readout.py", "terminal_v2_api.py")
+PROD = ("single_verdict.py", "structure_readout.py", "terminal_v2_api.py", "chart_audit.py")
 
 
 def _res(**over):

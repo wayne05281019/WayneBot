@@ -425,32 +425,13 @@ def test_foundry_chain_prefers_main_business(production_db):
 
 
 @pytest.mark.production_db
-def test_seven_names_share_one_defense_and_fill_every_field(production_db, tmp_path, monkeypatch):
+def test_seven_names_share_one_defense_and_fill_every_field(production_db, tmp_path):
     import json
     import shutil
-    from datetime import datetime
-    from zoneinfo import ZoneInfo
 
     from chart_audit import empty_shell_hits
-    from live_scenario_terminal import build_init, official_last_ymd
+    from live_scenario_terminal import build_init
     from scenario_forecast_chart import render_scenario_forecast
-    from trading_calendar import fuse_end_trading_date
-
-    # 16:30 後今日柱進圖，2408 下軌標互壓會退回橫式引擎圖；旗艦直式契約對 16:00 已收柱。
-    pre_fuse = datetime.now(ZoneInfo("Asia/Taipei")).replace(hour=16, minute=0, second=0, microsecond=0)
-    cap = fuse_end_trading_date(pre_fuse)
-
-    def _fuse(now=None):
-        return cap
-
-    orig_last = official_last_ymd
-
-    def _last(db_path, sid):
-        ymd = orig_last(db_path, sid)
-        return cap if ymd and cap and ymd > cap else ymd
-
-    monkeypatch.setattr("trading_calendar.fuse_end_trading_date", _fuse)
-    monkeypatch.setattr("live_scenario_terminal.official_last_ymd", _last)
 
     copy = tmp_path / "wayne_market.db"
     shutil.copy2(production_db, copy)

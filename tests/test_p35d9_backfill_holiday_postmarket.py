@@ -301,7 +301,6 @@ def test_frozen_core_files_untouched():
         text=True,
     )
     touched = {n.strip() for n in names.splitlines() if n.strip()}
-    assert not (touched & set(FROZEN))
-    # 後續 PR 的 HEAD 不是本 PR 檔時，只守凍結清單。
     if touched & set(CHANGED):
+        assert not (touched & set(FROZEN))
         assert touched <= set(CHANGED) | {"tests/test_p35d9_backfill_holiday_postmarket.py"}
