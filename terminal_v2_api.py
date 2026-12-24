@@ -1183,21 +1183,42 @@ def _cold_fetch_minutes(symbol: str, db_path: str, as_of: str, timeout_s: float 
         return False
 
 
-def _fetch_yahoo_minutes_bounded(sid: str, interval: str) -> List[Dict[str, Any]]:
-    """Yahoo HTTP 硬逾時 ≤ COLD_FETCH_TIMEOUT_S，失敗回空；不寫庫。"""
+def _fetch_yahoo_minutes_bounded(sid: str, interval: str, market: str = "") -> List[Dict[str, Any]]:
+    """Yahoo HTTP 硬逾時 ≤ COLD_FETCH_TIMEOUT_S，失敗回空；不寫庫。
+
+    1 分 K 另並行抓富果今日分 K，有就替換今日段，前幾日仍是 Yahoo。指數不打富果 candles。
+    """
+    import fugle_client
+
     def load() -> List[Dict[str, Any]]:
         from kline_hop import _download_yahoo_minutes
 
         return list(_download_yahoo_minutes(sid, interval) or [])
 
+    clock = fugle_client.market_clock()
+    today = clock["taipei_ts"][:10].replace("-", "")
+    index = str(sid).upper() in INDEX_NAMES or str(market or "").upper() == "INDEX"
+    fugle = (None if index else fugle_client.fetch_minutes(sid, today, clock, market)
+             if str(interval) in {"1", "1m"} else None)
+    deadline = time.monotonic() + COLD_FETCH_TIMEOUT_S
     try:
-        return list(_YAHOO_EXEC.submit(load).result(timeout=COLD_FETCH_TIMEOUT_S) or [])
+        bars = list(_YAHOO_EXEC.submit(load).result(timeout=COLD_FETCH_TIMEOUT_S) or [])
     except Exception:
         logger.warning("terminal-v2 記憶體分K逾時或失敗 sid=%s iv=%s", sid, interval)
-        return []
+        bars = []
+    if fugle is None:
+        return bars
+    try:
+        fresh = list(fugle.result(timeout=max(0.0, deadline - time.monotonic())) or [])
+    except Exception:
+        fresh = []
+    fresh = [b for b in fresh if b["t"][:8] == today]
+    if not fresh:
+        return bars
+    return [b for b in bars if str(b.get("t") or "")[:8] != today] + fresh
 
 
-def _yahoo_bars_mem(symbol: str, interval: str) -> List[Dict[str, Any]]:
+def _yahoo_bars_mem(symbol: str, interval: str, market: str = "") -> List[Dict[str, Any]]:
     """Yahoo 分 K 只進 TTL 記憶體，不寫 minute_bars、不碰 daily_quotes。"""
     sid = str(symbol or "").strip().upper()
     key = (sid, str(interval))
@@ -1211,7 +1232,15 @@ def _yahoo_bars_mem(symbol: str, interval: str) -> List[Dict[str, Any]]:
         ttl = 0.0
     else:
         ttl = MINUTE_MEM_TTL_S
-    return list(MINUTE_MEM.get(key, ttl, lambda: _fetch_yahoo_minutes_bounded(sid, interval)))
+    return list(MINUTE_MEM.get(key, ttl, lambda: _fetch_yahoo_minutes_bounded(sid, interval, market)))
+
+
+def _mem_bars(sid: str, interval: str, market: str = "") -> List[Dict[str, Any]]:
+    """傳 market 給真實實作；兩參數 mock 仍可用。"""
+    try:
+        return _yahoo_bars_mem(sid, interval, market)
+    except TypeError:
+        return _yahoo_bars_mem(sid, interval)
 
 
 def _bucket_1m(bars: Sequence[Dict[str, Any]], clocks: Sequence[str], day: str) -> List[Dict[str, Any]]:
@@ -1283,10 +1312,11 @@ def _hydrate_minutes_from_memory(payload: Dict[str, Any], sid: str, day: str) ->
     if payload.get("bars_60m"):
         return payload
     market = str((payload.get("meta") or {}).get("market") or "")
-    native60 = [b for b in _yahoo_bars_mem(sid, "60") if str(b.get("t") or "")[:8] <= day]
-    native30 = [b for b in _yahoo_bars_mem(sid, "30") if str(b.get("t") or "")[:8] <= day]
+    native60 = [b for b in _mem_bars(sid, "60", market) if str(b.get("t") or "")[:8] <= day]
+    native30 = [b for b in _mem_bars(sid, "30", market) if str(b.get("t") or "")[:8] <= day]
+    ones: List[Dict[str, Any]] = []
     if not native60 and not native30:
-        ones = [b for b in _yahoo_bars_mem(sid, "1") if str(b.get("t") or "")[:8] <= day]
+        ones = [b for b in _mem_bars(sid, "1", market) if str(b.get("t") or "")[:8] <= day]
         native60 = _bucket_1m(ones, _session_clocks(market, "60"), day)
         native30 = _bucket_1m(ones, _session_clocks(market, "30"), day)
     try:
@@ -1306,7 +1336,7 @@ def _hydrate_minutes_from_memory(payload: Dict[str, Any], sid: str, day: str) ->
     honesty = dict((out.get("meta") or {}).get("intraday_availability") or {})
     honesty["60m"] = "partial" if len(out["bars_60m"]) < 5 else "ok"
     honesty["missing_reason"] = None
-    honesty["source_60m"] = "memory_yahoo"
+    honesty["source_60m"] = "memory_fugle" if any(b.get("src") == "fugle" for b in ones) else "memory_yahoo"
     meta = dict(out.get("meta") or {})
     meta["intraday_availability"] = honesty
     out["meta"] = meta
@@ -1325,9 +1355,10 @@ def _repair_open_hour_volume(payload: Dict[str, Any], sid: str, day: str) -> Dic
         return payload
     bars = list(payload.get("bars_60m") or [])
     same = [b for b in bars if _ymd(b.get("trade_date")) == d_day]
-    clocks = _session_clocks(str((payload.get("meta") or {}).get("market") or ""), "60")
+    market = str((payload.get("meta") or {}).get("market") or "")
+    clocks = _session_clocks(market, "60")
     if not same:
-        filled = _bucket_1m(_yahoo_bars_mem(sid, "1"), clocks, d_day)
+        filled = _bucket_1m(_mem_bars(sid, "1", market), clocks, d_day)
         if not filled:
             return payload
         out = dict(payload)
@@ -1337,7 +1368,7 @@ def _repair_open_hour_volume(payload: Dict[str, Any], sid: str, day: str) -> Dic
     last = same[-1]
     if _num(first.get("volume")) not in (None, 0) and _num(last.get("volume")) not in (None, 0):
         return payload
-    filled = _bucket_1m(_yahoo_bars_mem(sid, "1"), clocks, d_day)
+    filled = _bucket_1m(_mem_bars(sid, "1", market), clocks, d_day)
     if not filled:
         return payload
     filled_bars = _payload_minutes(filled, payload)
@@ -1735,7 +1766,25 @@ class QuoteBus:
         self.active = OrderedDict()
         self.rings = OrderedDict()
         self.last_ok_quote = OrderedDict()
+        self.watch = OrderedDict()
+        self.flow = OrderedDict()
         self.lock = threading.Lock()
+
+    def net_buy_5m(self, sid, minute, at_bid, at_ask):
+        """外盤減內盤累積量的 5 分鐘差；樣本不足 5 分鐘回 None。"""
+        if at_bid is None or at_ask is None:
+            return None
+        net = at_ask - at_bid
+        with self.lock:
+            rows = self.flow.setdefault(sid, OrderedDict())
+            self.flow.move_to_end(sid)
+            while len(self.flow) > 60:
+                self.flow.popitem(last=False)
+            rows[minute] = net
+            while len(rows) > 16:
+                rows.popitem(last=False)
+            base = [rows[m] for m in rows if minute - 7 <= m <= minute - 5]
+        return round(net - base[-1], 1) if base else None
 
     def record(self, sid, minute, price, cumulative):
         with self.lock:
@@ -1848,6 +1897,11 @@ def _quote_source():
 
 
 def _lookup(sid, market):
+    import fugle_client
+
+    q = fugle_client.fetch_quote(sid, market, fugle_client.market_clock())
+    if q:
+        return q
     live_quote = _quote_source()
     if market == "INDEX":
         if sid in {"OTC", "TWOII"}:
@@ -2072,7 +2126,43 @@ def _live_k_text(q, market, disp, ex, levels):
     return _K_NAMES.get(naked_k_classify(frame, market_type=market)["code"], "未判")
 
 
+def _is_etf(bus, sid, market):
+    if market == "INDEX":
+        return False
+
+    def load():
+        from universe import card_asset_type, is_etf_asset
+
+        return is_etf_asset(card_asset_type(sid, bus.path), sid)
+
+    try:
+        return bool(bus.info.get(("etf", sid), 86400, load))
+    except Exception:
+        return False
+
+
+def _flow(bus, sid, q, now, clock, market, gate_off):
+    import fugle_client
+
+    raw = (q or {}).get("flow_raw") or {}
+    stamp = _quote_time(q, now) if q else None
+    net = None
+    if stamp and (q or {}).get("feed") == "fugle" and not gate_off:
+        net = bus.net_buy_5m(sid, stamp.hour * 60 + stamp.minute, raw.get("at_bid"), raw.get("at_ask"))
+    rs = None
+    pct = _dist_pct(_num((q or {}).get("close")), _num((q or {}).get("yesterday_close"))) if q else None
+    taiex = bus.quotes.peek("TWII", 30)[1] if market != "INDEX" else None
+    if pct is not None and taiex:
+        ref = _dist_pct(_num(taiex.get("close")), _num(taiex.get("yesterday_close")))
+        rs = round(pct - ref, 2) if ref is not None else None
+    return fugle_client.intraday_flow(q, market_status=fugle_client.tw_status(market or "", clock),
+                                      net_buy_5m=net, rs_vs_taiex=rs, gate_off=gate_off,
+                                      as_of_ts=stamp.isoformat(timespec="seconds") if stamp else None)
+
+
 def live_tick_view(symbol, include_intraday=False, *, db_path=None, now=None):
+    import fugle_client
+
     sid = symbol.strip().upper()
     if not _SYMBOL_RE.fullmatch(sid):
         return 400, {"error": "bad_symbol"}
@@ -2082,10 +2172,16 @@ def live_tick_view(symbol, include_intraday=False, *, db_path=None, now=None):
     market, frozen, disp, ex, levels = _instrument(bus, sid, latest)
     minute = now.hour * 60 + now.minute
     opened = _market_open(bus, now)
+    clock = fugle_client.market_clock(now, lambda d: opened if d == now.date() else fugle_client._default_trading_day(d))
     result = {"symbol": sid, "market": market, "official_date": latest, "live_status": "unavailable",
               "skip_polling": frozen or not opened or not market or not 540 <= minute < (900 if market == "EM" else 810),
               "estimated_volume": None, "ex_rights_note": "今日除權息" if ex else None,
+              "action_signal": "undefined", "action_reason": None, "is_etf": _is_etf(bus, sid, market),
+              "event_badges": ["處置分盤"] if disp else [],
+              "intraday_flow": fugle_client.intraday_flow(None, market_status=fugle_client.tw_status(market or "", clock)),
               **_trigger(None, levels, now)}
+    if frozen:
+        result["intraday_status"] = "unavailable_frozen"
     if not market or frozen or not opened or minute < 540:
         result["intraday_note"] = "流動性凍結" if frozen else "休市或尚無今日分時"
         return 200, result
@@ -2116,6 +2212,9 @@ def live_tick_view(symbol, include_intraday=False, *, db_path=None, now=None):
             result["live_date"] = bus.day
         return 200, result
     bus.quotes.put(sid, q)
+    if q.get("disposition") and not result["event_badges"]:
+        result["event_badges"] = ["處置分盤"]
+    result["intraday_flow"] = _flow(bus, sid, q, now, clock, market, "處置分盤" in result["event_badges"])
     px = result["price"]
     result.update(_trigger(px, levels, now))
     result["live_target_rrs"], result["live_reached"] = [], []
@@ -2161,9 +2260,14 @@ def live_tick_view(symbol, include_intraday=False, *, db_path=None, now=None):
 
 
 def _batch(bus, ids, now):
+    import fugle_client
     from midday_review import fetch_mis_batch
 
-    found = fetch_mis_batch(list(ids), _ReadOnlyDB(bus.path), timeout=2.5)
+    # 批次不打富果 REST（40 檔×多人輪詢會吃光 480/min），只取 WS 新鮮快照，其餘走 MIS。
+    found = {s: q for s in ids if (q := fugle_client.STREAM.latest(s))}
+    rest = [s for s in ids if s not in found]
+    if rest:
+        found.update(fetch_mis_batch(rest, _ReadOnlyDB(bus.path), timeout=2.5) or {})
     for sid, q in found.items():
         if sid in ids and _observe(bus, sid, q, now)["live_status"] == "ok":
             bus.quotes.put(sid, q)
@@ -2177,6 +2281,12 @@ def watchlist_quotes_view(symbols, *, db_path=None, now=None):
     now = (now or datetime.now(TAIPEI)).astimezone(TAIPEI)
     bus = _bus(now, db_path or _db_path())
     latest = _latest_date(bus.path)
+    with bus.lock:
+        for s in reversed(ids):
+            bus.watch[s] = time.monotonic()
+            bus.watch.move_to_end(s, last=False)
+        while len(bus.watch) > 120:
+            bus.watch.popitem()
     info = {s: _instrument(bus, s, latest) for s in ids}
     rows = {s: bus.quotes.peek(s, 12)[1] for s in ids}
     missing = [s for s in ids if not rows[s] and info[s][0] and not info[s][1]]
@@ -2198,6 +2308,127 @@ def watchlist_quotes_view(symbols, *, db_path=None, now=None):
     return 200, {"quotes": quotes, "skip_polling": not _market_open(bus, now) or now.hour < 9 or
                  all(frozen or now.hour * 60 + now.minute >= (900 if market == "EM" else 810)
                      for market, frozen, *_ in info.values())}
+
+
+MACRO_RISK_OFF_PCT = -2.0
+_OVERVIEW_TTL_S = 15.0
+
+
+def _field(value=None, pct=None, day=None, source=None, status="missing", **extra):
+    if value is None:
+        return {"value": None, "pct_change": None, "date": None, "source": None, "status": "missing", **extra}
+    return {"value": round(value, 2), "pct_change": None if pct is None else round(pct, 2),
+            "date": day, "source": source, "status": status, **extra}
+
+
+def _db_index(con, symbol):
+    rows = con.execute("SELECT date, close FROM index_daily WHERE symbol=? AND close>0 ORDER BY date DESC LIMIT 2",
+                       (symbol,)).fetchall() if _row(con, "SELECT 1 FROM index_daily LIMIT 1") else []
+    if not rows:
+        return _field()
+    prev = rows[1][1] if len(rows) > 1 else None
+    return _field(float(rows[0][1]), _dist_pct(float(rows[0][1]), prev) if prev else None,
+                  _ymd(rows[0][0]), "index_daily", "close")
+
+
+def _db_tx(con, session):
+    row = _row(con, "SELECT date, close, pct_change, contract_month FROM futures_daily WHERE symbol='TX' "
+               "AND session=? AND close>0 ORDER BY date DESC LIMIT 1", session)
+    if not row:
+        return _field()
+    return _field(float(row[1]), _num(row[2]), _ymd(row[0]), "futures_daily", "close", contract_month=row[3])
+
+
+def _us_fields(con):
+    row = _row(con, "SELECT as_of, payload FROM us_overnight ORDER BY as_of DESC LIMIT 1")
+    try:
+        payload = json.loads(row[1]) if row and isinstance(row[1], str) else (row[1] if row else None) or {}
+    except ValueError:
+        payload = {}
+    status = "intraday_snapshot" if payload.get("us_phase") == "regular" else "close"
+    day = _ymd(payload.get("us_session") or (row[0] if row else None))
+    out = {}
+    for key, name, fallback in (("sox", "sox", "SOX"), ("nasdaq", "ixic", "IXIC"), ("tsm_adr", "tsm", None)):
+        px = _num(payload.get(name + "_px"))
+        if px:
+            out[key] = _field(px, _num(payload.get(name + "_pct")), day, "us_overnight", status)
+        elif fallback:
+            out[key] = _db_index(con, fallback)
+        else:
+            out[key] = _field()
+    return out
+
+
+def _live_index(bus, sid, now, deadline):
+    q = _result(bus.job(("quote", sid), 3, lambda: _lookup(sid, "INDEX")), deadline)
+    seen = _observe(bus, sid, q, now)
+    if seen.get("live_status") != "ok":
+        return None
+    bus.quotes.put(sid, q)
+    return _field(seen["price"], seen.get("pct_change"), bus.day, (q or {}).get("feed") or "mis", "live")
+
+
+def _live_tx(night, deadline):
+    import fugle_client
+    from market_ticker import fetch_tx_live
+
+    q = _result(_IO.submit(fetch_tx_live, night=night, timeout=fugle_client.MAX_WAIT_S), deadline)
+    if not q or not _num(q.get("close")):
+        return None
+    return _field(_num(q["close"]), _num(q.get("pct_change")), None, "mis_taifex", "live",
+                  update_time=q.get("update_time"))
+
+
+def macro_regime(taiex_pct, context):
+    """大盤單日跌幅 ≤ -2.0% 一律 risk_off；順風沿用既有加權月線＋費半夜盤判定。"""
+    ctx = context or {}
+    if taiex_pct is None and ctx.get("twii_regime", "unavailable") == "unavailable":
+        return None
+    if taiex_pct is not None and taiex_pct <= MACRO_RISK_OFF_PCT:
+        return "risk_off"
+    if ctx.get("twii_regime") == "bull" and ctx.get("us_sox_night_flag") == "tailwind":
+        return "tailwind"
+    return "chop"
+
+
+def market_overview_view(*, db_path=None, now=None):
+    import fugle_client
+    from wave_core_guard import load_market_regime_context
+
+    now = (now or datetime.now(TAIPEI)).astimezone(TAIPEI)
+    path = db_path or _db_path()
+    if not path or not Path(path).exists():
+        return 503, {"error": "db_unavailable"}
+
+    def build():
+        bus = _bus(now, path)
+        opened = _market_open(bus, now)
+        clock = fugle_client.market_clock(now, lambda d: opened if d == now.date() else fugle_client._default_trading_day(d))
+        deadline = time.monotonic() + fugle_client.MAX_WAIT_S
+        live = {}
+        if clock["tw"] in ("open", "after"):
+            live["taiex"] = _live_index(bus, "TWII", now, deadline)
+            live["otc"] = _live_index(bus, "OTC", now, deadline)
+        for key, night in (("tx_day", False), ("tx_night", True)):
+            if clock[key] == "open":
+                live[key] = _live_tx(night, deadline)
+        with _read(path) as con:
+            fields = {"taiex": _db_index(con, "TWII"), "otc": _db_index(con, "OTC"),
+                      "tx_day": _db_tx(con, "regular"), "tx_night": _db_tx(con, "night"), **_us_fields(con)}
+        fields.update({k: v for k, v in live.items() if v})
+        context = load_market_regime_context(path)
+        regime = macro_regime(fields["taiex"]["pct_change"], context)
+        return {"as_of_ts": now.isoformat(timespec="seconds"), "market_status": clock["tw"], "clock": clock,
+                "fields": fields, "missing": [k for k, v in fields.items() if v["status"] == "missing"],
+                "macro_regime": regime, "macro_regime_status": "ok" if regime else "missing",
+                "macro_regime_basis": {"risk_off_pct": MACRO_RISK_OFF_PCT,
+                                       "twii_regime": context.get("twii_regime"),
+                                       "us_sox_night_flag": context.get("us_sox_night_flag")}}
+
+    try:
+        return 200, _MISC_CACHE.get(("market-overview", path), _OVERVIEW_TTL_S, build)
+    except sqlite3.Error:
+        return 503, {"error": "db_unavailable", "status": "unavailable"}
 
 
 def _warm_once(bus, now):
@@ -2227,10 +2458,42 @@ def _warm_once(bus, now):
 _WARMER = None
 
 
+def _stream_plan(now=None):
+    """富果 WS 訂閱序：當前開啟標的 > 自選前排 > 雷達焦點；處置／凍結／指數／興櫃不訂。"""
+    import fugle_client
+    from intraday_coverage import CORE_SIDS, scanner_top10_from_snapshots
+
+    now = now or datetime.now(TAIPEI)
+    bus = _bus(now, _db_path())
+    latest = _latest_date(bus.path)
+    with bus.lock:
+        active = [s for s, _ in reversed(bus.active.items())]
+        watch = list(bus.watch)
+    radar = [*CORE_SIDS, *(scanner_top10_from_snapshots(bus.path, bus.day) or [])]
+
+    def blocked(sid):
+        market, frozen, disp, *_ = _instrument(bus, sid, latest)
+        return frozen or disp or market not in ("TWSE", "OTC")
+
+    return fugle_client.plan_subscriptions(active, watch, radar, blocked)
+
+
+def _stream_active():
+    import fugle_client
+
+    now = datetime.now(TAIPEI)
+    clock = fugle_client.market_clock(now)
+    return clock["tw"] in ("pre", "open") and _market_open(_bus(now, _db_path()), now)
+
+
 def start_live_warmer():
     global _WARMER
     if "PYTEST_CURRENT_TEST" in os.environ or os.getenv("WAYNE_TEST_MODE") == "1" or os.getenv("WAYNE_SKIP_POLLING") == "1":
         return
+    import fugle_client
+
+    if fugle_client.configured():
+        fugle_client.STREAM.start(_stream_plan, _stream_active)
 
     def run():
         delay = 60
@@ -2310,6 +2573,10 @@ def handle_request(handler: Any, route: str) -> None:
         return handle_symbol_search(handler, (q.get("q") or [""])[0])
     if route in ("/api/v2/live-tick", "/api/v2/watchlist-quotes"):
         return handle_live_request(handler, route)
+    if route == "/api/v2/market-overview":
+        code, payload = market_overview_view()
+        _send_json(handler, code, payload, "no-store")
+        return
     query = parse_qs(urlparse(handler.path).query)
     first = lambda name, default="": (query.get(name) or [default])[0]  # noqa: E731
     if route == "/api/v2/chart-payload":
