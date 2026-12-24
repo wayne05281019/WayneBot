@@ -13,6 +13,7 @@ import logging
 import sqlite3
 import threading
 import time
+from collections import OrderedDict
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -65,16 +66,27 @@ _LOOKBACK_CAL_DAYS = 120
 # 同標籤短快取：連按／雙人不會重掃兩千檔（門檻／排序不變；鍵含 as_of＋是否 first 鍵）
 _SCREEN_TTL_SEC = 45.0
 _SCREEN_LOCK = threading.Lock()
-_SCREEN_CACHE: Dict[Tuple[Any, ...], Tuple[float, List[Dict[str, Any]]]] = {}
+_SCREEN_MAX_KEYS = 32
+_SCREEN_CACHE: OrderedDict[Tuple[Any, ...], Tuple[float, List[Dict[str, Any]]]] = OrderedDict()
 # 同 as_of 日Ｋ框快取：換標籤不重讀庫（正確性不變）
 _FRAME_TTL_SEC = 60.0
-_FRAME_CACHE: Dict[Tuple[Any, ...], Tuple[float, Dict[str, pd.DataFrame]]] = {}
+# 每鍵是整個市場的日Ｋ框（約 80–200MB），TTL 只擋命中不釋放記憶體，鍵數必須有上限。
+_FRAME_MAX_KEYS = 2
+_FRAME_CACHE: OrderedDict[Tuple[Any, ...], Tuple[float, Dict[str, pd.DataFrame]]] = OrderedDict()
 
 
 def clear_pressure_screen_cache() -> None:
     with _SCREEN_LOCK:
         _SCREEN_CACHE.clear()
         _FRAME_CACHE.clear()
+
+
+def _cache_put(cache: OrderedDict, key: Tuple[Any, ...], value: Any, max_keys: int) -> None:
+    """呼叫端需持有 ``_SCREEN_LOCK``。"""
+    cache[key] = value
+    cache.move_to_end(key)
+    while len(cache) > max_keys:
+        cache.popitem(last=False)
 
 
 def tag_label(tag: str) -> str:
@@ -310,6 +322,7 @@ def _load_frames(
     with _SCREEN_LOCK:
         hit = _FRAME_CACHE.get(cache_key)
         if hit and now - hit[0] <= _FRAME_TTL_SEC and hit[1]:
+            _FRAME_CACHE.move_to_end(cache_key)
             return hit[1]
     conn = sqlite3.connect(db_path, timeout=60.0)
     frames: Dict[str, pd.DataFrame] = {}
@@ -364,7 +377,7 @@ def _load_frames(
     finally:
         conn.close()
     with _SCREEN_LOCK:
-        _FRAME_CACHE[cache_key] = (time.monotonic(), frames)
+        _cache_put(_FRAME_CACHE, cache_key, (time.monotonic(), frames), _FRAME_MAX_KEYS)
     return frames
 
 
@@ -889,6 +902,7 @@ def screen_pressure_support(
     with _SCREEN_LOCK:
         hit = _SCREEN_CACHE.get(cache_key)
         if hit and now - hit[0] <= _SCREEN_TTL_SEC:
+            _SCREEN_CACHE.move_to_end(cache_key)
             return [dict(r) for r in hit[1]]
 
     out = collect_pressure_pool(db_path, tag, as_of=as_of, enrich=False)
@@ -915,7 +929,12 @@ def screen_pressure_support(
         out.sort(key=rank_key_current)
         out = out[: max(1, int(max_rows or MAX_ROWS))]
     with _SCREEN_LOCK:
-        _SCREEN_CACHE[cache_key] = (time.monotonic(), [dict(r) for r in out])
+        _cache_put(
+            _SCREEN_CACHE,
+            cache_key,
+            (time.monotonic(), [dict(r) for r in out]),
+            _SCREEN_MAX_KEYS,
+        )
     return out
 
 

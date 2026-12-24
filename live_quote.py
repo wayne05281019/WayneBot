@@ -7,6 +7,7 @@ import os
 import sqlite3
 import threading
 import time
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, time as dt_time
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
@@ -20,7 +21,8 @@ logger = logging.getLogger("WayneBot.LiveQuote")
 
 _SESSION = requests.Session()
 _QUOTE_LOCK = threading.Lock()
-_QUOTE_CACHE: Dict[Tuple[str, str], Tuple[float, Optional[Dict[str, Any]]]] = {}
+_QUOTE_CACHE: OrderedDict[Tuple[str, str], Tuple[float, Optional[Dict[str, Any]]]] = OrderedDict()
+_QUOTE_MAX_KEYS = 256
 _QUOTE_TTL_SEC = 20.0
 _MIS_TIMEOUT = float(os.getenv("WAYNE_MIS_TIMEOUT", "3.0"))
 _MIS_CONNECT_TIMEOUT = float(os.getenv("WAYNE_MIS_CONNECT_TIMEOUT", "1.5"))
@@ -77,7 +79,9 @@ def snap_tw_tick(price: float, *, etf: bool = False) -> float:
 
 
 # MIS z 偶爾回 '-'（只有委託更新）：記住同一交易日最後一筆有效成交價，下一輪沿用。
-_LAST_TRADE: Dict[Tuple[str, str], float] = {}
+_LAST_TRADE: OrderedDict[Tuple[str, str], float] = OrderedDict()
+# 上限須遠大於全市場檔數：同一交易日的鍵被淘汰會讓空 z 失去沿用價。
+_LAST_TRADE_MAX_KEYS = 8192
 _LAST_TRADE_LOCK = threading.Lock()
 
 
@@ -97,11 +101,16 @@ def _last_price_pack(item: dict, yesterday: float) -> Tuple[float, str, float, f
     two = _valid_two_sided_book(b1, a1)
     with _LAST_TRADE_LOCK:
         prev = _LAST_TRADE.get(key, 0.0) if sid else 0.0
+        if sid and key in _LAST_TRADE:
+            _LAST_TRADE.move_to_end(key)
 
     def store(px: float) -> float:
         if sid and px > 0:
             with _LAST_TRADE_LOCK:
                 _LAST_TRADE[key] = px
+                _LAST_TRADE.move_to_end(key)
+                while len(_LAST_TRADE) > _LAST_TRADE_MAX_KEYS:
+                    _LAST_TRADE.popitem(last=False)
         return px
 
     if z > 0:
@@ -1214,6 +1223,7 @@ def fetch_mis_quote(stock_id: str, market: str = "") -> Optional[Dict[str, Any]]
     with _QUOTE_LOCK:
         hit = _QUOTE_CACHE.get(key)
         if hit and now - hit[0] < _QUOTE_TTL_SEC:
+            _QUOTE_CACHE.move_to_end(key)
             return hit[1]
     ts = int(time.time() * 1000)
     channels = _channels(sid, market)
@@ -1276,6 +1286,9 @@ def fetch_mis_quote(stock_id: str, market: str = "") -> Optional[Dict[str, Any]]
             break
     with _QUOTE_LOCK:
         _QUOTE_CACHE[key] = (time.time(), found)
+        _QUOTE_CACHE.move_to_end(key)
+        while len(_QUOTE_CACHE) > _QUOTE_MAX_KEYS:
+            _QUOTE_CACHE.popitem(last=False)
     return found
 
 
