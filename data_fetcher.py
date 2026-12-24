@@ -12,12 +12,16 @@ import zipfile
 import shutil
 import sqlite3
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 import requests
 import pandas as pd
 
 try:
-    from config import get_cache_dir, get_db_path, get_github_release_url
+    from config import get_cache_dir, get_db_path, get_github_release_url, taipei_now
 except Exception:
+    def taipei_now():
+        return datetime.now(ZoneInfo("Asia/Taipei"))
+
     def get_db_path():
         return os.getenv("WAYNE_DB_PATH") or os.getenv("DB_PATH") or "data/wayne_market.db"
 
@@ -500,15 +504,15 @@ class DataFetcher:
 
         # 判斷是否需要拼接今日盤中數據
         if include_today_realtime:
-            from config import taipei_today_str
             from universe import prefer_display_stock_name
 
-            today_str = taipei_today_str()
+            now = taipei_now()
+            today_str = now.strftime("%Y%m%d")
             latest_db_date = str(df["date"].iloc[-1])
 
             # 若資料庫最新日期小於今天（代表今天尚未收盤增量入庫）
             if latest_db_date < today_str:
-                now_time = datetime.now().time()
+                now_time = now.time()
                 # 僅在台股盤中或收盤前段 (09:00 ~ 15:30) 進行拼接
                 is_trading_hour = (now_time >= datetime.strptime("09:00", "%H:%M").time()) and \
                                   (now_time <= datetime.strptime("15:30", "%H:%M").time())
@@ -845,7 +849,7 @@ class DataFetcher:
         if not records:
             return 0
         records = self._guard_quote_pct(records)
-        fetched_at = datetime.now().isoformat(timespec="seconds")
+        fetched_at = taipei_now().replace(tzinfo=None).isoformat(timespec="seconds")
         rows = []
         for q in records:
             rows.append((
@@ -1047,7 +1051,7 @@ class DataFetcher:
                 from config import taipei_today_str
                 target_date = taipei_today_str()
             except Exception:
-                target_date = datetime.now().strftime("%Y%m%d")
+                target_date = taipei_now().strftime("%Y%m%d")
 
         print(f"🔄 啟動 {target_date} 盤後增量更新流程...")
 
@@ -1166,7 +1170,7 @@ class DataFetcher:
                 print(f"❌ 法人籌碼未達全市場，行情仍寫入、籌碼不算成功：{e}")
 
         # 4. 組合並寫入資料庫（末兩欄是溯源，出現可疑數字時要查得出哪來的）
-        fetched_at = datetime.now().isoformat(timespec="seconds")
+        fetched_at = taipei_now().replace(tzinfo=None).isoformat(timespec="seconds")
         tw_records = self._guard_quote_pct(tw_records)
         two_records = self._guard_quote_pct(two_records)
         all_records = []
@@ -1321,7 +1325,7 @@ class DataFetcher:
             from config import fuse_end_date
             cap = fuse_end_date()
         except Exception:
-            cap = datetime.now().strftime("%Y%m%d")
+            cap = taipei_now().strftime("%Y%m%d")
         end_date = str(end_date or cap).replace("-", "")[:8]
         if end_date > cap:
             print(f"⏰ 未到台灣 16:30，先補到 {cap}（{end_date} 等櫃買收盤後再抓）")
@@ -1436,9 +1440,9 @@ class DataFetcher:
 
             cap = str(fuse_end_date() or "").replace("-", "")[:8]
         except Exception:
-            cap = datetime.now().strftime("%Y%m%d")
+            cap = taipei_now().strftime("%Y%m%d")
         if len(cap) != 8:
-            cap = datetime.now().strftime("%Y%m%d")
+            cap = taipei_now().strftime("%Y%m%d")
         end_date = str(end_date or cap).replace("-", "")[:8]
         if end_date > cap:
             end_date = cap
