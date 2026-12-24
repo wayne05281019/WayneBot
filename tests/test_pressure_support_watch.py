@@ -2,6 +2,8 @@
 """壓撐觀察：三標籤門檻與主選單上六下七。"""
 from __future__ import annotations
 
+import pytest
+
 import pandas as pd
 
 from pressure_support_watch import (
@@ -161,6 +163,7 @@ def test_menu_seven_plus_seven_pressure_after_overnight():
     assert (intro.callback_data or "") == "i:2330"
 
 
+@pytest.mark.production_db
 def test_vol_zone_with_nav_signals_flag(tmp_path):
     from vol_zone_chart import render_volume_zone_png
     import inspect
@@ -174,7 +177,7 @@ def test_vol_zone_with_nav_signals_flag(tmp_path):
     assert "仍貼 20 高" in ov or "殘影" in ov
     assert "alpha=0.42" in ov
 
-    db = "/workspace/data/wayne_market.db"
+    db = "data/wayne_market.db"
     if not os.path.isfile(db):
         return
     out = str(tmp_path / "vz_nav.jpg")
@@ -272,6 +275,7 @@ def test_vol_zone_layout_k_first_no_fake_bars():
     assert "_load_ohlc" in src
 
 
+@pytest.mark.production_db
 def test_nav_vol_triangle_dates_align():
     """高低導航 vs 大量撐壓：同日三角／箭頭必須一致（同一套 180 日官方柱）。"""
     import os
@@ -279,7 +283,7 @@ def test_nav_vol_triangle_dates_align():
     from wayne_navigator import _load_ohlc, collect_nav_mark_events
     from vol_zone_chart import prepare_volume_zone
 
-    db = "/workspace/data/wayne_market.db"
+    db = "data/wayne_market.db"
     if not os.path.isfile(db):
         return
     for sid in ("7853", "2383"):

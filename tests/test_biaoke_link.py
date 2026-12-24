@@ -2,6 +2,8 @@
 """飆大公開文連到同一顆行情庫：南亞科≠南亞、爆大量≠大量。"""
 from __future__ import annotations
 
+import pytest
+
 import os
 import sqlite3
 
@@ -65,6 +67,7 @@ def test_link_biaoke_db_writes_mentions(tmp_path):
     assert bulk == 0
 
 
+@pytest.mark.production_db
 def test_link_notes_use_official_bar_when_present():
     db = "data/wayne_market.db"
     if not os.path.isfile(db):

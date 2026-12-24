@@ -913,6 +913,7 @@ def test_locator_inset_marks_window():
     assert "貼對應水平線" in notes or "壓／撐貼" in notes
 
 
+@pytest.mark.production_db
 def test_locator_window_matches_main_time():
     import os
 

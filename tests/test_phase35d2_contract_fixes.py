@@ -277,7 +277,7 @@ def test_confirm_stage_wording_and_volume_gate():
         assert thick["trigger_mode"] == "close_confirmed"
 
 
-@pytest.mark.skipif(not DB.exists(), reason="no quote db")
+@pytest.mark.production_db
 def test_live_20261218_contract_symbols():
     for symbol in ("9911", "9917", "1210", "2454"):
         item = _live_payload(symbol)

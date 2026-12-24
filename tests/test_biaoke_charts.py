@@ -826,6 +826,7 @@ def test_seventyfifth_pick_charts_quanta_group_not_mixed():
     )
 
 
+@pytest.mark.production_db
 def test_chart_stamp_locks_text_stock_not_wrong_picture():
     from biaoke_charts import (
         chart_matches_text,

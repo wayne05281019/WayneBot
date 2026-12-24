@@ -4,6 +4,7 @@ import os
 
 import pytest
 
+# 固定日期、量與圖上標籤都依賴原快照，不可代入滾動更新的 Release 庫。
 DB = "/tmp/cidb/wayne_market.db"
 
 
@@ -55,6 +56,7 @@ def _hex(color) -> str:
         return str(color).upper()
 
 
+@pytest.mark.production_db
 @pytest.mark.skipif(not os.path.exists(DB), reason="no quote db")
 def test_volume_zone_card_does_not_cover_main_and_ticks_fit(tmp_path, monkeypatch):
     import wayne_navigator as wn
@@ -93,6 +95,7 @@ def test_volume_zone_card_does_not_cover_main_and_ticks_fit(tmp_path, monkeypatc
     assert all(c == "#0F172A" for c in digits)
 
 
+@pytest.mark.production_db
 @pytest.mark.skipif(not os.path.exists(DB), reason="no quote db")
 def test_wash_three_columns_do_not_overlap(tmp_path, monkeypatch):
     import biaoke_chart as bc
@@ -122,6 +125,7 @@ def test_wash_three_columns_do_not_overlap(tmp_path, monkeypatch):
     assert _tick_outside(fig) == []
 
 
+@pytest.mark.production_db
 @pytest.mark.skipif(not os.path.exists(DB), reason="no quote db")
 def test_temperature_header_clear_and_divergence_is_text(tmp_path, monkeypatch):
     import wayne_navigator as wn
@@ -154,6 +158,7 @@ def test_header_spec_is_one_object():
     assert LANDSCAPE_HEADER["name_pt"] == LANDSCAPE_HEADER["price_pt"] == 25
 
 
+@pytest.mark.production_db
 @pytest.mark.skipif(not os.path.exists(DB), reason="no quote db")
 def test_reconcile_reports_daily_and_missing_minutes():
     from quote_reconcile import reconcile_day

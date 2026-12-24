@@ -123,6 +123,7 @@ def test_cross_theme_marks_reuse():
     assert themes[0]["pot"] == POT_INFER
 
 
+@pytest.mark.production_db
 def test_run_confront_on_real_db_smoke():
     db = Path("data/wayne_market.db")
     if not db.exists():
@@ -159,6 +160,7 @@ def test_run_confront_on_real_db_smoke():
     assert all(r["pot"] == POT_INFER and r["not_his_literal"] for r in payload["operable_rules"])
 
 
+@pytest.mark.production_db
 def test_41967_exact_low_in_db():
     db = Path("data/wayne_market.db")
     if not db.exists():
@@ -175,6 +177,7 @@ def test_41967_exact_low_in_db():
     assert abs(float(row[1]) - 41967.75) < 0.01
 
 
+@pytest.mark.production_db
 def test_script_module_importable_and_json_roundtrip(tmp_path):
     db = Path("data/wayne_market.db")
     if not db.exists():

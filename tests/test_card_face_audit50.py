@@ -47,6 +47,7 @@ def _sample(db: str) -> list[str]:
 
 
 @pytest.mark.production_db
+@pytest.mark.card_audit
 def test_fifty_highlow_cards_face_invariants(tmp_path, monkeypatch):
     import matplotlib
 

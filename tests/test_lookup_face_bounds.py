@@ -64,21 +64,18 @@ def _circle_hits(fig):
     return hits
 
 
-@pytest.mark.skipif(
-    not os.path.exists("/tmp/cidb/wayne_market.db"),
-    reason="no quote db",
-)
-def test_nav_7717_text_inside_and_circles_apart(tmp_path):
+@pytest.mark.production_db
+def test_nav_7717_text_inside_and_circles_apart(tmp_path, monkeypatch):
     from wayne_navigator import generate_chart
 
-    db = "/tmp/cidb/wayne_market.db"
+    db = "data/wayne_market.db"
     out = str(tmp_path / "nav.png")
     import matplotlib.pyplot as plt
     import wayne_navigator as wn
 
-    wn._lookup_render_memo_get = lambda *a, **k: ""
     found = {}
     real = plt.Figure.savefig
+    memo_get = wn._lookup_render_memo_get
 
     def _wrap(self, *args, **kwargs):
         self.canvas.draw()
@@ -86,11 +83,12 @@ def test_nav_7717_text_inside_and_circles_apart(tmp_path):
         found["hits"] = _circle_hits(self)
         return real(self, *args, **kwargs)
 
-    plt.Figure.savefig = _wrap
-    try:
+    # 只替這次版面檢查強制重畫，後續暖路徑仍須讀到真正的快取。
+    with monkeypatch.context() as patch:
+        patch.setattr(wn, "_lookup_render_memo_get", lambda *a, **k: "")
+        patch.setattr(plt.Figure, "savefig", _wrap)
         path = generate_chart("7717", "萊德光電-KY", db, out)
-    finally:
-        plt.Figure.savefig = real
+    assert wn._lookup_render_memo_get is memo_get
     assert path and os.path.getsize(path) > 1000
     assert "overflow" in found
     assert not found.get("overflow"), found.get("overflow")

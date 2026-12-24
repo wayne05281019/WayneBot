@@ -29,13 +29,13 @@
 Cursor 帳單「Included in Pro+」紅框裡有兩條：
 
 - **上方 Cursor Models**（含 Cursor Grok、Composer）：**只准用這條。**
-- **下方 Other Models**：**全面禁止。** 這條已經快用完（當時 95%）。不准再扣。
+- **下方 Other Models**：與上方同為可用模型池。上文「只用 Cursor Models／只准用這條」為舊制，現依選項 A 執行。
 
-違反＝做錯。壓過「比較難」、壓過開 LINE／看片子／對圖。
+**選項 A：雙池多代理動態調度原則。**
 
-- 全部工作只准紅框**上方** Cursor Models。不准紅框**下方** Other Models。
-- **子代理可開。能自己做就不開。** 開了 `model` 只能省略或 `inherit`，必須仍是 Cursor Models。不准為了看起來忙而開。會吃 Other Models 的 computerUse／Cursor 話筒代理仍不准開。卡住用本機渲圖、pytest、curl。
-- **禁止**指定 opus、sonnet、gpt、grok-high、grok-xhigh、claude 或其他 listed slug。`model` 只能省略或 `inherit`（必須仍是 Cursor Models）。
+- 依任務性質、正確性與耗用，從兩池選最適代理；能單窗完成就不另開子代理。
+- 開工前先明講所選代理、實際模型與視窗策略（新開或沿用、單窗或分工）。
+- 收工時明報實際模型，提示切回 Cursor Grok 4.6 Medium（關閉 Fast）。
 - 不能用換模型打斷 CI。不准用正式 `TELEGRAM_BOT_TOKEN` 搶 `getUpdates`（跟 Render 搶輪詢）。本機 `WAYNE_SKIP_POLLING=1`。
 
 ## 2. 最低耗能、最高效能、最正確答案（2026-09-19 升成最高）

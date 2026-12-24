@@ -493,6 +493,7 @@ class TestMarketMenuE2E:
 
         assert not isinstance(_refresh, MagicMock)
 
+    @pytest.mark.production_db
     def test_market_page_builds_under_two_seconds(self):
         import time
         from config import get_db_path

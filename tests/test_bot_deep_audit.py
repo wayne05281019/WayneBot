@@ -225,6 +225,7 @@ def test_hx_deletes_help_message():
     msg.delete.assert_awaited_once()
 
 
+@pytest.mark.production_db
 def test_money_flow_html_no_wide_code_padding():
     from money_flow import format_flow_html
     from tests.conftest import require_production_db
@@ -258,6 +259,7 @@ def test_us_overnight_blocks_no_code_columns():
     assert not re.search(r"<code>\s{3,}", html)
 
 
+@pytest.mark.production_db
 def test_lookup_quote_reconcile_pct_from_db_prior():
     from config import get_db_path
     from live_quote import reconcile_lookup_quote

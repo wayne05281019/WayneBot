@@ -12,7 +12,7 @@ from lookup_flagship_card_html import build_flagship_payload, payload_to_card, r
 DB = os.environ.get("WAYNE_DB_PATH") or "data/wayne_market.db"
 
 
-@pytest.mark.skipif(not os.path.exists(DB), reason="no local wayne_market.db")
+@pytest.mark.production_db
 def test_flagship_2383_listed_shape():
     p = build_flagship_payload(DB, "2383", as_of="20261118")
     assert not p["emerging"]
@@ -120,7 +120,7 @@ def test_strategy_tip_buy_only_from_quantified_signal():
     assert "買點成立" not in no_sig and "高低卡買點" in no_sig
 
 
-@pytest.mark.skipif(not os.path.exists(DB), reason="no local wayne_market.db")
+@pytest.mark.production_db
 def test_star_buy_requires_signal_not_just_above_support(monkeypatch):
     import lookup_flagship_card_html as m
 
@@ -132,7 +132,7 @@ def test_star_buy_requires_signal_not_just_above_support(monkeypatch):
     assert p["status_label"] == "可買" and "買點成立" in p["tip"]
 
 
-@pytest.mark.skipif(not os.path.exists(DB), reason="no local wayne_market.db")
+@pytest.mark.production_db
 def test_flagship_3595_emerging_platform_break():
     import sqlite3
 
@@ -287,7 +287,7 @@ def test_eps_progress_pct_not_eaten_by_ellipsis():
     assert 'class="eps-pct"' in html
 
 
-@pytest.mark.skipif(not os.path.exists(DB), reason="no local wayne_market.db")
+@pytest.mark.production_db
 def test_flagship_targets_keep_year_semantics_2610():
     """今年合理＝fair_year、明年＝target_next；不准因大小對調年標。"""
     import sqlite3
@@ -327,7 +327,7 @@ def test_flagship_targets_keep_year_semantics_2610():
     assert "中位" in str(p.get("pe_source") or "")
 
 
-@pytest.mark.skipif(not os.path.exists(DB), reason="no local wayne_market.db")
+@pytest.mark.production_db
 def test_twse_industry_peer_pe_median_shipping():
     import sqlite3
 
@@ -357,7 +357,7 @@ def test_twse_industry_peer_pe_median_shipping():
     assert int(fine2383.get("n") or 0) >= 5
 
 
-@pytest.mark.skipif(not os.path.exists(DB), reason="no local wayne_market.db")
+@pytest.mark.production_db
 def test_flagship_html_shows_pe_source_2610():
     from lookup_flagship_card_html import build_flagship_payload, render_flagship_html
 

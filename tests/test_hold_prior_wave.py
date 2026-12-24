@@ -2,6 +2,8 @@
 """創區間新高後回測前波高：高低卡顯示，不進海選／飆大。"""
 from __future__ import annotations
 
+import pytest
+
 from pathlib import Path
 
 from hold_prior_wave import (
@@ -129,6 +131,7 @@ def test_module_stays_on_high_low_card_not_biaoke():
     assert "hold_prior_wave.py" in facts
 
 
+@pytest.mark.production_db
 def test_2409_official_as_of_if_db_has_rows():
     import sqlite3
 

@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
+import pytest
+
 import json
 import sqlite3
 from pathlib import Path
@@ -62,8 +64,9 @@ def test_extract_levels_and_align():
     assert any(h.get("inside_bar") for h in row["level_hits"])
 
 
+@pytest.mark.production_db
 def test_daily_structure_from_market_db():
-    db = Path("/workspace/data/wayne_market.db")
+    db = Path("data/wayne_market.db")
     if not db.is_file():
         return
     pack = compute_daily_structure(str(db), asof="20261120")
