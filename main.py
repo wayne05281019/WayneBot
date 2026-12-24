@@ -430,6 +430,13 @@ class HealthHandler(BaseHTTPRequestHandler):
                 payload["disk_alert"] = "unknown"
                 payload["disk_alert_zh"] = f"磁碟用量讀不到：{exc}"
             try:
+                from fugle_client import health_flags
+
+                payload.update(health_flags())
+            except Exception:
+                payload.update(fugle_configured=False, fugle_ws_connected=False,
+                               quote_primary_source="fallback_yahoo_mis")
+            try:
                 from phone_update import phone_health_fields
 
                 payload.update(phone_health_fields(_code_revision()))

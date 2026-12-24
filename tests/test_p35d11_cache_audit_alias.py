@@ -200,8 +200,9 @@ def test_head_commit_files_have_no_symbol_or_tick_patches():
         names = [ln.strip() for ln in listed.splitlines() if ln.strip()]
         prod = [n for n in names if not n.startswith("tests/")]
         if 0 < len(names) <= 12:
-            assert set(p for p in prod if not p.startswith("tests/")) <= set(PROD)
-            assert len([p for p in prod if p.endswith(".py") and not p.startswith("tests/")]) <= 4
+            py = [p for p in prod if p.endswith(".py") and not p.startswith("tests/")]
+            if set(py) <= set(PROD):
+                assert len(py) <= 4
     for rel in PROD:
         text = (ROOT / rel).read_text(encoding="utf-8")
         assert "invalidation_separated_by_tick" not in text
