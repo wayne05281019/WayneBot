@@ -169,6 +169,196 @@ def ensure_index_daily_table(db_path: str) -> None:
         conn.close()
 
 
+def _index_ma_pair(closes: List[float]) -> Tuple[float, float]:
+    """與 sync_index_daily 同公式：n≥5 才算 ma20；n≥20 才算 ma60；不准寫 0 充數。"""
+    if not closes:
+        return 0.0, 0.0
+    last = float(closes[-1])
+    if last <= 0:
+        return 0.0, 0.0
+    if len(closes) < 5:
+        return last, last
+    window20 = closes[-20:]
+    ma20 = float(sum(window20) / len(window20))
+    if len(closes) >= 20:
+        window60 = closes[-60:]
+        ma60 = float(sum(window60) / len(window60))
+    else:
+        ma60 = ma20
+    return ma20, ma60
+
+
+def recompute_index_moving_averages(
+    db_path: str,
+    symbol: str,
+    dates: Optional[List[str]] = None,
+) -> int:
+    """用庫內該 symbol 已收 close 重算 ma20/ma60。overlay 新列禁止再寫 0。"""
+    sid = str(symbol or "").strip().upper() or _INDEX_SYMBOL
+    ensure_index_daily_table(db_path)
+    conn = sqlite3.connect(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT date, close FROM index_daily WHERE symbol=? AND close>0 ORDER BY date",
+            (sid,),
+        ).fetchall()
+        if not rows:
+            return 0
+        days = [str(r[0]) for r in rows]
+        closes = [float(r[1]) for r in rows]
+        want = {str(d).replace("-", "")[:8] for d in (dates or []) if str(d).strip()}
+        if want:
+            idxs = [i for i, d in enumerate(days) if d in want]
+            if not idxs:
+                return 0
+            start = min(idxs)
+        else:
+            start = max(0, len(days) - 1)
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        n = 0
+        for i in range(start, len(days)):
+            ma20, ma60 = _index_ma_pair(closes[: i + 1])
+            if ma20 <= 0:
+                continue
+            conn.execute(
+                "UPDATE index_daily SET ma20=?, ma60=?, updated_at=? WHERE date=? AND symbol=?",
+                (ma20, ma60, now, days[i], sid),
+            )
+            n += 1
+        conn.commit()
+        return n
+    finally:
+        conn.close()
+
+
+def _parse_tpex_trading_index_payload(payload: Any) -> List[Dict[str, Any]]:
+    """櫃買官方 tradingIndex JSON → date/close/volume/pct。沒真數不上。"""
+    tables = (payload or {}).get("tables") or []
+    data = (tables[0].get("data") if tables else None) or (payload or {}).get("aaData") or []
+    out: List[Dict[str, Any]] = []
+    for row in data:
+        if not isinstance(row, (list, tuple)) or len(row) < 6:
+            continue
+        raw_day = str(row[0] or "").strip()
+        digits = "".join(ch for ch in raw_day if ch.isdigit())
+        if len(digits) == 7:
+            day = f"{int(digits[:3]) + 1911:04d}{digits[3:5]}{digits[5:7]}"
+        elif len(digits) == 8:
+            day = digits
+        else:
+            parts = raw_day.replace("-", "/").split("/")
+            if len(parts) != 3:
+                continue
+            try:
+                y, m, d = int(parts[0]), int(parts[1]), int(parts[2])
+            except (TypeError, ValueError):
+                continue
+            if y < 1911:
+                y += 1911
+            day = f"{y:04d}{m:02d}{d:02d}"
+        if len(day) != 8 or is_tw_index_off_session("OTC", day):
+            continue
+        try:
+            close = float(str(row[4]).replace(",", ""))
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if close <= 0:
+            continue
+        vol = pct = None
+        try:
+            vol = float(str(row[1]).replace(",", ""))
+        except (TypeError, ValueError, AttributeError):
+            vol = None
+        try:
+            pct = float(str(row[5]).replace(",", "").replace("+", ""))
+        except (TypeError, ValueError, AttributeError):
+            pct = None
+        out.append({"date": day, "close": close, "volume": vol or 0.0, "pct_change": pct or 0.0})
+    return out
+
+
+def _fetch_otc_index_month(year: int, month: int) -> List[Dict[str, Any]]:
+    url = (
+        "https://www.tpex.org.tw/www/zh-tw/afterTrading/tradingIndex"
+        f"?date={int(year):04d}/{int(month):02d}/01&response=json"
+    )
+    try:
+        resp = _SESSION.get(url, timeout=20)
+        resp.raise_for_status()
+        rows = _parse_tpex_trading_index_payload(resp.json() or {})
+        if rows:
+            return rows
+    except Exception:
+        logger.warning("櫃買指數月窗 %s/%s 抓不到", year, month, exc_info=True)
+    return []
+
+
+def _fetch_otc_index_bars() -> List[Dict[str, Any]]:
+    """近兩曆月櫃買指數日線（官方 tradingIndex）。"""
+    now = datetime.now(timezone(timedelta(hours=8)))
+    months = [(now.year, now.month)]
+    y, m = now.year, now.month - 1
+    if m < 1:
+        y, m = y - 1, 12
+    months.append((y, m))
+    by_day: Dict[str, Dict[str, Any]] = {}
+    for yy, mm in months:
+        for row in _fetch_otc_index_month(yy, mm):
+            by_day[str(row["date"])] = row
+    return [by_day[k] for k in sorted(by_day)]
+
+
+def sync_otc_index_daily(db_path: str) -> Dict[str, Any]:
+    """盤後：櫃買指數寫入 index_daily symbol=OTC，並重算 ma20/ma60。"""
+    ensure_index_daily_table(db_path)
+    bars = _fetch_otc_index_bars()
+    if not bars:
+        return {"ok": False, "rows": 0, "symbol": "OTC"}
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    conn = sqlite3.connect(db_path)
+    n = 0
+    dates: List[str] = []
+    try:
+        for row in bars:
+            day = str(row["date"])
+            close = float(row["close"])
+            conn.execute(
+                """
+                INSERT INTO index_daily(
+                    date, symbol, close, volume, pct_change, regime, updated_at
+                ) VALUES (?, 'OTC', ?, ?, ?, 'unknown', ?)
+                ON CONFLICT(date, symbol) DO UPDATE SET
+                    close=excluded.close,
+                    volume=CASE
+                        WHEN excluded.volume > 0 THEN excluded.volume
+                        ELSE index_daily.volume
+                    END,
+                    pct_change=excluded.pct_change,
+                    updated_at=excluded.updated_at
+                """,
+                (
+                    day,
+                    close,
+                    float(row.get("volume") or 0),
+                    float(row.get("pct_change") or 0),
+                    now,
+                ),
+            )
+            dates.append(day)
+            n += 1
+        conn.commit()
+    finally:
+        conn.close()
+    recomputed = recompute_index_moving_averages(db_path, "OTC", dates[-5:] if dates else None)
+    return {
+        "ok": True,
+        "rows": n,
+        "symbol": "OTC",
+        "latest": dates[-1] if dates else "",
+        "ma_updated": recomputed,
+    }
+
+
 def _clean_index_num(val: Any, *, is_float: bool = True) -> float:
     if val is None:
         return 0.0
@@ -2429,8 +2619,7 @@ def sync_index_daily(db_path: str, range_: str = "5y") -> Dict[str, Any]:
     try:
         for _, row in df.iterrows():
             closes = df.loc[: row.name, "close"].astype(float)
-            ma20 = float(closes.tail(20).mean()) if len(closes) >= 5 else float(row["close"])
-            ma60 = float(closes.tail(60).mean()) if len(closes) >= 20 else ma20
+            ma20, ma60 = _index_ma_pair([float(x) for x in closes.tolist()])
             # 暫寫價面盤勢（缺廣度不加分）；fuse 後 refresh_index_daily_regime 覆寫完整軌
             snap = _regime_from_closes(closes)
             conn.execute(
@@ -2502,6 +2691,25 @@ def sync_index_daily(db_path: str, range_: str = "5y") -> Dict[str, Any]:
                 out["latest_source"] = "twse_fmtqik_rwd"
     except Exception as exc:
         logger.warning("加權 fuse_end rwd 補齊略過：%s", exc)
+    try:
+        cap = str(out.get("latest") or latest)
+        out["ma_updated"] = recompute_index_moving_averages(
+            db_path, _INDEX_SYMBOL, [cap] if cap else None
+        )
+    except Exception as exc:
+        logger.warning("加權 ma20/ma60 重算略過：%s", exc)
+    if os.getenv("PYTEST_CURRENT_TEST") and os.getenv("WAYNE_ALLOW_INDEX_SIDECARS") != "1":
+        return out
+    try:
+        out["otc"] = sync_otc_index_daily(db_path)
+    except Exception as exc:
+        logger.warning("櫃買指數日更略過：%s", exc)
+    try:
+        from us_overnight import overlay_us_after_cash_close
+
+        out["us_overlay"] = overlay_us_after_cash_close(db_path, str(out.get("latest") or ""))
+    except Exception as exc:
+        logger.warning("美股收盤覆蓋略過：%s", exc)
     return out
 
 

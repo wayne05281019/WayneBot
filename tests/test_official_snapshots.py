@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import sqlite3
 
+import pytest
+
 from official_snapshots import (
     drop_paused_daytrade,
     ensure_schema,
@@ -225,10 +227,14 @@ def test_overlay_fmtqik_and_industry(tmp_path):
     n = overlay_fmtqik(db, parse_fmtqik([{"Date": "1150904", "TradeVolume": "9267046831", "TAIEX": "46551.13", "Change": "693.47"}]))
     assert n == 1
     conn = sqlite3.connect(db)
-    vol, close = conn.execute("SELECT volume, close FROM index_daily WHERE date='20260904'").fetchone()
+    vol, close, ma20, ma60 = conn.execute(
+        "SELECT volume, close, ma20, ma60 FROM index_daily WHERE date='20260904'"
+    ).fetchone()
     conn.close()
     assert int(vol) == 9267047
     assert close == 46551.13
+    assert ma20 == 46551.13
+    assert ma60 == 46551.13
     overlay_index_ohlc(
         db,
         parse_mi5mins_hist(
@@ -442,6 +448,74 @@ def test_increment_and_glance_wire_official():
     assert 'ha="right"' in glance
     scan = inspect.getsource(execute_full_screening)
     assert "drop_paused_daytrade" in scan
+
+
+def test_overlay_fmtqik_new_row_does_not_write_ma20_zero(tmp_path):
+    """反補丁：新列不准 INSERT ma20=0；CONFLICT 後必須用庫內收重算。"""
+    import inspect
+
+    import official_snapshots as osnap
+    from taiwan_market import ensure_index_daily_table
+
+    src = inspect.getsource(osnap.overlay_fmtqik) + inspect.getsource(osnap.overlay_index_ohlc)
+    assert "0, 0, 'unknown'" not in src
+    assert "recompute_index_moving_averages" in src
+    db = str(tmp_path / "ma.db")
+    ensure_index_daily_table(db)
+    conn = sqlite3.connect(db)
+    for i, close in enumerate([100.0, 101.0, 102.0, 103.0, 104.0]):
+        day = f"2026090{i + 1}"
+        conn.execute(
+            "INSERT INTO index_daily(date,symbol,close,volume,pct_change,ma20,ma60,regime,updated_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
+            (day, "TWII", close, 1.0, 0.1, 0.0, 0.0, "unknown", "t"),
+        )
+    conn.commit()
+    conn.close()
+    n = overlay_fmtqik(
+        db,
+        parse_fmtqik(
+            [{"Date": "1150906", "TradeVolume": "1000000000", "TAIEX": "110.0", "Change": "6.0"}]
+        ),
+    )
+    assert n == 1
+    conn = sqlite3.connect(db)
+    ma20, ma60, close = conn.execute(
+        "SELECT ma20, ma60, close FROM index_daily WHERE date='20260906'"
+    ).fetchone()
+    conn.close()
+    assert close == 110.0
+    assert ma20 == pytest.approx((100 + 101 + 102 + 103 + 104 + 110) / 6.0)
+    assert ma60 == ma20
+    assert ma20 > 0
+
+
+def test_overlay_index_ohlc_recomputes_ma_on_new_day(tmp_path):
+    from taiwan_market import ensure_index_daily_table
+
+    db = str(tmp_path / "ohlc.db")
+    ensure_index_daily_table(db)
+    overlay_index_ohlc(
+        db,
+        parse_mi5mins_hist(
+            [
+                {
+                    "Date": "1150904",
+                    "OpeningIndex": "100",
+                    "HighestIndex": "110",
+                    "LowestIndex": "90",
+                    "ClosingIndex": "105",
+                }
+            ]
+        ),
+    )
+    conn = sqlite3.connect(db)
+    ma20, close = conn.execute(
+        "SELECT ma20, close FROM index_daily WHERE date='20260904'"
+    ).fetchone()
+    conn.close()
+    assert close == 105.0
+    assert ma20 == 105.0
 
 
 def test_help_topics_cancelled():

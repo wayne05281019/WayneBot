@@ -1575,8 +1575,8 @@ def overlay_fmtqik(db_path: str, rows: Sequence[dict]) -> int:
             pct = r.get("pct_change")
             conn.execute(
                 """
-                INSERT INTO index_daily(date, symbol, close, volume, pct_change, ma20, ma60, regime, updated_at)
-                VALUES (?, ?, ?, ?, ?, 0, 0, 'unknown', ?)
+                INSERT INTO index_daily(date, symbol, close, volume, pct_change, regime, updated_at)
+                VALUES (?, ?, ?, ?, ?, 'unknown', ?)
                 ON CONFLICT(date, symbol) DO UPDATE SET
                     volume=excluded.volume,
                     close=CASE WHEN excluded.close > 0 THEN excluded.close ELSE index_daily.close END,
@@ -1589,6 +1589,12 @@ def overlay_fmtqik(db_path: str, rows: Sequence[dict]) -> int:
         conn.commit()
     finally:
         conn.close()
+    if n:
+        from taiwan_market import recompute_index_moving_averages
+
+        recompute_index_moving_averages(
+            db_path, _INDEX_SYMBOL, [str(r.get("date") or "") for r in rows]
+        )
     return n
 
 
@@ -1608,8 +1614,8 @@ def overlay_index_ohlc(db_path: str, rows: Sequence[dict]) -> int:
                 continue
             conn.execute(
                 """
-                INSERT INTO index_daily(date, symbol, open, high, low, close, volume, pct_change, ma20, ma60, regime, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, 0, NULL, 0, 0, 'unknown', ?)
+                INSERT INTO index_daily(date, symbol, open, high, low, close, volume, pct_change, regime, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, 0, NULL, 'unknown', ?)
                 ON CONFLICT(date, symbol) DO UPDATE SET
                     open=excluded.open,
                     high=excluded.high,
@@ -1623,6 +1629,12 @@ def overlay_index_ohlc(db_path: str, rows: Sequence[dict]) -> int:
         conn.commit()
     finally:
         conn.close()
+    if n:
+        from taiwan_market import recompute_index_moving_averages
+
+        recompute_index_moving_averages(
+            db_path, _INDEX_SYMBOL, [str(r.get("date") or "") for r in rows]
+        )
     return n
 
 
