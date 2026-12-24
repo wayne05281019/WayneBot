@@ -34,6 +34,7 @@ def test_nan_ohlc_etf_still_builds_card():
 
 
 @pytest.mark.production_db
+@pytest.mark.card_audit
 def test_thousand_highlow_cards_face_invariants(monkeypatch):
     import matplotlib
 

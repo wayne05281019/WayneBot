@@ -47,9 +47,11 @@ jobs:
       - name: 無庫快篩
         run: python -m pytest -q --strict-markers -m "smoke and not production_db" --durations=25
 
-  # 三席共用 checkout 與筆記閘；筆記限定推送只略過步驟，職名仍回報成功。
+  # 四席共用 checkout 與筆記閘；筆記限定推送只略過步驟，職名仍回報成功。
   ci-fast-prod-db:
     needs: smoke-no-db
+    env:
+      DB_MARKS: production_db and not card_audit
     # Playwright 1.55 的 chromium 還沒支援 ubuntu-latest（26.04）。釘 24.04，瀏覽器測才裝得起來。
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -259,7 +261,8 @@ jobs:
         if: steps.gate.outputs.need_full != '0'
         run: python -m playwright install --with-deps chromium
 
-      - name: 從 Releases 下載核心資料庫
+      - &download_db
+        name: 從 Releases 下載核心資料庫
         if: steps.gate.outputs.need_full != '0'
         run: |
           mkdir -p data
@@ -271,7 +274,8 @@ jobs:
           cp "$FOUND" data/wayne_market.db
           ls -l data/wayne_market.db
 
-      - name: 確認庫是生產規模（否則 production_db 測試會安靜跳過）
+      - &check_db
+        name: 確認庫是生產規模（否則 production_db 測試會安靜跳過）
         if: steps.gate.outputs.need_full != '0'
         run: |
           python - <<'PY'
@@ -287,17 +291,35 @@ jobs:
               sys.exit("庫太小，需要真實資料的測試會被跳過，等於沒測到")
           PY
 
-      - name: 真庫測試（至少收集及通過一項）
+      - &test_db
+        name: 真庫測試（每席至少收集及通過一項）
         if: steps.gate.outputs.need_full != '0'
         env:
           WAYNE_DB_PATH: data/wayne_market.db
         shell: bash
         run: |
           set -euo pipefail
-          # pytest 無選中測試時回傳 5；只在真庫席收集一次。
-          python -m pytest -q --strict-markers -m "production_db" --collect-only | tail -n 1
-          python -m pytest -q --strict-markers -m "production_db" --durations=25 -rs | tee "$RUNNER_TEMP/production.log"
+          # 每席收集與實跑用同一條件；零選中時 pytest 回傳 5，全部跳過也不放行。
+          python -m pytest -q --strict-markers -m "$DB_MARKS" --collect-only | tail -n 1
+          python -m pytest -q --strict-markers -m "$DB_MARKS" --durations=25 -rs | tee "$RUNNER_TEMP/production.log"
           grep -Eq '[1-9][0-9]* passed' "$RUNNER_TEMP/production.log"
+
+  # 批次版面稽核只用 Matplotlib，不需要 Chromium；獨立下載同一版真庫。
+  ci-fast-card-audit:
+    needs: smoke-no-db
+    env:
+      DB_MARKS: production_db and card_audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - *gate
+      - *notes_skip
+      - *python
+      - *deps
+      - *download_db
+      - *check_db
+      - *test_db
 
   ci-fast-render:
     needs: smoke-no-db
@@ -329,7 +351,7 @@ jobs:
         run: python -m pytest -q --strict-markers -m "slow and not production_db" --durations=25
 
   full-suite:
-    needs: [smoke-no-db, ci-fast-render, ci-fast-slow, ci-fast-prod-db]
+    needs: [smoke-no-db, ci-fast-render, ci-fast-slow, ci-fast-prod-db, ci-fast-card-audit]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -340,3 +362,4 @@ jobs:
           test "${{ needs.ci-fast-render.result }}" = success
           test "${{ needs.ci-fast-slow.result }}" = success
           test "${{ needs.ci-fast-prod-db.result }}" = success
+          test "${{ needs.ci-fast-card-audit.result }}" = success
