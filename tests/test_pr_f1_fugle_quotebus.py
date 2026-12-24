@@ -428,6 +428,78 @@ def test_market_overview_route_is_read_only(monkeypatch):
     assert sent == [(200, {"ok": 1}, "no-store")]
 
 
+def _candle(volume=12000, **over):
+    body = {
+        "type": "EQUITY", "market": "TSE",
+        "data": [{"date": "2026-12-21T09:01:00.000+08:00", "open": 5, "high": 6, "low": 4,
+                  "close": 5.5, "volume": volume}],
+    }
+    body.update(over)
+    return body
+
+
+@pytest.mark.parametrize("kwargs, body_over, want", [
+    ({"market": "ESB"}, {}, 12.0),
+    ({"market": "EM"}, {}, 12.0),
+    ({}, {"type": "ODDLOT"}, 12.0),
+    ({}, {"market": "PSB"}, 12.0),
+    ({}, {}, 12000.0),
+    ({"market": "TWSE"}, {"type": "EQUITY", "market": "TSE"}, 12000.0),
+])
+def test_minute_bars_shares_to_lots_only_for_emerging_or_oddlot(fugle, monkeypatch, kwargs, body_over, want):
+    session = FakeSession({"intraday/candles/": (200, _candle(**body_over))})
+    monkeypatch.setattr(fc, "_CLIENT", fc.FugleClient(session=session))
+    bars = fc.client().minute_bars("1260", **kwargs)
+    assert [b["v"] for b in bars] == [want]
+    assert session.calls and "intraday/candles/1260" in session.calls[0]["url"]
+
+
+def test_index_minutes_never_treat_turnover_as_lots(fugle, monkeypatch):
+    import kline_hop
+
+    session = FakeSession({"intraday/candles/": (200, _candle(volume=9_999_999, type="INDEX"))})
+    monkeypatch.setattr(fc, "_CLIENT", fc.FugleClient(session=session))
+    assert fc.client().minute_bars("2330") == []
+    assert fc.client().minute_bars("TWII") == []
+    assert fc.client().minute_bars("OTC") == []
+    assert fc.client().minute_bars("IX0001", market="INDEX") == []
+    n = len(session.calls)
+    assert n == 1
+    clock = fc.market_clock(NOW)
+    assert fc.fetch_minutes("TWII", "20261221", clock) is None
+    assert fc.fetch_minutes("OTC", "20261221", clock) is None
+    assert fc.fetch_minutes("2330", "20261221", clock, market="INDEX") is None
+    assert len(session.calls) == n
+    monkeypatch.setattr(kline_hop, "_download_yahoo_minutes", lambda sid, iv: [{"t": "202612210901", "v": 1}])
+    api._fetch_yahoo_minutes_bounded("TWII", "1")
+    api._fetch_yahoo_minutes_bounded("2330", "1", market="INDEX")
+    assert len(session.calls) == n
+
+
+def test_non_disposition_badge_does_not_gate_flow(fugle, legacy, db, monkeypatch):
+    seen = []
+    real = api._flow
+
+    def spy(bus, sid, q, now, clock, market, gate_off):
+        seen.append(gate_off)
+        return real(bus, sid, q, now, clock, market, gate_off)
+
+    monkeypatch.setattr(api, "_flow", spy)
+    row = api.live_tick_view("AB", now=NOW)[1]
+    assert seen == [False] and row["intraday_flow"]["outer_ratio"] == 0.7
+    api.live_tick_view("CD", now=NOW)
+    assert seen[-1] is True
+    badges = ["法說 D-2"]
+    assert ("處置分盤" in badges) is False
+    clock = fc.market_clock(NOW)
+    q = fc.normalize_quote(fugle_quote())
+    bus = api._bus(NOW, db)
+    keep = api._flow(bus, "AB", q, NOW, clock, "OTC", "處置分盤" in badges)
+    shut = api._flow(bus, "AB", q, NOW, clock, "OTC", "處置分盤" in ["處置分盤", "法說 D-2"])
+    assert keep["outer_ratio"] == 0.7 and keep["vwap"] == 103.25
+    assert shut["outer_ratio"] is None and shut["vwap"] is None
+
+
 def test_anti_patch_locks_in_new_module():
     src = Path(fc.__file__).read_text(encoding="utf-8")
     for bad in (r"if\s+symbol\s*==", r"if\s+sid\s*==", r'mode\s*=\s*"floor"', "invalidation_separated_by_tick",

@@ -327,20 +327,29 @@ class FugleClient:
         self.last_status = status
         return normalize_quote(body) if status == "ok" else None
 
-    def minute_bars(self, sid: str) -> List[Dict[str, Any]]:
-        status, body = self._get(self.intraday, f"intraday/candles/{FUGLE_SYMBOLS.get(sid, sid)}",
-                                 {"timeframe": "1"})
-        if status != "ok":
+    def minute_bars(self, sid: str, market: str = "") -> List[Dict[str, Any]]:
+        """今日 1 分 K。指數 candles 的 volume 是成交金額，不進張數格；興櫃／零股是股，要 ÷1000。"""
+        if sid in FUGLE_SYMBOLS or str(market or "").upper() == "INDEX":
             return []
+        status, body = self._get(self.intraday, f"intraday/candles/{sid}", {"timeframe": "1"})
+        if status != "ok" or not isinstance(body, dict):
+            return []
+        kind = str(body.get("type") or "").upper()
+        venue = str(body.get("market") or "").upper()
+        if kind == "INDEX":
+            return []
+        shares = kind == "ODDLOT" or venue in {"ESB", "PSB"} or str(market or "").upper() in {
+            "EM", "EMERGING", "EMG", "ESB", "PSB"}
         out = []
-        for row in (body or {}).get("data") or []:
+        for row in body.get("data") or []:
             try:
                 at = datetime.fromisoformat(str(row["date"])).astimezone(TAIPEI)
                 o, h, low, c = (float(row[k]) for k in ("open", "high", "low", "close"))
+                raw = float(row.get("volume") or 0)
             except (KeyError, TypeError, ValueError):
                 continue
             out.append({"t": at.strftime("%Y%m%d%H%M"), "o": o, "h": h, "l": low, "c": c,
-                        "v": float(row.get("volume") or 0), "src": "fugle"})
+                        "v": raw / 1000.0 if shares else raw, "src": "fugle"})
         return out
 
     def historical_candles(self, sid: str, start: str, end: str, timeframe: str = "D") -> List[Dict[str, Any]]:
@@ -381,12 +390,14 @@ def fetch_quote(sid: str, market: str, clock: Dict[str, Any]) -> Optional[Dict[s
 
 
 def fetch_minutes(sid: str, day: str, clock: Dict[str, Any], market: str = "") -> Tuple[Any, ...]:
-    """今日 1 分 K 背景工作；不在盤中／盤後窗或未設 Key 回 None。"""
+    """今日 1 分 K 背景工作；不在盤中／盤後窗或未設 Key 回 None。指數不打 candles。"""
+    if sid in FUGLE_SYMBOLS or str(market or "").upper() == "INDEX":
+        return None
     if not configured() or clock["taipei_ts"][:10].replace("-", "") != day:
         return None
     if tw_status(market, clock) not in ("open", "after"):
         return None
-    return _POOL.submit(client().minute_bars, sid)
+    return _POOL.submit(client().minute_bars, sid, market)
 
 
 # ---------------------------------------------------------------------------

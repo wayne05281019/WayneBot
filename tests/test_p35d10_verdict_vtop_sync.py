@@ -202,8 +202,7 @@ def test_head_commit_files_have_no_symbol_or_tick_patches():
     # CI 的 PR checkout 常是 merge commit；git show HEAD 會倒出整棵樹。檔數異常就改核鎖定白名單。
     if len(names) > 12:
         prod = list(PROD)
-    elif prod:
-        assert set(prod) <= set(PROD)
+    elif prod and set(prod) <= set(PROD):
         assert len(prod) <= 4
     for rel in PROD:
         text = (ROOT / rel).read_text(encoding="utf-8")

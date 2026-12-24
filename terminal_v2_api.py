@@ -1183,10 +1183,10 @@ def _cold_fetch_minutes(symbol: str, db_path: str, as_of: str, timeout_s: float 
         return False
 
 
-def _fetch_yahoo_minutes_bounded(sid: str, interval: str) -> List[Dict[str, Any]]:
+def _fetch_yahoo_minutes_bounded(sid: str, interval: str, market: str = "") -> List[Dict[str, Any]]:
     """Yahoo HTTP 硬逾時 ≤ COLD_FETCH_TIMEOUT_S，失敗回空；不寫庫。
 
-    1 分 K 另並行抓富果今日分 K，有就替換今日段，前幾日仍是 Yahoo。
+    1 分 K 另並行抓富果今日分 K，有就替換今日段，前幾日仍是 Yahoo。指數不打富果 candles。
     """
     import fugle_client
 
@@ -1197,7 +1197,9 @@ def _fetch_yahoo_minutes_bounded(sid: str, interval: str) -> List[Dict[str, Any]
 
     clock = fugle_client.market_clock()
     today = clock["taipei_ts"][:10].replace("-", "")
-    fugle = fugle_client.fetch_minutes(sid, today, clock) if str(interval) in {"1", "1m"} else None
+    index = str(sid).upper() in INDEX_NAMES or str(market or "").upper() == "INDEX"
+    fugle = (None if index else fugle_client.fetch_minutes(sid, today, clock, market)
+             if str(interval) in {"1", "1m"} else None)
     deadline = time.monotonic() + COLD_FETCH_TIMEOUT_S
     try:
         bars = list(_YAHOO_EXEC.submit(load).result(timeout=COLD_FETCH_TIMEOUT_S) or [])
@@ -1216,7 +1218,7 @@ def _fetch_yahoo_minutes_bounded(sid: str, interval: str) -> List[Dict[str, Any]
     return [b for b in bars if str(b.get("t") or "")[:8] != today] + fresh
 
 
-def _yahoo_bars_mem(symbol: str, interval: str) -> List[Dict[str, Any]]:
+def _yahoo_bars_mem(symbol: str, interval: str, market: str = "") -> List[Dict[str, Any]]:
     """Yahoo 分 K 只進 TTL 記憶體，不寫 minute_bars、不碰 daily_quotes。"""
     sid = str(symbol or "").strip().upper()
     key = (sid, str(interval))
@@ -1230,7 +1232,15 @@ def _yahoo_bars_mem(symbol: str, interval: str) -> List[Dict[str, Any]]:
         ttl = 0.0
     else:
         ttl = MINUTE_MEM_TTL_S
-    return list(MINUTE_MEM.get(key, ttl, lambda: _fetch_yahoo_minutes_bounded(sid, interval)))
+    return list(MINUTE_MEM.get(key, ttl, lambda: _fetch_yahoo_minutes_bounded(sid, interval, market)))
+
+
+def _mem_bars(sid: str, interval: str, market: str = "") -> List[Dict[str, Any]]:
+    """傳 market 給真實實作；兩參數 mock 仍可用。"""
+    try:
+        return _yahoo_bars_mem(sid, interval, market)
+    except TypeError:
+        return _yahoo_bars_mem(sid, interval)
 
 
 def _bucket_1m(bars: Sequence[Dict[str, Any]], clocks: Sequence[str], day: str) -> List[Dict[str, Any]]:
@@ -1302,11 +1312,11 @@ def _hydrate_minutes_from_memory(payload: Dict[str, Any], sid: str, day: str) ->
     if payload.get("bars_60m"):
         return payload
     market = str((payload.get("meta") or {}).get("market") or "")
-    native60 = [b for b in _yahoo_bars_mem(sid, "60") if str(b.get("t") or "")[:8] <= day]
-    native30 = [b for b in _yahoo_bars_mem(sid, "30") if str(b.get("t") or "")[:8] <= day]
+    native60 = [b for b in _mem_bars(sid, "60", market) if str(b.get("t") or "")[:8] <= day]
+    native30 = [b for b in _mem_bars(sid, "30", market) if str(b.get("t") or "")[:8] <= day]
     ones: List[Dict[str, Any]] = []
     if not native60 and not native30:
-        ones = [b for b in _yahoo_bars_mem(sid, "1") if str(b.get("t") or "")[:8] <= day]
+        ones = [b for b in _mem_bars(sid, "1", market) if str(b.get("t") or "")[:8] <= day]
         native60 = _bucket_1m(ones, _session_clocks(market, "60"), day)
         native30 = _bucket_1m(ones, _session_clocks(market, "30"), day)
     try:
@@ -1345,9 +1355,10 @@ def _repair_open_hour_volume(payload: Dict[str, Any], sid: str, day: str) -> Dic
         return payload
     bars = list(payload.get("bars_60m") or [])
     same = [b for b in bars if _ymd(b.get("trade_date")) == d_day]
-    clocks = _session_clocks(str((payload.get("meta") or {}).get("market") or ""), "60")
+    market = str((payload.get("meta") or {}).get("market") or "")
+    clocks = _session_clocks(market, "60")
     if not same:
-        filled = _bucket_1m(_yahoo_bars_mem(sid, "1"), clocks, d_day)
+        filled = _bucket_1m(_mem_bars(sid, "1", market), clocks, d_day)
         if not filled:
             return payload
         out = dict(payload)
@@ -1357,7 +1368,7 @@ def _repair_open_hour_volume(payload: Dict[str, Any], sid: str, day: str) -> Dic
     last = same[-1]
     if _num(first.get("volume")) not in (None, 0) and _num(last.get("volume")) not in (None, 0):
         return payload
-    filled = _bucket_1m(_yahoo_bars_mem(sid, "1"), clocks, d_day)
+    filled = _bucket_1m(_mem_bars(sid, "1", market), clocks, d_day)
     if not filled:
         return payload
     filled_bars = _payload_minutes(filled, payload)
@@ -2203,7 +2214,7 @@ def live_tick_view(symbol, include_intraday=False, *, db_path=None, now=None):
     bus.quotes.put(sid, q)
     if q.get("disposition") and not result["event_badges"]:
         result["event_badges"] = ["處置分盤"]
-    result["intraday_flow"] = _flow(bus, sid, q, now, clock, market, bool(result["event_badges"]))
+    result["intraday_flow"] = _flow(bus, sid, q, now, clock, market, "處置分盤" in result["event_badges"])
     px = result["price"]
     result.update(_trigger(px, levels, now))
     result["live_target_rrs"], result["live_reached"] = [], []
