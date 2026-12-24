@@ -142,6 +142,7 @@ def test_screener_http_endpoints(tmp_path, monkeypatch):
     db = _mem_db(tmp_path)
     apply_concept_overlays(db)
     monkeypatch.setattr("config.get_db_path", lambda: db)
+    monkeypatch.setenv("WAYNE_OPS_SECRET", "test-ops-secret")
 
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), main.HealthHandler)
     t = threading.Thread(target=httpd.serve_forever, daemon=True)
@@ -181,7 +182,11 @@ def test_screener_http_endpoints(tmp_path, monkeypatch):
             "POST",
             "/api/screener/override",
             body=payload,
-            headers={"Content-Type": "application/json", "Content-Length": str(len(payload))},
+            headers={
+                "Content-Type": "application/json",
+                "Content-Length": str(len(payload)),
+                "X-Wayne-Ops-Secret": "test-ops-secret",
+            },
         )
         resp = conn.getresponse()
         body = json.loads(resp.read().decode("utf-8"))

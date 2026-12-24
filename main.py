@@ -224,6 +224,40 @@ def _cheap_health_data() -> dict:
     return out
 
 
+def _tw_market_fields(db_ok: bool) -> dict:
+    """台北今日是否休市＋台股盤別。庫不可讀時只看週末與種子，健檢不准順手建庫。"""
+    try:
+        from config import get_db_path
+        from fugle_client import market_clock
+        from tw_holidays import lookup_tw_session
+
+        path = str(get_db_path() or "")
+
+        def is_open(day):
+            return lookup_tw_session(day.strftime("%Y%m%d"), path)["kind"] == "open"
+
+        clock = market_clock(_taipei_now(), is_open if db_ok else None)
+        return {"tw_closed_today": not clock["trading_day"], "tw_market_phase": clock["tw"]}
+    except Exception:
+        return {"tw_closed_today": False, "tw_market_phase": "unknown"}
+
+
+def _live_cache_counts() -> dict:
+    """即時報價／QuoteBus 快取筆數。只看已載入的模組，健檢不准為此 import 或建 bus。"""
+    out = {"quotes": 0, "rings": 0, "ws_latest": 0}
+    try:
+        bus = getattr(sys.modules.get("terminal_v2_api"), "_BUS", None)
+        if bus is not None:
+            out["quotes"] = len(bus.quotes._data)
+            out["rings"] = len(bus.rings)
+        fugle = sys.modules.get("fugle_client")
+        if fugle is not None:
+            out["ws_latest"] = len(fugle.STREAM._latest)
+    except Exception:
+        pass
+    return out
+
+
 class HealthHandler(BaseHTTPRequestHandler):
     def _json(self, code: int, payload: dict) -> None:
         import json
@@ -436,6 +470,14 @@ class HealthHandler(BaseHTTPRequestHandler):
             except Exception:
                 payload.update(fugle_configured=False, fugle_ws_connected=False,
                                quote_primary_source="fallback_yahoo_mis")
+            try:
+                from fugle_client import limiter_tripped
+
+                payload["fugle_limiter_tripped"] = limiter_tripped()
+            except Exception:
+                payload["fugle_limiter_tripped"] = False
+            payload.update(_tw_market_fields(bool(live.get("db_ok"))))
+            payload["live_cache"] = _live_cache_counts()
             try:
                 from phone_update import phone_health_fields
 
@@ -747,6 +789,15 @@ class HealthHandler(BaseHTTPRequestHandler):
         self.send_response(404)
         self.end_headers()
 
+    def _ops_authorized(self) -> bool:
+        """fail-closed：環境沒設密鑰或標頭不符一律 401；通過前不准碰 DB。"""
+        secret = (os.getenv("WAYNE_OPS_SECRET") or "").strip()
+        got = (self.headers.get("X-Wayne-Ops-Secret") or "").strip()
+        if secret and got == secret:
+            return True
+        self._json(401, {"ok": False, "error": "unauthorized"})
+        return False
+
     def do_POST(self):
         """Ops 救援（需 X-Wayne-Ops-Secret）：
         - POST /ops/force-morning：常駐碟內立刻補寄今早海選兩支話筒
@@ -758,11 +809,14 @@ class HealthHandler(BaseHTTPRequestHandler):
         - POST /ops/ai-desk-status：只讀白名單各人 AI 假錢倉（持倉／現金／近成交）
         - POST /ops/teach-trio-verify：preflight＋force 渲遠／近／超近（不搶 getUpdates）
         - POST /ops/theme-bootstrap：種子／精標 JSON＋38 CONCEPT（不搶 getUpdates）
+        - POST /api/screener/override：覆寫個股概念標籤（寫庫，同一把密鑰）
         """
         import json
 
         route = self.path.split("?")[0]
         if route == "/api/screener/override":
+            if not self._ops_authorized():
+                return
             try:
                 from config import get_db_path
                 from theme_screener_http import handle_screener_post
@@ -812,20 +866,7 @@ class HealthHandler(BaseHTTPRequestHandler):
             self.send_response(404)
             self.end_headers()
             return
-        secret = (os.getenv("WAYNE_OPS_SECRET") or "").strip()
-        got = (self.headers.get("X-Wayne-Ops-Secret") or "").strip()
-        if not secret or got != secret:
-            body = json.dumps(
-                {"ok": False, "error": "unauthorized"}, ensure_ascii=False
-            ).encode("utf-8")
-            self.send_response(401)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            try:
-                self.wfile.write(body)
-            except BrokenPipeError:
-                pass
+        if not self._ops_authorized():
             return
         # 讀 body（可空）；repair 可帶 {"force_release": true}
         raw_body = b""
@@ -989,9 +1030,10 @@ class HealthHandler(BaseHTTPRequestHandler):
                     conn.execute("PRAGMA busy_timeout=30000")
                     conn.execute("PRAGMA journal_size_limit=67108864")
                     conn.row_factory = sqlite3.Row
+                    # 原文含社團內容，不准出庫；只取長度供對質。
                     sql = (
                         "SELECT id, date, time, kind, layer, parent, "
-                        "substr(text, 1, 800) AS text FROM biaoke_posts "
+                        "length(text) AS text_len FROM biaoke_posts "
                         "WHERE text LIKE ? "
                     )
                     args: list = [f"%{q}%"]
@@ -1009,7 +1051,9 @@ class HealthHandler(BaseHTTPRequestHandler):
                                 "kind": r["kind"],
                                 "layer": r["layer"],
                                 "parent": r["parent"],
-                                "text": r["text"],
+                                "text": "[redacted]",
+                                "redacted": True,
+                                "text_len": int(r["text_len"] or 0),
                             }
                         )
                 except Exception as exc:
@@ -1026,7 +1070,7 @@ class HealthHandler(BaseHTTPRequestHandler):
                     "n": len(rows_out),
                     "rows": rows_out,
                     "error": err,
-                    "note": "只讀正式庫；不抓 CMoney。",
+                    "note": "只讀正式庫；不抓 CMoney；原文已遮蔽。",
                 }
                 body = json.dumps(result, ensure_ascii=False).encode("utf-8")
                 self.send_response(200 if not err else 400)
