@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 
 def test_looks_like_level_wave4_band():
     from biaoke_level_learn import looks_like_level_now
@@ -54,6 +56,7 @@ def test_wave4_band_painter_wired_on_trio():
     assert "_paint_wave4_retest_band" in far
 
 
+@pytest.mark.production_db
 def test_wave4_ladder_and_preds_from_live_db():
     from datetime import datetime
     from pathlib import Path
@@ -63,8 +66,6 @@ def test_wave4_ladder_and_preds_from_live_db():
 
     db = Path(__file__).resolve().parents[1] / "data" / "wayne_market.db"
     if not db.is_file():
-        import pytest
-
         pytest.skip("no local wayne_market.db")
     # 題旨 cap 跟加權已收／最新他文走；庫內若已有 11/20 修正目標，後文壓前文＝波浪4不再當令
     now = datetime(2026, 11, 16, 13, 20, tzinfo=ZoneInfo("Asia/Taipei"))

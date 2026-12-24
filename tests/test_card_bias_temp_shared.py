@@ -1,11 +1,10 @@
 """高低卡／估值卡月線乖離與溫度計共用一支：月線含今日盤中價（2408 12/11：-6.7% 對 -7.9%、4.8°C 對 16°C）。"""
-import os
-
 import numpy as np
 import pandas as pd
 import pytest
 
 from decision_card_signals import card_bias_and_temperature, compute_card_temperature
+from tests.conftest import production_db_path
 
 
 def _navigator_last(closes):
@@ -46,10 +45,10 @@ def test_too_short_returns_none():
     assert card_bias_and_temperature([]) == (None, None)
 
 
-_DB = "/tmp/ew6.db"
+_DB = production_db_path()
 
 
-@pytest.mark.skipif(not os.path.exists(_DB), reason="no local 2408 db")
+@pytest.mark.production_db
 def test_flagship_card_uses_shared_numbers():
     import sqlite3
 

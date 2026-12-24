@@ -64,14 +64,11 @@ def _circle_hits(fig):
     return hits
 
 
-@pytest.mark.skipif(
-    not os.path.exists("/tmp/cidb/wayne_market.db"),
-    reason="no quote db",
-)
+@pytest.mark.production_db
 def test_nav_7717_text_inside_and_circles_apart(tmp_path):
     from wayne_navigator import generate_chart
 
-    db = "/tmp/cidb/wayne_market.db"
+    db = "data/wayne_market.db"
     out = str(tmp_path / "nav.png")
     import matplotlib.pyplot as plt
     import wayne_navigator as wn

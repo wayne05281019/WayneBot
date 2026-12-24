@@ -581,6 +581,7 @@ def test_candle_span_min_body_keeps_far_sox_visible():
     assert max(real_body, mb) / span >= _FAR_SOX_MIN_BODY_FRAC * 0.9
 
 
+@pytest.mark.production_db
 def test_far_max_vol_day_matches_official_hl():
     """黃底高低必須＝窗內最大量那根官方日K高低（同一交易日）。
 
@@ -3862,6 +3863,7 @@ def test_reconcile_sox_last_close_patches_stale_intraday(tmp_path, monkeypatch):
     assert m._reconcile_us_index_last_close(str(db), sym="SOX", yid="^SOX") is False
 
 
+@pytest.mark.production_db
 def test_far_twii_macro_wave5_apr_to_jun_and_big_a_729():
     """遠窗自3月底：推進⑤＝4/1→6/23；大A底仍＝7/29，不准用四月窗底當A。"""
     import inspect
@@ -3929,6 +3931,7 @@ def test_far_twii_macro_wave5_apr_to_jun_and_big_a_729():
     assert abs(float(lows_full[i729]) - 39384.85) < 2.0
 
 
+@pytest.mark.production_db
 def test_thesis_and_ladder_say_big_abc_not_wave5_from_july():
     """題旨／層級鏈：大A→大B→大C；不准再寫五波升完讓人把7/29當上升⑤起。"""
     from biaoke_level_learn import _build_live_pack, _wave_now_ladder
@@ -3953,6 +3956,7 @@ def test_thesis_and_ladder_say_big_abc_not_wave5_from_july():
     assert "五波升完" not in ladder["steps"]
 
 
+@pytest.mark.production_db
 def test_thesis_pred_levels_sox_next_support_apr28():
     """A已破→下一撐＝4/28 9865；台指 44042／7/29 39384 都要抽出。"""
     from biaoke_level_learn import _thesis_pred_levels, _tw_tip_anchors
@@ -3979,6 +3983,7 @@ def test_thesis_pred_levels_sox_next_support_apr28():
     assert 44042.0 in anchors or any(abs(v - 39384) < 2 for v in anchors)
 
 
+@pytest.mark.production_db
 def test_sox_pred_cascade_to_feb25_8498_when_9865_broken():
     """劇本一：破9865 → 測2/25高8498；現價已破則次回測改已破並掛再回測。"""
     from biaoke_level_learn import _refresh_sox_pred_cascade, _thesis_pred_levels
@@ -4361,6 +4366,7 @@ def test_boot_wires_teach_kit_restore_background():
     assert "time.sleep(12)" in src[src.index("def _restore_teach_kit_bg") :]
 
 
+@pytest.mark.production_db
 def test_teach_twii_bars_include_latest_index_day_past_complete_bar():
     """教具 teach=True 必須吃到 index_daily 最新日；不准被 complete_bar 卡掉。"""
     from biaoke_level_learn import _twii_bars_for_teach, _twii_chart_as_of, _ymd
@@ -5595,6 +5601,7 @@ def test_far_tx_now_rail_deferred_until_tip_fixed():
     assert "_paint_window_dual_zones" in c60
 
 
+@pytest.mark.production_db
 def test_week_bot_zone_and_dual_pred_from_thesis():
     """原文 37100~39000 黃底帶＋右欄只留最佳買點37837／深殺31705。"""
     from biaoke_level_learn import (
@@ -5838,6 +5845,7 @@ def test_paint_c3_group12_span_labels_wired():
     assert "_paint_huang_c_degree_path" in far and "_paint_huang_c_degree_path" in near
 
 
+@pytest.mark.production_db
 def test_huang_c60_window_caps_x_keeps_latest():
     """60分C波定長滾：超過上限刪最左；末根永遠是最新縮圖K。"""
     from biaoke_level_learn import (
@@ -5871,6 +5879,7 @@ def test_huang_c60_window_caps_x_keeps_latest():
     assert win[-1]["close"] == long_rows[-1]["close"]
 
 
+@pytest.mark.production_db
 def test_huang_c60_anchors_and_wave_paint_wired():
     """超近60分：C2上下虛框、粗藍折大段高低、細白碎浪；C4不標浪號。"""
     import inspect
@@ -5960,6 +5969,7 @@ def test_huang_c60_anchors_and_wave_paint_wired():
     assert all("黃培碩" not in ln and "飆大" not in ln for ln in title_lns)
 
 
+@pytest.mark.production_db
 def test_teach_vol_sr_preview_below_next_layer_60m():
     """未破主撐也預覽往下下一層；60分白帶高低認最大量單根（不准全日包絡拉長）。
 
@@ -6344,6 +6354,7 @@ def test_pressure_break_labels_split_slant_vs_41760():
     assert "≠口述下降壓" in str(hit[0].get("label") or "")
 
 
+@pytest.mark.production_db
 def test_huang_c_purple_path_low_high_today_low():
     """遠／近紫折：11/06低→反彈高→其後官方最低尖（不准終點用收）。"""
     import sqlite3

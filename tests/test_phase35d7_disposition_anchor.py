@@ -201,7 +201,7 @@ def _live_7717():
     return days, notice
 
 
-@pytest.mark.skipif(not DB.exists(), reason="no quote db")
+@pytest.mark.production_db
 def test_7717_disposition_anchor_and_pit_bars_on_live_db():
     from chart_payload_v2 import build_chart_payload_v2
 

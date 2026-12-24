@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """圖文時間軸：第一段智原／貨櫃，第二段華碩／廣達，第三段台通／頎邦，第四段光聖／頎邦回證。"""
+import pytest
+
 from biaoke_chrono import (
     auto_slice_events,
     line_for,
@@ -502,6 +504,7 @@ def test_twentysixth_slice_tsmc_810():
     assert "抱著波段賺更多" in ov and "對不到" in ov
 
 
+@pytest.mark.production_db
 def test_twentyseventh_slice_thunder_chenming_intraday():
     body = method_body("圖文時間軸第二十七段")
     assert "2024-04-09" in body
@@ -546,6 +549,7 @@ def test_twentyseventh_slice_thunder_chenming_intraday():
     )
 
 
+@pytest.mark.production_db
 def test_twentyeighth_slice_lasertek_pullback():
     body = method_body("圖文時間軸第二十八段")
     assert "2024-04-10" in body
@@ -596,6 +600,7 @@ def test_twentyeighth_slice_lasertek_pullback():
     )
 
 
+@pytest.mark.production_db
 def test_twentyninth_slice_supermicro_chassis():
     body = method_body("圖文時間軸第二十九段")
     assert "2024-04-10" in body
@@ -639,6 +644,7 @@ def test_twentyninth_slice_supermicro_chassis():
     )
 
 
+@pytest.mark.production_db
 def test_thirtieth_slice_ask_who_leads():
     body = method_body("圖文時間軸第三十段")
     assert "2024-04-11" in body
@@ -682,6 +688,7 @@ def test_thirtieth_slice_ask_who_leads():
     )
 
 
+@pytest.mark.production_db
 def test_thirtyfirst_slice_tech_ma5_prefer_3013():
     body = method_body("圖文時間軸第三十一段")
     assert "2024-04-12" in body
@@ -726,6 +733,7 @@ def test_thirtyfirst_slice_tech_ma5_prefer_3013():
     )
 
 
+@pytest.mark.production_db
 def test_thirtysecond_slice_canon_sehi_limit_up():
     body = method_body("圖文時間軸第三十二段")
     assert "2024-04-12" in body
@@ -769,6 +777,7 @@ def test_thirtysecond_slice_canon_sehi_limit_up():
     )
 
 
+@pytest.mark.production_db
 def test_thirtythird_slice_lasertek_stage2():
     body = method_body("圖文時間軸第三十三段")
     assert "2024-04-12" in body
@@ -804,6 +813,7 @@ def test_thirtythird_slice_lasertek_stage2():
     )
 
 
+@pytest.mark.production_db
 def test_thirtyfourth_slice_quanta_restore_k():
     body = method_body("圖文時間軸第三十四段")
     assert "2024-04-12" in body
@@ -838,6 +848,7 @@ def test_thirtyfourth_slice_quanta_restore_k():
     )
 
 
+@pytest.mark.production_db
 def test_thirtyfifth_slice_thunder_k_structure():
     body = method_body("圖文時間軸第三十五段")
     assert "2024-04-12" in body
@@ -872,6 +883,7 @@ def test_thirtyfifth_slice_thunder_k_structure():
     )
 
 
+@pytest.mark.production_db
 def test_thirtysixth_slice_thunder_friday_entry_verified():
     body = method_body("圖文時間軸第三十六段")
     assert "2024-04-15" in body
@@ -906,6 +918,7 @@ def test_thirtysixth_slice_thunder_friday_entry_verified():
     )
 
 
+@pytest.mark.production_db
 def test_thirtyseventh_slice_lasertek_5ma_entry():
     body = method_body("圖文時間軸第三十七段")
     assert "2024-04-15" in body
@@ -940,6 +953,7 @@ def test_thirtyseventh_slice_lasertek_5ma_entry():
     )
 
 
+@pytest.mark.production_db
 def test_thirtyeighth_slice_lock_sold_sehi():
     body = method_body("圖文時間軸第三十八段")
     assert "2024-04-15" in body
@@ -990,6 +1004,7 @@ def test_thirtyeighth_slice_lock_sold_sehi():
     )
 
 
+@pytest.mark.production_db
 def test_thirtyninth_slice_canon_374_half():
     body = method_body("圖文時間軸第三十九段")
     assert "2024-04-16" in body
@@ -1024,6 +1039,7 @@ def test_thirtyninth_slice_canon_374_half():
     )
 
 
+@pytest.mark.production_db
 def test_fortieth_slice_hank_117_third():
     body = method_body("圖文時間軸第四十段")
     assert "2024-04-16" in body
@@ -1060,6 +1076,7 @@ def test_fortieth_slice_hank_117_third():
     )
 
 
+@pytest.mark.production_db
 def test_fortyfirst_slice_leike_neck_565():
     body = method_body("圖文時間軸第四十一段")
     assert "2024-04-16" in body
@@ -1096,6 +1113,7 @@ def test_fortyfirst_slice_leike_neck_565():
     )
 
 
+@pytest.mark.production_db
 def test_fortysecond_slice_index_19650_not_wrong_charts():
     body = method_body("圖文時間軸第四十二段")
     assert "2024-04-16" in body
@@ -1161,6 +1179,7 @@ def test_fortythird_slice_gap_neck_not_stock_charts():
     assert "不數段" in blob
 
 
+@pytest.mark.production_db
 def test_fortyfourth_slice_honso_limitup_leike_645():
     body = method_body("圖文時間軸第四十四段")
     assert "2024-04-17" in body
@@ -1208,6 +1227,7 @@ def test_fortyfourth_slice_honso_limitup_leike_645():
     )
 
 
+@pytest.mark.production_db
 def test_fortyfifth_slice_tx_night_19650_twii_19844():
     body = method_body("圖文時間軸第四十五段")
     assert "2024-04-18" in body
@@ -1271,6 +1291,7 @@ def test_fortysixth_slice_huang_peishuo_18752():
     assert "不數段" in blob
 
 
+@pytest.mark.production_db
 def test_fortyseventh_slice_old_ai_wistron_intraday():
     body = method_body("圖文時間軸第四十七段")
     assert "2024-04-21" in body
@@ -1335,6 +1356,7 @@ def test_fortyseventh_slice_old_ai_wistron_intraday():
     )
 
 
+@pytest.mark.production_db
 def test_fortyeighth_slice_old_ai_quanta_wiwynn_ennoconn():
     body = method_body("圖文時間軸第四十八段")
     assert "2024-04-26" in body
@@ -1393,6 +1415,7 @@ def test_fortyeighth_slice_old_ai_quanta_wiwynn_ennoconn():
     )
 
 
+@pytest.mark.production_db
 def test_fortyninth_slice_ennoconn_289_head_shoulders():
     body = method_body("圖文時間軸第四十九段")
     assert "2024-04-26" in body
@@ -1430,6 +1453,7 @@ def test_fortyninth_slice_ennoconn_289_head_shoulders():
     )
 
 
+@pytest.mark.production_db
 def test_fiftieth_slice_gigalight_intraday_buy():
     body = method_body("圖文時間軸第五十段")
     assert "2024-05-02" in body
@@ -1464,6 +1488,7 @@ def test_fiftieth_slice_gigalight_intraday_buy():
     )
 
 
+@pytest.mark.production_db
 def test_fiftyfirst_slice_gigalight_disposed_switch_gs():
     body = method_body("圖文時間軸第五十一段")
     assert "2024-05-03" in body
@@ -1503,6 +1528,7 @@ def test_fiftyfirst_slice_gigalight_disposed_switch_gs():
     )
 
 
+@pytest.mark.production_db
 def test_fiftysecond_slice_quanta_intraday_not_weekly():
     body = method_body("圖文時間軸第五十二段")
     assert "2024-05-03" in body
@@ -1543,6 +1569,7 @@ def test_fiftysecond_slice_quanta_intraday_not_weekly():
     assert q02 == {} or abs(float(q02["close"]) - 261) < 0.01
 
 
+@pytest.mark.production_db
 def test_fiftythird_slice_quanta_min_target_intraday():
     body = method_body("圖文時間軸第五十三段")
     assert "2024-05-06" in body
@@ -1577,6 +1604,7 @@ def test_fiftythird_slice_quanta_min_target_intraday():
     )
 
 
+@pytest.mark.production_db
 def test_fiftyfourth_slice_emc_right_shoulder_intraday():
     body = method_body("圖文時間軸第五十四段")
     assert "2024-05-07" in body
@@ -1611,6 +1639,7 @@ def test_fiftyfourth_slice_emc_right_shoulder_intraday():
     )
 
 
+@pytest.mark.production_db
 def test_fiftyfifth_slice_alchip_no_bottom_fish():
     body = method_body("圖文時間軸第五十五段")
     assert "2024-05-08" in body
@@ -1644,6 +1673,7 @@ def test_fiftyfifth_slice_alchip_no_bottom_fish():
     )
 
 
+@pytest.mark.production_db
 def test_fiftysixth_slice_quanta_early_280_not_others():
     body = method_body("圖文時間軸第五十六段")
     assert "2024-05-08" in body
@@ -1683,6 +1713,7 @@ def test_fiftysixth_slice_quanta_early_280_not_others():
     )
 
 
+@pytest.mark.production_db
 def test_fiftyseventh_slice_asus_intraday_not_271_bar():
     body = method_body("圖文時間軸第五十七段")
     assert "2024-05-09" in body
@@ -1714,6 +1745,7 @@ def test_fiftyseventh_slice_asus_intraday_not_271_bar():
     )
 
 
+@pytest.mark.production_db
 def test_fiftyeighth_slice_alchip_switch_asus():
     body = method_body("圖文時間軸第五十八段")
     assert "2024-05-09" in body
@@ -1746,6 +1778,7 @@ def test_fiftyeighth_slice_alchip_switch_asus():
     )
 
 
+@pytest.mark.production_db
 def test_fiftyninth_slice_leader_without_wistron_chart():
     body = method_body("圖文時間軸第五十九段")
     assert "2024-05-10" in body
@@ -1781,6 +1814,7 @@ def test_fiftyninth_slice_leader_without_wistron_chart():
     )
 
 
+@pytest.mark.production_db
 def test_sixtieth_slice_right_shoulder_intraday():
     body = method_body("圖文時間軸第六十段")
     assert "2024-05-10" in body
@@ -1815,6 +1849,7 @@ def test_sixtieth_slice_right_shoulder_intraday():
     )
 
 
+@pytest.mark.production_db
 def test_sixtyfirst_slice_asus_neckline_not_shipping():
     body = method_body("圖文時間軸第六十一段")
     assert "2024-05-10" in body
@@ -1846,6 +1881,7 @@ def test_sixtyfirst_slice_asus_neckline_not_shipping():
     )
 
 
+@pytest.mark.production_db
 def test_sixtysecond_slice_quanta_wiwynn_not_tsmc_shipping():
     body = method_body("圖文時間軸第六十二段")
     assert "2024-05-13" in body
@@ -1878,6 +1914,7 @@ def test_sixtysecond_slice_quanta_wiwynn_not_tsmc_shipping():
     )
 
 
+@pytest.mark.production_db
 def test_sixtythird_slice_quanta_hold_273():
     body = method_body("圖文時間軸第六十三段")
     assert "2024-05-14" in body
@@ -1908,6 +1945,7 @@ def test_sixtythird_slice_quanta_hold_273():
     )
 
 
+@pytest.mark.production_db
 def test_sixtyfourth_slice_quanta_282_290():
     body = method_body("圖文時間軸第六十四段")
     assert "2024-05-15" in body
@@ -1937,6 +1975,7 @@ def test_sixtyfourth_slice_quanta_282_290():
     )
 
 
+@pytest.mark.production_db
 def test_sixtyfifth_slice_shipping_intraday_not_tsmc():
     body = method_body("圖文時間軸第六十五段")
     assert "2024-05-15" in body
@@ -1972,6 +2011,7 @@ def test_sixtyfifth_slice_shipping_intraday_not_tsmc():
     )
 
 
+@pytest.mark.production_db
 def test_sixtysixth_slice_emc_dark_before_dawn():
     body = method_body("圖文時間軸第六十六段")
     assert "2024-05-15" in body
@@ -2000,6 +2040,7 @@ def test_sixtysixth_slice_emc_dark_before_dawn():
     )
 
 
+@pytest.mark.production_db
 def test_sixtyseventh_slice_asus_false_break_clevo():
     body = method_body("圖文時間軸第六十七段")
     assert "2024-05-15" in body
@@ -2032,6 +2073,7 @@ def test_sixtyseventh_slice_asus_false_break_clevo():
     )
 
 
+@pytest.mark.production_db
 def test_sixtyeighth_slice_eps_313_mystery_is_quanta():
     body = method_body("圖文時間軸第六十八段")
     assert "2024-05-15" in body
@@ -2064,6 +2106,7 @@ def test_sixtyeighth_slice_eps_313_mystery_is_quanta():
     )
 
 
+@pytest.mark.production_db
 def test_sixtyninth_slice_asus_far_from_target_hold():
     body = method_body("圖文時間軸第六十九段")
     assert "2024-05-16" in body
@@ -2094,6 +2137,7 @@ def test_sixtyninth_slice_asus_far_from_target_hold():
     )
 
 
+@pytest.mark.production_db
 def test_seventieth_slice_quanta_attack_cost_intraday():
     body = method_body("圖文時間軸第七十段")
     assert "2024-05-17" in body
@@ -2138,6 +2182,7 @@ def test_method_from_event_uses_ledger():
     assert method_from_event("x", "missing") == ""
 
 
+@pytest.mark.production_db
 def test_seventyfirst_slice_asus_last_entry_not_quanta():
     assert_chrono_slice(
         "圖文時間軸第七十一段",
@@ -2159,6 +2204,7 @@ def test_seventyfirst_slice_asus_last_entry_not_quanta():
     )
 
 
+@pytest.mark.production_db
 def test_seventysecond_slice_emc_three_soldiers_not_3167():
     assert_chrono_slice(
         "圖文時間軸第七十二段",
@@ -2276,6 +2322,7 @@ def test_auto_chrono_slices_from_ledger():
         assert ov_bit[:8] in ov or phrases[0] in ov
 
 
+@pytest.mark.production_db
 def test_taitong_chipbond_official_optional():
     db = "data/wayne_market.db"
     t15 = official_on(db, "8011", "20240315")
@@ -2380,6 +2427,7 @@ def test_taitong_chipbond_official_optional():
     )
 
 
+@pytest.mark.production_db
 def test_first_slice_official_bars_not_screenshot():
     db = "data/wayne_market.db"
     z19 = official_on(db, "3035", "20231219")
@@ -2406,6 +2454,7 @@ def test_first_slice_official_bars_not_screenshot():
     assert "抱著波段賺更多" in overview() and "對不到" in overview()
 
 
+@pytest.mark.production_db
 def test_asus_quanta_chrono_vs_official():
     db = "data/wayne_market.db"
     a = line_for("2357")

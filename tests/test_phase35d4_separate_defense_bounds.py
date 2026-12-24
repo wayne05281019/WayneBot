@@ -97,7 +97,7 @@ def test_frozen_early_return_keeps_invalidation():
     assert note is None
 
 
-@pytest.mark.skipif(not DB.exists(), reason="no quote db")
+@pytest.mark.production_db
 def test_live_5205_and_core_seven_do_not_regress():
     board = _live_payload("5205")
     levels = board["levels"]
@@ -209,7 +209,7 @@ def test_fill_window_cross_era_confirm_raw_guard():
     ) == 16.8
 
 
-@pytest.mark.skipif(not DB.exists(), reason="no quote db")
+@pytest.mark.production_db
 def test_live_5205_fill_window_raw_keeps_bear_order():
     board = _live_payload("5205", as_of="20261218")
     levels = board["levels"]

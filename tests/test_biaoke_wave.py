@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """大盤位階只跟飆大自己點過的標籤走。"""
+import pytest
+
 import inspect
 import os
 
@@ -110,6 +112,7 @@ def test_degree_path_from_2024_not_invented_2023():
     assert tags == [t["tag"] for i, t in enumerate(turns) if i == 0 or t["tag"] != tags[i - 1]]
 
 
+@pytest.mark.production_db
 def test_format_wave_now_compares_and_turning():
     text = format_wave_now("")
     assert "第五波測底" in text or "逃命波" in text or "主升" in text or "位階四" in text
@@ -184,6 +187,7 @@ def test_nest_includes_his_degree():
     assert tape.get("skip") is True
 
 
+@pytest.mark.production_db
 def test_twii_degree_chart_when_db_present(tmp_path):
     from tests.conftest import has_production_db, production_db_path
 
@@ -241,6 +245,7 @@ def test_twii_degree_chart_when_db_present(tmp_path):
     assert "is_twii_plain_ask" in origin
 
 
+@pytest.mark.production_db
 def test_ensure_wave_history_skips_in_pytest(tmp_path):
     r = ensure_wave_history(str(tmp_path / "no.db"))
     assert r.get("reason") in {"pytest", "no-db"}

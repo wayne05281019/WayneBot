@@ -2,6 +2,8 @@
 """情境預估波浪引擎：推動浪／箱型降級／圖軸不重疊。"""
 from __future__ import annotations
 
+import pytest
+
 import os
 from pathlib import Path
 
@@ -171,6 +173,7 @@ def test_bear_five_done_turns_bottom_abc():
     assert any(lbl == "B" for lbl, _ in res.major_pivots)
 
 
+@pytest.mark.production_db
 def test_7717_live_bars_impulse_not_box():
     """實盤 7717 必須推進浪，不可降級箱型。庫不在時跳過。
 

@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """飆大神經元鏈：六顆按他的推論順序，不是關鍵字拼盤。"""
+import pytest
+
 import os
 
 from biaoke_chain import (
@@ -157,6 +159,7 @@ def test_chain_lianya_is_vane_not_april16_hold():
     assert "可抱到明年" not in hold["text"] or "不是 4/16" in hold["text"]
 
 
+@pytest.mark.production_db
 def test_chain_market_skips_stock_tape():
     fired = fire_chain("", "目前大盤是屬於哪個位階 以波浪來看的話")
     tape = next(s for s in fired["steps"] if s["id"] == "tape")
@@ -203,6 +206,7 @@ def test_live_notes_puts_chain_before_keyword_hits():
     assert "2454" in mtk
 
 
+@pytest.mark.production_db
 def test_chained_live_notes_skip_stale_keyword_hits():
     from tests.conftest import require_production_db
 
@@ -214,6 +218,7 @@ def test_chained_live_notes_skip_stale_keyword_hits():
     assert "收" in note
 
 
+@pytest.mark.production_db
 def test_chain_real_quotes_when_db_present():
     from tests.conftest import require_production_db
 
@@ -251,6 +256,7 @@ def test_chain_real_quotes_when_db_present():
     assert "9/16" in fired["think"]
 
 
+@pytest.mark.production_db
 def test_field_does_not_repeat_hold_neuron():
     """產業是第 2 顆，長抱／F10／聯發科名單是第 5 顆，不要兩顆貼同一段。"""
     fired = fire_chain("", "聯發科他有看好嗎")
@@ -283,6 +289,7 @@ def test_field_does_not_repeat_hold_neuron():
     assert "F10 系列" not in rot
 
 
+@pytest.mark.production_db
 def test_self_leader_defers_ohlc_to_tape():
     """自己就是龍頭時，第 3 顆不重貼第 4 顆的官方高低。"""
     from tests.conftest import has_production_db, production_db_path
@@ -309,6 +316,7 @@ def test_self_leader_defers_ohlc_to_tape():
     assert "爆量日" in lead["text"] or "收" in lead["text"]
 
 
+@pytest.mark.production_db
 def test_tape_does_not_repeat_hold_or_field():
     """第 4 顆只留官方量價／演算；長抱、半山腰、產業資金不重貼。"""
     from tests.conftest import require_production_db
@@ -375,6 +383,7 @@ def test_think_pins_nasdaq_fee_and_916_after_clip():
     assert len(think) <= 900
 
 
+@pytest.mark.production_db
 def test_think_chains_45839_and_self_leader():
     """推論句要串巢穴官方 45839 和自己就是龍頭，不是只寫點位有了。"""
     from tests.conftest import require_production_db
@@ -414,6 +423,7 @@ def test_think_chains_45839_and_self_leader():
     assert "9/16" in think
 
 
+@pytest.mark.production_db
 def test_pointed_calendar_retracts_after_sep16():
     from biaoke_chain import _pointed_calendar
 
@@ -676,6 +686,7 @@ def test_fortyfifth_chain_unnamed_tx_night_19650():
     assert "19844" in nblob
 
 
+@pytest.mark.production_db
 def test_chain_sep15_night_five_tools_rewire():
     nest = fire_chain("", "46767 怎麼看")
     assert not nest.get("sid")
@@ -985,6 +996,7 @@ def test_five_lead_is_first_sentence_with_if_and_unclosed():
     assert "現在位階" not in focus
 
 
+@pytest.mark.production_db
 def test_overlays_do_not_change_five_cross_branches():
     """官方結構／對質／回測／法人只 overlay，不准改五件交叉分支。"""
     from biaoke_chain import (
@@ -1100,6 +1112,7 @@ def test_desk_surface_shared_across_stock_and_market():
     assert tip == "" or "不是買訊" in tip
 
 
+@pytest.mark.production_db
 def test_market_ask_does_not_fuzzy_to_stock(tmp_path):
     """「大盤」不准模糊對到大研生醫等個股，大盤圖說才不會串錯檔。"""
     from biaoke_chain import _resolve_sid, desk_surface, fire_chain

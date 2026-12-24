@@ -310,7 +310,7 @@ def test_no_floor_tick_patch_in_payload_source():
     assert 'mode="floor"' not in text
 
 
-@pytest.mark.skipif(not DB.exists(), reason="no quote db")
+@pytest.mark.production_db
 def test_live_root_cause_contracts():
     from headless_core import parabolic_run_hit
     from chart_payload_v2 import _load_daily, _events
@@ -371,7 +371,7 @@ def test_live_root_cause_contracts():
         assert "向下跌破" in str(twii["levels"]["next_stage"])
 
 
-@pytest.mark.skipif(not DB.exists(), reason="no quote db")
+@pytest.mark.production_db
 def test_live_payload_contracts_for_core_symbols():
     frozen = _live_payload("1260")
     assert frozen["verdict"]["primary_code"] == "LIQUIDITY_FROZEN"

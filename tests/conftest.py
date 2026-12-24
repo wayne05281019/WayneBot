@@ -12,7 +12,10 @@ WAYNE_DB_PATH 預設是 data/wayne_market.db，也就是 Render 上那顆真的�
 from __future__ import annotations
 
 import os
+import socket
+import sqlite3
 import sys
+from functools import wraps
 
 import pytest
 
@@ -58,48 +61,73 @@ def require_production_db() -> str:
     return _PROD_DB
 
 
+_getaddrinfo = socket.getaddrinfo
+_connect = socket.socket.connect
+_connect_ex = socket.socket.connect_ex
+
+
 def pytest_configure(config):
-    config.addinivalue_line(
-        "markers",
-        "production_db: 需要生產規模的 wayne_market.db（沒有就 skip）",
-    )
-    config.addinivalue_line(
-        "markers",
-        "network: 允許打外網（預設單元測 stub ISIN／MOPS／月表；不准掛死 smoke）",
-    )
-    config.addinivalue_line(
-        "markers",
-        "real_fresh_gate: 測 daily_quotes 完整日新鮮閘（不把 fresh 對齊列數）",
-    )
-    config.addinivalue_line(
-        "markers",
-        "smoke: CI 快篩（無出圖／無長 e2e；見 tests/smoke_classify.py）",
-    )
-    config.addinivalue_line(
-        "markers",
-        "render: 出圖／PNG／大盤渲圖／版面卡面（只跑 full-suite）",
-    )
-    config.addinivalue_line(
-        "markers",
-        "slow: 長 e2e／stress／重 suite（只跑 full-suite）",
-    )
+    """收集期也離線，避免未列入個別 stub 的 HTTP、背景執行緒或 DNS 出網。"""
+    guard = pytest.MonkeyPatch()
+    config.add_cleanup(guard.undo)
+
+    def check_host(host):
+        if host not in (None, "", "localhost", "127.0.0.1", "::1"):
+            raise OSError("離線測試禁止外網；真連線須標記 network")
+
+    def local_addrinfo(host, *args, **kwargs):
+        check_host(host)
+        return _getaddrinfo(host, *args, **kwargs)
+
+    def local_connect(connect):
+        def wrapped(sock, address):
+            if sock.family in (socket.AF_INET, socket.AF_INET6):
+                check_host(address[0])
+            return connect(sock, address)
+
+        return wrapped
+
+    guard.setattr(socket, "getaddrinfo", local_addrinfo)
+    guard.setattr(socket.socket, "connect", local_connect(_connect))
+    guard.setattr(socket.socket, "connect_ex", local_connect(_connect_ex))
+
+
+@pytest.fixture(autouse=True)
+def _allow_marked_network(request, monkeypatch):
+    if request.node.get_closest_marker("network"):
+        monkeypatch.setattr(socket, "getaddrinfo", _getaddrinfo)
+        monkeypatch.setattr(socket.socket, "connect", _connect)
+        monkeypatch.setattr(socket.socket, "connect_ex", _connect_ex)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _chart_font():
+    # 分片後不可依賴前面先有一張波浪圖替 matplotlib 設定中文字型。
+    from elliott_wave_engine import _ensure_cjk_font
+
+    _ensure_cjk_font()
+
+
+# 混合模組中直接啟動 Chromium 或畫情境圖的測試不走無瀏覽器快篩。
+# _render、_render_portrait 是盤中與直式情境圖測試的共用出圖入口。
+_RENDER_CALLS = frozenset({
+    "sync_playwright", "render_scenario_layout", "render_scenario_forecast",
+    "_render", "_render_portrait",
+})
 
 
 def pytest_collection_modifyitems(config, items):
-    """依模組檔名自動掛 smoke／render／slow；production_db 不改。
+    """每項恰有一個桶；production_db 是獨立維度，優先由真庫席執行。
 
     不恢復全域 per-test timeout（#501）。network 白名單仍只給真打外網的測。
     """
     from smoke_classify import smoke_bucket
 
     for item in items:
-        if item.get_closest_marker("production_db"):
-            continue
-        if (
-            item.get_closest_marker("render")
-            or item.get_closest_marker("slow")
-            or item.get_closest_marker("smoke")
-        ):
+        buckets = [m for m in ("smoke", "render", "slow") if item.get_closest_marker(m)]
+        if len(buckets) > 1:
+            raise pytest.UsageError(f"{item.nodeid} 重複分片：{buckets}")
+        if buckets:
             continue
         try:
             stem = item.path.stem
@@ -108,12 +136,10 @@ def pytest_collection_modifyitems(config, items):
             if stem.endswith(".py"):
                 stem = stem[:-3]
         bucket = smoke_bucket(stem)
-        if bucket == "render":
-            item.add_marker(pytest.mark.render)
-        elif bucket == "slow":
-            item.add_marker(pytest.mark.slow)
-        else:
-            item.add_marker(pytest.mark.smoke)
+        code = getattr(getattr(item, "obj", None), "__code__", None)
+        if bucket == "smoke" and code and not _RENDER_CALLS.isdisjoint(code.co_names):
+            bucket = "render"
+        item.add_marker(bucket)
 
 
 @pytest.fixture(autouse=True)
@@ -122,9 +148,6 @@ def _stub_isin_universe_offline(request, monkeypatch):
     每頁 timeout=25 → 幾百個測累積就把 smoke 卡死 70 分＋（見 #501）。
     需要真抓的測掛 @pytest.mark.network。
     """
-    if request.node.get_closest_marker("production_db"):
-        yield
-        return
     if request.node.get_closest_marker("network"):
         yield
         return
@@ -133,29 +156,27 @@ def _stub_isin_universe_offline(request, monkeypatch):
         return []
 
     monkeypatch.setattr("universe.fetch_isin_universe", _no_isin)
-    # 有些路徑先 from universe import fetch_isin_universe 再叫
-    try:
-        import universe as _uni
-
-        monkeypatch.setattr(_uni, "fetch_isin_universe", _no_isin)
-    except Exception:
-        pass
-    try:
-        import wayne_db as _wdb
-
-        monkeypatch.setattr(
-            _wdb,
-            "fetch_isin_universe",
-            _no_isin,
-            raising=False,
-        )
-    except Exception:
-        pass
+    monkeypatch.setattr("wayne_db.fetch_isin_universe", _no_isin, raising=False)
     yield
 
 
+@pytest.fixture(scope="session")
+def _month_bindings():
+    """收集後掃一次既有別名；函式內才匯入者會直接拿到來源模組的 stub。"""
+    import biaoke_walk
+
+    original = biaoke_walk.fetch_stock_month
+    return [
+        (module, key)
+        for module in tuple(sys.modules.values())
+        if getattr(module, "__file__", None) and str(module.__file__).startswith(ROOT + os.sep)
+        for key, value in vars(module).items()
+        if value is original
+    ]
+
+
 @pytest.fixture(autouse=True)
-def _stub_official_http_offline(request, monkeypatch):
+def _stub_official_http_offline(request, monkeypatch, _month_bindings):
     """單元測不准真打 MOPS／證交所月表。
 
     查股／介紹圖會 asyncio.to_thread(ensure_stock_fundamentals) 或同步 ensure；
@@ -174,21 +195,36 @@ def _stub_official_http_offline(request, monkeypatch):
     def _no_bytes(*_a, **_k):
         return b""
 
-    # _post_form＝MOPS ajax POST（timeout=60×3）；漏 stub 時空庫 ensure
-    # 會連打數十次，CI smoke 卡在介紹圖／查股測（本機 durations 對質）。
-    # 不准 stub biaoke_walk.fetch_stock_month：月表補庫單元測會傳 mock session，
-    # 整函 stub 會讓 test_missing_months_skip_index_and_backfill_queue months=0（#1027 full 紅）。
-    monkeypatch.setattr("fundamentals._get", _no_json, raising=False)
-    monkeypatch.setattr("fundamentals._get_bytes", _no_bytes, raising=False)
-    monkeypatch.setattr("fundamentals._post_form", _no_bytes, raising=False)
-    try:
-        import fundamentals as _fund
+    # 月表補庫單元測傳入 mock session，須保留原解析與重試流程。
+    import biaoke_walk
+    import intraday_open_close_chart as intraday
+    import requests
 
-        monkeypatch.setattr(_fund, "_get", _no_json)
-        monkeypatch.setattr(_fund, "_get_bytes", _no_bytes)
-        monkeypatch.setattr(_fund, "_post_form", _no_bytes)
-    except Exception:
-        pass
+    original = biaoke_walk.fetch_stock_month
+
+    @wraps(original)
+    def offline_month(*args, **kwargs):
+        if kwargs.get("session") is not None:
+            return original(*args, **kwargs)
+        return []
+
+    for module, key in _month_bindings:
+        monkeypatch.setattr(module, key, offline_month)
+    # 當天走勢另有 STOCK_DAY 入口，斷網仍會重試並睡眠。保留測試注入的 HTTP。
+    twse = intraday.fetch_official_twse
+    real_get = requests.get
+
+    def offline_twse(*args, **kwargs):
+        if requests.get is not real_get:
+            return twse(*args, **kwargs)
+        return None
+
+    monkeypatch.setattr(intraday, "fetch_official_twse", offline_twse)
+    # 只擋下載層，保留 fetch_yahoo_minutes 的讀庫、合併及單測自訂下載器。
+    monkeypatch.setattr("kline_hop._download_yahoo_minutes", _no_json)
+    monkeypatch.setattr("fundamentals._get", _no_json)
+    monkeypatch.setattr("fundamentals._get_bytes", _no_bytes)
+    monkeypatch.setattr("fundamentals._post_form", _no_bytes)
     yield
 
 
@@ -201,20 +237,11 @@ def _stub_chips_http_offline(request, monkeypatch):
     if request.node.get_closest_marker("network"):
         yield
         return
-    if request.node.get_closest_marker("production_db"):
-        yield
-        return
 
     def _no_chips(*_a, **_k):
         return {}
 
-    monkeypatch.setattr("chips.fetch_chips_for_date", _no_chips, raising=False)
-    try:
-        import chips as _chips
-
-        monkeypatch.setattr(_chips, "fetch_chips_for_date", _no_chips)
-    except Exception:
-        pass
+    monkeypatch.setattr("chips.fetch_chips_for_date", _no_chips)
     yield
 
 
@@ -241,9 +268,26 @@ def _db_path_guard(request, tmp_path, monkeypatch):
         yield
         return
 
-    monkeypatch.setenv("WAYNE_DB_PATH", str(tmp_path / "isolated.db"))
+    isolated = str(tmp_path / "isolated.db")
+    monkeypatch.setenv("WAYNE_DB_PATH", isolated)
     monkeypatch.delenv("DB_PATH", raising=False)
     monkeypatch.setenv("WAYNE_SKIP_ETF_NAV_REFRESH", "1")
+    # 選單等純邏輯測試會把預設庫字串直接傳給 sqlite，繞過 get_db_path()。
+    default = os.path.join(ROOT, "data", "wayne_market.db")
+    connect = sqlite3.connect
+
+    @wraps(connect)
+    def isolated_connect(database, *args, **kwargs):
+        path = os.fsdecode(database)
+        if kwargs.get("uri") and path.startswith("file:"):
+            filename, sep, query = path[5:].partition("?")
+            if os.path.abspath(filename) == default:
+                database = f"file:{isolated}{sep}{query}"
+        elif os.path.abspath(path) == default:
+            database = isolated
+        return connect(database, *args, **kwargs)
+
+    monkeypatch.setattr(sqlite3, "connect", isolated_connect)
     yield
 
 

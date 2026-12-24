@@ -461,7 +461,7 @@ def test_main_mount_serves_v2_without_touching_old_routes():
     assert 'route.startswith("/live/terminal") or route.startswith("/api/live-scenario/")' in text
 
 
-@pytest.mark.skipif(not DB.exists(), reason="no quote db")
+@pytest.mark.production_db
 def test_live_payloads_keep_honesty_rules():
     from test_phase35d2_contract_fixes import _live_payload
 

@@ -213,7 +213,7 @@ def _max_day(table, sid):
         con.close()
 
 
-@pytest.mark.skipif(not DB.exists(), reason="no quote db")
+@pytest.mark.production_db
 @pytest.mark.parametrize("sid", ["7750", "4585"])
 def test_live_transferred_stocks_route_to_listed(sid):
     from chart_payload_v2 import build_chart_payload_v2
@@ -230,7 +230,7 @@ def test_live_transferred_stocks_route_to_listed(sid):
     assert payload["meta"]["as_of_date"] == daily
 
 
-@pytest.mark.skipif(not DB.exists(), reason="no quote db")
+@pytest.mark.production_db
 def test_live_true_emerging_stays_frozen():
     from chart_payload_v2 import build_chart_payload_v2
 

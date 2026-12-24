@@ -31,6 +31,7 @@ def _db():
     return require_production_db()
 
 
+@pytest.mark.production_db
 def test_newbie_flow_sector_rotation_readable():
     from money_flow import format_sector_rotation_html
 
@@ -38,6 +39,7 @@ def test_newbie_flow_sector_rotation_readable():
     _assert_readable(html, name="sector_rotation")
 
 
+@pytest.mark.production_db
 def test_newbie_flow_full_readable():
     from money_flow import format_flow_html
 
@@ -74,6 +76,7 @@ def test_power_user_screen_card_readable():
     _assert_readable(card, name="screen_card")
 
 
+@pytest.mark.production_db
 def test_power_user_decision_card_text_readable():
     from wayne_navigator import generate_decision_card
 
@@ -81,6 +84,7 @@ def test_power_user_decision_card_text_readable():
     _assert_readable(html, name="decision_card")
 
 
+@pytest.mark.production_db
 def test_holdings_readable():
     from portfolio_engine import PortfolioEngine
 
@@ -93,6 +97,7 @@ def test_holdings_readable():
     assert "現價：" in html or "成本：" in html
 
 
+@pytest.mark.production_db
 def test_industry_brief_readable():
     from industry_brief import format_industry_html
 
@@ -102,6 +107,7 @@ def test_industry_brief_readable():
     _assert_readable(html, name="industry")
 
 
+@pytest.mark.production_db
 def test_fundamentals_readable():
     from fundamentals import format_fundamentals_html
 

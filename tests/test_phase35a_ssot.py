@@ -14,7 +14,7 @@ from phase3_eval import launch_allowed
 from single_verdict import apply_hysteresis, mtf_decision, resolve_single_verdict
 from wave_price_basis import build_pit_adjusted_ohlc, round_tw_tick, structure_frame
 
-DB = Path("/workspace/data/wayne_market.db")
+DB = Path("data/wayne_market.db")
 
 
 def _events(symbol: str):
@@ -60,7 +60,7 @@ def _verdict(symbol: str, *, anti_flap: bool = True):
     return res.single_verdict
 
 
-@pytest.mark.skipif(not DB.exists(), reason="no quote db")
+@pytest.mark.production_db
 @pytest.mark.parametrize("symbol", ["2330", "7717"])
 def test_native_headless_scanner_share_one_verdict(symbol):
     verdict = _verdict(symbol)
@@ -150,7 +150,7 @@ def test_parabolic_releases_when_today_condition_cools_even_after_large_move():
     assert cooled["hold_reason"] == "parabolic_cooled"
 
 
-@pytest.mark.skipif(not DB.exists(), reason="no quote db")
+@pytest.mark.production_db
 def test_frozen_and_neutral_names_are_not_aligned():
     frozen = _verdict("1260")
     assert frozen["primary_code"] == "LIQUIDITY_FROZEN"
