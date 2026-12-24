@@ -848,8 +848,38 @@ def _row_from_snap(as_of: str, snap: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def save_us_overnight(db_path: str, as_of: str, snap: Dict[str, Any]) -> None:
+_US_PHASE_RANK = {"regular": 0, "post": 1, "overnight": 2}
+
+
+def _us_phase_rank(phase: Any) -> int:
+    return int(_US_PHASE_RANK.get(str(phase or "").strip().lower(), -1))
+
+
+def _us_snap_may_replace(existing: Dict[str, Any], snap: Dict[str, Any]) -> bool:
+    """同一美股交易日：post/overnight 不准被 regular 回蓋。跨 session 才換日。"""
+    if not existing:
+        return True
+    old_sess = _us_session_ymd(existing)
+    new_sess = _us_session_ymd(snap)
+    if old_sess and new_sess and old_sess != new_sess:
+        return True
+    return _us_phase_rank(snap.get("us_phase")) >= _us_phase_rank(existing.get("us_phase"))
+
+
+def save_us_overnight(db_path: str, as_of: str, snap: Dict[str, Any]) -> bool:
     ensure_us_overnight_table(db_path)
+    try:
+        existing = load_us_overnight(db_path, as_of)
+    except Exception:
+        existing = {}
+    if existing and not _us_snap_may_replace(existing, snap):
+        logger.info(
+            "us_overnight 單調鎖：略過 %s phase=%s 回蓋 %s",
+            as_of,
+            snap.get("us_phase"),
+            existing.get("us_phase"),
+        )
+        return False
     row = _row_from_snap(as_of, snap)
     conn = sqlite3.connect(db_path)
     conn.execute(
@@ -892,6 +922,7 @@ def save_us_overnight(db_path: str, as_of: str, snap: Dict[str, Any]) -> None:
     )
     conn.commit()
     conn.close()
+    return True
 
 
 def load_us_overnight(db_path: str, as_of: str) -> Dict[str, Any]:
@@ -995,13 +1026,17 @@ def refresh_us_for_market_page(
         except ValueError:
             weekend = True
     if snap.get("ok") and expected and sess == expected and not weekend:
+        wrote = True
         if tw:
             try:
-                save_us_overnight(db_path, tw, snap)
+                wrote = bool(save_us_overnight(db_path, tw, snap))
             except Exception:
                 # :memory: 每次連線都是新庫，建表換連線後仍沒有 us_overnight。
                 # 寫不進庫不准把整頁打死；這次官方列照樣拿去畫。
                 logger.exception("台股大盤美股列寫不進庫，仍用這次官方列")
+                wrote = True
+        if not wrote:
+            return cached
         merged = dict(snap)
         merged["as_of"] = tw or expected
         merged["ok"] = True
@@ -1024,7 +1059,12 @@ def refresh_us_overnight(db_path: str, as_of: str, max_age_sec: int = 900) -> Di
     """早上 06:30 與手動海選都走這裡。15 分鐘內有庫就沿用，免得每次打海選狂打 Yahoo。"""
     as_of = str(as_of or "").replace("-", "")
     cached = load_us_overnight(db_path, as_of)
-    if cached.get("fetched_at"):
+    wall = us_tape_phase()
+    cached_phase = str(cached.get("us_phase") or "")
+    need_close_overlay = bool(
+        cached and wall != "regular" and _us_phase_rank(cached_phase) < _us_phase_rank(wall)
+    )
+    if cached.get("fetched_at") and not need_close_overlay:
         try:
             ts = datetime.fromisoformat(str(cached["fetched_at"]).replace("Z", "+00:00"))
             age = (datetime.now(timezone.utc) - ts.astimezone(timezone.utc)).total_seconds()
@@ -1038,11 +1078,34 @@ def refresh_us_overnight(db_path: str, as_of: str, max_age_sec: int = 900) -> Di
         logger.exception("美股收盤整包失敗")
         return cached
     if snap.get("ok"):
-        save_us_overnight(db_path, as_of, snap)
+        wrote = save_us_overnight(db_path, as_of, snap)
+        if not wrote:
+            return cached
         merged = _row_from_snap(as_of, snap)
         merged.update(snap)
         return merged
     return cached or {**_row_from_snap(as_of, snap), **snap}
+
+
+def overlay_us_after_cash_close(
+    db_path: str, tw_as_of: str, now: Optional[datetime] = None
+) -> Dict[str, Any]:
+    """美股現金收盤後覆蓋 TW as_of 列。盤中 regular 不抓、不回蓋。"""
+    phase = us_tape_phase(now)
+    if phase == "regular":
+        return {"ok": False, "skipped": "us_cash_open", "us_phase": phase}
+    as_of = str(tw_as_of or "").replace("-", "")[:8]
+    if len(as_of) != 8:
+        as_of = expected_us_print_session(now, db_path)
+    if not as_of:
+        return {"ok": False, "skipped": "no_as_of", "us_phase": phase}
+    snap = refresh_us_overnight(db_path, as_of, max_age_sec=0)
+    return {
+        "ok": bool(snap.get("ok")),
+        "as_of": as_of,
+        "us_phase": snap.get("us_phase") or phase,
+        "us_session": snap.get("us_session") or "",
+    }
 
 
 REGIME_LABEL = {

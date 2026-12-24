@@ -158,6 +158,120 @@ def test_weekend_sox_live_bar_is_official_close_not_extended(monkeypatch):
     assert abs(float(live["close"]) - extended_px) > 1.0
 
 
+def test_regular_cannot_overwrite_same_session_post(tmp_path):
+    from us_overnight import load_us_overnight, save_us_overnight
+
+    db = str(tmp_path / "lock.db")
+    post = {
+        "ok": True,
+        "us_phase": "post",
+        "us_session": "20261222",
+        "fetched_at": "2026-12-22T21:10:00+00:00",
+        "regime": "caution",
+        "vix": 17.0,
+        "ixic_pct": -1.1,
+        "sox_pct": -2.2,
+        "ixic_px": 24600.0,
+    }
+    assert save_us_overnight(db, "20261222", post) is True
+    regular = dict(post)
+    regular.update(
+        {
+            "us_phase": "regular",
+            "fetched_at": "2026-12-22T18:35:00+00:00",
+            "ixic_pct": -9.9,
+            "ixic_px": 1.0,
+        }
+    )
+    assert save_us_overnight(db, "20261222", regular) is False
+    got = load_us_overnight(db, "20261222")
+    assert got["us_phase"] == "post"
+    assert got["ixic_pct"] == -1.1
+
+
+def test_new_us_session_regular_may_replace_prior_overnight(tmp_path):
+    from us_overnight import load_us_overnight, save_us_overnight
+
+    db = str(tmp_path / "sess.db")
+    assert save_us_overnight(
+        db,
+        "20261016",
+        {
+            "ok": True,
+            "us_phase": "overnight",
+            "us_session": "20261015",
+            "regime": "ok",
+            "ixic_pct": 1.25,
+            "fetched_at": "2026-10-15T22:30:00+00:00",
+        },
+    )
+    assert save_us_overnight(
+        db,
+        "20261016",
+        {
+            "ok": True,
+            "us_phase": "regular",
+            "us_session": "20261016",
+            "regime": "caution",
+            "ixic_pct": -2.15,
+            "fetched_at": "2026-10-17T16:25:00+00:00",
+        },
+    )
+    got = load_us_overnight(db, "20261016")
+    assert got["us_session"] == "20261016"
+    assert got["ixic_pct"] == -2.15
+
+
+def test_overlay_us_after_cash_close_skips_regular(monkeypatch, tmp_path):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from us_overnight import overlay_us_after_cash_close
+
+    monkeypatch.setattr("us_overnight.us_tape_phase", lambda now=None: "regular")
+    out = overlay_us_after_cash_close(str(tmp_path / "u.db"), "20261222", now=datetime(2026, 12, 22, 13, 0, tzinfo=ZoneInfo("America/New_York")))
+    assert out["ok"] is False
+    assert out["skipped"] == "us_cash_open"
+
+
+def test_overlay_us_after_cash_close_writes_post(monkeypatch, tmp_path):
+    from us_overnight import load_us_overnight, overlay_us_after_cash_close, save_us_overnight
+
+    db = str(tmp_path / "post.db")
+    save_us_overnight(
+        db,
+        "20261222",
+        {
+            "ok": True,
+            "us_phase": "regular",
+            "us_session": "20261222",
+            "regime": "caution",
+            "ixic_pct": -1.34,
+            "fetched_at": "2026-12-22T18:35:00+00:00",
+        },
+    )
+
+    def _post(now=None):
+        return {
+            "ok": True,
+            "us_phase": "post",
+            "us_session": "20261222",
+            "regime": "caution",
+            "ixic_pct": -1.5,
+            "sox_pct": -5.0,
+            "fetched_at": "2026-12-22T21:05:00+00:00",
+        }
+
+    monkeypatch.setattr("us_overnight.us_tape_phase", lambda now=None: "post")
+    monkeypatch.setattr("us_overnight.fetch_us_tape", _post)
+    out = overlay_us_after_cash_close(db, "20261222")
+    assert out["ok"] is True
+    assert out["us_phase"] == "post"
+    got = load_us_overnight(db, "20261222")
+    assert got["us_phase"] == "post"
+    assert got["ixic_pct"] == -1.5
+
+
 def test_outer_rows_brent_dx_twd():
     from us_overnight import outer_rows
 

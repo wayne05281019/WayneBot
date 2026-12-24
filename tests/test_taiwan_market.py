@@ -2470,3 +2470,61 @@ def test_screen_outlook_four_us_indices_pct_and_points():
     assert "費半" in plain2 and "+0.30%" in plain2
     assert "點）" not in plain2
     assert "（—" not in plain2
+
+
+def test_parse_tpex_trading_index_payload_otc_bars():
+    from taiwan_market import _parse_tpex_trading_index_payload
+
+    rows = _parse_tpex_trading_index_payload(
+        {
+            "tables": [
+                {
+                    "data": [
+                        ["114/12/22", "80,000", "0", "0", "251.23", "+1.12"],
+                    ]
+                }
+            ]
+        }
+    )
+    assert rows == [
+        {"date": "20251222", "close": 251.23, "volume": 80000.0, "pct_change": 1.12}
+    ]
+
+
+def test_sync_otc_index_daily_upserts_and_recomputes_ma(monkeypatch, tmp_path):
+    import sqlite3
+
+    from taiwan_market import ensure_index_daily_table, sync_otc_index_daily
+
+    db = str(tmp_path / "otc.db")
+    ensure_index_daily_table(db)
+    bars = [
+        {"date": f"202512{d:02d}", "close": 100.0 + d, "volume": 1.0, "pct_change": 0.1}
+        for d in range(1, 7)
+    ]
+    monkeypatch.setattr("taiwan_market._fetch_otc_index_bars", lambda: bars)
+    out = sync_otc_index_daily(db)
+    assert out["ok"] is True
+    assert out["symbol"] == "OTC"
+    assert out["rows"] == 6
+    conn = sqlite3.connect(db)
+    n, ma20, close = conn.execute(
+        "SELECT COUNT(*), ma20, close FROM index_daily WHERE symbol='OTC' AND date='20251206'"
+    ).fetchone()
+    conn.close()
+    assert n == 1
+    assert close == 106.0
+    assert ma20 == pytest.approx(sum(100.0 + d for d in range(1, 7)) / 6.0)
+    assert ma20 > 0
+
+
+def test_sync_index_daily_wires_otc_and_us_overlay_outside_pytest():
+    import inspect
+
+    from taiwan_market import sync_index_daily
+
+    src = inspect.getsource(sync_index_daily)
+    assert "sync_otc_index_daily" in src
+    assert "overlay_us_after_cash_close" in src
+    assert "PYTEST_CURRENT_TEST" in src
+    assert "recompute_index_moving_averages" in src
