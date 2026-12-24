@@ -18,6 +18,25 @@ from test_phase4a_terminal_v2 import _bar, _payload
 pytestmark = pytest.mark.smoke
 ROOT = Path(__file__).resolve().parents[1]
 PROD = ("terminal_v2_api.py", "static/terminal_v2_app.js")
+# 檔數白名單只屬於 P35D11 當次提交；後續 PR 的 HEAD 不准再拿來誤殺。
+_P35D11_HEADS = frozenset(
+    {
+        "6f23d490f11c3ef22c1b3b1dd0ff343dc05f8aa0",
+        "a3c43ce87cf165e5a9d776d1a0528681c4983e6c",
+        "b9222337152cc0abb02fabda8a009609b77173e7",
+    }
+)
+
+
+def _head_is_p35d11() -> bool:
+    sha = subprocess.check_output(
+        ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True
+    ).strip()
+    last = subprocess.check_output(
+        ["git", "-C", str(ROOT), "log", "-1", "--no-merges", "--format=%H"],
+        text=True,
+    ).strip()
+    return sha in _P35D11_HEADS or last in _P35D11_HEADS
 
 
 def test_elim_rows_drop_claimed_primary_and_alternatives():
@@ -173,15 +192,16 @@ def test_pinyin_fold_collapses_taiwan_pairs():
 
 
 def test_head_commit_files_have_no_symbol_or_tick_patches():
-    listed = subprocess.check_output(
-        ["git", "-C", str(ROOT), "log", "-1", "--no-merges", "--name-only", "--pretty=format:"],
-        text=True,
-    )
-    names = [ln.strip() for ln in listed.splitlines() if ln.strip()]
-    prod = [n for n in names if not n.startswith("tests/")]
-    if 0 < len(names) <= 12:
-        assert set(p for p in prod if not p.startswith("tests/")) <= set(PROD)
-        assert len([p for p in prod if p.endswith(".py") and not p.startswith("tests/")]) <= 4
+    if _head_is_p35d11():
+        listed = subprocess.check_output(
+            ["git", "-C", str(ROOT), "log", "-1", "--no-merges", "--name-only", "--pretty=format:"],
+            text=True,
+        )
+        names = [ln.strip() for ln in listed.splitlines() if ln.strip()]
+        prod = [n for n in names if not n.startswith("tests/")]
+        if 0 < len(names) <= 12:
+            assert set(p for p in prod if not p.startswith("tests/")) <= set(PROD)
+            assert len([p for p in prod if p.endswith(".py") and not p.startswith("tests/")]) <= 4
     for rel in PROD:
         text = (ROOT / rel).read_text(encoding="utf-8")
         assert "invalidation_separated_by_tick" not in text

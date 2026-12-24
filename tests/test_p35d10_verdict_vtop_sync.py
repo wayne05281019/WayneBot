@@ -20,6 +20,25 @@ from wave_core_guard import _limit_pair, naked_k_classify
 pytestmark = pytest.mark.smoke
 ROOT = Path(__file__).resolve().parents[1]
 PROD = ("single_verdict.py", "structure_readout.py", "terminal_v2_api.py", "chart_audit.py")
+# 檔數白名單只屬於 P35D10 當次提交；後續 PR 的 HEAD 不准再拿來誤殺。
+_P35D10_HEADS = frozenset(
+    {
+        "e53d1b7574ae6582ffc8137a6083304776c7b91d",
+        "c6e2efe8e9db28cc7aa8b6594f4a7d18cd9fad01",
+        "882c1ff90dcb8d5fc1ab7be413a1ffc099eb05ba",
+    }
+)
+
+
+def _head_is_p35d10() -> bool:
+    sha = subprocess.check_output(
+        ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True
+    ).strip()
+    last = subprocess.check_output(
+        ["git", "-C", str(ROOT), "log", "-1", "--no-merges", "--format=%H"],
+        text=True,
+    ).strip()
+    return sha in _P35D10_HEADS or last in _P35D10_HEADS
 
 
 def _res(**over):
@@ -193,18 +212,19 @@ def test_presentation_syncs_abc_bounce_with_wave4_source():
 
 
 def test_head_commit_files_have_no_symbol_or_tick_patches():
-    listed = subprocess.check_output(
-        ["git", "-C", str(ROOT), "log", "-1", "--no-merges", "--name-only", "--pretty=format:"],
-        text=True,
-    )
-    names = [ln.strip() for ln in listed.splitlines() if ln.strip()]
-    prod = [n for n in names if n.endswith(".py") and not n.startswith("tests/")]
-    # CI 的 PR checkout 常是 merge commit；git show HEAD 會倒出整棵樹。檔數異常就改核鎖定白名單。
-    if len(names) > 12:
-        prod = list(PROD)
-    elif prod:
-        assert set(prod) <= set(PROD)
-        assert len(prod) <= 4
+    if _head_is_p35d10():
+        listed = subprocess.check_output(
+            ["git", "-C", str(ROOT), "log", "-1", "--no-merges", "--name-only", "--pretty=format:"],
+            text=True,
+        )
+        names = [ln.strip() for ln in listed.splitlines() if ln.strip()]
+        prod = [n for n in names if n.endswith(".py") and not n.startswith("tests/")]
+        # CI 的 PR checkout 常是 merge commit；git show HEAD 會倒出整棵樹。檔數異常就改核鎖定白名單。
+        if len(names) > 12:
+            prod = list(PROD)
+        elif prod:
+            assert set(prod) <= set(PROD)
+            assert len(prod) <= 4
     for rel in PROD:
         text = (ROOT / rel).read_text(encoding="utf-8")
         assert "invalidation_separated_by_tick" not in text
