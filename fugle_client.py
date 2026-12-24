@@ -156,18 +156,12 @@ def market_clock(now: Optional[datetime] = None,
         tx_night, night_day = "open", now.date()
     else:
         tx_night, night_day = "closed", None
+    from us_holidays import lookup_us_session
+
     ny = now.astimezone(NEW_YORK)
-    us_hm = (ny.hour, ny.minute)
-    if ny.weekday() >= 5:
-        us = "closed"
-    elif (9, 30) <= us_hm < (16, 0):
-        us = "open"
-    elif (4, 0) <= us_hm < (9, 30):
-        us = "pre"
-    elif (16, 0) <= us_hm < (20, 0):
-        us = "after"
-    else:
-        us = "closed"
+    us_kind = lookup_us_session(ny.strftime("%Y%m%d"))["kind"]
+    close, after_end = ((13, 0), (17, 0)) if us_kind == "early_close" else ((16, 0), (20, 0))
+    us = "closed" if us_kind in ("full_close", "weekend") else _window(ny, (4, 0), (9, 30), close, after_end)
     return {
         "tw": tw, "emerging": em, "tx_day": tx_day, "tx_night": tx_night,
         "tx_night_official_day": night_day.strftime("%Y%m%d") if night_day else None,
@@ -204,6 +198,15 @@ def _flag(raw: Dict[str, Any], *keys: str) -> bool:
     return any(bool(raw.get(k)) for k in keys)
 
 
+_SHARE_VENUES = frozenset({"ESB", "PSB"})
+
+
+def _volume_in_shares(body: Dict[str, Any]) -> bool:
+    """富果上市櫃以「張」給量；興櫃／戰略新板／零股是「股」。"""
+    return (str(body.get("type") or "").upper() == "ODDLOT"
+            or str(body.get("market") or "").upper() in _SHARE_VENUES)
+
+
 def normalize_quote(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """富果 intraday/quote 或 WS aggregates → 既有報價字典形狀；試撮價與量不入。"""
     if not isinstance(raw, dict):
@@ -223,15 +226,21 @@ def normalize_quote(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return _num(raw.get(px_key)) if at is None or at <= trade_at else None
 
     total = raw.get("total") or {}
+    shares = _volume_in_shares(raw)
+
+    def lots(key: str) -> Optional[float]:
+        value = _num(total.get(key))
+        return value / 1000.0 if shares and value is not None else value
+
     ref = _num(raw.get("referencePrice")) or _num(raw.get("previousClose"))
     day = str(raw.get("date") or trade_at.strftime("%Y-%m-%d")).replace("-", "")[:8]
     return {
         "close": price, "open": real("openPrice", "openTime"), "high": real("highPrice", "highTime"),
-        "low": real("lowPrice", "lowTime"), "volume": _num(total.get("tradeVolume")),
+        "low": real("lowPrice", "lowTime"), "volume": lots("tradeVolume"),
         "yesterday_close": ref, "update_time": trade_at.strftime("%H:%M:%S"),
         "trade_date": day, "price_source": "fugle", "feed": "fugle",
         "flow_raw": {
-            "at_bid": _num(total.get("tradeVolumeAtBid")), "at_ask": _num(total.get("tradeVolumeAtAsk")),
+            "at_bid": lots("tradeVolumeAtBid"), "at_ask": lots("tradeVolumeAtAsk"),
             "avg_price": _num(raw.get("avgPrice")),
         },
         "halted": _flag(raw, "isHalted"),
@@ -328,17 +337,19 @@ class FugleClient:
         return normalize_quote(body) if status == "ok" else None
 
     def minute_bars(self, sid: str, market: str = "") -> List[Dict[str, Any]]:
-        """今日 1 分 K。指數 candles 的 volume 是成交金額，不進張數格；興櫃／零股是股，要 ÷1000。"""
+        """今日 1 分 K。指數 candles 的 volume 是成交金額，不進張數格；興櫃／零股是股，要 ÷1000。
+
+        這裡直接讀 candles 原始量，不經 ``normalize_quote``，所以只除一次。
+        """
         if sid in FUGLE_SYMBOLS or str(market or "").upper() == "INDEX":
             return []
         status, body = self._get(self.intraday, f"intraday/candles/{sid}", {"timeframe": "1"})
         if status != "ok" or not isinstance(body, dict):
             return []
         kind = str(body.get("type") or "").upper()
-        venue = str(body.get("market") or "").upper()
         if kind == "INDEX":
             return []
-        shares = kind == "ODDLOT" or venue in {"ESB", "PSB"} or str(market or "").upper() in {
+        shares = _volume_in_shares(body) or str(market or "").upper() in {
             "EM", "EMERGING", "EMG", "ESB", "PSB"}
         out = []
         for row in body.get("data") or []:
@@ -555,6 +566,12 @@ class StreamGuard:
 
 
 STREAM = StreamGuard()
+
+
+def limiter_tripped() -> bool:
+    """任一層限流熔斷中。只讀既有客戶端，不為健檢建客戶端。"""
+    c = _CLIENT
+    return bool(c and (c.intraday.state()["tripped"] or c.historical.state()["tripped"]))
 
 
 def health_flags() -> Dict[str, Any]:
