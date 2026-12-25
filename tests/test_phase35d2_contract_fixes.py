@@ -301,8 +301,8 @@ def test_live_20261218_contract_symbols():
     assert gap["levels"]["invalidation_px"] not in shadow_prices
     frozen = _live_payload("1260")
     assert frozen["verdict"]["primary_code"] == "LIQUIDITY_FROZEN"
-    assert frozen["levels"]["defense_px"] == 29.4
-    assert frozen["levels"]["invalidation_px"] == 29.4
+    assert frozen["levels"]["defense_px"] == 28.55
+    assert frozen["levels"]["invalidation_px"] == 28.55
     for symbol, banned in (
         ("9911", "三重頂"),
         ("5471", "破底翻觀察"),

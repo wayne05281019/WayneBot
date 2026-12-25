@@ -501,7 +501,8 @@ def pattern_result(df: pd.DataFrame, cp: Any) -> WaveAnalysisResult:
             tgt_line = f"站穩上軌後看漲目標 {fmt_px(cp.target)}（等幅）"
         else:
             tgt_line = f"{'站穩' if bull else '收破'}頸線後{'看漲' if bull else '看跌'}目標 {fmt_px(cp.target)}（1.0x 等幅測距）"
-    stage = [f"經典型態：{status}", f"型態轉折：{pts_txt}", f"目標：{tgt_line}"]
+    # 箱型、缺口這類型態沒有具名轉折點，不留空白欄。
+    stage = [f"經典型態：{status}"] + ([f"型態轉折：{pts_txt}"] if pts_txt else []) + [f"目標：{tgt_line}"]
     stage += [f"注意：{t}" for t in cp.notes]
     flips: List[str] = []
     if cp.side in ("bull", "both"):

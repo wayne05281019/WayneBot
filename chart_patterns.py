@@ -765,7 +765,7 @@ def _spring_break(df: pd.DataFrame, *, bull: bool, vol_reliable: bool = True, di
                 "破底翻" if bull else "破頭翻",
                 "bull" if bull else "bear",
                 False, prior, prior, (poke, "刺破過深"), poke,
-                [(poke_idx, poke, "刺破")], [], ["深度超上限"],
+                [(poke_idx, poke, "刺破低" if bull else "刺破高")], [], ["深度超上限"],
                 len(df) - 1, price_confirmed=False, vol_confirmed=False, phase="rejected",
             )
         return None
@@ -792,7 +792,7 @@ def _spring_break(df: pd.DataFrame, *, bull: bool, vol_reliable: bool = True, di
         phase == "spring_confirmed", neck,
         neck + abs(neck - poke) if bull else neck - abs(poke - neck),
         (poke, "刺破極值"), poke,
-        [(poke_idx, poke, "刺破")], [],
+        [(poke_idx, poke, "刺破低" if bull else "刺破高")], [],
         [BOTTOM_NOTE if bull else TOP_NOTE, phase],
         len(df) - 1, price_confirmed=phase == "spring_confirmed", vol_confirmed=vol_flag, phase=phase,
     )
@@ -937,12 +937,8 @@ def _elim_row(cp: ChartPattern, *, eligible: bool, reasons: Optional[List[str]] 
     }
 
 
-def scan_patterns_v1(df: pd.DataFrame, vol_reliable: bool = True, disposition: bool = False, emerging_lots: Optional[float] = None) -> Dict[str, Any]:
-    """核心與 shadow 一起掃。shadow 進刪去表，不進 primary。"""
-    empty = {"primary": None, "alternatives": [], "elim_rows": [], "near_miss": [], "vol_tag": None, "failed": False, "post_break": False}
-    if df is None or len(df) < 40:
-        return empty
-    pv, _ = _pv(df)
+def _collect_hits(df: pd.DataFrame, pv, vol_reliable: bool = True, disposition: bool = False, emerging_lots: Optional[float] = None) -> List[ChartPattern]:
+    """scan_patterns_v1 與 detect_chart_pattern 共用的唯一候選清單；順序即同分時的優先序。"""
     makers = [
         lambda: _head_shoulders(df, pv, True), lambda: _head_shoulders(df, pv, False),
         lambda: _double_triple(df, pv, True), lambda: _double_triple(df, pv, False),
@@ -964,11 +960,31 @@ def scan_patterns_v1(df: pd.DataFrame, vol_reliable: bool = True, disposition: b
             cp = None
         if cp is not None:
             hits.append(cp)
+    return hits
+
+
+def _is_shadow(cp: ChartPattern) -> bool:
+    return cp.code in SHADOW_PATTERNS or cp.code not in ENABLED_PATTERNS_V1
+
+
+def _primary_hit(hits: Sequence[ChartPattern]) -> Optional[ChartPattern]:
+    """主型態唯一排序：剔除 shadow 與淘汰列後，已確認優先、其次最近；同分取清單順序在前者。"""
+    core = [cp for cp in hits if not _is_shadow(cp) and cp.phase != "rejected"]
+    return max(core, key=lambda p: (p.confirmed, p.last_idx)) if core else None
+
+
+def scan_patterns_v1(df: pd.DataFrame, vol_reliable: bool = True, disposition: bool = False, emerging_lots: Optional[float] = None) -> Dict[str, Any]:
+    """核心與 shadow 一起掃。shadow 進刪去表，不進 primary。"""
+    empty = {"primary": None, "alternatives": [], "elim_rows": [], "near_miss": [], "vol_tag": None, "failed": False, "post_break": False}
+    if df is None or len(df) < 40:
+        return empty
+    pv, _ = _pv(df)
+    hits = _collect_hits(df, pv, vol_reliable, disposition, emerging_lots)
     rows = []
     core = []
     near = []
     for cp in hits:
-        shadow = cp.code in SHADOW_PATTERNS or cp.code not in ENABLED_PATTERNS_V1
+        shadow = _is_shadow(cp)
         rejected = cp.phase == "rejected"
         reasons = ["shadow_only"] if shadow else (["深度超上限"] if rejected else [])
         rows.append(_elim_row(cp, eligible=not shadow and not rejected, reasons=reasons))
@@ -980,8 +996,8 @@ def scan_patterns_v1(df: pd.DataFrame, vol_reliable: bool = True, disposition: b
     primary = None
     alts = []
     primary_code = None
-    if core:
-        best = max(core, key=lambda p: (p.confirmed, p.last_idx))
+    best = _primary_hit(hits)
+    if best is not None:
         primary_code = best.code
         primary = _elim_row(best, eligible=True)
         alts = [_elim_row(p, eligible=True) for p in core if p is not best][:2]
@@ -1021,44 +1037,16 @@ def scan_patterns_v1(df: pd.DataFrame, vol_reliable: bool = True, disposition: b
 
 
 def detect_chart_pattern(df: pd.DataFrame, vol_reliable: bool = True) -> Optional[ChartPattern]:
-    """回最近、最完整的一個型態；全部不符回 None（交給第四層黃金比例箱型）。
+    """回 scan_patterns_v1 主型態的完整物件；沒有主型態回 None（交給第四層黃金比例箱型）。
 
     vol_reliable=False（處置分盤中）：量縮是撮合制度造成，旗型／杯柄／圓弧底這類以量縮為要件的型態不判。
     """
     if df is None or len(df) < 40:
         return None
     pv, _ = _pv(df)
-    found: List[ChartPattern] = []
-    fns = [
-        lambda: _head_shoulders(df, pv, True), lambda: _head_shoulders(df, pv, False),
-        lambda: _double_triple(df, pv, True), lambda: _double_triple(df, pv, False),
-        lambda: _converging(df, pv, vol_reliable),
-    ]
-    extra = [
-        lambda: _box_range(df), lambda: _rounding_top(df, vol_reliable), lambda: _v_reversal(df),
-        lambda: _gaps(df), lambda: _diamond_or_broad(df),
-        lambda: _compound_hns(df, pv, True), lambda: _compound_hns(df, pv, False),
-    ]
-    if vol_reliable:
-        fns += [lambda: _cup_handle(df, pv), lambda: _rounding_bottom(df), lambda: _flag(df)]
-    for fn in fns:
-        try:
-            cp = fn()
-        except (ValueError, IndexError, np.linalg.LinAlgError):
-            cp = None
-        if cp is not None:
-            found.append(cp)
-    if not found:
-        for fn in extra:
-            try:
-                cp = fn()
-            except (ValueError, IndexError, np.linalg.LinAlgError):
-                cp = None
-            if cp is not None:
-                found.append(cp)
-    if not found:
+    best = _primary_hit(_collect_hits(df, pv, vol_reliable))
+    if best is None:
         return None
-    best = max(found, key=lambda p: (p.confirmed, p.last_idx))
     first = min((int(p[0]) for p in best.points), default=10**9)
     best.context = [(int(i), float(y), str(k)) for i, y, k in pv if int(i) < first][-6:]
     return best
