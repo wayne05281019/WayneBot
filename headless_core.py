@@ -1,6 +1,12 @@
 """Phase 2B 無頭契約。只加 JSON 欄，不改主判回傳順序，不畫圖。"""
 from __future__ import annotations
 
+import copy
+import os
+import threading
+import time
+from collections import OrderedDict
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -53,6 +59,11 @@ NONWAVE_ORDER = (
 
 EMERGING_FROZEN_LOTS = 20.0
 EMERGING_LIQUID_WINDOW = 20
+_PRIOR_CACHE_MAX = 128
+_PRIOR_TTL_LIVE_S = 60.0
+_PRIOR_TTL_FIXED_S = 300.0
+_PRIOR_LOCK = threading.Lock()
+_PRIOR_CACHE: "OrderedDict[tuple, Tuple[float, Any]]" = OrderedDict()
 
 
 def _lots(value: Any) -> Optional[float]:
@@ -719,10 +730,113 @@ def projection_pack(df: pd.DataFrame, *, bull: bool, wave1_extreme: Optional[flo
     return {"w4": w4, "extension": ext, "clusters": clusters, "flat_b": flat_b_band(start, end)}
 
 
+def _readonly_db_mtime() -> float:
+    path = (os.getenv("WAYNE_DB_PATH") or os.getenv("DB_PATH") or "data/wayne_market.db").strip()
+    try:
+        return float(os.stat(path).st_mtime)
+    except OSError:
+        return 0.0
+
+
+def _bar_sig(df: pd.DataFrame, idx: int) -> tuple:
+    if df is None or getattr(df, "empty", True):
+        return ("", 0.0, 0.0)
+    row = df.iloc[idx]
+    date = str(row["date"]) if "date" in df.columns else ""
+    try:
+        close = float(row["close"])
+    except (TypeError, ValueError, KeyError):
+        close = 0.0
+    try:
+        vol = float(row["volume"]) if "volume" in df.columns else 0.0
+    except (TypeError, ValueError):
+        vol = 0.0
+    return (date, round(close, 6), round(vol, 4))
+
+
+def _session_close_fixed(df: pd.DataFrame) -> bool:
+    if df is None or getattr(df, "empty", True) or "date" not in getattr(df, "columns", []):
+        return True
+    as_of = "".join(ch for ch in str(df["date"].iloc[-1]) if ch.isdigit())[:8]
+    now = datetime.now(timezone(timedelta(hours=8)))
+    if as_of != now.strftime("%Y%m%d"):
+        return True
+    return (now.hour * 60 + now.minute) >= 13 * 60 + 30
+
+
+def _prior_ttl(df: pd.DataFrame) -> float:
+    return _PRIOR_TTL_FIXED_S if _session_close_fixed(df) else _PRIOR_TTL_LIVE_S
+
+
+def _window_sig(df: pd.DataFrame, n: int = 6) -> tuple:
+    if df is None or getattr(df, "empty", True):
+        return ()
+    tail = df.tail(n).reset_index(drop=True)
+    return tuple(_bar_sig(tail, i) for i in range(len(tail)))
+
+
+def _prior_key(df: pd.DataFrame, *, stock_id: str, market: Any, disposition: Any, cut_len: Optional[int] = None) -> tuple:
+    last = _bar_sig(df, -1)
+    first = _bar_sig(df, 0)
+    as_of = last[0]
+    length = int(len(df) if cut_len is None else cut_len)
+    return (
+        str(stock_id or ""),
+        str(as_of),
+        length,
+        last,
+        first,
+        _window_sig(df, 6),
+        _readonly_db_mtime(),
+        bool(disposition),
+        str(market or ""),
+    )
+
+
+def clear_prior_verdicts_cache() -> None:
+    with _PRIOR_LOCK:
+        _PRIOR_CACHE.clear()
+
+
+def _prior_cache_get(key: tuple) -> Any:
+    now = time.monotonic()
+    with _PRIOR_LOCK:
+        hit = _PRIOR_CACHE.get(key)
+        if hit is None:
+            return None
+        exp, value = hit
+        if now >= exp:
+            _PRIOR_CACHE.pop(key, None)
+            return None
+        _PRIOR_CACHE.move_to_end(key)
+        return copy.deepcopy(value)
+
+
+def _prior_cache_put(key: tuple, value: Any, ttl: float) -> None:
+    exp = time.monotonic() + max(1.0, float(ttl))
+    with _PRIOR_LOCK:
+        _PRIOR_CACHE[key] = (exp, copy.deepcopy(value))
+        _PRIOR_CACHE.move_to_end(key)
+        while len(_PRIOR_CACHE) > _PRIOR_CACHE_MAX:
+            _PRIOR_CACHE.popitem(last=False)
+
+
 def _prior_verdicts(df: pd.DataFrame, *, minute_bars, market, disposition, ex_rights, emerging_lots, ex_rights_rows, stock_id: str):
     from elliott_wave_engine import analyze_wave_structure
 
+    use_cache = bool(str(stock_id or "").strip())
+    whole_key = ("whole",) + _prior_key(df, stock_id=stock_id, market=market, disposition=disposition)
+    if use_cache:
+        cached = _prior_cache_get(whole_key)
+        if cached is not None:
+            return cached
+
     def _one(cut: pd.DataFrame):
+        item_key = ("cut",) + _prior_key(cut, stock_id=stock_id, market=market, disposition=disposition)
+        if use_cache:
+            hit = _prior_cache_get(item_key)
+            if hit is not None:
+                return hit
         kwargs = {"bars60": None}
         if ex_rights_rows is not None:
             kwargs["ex_rights_rows"] = ex_rights_rows
@@ -730,8 +844,12 @@ def _prior_verdicts(df: pd.DataFrame, *, minute_bars, market, disposition, ex_ri
         attach_headless(
             prev_res, cut, minute_bars=None, market=market, disposition=disposition,
             ex_rights=ex_rights, emerging_lots=emerging_lots, anti_flap=False, ex_rights_rows=ex_rights_rows,
+            stock_id=stock_id,
         )
-        return getattr(prev_res, "single_verdict", None)
+        verdict = getattr(prev_res, "single_verdict", None)
+        if use_cache:
+            _prior_cache_put(item_key, verdict, _prior_ttl(cut))
+        return verdict
 
     # 沿近窗把已接受主判往前推，避免只拿昨天 raw 造成單日雜訊隔日翻盤。
     from single_verdict import apply_hysteresis
@@ -772,13 +890,22 @@ def _prior_verdicts(df: pd.DataFrame, *, minute_bars, market, disposition, ex_ri
             "primary_code": yesterday_raw_verdict.get("raw_primary"),
             "direction": yesterday_raw_verdict.get("raw_direction"),
         }
-    return held, raw
+    out = (held, raw)
+    if use_cache:
+        _prior_cache_put(whole_key, out, _prior_ttl(df))
+    return out
 
 
-def attach_headless(res: Any, df: pd.DataFrame, *, minute_bars: Optional[Sequence[Any]] = None, market: str = "", prev_tier: Optional[str] = None, hold_days: int = 0, disposition: bool = False, ex_rights: bool = False, emerging_lots: Optional[float] = None, anti_flap: bool = True, ex_rights_rows: Optional[Sequence[Any]] = None) -> Any:
+def attach_headless(res: Any, df: pd.DataFrame, *, minute_bars: Optional[Sequence[Any]] = None, market: str = "", prev_tier: Optional[str] = None, hold_days: int = 0, disposition: bool = False, ex_rights: bool = False, emerging_lots: Optional[float] = None, anti_flap: bool = True, ex_rights_rows: Optional[Sequence[Any]] = None, stock_id: str = "") -> Any:
     """把 2B 契約掛到既有結果上。主 mode 與既有目標數字不動。"""
     from chart_patterns import scan_patterns_v1
 
+    sid = str(stock_id or getattr(res, "stock_id", "") or "")
+    if sid:
+        try:
+            res.stock_id = sid
+        except Exception:
+            pass
     raw_df = df
     if df is not None and "raw_close" in getattr(df, "columns", []):
         raw_df = df.copy()
@@ -867,7 +994,7 @@ def attach_headless(res: Any, df: pd.DataFrame, *, minute_bars: Optional[Sequenc
         prev, yesterday_raw = _prior_verdicts(
             raw_df, minute_bars=minute_bars, market=market, disposition=disposition,
             ex_rights=ex_rights, emerging_lots=emerging_lots, ex_rights_rows=ex_rights_rows,
-            stock_id=str(getattr(res, "stock_id", "") or ""),
+            stock_id=sid,
         )
     verdict = resolve_single_verdict(
         res, df, scan, nonwave,

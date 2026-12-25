@@ -1146,6 +1146,7 @@ def build_chart_payload_v2(
         attach_headless(
             res, adj, minute_bars=minute_for_engine, market="TWII" if market == "index" else ("EM" if market == "emerging" else "TWSE"),
             disposition=disposition, emerging_lots=lots, ex_rights_rows=events,
+            stock_id=sid,
         )
         verdict = dict(getattr(res, "single_verdict", {}) or {})
         scan = dict(getattr(res, "state_match", {}) or {})
