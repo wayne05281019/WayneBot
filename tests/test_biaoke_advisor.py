@@ -256,9 +256,11 @@ def test_retired_drone_reply_omits_insult_aside(tmp_path):
         "text": "無人機族群中光電、雷虎、事欣科不要再碰。",
         "kind": "post",
     }
+    # 填文必須晚於無人機舊文、落在近窗內，且佔「最近 40 則」——寫死 2026-09
+    # 會跟舊文擠在同一月，依 date 排序後無人機仍在近 40 則，已退場斷言就日曆漂移。
     fillers = [
         {
-            "date": f"2026-09-{(i % 28) + 1:02d}",
+            "date": (today - timedelta(days=45 - i)).isoformat(),
             "text": f"光通訊 InP ASIC 創意雙箭頭 {i}",
             "kind": "post",
         }
@@ -284,14 +286,14 @@ def test_retired_drone_reply_omits_insult_aside(tmp_path):
             "post",
         ),
     )
-    for i in range(1, 45):
+    for i, fill in enumerate(fillers, start=1):
         conn.execute(
             "INSERT INTO biaoke_posts(id,date,time,text,kind) VALUES(?,?,?,?,?)",
             (
                 f"fill-{i}",
-                f"2026-09-{(i % 28) + 1:02d}",
+                fill["date"],
                 "11:00:00",
-                f"光通訊 InP ASIC 創意雙箭頭 {i}",
+                fill["text"],
                 "post",
             ),
         )
