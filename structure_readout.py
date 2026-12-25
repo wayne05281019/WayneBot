@@ -331,6 +331,68 @@ def recent_swing_leg(df: pd.DataFrame, *, bull: bool) -> Optional[Dict[str, Any]
     return {"leg_start": start, "leg_end": end, "anchor": anchor, "bull": bull, "family": "swing_equal", "w1_span": None, "w3_span": None, "w5_passed_w3": True}
 
 
+BEAR_TARGET_MAX_DROP = 0.50
+TARGET_RR_MIN = 0.25
+
+
+def _sanitize_targets(rows: List[Dict[str, Any]], *, close: float, side: Optional[str], invalidation: Optional[float], market: str) -> Tuple[List[Dict[str, Any]], List[str]]:
+    """空方等幅腿比錨點還長時，線性外推會落到現價一半以下甚至負值；整組改用同腿百分比幅度（對數），仍失真就不出。
+
+    出口保證多方 close < t1 < t2、空方 t2 < t1 < close，並回報倒置與報酬風險比過低。
+    """
+    flags: List[str] = []
+    if side not in ("bull", "bear") or close <= 0:
+        return list(rows), flags
+    floor = close * (1.0 - BEAR_TARGET_MAX_DROP)
+    distorted = side == "bear" and any(
+        r.get("status") != "reached" and float(r.get("target_px") or 0) < floor for r in rows
+    )
+    kept: List[Dict[str, Any]] = []
+    for row in rows:
+        item = dict(row)
+        if distorted and item.get("status") != "reached":
+            log_px = _tick(item.get("log_target"), market)
+            lin_px = float(item.get("target_px") or 0)
+            if log_px is not None and floor <= log_px < close:
+                item["target_px"] = log_px
+                item["linear_target"] = log_px
+                item["projection_basis"] = "log_proportional"
+                item["rr_ratio"] = _rr(close, log_px, invalidation, bull=False)
+                flags.append("target_projection_capped")
+            elif not (floor <= lin_px < close):
+                flags.append("target_projection_dropped")
+                continue
+        kept.append(item)
+    open_rows = [r for r in kept if r.get("status") != "reached"]
+    done_rows = [r for r in kept if r.get("status") == "reached"]
+    if any((side == "bull" and float(r["target_px"]) <= close) or (side == "bear" and float(r["target_px"]) >= close) for r in open_rows):
+        flags.append("target_inverted")
+        open_rows = [r for r in open_rows if (side == "bull" and float(r["target_px"]) > close) or (side == "bear" and float(r["target_px"]) < close)]
+    open_rows.sort(key=lambda r: float(r["target_px"]), reverse=(side == "bear"))
+    uniq: List[Dict[str, Any]] = []
+    for row in open_rows:
+        if uniq and abs(float(uniq[-1]["target_px"]) - float(row["target_px"])) < 1e-9:
+            continue
+        uniq.append(row)
+    if uniq:
+        rr = uniq[0].get("rr_ratio")
+        if rr is not None and float(rr) < TARGET_RR_MIN:
+            flags.append("target_rr_too_low")
+    return done_rows + uniq, list(dict.fromkeys(flags))
+
+
+def _rr(close: float, target: float, invalidation: Optional[float], *, bull: bool) -> Optional[float]:
+    try:
+        inv = float(invalidation)
+    except (TypeError, ValueError):
+        return None
+    risk = abs(close - inv)
+    reward = (target - close) if bull else (close - target)
+    if risk <= 1e-9 or reward <= 0:
+        return None
+    return round(reward / risk, 4)
+
+
 def _structure_side(direction: Any, close: float, defense: Optional[float]) -> Optional[str]:
     side = str(direction or "")
     if side in ("bull", "bear"):
@@ -391,7 +453,7 @@ def build_targets(
     defense: Optional[float] = None,
 ) -> Dict[str, Any]:
     if frozen:
-        return {"targets": [], "markers": [], "suppressed": "liquidity_frozen"}
+        return {"targets": [], "markers": [], "suppressed": "liquidity_frozen", "target_flags": []}
     side = _structure_side(direction, close, defense)
     leg = wave_leg(res, close=close) if res is not None else None
     rows: List[Dict[str, Any]] = []
@@ -406,9 +468,10 @@ def build_targets(
         if leg is not None:
             rows = _aligned_rows(_project_leg(leg, close=close, invalidation=invalidation, market=market), side, defense)
     if leg is None:
-        return {"targets": [], "markers": [], "suppressed": None}
+        return {"targets": [], "markers": [], "suppressed": None, "target_flags": []}
+    rows, target_flags = _sanitize_targets(rows, close=float(close), side=side or ("bear" if not leg.get("bull") else "bull"), invalidation=invalidation, market=market)
     markers = [{"name": f"{row['method_family']}_{row['ratio']:.2f}x", "price": row["target_px"]} for row in rows if row.get("ratio") is not None]
-    return {"targets": rows, "markers": markers, "suppressed": None, "leg": leg}
+    return {"targets": rows, "markers": markers, "suppressed": None, "leg": leg, "target_flags": target_flags}
 
 
 def _atr14(df: pd.DataFrame) -> Optional[float]:
@@ -570,6 +633,130 @@ def clamp_invalidation_distance(
     return defense, defense, "defense_equals_invalidation_same_structure"
 
 
+FAR_DEFENSE_MIN_CAP = 0.20
+FAR_DEFENSE_MAX_CAP = 0.30
+STRUCTURE_LOOKBACK = 40
+MIN_SEP_ATR = 0.25
+NO_RESHAPE_CODES = frozenset({"LIQUIDITY_FROZEN", "INSUFFICIENT_DATA", "EX_RIGHTS_RESET", "GAP_EXHAUSTION", "DISPOSITION_RANGE"})
+
+
+def _far_cap(df: pd.DataFrame, close: float) -> float:
+    """防守距現價的結構上限：至少 20%，高波動放寬到 2 倍 ATR，最多 30%。"""
+    atr = _atr14(df)
+    pct = atr / close if atr is not None and close > 0 else 0.0
+    return min(FAR_DEFENSE_MAX_CAP, max(FAR_DEFENSE_MIN_CAP, 2.0 * pct))
+
+
+def _unbroken_pivots(df: pd.DataFrame, *, peak: bool, look: int = STRUCTURE_LOOKBACK) -> List[Tuple[int, float]]:
+    """近窗三根樞紐，且之後的柱沒有越過它（空方高點未被站上、多方低點未被跌破）。
+
+    至少要嚴格高（低）於一側鄰柱，平盤橫線不算轉折；末根沒有右鄰，不當樞紐。
+    """
+    col = "high" if peak else "low"
+    vals = [float(x) for x in df[col].astype(float).tolist()]
+    n = len(vals)
+    start = max(1, n - look)
+    out: List[Tuple[int, float]] = []
+    for i in range(start, n - 1):
+        left, mid, right = vals[i - 1], vals[i], vals[i + 1]
+        if peak and mid >= left and mid >= right and (mid > left or mid > right) and max(vals[i + 1:]) <= mid + 1e-9:
+            out.append((i, mid))
+        elif (not peak) and mid <= left and mid <= right and (mid < left or mid < right) and min(vals[i + 1:]) >= mid - 1e-9:
+            out.append((i, mid))
+    return out
+
+
+def reanchor_far_defense(
+    df: pd.DataFrame,
+    defense: Optional[float],
+    invalidation: Optional[float],
+    *,
+    bull: bool,
+    market: str,
+    primary_code: str = "",
+    liquidity_frozen: bool = False,
+) -> Tuple[Optional[float], Optional[float], Optional[str]]:
+    """防守距現價超過結構上限時，改錨最近一個未被越過的近端樞紐；失效取同側更遠、未超距的樞紐，沒有就與防守同價。"""
+    if liquidity_frozen or str(primary_code or "") in NO_RESHAPE_CODES:
+        return defense, invalidation, None
+    if defense is None or df is None or len(df) < 15:
+        return defense, invalidation, None
+    close = float(df["close"].iloc[-1])
+    d_px = float(defense)
+    if close <= 0 or d_px <= 0:
+        return defense, invalidation, None
+    cap = _far_cap(df, close)
+    dist = (close - d_px) / close if bull else (d_px - close) / close
+    if dist <= cap + 1e-12:
+        return defense, invalidation, None
+    pivots = _unbroken_pivots(df, peak=not bull)
+    if bull:
+        near = [(i, p) for i, p in pivots if close * (1.0 - cap) - 1e-12 <= p < close]
+    else:
+        near = [(i, p) for i, p in pivots if close < p <= close * (1.0 + cap) + 1e-12]
+    if not near:
+        return defense, invalidation, "defense_far_no_near_structure"
+    new_d = _tick(max(near, key=lambda t: t[0])[1], market)
+    if new_d is None:
+        return defense, invalidation, "defense_far_no_near_structure"
+    atr = _atr14(df) or 0.0
+    max_sep = _max_sep_pct(df, close)
+    deeper = []
+    for _, p in near:
+        q = _tick(p, market)
+        if q is None or abs(q - new_d) < MIN_SEP_ATR * atr - 1e-9:
+            continue
+        if bull and q < new_d and (new_d - q) / new_d <= max_sep + 1e-12:
+            deeper.append(q)
+        elif (not bull) and q > new_d and (q - new_d) / new_d <= max_sep + 1e-12:
+            deeper.append(q)
+    if deeper:
+        new_i = min(deeper) if bull else max(deeper)
+    else:
+        new_i = new_d
+    return new_d, new_i, "defense_reanchored_near_structure"
+
+
+def natural_secondary_split(
+    df: pd.DataFrame,
+    level: Optional[float],
+    *,
+    bull: bool,
+    market: str,
+) -> Optional[float]:
+    """防守＝失效時，在該極值之後找次一級未被越過的轉折當短線防守；失效價不動。找不到回 None，不拿 tick 硬湊。"""
+    if level is None or df is None or len(df) < 15:
+        return None
+    lv = float(level)
+    close = float(df["close"].iloc[-1])
+    col = "low" if bull else "high"
+    vals = [float(x) for x in df[col].astype(float).tolist()]
+    n = len(vals)
+    tol = max(lv * 0.002, 1e-6)
+    origin = None
+    for i in range(n - 1, max(-1, n - 61), -1):
+        if abs(vals[i] - lv) <= tol or (_tick(vals[i], market) is not None and abs(float(_tick(vals[i], market)) - lv) < 1e-9):
+            origin = i
+            break
+    if origin is None:
+        return None
+    atr = _atr14(df) or 0.0
+    picks = []
+    for i, p in _unbroken_pivots(df, peak=not bull, look=n - origin):
+        if i <= origin:
+            continue
+        q = _tick(p, market)
+        if q is None or abs(q - lv) < max(MIN_SEP_ATR * atr, 1e-9):
+            continue
+        if bull and lv < q < close:
+            picks.append((i, q))
+        elif (not bull) and close < q < lv:
+            picks.append((i, q))
+    if not picks:
+        return None
+    return max(picks, key=lambda t: t[0])[1]
+
+
 def separate_defense(
     df: pd.DataFrame,
     defense: Optional[float],
@@ -580,23 +767,34 @@ def separate_defense(
     primary_code: str = "",
     liquidity_frozen: bool = False,
 ) -> Tuple[Optional[float], Optional[float], Optional[str]]:
-    """同價防守／失效只拆到最近且未超界的結構轉折；已分層超距則收口，沒有合規轉折就維持同價。"""
+    """遠端脫鉤的防守先改錨近端樞紐；同價防守／失效拆到最近且未超界的結構轉折，再找極值後的次一級轉折；都沒有就維持同價。"""
     if liquidity_frozen or str(primary_code or "") in {"LIQUIDITY_FROZEN", "INSUFFICIENT_DATA", "EX_RIGHTS_RESET", "GAP_EXHAUSTION"}:
         return defense, invalidation, None
     if defense is None or invalidation is None or df is None or df.empty:
         return defense, invalidation, None
+    defense, invalidation, far_note = reanchor_far_defense(
+        df, defense, invalidation, bull=bull, market=market,
+        primary_code=primary_code, liquidity_frozen=liquidity_frozen,
+    )
     close = float(df["close"].iloc[-1])
     defense_px = float(defense)
     inv_px = float(invalidation)
     max_sep = _max_sep_pct(df, close)
     if abs(defense_px - inv_px) > 1e-9:
-        return clamp_invalidation_distance(
+        d2, i2, note = clamp_invalidation_distance(
             df, defense, invalidation, bull=bull, market=market,
             primary_code=primary_code, liquidity_frozen=liquidity_frozen,
         )
+        return d2, i2, note or far_note
     picked, note = _nearest_capped_invalidation(df, defense_px, close, max_sep, market, bull=bull)
     if picked is not None:
         return defense, picked, note
+    if str(primary_code or "") not in NO_RESHAPE_CODES:
+        nearer = natural_secondary_split(df, inv_px, bull=bull, market=market)
+        if nearer is not None:
+            return nearer, invalidation, "defense_split_secondary_structure"
+    if far_note == "defense_far_no_near_structure":
+        return defense, invalidation, far_note
     return defense, invalidation, "defense_equals_invalidation_same_structure"
 
 
@@ -617,7 +815,7 @@ def _winning_pattern_row(primary: str, scan: Dict[str, Any]) -> Dict[str, Any]:
     return {}
 
 
-def confirm_stage(
+def _confirm_stage_core(
     primary: str,
     direction: Any,
     df: pd.DataFrame,
@@ -703,6 +901,42 @@ def confirm_stage(
     if direction == "bear" and confirm and close <= float(confirm):
         mode = "close_confirmed"
     return {"confirm_px": confirm, "next_stage": stage, "confirm_reason": reason, "trigger_mode": mode}
+
+
+def confirm_stage(
+    primary: str,
+    direction: Any,
+    df: pd.DataFrame,
+    scan: Dict[str, Any],
+    post_break: Dict[str, Any],
+    market: str,
+    *,
+    vol_reliable: bool = True,
+    disposition: bool = False,
+) -> Dict[str, Any]:
+    """空方確認價是下方續弱觸發點。頸線已在收盤上方（已破），改看近 20 日低，不與上方止損同價。"""
+    out = _confirm_stage_core(
+        primary, direction, df, scan, post_break, market,
+        vol_reliable=vol_reliable, disposition=disposition,
+    )
+    confirm = out.get("confirm_px")
+    if str(direction or "") != "bear" or confirm is None or df is None or df.empty:
+        return out
+    if str(primary or "") in NO_RESHAPE_CODES:
+        return out
+    close = float(df["close"].iloc[-1])
+    if float(confirm) <= close:
+        return out
+    lo = _tick(float(df["low"].astype(float).iloc[-20:].min()), market)
+    if lo is None:
+        return out
+    out = dict(out)
+    out["broken_neck_px"] = confirm
+    out["confirm_px"] = lo
+    out["next_stage"] = "確認續弱破底"
+    out["confirm_reason"] = "頸線已破，收盤跌破近 20 日低才確認續弱"
+    out["trigger_mode"] = "close_confirmed" if close <= float(lo) else "intraday_alert"
+    return out
 
 
 def support_ladder(df: pd.DataFrame, res: Any, *, market: str, defense: Optional[float], invalidation: Optional[float]) -> List[Dict[str, Any]]:

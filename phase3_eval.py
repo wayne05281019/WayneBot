@@ -118,7 +118,30 @@ def launch_allowed(res: Any) -> bool:
         return False
     if role == "CANDIDATE":
         return False
+    if quant_launch_blocked(res):
+        return False
     return str(match.get("match_status") or "") == "confirmed"
+
+
+def quant_launch_blocked(res: Any) -> bool:
+    """與 single_verdict 同一個量化降權出口：先讀已掛載的判定，沒有才用 structure_df 現算；都沒有就不擋。"""
+    for holder in (getattr(res, "single_verdict", None), getattr(res, "state_match", None)):
+        if isinstance(holder, dict) and "quant_launch_blocked" in holder:
+            return bool(holder.get("quant_launch_blocked"))
+    flag = getattr(res, "quant_launch_blocked", None)
+    if isinstance(flag, bool):
+        return flag
+    frame = getattr(res, "structure_df", None)
+    if not isinstance(frame, pd.DataFrame) or len(frame) < 2:
+        return False
+    try:
+        from headless_core import quant_downgrade
+
+        match = getattr(res, "state_match", None) or {}
+        direction = match.get("direction") if isinstance(match, dict) else None
+        return bool(quant_downgrade(frame, direction=direction, res=res)["quant_launch_blocked"])
+    except Exception:
+        return False
 
 
 def fingerprint(res: Any) -> Dict[str, Any]:
