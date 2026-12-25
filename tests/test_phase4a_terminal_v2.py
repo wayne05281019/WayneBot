@@ -305,9 +305,12 @@ def test_cold_fetch_is_bounded_and_negative_cached(fake_db, monkeypatch):
 def test_bad_inputs(fake_db):
     assert tv2.chart_payload_view("../etc", db_path=fake_db)[0] == 400
     assert tv2.chart_payload_view("1234", db_path=fake_db + ".missing")[0] == 503
-    code, out = tv2.chart_payload_view("1234", "15m", "weird", as_of="20261218", db_path=fake_db,
+    code, out = tv2.chart_payload_view("1234", "5m", "weird", as_of="20261218", db_path=fake_db,
                                        builder=lambda *a: _payload())
     assert code == 200 and out["tf"] == "60m" and out["mode"] == "auto"
+    code, out = tv2.chart_payload_view("1234", "15m", as_of="20261218", db_path=fake_db,
+                                       builder=lambda *a: _payload())
+    assert code == 200 and out["tf"] == "15m"
     assert tv2.chart_payload_view("4321", as_of="20261218", db_path=fake_db,
                                   builder=lambda *a: _payload(bars_daily=[]))[0] == 404
 

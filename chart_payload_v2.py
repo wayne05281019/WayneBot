@@ -8,12 +8,13 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import pandas as pd
 
 from elliott_wave_engine import analyze_wave_structure
-from headless_core import attach_headless, thumbnail_def
+from headless_core import attach_headless, emerging_liquidity_frozen, thumbnail_def
 from intraday_coverage import (
     clean_session_bars,
     day_coverage,
+    emerging_minutes_from_1m,
     load_native_minutes,
-    resolve_60m_bars,
+    resolve_mtf_bars,
     session_kind,
 )
 from phase3_eval import launch_allowed
@@ -161,12 +162,15 @@ def _tick(value: Any, market: str = "") -> Optional[float]:
 
 
 def _name(symbol: str, db_path: str) -> str:
+    # 名錄表排在 emerging_quotes 之前：興櫃 CSV 來源的舊列會寫英文簡稱。
     try:
         con = sqlite3.connect(db_path)
         for sql in (
             "SELECT name FROM stocks WHERE stock_id=? LIMIT 1",
             "SELECT stock_name FROM daily_quotes WHERE stock_id=? ORDER BY date DESC LIMIT 1",
-            "SELECT name FROM emerging_quotes WHERE stock_id=? ORDER BY date DESC LIMIT 1",
+            "SELECT stock_name FROM stock_universe WHERE stock_id=? LIMIT 1",
+            "SELECT stock_name FROM stock_directory WHERE stock_id=? LIMIT 1",
+            "SELECT stock_name FROM emerging_quotes WHERE stock_id=? ORDER BY date DESC LIMIT 1",
         ):
             try:
                 row = con.execute(sql, (symbol,)).fetchone()
@@ -179,6 +183,19 @@ def _name(symbol: str, db_path: str) -> str:
     except Exception:
         pass
     return str(symbol)
+
+
+def is_etf_symbol(symbol: str, db_path: Any, market: str = "") -> bool:
+    """ETF 判斷唯一口徑：terminal-v2 報價列與 ChartPayload meta 共用。指數一律 False。"""
+    sid = str(symbol or "").strip().upper()
+    if not sid or str(market or "").strip().lower() == "index" or sid in {"TWII", "OTC", "TWOII", "^TWII", "SOX", "^SOX"}:
+        return False
+    try:
+        from universe import card_asset_type, is_etf_asset
+
+        return bool(is_etf_asset(card_asset_type(sid, db_path), sid))
+    except Exception:
+        return False
 
 
 _LISTED_TYPES = {"TWSE", "TW", "OTC", "TWO", "TPEX"}
@@ -564,13 +581,55 @@ def _segments_from_pivots(
     return segs
 
 
-def _subwave_segments(bars: Sequence[Dict[str, Any]], *, source_tf: str) -> List[Dict[str, Any]]:
+SUBWAVE_MIN_BARS = 20
+SUBWAVE_MIN_SEGS = 3
+SUBWAVE_WINDOW = {"60m": 40, "30m": 40, "15m": 48}
+ZZ15_FLOOR = 0.006
+ZZ15_CAP = 0.025
+ZZ15_MAX_PIVOTS = 12
+
+
+def zigzag_pct_15m(bars: Sequence[Dict[str, Any]]) -> Optional[float]:
+    """15 分 ZigZag 門檻：窗內單柱振幅中位數×1.5，夾在 0.6%～2.5%；轉折過疏放寬、過密收緊。"""
+    from wave_confirm_60m import zigzag
+
+    seg = list(bars or [])[-SUBWAVE_WINDOW["15m"]:]
+    if len(seg) < 2:
+        return None
+    rng = []
+    for b in seg:
+        try:
+            c = float(b["c"])
+            if c > 0:
+                rng.append((float(b["h"]) - float(b["l"])) / c)
+        except (TypeError, ValueError, KeyError):
+            continue
+    if not rng:
+        return None
+    rng.sort()
+    mid = len(rng) // 2
+    median = rng[mid] if len(rng) % 2 else (rng[mid - 1] + rng[mid]) / 2.0
+    pct = min(ZZ15_CAP, max(ZZ15_FLOOR, 1.5 * median))
+    for _ in range(6):
+        n = len(zigzag(seg, pct))
+        if n < SUBWAVE_MIN_SEGS + 1 and pct > ZZ15_FLOOR:
+            pct = max(ZZ15_FLOOR, pct * 0.75)
+        elif n > ZZ15_MAX_PIVOTS and pct < ZZ15_CAP:
+            pct = min(ZZ15_CAP, pct * 1.5)
+        else:
+            break
+    return round(pct, 5)
+
+
+def _subwave_segments(bars: Sequence[Dict[str, Any]], *, source_tf: str, pct: Optional[float] = None) -> List[Dict[str, Any]]:
     if not bars:
         return []
     from wave_confirm_60m import core_swings, zigzag
 
-    if source_tf == "30m":
-        zz = zigzag(list(bars), 0.03)
+    if source_tf in ("30m", "15m"):
+        if source_tf == "15m" and pct is None:
+            return []
+        zz = zigzag(list(bars), 0.03 if source_tf == "30m" else float(pct))
         swings = [{"i": i, "kind": kind, "label": kind, "price": px} for i, px, kind in zz]
     else:
         swings = core_swings(list(bars))
@@ -610,6 +669,67 @@ def _subwave_segments(bars: Sequence[Dict[str, Any]], *, source_tf: str) -> List
             "end_point": _point(_iso(b[1]), _ymd(b[1]), b[2], b[3], b[0], "raw"),
         })
     return segs
+
+
+def resolve_subwave_tf(
+    bars60: Sequence[Dict[str, Any]],
+    bars30: Sequence[Dict[str, Any]],
+    bars15: Sequence[Dict[str, Any]],
+    *,
+    disposition: bool = False,
+    frozen: bool = False,
+    prefer: Optional[str] = None,
+) -> Dict[str, Any]:
+    """週→日→60→30→15 細微波降階。只是結構觀察欄，不發買賣訊號；缺分 K 回 None，不拿日 K 充數。
+
+    凍結不畫細微波；處置最多停在 60／30 分，不降到 15 分。
+    """
+    out: Dict[str, Any] = {"subwave_tf": None, "subwave_downgrade_reason": None, "subwave_segments_count": None, "zigzag_pct_15m": None}
+    if frozen:
+        out["subwave_downgrade_reason"] = "liquidity_frozen"
+        return out
+    windows = {
+        "60m": list(bars60 or [])[-SUBWAVE_WINDOW["60m"]:],
+        "30m": list(bars30 or [])[-SUBWAVE_WINDOW["30m"]:],
+        "15m": [] if disposition else list(bars15 or [])[-SUBWAVE_WINDOW["15m"]:],
+    }
+    pct15 = zigzag_pct_15m(windows["15m"]) if windows["15m"] else None
+    out["zigzag_pct_15m"] = pct15
+    segs: Dict[str, List[Dict[str, Any]]] = {}
+    for tf in ("60m", "30m", "15m"):
+        win = windows[tf]
+        segs[tf] = _subwave_segments(win, source_tf=tf, pct=pct15 if tf == "15m" else None) if win else []
+
+    def clear(tf: str) -> bool:
+        return len(windows[tf]) >= SUBWAVE_MIN_BARS and len(segs[tf]) >= SUBWAVE_MIN_SEGS
+
+    def pick(tf: str, reason: Optional[str]) -> Dict[str, Any]:
+        out["subwave_tf"] = tf
+        out["subwave_downgrade_reason"] = reason
+        out["subwave_segments_count"] = None if disposition else len(segs[tf])
+        return out
+
+    if prefer == "15m" and not disposition and segs["15m"]:
+        return pick("15m", "requested_15m")
+    if clear("60m"):
+        return pick("60m", None)
+    why60 = "60m_missing" if not windows["60m"] else "60m_sparse"
+    if clear("30m"):
+        return pick("30m", why60)
+    why30 = "30m_missing" if not windows["30m"] else "30m_sparse"
+    if disposition:
+        for tf in ("30m", "60m"):
+            if segs[tf]:
+                return pick(tf, "disposition_no_15m")
+        out["subwave_downgrade_reason"] = "disposition_no_15m"
+        return out
+    if clear("15m"):
+        return pick("15m", f"{why60},{why30}")
+    if not any(windows.values()):
+        out["subwave_downgrade_reason"] = "no_minute_bars"
+    else:
+        out["subwave_downgrade_reason"] = "subwave_structure_unclear"
+    return out
 
 
 def _window_extreme(bars: Sequence[Dict[str, Any]], structural_low: Optional[float]) -> Optional[Dict[str, Any]]:
@@ -793,6 +913,7 @@ def build_chart_payload_v2(
     *,
     db_path: str = "",
     disposition: bool = False,
+    subwave_tf: Optional[str] = None,
 ) -> Dict[str, Any]:
     from config import get_db_path
 
@@ -812,22 +933,34 @@ def build_chart_payload_v2(
     adj = structure_frame(raw, events, as_of_date=as_of) if not raw.empty else raw
     window = dict(getattr(adj, "attrs", {}).get("ex_rights_window") or {})
     latest_daily = _ymd(raw["date"].iloc[-1]) if not raw.empty else ""
+    lots = float(raw["volume"].iloc[-1]) if market == "emerging" and not raw.empty else None
+    frozen = market == "emerging" and emerging_liquidity_frozen(
+        raw["volume"].tolist() if not raw.empty else None, lots,
+    )
     bars30_all = load_native_minutes(sid, "30", path)
     bars60_native = load_native_minutes(sid, "60", path)
+    bars15_all = load_native_minutes(sid, "15", path)
+    minute_source = None
+    if market == "emerging" and not frozen and not (bars30_all or bars60_native or bars15_all):
+        agg = emerging_minutes_from_1m(sid, path)
+        bars60_native, bars30_all, bars15_all = agg["60"], agg["30"], agg["15"]
+        minute_source = agg["source"] if bars60_native else None
     if as_of:
         bars30_all = [b for b in bars30_all if _ymd(b.get("t")) <= as_of]
         bars60_native = [b for b in bars60_native if _ymd(b.get("t")) <= as_of]
+        bars15_all = [b for b in bars15_all if _ymd(b.get("t")) <= as_of]
     session_market = "us" if sid.upper() in {"SOX", "^SOX"} else market
-    resolved = resolve_60m_bars(bars60_native, bars30_all, market=session_market)
+    ladder = resolve_mtf_bars(bars60_native, bars30_all, bars15_all, market=session_market)
+    resolved = {"bars": ladder["bars_60m"], "intraday_source": minute_source or ladder["source_60m"]}
     bars60 = resolved["bars"]
-    bars30 = clean_session_bars(bars30_all, interval="30", market=session_market)
+    bars30 = clean_session_bars(ladder["bars_30m_raw"], interval="30", market=session_market)
+    bars15 = [] if (frozen or disposition) else ladder["bars_15m"]
     cov60 = day_coverage(bars60, latest_daily or as_of, interval="60", market=session_market)
     cov30 = day_coverage(bars30, latest_daily or as_of, interval="30", market=session_market)
+    cov15 = day_coverage(bars15, latest_daily or as_of, interval="15", market=session_market)
     missing_reason = None
     if cov60["status"] == "unavailable" and cov30["status"] == "unavailable":
         missing_reason = "emerging_no_minute_source" if market == "emerging" else "missing_60m"
-    lots = float(raw["volume"].iloc[-1]) if market == "emerging" and not raw.empty else None
-    frozen = market == "emerging" and (lots is None or lots < 20)
     res = None
     verdict: Dict[str, Any] = {}
     scan = {"primary": None, "alternatives": [], "elim_rows": [], "near_miss": [], "vol_tag": None}
@@ -881,6 +1014,13 @@ def build_chart_payload_v2(
     last30_day = _ymd(bars30[-1].get("t")) if bars30 else ""
     win30 = [b for b in bars30 if _ymd(b.get("t")) == last30_day] if last30_day else []
     frozen_or_missing = frozen or not bars60
+    subwave = resolve_subwave_tf(
+        bars60, bars30, bars15, disposition=bool(disposition),
+        frozen=bool(frozen or verdict.get("primary_code") == "LIQUIDITY_FROZEN"), prefer=subwave_tf,
+    )
+    if subwave["subwave_downgrade_reason"] == "liquidity_frozen" and bars15:
+        bars15 = []
+        cov15 = day_coverage(bars15, latest_daily or as_of, interval="15", market=session_market)
     overlays: List[Dict[str, Any]] = []
     if res is not None and not adj.empty:
         status = "confirmed" if str(getattr(res, "structure_role", "")) == "CONFIRMED" else "candidate_or_active"
@@ -890,6 +1030,8 @@ def build_chart_payload_v2(
             overlays.extend(_subwave_segments(bars60, source_tf="60m"))
             if bars30:
                 overlays.extend(_subwave_segments(bars30, source_tf="30m"))
+        if bars15 and subwave.get("zigzag_pct_15m") is not None:
+            overlays.extend(_subwave_segments(bars15[-SUBWAVE_WINDOW["15m"]:], source_tf="15m", pct=subwave["zigzag_pct_15m"]))
         pattern = getattr(res, "chart_pattern", None)
         if pattern is not None:
             if not macros:
@@ -945,6 +1087,12 @@ def build_chart_payload_v2(
     elif cov60["status"] != "ok":
         data_status = "partial"
     honesty = _intraday_honesty(raw, bars30, cov60, cov30, resolved, missing_reason, disposition, frozen, market)
+    honesty.update({
+        "15m": cov15["status"],
+        "count_15m": int(cov15["count"]),
+        "source_15m": (minute_source or ladder["source_15m"]) if bars15 else "unavailable",
+        "source_30m": (minute_source or ladder["source_30m"]) if bars30 else "unavailable",
+    })
     alerts = check_post_close_recheck_alerts(
         latest_daily_date=latest_daily,
         market_latest_complete_date=market_latest,
@@ -1081,6 +1229,7 @@ def build_chart_payload_v2(
             "market_latest_complete_date": market_latest,
             "data_status": data_status,
             "is_index": market == "index",
+            "is_etf": is_etf_symbol(sid, path, market),
             "is_disposition": bool(disposition),
             "disposition_info": disp_info,
             "is_liquidity_frozen": bool(frozen or verdict.get("primary_code") == "LIQUIDITY_FROZEN"),
@@ -1088,6 +1237,9 @@ def build_chart_payload_v2(
             "price_basis_note": PRICE_BASIS_NOTE,
             "dual_basis_note": window.get("dual_basis_note") or "",
             "intraday_availability": honesty,
+            "subwave_tf": subwave["subwave_tf"],
+            "subwave_downgrade_reason": subwave["subwave_downgrade_reason"],
+            "subwave_segments_count": subwave["subwave_segments_count"],
             "market_regime_context": load_market_regime_context(path),
             "freshness_alerts": alerts,
         },
@@ -1140,5 +1292,6 @@ def build_chart_payload_v2(
         "bars_daily": daily_bars,
         "bars_60m": _minute_payload(bars60, adj if not adj.empty else raw, market=market),
         "bars_30m": _minute_payload(bars30, adj if not adj.empty else raw, market=market),
+        "bars_15m": _minute_payload(bars15, adj if not adj.empty else raw, market=market),
         "thumbnail_def": thumb,
     }

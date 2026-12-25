@@ -31,7 +31,7 @@ from fib_projection_engine import target_direction, target_status
 logger = logging.getLogger(__name__)
 
 TAIPEI = timezone(timedelta(hours=8))
-TF_ALLOWED = ("60m", "30m")
+TF_ALLOWED = ("60m", "30m", "15m")
 MODES = ("auto", "close")
 PAYLOAD_TTL_S = 45.0
 CLOSE_TTL_S = 180.0
@@ -1198,8 +1198,9 @@ def _fetch_yahoo_minutes_bounded(sid: str, interval: str, market: str = "") -> L
     clock = fugle_client.market_clock()
     today = clock["taipei_ts"][:10].replace("-", "")
     index = str(sid).upper() in INDEX_NAMES or str(market or "").upper() == "INDEX"
+    is15 = str(interval) in {"15", "15m"}
     fugle = (None if index else fugle_client.fetch_minutes(sid, today, clock, market)
-             if str(interval) in {"1", "1m"} else None)
+             if str(interval) in {"1", "1m"} or is15 else None)
     deadline = time.monotonic() + COLD_FETCH_TIMEOUT_S
     try:
         bars = list(_YAHOO_EXEC.submit(load).result(timeout=COLD_FETCH_TIMEOUT_S) or [])
@@ -1213,6 +1214,8 @@ def _fetch_yahoo_minutes_bounded(sid: str, interval: str, market: str = "") -> L
     except Exception:
         fresh = []
     fresh = [b for b in fresh if b["t"][:8] == today]
+    if is15 and fresh:
+        fresh = _bucket_1m(fresh, _session_clocks(market, "15"), today)
     if not fresh:
         return bars
     return [b for b in bars if str(b.get("t") or "")[:8] != today] + fresh
@@ -1276,9 +1279,11 @@ def _bucket_1m(bars: Sequence[Dict[str, Any]], clocks: Sequence[str], day: str) 
 
 
 def _session_clocks(market: str, interval: str) -> Sequence[str]:
-    from intraday_coverage import EMERGING_30, EMERGING_60, LISTED_30, LISTED_60
+    from intraday_coverage import EMERGING_15, EMERGING_30, EMERGING_60, LISTED_15, LISTED_30, LISTED_60
 
     emerging = str(market or "") in {"emerging", "EM", "EMG"}
+    if str(interval) in {"15", "15m"}:
+        return EMERGING_15 if emerging else LISTED_15
     if str(interval) in {"30", "30m"}:
         return EMERGING_30 if emerging else LISTED_30
     return EMERGING_60 if emerging else LISTED_60
@@ -1308,7 +1313,30 @@ def _payload_minutes(bars: Sequence[Dict[str, Any]], payload: Dict[str, Any]) ->
     return out
 
 
-def _hydrate_minutes_from_memory(payload: Dict[str, Any], sid: str, day: str) -> Dict[str, Any]:
+def _hydrate_15m_from_memory(payload: Dict[str, Any], sid: str, day: str) -> Dict[str, Any]:
+    """缺庫 15 分只進有界 TTL 記憶體；處置分盤與流動性凍結不打遠端。"""
+    meta = payload.get("meta") or {}
+    if payload.get("bars_15m") or meta.get("is_liquidity_frozen") or meta.get("is_disposition"):
+        return payload
+    market = str(meta.get("market") or "")
+    bars15 = [b for b in _mem_bars(sid, "15", market) if str(b.get("t") or "")[:8] <= day]
+    if not bars15:
+        return payload
+    out = dict(payload)
+    out["bars_15m"] = _payload_minutes(bars15, payload)
+    honesty = dict(meta.get("intraday_availability") or {})
+    honesty["15m"] = "partial" if len([b for b in bars15 if str(b.get("t") or "")[:8] == day]) < len(_session_clocks(market, "15")) else "ok"
+    honesty["count_15m"] = len(out["bars_15m"])
+    honesty["source_15m"] = "memory_yahoo"
+    new_meta = dict(meta)
+    new_meta["intraday_availability"] = honesty
+    out["meta"] = new_meta
+    return out
+
+
+def _hydrate_minutes_from_memory(payload: Dict[str, Any], sid: str, day: str, tf: str = "60m") -> Dict[str, Any]:
+    if tf == "15m":
+        return _hydrate_15m_from_memory(payload, sid, day)
     if payload.get("bars_60m"):
         return payload
     market = str((payload.get("meta") or {}).get("market") or "")
@@ -1419,9 +1447,11 @@ def _session_open(now: datetime) -> bool:
 
 def _sanitize(payload: Dict[str, Any], tf: str, as_of: str) -> Dict[str, Any]:
     out = dict(payload)
-    other = "30m" if tf == "60m" else "60m"
-    out[f"bars_{other}"] = []
-    out["omitted_minute_tf"] = other
+    others = [t for t in TF_ALLOWED if t != tf]
+    for other in others:
+        out[f"bars_{other}"] = []
+    out["omitted_minute_tf"] = others[0]
+    out["omitted_minute_tfs"] = others
     # 收盤定格只看 as_of 當日以前的分 K，隔日盤前或盤中資料一律切掉。
     out[f"bars_{tf}"] = [b for b in payload.get(f"bars_{tf}") or [] if _ymd(b.get("trade_date")) <= as_of]
     return out
@@ -1567,7 +1597,7 @@ def chart_payload_view(
             payload, history, averages = copy.deepcopy(refreshed)
             status, status_day = intraday_status_of(payload, tf)
         elif builder is None:
-            payload = _hydrate_minutes_from_memory(payload, sid, day)
+            payload = _hydrate_minutes_from_memory(payload, sid, day, tf)
             status, status_day = intraday_status_of(payload, tf)
     if builder is None:
         payload = _repair_open_hour_volume(payload, sid, day)
@@ -2131,9 +2161,9 @@ def _is_etf(bus, sid, market):
         return False
 
     def load():
-        from universe import card_asset_type, is_etf_asset
+        from chart_payload_v2 import is_etf_symbol
 
-        return is_etf_asset(card_asset_type(sid, bus.path), sid)
+        return is_etf_symbol(sid, bus.path, market)
 
     try:
         return bool(bus.info.get(("etf", sid), 86400, load))

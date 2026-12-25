@@ -51,6 +51,36 @@ NONWAVE_ORDER = (
 )
 
 
+EMERGING_FROZEN_LOTS = 20.0
+EMERGING_LIQUID_WINDOW = 20
+
+
+def _lots(value: Any) -> Optional[float]:
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return None
+    return out if out == out else None
+
+
+def emerging_liquidity_frozen(volumes: Optional[Sequence[Any]], last_lots: Optional[float]) -> bool:
+    """興櫃流動性凍結：末日量或近 20 日任一日不足 20 張（單位：張），或沒有有效量能。
+
+    興櫃無漲跌幅、成交零星，只看末日量會讓偶爾放量的冷門股被當成活躍；要近窗每日都達標才算有量。
+    """
+    last = _lots(last_lots)
+    if last is None or last < EMERGING_FROZEN_LOTS:
+        return True
+    tail = list(volumes if volumes is not None else [])[-EMERGING_LIQUID_WINDOW:]
+    if not tail:
+        return True
+    for raw in tail:
+        lots = _lots(raw)
+        if lots is None or lots < EMERGING_FROZEN_LOTS:
+            return True
+    return False
+
+
 def _tick(px: float) -> float:
     return float(round_tw_tick(px)) if px and px > 0 else 0.0
 
@@ -667,7 +697,10 @@ def attach_headless(res: Any, df: pd.DataFrame, *, minute_bars: Optional[Sequenc
     if structure is not None and len(structure):
         df = structure
     vol_ok = True
-    if str(market).upper() in ("EM", "EMERGING") or (emerging_lots is not None and emerging_lots < 20):
+    if str(market).upper() in ("EM", "EMERGING"):
+        vols = raw_df["volume"].tolist() if raw_df is not None and "volume" in getattr(raw_df, "columns", []) else None
+        vol_ok = not emerging_liquidity_frozen(vols, emerging_lots)
+    elif emerging_lots is not None and emerging_lots < EMERGING_FROZEN_LOTS:
         vol_ok = False
     from structure_readout import detect_post_break, evaluate_c_follow
 

@@ -27,6 +27,8 @@ LISTED_30 = ("0900", "0930", "1000", "1030", "1100", "1130", "1200", "1230", "13
 EMERGING_30 = LISTED_30 + ("1330", "1400", "1430")
 LISTED_60 = ("0900", "1000", "1100", "1200", "1300")
 EMERGING_60 = ("0900", "1000", "1100", "1200", "1300", "1400")
+LISTED_15 = tuple(f"{h:02d}{m:02d}" for h in range(9, 14) for m in (0, 15, 30, 45) if (h, m) <= (13, 15))
+EMERGING_15 = tuple(f"{h:02d}{m:02d}" for h in range(9, 15) for m in (0, 15, 30, 45))
 
 
 def _clock(ts: Any) -> str:
@@ -76,12 +78,33 @@ def _clocks_60(kind: str) -> Tuple[str, ...]:
     return EMERGING_60 if kind == "emerging" else LISTED_60
 
 
-def clean_session_bars(bars: Sequence[Dict[str, Any]], *, interval: str, market: str = "") -> List[Dict[str, Any]]:
-    """只留該市場時段內的整點／半點柱。零量十字且非整段最後一根則丟棄。"""
+def _clocks_15(kind: str) -> Tuple[str, ...]:
+    return EMERGING_15 if kind == "emerging" else LISTED_15
+
+
+def _iv_key(interval: Any) -> str:
+    return str(interval or "").lower().rstrip("m")
+
+
+def session_clocks(interval: Any, market: str = "") -> Tuple[str, ...]:
+    """該市場、該週期的桶左邊界。上市櫃 09:00–13:30，興櫃 09:00–15:00。"""
     kind = session_kind(market)
-    allow = set(_clocks_30(kind) if str(interval) in {"30", "30m"} else _clocks_60(kind))
+    key = _iv_key(interval)
+    if key == "15":
+        return _clocks_15(kind)
+    if key == "30":
+        return _clocks_30(kind)
+    return _clocks_60(kind)
+
+
+def clean_session_bars(bars: Sequence[Dict[str, Any]], *, interval: str, market: str = "") -> List[Dict[str, Any]]:
+    """只留該市場時段內的整點／半點／刻點柱。零量十字且非整段最後一根則丟棄。"""
+    kind = session_kind(market)
+    is15 = _iv_key(interval) == "15"
+    allow = set(session_clocks(interval, market))
     if kind == "index" and str(interval) in {"60", "60m"}:
         allow = set(LISTED_60)
+    merge_clock = LISTED_15[-1] if is15 else "1300"
     out: List[Dict[str, Any]] = []
     pending_close: Dict[str, Dict[str, Any]] = {}
     for raw in bars or []:
@@ -117,10 +140,10 @@ def clean_session_bars(bars: Sequence[Dict[str, Any]], *, interval: str, market:
             by_day.setdefault(_day(row["t"]), []).append(row)
         for day, close_bar in pending_close.items():
             rows = by_day.get(day) or []
-            last = next((item for item in reversed(rows) if _clock(item["t"]) == "1300"), None)
+            last = next((item for item in reversed(rows) if _clock(item["t"]) == merge_clock), None)
             if last is None:
                 merged = dict(close_bar)
-                merged["t"] = f"{day}1300"
+                merged["t"] = f"{day}{merge_clock}"
                 out.append(merged)
             else:
                 last["h"] = max(last["h"], close_bar["h"])
@@ -185,7 +208,7 @@ def day_coverage(
     if kind == "us":
         need = 1
     else:
-        need = len(_clocks_30(kind) if str(interval) in {"30", "30m"} else _clocks_60(kind))
+        need = len(session_clocks(interval, market))
     rows = [
         row for row in clean_session_bars(bars, interval=interval, market=market)
         if _day(row["t"]) == day and str(row.get("bar_role") or "regular") != "close_print"
@@ -231,6 +254,126 @@ def resolve_60m_bars(
     return {"bars": [], "intraday_source": "unavailable"}
 
 
+def aggregate_session_bars(
+    bars: Sequence[Dict[str, Any]],
+    *,
+    interval: str,
+    market: str = "",
+    source: str = "",
+) -> List[Dict[str, Any]]:
+    """把較細的分 K（1／15／30 分）依目標週期的時段鐘聚合；時段外丟棄，收盤撮合併入最後一桶。
+
+    開高低收與成交量守恆；缺根只聚合已有的柱，不拿日 K 補。
+    """
+    import bisect
+
+    clocks = list(session_clocks(interval, market))
+    if not clocks:
+        return []
+    close_clock = "1500" if session_kind(market) == "emerging" else "1330"
+    buckets: Dict[str, List[Dict[str, Any]]] = {}
+    for raw in sorted((r for r in (_bar(b) for b in bars or [] if isinstance(b, dict)) if r), key=lambda r: r["t"]):
+        clock = _clock(raw["t"])
+        if clock < clocks[0] or clock > close_clock:
+            continue
+        idx = bisect.bisect_right(clocks, clock) - 1
+        buckets.setdefault(f"{_day(raw['t'])}{clocks[idx]}", []).append(raw)
+    out: List[Dict[str, Any]] = []
+    for stamp in sorted(buckets):
+        chunk = buckets[stamp]
+        if all(item["v"] <= 0 for item in chunk) and len({(i["o"], i["h"], i["l"], i["c"]) for i in chunk}) == 1 and chunk[0]["h"] == chunk[0]["l"]:
+            continue
+        out.append({
+            "t": stamp,
+            "o": chunk[0]["o"],
+            "h": max(item["h"] for item in chunk),
+            "l": min(item["l"] for item in chunk),
+            "c": chunk[-1]["c"],
+            "v": float(sum(item["v"] for item in chunk)),
+            "bar_role": "regular",
+            "trade_date": _day(stamp),
+            "source": source or f"aggregated_to_{_iv_key(interval)}m",
+        })
+    return out
+
+
+def resolve_mtf_bars(
+    bars_60m: Sequence[Dict[str, Any]],
+    bars_30m: Sequence[Dict[str, Any]],
+    bars_15m: Sequence[Dict[str, Any]],
+    *,
+    market: str = "",
+) -> Dict[str, Any]:
+    """60→30→15 分 K 階梯：高時框缺柱時由 15 分聚合補上，15 分另留乾淨序列給細微波降階。"""
+    bars15 = clean_session_bars(bars_15m, interval="15", market=market) if session_kind(market) != "us" else []
+    src30 = "native_30m" if bars_30m else "unavailable"
+    raw30 = list(bars_30m or [])
+    if not raw30 and bars15:
+        raw30 = aggregate_session_bars(bars15, interval="30", market=market, source="aggregated_from_15m")
+        src30 = "aggregated_from_15m" if raw30 else "unavailable"
+    resolved = resolve_60m_bars(bars_60m, raw30, market=market)
+    if src30 == "aggregated_from_15m" and resolved["intraday_source"] == "aggregated_from_30m":
+        resolved = {**resolved, "intraday_source": "aggregated_from_15m"}
+    if not resolved["bars"] and bars15:
+        agg60 = aggregate_session_bars(bars15, interval="60", market=market, source="aggregated_from_15m")
+        if agg60:
+            resolved = {"bars": agg60, "intraday_source": "aggregated_from_15m"}
+    return {
+        "bars_60m": resolved["bars"],
+        "source_60m": resolved["intraday_source"],
+        "bars_30m_raw": raw30,
+        "source_30m": src30,
+        "bars_15m": bars15,
+        "source_15m": "native_15m" if bars15 else "unavailable",
+    }
+
+
+def _ro_connect(db_path: Any, timeout: float = 5.0) -> sqlite3.Connection:
+    """唯讀連線：庫不存在就失敗，不建空庫。"""
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=timeout)
+    conn.execute("PRAGMA busy_timeout=5000")
+    return conn
+
+
+def load_emerging_1m(symbol: str, db_path: Any) -> List[Dict[str, Any]]:
+    """唯讀讀 emerging_intraday_1m；缺表／缺庫回空。"""
+    if not db_path:
+        return []
+    conn = None
+    try:
+        conn = _ro_connect(db_path)
+        rows = conn.execute(
+            "SELECT ts, o, h, l, c, v FROM emerging_intraday_1m WHERE stock_id=? ORDER BY ts",
+            (str(symbol),),
+        ).fetchall()
+    except sqlite3.Error:
+        return []
+    finally:
+        if conn is not None:
+            conn.close()
+    out = []
+    for ts, o, h, l, c, v in rows:
+        item = _bar({"t": ts, "o": o, "h": h, "l": l, "c": c, "v": v})
+        if item:
+            out.append(item)
+    return out
+
+
+def emerging_minutes_from_1m(symbol: str, db_path: Any) -> Dict[str, Any]:
+    """興櫃 minute_bars 缺 60/30/15 分時，從 1 分當場聚合。只在記憶體，不寫 minute_bars。"""
+    ones = load_emerging_1m(symbol, db_path)
+    if not ones:
+        return {"60": [], "30": [], "15": [], "source": "unavailable", "missing_reason": "emerging_no_minute_source"}
+    src = "aggregated_from_emerging_1m"
+    return {
+        "60": aggregate_session_bars(ones, interval="60", market="emerging", source=src),
+        "30": aggregate_session_bars(ones, interval="30", market="emerging", source=src),
+        "15": aggregate_session_bars(ones, interval="15", market="emerging", source=src),
+        "source": src,
+        "missing_reason": None,
+    }
+
+
 def _market_of(symbol: str, db_path: str) -> str:
     sid = str(symbol or "").strip().upper()
     if sid in {"SOX", "^SOX"}:
@@ -270,6 +413,8 @@ def load_native_minutes(symbol: str, interval: str, db_path: str) -> List[Dict[s
         if stored:
             return stored
         return list(load_minute_bars(symbol, "30", db_path) or [])
+    if _iv_key(interval) == "15":
+        return _load_interval(symbol, "15", db_path)
     return list(load_minute_bars(symbol, interval, db_path) or [])
 
 
@@ -278,8 +423,7 @@ def _load_interval(symbol: str, interval: str, db_path: str) -> List[Dict[str, A
         return []
     conn = None
     try:
-        conn = sqlite3.connect(db_path, timeout=30.0)
-        _tune_write_conn(conn)
+        conn = _ro_connect(db_path, timeout=30.0)
         rows = conn.execute(
             "SELECT ts, o, h, l, c, v FROM minute_bars WHERE stock_id=? AND interval=? ORDER BY ts",
             (str(symbol), str(interval)),
