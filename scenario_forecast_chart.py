@@ -1647,6 +1647,66 @@ def _clip_caption(text: str, limit: int) -> str:
     return "\n".join(body + keep_tail + [tail])
 
 
+def _telegram_ssot_try(res: Any, sid: str, db_path: str, *, as_of: str = "", mode: str = "close") -> Optional[Dict[str, Any]]:
+    """盤中／盤後同源接線；無庫或引擎失敗就降級。畫布 res 只掛 telegram_ssot，不改浪段欄。"""
+    try:
+        from portrait_chart_v2 import build_telegram_ssot_bundle
+
+        bundle = build_telegram_ssot_bundle(sid, db_path=db_path, as_of=as_of, mode=mode)
+        if bundle:
+            try:
+                res.telegram_ssot = bundle
+            except Exception:
+                pass
+            return bundle
+    except Exception:
+        logger.debug("telegram ssot 略過 sid=%s", sid, exc_info=True)
+    return None
+
+
+def _guard_chart_out(out: str, sid: str, *, is_intraday: bool, as_of: str) -> str:
+    try:
+        from pathlib import Path
+
+        from portrait_chart_v2 import build_chart_cache_filename, can_overwrite_official_close
+
+        name = Path(out).name if out else ""
+        official = "close_official" in name
+        if not can_overwrite_official_close(official, is_intraday):
+            dest = Path(out).with_name(build_chart_cache_filename(sid, is_intraday=True, as_of=as_of)) if out else Path(
+                build_chart_cache_filename(sid, is_intraday=True, as_of=as_of)
+            )
+            return str(dest)
+    except Exception:
+        logger.debug("chart out 隔離略過 sid=%s", sid, exc_info=True)
+    return out
+
+
+def _telegram_caption_finalize(
+    text: str,
+    *,
+    is_intraday: bool,
+    as_of: str = "",
+    ts_label: str = "",
+    ssot: Optional[Dict[str, Any]] = None,
+    already_html: bool = False,
+) -> str:
+    try:
+        from portrait_chart_v2 import (
+            format_holding_watch_summary,
+            format_session_stamp_header,
+            sanitize_telegram_caption,
+        )
+    except Exception:
+        return str(text or "")[:1024]
+    header = format_session_stamp_header(bool(is_intraday), as_of=as_of, ts_label=ts_label)
+    extra = format_holding_watch_summary(ssot or {})
+    body = str(text or "")
+    if header and header not in body.split("\n", 1)[0]:
+        body = "\n".join(part for part in (header, extra, body) if part)
+    return sanitize_telegram_caption(body, max_len=1024, already_html=already_html)
+
+
 _SUB_TF_LABEL = {"1D": "日K", "60m": "60分K", "30m": "30分K"}
 _WAVE_MODES = (
     "IMPULSE_BULL", "IMPULSE_BEAR", "CORRECTIVE_ABC", "MAJOR_WAVE2_PULLBACK", "BOTTOM_ABC_BOUNCE", "DIAGONAL",
@@ -6509,7 +6569,13 @@ def _intraday_caption_only(sid: str, name: str, snap: Any, lines: List[str]) -> 
     d = snap.today
     head = f"【{sid} {name}｜{d[4:6]}/{d[6:]} {snap.quote_ts} {snap.price_word} {fmt_close(snap.price)}】"
     cap = "\n".join([head, *lines, FOOTER])
-    return None, _clip_caption(cap, 900), {"mode": "INTRADAY_LITE", "market_mode": snap.mode.mode}
+    cap = _telegram_caption_finalize(
+        _clip_caption(cap, 900),
+        is_intraday=True,
+        as_of=str(d or ""),
+        ts_label=str(getattr(snap, "quote_ts", "") or ""),
+    )
+    return None, cap, {"mode": "INTRADAY_LITE", "market_mode": snap.mode.mode}
 
 
 def _fill_minute_confirm(res: Any, bars: Sequence[Dict[str, Any]], tf: str, df: Any, sid: str, name: str) -> None:
@@ -6617,6 +6683,8 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
     disp_live = bool(disp is not None and getattr(disp, "is_disposition", False))
     bars60_t1 = [b for b in snap.bars60 if str(b["t"])[:8] < snap.today]
     res = analyze_wave_structure(df_t1, sid, name, disposition=disp_t1, bars60=bars60_t1, open_is_ref=is_em)
+    ssot = _telegram_ssot_try(res, sid, path, as_of=str(t1_ymd or snap.today or ""), mode="intraday")
+    out = _guard_chart_out(out, sid, is_intraday=True, as_of=str(snap.today or t1_ymd or ""))
     lag = _quote_lag_days(path, t1_ymd)
     if lag > 5:
         stamp = f"{t1_ymd[:4]}/{t1_ymd[4:6]}/{t1_ymd[6:8]}"
@@ -7352,16 +7420,29 @@ def _render_intraday(sid: str, path: str, out: str, snap: Any) -> Tuple[Optional
         from wave_caption_html import build_wave_html_caption
 
         frozen = mm.mode == idt.MODE_FROZEN
-        meta["caption_html"] = build_wave_html_caption(
-            sid, name, res, price=float(snap.price), chg_pct=float(snap.chg_pct or 0.0),
-            vol_lots=float(snap.cum_lots or 0) or None,
-            price_word=f"{'盤後定格' if frozen else '盤中'} {snap.quote_ts}",
-            ladder_word="盤後定格" if frozen else "盤中現價",
-            head_note=f"關卡鎖 T-1 {t1d[4:6]}/{t1d[6:]} 收盤；今日只看現價位置",
+        meta["caption_html"] = _telegram_caption_finalize(
+            build_wave_html_caption(
+                sid, name, res, price=float(snap.price), chg_pct=float(snap.chg_pct or 0.0),
+                vol_lots=float(snap.cum_lots or 0) or None,
+                price_word=f"{'盤後定格' if frozen else '盤中'} {snap.quote_ts}",
+                ladder_word="盤後定格" if frozen else "盤中現價",
+                head_note=f"關卡鎖 T-1 {t1d[4:6]}/{t1d[6:]} 收盤；今日只看現價位置",
+            ),
+            is_intraday=True,
+            as_of=str(snap.today or t1_ymd or ""),
+            ts_label=str(getattr(snap, "quote_ts", "") or ""),
+            ssot=ssot,
+            already_html=True,
         )
     except Exception:
         logger.debug("盤中 HTML 階梯說明略過 sid=%s", sid, exc_info=True)
-    cap = _sync_caption_entry(caption, res)
+    cap = _telegram_caption_finalize(
+        _sync_caption_entry(caption, res),
+        is_intraday=True,
+        as_of=str(snap.today or t1_ymd or ""),
+        ts_label=str(getattr(snap, "quote_ts", "") or ""),
+        ssot=ssot,
+    )
     if os.path.isfile(str(painted)):
         with _SF_RENDER_LOCK:
             if len(_SF_LIVE_MEMO) >= _SF_RENDER_MEMO_MAX:
@@ -7519,6 +7600,8 @@ def render_scenario_forecast(
             bars60, route_bars, sub_bars, sub_tf = [], [], [], "none"
         is_em = "quote_source" in work.columns and str(work["quote_source"].iloc[-1]) == "emerging_quotes"
         res = analyze_wave_structure(df, sid, name, disposition=disp, bars60=route_bars, open_is_ref=is_em)
+        ssot_close = _telegram_ssot_try(res, sid, path, as_of=str(last_ymd or ""), mode="close")
+        out = _guard_chart_out(out, sid, is_intraday=False, as_of=str(last_ymd or ""))
         if not isinstance(getattr(res, "face", None), dict):
             res.face = {}
         res.face["official_pct"] = _official_change_pct(path, sid, last_ymd, is_em)
@@ -7650,7 +7733,12 @@ def render_scenario_forecast(
         base_cap = report or f"{sid} {name}｜{badge}\n{_EW_FOOTER}"
         if "非買訊" not in base_cap:
             base_cap = f"{base_cap.rstrip()}\n{_EW_FOOTER}"
-        cap = _sync_caption_entry(_clip_caption(base_cap, 900), res)
+        cap = _telegram_caption_finalize(
+            _sync_caption_entry(_clip_caption(base_cap, 900), res),
+            is_intraday=False,
+            as_of=str(last_ymd or ""),
+            ssot=ssot_close,
+        )
         as_of = ""
         try:
             as_of = str(rows[-1].get("date") or "")[:10]
@@ -7698,13 +7786,19 @@ def render_scenario_forecast(
 
             c_last = float(df["close"].iloc[-1])
             c_prev = float(df["close"].iloc[-2]) if len(df) > 1 else c_last
-            meta_out["caption_html"] = build_wave_html_caption(
-                sid, name, res, price=c_last,
-                chg_pct=(c_last - c_prev) / c_prev * 100.0 if c_prev else 0.0,
-                vol_lots=float(df["volume"].iloc[-1]),
-                price_word="盤中" if is_live_bar else ("收盤（櫃買均價）" if is_em else "收盤"),
-                ladder_word="盤中現價" if is_live_bar else "當前收盤",
-                head_note=f"⚠️ {notice}" if notice else "",
+            meta_out["caption_html"] = _telegram_caption_finalize(
+                build_wave_html_caption(
+                    sid, name, res, price=c_last,
+                    chg_pct=(c_last - c_prev) / c_prev * 100.0 if c_prev else 0.0,
+                    vol_lots=float(df["volume"].iloc[-1]),
+                    price_word="盤中" if is_live_bar else ("收盤（櫃買均價）" if is_em else "收盤"),
+                    ladder_word="盤中現價" if is_live_bar else "當前收盤",
+                    head_note=f"⚠️ {notice}" if notice else "",
+                ),
+                is_intraday=False,
+                as_of=str(last_ymd or ""),
+                ssot=ssot_close,
+                already_html=True,
             )
         except Exception:
             logger.debug("HTML 階梯說明略過 sid=%s", sid, exc_info=True)
