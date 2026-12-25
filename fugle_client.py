@@ -38,6 +38,9 @@ HISTORICAL_SOFT = int(HISTORICAL_PER_MIN * SOFT_RATIO)
 WS_SUB_SOFT = int(WS_SUB_LIMIT * SOFT_RATIO)
 # Leaves the second official connection free for an overlapping deploy.
 WS_CONN_SOFT = 1
+TRADES_MAX_SYMBOLS = 16
+LARGE_ORDER_THRESHOLD_TWD = 1_000_000.0
+_TRADE_CHANNELS = frozenset({"trades", "trade"})
 # (connect, read): the fallback must still fit inside the QuoteBus 3.2s window.
 REST_TIMEOUT = (0.8, 1.2)
 MAX_WAIT_S = 2.0
@@ -239,6 +242,8 @@ def normalize_quote(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         "low": real("lowPrice", "lowTime"), "volume": lots("tradeVolume"),
         "yesterday_close": ref, "update_time": trade_at.strftime("%H:%M:%S"),
         "trade_date": day, "price_source": "fugle", "feed": "fugle",
+        "bid": _best_book_px(raw, "bid", "bidPrice", book="bids"),
+        "ask": _best_book_px(raw, "ask", "askPrice", book="asks"),
         "flow_raw": {
             "at_bid": lots("tradeVolumeAtBid"), "at_ask": lots("tradeVolumeAtAsk"),
             "avg_price": _num(raw.get("avgPrice")),
@@ -246,6 +251,18 @@ def normalize_quote(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         "halted": _flag(raw, "isHalted"),
         "disposition": _flag(raw, "isDisposition", "isDispositionStock"),
     }
+
+
+def _best_book_px(raw: Dict[str, Any], *keys: str, book: str) -> Optional[float]:
+    for key in keys:
+        px = _num(raw.get(key))
+        if px is not None:
+            return px
+    rows = raw.get(book) or raw.get(book + "Orders")
+    if isinstance(rows, list) and rows:
+        row = rows[0]
+        return _num(row.get("price") if isinstance(row, dict) else row)
+    return None
 
 
 def outer_ratio(flow_raw: Optional[Dict[str, Any]]) -> Optional[float]:
@@ -257,22 +274,40 @@ def outer_ratio(flow_raw: Optional[Dict[str, Any]]) -> Optional[float]:
 
 def intraday_flow(q: Optional[Dict[str, Any]], *, market_status: str, net_buy_5m: Optional[float] = None,
                   rs_vs_taiex: Optional[float] = None, as_of_ts: Optional[str] = None,
-                  gate_off: bool = False) -> Dict[str, Any]:
-    """缺值一律 None。大單買賣需逐筆成交，F1 不推估。"""
+                  gate_off: bool = False, large_order: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """缺值一律 None。未傳 large_order 時大單買賣維持 None，不拿日 K 推估。"""
     feed = (q or {}).get("feed")
     source = "unavailable" if not q else "fugle" if feed == "fugle" else "fallback_yahoo_mis"
     raw = (q or {}).get("flow_raw") if feed == "fugle" and not gate_off else None
+    buy_n = sell_n = None
+    if large_order is not None:
+        bn, sn = large_order.get("buy_n"), large_order.get("sell_n")
+        buy_n = int(bn) if bn is not None else None
+        sell_n = int(sn) if sn is not None else None
     return {
         "outer_ratio": outer_ratio(raw),
         "net_buy_5m": None if gate_off else net_buy_5m,
-        "large_order_buy": None,
-        "large_order_sell": None,
+        "large_order_buy": buy_n,
+        "large_order_sell": sell_n,
         "vwap": (raw or {}).get("avg_price"),
         "rs_vs_taiex": rs_vs_taiex,
         "source": source,
         "market_status": market_status if market_status in MARKET_STATUSES else "closed",
         "as_of_ts": as_of_ts,
     }
+
+
+def empty_large_order_summary(*, subscribed: bool = False) -> Dict[str, Any]:
+    return {"subscribed": bool(subscribed), "threshold_twd": int(LARGE_ORDER_THRESHOLD_TWD),
+            "buy_n": None, "sell_n": None, "buy_amt_twd": None, "sell_amt_twd": None}
+
+
+def format_large_order_summary(row: Optional[Dict[str, Any]], *, subscribed: bool) -> Dict[str, Any]:
+    if not subscribed or not row:
+        return empty_large_order_summary(subscribed=subscribed)
+    return {"subscribed": True, "threshold_twd": int(LARGE_ORDER_THRESHOLD_TWD),
+            "buy_n": int(row["buy_n"]), "sell_n": int(row["sell_n"]),
+            "buy_amt_twd": row["buy_amt"], "sell_amt_twd": row["sell_amt"]}
 
 
 # ---------------------------------------------------------------------------
@@ -415,20 +450,192 @@ def fetch_minutes(sid: str, day: str, clock: Dict[str, Any], market: str = "") -
 # WebSocket：單一連線擁有者＋優先序訂閱＋指數退避
 # ---------------------------------------------------------------------------
 def plan_subscriptions(active: Iterable[str], watch: Iterable[str], radar: Iterable[str],
-                       blocked: Callable[[str], bool], cap: int = WS_SUB_SOFT) -> List[str]:
-    """當前開啟標的 > 自選前排 > 雷達焦點；處置／凍結／指數由 blocked 判定後排除。"""
+                       blocked: Callable[[str], bool], cap: int = WS_SUB_SOFT,
+                       trades_n: int = 0) -> List[str]:
+    """當前開啟標的 > 自選前排 > 雷達焦點；處置／凍結／指數由 blocked 判定後排除。
+
+    aggregates 與 trades 共用 WS_SUB_SOFT slot：``trades_n`` 先扣再排 aggregates。
+    """
+    room = min(int(cap), WS_SUB_SOFT) - max(0, int(trades_n))
     out: List[str] = []
+    if room <= 0:
+        return out
     for group in (active, watch, radar):
         for sid in group:
-            if len(out) >= min(cap, WS_SUB_SOFT):
+            if len(out) >= room:
                 return out
             if sid not in out and not blocked(sid):
                 out.append(sid)
     return out
 
 
+def plan_trades_subscriptions(active: Iterable[str], watch: Iterable[str], radar: Iterable[str],
+                              blocked: Callable[[str], bool],
+                              cap: int = TRADES_MAX_SYMBOLS) -> List[str]:
+    """僅前排 active／自選加訂 trades；上限 TRADES_MAX_SYMBOLS，blocked 一律排除。"""
+    return plan_subscriptions(active, watch, radar, blocked, cap=min(int(cap), TRADES_MAX_SYMBOLS))
+
+
+def clip_ws_slots(aggregates: Sequence[str], trades: Sequence[str],
+                  cap: int = WS_SUB_SOFT) -> Tuple[List[str], List[str]]:
+    """(symbol, channel) 各佔 1 slot；trades 最多 16 檔，總數永遠 <= cap。"""
+    seen_t: List[str] = []
+    for sid in trades:
+        if sid not in seen_t:
+            seen_t.append(sid)
+        if len(seen_t) >= TRADES_MAX_SYMBOLS:
+            break
+    room = max(0, min(int(cap), WS_SUB_SOFT) - len(seen_t))
+    seen_a: List[str] = []
+    for sid in aggregates:
+        if sid not in seen_a:
+            seen_a.append(sid)
+        if len(seen_a) >= room:
+            break
+    return seen_a, seen_t
+
+
+def slot_key(sid: str, channel: str) -> str:
+    return f"{sid}:{channel}"
+
+
+def parse_slot(item: str) -> Tuple[str, str]:
+    if ":" in item:
+        sid, channel = item.rsplit(":", 1)
+        if channel in ("aggregates", "trades"):
+            return sid, channel
+    return item, "aggregates"
+
+
 def backoff_s(failures: int) -> float:
     return float(min(300, 2 ** max(0, failures)))
+
+
+_BUY_MARKS = frozenset({
+    "buy", "b", "buyer", "bidaggressor", "ask", "+", "up", "outer", "atask", "2",
+})
+_SELL_MARKS = frozenset({
+    "sell", "s", "seller", "askaggressor", "bid", "-", "down", "inner", "atbid", "1",
+})
+
+
+def _trade_body(event: Any) -> Dict[str, Any]:
+    if not isinstance(event, dict):
+        return {}
+    data = event.get("data")
+    if isinstance(data, dict) and ("price" in data or "size" in data or "volume" in data) and "price" not in event:
+        return data
+    return event
+
+
+def _is_trial_trade(body: Dict[str, Any]) -> bool:
+    if body.get("isTrial") is True:
+        return True
+    trial = body.get("lastTrial")
+    return bool(trial)
+
+
+def _is_trade_payload(body: Dict[str, Any]) -> bool:
+    ch = str(body.get("channel") or body.get("type") or "").lower()
+    if ch in _TRADE_CHANNELS:
+        return True
+    if body.get("lastTrade") is not None or "openPrice" in body or "avgPrice" in body:
+        return False
+    return "price" in body and ("size" in body or "volume" in body)
+
+
+def _trade_side(body: Dict[str, Any], quote: Optional[Dict[str, Any]]) -> Optional[str]:
+    for key in ("aggressor", "side", "tickType", "tick"):
+        mark = str(body.get(key) or "").strip().lower().replace("_", "").replace(" ", "")
+        if mark in _BUY_MARKS:
+            return "buy"
+        if mark in _SELL_MARKS:
+            return "sell"
+    price = _num(body.get("price"))
+    bid = _num(body.get("bid")) or _num((quote or {}).get("bid"))
+    ask = _num(body.get("ask")) or _num((quote or {}).get("ask"))
+    if price is None:
+        return None
+    if ask is not None and price >= ask:
+        return "buy"
+    if bid is not None and price <= bid:
+        return "sell"
+    return None
+
+
+def _trade_day(body: Dict[str, Any]) -> str:
+    raw = str(body.get("date") or body.get("as_of") or "").replace("-", "")[:8]
+    if len(raw) == 8 and raw.isdigit():
+        return raw
+    at = _ts(body.get("time") or body.get("datetime"))
+    return (at or datetime.now(TAIPEI)).strftime("%Y%m%d")
+
+
+class LargeOrderBook:
+    """每檔只留當日 {buy_n, sell_n, buy_amt, sell_amt, as_of}；上限 16、不存逐筆。"""
+
+    __slots__ = ("_lock", "_rows", "_day")
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._rows: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
+        self._day = ""
+
+    def ingest_trade_event(self, event: Any, quote: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+        body = _trade_body(event)
+        if not body or _is_trial_trade(body):
+            return None
+        price = _num(body.get("price"))
+        size = _num(body.get("size") if body.get("size") is not None else body.get("volume"))
+        if price is None or size is None or price <= 0 or size <= 0:
+            return None
+        amount = float(price) * float(size)
+        if amount < LARGE_ORDER_THRESHOLD_TWD:
+            return None
+        side = _trade_side(body, quote)
+        if side is None:
+            return None
+        sid = str(body.get("symbol") or "").strip()
+        if not sid:
+            return None
+        day = _trade_day(body)
+        with self._lock:
+            if self._day != day:
+                self._rows.clear()
+                self._day = day
+            row = self._rows.get(sid)
+            if row is None:
+                row = {"buy_n": 0, "sell_n": 0, "buy_amt": 0.0, "sell_amt": 0.0, "as_of": day}
+            elif row.get("as_of") != day:
+                row = {"buy_n": 0, "sell_n": 0, "buy_amt": 0.0, "sell_amt": 0.0, "as_of": day}
+            if side == "buy":
+                row["buy_n"] = int(row["buy_n"]) + 1
+                row["buy_amt"] = float(row["buy_amt"]) + amount
+            else:
+                row["sell_n"] = int(row["sell_n"]) + 1
+                row["sell_amt"] = float(row["sell_amt"]) + amount
+            self._rows[sid] = row
+            self._rows.move_to_end(sid)
+            while len(self._rows) > TRADES_MAX_SYMBOLS:
+                self._rows.popitem(last=False)
+            return dict(row)
+
+    def get_large_order_summary(self, symbol: str, as_of: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        sid = str(symbol or "").strip()
+        want = str(as_of or "").replace("-", "")[:8] or None
+        with self._lock:
+            if want and self._day and want != self._day:
+                return None
+            row = self._rows.get(sid)
+            if not row:
+                return None
+            if want and row.get("as_of") != want:
+                return None
+            return dict(row)
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._rows)
 
 
 class StreamGuard:
@@ -442,6 +649,8 @@ class StreamGuard:
         self.subscribed: "OrderedDict[str, str]" = OrderedDict()
         self._latest: "OrderedDict[str, Tuple[float, Dict[str, Any]]]" = OrderedDict()
         self.thread: Optional[threading.Thread] = None
+        self.large_orders = LargeOrderBook()
+        self._trades_plan: Optional[Callable[[], Sequence[str]]] = None
 
     def acquire_leader(self) -> bool:
         with self._lock:
@@ -494,7 +703,21 @@ class StreamGuard:
             return dict(hit[1])
         return None
 
-    async def _session(self, plan: Callable[[], Sequence[str]], active: Callable[[], bool]) -> None:
+    def ingest_trade_event(self, event: Any) -> Optional[Dict[str, Any]]:
+        body = _trade_body(event)
+        quote = self.latest(str(body.get("symbol") or "")) if body else None
+        return self.large_orders.ingest_trade_event(event, quote=quote)
+
+    def get_large_order_summary(self, symbol: str, as_of: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        return self.large_orders.get_large_order_summary(symbol, as_of=as_of)
+
+    def is_trades_subscribed(self, sid: str) -> bool:
+        key = slot_key(str(sid or ""), "trades")
+        with self._lock:
+            return key in self.subscribed
+
+    async def _session(self, plan: Callable[[], Sequence[str]], active: Callable[[], bool],
+                       trades_plan: Optional[Callable[[], Sequence[str]]] = None) -> None:
         import aiohttp
 
         async with aiohttp.ClientSession() as http:
@@ -506,17 +729,20 @@ class StreamGuard:
                 self.connected, self.failures = True, 0
                 pending: Dict[str, bool] = {}
                 while active():
-                    want = list(plan())[:WS_SUB_SOFT]
-                    for sid, sub_id in list(self.subscribed.items()):
-                        if sid not in want:
+                    trades = list((trades_plan or self._trades_plan or (lambda: []))())
+                    aggs, trades = clip_ws_slots(list(plan()), trades)
+                    want = [slot_key(s, "aggregates") for s in aggs] + [slot_key(s, "trades") for s in trades]
+                    for key, sub_id in list(self.subscribed.items()):
+                        if key not in want:
                             await ws.send_json({"event": "unsubscribe", "data": {"id": sub_id}})
-                            self.subscribed.pop(sid, None)
-                    for sid in want:
-                        if sid not in self.subscribed and sid not in pending and \
+                            self.subscribed.pop(key, None)
+                    for key in want:
+                        if key not in self.subscribed and key not in pending and \
                                 len(self.subscribed) + len(pending) < WS_SUB_SOFT:
-                            pending[sid] = True
+                            pending[key] = True
+                            sid, channel = parse_slot(key)
                             await ws.send_json({"event": "subscribe",
-                                                "data": {"channel": "aggregates", "symbol": sid}})
+                                                "data": {"channel": channel, "symbol": sid}})
                     deadline = time.monotonic() + 15
                     while time.monotonic() < deadline and active():
                         try:
@@ -525,17 +751,25 @@ class StreamGuard:
                             continue
                         event, data = (msg or {}).get("event"), (msg or {}).get("data") or {}
                         sid = str(data.get("symbol") or "")
+                        channel = str(data.get("channel") or "")
+                        key = slot_key(sid, channel) if channel in ("aggregates", "trades") else ""
                         if event == "subscribed" and sid:
-                            pending.pop(sid, None)
-                            self.subscribed[sid] = str(data.get("id") or "")
+                            if not key:
+                                key = next((k for k in pending if parse_slot(k)[0] == sid), slot_key(sid, "aggregates"))
+                            pending.pop(key, None)
+                            self.subscribed[key] = str(data.get("id") or "")
                         elif event == "data" and sid:
-                            q = normalize_quote(data)
-                            if q:
-                                self.put(sid, q)
+                            if _is_trade_payload(data):
+                                self.ingest_trade_event(data)
+                            else:
+                                q = normalize_quote(data)
+                                if q:
+                                    self.put(sid, q)
                         elif event == "error":
                             pending.clear()
 
-    def run_forever(self, plan: Callable[[], Sequence[str]], active: Callable[[], bool]) -> None:
+    def run_forever(self, plan: Callable[[], Sequence[str]], active: Callable[[], bool],
+                    trades_plan: Optional[Callable[[], Sequence[str]]] = None) -> None:
         while True:
             try:
                 ready = configured() and active() and self.acquire_leader()
@@ -549,7 +783,7 @@ class StreamGuard:
                 time.sleep(60)
                 continue
             try:
-                asyncio.run(self._session(plan, active))
+                asyncio.run(self._session(plan, active, trades_plan))
             except Exception as exc:
                 self.failures += 1
                 logger.warning("富果 WS 斷線：%s，%ss 後重連", type(exc).__name__, int(backoff_s(self.failures)))
@@ -557,12 +791,22 @@ class StreamGuard:
                 self.close_connection()
             time.sleep(backoff_s(self.failures) if self.failures else 5)
 
-    def start(self, plan: Callable[[], Sequence[str]], active: Callable[[], bool]) -> None:
+    def start(self, plan: Callable[[], Sequence[str]], active: Callable[[], bool],
+              trades_plan: Optional[Callable[[], Sequence[str]]] = None) -> None:
         with self._lock:
+            self._trades_plan = trades_plan
             if self.thread is None:
-                self.thread = threading.Thread(target=self.run_forever, args=(plan, active),
+                self.thread = threading.Thread(target=self.run_forever, args=(plan, active, trades_plan),
                                                name="fugle-ws", daemon=True)
                 self.thread.start()
+
+
+def ingest_trade_event(event: Any) -> Optional[Dict[str, Any]]:
+    return STREAM.ingest_trade_event(event)
+
+
+def get_large_order_summary(symbol: str, as_of: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    return STREAM.get_large_order_summary(symbol, as_of=as_of)
 
 
 STREAM = StreamGuard()

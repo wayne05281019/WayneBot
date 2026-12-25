@@ -480,9 +480,9 @@ def test_non_disposition_badge_does_not_gate_flow(fugle, legacy, db, monkeypatch
     seen = []
     real = api._flow
 
-    def spy(bus, sid, q, now, clock, market, gate_off):
+    def spy(bus, sid, q, now, clock, market, gate_off, **kwargs):
         seen.append(gate_off)
-        return real(bus, sid, q, now, clock, market, gate_off)
+        return real(bus, sid, q, now, clock, market, gate_off, **kwargs)
 
     monkeypatch.setattr(api, "_flow", spy)
     row = api.live_tick_view("AB", now=NOW)[1]
