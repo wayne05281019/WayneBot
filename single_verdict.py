@@ -582,17 +582,17 @@ def resolve_single_verdict(
     else:
         levels = _levels(close, src_defense, src_invalidation, chosen.get("direction"), market)
     try:
-        from structure_readout import clamp_invalidation_distance
+        from structure_readout import clamp_invalidation_distance, reanchor_far_defense
 
-        d2, i2, level_note = clamp_invalidation_distance(
-            df,
-            levels.get("defense_px"),
-            levels.get("invalidation_px"),
+        level_kw = dict(
             bull=str(chosen.get("direction") or "") != "bear",
             market=market,
             primary_code=str(chosen.get("primary_code") or ""),
             liquidity_frozen=str(chosen.get("primary_code") or "") in FREEZE_CODES,
         )
+        d1, i1, far_note = reanchor_far_defense(df, levels.get("defense_px"), levels.get("invalidation_px"), **level_kw)
+        d2, i2, level_note = clamp_invalidation_distance(df, d1, i1, **level_kw)
+        level_note = level_note or far_note
         levels["defense_px"] = d2
         levels["invalidation_px"] = i2
         levels["defense_level"] = d2
@@ -710,6 +710,9 @@ def resolve_single_verdict(
     if str(chosen.get("primary_code") or "") in ABC_MODES and not _abc_confirmed(res):
         launch_ok = False
         match_status = "open"
+    quant = _quant_gate(res, df, chosen, levels, market)
+    if quant["quant_launch_blocked"]:
+        launch_ok = False
     mtf = mtf_decision(
         chosen.get("direction"),
         getattr(res, "mtf_60_dir", None),
@@ -757,4 +760,42 @@ def resolve_single_verdict(
         "risk_note": risk_note,
         "secondary_flags": secondary,
         "match_status": match_status,
+        "quant_downgrade_flags": quant["quant_downgrade_flags"],
+        "quant_soft_flags": quant["quant_soft_flags"],
+        "quant_launch_blocked": quant["quant_launch_blocked"],
     }
+
+
+def _quant_gate(res: Any, df: pd.DataFrame, chosen: Dict[str, Any], levels: Dict[str, Any], market: str) -> Dict[str, Any]:
+    """量化降權與目標合理性：與 phase3_eval.launch_allowed 同一個出口，算不出就不擋。"""
+    empty = {"quant_downgrade_flags": [], "quant_soft_flags": [], "quant_launch_blocked": False}
+    code = str(chosen.get("primary_code") or "")
+    try:
+        from headless_core import quant_downgrade
+        from structure_readout import build_targets, separate_defense
+    except Exception:
+        return empty
+    target_flags: List[str] = []
+    try:
+        direction = chosen.get("direction")
+        defense, invalidation, _ = separate_defense(
+            df, levels.get("defense_px"), levels.get("invalidation_px"),
+            bull=str(direction or "") != "bear", market=market, primary_code=code,
+            liquidity_frozen=code in FREEZE_CODES,
+        )
+        pack = build_targets(
+            res, df,
+            close=float(df["close"].iloc[-1]),
+            invalidation=invalidation,
+            market=market,
+            frozen=code in ("LIQUIDITY_FROZEN", "INSUFFICIENT_DATA"),
+            direction=direction,
+            defense=defense,
+        )
+        target_flags = list(pack.get("target_flags") or [])
+    except Exception:
+        target_flags = []
+    try:
+        return quant_downgrade(df, direction=chosen.get("direction"), market=market, res=res, target_flags=target_flags)
+    except Exception:
+        return empty

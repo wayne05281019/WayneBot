@@ -454,6 +454,97 @@ def parabolic_sub_tag(df: pd.DataFrame) -> str:
     return "PARABOLIC_CONTINUATION"
 
 
+QUANT_MV20_MIN_LOTS = 500.0
+QUANT_BIAS_HARD = 0.20
+QUANT_BIAS_SOFT = 0.15
+QUANT_CLIMAX_X = 3.0
+QUANT_CLIMAX_SEVERE_X = 4.0
+BEAR_BARE_K = frozenset({"LONG_BLACK", "STRONG_BLACK", "UPPER_WICK", "locked_dn"})
+QUANT_HARD_TARGET_FLAGS = ("target_inverted", "target_rr_too_low")
+
+
+def _vol_series(df: pd.DataFrame) -> Optional[pd.Series]:
+    if df is None or "volume" not in getattr(df, "columns", []):
+        return None
+    vol = pd.to_numeric(df["volume"], errors="coerce")
+    if vol.isna().all() or float(vol.fillna(0).abs().sum()) <= 0:
+        return None
+    return vol.astype(float)
+
+
+def quant_downgrade(
+    df: pd.DataFrame,
+    *,
+    direction: Any,
+    market: str = "",
+    res: Any = None,
+    target_flags: Optional[Sequence[str]] = None,
+) -> Dict[str, Any]:
+    """§10.6 量化降權雙閘的唯一出口。只讀到 T 為止的日K，量能單位是張；缺欄就略過該條，不拋例外。
+
+    硬旗標任一成立即壓 launch；軟旗標只記錄。不改主判、不改 match_status。
+    """
+    hard: List[str] = []
+    soft: List[str] = []
+    side = str(direction or "")
+    index_market = str(market or "").upper() in INDEX_MARKETS
+    n = 0 if df is None else len(df)
+    if n >= 2 and {"close", "open", "high", "low"}.issubset(getattr(df, "columns", [])):
+        close = df["close"].astype(float)
+        last = float(close.iloc[-1])
+        vol = None if index_market else _vol_series(df)
+        if vol is None and not index_market:
+            soft.append("volume_missing")
+        if vol is not None and n >= 20:
+            mv20 = float(vol.tail(20).fillna(0).mean())
+            if mv20 < QUANT_MV20_MIN_LOTS:
+                hard.append("thin_liquidity_mv20_lt_500")
+        if vol is not None and n >= 21:
+            base = float(vol.iloc[-21:-1].fillna(0).mean())
+            today = float(vol.iloc[-1] if vol.iloc[-1] == vol.iloc[-1] else 0.0)
+            if base > 0 and today >= QUANT_CLIMAX_X * base:
+                hard.append("climax_vol_3x")
+                if today >= QUANT_CLIMAX_SEVERE_X * base:
+                    hard.append("climax_vol_4x_severe")
+        if side == "bull" and n >= 20:
+            ma20 = float(close.tail(20).mean())
+            if n >= 60:
+                ma60 = float(close.tail(60).mean())
+                if last < ma20 and last < ma60:
+                    hard.append("below_ma20_and_ma60")
+            bias = last / ma20 - 1.0 if ma20 > 0 else 0.0
+            if bias >= QUANT_BIAS_HARD - 1e-12:
+                hard.append("ma20_bias_ge_20pct")
+            elif bias >= QUANT_BIAS_SOFT - 1e-12:
+                soft.append("ma20_bias_15_20_soft")
+        if side == "bull":
+            try:
+                from wave_core_guard import naked_k_classify
+
+                bar = naked_k_classify(df, -1)
+                if bool(bar.get("locked_dn")) or str(bar.get("code") or "") in BEAR_BARE_K:
+                    hard.append("bare_k_bear_conflict")
+            except Exception:
+                pass
+            if res is not None and n >= 8:
+                try:
+                    from main_force_intent import read_intent
+
+                    intent = read_intent(df, res)
+                    if bool(intent.veto_green) or bool(intent.abandon):
+                        hard.append("intent_distribution_conflict")
+                except Exception:
+                    pass
+    for flag in target_flags or []:
+        if flag in QUANT_HARD_TARGET_FLAGS:
+            hard.append(flag)
+        elif flag:
+            soft.append(flag)
+    hard = list(dict.fromkeys(hard))
+    soft = list(dict.fromkeys(soft))
+    return {"quant_downgrade_flags": hard, "quant_soft_flags": soft, "quant_launch_blocked": bool(hard)}
+
+
 def classify_nonwave(df: pd.DataFrame, *, vol_reliable: bool = True, disposition: bool = False, ex_rights: bool = False, emerging_lots: Optional[float] = None, failed: bool = False, post_break: bool = False, emerging: bool = False, reclaim_watch: bool = False) -> str:
     if df is None or len(df) < 20:
         return "INSUFFICIENT_DATA"
@@ -798,8 +889,14 @@ def attach_headless(res: Any, df: pd.DataFrame, *, minute_bars: Optional[Sequenc
         "elim_rows": verdict.get("elim_rows") or [],
         "mtf_resonance": verdict.get("mtf_resonance"),
         "mtf_reason": verdict.get("mtf_reason"),
+        "quant_downgrade_flags": list(verdict.get("quant_downgrade_flags") or []),
+        "quant_soft_flags": list(verdict.get("quant_soft_flags") or []),
+        "quant_launch_blocked": bool(verdict.get("quant_launch_blocked")),
     })
     res.single_verdict = verdict
+    res.quant_downgrade_flags = base["quant_downgrade_flags"]
+    res.quant_soft_flags = base["quant_soft_flags"]
+    res.quant_launch_blocked = base["quant_launch_blocked"]
     res.state_match = base
     res.level_contract = verdict.get("level_contract") or {}
     res.direction = verdict.get("direction")
