@@ -789,6 +789,12 @@ _REASON_ZH = {
     "break_or_regime": "突破或制度切換",
     "post_break_released": "破位後釋放",
     "reverse_risk_release": "反向風險釋放",
+    "post_break_quiet": "破位後靜待確認",
+    "parabolic_cooled": "高乖離降溫",
+    "parabolic_priority": "高乖離優先",
+    "price_moved": "價位已移動",
+    "await_second_day": "待第二日確認",
+    "confirmed_two_days": "連續兩日確認",
 }
 
 
@@ -849,7 +855,10 @@ def _mtf_cells(payload: Dict[str, Any], sector_rank: Optional[Dict[str, Any]]) -
     frozen = bool(meta.get("is_liquidity_frozen"))
     disp = bool(meta.get("is_disposition"))
     mtf = verdict.get("mtf_resonance")
-    mtf_text = {"aligned": "共振", "conflict": "衝突", "unavailable": "缺分K"}.get(str(mtf or ""), "未判")
+    mtf_text = {
+        "aligned": "共振", "conflict": "衝突", "unavailable": "缺分K",
+        "conf60_conflict_bear": "60分偏空衝突", "conf60_conflict_bull": "60分偏多衝突",
+    }.get(str(mtf or ""), "未判")
     reliable = bool(last.get("vol_reliable")) and not frozen and not disp
     vr5 = _num(last.get("vr5"))
     vol_text = f"{vr5:.1f}倍(5日均)" if reliable and vr5 is not None else "停用量比"
@@ -877,10 +886,17 @@ def _ladder_preview(rows, close, index):
             for p in nearest]
 
 
+def _zh_gt(text: Any) -> str:
+    s = str(text or "")
+    s = re.sub(r">\s*5\s*日均量", "超過 5 日均量", s)
+    return re.sub(r"(?<![<\-A-Za-z/])>(?!=)", "超過 ", s)
+
+
 def _plain(text):
     s = re.sub(r"\s*A-?B-?C\s*", "三段", str(text or ""), flags=re.I).replace("對數", "等比例")
     s = s.replace("W底（雙重底）", "雙重底").replace("M頭（雙重頂）", "雙重頂")
-    return re.sub(r"\b[A-Z][A-Z_]{2,}\b", "未分類", s)
+    s = re.sub(r"\b[A-Z][A-Z_]{2,}\b", "未分類", s)
+    return _zh_gt(s)
 
 
 def _why_chain(payload, targets, close):
@@ -1084,18 +1100,30 @@ def _elim_rows_public(verdict: Dict[str, Any]) -> List[Dict[str, Any]]:
     claimed = {str(verdict.get("primary_code") or "")}
     claimed.update(str(alt.get("code") or "") for alt in (verdict.get("alternatives") or [])[:2])
     claimed.discard("")
+    reason_zh = {
+        "unconfirmed": "未確認", "volume": "量能不足", "not_primary": "非主判",
+        "position": "位置不符", "direction": "方向不符",
+        "shadow_only": "影子觀察型態（不作主判）",
+    }
     out: List[Dict[str, Any]] = []
     for r in verdict.get("elim_rows") or []:
         code = str(r.get("code") or "")
         if code and code in claimed:
             continue
+        zh = primary_name_zh(code) if code else ""
+        name = zh if zh and zh != code else (r.get("name") or zh or code)
+        is_primary = r.get("primary") if "primary" in r else (
+            str(r.get("tier") or "") != "shadow_only" and str(r.get("role") or "") != "shadow_only"
+        )
         out.append({
             "code": r.get("code"),
-            "name": _plain(r.get("name")),
+            "name": _plain(name),
             "direction": r.get("direction"),
-            "reject_reasons": [{"unconfirmed": "未確認", "volume": "量能不足", "not_primary": "非主判",
-                                "position": "位置不符", "direction": "方向不符"}.get(reason, reason if re.search("[一-鿿]", reason) else "條件未符")
-                               for reason in r.get("reject_reasons") or []],
+            "primary": bool(is_primary),
+            "reject_reasons": [
+                _zh_gt(reason_zh.get(reason, reason if re.search("[一-鿿]", str(reason or "")) else "條件未符"))
+                for reason in r.get("reject_reasons") or []
+            ],
         })
     return out
 
@@ -1313,6 +1341,27 @@ def _payload_minutes(bars: Sequence[Dict[str, Any]], payload: Dict[str, Any]) ->
     return out
 
 
+def _bars_for_subwave(bars: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    for bar in bars or []:
+        if bar.get("h") is not None and bar.get("l") is not None and bar.get("c") is not None:
+            out.append(bar)
+            continue
+        raw = bar.get("ohlc_raw") or {}
+        digits = "".join(ch for ch in str(bar.get("t") or bar.get("timestamp") or bar.get("trade_date") or "") if ch.isdigit())
+        if not raw or len(digits) < 8:
+            continue
+        try:
+            out.append({
+                "t": digits if len(digits) >= 12 else digits[:8] + "0900",
+                "o": float(raw["o"]), "h": float(raw["h"]), "l": float(raw["l"]), "c": float(raw["c"]),
+                "v": float(bar.get("volume") or bar.get("v") or 0),
+            })
+        except (TypeError, ValueError, KeyError):
+            continue
+    return out
+
+
 def _hydrate_15m_from_memory(payload: Dict[str, Any], sid: str, day: str) -> Dict[str, Any]:
     """缺庫 15 分只進有界 TTL 記憶體；處置分盤與流動性凍結不打遠端。"""
     meta = payload.get("meta") or {}
@@ -1330,6 +1379,29 @@ def _hydrate_15m_from_memory(payload: Dict[str, Any], sid: str, day: str) -> Dic
     honesty["source_15m"] = "memory_yahoo"
     new_meta = dict(meta)
     new_meta["intraday_availability"] = honesty
+    frozen = bool(meta.get("is_liquidity_frozen"))
+    disp = bool(meta.get("is_disposition"))
+    if not frozen and not disp:
+        from chart_payload_v2 import resolve_subwave_tf, subwave_15m_trim_observation
+
+        sub = resolve_subwave_tf(
+            _bars_for_subwave(payload.get("bars_60m") or []),
+            _bars_for_subwave(payload.get("bars_30m") or []),
+            bars15,
+            disposition=False,
+            frozen=False,
+        )
+        new_meta["subwave_tf"] = sub.get("subwave_tf")
+        new_meta["subwave_downgrade_reason"] = sub.get("subwave_downgrade_reason")
+        new_meta["subwave_segments_count"] = sub.get("subwave_segments_count")
+        direction = (payload.get("verdict") or {}).get("direction")
+        hint = subwave_15m_trim_observation(sub, direction=direction, disposition=False, frozen=False)
+        obs = dict(payload.get("structure_observations") or {})
+        obs["subwave_15m_trim_hint"] = hint
+        out["structure_observations"] = obs
+        holding = dict(payload.get("holding_view") or {})
+        holding["subwave_trim_hint"] = hint
+        out["holding_view"] = holding
     out["meta"] = new_meta
     return out
 
@@ -1864,6 +1936,15 @@ def _row(con, sql, *args):
         return None
 
 
+def _rows(con, sql, *args):
+    try:
+        return con.execute(sql, args).fetchall()
+    except sqlite3.OperationalError as exc:
+        if "no such table" not in str(exc):
+            raise
+        return []
+
+
 def _market_open(bus, now):
     from tw_holidays import _SEED_CLOSED
 
@@ -1882,11 +1963,20 @@ def _instrument(bus, sid, latest):
             row = _row(con, "SELECT market FROM daily_quotes WHERE stock_id=? ORDER BY date DESC LIMIT 1", sid)
             if not row:
                 row = _row(con, "SELECT market FROM stock_directory WHERE stock_id=? LIMIT 1", sid)
-            em = _row(con, "SELECT volume FROM emerging_quotes WHERE stock_id=? ORDER BY date DESC LIMIT 1", sid) if not row or row[0] == "EM" else None
+            em_rows = _rows(
+                con,
+                "SELECT volume FROM emerging_quotes WHERE stock_id=? ORDER BY date DESC LIMIT 20",
+                sid,
+            ) if not row or row[0] == "EM" else []
+            em = bool(em_rows)
             market = "EM" if em else _MARKETS.get(row[0]) if row else None
+            from headless_core import emerging_liquidity_frozen
+            vols = [item[0] for item in reversed(em_rows)] if em_rows else None
+            last_lots = em_rows[0][0] if em_rows else None
+            frozen = bool(em and emerging_liquidity_frozen(vols, last_lots))
             disp = _row(con, "SELECT 1 FROM disposition_notices WHERE stock_id=? AND ? BETWEEN start_ymd AND end_ymd", sid, bus.day)
             ex = _row(con, "SELECT 1 FROM ex_rights WHERE stock_id=? AND ex_date=?", sid, bus.day)
-            return market, bool(em and float(em[0] or 0) < 20), bool(disp), bool(ex)
+            return market, frozen, bool(disp), bool(ex)
 
     market, frozen, disp, ex = bus.info.get((sid, latest), 300, load)
     key = (bus.path, latest, sid)
@@ -1977,14 +2067,16 @@ def _observe(bus, sid, q, now):
         return {"live_status": "stale_prev_day"}
     volume = _num(q.get("volume"))
     minute = dt.hour * 60 + dt.minute
-    src = str((q or {}).get("price_source") or "")
-    if 540 <= minute <= 900 and src != "yesterday":
+    src = (q or {}).get("price_source")
+    src_text = str(src) if src not in (None, "") else ""
+    if 540 <= minute <= 900 and src_text != "yesterday":
         bus.record(sid, minute, px, volume or 0)
     ref = _num(q.get("yesterday_close"))
     pct = _dist_pct(px, ref) if ref else _num(q.get("pct_change", q.get("pct")))
     return {"live_status": "ok", "live_date": bus.day, "update_time": dt.strftime("%H:%M:%S"),
             "price": px, "close": px, "volume": volume, "pct_change": pct, "change_pct_text": fmt_pct(pct),
-            "change": round(px - ref, 2) if ref else _num(q.get("change"))}
+            "change": round(px - ref, 2) if ref else _num(q.get("change")),
+            "price_source": src_text or None}
 
 
 def _line_state(price, levels):

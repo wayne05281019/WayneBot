@@ -56,6 +56,21 @@ NAME_ZH = {
     "FAILED_PATTERN_DIGEST": "失敗型態消化",
     "CHOP_WHIPSAW": "震盪洗盤",
     "NO_CLEAR_STRUCTURE": "無明確結構",
+    "ROUNDING_TOP": "圓弧頂",
+    "ROUNDING_BOTTOM": "圓弧底",
+    "CUP_HANDLE": "杯柄",
+    "FLAG_BULL": "多頭旗型",
+    "FLAG_BEAR": "空頭旗型",
+    "ISLAND_BOTTOM": "島狀反轉底",
+    "ISLAND_TOP": "島狀反轉頂",
+    "COMPOUND_HNS_B": "複合頭肩底",
+    "COMPOUND_HNS_T": "複合頭肩頂",
+    "DIAMOND_TOP": "鑽石頂",
+    "DIAMOND_BOTTOM": "鑽石底",
+    "BROADENING": "擴散喇叭",
+    "CHANNEL": "通道",
+    "N_UP": "N字上漲",
+    "N_DOWN": "N字下跌",
 }
 FREEZE_CODES = frozenset({"LIQUIDITY_FROZEN", "INSUFFICIENT_DATA", "EX_RIGHTS_RESET"})
 DOWNSIDE_CODES = frozenset({
@@ -393,6 +408,57 @@ def _num(value: Any) -> Optional[float]:
     return px
 
 
+def _below_close_levels(close: float, defense: Any, invalidation: Any) -> List[float]:
+    kept: List[float] = []
+    for raw in (defense, invalidation):
+        px = _num(raw)
+        if px is not None and px <= close:
+            kept.append(px)
+    return kept
+
+
+def _downside_structure_supports(close: float, df: pd.DataFrame, res: Any = None) -> List[float]:
+    """多方／高乖離空檔時，只收集真實下檔結構：主浪錨點、近 20 日低、樞紐低。"""
+    if res is not None:
+        try:
+            from structure_readout import wave_structure_anchors
+
+            anchors = wave_structure_anchors(res, close)
+        except Exception:
+            anchors = None
+        if anchors:
+            found: List[float] = []
+            for key in ("defense", "invalidation"):
+                px = _num(anchors.get(key))
+                if px is not None and px <= close:
+                    found.append(px)
+            if found:
+                return found
+    if df is None or getattr(df, "empty", True) or "low" not in getattr(df, "columns", []):
+        return []
+    lows = df["low"].astype(float).iloc[-20:]
+    floor = _num(lows.min())
+    if floor is not None and floor <= close:
+        return [floor]
+    kept: List[float] = []
+    vals = list(lows)
+    for i in range(1, len(vals) - 1):
+        mid = float(vals[i])
+        if mid <= float(vals[i - 1]) and mid <= float(vals[i + 1]):
+            px = _num(mid)
+            if px is not None and px <= close:
+                kept.append(px)
+    return kept
+
+
+def _pair_from_supports(kept: List[float]) -> tuple:
+    if len(kept) >= 2:
+        return max(kept), min(kept)
+    if len(kept) == 1:
+        return kept[0], kept[0]
+    return None, None
+
+
 def _source_levels(
     close: float,
     defense: Any,
@@ -401,6 +467,7 @@ def _source_levels(
     chosen: Dict[str, Any],
     scan: Dict[str, Any],
     df: pd.DataFrame,
+    res: Any = None,
 ) -> tuple:
     code = str(chosen.get("primary_code") or "")
     pattern = _core_pattern(scan, code)
@@ -410,34 +477,44 @@ def _source_levels(
     side = str(direction or "")
     if code == "APPROACHING_UP_BREAKDOWN":
         return defense, invalidation
-    downside = side in ("", "both", "None") or code in DOWNSIDE_CODES or code in FREEZE_CODES
     if side == "bear":
         return defense, invalidation
-    if downside or side != "bull":
-        kept = []
-        for raw in (defense, invalidation):
-            px = _num(raw)
-            if px is not None and px <= close:
-                kept.append(px)
-        if not kept and df is not None and not df.empty:
-            low = _num(df["low"].astype(float).iloc[-20:].min())
-            if low is not None and low <= close:
-                kept.append(low)
-        if len(kept) >= 2:
-            return max(kept), min(kept)
-        if len(kept) == 1:
-            return kept[0], kept[0]
-        return None, None
-    return defense, invalidation
+    kept = _below_close_levels(close, defense, invalidation)
+    if not kept:
+        kept = _downside_structure_supports(close, df, res)
+    return _pair_from_supports(kept)
 
 
-def _levels(close: float, defense: Any, invalidation: Any, direction: Optional[str], market: str = "") -> Dict[str, Any]:
+def _levels(
+    close: float,
+    defense: Any,
+    invalidation: Any,
+    direction: Optional[str],
+    market: str = "",
+    df: Optional[pd.DataFrame] = None,
+    res: Any = None,
+) -> Dict[str, Any]:
     from headless_core import align_levels
 
     bull = str(direction or "") != "bear"
+    if bull:
+        below = _below_close_levels(close, defense, invalidation)
+        if below:
+            defense, invalidation = _pair_from_supports(below)
+        else:
+            extra = _downside_structure_supports(close, df, res)
+            if extra:
+                defense, invalidation = _pair_from_supports(extra)
     aligned = align_levels(close, defense, invalidation, bull=bull)
     defense_px = _tick(aligned.get("defense_level"), market)
     invalidation_px = _tick(aligned.get("invalidation_level"), market)
+    if bull and (defense_px is None or invalidation_px is None):
+        extra = _downside_structure_supports(close, df, res)
+        if extra:
+            defense, invalidation = _pair_from_supports(extra)
+            aligned = align_levels(close, defense, invalidation, bull=bull)
+            defense_px = _tick(aligned.get("defense_level"), market)
+            invalidation_px = _tick(aligned.get("invalidation_level"), market)
     if defense_px is not None and invalidation_px is not None:
         if bull and invalidation_px > defense_px:
             defense_px, invalidation_px = invalidation_px, defense_px
@@ -556,6 +633,7 @@ def resolve_single_verdict(
         chosen,
         scan,
         df,
+        res,
     )
     anchor_source = None
     if str(chosen.get("primary_code") or "") == "DISPOSITION_RANGE":
@@ -580,7 +658,7 @@ def resolve_single_verdict(
             "invalidation_level": invalidation_px,
         }
     else:
-        levels = _levels(close, src_defense, src_invalidation, chosen.get("direction"), market)
+        levels = _levels(close, src_defense, src_invalidation, chosen.get("direction"), market, df, res)
     try:
         from structure_readout import clamp_invalidation_distance, reanchor_far_defense
 
