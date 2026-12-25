@@ -7,6 +7,7 @@ from typing import List
 import numpy as np
 import pandas as pd
 
+from chart_patterns import scan_patterns_v1
 from elliott_wave_engine import analyze_wave_structure
 
 
@@ -82,8 +83,11 @@ def bear_w4_breach_df() -> pd.DataFrame:
 
 
 def test_expanded_flat_trap_degrades_to_box():
-    res = analyze_wave_structure(expanded_flat_trap_df(), "T004", "擴張平台陷阱")
-    assert res.mode == "FALLBACK_FIB_BOX"
+    df = expanded_flat_trap_df()
+    res = analyze_wave_structure(df, "T004", "擴張平台陷阱")
+    # 掃描器主型態是測量缺口時由第三層接手，不再落到黃金比例箱型；題旨仍是不得硬套推動浪。
+    assert res.mode == "CHART_PATTERN"
+    assert res.chart_pattern.code == scan_patterns_v1(df)["primary"]["code"] == "GAP_MEASURING"
     assert "W5_0.618x" not in res.targets
     assert res.vol_zone is not None
 
