@@ -16,9 +16,11 @@
   var PAD_L = 6;
   var MIN_DATE_GAP = 56;
   var SUB_LOD = 90;
+  var SUB_H = 18;
+  const SUB_TFS = ['60m', '30m', '15m'];
   const FAMILY = ' -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", sans-serif';
   const FONT = 'bold 13px' + FAMILY;
-  const FONT_SMALL = '12px' + FAMILY;
+  const FONT_SMALL = '13px' + FAMILY;
   const FILL = {invalidation:'#E11D48', defense_invalidation:'#E11D48', target:'#4C1D95'};
   const changeColor = n => n > 0 ? C.up : n < 0 ? C.down : C.axisText;
   var PRIORITY = { invalidation: 0, defense_invalidation: 0, defense: 1, confirm: 2, price: 3, target: 4 };
@@ -331,6 +333,18 @@
     });
   }
 
+  // 降階說明放不下時在「・」換行，不壓扁字。
+  function wrapParts(ctx, text, width) {
+    ctx.font = '13px' + FAMILY;
+    const lines = [];
+    for (const part of text ? text.split('・') : []) {
+      const joined = lines.length ? lines[lines.length - 1] + '・' + part : part;
+      if (lines.length && ctx.measureText(joined).width <= width) lines[lines.length - 1] = joined;
+      else lines.push(part);
+    }
+    return lines;
+  }
+
   function drawPane(canvas, hud, opts) {
     var g = prep(canvas);
     var gh = prep(hud);
@@ -348,7 +362,8 @@
     ctx.fillRect(0, 0, W, H);
     const daily = opts.pane === 'daily';
     const narrow = W < 700;
-    var plot = { x0: PAD_L, x1: W - axisW, y0: HUD_H + (daily ? 20 : 0) + (narrow ? 22 : 0), y1: H - TIME_H };
+    const sub = wrapParts(gh.ctx, !daily && opts.subTag || '', W - 16);
+    var plot = { x0: PAD_L, x1: W - axisW, y0: HUD_H + (daily ? 20 : 0) + (narrow ? 22 : 0) + sub.length * SUB_H, y1: H - TIME_H };
     out.plot = plot;
     if (opts.unavailable) {
       ctx.fillStyle = C.frozen;
@@ -360,13 +375,13 @@
       ctx.fillText(opts.unavailable, (plot.x0 + plot.x1) / 2, (plot.y0 + plot.y1) / 2);
       ctx.textAlign = 'left';
       out.status = 'unavailable';
-      drawHud(gh, opts.hudTitle, null);
+      out.hud = drawHud(gh, opts.hudTitle, null, sub);
       return out;
     }
     var bars = opts.bars || [];
     if (!bars.length) {
       out.status = 'empty';
-      drawHud(gh, opts.hudTitle + '・無資料', null);
+      out.hud = drawHud(gh, opts.hudTitle + '・無資料', null, sub);
       return out;
     }
     var key = opts.basis === 'raw' ? 'ohlc_raw' : 'ohlc_adj';
@@ -631,7 +646,7 @@
     out.yTicks = [];
     ticks.forEach(function (tv) {
       var y = yOf(tv);
-      var r = { x: plot.x1 + 3, y: y - 6, w: axisW - 6, h: 12 };
+      var r = { x: plot.x1 + 3, y: y - 7, w: axisW - 6, h: 14 };
       if (y < price.y0 + 6 || y > price.y1 - 6) return;
       if (sched.placed.some(function (p) { return overlap(r, p); })) return;
       const label = opts.tape ? fmtPx(tv, index) : fmtAxis(tv, index);
@@ -709,7 +724,7 @@
       out.hud = drawHud(gh, opts.hudTitle, summary ? {
         bar: opts.tape ? live.session_ohlc || live.path_ohlc : b[key],
         ts: opts.tape ? live.live_date : b.timestamp, vol:opts.tape ? q?.volume : b.volume, index, quote:q, shape:limitText(b)
-      } : {bar:b[key], vol:b.volume, ts:b.timestamp, index, shape, pct:b.change_text_pct});
+      } : {bar:b[key], vol:b.volume, ts:b.timestamp, index, shape, pct:b.change_text_pct}, sub);
       if (daily) {
         const c = gh.ctx;
         c.font = FONT_SMALL;
@@ -751,7 +766,7 @@
         if (s.layer === 'pattern_bound') return opts.layers.pattern && !opts.compact;
         return false;
       }
-      return s.layer === 'subwave_60m_30m' && s.source_tf === opts.tf && opts.layers.sub;
+      return s.layer === 'subwave_60m_30m' && SUB_TFS.includes(s.source_tf) && s.source_tf === opts.tf && opts.layers.sub;
     };
     var chosen = segs.filter(want);
     if (!daily) chosen = chosen.filter(s => keyOf(s.start_point) <= bars[end - 1].timestamp && keyOf(s.end_point) >= bars[start].timestamp);
@@ -912,11 +927,12 @@
     return {rows,x:a,y:t,w,h};
   }
 
-  function drawHud(g, title, info) {
+  function drawHud(g, title, info, sub) {
     var ctx = g.ctx;
     const narrow = g.W < 700;
+    const top = HUD_H + (narrow ? 22 : 0);
     ctx.fillStyle = 'rgba(17,24,39,0.96)';
-    ctx.fillRect(0, 0, g.W, HUD_H + (narrow ? 22 : 0));
+    ctx.fillRect(0, 0, g.W, top + (sub?.length || 0) * SUB_H);
     ctx.fillStyle = '#CBD5E1';
     ctx.font = '13px' + FAMILY;
     ctx.textBaseline = 'middle';
@@ -937,11 +953,14 @@
     if (narrow) ctx.fillText(text,8,36,g.W-16);
     ctx.fillStyle = changeColor(q?.change ?? parseFloat(info?.pct));
     if (extra) ctx.fillText(extra, Math.min(g.W-space-8,ctx.measureText(line).width+20),14,space);
-    return [head,text,extra].join('  ');
+    ctx.fillStyle = C.subA;
+    (sub || []).forEach((row, i) => ctx.fillText(row, 8, top + 7 + i * SUB_H, g.W - 16));
+    return [head,text,extra,(sub || []).join('・')].join('  ');
   }
 
   window.TV2Canvas = {
     volumeText,
+    fmtPx,
     drawPane: drawPane,
     _overlap: overlap
   };

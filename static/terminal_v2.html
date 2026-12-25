@@ -45,11 +45,11 @@
         <div class="seg" id="seg-basis" title="結構還原／原始口徑">
           <button data-basis="adj" class="active">結構還原</button><button data-basis="raw">原始</button>
         </div>
-        <div class="seg" id="seg-view">
-          <button data-view="55" class="active">55/45</button><button data-view="35">35/65</button>
+        <div class="seg" id="seg-view" title="上下雙圖或放大單圖">
+          <button data-view="55" class="active" title="日K 62%／分K 38%">雙圖</button><button data-view="35" title="日K 35%／分K 65%">35/65</button><button data-view="daily" title="放大日K">日K</button><button data-view="minute" title="放大分K">分K</button>
         </div>
         <div class="seg" id="seg-tf">
-          <button data-tf="60m" class="active">60分</button><button data-tf="30m">30分</button><button data-tf="intraday">分時</button>
+          <button data-tf="60m" class="active">60分</button><button data-tf="30m">30分</button><button data-tf="15m">15分</button><button data-tf="intraday">分時</button>
         </div>
         <div class="seg" id="periods">
           <button data-range="6">半年</button><button data-range="12">1年</button><button data-range="all">全部</button><button data-range="latest" class="active">最新</button>
@@ -63,7 +63,24 @@
         <button id="clear-overlay" type="button" hidden>× 清除疊線</button>
         <span id="tb-status" class="tb-status"></span>
       </div>
-      <div id="panes">
+      <div id="market-strip">
+        <div id="fresh-bar" role="status" aria-live="polite">
+          <span id="fresh-src" class="fresh-pill">資料讀取中</span>
+          <span id="fresh-text" class="num"></span>
+          <span id="fresh-regime" class="regime-light" hidden></span>
+        </div>
+        <div id="tug-bar" aria-label="即時盤口拔河">
+          <span id="tug-outer" class="tug-outer num">外盤 —</span>
+          <span id="tug-track" class="tug-track"><i></i></span>
+          <span id="tug-inner" class="tug-inner num">內盤 —</span>
+          <span id="tug-meta" class="num"></span>
+          <span id="tug-large" class="tug-pill num">百萬大單未訂閱</span>
+        </div>
+      </div>
+      <div id="pane-switch" aria-label="切換圖表">
+        <button type="button" data-pane="daily" class="active">日 K</button><button type="button" data-pane="minute">分 K</button>
+      </div>
+      <div id="panes" data-mobile="daily">
         <div class="pane" id="pane-daily">
           <canvas class="layer-base"></canvas><canvas class="layer-hud"></canvas>
         </div>
@@ -74,10 +91,37 @@
     </div>
     <aside id="side">
       <div id="trigger" role="status" hidden></div>
+      <section id="action-card" aria-label="行動標籤與買前打勾">
+        <div id="action-light" class="action-light tone-gray" role="status">讀取中</div>
+        <ul id="tri-check" aria-label="買前三秒打勾">
+          <li data-check="market" class="na">大盤 —</li><li data-check="structure" class="na">結構 —</li><li data-check="risk" class="na">風控 —</li>
+        </ul>
+        <div id="action-badges"></div>
+      </section>
+      <div id="keyline" aria-label="關鍵價與風報比"></div>
+      <section id="dual-view">
+        <div class="view-tabs">
+          <button type="button" data-side="holding">已持有</button><button type="button" data-side="watching" class="active">未持有</button>
+          <button id="side-expand" type="button" hidden>展開細節</button>
+        </div>
+        <div id="view-panel"></div>
+      </section>
       <section class="card" id="card1"></section>
       <section class="card" id="card2"></section>
       <section class="card" id="card3"></section>
       <section class="card collapsed" id="card4"></section>
+      <details id="sizer">
+        <summary>單筆限損張數試算</summary>
+        <form id="sizer-form" novalidate>
+          <label>單筆最大虧損(元)<input name="max_loss_twd" type="number" inputmode="decimal" value="10000" min="1"></label>
+          <label>進場價<input name="entry_px" type="number" inputmode="decimal" step="any" min="0"></label>
+          <label>防守價<input name="defense_px" type="number" inputmode="decimal" step="any" min="0"></label>
+          <label>類型<select name="kind"><option value="stock">一般個股</option><option value="etf">ETF</option><option value="daytrade">當沖</option></select></label>
+          <label>手續費折數<input name="fee_discount" type="number" inputmode="decimal" step="0.05" min="0" max="1" value="0.6"></label>
+          <button type="submit">試算</button>
+        </form>
+        <div id="sizer-out" role="status"></div>
+      </details>
     </aside>
   </section>
   <section id="page-river" class="page placeholder">
@@ -87,6 +131,9 @@
     <div class="ph-box"><h2>資金熱力圖</h2><p>尚未開放。目前代號：<b class="ph-symbol"></b></p></div>
   </section>
 </main>
+<nav id="m-pages" aria-label="頁面切換">
+  <button type="button" class="active" data-page="wave">波浪終端</button><button type="button" data-page="river">估值河流</button><button type="button" data-page="heat">資金熱力圖</button>
+</nav>
 <aside id="drawer" aria-label="選股與自選" inert>
   <div class="drawer-head">
     <button data-tab="scan" class="active">選股</button><button data-tab="watch">自選</button>

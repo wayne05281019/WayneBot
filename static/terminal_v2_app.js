@@ -11,6 +11,7 @@
     layers: { macro: true, pattern: true, lines: true, sub: true, ma: false, spike: false, fib: false },
     viewport: {}, live: null, tab: 'scan', strategy: '', picks: [],
     tickTimer: 0, drawerTimer: 0, drawerSeq: 0,
+    tickAbort: null, overview: null, headerBadges: [], sideExpanded: false, side: 'watching',
     data: null,
     controller: null,
     seq: 0,
@@ -20,7 +21,26 @@
   const taipei = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Taipei'});
   let cacheDay, latest = '', warming, warmTimer, motion;
   const mobile = matchMedia('(max-width:768px), (orientation:landscape) and (pointer:coarse) and (max-height:540px)');
-  const effectiveTF = () => state.tf === 'intraday' ? '60m' : state.tf;
+  const CHART_TFS = ['60m', '30m', '15m'];
+  // 快捷鍵 m 沿用三段循環；15 分只從按鈕進入。
+  const TF_CYCLE = ['60m', '30m', 'intraday'];
+  const effectiveTF = () => CHART_TFS.includes(state.tf) ? state.tf : '60m';
+
+  const BADGE_LEVELS = new Set(['stop', 'caution', 'neutral', 'info']);
+  const TONES = new Set(['up', 'down', 'flat']);
+  const DOTS = new Set(['dot-green', 'dot-amber', 'dot-red', 'dot-grey']);
+  const REGIME_LEVELS = new Set(['caution', 'neutral', 'tailwind']);
+  const DISCIPLINE_LEVELS = new Set(['action', 'caution', 'stop', 'neutral']);
+  const BANNER_LEVELS = new Set(['stop', 'caution', 'neutral']);
+  const LINE_KEYS = new Set(['confirm', 'defense', 'invalidation', 'defense_invalidation']);
+  const TARGET_STATUS = new Set(['open', 'reached']);
+  const FRESH_TONES = new Set(['fugle', 'backup', 'stale']);
+  const LIGHTS = new Set(['green', 'amber', 'red', 'gray']);
+  const KINDS = new Set(['stock', 'etf', 'daytrade']);
+  function safeToken(val, allowSet, fallback) {
+    const token = String(val ?? '');
+    return allowSet.has(token) ? token : (fallback ?? '');
+  }
   const chartURL = (sid, tf) => `/api/v2/chart-payload?symbol=${encodeURIComponent(sid)}&tf=${tf}&mode=auto`;
   const cacheKey = (sid, tf, day) => [sid, tf, 'auto', day].join('|');
   function checkDay() {
@@ -98,9 +118,9 @@
     var path = location.pathname.replace(/\/+$/, '');
     var tail = path.indexOf('/terminal-v2/') === 0 ? path.slice('/terminal-v2/'.length) : '';
     var qs = new URLSearchParams(location.search);
-    state.symbol = (tail || document.body.getAttribute('data-initial-symbol') || qs.get('symbol') || '2330').toUpperCase();
-    if (['30m', 'intraday'].includes(qs.get('tf'))) state.tf = qs.get('tf');
-    if (qs.get('view') === '35') state.view = '35';
+    state.symbol = (tail || document.body.getAttribute('data-initial-symbol') || qs.get('symbol') || 'TWII').toUpperCase();
+    if (['30m', '15m', 'intraday'].includes(qs.get('tf'))) state.tf = qs.get('tf');
+    if (['35', 'daily', 'minute'].includes(qs.get('view'))) state.view = qs.get('view');
     if (qs.get('page') === 'river' || qs.get('page') === 'heat') state.page = qs.get('page');
   }
 
@@ -129,7 +149,10 @@
     $('#progress').hidden = false;
     $('#why').close();
     clearTimeout(state.tickTimer);
+    state.tickAbort?.abort();
     if (state.symbol !== sid) {
+      state.sideExpanded = false;
+      resetSizer();
       $('#search').value = '';
       state.viewport = {};
       setActive('#periods', 'data-range', 'latest');
@@ -137,6 +160,11 @@
       $('#side').style.visibility = 'hidden';
       $('#hdr-symbol').textContent = sid;
       for (const field of ['name','badges','price','change','ts','regime']) clear($('#hdr-' + field));
+      state.headerBadges = [];
+      renderTug(null);
+      $('#fresh-src').textContent = '資料讀取中';
+      $('#fresh-src').className = 'fresh-pill';
+      $('#fresh-text').textContent = '';
     }
     state.pick = pick || null;
     $('#clear-overlay').hidden = state.pick?.entry_ref_px == null;
@@ -188,8 +216,10 @@
     $('#hdr-symbol').textContent = h.symbol || state.symbol;
     $('#hdr-name').textContent = h.name || '';
     var badges = clear($('#hdr-badges'));
-    (h.badges || []).forEach(function (b) { badges.appendChild(el('span', 'badge ' + b.level, b.label)); });
-    var dir = tone(h.change);
+    (h.badges || []).forEach(function (b) { badges.appendChild(el('span', 'badge ' + safeToken(b.level, BADGE_LEVELS, 'neutral'), b.label)); });
+    state.headerBadges = h.badges || [];
+    renderActionBadges();
+    var dir = safeToken(tone(h.change), TONES, 'flat');
     $('#hdr-price').textContent = h.price_text || '—';
     $('#hdr-price').title = h.limit_up == null ? '' : '漲停 ' + h.limit_up + '／跌停 ' + h.limit_down;
     $('#hdr-price').className = 'hdr-price num ' + dir;
@@ -202,19 +232,16 @@
       var age = (Date.now() - Date.parse(String(h.quote_ts || '').replace(' ', 'T') + ':00+08:00')) / 1000;
       cls = age < 15 ? 'dot-green' : age <= 60 ? 'dot-amber' : 'dot-red';
     }
-    dot.className = 'status-dot ' + cls;
-    var reg = h.market_regime || {};
-    var light = $('#hdr-regime');
-    light.textContent = reg.label || '大盤 —';
-    light.className = 'regime-light ' + (reg.level || '');
+    dot.className = 'status-dot ' + safeToken(cls, DOTS, 'dot-grey');
+    renderRegime();
   }
 
   function renderCard1(p) {
     var card = clear($('#card1'));
     var d = p.discipline_1line || {};
-    card.appendChild(el('div', 'discipline ' + (d.level || 'neutral'), d.text || '—'));
+    card.appendChild(el('div', 'discipline ' + safeToken(d.level, DISCIPLINE_LEVELS, 'neutral'), d.text || '—'));
     var b = p.regime_banner;
-    if (b) card.appendChild(el('div', 'banner ' + b.level, b.title + (b.honesty ? '・' + b.honesty : '')));
+    if (b) card.appendChild(el('div', 'banner ' + safeToken(b.level, BANNER_LEVELS, 'neutral'), b.title + (b.honesty ? '・' + b.honesty : '')));
     card.appendChild(el('div', 'quick', (p.quick_read || {}).text));
     if (b && b.underlying_structure_ref) card.appendChild(el('div', 'sub-ref', b.underlying_structure_ref.text));
     const why = p.why_chain;
@@ -251,7 +278,7 @@
     var table = el('table', 'lines');
     (lines.rows || []).forEach(function (r) {
       var tr = el('tr');
-      var name = el('td', 'k-' + r.key, r.label);
+      var name = el('td', 'k-' + safeToken(r.key, LINE_KEYS, 'confirm'), r.label);
       var px = el('td', 'px', r.px_text);
       if (r.raw_text) px.appendChild(el('span', 'raw-sub', r.raw_text));
       tr.appendChild(name);
@@ -266,7 +293,7 @@
     var tbox = el('div', 'targets');
     if (tv.empty_text) tbox.appendChild(el('div', 'elim', tv.empty_text));
     (tv.rows || []).forEach(function (t) {
-      var row = el('div', 't-row ' + t.status);
+      var row = el('div', 't-row ' + safeToken(t.status, TARGET_STATUS, 'open'));
       row.appendChild(el('span', 't-px', t.label + ' ' + t.px_text + (t.log_text ? '／等比例 ' + t.log_text : '')));
       row.appendChild(el('span', 'rr'));
       row.appendChild(el('span', null, t.status_text));
@@ -289,7 +316,7 @@
       const line = el('div');
       const parts = s.split('→');
       line.append(parts[0]);
-      if (parts.length > 1) line.append(el('span', p.scenario_tones[i], '→'), parts[1]);
+      if (parts.length > 1) line.append(el('span', safeToken(p.scenario_tones[i], TONES, 'flat'), '→'), parts[1]);
       scen.appendChild(line);
     });
     card.appendChild(scen);
@@ -363,11 +390,353 @@
     head.addEventListener('click', function () {
       card.classList.toggle('collapsed');
       renderCard4(p);
+      fitSide();
     });
     card.appendChild(head);
     if (card.classList.contains('collapsed')) return;
     alts.forEach(function (a) { card.appendChild(el('div', 'elim', '次候選：' + a.name + '（' + ({bull:'偏多',bear:'偏空',both:'待變'}[a.direction] || '中性') + '）')); });
     elim.forEach(function (r) { card.appendChild(el('div', 'elim', r.name + '：' + (r.reject_reasons || []).join('、'))); });
+  }
+
+  const FLAG_ZH = {
+    climax_vol_3x: '爆量 3 倍', climax_vol_4x_severe: '爆量 4 倍以上', thin_liquidity_mv20_lt_500: '20 日均量不足',
+    below_ma20_and_ma60: '跌破月線與季線', ma20_bias_ge_20pct: '月線乖離逾 20%', ma20_bias_15_20_soft: '月線乖離 15～20%',
+    bare_k_bear_conflict: 'K 棒轉弱', intent_distribution_conflict: '量價派發衝突', high_vol_distribution: '高檔爆量派發',
+    target_inverted: '目標已在現價之下', target_rr_too_low: '目標風報比偏低', target_projection_capped: '遠目標已收斂',
+    target_projection_dropped: '遠目標已略過', volume_missing: '缺量能資料'
+  };
+  const CHASE_FLAGS = new Set(['climax_vol_3x', 'climax_vol_4x_severe', 'ma20_bias_ge_20pct']);
+  const flagText = list => [...new Set((list || []).map(f => FLAG_ZH[f] || '其他量化條件'))].join('、');
+  const STATUS_NOTE = {liquidity_frozen: '流動性凍結：成交恢復前不動作', disposition_range: '處置分盤：只看防守，不追價'};
+  const PE_NOTE = {
+    high_pe_full_wave_correction_risk: '末端本益比偏高：提防整段修正',
+    reasonable_pe_high_range_consolidation: '末端本益比合理：高檔整理看待'
+  };
+  const signed = (n, digits = 1) => (n > 0 ? '+' : '') + Number(n).toFixed(digits);
+  const monthDay = ymd => {
+    const s = String(ymd || '').replaceAll('-', '');
+    return s.length >= 8 ? s.slice(4, 6) + '/' + s.slice(6, 8) : '—';
+  };
+
+  function actionState() {
+    const payload = state.data.payload || {}, meta = payload.meta || {}, v = payload.verdict || {}, w = payload.watching_view;
+    const disc = state.data.presentation?.discipline_1line || {};
+    const hard = w?.chase_hard || v.quant_downgrade_flags || [];
+    const trig = isLiveQuote(state.live) ? state.live.trigger_state : '';
+    if (meta.is_liquidity_frozen) return ['red', '警戒避開｜流動性凍結'];
+    if (trig === 'invalidation_breached') return ['red', '警戒避開｜盤中穿越失效'];
+    if (disc.level === 'stop') return ['red', '警戒避開｜已越過失效'];
+    if (trig === 'defense_breached') return ['red', '警戒避開｜盤中穿越防守'];
+    if (hard.length || v.quant_launch_blocked) {
+      const reason = hard.some(f => CHASE_FLAGS.has(f)) ? '追高過熱' : flagText(hard.slice(0, 1)) || '量化硬擋';
+      return ['red', '警戒避開｜' + reason];
+    }
+    if (!w || !['bull', 'bear'].includes(v.direction) || !v.primary_name_zh || ['INSUFFICIENT_DATA'].includes(v.primary_code)) {
+      return ['gray', '結構未明・暫不做'];
+    }
+    if (v.direction === 'bear') return ['red', '警戒避開｜空方結構'];
+    if (meta.is_disposition) return ['amber', '觀望等待｜處置分盤'];
+    if (w.launch_allowed) return ['green', '結構符合・可觀察'];
+    return ['amber', '觀望等待｜等待確認'];
+  }
+
+  function renderAction() {
+    if (!state.data) return;
+    const payload = state.data.payload || {}, meta = payload.meta || {}, v = payload.verdict || {}, w = payload.watching_view;
+    const [light, text] = actionState();
+    const node = $('#action-light');
+    node.textContent = text;
+    node.className = 'action-light tone-' + safeToken(light, LIGHTS, 'gray');
+    const checks = {
+      market: {tailwind: true, risk_off: false}[state.overview?.macro_regime],
+      structure: w ? v.match_status === 'confirmed' && w.rr_pass_1_5 === true : undefined,
+      risk: w ? !v.quant_launch_blocked && !(w.chase_hard || []).length && !meta.is_liquidity_frozen : undefined
+    };
+    const names = {market: '大盤', structure: '結構', risk: '風控'};
+    for (const li of document.querySelectorAll('#tri-check li')) {
+      const ok = checks[li.dataset.check];
+      li.textContent = names[li.dataset.check] + (ok === true ? ' ✓' : ok === false ? ' ✗' : ' —');
+      li.className = ok === true ? 'ok' : ok === false ? 'bad' : 'na';
+    }
+    renderActionBadges();
+  }
+
+  function renderActionBadges() {
+    const box = clear($('#action-badges'));
+    if (!state.data) return;
+    const payload = state.data.payload || {}, meta = payload.meta || {}, hv = payload.holding_view || {};
+    const add = (text, level, extra) =>
+      box.appendChild(el('span', 'badge ' + safeToken(level, BADGE_LEVELS, 'neutral') + (extra ? ' ' + extra : ''), text));
+    for (const b of state.headerBadges) add(b.label, b.level, 'm-only');
+    if (meta.is_etf) add('ETF 模式', 'info');
+    if (meta.is_disposition) add('處置分盤', 'stop', 'dup');
+    if (meta.is_liquidity_frozen) add('流動性凍結', 'stop', 'dup');
+    if (hv.subwave_trim_hint || payload.structure_observations?.subwave_15m_trim_hint) add('15分五小波調節參考', 'caution');
+    if (hv.end_wave_pe_risk) add('末端估值風險', 'caution');
+  }
+
+  function renderView() {
+    const panel = clear($('#view-panel'));
+    setActive('.view-tabs', 'data-side', state.side);
+    if (!state.data) return;
+    const payload = state.data.payload || {}, meta = payload.meta || {}, v = payload.verdict || {};
+    const hv = payload.holding_view, wv = payload.watching_view, obs = payload.structure_observations || {};
+    const index = !!state.data.presentation?.header?.is_index;
+    if (!hv || !wv) { panel.appendChild(el('div', 'v-note', '目前沒有雙視角資料')); return; }
+    const px = n => n == null ? '—' : TV2Canvas.fmtPx(n, index);
+    const kv = (label, value, kind) => {
+      const node = el('span', 'v-kv' + (kind ? ' ' + kind : ''), label);
+      node.appendChild(el('b', '', value));
+      return node;
+    };
+    const row = (...nodes) => {
+      const line = el('div', 'v-row');
+      line.append(...nodes.filter(Boolean));
+      panel.appendChild(line);
+    };
+    const note = (text, cls) => panel.appendChild(el('div', cls, text));
+    const bear = v.direction === 'bear';
+    if (state.side === 'holding') {
+      const short = hv.short_defense_px, swing = hv.swing_invalidation_px, protect = hv.structure_protect_px;
+      const near = short != null && swing != null && swing !== 0 && Math.abs(short - swing) / Math.abs(swing) < .008;
+      if (near) {
+        row(kv('防守／失效', short === swing ? px(short) : px(short) + '／' + px(swing), 'invalid'), el('span', 'v-warn', '兩道接近'),
+          protect != null && protect !== short && protect !== swing ? kv('結構保護', px(protect)) : null);
+      } else {
+        row(kv('短線防守', px(short), 'defense'), kv('波段失效', px(swing), 'invalid'), kv('結構保護', px(protect)));
+      }
+      const vol = flagText(hv.vol_alert), dist = flagText(hv.distribution_alert);
+      if (vol) note('量能警戒：' + vol, 'v-warn');
+      if (dist) note('派發警戒：' + dist, 'v-warn');
+      if (!vol && !dist) note('量能／派發：無警戒', 'v-note v-extra');
+      if (hv.subwave_trim_hint) note('15分細微波：五小波滿足，可留意短線調節', 'v-warn');
+      else note('15分細微波：未見五小波調節訊號', 'v-note v-extra');
+      if (hv.end_wave_pe_risk) note(PE_NOTE[hv.end_wave_pe_risk] || '末端估值需留意', 'v-warn');
+      const guide = bear ? '空方結構：反彈到防守仍是壓力，不加碼' : '守住防守續抱觀察，收破失效即撤銷';
+      note(STATUS_NOTE[hv.status_note] || guide, hv.status_note ? 'v-warn' : 'v-note v-extra');
+    } else {
+      row(kv(bear ? '確認轉弱' : '確認轉強', px(wv.confirm_px), 'confirm'), kv('第一段風報比', wv.rr1 == null ? '—' : Number(wv.rr1).toFixed(2)),
+        el('span', wv.rr_pass_1_5 ? 'v-note' : 'v-warn', wv.rr_pass_1_5 ? '達 1.5 倍' : '未達 1.5 倍'));
+      const hard = flagText(wv.chase_hard), soft = flagText(wv.chase_soft);
+      if (hard) note('追高硬擋：' + hard, 'v-warn');
+      if (soft) note('追高軟提醒：' + soft, 'v-warn');
+      if (!hard && !soft) note('追高檢查：無硬擋、無軟提醒', 'v-note v-extra');
+      if (wv.vol_digest_watch) note('量縮回測觀察：符合，看回測是否守穩', 'v-row');
+      else note('量縮回測觀察：未出現', 'v-note v-extra');
+      if (obs.end_wave_pe != null) note('末端本益比 ' + Number(obs.end_wave_pe).toFixed(1), 'v-note v-extra');
+      const guide = bear ? '空方結構：不做多，等重新站回再看' :
+        wv.launch_allowed ? '啟動條件具備：仍照確認價與防守執行' : '啟動條件未具備：先觀察，不追價';
+      note(STATUS_NOTE[wv.status_note] || guide, wv.status_note ? 'v-warn' : 'v-note');
+    }
+    if (meta.in_fill_window) note('除權息填息窗：此區為還原價', 'v-note v-extra');
+  }
+
+  function renderKeyline() {
+    const box = clear($('#keyline'));
+    if (!state.data) return;
+    const rows = state.data.presentation?.three_lines?.rows || [];
+    const kinds = {confirm: 'confirm', defense: 'defense', invalidation: 'invalid', defense_invalidation: 'invalid'};
+    const cell = (label, value, kind) => {
+      const node = el('div', 'k-cell' + (kind ? ' ' + kind : ''), label);
+      node.appendChild(el('b', '', value));
+      box.appendChild(node);
+    };
+    for (const r of rows) cell(r.label, r.px_text, kinds[safeToken(r.key, LINE_KEYS, '')]);
+    const rr = state.data.payload?.watching_view?.rr1;
+    cell('第一段風報比', rr == null ? '—' : Number(rr).toFixed(2));
+  }
+
+  const REGIME_ZH = {tailwind: ['順風', 'tailwind'], chop: ['震盪', 'neutral'], risk_off: ['避險', 'caution']};
+  function renderRegime() {
+    const fallback = state.data?.presentation?.header?.market_regime || {};
+    const o = state.overview, hit = o && REGIME_ZH[o.macro_regime];
+    const light = clear($('#hdr-regime'));
+    if (hit) {
+      light.append('大盤' + hit[0]);
+      const detail = [];
+      for (const [key, label, cls] of [['taiex', '加權', 'rg-taiex'], ['tx_night', '台指夜', 'rg-night'], ['sox', '費半', 'rg-sox']]) {
+        const f = o.fields?.[key];
+        if (f?.pct_change == null) continue;
+        const text = label + signed(f.pct_change) + '%';
+        detail.push(text + '（' + monthDay(f.date) + '）');
+        light.append(el('span', 'rg-idx ' + cls + ' ' + safeToken(tone(f.pct_change), TONES, 'flat'), text));
+      }
+      light.title = '大盤' + hit[0] + '｜' + detail.join('｜');
+      light.className = 'regime-light ' + safeToken(hit[1], REGIME_LEVELS, '');
+    } else {
+      light.textContent = fallback.label || '大盤 —';
+      light.title = '';
+      light.className = 'regime-light ' + safeToken(fallback.level, REGIME_LEVELS, '');
+    }
+    const mirror = $('#fresh-regime');
+    mirror.replaceChildren(...Array.from(light.childNodes, n => n.cloneNode(true)));
+    mirror.className = light.className;
+    mirror.hidden = !hit && !state.data;
+  }
+
+  async function loadOverview() {
+    try {
+      const resp = await fetch('/api/v2/market-overview', {cache:'no-store'});
+      if (!resp.ok) return;
+      state.overview = await resp.json();
+    } catch { return; /* 大盤膠囊失敗不擋主圖 */ }
+    renderRegime();
+    renderAction();
+    fitSide();
+  }
+
+  function renderFresh(q) {
+    const h = state.data?.presentation?.header;
+    if (!h) return;
+    const flow = q?.intraday_flow || {}, st = flow.market_status;
+    let label = '官方收盤', kind = '', text = '官方 ' + monthDay(h.as_of_date);
+    if (state.data.payload?.meta?.is_liquidity_frozen) label = '流動性凍結・官方收盤';
+    else if (q && isLiveQuote(q)) {
+      const fugle = q.price_source === 'fugle' || flow.source === 'fugle';
+      const source = fugle ? '富果' : q.price_source === 'yesterday' ? '備援昨收' : '備援來源';
+      label = st && st !== 'open' ? (st === 'pre' ? '盤前・' : '收盤・') + source : fugle ? '富果即時' : source;
+      kind = fugle ? 'fugle' : 'backup';
+      if (q.live_status === 'delayed') {
+        label += '・延遲 ' + (q.delayed_age_s ?? '—') + 's';
+        kind = 'stale';
+      }
+      text = monthDay(q.live_date) + ' ' + (q.update_time || '');
+    } else if (q) {
+      if (st === 'closed') label = '休市・官方收盤';
+      else if (st === 'pre') label = '盤前・官方收盤';
+      else if (st === 'after') label = '收盤・官方資料';
+      else { label = '即時暫缺・官方收盤'; kind = 'stale'; }
+      if (state.liveFailCount >= 3 && st !== 'closed') { label = '即時未更新・官方收盤'; kind = 'stale'; }
+    }
+    const pill = $('#fresh-src');
+    pill.textContent = label;
+    pill.className = 'fresh-pill ' + safeToken(kind, FRESH_TONES, '');
+    $('#fresh-text').textContent = text;
+  }
+
+  function renderTug(q) {
+    const frozen = state.data?.payload?.meta?.is_liquidity_frozen;
+    const flow = q?.intraday_flow || {}, st = flow.market_status;
+    const live = !!q && isLiveQuote(q) && st === 'open';
+    const ratio = live && typeof flow.outer_ratio === 'number' ? Math.max(0, Math.min(1, flow.outer_ratio)) : null;
+    const track = $('#tug-track');
+    track.classList.toggle('has-data', ratio != null);
+    track.firstElementChild.style.width = ratio == null ? '0' : (ratio * 100).toFixed(1) + '%';
+    const outer = ratio == null ? null : Math.round(ratio * 100);
+    $('#tug-outer').textContent = '外盤 ' + (outer == null ? '—' : outer + '%');
+    $('#tug-inner').textContent = '內盤 ' + (outer == null ? '—' : 100 - outer + '%');
+    const why = frozen ? '凍結' : st === 'closed' ? '休市' : st === 'pre' ? '盤前' : st === 'after' ? '收盤' : '';
+    const info = [];
+    if (live) {
+      const unit = q.market === 'EM' ? '股' : '張';
+      if (flow.net_buy_5m != null) info.push('5分淨買 ' + signed(flow.net_buy_5m, 0) + unit);
+      if (flow.rs_vs_taiex != null) info.push('相對大盤 ' + signed(flow.rs_vs_taiex, 2) + '%');
+      if (flow.vwap != null) info.push('均價 ' + TV2Canvas.fmtPx(flow.vwap));
+    }
+    $('#tug-meta').textContent = live ? info.join('｜') : why ? why + '・盤口停用' : '盤口暫缺';
+    $('#tug-meta').title = info.join('｜');
+    const lo = q?.large_order_summary;
+    let large = '百萬大單未訂閱';
+    if (why) large = why + '／百萬大單未訂閱';
+    else if (lo?.subscribed && lo.buy_n == null) large = '百萬大單尚無成交';
+    else if (lo?.subscribed) {
+      const wan = Math.round(((lo.buy_amt_twd || 0) - (lo.sell_amt_twd || 0)) / 1e4);
+      large = '百萬大單 買' + lo.buy_n + '／賣' + lo.sell_n + '｜淨' + (wan > 0 ? '+' : '') + wan.toLocaleString('zh-TW') + '萬';
+    }
+    $('#tug-large').textContent = large;
+  }
+
+  const sizer = {dirty: {}, abort: null};
+  function resetSizer() {
+    sizer.abort?.abort();
+    sizer.dirty = {};
+    clear($('#sizer-out'));
+  }
+  function sizerDefaults() {
+    if (!state.data) return;
+    const p = state.data.presentation || {}, payload = state.data.payload || {};
+    const form = $('#sizer-form').elements;
+    $('#sizer').hidden = !!p.header?.is_index;
+    const guard = (p.three_lines?.rows || []).find(r => ['defense', 'defense_invalidation'].includes(r.key));
+    const values = {
+      entry_px: isLiveQuote(state.live) ? state.live.price : p.header?.price_raw,
+      defense_px: guard ? guard.px_raw ?? guard.px_adj : payload.holding_view?.short_defense_px,
+      kind: payload.meta?.is_etf ? 'etf' : 'stock'
+    };
+    for (const [name, value] of Object.entries(values)) {
+      if (!sizer.dirty[name]) form[name].value = value ?? '';
+    }
+  }
+  function paintSizer(out, r) {
+    const money = n => Math.round(n).toLocaleString('zh-TW') + ' 元';
+    if (!r.total_shares) out.appendChild(el('div', 'sizer-hint', '限損額度不足以買進 1 股'));
+    else if (r.is_odd_lot_only) out.appendChild(el('div', 'sizer-big odd', '零股 ' + r.odd_shares + ' 股'));
+    else out.appendChild(el('div', 'sizer-big', '可買 ' + r.lots + ' 張'));
+    if (r.total_shares) {
+      out.appendChild(el('div', '', '預估總金額 ' + money(r.position_notional_twd)));
+      out.appendChild(el('div', '', '預估來回稅費 ' + money(r.roundtrip_cost) + '｜實際風險額 ' + money(r.actual_risk)));
+    }
+    if (r.direction === 'short') out.appendChild(el('div', 'sizer-hint', '防守價高於進場價：以放空方向試算'));
+  }
+  async function runSizer() {
+    const form = $('#sizer-form').elements, out = clear($('#sizer-out'));
+    const num = name => form[name].value.trim() === '' ? NaN : Number(form[name].value);
+    const cap = num('max_loss_twd'), entry = num('entry_px'), defense = num('defense_px'), fee = num('fee_discount');
+    let hint = '';
+    if (!(cap > 0)) hint = '請輸入單筆最大虧損金額';
+    else if (!(entry > 0) || !(defense > 0)) hint = '缺進場價或防守價，請先填入';
+    else if (entry === defense) hint = '進場價與防守價相同，無法推算風險';
+    else if (!(fee >= 0 && fee <= 1)) hint = '手續費折數請填 0 到 1（六折填 0.6）';
+    sizer.abort?.abort();
+    if (hint) { out.appendChild(el('div', 'sizer-hint', hint)); fitSide(); return; }
+    const ctrl = sizer.abort = new AbortController();
+    const query = new URLSearchParams({max_loss_twd: cap, entry_px: entry, defense_px: defense,
+      kind: safeToken(form.kind.value, KINDS, 'stock'), fee_discount: fee});
+    try {
+      const resp = await fetch('/api/v2/position-size?' + query, {signal:ctrl.signal, cache:'no-store'});
+      const body = await resp.json();
+      if (ctrl.signal.aborted) return;
+      if (!resp.ok || !body.ok) throw new Error('position-size');
+      paintSizer(clear(out), body);
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+      clear(out).appendChild(el('div', 'sizer-hint', '試算暫時無法完成，請稍後再試'));
+    }
+    fitSide();
+  }
+
+  // 右欄首屏放不下時逐級收合次要內容，使用者可一鍵展開。
+  function fitSide() {
+    const side = $('#side'), expand = $('#side-expand');
+    for (let level = 1; level <= 5; level++) side.classList.remove('fit-' + level);
+    side.classList.toggle('expanded', state.sideExpanded && !mobile.matches);
+    expand.hidden = !state.sideExpanded;
+    expand.textContent = state.sideExpanded ? '收合細節' : '展開細節';
+    if (mobile.matches || state.sideExpanded) return;
+    for (let level = 1; level <= 5 && side.scrollHeight > side.clientHeight + 1; level++) {
+      side.classList.add('fit-' + level);
+      expand.hidden = false;
+    }
+  }
+
+  function subwaveText(payload, tf) {
+    const meta = payload.meta || {};
+    const names = {'60m': '60分', '30m': '30分', '15m': '15分'};
+    const why = {requested_15m: '指定 15 分', disposition_no_15m: '處置不降 15 分', no_minute_bars: '缺分K',
+      subwave_structure_unclear: '結構未清', liquidity_frozen: '流動性凍結'};
+    if (meta.is_liquidity_frozen) return '流動性凍結：不畫細微波';
+    if (meta.is_disposition) return '處置維持' + (names[meta.subwave_tf] || '60分');
+    const name = names[meta.subwave_tf];
+    const keys = String(meta.subwave_downgrade_reason || '').split(',');
+    const frames = kind => ['60', '30'].filter(t => keys.includes(t + 'm' + kind)).join('、');
+    const reason = [frames('_missing') && '缺 ' + frames('_missing') + ' 分', frames('_sparse') && frames('_sparse') + ' 分樣本不足',
+      ...keys.map(k => why[k])].filter(Boolean).join('、');
+    if (!name) return '細微波：' + (reason || '無可用分K');
+    const count = meta.subwave_segments_count;
+    const lag = tf === '15m' && state.live && state.live.live_status === 'ok' ? '・15分不含今日即時柱' : '';
+    const drawn = (payload.overlay_segments || []).some(x => x.layer === 'subwave_60m_30m' && x.source_tf === meta.subwave_tf);
+    const elsewhere = !count ? '' : !drawn ? '・本次未附線段' : meta.subwave_tf !== tf ? '・按「' + name + '」看線段' : '';
+    return '細微波 ' + name + (count != null ? '｜' + count + '段' : '') + (reason ? '（' + reason + '）' : '') + elsewhere + lag;
   }
 
   function renderCharts() {
@@ -396,11 +765,12 @@
       ...b, trade_date:live.live_date, timestamp:live.live_date + ' ' + b.time, ohlc_raw:b
     })) : Array.from(byTime.values());
     const unavailable = tape ? (minute.length < 2 ? live.intraday_note || '尚無今日分時' : null) :
+      state.tf === '15m' && !minute.length && payload.meta?.is_disposition ? '處置分盤不降 15 分，請看 60 分' :
       (status === 'unavailable_frozen' && !minute.some(b => b.is_live_overlay) || !minute.length ? STATUS_TEXT[status] : null);
     layout.minute = window.TV2Canvas.drawPane($('#pane-minute .layer-base'), $('#pane-minute .layer-hud'), {
       pane: 'minute', bars: minute, segments: payload.overlay_segments || [], presentation: p,
       layers: state.layers, basis: 'raw', compact: false, tf: state.tf, unavailable, tape, scan, live,
-      viewport: state.viewport[state.tf],
+      viewport: state.viewport[state.tf], subTag: tape ? '' : subwaveText(payload, state.tf),
       hudTitle: tape ? '分時' + (minute.some(b => b.vwap != null) ? '・虛線近似均價' : '') :
         state.tf + ' 原始' + (STATUS_TEXT[status] ? '・' + STATUS_TEXT[status] : '')
     });
@@ -422,9 +792,16 @@
     renderCard2(p);
     renderCard3(p);
     renderCard4(p);
+    renderAction();
+    renderView();
+    renderKeyline();
+    renderFresh(null);
+    renderTug(null);
+    sizerDefaults();
     $('#tb-status').textContent = '日量 ' + TV2Canvas.volumeText(p.header.volume);
     document.title = (p.header || {}).symbol + ' ' + ((p.header || {}).name || '') + '｜終端 v2';
     $('#panes').style.visibility = $('#side').style.visibility = '';
+    fitSide();
     renderCharts();
     window.__tv2Ready = { symbol: state.symbol, tf: state.tf, view: state.view, at: Date.now() };
     if (d.payload.meta.is_liquidity_frozen) window.__tv2Ready.live = 'frozen';
@@ -432,13 +809,18 @@
   }
 
   const triggers = {normal:'未觸價', confirm_touched:'觸及確認', defense_breached:'穿越防守', invalidation_breached:'穿越失效'};
+  const TRIGGERS = new Set(Object.keys(triggers));
   async function pollLive(seq) {
+    if (document.hidden) return;
+    clearTimeout(state.tickTimer);
+    state.tickAbort?.abort();
+    const ctrl = state.tickAbort = new AbortController();
     const start = performance.now();
     let stop = false;
     try {
-      const resp = await fetch('/api/v2/live-tick?symbol=' + state.symbol + '&include_intraday=1', {signal:state.controller.signal});
+      const resp = await fetch('/api/v2/live-tick?symbol=' + state.symbol + '&include_intraday=1', {signal:ctrl.signal});
       const q = await resp.json();
-      if (seq !== state.seq) return;
+      if (seq !== state.seq || ctrl.signal.aborted) return;
       stop = q.skip_polling;
       if (q.official_date && q.official_date > state.data.as_of_date && q.official_date !== state.refreshDay) {
         state.refreshDay = q.official_date;
@@ -460,13 +842,13 @@
         renderHeader({...p,header:{...h, ...q, badges}});
         const delayTag = q.live_status === 'delayed' && q.delayed_age_s != null ? ' 延遲 ' + q.delayed_age_s + 's' : '';
         $('#hdr-ts').textContent = '官方 ' + h.as_of_date + ' · ' + (stop ? '收盤 ' : '即時 ') + q.live_date + ' ' + q.update_time + delayTag;
-        $('#hdr-dot').className = 'status-dot ' + (stop ? 'dot-grey' : q.live_status === 'delayed' ? 'dot-amber' : 'dot-green');
+        $('#hdr-dot').className = 'status-dot ' + safeToken(stop ? 'dot-grey' : q.live_status === 'delayed' ? 'dot-amber' : 'dot-green', DOTS, 'dot-grey');
         const label = stop && q.live_date === h.as_of_date && !q.live_daily_bar ? '日量 ' : '今日量 ';
         const volume = q.volume == null ? '' : label + TV2Canvas.volumeText(q.volume) +
           (q.estimated_volume == null ? '' : ' · 預估 ' + TV2Canvas.volumeText(q.estimated_volume));
         $('#tb-status').textContent = volume;
         bar.hidden = q.trigger_state === 'normal';
-        bar.className = q.trigger_state;
+        bar.className = safeToken(q.trigger_state, TRIGGERS, 'normal');
         bar.textContent = [triggers[q.trigger_state], q.session_confirm_note].filter(Boolean).join(' ｜ ');
         for (const cell of document.querySelectorAll('[data-line]')) {
           cell.textContent = (q.distances || {})[cell.dataset.line] || '—';
@@ -486,22 +868,40 @@
           if (!stop || q.live_status === 'stale_prev_day') $('#hdr-ts').textContent = '即時未更新・官方 ' + p.header.as_of_date;
         }
       }
+      renderFresh(q);
+      renderTug(q);
+      renderAction();
+      sizerDefaults();
+      fitSide();
       renderCharts();
       window.__tv2Ready.live = (state.live && state.live.live_status) || q.live_status;
     } catch (err) {
-      if (seq === state.seq) {
+      if (seq === state.seq && !ctrl.signal.aborted) {
         state.liveFailCount = (state.liveFailCount || 0) + 1;
         $('#hdr-dot').className = 'status-dot ' + (state.liveFailCount < 3 ? 'dot-amber' : 'dot-red');
+        renderFresh({intraday_flow: {}});
+        renderTug({intraday_flow: {}});
       }
     } finally {
-      if (!stop && seq === state.seq) {
+      if (!stop && seq === state.seq && !ctrl.signal.aborted) {
         state.tickTimer = setTimeout(() => pollLive(seq), Math.max(250, 4000 - (performance.now() - start)));
       }
     }
   }
 
+  function onVisibility() {
+    if (document.hidden) {
+      clearTimeout(state.tickTimer);
+      state.tickAbort?.abort();
+      return;
+    }
+    loadOverview();
+    if (state.data && !state.data.payload.meta.is_liquidity_frozen) pollLive(state.seq);
+  }
+
   function animateView(key, view, count, anchor, fraction) {
     const current = state.viewport[key] || {count:view.count, left:view.left};
+    if (current.left == null) current.left = view.left;
     state.viewport[key] = current;
     cancelAnimationFrame(current.frame);
     current.target = count;
@@ -512,6 +912,7 @@
       const done = Math.abs(count - current.count) + Math.abs(goal - current.left) < .025;
       current.count = done ? count : current.count + (count - current.count) * .3;
       current.left = done ? goal : current.left + (goal - current.left) * .3;
+      if (done && current.left >= view.total - count - .025) current.left = null;
       renderCharts();
       if (!done) current.frame = requestAnimationFrame(step);
     }
@@ -558,7 +959,7 @@
       const v = pane()?.visible;
       if (!v || key === 'intraday') return false;
       const left = Math.min(v.total - v.count, Math.max(0, v.left - dx / v.spacing));
-      state.viewport[key] = {left, count:v.count};
+      state.viewport[key] = {left: left >= v.total - v.count - .01 ? null : left, count:v.count};
       renderCharts();
       return left > 0 && left < v.total - v.count;
     }
@@ -647,6 +1048,7 @@
   }
 
   const watchKey = 'wayne.tv2.watch';
+  const sideKey = 'wayne.tv2.side';
   function watched() {
     try {
       return JSON.parse(localStorage.getItem(watchKey) || '[]').filter(s => /^[0-9A-Z]{2,8}$/.test(s)).slice(0, 40);
@@ -689,13 +1091,14 @@
       for (const q of data.quotes || []) {
         const b = document.querySelector('.stock-row[data-symbol="' + q.symbol + '"]');
         if (!b) continue;
-        b.querySelector('i').className = q.trigger_state;
-        b.querySelector('i').title = triggers[q.trigger_state];
+        const trigger = safeToken(q.trigger_state, TRIGGERS, 'normal');
+        b.querySelector('i').className = trigger;
+        b.querySelector('i').title = triggers[trigger];
         const price = b.querySelector('strong');
-        price.className = tone(q.change ?? q.pct_change);
+        price.className = safeToken(tone(q.change ?? q.pct_change), TONES, 'flat');
         price.textContent = q.price != null ? q.price + '  ' + q.change_pct_text : '無即時價';
-        if (q.trigger_state !== 'normal') {
-          price.prepend(el('span', 'touch ' + q.trigger_state, triggers[q.trigger_state]));
+        if (trigger !== 'normal') {
+          price.prepend(el('span', 'touch ' + trigger, triggers[trigger]));
         }
       }
       if (data.skip_polling) return;
@@ -773,6 +1176,7 @@
   function showPage(page) {
     state.page = page;
     setActive('.tb-center', 'data-page', page);
+    setActive('#m-pages', 'data-page', page);
     document.querySelectorAll('.page').forEach(function (s) { s.classList.toggle('active', s.id === 'page-' + page); });
     syncUrl();
     if (page === 'wave') scheduleCharts();
@@ -838,18 +1242,21 @@
     }
     let searchTimer = 0;
     let searchSeq = 0;
+    let searchAbortController = null;
     function update() {
       if (composing) return;
+      searchAbortController?.abort();
       const raw = input.value;
       const q = raw.normalize('NFKC').toUpperCase().replace(/臺/g, '台').replace(/昇/g, '升').replace(/\s+/g, '').replace(/-KY$/, '');
       if (!q) return close();
       clearTimeout(searchTimer);
       const seq = ++searchSeq;
       searchTimer = setTimeout(() => {
-        fetch('/api/v2/symbol-search?q=' + encodeURIComponent(raw))
+        const ctrl = searchAbortController = new AbortController();
+        fetch('/api/v2/symbol-search?q=' + encodeURIComponent(raw), {signal:ctrl.signal})
           .then(r => { if (!r.ok) throw new Error('search'); return r.json(); })
           .then(data => { if (seq !== searchSeq) return; paint(data.items && data.items.length ? data.items : localRank(q)); })
-          .catch(() => { if (seq !== searchSeq) return; paint(localRank(q)); });
+          .catch(err => { if (err?.name === 'AbortError' || seq !== searchSeq) return; paint(localRank(q)); });
       }, 50);
     }
     input.oncompositionstart = () => { composing = true; close(); };
@@ -902,6 +1309,7 @@
     document.querySelectorAll('#seg-tf button').forEach(function (b) {
       b.addEventListener('click', function () {
         state.tf = b.getAttribute('data-tf');
+        delete state.viewport[state.tf];
         setActive('#seg-tf', 'data-tf', state.tf);
         load(state.symbol, state.pick);
       });
@@ -931,16 +1339,44 @@
         scheduleCharts();
       });
     });
+    document.querySelectorAll('#pane-switch button').forEach(b => {
+      b.onclick = () => {
+        $('#panes').setAttribute('data-mobile', b.dataset.pane);
+        setActive('#pane-switch', 'data-pane', b.dataset.pane);
+        scheduleCharts();
+      };
+    });
+    document.querySelectorAll('#m-pages button').forEach(b => { b.onclick = () => { showPage(b.dataset.page); window.scrollTo(0, 0); }; });
+    document.querySelectorAll('.view-tabs [data-side]').forEach(b => {
+      b.onclick = () => {
+        state.side = b.dataset.side;
+        try { localStorage.setItem(sideKey, state.side); } catch { /* 只影響下次預設視角 */ }
+        renderView();
+        fitSide();
+      };
+    });
+    $('#side-expand').onclick = () => { state.sideExpanded = !state.sideExpanded; fitSide(); };
+    const form = $('#sizer-form');
+    form.onsubmit = e => { e.preventDefault(); runSizer(); };
+    form.oninput = e => { sizer.dirty[e.target.name] = true; };
+    form.onchange = () => runSizer();
+    $('#sizer').addEventListener('toggle', () => {
+      if ($('#sizer').open) { sizerDefaults(); runSizer(); }
+      fitSide();
+    });
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('resize', fitSide);
     var search = $('#search');
     bindSearch(search);
     document.addEventListener('keydown', function (e) {
       if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.keyCode === 229 || $('#why').open) return;
+      if (e.key !== 'Escape' && e.target !== search && e.target.closest?.('input,select,textarea')) return;
       if (e.key === '/' && document.activeElement !== search) { e.preventDefault(); search.focus(); search.select(); return; }
       if (document.activeElement === search && e.key !== 'Escape') return;
       if (['1','2','3'].includes(e.key)) showPage(['wave','river','heat'][Number(e.key)-1]);
       if (e.key.toLowerCase() === 'm') {
-        const active = $('#seg-tf .active');
-        (active.nextElementSibling || $('#seg-tf button')).click();
+        const next = TF_CYCLE[(TF_CYCLE.indexOf(state.tf) + 1) % TF_CYCLE.length];
+        $('#seg-tf button[data-tf="' + next + '"]').click();
       }
       if (!$('#drawer').inert && ['ArrowDown','ArrowUp'].includes(e.key) && state.picks.length) {
         e.preventDefault();
@@ -968,10 +1404,12 @@
   }
 
   readUrl();
+  try { if (localStorage.getItem(sideKey) === 'holding') state.side = 'holding'; } catch { /* 用預設視角 */ }
   setActive('#seg-tf', 'data-tf', state.tf);
   setActive('#seg-view', 'data-view', state.view);
   $('#panes').setAttribute('data-view', state.view);
   bind();
   showPage(state.page);
   load(state.symbol);
+  loadOverview();
 })();
