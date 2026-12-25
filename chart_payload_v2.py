@@ -514,6 +514,14 @@ def _minute_payload(bars: Sequence[Dict[str, Any]], daily_adj: pd.DataFrame, *, 
     return out
 
 
+def _aligned_pattern(res: Any, direction: Any) -> Any:
+    """型態方向與主判相反時，不讓它的頸線與線段上圖。"""
+    pattern = getattr(res, "chart_pattern", None)
+    if pattern is None or {str(getattr(pattern, "side", "")), str(direction or "")} == {"bull", "bear"}:
+        return None
+    return pattern
+
+
 def _pin_price(frame: pd.DataFrame, idx: int, kind: str) -> Tuple[float, str]:
     i = max(0, min(int(idx), len(frame) - 1))
     if str(kind).upper().startswith("H") or str(kind).upper() == "TOP":
@@ -907,6 +915,174 @@ def _intraday_honesty(raw, bars30, cov60, cov30, resolved, missing_reason, dispo
     }
 
 
+END_WAVE_PE_HIGH = 40.0
+VOL_DIGEST_MV20_MIN_LOTS = 500.0
+TRIM_15M_MIN_SEGMENTS = 5
+RR1_PASS_MIN = 1.5
+# 季報法定公告期限取金融業較晚的一組；published_roc 是開放資料出表日，不能當時點界線。
+_REPORT_DEADLINE_MMDD = {1: "0530", 2: "0831", 3: "1129", 4: "0331"}
+
+
+def _finite(value: Any) -> Optional[float]:
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return None
+    return out if out == out and abs(out) != float("inf") else None
+
+
+def _pit_pe_eps(db_path: str, symbol: str, as_of: str) -> Tuple[Optional[float], Optional[float]]:
+    """as_of 當下可得的本益比與最新一季累計 EPS。唯讀；缺庫缺表回 None，不建庫。"""
+    day = _ymd(as_of)
+    if not db_path or len(day) != 8:
+        return None, None
+    try:
+        con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return None, None
+    try:
+        row = con.execute(
+            "SELECT pe FROM daily_valuation WHERE stock_id=? AND date<=? ORDER BY date DESC LIMIT 1", (symbol, day),
+        ).fetchone()
+        eps = None
+        for year, season, value in con.execute(
+            "SELECT year, season, eps FROM quarterly_income WHERE stock_id=? ORDER BY year DESC, season DESC", (symbol,),
+        ):
+            public_year = int(year) + (1 if int(season) == 4 else 0)
+            if f"{public_year}{_REPORT_DEADLINE_MMDD.get(int(season), '1231')}" <= day:
+                eps = _finite(value)
+                break
+    except (sqlite3.Error, TypeError, ValueError):
+        return None, None
+    finally:
+        con.close()
+    return (_finite(row[0]) if row else None), eps
+
+
+def _at_wave_end(res: Any, frame: Optional[pd.DataFrame]) -> bool:
+    """與 wave_pipeline 判頂同口徑：多方推動浪，且標題為第5浪或收盤已過第3浪樞紐。"""
+    if res is None or frame is None or frame.empty or str(getattr(res, "mode", "")) != "IMPULSE_BULL":
+        return False
+    if "第5浪" in str(getattr(res, "title_badge", "")):
+        return True
+    p3 = next((float(p.price) for lab, p in (getattr(res, "major_pivots", None) or []) if str(lab).startswith("(3)")), None)
+    return p3 is not None and float(frame["close"].iloc[-1]) > p3
+
+
+def end_wave_pe_observation(
+    res: Any, frame: Optional[pd.DataFrame], *, db_path: str, symbol: str, as_of: str, is_etf: bool,
+    disposition: bool, frozen: bool,
+) -> Tuple[Optional[str], Optional[float]]:
+    """§10.7-1 波浪末端才按本益比分流；處置、凍結、ETF、虧損、缺本益一律 (None, None)。"""
+    if disposition or frozen or is_etf or not _at_wave_end(res, frame):
+        return None, None
+    pe, eps = _pit_pe_eps(db_path, symbol, as_of)
+    if eps is None or eps <= 0 or pe is None or pe <= 0:
+        return None, None
+    if pe > END_WAVE_PE_HIGH:
+        return "high_pe_full_wave_correction_risk", pe
+    return "reasonable_pe_high_range_consolidation", pe
+
+
+def vol_digest_pullback_observation(
+    *,
+    vol_tag: Any,
+    elim_rows: Sequence[Dict[str, Any]],
+    bars_daily: Sequence[Dict[str, Any]],
+    market: str,
+    direction: Any,
+    disposition: bool,
+    frozen: bool,
+) -> Tuple[bool, List[str]]:
+    """§10.7-2 爆量後量縮或破底翻的回測觀察；處置、凍結、量薄、雙均下、空方任一成立就不標。"""
+    sources = ["POST_SURGE_DIGEST"] if vol_tag == "POST_SURGE_DIGEST" else []
+    if any(
+        row.get("code") == "BROKEN_BOTTOM" and row.get("phase") in ("spring_confirmed", "spring_watch")
+        for row in elim_rows or []
+    ):
+        sources.append("SPRING")
+    if not sources or disposition or frozen or market == "index" or str(direction or "") == "bear" or len(bars_daily) < 60:
+        return False, []
+    closes = [float(bar["ohlc_adj"]["c"]) for bar in bars_daily[-60:]]
+    mv20 = sum(float(bar.get("volume") or 0) for bar in bars_daily[-20:]) / 20.0
+    below_both = closes[-1] < sum(closes[-20:]) / 20.0 and closes[-1] < sum(closes) / 60.0
+    if mv20 < VOL_DIGEST_MV20_MIN_LOTS or below_both:
+        return False, []
+    return True, sources
+
+
+def subwave_15m_trim_observation(subwave: Dict[str, Any], *, direction: Any, disposition: bool, frozen: bool) -> bool:
+    """§10.7-3 15 分五小波滿足的短線調節觀察；只是提示，不是賣訊。"""
+    count = subwave.get("subwave_segments_count")
+    return bool(
+        not disposition and not frozen and subwave.get("subwave_tf") == "15m"
+        and count is not None and count >= TRIM_15M_MIN_SEGMENTS and str(direction or "") != "bear"
+    )
+
+
+def _confirmed_neck_support(
+    primary_code: str, elim_rows: Sequence[Dict[str, Any]], *, close: Optional[float], invalidation: Optional[float], market: str,
+) -> Optional[float]:
+    """主判多方型態已收盤站上頸線，且頸線仍在收盤下、失效線上，才可當結構保護位。"""
+    for row in elim_rows or []:
+        if row.get("code") != primary_code or row.get("direction") != "bull" or not row.get("price_confirmed"):
+            continue
+        neck = _tick(row.get("neckline"), market)
+        if neck is not None and close is not None and neck < close and (invalidation is None or neck >= invalidation):
+            return neck
+    return None
+
+
+def build_dual_views(
+    *,
+    levels: Dict[str, Any],
+    verdict: Dict[str, Any],
+    observations: Dict[str, Any],
+    close: Optional[float],
+    market: str,
+    launch_ok: bool,
+    disposition: bool,
+    frozen: bool,
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """已持有／未持有雙視角前置契約：只重排既有結論，不另下判斷。"""
+    hard = list(verdict.get("quant_downgrade_flags") or [])
+    soft = list(verdict.get("quant_soft_flags") or [])
+    status_note = "liquidity_frozen" if frozen else ("disposition_range" if disposition else None)
+    defense = levels.get("defense_px")
+    protect = None
+    if status_note is None and str(verdict.get("direction") or "") != "bear":
+        protect = _confirmed_neck_support(
+            str(verdict.get("primary_code") or ""), verdict.get("elim_rows") or [],
+            close=close, invalidation=levels.get("invalidation_px"), market=market,
+        )
+    rr1 = next(
+        (_finite(t.get("rr_ratio")) for t in levels.get("targets") or [] if t.get("status") != "reached"), None,
+    )
+    holding = {
+        "short_defense_px": defense,
+        "swing_invalidation_px": levels.get("invalidation_px"),
+        "structure_protect_px": defense if protect is None else protect,
+        "vol_alert": [f for f in hard + soft if f.startswith("climax_vol")],
+        "distribution_alert": [f for f in hard if f in ("bare_k_bear_conflict", "intent_distribution_conflict")]
+        + [f for f in verdict.get("secondary_flags") or [] if f == "high_vol_distribution"],
+        "subwave_trim_hint": bool(observations.get("subwave_15m_trim_hint")),
+        "end_wave_pe_risk": observations.get("end_wave_pe_risk"),
+        "status_note": status_note,
+    }
+    watching = {
+        "confirm_px": levels.get("confirm_px"),
+        "vol_digest_watch": bool(observations.get("vol_digest_pullback_watch")),
+        "rr1": rr1,
+        # 只代表風報比達標，不含量化硬擋；前端必須併看 launch_allowed 與 chase_hard。
+        "rr_pass_1_5": bool(rr1 is not None and rr1 >= RR1_PASS_MIN and status_note is None),
+        "chase_hard": hard,
+        "chase_soft": soft,
+        "launch_allowed": bool(launch_ok),
+        "status_note": status_note,
+    }
+    return holding, watching
+
+
 def build_chart_payload_v2(
     symbol: str,
     as_of_date: Optional[str] = None,
@@ -1033,12 +1209,13 @@ def build_chart_payload_v2(
         if bars15 and subwave.get("zigzag_pct_15m") is not None:
             overlays.extend(_subwave_segments(bars15[-SUBWAVE_WINDOW["15m"]:], source_tf="15m", pct=subwave["zigzag_pct_15m"]))
         pattern = getattr(res, "chart_pattern", None)
+        if pattern is not None and not macros:
+            ctx = []
+            for idx, px, kind in list(getattr(pattern, "context", None) or []):
+                ctx.append((str(kind), type("P", (), {"idx": idx, "kind": kind, "date_str": str(adj["date"].iloc[max(0, min(int(idx), len(adj) - 1))])})()))
+            overlays.extend(_segments_from_pivots(ctx, adj, layer="macro_wave", source_tf="D", status="candidate_or_active"))
+        pattern = _aligned_pattern(res, direction)
         if pattern is not None:
-            if not macros:
-                ctx = []
-                for idx, px, kind in list(getattr(pattern, "context", None) or []):
-                    ctx.append((str(kind), type("P", (), {"idx": idx, "kind": kind, "date_str": str(adj["date"].iloc[max(0, min(int(idx), len(adj) - 1))])})()))
-                overlays.extend(_segments_from_pivots(ctx, adj, layer="macro_wave", source_tf="D", status="candidate_or_active"))
             pts = list(getattr(pattern, "points", None) or [])
             fake = []
             for idx, px, lab in pts:
@@ -1152,8 +1329,8 @@ def build_chart_payload_v2(
     )
     # scan_patterns primary lives on res scan, not state_match. Prefer pattern neck from elim/primary if present.
     locked_confirm = str(verdict.get("primary_code") or "") in ("LIQUIDITY_FROZEN", "INSUFFICIENT_DATA", "DISPOSITION_RANGE")
-    if (not locked_confirm) and stage.get("confirm_px") is None and isinstance(getattr(res, "chart_pattern", None), object):
-        neck = getattr(getattr(res, "chart_pattern", None), "neck", None)
+    if (not locked_confirm) and stage.get("confirm_px") is None:
+        neck = getattr(_aligned_pattern(res, direction), "neck", None)
         if neck:
             stage["confirm_px"] = _tick(neck, tick_market)
             stage["next_stage"] = stage.get("next_stage") or "確認型態啟動"
@@ -1213,11 +1390,46 @@ def build_chart_payload_v2(
         mtf_res, mtf_reason = "unavailable", "missing_60m"
     if frozen:
         mtf_res, mtf_reason = "unavailable", "liquidity_frozen"
+    quant = {
+        "quant_downgrade_flags": list(verdict.get("quant_downgrade_flags") or []),
+        "quant_soft_flags": list(verdict.get("quant_soft_flags") or []),
+        "quant_launch_blocked": bool(verdict.get("quant_launch_blocked")),
+    }
     launch_obj = type("L", (), {
         "structure_role": verdict.get("structure_role"),
         "c_follow": getattr(res, "c_follow", "") if res is not None else "",
-        "state_match": {"primary_code": verdict.get("primary_code"), "match_status": verdict.get("match_status") or scan.get("match_status")},
+        "state_match": {"primary_code": verdict.get("primary_code"), "match_status": verdict.get("match_status") or scan.get("match_status"), **quant},
     })()
+    launch_ok = bool(launch_allowed(launch_obj)) and not disposition and str(verdict.get("primary_code") or "") != "GAP_EXHAUSTION"
+    is_etf = is_etf_symbol(sid, path, market)
+    frozen_meta = bool(frozen or verdict.get("primary_code") == "LIQUIDITY_FROZEN")
+    structure_frame_used = getattr(res, "structure_df", None) if res is not None else None
+    if structure_frame_used is None:
+        structure_frame_used = adj
+    pe_risk, end_pe = end_wave_pe_observation(
+        res, structure_frame_used, db_path=path, symbol=sid, as_of=as_of, is_etf=is_etf,
+        disposition=bool(disposition), frozen=frozen_meta,
+    )
+    vol_watch, vol_sources = vol_digest_pullback_observation(
+        vol_tag=scan.get("vol_tag"),
+        elim_rows=list(scan.get("elim_rows") or []) + list(verdict.get("elim_rows") or []),
+        bars_daily=daily_bars, market=market, direction=direction,
+        disposition=bool(disposition), frozen=frozen_meta,
+    )
+    observations = {
+        "end_wave_pe_risk": pe_risk,
+        "end_wave_pe": end_pe,
+        "vol_digest_pullback_watch": vol_watch,
+        "vol_digest_sources": vol_sources,
+        "subwave_15m_trim_hint": subwave_15m_trim_observation(
+            subwave, direction=direction, disposition=bool(disposition), frozen=frozen_meta,
+        ),
+    }
+    holding_view, watching_view = build_dual_views(
+        levels=levels, verdict=verdict, observations=observations,
+        close=float(adj["close"].iloc[-1]) if not adj.empty else close, market=tick_market,
+        launch_ok=launch_ok, disposition=bool(disposition), frozen=frozen_meta,
+    )
     return {
         "meta": {
             "schema_version": SCHEMA,
@@ -1229,10 +1441,10 @@ def build_chart_payload_v2(
             "market_latest_complete_date": market_latest,
             "data_status": data_status,
             "is_index": market == "index",
-            "is_etf": is_etf_symbol(sid, path, market),
+            "is_etf": is_etf,
             "is_disposition": bool(disposition),
             "disposition_info": disp_info,
-            "is_liquidity_frozen": bool(frozen or verdict.get("primary_code") == "LIQUIDITY_FROZEN"),
+            "is_liquidity_frozen": frozen_meta,
             "in_fill_window": bool(window.get("in_fill_window")),
             "price_basis_note": PRICE_BASIS_NOTE,
             "dual_basis_note": window.get("dual_basis_note") or "",
@@ -1250,7 +1462,8 @@ def build_chart_payload_v2(
             "sub_tag": verdict.get("sub_tag"),
             "match_status": verdict.get("match_status") or scan.get("match_status"),
             "direction": direction,
-            "launch_allowed": bool(launch_allowed(launch_obj)) and not disposition and str(verdict.get("primary_code") or "") != "GAP_EXHAUSTION",
+            "launch_allowed": launch_ok,
+            **quant,
             "secondary_flags": list(verdict.get("secondary_flags") or []),
             "dvr": disposition_volume_stats(raw, disp_info).get("dvr") if disposition else None,
             "shrink": disposition_volume_stats(raw, disp_info).get("shrink") if disposition else None,
@@ -1294,4 +1507,7 @@ def build_chart_payload_v2(
         "bars_30m": _minute_payload(bars30, adj if not adj.empty else raw, market=market),
         "bars_15m": _minute_payload(bars15, adj if not adj.empty else raw, market=market),
         "thumbnail_def": thumb,
+        "structure_observations": observations,
+        "holding_view": holding_view,
+        "watching_view": watching_view,
     }
