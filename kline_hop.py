@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -34,6 +35,17 @@ def normalize_interval(raw: str) -> str:
     }
     s = aliases.get(s, s)
     return s if s in INTERVALS else "D"
+
+
+def _connect(db_path: str, *, readonly: bool = False) -> sqlite3.Connection:
+    """readonly＝mode=ro：庫檔不存在就拋錯，查詢不會生出空庫。"""
+    if readonly:
+        uri = Path(db_path).resolve().as_uri() + "?mode=ro"
+        conn = sqlite3.connect(uri, uri=True, timeout=5.0)
+    else:
+        conn = sqlite3.connect(db_path, timeout=5.0)
+    conn.execute("PRAGMA busy_timeout=5000")
+    return conn
 
 
 def plain_market_label(stock_id: str, db_path: Optional[str] = None) -> str:
@@ -113,19 +125,18 @@ def load_daily_bars(
     if not sid or not db_path:
         return []
     try:
-        conn = sqlite3.connect(db_path)
-        conn.row_factory = sqlite3.Row
-        rows = conn.execute(
-            """
-            SELECT date, open, high, low, close, volume
-            FROM daily_quotes
-            WHERE stock_id=?
-            ORDER BY date DESC
-            LIMIT ?;
-            """,
-            (sid, int(limit)),
-        ).fetchall()
-        conn.close()
+        with closing(_connect(db_path, readonly=True)) as conn:
+            conn.row_factory = sqlite3.Row
+            rows = conn.execute(
+                """
+                SELECT date, open, high, low, close, volume
+                FROM daily_quotes
+                WHERE stock_id=?
+                ORDER BY date DESC
+                LIMIT ?;
+                """,
+                (sid, int(limit)),
+            ).fetchall()
     except Exception:
         rows = []
     out: List[Dict[str, Any]] = []
@@ -155,19 +166,18 @@ def _load_emerging_daily_bars(
 ) -> List[Dict[str, Any]]:
     """興櫃官方日均價：前日均價＝open、日最高／最低、日均價＝close。"""
     try:
-        conn = sqlite3.connect(db_path)
-        conn.row_factory = sqlite3.Row
-        rows = conn.execute(
-            """
-            SELECT date, open, high, low, close, volume
-            FROM emerging_quotes
-            WHERE stock_id=?
-            ORDER BY date DESC
-            LIMIT ?;
-            """,
-            (stock_id, int(limit)),
-        ).fetchall()
-        conn.close()
+        with closing(_connect(db_path, readonly=True)) as conn:
+            conn.row_factory = sqlite3.Row
+            rows = conn.execute(
+                """
+                SELECT date, open, high, low, close, volume
+                FROM emerging_quotes
+                WHERE stock_id=?
+                ORDER BY date DESC
+                LIMIT ?;
+                """,
+                (stock_id, int(limit)),
+            ).fetchall()
     except Exception:
         return []
     out: List[Dict[str, Any]] = []
@@ -195,28 +205,27 @@ def _stock_name(stock_id: str, db_path: Optional[str] = None) -> str:
     if not sid or not db_path:
         return ""
     try:
-        conn = sqlite3.connect(db_path)
-        row = conn.execute(
-            "SELECT stock_name FROM daily_quotes WHERE stock_id=? ORDER BY date DESC LIMIT 1;",
-            (sid,),
-        ).fetchone()
-        if not row:
-            try:
-                row = conn.execute(
-                    "SELECT stock_name FROM emerging_quotes WHERE stock_id=? ORDER BY date DESC LIMIT 1;",
-                    (sid,),
-                ).fetchone()
-            except Exception:
-                row = None
-        if not row:
-            try:
-                row = conn.execute(
-                    "SELECT stock_name FROM stock_directory WHERE stock_id=? LIMIT 1;",
-                    (sid,),
-                ).fetchone()
-            except Exception:
-                row = None
-        conn.close()
+        with closing(_connect(db_path, readonly=True)) as conn:
+            row = conn.execute(
+                "SELECT stock_name FROM daily_quotes WHERE stock_id=? ORDER BY date DESC LIMIT 1;",
+                (sid,),
+            ).fetchone()
+            if not row:
+                try:
+                    row = conn.execute(
+                        "SELECT stock_name FROM emerging_quotes WHERE stock_id=? ORDER BY date DESC LIMIT 1;",
+                        (sid,),
+                    ).fetchone()
+                except Exception:
+                    row = None
+            if not row:
+                try:
+                    row = conn.execute(
+                        "SELECT stock_name FROM stock_directory WHERE stock_id=? LIMIT 1;",
+                        (sid,),
+                    ).fetchone()
+                except Exception:
+                    row = None
         return str((row[0] if row else "") or "").strip()
     except Exception:
         return ""
@@ -270,8 +279,7 @@ def merge_live_daily(
 def ensure_minute_bars_table(db_path: Optional[str]) -> None:
     if not db_path:
         return
-    conn = sqlite3.connect(db_path)
-    try:
+    with closing(_connect(db_path)) as conn:
         conn.executescript(
             """
             CREATE TABLE IF NOT EXISTS minute_bars (
@@ -290,8 +298,6 @@ def ensure_minute_bars_table(db_path: Optional[str]) -> None:
             """
         )
         conn.commit()
-    finally:
-        conn.close()
 
 
 def merge_minute_bars(
@@ -322,18 +328,16 @@ def _load_stored_interval(
     sid = str(stock_id or "").strip()
     if not sid or not db_path:
         return []
-    ensure_minute_bars_table(db_path)
     try:
-        conn = sqlite3.connect(db_path)
-        rows = conn.execute(
-            """
-            SELECT ts, o, h, l, c, v FROM minute_bars
-            WHERE stock_id=? AND interval=?
-            ORDER BY ts
-            """,
-            (sid, str(interval)),
-        ).fetchall()
-        conn.close()
+        with closing(_connect(db_path, readonly=True)) as conn:
+            rows = conn.execute(
+                """
+                SELECT ts, o, h, l, c, v FROM minute_bars
+                WHERE stock_id=? AND interval=?
+                ORDER BY ts
+                """,
+                (sid, str(interval)),
+            ).fetchall()
     except Exception:
         return []
     out: List[Dict[str, Any]] = []
@@ -369,18 +373,16 @@ def load_minute_bars(
     iv = key if key in ("1", "15", "60") else "60"
     if not sid or not db_path:
         return []
-    ensure_minute_bars_table(db_path)
     try:
-        conn = sqlite3.connect(db_path)
-        rows = conn.execute(
-            """
-            SELECT ts, o, h, l, c, v FROM minute_bars
-            WHERE stock_id=? AND interval=?
-            ORDER BY ts
-            """,
-            (sid, iv),
-        ).fetchall()
-        conn.close()
+        with closing(_connect(db_path, readonly=True)) as conn:
+            rows = conn.execute(
+                """
+                SELECT ts, o, h, l, c, v FROM minute_bars
+                WHERE stock_id=? AND interval=?
+                ORDER BY ts
+                """,
+                (sid, iv),
+            ).fetchall()
     except Exception:
         return []
     out: List[Dict[str, Any]] = []
@@ -415,8 +417,7 @@ def save_minute_bars(
         return 0
     ensure_minute_bars_table(db_path)
     written = 0
-    conn = sqlite3.connect(db_path)
-    try:
+    with closing(_connect(db_path)) as conn:
         for b in bars:
             ts = str((b or {}).get("t") or "")
             try:
@@ -441,8 +442,6 @@ def save_minute_bars(
             )
             written += 1
         conn.commit()
-    finally:
-        conn.close()
     return written
 
 
@@ -802,19 +801,16 @@ def ensure_scenario_minutes(stock_id: str, db_path: str, last_ymd: str = "") -> 
 
 def official_day_bar(stock_id: str, ymd: str, db_path: str) -> Dict[str, float]:
     """當日官方日柱。沒有這天回空。量沿用庫內單位（張）。"""
-    import sqlite3
-
     day = "".join(ch for ch in str(ymd or "") if ch.isdigit())[:8]
     sid = str(stock_id or "").strip()
     if not day or not sid or not db_path:
         return {}
     try:
-        conn = sqlite3.connect(db_path)
-        row = conn.execute(
-            "SELECT high, low, close, volume FROM daily_quotes WHERE stock_id=? AND date=? LIMIT 1",
-            (sid, day),
-        ).fetchone()
-        conn.close()
+        with closing(_connect(db_path, readonly=True)) as conn:
+            row = conn.execute(
+                "SELECT high, low, close, volume FROM daily_quotes WHERE stock_id=? AND date=? LIMIT 1",
+                (sid, day),
+            ).fetchone()
     except Exception:
         return {}
     if not row or row[2] is None:
@@ -861,8 +857,6 @@ def align_minute_window_to_official(
     bars: List[Dict[str, Any]], stock_id: str, db_path: str
 ) -> List[Dict[str, Any]]:
     """放大鏡視窗裡每一個交易日都用官方日柱校正，不只最後一天。"""
-    import sqlite3
-
     if not bars or not stock_id or not db_path:
         return bars
     days = sorted({str(b.get("t") or "")[:8] for b in bars if len(str(b.get("t") or "")) >= 8})
@@ -871,13 +865,12 @@ def align_minute_window_to_official(
         return bars
     marks = ",".join("?" for _ in days)
     try:
-        conn = sqlite3.connect(db_path)
-        rows = conn.execute(
-            f"SELECT date, high, low, close, volume FROM daily_quotes "
-            f"WHERE stock_id=? AND date IN ({marks})",
-            (str(stock_id), *days),
-        ).fetchall()
-        conn.close()
+        with closing(_connect(db_path, readonly=True)) as conn:
+            rows = conn.execute(
+                f"SELECT date, high, low, close, volume FROM daily_quotes "
+                f"WHERE stock_id=? AND date IN ({marks})",
+                (str(stock_id), *days),
+            ).fetchall()
     except Exception:
         return bars
     out = bars

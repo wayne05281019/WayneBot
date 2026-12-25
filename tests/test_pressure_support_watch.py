@@ -276,12 +276,17 @@ def test_vol_zone_layout_k_first_no_fake_bars():
 
 
 @pytest.mark.production_db
-def test_nav_vol_triangle_dates_align():
+def test_nav_vol_triangle_dates_align(monkeypatch):
     """高低導航 vs 大量撐壓：同日三角／箭頭必須一致（同一套 180 日官方柱）。"""
     import os
 
     from wayne_navigator import _load_ohlc, collect_nav_mark_events
     from vol_zone_chart import prepare_volume_zone
+
+    def _offline(*_a, **_k):
+        raise OSError("離線：不抓官方除權月表")
+
+    monkeypatch.setattr("ex_rights._get_ok", _offline)
 
     db = "data/wayne_market.db"
     if not os.path.isfile(db):

@@ -3,8 +3,14 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, List, Optional, Tuple
+import logging
+import sqlite3
+from pathlib import Path
+from types import FunctionType
+from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs
+
+logger = logging.getLogger("WayneBot.ThemeScreenerHttp")
 
 
 def _json_bytes(payload: Any, code: int = 200) -> Tuple[int, bytes, str]:
@@ -45,68 +51,58 @@ def _i(qs: Dict[str, List[str]], key: str, default: int = 0) -> int:
         return default
 
 
+def _connect_readonly(db_path: str) -> sqlite3.Connection:
+    """mode=ro：庫檔不存在就拋錯，不建空檔、不寫任何列。"""
+    uri = Path(db_path).resolve().as_uri() + "?mode=ro"
+    conn = sqlite3.connect(uri, uri=True, timeout=5.0)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=5000")
+    return conn
+
+
+def _readonly_queries() -> Tuple[Callable[..., Any], Callable[..., Any], Callable[..., Any]]:
+    """theme_concepts 的查詢函式一進場就 ensure_concept_tags（建表＋逐列 UPDATE）。
+
+    同一份函式碼綁到私有命名空間：寫庫入口換成 no-op、連線換成唯讀。
+    theme_concepts 模組本身不動，寫入端點與排程照舊。
+    """
+    import theme_concepts
+
+    ns = dict(vars(theme_concepts))
+    ns["ensure_concept_tags"] = lambda _db_path: {}
+    ns["_connect"] = _connect_readonly
+    for name in ("list_concepts", "screen_stocks", "run_preset"):
+        fn = ns[name]
+        bound = FunctionType(fn.__code__, ns, name, fn.__defaults__, fn.__closure__)
+        bound.__kwdefaults__ = fn.__kwdefaults__
+        ns[name] = bound
+    return ns["list_concepts"], ns["screen_stocks"], ns["run_preset"]
+
+
+def _degraded(route: str, exc: Exception, empty: Dict[str, Any]) -> Tuple[int, bytes, str]:
+    """庫不存在／缺表／鎖住：誠實回空清單並標 degraded，不回 500。"""
+    logger.warning("screener 唯讀降級 route=%s: %s", route, exc)
+    return _json_bytes({"ok": True, "degraded": True, **empty})
+
+
 def handle_screener_get(route: str, path_with_qs: str, db_path: str) -> Optional[Tuple[int, bytes, str]]:
-    """回傳 (code, body, content_type)；非選股路由回 None。"""
-    from theme_concepts import ensure_concept_tags, list_concepts, run_preset, screen_stocks
+    """回傳 (code, body, content_type)；非選股路由回 None。
 
-    if route.startswith("/api/screener") or route == "/screener":
-        # 確保 38 列；若全庫 CONCEPT 映射為 0 則同步 bootstrap 一次（Render 冷啟）
-        try:
-            ensure_concept_tags(db_path)
-            from theme_taxonomy import TAG_CONCEPT, _connect
-
-            conn = _connect(db_path)
-            try:
-                n = int(
-                    conn.execute(
-                        """
-                        SELECT COUNT(*) FROM stock_tag_mapping m
-                          JOIN taxonomy_tags t ON t.tag_id=m.tag_id
-                         WHERE t.tag_type=?
-                        """,
-                        (TAG_CONCEPT,),
-                    ).fetchone()[0]
-                )
-                stock_n = int(conn.execute("SELECT COUNT(*) FROM stocks").fetchone()[0])
-                cap_n = int(
-                    conn.execute(
-                        "SELECT COUNT(*) FROM stocks WHERE capital_twd IS NOT NULL AND capital_twd > 0"
-                    ).fetchone()[0]
-                )
-            finally:
-                conn.close()
-            # CONCEPT 映射空，或已是全市場規模卻股本覆蓋過低（行情庫復原蓋掉快照）→ 重跑
-            # 小測試庫（<1500）不自動全量 bootstrap，避免單元測卡住打官方總表
-            need_boot = n == 0 or (
-                stock_n >= 1500 and stock_n > 0 and (cap_n / stock_n) < 0.95
-            )
-            if need_boot:
-                import importlib.util
-                from pathlib import Path as _P
-
-                spec = importlib.util.spec_from_file_location(
-                    "bootstrap_theme_for_screener",
-                    _P(__file__).resolve().parent
-                    / "scripts"
-                    / "bootstrap_theme_for_screener.py",
-                )
-                mod = importlib.util.module_from_spec(spec)
-                assert spec and spec.loader
-                spec.loader.exec_module(mod)
-                mod.bootstrap(db_path)
-        except Exception:
-            pass
-
+    GET 一律唯讀；建表與 bootstrap 由開機背景、行情庫復原與 /ops/theme-bootstrap 負責。
+    """
     if route == "/screener":
-        from pathlib import Path
-
         html_path = Path(__file__).resolve().parent / "static" / "screener.html"
         if not html_path.is_file():
             return _json_bytes({"ok": False, "error": "screener.html missing"}, 500)
         return 200, html_path.read_bytes(), "text/html; charset=utf-8"
 
     if route == "/api/screener/concepts":
-        return _json_bytes({"ok": True, "warzones": _group_warzones(list_concepts(db_path))})
+        list_concepts = _readonly_queries()[0]
+        try:
+            warzones = _group_warzones(list_concepts(db_path))
+        except sqlite3.Error as exc:
+            return _degraded(route, exc, {"warzones": []})
+        return _json_bytes({"ok": True, "warzones": warzones})
 
     if route == "/api/screener/presets":
         from theme_concepts import PRESETS
@@ -121,34 +117,41 @@ def handle_screener_get(route: str, path_with_qs: str, db_path: str) -> Optional
         )
 
     if route == "/api/screener/stocks":
+        _list, screen_stocks, run_preset = _readonly_queries()
         qs = parse_qs(path_with_qs.split("?", 1)[1]) if "?" in path_with_qs else {}
         preset = ((qs.get("preset") or [""])[0] or "").strip()
         limit = _i(qs, "limit", 200)
         if preset:
-            rows = run_preset(db_path, preset, limit=limit)
+            try:
+                rows = run_preset(db_path, preset, limit=limit)
+            except sqlite3.Error as exc:
+                return _degraded(route, exc, {"preset": preset, "count": 0, "stocks": []})
             return _json_bytes({"ok": True, "preset": preset, "count": len(rows), "stocks": rows})
         exclude_nc = ((qs.get("exclude_needs_check") or ["true"])[0] or "true").lower() not in (
             "0",
             "false",
             "no",
         )
-        rows = screen_stocks(
-            db_path,
-            concept_codes=_csv_list(qs, "concept_codes"),
-            major_sectors=_csv_list(qs, "major_sectors"),
-            sub_sectors=_csv_list(qs, "sub_sectors"),
-            purity_grades=_csv_list(qs, "purity_grades"),
-            min_capital_b=_f(qs, "min_capital_b"),
-            max_capital_b=_f(qs, "max_capital_b"),
-            min_market_cap_b=_f(qs, "min_market_cap_b"),
-            max_market_cap_b=_f(qs, "max_market_cap_b"),
-            markets=_csv_list(qs, "markets"),
-            min_hot_tags=_i(qs, "min_hot_tags", 0),
-            exclude_needs_check=exclude_nc,
-            keyword=((qs.get("keyword") or [""])[0] or "").strip(),
-            concept_mode=((qs.get("concept_mode") or ["any"])[0] or "any").strip(),
-            limit=limit,
-        )
+        try:
+            rows = screen_stocks(
+                db_path,
+                concept_codes=_csv_list(qs, "concept_codes"),
+                major_sectors=_csv_list(qs, "major_sectors"),
+                sub_sectors=_csv_list(qs, "sub_sectors"),
+                purity_grades=_csv_list(qs, "purity_grades"),
+                min_capital_b=_f(qs, "min_capital_b"),
+                max_capital_b=_f(qs, "max_capital_b"),
+                min_market_cap_b=_f(qs, "min_market_cap_b"),
+                max_market_cap_b=_f(qs, "max_market_cap_b"),
+                markets=_csv_list(qs, "markets"),
+                min_hot_tags=_i(qs, "min_hot_tags", 0),
+                exclude_needs_check=exclude_nc,
+                keyword=((qs.get("keyword") or [""])[0] or "").strip(),
+                concept_mode=((qs.get("concept_mode") or ["any"])[0] or "any").strip(),
+                limit=limit,
+            )
+        except sqlite3.Error as exc:
+            return _degraded(route, exc, {"count": 0, "stocks": []})
         return _json_bytes({"ok": True, "count": len(rows), "stocks": rows})
 
     return None
