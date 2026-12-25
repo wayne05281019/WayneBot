@@ -2263,7 +2263,18 @@ def _is_etf(bus, sid, market):
         return False
 
 
-def _flow(bus, sid, q, now, clock, market, gate_off):
+def _large_order_bundle(sid, *, gated):
+    import fugle_client
+
+    if gated:
+        return fugle_client.empty_large_order_summary(subscribed=False), None
+    subscribed = fugle_client.STREAM.is_trades_subscribed(sid)
+    row = fugle_client.get_large_order_summary(sid)
+    summary = fugle_client.format_large_order_summary(row, subscribed=subscribed)
+    return summary, (row if subscribed and row else None)
+
+
+def _flow(bus, sid, q, now, clock, market, gate_off, *, large_order=None):
     import fugle_client
 
     raw = (q or {}).get("flow_raw") or {}
@@ -2279,7 +2290,8 @@ def _flow(bus, sid, q, now, clock, market, gate_off):
         rs = round(pct - ref, 2) if ref is not None else None
     return fugle_client.intraday_flow(q, market_status=fugle_client.tw_status(market or "", clock),
                                       net_buy_5m=net, rs_vs_taiex=rs, gate_off=gate_off,
-                                      as_of_ts=stamp.isoformat(timespec="seconds") if stamp else None)
+                                      as_of_ts=stamp.isoformat(timespec="seconds") if stamp else None,
+                                      large_order=large_order)
 
 
 def live_tick_view(symbol, include_intraday=False, *, db_path=None, now=None):
@@ -2295,16 +2307,20 @@ def live_tick_view(symbol, include_intraday=False, *, db_path=None, now=None):
     minute = now.hour * 60 + now.minute
     opened = _market_open(bus, now)
     clock = fugle_client.market_clock(now, lambda d: opened if d == now.date() else fugle_client._default_trading_day(d))
+    gated = not market or frozen or not opened or minute < 540
+    summary, large = _large_order_bundle(sid, gated=gated)
     result = {"symbol": sid, "market": market, "official_date": latest, "live_status": "unavailable",
               "skip_polling": frozen or not opened or not market or not 540 <= minute < (900 if market == "EM" else 810),
               "estimated_volume": None, "ex_rights_note": "今日除權息" if ex else None,
               "action_signal": "undefined", "action_reason": None, "is_etf": _is_etf(bus, sid, market),
               "event_badges": ["處置分盤"] if disp else [],
+              "price_source": "unavailable",
+              "large_order_summary": summary,
               "intraday_flow": fugle_client.intraday_flow(None, market_status=fugle_client.tw_status(market or "", clock)),
               **_trigger(None, levels, now)}
     if frozen:
         result["intraday_status"] = "unavailable_frozen"
-    if not market or frozen or not opened or minute < 540:
+    if gated:
         result["intraday_note"] = "流動性凍結" if frozen else "休市或尚無今日分時"
         return 200, result
     with bus.lock:
@@ -2336,7 +2352,9 @@ def live_tick_view(symbol, include_intraday=False, *, db_path=None, now=None):
     bus.quotes.put(sid, q)
     if q.get("disposition") and not result["event_badges"]:
         result["event_badges"] = ["處置分盤"]
-    result["intraday_flow"] = _flow(bus, sid, q, now, clock, market, "處置分盤" in result["event_badges"])
+    result["intraday_flow"] = _flow(bus, sid, q, now, clock, market, "處置分盤" in result["event_badges"],
+                                     large_order=large)
+    result["large_order_summary"] = summary
     px = result["price"]
     result.update(_trigger(px, levels, now))
     result["live_target_rrs"], result["live_reached"] = [], []
@@ -2580,8 +2598,7 @@ def _warm_once(bus, now):
 _WARMER = None
 
 
-def _stream_plan(now=None):
-    """富果 WS 訂閱序：當前開啟標的 > 自選前排 > 雷達焦點；處置／凍結／指數／興櫃不訂。"""
+def _stream_universe(now=None):
     import fugle_client
     from intraday_coverage import CORE_SIDS, scanner_top10_from_snapshots
 
@@ -2597,7 +2614,23 @@ def _stream_plan(now=None):
         market, frozen, disp, *_ = _instrument(bus, sid, latest)
         return frozen or disp or market not in ("TWSE", "OTC")
 
-    return fugle_client.plan_subscriptions(active, watch, radar, blocked)
+    return active, watch, radar, blocked
+
+
+def _stream_plan(now=None):
+    """富果 WS 訂閱序：當前開啟標的 > 自選前排 > 雷達焦點；處置／凍結／指數／興櫃不訂。"""
+    import fugle_client
+
+    active, watch, radar, blocked = _stream_universe(now)
+    trades_n = len(fugle_client.plan_trades_subscriptions(active, watch, radar, blocked))
+    return fugle_client.plan_subscriptions(active, watch, radar, blocked, trades_n=trades_n)
+
+
+def _stream_trades_plan(now=None):
+    import fugle_client
+
+    active, watch, radar, blocked = _stream_universe(now)
+    return fugle_client.plan_trades_subscriptions(active, watch, radar, blocked)
 
 
 def _stream_active():
@@ -2615,7 +2648,7 @@ def start_live_warmer():
     import fugle_client
 
     if fugle_client.configured():
-        fugle_client.STREAM.start(_stream_plan, _stream_active)
+        fugle_client.STREAM.start(_stream_plan, _stream_active, _stream_trades_plan)
 
     def run():
         delay = 60
@@ -2634,6 +2667,54 @@ def start_live_warmer():
         if _WARMER is None:
             _WARMER = threading.Thread(target=run, name="tv2-mis", daemon=True)
             _WARMER.start()
+
+
+def position_size_view(query):
+    """GET /api/v2/position-size：純計算，不碰 QuoteBus／DB／外網。"""
+    from position_sizer import calculate_position_size
+
+    def first(name, default=None):
+        vals = query.get(name) or ([default] if default is not None else [])
+        return vals[0] if vals else None
+
+    def need_float(name):
+        raw = first(name)
+        if raw is None or raw == "":
+            raise ValueError(f"{name} is required")
+        try:
+            return float(raw)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{name} is invalid") from exc
+
+    def opt_float(name, default):
+        raw = first(name)
+        if raw is None or raw == "":
+            return default
+        try:
+            return float(raw)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{name} is invalid") from exc
+
+    def opt_int(name, default):
+        raw = first(name)
+        if raw is None or raw == "":
+            return default
+        try:
+            return int(float(raw))
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{name} is invalid") from exc
+
+    try:
+        row = calculate_position_size(
+            need_float("max_loss_twd"), need_float("entry_px"), need_float("defense_px"),
+            kind=str(first("kind", "stock") or "stock"),
+            fee_discount=opt_float("fee_discount", 1.0),
+            min_fee=opt_int("min_fee", 20),
+            odd_min_fee=opt_int("odd_min_fee", 1),
+        )
+    except ValueError as exc:
+        return 400, {"ok": False, "error": str(exc)}
+    return 200, {"ok": True, **row}
 
 
 def handle_live_request(handler, route):
@@ -2709,6 +2790,10 @@ def handle_request(handler: Any, route: str) -> None:
     if route == "/api/v2/scanner":
         code, payload = scanner_view(first("as_of") or None)
         _send_json(handler, code, payload, "public, max-age=60" if payload.get("status") == "ready" else "no-store")
+        return
+    if route == "/api/v2/position-size":
+        code, payload = position_size_view(query)
+        _send_json(handler, code, payload, "no-store")
         return
     if route.startswith("/terminal-v2/static/"):
         name = route[len("/terminal-v2/static/"):]
