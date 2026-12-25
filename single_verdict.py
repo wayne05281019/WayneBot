@@ -582,17 +582,17 @@ def resolve_single_verdict(
     else:
         levels = _levels(close, src_defense, src_invalidation, chosen.get("direction"), market)
     try:
-        from structure_readout import separate_defense
+        from structure_readout import clamp_invalidation_distance, reanchor_far_defense
 
-        d2, i2, level_note = separate_defense(
-            df,
-            levels.get("defense_px"),
-            levels.get("invalidation_px"),
+        level_kw = dict(
             bull=str(chosen.get("direction") or "") != "bear",
             market=market,
             primary_code=str(chosen.get("primary_code") or ""),
             liquidity_frozen=str(chosen.get("primary_code") or "") in FREEZE_CODES,
         )
+        d1, i1, far_note = reanchor_far_defense(df, levels.get("defense_px"), levels.get("invalidation_px"), **level_kw)
+        d2, i2, level_note = clamp_invalidation_distance(df, d1, i1, **level_kw)
+        level_note = level_note or far_note
         levels["defense_px"] = d2
         levels["invalidation_px"] = i2
         levels["defense_level"] = d2
@@ -772,19 +772,25 @@ def _quant_gate(res: Any, df: pd.DataFrame, chosen: Dict[str, Any], levels: Dict
     code = str(chosen.get("primary_code") or "")
     try:
         from headless_core import quant_downgrade
-        from structure_readout import build_targets
+        from structure_readout import build_targets, separate_defense
     except Exception:
         return empty
     target_flags: List[str] = []
     try:
+        direction = chosen.get("direction")
+        defense, invalidation, _ = separate_defense(
+            df, levels.get("defense_px"), levels.get("invalidation_px"),
+            bull=str(direction or "") != "bear", market=market, primary_code=code,
+            liquidity_frozen=code in FREEZE_CODES,
+        )
         pack = build_targets(
             res, df,
             close=float(df["close"].iloc[-1]),
-            invalidation=levels.get("invalidation_px"),
+            invalidation=invalidation,
             market=market,
             frozen=code in ("LIQUIDITY_FROZEN", "INSUFFICIENT_DATA"),
-            direction=chosen.get("direction"),
-            defense=levels.get("defense_px"),
+            direction=direction,
+            defense=defense,
         )
         target_flags = list(pack.get("target_flags") or [])
     except Exception:

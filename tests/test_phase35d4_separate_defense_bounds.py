@@ -218,7 +218,9 @@ def test_live_5205_fill_window_raw_keeps_bear_order():
     assert float(levels["invalidation_adj"]) >= float(levels["defense_adj"])
     assert float(levels["invalidation_raw"]) >= float(levels["defense_raw"])
     assert float(levels["confirm_raw"]) <= float(levels["defense_raw"]) <= float(levels["invalidation_raw"])
-    assert float(levels["confirm_raw"]) == float(levels["confirm_adj"])
+    # 空方頸線已破時確認價改看近 20 日低（PR 4.5A-1），該低點早於除息日，原始價本來就與還原價不同。
+    assert float(levels["confirm_adj"]) <= float(levels["entry_ref_px"])
+    assert float(levels["confirm_raw"]) <= float(levels["entry_ref_px"])
 
 
 def test_no_symbol_patch_or_tick_split_in_structure_readout():
