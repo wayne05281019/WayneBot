@@ -159,11 +159,16 @@ def test_frozen_and_neutral_names_are_not_aligned():
     twii = _verdict("TWII", anti_flap=False)
     if twii["direction"] in (None, "both"):
         assert twii["mtf_resonance"] is None
-    tri = _verdict("2408", anti_flap=False)
-    assert tri["direction"] == "both"
-    assert tri["primary_code"] != "BOTTOM_ABC_BOUNCE"
-    assert tri["mtf_resonance"] is None
-    assert tri["mtf_reason"] == "neutral_both"
+    # 2408 經空頭骨架根修後已是 IMPULSE_BEAR，不再適合作 TRI_SYM(both) 中性對照。
+    # 改用 2317 箱型／出貨箱（20261217／18 維持中性、無明確單向）。
+    box = _verdict("2317", anti_flap=False)
+    assert box["direction"] in (None, "both")
+    assert box["primary_code"] != "BOTTOM_ABC_BOUNCE"
+    assert box["mtf_resonance"] is None
+    if box["direction"] == "both":
+        assert box["mtf_reason"] == "neutral_both"
+    else:
+        assert box["mtf_reason"] in ("no_direction", "neutral_both")
 
 
 def test_index_tick_keeps_hundredths_and_stocks_keep_brackets():

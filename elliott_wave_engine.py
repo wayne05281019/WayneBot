@@ -140,6 +140,7 @@ class WaveAnalysisResult:
     extended: bool = False
     trailing_stop: float = 0.0
     wave_rule_tags: List[str] = field(default_factory=list)
+    big_mid_small_w1_sub4_zone: Optional[Dict[str, Any]] = None
 
     @property
     def vol_support_price(self) -> Optional[float]:
@@ -705,6 +706,10 @@ CHANNEL_SLOPE_MIN_RATIO = 0.5
 W4_BAND_MAX_RETRACE = 0.618
 BEAR_STOP_REBOUND_MIN = 0.85
 SEVEN_STALL_RATIO = 2.0
+EQUAL_IMPULSE_TOL = 0.06
+BEAR_RAIL_HINT = "剛過下降軌＝進入震盪安全期・剛過軌禁追高"
+BEAR_COVER_BARS = 30
+W3_INTERNAL_RETRACE_MAX = 0.618
 
 
 def overlap_tolerance(is_index: bool) -> float:
@@ -739,12 +744,23 @@ def effective_overlap_ok(
     return w4[1] >= p2[1] + s02 * (w4[0] - p2[0]) - 1e-9
 
 
+def _impulse_rel_diff(a: float, b: float) -> float:
+    m = max(float(a), float(b))
+    return abs(float(a) - float(b)) / m if m > 0 else 0.0
+
+
 def impulse_leg_tag(w1: float, w3: float, w5: Optional[float] = None, *, w5_pierced: bool = False) -> Optional[str]:
     """鐵律二衍生結構。W3 比 W1、W5 都短＝兩長夾一短（改判第 3 浪擴延）；
-    W1 > W3 且 W5 未過 W3 長度＝大中小（W5 以 W3 封頂）。"""
-    if w1 <= 0 or w3 <= 0 or w3 >= w1:
+    W1 > W3 且 W5 未過 W3 長度＝大中小（W5 以 W3 封頂）。
+    相鄰主推浪幅度差 ≤ 6% 視為等長，不誤觸大中小或兩長夾一短。"""
+    if w1 <= 0 or w3 <= 0:
         return None
-    if w5_pierced or (w5 is not None and w5 > w3):
+    if w3 >= w1 or _impulse_rel_diff(w1, w3) <= EQUAL_IMPULSE_TOL:
+        return None
+    w5_clearly_longer = w5_pierced or (
+        w5 is not None and w5 > w3 and _impulse_rel_diff(w5, w3) > EQUAL_IMPULSE_TOL
+    )
+    if w5_clearly_longer:
         return "two_long_one_short_ext"
     return "big_mid_small"
 
@@ -790,6 +806,23 @@ def bear_five_stop_unconfirmed(
         and last_close > rail
     )
     return None if stopped else "bear_15m_unconfirmed_085"
+
+
+def bear_desc_rail_hint(
+    points: Sequence[Tuple[int, float]], *, last_idx: int, last_close: float, rebound_high: float,
+) -> Optional[str]:
+    """剛過下降軌＝進入震盪安全期・剛過軌禁追高；不宣 V 轉直上。
+    既有 bear_five_stop_unconfirmed 簽名與回傳值不變。"""
+    if len(points) < 6:
+        return None
+    seq = list(points[-6:])
+    h0, l1, h2, l3, h4, l5 = seq
+    if not (h0[1] > h2[1] > h4[1] and l1[1] > l3[1] > l5[1] and h0[1] > l1[1] and h4[1] > l5[1]):
+        return None
+    rail = h4[1] + (h4[1] - h2[1]) / max(h4[0] - h2[0], 1) * (last_idx - h4[0])
+    if last_close > rail:
+        return BEAR_RAIL_HINT
+    return None
 
 
 def _key_support(df: pd.DataFrame, levels: Any) -> Tuple[float, str]:
@@ -1096,6 +1129,14 @@ def extract_confirmed_subwaves(
         if not ok:
             return [], "細浪違反推動鐵律，不拆細浪"
     return subs, desc
+
+
+def _w1_sub4_zone(w1_subs: Sequence[Tuple[str, Pivot]], leg_tag: Optional[str]) -> Optional[Dict[str, Any]]:
+    """大中小且 W1 可拆 5 浪時，附帶 W1 內部次四拉回帶；舊欄位不變。"""
+    if leg_tag != "big_mid_small" or len(w1_subs) != 5:
+        return None
+    lab, piv = w1_subs[3]
+    return {"price": float(piv.price), "date": str(piv.date_str), "label": str(lab)}
 
 
 def evaluate_alternation(w2_retrace: float, w2_bars: int, w1_bars: int) -> str:
@@ -1735,6 +1776,7 @@ def _try_bull_impulse(
         alternation_note=alternation_note,
         wave4_state=w4_state,
         wave_rule_tags=rule_tags,
+        big_mid_small_w1_sub4_zone=_w1_sub4_zone(w1_subs, leg_tag),
     )
 
 
@@ -1929,6 +1971,9 @@ def _bear_done_abc(
         if out.spring == "confirmed":
             out.title_badge = "B波假跌破確認，啟動C波強彈穿頭"
             out.targets["C波穿頭"] = _rp(pa.price)
+    elif spring_kind == "hold" and pb is not None:
+        # B 守住前低仍可把 C 波穿頭列為目標；不要求 B 先跌破 A 浪底。
+        out.targets["C波穿頭"] = _rp(pa.price)
     return out
 
 
@@ -1969,6 +2014,9 @@ def _try_bear_impulse(
             hi_idx = p3.idx + 1 + hi_rel
             p4 = Pivot(hi_idx, str(dates_fmt[hi_idx]), float(tail_hi[hi_rel]), "H")
     if p4 is None or p4.price >= p1.price:
+        return None
+    is_idx = bool(_index_px.get())
+    if last_close > p1.price * (1.0 + overlap_tolerance(is_idx)):
         return None
     w1_subs, w1_desc = extract_confirmed_subwaves(df, p0, p1, "1", "impulse", bull=False)
     w2_subs, w2_desc = extract_confirmed_subwaves(df, p1, p2, "2", "corrective", bull=False)
@@ -2720,6 +2768,63 @@ RECENT_W0_BARS = 95
 YEAR_W0_BARS = 250
 
 
+def _bear_hit_score(res: WaveAnalysisResult, n: int) -> Tuple[float, int, int]:
+    """主跌跨度優先（避免後到小高點覆蓋），同分再比近端轉折。"""
+    pivs = [p for _, p in (res.major_pivots or [])]
+    if not pivs:
+        return (0.0, -1, 0)
+    last_i = max(p.idx for p in pivs)
+    span = max(p.price for p in pivs) - min(p.price for p in pivs)
+    if last_i >= n - BEAR_COVER_BARS:
+        span *= 1.15
+    return (float(span), int(last_i), len(pivs))
+
+
+def _retain_near_end_pivots(seq: List[Pivot], raw: Sequence[Pivot], n: int) -> List[Pivot]:
+    """collapse 若裁掉近端轉折，從原始 ZigZag 補回，讓主跌骨架接到 as_of。"""
+    if not seq:
+        return list(seq)
+    last = seq[-1]
+    extra = [p for p in raw if p.idx > last.idx]
+    if not extra or last.idx >= n - 5:
+        return list(seq)
+    out = list(seq)
+    for p in extra:
+        if p.kind == out[-1].kind:
+            if (p.kind == "H" and p.price > out[-1].price) or (p.kind == "L" and p.price < out[-1].price):
+                out[-1] = p
+        else:
+            out.append(p)
+    return out
+
+
+def _skip_bear_w3_internals(seq: List[Pivot]) -> List[Pivot]:
+    """W2 之後的 HLHL 若為 W3 內部淺反彈，且中間高點會被誤當成重疊 W1 的 W4，才收成單一主跌低。"""
+    if len(seq) < 6 or seq[1].kind != "L":
+        return list(seq)
+    w1 = seq[1]
+    pts = list(seq)
+    i = 2
+    while i <= len(pts) - 4:
+        p0, p1, p2, p3 = pts[i], pts[i + 1], pts[i + 2], pts[i + 3]
+        drop = p0.price - p1.price
+        retr = (p2.price - p1.price) / drop if drop > 0 else 99.0
+        if (
+            p0.kind == "H"
+            and p1.kind == "L"
+            and p2.kind == "H"
+            and p3.kind == "L"
+            and p3.price < p1.price
+            and p2.price < p0.price
+            and p2.price >= w1.price
+            and retr <= W3_INTERNAL_RETRACE_MAX + 1e-12
+        ):
+            pts = pts[: i + 1] + [p3] + pts[i + 4 :]
+            continue
+        i += 1
+    return pts
+
+
 def _tag_seven_segments(res: WaveAnalysisResult, seq: Sequence[Pivot], df: pd.DataFrame) -> None:
     tag = seven_segment_tag(
         [(p.idx, float(p.price)) for p in seq],
@@ -2826,17 +2931,27 @@ def _analyze_core(
     for pct_t, atr_m in scales:
         raw = extract_adaptive_zigzag(df, pct_thresh=pct_t, atr_mult=atr_m)
         pivs = collapse_composite_corrections(raw)
-        # 近窗最高點之外，次高點／主跌段起跌點都試；留下最後一個成立的空頭結構。
+        # 近窗每個高點都試；選「涵蓋近端且主跌跨度完整」的最佳候選，不准後到的小高點覆蓋主跌骨架。
         recent_cut = max(0, n - 95)
         highs_b = [p for p in pivs if p.kind == "H" and p.idx >= recent_cut] or [
             p for p in pivs if p.kind == "H"
         ]
         bear_hit: Optional[WaveAnalysisResult] = None
+        bear_score: Optional[Tuple[float, int, int]] = None
         for h0 in sorted(highs_b, key=lambda p: p.idx):
-            seq_b = [p for p in pivs if p.idx >= h0.idx]
-            bear_res = _try_bear_impulse(df, seq_b, stock_id, stock_name)
-            if bear_res is not None:
-                bear_hit = bear_res
+            seq_b = _retain_near_end_pivots([p for p in pivs if p.idx >= h0.idx], raw, n)
+            seen: List[Tuple[int, ...]] = []
+            for seq in (seq_b, _skip_bear_w3_internals(seq_b)):
+                key = tuple(p.idx for p in seq)
+                if key in seen:
+                    continue
+                seen.append(key)
+                bear_res = _try_bear_impulse(df, seq, stock_id, stock_name)
+                if bear_res is None:
+                    continue
+                score = _bear_hit_score(bear_res, n)
+                if bear_score is None or score > bear_score:
+                    bear_hit, bear_score = bear_res, score
         if bear_hit is not None:
             return bear_hit
 

@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import math
 import sqlite3
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -384,6 +385,25 @@ def _sanitize_targets(
     )
     if confirm_flag:
         flags.append(confirm_flag)
+    if side == "bear" and uniq:
+        recapped: List[Dict[str, Any]] = []
+        for row in uniq:
+            item = dict(row)
+            px = float(item.get("target_px") or 0)
+            if item.get("status") == "reached" or (floor <= px < close):
+                recapped.append(item)
+                continue
+            log_px = _tick(item.get("log_target"), market)
+            if log_px is not None and floor <= log_px < close:
+                item["target_px"] = log_px
+                item["linear_target"] = log_px
+                item["projection_basis"] = "log_proportional"
+                item["rr_ratio"] = _rr(close, log_px, invalidation, bull=False)
+                flags.append("target_projection_capped")
+                recapped.append(item)
+            else:
+                flags.append("target_projection_dropped")
+        uniq = recapped
     if uniq:
         rr = uniq[0].get("rr_ratio")
         if rr is not None and float(rr) < TARGET_RR_MIN:
@@ -416,7 +436,7 @@ def _calibrate_to_confirm(
     if (bull and conf <= close) or ((not bull) and conf >= close):
         return rows, None
     beyond = [r for r in rows if (float(r["target_px"]) >= conf if bull else float(r["target_px"]) <= conf)]
-    if len(beyond) == len(rows):
+    if len(beyond) == len(rows) and len(beyond) >= 2:
         return rows, None
     try:
         span = abs(float(leg_span)) if leg_span is not None else 0.0
@@ -425,11 +445,20 @@ def _calibrate_to_confirm(
     if len(beyond) < 2 and span > 0:
         template = dict(rows[0])
         seen = {float(r["target_px"]) for r in beyond}
+        floor = close * (1.0 - BEAR_TARGET_MAX_DROP)
         for ratio in CONFIRM_EXT_RATIOS:
             if len(beyond) >= 2:
                 break
-            px = _tick(conf + ratio * span if bull else conf - ratio * span, market)
+            if bull:
+                raw = conf + ratio * span
+            elif conf > 0 and span > 0:
+                raw = conf * math.exp(-ratio * math.log(1.0 + span / conf))
+            else:
+                raw = conf - ratio * span
+            px = _tick(raw, market)
             if px is None or px in seen or (bull and px <= conf) or ((not bull) and px >= conf):
+                continue
+            if (not bull) and not (floor <= px < close):
                 continue
             seen.add(px)
             item = dict(template)
@@ -518,6 +547,16 @@ def build_targets(
     if frozen:
         return {"targets": [], "markers": [], "suppressed": "liquidity_frozen", "target_flags": []}
     side = _structure_side(direction, close, defense)
+    locked_dn = _session_locked_dn(df)
+    if locked_dn and side != "bear":
+        # 跌停鎖死但結構側不是空頭：清空目標，禁止翻邊硬造空頭、也不留多方遠目標。
+        return {
+            "targets": [],
+            "markers": [],
+            "suppressed": LOCKED_DN_TARGETS_SUPPRESSED,
+            "target_flags": [LOCKED_DN_TARGETS_SUPPRESSED],
+        }
+    extra_flags: List[str] = []
     leg = wave_leg(res, close=close) if res is not None else None
     rows: List[Dict[str, Any]] = []
     if leg is not None:
@@ -536,6 +575,20 @@ def build_targets(
         rows, close=float(close), side=side or ("bear" if not leg.get("bull") else "bull"), invalidation=invalidation, market=market,
         confirm_px=confirm_px, leg_span=abs(float(leg["leg_end"]) - float(leg["leg_start"])),
     )
+    target_flags = list(dict.fromkeys(list(extra_flags) + list(target_flags)))
+    if locked_dn:
+        floor = float(close) * (1.0 - BEAR_TARGET_MAX_DROP)
+        kept_ld = []
+        for row in rows:
+            px = float(row.get("target_px") or 0)
+            if row.get("status") == "reached":
+                kept_ld.append(row)
+            elif floor <= px < float(close):
+                kept_ld.append(row)
+            else:
+                target_flags.append("target_limit_down_converged")
+        rows = kept_ld
+        target_flags = list(dict.fromkeys(target_flags))
     markers = [{"name": f"{row['method_family']}_{row['ratio']:.2f}x", "price": row["target_px"]} for row in rows if row.get("ratio") is not None]
     return {"targets": rows, "markers": markers, "suppressed": None, "leg": leg, "target_flags": target_flags}
 
@@ -703,7 +756,21 @@ FAR_DEFENSE_MIN_CAP = 0.20
 FAR_DEFENSE_MAX_CAP = 0.30
 STRUCTURE_LOOKBACK = 40
 MIN_SEP_ATR = 0.25
+STOCK_ZERO_DIST = 1e-6
+LOCKED_DN_TARGETS_SUPPRESSED = "locked_dn_targets_suppressed"
 NO_RESHAPE_CODES = frozenset({"LIQUIDITY_FROZEN", "INSUFFICIENT_DATA", "EX_RIGHTS_RESET", "GAP_EXHAUSTION", "DISPOSITION_RANGE"})
+
+
+def _session_locked_dn(df: pd.DataFrame) -> bool:
+    if df is None or df.empty or len(df) < 2:
+        return False
+    try:
+        from wave_core_guard import naked_k_classify
+
+        last = naked_k_classify(df, -1)
+    except Exception:
+        return False
+    return bool(last.get("locked_dn")) or str(last.get("code") or "") == "locked_dn"
 
 
 def _far_cap(df: pd.DataFrame, close: float) -> float:
@@ -753,6 +820,9 @@ def reanchor_far_defense(
         return defense, invalidation, None
     cap = _far_cap(df, close)
     dist = (close - d_px) / close if bull else (d_px - close) / close
+    is_index = str(market or "").upper() in INDEX_IDS
+    if (not is_index) and abs(dist) <= STOCK_ZERO_DIST:
+        dist = cap + 1.0
     if dist <= cap + 1e-12:
         return defense, invalidation, None
     pivots = _unbroken_pivots(df, peak=not bull)
@@ -887,6 +957,22 @@ def short_structure_defense(
         "short_defense_px": defense, "short_defense_source": "structure_defense",
         "short_defense_date": None, "short_defense_body_px": None,
     }
+    # payload 的 levels 用 **short 展開：接通 chart_payload 只在凍結時抄 pack.suppressed 的斷鏈。
+    if (
+        not frozen
+        and defense is not None
+        and df is not None
+        and not getattr(df, "empty", True)
+        and bull
+        and _session_locked_dn(df)
+    ):
+        try:
+            close_px = float(df["close"].iloc[-1])
+            if float(defense) < close_px:
+                out["targets_suppressed_reason"] = LOCKED_DN_TARGETS_SUPPRESSED
+                out["target_flags"] = [LOCKED_DN_TARGETS_SUPPRESSED]
+        except (TypeError, ValueError, IndexError):
+            pass
     if frozen or str(primary_code or "") in NO_RESHAPE_CODES or defense is None or df is None or len(df) < SHORT_DEFENSE_LOOKBACK + 2:
         return out
     close = float(df["close"].iloc[-1])

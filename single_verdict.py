@@ -251,7 +251,14 @@ def _raw_choice(res: Any, scan: Dict[str, Any], nonwave: str) -> Dict[str, Any]:
         primary, layer = nonwave, "extreme"
     elif mode in WAVE_MODES and role == "CONFIRMED":
         impulse_dir = "bull" if mode == "IMPULSE_BULL" else "bear"
-        if _pattern_confirmed(pattern) and pattern_dir in ("bull", "bear") and pattern_dir != impulse_dir:
+        # §12.21：未失效空頭五浪不得被反向多頭 V1 覆蓋。空頭型態蓋多頭五浪仍沿用既有 SSOT。
+        reverse_bull_on_bear = mode == "IMPULSE_BEAR" and pattern_dir == "bull"
+        if (
+            _pattern_confirmed(pattern)
+            and pattern_dir in ("bull", "bear")
+            and pattern_dir != impulse_dir
+            and not reverse_bull_on_bear
+        ):
             primary, layer = str(pattern.get("code")), "pattern"
         else:
             primary, layer = mode, "wave"
@@ -735,7 +742,7 @@ def resolve_single_verdict(
         try:
             from headless_core import parabolic_run_hit
 
-            if parabolic_run_hit(df) and not locked_dn:
+            if parabolic_run_hit(df) and not locked_dn and str(getattr(res, "mode", "") or "") != "IMPULSE_BEAR":
                 raw["primary_code"] = "PARABOLIC_RUN"
                 raw["direction"] = "bull"
                 raw["layer"] = "extreme"
@@ -874,6 +881,15 @@ def resolve_single_verdict(
         risk_note = "末段竭盡缺口警戒・防假突破與回補反轉"
         chosen["direction"] = None
     secondary = []
+    if _locked_dn_session(df):
+        try:
+            from structure_readout import _structure_side
+
+            side = _structure_side(chosen.get("direction"), close, levels.get("defense_px"))
+        except Exception:
+            side = chosen.get("direction")
+        if side != "bear":
+            secondary.append("locked_dn_targets_suppressed")
     if str(chosen.get("primary_code") or "") == "DISPOSITION_RANGE":
         try:
             from headless_core import parabolic_run_hit, parabolic_sub_tag
