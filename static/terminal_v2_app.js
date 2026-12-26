@@ -12,6 +12,7 @@
     viewport: {}, live: null, tab: 'scan', strategy: '', picks: [],
     tickTimer: 0, drawerTimer: 0, drawerSeq: 0,
     tickAbort: null, overview: null, headerBadges: [], sideExpanded: false, side: 'watching',
+    nameMap: {},
     data: null,
     controller: null,
     seq: 0,
@@ -47,8 +48,20 @@
     const today = taipei.format(Date.now());
     if (cacheDay !== today) { cache.clear(); latest = ''; cacheDay = today; }
   }
+  function rememberName(sid, name) {
+    sid = String(sid || '').toUpperCase();
+    name = String(name || '');
+    if (sid && name) state.nameMap[sid] = name;
+  }
+  function rememberNames(rows) {
+    (rows || []).forEach(function (r) { rememberName(r && r.symbol, r && r.name); });
+  }
+  function stockLabel(symbol, name) {
+    return String(symbol || '') + ' ' + (name || state.nameMap[String(symbol || '').toUpperCase()] || '');
+  }
   function remember(data) {
     checkDay();
+    rememberName(data && data.symbol, (data.header && data.header.name) || (data.meta && data.meta.name));
     if (!data?.as_of_date || data.as_of_date < latest) return;
     if (latest !== data.as_of_date) cache.clear();
     latest = data.as_of_date;
@@ -214,7 +227,8 @@
   function renderHeader(p) {
     var h = p.header || {};
     $('#hdr-symbol').textContent = h.symbol || state.symbol;
-    $('#hdr-name').textContent = h.name || '';
+    rememberName(h.symbol || state.symbol, h.name);
+    $('#hdr-name').textContent = h.name || state.nameMap[state.symbol] || '';
     var badges = clear($('#hdr-badges'));
     (h.badges || []).forEach(function (b) { badges.appendChild(el('span', 'badge ' + safeToken(b.level, BADGE_LEVELS, 'neutral'), b.label)); });
     state.headerBadges = h.badges || [];
@@ -1169,11 +1183,16 @@
       const data = await resp.json();
       if (seq !== state.drawerSeq) return;
       for (const q of data.quotes || []) {
+        rememberName(q.symbol, q.name);
+        const pick = state.picks.find(r => r.symbol === q.symbol);
+        if (pick) pick.name = q.name || pick.name || state.nameMap[q.symbol] || '';
         const b = document.querySelector('.stock-row[data-symbol="' + q.symbol + '"]');
         if (!b) continue;
         const trigger = safeToken(q.trigger_state, TRIGGERS, 'normal');
         b.querySelector('i').className = trigger;
         b.querySelector('i').title = triggers[trigger];
+        const label = b.querySelector('span');
+        if (label) label.textContent = stockLabel(q.symbol, q.name || (pick && pick.name));
         const price = b.querySelector('strong');
         price.className = safeToken(tone(q.change ?? q.pct_change), TONES, 'flat');
         price.textContent = q.price != null ? q.price + '  ' + q.change_pct_text : '無即時價';
@@ -1216,7 +1235,10 @@
           btn.onclick = () => { state.strategy = group.code; drawer(true); };
           tabs.appendChild(btn);
         }
-        state.picks = rows(state.strategy);
+        for (const group of groups) rememberNames(rows(group.code));
+        state.picks = rows(state.strategy).map(r => Object.assign({}, r, {
+          name: r.name || state.nameMap[r.symbol] || ''
+        }));
         info.textContent = [s.as_of_date, s.status === 'ready' ? '型態吻合分數' : s.status === 'computing' ? '背景計算中' : '暫不可用',
           s.heatmap_stale ? '資金表過期 ' + (s.heatmap_as_of || '') : ''].filter(Boolean).join(' · ');
         if (s.status === 'computing') setTimeout(() => { if (seq === state.drawerSeq) drawer(true); }, 4000);
@@ -1225,14 +1247,14 @@
         return;
       }
     } else {
-      state.picks = watched().map(symbol => ({symbol}));
+      state.picks = watched().map(symbol => ({symbol, name: state.nameMap[symbol] || ''}));
       info.textContent = '本機自選 ' + state.picks.length + ' / 40 · 點頂欄星號增刪';
     }
     if (!state.picks.length) list.appendChild(el('div', 'elim', '目前沒有標的'));
     for (const r of state.picks) {
       const b = el('button', 'stock-row' + (state.symbol === r.symbol ? ' active' : ''));
       b.dataset.symbol = r.symbol;
-      b.append(el('i', 'normal'), el('span', '', r.symbol + ' ' + (r.name || '')), el('strong', '', '—'));
+      b.append(el('i', 'normal'), el('span', '', stockLabel(r.symbol, r.name)), el('strong', '', '—'));
       if (r.match_score != null) {
         const sub = el('small', '', '吻合 ' + r.match_score + ' · 切入 ' + (r.entry_ref_px ?? '—'));
         sub.append('　防守 ', el('b', 'guard', r.defense_px ?? '—'), '　失效 ', el('b', 'invalid', r.invalidation_px ?? '—'),
@@ -1291,7 +1313,9 @@
         const b = el('button');
         b.id = 'match-' + i; b.tabIndex = -1;
         b.setAttribute('role', 'option');
+        rememberName(r.symbol, r.name);
         b.append(el('b','',r.symbol), el('span','',r.name), el('small','',markets[r.market]));
+        b.onpointerdown = e => e.preventDefault();
         b.onmousedown = e => e.preventDefault();
         b.onclick = () => choose(r.symbol);
         menu.append(b);
@@ -1325,6 +1349,7 @@
     let searchAbortController = null;
     function update() {
       if (composing) return;
+      submitSearch.armed = '';
       searchAbortController?.abort();
       const raw = input.value;
       const q = raw.normalize('NFKC').toUpperCase().replace(/臺/g, '台').replace(/昇/g, '升').replace(/\s+/g, '').replace(/-KY$/, '');
@@ -1339,15 +1364,55 @@
           .catch(err => { if (err?.name === 'AbortError' || seq !== searchSeq) return; paint(localRank(q)); });
       }, 50);
     }
-    input.oncompositionstart = () => { composing = true; close(); };
+    input.oncompositionstart = () => { composing = true; };
     input.oncompositionend = () => { composing = false; update(); };
     input.oninput = e => { if (!e.isComposing) update(); };
     input.onfocus = update;
     input.onblur = () => setTimeout(close, 150);
+    function resolveEnter(raw, rows) {
+      const q = String(raw || '').normalize('NFKC').replace(/臺/g, '台').replace(/\s+/g, '');
+      const exact = (rows || []).filter(r => (r.name || '') === q || (r.norm_name || '') === q);
+      if (exact.length) return choose(exact[0].symbol);
+      if ((rows || []).length === 1) return choose(rows[0].symbol);
+      if ((rows || []).length > 1) return paint(rows);
+      toast('找不到符合的股票');
+    }
+    function submitSearch() {
+      const raw = input.value.trim();
+      if (!menu.hidden && matches.length) {
+        const q = raw.normalize('NFKC').replace(/臺/g, '台').replace(/\s+/g, '');
+        const exact = matches.filter(r => (r.name || '') === q || (r.norm_name || '') === q);
+        if (exact.length) return choose(exact[0].symbol);
+        if (matches.length === 1) return choose(matches[0].symbol);
+        if (/^[0-9A-Z]{2,8}$/i.test(raw)) return choose(raw.toUpperCase());
+        if (submitSearch.armed === raw) {
+          return choose((active >= 0 ? matches[active] : matches[0]).symbol);
+        }
+        submitSearch.armed = raw;
+        focusRow(Math.max(active, 0));
+        return;
+      }
+      if (/^[0-9A-Z]{2,8}$/i.test(raw)) {
+        choose(raw.toUpperCase());
+        return;
+      }
+      if (!raw) return;
+      searchAbortController?.abort();
+      const seq = ++searchSeq;
+      const ctrl = searchAbortController = new AbortController();
+      fetch('/api/v2/symbol-search?q=' + encodeURIComponent(raw), {signal:ctrl.signal})
+        .then(r => { if (!r.ok) throw new Error('search'); return r.json(); })
+        .then(data => { if (seq !== searchSeq) return; resolveEnter(raw, data.items || []); })
+        .catch(err => {
+          if (err?.name === 'AbortError' || seq !== searchSeq) return;
+          const q = raw.normalize('NFKC').toUpperCase().replace(/臺/g, '台').replace(/昇/g, '升').replace(/\s+/g, '').replace(/-KY$/, '');
+          resolveEnter(raw, localRank(q));
+        });
+    }
     input.onkeydown = e => {
       if (composing || e.isComposing || e.keyCode === 229) return;
       if (e.key === 'Escape') { e.preventDefault(); close(); }
-      if (e.key === 'Enter') choose(menu.hidden ? input.value : matches[active].symbol);
+      if (e.key === 'Enter') { e.preventDefault(); submitSearch(); }
       if (!menu.hidden && ['ArrowDown','ArrowUp'].includes(e.key)) {
         e.preventDefault();
         focusRow(active + (e.key === 'ArrowDown' ? 1 : -1));
@@ -1355,6 +1420,7 @@
     };
     fetch('/api/v2/symbols').then(r => r.json()).then(data => {
       items = data.items || []; sounds = data.meta?.sounds || {};
+      rememberNames(items);
       if (document.activeElement === input) update();
     }).catch(() => { input.placeholder = '請輸入代號'; });
   }

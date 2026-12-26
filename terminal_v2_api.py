@@ -246,6 +246,14 @@ def symbols_view(db_path=None):
     return _DIRECTORY.get((path, day), 3600, load)
 
 
+def symbol_names_for(ids, db_path=None) -> Dict[str, str]:
+    """從 symbols_view 同一套目錄取中文股名；查無回空字串，不造假。"""
+    catalog = symbols_view(db_path)
+    by_sid = {str(item.get("symbol") or ""): str(item.get("name") or "")
+              for item in catalog.get("items") or []}
+    return {sid: by_sid.get(sid, "") for sid in ids}
+
+
 def _chars_in_order(needle: str, hay: str) -> bool:
     j = 0
     for ch in hay:
@@ -2447,10 +2455,12 @@ def watchlist_quotes_view(symbols, *, db_path=None, now=None):
             rows[s] = _result(future, deadline)
             if rows[s]:
                 bus.quotes.put(s, rows[s])
+    names = symbol_names_for(ids, bus.path)
     quotes = []
     for s in ids:
         item = _observe(bus, s, rows[s], now)
-        quotes.append({"symbol": s, **item, **_trigger(item.get("price"), info[s][-1], now)})
+        quotes.append({"symbol": s, "name": names.get(s, ""), **item,
+                       **_trigger(item.get("price"), info[s][-1], now)})
     return 200, {"quotes": quotes, "skip_polling": not _market_open(bus, now) or now.hour < 9 or
                  all(frozen or now.hour * 60 + now.minute >= (900 if market == "EM" else 810)
                      for market, frozen, *_ in info.values())}
