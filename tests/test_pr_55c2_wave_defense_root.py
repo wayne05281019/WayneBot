@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""PR 5.5C-2A：空頭骨架／W1 作廢／雙腦同向／黃培碩 64 集／空方目標防飛／dist=0%。"""
+"""PR 5.5C-2A：空頭骨架／W1 作廢／雙腦同向／黃培碩 64 集／空方目標防飛／跌停鎖死清空非空頭目標。"""
 from __future__ import annotations
 
 import hashlib
@@ -241,7 +241,7 @@ def test_bear_impulse_confirm_extension_stays_above_half_close():
     assert any("target_projection" in f or "target_recalibrated_to_confirm" in f for f in flags) or len(open_px) >= 1
 
 
-def test_limit_down_converges_far_bull_targets():
+def test_limit_down_on_non_bear_side_suppresses_targets():
     prev = 230.0
     _, dn = _limit_pair(prev)
     bars = [_bar(101 + i, 230.0, 232.0, 228.0, 230.0) for i in range(40)]
@@ -251,10 +251,37 @@ def test_limit_down_converges_far_bull_targets():
         None, df, close=float(df["close"].iloc[-1]), invalidation=250.0,
         market="TWSE", frozen=False, direction="bull", defense=195.5,
     )
-    open_t = [float(r["target_px"]) for r in pack["targets"] if r.get("status") != "reached"]
+    assert pack["targets"] == []
+    assert pack.get("suppressed") == "locked_dn_targets_suppressed"
+    assert "locked_dn_targets_suppressed" in (pack.get("target_flags") or [])
+    none_pack = sr.build_targets(
+        None, df, close=float(df["close"].iloc[-1]), invalidation=173.0,
+        market="TWSE", frozen=False, direction=None, defense=195.5,
+    )
+    assert none_pack["targets"] == []
+    assert none_pack.get("suppressed") == "locked_dn_targets_suppressed"
+
+
+def test_limit_down_on_bear_side_keeps_compliant_bear_targets():
+    bars = []
+    px = 140.0
+    for i in range(40):
+        bars.append(_bar(101 + i, px, px + 2.0, px - 3.0, px - 1.5, 3000.0))
+        px -= 1.0
+    prev = float(bars[-1]["close"])
+    _, dn = _limit_pair(prev)
+    bars.append(_bar(141, dn, dn, dn, dn, 8000.0))
+    df = _frame(bars)
     close = float(df["close"].iloc[-1])
-    assert all(px < close for px in open_t)
-    assert "target_limit_down_converged" in pack["target_flags"] or all(px >= close * 0.5 for px in open_t)
+    pack = sr.build_targets(
+        None, df, close=close, invalidation=close * 1.18,
+        market="TWSE", frozen=False, direction="bear", defense=close * 1.08,
+    )
+    open_t = [float(r["target_px"]) for r in pack["targets"] if r.get("status") != "reached"]
+    assert open_t
+    assert all(close * 0.5 <= px < close for px in open_t)
+    assert pack.get("suppressed") is None
+    assert "locked_dn_targets_suppressed" not in (pack.get("target_flags") or [])
 
 
 # ── 反補丁 ─────────────────────────────────────────────────────
@@ -362,6 +389,16 @@ def test_live_6263_limit_down_no_far_bull_targets():
 
     p = cpv2.build_chart_payload_v2("6263", "20261224", db_path=str(DB))
     lv = p["levels"]
-    close = float(lv["entry_ref_px"] or 0)
-    open_t = [t["target_px"] for t in lv["targets"] if t.get("status") != "reached"]
-    assert all(px < close for px in open_t)
+    flags = list(lv.get("target_flags") or [])
+    reason = lv.get("targets_suppressed_reason")
+    vflags = list((p.get("verdict") or {}).get("secondary_flags") or []) + list(
+        (p.get("verdict") or {}).get("quant_soft_flags") or []
+    )
+    assert lv["targets"] == []
+    assert (
+        reason == "locked_dn_targets_suppressed"
+        or "locked_dn_targets_suppressed" in flags
+        or "locked_dn_targets_suppressed" in vflags
+    )
+    open_px = [t.get("target_px") for t in lv["targets"] or []]
+    assert 262.0 not in open_px and 177.5 not in open_px and 142.0 not in open_px

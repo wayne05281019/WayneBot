@@ -548,10 +548,15 @@ def build_targets(
         return {"targets": [], "markers": [], "suppressed": "liquidity_frozen", "target_flags": []}
     side = _structure_side(direction, close, defense)
     locked_dn = _session_locked_dn(df)
-    extra_flags: List[str] = []
     if locked_dn and side != "bear":
-        side = "bear"
-        extra_flags.append("target_limit_down_converged")
+        # 跌停鎖死但結構側不是空頭：清空目標，禁止翻邊硬造空頭、也不留多方遠目標。
+        return {
+            "targets": [],
+            "markers": [],
+            "suppressed": LOCKED_DN_TARGETS_SUPPRESSED,
+            "target_flags": [LOCKED_DN_TARGETS_SUPPRESSED],
+        }
+    extra_flags: List[str] = []
     leg = wave_leg(res, close=close) if res is not None else None
     rows: List[Dict[str, Any]] = []
     if leg is not None:
@@ -752,6 +757,7 @@ FAR_DEFENSE_MAX_CAP = 0.30
 STRUCTURE_LOOKBACK = 40
 MIN_SEP_ATR = 0.25
 STOCK_ZERO_DIST = 1e-6
+LOCKED_DN_TARGETS_SUPPRESSED = "locked_dn_targets_suppressed"
 NO_RESHAPE_CODES = frozenset({"LIQUIDITY_FROZEN", "INSUFFICIENT_DATA", "EX_RIGHTS_RESET", "GAP_EXHAUSTION", "DISPOSITION_RANGE"})
 
 
@@ -951,6 +957,22 @@ def short_structure_defense(
         "short_defense_px": defense, "short_defense_source": "structure_defense",
         "short_defense_date": None, "short_defense_body_px": None,
     }
+    # payload 的 levels 用 **short 展開：接通 chart_payload 只在凍結時抄 pack.suppressed 的斷鏈。
+    if (
+        not frozen
+        and defense is not None
+        and df is not None
+        and not getattr(df, "empty", True)
+        and bull
+        and _session_locked_dn(df)
+    ):
+        try:
+            close_px = float(df["close"].iloc[-1])
+            if float(defense) < close_px:
+                out["targets_suppressed_reason"] = LOCKED_DN_TARGETS_SUPPRESSED
+                out["target_flags"] = [LOCKED_DN_TARGETS_SUPPRESSED]
+        except (TypeError, ValueError, IndexError):
+            pass
     if frozen or str(primary_code or "") in NO_RESHAPE_CODES or defense is None or df is None or len(df) < SHORT_DEFENSE_LOOKBACK + 2:
         return out
     close = float(df["close"].iloc[-1])

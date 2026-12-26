@@ -881,6 +881,15 @@ def resolve_single_verdict(
         risk_note = "末段竭盡缺口警戒・防假突破與回補反轉"
         chosen["direction"] = None
     secondary = []
+    if _locked_dn_session(df):
+        try:
+            from structure_readout import _structure_side
+
+            side = _structure_side(chosen.get("direction"), close, levels.get("defense_px"))
+        except Exception:
+            side = chosen.get("direction")
+        if side != "bear":
+            secondary.append("locked_dn_targets_suppressed")
     if str(chosen.get("primary_code") or "") == "DISPOSITION_RANGE":
         try:
             from headless_core import parabolic_run_hit, parabolic_sub_tag
