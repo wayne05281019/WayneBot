@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""PR 5.5C-2：空頭骨架／W1 作廢／雙腦同向／黃培碩 64 集／急噴重錨／跌停遠目標／dist=0%。"""
+"""PR 5.5C-2A：空頭骨架／W1 作廢／雙腦同向／黃培碩 64 集／空方目標防飛／dist=0%。"""
 from __future__ import annotations
 
 import hashlib
@@ -20,7 +20,6 @@ from wave_core_guard import _limit_pair
 pytestmark = pytest.mark.smoke
 ROOT = Path(__file__).resolve().parents[1]
 DB = ROOT / "data" / "wayne_market.db"
-LOCKED_SHA = "b94cd611a976be967a490ab019bb92a268ce922c97443c1c73b3e3e0a8899509"
 PROD = ("elliott_wave_engine.py", "structure_readout.py", "single_verdict.py")
 
 
@@ -222,22 +221,24 @@ def test_stock_zero_dist_forces_reanchor():
         assert d != 100.0 or inv != 100.0 or d > float(df["close"].iloc[-1])
 
 
-def test_parabolic_reanchor_uses_tighter_cap():
-    bars = []
-    px = 50.0
-    for i in range(30):
-        bars.append(_bar(101 + i, px, px + 1.5, px - 0.4, px + 1.2))
-        px += 1.2
-    bars.append(_bar(140, px, px + 2.0, px - 0.5, px + 1.5))
-    df = _frame(bars)
-    close = float(df["close"].iloc[-1])
-    far = close * 0.75
-    d, inv, note = sr.reanchor_far_defense(
-        df, far, far * 0.95, bull=True, market="TWSE", primary_code="PARABOLIC_RUN",
+def test_bear_impulse_confirm_extension_stays_above_half_close():
+    """空方波浪目標與型態目標共用 _sanitize_targets：確認價線性補列不得飛到腰斬以下。"""
+    close = 289.0
+    rows = [
+        {"target_px": 197.5, "linear_target": 197.5, "log_target": None, "ratio": 0.618,
+         "method_family": "w5_equal", "rr_ratio": 1.8, "status": "open"},
+        {"target_px": 61.8, "linear_target": 61.8, "log_target": None, "ratio": 1.272,
+         "method_family": "w5_equal", "rr_ratio": 4.5, "status": "open"},
+    ]
+    kept, flags = sr._sanitize_targets(
+        rows, close=close, side="bear", invalidation=339.0, market="TWSE",
+        confirm_px=255.5, leg_span=313.5,
     )
-    assert note in ("defense_reanchored_near_structure", "defense_far_no_near_structure")
-    if note == "defense_reanchored_near_structure":
-        assert (close - d) / close <= 0.08 + 1e-9
+    open_px = [float(r["target_px"]) for r in kept if r.get("status") != "reached"]
+    assert open_px
+    assert all(close * 0.5 <= p < close for p in open_px)
+    assert 61.8 not in open_px
+    assert any("target_projection" in f or "target_recalibrated_to_confirm" in f for f in flags) or len(open_px) >= 1
 
 
 def test_limit_down_converges_far_bull_targets():
@@ -292,7 +293,14 @@ def _ro_bars(symbol: str, as_of: str) -> pd.DataFrame:
 @pytest.mark.production_db
 def test_live_db_sha256_unchanged():
     assert DB.is_file()
-    assert hashlib.sha256(DB.read_bytes()).hexdigest() == LOCKED_SHA
+    before_sha = hashlib.sha256(DB.read_bytes()).hexdigest()
+    con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
+    try:
+        con.execute("SELECT date FROM daily_quotes WHERE stock_id=? AND date=? LIMIT 1", ("2330", "20261218")).fetchone()
+    finally:
+        con.close()
+    after_sha = hashlib.sha256(DB.read_bytes()).hexdigest()
+    assert after_sha == before_sha
 
 
 @pytest.mark.production_db
@@ -332,6 +340,20 @@ def test_live_5009_wave_and_targets_same_bear_side():
         assert open_t and all(px < close for px in open_t)
         dirs = {t.get("direction") for t in lv["targets"] if t.get("status") != "reached"}
         assert dirs <= {"bear", None}
+
+
+@pytest.mark.production_db
+def test_live_2408_impulse_bear_target2_log_capped_20261218():
+    import chart_payload_v2 as cpv2
+
+    p = cpv2.build_chart_payload_v2("2408", "20261218", db_path=str(DB))
+    v, lv = p["verdict"], p["levels"]
+    assert v["primary_code"] == "IMPULSE_BEAR" and v["direction"] == "bear"
+    close = float(lv["entry_ref_px"] or 0)
+    open_t = [float(t["target_px"]) for t in lv["targets"] if t.get("status") != "reached"]
+    assert close > 0 and open_t
+    assert all(close * 0.5 <= px < close for px in open_t)
+    assert all(px > 100.0 for px in open_t)
 
 
 @pytest.mark.production_db

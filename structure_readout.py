@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import math
 import sqlite3
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -384,6 +385,25 @@ def _sanitize_targets(
     )
     if confirm_flag:
         flags.append(confirm_flag)
+    if side == "bear" and uniq:
+        recapped: List[Dict[str, Any]] = []
+        for row in uniq:
+            item = dict(row)
+            px = float(item.get("target_px") or 0)
+            if item.get("status") == "reached" or (floor <= px < close):
+                recapped.append(item)
+                continue
+            log_px = _tick(item.get("log_target"), market)
+            if log_px is not None and floor <= log_px < close:
+                item["target_px"] = log_px
+                item["linear_target"] = log_px
+                item["projection_basis"] = "log_proportional"
+                item["rr_ratio"] = _rr(close, log_px, invalidation, bull=False)
+                flags.append("target_projection_capped")
+                recapped.append(item)
+            else:
+                flags.append("target_projection_dropped")
+        uniq = recapped
     if uniq:
         rr = uniq[0].get("rr_ratio")
         if rr is not None and float(rr) < TARGET_RR_MIN:
@@ -416,7 +436,7 @@ def _calibrate_to_confirm(
     if (bull and conf <= close) or ((not bull) and conf >= close):
         return rows, None
     beyond = [r for r in rows if (float(r["target_px"]) >= conf if bull else float(r["target_px"]) <= conf)]
-    if len(beyond) == len(rows):
+    if len(beyond) == len(rows) and len(beyond) >= 2:
         return rows, None
     try:
         span = abs(float(leg_span)) if leg_span is not None else 0.0
@@ -425,11 +445,20 @@ def _calibrate_to_confirm(
     if len(beyond) < 2 and span > 0:
         template = dict(rows[0])
         seen = {float(r["target_px"]) for r in beyond}
+        floor = close * (1.0 - BEAR_TARGET_MAX_DROP)
         for ratio in CONFIRM_EXT_RATIOS:
             if len(beyond) >= 2:
                 break
-            px = _tick(conf + ratio * span if bull else conf - ratio * span, market)
+            if bull:
+                raw = conf + ratio * span
+            elif conf > 0 and span > 0:
+                raw = conf * math.exp(-ratio * math.log(1.0 + span / conf))
+            else:
+                raw = conf - ratio * span
+            px = _tick(raw, market)
             if px is None or px in seen or (bull and px <= conf) or ((not bull) and px >= conf):
+                continue
+            if (not bull) and not (floor <= px < close):
                 continue
             seen.add(px)
             item = dict(template)
@@ -723,7 +752,6 @@ FAR_DEFENSE_MAX_CAP = 0.30
 STRUCTURE_LOOKBACK = 40
 MIN_SEP_ATR = 0.25
 STOCK_ZERO_DIST = 1e-6
-PARABOLIC_DEFENSE_CAP = 0.08
 NO_RESHAPE_CODES = frozenset({"LIQUIDITY_FROZEN", "INSUFFICIENT_DATA", "EX_RIGHTS_RESET", "GAP_EXHAUSTION", "DISPOSITION_RANGE"})
 
 
@@ -739,15 +767,11 @@ def _session_locked_dn(df: pd.DataFrame) -> bool:
     return bool(last.get("locked_dn")) or str(last.get("code") or "") == "locked_dn"
 
 
-def _far_cap(df: pd.DataFrame, close: float, *, primary_code: str = "") -> float:
-    """防守距現價的結構上限：至少 20%，高波動放寬到 2 倍 ATR，最多 30%。
-    純急噴改錨更近（8%），避免沿用遠端主浪防守。"""
+def _far_cap(df: pd.DataFrame, close: float) -> float:
+    """防守距現價的結構上限：至少 20%，高波動放寬到 2 倍 ATR，最多 30%。"""
     atr = _atr14(df)
     pct = atr / close if atr is not None and close > 0 else 0.0
-    cap = min(FAR_DEFENSE_MAX_CAP, max(FAR_DEFENSE_MIN_CAP, 2.0 * pct))
-    if str(primary_code or "") == "PARABOLIC_RUN":
-        return min(cap, PARABOLIC_DEFENSE_CAP)
-    return cap
+    return min(FAR_DEFENSE_MAX_CAP, max(FAR_DEFENSE_MIN_CAP, 2.0 * pct))
 
 
 def _unbroken_pivots(df: pd.DataFrame, *, peak: bool, look: int = STRUCTURE_LOOKBACK) -> List[Tuple[int, float]]:
@@ -788,7 +812,7 @@ def reanchor_far_defense(
     d_px = float(defense)
     if close <= 0 or d_px <= 0:
         return defense, invalidation, None
-    cap = _far_cap(df, close, primary_code=primary_code)
+    cap = _far_cap(df, close)
     dist = (close - d_px) / close if bull else (d_px - close) / close
     is_index = str(market or "").upper() in INDEX_IDS
     if (not is_index) and abs(dist) <= STOCK_ZERO_DIST:
