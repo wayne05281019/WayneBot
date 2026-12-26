@@ -363,10 +363,15 @@ def test_structure_observations_never_change_launch_allowed(monkeypatch, tmp_pat
 HOLDING_KEYS = {
     "short_defense_px", "swing_invalidation_px", "structure_protect_px", "vol_alert",
     "distribution_alert", "subwave_trim_hint", "end_wave_pe_risk", "status_note",
+    # PR 5.5A-1 兩層防守：第 1 道短線結構、第 2 道波段失效與分流調節參考。
+    "short_defense_pct", "short_defense_basis_zh", "short_defense_date",
+    "invalidation_px", "invalidation_pct", "invalidation_basis_zh", "trim_reference",
 }
 WATCHING_KEYS = {
     "confirm_px", "vol_digest_watch", "rr1", "rr_pass_1_5", "chase_hard", "chase_soft",
     "launch_allowed", "status_note",
+    # PR 5.5A-1 左側回測觀察區。
+    "pullback_watch_zone",
 }
 
 
