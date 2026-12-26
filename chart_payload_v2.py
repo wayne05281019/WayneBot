@@ -1139,6 +1139,45 @@ def _pullback_zone(levels: Dict[str, Any], direction: Any, close: Optional[float
     }
 
 
+def _range_mid_poor_rr_fields(
+    *,
+    verdict: Dict[str, Any],
+    levels: Dict[str, Any],
+    close: Optional[float],
+    rr1: Optional[float],
+    status_note: Optional[str],
+    short_px: Any,
+    defense: Any,
+) -> Dict[str, Any]:
+    """未持有視角：區間中段且風報比未達 1.5 的客觀標示。不改 rr_pass_1_5。"""
+    empty = {"range_mid_poor_rr": False, "range_mid_note_zh": None}
+    if status_note is not None:
+        return empty
+    primary = str(verdict.get("primary_code") or "")
+    if str(verdict.get("direction") or "") == "bear" or primary in {
+        "V_TOP", "HS_TOP", "BROKEN_TOP", "DOUBLE_TOP", "TRIPLE_TOP",
+        "APPROACHING_DOWN_BREAKOUT", "IMPULSE_BEAR",
+    }:
+        return empty
+    if rr1 is None or rr1 >= RR1_PASS_MIN:
+        return empty
+    close_f = _finite(close)
+    low = _finite(short_px) if _finite(short_px) is not None else _finite(defense)
+    high = _finite(levels.get("confirm_px"))
+    span_ok = bool(close_f is not None and low is not None and high is not None and high > low)
+    pos = ((close_f - low) / (high - low)) if span_ok else None
+    boxish = primary.startswith("BOX") or primary.startswith("TRI_") or primary.startswith("WEDGE_") or primary in {
+        "FLAT", "FALLBACK_FIB_BOX",
+    }
+    mid = bool((pos is not None and 0.2 <= pos <= 0.8) or boxish)
+    if not mid:
+        return empty
+    return {
+        "range_mid_poor_rr": True,
+        "range_mid_note_zh": "區間中段・風報比不佳（待回測下緣或突破確認）",
+    }
+
+
 def build_dual_views(
     *,
     levels: Dict[str, Any],
@@ -1199,6 +1238,10 @@ def build_dual_views(
         "pullback_watch_zone": _pullback_zone(
             levels, verdict.get("direction"), close,
             blocked=bool(status_note or hard or primary in ("PARABOLIC_RUN", "GAP_EXHAUSTION", "PANIC_CAPITULATION")),
+        ),
+        **_range_mid_poor_rr_fields(
+            verdict=verdict, levels=levels, close=close, rr1=rr1, status_note=status_note,
+            short_px=short_px, defense=defense,
         ),
     }
     return holding, watching
@@ -1568,6 +1611,36 @@ def build_chart_payload_v2(
         close=float(adj["close"].iloc[-1]) if not adj.empty else close, market=tick_market,
         launch_ok=launch_ok, disposition=bool(disposition), frozen=frozen_meta,
     )
+    from main_force_intent import build_stage_adaptive_intent
+
+    intent_frame = adj if not adj.empty else raw
+    mv20_lots = 0.0
+    if not intent_frame.empty and "volume" in intent_frame.columns and len(intent_frame) >= 21:
+        mv20_lots = float(intent_frame["volume"].astype(float).iloc[-21:-1].mean())
+    thin_flag = bool(
+        "thin_liquidity_mv20_lt_500" in (verdict.get("quant_downgrade_flags") or [])
+        or (mv20_lots > 0 and mv20_lots < VOL_DIGEST_MV20_MIN_LOTS)
+    )
+    interval_min = disp_info.get("match_interval_min") if isinstance(disp_info, dict) else None
+    try:
+        interval_min = int(interval_min) if interval_min is not None else None
+    except (TypeError, ValueError):
+        interval_min = None
+    main_force = build_stage_adaptive_intent(
+        intent_frame if not intent_frame.empty else None,
+        primary_mode=str(verdict.get("primary_code") or "") or None,
+        direction=direction,
+        is_disposition=bool(disposition),
+        disposition_interval_min=interval_min,
+        is_liquidity_frozen=bool(frozen_meta),
+        thin_liquidity=thin_flag,
+        short_defense_px=levels.get("short_defense_px") or levels.get("defense_px"),
+        resistance_px=levels.get("confirm_px"),
+        box_high=structural_high,
+        box_low=structural_low,
+        subwave_tf=subwave.get("subwave_tf"),
+        subwave_segments_count=subwave.get("subwave_segments_count"),
+    )
     wave_meta = underlying_wave(res)
     bear_tag = bear_15m_tag(bars15, subwave.get("zigzag_pct_15m"), direction)
     wave_meta["wave_rule_tags"] = list(dict.fromkeys(list(wave_meta["wave_rule_tags"]) + ([bear_tag] if bear_tag else [])))
@@ -1655,6 +1728,7 @@ def build_chart_payload_v2(
         "structure_observations": observations,
         "holding_view": holding_view,
         "watching_view": watching_view,
+        "main_force_intent": main_force,
         "daily_wave_pivots": wave_pivots,
         "wave_meta": wave_meta,
     }

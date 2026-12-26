@@ -855,10 +855,16 @@ def _mtf_cells(payload: Dict[str, Any], sector_rank: Optional[Dict[str, Any]]) -
     frozen = bool(meta.get("is_liquidity_frozen"))
     disp = bool(meta.get("is_disposition"))
     mtf = verdict.get("mtf_resonance")
-    mtf_text = {
+    mtf_key = str(mtf or "")
+    mtf_mapped = {
         "aligned": "共振", "conflict": "衝突", "unavailable": "缺分K",
         "conf60_conflict_bear": "60分偏空衝突", "conf60_conflict_bull": "60分偏多衝突",
-    }.get(str(mtf or ""), "未判")
+    }
+    if mtf_key in mtf_mapped:
+        mtf_text = mtf_mapped[mtf_key]
+    else:
+        zh = str(verdict.get("mtf_label_zh") or "").strip()
+        mtf_text = zh if zh else "未判"
     reliable = bool(last.get("vol_reliable")) and not frozen and not disp
     vr5 = _num(last.get("vr5"))
     vol_text = f"{vr5:.1f}倍(5日均)" if reliable and vr5 is not None else "停用量比"

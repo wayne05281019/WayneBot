@@ -16,6 +16,26 @@ import pandas as pd
 from elliott_wave_engine import _in_disp_window, fmt_px, is_bearish_marubozu, naked_k_features
 
 _PULLBACK_MODES = ("IMPULSE_BULL", "MAJOR_WAVE2_PULLBACK", "BOTTOM_ABC_BOUNCE", "CORRECTIVE_ABC")
+_STAGE_ZH = {
+    "A": "創高回測／第4浪整理",
+    "B": "中繼箱型／橫盤整理",
+    "C": "主升急漲／高乖離末端",
+    "D": "頭部成形／空頭破位",
+    "E": "處置分盤／流動性凍結／量薄",
+}
+_BEAR_PRIMARY = frozenset({
+    "V_TOP", "HS_TOP", "BROKEN_TOP", "DOUBLE_TOP", "TRIPLE_TOP",
+    "APPROACHING_DOWN_BREAKOUT", "IMPULSE_BEAR",
+})
+_BULL_PRIMARY = frozenset({
+    "IMPULSE_BULL", "MAJOR_WAVE2_PULLBACK", "BROKEN_BOTTOM", "BOTTOM_ABC_BOUNCE",
+})
+_BOX_PRIMARY = frozenset({
+    "BOX_CONTINUATION", "BOX_RANGE", "FLAT", "FALLBACK_FIB_BOX",
+})
+_THIN_MV20_LOTS = 500.0
+_HIGH_BIAS_PCT = 15.0
+_CLIMAX_VR20 = 3.0
 
 
 @dataclass
@@ -344,6 +364,238 @@ def recent_true_breakout(df: pd.DataFrame, look: int = 10, open_is_ref: bool = F
         ):
             return True
     return False
+
+
+def _finite_px(value: Any) -> Optional[float]:
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return None
+    return out if out == out and abs(out) != float("inf") else None
+
+
+def _ma_last(closes: np.ndarray, n: int) -> Optional[float]:
+    if len(closes) < n:
+        return None
+    val = float(pd.Series(closes).rolling(n).mean().iloc[-1])
+    return val if val == val else None
+
+
+def _mean_vol(vol: np.ndarray, look: int) -> float:
+    if len(vol) < 2:
+        return float(vol[-1]) if len(vol) else 0.0
+    window = vol[-look - 1:-1] if len(vol) > look else vol[:-1]
+    return float(window.mean()) if len(window) else 0.0
+
+
+def _box_position_zh(close: float, box_low: Optional[float], box_high: Optional[float]) -> str:
+    lo, hi = _finite_px(box_low), _finite_px(box_high)
+    if lo is None or hi is None or hi <= lo:
+        return "箱內"
+    pos = (close - lo) / (hi - lo)
+    if pos >= 0.75:
+        return "箱頂"
+    if pos <= 0.25:
+        return "箱底"
+    return "箱中"
+
+
+def _red_black_vol_ratio(df: pd.DataFrame, look: int = 20) -> Optional[float]:
+    if df is None or len(df) < 4 or "volume" not in df.columns:
+        return None
+    tail = df.tail(look)
+    red = tail.loc[tail["close"].astype(float) >= tail["open"].astype(float), "volume"].astype(float)
+    black = tail.loc[tail["close"].astype(float) < tail["open"].astype(float), "volume"].astype(float)
+    if red.empty or black.empty or float(black.mean()) <= 0:
+        return None
+    return float(red.mean()) / float(black.mean())
+
+
+def build_stage_adaptive_intent(
+    df: Optional[pd.DataFrame] = None,
+    *,
+    primary_mode: Optional[str] = None,
+    direction: Optional[str] = None,
+    is_disposition: bool = False,
+    disposition_interval_min: Optional[int] = None,
+    is_liquidity_frozen: bool = False,
+    thin_liquidity: bool = False,
+    short_defense_px: Optional[float] = None,
+    resistance_px: Optional[float] = None,
+    box_high: Optional[float] = None,
+    box_low: Optional[float] = None,
+    subwave_tf: Optional[str] = None,
+    subwave_segments_count: Optional[int] = None,
+) -> Dict[str, Any]:
+    """五階段自適應量價／裸K／細微波診斷。純客觀描述，non_signal 固定 True。"""
+    del subwave_tf, subwave_segments_count
+    mode = str(primary_mode or "")
+    bearish = str(direction or "") == "bear" or mode in _BEAR_PRIMARY
+    tags: List[str] = []
+    o = h = lo = c = v = None
+    n = 0
+    if df is not None and len(df) and {"open", "high", "low", "close"}.issubset(df.columns):
+        o, h, lo, c = (df[k].astype(float).values for k in ("open", "high", "low", "close"))
+        v = df["volume"].astype(float).values if "volume" in df.columns else np.zeros(len(df))
+        n = len(c)
+    mv20 = _mean_vol(v, 20) if v is not None else 0.0
+    mv5 = _mean_vol(v, 5) if v is not None else 0.0
+    last_v = float(v[-1]) if v is not None and n else 0.0
+    vr5 = (last_v / mv5) if mv5 > 0 else 0.0
+    vr20 = (last_v / mv20) if mv20 > 0 else 0.0
+    if not thin_liquidity and mv20 > 0 and mv20 < _THIN_MV20_LOTS:
+        thin_liquidity = True
+    feat = naked_k_features(df, -1) if df is not None and n >= 1 else {
+        "body": 0.0, "body_ratio": 0.0, "upper_wick": 0.0, "lower_wick": 0.0, "close_pos": 0.5,
+    }
+    close = float(c[-1]) if n else 0.0
+    bias = None
+    ma20 = _ma_last(c, 20) if c is not None else None
+    if ma20 and ma20 > 0 and n:
+        bias = (close / ma20 - 1.0) * 100.0
+    high_bias = bool(bias is not None and bias >= _HIGH_BIAS_PCT)
+    wave5_end = "第5" in mode or mode == "PARABOLIC_RUN"
+
+    def _pack(stage: str, window_zh: str, diagnosis: str, *, vol_off: bool, extra: Optional[List[str]] = None) -> Dict[str, Any]:
+        return {
+            "stage": stage,
+            "stage_zh": _STAGE_ZH[stage],
+            "window_basis_zh": window_zh,
+            "diagnosis_zh": diagnosis,
+            "tags": list(dict.fromkeys(tags + (extra or []))),
+            "volume_inference_disabled": bool(vol_off),
+            "non_signal": True,
+        }
+
+    if is_liquidity_frozen:
+        tags.append("liquidity_frozen")
+        return _pack(
+            "E",
+            "凍結結構價位與風控紅線（停用量比視窗）",
+            "流動性凍結，停用量能主力意圖推斷，僅鎖定結構價位與風控紅線",
+            vol_off=True,
+        )
+    if is_disposition:
+        tags.append("disposition_volume_distorted")
+        parts = ["處置分盤期間量能受撮合制度壓抑，處置量縮禁止誤判為量價背離"]
+        interval = _finite_px(disposition_interval_min)
+        if interval is not None and interval >= 20:
+            tags.append("disposition_20m_alert")
+            parts.append("20 分盤二度警示，流動性與波動風險升溫，優先警戒")
+        return _pack(
+            "E",
+            "處置分盤自身撮合節奏（不以常規 2–3 日量比）",
+            "；".join(parts),
+            vol_off=True,
+        )
+    if thin_liquidity:
+        tags.append("thin_liquidity")
+        return _pack(
+            "E",
+            "20 日均量偏薄樣本（停用常規量比）",
+            "20 日均量偏薄，量能訊號易失真，停用常規主力意圖推斷",
+            vol_off=True,
+        )
+
+    if bearish:
+        tags.append("bear_structure")
+        platform = _finite_px(resistance_px) or _finite_px(box_high)
+        prior_lo = float(lo[-6:-1].min()) if n >= 6 else (float(lo.min()) if n else None)
+        long_black = bool(feat["body"] < 0 and feat["body_ratio"] >= 0.55 and feat["close_pos"] <= 0.3)
+        upper_reject = bool(feat["upper_wick"] >= 0.35 or (feat["body"] < 0 and feat["close_pos"] <= 0.45))
+        near_cap = bool(platform is not None and n and float(h[-1]) >= platform * 0.995 and close < platform)
+        broke_low = bool(prior_lo is not None and n and close < prior_lo and vr20 >= 1.3 and long_black)
+        if broke_low:
+            tags.append("volume_break_prior_low")
+            diag = "帶量摜破前低，偏主力棄守撤退"
+        elif near_cap and upper_reject:
+            tags.append("retest_platform_sell_side")
+            diag = "跌破平台後再上平台遇壓，偏賣方防守節奏"
+        else:
+            diag = "空頭結構延續，以下檔破位與反壓區作觀察；下跌途中的短窗低點或長下影不視為多方承接"
+        return _pack(
+            "D",
+            "頸線／前平台反壓與空方防守線（非 2 日雜訊低點）",
+            diag,
+            vol_off=False,
+        )
+
+    if mode == "PARABOLIC_RUN" or (high_bias and mode not in _BULL_PRIMARY) or (wave5_end and mode not in _BULL_PRIMARY):
+        tags.append("high_extension")
+        ma5 = _ma_last(c, 5) if c is not None else None
+        climax_idx = [
+            i for i in range(max(0, n - 10), n)
+            if mv20 > 0 and float(v[i]) >= _CLIMAX_VR20 * mv20
+        ] if v is not None else []
+        climax_low = min((float(lo[i]) for i in climax_idx), default=None)
+        stall = bool(
+            vr20 >= _CLIMAX_VR20 and (feat["upper_wick"] >= 0.3 or feat["body"] < 0 or feat["close_pos"] <= 0.45)
+        )
+        broke_climax = bool(climax_low is not None and close < climax_low)
+        if stall or broke_climax:
+            tags.append("climax_distribution_watch")
+            diag = "高檔天量派發／逢高調節警戒，留意跌破 MA5/爆量低點風險"
+        else:
+            rail = "、".join(x for x in (
+                f"MA5 {ma5:.2f}" if ma5 else "",
+                f"爆量低點 {climax_low:.2f}" if climax_low else "",
+            ) if x) or "MA5/MA10 與爆量低點"
+            diag = f"沿短期均線強勢推進，以 MA5/MA10 與爆量低點作移動觀察（{rail}）"
+        return _pack(
+            "C",
+            "MA5／MA10／近期爆量 K 低點與 MV20（末端延伸窗）",
+            diag,
+            vol_off=False,
+        )
+
+    bullish = mode in _BULL_PRIMARY or str(direction or "") == "bull"
+    if bullish:
+        recent_lo = float(lo[-5:-1].min()) if n >= 5 else (float(lo.min()) if n else None)
+        defense = _finite_px(short_defense_px) or recent_lo
+        hold = bool(recent_lo is not None and close >= recent_lo * 0.995)
+        long_lower = bool(feat["lower_wick"] >= 0.4)
+        shrink = bool(vr5 <= 0.7)
+        long_black = bool(feat["body"] < 0 and feat["body_ratio"] >= 0.55)
+        broke = bool(recent_lo is not None and close < recent_lo and long_black and vr5 >= 1.1)
+        if broke:
+            tags.append("short_abandon")
+            diag = "帶量長黑跌破近期整理低點，偏短線主力轉弱棄守"
+        elif hold and (shrink or long_lower):
+            tags.append("shrink_wash")
+            how = "量能萎縮" if shrink else "留長下影承接"
+            diag = f"回測近期低點支撐未破、{how}，偏量縮洗盤整理、主力未棄守"
+        else:
+            diag = "多方回測觀察：近 2–5 日低點與短線結構防守尚未確認棄守"
+        return _pack(
+            "A",
+            "近 2–5 日回測低點與短線結構／細微波支撐（非全市場固定窗）",
+            diag,
+            vol_off=False,
+        )
+
+    rb = _red_black_vol_ratio(df) if df is not None else None
+    seat = _box_position_zh(close, box_low if box_low is not None else (float(lo[-20:].min()) if n >= 5 else None),
+                            box_high if box_high is not None else (float(h[-20:].max()) if n >= 5 else None))
+    vol_up = bool(vr5 >= 1.1 or (rb is not None and rb >= 1.15))
+    vol_dn = bool(vr5 <= 0.85 or (rb is not None and rb < 0.9))
+    broke_box = bool(_finite_px(box_low) is not None and close < float(box_low) and feat["body"] < 0 and vr5 >= 1.1)
+    if broke_box:
+        diag = "帶量跌破箱底轉弱"
+        tags.append("box_breakdown")
+    elif seat == "箱頂" and vol_up:
+        diag = "逼近箱頂量增試攻"
+    elif seat == "箱底" and vol_dn:
+        diag = "回測箱底縮量守穩"
+    else:
+        diag = "箱內量縮換手" if vol_dn or seat == "箱中" else "箱型區間整理，紅黑量比作換手觀察"
+    if mode.startswith("TRI_") or mode.startswith("WEDGE_") or mode in _BOX_PRIMARY:
+        tags.append("range_structure")
+    return _pack(
+        "B",
+        "近 10–20 日箱頂／箱底與區間紅黑均量（濾 2–3 日雜訊）",
+        diag,
+        vol_off=False,
+    )
 
 
 def apply_intent(res: Any, df: pd.DataFrame, disp: Any = None, open_is_ref: bool = False) -> None:

@@ -372,6 +372,8 @@ WATCHING_KEYS = {
     "launch_allowed", "status_note",
     # PR 5.5A-1 左側回測觀察區。
     "pullback_watch_zone",
+    # PR 5.5A-2 區間中段風報比標示。
+    "range_mid_poor_rr", "range_mid_note_zh",
 }
 
 
