@@ -586,6 +586,30 @@ def _targets(res: Any, market: str = "") -> List[Dict[str, Any]]:
     return out
 
 
+_RAW_RATIO_JUMP = 0.002
+
+
+def _asof_raw_ratio(frame: pd.DataFrame) -> Optional[float]:
+    """as_of 最後一根有效柱的 raw/adj 比值；缺欄或缺有效柱回 None。"""
+    if frame is None or frame.empty or "raw_close" not in frame.columns or "close" not in frame.columns:
+        return None
+    for i in range(len(frame) - 1, -1, -1):
+        try:
+            raw_c = float(frame["raw_close"].iloc[i])
+            adj_c = float(frame["close"].iloc[i])
+        except (TypeError, ValueError):
+            continue
+        if raw_c > 0 and adj_c > 0:
+            return raw_c / adj_c
+    return None
+
+
+def _ratio_crosses_ex_rights(analog_ratio: float, asof_ratio: Optional[float]) -> bool:
+    if asof_ratio is None or analog_ratio <= 0 or asof_ratio <= 0:
+        return False
+    return abs(analog_ratio - asof_ratio) / max(analog_ratio, asof_ratio) > _RAW_RATIO_JUMP
+
+
 def _raw_level(frame: pd.DataFrame, adj_px: Optional[float], market: str = "") -> Optional[float]:
     if adj_px is None or frame is None or frame.empty or "raw_close" not in frame.columns:
         return adj_px
@@ -609,7 +633,11 @@ def _raw_level(frame: pd.DataFrame, adj_px: Optional[float], market: str = "") -
         return adj_px
     if adj_c <= 0:
         return adj_px
-    return _tick(float(adj_px) * raw_c / adj_c, market)
+    analog_ratio = raw_c / adj_c
+    asof_ratio = _asof_raw_ratio(frame)
+    if _ratio_crosses_ex_rights(analog_ratio, asof_ratio):
+        return _tick(float(adj_px) * float(asof_ratio), market)
+    return _tick(float(adj_px) * analog_ratio, market)
 
 
 SUBWAVE_EFFECTIVE_SEGS = 3
@@ -875,6 +903,7 @@ def resolve_single_verdict(
     match_status = "confirmed" if str(chosen.get("layer") or "") in ("wave", "abc", "pattern") and _pattern_confirmed(scan.get("primary") if isinstance(scan.get("primary"), dict) else None) else "open"
     if str(chosen.get("primary_code") or "") in ABC_MODES and _abc_confirmed(res):
         match_status = "confirmed"
+    match_status = _downgrade_bear_unbroken_confirm(match_status, df, chosen, scan, res, market)
     launch_ok = match_status == "confirmed" and str(chosen.get("primary_code") or "") not in REGIME + EXTREME + ("POST_BREAK_UNDECIDED", "POST_BREAK_RECLAIM_WATCH", "GAP_EXHAUSTION")
     if str(chosen.get("primary_code") or "") in ABC_MODES and not _abc_confirmed(res):
         launch_ok = False
@@ -935,6 +964,40 @@ def resolve_single_verdict(
         "near_high_guard": bool(raw.get("near_high_guard")),
         **underlying_wave(res),
     }
+
+
+def _downgrade_bear_unbroken_confirm(
+    match_status: str,
+    df: pd.DataFrame,
+    chosen: Dict[str, Any],
+    scan: Dict[str, Any],
+    res: Any,
+    market: str,
+) -> str:
+    """空方重錨後的最終確認價若尚未被收盤跌破，不得維持 confirmed。"""
+    if match_status != "confirmed" or str(chosen.get("direction") or "") != "bear":
+        return match_status
+    if df is None or df.empty:
+        return match_status
+    try:
+        from structure_readout import confirm_stage
+
+        stage = confirm_stage(
+            str(chosen.get("primary_code") or ""),
+            chosen.get("direction"),
+            df,
+            scan if isinstance(scan, dict) else {},
+            getattr(res, "post_break", None) or {},
+            market,
+        )
+        confirm_px = stage.get("confirm_px")
+        if confirm_px is None:
+            return match_status
+        if float(df["close"].iloc[-1]) > float(confirm_px):
+            return "open"
+    except Exception:
+        return match_status
+    return match_status
 
 
 def _quant_gate(res: Any, df: pd.DataFrame, chosen: Dict[str, Any], levels: Dict[str, Any], market: str) -> Dict[str, Any]:

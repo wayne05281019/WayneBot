@@ -411,6 +411,9 @@ def _red_black_vol_ratio(df: pd.DataFrame, look: int = 20) -> Optional[float]:
     return float(red.mean()) / float(black.mean())
 
 
+_SECOND_DISPOSITION_MARKERS = ("再次處置", "第二次處置", "二度處置", "全額圈存", "30日內再處置")
+
+
 def build_stage_adaptive_intent(
     df: Optional[pd.DataFrame] = None,
     *,
@@ -418,6 +421,7 @@ def build_stage_adaptive_intent(
     direction: Optional[str] = None,
     is_disposition: bool = False,
     disposition_interval_min: Optional[int] = None,
+    disposition_reason: Optional[str] = None,
     is_liquidity_frozen: bool = False,
     thin_liquidity: bool = False,
     short_defense_px: Optional[float] = None,
@@ -479,9 +483,15 @@ def build_stage_adaptive_intent(
         tags.append("disposition_volume_distorted")
         parts = ["處置分盤期間量能受撮合制度壓抑，處置量縮禁止誤判為量價背離"]
         interval = _finite_px(disposition_interval_min)
-        if interval is not None and interval >= 20:
+        reason = str(disposition_reason or "")
+        second_by_reason = any(mark in reason for mark in _SECOND_DISPOSITION_MARKERS)
+        second_by_old_rule = interval is not None and interval >= 20
+        if second_by_old_rule or second_by_reason:
             tags.append("disposition_20m_alert")
-            parts.append("20 分盤二度警示，流動性與波動風險升溫，優先警戒")
+            if second_by_old_rule:
+                parts.append("20 分盤二度警示・優先警戒")
+            else:
+                parts.append("再次處置（2 分盤全額圈存）二度警戒・優先風控")
         return _pack(
             "E",
             "處置分盤自身撮合節奏（不以常規 2–3 日量比）",

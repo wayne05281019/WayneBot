@@ -326,16 +326,17 @@ def test_vol_digest_watch_guards(over):
     assert _rule2(**over) == (False, [])
 
 
-def _rule3(tf="15m", count=5, direction="bull", disposition=False, frozen=False):
+def _rule3(tf="15m", count=5, direction="bull", disposition=False, frozen=False, primary_code=""):
     return cpv2.subwave_15m_trim_observation(
         {"subwave_tf": tf, "subwave_segments_count": count},
-        direction=direction, disposition=disposition, frozen=frozen,
+        direction=direction, disposition=disposition, frozen=frozen, primary_code=primary_code,
     )
 
 
 def test_subwave_trim_hint_guards():
     assert _rule3() is True
-    assert _rule3(count=9, direction="both") is True
+    assert _rule3(count=9, direction="both") is False
+    assert _rule3(count=5, direction="bull", primary_code="IMPULSE_BULL") is True
     for kwargs in ({"count": 4}, {"count": None}, {"tf": "30m"}, {"direction": "bear"},
                    {"disposition": True}, {"frozen": True}):
         assert _rule3(**kwargs) is False

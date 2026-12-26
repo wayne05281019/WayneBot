@@ -73,26 +73,19 @@ def core_swings(bars: Sequence[Dict[str, Any]], pct: float = 0.045) -> List[Dict
     highs = [i for i, item in enumerate(zz) if item[2] == "H"]
     start = max(highs, key=lambda i: zz[i][1]) if highs else 0
     tail = zz[start:]
-    kept: List[Dict[str, Any]] = []
-    for pct_try in (pct, 0.06, 0.08, 0.10, 0.14):
-        kept = _alternate(tail, pct_try)
-        if len(kept) <= 8:
-            break
-    while len(kept) > 8:
-        moves = [
-            abs(kept[i]["price"] - kept[i - 1]["price"])
-            for i in range(1, len(kept))
-        ]
-        drop = 1 + moves.index(min(moves))
-        del kept[drop]
+    kept = _alternate(tail, pct)
+    if len(kept) > 8:
+        kept = kept[-8:]
         kept = _alternate([(item["i"], item["price"], item["kind"]) for item in kept], 0.0)
+        if len(kept) > 8:
+            kept = kept[-8:]
     names = "abcdefg"
     try:
         from elliott_wave_engine import fmt_px
     except Exception:
         fmt_px = lambda v: f"{float(v):.1f}"
     out: List[Dict[str, Any]] = []
-    for n, item in enumerate(kept[:8]):
+    for n, item in enumerate(kept):
         i = int(item["i"])
         px_str = fmt_px(item["price"])
         label = f"起點 {px_str}" if n == 0 else f"{names[n - 1]} {px_str}"
