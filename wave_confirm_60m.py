@@ -86,7 +86,7 @@ def core_swings(bars: Sequence[Dict[str, Any]], pct: float = 0.045) -> List[Dict
         drop = 1 + moves.index(min(moves))
         del kept[drop]
         kept = _alternate([(item["i"], item["price"], item["kind"]) for item in kept], 0.0)
-    names = "abcdefgh"
+    names = "abcdefg"
     try:
         from elliott_wave_engine import fmt_px
     except Exception:
@@ -94,12 +94,14 @@ def core_swings(bars: Sequence[Dict[str, Any]], pct: float = 0.045) -> List[Dict
     out: List[Dict[str, Any]] = []
     for n, item in enumerate(kept[:8]):
         i = int(item["i"])
+        px_str = fmt_px(item["price"])
+        label = f"起點 {px_str}" if n == 0 else f"{names[n - 1]} {px_str}"
         out.append({
             "i": i,
             "t": str(clean[i].get("t") or ""),
             "price": float(item["price"]),
             "kind": str(item["kind"]),
-            "label": f"{names[n]} {fmt_px(item['price'])}",
+            "label": label,
         })
     return out
 
