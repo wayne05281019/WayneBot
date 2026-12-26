@@ -402,16 +402,28 @@
     climax_vol_3x: '爆量 3 倍', climax_vol_4x_severe: '爆量 4 倍以上', thin_liquidity_mv20_lt_500: '20 日均量不足',
     below_ma20_and_ma60: '跌破月線與季線', ma20_bias_ge_20pct: '月線乖離逾 20%', ma20_bias_15_20_soft: '月線乖離 15～20%',
     bare_k_bear_conflict: 'K 棒轉弱', intent_distribution_conflict: '量價派發衝突', high_vol_distribution: '高檔爆量派發',
-    target_inverted: '目標已在現價之下', target_rr_too_low: '目標風報比偏低', target_projection_capped: '遠目標已收斂',
-    target_projection_dropped: '遠目標已略過', volume_missing: '缺量能資料'
+    target_inverted: '目標已在現價之下', target_rr_too_low: '目標賺賠比偏低', target_projection_capped: '遠目標已收斂',
+    target_far_clamped: '遠目標已依波動收斂', target_projection_dropped: '遠目標已略過', volume_missing: '缺量能資料'
   };
   const CHASE_FLAGS = new Set(['climax_vol_3x', 'climax_vol_4x_severe', 'ma20_bias_ge_20pct']);
+  const BIAS_SOFT = new Set(['ma20_bias_ge_20pct', 'ma20_bias_15_20_soft']);
+  const CLAMP_SOFT = new Set(['target_far_clamped', 'target_projection_capped']);
   const flagText = list => [...new Set((list || []).map(f => FLAG_ZH[f] || '其他量化條件'))].join('、');
   const STATUS_NOTE = {liquidity_frozen: '流動性凍結：成交恢復前不動作', disposition_range: '處置分盤：只看防守，不追價'};
   const PE_NOTE = {
     high_pe_full_wave_correction_risk: '末端本益比偏高：提防整段修正',
     reasonable_pe_high_range_consolidation: '末端本益比合理：高檔整理看待'
   };
+  function emitSoftFlags(flags, note) {
+    const list = flags || [];
+    const clamp = list.filter(f => CLAMP_SOFT.has(f));
+    const bias = list.filter(f => BIAS_SOFT.has(f));
+    const rest = list.filter(f => !CLAMP_SOFT.has(f) && !BIAS_SOFT.has(f));
+    if (clamp.length) note('目標位校準：遠目標已依波動收斂', 'v-note');
+    if (bias.length) note('乖離偏高提醒：' + flagText(bias), 'v-warn');
+    if (rest.length) note('量化軟提醒：' + flagText(rest), 'v-warn');
+    return clamp.length + bias.length + rest.length;
+  }
   const signed = (n, digits = 1) => (n > 0 ? '+' : '') + Number(n).toFixed(digits);
   const monthDay = ymd => {
     const s = String(ymd || '').replaceAll('-', '');
@@ -420,10 +432,11 @@
 
   function actionState() {
     const payload = state.data.payload || {}, meta = payload.meta || {}, v = payload.verdict || {}, w = payload.watching_view;
+    const hv = payload.holding_view;
     const disc = state.data.presentation?.discipline_1line || {};
     const hard = w?.chase_hard || v.quant_downgrade_flags || [];
     const trig = isLiveQuote(state.live) ? state.live.trigger_state : '';
-    if (meta.is_liquidity_frozen) return ['red', '警戒避開｜流動性凍結'];
+    if (meta.is_liquidity_frozen === true) return ['red', '警戒避開｜流動性凍結'];
     if (trig === 'invalidation_breached') return ['red', '警戒避開｜盤中穿越失效'];
     if (disc.level === 'stop') return ['red', '警戒避開｜已越過失效'];
     if (trig === 'defense_breached') return ['red', '警戒避開｜盤中穿越防守'];
@@ -431,13 +444,36 @@
       const reason = hard.some(f => CHASE_FLAGS.has(f)) ? '追高過熱' : flagText(hard.slice(0, 1)) || '量化硬擋';
       return ['red', '警戒避開｜' + reason];
     }
-    if (!w || !['bull', 'bear'].includes(v.direction) || !v.primary_name_zh || ['INSUFFICIENT_DATA'].includes(v.primary_code)) {
+    if (meta.is_disposition) return ['amber', '觀望等待｜處置分盤'];
+    const code = String(v.primary_code || '');
+    if (!v.primary_name_zh || ['INSUFFICIENT_DATA', 'NO_CLEAR_STRUCTURE', 'UNDEFINED'].includes(code)) {
+      return ['gray', '結構未明・暫不做'];
+    }
+    const waitRange = v.direction === 'both' || /^(BOX_|TRI_|WEDGE_)/.test(code);
+    const hasLevel = !!(w && (w.confirm_px != null || w.range_mid_poor_rr === true ||
+      (hv && (hv.short_defense_px != null || hv.structure_protect_px != null))));
+    if (waitRange && hasLevel) {
+      return w.range_mid_poor_rr ? ['amber', '觀望等待｜區間中段'] : ['amber', '觀望等待｜等待確認'];
+    }
+    if (!w || !['bull', 'bear'].includes(v.direction)) {
       return ['gray', '結構未明・暫不做'];
     }
     if (v.direction === 'bear') return ['red', '警戒避開｜空方結構'];
-    if (meta.is_disposition) return ['amber', '觀望等待｜處置分盤'];
     if (w.launch_allowed) return ['green', '結構符合・可觀察'];
     return ['amber', '觀望等待｜等待確認'];
+  }
+
+  function structureCheck(v, w, meta) {
+    if (!w) return undefined;
+    const code = String(v.primary_code || '');
+    const unclear = !v.primary_name_zh || ['INSUFFICIENT_DATA', 'NO_CLEAR_STRUCTURE', 'UNDEFINED'].includes(code);
+    if (meta.is_liquidity_frozen === true || v.direction === 'bear' || unclear) return false;
+    if (meta.is_disposition) return 'wait';
+    if (w.rr_pass_1_5 === false) return false;
+    if (w.launch_allowed === true) return true;
+    const hasLevel = w.confirm_px != null || w.range_mid_poor_rr === true;
+    if (hasLevel) return 'wait';
+    return undefined;
   }
 
   function renderAction() {
@@ -449,14 +485,15 @@
     node.className = 'action-light tone-' + safeToken(light, LIGHTS, 'gray');
     const checks = {
       market: {tailwind: true, risk_off: false}[state.overview?.macro_regime],
-      structure: w ? v.match_status === 'confirmed' && w.rr_pass_1_5 === true : undefined,
+      structure: structureCheck(v, w, meta),
       risk: w ? !v.quant_launch_blocked && !(w.chase_hard || []).length && !meta.is_liquidity_frozen : undefined
     };
     const names = {market: '大盤', structure: '結構', risk: '風控'};
     for (const li of document.querySelectorAll('#tri-check li')) {
       const ok = checks[li.dataset.check];
+      const wait = ok === 'wait';
       li.textContent = names[li.dataset.check] + (ok === true ? ' ✓' : ok === false ? ' ✗' : ' —');
-      li.className = ok === true ? 'ok' : ok === false ? 'bad' : 'na';
+      li.className = ok === true ? 'ok' : ok === false ? 'bad' : wait ? 'wait' : 'na';
     }
     renderActionBadges();
   }
@@ -470,7 +507,7 @@
     for (const b of state.headerBadges) add(b.label, b.level, 'm-only');
     if (meta.is_etf) add('ETF 模式', 'info');
     if (meta.is_disposition) add('處置分盤', 'stop', 'dup');
-    if (meta.is_liquidity_frozen) add('流動性凍結', 'stop', 'dup');
+    if (meta.is_liquidity_frozen === true) add('流動性凍結', 'stop', 'dup');
     if (hv.subwave_trim_hint || payload.structure_observations?.subwave_15m_trim_hint) add('15分五小波調節參考', 'caution');
     if (hv.end_wave_pe_risk) add('末端估值風險', 'caution');
   }
@@ -496,6 +533,7 @@
     };
     const note = (text, cls) => panel.appendChild(el('div', cls, text));
     const bear = v.direction === 'bear';
+    const pctTxt = n => n == null ? '' : '（' + signed(n) + '%）';
     if (state.side === 'holding') {
       const short = hv.short_defense_px, swing = hv.swing_invalidation_px, protect = hv.structure_protect_px;
       const near = short != null && swing != null && swing !== 0 && Math.abs(short - swing) / Math.abs(swing) < .008;
@@ -503,32 +541,63 @@
         row(kv('防守／失效', short === swing ? px(short) : px(short) + '／' + px(swing), 'invalid'), el('span', 'v-warn', '兩道接近'),
           protect != null && protect !== short && protect !== swing ? kv('結構保護', px(protect)) : null);
       } else {
-        row(kv('短線防守', px(short), 'defense'), kv('波段失效', px(swing), 'invalid'), kv('結構保護', px(protect)));
+        row(kv('短線防守', px(short) + pctTxt(hv.short_defense_pct), 'defense'),
+          kv('波段失效', px(swing) + pctTxt(hv.invalidation_pct), 'invalid'));
+        if (protect != null && protect !== short && protect !== swing) row(kv('結構保護', px(protect)));
       }
+      if (hv.short_defense_basis_zh) note(hv.short_defense_basis_zh, 'v-note v-extra');
+      if (hv.invalidation_basis_zh) note(hv.invalidation_basis_zh, 'v-note v-extra');
+      const trim = hv.trim_reference;
+      if (trim && trim.hint_zh) note(trim.hint_zh, 'v-note');
+      else if (hv.subwave_trim_hint) note('15分細微波：五小波滿足，可留意短線調節', 'v-warn');
       const vol = flagText(hv.vol_alert), dist = flagText(hv.distribution_alert);
       if (vol) note('量能警戒：' + vol, 'v-warn');
       if (dist) note('派發警戒：' + dist, 'v-warn');
       if (!vol && !dist) note('量能／派發：無警戒', 'v-note v-extra');
-      if (hv.subwave_trim_hint) note('15分細微波：五小波滿足，可留意短線調節', 'v-warn');
-      else note('15分細微波：未見五小波調節訊號', 'v-note v-extra');
+      if (!trim && !hv.subwave_trim_hint) note('15分細微波：未見五小波調節訊號', 'v-note v-extra');
       if (hv.end_wave_pe_risk) note(PE_NOTE[hv.end_wave_pe_risk] || '末端估值需留意', 'v-warn');
       const guide = bear ? '空方結構：反彈到防守仍是壓力，不加碼' : '守住防守續抱觀察，收破失效即撤銷';
       note(STATUS_NOTE[hv.status_note] || guide, hv.status_note ? 'v-warn' : 'v-note v-extra');
     } else {
-      row(kv(bear ? '確認轉弱' : '確認轉強', px(wv.confirm_px), 'confirm'), kv('第一段風報比', wv.rr1 == null ? '—' : Number(wv.rr1).toFixed(2)),
+      const zone = wv.pullback_watch_zone;
+      if (zone && zone.zone_low != null) {
+        row(kv('回測觀察區', px(zone.zone_low) + '–' + px(zone.zone_high), 'defense'));
+      }
+      row(kv(bear ? '確認轉弱' : '突破確認', px(wv.confirm_px), 'confirm'),
+        kv('賺賠比', wv.rr1 == null ? '—' : Number(wv.rr1).toFixed(2)),
         el('span', wv.rr_pass_1_5 ? 'v-note' : 'v-warn', wv.rr_pass_1_5 ? '達 1.5 倍' : '未達 1.5 倍'));
-      const hard = flagText(wv.chase_hard), soft = flagText(wv.chase_soft);
+      if (wv.range_mid_poor_rr === true && wv.range_mid_note_zh) note(wv.range_mid_note_zh, 'v-warn');
+      const hard = flagText(wv.chase_hard);
       if (hard) note('追高硬擋：' + hard, 'v-warn');
-      if (soft) note('追高軟提醒：' + soft, 'v-warn');
-      if (!hard && !soft) note('追高檢查：無硬擋、無軟提醒', 'v-note v-extra');
+      const softHad = emitSoftFlags(wv.chase_soft, note);
+      if (!hard && !softHad) note('追高檢查：無硬擋、無軟提醒', 'v-note v-extra');
       if (wv.vol_digest_watch) note('量縮回測觀察：符合，看回測是否守穩', 'v-row');
       else note('量縮回測觀察：未出現', 'v-note v-extra');
       if (obs.end_wave_pe != null) note('末端本益比 ' + Number(obs.end_wave_pe).toFixed(1), 'v-note v-extra');
       const guide = bear ? '空方結構：不做多，等重新站回再看' :
-        wv.launch_allowed ? '啟動條件具備：仍照確認價與防守執行' : '啟動條件未具備：先觀察，不追價';
-      note(STATUS_NOTE[wv.status_note] || guide, wv.status_note ? 'v-warn' : 'v-note');
+        wv.launch_allowed ? '啟動條件具備：仍照確認價與防守執行' : '尚未突破確認：先觀察，不追價';
+      if (wv.status_note === 'disposition_range') note(guide, 'v-note');
+      else note(STATUS_NOTE[wv.status_note] || guide, wv.status_note ? 'v-warn' : 'v-note');
     }
     if (meta.in_fill_window) note('除權息填息窗：此區為還原價', 'v-note v-extra');
+  }
+
+  function renderIntent() {
+    const box = clear($('#intent-panel'));
+    if (!state.data) return;
+    const mfi = state.data.payload && state.data.payload.main_force_intent;
+    if (!mfi) return;
+    const meta = (state.data.payload && state.data.payload.meta) || {};
+    const tags = Array.isArray(mfi.tags) ? mfi.tags : [];
+    var cap = '階段 ' + (mfi.stage || '—') + '｜' + (mfi.stage_zh || '');
+    if (mfi.stage === 'E') {
+      if (tags.indexOf('disposition_volume_distorted') >= 0 || meta.is_disposition) cap = '階段 E｜處置分盤';
+      else if (tags.indexOf('liquidity_frozen') >= 0 || meta.is_liquidity_frozen === true) cap = '階段 E｜流動性凍結';
+      else if (tags.indexOf('thin_liquidity') >= 0) cap = '階段 E｜量薄警訊';
+    }
+    box.appendChild(el('div', 'intent-cap', cap));
+    if (mfi.diagnosis_zh) box.appendChild(el('div', 'intent-zh', mfi.diagnosis_zh));
+    if (mfi.volume_inference_disabled === true) box.appendChild(el('div', 'intent-off', '量能推斷停用'));
   }
 
   function renderKeyline() {
@@ -543,7 +612,7 @@
     };
     for (const r of rows) cell(r.label, r.px_text, kinds[safeToken(r.key, LINE_KEYS, '')]);
     const rr = state.data.payload?.watching_view?.rr1;
-    cell('第一段風報比', rr == null ? '—' : Number(rr).toFixed(2));
+    cell('賺賠比', rr == null ? '—' : Number(rr).toFixed(2));
   }
 
   const REGIME_ZH = {tailwind: ['順風', 'tailwind'], chop: ['震盪', 'neutral'], risk_off: ['避險', 'caution']};
@@ -590,7 +659,7 @@
     if (!h) return;
     const flow = q?.intraday_flow || {}, st = flow.market_status;
     let label = '官方收盤', kind = '', text = '官方 ' + monthDay(h.as_of_date);
-    if (state.data.payload?.meta?.is_liquidity_frozen) label = '流動性凍結・官方收盤';
+    if (state.data.payload?.meta?.is_liquidity_frozen === true) label = '流動性凍結・官方收盤';
     else if (q && isLiveQuote(q)) {
       const fugle = q.price_source === 'fugle' || flow.source === 'fugle';
       const source = fugle ? '富果' : q.price_source === 'yesterday' ? '備援昨收' : '備援來源';
@@ -615,7 +684,7 @@
   }
 
   function renderTug(q) {
-    const frozen = state.data?.payload?.meta?.is_liquidity_frozen;
+    const frozen = state.data?.payload?.meta?.is_liquidity_frozen === true;
     const flow = q?.intraday_flow || {}, st = flow.market_status;
     const live = !!q && isLiveQuote(q) && st === 'open';
     const ratio = live && typeof flow.outer_ratio === 'number' ? Math.max(0, Math.min(1, flow.outer_ratio)) : null;
@@ -710,6 +779,7 @@
     const side = $('#side'), expand = $('#side-expand');
     for (let level = 1; level <= 5; level++) side.classList.remove('fit-' + level);
     side.classList.toggle('expanded', state.sideExpanded && !mobile.matches);
+    document.body.classList.toggle('side-expanded', state.sideExpanded && !mobile.matches);
     expand.hidden = !state.sideExpanded;
     expand.textContent = state.sideExpanded ? '收合細節' : '展開細節';
     if (mobile.matches || state.sideExpanded) return;
@@ -723,8 +793,11 @@
     const meta = payload.meta || {};
     const names = {'60m': '60分', '30m': '30分', '15m': '15分'};
     const why = {requested_15m: '指定 15 分', disposition_no_15m: '處置不降 15 分', no_minute_bars: '缺分K',
-      subwave_structure_unclear: '結構未清', liquidity_frozen: '流動性凍結'};
-    if (meta.is_liquidity_frozen) return '流動性凍結：不畫細微波';
+      subwave_structure_unclear: '結構未清'};
+    if (meta.is_liquidity_frozen === true) {
+      why.liquidity_frozen = '流動性凍結';
+      return '流動性凍結：不畫細微波';
+    }
     if (meta.is_disposition) return '處置維持' + (names[meta.subwave_tf] || '60分');
     const name = names[meta.subwave_tf];
     const keys = String(meta.subwave_downgrade_reason || '').split(',');
@@ -764,20 +837,26 @@
     const minute = tape ? (live.intraday_points || []).map(b => ({
       ...b, trade_date:live.live_date, timestamp:live.live_date + ' ' + b.time, ohlc_raw:b
     })) : Array.from(byTime.values());
+    const frozenMeta = payload.meta?.is_liquidity_frozen === true;
+    const statusNote = frozenMeta && status === 'unavailable_frozen' ? STATUS_TEXT.unavailable_frozen :
+      (status !== 'unavailable_frozen' && STATUS_TEXT[status] ? STATUS_TEXT[status] : '');
     const unavailable = tape ? (minute.length < 2 ? live.intraday_note || '尚無今日分時' : null) :
+      frozenMeta && status === 'unavailable_frozen' && !minute.some(b => b.is_live_overlay) ? STATUS_TEXT.unavailable_frozen :
       state.tf === '15m' && !minute.length && payload.meta?.is_disposition ? '處置分盤不降 15 分，請看 60 分' :
-      (status === 'unavailable_frozen' && !minute.some(b => b.is_live_overlay) || !minute.length ? STATUS_TEXT[status] : null);
+      !minute.length ? '此週期暫無分K資料' : null;
     layout.minute = window.TV2Canvas.drawPane($('#pane-minute .layer-base'), $('#pane-minute .layer-hud'), {
       pane: 'minute', bars: minute, segments: payload.overlay_segments || [], presentation: p,
       layers: state.layers, basis: 'raw', compact: false, tf: state.tf, unavailable, tape, scan, live,
-      viewport: state.viewport[state.tf], subTag: tape ? '' : subwaveText(payload, state.tf),
+      frozen: frozenMeta, viewport: state.viewport[state.tf], subTag: tape ? '' : subwaveText(payload, state.tf),
+      subwaveTf: (payload.meta || {}).subwave_tf,
       hudTitle: tape ? '分時' + (minute.some(b => b.vwap != null) ? '・虛線近似均價' : '') :
-        state.tf + ' 原始' + (STATUS_TEXT[status] ? '・' + STATUS_TEXT[status] : '')
+        state.tf + ' 原始' + (statusNote ? '・' + statusNote : '')
     });
     layout.daily = window.TV2Canvas.drawPane($('#pane-daily .layer-base'), $('#pane-daily .layer-hud'), {
       pane: 'daily', bars: daily, segments: payload.overlay_segments || [], presentation: p,
       viewport: state.viewport.daily, brush: layout.minute.visible, scan: state.basis === 'adj' ? scan : null,
-      layers: state.layers, basis: state.basis, compact: compact, tf: state.tf, live,
+      layers: state.layers, basis: state.basis, compact: compact, tf: state.tf, live, frozen: frozenMeta,
+      wavePivots: payload.daily_wave_pivots || [],
       hudTitle: '日K ' + (state.basis === 'adj' ? '還原' : '原始・結構線隱藏')
     });
     window.__tv2Layout = layout;
@@ -794,6 +873,7 @@
     renderCard4(p);
     renderAction();
     renderView();
+    renderIntent();
     renderKeyline();
     renderFresh(null);
     renderTug(null);
@@ -804,7 +884,7 @@
     fitSide();
     renderCharts();
     window.__tv2Ready = { symbol: state.symbol, tf: state.tf, view: state.view, at: Date.now() };
-    if (d.payload.meta.is_liquidity_frozen) window.__tv2Ready.live = 'frozen';
+    if (d.payload.meta.is_liquidity_frozen === true) window.__tv2Ready.live = 'frozen';
     else pollLive(state.seq);
   }
 
