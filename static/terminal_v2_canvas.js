@@ -78,6 +78,13 @@
     const flags = b.event_flags || [];
     return flags.includes('locked_up') ? '漲停鎖死' : flags.includes('locked_dn') ? '跌停鎖死' : '';
   }
+  function barShape(b, frozen) {
+    const locked = limitText(b);
+    if (locked) return locked;
+    const shape = String((b && b.shape) || '');
+    if (!frozen && shape.indexOf('凍結') >= 0) return '';
+    return shape;
+  }
 
   function dash(ctx, kind) {
     if (kind === 'confirm') ctx.setLineDash([]);
@@ -592,6 +599,7 @@
 
     var structural = opts.basis === 'adj' || opts.pane === 'minute';
     if (structural && !opts.tape) drawSegments(ctx, opts, bars, start, end, xOf, yOf, price, labelReq);
+    if (daily && opts.layers.macro && !opts.tape) drawDailyWaveSkeleton(ctx, opts, bars, start, end, xOf, yOf, price, labelReq);
 
     var axisItems = [];
     var pins = [];
@@ -720,10 +728,10 @@
       const summary = !out.highlight && end === bars.length && (opts.tape || opts.pane === 'daily');
       const q = isLiveQuote(live) ? live : opts.tape ? null : header;
       // A partial minute path must never inherit yesterday's volume or change.
-      const shape = limitText(b) || b.shape || '';
+      const shape = barShape(b, !!opts.frozen);
       out.hud = drawHud(gh, opts.hudTitle, summary ? {
         bar: opts.tape ? live.session_ohlc || live.path_ohlc : b[key],
-        ts: opts.tape ? live.live_date : b.timestamp, vol:opts.tape ? q?.volume : b.volume, index, quote:q, shape:limitText(b)
+        ts: opts.tape ? live.live_date : b.timestamp, vol:opts.tape ? q?.volume : b.volume, index, quote:q, shape: barShape(b, !!opts.frozen)
       } : {bar:b[key], vol:b.volume, ts:b.timestamp, index, shape, pct:b.change_text_pct}, sub);
       if (daily) {
         const c = gh.ctx;
@@ -751,9 +759,18 @@
     var daily = opts.pane === 'daily';
     var index = !!(((opts.presentation || {}).header) || {}).is_index;
     function pointText(pt) {
-      const label = String(pt.label || pt.display_text || '').trim().replace(/([上下]軌)\d+/, '$1')
-        .replace(/(?:\s+[\d,]+(?:\.\d+)?)+$/, '');
-      return ({H:'高', L:'低'}[label] || label) + ' ' + fmtPx(pt.price, index);
+      const raw = String(pt.label || pt.display_text || '').trim();
+      var name;
+      if (raw.indexOf('起點') === 0) name = '起點';
+      else {
+        const letter = raw.match(/^([a-g])(?=\s|$|[0-9])/i);
+        if (letter) name = letter[1].toLowerCase();
+        else {
+          name = raw.replace(/([上下]軌)\d+/, '$1').replace(/(?:\s+[\d,]+(?:\.\d+)?)+$/, '');
+          name = ({H:'高', L:'低'}[name] || name);
+        }
+      }
+      return name + ' ' + fmtPx(pt.price, index);
     }
     var field = daily ? 'trade_date' : 'timestamp';
     var keyOf = function (pt) {
@@ -823,6 +840,58 @@
       });
       order += 1;
     });
+  }
+
+  function ymdKey(v) {
+    return String(v || '').replaceAll('-', '').replaceAll('/', '').slice(0, 8);
+  }
+
+  function drawDailyWaveSkeleton(ctx, opts, bars, start, end, xOf, yOf, price, labelReq) {
+    var pivots = opts.wavePivots || [];
+    if (!pivots.length || pivots.length < 2) return;
+    var byDay = {};
+    for (var i = 0; i < bars.length; i++) {
+      var key = ymdKey(bars[i].trade_date);
+      if (key && byDay[key] == null) byDay[key] = i;
+    }
+    var pts = [];
+    for (var p = 0; p < pivots.length; p++) {
+      var pv = pivots[p] || {};
+      var px = Number(pv.price);
+      if (!isFinite(px)) continue;
+      var idx = byDay[ymdKey(pv.date || pv.trade_date || pv.ts)];
+      if (idx == null && pv.idx != null && pv.idx >= 0 && pv.idx < bars.length) idx = pv.idx;
+      if (idx == null) continue;
+      pts.push({
+        i: idx, x: xOf(idx), y: yOf(px), price: px,
+        label: String(pv.label || pv.sub_label || pv.wave || '').trim()
+      });
+    }
+    if (pts.length < 2) return;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(price.x0, price.y0, price.x1 - price.x0, price.y1 - price.y0);
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(226,232,240,0.42)';
+    ctx.lineWidth = 1.55;
+    ctx.setLineDash([]);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (var n = 1; n < pts.length; n++) ctx.lineTo(pts[n].x, pts[n].y);
+    ctx.stroke();
+    ctx.restore();
+    for (var q = 0; q < pts.length; q++) {
+      var pt = pts[q];
+      if (!pt.label || pt.i < start || pt.i >= end) continue;
+      if (pt.x < price.x0 || pt.x > price.x1) continue;
+      var candle = bars[pt.i] && (bars[pt.i].ohlc_adj || bars[pt.i].ohlc_raw);
+      labelReq.push({
+        x: pt.x, y: pt.y, text: pt.label, kind: 'wave', prio: 0, color: C.macro, small: false, order: q,
+        top: candle ? yOf(candle.h) : pt.y - 12, bottom: candle ? yOf(candle.l) : pt.y + 12
+      });
+    }
   }
 
   function drawTimeAxis(ctx, opts, bars, start, end, xOf, plot, spacing) {
