@@ -170,7 +170,8 @@ def test_a_dual_track_isolation_and_emerging_price_switch(env, monkeypatch):
     em = _env_snap(env, round(float(env.t1["close"]) * 1.03, 2), h=14, m=15, market=idt.MKT_EM)
     p, cap, meta = _render(env, em, "a")
     assert p and meta["market_mode"] == idt.MODE_LIVE
-    assert "興櫃即時成交價" in cap.splitlines()[0]
+    assert "盤中快照・未收盤時間戳" in cap.splitlines()[0]
+    assert "興櫃即時成交價" in cap
     assert "收盤後改櫃買官方當日均價" in meta["report"]
 
 
@@ -292,7 +293,8 @@ def test_h_single_snapshot_upsert_and_isolation(env):
     p, cap, meta = _render(env, s, "h")
     px = env.sfc.fmt_close(s.price)
     assert p and meta["price"] == s.price and meta["quote_ts"] == "11:05"
-    assert cap.splitlines()[0].endswith(f"11:05 盤中現價 {px}】")
+    assert "盤中快照・未收盤時間戳" in cap.splitlines()[0]
+    assert any(ln.endswith(f"11:05 盤中現價 {px}】") for ln in cap.splitlines())
     fig = "\n".join(env.grab["all"])
     assert f"盤中現價 {px}" in fig and "盤中即時" in fig and "11:05" in fig and "未收盤" in fig
 
@@ -438,11 +440,13 @@ def test_o_resume_gap_short_history_safe_name_fallback(env, monkeypatch, tmp_pat
     assert "今日疑似減資／面額變更復牌" in cap and meta["marks"] == {}
     assert idt.safe_filename("6696 仁新*") == "6696_仁新"
     assert idt.cache_key("6696*", "A", "60m", 3)[0] == "6696"
-    assert "仁新*" in cap.splitlines()[0]  # 標題保留原名
+    assert "盤中快照・未收盤時間戳" in cap.splitlines()[0]
+    assert "仁新*" in cap  # 標題保留原名
     monkeypatch.setattr(idt, "official_latest_ymd", lambda *a, **k: "20261210")
     note = idt.fallback_notice("x.db", "6696")
     pc, capc, metac = env.sfc.render_scenario_forecast("6696", "x.db", str(env.tmp / "o3.png"), notice=note)
-    assert pc and capc.splitlines()[0] == f"⚠️ {note}"
+    assert pc and capc.splitlines()[0].startswith("16:30 官方收盤")
+    assert f"⚠️ {note}" in capc
     assert "【盤中即時盯盤" not in capc
     assert any(note in t for t in env.grab["all"])
     short = _make_env(monkeypatch, tmp_path, _synthetic_rows(n=15))

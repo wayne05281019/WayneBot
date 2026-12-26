@@ -2988,9 +2988,10 @@ class WayneTelegramBot:
         if not TELEGRAM_AVAILABLE or InlineKeyboardButton is None or InlineKeyboardMarkup is None:
             return hub
         try:
-            from live_scenario_terminal import terminal_url
+            from config import get_public_base_url
+            from portrait_chart_v2 import build_terminal_v2_deep_link
 
-            url = terminal_url(code)
+            url = build_terminal_v2_deep_link(get_public_base_url(), code)
         except Exception:
             return hub
         if not str(url).startswith("http"):
@@ -3904,24 +3905,91 @@ class WayneTelegramBot:
             return [p for p in card_img if p]
         return [card_img]
 
-    def _send_photo(self, chat_id: str, photo_path: str, caption: str = "", reply_markup=None):
+    def _send_photo(
+        self,
+        chat_id: str,
+        photo_path: str,
+        caption: str = "",
+        reply_markup=None,
+        *,
+        chat_type: str = "",
+        source_tag: str = "",
+        symbol: str = "",
+        session_kind: str = "close",
+        as_of: str = "",
+    ):
         try:
             import json
+            import time as _t
+
             import requests
 
-            url = f"https://api.telegram.org/bot{self.token}/sendPhoto"
-            with open(photo_path, "rb") as f:
-                files = {"photo": f}
-                data = {"chat_id": chat_id, "caption": caption[:1024], "parse_mode": "HTML"}
-                if reply_markup is not None:
-                    data["reply_markup"] = json.dumps(reply_markup.to_dict())
-                resp = requests.post(url, files=files, data=data, timeout=40)
+            from portrait_chart_v2 import (
+                FILE_ID_CACHE,
+                RATE_LIMIT_GATE,
+                SAFE_PARSE_MODE,
+                content_signature,
+                extract_telegram_file_id,
+                file_id_cache_key,
+                guard_public_group_no_club_leak,
+                is_public_chat_type,
+                parse_retry_after_seconds,
+                sanitize_telegram_caption,
+                validate_telegram_photo_spec,
+            )
+
+            cap = sanitize_telegram_caption(caption or "")
+            cap = guard_public_group_no_club_leak(
+                cap,
+                is_public_chat=is_public_chat_type(chat_type),
+                source_tag=source_tag,
+            )
+            wait = RATE_LIMIT_GATE.remaining_cooldown()
+            if wait > 0:
+                _t.sleep(wait)
+            with open(photo_path, "rb") as fh:
+                img_bytes = fh.read()
+            spec = validate_telegram_photo_spec(img_bytes)
+            key = file_id_cache_key(
+                symbol or os.path.splitext(os.path.basename(photo_path))[0],
+                session_kind=session_kind,
+                as_of=as_of,
+                content_sig=content_signature(img_bytes),
+            )
+            cached = FILE_ID_CACHE.get(key)
+            data = {"chat_id": chat_id, "caption": cap, "parse_mode": SAFE_PARSE_MODE}
+            if reply_markup is not None:
+                data["reply_markup"] = json.dumps(reply_markup.to_dict())
+            url_photo = f"https://api.telegram.org/bot{self.token}/sendPhoto"
+            url_doc = f"https://api.telegram.org/bot{self.token}/sendDocument"
+
+            def _post(use_id: str = ""):
+                if use_id:
+                    payload = dict(data)
+                    payload["photo"] = use_id
+                    return requests.post(url_photo, data=payload, timeout=40)
+                if spec.get("use_document"):
+                    with open(photo_path, "rb") as fh:
+                        return requests.post(url_doc, files={"document": fh}, data=data, timeout=40)
+                with open(photo_path, "rb") as fh:
+                    return requests.post(url_photo, files={"photo": fh}, data=data, timeout=40)
+
+            resp = _post(cached or "")
+            if getattr(resp, "status_code", 0) == 429:
+                sec = parse_retry_after_seconds(getattr(resp, "headers", None) or {})
+                RATE_LIMIT_GATE.record_retry_after(sec)
+                _t.sleep(RATE_LIMIT_GATE.remaining_cooldown() or sec)
+                resp = _post(cached or "")
             try:
                 from tg_message_ttl import record_from_api_result
 
                 if getattr(resp, "status_code", 0) == 200:
+                    payload = resp.json() if resp.content else {}
+                    fid = extract_telegram_file_id(payload)
+                    if fid:
+                        FILE_ID_CACHE.set(key, fid)
                     record_from_api_result(
-                        resp.json() if resp.content else {},
+                        payload,
                         chat_id=chat_id,
                         db_path=getattr(self, "db_path", "") or "",
                         kind="send_photo",
@@ -12069,40 +12137,103 @@ class WayneTelegramBot:
         """
         if not send_path or not os.path.exists(send_path):
             return False
-        if caption_is_html and parse_mode == "HTML":
-            html_cap = caption or ""
-        else:
-            html_cap = html_escape(caption) if caption and parse_mode == "HTML" else (caption or "")
-        raw_path = raw_fallback_path or send_path
+        from portrait_chart_v2 import (
+            FILE_ID_CACHE,
+            RATE_LIMIT_GATE,
+            SAFE_PARSE_MODE,
+            content_signature,
+            file_id_cache_key,
+            guard_public_group_no_club_leak,
+            is_public_chat_type,
+            parse_retry_after_seconds,
+            sanitize_telegram_caption,
+            validate_telegram_photo_spec,
+        )
 
-        async def _once(path: str, cap: str, *, mode: str | None, mk) -> str:
-            """回傳 ok／timedout／retry／fail。"""
+        chat = getattr(message, "chat", None)
+        raw_type = getattr(chat, "type", "") if chat is not None else ""
+        chat_type = raw_type if isinstance(raw_type, str) else ""
+        if caption_is_html and parse_mode == "HTML":
+            html_cap = sanitize_telegram_caption(caption or "", already_html=True)
+        elif caption and parse_mode == "HTML":
+            html_cap = sanitize_telegram_caption(caption)
+        else:
+            html_cap = caption or ""
+        html_cap = guard_public_group_no_club_leak(
+            html_cap,
+            is_public_chat=is_public_chat_type(chat_type),
+            source_tag=str(kind or ""),
+        )
+        if parse_mode == "HTML":
+            parse_mode = SAFE_PARSE_MODE
+        raw_path = raw_fallback_path or send_path
+        img_bytes = b""
+        try:
+            with open(send_path, "rb") as fh:
+                img_bytes = fh.read()
+        except Exception:
+            img_bytes = b""
+        spec = validate_telegram_photo_spec(img_bytes) if img_bytes else {}
+        session_kind = "intraday" if "intraday" in os.path.basename(send_path) else "close"
+        cache_key = file_id_cache_key(
+            code,
+            session_kind=session_kind,
+            as_of="",
+            content_sig=content_signature(img_bytes) if img_bytes else os.path.basename(send_path),
+        )
+        cached_id = FILE_ID_CACHE.get(cache_key)
+        wait = RATE_LIMIT_GATE.remaining_cooldown()
+        if wait > 0:
+            await asyncio.sleep(wait)
+
+        async def _once(path: str, cap: str, *, mode: str | None, mk, photo_id: str = "") -> Tuple[str, Any]:
+            """回傳 (ok／timedout／retry／fail, 例外或 None)。"""
             try:
-                with open(path, "rb") as f:
-                    kwargs = {
-                        "photo": f,
-                        "caption": (cap or "")[:1024],
-                        "reply_markup": mk,
-                        # 高低卡／介紹大圖：寫／讀逾時要夠，不准短預設把第 1／2 張丟成 TimedOut
-                        "read_timeout": 90.0,
-                        "write_timeout": 120.0,
-                        "connect_timeout": 30.0,
-                    }
-                    if mode:
-                        kwargs["parse_mode"] = mode
-                    await message.reply_photo(**kwargs)
-                return "ok"
+                kwargs = {
+                    "caption": (cap or "")[:1024],
+                    "reply_markup": mk,
+                    # 高低卡／介紹大圖：寫／讀逾時要夠，不准短預設把第 1／2 張丟成 TimedOut
+                    "read_timeout": 90.0,
+                    "write_timeout": 120.0,
+                    "connect_timeout": 30.0,
+                }
+                if mode:
+                    kwargs["parse_mode"] = mode
+                sent = None
+                if photo_id:
+                    kwargs["photo"] = photo_id
+                    sent = await message.reply_photo(**kwargs)
+                elif spec.get("use_document") and hasattr(message, "reply_document"):
+                    with open(path, "rb") as f:
+                        kwargs.pop("photo", None)
+                        sent = await message.reply_document(document=f, **kwargs)
+                else:
+                    with open(path, "rb") as f:
+                        kwargs["photo"] = f
+                        sent = await message.reply_photo(**kwargs)
+                try:
+                    photos = getattr(sent, "photo", None) or []
+                    fid = ""
+                    if photos:
+                        fid = str(getattr(photos[-1], "file_id", "") or "")
+                    if not fid:
+                        fid = str(getattr(getattr(sent, "document", None), "file_id", "") or "")
+                    if fid:
+                        FILE_ID_CACHE.set(cache_key, fid)
+                except Exception:
+                    pass
+                return "ok", None
             except Exception as exc:
                 name = type(exc).__name__
                 if name == "TimedOut":
-                    return "timedout"
+                    return "timedout", exc
                 if name == "RetryAfter":
-                    return "retry_after"
+                    return "retry_after", exc
                 if name == "NetworkError":
-                    return "network"
-                return "fail"
+                    return "network", exc
+                return "fail", exc
 
-        outcome = await _once(send_path, html_cap, mode=parse_mode, mk=markup)
+        outcome, err = await _once(send_path, html_cap, mode=parse_mode, mk=markup, photo_id=cached_id or "")
         if outcome == "ok":
             logger.info(
                 "送圖成功 kind=%s code=%s bytes=%s",
@@ -12120,8 +12251,10 @@ class WayneTelegramBot:
             )
             return True
         if outcome == "retry_after":
-            await asyncio.sleep(1.5)
-            outcome = await _once(send_path, html_cap, mode=parse_mode, mk=markup)
+            sec = parse_retry_after_seconds(err)
+            RATE_LIMIT_GATE.record_retry_after(sec)
+            await asyncio.sleep(RATE_LIMIT_GATE.remaining_cooldown() or sec)
+            outcome, err = await _once(send_path, html_cap, mode=parse_mode, mk=markup, photo_id=cached_id or "")
             if outcome in ("ok", "timedout"):
                 logger.info("送圖成功(RetryAfter後) kind=%s code=%s", kind, code)
                 return True
@@ -12130,7 +12263,7 @@ class WayneTelegramBot:
                 return False
         if outcome == "network":
             await asyncio.sleep(1.0)
-            outcome = await _once(send_path, html_cap, mode=parse_mode, mk=markup)
+            outcome, err = await _once(send_path, html_cap, mode=parse_mode, mk=markup, photo_id=cached_id or "")
             if outcome in ("ok", "timedout"):
                 logger.info("送圖成功(NetworkError後) kind=%s code=%s", kind, code)
                 return True
@@ -12152,7 +12285,7 @@ class WayneTelegramBot:
         ):
             if not path or not os.path.exists(path):
                 continue
-            outcome = await _once(path, cap, mode=None, mk=mk)
+            outcome, err = await _once(path, cap, mode=None, mk=mk)
             if outcome in ("ok", "timedout"):
                 logger.info("送圖成功(降級) kind=%s code=%s", kind, code)
                 return True
@@ -12538,15 +12671,31 @@ class WayneTelegramBot:
             if path and self._png_looks_ok(path, min_bytes=18_000, min_w=400, min_h=400):
                 send_path = self._prepare_lookup_album_photo(path, "scenario")
                 cap_html = str((meta or {}).get("caption_html") or "") if isinstance(meta, dict) else ""
+                from portrait_chart_v2 import (
+                    guard_public_group_no_club_leak,
+                    is_public_chat_type,
+                    sanitize_telegram_caption,
+                )
+
+                chat = getattr(message, "chat", None)
+                raw_type = getattr(chat, "type", "") if chat is not None else ""
+                chat_type = raw_type if isinstance(raw_type, str) else ""
+                send_cap = cap_html or str(cap or "情境預估（不保證・不是買訊）")[:900]
+                send_cap = sanitize_telegram_caption(send_cap, already_html=bool(cap_html))
+                send_cap = guard_public_group_no_club_leak(
+                    send_cap,
+                    is_public_chat=is_public_chat_type(chat_type),
+                    source_tag="scenario",
+                )
                 ok = await self._reply_lookup_photo(
                     message,
                     send_path,
-                    caption=cap_html or str(cap or "情境預估（不保證・不是買訊）")[:900],
+                    caption=send_cap,
                     markup=self._scenario_live_markup(hub, code),
                     kind="scenario",
                     code=code,
                     raw_fallback_path=path,
-                    caption_is_html=bool(cap_html),
+                    caption_is_html=True,
                 )
                 if not ok:
                     await message.reply_text(str(cap or "情境預估暫略。不是買訊。"), reply_markup=hub)
