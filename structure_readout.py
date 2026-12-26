@@ -518,6 +518,11 @@ def build_targets(
     if frozen:
         return {"targets": [], "markers": [], "suppressed": "liquidity_frozen", "target_flags": []}
     side = _structure_side(direction, close, defense)
+    locked_dn = _session_locked_dn(df)
+    extra_flags: List[str] = []
+    if locked_dn and side != "bear":
+        side = "bear"
+        extra_flags.append("target_limit_down_converged")
     leg = wave_leg(res, close=close) if res is not None else None
     rows: List[Dict[str, Any]] = []
     if leg is not None:
@@ -536,6 +541,20 @@ def build_targets(
         rows, close=float(close), side=side or ("bear" if not leg.get("bull") else "bull"), invalidation=invalidation, market=market,
         confirm_px=confirm_px, leg_span=abs(float(leg["leg_end"]) - float(leg["leg_start"])),
     )
+    target_flags = list(dict.fromkeys(list(extra_flags) + list(target_flags)))
+    if locked_dn:
+        floor = float(close) * (1.0 - BEAR_TARGET_MAX_DROP)
+        kept_ld = []
+        for row in rows:
+            px = float(row.get("target_px") or 0)
+            if row.get("status") == "reached":
+                kept_ld.append(row)
+            elif floor <= px < float(close):
+                kept_ld.append(row)
+            else:
+                target_flags.append("target_limit_down_converged")
+        rows = kept_ld
+        target_flags = list(dict.fromkeys(target_flags))
     markers = [{"name": f"{row['method_family']}_{row['ratio']:.2f}x", "price": row["target_px"]} for row in rows if row.get("ratio") is not None]
     return {"targets": rows, "markers": markers, "suppressed": None, "leg": leg, "target_flags": target_flags}
 
@@ -703,14 +722,32 @@ FAR_DEFENSE_MIN_CAP = 0.20
 FAR_DEFENSE_MAX_CAP = 0.30
 STRUCTURE_LOOKBACK = 40
 MIN_SEP_ATR = 0.25
+STOCK_ZERO_DIST = 1e-6
+PARABOLIC_DEFENSE_CAP = 0.08
 NO_RESHAPE_CODES = frozenset({"LIQUIDITY_FROZEN", "INSUFFICIENT_DATA", "EX_RIGHTS_RESET", "GAP_EXHAUSTION", "DISPOSITION_RANGE"})
 
 
-def _far_cap(df: pd.DataFrame, close: float) -> float:
-    """防守距現價的結構上限：至少 20%，高波動放寬到 2 倍 ATR，最多 30%。"""
+def _session_locked_dn(df: pd.DataFrame) -> bool:
+    if df is None or df.empty or len(df) < 2:
+        return False
+    try:
+        from wave_core_guard import naked_k_classify
+
+        last = naked_k_classify(df, -1)
+    except Exception:
+        return False
+    return bool(last.get("locked_dn")) or str(last.get("code") or "") == "locked_dn"
+
+
+def _far_cap(df: pd.DataFrame, close: float, *, primary_code: str = "") -> float:
+    """防守距現價的結構上限：至少 20%，高波動放寬到 2 倍 ATR，最多 30%。
+    純急噴改錨更近（8%），避免沿用遠端主浪防守。"""
     atr = _atr14(df)
     pct = atr / close if atr is not None and close > 0 else 0.0
-    return min(FAR_DEFENSE_MAX_CAP, max(FAR_DEFENSE_MIN_CAP, 2.0 * pct))
+    cap = min(FAR_DEFENSE_MAX_CAP, max(FAR_DEFENSE_MIN_CAP, 2.0 * pct))
+    if str(primary_code or "") == "PARABOLIC_RUN":
+        return min(cap, PARABOLIC_DEFENSE_CAP)
+    return cap
 
 
 def _unbroken_pivots(df: pd.DataFrame, *, peak: bool, look: int = STRUCTURE_LOOKBACK) -> List[Tuple[int, float]]:
@@ -751,8 +788,11 @@ def reanchor_far_defense(
     d_px = float(defense)
     if close <= 0 or d_px <= 0:
         return defense, invalidation, None
-    cap = _far_cap(df, close)
+    cap = _far_cap(df, close, primary_code=primary_code)
     dist = (close - d_px) / close if bull else (d_px - close) / close
+    is_index = str(market or "").upper() in INDEX_IDS
+    if (not is_index) and abs(dist) <= STOCK_ZERO_DIST:
+        dist = cap + 1.0
     if dist <= cap + 1e-12:
         return defense, invalidation, None
     pivots = _unbroken_pivots(df, peak=not bull)
