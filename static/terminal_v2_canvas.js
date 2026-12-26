@@ -14,6 +14,8 @@
   var TIME_H = 18;
   var VOL_RATIO = 0.19;
   var PAD_L = 6;
+  var LABEL_PAD_TOP = 26;
+  var LABEL_PAD_BOT = 24;
   var MIN_DATE_GAP = 56;
   var SUB_LOD = 90;
   var SUB_H = 18;
@@ -170,13 +172,31 @@
     return 'up';
   }
 
-  /* ---------- 圖內標籤：極性鎖定同側、偏移有上限；大浪 > 型態 > 細微波 > Fib ---------- */
+  function labelRank(rq, peak, valley, late) {
+    var t = String(rq.text || '');
+    if (t.indexOf('起點') >= 0 || t.indexOf('(0)') >= 0) return -20;
+    if (rq === peak || rq === valley) return -15;
+    if (late.indexOf(rq.order) >= 0) return -10;
+    return rq.prio;
+  }
+
+  /* ---------- 圖內標籤：極性鎖定同側、偏移有上限、邊界同高側放 ---------- */
   function scheduleLabels(ctx, requests, box, reserved, candles) {
     var placed = [];
     var dropped = 0;
     var MAX_GAP = 48;
     var gaps = [10, 18, 28, 38, 48];
-    requests.sort(function (a, b) { return a.prio - b.prio || b.order - a.order; });
+    var peak = null, valley = null;
+    requests.forEach(function (rq) {
+      var p = labelPole(rq);
+      if (p === 'up' && (peak == null || rq.y < peak.y)) peak = rq;
+      if (p === 'down' && (valley == null || rq.y > valley.y)) valley = rq;
+    });
+    var late = requests.map(function (rq) { return rq.order; }).filter(function (n) { return n != null; })
+      .sort(function (a, b) { return b - a; }).slice(0, 2);
+    requests.sort(function (a, b) {
+      return labelRank(a, peak, valley, late) - labelRank(b, peak, valley, late) || b.order - a.order;
+    });
     requests.forEach(function (rq) {
       ctx.font = FONT;
       var w = ctx.measureText(rq.text).width + 6;
@@ -193,6 +213,14 @@
           cands.push({ x: rq.x + 3, y: yd }, { x: rq.x - 3 - w, y: yd }, { x: rq.x - w / 2, y: yd });
         }
       });
+      var ySide = Math.max(box.y0 + 2, Math.min(box.y1 - h - 2, rq.y - h / 2));
+      if (pole === 'up') ySide = Math.min(ySide, rq.y - h / 2);
+      else ySide = Math.max(ySide, rq.y - h / 2);
+      var half = h / 2;
+      var sideOk = pole === 'up' ? ySide + h <= rq.y + half + 1 : ySide >= rq.y - half - 1;
+      if (sideOk) {
+        cands.push({ x: rq.x + 3, y: ySide, side: true }, { x: rq.x - 3 - w, y: ySide, side: true });
+      }
       if (rq.fixed) {
         cands = Array.from({length:Math.floor((box.y1-box.y0)/h)}, (_,i) =>
           ({x:rq.x, y:box.y0+i*h})).filter(function (c) {
@@ -202,7 +230,7 @@
       var hit = null;
       for (var pass = 0; pass < 2 && !hit; pass++) {
         for (var i = 0; i < cands.length; i++) {
-          var r = { x: cands[i].x, y: cands[i].y, w: w, h: h };
+          var r = { x: cands[i].x, y: cands[i].y, w: w, h: h, side: !!cands[i].side };
           if (!inside(r, box)) continue;
           if (placed.some(function (p) { return overlap(r, p); })) continue;
           if (reserved.some(function (p) { return overlap(r, p); })) continue;
@@ -225,8 +253,8 @@
     placed.forEach(function (r) {
       if (!r.fixed) {
         var ex = r.x > r.ax ? r.x : r.x + r.w;
-        var ey = r.pole === 'down' ? r.y : r.y + r.h;
-        var same = r.pole === 'up' ? ey <= r.ay + 1 : r.y + 1 >= r.ay;
+        var ey = r.side ? r.y + r.h / 2 : (r.pole === 'down' ? r.y : r.y + r.h);
+        var same = r.pole === 'up' ? r.y <= r.ay + 1 : r.y + r.h >= r.ay - 1;
         var near = Math.abs((r.y + r.h / 2) - r.ay) <= 56;
         if (same && near) {
           ctx.setLineDash([]);
@@ -418,6 +446,12 @@
     var volRatio = opts.compact ? 0 : VOL_RATIO;
     var vy0 = plot.y1 - (plot.y1 - plot.y0) * volRatio;
     var price = { x0: plot.x0, x1: plot.x1, y0: plot.y0 + 4, y1: vy0 - (volRatio ? 4 : 2) };
+    var innerY0 = price.y0 + LABEL_PAD_TOP;
+    var innerY1 = price.y1 - LABEL_PAD_BOT;
+    if (innerY1 - innerY0 < 48) {
+      innerY0 = price.y0 + 8;
+      innerY1 = price.y1 - 8;
+    }
     out.price = price;
     out.volume = { y0: vy0, y1: plot.y1 };
     var plotW = plot.x1 - plot.x0;
@@ -454,7 +488,7 @@
     var lastBar = bars[end - 1][key];
     var range = pickRange(bars, start, end, key, count < 32 ? [] : levels.concat(targets));
     var span = range.hi - range.lo;
-    var yOf = function (p) { return price.y1 - (p - range.lo) / span * (price.y1 - price.y0); };
+    var yOf = function (p) { return innerY1 - (p - range.lo) / span * (innerY1 - innerY0); };
     out.range = range;
 
     let provisionalX;

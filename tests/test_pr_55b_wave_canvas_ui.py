@@ -121,6 +121,14 @@ def test_polar_lock_and_offset_cap():
     assert "[16, 26, 42, 62, 82, 105, 128]" not in body
     assert "rq.hidden = true" in body
     assert "pt.kind === 'BOTTOM' || pt.kind === 'L'" in CANVAS
+    assert "function labelRank" in CANVAS
+    assert "cands[i].side" in body
+    assert "ySide" in body
+    assert "LABEL_PAD_TOP = 26" in CANVAS
+    assert "LABEL_PAD_BOT = 24" in CANVAS
+    assert "innerY0 = price.y0 + LABEL_PAD_TOP" in CANVAS
+    assert "innerY1 = price.y1 - LABEL_PAD_BOT" in CANVAS
+    assert "t.indexOf('起點')" in CANVAS and "t.indexOf('(0)')" in CANVAS
 
 
 def test_structure_tri_state_machine():
