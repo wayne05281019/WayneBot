@@ -162,6 +162,7 @@ details.ladder summary { cursor: pointer; }
 #tri-check li { border: 1px solid #475569; border-radius: 6px; padding: 3px 6px; font-size: 13px; font-weight: 800; white-space: nowrap; }
 #tri-check li.ok { color: #6EE7B7; border-color: var(--go); }
 #tri-check li.bad { color: #FCA5A5; border-color: var(--avoid); }
+#tri-check li.wait { color: #FBBF24; border-color: #D97706; }
 #tri-check li.na { color: var(--muted); }
 #action-badges { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 4px; }
 #action-badges:empty, #action-badges:not(:has(.badge:not(.m-only))) { display: none; }

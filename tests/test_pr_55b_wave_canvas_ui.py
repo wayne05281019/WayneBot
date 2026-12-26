@@ -42,7 +42,8 @@ def test_daily_wave_skeleton_consumes_backend_pivots():
     assert "opts.wavePivots" in CANVAS
     assert "payload.daily_wave_pivots" in APP
     assert "wavePivots: payload.daily_wave_pivots" in APP
-    assert "if (daily && opts.layers.macro && !opts.tape) drawDailyWaveSkeleton" in CANVAS
+    assert "if (daily && opts.layers.macro && !opts.tape && !hasMacroWave)" in CANVAS
+    assert "s.layer === 'macro_wave' && s.start_point && s.end_point" in CANVAS
     assert "pivots.length < 2" in CANVAS
     fn = CANVAS[CANVAS.index("function drawDailyWaveSkeleton"):CANVAS.index("function drawTimeAxis")]
     assert "0.618" not in fn and "1.618" not in fn
@@ -109,3 +110,48 @@ def test_dual_view_and_intent_fields_exist_in_backend_payload(tmp_path):
     assert "量能推斷停用" in APP
     assert "賺賠比" in APP
     assert "#side.expanded" in CSS and "padding-bottom: 20px" in CSS
+
+
+def test_polar_lock_and_offset_cap():
+    body = CANVAS[CANVAS.index("function scheduleLabels"): CANVAS.index("function levelItems")]
+    assert "function labelPole" in CANVAS
+    assert "var MAX_GAP = 48" in body
+    assert "pole === 'up'" in body and "pole === 'down'" in body
+    assert "rq.kind !== 'BOTTOM'" not in body
+    assert "[16, 26, 42, 62, 82, 105, 128]" not in body
+    assert "rq.hidden = true" in body
+    assert "pt.kind === 'BOTTOM' || pt.kind === 'L'" in CANVAS
+
+
+def test_structure_tri_state_machine():
+    body = APP[APP.index("function structureCheck"): APP.index("function renderAction")]
+    assert "w.launch_allowed === true" in body
+    assert "v.direction === 'bear'" in body
+    assert "w.rr_pass_1_5 === false" in body
+    assert "if (meta.is_disposition) return 'wait'" in body
+    assert "return 'wait'" in body
+    assert "li.className = ok === true ? 'ok' : ok === false ? 'bad' : wait ? 'wait' : 'na'" in APP
+    assert "#tri-check li.wait" in CSS
+    assert "v.match_status === 'confirmed' && w.rr_pass_1_5 === true" not in APP
+
+
+def test_soft_flags_and_stage_e_copy():
+    assert "追高軟提醒：" not in APP
+    assert "目標位校準：遠目標已依波動收斂" in APP
+    assert "乖離偏高提醒：" in APP
+    assert "function emitSoftFlags" in APP
+    assert "CLAMP_SOFT" in APP and "BIAS_SOFT" in APP
+    assert "階段 E｜處置分盤" in APP
+    assert "階段 E｜流動性凍結" in APP
+    assert "階段 E｜量薄警訊" in APP
+    assert "尚未突破確認：先觀察，不追價" in APP
+    assert "啟動條件未具備" not in APP
+    assert "第一段風報比" not in APP
+    assert "第一段風報比" not in HTML
+    assert "cell('賺賠比'" in APP
+    assert "wv.status_note === 'disposition_range'" in APP
+    assert "opts.subwaveTf" in CANVAS
+    assert "subwaveTf: (payload.meta || {}).subwave_tf" in APP
+    assert "extra.slice(0, 6)" in CANVAS
+    assert "風報比" not in APP
+    assert "風報比" not in HTML
