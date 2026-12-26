@@ -31,8 +31,11 @@ def _ymd(value: Any) -> str:
     return "".join(ch for ch in str(value or "") if ch.isdigit())[:8]
 
 
+_RAW_RATIO_JUMP = 0.002
+
+
 def _confirm_raw(frame: pd.DataFrame, confirm_px: Optional[float], market: str = "") -> Optional[float]:
-    """填息窗內把還原確認價換回同一根的原始價。"""
+    """填息窗內把還原確認價換回同一根的原始價。跨除息跳階改走 as_of 當期比。"""
     if confirm_px is None or frame is None or frame.empty or "raw_close" not in frame.columns:
         return confirm_px
     best_i = None
@@ -55,7 +58,16 @@ def _confirm_raw(frame: pd.DataFrame, confirm_px: Optional[float], market: str =
         return confirm_px
     if adj_c <= 0:
         return confirm_px
-    return _tick(float(confirm_px) * raw_c / adj_c, market)
+    analog_ratio = raw_c / adj_c
+    asof_px = _asof_raw_level(frame, confirm_px, market)
+    try:
+        asof_ratio = float(asof_px) / float(confirm_px) if confirm_px and asof_px is not None else None
+    except (TypeError, ValueError, ZeroDivisionError):
+        asof_ratio = None
+    if asof_ratio is not None and analog_ratio > 0 and asof_ratio > 0:
+        if abs(analog_ratio - asof_ratio) / max(analog_ratio, asof_ratio) > _RAW_RATIO_JUMP:
+            return asof_px
+    return _tick(float(confirm_px) * analog_ratio, market)
 
 
 def _asof_raw_level(frame: pd.DataFrame, adj_px: Optional[float], market: str = "") -> Optional[float]:
@@ -919,6 +931,8 @@ def _intraday_honesty(raw, bars30, cov60, cov30, resolved, missing_reason, dispo
 END_WAVE_PE_HIGH = 40.0
 VOL_DIGEST_MV20_MIN_LOTS = 500.0
 TRIM_15M_MIN_SEGMENTS = 5
+RANGE_CODES_PREFIX = ("BOX_", "TRI_", "CHANNEL", "COILING")
+RANGE_TRIM_BLOCK_PREFIX = RANGE_CODES_PREFIX + ("WEDGE_", "RANGE")
 RR1_PASS_MIN = 1.5
 # 季報法定公告期限取金融業較晚的一組；published_roc 是開放資料出表日，不能當時點界線。
 _REPORT_DEADLINE_MMDD = {1: "0530", 2: "0831", 3: "1129", 4: "0331"}
@@ -1012,13 +1026,21 @@ def vol_digest_pullback_observation(
     return True, sources
 
 
-def subwave_15m_trim_observation(subwave: Dict[str, Any], *, direction: Any, disposition: bool, frozen: bool) -> bool:
-    """§10.7-3 15 分五小波滿足的短線調節觀察；只是提示，不是賣訊。"""
+def subwave_15m_trim_observation(
+    subwave: Dict[str, Any], *, direction: Any, disposition: bool, frozen: bool, primary_code: str = "",
+) -> bool:
+    """§10.7-3 15 分五小波滿足的短線調節觀察；只在明確多頭推動才亮，不是賣訊。"""
     count = subwave.get("subwave_segments_count")
-    return bool(
-        not disposition and not frozen and subwave.get("subwave_tf") == "15m"
-        and count is not None and count >= TRIM_15M_MIN_SEGMENTS and str(direction or "") != "bear"
-    )
+    if disposition or frozen or subwave.get("subwave_tf") != "15m":
+        return False
+    if count is None or count < TRIM_15M_MIN_SEGMENTS:
+        return False
+    if str(direction or "") != "bull":
+        return False
+    code = str(primary_code or "")
+    if code.startswith(RANGE_TRIM_BLOCK_PREFIX):
+        return False
+    return True
 
 
 def _confirmed_neck_support(
@@ -1035,7 +1057,6 @@ def _confirmed_neck_support(
 
 
 WAVE_PIVOT_MODES = ("IMPULSE_BULL", "IMPULSE_BEAR", "MAJOR_WAVE2_PULLBACK", "BOTTOM_ABC_BOUNCE", "CORRECTIVE_ABC")
-RANGE_CODES_PREFIX = ("BOX_", "TRI_", "CHANNEL", "COILING")
 RANGE_UPPER_FIB = 0.382
 _SHORT_BASIS_ZH = {
     "near_pivot_low": "近 15 日回測樞紐低點",
@@ -1525,27 +1546,19 @@ def build_chart_payload_v2(
     }
     if window.get("in_fill_window"):
         frame = adj if not adj.empty else raw
+        def_adj = defense if defense is not None else dual.get("defense_adj")
         inv_adj = invalidation if invalidation is not None else dual.get("invalidation_adj")
-        inv_raw = dual.get("invalidation_raw")
-        try:
-            prev_inv = dual.get("invalidation_adj")
-            changed = inv_adj is not None and (
-                prev_inv is None or abs(float(inv_adj) - float(prev_inv)) > 1e-9
-            )
-        except (TypeError, ValueError):
-            changed = inv_adj is not None
-        if changed:
-            inv_raw = _confirm_raw(frame, inv_adj, tick_market)
-        def_raw = dual.get("defense_raw")
+        def_raw = _confirm_raw(frame, def_adj, tick_market) if def_adj is not None else dual.get("defense_raw")
+        inv_raw = _confirm_raw(frame, inv_adj, tick_market) if inv_adj is not None else dual.get("invalidation_raw")
         inv_raw = guard_fill_window_raw(direction, def_raw, inv_raw, inv_adj, frame, tick_market)
         conf_adj = stage.get("confirm_px")
         conf_raw = _confirm_raw(frame, conf_adj, tick_market)
         conf_raw = guard_fill_window_confirm_raw(
             direction, def_raw, inv_raw, conf_raw, conf_adj, frame, tick_market,
-            defense_adj=dual.get("defense_adj", defense),
+            defense_adj=def_adj,
         )
         levels.update({
-            "defense_adj": dual.get("defense_adj", defense),
+            "defense_adj": def_adj,
             "defense_raw": def_raw,
             "invalidation_adj": inv_adj,
             "invalidation_raw": inv_raw,
@@ -1604,6 +1617,7 @@ def build_chart_payload_v2(
         "vol_digest_sources": vol_sources,
         "subwave_15m_trim_hint": subwave_15m_trim_observation(
             subwave, direction=direction, disposition=bool(disposition), frozen=frozen_meta,
+            primary_code=str(verdict.get("primary_code") or ""),
         ),
     }
     holding_view, watching_view = build_dual_views(
@@ -1632,6 +1646,7 @@ def build_chart_payload_v2(
         direction=direction,
         is_disposition=bool(disposition),
         disposition_interval_min=interval_min,
+        disposition_reason=(disp_info.get("reason") if isinstance(disp_info, dict) else None),
         is_liquidity_frozen=bool(frozen_meta),
         thin_liquidity=thin_flag,
         short_defense_px=levels.get("short_defense_px") or levels.get("defense_px"),
