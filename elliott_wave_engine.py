@@ -678,9 +678,21 @@ def _w5_targets(
             ("W5_0.618×(0→3)", _px(min(0.618 * span, cap)), "0.618×(0→3)",
              "延伸區（0.618 × (0)→(3) 總幅度；W1 推算未越前高）"),
         ]
+    # 由近到遠。W3 封頂讓 0.618x 與 1.00x 落到同一價時，保留較遠理論鍵，
+    # 避免價格去重把 W5_1.00x（或 0.618×(0→3)）吃掉。
+    _collapse_rank = {
+        "W5_1.00x": 0,
+        "W5_0.618x": 1,
+        "W5_0.618×(0→3)": 0,
+        "W5_0.382×(0→3)": 1,
+    }
     seen: set = set()
     kept = []
-    for row in sorted(out, key=lambda r: r[1], reverse=not bull):
+    ordered = sorted(
+        out,
+        key=lambda r: (r[1] if bull else -r[1], _collapse_rank.get(r[0], 9)),
+    )
+    for row in ordered:
         if row[1] > 0 and _beyond(row[1]) and row[1] not in seen:
             seen.add(row[1])
             kept.append(row)

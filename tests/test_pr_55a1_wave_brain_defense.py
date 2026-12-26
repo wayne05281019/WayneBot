@@ -107,6 +107,18 @@ def test_big_mid_small_caps_w5_under_w3():
 
 
 @pytest.mark.smoke
+def test_w5_cap_keeps_100x_key_when_w3_collapses_both():
+    """W1>W3 且 0.618×W1 已達 W3 封頂：多空都必須留下 W5_1.00x，且不得越過 W3。"""
+    bull = ew._w5_targets(150.0, 100.0, 160.0, 50.0, 30.0, bull=True)
+    assert "W5_1.00x" in {k for k, *_ in bull}
+    assert all(px <= 150.0 + 30.0 for _, px, _, _ in bull)
+    bear = ew._w5_targets(50.0, 80.0, 40.0, 30.0, 15.0, bull=False)
+    by_d = {k: v for k, v, *_ in bear}
+    assert by_d["W5_1.00x"] == 35.0
+    assert all(px >= 50.0 - 15.0 for _, px, _, _ in bear)
+
+
+@pytest.mark.smoke
 def test_seven_segments_pending_then_invalidated():
     pts = [(0, 100.0), (5, 120.0), (8, 110.0), (14, 140.0), (17, 130.0), (22, 160.0), (25, 150.0), (30, 180.0)]
     assert ew.seven_segment_tag(pts, last_idx=32, last_close=172.0) == "wave_7_pending_9"
