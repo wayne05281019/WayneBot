@@ -335,10 +335,14 @@ BEAR_TARGET_MAX_DROP = 0.50
 TARGET_RR_MIN = 0.25
 
 
-def _sanitize_targets(rows: List[Dict[str, Any]], *, close: float, side: Optional[str], invalidation: Optional[float], market: str) -> Tuple[List[Dict[str, Any]], List[str]]:
+def _sanitize_targets(
+    rows: List[Dict[str, Any]], *, close: float, side: Optional[str], invalidation: Optional[float], market: str,
+    confirm_px: Optional[float] = None, leg_span: Optional[float] = None,
+) -> Tuple[List[Dict[str, Any]], List[str]]:
     """空方等幅腿比錨點還長時，線性外推會落到現價一半以下甚至負值；整組改用同腿百分比幅度（對數），仍失真就不出。
 
-    出口保證多方 close < t1 < t2、空方 t2 < t1 < close，並回報倒置與報酬風險比過低。
+    出口保證多方 close < t1 < t2、空方 t2 < t1 < close；給了確認價時再保證多方 t1 >= 確認、空方 t1 <= 確認。
+    回報倒置與報酬風險比過低。
     """
     flags: List[str] = []
     if side not in ("bull", "bear") or close <= 0:
@@ -374,11 +378,69 @@ def _sanitize_targets(rows: List[Dict[str, Any]], *, close: float, side: Optiona
         if uniq and abs(float(uniq[-1]["target_px"]) - float(row["target_px"])) < 1e-9:
             continue
         uniq.append(row)
+    uniq, confirm_flag = _calibrate_to_confirm(
+        uniq, close=close, side=side, confirm_px=confirm_px, leg_span=leg_span,
+        invalidation=invalidation, market=market,
+    )
+    if confirm_flag:
+        flags.append(confirm_flag)
     if uniq:
         rr = uniq[0].get("rr_ratio")
         if rr is not None and float(rr) < TARGET_RR_MIN:
             flags.append("target_rr_too_low")
     return done_rows + uniq, list(dict.fromkeys(flags))
+
+
+CONFIRM_EXT_RATIOS = (0.618, 1.000, 1.272)
+
+
+def _calibrate_to_confirm(
+    rows: List[Dict[str, Any]],
+    *,
+    close: float,
+    side: str,
+    confirm_px: Optional[float],
+    leg_span: Optional[float],
+    invalidation: Optional[float],
+    market: str,
+) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    """目標 1 不得在確認價之前到：多方 t1 >= 確認、空方 t1 <= 確認。
+    落在確認價內側的列移除；剩不到兩列時，以確認價加前波幅 0.618／1.000／1.272 補足。"""
+    try:
+        conf = float(confirm_px) if confirm_px is not None else None
+    except (TypeError, ValueError):
+        conf = None
+    if conf is None or conf <= 0 or not rows:
+        return rows, None
+    bull = side == "bull"
+    if (bull and conf <= close) or ((not bull) and conf >= close):
+        return rows, None
+    beyond = [r for r in rows if (float(r["target_px"]) >= conf if bull else float(r["target_px"]) <= conf)]
+    if len(beyond) == len(rows):
+        return rows, None
+    try:
+        span = abs(float(leg_span)) if leg_span is not None else 0.0
+    except (TypeError, ValueError):
+        span = 0.0
+    if len(beyond) < 2 and span > 0:
+        template = dict(rows[0])
+        seen = {float(r["target_px"]) for r in beyond}
+        for ratio in CONFIRM_EXT_RATIOS:
+            if len(beyond) >= 2:
+                break
+            px = _tick(conf + ratio * span if bull else conf - ratio * span, market)
+            if px is None or px in seen or (bull and px <= conf) or ((not bull) and px >= conf):
+                continue
+            seen.add(px)
+            item = dict(template)
+            item.update({
+                "target_px": px, "linear_target": px, "log_target": None, "ratio": ratio,
+                "method_family": "confirm_extension", "projection_basis": "confirm_px",
+                "rr_ratio": _rr(close, px, invalidation, bull=bull), "status": "open",
+            })
+            beyond.append(item)
+        beyond.sort(key=lambda r: float(r["target_px"]), reverse=not bull)
+    return beyond, "target_recalibrated_to_confirm"
 
 
 def _rr(close: float, target: float, invalidation: Optional[float], *, bull: bool) -> Optional[float]:
@@ -451,6 +513,7 @@ def build_targets(
     frozen: bool,
     direction: Any = None,
     defense: Optional[float] = None,
+    confirm_px: Optional[float] = None,
 ) -> Dict[str, Any]:
     if frozen:
         return {"targets": [], "markers": [], "suppressed": "liquidity_frozen", "target_flags": []}
@@ -469,7 +532,10 @@ def build_targets(
             rows = _aligned_rows(_project_leg(leg, close=close, invalidation=invalidation, market=market), side, defense)
     if leg is None:
         return {"targets": [], "markers": [], "suppressed": None, "target_flags": []}
-    rows, target_flags = _sanitize_targets(rows, close=float(close), side=side or ("bear" if not leg.get("bull") else "bull"), invalidation=invalidation, market=market)
+    rows, target_flags = _sanitize_targets(
+        rows, close=float(close), side=side or ("bear" if not leg.get("bull") else "bull"), invalidation=invalidation, market=market,
+        confirm_px=confirm_px, leg_span=abs(float(leg["leg_end"]) - float(leg["leg_start"])),
+    )
     markers = [{"name": f"{row['method_family']}_{row['ratio']:.2f}x", "price": row["target_px"]} for row in rows if row.get("ratio") is not None]
     return {"targets": rows, "markers": markers, "suppressed": None, "leg": leg, "target_flags": target_flags}
 
@@ -796,6 +862,78 @@ def separate_defense(
     if far_note == "defense_far_no_near_structure":
         return defense, invalidation, far_note
     return defense, invalidation, "defense_equals_invalidation_same_structure"
+
+
+SHORT_DEFENSE_TRIGGER = 0.08
+SHORT_DEFENSE_LOOKBACK = 15
+
+
+def short_structure_defense(
+    df: pd.DataFrame,
+    *,
+    defense: Optional[float],
+    invalidation: Optional[float],
+    bull: bool,
+    market: str,
+    primary_code: str = "",
+    frozen: bool = False,
+) -> Dict[str, Any]:
+    """第 1 道短線結構防守，與第 2 道波段失效線分層。
+
+    既有防守距收盤超過 8% 時，從近 15 根日 K 找最近一個嚴格樞紐（多方低點、空方高點），
+    須之後未被越過、夾在收盤與既有防守之間。凍結、處置或近端沒有真樞紐，就維持原結構位。
+    """
+    out: Dict[str, Any] = {
+        "short_defense_px": defense, "short_defense_source": "structure_defense",
+        "short_defense_date": None, "short_defense_body_px": None,
+    }
+    if frozen or str(primary_code or "") in NO_RESHAPE_CODES or defense is None or df is None or len(df) < SHORT_DEFENSE_LOOKBACK + 2:
+        return out
+    close = float(df["close"].iloc[-1])
+    d_px = float(defense)
+    if close <= 0 or d_px <= 0:
+        return out
+    dist = (close - d_px) / close if bull else (d_px - close) / close
+    col = "low" if bull else "high"
+    if dist <= SHORT_DEFENSE_TRIGGER + 1e-12:
+        for i in range(len(df) - 1, max(-1, len(df) - 1 - SHORT_DEFENSE_LOOKBACK), -1):
+            if _tick(df[col].iloc[i], market) == _tick(d_px, market):
+                o, c = float(df["open"].iloc[i]), float(df["close"].iloc[i])
+                out["short_defense_date"] = _ymd(df["date"].iloc[i]) if "date" in df.columns else None
+                out["short_defense_body_px"] = _tick(min(o, c) if bull else max(o, c), market)
+                break
+        return out
+    vals = [float(x) for x in df[col].astype(float).tolist()]
+    n = len(vals)
+    inv = None if invalidation is None else float(invalidation)
+    pick = None
+    for i in range(n - 2, max(0, n - 1 - SHORT_DEFENSE_LOOKBACK), -1):
+        left, mid, right = vals[i - 1], vals[i], vals[i + 1]
+        if bull:
+            pivot = mid <= left and mid <= right and (mid < left or mid < right) and min(vals[i + 1:]) >= mid - 1e-9
+        else:
+            pivot = mid >= left and mid >= right and (mid > left or mid > right) and max(vals[i + 1:]) <= mid + 1e-9
+        q = _tick(mid, market) if pivot else None
+        if q is None:
+            continue
+        if bull and d_px < q < close and (inv is None or q > inv):
+            pick = (i, q)
+            break
+        if (not bull) and close < q < d_px and (inv is None or q < inv):
+            pick = (i, q)
+            break
+    if pick is None:
+        out["short_defense_source"] = "no_near_structure"
+        return out
+    i, q = pick
+    o, c = float(df["open"].iloc[i]), float(df["close"].iloc[i])
+    out.update({
+        "short_defense_px": q,
+        "short_defense_source": "near_pivot_low" if bull else "near_pivot_high",
+        "short_defense_date": _ymd(df["date"].iloc[i]) if "date" in df.columns else None,
+        "short_defense_body_px": _tick(min(o, c) if bull else max(o, c), market),
+    })
+    return out
 
 
 def _winning_pattern_row(primary: str, scan: Dict[str, Any]) -> Dict[str, Any]:

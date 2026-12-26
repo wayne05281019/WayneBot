@@ -29,7 +29,7 @@ from matplotlib.patches import Rectangle
 
 from disposition_status import DispositionInfo
 
-ENGINE_VERSION = "ew-v9-huang-20261213"
+ENGINE_VERSION = "ew-v9-huang-20261226"
 FOOTER = "滾動推論・非買訊"
 _RETRACE = (0.382, 0.500, 0.618)
 _SCALES = ((0.18, 2.0), (0.16, 1.7), (0.14, 1.4), (0.12, 1.2))
@@ -139,6 +139,7 @@ class WaveAnalysisResult:
     c_wave_note: str = ""
     extended: bool = False
     trailing_stop: float = 0.0
+    wave_rule_tags: List[str] = field(default_factory=list)
 
     @property
     def vol_support_price(self) -> Optional[float]:
@@ -666,7 +667,7 @@ def _w5_targets(
         return v > p3 + 1e-6 if bull else v < p3 - 1e-6
 
     out = [
-        ("W5_0.618x", _px(0.618 * w1_len), "0.618倍", "標準滿足區（0.618 × W1）"),
+        ("W5_0.618x", _px(min(0.618 * w1_len, cap)), "0.618倍", "標準滿足區（0.618 × W1）"),
         ("W5_1.00x", _px(min(1.000 * w1_len, cap)), "等浪", "等浪延伸區（1.000 × W1）"),
     ]
     if not all(_beyond(v) for _, v, _, _ in out):
@@ -677,13 +678,118 @@ def _w5_targets(
             ("W5_0.618×(0→3)", _px(min(0.618 * span, cap)), "0.618×(0→3)",
              "延伸區（0.618 × (0)→(3) 總幅度；W1 推算未越前高）"),
         ]
+    # 由近到遠。W3 封頂讓 0.618x 與 1.00x 落到同一價時，保留較遠理論鍵，
+    # 避免價格去重把 W5_1.00x（或 0.618×(0→3)）吃掉。
+    _collapse_rank = {
+        "W5_1.00x": 0,
+        "W5_0.618x": 1,
+        "W5_0.618×(0→3)": 0,
+        "W5_0.382×(0→3)": 1,
+    }
     seen: set = set()
     kept = []
-    for row in sorted(out, key=lambda r: r[1], reverse=not bull):
+    ordered = sorted(
+        out,
+        key=lambda r: (r[1] if bull else -r[1], _collapse_rank.get(r[0], 9)),
+    )
+    for row in ordered:
         if row[1] > 0 and _beyond(row[1]) and row[1] not in seen:
             seen.add(row[1])
             kept.append(row)
     return kept
+
+
+INDEX_OVERLAP_TOL = 0.03
+STOCK_OVERLAP_TOL = 0.10
+CHANNEL_SLOPE_MIN_RATIO = 0.5
+W4_BAND_MAX_RETRACE = 0.618
+BEAR_STOP_REBOUND_MIN = 0.85
+SEVEN_STALL_RATIO = 2.0
+
+
+def overlap_tolerance(is_index: bool) -> float:
+    """黃培碩有效重疊門檻：指數 1-4 重疊容忍 3%，個股 10%。"""
+    return INDEX_OVERLAP_TOL if is_index else STOCK_OVERLAP_TOL
+
+
+def effective_overlap_ok(
+    w1_top: float,
+    w4_low: float,
+    *,
+    last_close: float,
+    is_index: bool,
+    p0: Optional[Tuple[int, float]] = None,
+    p2: Optional[Tuple[int, float]] = None,
+    w4: Optional[Tuple[int, float]] = None,
+) -> bool:
+    """同級數 1-4 不重疊閘。未重疊直接過；重疊時須深度在容忍內、收盤仍在 W1 頂上，
+    且 2-4 軌斜率未比 0-2 軌明顯變緩、W4 未跌破 0-2 軌延伸線，才算非有效重疊。"""
+    if w1_top <= 0:
+        return False
+    if w4_low > w1_top:
+        return True
+    if (w1_top - w4_low) / w1_top > overlap_tolerance(is_index) + 1e-12 or last_close <= w1_top:
+        return False
+    if p0 is None or p2 is None or w4 is None or p2[0] <= p0[0] or w4[0] <= p2[0]:
+        return False
+    s02 = (p2[1] - p0[1]) / (p2[0] - p0[0])
+    s24 = (w4[1] - p2[1]) / (w4[0] - p2[0])
+    if s02 <= 0 or s24 < CHANNEL_SLOPE_MIN_RATIO * s02:
+        return False
+    return w4[1] >= p2[1] + s02 * (w4[0] - p2[0]) - 1e-9
+
+
+def impulse_leg_tag(w1: float, w3: float, w5: Optional[float] = None, *, w5_pierced: bool = False) -> Optional[str]:
+    """鐵律二衍生結構。W3 比 W1、W5 都短＝兩長夾一短（改判第 3 浪擴延）；
+    W1 > W3 且 W5 未過 W3 長度＝大中小（W5 以 W3 封頂）。"""
+    if w1 <= 0 or w3 <= 0 or w3 >= w1:
+        return None
+    if w5_pierced or (w5 is not None and w5 > w3):
+        return "two_long_one_short_ext"
+    return "big_mid_small"
+
+
+def seven_segment_tag(
+    points: Sequence[Tuple[int, float]], *, last_idx: int, last_close: float,
+) -> Optional[str]:
+    """多頭交替轉折 L0 H1 L2 H3 L4 H5 L6 H7 走完 7 段、尚無第 8 個轉折時標 wave_7_pending_9。
+    收盤跌破 L4-L6 上升軌延伸線，或 H7 之後整理比 H5→L6 整理久兩倍，作廢第 9 段預期。"""
+    if len(points) != 8:
+        return None
+    lows = [points[k] for k in (0, 2, 4, 6)]
+    highs = [points[k] for k in (1, 3, 5, 7)]
+    if not all(a[1] < b[1] for a, b in zip(lows, lows[1:])) or not all(a[1] < b[1] for a, b in zip(highs, highs[1:])):
+        return None
+    if not all(lo[1] < hi[1] for lo, hi in zip(lows, highs)):
+        return None
+    (i4, l4), (i6, l6) = points[4], points[6]
+    rail = l6 + (l6 - l4) / max(i6 - i4, 1) * (last_idx - i6)
+    stall = last_idx - points[7][0]
+    prev_corr = max(points[6][0] - points[5][0], 1)
+    if last_close < rail or stall > SEVEN_STALL_RATIO * prev_corr:
+        return "wave_9_invalidated"
+    return "wave_7_pending_9"
+
+
+def bear_five_stop_unconfirmed(
+    points: Sequence[Tuple[int, float]], *, last_idx: int, last_close: float, rebound_high: float,
+) -> Optional[str]:
+    """空方五小波止跌三防線。H0 L1 H2 L3 H4 L5 依序走低時，須同時站回 L1、
+    自 L5 反彈逾 H4→L5 跌段 0.85、收盤越過 H2-H4 下降軌，才算止跌；缺一即 bear_15m_unconfirmed_085。"""
+    if len(points) < 6:
+        return None
+    seq = list(points[-6:])
+    h0, l1, h2, l3, h4, l5 = seq
+    if not (h0[1] > h2[1] > h4[1] and l1[1] > l3[1] > l5[1] and h0[1] > l1[1] and h4[1] > l5[1]):
+        return None
+    leg = h4[1] - l5[1]
+    rail = h4[1] + (h4[1] - h2[1]) / max(h4[0] - h2[0], 1) * (last_idx - h4[0])
+    stopped = (
+        last_close > l1[1]
+        and leg > 0 and (rebound_high - l5[1]) >= BEAR_STOP_REBOUND_MIN * leg
+        and last_close > rail
+    )
+    return None if stopped else "bear_15m_unconfirmed_085"
 
 
 def _key_support(df: pd.DataFrame, levels: Any) -> Tuple[float, str]:
@@ -1428,6 +1534,7 @@ def _try_bull_impulse(
                         ),
                         f"跌破大浪 (1) 起點 {fmt_px(p0.price)} → 大浪結構失效",
                     ],
+                    wave_rule_tags=[t for t in (impulse_leg_tag(w1_len, w3_len, w5_len),) if t],
                 )
 
     p4 = seq[4] if (len(seq) >= 5 and seq[4].kind == "L") else None
@@ -1445,7 +1552,15 @@ def _try_bull_impulse(
         if float(tail_lo[lo_rel]) < p4.price:
             lo_idx = p3.idx + 1 + lo_rel
             p4 = Pivot(lo_idx, str(dates_fmt[lo_idx]), float(tail_lo[lo_rel]), "L")
-    if p4 is None or p4.price <= p1.price or last_close <= p1.price:
+    is_idx = bool(_index_px.get())
+
+    def _overlap_ok(low: Pivot) -> bool:
+        return effective_overlap_ok(
+            p1.price, low.price, last_close=last_close, is_index=is_idx,
+            p0=(p0.idx, p0.price), p2=(p2.idx, p2.price), w4=(low.idx, low.price),
+        )
+
+    if p4 is None or last_close <= p1.price or not _overlap_ok(p4):
         return None
 
     w1_subs, w1_desc = extract_confirmed_subwaves(df, p0, p1, "1", "impulse", bull=True)
@@ -1479,14 +1594,28 @@ def _try_bull_impulse(
                 f"大中小上限：W3 {fmt_px(w3_len)} 短於 W1 {fmt_px(w1_len)}，"
                 f"擴延翻轉線 {fmt_px(flip_px)} 未過，逼近勿追"
             )
-    same_degree_break = [p for _, p in w4_subs if p.price <= p1.price]
+    overlap_lows = [p for _, p in w4_subs if p.price <= p1.price]
+    same_degree_break = [p for p in overlap_lows if not _overlap_ok(p)]
     if same_degree_break and not extension:
         if why_out is not None:
-            why_out.append(f"第 4 浪內部跌破 (1) 高 {fmt_px(p1.price)}（不重疊鐵律）")
+            why_out.append(f"第 4 浪內部有效跌破 (1) 高 {fmt_px(p1.price)}（不重疊鐵律）")
         return None
     degree_note = ""
     if same_degree_break and extension:
         degree_note = f"3-2 跌破大 (1) 高 {fmt_px(p1.price)}，主升擴延行進不誤殺大浪"
+    overlap_floor = min([p.price for p in overlap_lows] + ([p4.price] if p4.price <= p1.price else []), default=None)
+    overlap_note = ""
+    if overlap_floor is not None and not same_degree_break:
+        overlap_note = (
+            f"非有效重疊：(4) 低 {fmt_px(overlap_floor)} 僅刺穿 (1) 高 {fmt_px(p1.price)} "
+            f"{(p1.price - overlap_floor) / p1.price * 100:.1f}%（容忍 {overlap_tolerance(is_idx) * 100:.0f}%），2-4 軌斜率未變緩"
+        )
+    rule_tags: List[str] = []
+    leg_tag = impulse_leg_tag(w1_len, w3_len, w5_pierced=extension)
+    if leg_tag:
+        rule_tags.append(leg_tag)
+    if overlap_note:
+        rule_tags.append("overlap_tolerated")
     vol_broke_3 = _break_vol_confirmed(df, p3.price, eff_w4.idx, n - 1)
     w5_base = eff_w4.price if vol_broke_3 else true_low
     w5 = _w5_targets(w5_base, p0.price, p3.price, w1_len, w3_len, bull=True)
@@ -1585,7 +1714,7 @@ def _try_bull_impulse(
         all_leg_reports=leg_reports,
         fib_levels=w4_fibs,
         targets=targets,
-        invalidation_price=p1.price,
+        invalidation_price=p1.price if not overlap_note else overlap_floor,
         vol_zone=vol_zone,
         chart_summary_lines=chart_summary,
         detailed_report_text="\n".join(report_lines),
@@ -1594,6 +1723,8 @@ def _try_bull_impulse(
             f"交替原則：{alternation_note}",
             f"第4浪狀態：{w4_state.label}｜{w4_state.note}",
             *([five_guard] if five_guard else []),
+            *([overlap_note] if overlap_note else []),
+            *(["大中小結構：第 5 浪以 W3 長度封頂，滿足後修正恐深測次二區"] if leg_tag == "big_mid_small" else []),
             *([w5_wait] if w5_wait else []),
             *([crit_note] if crit_note else []),
             *([degree_note] if degree_note else []),
@@ -1603,6 +1734,7 @@ def _try_bull_impulse(
         anchor_note=anchor_note,
         alternation_note=alternation_note,
         wave4_state=w4_state,
+        wave_rule_tags=rule_tags,
     )
 
 
@@ -2584,6 +2716,55 @@ def compose_report(
     return "\n".join(lines)
 
 
+RECENT_W0_BARS = 95
+YEAR_W0_BARS = 250
+
+
+def _tag_seven_segments(res: WaveAnalysisResult, seq: Sequence[Pivot], df: pd.DataFrame) -> None:
+    tag = seven_segment_tag(
+        [(p.idx, float(p.price)) for p in seq],
+        last_idx=len(df) - 1, last_close=float(df["close"].iloc[-1]),
+    )
+    if tag and tag not in res.wave_rule_tags:
+        res.wave_rule_tags = list(res.wave_rule_tags) + [tag]
+
+
+def _wave4_in_progress(
+    df: pd.DataFrame,
+    scales: Sequence[Tuple[float, float]],
+    stock_id: str,
+    stock_name: str,
+    disp: Optional[DispositionInfo],
+) -> Optional[WaveAnalysisResult]:
+    """近窗找不到起點時，52 週內較早的 (0) 也試。只收 (3) 落在近窗、第 5 浪尚未出轉折、
+    (4) 仍在 W3 的 0.618 回測帶內的合規多頭推動；其餘照舊退回箱型。"""
+    n = len(df)
+    year_cut = max(0, n - YEAR_W0_BARS)
+    recent_cut = max(0, n - RECENT_W0_BARS)
+    for pct_t, atr_m in scales:
+        pivs = collapse_composite_corrections(extract_adaptive_zigzag(df, pct_thresh=pct_t, atr_mult=atr_m))
+        hit: Optional[WaveAnalysisResult] = None
+        for w0 in [p for p in pivs if p.kind == "L" and year_cut <= p.idx < recent_cut]:
+            seq = [p for p in pivs if p.idx >= w0.idx]
+            if len(seq) >= 6:
+                continue
+            res = _try_bull_impulse(
+                df, seq, stock_id, stock_name, prior=[p for p in pivs if p.idx < w0.idx], disp=disp,
+            )
+            if res is None or res.mode != "IMPULSE_BULL":
+                continue
+            p2, p3, p4 = (_major_by_tag(res, tag) for tag in ("(2)", "(3)", "(4)"))
+            if p2 is None or p3 is None or p4 is None or p3.idx < recent_cut:
+                continue
+            w3 = float(p3.price) - float(p2.price)
+            if w3 <= 0 or (float(p3.price) - float(p4.price)) / w3 > W4_BAND_MAX_RETRACE + 1e-9:
+                continue
+            hit = res
+        if hit is not None:
+            return hit
+    return None
+
+
 def _analyze_core(
     df: pd.DataFrame,
     stock_id: str = "",
@@ -2632,6 +2813,7 @@ def _analyze_core(
             )
             if bull_res is None:
                 continue
+            _tag_seven_segments(bull_res, seq, df)
             if bull_res.mode == "IMPULSE_BULL":
                 impulse_hit = bull_res
             elif major_hit is None and bull_res.mode == "MAJOR_WAVE2_PULLBACK":
@@ -2657,6 +2839,10 @@ def _analyze_core(
                 bear_hit = bear_res
         if bear_hit is not None:
             return bear_hit
+
+    w4_live = _wave4_in_progress(df, scales, stock_id, stock_name, disp)
+    if w4_live is not None:
+        return w4_live
 
     raw_mid = extract_adaptive_zigzag(df, pct_thresh=0.14, atr_mult=1.4)
     pivs_mid = collapse_composite_corrections(raw_mid)

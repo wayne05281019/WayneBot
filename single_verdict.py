@@ -116,7 +116,8 @@ def _tick(value: Any, market: str = "") -> Optional[float]:
 def _role(res: Any) -> str:
     mode = str(getattr(res, "mode", "") or "")
     labels = [str(lab) for lab, _ in (getattr(res, "major_pivots", None) or [])]
-    has4 = any(lab.startswith("(4)") or lab.startswith("空(4)") for lab in labels)
+    # 兩長夾一短已過擴延翻轉線，(3-2) 與 (4) 同屬通過硬閘的現況修正腿。
+    has4 = any(lab.startswith("(4)") or lab.startswith("空(4)") or lab.startswith("(3-2)") for lab in labels)
     if mode in WAVE_MODES and not has4:
         return "CANDIDATE"
     if mode in WAVE_MODES + ABC_MODES:
@@ -184,6 +185,54 @@ def _locked_dn_session(df: pd.DataFrame) -> bool:
     except Exception:
         return False
     return bool(last.get("locked_dn")) or str(last.get("code") or "") == "locked_dn"
+
+
+GATED_WAVE_MODES = ("IMPULSE_BULL", "IMPULSE_BEAR", "MAJOR_WAVE2_PULLBACK")
+NEAR_HIGH_MAX_GAP = 0.15
+YEAR_BARS = 250
+
+
+def underlying_wave(res: Any) -> Dict[str, Any]:
+    """通過波浪硬閘的底層結構。制度層或高乖離蓋住主判時仍照實保留，不當買賣訊號。"""
+    mode = str(getattr(res, "mode", "") or "")
+    if mode not in GATED_WAVE_MODES:
+        return {"underlying_wave_mode": None, "underlying_wave_label": None, "wave_rule_tags": []}
+    return {
+        "underlying_wave_mode": mode,
+        "underlying_wave_label": str(getattr(res, "title_badge", "") or "") or None,
+        "wave_rule_tags": list(getattr(res, "wave_rule_tags", None) or []),
+    }
+
+
+def near_year_high_bull(df: pd.DataFrame) -> bool:
+    """距 52 週高 15% 內且收 > MA20 > MA60：創高回測，不是底部反彈。"""
+    if df is None or len(df) < 60 or not {"high", "close"}.issubset(df.columns):
+        return False
+    closes = df["close"].astype(float)
+    close = float(closes.iloc[-1])
+    high = float(df["high"].astype(float).tail(YEAR_BARS).max())
+    if close <= 0 or high <= 0 or (high - close) / high > NEAR_HIGH_MAX_GAP + 1e-12:
+        return False
+    ma20 = float(closes.tail(20).mean())
+    ma60 = float(closes.tail(60).mean())
+    return close > ma20 > ma60
+
+
+def _no_bottom_at_high(raw: Dict[str, Any], res: Any, scan: Dict[str, Any], nonwave: str) -> Dict[str, Any]:
+    """創高回測禁落底部三段反彈：改由合規波浪、型態或箱型承接。"""
+    out = dict(raw)
+    mode = str(getattr(res, "mode", "") or "")
+    pattern = scan.get("primary") if _pattern_ok(scan.get("primary")) else None
+    if mode in WAVE_MODES:
+        out.update(primary_code=mode, layer="wave_candidate" if _role(res) == "CANDIDATE" else "wave")
+    elif pattern and str(pattern.get("code") or "") not in ABC_MODES:
+        out.update(primary_code=str(pattern.get("code")), layer="pattern")
+    else:
+        out.update(primary_code=NONWAVE_8.get(nonwave, "NO_CLEAR_STRUCTURE"), layer="nonwave")
+    out["direction"] = _direction_for(out["primary_code"], mode, (pattern or {}).get("direction"), nonwave)
+    out["pattern_warning"] = None
+    out["near_high_guard"] = True
+    return out
 
 
 def _raw_choice(res: Any, scan: Dict[str, Any], nonwave: str) -> Dict[str, Any]:
@@ -563,7 +612,47 @@ def _raw_level(frame: pd.DataFrame, adj_px: Optional[float], market: str = "") -
     return _tick(float(adj_px) * raw_c / adj_c, market)
 
 
-def mtf_decision(direction: Any, mtf_dir: Any, *, bars_present: bool, nonwave: str, match_status: str = "", launch_allowed: bool = True, primary: str = "") -> Dict[str, Any]:
+SUBWAVE_EFFECTIVE_SEGS = 3
+SUBWAVE_FILL_REASONS = ("candidate_unconfirmed", "neutral_both", "no_direction")
+SUBWAVE_STATE_ZH = {
+    "subwave_pending": "細微待確認",
+    "subwave_consolidating": "細微整理中",
+    "subwave_disposition_watch": "處置降級觀望",
+}
+
+
+def mtf_decision(
+    direction: Any, mtf_dir: Any, *, bars_present: bool, nonwave: str, match_status: str = "",
+    launch_allowed: bool = True, primary: str = "", subwave_segs: Optional[int] = None, disposition: bool = False,
+) -> Dict[str, Any]:
+    """日／分 K 共振。主判未定向時，細微波已有 ≥3 段有效轉折就回細微狀態碼，不回空值讓畫面寫未判。"""
+    out = _mtf_core(
+        direction, mtf_dir, bars_present=bars_present, nonwave=nonwave, match_status=match_status,
+        launch_allowed=launch_allowed, primary=primary,
+    )
+    if out["mtf_resonance"] is not None:
+        return out
+    return subwave_state(out, subwave_segs=subwave_segs, disposition=disposition or str(nonwave or "") == "DISPOSITION_RANGE", primary=primary)
+
+
+def subwave_state(mtf: Dict[str, Any], *, subwave_segs: Optional[int], disposition: bool = False, primary: str = "") -> Dict[str, Any]:
+    """共振空值時依細微波段數補狀態碼；凍結、缺分 K 與已定向結果原樣回傳，段數不足也不補。"""
+    out = dict(mtf)
+    if out.get("mtf_resonance") is not None or out.get("mtf_reason") not in SUBWAVE_FILL_REASONS:
+        return out
+    if subwave_segs is None or int(subwave_segs) < SUBWAVE_EFFECTIVE_SEGS:
+        return out
+    if disposition or str(primary or "") == "DISPOSITION_RANGE":
+        code = "subwave_disposition_watch"
+    elif out.get("mtf_reason") == "candidate_unconfirmed":
+        code = "subwave_pending"
+    else:
+        code = "subwave_consolidating"
+    out.update(mtf_resonance=code, mtf_label_zh=SUBWAVE_STATE_ZH[code])
+    return out
+
+
+def _mtf_core(direction: Any, mtf_dir: Any, *, bars_present: bool, nonwave: str, match_status: str = "", launch_allowed: bool = True, primary: str = "") -> Dict[str, Any]:
     if nonwave in ("LIQUIDITY_FROZEN", "INSUFFICIENT_DATA"):
         reason = "liquidity_frozen" if nonwave == "LIQUIDITY_FROZEN" else "insufficient_data"
         return {"mtf_resonance": "unavailable", "mtf_reason": reason}
@@ -612,6 +701,8 @@ def resolve_single_verdict(
         raw["primary_code"] = nonwave_eff if nonwave_eff else "NO_CLEAR_STRUCTURE"
         raw["direction"] = None
         raw["layer"] = "nonwave"
+    if raw.get("primary_code") == "BOTTOM_ABC_BOUNCE" and near_year_high_bull(df):
+        raw = _no_bottom_at_high(raw, res, scan, nonwave_eff)
     if nonwave_eff not in REGIME:
         try:
             from headless_core import parabolic_run_hit
@@ -841,6 +932,8 @@ def resolve_single_verdict(
         "quant_downgrade_flags": quant["quant_downgrade_flags"],
         "quant_soft_flags": quant["quant_soft_flags"],
         "quant_launch_blocked": quant["quant_launch_blocked"],
+        "near_high_guard": bool(raw.get("near_high_guard")),
+        **underlying_wave(res),
     }
 
 

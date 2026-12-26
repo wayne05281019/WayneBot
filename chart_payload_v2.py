@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import pandas as pd
 
-from elliott_wave_engine import analyze_wave_structure
+from elliott_wave_engine import analyze_wave_structure, bear_five_stop_unconfirmed
 from headless_core import attach_headless, emerging_liquidity_frozen, thumbnail_def
 from intraday_coverage import (
     clean_session_bars,
@@ -19,6 +19,7 @@ from intraday_coverage import (
 )
 from phase3_eval import launch_allowed
 from setup_scanner import latest_complete_date
+from single_verdict import subwave_state, underlying_wave
 from wave_core_guard import get_effective_volume, load_market_regime_context, naked_k_classify
 from wave_price_basis import build_pit_adjusted_ohlc, round_tw_tick, structure_frame
 
@@ -1033,6 +1034,111 @@ def _confirmed_neck_support(
     return None
 
 
+WAVE_PIVOT_MODES = ("IMPULSE_BULL", "IMPULSE_BEAR", "MAJOR_WAVE2_PULLBACK", "BOTTOM_ABC_BOUNCE", "CORRECTIVE_ABC")
+RANGE_CODES_PREFIX = ("BOX_", "TRI_", "CHANNEL", "COILING")
+RANGE_UPPER_FIB = 0.382
+_SHORT_BASIS_ZH = {
+    "near_pivot_low": "近 15 日回測樞紐低點",
+    "near_pivot_high": "近 15 日反彈樞紐高點",
+    "structure_defense": "沿用結構防守位",
+    "no_near_structure": "近端無真實樞紐，沿用結構防守位",
+}
+
+
+def _wave_label(label: str) -> Tuple[str, Optional[str]]:
+    text = str(label or "").replace("空", "")
+    if text.startswith("(") and len(text) >= 3 and text[1].isdigit():
+        if text[2] == "-" and len(text) >= 5 and text[3].isdigit():
+            return text[1], f"{text[1]}-{text[3]}"
+        if text[2] == ")":
+            return text[1], None
+    if text in ("A", "B", "C"):
+        return text.lower(), None
+    if text == "起點":
+        return "0", None
+    return "", None
+
+
+def daily_wave_pivots(res: Any, frame: Optional[pd.DataFrame], market: str) -> List[Dict[str, Any]]:
+    """通過波浪硬閘或 A-B-C 的日線關鍵轉折，供前端直接連折線；浪號只取合規 0–5／a–c，其餘留空。"""
+    if res is None or frame is None or frame.empty or str(getattr(res, "mode", "") or "") not in WAVE_PIVOT_MODES:
+        return []
+    out: List[Dict[str, Any]] = []
+    for lab, piv in list(getattr(res, "major_pivots", None) or []):
+        idx = int(getattr(piv, "idx", -1))
+        px = _tick(getattr(piv, "price", None), market)
+        if px is None or not 0 <= idx < len(frame):
+            continue
+        label, sub = _wave_label(lab)
+        out.append({
+            "date": _ymd(frame["date"].iloc[idx]), "price": px, "label": label, "sub_label": sub,
+            "kind": "H" if str(getattr(piv, "kind", "")) == "H" else "L", "raw_label": str(lab),
+        })
+    return out
+
+
+def bear_15m_tag(bars15: Sequence[Dict[str, Any]], pct: Optional[float], direction: Any) -> Optional[str]:
+    """空方 15 分五小波未同時過止跌三防線，標 bear_15m_unconfirmed_085；非空方或缺 15 分不標。"""
+    if str(direction or "") != "bear" or not bars15 or pct is None:
+        return None
+    from wave_confirm_60m import zigzag
+
+    win = list(bars15)[-SUBWAVE_WINDOW["15m"]:]
+    zz = zigzag(win, float(pct))
+    lows = [k for k, (_, _, kind) in enumerate(zz) if str(kind).upper().startswith("L")]
+    if not lows:
+        return None
+    pts = zz[: lows[-1] + 1]
+    kinds = [str(kind).upper()[:1] for _, _, kind in pts]
+    if any(a == b for a, b in zip(kinds, kinds[1:])):
+        return None
+    last_low_i = int(pts[-1][0])
+    after = [float(b["h"]) for b in win[last_low_i + 1:]]
+    return bear_five_stop_unconfirmed(
+        [(int(i), float(px)) for i, px, _ in pts], last_idx=len(win) - 1,
+        last_close=float(win[-1]["c"]), rebound_high=max(after) if after else float(pts[-1][1]),
+    )
+
+
+def _pct(px: Any, close: Optional[float]) -> Optional[float]:
+    p = _finite(px)
+    if p is None or not close:
+        return None
+    return round((p / float(close) - 1.0) * 100.0, 2)
+
+
+def _trim_reference(primary: str, underlying: Any, observations: Dict[str, Any], levels: Dict[str, Any], close: Optional[float]) -> Optional[Dict[str, Any]]:
+    """依結構類型分流的調節參考；只是結構提示，不是賣訊。"""
+    if str(underlying or primary) in ("IMPULSE_BULL", "MAJOR_WAVE2_PULLBACK") and observations.get("subwave_15m_trim_hint"):
+        return {"kind": "impulse", "hint_zh": "推動型：細微已滿 5 小波，逢高可留意分批調節一半", "non_signal": True}
+    conf, base = _finite(levels.get("confirm_px")), _finite(levels.get("defense_px"))
+    if primary.startswith(RANGE_CODES_PREFIX) and close and conf and base and conf > base:
+        if float(close) >= conf - RANGE_UPPER_FIB * (conf - base):
+            return {"kind": "range", "hint_zh": "震盪型：已近箱頂上緣，壓力區留意換股", "non_signal": True}
+    return None
+
+
+def _pullback_zone(levels: Dict[str, Any], direction: Any, close: Optional[float], blocked: bool) -> Optional[Dict[str, Any]]:
+    """多方回測或盤整的左側觀察區：近端真樞紐低點到該 K 實體下緣；空方與追高危險回 None。"""
+    if blocked or str(direction or "") == "bear" or not close:
+        return None
+    low = _finite(levels.get("short_defense_px"))
+    if low is None or low >= float(close) or levels.get("short_defense_date") is None:
+        return None
+    body = _finite(levels.get("short_defense_body_px"))
+    high = min(body, float(close)) if body is not None and body > low else low
+    inv = levels.get("invalidation_px")
+    return {
+        "zone_low": low,
+        "zone_high": high,
+        "defense_px": inv,
+        "basis_zh": (
+            f"近端回測低點支撐區（{levels.get('short_defense_date')} 低 {low:g}～實體 {high:g}）"
+            + (f"；收破 {float(inv):g} 波段結構失效" if _finite(inv) is not None else "")
+        ),
+    }
+
+
 def build_dual_views(
     *,
     levels: Dict[str, Any],
@@ -1049,6 +1155,8 @@ def build_dual_views(
     soft = list(verdict.get("quant_soft_flags") or [])
     status_note = "liquidity_frozen" if frozen else ("disposition_range" if disposition else None)
     defense = levels.get("defense_px")
+    short_px = levels.get("short_defense_px", defense)
+    primary = str(verdict.get("primary_code") or "")
     protect = None
     if status_note is None and str(verdict.get("direction") or "") != "bear":
         protect = _confirmed_neck_support(
@@ -1059,8 +1167,17 @@ def build_dual_views(
         (_finite(t.get("rr_ratio")) for t in levels.get("targets") or [] if t.get("status") != "reached"), None,
     )
     holding = {
-        "short_defense_px": defense,
+        "short_defense_px": short_px,
+        "short_defense_pct": _pct(short_px, close),
+        "short_defense_basis_zh": _SHORT_BASIS_ZH.get(str(levels.get("short_defense_source") or "structure_defense")),
+        "short_defense_date": levels.get("short_defense_date"),
         "swing_invalidation_px": levels.get("invalidation_px"),
+        "invalidation_px": levels.get("invalidation_px"),
+        "invalidation_pct": _pct(levels.get("invalidation_px"), close),
+        "invalidation_basis_zh": "波段結構失效線（波段生命線）",
+        "trim_reference": None if status_note else _trim_reference(
+            primary, verdict.get("underlying_wave_mode"), observations, levels, close,
+        ),
         "structure_protect_px": defense if protect is None else protect,
         "vol_alert": [f for f in hard + soft if f.startswith("climax_vol")],
         "distribution_alert": [f for f in hard if f in ("bare_k_bear_conflict", "intent_distribution_conflict")]
@@ -1079,6 +1196,10 @@ def build_dual_views(
         "chase_soft": soft,
         "launch_allowed": bool(launch_ok),
         "status_note": status_note,
+        "pullback_watch_zone": _pullback_zone(
+            levels, verdict.get("direction"), close,
+            blocked=bool(status_note or hard or primary in ("PARABOLIC_RUN", "GAP_EXHAUSTION", "PANIC_CAPITULATION")),
+        ),
     }
     return holding, watching
 
@@ -1289,6 +1410,7 @@ def build_chart_payload_v2(
         dual_scenarios_payload,
         macro_weekly_levels,
         separate_defense,
+        short_structure_defense,
         split_elim_rows,
         support_ladder,
         wave_anchor_note,
@@ -1309,12 +1431,6 @@ def build_chart_payload_v2(
         raw_inv_f = float(raw_inv)
     except (TypeError, ValueError):
         raw_def_f = raw_inv_f = None
-    pack = build_targets(
-        res, adj if not adj.empty else raw,
-        close=float((adj["close"].iloc[-1] if not adj.empty else close) or 0),
-        invalidation=invalidation, market=tick_market, frozen=frozen_primary,
-        direction=direction, defense=defense,
-    )
     daily_vol_reliable = True
     if daily_bars:
         daily_vol_reliable = bool(daily_bars[-1].get("vol_reliable", True))
@@ -1336,6 +1452,17 @@ def build_chart_payload_v2(
             stage["confirm_px"] = _tick(neck, tick_market)
             stage["next_stage"] = stage.get("next_stage") or "確認型態啟動"
             stage["confirm_reason"] = stage.get("confirm_reason") or "站穩頸線"
+    pack = build_targets(
+        res, adj if not adj.empty else raw,
+        close=float((adj["close"].iloc[-1] if not adj.empty else close) or 0),
+        invalidation=invalidation, market=tick_market, frozen=frozen_primary,
+        direction=direction, defense=defense, confirm_px=stage.get("confirm_px"),
+    )
+    short = short_structure_defense(
+        adj if not adj.empty else raw, defense=defense, invalidation=invalidation,
+        bull=str(direction or "") != "bear", market=tick_market,
+        primary_code=str(verdict.get("primary_code") or ""), frozen=bool(frozen_primary or disposition),
+    )
     levels = {
         "entry_ref_px": _tick(close, tick_market),
         "defense_px": defense,
@@ -1351,6 +1478,7 @@ def build_chart_payload_v2(
         "targets_suppressed_reason": pack.get("suppressed") if frozen_primary else None,
         "confluence_zones": [] if frozen_primary else list((getattr(res, "fib_pack", None) or {}).get("clusters") or []),
         "level_note": level_note,
+        **short,
     }
     if window.get("in_fill_window"):
         frame = adj if not adj.empty else raw
@@ -1391,6 +1519,15 @@ def build_chart_payload_v2(
         mtf_res, mtf_reason = "unavailable", "missing_60m"
     if frozen:
         mtf_res, mtf_reason = "unavailable", "liquidity_frozen"
+    fine_segs = subwave["subwave_segments_count"]
+    if fine_segs is None and subwave.get("subwave_tf"):
+        fine_segs = sum(1 for s in overlays if s.get("layer") == "subwave_60m_30m" and s.get("source_tf") == subwave["subwave_tf"])
+    mtf_fill = subwave_state(
+        {"mtf_resonance": mtf_res, "mtf_reason": mtf_reason},
+        subwave_segs=None if frozen else fine_segs, disposition=bool(disposition),
+        primary=str(verdict.get("primary_code") or ""),
+    )
+    mtf_res, mtf_label_zh = mtf_fill["mtf_resonance"], mtf_fill.get("mtf_label_zh")
     quant = {
         "quant_downgrade_flags": list(verdict.get("quant_downgrade_flags") or []),
         "quant_soft_flags": list(verdict.get("quant_soft_flags") or []),
@@ -1431,6 +1568,10 @@ def build_chart_payload_v2(
         close=float(adj["close"].iloc[-1]) if not adj.empty else close, market=tick_market,
         launch_ok=launch_ok, disposition=bool(disposition), frozen=frozen_meta,
     )
+    wave_meta = underlying_wave(res)
+    bear_tag = bear_15m_tag(bars15, subwave.get("zigzag_pct_15m"), direction)
+    wave_meta["wave_rule_tags"] = list(dict.fromkeys(list(wave_meta["wave_rule_tags"]) + ([bear_tag] if bear_tag else [])))
+    wave_pivots = [] if frozen_meta else daily_wave_pivots(res, structure_frame_used, tick_market)
     return {
         "meta": {
             "schema_version": SCHEMA,
@@ -1478,6 +1619,9 @@ def build_chart_payload_v2(
             "shadow_elim_rows": split_elim_rows(verdict.get("elim_rows") or [])[1],
             "mtf_resonance": mtf_res,
             "mtf_reason": mtf_reason,
+            "mtf_label_zh": mtf_label_zh,
+            "underlying_wave_mode": wave_meta["underlying_wave_mode"],
+            "underlying_wave_label": wave_meta["underlying_wave_label"],
             "risk_note": (
                 f"處置分盤期間（{disp_info.get('start_date')}～{disp_info.get('end_date')}，{disp_info.get('match_interval_min') or '—'} 分盤）停用常規量比"
                 if disposition else verdict.get("risk_note")
@@ -1511,4 +1655,6 @@ def build_chart_payload_v2(
         "structure_observations": observations,
         "holding_view": holding_view,
         "watching_view": watching_view,
+        "daily_wave_pivots": wave_pivots,
+        "wave_meta": wave_meta,
     }
