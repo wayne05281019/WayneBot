@@ -85,10 +85,32 @@ def test_far_defense_without_near_structure_is_kept_and_labelled():
     assert note == "defense_far_no_near_structure"
 
 
-@pytest.mark.parametrize("code", ["DISPOSITION_RANGE", "LIQUIDITY_FROZEN", "GAP_EXHAUSTION", "EX_RIGHTS_RESET"])
+@pytest.mark.parametrize("code", ["LIQUIDITY_FROZEN", "GAP_EXHAUSTION", "EX_RIGHTS_RESET"])
 def test_far_defense_reanchor_skips_regime_contracts(code):
     df = _crash_with_rebounds()
     assert reanchor_far_defense(df, 726.0, 726.0, bull=False, market="TWSE", primary_code=code) == (726.0, 726.0, None)
+
+
+def test_disposition_within_reasonable_dist_keeps_anchor():
+    df = _flat()
+    close = float(df["close"].iloc[-1])
+    defense, invalidation = 350.5, 497.5
+    dist = (defense - close) / close
+    assert 0 < dist < 0.40
+    assert reanchor_far_defense(
+        df, defense, invalidation, bull=False, market="TWSE", primary_code="DISPOSITION_RANGE",
+    ) == (defense, invalidation, None)
+
+
+def test_disposition_extreme_far_dist_reanchors():
+    df = _crash_with_rebounds()
+    close = float(df["close"].iloc[-1])
+    dist = (726.0 - close) / close
+    assert dist > 0.40
+    d, inv, note = reanchor_far_defense(df, 726.0, 726.0, bull=False, market="TWSE", primary_code="DISPOSITION_RANGE")
+    assert note == "defense_reanchored_near_structure"
+    assert d != 726.0
+    assert close < d <= close * 1.30
 
 
 def test_far_bull_defense_reanchors_symmetrically():

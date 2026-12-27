@@ -757,6 +757,8 @@ FAR_DEFENSE_MAX_CAP = 0.30
 STRUCTURE_LOOKBACK = 40
 MIN_SEP_ATR = 0.25
 STOCK_ZERO_DIST = 1e-6
+# 處置股合理距內維持原錨；僅極端失真遠錨（嚴格大於 40%）才放行重錨。
+EXTREME_DISPOSITION_DIST_CAP = 0.40
 LOCKED_DN_TARGETS_SUPPRESSED = "locked_dn_targets_suppressed"
 NO_RESHAPE_CODES = frozenset({"LIQUIDITY_FROZEN", "INSUFFICIENT_DATA", "EX_RIGHTS_RESET", "GAP_EXHAUSTION", "DISPOSITION_RANGE"})
 
@@ -810,7 +812,8 @@ def reanchor_far_defense(
     liquidity_frozen: bool = False,
 ) -> Tuple[Optional[float], Optional[float], Optional[str]]:
     """防守距現價超過結構上限時，改錨最近一個未被越過的近端樞紐；失效取同側更遠、未超距的樞紐，沒有就與防守同價。"""
-    if liquidity_frozen or str(primary_code or "") in NO_RESHAPE_CODES:
+    code = str(primary_code or "")
+    if liquidity_frozen or (code in NO_RESHAPE_CODES and code != "DISPOSITION_RANGE"):
         return defense, invalidation, None
     if defense is None or df is None or len(df) < 15:
         return defense, invalidation, None
@@ -820,17 +823,21 @@ def reanchor_far_defense(
         return defense, invalidation, None
     cap = _far_cap(df, close)
     dist = (close - d_px) / close if bull else (d_px - close) / close
+    if code == "DISPOSITION_RANGE" and dist <= EXTREME_DISPOSITION_DIST_CAP + 1e-12:
+        return defense, invalidation, None
     is_index = str(market or "").upper() in INDEX_IDS
     # 個股 dist≈0% 已在上游 _source_levels 改錨真實樞紐；此處只當「非遠距」的退化護欄，不當新生成源。
     if (not is_index) and abs(dist) <= STOCK_ZERO_DIST:
         dist = cap + 1.0
     if dist <= cap + 1e-12:
         return defense, invalidation, None
+    # 處置極端遠錨：近端搜尋窗至少 40%，否則 20% 結構帽會漏掉真實近低（例如 25% 處）。
+    search_cap = max(cap, EXTREME_DISPOSITION_DIST_CAP) if code == "DISPOSITION_RANGE" else cap
     pivots = _unbroken_pivots(df, peak=not bull)
     if bull:
-        near = [(i, p) for i, p in pivots if close * (1.0 - cap) - 1e-12 <= p < close]
+        near = [(i, p) for i, p in pivots if close * (1.0 - search_cap) - 1e-12 <= p < close]
     else:
-        near = [(i, p) for i, p in pivots if close < p <= close * (1.0 + cap) + 1e-12]
+        near = [(i, p) for i, p in pivots if close < p <= close * (1.0 + search_cap) + 1e-12]
     if not near:
         return defense, invalidation, "defense_far_no_near_structure"
     new_d = _tick(max(near, key=lambda t: t[0])[1], market)
@@ -1128,6 +1135,31 @@ def _confirm_stage_core(
     return {"confirm_px": confirm, "next_stage": stage, "confirm_reason": reason, "trigger_mode": mode}
 
 
+def drop_inverted_parabolic_confirm(
+    stage: Dict[str, Any],
+    *,
+    primary: str,
+    direction: Any,
+    defense_px: Optional[float],
+) -> Dict[str, Any]:
+    """多方高乖離急噴：確認價（MA5／頸線）不得 <= 近端防守；倒置或撞價時誠實不提供追高確認。"""
+    if str(primary or "") != "PARABOLIC_RUN" or str(direction or "") == "bear":
+        return stage
+    confirm = stage.get("confirm_px")
+    if confirm is None or defense_px is None:
+        return stage
+    try:
+        if float(confirm) > float(defense_px) + 1e-12:
+            return stage
+    except (TypeError, ValueError):
+        return stage
+    out = dict(stage)
+    out["confirm_px"] = None
+    out["next_stage"] = "回測防守觀察"
+    out["confirm_reason"] = "高乖離急噴不提供追高突破確認，改盯回測防守"
+    return out
+
+
 def confirm_stage(
     primary: str,
     direction: Any,
@@ -1138,11 +1170,15 @@ def confirm_stage(
     *,
     vol_reliable: bool = True,
     disposition: bool = False,
+    defense_px: Optional[float] = None,
 ) -> Dict[str, Any]:
     """空方確認價是下方續弱觸發點。頸線已在收盤上方（已破），改看近 20 日低，不與上方止損同價。"""
     out = _confirm_stage_core(
         primary, direction, df, scan, post_break, market,
         vol_reliable=vol_reliable, disposition=disposition,
+    )
+    out = drop_inverted_parabolic_confirm(
+        out, primary=primary, direction=direction, defense_px=defense_px,
     )
     confirm = out.get("confirm_px")
     if str(direction or "") != "bear" or confirm is None or df is None or df.empty:
