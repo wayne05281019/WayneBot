@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import os
 import sqlite3
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -522,7 +522,28 @@ def _holiday_closed(conn: sqlite3.Connection) -> set[str]:
     return closed
 
 
+def _is_calendar_closed(day: date, national_closed: set[str]) -> bool:
+    if day.weekday() >= 5:
+        return True
+    return day.strftime("%Y%m%d") in national_closed
+
+
+def _closed_run(day: date, national_closed: set[str]) -> tuple[int, bool]:
+    """連續日曆休市長度，以及是否含平日國定休市（形成連假）。"""
+    length = 0
+    has_national_weekday = False
+    cur = day
+    while length < 16 and _is_calendar_closed(cur, national_closed):
+        length += 1
+        ymd = cur.strftime("%Y%m%d")
+        if cur.weekday() < 5 and ymd in national_closed:
+            has_national_weekday = True
+        cur += timedelta(days=1)
+    return length, has_national_weekday
+
+
 def _holiday_badge(as_of: str, closed: set[str]) -> Optional[str]:
+    """下一個 >=3 日曆日休市區塊（含至少 1 個平日國定休市）前 1–2 個交易日才亮。普通週末不亮。"""
     start = _ymd(as_of)
     if not start:
         return None
@@ -530,19 +551,19 @@ def _holiday_badge(as_of: str, closed: set[str]) -> Optional[str]:
         cur = datetime.strptime(start, "%Y%m%d").date()
     except ValueError:
         return None
-    trading = 0
+    open_before = 0
     for i in range(1, 21):
         day = cur + timedelta(days=i)
-        ymd = day.strftime("%Y%m%d")
-        if day.weekday() >= 5:
+        if not _is_calendar_closed(day, closed):
+            open_before += 1
+            if open_before >= 3:
+                return None
             continue
-        if ymd in closed:
-            if 1 <= trading <= 2:
-                return f"[連假前 {trading} 日]"
-            return None
-        trading += 1
-        if trading > 2:
-            return None
+        length, has_national = _closed_run(day, closed)
+        n = open_before + 1
+        if length >= 3 and has_national and 1 <= n <= 2:
+            return f"[連假前 {n} 日]"
+        return None
     return None
 
 

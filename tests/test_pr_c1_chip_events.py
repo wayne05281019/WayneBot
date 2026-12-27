@@ -286,15 +286,32 @@ def test_event_badges_ir_exdiv_holiday(tmp_path, monkeypatch):
     assert badges[0] == "處置分盤"
     assert "[法說 D-7]" in badges
     assert "[除息 D-5]" in badges
-    assert "[連假前 1 日]" in badges
+    assert "[連假前 2 日]" in badges
     again = cc.build_event_badges(
         db, "3704", as_of="20261223", existing_badges=["處置分盤"], persist=False
     )
     assert again.count("處置分盤") == 1
     later = cc.build_event_badges(db, "3704", as_of="20261224", persist=False)
     assert "[法說 D-6]" in later
-    assert "[連假前 1 日]" not in later
+    assert "[連假前 1 日]" in later
     assert "[連假前 2 日]" not in later
+    eve = cc.build_event_badges(db, "3704", as_of="20261217", persist=False)
+    assert all("連假前" not in x for x in eve)
+
+
+def test_plain_weekend_does_not_light_holiday_badge(tmp_path, monkeypatch):
+    _block_http(monkeypatch)
+    db = str(tmp_path / "wk.db")
+    conn = sqlite3.connect(db)
+    conn.execute(
+        "CREATE TABLE tw_holidays(ymd TEXT PRIMARY KEY, kind TEXT, name_zh TEXT, source TEXT)"
+    )
+    conn.commit()
+    conn.close()
+    # 不寫入任何國定休市；僅週末兩日不構成連假
+    fri = cc.build_event_badges(db, "2330", as_of="20261218", persist=False)
+    thu = cc.build_event_badges(db, "2330", as_of="20261217", persist=False)
+    assert all("連假前" not in x for x in fri + thu)
 
 
 def test_chart_payload_attaches_chip_and_badges(tmp_path, monkeypatch):
@@ -338,10 +355,24 @@ def test_chart_payload_attaches_chip_and_badges(tmp_path, monkeypatch):
     assert out["chip_context"]["daytrade_ratio_5d"] is None
     assert "處置分盤" in out["event_badges"]
     assert any(x.startswith("[法說") for x in out["event_badges"])
+    assert "[連假前 1 日]" in out["event_badges"]
     src = inspect.getsource(tv2.chart_payload_view)
     assert "chip_context" in src and "build_event_badges" in src
+    assert "existing_badges=existing_badges" in src
     live_src = inspect.getsource(tv2.handle_request)
     assert live_src.count("/api/v2/live-tick") >= 1
+    tv2.PAYLOAD_CACHE.clear()
+
+    def boom(*_a, **_k):
+        raise RuntimeError("chip 失敗不得吃掉處置徽章")
+
+    monkeypatch.setattr("chip_context.build_chip_context", boom)
+    code2, out2 = tv2.chart_payload_view(
+        "3704", "60m", "close", as_of="20261224", db_path=str(db), builder=builder,
+        cold_fetch=lambda *_a: False,
+    )
+    assert code2 == 200
+    assert "處置分盤" in out2["event_badges"]
 
 
 def test_anti_patch_and_dynamic_prod_sha_unchanged():
