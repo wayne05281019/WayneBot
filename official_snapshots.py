@@ -4,7 +4,8 @@
 只存官方欄位。空字串＝沒有真數，不上卡。禁止推估成本價。
 ETF 折溢價只用已結算單位淨值對畫面收盤；盤中預估淨值不上。
 配息只存證交所 etfDiv 已列的除息日與每單位金額；金額 null＝未公告，不上數字。
-盤後一次平行抓。查股先讀庫；庫沒有昨淨值就補抓 e添富／櫃買已結算淨值寫進庫再畫。
+盤後一次平行抓。查股／API 讀路徑只讀庫（sqlite mode=ro），缺列不上、不在讀路徑補抓。
+排程或顯式 allow_refresh=True 才走 refresh_one_etf_nav／fill_missing_etf_nav 寫入。
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ import os
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -25,6 +27,19 @@ except Exception:
         return os.getenv("WAYNE_DB_PATH") or os.getenv("DB_PATH") or "data/wayne_market.db"
 
 log = logging.getLogger("wayne.official")
+
+
+def _connect_ro(path: str) -> sqlite3.Connection:
+    """讀路徑專用：缺檔拋錯、不建表、不寫庫。"""
+    raw = os.fspath(path)
+    if str(raw).startswith("file:"):
+        uri = str(raw)
+        if "mode=" not in uri:
+            uri += ("&" if "?" in uri else "?") + "mode=ro"
+        return sqlite3.connect(uri, uri=True, timeout=30.0)
+    if not os.path.isfile(raw):
+        raise FileNotFoundError(raw)
+    return sqlite3.connect(Path(raw).resolve().as_uri() + "?mode=ro", uri=True, timeout=30.0)
 
 TWSE_BWIBBU = "https://openapi.twse.com.tw/v1/exchangeReport/BWIBBU_ALL"
 TWSE_MARGN = "https://openapi.twse.com.tw/v1/exchangeReport/MI_MARGN"
@@ -1909,9 +1924,13 @@ def paused_daytrade_ids(db_path: str | None = None, as_of: str | None = None) ->
 
 def latest_etf_nav(stock_id: str, db_path: str | None = None, as_of: str | None = None) -> Optional[Dict[str, Any]]:
     path = db_path or get_db_path()
-    ensure_schema(path)
+    if not path:
+        return None
     cap = str(as_of or "").replace("-", "")[:8]
-    conn = sqlite3.connect(path)
+    try:
+        conn = _connect_ro(path)
+    except (FileNotFoundError, sqlite3.OperationalError, OSError):
+        return None
     try:
         if len(cap) == 8:
             row = conn.execute(
@@ -1942,9 +1961,12 @@ def latest_etf_nav(stock_id: str, db_path: str | None = None, as_of: str | None 
 def _quote_close_on(stock_id: str, date: str, db_path: str | None = None) -> Optional[float]:
     """折溢價只跟同一天官方收盤比；對不到就不上。"""
     path = db_path or get_db_path()
-    if not path or not os.path.isfile(path):
+    if not path:
         return None
-    conn = sqlite3.connect(path)
+    try:
+        conn = _connect_ro(path)
+    except (FileNotFoundError, sqlite3.OperationalError, OSError):
+        return None
     try:
         row = conn.execute(
             "SELECT close FROM daily_quotes WHERE stock_id=? AND date=? LIMIT 1",
@@ -1991,10 +2013,14 @@ def etf_price_nav(
     *,
     close: float | None = None,
     as_of: str | None = None,
+    allow_refresh: bool = False,
 ) -> Optional[Dict[str, Any]]:
-    """收盤旁用：已結算淨值＋相對畫面收盤的折溢價。不用盤中預估淨值。"""
+    """收盤旁用：已結算淨值＋相對畫面收盤的折溢價。不用盤中預估淨值。
+
+    預設純唯讀。allow_refresh=True 才在缺列時走盤後寫入／HTTP（排程或明確呼叫端）。
+    """
     nav_row = latest_etf_nav(stock_id, db_path, as_of=as_of)
-    if not nav_row:
+    if not nav_row and allow_refresh:
         try:
             refresh_one_etf_nav(stock_id, db_path)
         except Exception as exc:

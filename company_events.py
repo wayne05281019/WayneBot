@@ -13,6 +13,7 @@ import sqlite3
 import threading
 import time
 from datetime import date, datetime
+from pathlib import Path
 from typing import Any
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
@@ -24,6 +25,18 @@ except Exception:
         return os.getenv("WAYNE_DB_PATH") or os.getenv("DB_PATH") or "data/wayne_market.db"
 
 log = logging.getLogger("wayne.events")
+
+
+def _connect_ro(path: str) -> sqlite3.Connection:
+    raw = os.fspath(path)
+    if str(raw).startswith("file:"):
+        uri = str(raw)
+        if "mode=" not in uri:
+            uri += ("&" if "?" in uri else "?") + "mode=ro"
+        return sqlite3.connect(uri, uri=True, timeout=30.0)
+    if not os.path.isfile(raw):
+        raise FileNotFoundError(raw)
+    return sqlite3.connect(Path(raw).resolve().as_uri() + "?mode=ro", uri=True, timeout=30.0)
 
 _load_lock = threading.Lock()
 _loaded = False
@@ -256,6 +269,77 @@ def ensure_events_loaded(db_path: str | None = None) -> int:
         return n
 
 
+def load_events_ro(
+    db_path: str | None = None,
+    *,
+    stock_id: str | None = None,
+    as_of: str | date | None = None,
+    until: str | date | None = None,
+) -> list[dict[str, str]]:
+    """sqlite mode=ro：缺表／缺庫回空清單，不建表、不打 OpenAPI。"""
+    path = db_path or get_db_path()
+    if not path:
+        return []
+    try:
+        conn = _connect_ro(path)
+    except (FileNotFoundError, sqlite3.OperationalError, OSError):
+        return []
+    sid = str(stock_id or "").strip()
+    start = _ymd8(as_of)
+    end = _ymd8(until)
+    sql = "SELECT stock_id, event_date, kind, title FROM company_events WHERE 1=1"
+    args: list[Any] = []
+    if sid:
+        sql += " AND stock_id=?"
+        args.append(sid)
+    if start:
+        sql += " AND event_date>=?"
+        args.append(start)
+    if end:
+        sql += " AND event_date<=?"
+        args.append(end)
+    sql += " ORDER BY event_date ASC"
+    try:
+        rows = conn.execute(sql, args).fetchall()
+    except sqlite3.OperationalError:
+        rows = []
+    finally:
+        conn.close()
+    out: list[dict[str, str]] = []
+    for row in rows:
+        ymd = str(row[1] or "").replace("-", "")[:8]
+        kind = str(row[2] or "")
+        title = str(row[3] or "")
+        out.append(
+            {
+                "stock_id": str(row[0] or ""),
+                "date": ymd,
+                "kind": kind,
+                "title": title,
+                "label": f"{kind} {ymd[4:6]}/{ymd[6:8]}" if len(ymd) == 8 else kind,
+            }
+        )
+    return out
+
+
+def list_upcoming_events_ro(
+    stock_id: str,
+    db_path: str | None = None,
+    *,
+    as_of: str | date | None = None,
+    horizon_days: int = 180,
+) -> list[dict[str, str]]:
+    """讀路徑查詢：未來視窗內事件，絕不 ensure_schema／sync_company_events。"""
+    sid = str(stock_id or "").strip()
+    if not sid:
+        return []
+    start = _as_date(as_of) or datetime.now(TAIPEI).date()
+    end = date.fromordinal(start.toordinal() + int(horizon_days or 0))
+    return load_events_ro(
+        db_path, stock_id=sid, as_of=start, until=end
+    )
+
+
 def nearest_company_event(
     stock_id: str,
     *,
@@ -263,30 +347,34 @@ def nearest_company_event(
     as_of: date | None = None,
     horizon_days: int = 180,
 ) -> dict[str, str] | None:
-    sid = str(stock_id or "").strip()
-    if not sid:
+    rows = list_upcoming_events_ro(
+        stock_id, db_path, as_of=as_of, horizon_days=horizon_days
+    )
+    if not rows:
         return None
-    as_of = as_of or datetime.now(TAIPEI).date()
-    end = as_of.fromordinal(as_of.toordinal() + horizon_days)
-    path = db_path or get_db_path()
-    conn = sqlite3.connect(path)
-    try:
-        row = conn.execute(
-            """SELECT event_date, kind, title FROM company_events
-               WHERE stock_id=? AND event_date>=? AND event_date<=?
-               ORDER BY event_date ASC LIMIT 1""",
-            (sid, as_of.strftime("%Y%m%d"), end.strftime("%Y%m%d")),
-        ).fetchone()
-    except sqlite3.OperationalError:
-        row = None
-    finally:
-        conn.close()
-    if not row:
-        return None
-    ymd, kind, title = str(row[0]), str(row[1]), str(row[2] or "")
+    row = rows[0]
     return {
-        "date": ymd,
-        "kind": kind,
-        "title": title,
-        "label": f"{kind} {ymd[4:6]}/{ymd[6:8]}",
+        "date": row["date"],
+        "kind": row["kind"],
+        "title": row["title"],
+        "label": row["label"],
     }
+
+
+def _ymd8(raw: str | date | None) -> str:
+    if isinstance(raw, date):
+        return raw.strftime("%Y%m%d")
+    text = str(raw or "").replace("-", "")[:8]
+    return text if len(text) == 8 and text.isdigit() else ""
+
+
+def _as_date(raw: str | date | None) -> date | None:
+    if isinstance(raw, date):
+        return raw
+    ymd = _ymd8(raw)
+    if not ymd:
+        return None
+    try:
+        return datetime.strptime(ymd, "%Y%m%d").date()
+    except ValueError:
+        return None

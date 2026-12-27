@@ -1857,6 +1857,17 @@ def chart_payload_view(
         industry_context = get_stock_industry_context(path, sid, as_of=day, persist=False)
     except Exception:
         industry_context = None
+    chip_context = None
+    event_badges = ["處置分盤"] if meta.get("is_disposition") else []
+    try:
+        from chip_context import build_chip_context, build_event_badges
+
+        chip_context = build_chip_context(path, sid, as_of=day, persist=False)
+        event_badges = build_event_badges(
+            path, sid, as_of=day, existing_badges=event_badges, persist=False
+        )
+    except Exception:
+        chip_context = None
     return 200, {
         "symbol": sid,
         "tf": tf,
@@ -1870,6 +1881,8 @@ def chart_payload_view(
         "bars_daily_history": history,
         "presentation": presentation,
         "industry_context": industry_context,
+        "chip_context": chip_context,
+        "event_badges": event_badges,
     }
 
 
