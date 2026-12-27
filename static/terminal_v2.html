@@ -123,6 +123,10 @@
         </form>
         <div id="sizer-out" role="status"></div>
       </details>
+      <details id="industry-ctx">
+        <summary id="industry-ctx-sum">產業資金與同鏈對比</summary>
+        <div id="industry-ctx-body"></div>
+      </details>
     </aside>
   </section>
   <section id="page-river" class="page">
@@ -142,8 +146,23 @@
       </details>
     </div>
   </section>
-  <section id="page-heat" class="page placeholder">
-    <div class="ph-box"><h2>資金熱力圖</h2><p>尚未開放。目前代號：<b class="ph-symbol"></b></p></div>
+  <section id="page-heat" class="page">
+    <div id="heat-root" class="heat-root">
+      <header class="heat-head">
+        <h2>資金熱力圖</h2>
+        <p class="heat-sub">CMoney 鏈資金五態　非買訊　目前代號：<b class="ph-symbol"></b></p>
+      </header>
+      <div id="heat-meta" class="heat-meta" aria-label="熱力圖摘要"></div>
+      <div id="heat-tabs" class="heat-tabs" role="tablist" aria-label="資金五態頁籤">
+        <button type="button" role="tab" data-heat-tab="buildup">蓄勢第 0 天</button>
+        <button type="button" role="tab" data-heat-tab="ignite">啟動擴散</button>
+        <button type="button" role="tab" data-heat-tab="safe_haven">紅燈避風港</button>
+        <button type="button" role="tab" data-heat-tab="rotate_out">輪出防洗碗</button>
+      </div>
+      <div id="heat-list" class="heat-list" role="tabpanel"></div>
+      <p id="heat-empty" class="heat-empty" hidden></p>
+      <section id="heat-clusters" class="heat-clusters" aria-label="跨鏈逆勢群聚" hidden></section>
+    </div>
   </section>
 </main>
 <nav id="m-pages" aria-label="頁面切換">
