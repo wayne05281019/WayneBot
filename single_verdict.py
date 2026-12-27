@@ -473,23 +473,136 @@ def _below_close_levels(close: float, defense: Any, invalidation: Any) -> List[f
     return kept
 
 
-def _downside_structure_supports(close: float, df: pd.DataFrame, res: Any = None) -> List[float]:
-    """多方／高乖離空檔時，只收集真實下檔結構：主浪錨點、近 20 日低、樞紐低。"""
-    if res is not None:
-        try:
-            from structure_readout import wave_structure_anchors
+def _wave_anchors(res: Any, close: float) -> Optional[Dict[str, Any]]:
+    if res is None:
+        return None
+    try:
+        from structure_readout import wave_structure_anchors
 
-            anchors = wave_structure_anchors(res, close)
-        except Exception:
-            anchors = None
+        return wave_structure_anchors(res, close)
+    except Exception:
+        return None
+
+
+def _legal_near_wave4(anchors: Optional[Dict[str, Any]], close: float) -> bool:
+    """合法近端 4 浪：有 (4) 錨且距收盤不超過遠距護欄下限，否則只是深低掛浪號。"""
+    if not anchors:
+        return False
+    defense = _num(anchors.get("defense"))
+    if defense is None or close <= 0 or defense > close:
+        return False
+    from structure_readout import FAR_DEFENSE_MIN_CAP
+
+    return (close - defense) / close <= float(FAR_DEFENSE_MIN_CAP) + 1e-12
+
+
+def _parabolic_near_defense(close: float, df: pd.DataFrame) -> Optional[float]:
+    """階段 C：近 5 日未破平台低／三棒樞紐低，沒有再退 MA5；一律嚴格 < close。"""
+    if df is None or getattr(df, "empty", True) or "low" not in getattr(df, "columns", []) or close <= 0:
+        return None
+    lows = df["low"].astype(float)
+    closes = df["close"].astype(float)
+    n = len(lows)
+    if n < 3:
+        return None
+    start = max(0, n - 5)
+
+    def _unbroken(i: int, px: float) -> bool:
+        later = closes.iloc[i + 1 :]
+        return bool(later.empty or float(later.min()) >= px - 1e-12)
+
+    pivots: List[float] = []
+    for i in range(max(1, start), n - 1):
+        mid = float(lows.iloc[i])
+        left, right = float(lows.iloc[i - 1]), float(lows.iloc[i + 1])
+        if mid <= left and mid <= right and (mid < left or mid < right) and mid < close and _unbroken(i, mid):
+            pivots.append(mid)
+    if pivots:
+        return pivots[-1]
+    platforms: List[float] = []
+    for i in range(start, n - 1):
+        mid = float(lows.iloc[i])
+        if mid < close and _unbroken(i, mid):
+            platforms.append(mid)
+    if platforms:
+        return platforms[-1]
+    if n >= 5:
+        ma5 = float(closes.iloc[-5:].mean())
+        if ma5 < close:
+            return ma5
+    return None
+
+
+def _apply_stock_zero_dist(
+    close: float,
+    defense: Any,
+    invalidation: Any,
+    df: pd.DataFrame,
+    market: str = "",
+) -> tuple:
+    """個股 dist≈0% 時改錨最近未被跌破的真實樞紐低；指數不處理。"""
+    from structure_readout import INDEX_IDS, STOCK_ZERO_DIST, _unbroken_pivots
+
+    if str(market or "").upper() in INDEX_IDS:
+        return defense, invalidation
+    d_px = _num(defense)
+    if d_px is None or close <= 0 or df is None or getattr(df, "empty", True):
+        return defense, invalidation
+    if abs(close - d_px) / close > float(STOCK_ZERO_DIST) + 1e-18:
+        return defense, invalidation
+    try:
+        pivots = _unbroken_pivots(df, peak=False)
+    except Exception:
+        return defense, invalidation
+    below = [p for _, p in pivots if p < close]
+    if not below:
+        return defense, invalidation
+    near = below[-1]
+    inv = _num(invalidation)
+    if inv is None or inv > near:
+        inv = near
+    return near, inv
+
+
+def _downside_structure_supports(
+    close: float,
+    df: pd.DataFrame,
+    res: Any = None,
+    primary_code: str = "",
+) -> List[float]:
+    """多方／高乖離空檔時，只收集真實下檔結構：主浪錨點、近 20 日低、樞紐低。"""
+    anchors = _wave_anchors(res, close)
+    if str(primary_code or "") == "PARABOLIC_RUN" and not _legal_near_wave4(anchors, close):
+        near = _parabolic_near_defense(close, df)
+        floor = None
         if anchors:
-            found: List[float] = []
-            for key in ("defense", "invalidation"):
-                px = _num(anchors.get(key))
-                if px is not None and px <= close:
-                    found.append(px)
-            if found:
-                return found
+            floor = _num(anchors.get("invalidation")) or _num(anchors.get("defense"))
+        if df is not None and not getattr(df, "empty", True) and "low" in getattr(df, "columns", []):
+            deep = _num(df["low"].astype(float).iloc[-20:].min())
+            if floor is None:
+                floor = deep
+            elif deep is not None:
+                floor = min(floor, deep)
+        from structure_readout import FAR_DEFENSE_MIN_CAP, _far_cap
+
+        try:
+            cap = float(_far_cap(df, close)) if df is not None and len(df) else float(FAR_DEFENSE_MIN_CAP)
+        except Exception:
+            cap = float(FAR_DEFENSE_MIN_CAP)
+        near_ok = near is not None and near < close and (close - near) / close <= cap + 1e-12
+        if near_ok:
+            found = [near]
+            if floor is not None and floor <= close:
+                found.append(floor)
+            return found
+    if anchors:
+        found = []
+        for key in ("defense", "invalidation"):
+            px = _num(anchors.get(key))
+            if px is not None and px <= close:
+                found.append(px)
+        if found:
+            return found
     if df is None or getattr(df, "empty", True) or "low" not in getattr(df, "columns", []):
         return []
     lows = df["low"].astype(float).iloc[-20:]
@@ -524,6 +637,7 @@ def _source_levels(
     scan: Dict[str, Any],
     df: pd.DataFrame,
     res: Any = None,
+    market: str = "",
 ) -> tuple:
     code = str(chosen.get("primary_code") or "")
     pattern = _core_pattern(scan, code)
@@ -535,10 +649,17 @@ def _source_levels(
         return defense, invalidation
     if side == "bear":
         return defense, invalidation
+    if code == "PARABOLIC_RUN":
+        stage = _downside_structure_supports(close, df, res, primary_code=code)
+        near = _parabolic_near_defense(close, df)
+        if stage and near is not None and any(abs(float(x) - float(near)) <= 1e-9 for x in stage):
+            defense, invalidation = _pair_from_supports(stage)
+            return _apply_stock_zero_dist(close, defense, invalidation, df, market)
     kept = _below_close_levels(close, defense, invalidation)
     if not kept:
-        kept = _downside_structure_supports(close, df, res)
-    return _pair_from_supports(kept)
+        kept = _downside_structure_supports(close, df, res, primary_code="")
+    defense, invalidation = _pair_from_supports(kept)
+    return _apply_stock_zero_dist(close, defense, invalidation, df, market)
 
 
 def _levels(
@@ -549,6 +670,7 @@ def _levels(
     market: str = "",
     df: Optional[pd.DataFrame] = None,
     res: Any = None,
+    primary_code: str = "",
 ) -> Dict[str, Any]:
     from headless_core import align_levels
 
@@ -558,14 +680,14 @@ def _levels(
         if below:
             defense, invalidation = _pair_from_supports(below)
         else:
-            extra = _downside_structure_supports(close, df, res)
+            extra = _downside_structure_supports(close, df, res, primary_code=primary_code)
             if extra:
                 defense, invalidation = _pair_from_supports(extra)
     aligned = align_levels(close, defense, invalidation, bull=bull)
     defense_px = _tick(aligned.get("defense_level"), market)
     invalidation_px = _tick(aligned.get("invalidation_level"), market)
     if bull and (defense_px is None or invalidation_px is None):
-        extra = _downside_structure_supports(close, df, res)
+        extra = _downside_structure_supports(close, df, res, primary_code=primary_code)
         if extra:
             defense, invalidation = _pair_from_supports(extra)
             aligned = align_levels(close, defense, invalidation, bull=bull)
@@ -760,6 +882,7 @@ def resolve_single_verdict(
         scan,
         df,
         res,
+        market,
     )
     anchor_source = None
     if str(chosen.get("primary_code") or "") == "DISPOSITION_RANGE":
@@ -784,7 +907,10 @@ def resolve_single_verdict(
             "invalidation_level": invalidation_px,
         }
     else:
-        levels = _levels(close, src_defense, src_invalidation, chosen.get("direction"), market, df, res)
+        levels = _levels(
+            close, src_defense, src_invalidation, chosen.get("direction"), market, df, res,
+            primary_code=str(chosen.get("primary_code") or ""),
+        )
     try:
         from structure_readout import clamp_invalidation_distance, reanchor_far_defense
 

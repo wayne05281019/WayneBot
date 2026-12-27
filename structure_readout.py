@@ -821,6 +821,7 @@ def reanchor_far_defense(
     cap = _far_cap(df, close)
     dist = (close - d_px) / close if bull else (d_px - close) / close
     is_index = str(market or "").upper() in INDEX_IDS
+    # 個股 dist≈0% 已在上游 _source_levels 改錨真實樞紐；此處只當「非遠距」的退化護欄，不當新生成源。
     if (not is_index) and abs(dist) <= STOCK_ZERO_DIST:
         dist = cap + 1.0
     if dist <= cap + 1e-12:
