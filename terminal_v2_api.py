@@ -2698,6 +2698,15 @@ def macro_regime(taiex_pct, context):
     return "chop"
 
 
+def _tx_active_session(clock: Dict[str, Any]) -> str:
+    """日盤 08:45–13:45 與夜盤 15:00–05:00 互斥；非開盤一律 closed，不拿夜盤冒充日盤。"""
+    if str((clock or {}).get("tx_day") or "") == "open":
+        return "regular"
+    if str((clock or {}).get("tx_night") or "") == "open":
+        return "night"
+    return "closed"
+
+
 def market_overview_view(*, db_path=None, now=None):
     import fugle_client
     from wave_core_guard import load_market_regime_context
@@ -2751,7 +2760,10 @@ def market_overview_view(*, db_path=None, now=None):
                                        "us_sox_night_flag": context.get("us_sox_night_flag"),
                                        "tx_night_pct": context.get("tx_night_pct"),
                                        "sox_pct": context.get("sox_pct")},
-                "dual_safety_light": dual}
+                "dual_safety_light": dual,
+                "tx_regular": fields["tx_day"],
+                "tx_night": fields["tx_night"],
+                "tx_active_session": _tx_active_session(clock)}
 
     try:
         return 200, _MISC_CACHE.get(("market-overview", path), _OVERVIEW_TTL_S, build)
