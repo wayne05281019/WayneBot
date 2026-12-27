@@ -565,14 +565,26 @@ def build_stage_adaptive_intent(
         hold = bool(recent_lo is not None and close >= recent_lo * 0.995)
         long_lower = bool(feat["lower_wick"] >= 0.4)
         shrink = bool(vr5 <= 0.7)
+        vol_surge = bool(vr5 >= 1.5 or vr20 >= 3.0)
+        climax_conflict = bool(mv20 > 0 and last_v >= _CLIMAX_VR20 * mv20)
         long_black = bool(feat["body"] < 0 and feat["body_ratio"] >= 0.55)
         broke = bool(recent_lo is not None and close < recent_lo and long_black and vr5 >= 1.1)
         if broke:
             tags.append("short_abandon")
             diag = "帶量長黑跌破近期整理低點，偏短線主力轉弱棄守"
-        elif hold and (shrink or long_lower):
+        elif vol_surge or climax_conflict:
+            tags.append("high_vol_turnover_warn")
+            bits = ["高檔爆量換手／派發警戒"]
+            if hold:
+                bits.append("回測近期低點支撐未破")
+            if long_lower:
+                bits.append("留長下影承接")
+            else:
+                bits.append("防守位置仍觀察近 2–5 日低點")
+            diag = "、".join(bits)
+        elif hold and shrink and not climax_conflict:
             tags.append("shrink_wash")
-            how = "量能萎縮" if shrink else "留長下影承接"
+            how = "量能萎縮"
             diag = f"回測近期低點支撐未破、{how}，偏量縮洗盤整理、主力未棄守"
         else:
             diag = "多方回測觀察：近 2–5 日低點與短線結構防守尚未確認棄守"

@@ -446,7 +446,8 @@
     below_ma20_and_ma60: '跌破月線與季線', ma20_bias_ge_20pct: '月線乖離逾 20%', ma20_bias_15_20_soft: '月線乖離 15～20%',
     bare_k_bear_conflict: 'K 棒轉弱', intent_distribution_conflict: '量價派發衝突', high_vol_distribution: '高檔爆量派發',
     target_inverted: '目標已在現價之下', target_rr_too_low: '目標賺賠比偏低', target_projection_capped: '遠目標已收斂',
-    target_far_clamped: '遠目標已依波動收斂', target_projection_dropped: '遠目標已略過', volume_missing: '缺量能資料'
+    target_far_clamped: '遠目標已依波動收斂', target_projection_dropped: '遠目標已略過', volume_missing: '缺量能資料',
+    locked_dn_targets_suppressed: '跌停鎖死，暫收斂上方目標', low_vol_consolidation_warn: '量縮整理警戒'
   };
   const CHASE_FLAGS = new Set(['climax_vol_3x', 'climax_vol_4x_severe', 'ma20_bias_ge_20pct']);
   const BIAS_SOFT = new Set(['ma20_bias_ge_20pct', 'ma20_bias_15_20_soft']);
@@ -497,6 +498,10 @@
       (hv && (hv.short_defense_px != null || hv.structure_protect_px != null))));
     if (waitRange && hasLevel) {
       return w.range_mid_poor_rr ? ['amber', '觀望等待｜區間中段'] : ['amber', '觀望等待｜等待確認'];
+    }
+    if (String(v.sub_tag || '') === 'PARABOLIC_EXHAUST_WARN' ||
+        (code === 'PARABOLIC_RUN' && !['bull', 'bear'].includes(v.direction))) {
+      return ['amber', '高乖離警示・觀望'];
     }
     if (!w || !['bull', 'bear'].includes(v.direction)) {
       return ['gray', '結構未明・暫不做'];
@@ -606,9 +611,12 @@
       if (zone && zone.zone_low != null) {
         row(kv('回測觀察區', px(zone.zone_low) + '–' + px(zone.zone_high), 'defense'));
       }
+      const dispWatch = meta.is_disposition || wv.status_note === 'disposition_range';
+      const rrOk = wv.rr1 != null && Number(wv.rr1) >= 1.5;
+      const rrFace = dispWatch && rrOk ? '賺賠比達標（處置觀望）' : (wv.rr_pass_1_5 ? '達 1.5 倍' : '未達 1.5 倍');
       row(kv(bear ? '確認轉弱' : '突破確認', px(wv.confirm_px), 'confirm'),
         kv('賺賠比', wv.rr1 == null ? '—' : Number(wv.rr1).toFixed(2)),
-        el('span', wv.rr_pass_1_5 ? 'v-note' : 'v-warn', wv.rr_pass_1_5 ? '達 1.5 倍' : '未達 1.5 倍'));
+        el('span', (dispWatch && rrOk) || wv.rr_pass_1_5 ? 'v-note' : 'v-warn', rrFace));
       if (wv.range_mid_poor_rr === true && wv.range_mid_note_zh) note(wv.range_mid_note_zh, 'v-warn');
       const hard = flagText(wv.chase_hard);
       if (hard) note('追高硬擋：' + hard, 'v-warn');
@@ -617,8 +625,17 @@
       if (wv.vol_digest_watch) note('量縮回測觀察：符合，看回測是否守穩', 'v-row');
       else note('量縮回測觀察：未出現', 'v-note v-extra');
       if (obs.end_wave_pe != null) note('末端本益比 ' + Number(obs.end_wave_pe).toFixed(1), 'v-note v-extra');
+      const lastBar = (payload.bars_daily || [])[(payload.bars_daily || []).length - 1] || {};
+      const closePx = Number((lastBar.ohlc_adj || lastBar.ohlc_raw || {}).c);
+      const confirmPx = wv.confirm_px;
+      const crossed = confirmPx != null && Number.isFinite(closePx) &&
+        (bear ? closePx <= Number(confirmPx) : closePx >= Number(confirmPx));
       const guide = bear ? '空方結構：不做多，等重新站回再看' :
-        wv.launch_allowed ? '啟動條件具備：仍照確認價與防守執行' : '尚未突破確認：先觀察，不追價';
+        wv.launch_allowed ? '啟動條件具備：仍照確認價與防守執行' :
+        (String(v.primary_code || '') === 'PARABOLIC_RUN' && confirmPx == null) ?
+          '高乖離急噴・不追高，改盯回測防守' :
+        crossed ? '已穿確認價・因量價／乖離過熱暫鎖切入' :
+          '尚未突破確認：先觀察，不追價';
       if (wv.status_note === 'disposition_range') note(guide, 'v-note');
       else note(STATUS_NOTE[wv.status_note] || guide, wv.status_note ? 'v-warn' : 'v-note');
     }
