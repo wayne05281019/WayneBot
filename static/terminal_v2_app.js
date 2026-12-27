@@ -15,6 +15,10 @@
     nameMap: {},
     data: null,
     valuation: null,
+    heatmap: null,
+    heatTab: '',
+    heatCache: {},
+    heatLoading: '',
     controller: null,
     seq: 0,
     liveFailCount: 0
@@ -39,6 +43,13 @@
   const FRESH_TONES = new Set(['fugle', 'backup', 'stale']);
   const LIGHTS = new Set(['green', 'amber', 'red', 'gray']);
   const KINDS = new Set(['stock', 'etf', 'daytrade']);
+  const HEAT_TABS = new Set(['buildup', 'ignite', 'safe_haven', 'rotate_out']);
+  const HEAT_EMPTY_ZH = {
+    buildup: '今日無符合蓄勢第 0 天門檻之族群',
+    ignite: '今日無符合啟動擴散門檻之族群',
+    safe_haven: '今日無符合紅燈避風港門檻之族群',
+    rotate_out: '今日無符合輪出防洗碗門檻之族群'
+  };
   function safeToken(val, allowSet, fallback) {
     const token = String(val ?? '');
     return allowSet.has(token) ? token : (fallback ?? '');
@@ -167,6 +178,8 @@
     if (state.symbol !== sid) {
       state.sideExpanded = false;
       resetSizer();
+      var indBox = $('#industry-ctx');
+      if (indBox) indBox.open = false;
       $('#search').value = '';
       state.viewport = {};
       setActive('#periods', 'data-range', 'latest');
@@ -355,9 +368,21 @@
     var grid = el('div', 'cells');
     (p.status_cells || []).forEach(function (c) {
       var cell = el('div', 'cell' + (c.reliable === false ? ' unreliable' : ''));
+      var value = c.value;
+      var note = c.note;
+      if (c.key === 'sector' || c.label === '產業資金') {
+        var ic = state.data && state.data.industry_context;
+        if (ic) {
+          var rank = ic.rank_by_share != null ? ('第 ' + ic.rank_by_share + ' 名') : (chainShort(ic.chain) || '—');
+          value = rank;
+          if (ic.flow_state_zh) value += '｜' + ic.flow_state_zh;
+          if (ic.wash_dish_warning) value += '｜防洗碗';
+          note = ic.chain || note;
+        }
+      }
       cell.appendChild(el('div', 'c-label', c.label));
-      cell.appendChild(el('div', 'c-val', c.value));
-      if (c.note) cell.title = String(c.note);
+      cell.appendChild(el('div', 'c-val', value == null || value === '' ? '—' : value));
+      if (note) cell.title = String(note);
       grid.appendChild(cell);
     });
     card.appendChild(grid);
@@ -904,6 +929,7 @@
     renderFresh(null);
     renderTug(null);
     sizerDefaults();
+    renderIndustryCtx();
     $('#tb-status').textContent = '日量 ' + TV2Canvas.volumeText(p.header.volume);
     document.title = (p.header || {}).symbol + ' ' + ((p.header || {}).name || '') + '｜終端 v2';
     $('#panes').style.visibility = $('#side').style.visibility = '';
@@ -1394,6 +1420,225 @@
     if (d.basis_note) detail.appendChild(el('p', 'river-meta', d.basis_note));
   }
 
+  function chainShort(name) {
+    var text = String(name || '');
+    if (!text) return '';
+    var parts = text.split('-');
+    return parts[parts.length - 1] || text;
+  }
+
+  function fmtPct(v, scale) {
+    if (v == null || v === '' || Number(v) !== Number(v)) return '—';
+    var n = Number(v);
+    if (scale) n *= 100;
+    var sign = n > 0 ? '+' : '';
+    return sign + (Math.round(n * 10) / 10) + '%';
+  }
+
+  function fmtRatio(v) {
+    if (v == null || v === '' || Number(v) !== Number(v)) return '—';
+    return (Math.round(Number(v) * 100) / 100) + '倍';
+  }
+
+  function usAnchorText(group, ret) {
+    if (group == null || group === '') return '—';
+    if (ret == null || ret === '' || Number(ret) !== Number(ret)) return String(group) + '｜暫無近3日';
+    return String(group) + ' ' + fmtPct(ret, false);
+  }
+
+  function slopeDir(v) {
+    if (v == null || v === '' || Number(v) !== Number(v)) return '斜率—';
+    var n = Number(v);
+    if (n > 0) return '斜率升';
+    if (n < 0) return '斜率降';
+    return '斜率平';
+  }
+
+  function choose(sid) {
+    if (!sid) return;
+    var menu = $('#matches');
+    var input = $('#search');
+    if (menu) menu.hidden = true;
+    if (input) {
+      input.value = '';
+      input.blur();
+      input.setAttribute('aria-expanded', 'false');
+      input.removeAttribute('aria-activedescendant');
+    }
+    drawer(false);
+    showPage('wave');
+    load(sid);
+    if (mobile.matches) window.scrollTo(0, 0);
+  }
+
+  function jumpBtn(cls, text, sid) {
+    var b = el('button', cls, text);
+    b.type = 'button';
+    b.addEventListener('click', function () { choose(sid); });
+    return b;
+  }
+
+  function renderIndustryCtx() {
+    var sum = $('#industry-ctx-sum');
+    var body = $('#industry-ctx-body');
+    if (!sum || !body) return;
+    clear(sum);
+    clear(body);
+    sum.appendChild(document.createTextNode('產業資金與同鏈對比'));
+    var ic = state.data && state.data.industry_context;
+    if (!ic) {
+      body.appendChild(el('div', 'ind-note', '—'));
+      return;
+    }
+    sum.appendChild(el('span', '', chainShort(ic.chain) || ic.chain || '—'));
+    sum.appendChild(el('span', '', ic.rank_by_share != null ? ('第 ' + ic.rank_by_share + ' 名') : '—'));
+    var streak = Number(ic.streak_days) > 0 ? ('連 ' + ic.streak_days + ' 日') : '';
+    sum.appendChild(el('span', '', (ic.flow_state_zh || '') + (streak ? ' ' + streak : '')));
+    if (ic.wash_dish_warning) {
+      sum.appendChild(el('span', 'ind-wash' + (ic.leader && ic.leader.broken ? ' hot' : ''), '防洗碗警戒'));
+    }
+    if (ic.wash_dish_note_zh) body.appendChild(el('div', 'ind-note', ic.wash_dish_note_zh));
+    (ic.secondary_tags || []).forEach(function (t) {
+      if (t) body.appendChild(el('span', 'heat-badge', String(t)));
+    });
+    var us = ic.us_anchor;
+    body.appendChild(el('div', 'ind-note', '美股照妖鏡 ' + (us ? usAnchorText(us.group, us.ret_3d) : '—')));
+    if (ic.leader && ic.leader.symbol) {
+      var leadTxt = '族群龍頭 ' + stockLabel(ic.leader.symbol, ic.leader.name);
+      if (ic.leader.broken) leadTxt += '｜收破均線';
+      body.appendChild(jumpBtn('ind-jump', leadTxt, ic.leader.symbol));
+    }
+    if (ic.peer_insufficient) {
+      body.appendChild(el('div', 'ind-note', '同鏈不足（不跨鏈湊數）'));
+    } else {
+      var peers = el('div', 'ind-peers');
+      (ic.peers || []).forEach(function (p) {
+        if (!p || !p.symbol) return;
+        peers.appendChild(jumpBtn('ind-jump', '同鏈同儕 ' + stockLabel(p.symbol, p.name), p.symbol));
+      });
+      if (peers.firstChild) body.appendChild(peers);
+    }
+  }
+
+  function loadHeatmap() {
+    var day = state.data && (state.data.as_of_date || state.data.as_of);
+    var asOf = day ? String(day).replace(/\D/g, '').slice(0, 8) : '';
+    var url = '/api/v2/sector-heatmap';
+    if (asOf) url += '?as_of=' + encodeURIComponent(asOf);
+    var hit = state.heatCache[url];
+    if (hit) {
+      state.heatmap = hit;
+      renderHeat();
+      return;
+    }
+    if (state.heatLoading === url) {
+      renderHeat();
+      return;
+    }
+    state.heatLoading = url;
+    renderHeat();
+    fetch(url, { cache: 'no-store' })
+      .then(function (r) {
+        if (!r.ok) return { ok: false };
+        return r.json().then(function (j) { return { ok: true, body: j }; });
+      })
+      .then(function (res) {
+        state.heatLoading = '';
+        if (res && res.ok && res.body && res.body.ok !== false) {
+          state.heatmap = res.body;
+          state.heatCache[url] = res.body;
+        } else {
+          state.heatmap = { ok: false };
+        }
+        if (state.page === 'heat') renderHeat();
+      })
+      .catch(function () {
+        state.heatLoading = '';
+        state.heatmap = { ok: false };
+        if (state.page === 'heat') renderHeat();
+      });
+  }
+
+  function renderHeat() {
+    var meta = $('#heat-meta');
+    var list = $('#heat-list');
+    var empty = $('#heat-empty');
+    var clusters = $('#heat-clusters');
+    if (!meta || !list || !empty || !clusters) return;
+    clear(meta); clear(list); clear(clusters);
+    empty.hidden = true;
+    empty.textContent = '';
+    var d = state.heatmap;
+    if (!d) {
+      empty.hidden = false;
+      empty.textContent = '資金熱力圖讀取中';
+      clusters.hidden = true;
+      return;
+    }
+    if (d.ok === false) {
+      empty.hidden = false;
+      empty.textContent = '資金熱力圖暫時無法顯示';
+      clusters.hidden = true;
+      return;
+    }
+    if (!state.heatTab) state.heatTab = safeToken(d.default_tab, HEAT_TABS, 'buildup');
+    document.querySelectorAll('#heat-tabs [data-heat-tab]').forEach(function (b) {
+      var key = safeToken(b.getAttribute('data-heat-tab'), HEAT_TABS, '');
+      b.classList.toggle('active', key && key === state.heatTab);
+    });
+    var regimeZh = { tailwind: '順風', chop: '震盪', risk_off: '風險警戒' }[d.macro_regime] || '震盪';
+    var srcZh = d.source === 'table' ? '盤後帳本' : '唯讀即時計算';
+    var counts = d.counts || {};
+    meta.appendChild(el('span', 'heat-chip', '基準日 ' + (d.as_of || '—')));
+    meta.appendChild(el('span', 'heat-chip', '大盤 ' + regimeZh));
+    meta.appendChild(el('span', 'heat-chip', '來源 ' + srcZh));
+    meta.appendChild(el('span', 'heat-chip', '蓄勢 ' + (counts.buildup || 0) + '　啟動 ' + (counts.ignite || 0) + '　避風港 ' + (counts.safe_haven || 0) + '　輪出 ' + (counts.rotate_out || 0)));
+    var tab = safeToken(state.heatTab, HEAT_TABS, 'buildup');
+    var rows = ((d.tabs || {})[tab]) || [];
+    if (!rows.length) {
+      empty.hidden = false;
+      empty.textContent = HEAT_EMPTY_ZH[tab] || '今日無符合門檻之族群';
+    } else {
+      rows.forEach(function (row) {
+        var card = el('div', 'heat-card');
+        card.appendChild(el('h3', '', row.chain || '—'));
+        var sharePct = (row.turnover_share == null || Number(row.turnover_share) !== Number(row.turnover_share))
+          ? '—' : (Math.round(Number(row.turnover_share) * 1000) / 10) + '%';
+        var advPct = (row.adv_ratio == null || Number(row.adv_ratio) !== Number(row.adv_ratio))
+          ? '—' : (Math.round(Number(row.adv_ratio) * 1000) / 10) + '%';
+        var streak = Number(row.streak_days) > 0 ? ('連 ' + row.streak_days + ' 日') : '連 — 日';
+        card.appendChild(el('div', 'heat-metrics',
+          '佔比 ' + sharePct + '　5日量比 ' + fmtRatio(row.share_ratio_5d) +
+          '　翻紅 ' + advPct + '　超額 ' + fmtPct(row.excess_ret, false) +
+          '　' + streak + '　' + slopeDir(row.heat_slope_3d)));
+        var badges = el('div', 'heat-badges');
+        if (row.counter_trend_ignite) badges.appendChild(el('span', 'heat-badge ignite', '逆勢點火'));
+        if (row.wash_dish_warning) badges.appendChild(el('span', 'heat-badge wash' + (row.leader_broken ? ' wash-hot' : ''), '防洗碗警示'));
+        badges.appendChild(el('span', 'heat-badge', '美股照妖鏡 ' + usAnchorText(row.us_anchor_group, row.us_anchor_ret_3d)));
+        card.appendChild(badges);
+        if (row.leader_symbol) {
+          card.appendChild(jumpBtn('heat-leader', '族群龍頭 ' + stockLabel(row.leader_symbol, row.leader_name), row.leader_symbol));
+        }
+        list.appendChild(card);
+      });
+    }
+    var packs = d.counter_clusters || [];
+    if (!packs.length) {
+      clusters.hidden = true;
+    } else {
+      clusters.hidden = false;
+      clusters.appendChild(el('span', 'heat-metrics', '跨鏈逆勢群聚'));
+      packs.forEach(function (c) {
+        var kind = c.kind === 'limit_up' ? '漲停' : '強勢';
+        clusters.appendChild(el('span', 'heat-cap', (c.chain || '') + '｜' + kind + ' ' + (c.n || 0)));
+        (c.symbols || []).forEach(function (sid) {
+          if (!sid) return;
+          clusters.appendChild(jumpBtn('heat-cap', String(sid), sid));
+        });
+      });
+    }
+  }
+
   function showPage(page) {
     state.page = page;
     setActive('.tb-center', 'data-page', page);
@@ -1402,6 +1647,7 @@
     syncUrl();
     if (page === 'wave') scheduleCharts();
     if (page === 'river') renderRiver();
+    if (page === 'heat') loadHeatmap();
   }
 
   function bindSearch(input) {
@@ -1413,11 +1659,9 @@
       input.setAttribute('aria-expanded', 'false');
       input.removeAttribute('aria-activedescendant');
     };
-    function choose(sid) {
-      if (!sid) return;
-      close(); input.value = ''; input.blur();
-      drawer(false); showPage('wave'); load(sid);
-      if (mobile.matches) window.scrollTo(0, 0);
+    function pickRow(sid) {
+      close();
+      choose(sid);
     }
     function focusRow(n) {
       active = (n + matches.length) % matches.length;
@@ -1437,7 +1681,7 @@
         b.append(el('b','',r.symbol), el('span','',r.name), el('small','',markets[r.market]));
         b.onpointerdown = e => e.preventDefault();
         b.onmousedown = e => e.preventDefault();
-        b.onclick = () => choose(r.symbol);
+        b.onclick = () => pickRow(r.symbol);
         menu.append(b);
       });
       menu.hidden = false;
@@ -1629,6 +1873,14 @@
     $('#sizer').addEventListener('toggle', () => {
       if ($('#sizer').open) { sizerDefaults(); runSizer(); }
       fitSide();
+    });
+    var industryBox = $('#industry-ctx');
+    if (industryBox) industryBox.addEventListener('toggle', fitSide);
+    document.querySelectorAll('#heat-tabs [data-heat-tab]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        state.heatTab = safeToken(b.getAttribute('data-heat-tab'), HEAT_TABS, 'buildup');
+        renderHeat();
+      });
     });
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('resize', fitSide);
