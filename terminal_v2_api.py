@@ -1850,6 +1850,13 @@ def chart_payload_view(
                                       "fill": bool(meta.get("in_fill_window")),
                                       "frozen": bool(meta.get("is_liquidity_frozen")),
                                       "disposition": bool(meta.get("is_disposition"))})
+    industry_context = None
+    try:
+        from sector_flow_ledger import get_stock_industry_context
+
+        industry_context = get_stock_industry_context(path, sid, as_of=day, persist=False)
+    except Exception:
+        industry_context = None
     return 200, {
         "symbol": sid,
         "tf": tf,
@@ -1862,6 +1869,7 @@ def chart_payload_view(
         "payload": view,
         "bars_daily_history": history,
         "presentation": presentation,
+        "industry_context": industry_context,
     }
 
 
@@ -2998,6 +3006,37 @@ def valuation_view(symbol: str, as_of: str = "", db_path: Optional[str] = None):
     return 200, payload
 
 
+def sector_heatmap_view(as_of: str = "", db_path: Optional[str] = None, macro_regime: str = ""):
+    """GET /api/v2/sector-heatmap：sqlite mode=ro、persist=False，不寫庫、不發外網。"""
+    from sector_flow_ledger import build_sector_heatmap_payload
+    from wave_core_guard import load_market_regime_context
+
+    path = db_path or _db_path()
+    day = "".join(ch for ch in str(as_of or "") if ch.isdigit())[:8]
+    regime = str(macro_regime or "").strip()
+    if not regime:
+        try:
+            ctx = load_market_regime_context(path)
+            regime = "risk_off" if ctx.get("systemic_risk_off") else (ctx.get("swing_structure_light") or "chop")
+        except Exception:
+            regime = "chop"
+    try:
+        payload = build_sector_heatmap_payload(path, as_of=day or None, macro_regime=regime, persist=False)
+    except sqlite3.Error:
+        return 200, {
+            "ok": False,
+            "as_of": day,
+            "macro_regime": regime,
+            "default_tab": "buildup",
+            "source": "on_the_fly_ro",
+            "tabs": {k: [] for k in ("buildup", "ignite", "safe_haven", "rotate_out")},
+            "all_chains": [],
+            "counter_clusters": [],
+            "note": "db_unavailable",
+        }
+    return 200, payload
+
+
 def handle_live_request(handler, route):
     from urllib.parse import parse_qs, urlparse
 
@@ -3078,6 +3117,10 @@ def handle_request(handler: Any, route: str) -> None:
         return
     if route == "/api/v2/valuation":
         code, payload = valuation_view(first("symbol"), first("as_of") or "", _db_path())
+        _send_json(handler, code, payload, "no-store")
+        return
+    if route == "/api/v2/sector-heatmap":
+        code, payload = sector_heatmap_view(first("as_of") or "", _db_path())
         _send_json(handler, code, payload, "no-store")
         return
     if route.startswith("/terminal-v2/static/"):

@@ -309,6 +309,36 @@ def _m015_market_margin_daily(conn: sqlite3.Connection) -> None:
     )
 
 
+def _m016_sector_flow_daily(conn: sqlite3.Connection) -> None:
+    """CMoney 144 鏈五態連續性資金帳本。CREATE IF NOT EXISTS，可重跑。不改既有表。"""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS sector_flow_daily (
+            trade_date TEXT NOT NULL,
+            chain TEXT NOT NULL,
+            stock_count INTEGER NOT NULL DEFAULT 0,
+            turnover_twd REAL,
+            turnover_share REAL,
+            share_ratio_5d REAL,
+            adv_ratio REAL,
+            excess_ret REAL,
+            limit_up_count INTEGER NOT NULL DEFAULT 0,
+            flow_state TEXT NOT NULL DEFAULT 'neutral',
+            streak_days INTEGER NOT NULL DEFAULT 0,
+            heat_slope_3d REAL,
+            counter_trend_ignite INTEGER NOT NULL DEFAULT 0,
+            leader_symbol TEXT,
+            leader_broken INTEGER NOT NULL DEFAULT 0,
+            wash_dish_warning INTEGER NOT NULL DEFAULT 0,
+            us_anchor_group TEXT,
+            us_anchor_ret_3d REAL,
+            updated_at TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (trade_date, chain)
+        );
+        """
+    )
+
+
 MIGRATIONS: Tuple[Tuple[int, str, Callable[[sqlite3.Connection], None]], ...] = (
     (1, "daily_quotes 加 source/fetched_at 溯源", _m001_daily_quotes_lineage),
     (2, "daily_sector_flow 加 top_sell_*", _m002_sector_flow_top_sell),
@@ -325,6 +355,7 @@ MIGRATIONS: Tuple[Tuple[int, str, Callable[[sqlite3.Connection], None]], ...] = 
     (13, "期交所成交 zip 已抓紀錄", _m013_taifex_tick_zips),
     (14, "話筒步驟落盤 tg_actor_pending", _m014_tg_actor_pending),
     (15, "大盤融資金額增減（信用交易統計）", _m015_market_margin_daily),
+    (16, "sector_flow_daily 五態連續性資金帳本", _m016_sector_flow_daily),
 )
 
 LATEST_VERSION = max(v for v, _, _ in MIGRATIONS)
