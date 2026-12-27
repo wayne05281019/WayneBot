@@ -9,16 +9,28 @@ import statistics
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 PRODUCTION_DB = os.path.realpath("/workspace/data/wayne_market.db")
 ABOUT_FIVE_YEARS_DAYS = 5 * 366
 PE_MAX = 150.0
 PS_MAX = 30.0
+PS_MIN = 0.05
 # 月營收庫與公開觀測站同一套：金額是千元。PS 分母要元。
 REVENUE_THOUSAND_TO_YUAN = 1000.0
+# 季報淨利為千元、EPS 為元；implied shares 達量級才 ×1000 還原股數。
+INCOME_THOUSAND_TO_SHARES = 1000.0
+IMPLIED_NET_THOUSAND_FLOOR = 10_000.0
+SHARE_COUNT_MAX = 1.0e12
+MCAP_SANITY_MAX = 2.0e14
 SHARE_STEP = 0.05
 EPS_SHARE_FLOOR = 0.20
+PE_CEILING_LO = 20.0
+PE_CEILING_HI = 25.0
+OP_INCOME_SHARE_FLOOR = 0.35
+REV_DROP_Q_RATIO = 0.85
+MOM_DROP_PCT = -30.0
 
 BIAS_STEPS: Tuple[Tuple[str, str], ...] = (
     ("強勢多頭", "#00E5FF"),
@@ -45,11 +57,24 @@ def assert_writable(db_path: str) -> str:
 
 @contextmanager
 def ro_connect(db_path: str):
-    """網頁讀庫走 get_db_connection(write=False)。不在這裡寫入。"""
-    from wayne_db import get_db_connection
-
-    with get_db_connection(db_path, write=False) as conn:
+    """既有檔走 sqlite URI mode=ro；缺檔才退回普通連線（不擋既有空庫測）。"""
+    raw = os.fspath(db_path)
+    if str(raw).startswith("file:"):
+        uri = str(raw)
+        if "mode=ro" not in uri:
+            uri += ("&" if "?" in uri else "?") + "mode=ro"
+        conn = sqlite3.connect(uri, uri=True, timeout=30.0)
+    else:
+        real = os.path.realpath(raw)
+        if os.path.exists(real):
+            conn = sqlite3.connect(Path(real).as_uri() + "?mode=ro", uri=True, timeout=30.0)
+        else:
+            conn = sqlite3.connect(real, timeout=30.0)
+    conn.row_factory = sqlite3.Row
+    try:
         yield conn
+    finally:
+        conn.close()
 
 
 def ymd(raw: Any) -> str:
@@ -100,10 +125,13 @@ def keep_pe(pe: Optional[float]) -> bool:
     return 0 < float(pe) <= PE_MAX
 
 
-def keep_ps(ps: Optional[float]) -> bool:
+def keep_ps(ps: Optional[float], *, floor: float = 0.0) -> bool:
     if ps is None:
         return False
-    return 0 < float(ps) <= PS_MAX
+    val = float(ps)
+    if float(floor) > 0:
+        return float(floor) <= val <= PS_MAX
+    return 0 < val <= PS_MAX
 
 
 def bands_of(values: Sequence[float]) -> Dict[str, Optional[float]]:
@@ -192,6 +220,10 @@ def implied_shares(net: Optional[float], eps: Optional[float]) -> Optional[float
         return None
     shares = float(net) / float(eps)
     if shares <= 0:
+        return None
+    if abs(float(net)) >= IMPLIED_NET_THOUSAND_FLOOR:
+        shares *= INCOME_THOUSAND_TO_SHARES
+    if shares > SHARE_COUNT_MAX:
         return None
     return shares
 
@@ -332,6 +364,87 @@ def _f(raw: Any) -> Optional[float]:
     return val
 
 
+def sane_share_count(shares: Optional[float], price: float = 0.0) -> Optional[float]:
+    """市值量級防呆：單位異常時退回未還原股數，仍不合理則不上。"""
+    if shares is None or float(shares) <= 0:
+        return None
+    val = float(shares)
+    px = float(price or 0)
+    if val > SHARE_COUNT_MAX or (px > 0 and val * px > MCAP_SANITY_MAX):
+        alt = val / INCOME_THOUSAND_TO_SHARES
+        if alt > 0 and alt <= SHARE_COUNT_MAX and (px <= 0 or alt * px <= MCAP_SANITY_MAX):
+            return alt
+        return None
+    return val
+
+
+def non_op_inflation_flag(rows: Sequence[Dict[str, Any]], as_of: str = "") -> bool:
+    op_map = expand_cumulative_field(rows, "operating_income")
+    net_map = expand_cumulative_field(rows, "net_income")
+    keys = sorted(set(op_map) & set(net_map))
+    if as_of:
+        keys = [k for k in keys if quarter_end(*k) <= as_of]
+    keys = keys[-4:]
+    if len(keys) < 2:
+        return False
+    op_sum = sum(float(op_map[k]) for k in keys)
+    net_sum = sum(float(net_map[k]) for k in keys)
+    if any(float(net_map[k]) > 0 and float(op_map[k]) <= 0 for k in keys):
+        return True
+    return bool(net_sum > 0 and op_sum < net_sum * OP_INCOME_SHARE_FLOOR)
+
+
+def rev_drop_flag(months: Sequence[Dict[str, Any]], income_rows: Sequence[Dict[str, Any]], as_of: str = "") -> bool:
+    end = yyyymm(as_of)
+    picked: List[Tuple[str, float, Optional[float]]] = []
+    for row in months or ():
+        key = yyyymm(row.get("yyyymm") or row.get("month") or "")
+        if len(key) != 6 or (end and key > end):
+            continue
+        rev = _f(row.get("revenue"))
+        if rev is None:
+            continue
+        picked.append((key, float(rev), _f(row.get("mom_pct"))))
+    picked.sort()
+    if not picked:
+        return False
+    _key, last_rev, last_mom = picked[-1]
+    if last_mom is not None and float(last_mom) <= MOM_DROP_PCT:
+        return True
+    rev_map = expand_cumulative_field(income_rows, "revenue")
+    last_q = None
+    for year, season in sorted(rev_map):
+        qe = quarter_end(year, season)
+        if as_of and qe > as_of:
+            continue
+        last_q = float(rev_map[(year, season)])
+    if last_q is None or last_q <= 0:
+        return False
+    return float(last_rev) * 3.0 < float(last_q) * REV_DROP_Q_RATIO
+
+
+def valuation_notes(*, industry: str, pe: Optional[float], is_etf: bool) -> List[Dict[str, Any]]:
+    if is_etf:
+        return [{"kind": "etf", "text": _ETF_NOTE}]
+    notes: List[Dict[str, Any]] = []
+    ind = str(industry or "")
+    if "半導體" in ind:
+        notes.append({
+            "kind": "foundry_pe_ceiling",
+            "text": "晶圓代工龍頭常見本益比天花板參照帶約 20x–25x，僅供對照、非買訊",
+        })
+        if pe is not None and float(pe) > PE_CEILING_HI:
+            notes.append({"kind": "pe_vs_ceiling", "text": "現況本益比高於 25x 參照上緣"})
+        elif pe is not None and float(pe) < PE_CEILING_LO:
+            notes.append({"kind": "pe_vs_ceiling", "text": "現況本益比低於 20x 參照下緣"})
+    if "電子通路" in ind or "通路業" in ind:
+        notes.append({
+            "kind": "channel_low_pe",
+            "text": "電子通路股常態本益比偏低，不宜用晶圓代工倍數衡量",
+        })
+    return notes
+
+
 @dataclass
 class ValuationRiverView:
     stock_id: str
@@ -373,8 +486,13 @@ class ValuationRiverView:
     ps_sample: Tuple[float, ...] = ()
     bias_closes: Tuple[float, ...] = ()
     wave_degree: str = ""
+    pe_anomaly: str = ""
+    non_op_inflation_flag: bool = False
+    rev_drop_flag: bool = False
+    valuation_notes: List[Dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
+        shown_ps = self.ps if keep_ps(self.ps, floor=PS_MIN) else None
         return {
             "stock_id": self.stock_id,
             "as_of": self.as_of,
@@ -413,6 +531,12 @@ class ValuationRiverView:
             "axis_start": self.axis_start,
             "wave_degree": self.wave_degree,
             "inference": "滾動推論，非買訊",
+            "shown_pe": self.pe,
+            "shown_ps": shown_ps,
+            "pe_anomaly": self.pe_anomaly or None,
+            "non_op_inflation_flag": bool(self.non_op_inflation_flag),
+            "rev_drop_flag": bool(self.rev_drop_flag),
+            "valuation_notes": list(self.valuation_notes or []),
         }
 
 
@@ -421,6 +545,10 @@ def _apply_mode(view: ValuationRiverView, mode: str) -> ValuationRiverView:
     active = float(view.forward_eps if use_forward else view.ttm_eps)
     estimated = bool(use_forward and active > 0)
     pe = (view.price / active) if (view.price > 0 and active > 0) else None
+    pe_anomaly = ""
+    if pe is not None and not keep_pe(pe):
+        pe_anomaly = "pe_out_of_range"
+        pe = None
     pe_hidden = view.is_etf or active <= 0 or pe is None
     if view.is_etf:
         lead, pe_role, ps_role = "股價營收比主導", "hidden", "hidden"
@@ -446,7 +574,15 @@ def _apply_mode(view: ValuationRiverView, mode: str) -> ValuationRiverView:
     scenarios = pe_boxes if shown_pe is not None else ps_boxes
     if used_eps > 0 and view.price > 0 and abs(used_eps - float(active or 0)) > 0.05 and not pe_hidden:
         shown_pe = view.price / used_eps
-        pe_pct = rank_pct(view.pe_sample, shown_pe)
+        if not keep_pe(shown_pe):
+            shown_pe = None
+            pe_hidden = True
+            pe_anomaly = "pe_out_of_range"
+            pe_pct = None
+            lead, pe_role = "股價營收比主導", "hidden"
+            ps_role = "reference" if view.is_financial else "primary"
+        else:
+            pe_pct = rank_pct(view.pe_sample, shown_pe)
     ps_pct = view.ps_pct
     if used_sps > 0 and view.price > 0 and abs(used_sps - float(view.ttm_rev_per_share or 0)) > 0.05:
         ps_pct = rank_pct(view.ps_sample, view.price / used_sps)
@@ -497,6 +633,7 @@ def _apply_mode(view: ValuationRiverView, mode: str) -> ValuationRiverView:
         scenarios=scenarios,
         note=note if view.is_etf or pe_hidden or estimated else view.note or note,
         river=river,
+        pe_anomaly=pe_anomaly,
     )
 
 
@@ -759,19 +896,26 @@ def _build_from_conn(
             sid, is_etf=True, is_financial=financial, note=_ETF_NOTE,
             lead="股價營收比主導", pe_hidden=True, pe_role="hidden", ps_role="hidden",
             bias_label=label, bias_hex=color,
+            valuation_notes=valuation_notes(industry=industry, pe=None, is_etf=True),
         )
     income_rows: List[Dict[str, Any]] = []
     if _table(conn, "quarterly_income"):
-        income_rows = [dict(r) for r in conn.execute(
-            "SELECT year, season, eps, net_income FROM quarterly_income WHERE stock_id=? ORDER BY year, season",
-            (sid,),
-        )]
+        icols = _cols(conn, "quarterly_income")
+        iwant = [c for c in ("year", "season", "eps", "net_income", "operating_income", "revenue") if c in icols]
+        if iwant:
+            income_rows = [dict(r) for r in conn.execute(
+                f"SELECT {', '.join(iwant)} FROM quarterly_income WHERE stock_id=? ORDER BY year, season",
+                (sid,),
+            )]
     months: List[Dict[str, Any]] = []
     if _table(conn, "monthly_revenue"):
-        months = [dict(r) for r in conn.execute(
-            "SELECT yyyymm, revenue FROM monthly_revenue WHERE stock_id=?",
-            (sid,),
-        )]
+        mcols = _cols(conn, "monthly_revenue")
+        mwant = [c for c in ("yyyymm", "revenue", "mom_pct") if c in mcols]
+        if mwant:
+            months = [dict(r) for r in conn.execute(
+                f"SELECT {', '.join(mwant)} FROM monthly_revenue WHERE stock_id=?",
+                (sid,),
+            )]
     emerging = _is_emerging(market)
     prices: List[Tuple[str, float, float]] = []
     if emerging and _table(conn, "emerging_quotes"):
@@ -795,7 +939,14 @@ def _build_from_conn(
     quarters = restore_quarters(income_rows)
     axis = quarters[0]["end"] if quarters else ""
     stamp = as_of or (prices[-1][0] if prices else "")
-    shares = resolve_shares(quarters, _load_capital(conn, sid), previous_shares) or 0.0
+    window_px = 0.0
+    if prices:
+        cand = [row for row in prices if (not stamp or row[0] <= stamp)]
+        window_px = cand[-1][1] if cand else prices[-1][1]
+    shares = sane_share_count(
+        resolve_shares(quarters, _load_capital(conn, sid), previous_shares),
+        window_px,
+    ) or 0.0
     fwd = float(forward_eps) if forward_eps is not None else _load_forward(conn, sid)
     window = [row for row in prices if (not stamp or row[0] <= stamp)]
     if stamp:
@@ -833,9 +984,10 @@ def _build_from_conn(
     ps_now = ps_ratio(last_px, shares, ttm_rev)
     if not keep_ps(ps_now):
         ps_now = None
+    flag_day = last_day or stamp
     view = ValuationRiverView(
         stock_id=sid,
-        as_of=last_day or stamp,
+        as_of=flag_day,
         price=last_px,
         shares=float(shares or 0),
         ttm_eps=ttm_eps,
@@ -857,8 +1009,11 @@ def _build_from_conn(
         ps_sample=tuple(ps_sample),
         bias_closes=closes,
         note="滾動推論，非買訊",
+        non_op_inflation_flag=non_op_inflation_flag(income_rows, flag_day),
+        rev_drop_flag=rev_drop_flag(months, income_rows, flag_day),
     )
-    return _apply_mode(view, mode)
+    out = _apply_mode(view, mode)
+    return replace(out, valuation_notes=valuation_notes(industry=industry, pe=out.pe, is_etf=False))
 
 
 def ensure_bands_table(conn: sqlite3.Connection) -> None:

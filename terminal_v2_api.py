@@ -2917,6 +2917,87 @@ def position_size_view(query):
     return 200, {"ok": True, **row}
 
 
+def valuation_view(symbol: str, as_of: str = "", db_path: Optional[str] = None):
+    """GET /api/v2/valuation：sqlite mode=ro、persist=False，不寫庫。"""
+    from valuation_river import PS_MIN, build_valuation, keep_ps
+
+    sid = "".join(ch for ch in str(symbol or "") if ch.isalnum())[:8].upper()
+    if not _SYMBOL_RE.match(sid):
+        return 400, {"ok": False, "error": "invalid_symbol"}
+    path = db_path or _db_path()
+    day = "".join(ch for ch in str(as_of or "") if ch.isdigit())[:8]
+    official = None
+    in_uv = False
+    uv_mark = ""
+    try:
+        with _read(path, timeout=5.0) as con:
+            if not day:
+                row = _row(con, "SELECT MAX(date) FROM daily_quotes WHERE stock_id=?", sid)
+                day = "".join(ch for ch in str((row or [""])[0] or "") if ch.isdigit())[:8]
+            got = _row(
+                con,
+                "SELECT date, pe, pb, dividend_yield, source FROM daily_valuation "
+                "WHERE stock_id=? AND date<=? ORDER BY date DESC LIMIT 1",
+                sid,
+                day or "99991231",
+            )
+            if got:
+                official = {
+                    "date": got[0],
+                    "pe": got[1],
+                    "pb": got[2],
+                    "dividend_yield": got[3],
+                    "source": got[4],
+                }
+            if day:
+                pick = _row(
+                    con,
+                    "SELECT mark FROM undervalue_picks WHERE stock_id=? AND as_of=? LIMIT 1",
+                    sid,
+                    day,
+                )
+                if pick:
+                    in_uv = True
+                    uv_mark = str(pick[0] or "")
+        view = build_valuation(path, sid, as_of=day, persist=False)
+    except sqlite3.Error:
+        return 200, {
+            "ok": True,
+            "symbol": sid,
+            "as_of": day,
+            "is_etf": False,
+            "loss_making": False,
+            "pe": None,
+            "ps": None,
+            "shown_pe": None,
+            "shown_ps": None,
+            "official_valuation": None,
+            "in_undervalue_picks": False,
+        }
+    loss = (not view.is_etf) and float(view.ttm_eps or 0) <= 0
+    payload = view.to_dict()
+    shown_pe = None if (view.is_etf or loss) else payload.get("shown_pe")
+    shown_ps = None if (view.is_etf or loss) else payload.get("shown_ps")
+    if shown_ps is not None and not keep_ps(shown_ps, floor=PS_MIN):
+        shown_ps = None
+    payload.update({
+        "ok": True,
+        "symbol": sid,
+        "as_of": view.as_of or day,
+        "is_etf": bool(view.is_etf),
+        "loss_making": bool(loss),
+        "shown_pe": shown_pe,
+        "shown_ps": shown_ps,
+        "official_valuation": official,
+        "in_undervalue_picks": in_uv,
+        "undervalue_mark": uv_mark or None,
+    })
+    if view.is_etf or loss:
+        payload["pe"] = None
+        payload["ps"] = None
+    return 200, payload
+
+
 def handle_live_request(handler, route):
     from urllib.parse import parse_qs, urlparse
 
@@ -2993,6 +3074,10 @@ def handle_request(handler: Any, route: str) -> None:
         return
     if route == "/api/v2/position-size":
         code, payload = position_size_view(query)
+        _send_json(handler, code, payload, "no-store")
+        return
+    if route == "/api/v2/valuation":
+        code, payload = valuation_view(first("symbol"), first("as_of") or "", _db_path())
         _send_json(handler, code, payload, "no-store")
         return
     if route.startswith("/terminal-v2/static/"):
