@@ -153,7 +153,7 @@ def test_frontend_flow_fields_and_flag_labels_match_backend():
         "climax_vol_3x", "climax_vol_4x_severe", "thin_liquidity_mv20_lt_500", "below_ma20_and_ma60",
         "ma20_bias_ge_20pct", "ma20_bias_15_20_soft", "bare_k_bear_conflict", "intent_distribution_conflict",
         "high_vol_distribution", "target_inverted", "target_rr_too_low", "target_projection_capped",
-        "target_projection_dropped", "volume_missing",
+        "target_projection_dropped", "volume_missing", "locked_dn_targets_suppressed",
     }
     assert emitted <= labelled, emitted - labelled
 

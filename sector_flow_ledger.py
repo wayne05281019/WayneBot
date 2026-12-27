@@ -975,6 +975,26 @@ def _compute_days(
     return out
 
 
+def _sector_table_snapshot_incomplete(
+    table_rows: Sequence[Dict[str, Any]],
+    mapping: Dict[str, str],
+) -> bool:
+    """表有列但鏈數殘缺或 share_ratio_5d 全是 lookback=1 回退值時，heatmap 改走唯讀近窗。"""
+    expected = {str(c) for c in (mapping or {}).values() if str(c or "").strip()}
+    if not expected or not table_rows:
+        return False
+    got = {str(r.get("chain") or "") for r in table_rows if str(r.get("chain") or "").strip()}
+    thin = len(got) < 0.9 * len(expected)
+    ratios = []
+    for row in table_rows:
+        try:
+            ratios.append(float(row.get("share_ratio_5d")))
+        except (TypeError, ValueError):
+            continue
+    fake_ratio = bool(ratios) and all(abs(x - 1.0) < 1e-9 for x in ratios)
+    return bool(thin or (fake_ratio and len(got) < len(expected)))
+
+
 def persist_sector_flow_daily(db_path: str, as_of: Optional[str] = None) -> Dict[str, Any]:
     """盤後寫入。表空則補近 60 交易日；失敗由呼叫端隔離。"""
     from db_migrations import run_migrations
@@ -987,8 +1007,11 @@ def persist_sector_flow_daily(db_path: str, as_of: Optional[str] = None) -> Dict
             n = int(conn.execute("SELECT COUNT(*) FROM sector_flow_daily").fetchone()[0] or 0)
     finally:
         conn.close()
-    look = BACKFILL_DAYS if n == 0 else 1
+    look = BACKFILL_DAYS if n == 0 else max(OTF_WINDOW, 10)
     rows = compute_sector_flow_window(db_path, as_of, lookback_days=look, persist=False)
+    target = _ymd(as_of) or (str(rows[-1].get("trade_date") or "") if rows else "")
+    if n > 0 and target:
+        rows = [r for r in rows if str(r.get("trade_date") or "") == target]
     if not rows:
         return {"ok": True, "n": 0, "as_of": _ymd(as_of), "backfill": n == 0}
     conn = _rw(db_path)
@@ -1121,7 +1144,7 @@ def _heatmap_bundle(
             rows_hit = _cache_get(rows_key)
         table_rows = []
         source = "on_the_fly_ro"
-        mapping: Dict[str, str] = {}
+        mapping: Dict[str, str] = _load_mapping(conn)
         quotes: Dict[str, Dict[str, Dict[str, Any]]] = {}
         dates: List[str] = []
         twii_pct = 0.0
@@ -1130,26 +1153,36 @@ def _heatmap_bundle(
         if rows_hit:
             table_rows = list(rows_hit.get("table_rows") or [])
             source = rows_hit.get("source") or source
-            mapping = dict(rows_hit.get("mapping") or {})
+            mapping = dict(rows_hit.get("mapping") or mapping)
             names = dict(rows_hit.get("names") or {})
             clusters = list(rows_hit.get("clusters") or [])
         else:
             table_rows = _rows_from_table(conn, as_of_day) if as_of_day else []
             source = "table" if table_rows else "on_the_fly_ro"
-            mapping = _load_mapping(conn)
-            clusters = []
-            if not table_rows:
-                flow, clusters, mapping = compute_sector_flow_window_with_meta(
-                    db_path, as_of_day, lookback_days=OTF_WINDOW
-                )
-                table_rows = [r for r in flow if r.get("trade_date") == as_of_day]
-                source = "on_the_fly_ro"
+        live_map = _load_mapping(conn)
+        if live_map:
+            mapping = live_map
+        if (not table_rows) or _sector_table_snapshot_incomplete(table_rows, mapping):
+            flow, clusters, mapping = compute_sector_flow_window_with_meta(
+                db_path, as_of_day, lookback_days=OTF_WINDOW
+            )
+            table_rows = [r for r in flow if r.get("trade_date") == as_of_day]
+            source = "on_the_fly_ro"
             names = _load_names(conn, list(mapping))
             _cache_put(
                 rows_key,
                 {"table_rows": table_rows, "source": source, "mapping": mapping, "names": names, "clusters": clusters},
                 _heat_ttl(),
             )
+        elif not rows_hit:
+            names = _load_names(conn, list(mapping))
+            _cache_put(
+                rows_key,
+                {"table_rows": table_rows, "source": source, "mapping": mapping, "names": names, "clusters": clusters},
+                _heat_ttl(),
+            )
+        elif not names:
+            names = _load_names(conn, list(mapping))
     finally:
         conn.close()
     ranked = sorted(table_rows, key=lambda r: (-float(r.get("turnover_share") or 0), r.get("chain") or ""))
@@ -1195,6 +1228,16 @@ def build_sector_heatmap_payload(
     if persist:
         persist = False
     return dict(_heatmap_bundle(db_path, as_of, macro_regime)["payload"])
+
+
+def get_sector_heatmap(
+    db_path: str,
+    as_of: Optional[str] = None,
+    macro_regime: str = "chop",
+    persist: bool = False,
+) -> Dict[str, Any]:
+    """heatmap 唯讀入口；等同 build_sector_heatmap_payload，persist 一律視為 False。"""
+    return build_sector_heatmap_payload(db_path, as_of=as_of, macro_regime=macro_regime, persist=False)
 
 
 def get_stock_industry_context(
