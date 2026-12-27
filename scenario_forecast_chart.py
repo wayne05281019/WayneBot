@@ -18,7 +18,7 @@ import shutil
 import threading
 import time
 from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from zoneinfo import ZoneInfo
 
 import matplotlib
@@ -1648,16 +1648,13 @@ def _clip_caption(text: str, limit: int) -> str:
 
 
 def _telegram_ssot_try(res: Any, sid: str, db_path: str, *, as_of: str = "", mode: str = "close") -> Optional[Dict[str, Any]]:
-    """盤中／盤後同源接線；無庫或引擎失敗就降級。畫布 res 只掛 telegram_ssot，不改浪段欄。"""
+    """盤中／盤後同源接線；無庫或引擎失敗就降級。不改 res.mode；三線／目標／凍結膠囊走 apply_ssot。"""
     try:
-        from portrait_chart_v2 import build_telegram_ssot_bundle
+        from portrait_chart_v2 import apply_ssot_to_wave_result, build_telegram_ssot_bundle
 
         bundle = build_telegram_ssot_bundle(sid, db_path=db_path, as_of=as_of, mode=mode)
         if bundle:
-            try:
-                res.telegram_ssot = bundle
-            except Exception:
-                pass
+            apply_ssot_to_wave_result(res, bundle)
             return bundle
     except Exception:
         logger.debug("telegram ssot 略過 sid=%s", sid, exc_info=True)
@@ -1965,9 +1962,24 @@ def _paint_one_future(ax, res: Any, n: int, last_c: float, crop: int, is_bear: b
     px = 0.0
     color = "#F43F5E" if is_bear else "#E7C98A"
     label = "主路徑"
+    ssot = dict(getattr(res, "telegram_ssot", None) or {})
+    ssot_empty = bool(ssot) and not list(ssot.get("targets") or [])
     dual = getattr(res, "dual_scenario", None)
     primary = getattr(dual, "primary", None) if dual is not None and getattr(dual, "enabled", False) else None
     force_band = primary is not None and not list(getattr(primary, "target_prices", None) or [])
+    if ssot_empty:
+        force_band = True
+        primary = None
+        ax._wayne_target = None
+    elif ssot:
+        from portrait_chart_v2 import _ssot_target_map
+
+        mapped = _ssot_target_map(ssot)
+        if mapped:
+            force_band = False
+            primary = None
+            px = next(iter(mapped.values()))
+            label = next(iter(mapped.keys()))
     if force_band:
         primary = None
     if primary is not None:
@@ -1976,7 +1988,7 @@ def _paint_one_future(ax, res: Any, n: int, last_c: float, crop: int, is_bear: b
             px = tgts[0]
             color = str(getattr(primary, "arrow_color", "") or PRIMARY_COL)
             label = str(getattr(primary, "label", "") or label)
-    if px <= 0 and not force_band:
+    if px <= 0 and not force_band and not ssot_empty:
         merged = merge_close_targets({str(k): float(v) for k, v in (getattr(res, "targets", None) or {}).items()})
         vals = [float(v) for v in merged.values() if float(v) > 0]
         if is_bear:
@@ -1988,7 +2000,7 @@ def _paint_one_future(ax, res: Any, n: int, last_c: float, crop: int, is_bear: b
         if px:
             label = next((k for k, v in merged.items() if abs(float(v) - px) < 1e-6), label)
     cp = getattr(res, "chart_pattern", None)
-    if px <= 0 and cp is not None and not force_band:
+    if px <= 0 and cp is not None and not force_band and not ssot_empty:
         try:
             px = float(getattr(cp, "target", 0) or 0)
         except (TypeError, ValueError):
@@ -2326,17 +2338,32 @@ def spread_label_ys(
     return out
 
 
+def _ssot_on_ax(ax: Any) -> Dict[str, Any]:
+    raw = getattr(ax, "_wayne_ssot", None)
+    return dict(raw) if isinstance(raw, Mapping) else {}
+
+
 def _key_levels(ax: Any, levels: Sequence[Tuple[float, str, str]], defense: float) -> List[Tuple[float, str, str]]:
     """主圖右軸只留防守與一個主目標。費波、型態階梯、爆量、分界等長說明改寫在下方卡片。
 
-    兩者都沒有時退回失效線，主圖至少有一條可守的價。
+    兩者都沒有時退回失效線，主圖至少有一條可守的價。有 telegram_ssot 時防守／目標以 SSOT 為準。
     """
+    ssot = _ssot_on_ax(ax)
+    if ssot:
+        try:
+            ssot_def = float(ssot.get("defense_px") or 0)
+        except (TypeError, ValueError):
+            ssot_def = 0.0
+        if ssot_def > 0:
+            defense = ssot_def
     out: List[Tuple[float, str, str]] = []
     feet = [lv for lv in levels if any(k in str(lv[1]) for k in ("左腳", "右腳"))]
     if defense > 0:
         label = f"防守 {fmt_px(defense)}"
         out.append((float(defense), label, _DEF_YELLOW))
     tgt = getattr(ax, "_wayne_target", None)
+    if ssot and not list(ssot.get("targets") or []):
+        tgt = None
     if tgt and float(tgt[0]) > 0:
         px = float(tgt[0])
         if not out or abs(px - out[0][0]) > max(abs(px), 1.0) * 0.005:
@@ -4365,9 +4392,23 @@ def render_scenario_layout(
                 short = short.replace("W4壓", "W4回測", 1)
             levels.append((float(fval), f"{short} {fmt_px(fval)}", col))
         tgt_cols = ["#F87171", "#FB923C", "#FACC15"]
-        for k, (tname, tval) in enumerate((res.targets or {}).items()):
+        ssot_lv = dict(getattr(res, "telegram_ssot", None) or {})
+        if ssot_lv:
+            from portrait_chart_v2 import _ssot_target_map
+
+            tgt_pairs = list(_ssot_target_map(ssot_lv).items())
+        else:
+            tgt_pairs = list((res.targets or {}).items())
+        for k, (tname, tval) in enumerate(tgt_pairs):
             levels.append((float(tval), f"{tname} {fmt_px(tval)}", tgt_cols[k % len(tgt_cols)]))
-        inv = float(res.invalidation_price) if res.invalidation_price else None
+        inv = None
+        if ssot_lv and ssot_lv.get("invalidation_px") is not None:
+            try:
+                inv = float(ssot_lv.get("invalidation_px") or 0) or None
+            except (TypeError, ValueError):
+                inv = None
+        if inv is None:
+            inv = float(res.invalidation_price) if res.invalidation_price else None
         if inv and not is_bounce and not any(abs(p[1] - inv) <= max(abs(inv), 1.0) * 0.002 and "失效" in p[3] for p in pts):
             if is_bounce:
                 inv_txt = bounce_inv_label(res) or f"反彈結構失效線 {fmt_px(inv)}"
@@ -4490,7 +4531,14 @@ def render_scenario_layout(
 
     from chart_audit import defense_price as _key_defense
 
+    ax._wayne_ssot = dict(getattr(res, "telegram_ssot", None) or {})
     key_def = _key_defense(res)
+    ssot_def = ax._wayne_ssot.get("defense_px") if ax._wayne_ssot else None
+    try:
+        if ssot_def is not None and float(ssot_def) > 0:
+            key_def = float(ssot_def)
+    except (TypeError, ValueError):
+        pass
     levels = _key_levels(ax, levels, key_def)
     neck_main = 0.0
     cp_main = getattr(res, "chart_pattern", None)
@@ -4599,7 +4647,10 @@ def render_scenario_layout(
         _paint_diag_box(ax, face_lines, 1.0, y_hi if top else y_lo, top=top)
     from chart_audit import painted_badge
 
+    override = (getattr(res, "face", None) or {}).get("badge_override") if isinstance(getattr(res, "face", None), dict) else None
     drawn = painted_badge(res)
+    if (not drawn) and override and len(override) >= 4:
+        drawn = tuple(override[:4])
     if drawn:
         from chart_audit import defense_price as _badge_defense
 

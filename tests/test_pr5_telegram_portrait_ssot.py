@@ -92,8 +92,8 @@ def test_ssot_bundle_matches_payload_mock(tmp_path, monkeypatch):
     assert res.single_verdict["invalidation_px"] == 143.5
     assert res.mode == "IMPULSE_BULL"
     assert res.dual_scenario.primary.rising is True
-    assert res.invalidation_price == 1.0
-    assert res.plan.trail_stop == 99.0
+    assert res.invalidation_price == 143.5
+    assert res.plan.trail_stop == 142.0
     assert res.telegram_ssot["primary_code"] == "V_TOP"
 
 

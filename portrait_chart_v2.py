@@ -502,25 +502,86 @@ def build_telegram_ssot_bundle(
     }
 
 
+def _ssot_frozen(bundle: Mapping[str, Any]) -> bool:
+    meta = dict(bundle.get("meta") or {})
+    if bool(meta.get("is_liquidity_frozen")):
+        return True
+    return str(bundle.get("primary_code") or "") == "LIQUIDITY_FROZEN"
+
+
+def _ssot_target_map(bundle: Mapping[str, Any]) -> Dict[str, float]:
+    """SSOT targets 列 → 畫布 res.targets 字典。空列就是空圖，不准留舊目標。"""
+    out: Dict[str, float] = {}
+    raw = bundle.get("targets")
+    if not raw:
+        return out
+    items = raw.items() if isinstance(raw, Mapping) else enumerate(raw)
+    for idx, item in items:
+        name = ""
+        px = None
+        if isinstance(item, Mapping):
+            px = _finite(item.get("target_px") if item.get("target_px") is not None else item.get("linear_target"))
+            ratio = item.get("ratio")
+            name = _as_text(item.get("label") or item.get("name") or "")
+            if not name and ratio is not None:
+                name = f"{ratio:g}x"
+        else:
+            px = _finite(item)
+            name = _as_text(idx)
+        if px is None or px <= 0:
+            continue
+        key = name or f"目標{len(out) + 1}"
+        if key in out:
+            key = f"{key}#{len(out) + 1}"
+        out[key] = px
+    return out
+
+
+def _try_set(obj: Any, name: str, value: Any) -> None:
+    if obj is None:
+        return
+    try:
+        setattr(obj, name, value)
+    except Exception:
+        pass
+
+
 def apply_ssot_to_wave_result(res: Any, ssot_bundle: Optional[Mapping[str, Any]]) -> Any:
-    """把 SSOT 方向／三線／目標掛上畫布 res；無包則原樣回傳。"""
+    """把 SSOT 方向／三線／目標掛上畫布 res；無包則原樣回傳。
+
+    不准改 res.mode（凍結股尤其不准寫成 LIQUIDITY_FROZEN，否則膠囊變空白）。
+    非凍結：防守／失效／目標寫進畫布實際讀的欄。凍結：凍結價＋badge_override。
+    """
     if res is None:
         return res
     bundle = dict(ssot_bundle or {})
     if not bundle:
         return res
+    keep_mode = getattr(res, "mode", None)
     direction = bundle.get("direction") if bundle.get("direction") in _DIR_OK else None
     verdict = dict(getattr(res, "single_verdict", None) or {})
     if direction:
         verdict["direction"] = direction
     incoming = str(bundle.get("primary_code") or "")
+    frozen = _ssot_frozen(bundle)
     if incoming not in {"LIQUIDITY_FROZEN", "INSUFFICIENT_DATA", ""}:
         for key in ("primary_code", "primary_name_zh", "match_status", "launch_allowed"):
             if bundle.get(key) is not None:
                 verdict[key] = bundle[key]
-        for key in ("confirm_px", "defense_px", "invalidation_px"):
-            if bundle.get(key) is not None:
-                verdict[key] = bundle[key]
+    defense = _finite(bundle.get("defense_px"))
+    invalidation = _finite(bundle.get("invalidation_px"))
+    confirm = _finite(bundle.get("confirm_px"))
+    if frozen:
+        if invalidation is None:
+            invalidation = defense
+        if defense is None:
+            defense = invalidation
+        target_map: Dict[str, float] = {}
+    else:
+        target_map = _ssot_target_map(bundle)
+        for key, val in (("confirm_px", confirm), ("defense_px", defense), ("invalidation_px", invalidation)):
+            if val is not None:
+                verdict[key] = val
     try:
         res.single_verdict = verdict
     except Exception:
@@ -529,7 +590,50 @@ def apply_ssot_to_wave_result(res: Any, ssot_bundle: Optional[Mapping[str, Any]]
         res.telegram_ssot = bundle
     except Exception:
         pass
+    if invalidation is not None:
+        _try_set(res, "invalidation_price", invalidation)
+    _try_set(res, "targets", dict(target_map))
+    plan = getattr(res, "plan", None)
+    if defense is not None:
+        if plan is not None:
+            _try_set(plan, "trail_stop", defense)
+        vm = getattr(res, "scenario_view", None)
+        if vm is not None:
+            _try_set(vm, "defense", defense)
+    dual = getattr(res, "dual_scenario", None)
+    if dual is not None:
+        px_list = list(target_map.values())
+        for br in (getattr(dual, "primary", None), getattr(dual, "alternate", None)):
+            if br is None:
+                continue
+            _try_set(br, "target_prices", list(px_list))
+    if frozen:
+        face = getattr(res, "face", None)
+        if not isinstance(face, dict):
+            face = {}
+            _try_set(res, "face", face)
+        face["badge_override"] = ("流動性凍結", "成交不足・量價不判", "#334155", "#E2E8F0")
+    if keep_mode is not None:
+        _try_set(res, "mode", keep_mode)
     return res
+
+
+def aligned_canvas_prices(res: Any) -> Dict[str, Any]:
+    """畫布實際取用欄（套用 SSOT 後）給測試對質，不渲 PNG。"""
+    ssot = dict(getattr(res, "telegram_ssot", None) or {})
+    plan = getattr(res, "plan", None)
+    face = getattr(res, "face", None) or {}
+    override = face.get("badge_override") if isinstance(face, Mapping) else None
+    return {
+        "mode": getattr(res, "mode", None),
+        "defense_px": _finite(getattr(plan, "trail_stop", None) if plan is not None else None),
+        "invalidation_px": _finite(getattr(res, "invalidation_price", None)),
+        "targets": dict(getattr(res, "targets", None) or {}),
+        "badge_override": override,
+        "frozen": _ssot_frozen(ssot) if ssot else False,
+        "ssot_defense": _finite(ssot.get("defense_px")),
+        "ssot_invalidation": _finite(ssot.get("invalidation_px")),
+    }
 
 
 FILE_ID_CACHE = TelegramFileIdCache(FILE_ID_CACHE_MAX)
