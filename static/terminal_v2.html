@@ -125,8 +125,22 @@
       </details>
     </aside>
   </section>
-  <section id="page-river" class="page placeholder">
-    <div class="ph-box"><h2>估值河流</h2><p>尚未開放。目前代號：<b class="ph-symbol"></b></p></div>
+  <section id="page-river" class="page">
+    <div id="river-root" class="river-root">
+      <header class="river-head">
+        <h2>估值河流</h2>
+        <p class="river-sub">雙軌 PE／PS　滾動推論，非買訊　目前代號：<b class="ph-symbol"></b></p>
+      </header>
+      <div id="river-alerts" class="river-alerts" aria-label="估值警訊"></div>
+      <div id="river-tracks" class="river-tracks" aria-label="雙軌摘要"></div>
+      <section id="river-official" class="river-block" aria-label="官方對照"></section>
+      <p id="river-anchor" class="river-anchor">晶圓代工龍頭常見本益比天花板參照帶約 20x–25x，僅供對照、非買訊</p>
+      <p id="river-empty" class="river-empty" hidden></p>
+      <details id="river-detail">
+        <summary>估值明細</summary>
+        <div id="river-detail-body"></div>
+      </details>
+    </div>
   </section>
   <section id="page-heat" class="page placeholder">
     <div class="ph-box"><h2>資金熱力圖</h2><p>尚未開放。目前代號：<b class="ph-symbol"></b></p></div>
