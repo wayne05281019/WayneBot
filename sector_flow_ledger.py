@@ -8,6 +8,9 @@ import math
 import os
 import sqlite3
 import statistics
+import threading
+import time
+from collections import OrderedDict
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
@@ -261,7 +264,9 @@ def _secondary_tags(sid: str) -> List[str]:
 
 _THEME_CACHE: Optional[Dict[str, Any]] = None
 _SEED_CACHE: Optional[Dict[str, List[str]]] = None
-_WINDOW_CACHE: Dict[Tuple[str, str, int], List[Dict[str, Any]]] = {}
+_HEAT_LOCK = threading.Lock()
+_HEAT_LRU: "OrderedDict[Any, Tuple[float, float, Any]]" = OrderedDict()
+_HEAT_MAX = 16
 
 
 def _theme_json() -> Dict[str, Any]:
@@ -325,30 +330,143 @@ def _turnover_twd(turnover_k: Any, volume: Any, close: Any) -> float:
 def _load_quotes(
     conn: sqlite3.Connection, sids: Sequence[str], start: str, end: str
 ) -> Dict[str, Dict[str, Dict[str, Any]]]:
-    """date -> sid -> quote fields."""
+    """一次 JOIN 撈視窗日 K，date -> sid -> 欄位。"""
     out: Dict[str, Dict[str, Dict[str, Any]]] = {}
-    if not sids or not start or not end or not _table(conn, "daily_quotes"):
+    if not start or not end or not _table(conn, "daily_quotes"):
         return out
-    for i in range(0, len(sids), 400):
-        chunk = list(sids[i:i + 400])
-        q = ",".join("?" * len(chunk))
-        rows = conn.execute(
-            f"SELECT date, stock_id, open, close, volume, turnover_k, pct_change "
-            f"FROM daily_quotes WHERE date BETWEEN ? AND ? AND stock_id IN ({q})",
-            [start, end, *chunk],
-        )
-        for date, sid, opn, close, vol, tk, pct in rows:
-            day = _ymd(date)
-            if not day:
-                continue
-            out.setdefault(day, {})[str(sid)] = {
-                "open": _num(opn),
-                "close": _num(close),
-                "volume": _num(vol) or 0.0,
-                "turnover_twd": _turnover_twd(tk, vol, close),
-                "pct": _num(pct),
-            }
+    old_rf = conn.row_factory
+    conn.row_factory = None
+    try:
+        if _table(conn, "stock_fine_industry"):
+            raw = conn.execute(
+                "SELECT d.date, d.stock_id, d.open, d.close, d.volume, d.turnover_k, d.pct_change "
+                "FROM daily_quotes d INNER JOIN stock_fine_industry f ON f.stock_id=d.stock_id "
+                "WHERE d.date BETWEEN ? AND ? AND IFNULL(f.chain,'')!=''",
+                (start, end),
+            ).fetchall()
+        else:
+            if not sids:
+                return out
+            raw = []
+            for i in range(0, len(sids), 400):
+                chunk = list(sids[i:i + 400])
+                q = ",".join("?" * len(chunk))
+                raw.extend(
+                    conn.execute(
+                        f"SELECT date, stock_id, open, close, volume, turnover_k, pct_change "
+                        f"FROM daily_quotes WHERE date BETWEEN ? AND ? AND stock_id IN ({q})",
+                        [start, end, *chunk],
+                    ).fetchall()
+                )
+    finally:
+        conn.row_factory = old_rf
+    for date, sid, opn, close, vol, tk, pct in raw:
+        day = _ymd(date)
+        if not day:
+            continue
+        out.setdefault(day, {})[str(sid)] = {
+            "open": _num(opn),
+            "close": _num(close),
+            "volume": _num(vol) or 0.0,
+            "turnover_twd": _turnover_twd(tk, vol, close),
+            "pct": _num(pct),
+        }
     return out
+
+
+def _leader_avg_scores(conn: sqlite3.Connection, start: str, end: str) -> Dict[str, float]:
+    """一次 SQL 聚合近窗成交額，供龍頭池排序（避免 Python 120 日雙層迴圈）。"""
+    if not start or not end or not _table(conn, "daily_quotes"):
+        return {}
+    old = conn.row_factory
+    conn.row_factory = None
+    try:
+        if _table(conn, "stock_fine_industry"):
+            rows = conn.execute(
+                "SELECT d.stock_id, AVG(CASE WHEN IFNULL(d.turnover_k,0)>0 "
+                "THEN d.turnover_k ELSE IFNULL(d.volume,0)*IFNULL(d.close,0) END) "
+                "FROM daily_quotes d INNER JOIN stock_fine_industry f ON f.stock_id=d.stock_id "
+                "WHERE d.date BETWEEN ? AND ? AND IFNULL(f.chain,'')!='' "
+                "GROUP BY d.stock_id",
+                (start, end),
+            ).fetchall()
+        else:
+            rows = []
+    finally:
+        conn.row_factory = old
+    return {str(sid): float(val or 0) for sid, val in rows if sid}
+
+
+def _trade_dates(conn: sqlite3.Connection, as_of: str, n: int) -> List[str]:
+    """交易日列：優先 index_daily TWII（小表），避免掃完整 daily_quotes DISTINCT。"""
+    n = max(int(n or 1), 1)
+    days: List[str] = []
+    if _table(conn, "index_daily"):
+        days = [
+            _ymd(r[0])
+            for r in conn.execute(
+                "SELECT DISTINCT date FROM index_daily "
+                "WHERE (symbol='TWII' OR symbol='^TWII') AND date<=? "
+                "ORDER BY date DESC LIMIT ?",
+                (as_of, n),
+            )
+        ]
+        days = sorted(d for d in days if d)
+    if len(days) >= min(n, 5):
+        return days
+    if _table(conn, "daily_quotes"):
+        extra = [
+            _ymd(r[0])
+            for r in conn.execute(
+                "SELECT DISTINCT date FROM daily_quotes WHERE date<=? ORDER BY date DESC LIMIT ?",
+                (as_of, n),
+            )
+        ]
+        days = sorted(set(days) | {d for d in extra if d})
+    return days[-n:] if len(days) > n else days
+
+
+def _db_mtime(db_path: str) -> int:
+    try:
+        return int(Path(db_path).resolve().stat().st_mtime_ns)
+    except OSError:
+        return 0
+
+
+def _heat_ttl() -> float:
+    now = datetime.now(TAIPEI)
+    if now.weekday() < 5:
+        mins = now.hour * 60 + now.minute
+        if 9 * 60 <= mins <= 13 * 60 + 30:
+            return 60.0
+    return 300.0
+
+
+def clear_heatmap_cache() -> None:
+    with _HEAT_LOCK:
+        _HEAT_LRU.clear()
+
+
+def _cache_get(key: Any) -> Any:
+    now = time.monotonic()
+    with _HEAT_LOCK:
+        hit = _HEAT_LRU.get(key)
+        if not hit:
+            return None
+        ts, ttl, val = hit
+        if now - ts > ttl:
+            _HEAT_LRU.pop(key, None)
+            return None
+        _HEAT_LRU.move_to_end(key)
+        return val
+
+
+def _cache_put(key: Any, val: Any, ttl: float) -> None:
+    with _HEAT_LOCK:
+        _HEAT_LRU[key] = (time.monotonic(), float(ttl), val)
+        _HEAT_LRU.move_to_end(key)
+        while len(_HEAT_LRU) > _HEAT_MAX:
+            _HEAT_LRU.popitem(last=False)
 
 
 def _load_twii(conn: sqlite3.Connection, start: str, end: str) -> Dict[str, float]:
@@ -528,6 +646,7 @@ def _classify(
     ret_20d: Optional[float],
     strong_front: bool,
     leader_broken: bool,
+    share_top20: bool = False,
 ) -> Tuple[str, bool, bool]:
     ignite = (
         share_ratio_5d >= SHARE_IGNITE
@@ -543,16 +662,20 @@ def _classify(
         return "ignite", counter, False
     if twii_pct <= TWII_HAVEN and excess_ret >= EXCESS_HAVEN and adv_ratio >= ADV_HAVEN:
         return "safe_haven", False, False
-    wash = False
+    broad_strong = adv_ratio >= 0.60 and excess_ret >= 1.0
+    if broad_strong:
+        overheated = ret_20d is not None and ret_20d >= OVERHEAT_20D_PCT
+        if heat_slope_3d > 0 and share_ratio_5d >= SHARE_BUILD and not overheated:
+            return "buildup", False, False
+        return "neutral", False, False
+    old_main = bool(strong_front or share_top20)
     rotate = False
-    if leader_broken:
+    if old_main and (share_ratio_5d >= 1.15 or share_top20) and adv_ratio < 0.50:
         rotate = True
-        wash = True
-    if strong_front and share_ratio_5d >= 1.15 and adv_ratio < 0.50:
+    if old_main and leader_broken and (adv_ratio < 0.50 or excess_ret < 0.0):
         rotate = True
-        wash = True
     if rotate:
-        return "rotate_out", False, wash
+        return "rotate_out", False, True
     overheated = ret_20d is not None and ret_20d >= OVERHEAT_20D_PCT
     if heat_slope_3d > 0 and share_ratio_5d >= SHARE_BUILD and adv_ratio >= ADV_BUILD and not overheated:
         return "buildup", False, False
@@ -570,10 +693,6 @@ def compute_sector_flow_window(
     del persist  # 寫庫只走 persist_sector_flow_daily
     as_of_day = _ymd(as_of)
     look = max(int(lookback_days or 1), 1)
-    cache_key = (os.path.realpath(str(db_path)), as_of_day, look)
-    hit = _WINDOW_CACHE.get(cache_key)
-    if hit is not None:
-        return list(hit)
     conn = _ro(db_path)
     try:
         mapping = _load_mapping(conn)
@@ -582,33 +701,63 @@ def compute_sector_flow_window(
         if not as_of_day:
             row = conn.execute("SELECT MAX(date) FROM daily_quotes").fetchone() if _table(conn, "daily_quotes") else None
             as_of_day = _ymd((row or [""])[0])
-            cache_key = (os.path.realpath(str(db_path)), as_of_day, look)
         if not as_of_day:
             return []
         sids = list(mapping)
-        pad = LEADER_LOOKBACK + 25
-        sess = [
-            _ymd(r[0])
-            for r in conn.execute(
-                "SELECT DISTINCT date FROM daily_quotes WHERE date<=? ORDER BY date",
-                (as_of_day,),
-            )
-        ] if _table(conn, "daily_quotes") else []
-        sess = [d for d in sess if d]
+        pad = LEADER_LOOKBACK + 8
+        sess = _trade_dates(conn, as_of_day, look + pad)
         if not sess:
             return []
         keep_from = sess[max(0, len(sess) - look)]
-        hist_from = sess[max(0, len(sess) - look - pad)]
+        hist_from = sess[0]
         quotes = _load_quotes(conn, sids, hist_from, as_of_day)
-        dates = _session_dates(quotes, as_of_day)
+        dates = [d for d in sess if d in quotes] or sess
+        dates = [d for d in dates if d <= as_of_day]
         twii = _load_twii(conn, hist_from, as_of_day)
-        names = _load_names(conn, sids)
-        us_conn = conn
-        rows = _compute_days(mapping, quotes, dates, twii, keep_from, as_of_day, names, us_conn)
-        if len(_WINDOW_CACHE) > 6:
-            _WINDOW_CACHE.clear()
-        _WINDOW_CACHE[cache_key] = rows
-        return list(rows)
+        return _compute_days(mapping, quotes, dates, twii, keep_from, as_of_day, conn, leader_on=None)
+    finally:
+        conn.close()
+
+
+def compute_sector_flow_window_with_meta(
+    db_path: str,
+    as_of: Optional[str] = None,
+    *,
+    lookback_days: int = BACKFILL_DAYS,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, str]]:
+    """回傳 rows, counter_clusters, mapping；一次 JOIN，供 heatmap 免二次查庫。"""
+    as_of_day = _ymd(as_of)
+    look = max(int(lookback_days or 1), 1)
+    conn = _ro(db_path)
+    try:
+        mapping = _load_mapping(conn)
+        if not mapping:
+            return [], [], {}
+        if not as_of_day:
+            row = conn.execute("SELECT MAX(date) FROM daily_quotes").fetchone() if _table(conn, "daily_quotes") else None
+            as_of_day = _ymd((row or [""])[0])
+        if not as_of_day:
+            return [], [], mapping
+        pack_n = look + 22
+        sess = _trade_dates(conn, as_of_day, pack_n)
+        if not sess:
+            return [], [], mapping
+        keep_from = sess[max(0, len(sess) - look)]
+        hist_from = sess[0]
+        lead_dates = _trade_dates(conn, as_of_day, LEADER_LOOKBACK)
+        lead_from = lead_dates[0] if lead_dates else hist_from
+        quotes = _load_quotes(conn, list(mapping), hist_from, as_of_day)
+        dates = [d for d in sess if d <= as_of_day]
+        twii = _load_twii(conn, hist_from, as_of_day)
+        scores = _leader_avg_scores(conn, lead_from, as_of_day)
+        rows = _compute_days(
+            mapping, quotes, dates, twii, keep_from, as_of_day, conn,
+            leader_on=as_of_day, leader_scores=scores,
+        )
+        last = [r for r in rows if r.get("trade_date") == as_of_day]
+        twii_pct = float(twii.get(as_of_day) or 0.0)
+        clusters = _counter_clusters(mapping, quotes, dates, as_of_day, twii_pct, last)
+        return rows, clusters, mapping
     finally:
         conn.close()
 
@@ -620,15 +769,85 @@ def _compute_days(
     twii: Dict[str, float],
     keep_from: str,
     as_of: str,
-    names: Dict[str, str],
     conn: sqlite3.Connection,
+    leader_on: Optional[str] = None,
+    leader_scores: Optional[Dict[str, float]] = None,
 ) -> List[Dict[str, Any]]:
-    del names
     chains: Dict[str, List[str]] = {}
     for sid, chain in mapping.items():
         chains.setdefault(chain, []).append(sid)
-    share_hist: Dict[str, List[Tuple[str, float]]] = {c: [] for c in chains}
+    us_map = {c: us_anchor_for_chain(c, conn) for c in chains}
+    n = len(dates)
+    turn_a: Dict[str, List[float]] = {}
+    close_a: Dict[str, List[Optional[float]]] = {}
+    open_a: Dict[str, List[Optional[float]]] = {}
+    vol_a: Dict[str, List[float]] = {}
+    for i, day in enumerate(dates):
+        for sid, q in (quotes.get(day) or {}).items():
+            if sid not in turn_a:
+                turn_a[sid] = [0.0] * n
+                close_a[sid] = [None] * n
+                open_a[sid] = [None] * n
+                vol_a[sid] = [0.0] * n
+            turn_a[sid][i] = float(q.get("turnover_twd") or 0.0)
+            close_a[sid][i] = q.get("close")
+            open_a[sid][i] = q.get("open")
+            vol_a[sid][i] = float(q.get("volume") or 0.0)
+
+    def leader_of(members: Sequence[str], i: int) -> Optional[str]:
+        medians: Dict[str, float] = {}
+        if leader_scores:
+            for sid in members:
+                val = leader_scores.get(sid)
+                if val:
+                    medians[sid] = float(val)
+        else:
+            lo = max(0, i - LEADER_LOOKBACK + 1)
+            for sid in members:
+                arr = turn_a.get(sid)
+                if not arr:
+                    continue
+                vals = [x for x in arr[lo:i + 1] if x]
+                if vals:
+                    medians[sid] = float(statistics.median(vals))
+        if not medians:
+            return None
+        ordered = sorted(medians.values())
+        thresh = ordered[max(0, int(math.ceil(len(ordered) * 0.75)) - 1)]
+        pool = {sid: val for sid, val in medians.items() if val >= thresh} or medians
+        return max(pool.items(), key=lambda kv: kv[1])[0]
+
+    def broken_of(sid: str, i: int) -> bool:
+        if not sid or i < 0:
+            return False
+        closes = close_a.get(sid) or []
+        vols = vol_a.get(sid) or []
+        opens = open_a.get(sid) or []
+        if i >= len(closes):
+            return False
+        close = closes[i]
+        opn = opens[i] if i < len(opens) else None
+        vol = vols[i] if i < len(vols) else 0.0
+        chunk = [c for c in closes[max(0, i - 4): i + 1] if c is not None]
+        ma5 = (sum(chunk) / 5.0) if len(chunk) == 5 else None
+        broke_today = close is not None and ma5 is not None and float(close) < ma5
+        broke_yest = False
+        if i >= 1:
+            y_chunk = [c for c in closes[max(0, i - 5): i] if c is not None]
+            y_ma5 = (sum(y_chunk) / 5.0) if len(y_chunk) == 5 else None
+            y_c = closes[i - 1]
+            broke_yest = y_c is not None and y_ma5 is not None and float(y_c) < y_ma5
+        vwin = [v for v in vols[max(0, i - 20): i] if v]
+        mv20 = (sum(vwin) / 20.0) if len(vwin) >= 20 else None
+        q = (quotes.get(dates[i]) or {}).get(sid) or {}
+        pct = q.get("pct")
+        black = float(pct) < 0 if pct is not None else (close is not None and opn is not None and float(close) < float(opn))
+        blow = mv20 is not None and mv20 > 0 and float(vol) >= LEADER_VOL_MULT * mv20 and black
+        return bool((broke_today and broke_yest) or blow)
+
+    share_hist: Dict[str, List[float]] = {c: [] for c in chains}
     prev_state: Dict[str, Tuple[str, int]] = {}
+    last_close: Dict[str, float] = {}
     out: List[Dict[str, Any]] = []
     now = _now()
     for i, day in enumerate(dates):
@@ -639,6 +858,7 @@ def _compute_days(
         chain_pack: Dict[str, Dict[str, Any]] = {}
         total_twd = 0.0
         ret20: Dict[str, Optional[float]] = {}
+        emit = day >= keep_from
         for chain, members in chains.items():
             turns = 0.0
             rets: List[float] = []
@@ -652,8 +872,7 @@ def _compute_days(
                     continue
                 n_stock += 1
                 turns += float(q.get("turnover_twd") or 0.0)
-                prev = _prev_close(quotes, dates, i, sid)
-                ret = _ret_of(q, prev)
+                ret = _ret_of(q, last_close.get(sid))
                 if ret is not None:
                     valid += 1
                     rets.append(ret)
@@ -662,39 +881,53 @@ def _compute_days(
                     if ret >= LIMIT_UP_PCT:
                         limit_n += 1
             total_twd += turns
-            med = _median(rets)
-            r20s = []
-            for sid in members:
-                r = _ret_nd(sid, quotes, dates, i, 20)
-                if r is not None:
-                    r20s.append(r)
-            ret20[chain] = _median(r20s)
+            r20 = None
+            if emit:
+                r20s = []
+                for sid in members:
+                    r = _ret_nd(sid, quotes, dates, i, 20)
+                    if r is not None:
+                        r20s.append(r)
+                r20 = _median(r20s)
+            ret20[chain] = r20
             chain_pack[chain] = {
                 "stock_count": n_stock,
                 "turnover_twd": turns,
-                "rets": rets,
                 "adv": adv,
                 "valid": valid,
                 "limit_up_count": limit_n,
-                "med_ret": med if med is not None else 0.0,
+                "med_ret": _median(rets) or 0.0,
             }
-        positives = [v for v in ret20.values() if v is not None]
+        for sid, q in day_q.items():
+            if q.get("close"):
+                last_close[sid] = float(q["close"])
+        shares = {
+            chain: ((pack["turnover_twd"] / total_twd) if total_twd > 0 else 0.0)
+            for chain, pack in chain_pack.items()
+        }
+        ranked_share = sorted(shares, key=lambda c: (-shares[c], c))
+        top20 = set(ranked_share[:20])
         cut = None
-        if positives:
-            ordered = sorted(positives)
-            cut = ordered[max(0, int(math.ceil(len(ordered) * 0.75)) - 1)]
+        if emit:
+            positives = [v for v in ret20.values() if v is not None]
+            if positives:
+                ordered = sorted(positives)
+                cut = ordered[max(0, int(math.ceil(len(ordered) * 0.75)) - 1)]
         for chain, pack in chain_pack.items():
-            share = (pack["turnover_twd"] / total_twd) if total_twd > 0 else 0.0
+            share = shares[chain]
             hist = share_hist[chain]
-            prior = [s for d, s in hist[-5:]]
+            prior = hist[-5:]
             prior_mean = (sum(prior) / len(prior)) if prior else 0.0
             share_ratio = (share / prior_mean) if prior_mean > 0 else 1.0
-            slope_src = [s for d, s in hist[-2:]] + [share]
+            slope_src = hist[-2:] + [share]
             heat = _slope(slope_src) if len(slope_src) >= 2 else 0.0
             adv_ratio = (pack["adv"] / pack["valid"]) if pack["valid"] else 0.0
             excess = float(pack["med_ret"]) - twii_pct
-            leader = _leader_for_chain(chains[chain], quotes, dates, i)
-            broken = _leader_broken(leader or "", quotes, dates, i) if leader else False
+            leader = None
+            broken = False
+            if emit and (leader_on is None or day == leader_on):
+                leader = leader_of(chains[chain], i)
+                broken = broken_of(leader, i) if leader else False
             r20 = ret20.get(chain)
             strong = bool(cut is not None and r20 is not None and r20 >= cut and r20 > 0)
             state, counter, wash = _classify(
@@ -707,16 +940,17 @@ def _compute_days(
                 ret_20d=r20,
                 strong_front=strong,
                 leader_broken=broken,
+                share_top20=chain in top20,
             )
             prev, streak0 = prev_state.get(chain, ("", 0))
             streak = streak0 + 1 if prev == state else 1
             prev_state[chain] = (state, streak)
-            hist.append((day, share))
+            hist.append(share)
             if len(hist) > 8:
                 del hist[:-8]
-            if day < keep_from:
+            if not emit:
                 continue
-            group, uret = us_anchor_for_chain(chain, conn)
+            group, uret = us_map.get(chain, (None, None))
             out.append({
                 "trade_date": day,
                 "chain": chain,
@@ -859,52 +1093,63 @@ def _counter_clusters(
     return clusters
 
 
-def build_sector_heatmap_payload(
+def _heatmap_bundle(
     db_path: str,
-    as_of: Optional[str] = None,
-    macro_regime: str = "chop",
-    persist: bool = False,
+    as_of: Optional[str],
+    macro_regime: str,
 ) -> Dict[str, Any]:
-    """優先讀表；無列則記憶體 sqlite mode=ro 近窗計算。GET 必須 persist=False。"""
-    if persist:
-        persist = False
+    path = os.path.realpath(str(db_path))
+    as_of_day = _ymd(as_of)
+    regime = str(macro_regime or "chop")
+    mtime = _db_mtime(db_path)
+    key = (path, mtime, as_of_day, regime)
+    hit = _cache_get(key)
+    if hit is not None:
+        return hit
+    rows_key = (path, mtime, as_of_day, "_rows")
+    rows_hit = _cache_get(rows_key)
     conn = _ro(db_path)
     try:
-        as_of_day = _ymd(as_of)
         if not as_of_day and _table(conn, "daily_quotes"):
             row = conn.execute("SELECT MAX(date) FROM daily_quotes").fetchone()
             as_of_day = _ymd((row or [""])[0])
-        table_rows = _rows_from_table(conn, as_of_day) if as_of_day else []
-        source = "table" if table_rows else "on_the_fly_ro"
-        mapping = _load_mapping(conn)
+            key = (path, mtime, as_of_day, regime)
+            hit = _cache_get(key)
+            if hit is not None:
+                return hit
+            rows_key = (path, mtime, as_of_day, "_rows")
+            rows_hit = _cache_get(rows_key)
+        table_rows = []
+        source = "on_the_fly_ro"
+        mapping: Dict[str, str] = {}
         quotes: Dict[str, Dict[str, Dict[str, Any]]] = {}
         dates: List[str] = []
         twii_pct = 0.0
-        if mapping and as_of_day:
-            sids = list(mapping)
-            sess = [
-                _ymd(r[0])
-                for r in conn.execute(
-                    "SELECT DISTINCT date FROM daily_quotes WHERE date<=? ORDER BY date",
-                    (as_of_day,),
+        names: Dict[str, str] = {}
+        clusters: List[Dict[str, Any]] = []
+        if rows_hit:
+            table_rows = list(rows_hit.get("table_rows") or [])
+            source = rows_hit.get("source") or source
+            mapping = dict(rows_hit.get("mapping") or {})
+            names = dict(rows_hit.get("names") or {})
+            clusters = list(rows_hit.get("clusters") or [])
+        else:
+            table_rows = _rows_from_table(conn, as_of_day) if as_of_day else []
+            source = "table" if table_rows else "on_the_fly_ro"
+            mapping = _load_mapping(conn)
+            clusters = []
+            if not table_rows:
+                flow, clusters, mapping = compute_sector_flow_window_with_meta(
+                    db_path, as_of_day, lookback_days=OTF_WINDOW
                 )
-            ] if _table(conn, "daily_quotes") else []
-            sess = [d for d in sess if d]
-            hist_from = sess[max(0, len(sess) - 25)] if sess else as_of_day
-            quotes = _load_quotes(conn, sids, hist_from, as_of_day)
-            dates = _session_dates(quotes, as_of_day)
-            twii = _load_twii(conn, hist_from, as_of_day)
-            twii_pct = float(twii.get(as_of_day) or 0.0)
-        if not table_rows:
-            table_rows = [
-                r for r in compute_sector_flow_window(
-                    db_path, as_of_day, lookback_days=OTF_WINDOW, persist=False
-                )
-                if r.get("trade_date") == as_of_day
-            ]
-            source = "on_the_fly_ro"
-        names = _load_names(conn, list(mapping))
-        clusters = _counter_clusters(mapping, quotes, dates, as_of_day, twii_pct, table_rows) if as_of_day else []
+                table_rows = [r for r in flow if r.get("trade_date") == as_of_day]
+                source = "on_the_fly_ro"
+            names = _load_names(conn, list(mapping))
+            _cache_put(
+                rows_key,
+                {"table_rows": table_rows, "source": source, "mapping": mapping, "names": names, "clusters": clusters},
+                _heat_ttl(),
+            )
     finally:
         conn.close()
     ranked = sorted(table_rows, key=lambda r: (-float(r.get("turnover_share") or 0), r.get("chain") or ""))
@@ -914,14 +1159,13 @@ def build_sector_heatmap_payload(
         if row.get("leader_symbol"):
             row["leader_name"] = names.get(str(row["leader_symbol"]), "")
     tabs = {k: [r for r in ranked if r.get("flow_state") == k] for k in TABS}
-    regime = str(macro_regime or "chop")
     if regime == "risk_off":
         default_tab = "safe_haven"
     elif tabs["ignite"]:
         default_tab = "ignite"
     else:
         default_tab = "buildup"
-    return {
+    payload = {
         "ok": True,
         "as_of": as_of_day,
         "macro_regime": regime,
@@ -930,8 +1174,27 @@ def build_sector_heatmap_payload(
         "tabs": {k: tabs[k] for k in TABS},
         "all_chains": ranked[:30],
         "counter_clusters": clusters,
+        "counts": {
+            **{k: len(tabs[k]) for k in TABS},
+            "neutral": sum(1 for r in ranked if r.get("flow_state") == "neutral"),
+        },
         "note": "CMoney 144 鏈為唯一母體；次級標籤不改名次。非買訊。",
     }
+    bundle = {"payload": payload, "ranked": ranked, "mapping": mapping}
+    _cache_put(key, bundle, _heat_ttl())
+    return bundle
+
+
+def build_sector_heatmap_payload(
+    db_path: str,
+    as_of: Optional[str] = None,
+    macro_regime: str = "chop",
+    persist: bool = False,
+) -> Dict[str, Any]:
+    """優先讀表；無列則記憶體 sqlite mode=ro 近窗計算。GET 必須 persist=False。"""
+    if persist:
+        persist = False
+    return dict(_heatmap_bundle(db_path, as_of, macro_regime)["payload"])
 
 
 def get_stock_industry_context(
@@ -957,20 +1220,8 @@ def get_stock_industry_context(
                 "SELECT MAX(date) FROM daily_quotes WHERE stock_id=?", (sid,)
             ).fetchone()
             as_of_day = _ymd((hit or [""])[0])
-        heat = build_sector_heatmap_payload(db_path, as_of=as_of_day, persist=False)
-        rows = list(heat.get("all_chains") or [])
-        # all_chains 只前 30；補讀全日列
-        if chain and not any(r.get("chain") == chain for r in rows):
-            extra = [
-                r for r in compute_sector_flow_window(
-                    db_path, as_of_day, lookback_days=OTF_WINDOW, persist=False
-                )
-                if r.get("trade_date") == as_of_day
-            ]
-            extra.sort(key=lambda r: (-float(r.get("turnover_share") or 0), r.get("chain") or ""))
-            for i, r in enumerate(extra, 1):
-                r["rank_by_share"] = i
-            rows = extra
+        bundle = _heatmap_bundle(db_path, as_of_day, "chop")
+        rows = list(bundle.get("ranked") or [])
         flow = next((r for r in rows if r.get("chain") == chain), None)
         members = [k for k, v in mapping.items() if v == chain] if chain else []
         names = _load_names(conn, members or [sid])

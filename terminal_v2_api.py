@@ -3017,7 +3017,7 @@ def sector_heatmap_view(as_of: str = "", db_path: Optional[str] = None, macro_re
     if not regime:
         try:
             ctx = load_market_regime_context(path)
-            regime = "risk_off" if ctx.get("systemic_risk_off") else (ctx.get("swing_structure_light") or "chop")
+            regime = macro_regime(ctx.get("twii_pct"), ctx) or "chop"
         except Exception:
             regime = "chop"
     try:

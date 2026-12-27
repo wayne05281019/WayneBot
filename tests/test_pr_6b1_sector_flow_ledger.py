@@ -7,6 +7,7 @@ import inspect
 import io
 import json
 import sqlite3
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -417,3 +418,81 @@ def test_no_face_banned_words_in_outputs(tmp_path):
     assert "一線" not in blob and "二線" not in blob
     assert heat["ok"] is True
     assert ctx["leader"]["symbol"]
+
+
+def test_macro_regime_uses_dual_safety_light_not_swing_bear():
+    src = inspect.getsource(tv2.sector_heatmap_view)
+    assert 'macro_regime(ctx.get("twii_pct")' in src
+    assert "swing_structure_light" not in src
+    ctx = {
+        "twii_pct": 2.06,
+        "systemic_risk_off": False,
+        "swing_structure_light": "bear",
+        "twii_regime": "bear",
+        "tx_night_pct": 0.2,
+        "sox_pct": 0.3,
+    }
+    assert tv2.macro_regime(ctx["twii_pct"], ctx) == "chop"
+
+
+def test_heatmap_20261224_macro_chop_matches_overview(monkeypatch):
+    if not PROD_DB.exists():
+        pytest.skip("no production db")
+    sfl.clear_heatmap_cache()
+    ctx = __import__("wave_core_guard", fromlist=["load_market_regime_context"]).load_market_regime_context(str(PROD_DB))
+    want = tv2.macro_regime(ctx.get("twii_pct"), ctx) or "chop"
+    code, heat = tv2.sector_heatmap_view("20261224", str(PROD_DB))
+    assert code == 200
+    assert heat["macro_regime"] == want
+    assert heat["macro_regime"] == "chop"
+
+
+def test_broad_strong_leader_broken_is_not_rotate_out(tmp_path):
+    days = _days(30)
+    bits = [SCHEMA]
+    sids = [
+        ("A1", "甲", "測鏈強"), ("A2", "乙", "測鏈強"), ("A3", "丙", "測鏈強"), ("A4", "丁", "測鏈強"),
+        ("B1", "戊", "測鏈弱"), ("B2", "己", "測鏈弱"), ("B3", "庚", "測鏈弱"), ("B4", "辛", "測鏈弱"),
+        ("C1", "壬", "測鏈旁"), ("C2", "癸", "測鏈旁"), ("C3", "子", "測鏈旁"), ("C4", "丑", "測鏈旁"),
+    ]
+    for sid, name, chain in sids:
+        bits.append(f"INSERT INTO stock_fine_industry VALUES ('{sid}','{chain}','[]','','t','t');")
+        bits.append(f"INSERT INTO stock_universe VALUES ('{sid}','{name}','TWSE','STOCK','x');")
+    for i, day in enumerate(days):
+        bits.append(f"INSERT INTO index_daily VALUES ('{day}','TWII',100,101,99,100,0,0.2);")
+        for sid, name, chain in sids:
+            if chain == "測鏈強":
+                if sid == "A1" and i >= len(days) - 2:
+                    px, pct, tk = (90.0 if i == len(days) - 2 else 88.0), -8.0, 12000
+                else:
+                    px, pct, tk = 100.0, 2.2, (12000 if sid == "A1" else 2000)
+            elif chain == "測鏈弱":
+                px, pct, tk = 100.0, -0.8, 800
+            else:
+                px, pct, tk = 100.0, 0.1, 700
+            bits.append(_q(day, sid, name, px, 1000, pct, tk, opn=px + 0.5))
+    path = _tmp_db(tmp_path / "strong", "\n".join(bits))
+    rows = sfl.compute_sector_flow_window(path, days[-1], lookback_days=25, persist=False)
+    strong = next(r for r in rows if r["trade_date"] == days[-1] and r["chain"] == "測鏈強")
+    weak = next(r for r in rows if r["trade_date"] == days[-1] and r["chain"] == "測鏈旁")
+    assert strong["leader_symbol"] == "A1"
+    assert strong["leader_broken"] is True
+    assert strong["flow_state"] != "rotate_out"
+    assert strong["wash_dish_warning"] is False
+    assert weak["wash_dish_warning"] is False
+
+
+def test_lru_cache_second_call_hits(tmp_path):
+    path, as_of = _seed_flow_db(tmp_path)
+    sfl.clear_heatmap_cache()
+    t0 = time.monotonic()
+    a = sfl.build_sector_heatmap_payload(path, as_of=as_of, persist=False)
+    cold = time.monotonic() - t0
+    t1 = time.monotonic()
+    b = sfl.build_sector_heatmap_payload(path, as_of=as_of, persist=False)
+    warm = time.monotonic() - t1
+    assert a["as_of"] == b["as_of"] and a["source"] == b["source"]
+    assert warm < cold
+    assert warm < 0.05
+    with sfl._HEAT_LOCK:
+        assert len(sfl._HEAT_LRU) >= 1
