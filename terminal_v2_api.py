@@ -1857,6 +1857,27 @@ def chart_payload_view(
         industry_context = get_stock_industry_context(path, sid, as_of=day, persist=False)
     except Exception:
         industry_context = None
+    chip_context = None
+    view_meta = (view.get("meta") or {}) if isinstance(view, dict) else {}
+    banner = (presentation.get("regime_banner") or {}) if isinstance(presentation, dict) else {}
+    disposed = bool(
+        meta.get("is_disposition")
+        or view_meta.get("is_disposition")
+        or banner.get("code") == "disposition"
+        or banner.get("title") == "處置分盤"
+    )
+    existing_badges = ["處置分盤"] if disposed else []
+    event_badges = list(existing_badges)
+    try:
+        from chip_context import build_chip_context, build_event_badges
+
+        chip_context = build_chip_context(path, sid, as_of=day, persist=False)
+        event_badges = build_event_badges(
+            path, sid, as_of=day, existing_badges=existing_badges, persist=False
+        )
+    except Exception:
+        chip_context = None
+        event_badges = list(existing_badges)
     return 200, {
         "symbol": sid,
         "tf": tf,
@@ -1870,6 +1891,8 @@ def chart_payload_view(
         "bars_daily_history": history,
         "presentation": presentation,
         "industry_context": industry_context,
+        "chip_context": chip_context,
+        "event_badges": event_badges,
     }
 
 
