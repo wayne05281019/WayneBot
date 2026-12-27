@@ -785,6 +785,7 @@ def check_post_close_recheck_alerts(
     defense_px: Optional[float],
     intraday_60: str,
     intraday_30: str,
+    direction: str = "bull",
 ) -> List[Dict[str, Any]]:
     alerts: List[Dict[str, Any]] = []
     if latest_daily_date and market_latest_complete_date and latest_daily_date < market_latest_complete_date:
@@ -800,11 +801,23 @@ def check_post_close_recheck_alerts(
     vol_up = (vr5 is not None and float(vr5) >= 1.3) or (vr20 is not None and float(vr20) >= 1.2)
     raw = last.get("ohlc_raw") or {}
     o, h, l, c = float(raw.get("o") or 0), float(raw.get("h") or 0), float(raw.get("l") or 0), float(raw.get("c") or 0)
+    flags = last.get("event_flags") or []
+    locked_up = (
+        "locked_up" in flags
+        or str(last.get("naked_k_tag") or "") == "locked_up"
+        or bool(last.get("locked_up"))
+    )
+    # 紅 K 或漲停鎖死不是「高檔爆量長黑反轉」；多方／空方破防方向相反。
+    if c >= o or locked_up:
+        return alerts
     rng = max(h - l, 1e-9)
     long_black = c < o and abs(c - o) / rng >= 0.55
     upper = (h - max(o, c)) / rng >= 0.45 and c <= o
     broke_prev_low = bool(prev) and c < float((prev.get("ohlc_raw") or {}).get("l") or 0)
-    broke_defense = defense_px is not None and c < float(defense_px)
+    if str(direction or "bull") == "bear":
+        broke_defense = defense_px is not None and c > float(defense_px)
+    else:
+        broke_defense = defense_px is not None and c < float(defense_px)
     if vol_up and (long_black or upper or broke_prev_low or broke_defense):
         alerts.append({
             "code": "high_vol_reversal_recheck",
@@ -1463,6 +1476,7 @@ def build_chart_payload_v2(
         defense_px=defense,
         intraday_60=cov60["status"],
         intraday_30=cov30["status"],
+        direction=str(direction or "bull"),
     )
     if not honesty.get("intraday_vol_reliable"):
         alerts.append({"code": "intraday_vol_low_coverage", "recheck_required": False, "reason": honesty.get("vol_coverage_note")})
@@ -1471,6 +1485,7 @@ def build_chart_payload_v2(
         PRICE_BASIS_NOTE,
         build_targets,
         confirm_stage,
+        drop_inverted_parabolic_confirm,
         dual_scenarios_payload,
         macro_weekly_levels,
         separate_defense,
@@ -1498,8 +1513,9 @@ def build_chart_payload_v2(
     daily_vol_reliable = True
     if daily_bars:
         daily_vol_reliable = bool(daily_bars[-1].get("vol_reliable", True))
+    primary_code = str(verdict.get("primary_code") or "")
     stage = confirm_stage(
-        str(verdict.get("primary_code") or ""),
+        primary_code,
         direction,
         adj if not adj.empty else raw,
         {"primary": None, "elim_rows": list(verdict.get("elim_rows") or scan.get("elim_rows") or [])},
@@ -1507,15 +1523,19 @@ def build_chart_payload_v2(
         tick_market,
         vol_reliable=daily_vol_reliable and not disposition,
         disposition=bool(disposition),
+        defense_px=defense,
     )
     # scan_patterns primary lives on res scan, not state_match. Prefer pattern neck from elim/primary if present.
-    locked_confirm = str(verdict.get("primary_code") or "") in ("LIQUIDITY_FROZEN", "INSUFFICIENT_DATA", "DISPOSITION_RANGE")
+    locked_confirm = primary_code in ("LIQUIDITY_FROZEN", "INSUFFICIENT_DATA", "DISPOSITION_RANGE")
     if (not locked_confirm) and stage.get("confirm_px") is None:
         neck = getattr(_aligned_pattern(res, direction), "neck", None)
         if neck:
             stage["confirm_px"] = _tick(neck, tick_market)
             stage["next_stage"] = stage.get("next_stage") or "確認型態啟動"
             stage["confirm_reason"] = stage.get("confirm_reason") or "站穩頸線"
+    stage = drop_inverted_parabolic_confirm(
+        stage, primary=primary_code, direction=direction, defense_px=defense,
+    )
     pack = build_targets(
         res, adj if not adj.empty else raw,
         close=float((adj["close"].iloc[-1] if not adj.empty else close) or 0),

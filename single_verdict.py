@@ -1050,7 +1050,7 @@ def resolve_single_verdict(
     if str(chosen.get("primary_code") or "") in ABC_MODES and not _abc_confirmed(res):
         launch_ok = False
         match_status = "open"
-    quant = _quant_gate(res, df, chosen, levels, market)
+    quant = _quant_gate(res, df, chosen, levels, market, scan=scan if isinstance(scan, dict) else {})
     if quant["quant_launch_blocked"]:
         launch_ok = False
     mtf = mtf_decision(
@@ -1142,13 +1142,25 @@ def _downgrade_bear_unbroken_confirm(
     return match_status
 
 
-def _quant_gate(res: Any, df: pd.DataFrame, chosen: Dict[str, Any], levels: Dict[str, Any], market: str) -> Dict[str, Any]:
+def _quant_gate(
+    res: Any,
+    df: pd.DataFrame,
+    chosen: Dict[str, Any],
+    levels: Dict[str, Any],
+    market: str,
+    scan: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     """量化降權與目標合理性：與 phase3_eval.launch_allowed 同一個出口，算不出就不擋。"""
     empty = {"quant_downgrade_flags": [], "quant_soft_flags": [], "quant_launch_blocked": False}
     code = str(chosen.get("primary_code") or "")
     try:
         from headless_core import quant_downgrade
-        from structure_readout import build_targets, separate_defense
+        from structure_readout import (
+            build_targets,
+            confirm_stage,
+            drop_inverted_parabolic_confirm,
+            separate_defense,
+        )
     except Exception:
         return empty
     target_flags: List[str] = []
@@ -1159,6 +1171,26 @@ def _quant_gate(res: Any, df: pd.DataFrame, chosen: Dict[str, Any], levels: Dict
             bull=str(direction or "") != "bear", market=market, primary_code=code,
             liquidity_frozen=code in FREEZE_CODES,
         )
+        scan_dict = scan if isinstance(scan, dict) else {}
+        disposition = code == "DISPOSITION_RANGE"
+        stage = confirm_stage(
+            code, direction, df, scan_dict,
+            getattr(res, "post_break", None) or {},
+            market,
+            disposition=disposition,
+            defense_px=defense,
+        )
+        locked_confirm = code in ("LIQUIDITY_FROZEN", "INSUFFICIENT_DATA", "DISPOSITION_RANGE")
+        if (not locked_confirm) and stage.get("confirm_px") is None:
+            pattern = getattr(res, "chart_pattern", None)
+            neck = getattr(pattern, "neck", None)
+            if neck:
+                stage = dict(stage)
+                px = round_tw_tick(float(neck), market=market)
+                stage["confirm_px"] = float(px) if px else None
+        stage = drop_inverted_parabolic_confirm(
+            stage, primary=code, direction=direction, defense_px=defense,
+        )
         pack = build_targets(
             res, df,
             close=float(df["close"].iloc[-1]),
@@ -1167,6 +1199,7 @@ def _quant_gate(res: Any, df: pd.DataFrame, chosen: Dict[str, Any], levels: Dict
             frozen=code in ("LIQUIDITY_FROZEN", "INSUFFICIENT_DATA"),
             direction=direction,
             defense=defense,
+            confirm_px=stage.get("confirm_px"),
         )
         target_flags = list(pack.get("target_flags") or [])
     except Exception:
