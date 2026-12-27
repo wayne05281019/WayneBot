@@ -1376,6 +1376,133 @@ def _bars_for_subwave(bars: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return out
 
 
+def _minute_status(count: int) -> str:
+    if count <= 0:
+        return "unavailable"
+    return "partial" if count < 5 else "ok"
+
+
+def _mtf_dir_from_minutes(bars60: Sequence[Dict[str, Any]]) -> str:
+    rows = _bars_for_subwave(bars60)
+    if not rows:
+        return ""
+    try:
+        from wave_confirm_60m import recent_structure
+        from wave_pipeline import fmt_px
+
+        kind, _line, _used = recent_structure(rows, fmt_px)
+        return {"上升": "up", "下降": "down"}.get(str(kind), "flat" if kind else "")
+    except Exception:
+        return ""
+
+
+def _refresh_after_minute_hydrate(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """記憶體補入 60m／30m／15m 後：誠實同步筆數、重算細微波與 MTF；不重跑日線主判、不改三線價位。"""
+    out = dict(payload)
+    meta = dict(out.get("meta") or {})
+    frozen = bool(meta.get("is_liquidity_frozen"))
+    disp = bool(meta.get("is_disposition"))
+    bars60 = list(out.get("bars_60m") or [])
+    bars30 = list(out.get("bars_30m") or [])
+    bars15 = list(out.get("bars_15m") or [])
+    honesty = dict(meta.get("intraday_availability") or {})
+    honesty["count_60m"] = len(bars60)
+    honesty["count_30m"] = len(bars30)
+    honesty["count_15m"] = len(bars15)
+    if bars60:
+        honesty["60m"] = honesty.get("60m") if honesty.get("60m") in {"ok", "partial"} else _minute_status(len(bars60))
+        honesty["missing_reason"] = None
+    else:
+        honesty["60m"] = honesty.get("60m") or "unavailable"
+    if bars30:
+        honesty["30m"] = honesty.get("30m") if honesty.get("30m") in {"ok", "partial"} else _minute_status(len(bars30))
+    if bars15:
+        honesty["15m"] = honesty.get("15m") if honesty.get("15m") in {"ok", "partial"} else _minute_status(len(bars15))
+    meta["intraday_availability"] = honesty
+    if frozen:
+        out["meta"] = meta
+        return out
+    from chart_payload_v2 import resolve_subwave_tf, subwave_15m_trim_observation
+    from single_verdict import _mtf_core, subwave_state
+
+    sub = resolve_subwave_tf(
+        _bars_for_subwave(bars60),
+        _bars_for_subwave(bars30),
+        [] if disp else _bars_for_subwave(bars15),
+        disposition=disp,
+        frozen=False,
+    )
+    meta["subwave_tf"] = sub.get("subwave_tf")
+    meta["subwave_downgrade_reason"] = sub.get("subwave_downgrade_reason")
+    meta["subwave_segments_count"] = sub.get("subwave_segments_count")
+    meta["subwave_segments"] = sub.get("subwave_segments")
+    verdict = dict(out.get("verdict") or {})
+    direction = verdict.get("direction")
+    primary = str(verdict.get("primary_code") or "")
+    hint = subwave_15m_trim_observation(
+        sub, direction=direction, disposition=disp, frozen=False, primary_code=primary,
+    )
+    obs = dict(out.get("structure_observations") or {})
+    obs["subwave_15m_trim_hint"] = hint
+    out["structure_observations"] = obs
+    holding = dict(out.get("holding_view") or {})
+    holding["subwave_trim_hint"] = hint
+    out["holding_view"] = holding
+    overlays = list(out.get("overlay_segments") or [])
+    try:
+        from chart_payload_v2 import SUBWAVE_WINDOW, _subwave_segments
+
+        keep = [s for s in overlays if s.get("layer") != "subwave_60m_30m"]
+        tf = str(sub.get("subwave_tf") or "")
+        added: List[Dict[str, Any]] = []
+        if tf == "60m":
+            added = _subwave_segments(_bars_for_subwave(bars60), source_tf="60m")
+        elif tf == "30m":
+            added = _subwave_segments(_bars_for_subwave(bars30), source_tf="30m")
+        elif tf == "15m" and not disp:
+            rows15 = _bars_for_subwave(bars15)[-SUBWAVE_WINDOW["15m"]:]
+            pct = sub.get("zigzag_pct_15m")
+            if pct is not None:
+                added = _subwave_segments(rows15, source_tf="15m", pct=pct)
+        out["overlay_segments"] = keep + added
+        meta["subwave_segments"] = added
+    except Exception:
+        out["overlay_segments"] = overlays
+    bars_present = bool(bars60)
+    if bars_present:
+        if primary == "INSUFFICIENT_DATA":
+            nonwave = "INSUFFICIENT_DATA"
+        elif disp or primary == "DISPOSITION_RANGE":
+            nonwave = "DISPOSITION_RANGE"
+        else:
+            nonwave = ""
+        core = _mtf_core(
+            direction,
+            _mtf_dir_from_minutes(bars60),
+            bars_present=True,
+            nonwave=nonwave,
+            match_status=str(verdict.get("match_status") or ""),
+            launch_allowed=bool(verdict.get("launch_allowed")),
+            primary=primary,
+        )
+        fine_segs = sub.get("subwave_segments_count")
+        if fine_segs is None and sub.get("subwave_tf"):
+            fine_segs = sum(
+                1 for s in (out.get("overlay_segments") or [])
+                if s.get("layer") == "subwave_60m_30m" and s.get("source_tf") == sub.get("subwave_tf")
+            )
+        filled = subwave_state(core, subwave_segs=fine_segs, disposition=disp, primary=primary)
+        verdict["mtf_resonance"] = filled.get("mtf_resonance")
+        verdict["mtf_reason"] = filled.get("mtf_reason")
+        if "mtf_label_zh" in filled:
+            verdict["mtf_label_zh"] = filled.get("mtf_label_zh")
+        elif filled.get("mtf_resonance"):
+            verdict.pop("mtf_label_zh", None)
+        out["verdict"] = verdict
+    out["meta"] = meta
+    return out
+
+
 def _hydrate_15m_from_memory(payload: Dict[str, Any], sid: str, day: str) -> Dict[str, Any]:
     """缺庫 15 分只進有界 TTL 記憶體；處置分盤與流動性凍結不打遠端。"""
     meta = payload.get("meta") or {}
@@ -1393,36 +1520,16 @@ def _hydrate_15m_from_memory(payload: Dict[str, Any], sid: str, day: str) -> Dic
     honesty["source_15m"] = "memory_yahoo"
     new_meta = dict(meta)
     new_meta["intraday_availability"] = honesty
-    frozen = bool(meta.get("is_liquidity_frozen"))
-    disp = bool(meta.get("is_disposition"))
-    if not frozen and not disp:
-        from chart_payload_v2 import resolve_subwave_tf, subwave_15m_trim_observation
-
-        sub = resolve_subwave_tf(
-            _bars_for_subwave(payload.get("bars_60m") or []),
-            _bars_for_subwave(payload.get("bars_30m") or []),
-            bars15,
-            disposition=False,
-            frozen=False,
-        )
-        new_meta["subwave_tf"] = sub.get("subwave_tf")
-        new_meta["subwave_downgrade_reason"] = sub.get("subwave_downgrade_reason")
-        new_meta["subwave_segments_count"] = sub.get("subwave_segments_count")
-        direction = (payload.get("verdict") or {}).get("direction")
-        hint = subwave_15m_trim_observation(sub, direction=direction, disposition=False, frozen=False)
-        obs = dict(payload.get("structure_observations") or {})
-        obs["subwave_15m_trim_hint"] = hint
-        out["structure_observations"] = obs
-        holding = dict(payload.get("holding_view") or {})
-        holding["subwave_trim_hint"] = hint
-        out["holding_view"] = holding
     out["meta"] = new_meta
-    return out
+    return _refresh_after_minute_hydrate(out)
 
 
 def _hydrate_minutes_from_memory(payload: Dict[str, Any], sid: str, day: str, tf: str = "60m") -> Dict[str, Any]:
     if tf == "15m":
         return _hydrate_15m_from_memory(payload, sid, day)
+    meta = payload.get("meta") or {}
+    if meta.get("is_liquidity_frozen"):
+        return payload
     if payload.get("bars_60m"):
         return payload
     market = str((payload.get("meta") or {}).get("market") or "")
@@ -1454,7 +1561,7 @@ def _hydrate_minutes_from_memory(payload: Dict[str, Any], sid: str, day: str, tf
     meta = dict(out.get("meta") or {})
     meta["intraday_availability"] = honesty
     out["meta"] = meta
-    return out
+    return _refresh_after_minute_hydrate(out)
 
 
 def _repair_open_hour_volume(payload: Dict[str, Any], sid: str, day: str) -> Dict[str, Any]:
