@@ -207,11 +207,27 @@ def test_incomplete_87_chain_heatmap_readonly_otf(tmp_path):
     assert pcb["flow_state"] == "ignite"
 
 
-def test_nine_tracks_untouched_and_prod_db_sha():
+NINE_TRACKS = (
+    "dongzhu-refresh", "twii-forecast", "screen-review", "snapshot_button_lists",
+    "score-live", "biaoke-postfuse", "undervalue", "recovery-funnel", "narrative-fresh",
+)
+
+
+def _assert_nine_tracks_untouched() -> None:
     src = (ROOT / "main_runner.py").read_text(encoding="utf-8")
-    for name in (
-        "dongzhu-refresh", "twii-forecast", "screen-review", "snapshot_button_lists",
-        "score-live", "biaoke-postfuse", "undervalue", "recovery-funnel", "narrative-fresh",
-    ):
+    for name in NINE_TRACKS:
         assert name in src
+
+
+def test_nine_tracks_untouched_and_prod_db_sha():
+    _assert_nine_tracks_untouched()
+    if not PROD_DB.exists():
+        pytest.skip("no local prod db")
     assert _sha256(PROD_DB) == LOCKED_SHA
+
+
+def test_nine_tracks_still_locked_when_prod_db_missing(monkeypatch, tmp_path):
+    missing = tmp_path / "wayne_market.db"
+    monkeypatch.setattr("test_pr_55e2_intent_ui_sector_fix.PROD_DB", missing)
+    assert not missing.exists()
+    _assert_nine_tracks_untouched()
