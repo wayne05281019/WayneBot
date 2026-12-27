@@ -2489,6 +2489,17 @@ class MainRunner:
             return refresh_and_check(self.db_path)
 
         _maybe("narrative-fresh", _narrative_fresh)
+
+        def _sector_flow_daily() -> Dict[str, Any]:
+            from sector_flow_ledger import persist_sector_flow_daily
+
+            try:
+                return persist_sector_flow_daily(self.db_path, as_of=day)
+            except Exception as exc:
+                logger.error("sector-flow-daily 隔離失敗: %s", exc, exc_info=True)
+                return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+        _maybe("sector-flow-daily", _sector_flow_daily)
         return report
 
     @staticmethod
