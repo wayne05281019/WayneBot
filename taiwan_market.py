@@ -213,7 +213,7 @@ def recompute_index_moving_averages(
                 return 0
             start = min(idxs)
         else:
-            start = max(0, len(days) - 1)
+            start = 0
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         n = 0
         for i in range(start, len(days)):
@@ -229,6 +229,17 @@ def recompute_index_moving_averages(
         return n
     finally:
         conn.close()
+
+
+INDEX_MA20_FILL_SYMBOLS = ("SOX", "IXIC", "OTC")
+
+
+def fill_index_ma20(db_path: str, symbols: Optional[List[str]] = None) -> Dict[str, int]:
+    """SOX／IXIC／OTC（富果 IX0043／Yahoo ^TWOII 備援寫入列）走同一套 _index_ma_pair 補齊 ma20。"""
+    out: Dict[str, int] = {}
+    for sid in (symbols or list(INDEX_MA20_FILL_SYMBOLS)):
+        out[str(sid)] = recompute_index_moving_averages(db_path, str(sid))
+    return out
 
 
 def _parse_tpex_trading_index_payload(payload: Any) -> List[Dict[str, Any]]:
@@ -349,13 +360,15 @@ def sync_otc_index_daily(db_path: str) -> Dict[str, Any]:
         conn.commit()
     finally:
         conn.close()
-    recomputed = recompute_index_moving_averages(db_path, "OTC", dates[-5:] if dates else None)
+    recomputed = recompute_index_moving_averages(db_path, "OTC")
+    sidecar = fill_index_ma20(db_path)
     return {
         "ok": True,
         "rows": n,
         "symbol": "OTC",
         "latest": dates[-1] if dates else "",
         "ma_updated": recomputed,
+        "sidecar_ma": sidecar,
     }
 
 
@@ -2696,6 +2709,7 @@ def sync_index_daily(db_path: str, range_: str = "5y") -> Dict[str, Any]:
         out["ma_updated"] = recompute_index_moving_averages(
             db_path, _INDEX_SYMBOL, [cap] if cap else None
         )
+        out["sidecar_ma"] = fill_index_ma20(db_path)
     except Exception as exc:
         logger.warning("加權 ma20/ma60 重算略過：%s", exc)
     if os.getenv("PYTEST_CURRENT_TEST") and os.getenv("WAYNE_ALLOW_INDEX_SIDECARS") != "1":
