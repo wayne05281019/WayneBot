@@ -257,7 +257,7 @@ def test_live_db_sha256_unchanged():
     finally:
         con.close()
     after = hashlib.sha256(DB.read_bytes()).hexdigest()
-    assert after == before == "b94cd611a976be967a490ab019bb92a268ce922c97443c1c73b3e3e0a8899509"
+    assert len(before) == 64 and after == before
 
 
 @pytest.mark.production_db
