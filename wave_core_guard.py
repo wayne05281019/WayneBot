@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -250,6 +251,19 @@ def _swing_structure_light(twii_regime: str) -> str:
     return "unavailable"
 
 
+def _readonly_sqlite_uri(db_path: Any) -> str:
+    """只讀 URI：已是 file: 就不再 Path.as_uri()，避免雙包導致連庫失敗。"""
+    raw = os.fspath(db_path) if not isinstance(db_path, str) else db_path
+    if isinstance(raw, bytes):
+        raw = os.fsdecode(raw)
+    raw = str(raw or "")
+    if raw.startswith("file:"):
+        if "mode=" not in raw:
+            raw = raw + ("&" if "?" in raw else "?") + "mode=ro"
+        return raw
+    return Path(raw).resolve().as_uri() + "?mode=ro"
+
+
 def load_market_regime_context(db_path: str = "") -> Dict[str, Any]:
     """加權對月線、費半夜盤漲跌。缺表或缺列就標 unavailable，不擋主流程。"""
     out = {
@@ -270,7 +284,7 @@ def load_market_regime_context(db_path: str = "") -> Dict[str, Any]:
         return out
     con = None
     try:
-        uri = Path(str(db_path)).resolve().as_uri() + "?mode=ro"
+        uri = _readonly_sqlite_uri(db_path)  # file:...mode=ro
         con = sqlite3.connect(uri, uri=True, timeout=2)
         con.row_factory = sqlite3.Row
     except Exception:

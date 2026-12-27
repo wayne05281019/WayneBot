@@ -630,6 +630,12 @@
   }
 
   const REGIME_ZH = {tailwind: ['順風', 'tailwind'], chop: ['震盪', 'neutral'], risk_off: ['風險警戒', 'caution']};
+  const TX_SESSIONS = new Set(['regular', 'night', 'closed']);
+  function txField(o, key) {
+    if (key === 'tx_day') return o.tx_regular || o.fields?.tx_day;
+    if (key === 'tx_night') return o.tx_night || o.fields?.tx_night;
+    return o.fields?.[key];
+  }
   function renderRegime() {
     const fallback = state.data?.presentation?.header?.market_regime || {};
     const o = state.overview, hit = o && REGIME_ZH[o.macro_regime];
@@ -637,12 +643,14 @@
     if (hit) {
       light.append('大盤' + hit[0]);
       const detail = [];
-      for (const [key, label, cls] of [['taiex', '加權', 'rg-taiex'], ['tx_night', '台指夜', 'rg-night'], ['sox', '費半', 'rg-sox']]) {
-        const f = o.fields?.[key];
-        if (f?.pct_change == null) continue;
-        const text = label + signed(f.pct_change) + '%';
+      const session = safeToken(o.tx_active_session, TX_SESSIONS, 'closed');
+      for (const [key, label, cls, sess] of [['taiex', '加權', 'rg-taiex', ''], ['tx_day', '台指日', 'rg-day', 'regular'], ['tx_night', '台指夜', 'rg-night', 'night'], ['sox', '費半', 'rg-sox', '']]) {
+        const f = txField(o, key);
+        if (f?.pct_change == null && f?.value == null) continue;
+        const active = sess && session === sess;
+        const text = (active ? '主' : '') + label + (f?.pct_change == null ? '' : signed(f.pct_change) + '%');
         detail.push(text + '（' + monthDay(f.date) + '）');
-        light.append(el('span', 'rg-idx ' + cls + ' ' + safeToken(tone(f.pct_change), TONES, 'flat'), text));
+        light.append(el('span', 'rg-idx ' + cls + (active ? ' rg-active' : '') + ' ' + safeToken(tone(f.pct_change), TONES, 'flat'), text));
       }
       light.title = '大盤' + hit[0] + '｜' + detail.join('｜');
       light.className = 'regime-light ' + safeToken(hit[1], REGIME_LEVELS, '');
