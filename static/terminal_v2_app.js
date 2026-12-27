@@ -498,7 +498,7 @@
     node.textContent = text;
     node.className = 'action-light tone-' + safeToken(light, LIGHTS, 'gray');
     const checks = {
-      market: {tailwind: true, risk_off: false}[state.overview?.macro_regime],
+      market: {tailwind: true, chop: 'wait', risk_off: false}[state.overview?.macro_regime],
       structure: structureCheck(v, w, meta),
       risk: w ? !v.quant_launch_blocked && !(w.chase_hard || []).length && !meta.is_liquidity_frozen : undefined
     };
@@ -629,7 +629,7 @@
     cell('賺賠比', rr == null ? '—' : Number(rr).toFixed(2));
   }
 
-  const REGIME_ZH = {tailwind: ['順風', 'tailwind'], chop: ['震盪', 'neutral'], risk_off: ['避險', 'caution']};
+  const REGIME_ZH = {tailwind: ['順風', 'tailwind'], chop: ['震盪', 'neutral'], risk_off: ['風險警戒', 'caution']};
   function renderRegime() {
     const fallback = state.data?.presentation?.header?.market_regime || {};
     const o = state.overview, hit = o && REGIME_ZH[o.macro_regime];

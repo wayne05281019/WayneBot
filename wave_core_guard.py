@@ -1,8 +1,15 @@
 """量能、裸 K、大盤環境。處置與無量興櫃不套上市櫃的 5 日／20 日量比。"""
 from __future__ import annotations
 
+import json
 import sqlite3
+from pathlib import Path
 from typing import Any, Dict, Optional
+
+SYSTEMIC_TX_NIGHT_PCT = -1.0
+SYSTEMIC_SOX_PCT = -1.5
+SYSTEMIC_TWII_PCT = -2.0
+FUTURES_OI_NEUTRAL_NOTE = "對沖中性（不當獨立空訊）"
 
 BODY_LONG_MIN = 0.55
 BODY_STRONG_MIN = 0.65
@@ -232,6 +239,17 @@ def naked_k_classify(
     return {**base, "code": code, "note": "常規裸K"}
 
 
+def _swing_structure_light(twii_regime: str) -> str:
+    """TWII vs ma20：bull／chop／bear 只標波段背景，不當日內反彈否決。"""
+    if twii_regime == "bull":
+        return "bull"
+    if twii_regime in {"bear", "broken"}:
+        return "bear"
+    if twii_regime == "neutral":
+        return "chop"
+    return "unavailable"
+
+
 def load_market_regime_context(db_path: str = "") -> Dict[str, Any]:
     """加權對月線、費半夜盤漲跌。缺表或缺列就標 unavailable，不擋主流程。"""
     out = {
@@ -239,19 +257,30 @@ def load_market_regime_context(db_path: str = "") -> Dict[str, Any]:
         "us_sox_night_flag": "unavailable",
         "headwind_warning": False,
         "as_of": None,
+        "systemic_risk_off": False,
+        "systemic_risk_light": "green",
+        "swing_structure_light": "unavailable",
+        "tx_night_pct": None,
+        "sox_pct": None,
+        "twii_pct": None,
+        "futures_oi_note": None,
+        "futures_oi_neutral": True,
     }
     if not db_path:
         return out
+    con = None
     try:
-        con = sqlite3.connect(str(db_path), timeout=2)
+        uri = Path(str(db_path)).resolve().as_uri() + "?mode=ro"
+        con = sqlite3.connect(uri, uri=True, timeout=2)
         con.row_factory = sqlite3.Row
     except Exception:
         return out
     try:
-        tw = con.execute(
+        tw_rows = con.execute(
             "SELECT date, close, ma20 FROM index_daily WHERE symbol='TWII' "
-            "AND close>0 ORDER BY date DESC LIMIT 1"
-        ).fetchone()
+            "AND close>0 ORDER BY date DESC LIMIT 2"
+        ).fetchall()
+        tw = tw_rows[0] if tw_rows else None
         if tw and tw["close"] and tw["ma20"]:
             close, ma = float(tw["close"]), float(tw["ma20"])
             if close < ma * 0.95:
@@ -263,15 +292,19 @@ def load_market_regime_context(db_path: str = "") -> Dict[str, Any]:
             else:
                 out["twii_regime"] = "neutral"
             out["as_of"] = str(tw["date"])
+        if tw and tw["close"] and len(tw_rows) > 1 and tw_rows[1]["close"]:
+            prev = float(tw_rows[1]["close"])
+            if prev > 0:
+                out["twii_pct"] = round((float(tw["close"]) / prev - 1.0) * 100.0, 2)
         row = con.execute("SELECT as_of, payload FROM us_overnight ORDER BY as_of DESC LIMIT 1").fetchone()
         if row and row["payload"]:
-            import json
             payload = json.loads(row["payload"]) if isinstance(row["payload"], str) else row["payload"]
             pct = payload.get("sox_pct")
             if pct is None:
                 pct = payload.get("soxx_post_pct")
             if pct is not None:
                 pct = float(pct)
+                out["sox_pct"] = pct
                 if pct >= 0.5:
                     out["us_sox_night_flag"] = "tailwind"
                 elif pct <= -0.5:
@@ -279,9 +312,37 @@ def load_market_regime_context(db_path: str = "") -> Dict[str, Any]:
                 else:
                     out["us_sox_night_flag"] = "neutral"
                 out["as_of"] = out["as_of"] or str(row["as_of"])
+        try:
+            tx = con.execute(
+                "SELECT date, pct_change FROM futures_daily WHERE symbol='TX' AND session='night' "
+                "AND close>0 ORDER BY date DESC LIMIT 1"
+            ).fetchone()
+            if tx is not None and tx["pct_change"] is not None:
+                out["tx_night_pct"] = float(tx["pct_change"])
+                out["as_of"] = out["as_of"] or str(tx["date"])
+        except sqlite3.OperationalError:
+            pass
+        try:
+            oi = con.execute(
+                "SELECT oi_net FROM futures_inst_oi WHERE contract='臺股期貨' AND item='外資及陸資' "
+                "ORDER BY date DESC LIMIT 1"
+            ).fetchone()
+            if oi is not None and oi["oi_net"] is not None and int(oi["oi_net"]) < 0:
+                out["futures_oi_note"] = FUTURES_OI_NEUTRAL_NOTE
+        except sqlite3.OperationalError:
+            pass
     except Exception:
-        return out
+        pass
     finally:
-        con.close()
-    out["headwind_warning"] = out["twii_regime"] in {"bear", "broken"}
+        if con is not None:
+            con.close()
+    out["swing_structure_light"] = _swing_structure_light(out["twii_regime"])
+    systemic = (
+        (out["tx_night_pct"] is not None and out["tx_night_pct"] <= SYSTEMIC_TX_NIGHT_PCT)
+        or (out["sox_pct"] is not None and out["sox_pct"] <= SYSTEMIC_SOX_PCT)
+        or (out["twii_pct"] is not None and out["twii_pct"] <= SYSTEMIC_TWII_PCT)
+    )
+    out["systemic_risk_off"] = bool(systemic)
+    out["systemic_risk_light"] = "red" if systemic else "green"
+    out["headwind_warning"] = bool(systemic)
     return out

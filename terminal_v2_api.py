@@ -472,21 +472,47 @@ def _parabolic_state(verdict: Dict[str, Any]) -> Optional[str]:
 def _regime(payload: Dict[str, Any]) -> Dict[str, Any]:
     ctx = (payload.get("meta") or {}).get("market_regime_context") or {}
     twii = str(ctx.get("twii_regime") or "")
+    if twii == "unavailable":
+        twii = ""
     sox = str(ctx.get("us_sox_night_flag") or "")
+    if sox == "unavailable":
+        sox = ""
     direction = (payload.get("verdict") or {}).get("direction")
-    headwind = bool(ctx.get("headwind_warning")) and direction in ("bull", "both") and not _is_index(payload)
+    index = _is_index(payload)
+    macro = macro_regime(ctx.get("twii_pct"), ctx)
+    if macro is None:
+        swing = ctx.get("swing_structure_light")
+        if swing == "unavailable":
+            swing = None
+        if ctx.get("systemic_risk_off"):
+            macro = "risk_off"
+        elif (swing or twii) == "bull":
+            macro = "tailwind"
+        elif twii or swing:
+            macro = "chop"
+    headwind = macro == "risk_off" and direction in ("bull", "both") and not index
     parts = []
-    if twii and not _is_index(payload):
+    if twii and not index:
         parts.append("加權" + {"bear": "偏空", "bull": "偏多"}.get(twii, "盤整"))
     if sox:
         parts.append("費半" + ("偏弱" if sox == "headwind" else "偏強" if sox == "tailwind" else "持平"))
+    level = "caution" if macro == "risk_off" else ("tailwind" if macro == "tailwind" else "neutral")
     return {
         "twii_regime": twii or None,
         "sox_flag": sox or None,
         "headwind": headwind,
+        "macro_regime": macro,
         "label": "・".join(parts) if parts else "大盤資料缺",
-        "level": "caution" if headwind else "neutral",
+        "level": level,
         "as_of": ctx.get("as_of"),
+        "dual_safety_light": {
+            "systemic_risk_light": ctx.get("systemic_risk_light") or ("red" if macro == "risk_off" else "green"),
+            "systemic_risk_off": bool(ctx.get("systemic_risk_off") or macro == "risk_off"),
+            "swing_structure_light": ctx.get("swing_structure_light") or None,
+            "tx_night_pct": ctx.get("tx_night_pct"),
+            "sox_pct": ctx.get("sox_pct"),
+            "futures_oi_neutral": True,
+        },
     }
 
 
@@ -524,10 +550,19 @@ def _regime_banner(payload: Dict[str, Any], regime: Dict[str, Any]) -> Optional[
         banner = {"code": "high_deviation", "level": "caution", "title": "高乖離轉黑警戒", "honesty": str(verdict.get("risk_note") or "防回吐倒貨").replace("高乖離轉黑警戒・", "")}
     elif _parabolic_state(verdict) == "run":
         banner = {"code": "high_deviation_run", "level": "caution", "title": "高乖離急漲警戒", "honesty": "勿追高，等量縮拉回確認支撐"}
-    elif regime.get("headwind"):
-        banner = {"code": "market_headwind", "level": "caution", "title": "大盤逆風", "honesty": regime.get("label")}
-    elif not index and verdict.get("direction") == "bear" and regime.get("twii_regime"):
-        banner = {"code": "market_context", "level": "neutral", "title": "市場環境", "honesty": regime["label"]}
+    elif not index:
+        macro = regime.get("macro_regime")
+        if macro == "risk_off" or regime.get("headwind"):
+            banner = {"code": "market_risk_off", "level": "caution", "title": "大盤風險警戒", "honesty": regime.get("label")}
+        elif macro == "tailwind":
+            banner = {"code": "market_tailwind", "level": "neutral", "title": "大盤順風", "honesty": regime.get("label")}
+        elif macro == "chop" or regime.get("twii_regime"):
+            banner = {
+                "code": "market_chop",
+                "level": "neutral",
+                "title": "大盤震盪（波段偏弱・不擋反彈）",
+                "honesty": regime.get("label"),
+            }
     if banner is None:
         return None
     ref = None
@@ -2643,13 +2678,22 @@ def _live_tx(night, deadline):
 
 
 def macro_regime(taiex_pct, context):
-    """大盤單日跌幅 ≤ -2.0% 一律 risk_off；順風沿用既有加權月線＋費半夜盤判定。"""
+    """雙層安全燈：系統性風險才 risk_off；其餘依波段結構燈給 tailwind／chop，不擋反彈。"""
     ctx = context or {}
     if taiex_pct is None and ctx.get("twii_regime", "unavailable") == "unavailable":
         return None
+    tx_night = ctx.get("tx_night_pct")
+    sox_pct = ctx.get("sox_pct")
+    if ctx.get("systemic_risk_off"):
+        return "risk_off"
     if taiex_pct is not None and taiex_pct <= MACRO_RISK_OFF_PCT:
         return "risk_off"
-    if ctx.get("twii_regime") == "bull" and ctx.get("us_sox_night_flag") == "tailwind":
+    if tx_night is not None and tx_night <= -1.0:
+        return "risk_off"
+    if sox_pct is not None and sox_pct <= -1.5:
+        return "risk_off"
+    swing = ctx.get("swing_structure_light")
+    if swing == "bull" or (not swing and ctx.get("twii_regime") == "bull"):
         return "tailwind"
     return "chop"
 
@@ -2679,14 +2723,35 @@ def market_overview_view(*, db_path=None, now=None):
             fields = {"taiex": _db_index(con, "TWII"), "otc": _db_index(con, "OTC"),
                       "tx_day": _db_tx(con, "regular"), "tx_night": _db_tx(con, "night"), **_us_fields(con)}
         fields.update({k: v for k, v in live.items() if v})
-        context = load_market_regime_context(path)
-        regime = macro_regime(fields["taiex"]["pct_change"], context)
+        context = dict(load_market_regime_context(path))
+        taiex_pct = fields["taiex"]["pct_change"]
+        tx_night_pct = (fields.get("tx_night") or {}).get("pct_change")
+        sox_pct = (fields.get("sox") or {}).get("pct_change")
+        if taiex_pct is not None:
+            context["twii_pct"] = taiex_pct
+        if tx_night_pct is not None:
+            context["tx_night_pct"] = tx_night_pct
+        if sox_pct is not None:
+            context["sox_pct"] = sox_pct
+        regime = macro_regime(taiex_pct, context)
+        dual = {
+            "systemic_risk_light": "red" if regime == "risk_off" else (context.get("systemic_risk_light") or "green"),
+            "systemic_risk_off": regime == "risk_off",
+            "swing_structure_light": context.get("swing_structure_light"),
+            "tx_night_pct": context.get("tx_night_pct"),
+            "sox_pct": context.get("sox_pct"),
+            "futures_oi_neutral": True,
+            "futures_oi_note": context.get("futures_oi_note"),
+        }
         return {"as_of_ts": now.isoformat(timespec="seconds"), "market_status": clock["tw"], "clock": clock,
                 "fields": fields, "missing": [k for k, v in fields.items() if v["status"] == "missing"],
                 "macro_regime": regime, "macro_regime_status": "ok" if regime else "missing",
                 "macro_regime_basis": {"risk_off_pct": MACRO_RISK_OFF_PCT,
                                        "twii_regime": context.get("twii_regime"),
-                                       "us_sox_night_flag": context.get("us_sox_night_flag")}}
+                                       "us_sox_night_flag": context.get("us_sox_night_flag"),
+                                       "tx_night_pct": context.get("tx_night_pct"),
+                                       "sox_pct": context.get("sox_pct")},
+                "dual_safety_light": dual}
 
     try:
         return 200, _MISC_CACHE.get(("market-overview", path), _OVERVIEW_TTL_S, build)
