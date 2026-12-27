@@ -422,7 +422,8 @@ def test_no_face_banned_words_in_outputs(tmp_path):
 
 def test_macro_regime_uses_dual_safety_light_not_swing_bear():
     src = inspect.getsource(tv2.sector_heatmap_view)
-    assert 'macro_regime(ctx.get("twii_pct")' in src
+    assert "classify_macro" in src and 'classify_macro(ctx.get("twii_pct")' in src
+    assert 'globals()["macro_regime"]' in src
     assert "swing_structure_light" not in src
     ctx = {
         "twii_pct": 2.06,
@@ -433,6 +434,26 @@ def test_macro_regime_uses_dual_safety_light_not_swing_bear():
         "sox_pct": 0.3,
     }
     assert tv2.macro_regime(ctx["twii_pct"], ctx) == "chop"
+
+
+def test_heatmap_does_not_shadow_dual_light_risk_off(monkeypatch, tmp_path):
+    """參數名 macro_regime 不可把雙層安全燈函式蓋成字串，否則永遠 except→chop。"""
+    path, as_of = _seed_flow_db(tmp_path)
+
+    def _risk_off(_db):
+        return {
+            "twii_pct": 0.4,
+            "systemic_risk_off": True,
+            "swing_structure_light": "bull",
+            "twii_regime": "bull",
+            "tx_night_pct": 0.1,
+            "sox_pct": 0.1,
+        }
+
+    monkeypatch.setattr("wave_core_guard.load_market_regime_context", _risk_off)
+    code, heat = tv2.sector_heatmap_view(as_of, path)
+    assert code == 200
+    assert heat["macro_regime"] == "risk_off"
 
 
 def test_heatmap_20261224_macro_chop_matches_overview(monkeypatch):

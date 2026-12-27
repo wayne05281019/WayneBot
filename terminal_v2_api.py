@@ -3013,13 +3013,16 @@ def sector_heatmap_view(as_of: str = "", db_path: Optional[str] = None, macro_re
 
     path = db_path or _db_path()
     day = "".join(ch for ch in str(as_of or "") if ch.isdigit())[:8]
-    regime = str(macro_regime or "").strip()
-    if not regime:
+    # 參數名不可遮蔽模組函式 macro_regime（雙層安全燈）。
+    requested = str(macro_regime or "").strip()
+    classify_macro = globals()["macro_regime"]
+    if not requested:
         try:
             ctx = load_market_regime_context(path)
-            regime = macro_regime(ctx.get("twii_pct"), ctx) or "chop"
+            requested = classify_macro(ctx.get("twii_pct"), ctx) or "chop"
         except Exception:
-            regime = "chop"
+            requested = "chop"
+    regime = requested
     try:
         payload = build_sector_heatmap_payload(path, as_of=day or None, macro_regime=regime, persist=False)
     except sqlite3.Error:
