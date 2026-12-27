@@ -14,6 +14,7 @@
     tickAbort: null, overview: null, headerBadges: [], sideExpanded: false, side: 'watching',
     nameMap: {},
     data: null,
+    valuation: null,
     controller: null,
     seq: 0,
     liveFailCount: 0
@@ -183,6 +184,7 @@
     $('#clear-overlay').hidden = state.pick?.entry_ref_px == null;
     state.symbol = sid;
     state.data = null;
+    state.valuation = null;
     window.__tv2Layout = {};
     window.__tv2Ready = null;
     $('#trigger').hidden = true;
@@ -199,8 +201,10 @@
       state.data = hit;
       renderAll();
       $('#progress').hidden = true;
+      loadValuation(sid, seq);
       return;
     }
+    loadValuation(sid, seq);
     $('#tb-status').textContent = '載入 ' + sid + '…';
     fetch(chartURL(sid, tf), {signal:ctrl.signal, cache:'no-store'})
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
@@ -1283,6 +1287,113 @@
     rafId = requestAnimationFrame(renderCharts);
   }
 
+  function riverNum(v) {
+    if (v == null || v === '' || Number(v) !== Number(v)) return '—';
+    return String(Math.round(Number(v) * 100) / 100);
+  }
+
+  function loadValuation(sid, seq) {
+    var day = state.data && (state.data.as_of_date || state.data.as_of);
+    var asOf = day ? String(day).replace(/\D/g, '').slice(0, 8) : '';
+    var url = '/api/v2/valuation?symbol=' + encodeURIComponent(sid);
+    if (asOf) url += '&as_of=' + encodeURIComponent(asOf);
+    fetch(url, { cache: 'no-store' })
+      .then(function (r) {
+        if (!r.ok) return { ok: false };
+        return r.json().then(function (j) { return { ok: true, body: j }; });
+      })
+      .then(function (res) {
+        if (seq !== state.seq) return;
+        state.valuation = (res && res.ok && res.body && res.body.ok !== false) ? res.body : { ok: false, symbol: sid };
+        if (state.page === 'river') renderRiver();
+      })
+      .catch(function () {
+        if (seq !== state.seq) return;
+        state.valuation = { ok: false, symbol: sid };
+        if (state.page === 'river') renderRiver();
+      });
+  }
+
+  function renderRiver() {
+    var alerts = $('#river-alerts');
+    var tracks = $('#river-tracks');
+    var official = $('#river-official');
+    var empty = $('#river-empty');
+    var detail = $('#river-detail-body');
+    if (!alerts || !tracks || !official || !empty || !detail) return;
+    clear(alerts); clear(tracks); clear(official); clear(detail);
+    empty.hidden = true;
+    empty.textContent = '';
+    var d = state.valuation;
+    if (!d) {
+      empty.hidden = false;
+      empty.textContent = '估值讀取中';
+      return;
+    }
+    if (d.ok === false) {
+      empty.hidden = false;
+      empty.textContent = '估值資料暫時無法顯示';
+      return;
+    }
+    if (d.non_op_inflation_flag) {
+      alerts.appendChild(el('span', 'river-alert ' + safeToken('caution', BADGE_LEVELS, 'neutral'), '業外灌水'));
+    }
+    if (d.rev_drop_flag) {
+      alerts.appendChild(el('span', 'river-alert ' + safeToken('stop', BADGE_LEVELS, 'neutral'), '營收驟降'));
+    }
+    if (d.pe_anomaly) {
+      alerts.appendChild(el('span', 'river-alert ' + safeToken('caution', BADGE_LEVELS, 'neutral'), '本益比異常已隱藏'));
+    }
+    if (d.in_undervalue_picks) {
+      alerts.appendChild(el('span', 'river-alert ' + safeToken('info', BADGE_LEVELS, 'neutral'), '低估名單有列'));
+    }
+    var peCard = el('div', 'river-card');
+    peCard.appendChild(el('h3', '', '本益比 PE'));
+    var psCard = el('div', 'river-card');
+    psCard.appendChild(el('h3', '', '股價營收比 PS'));
+    if (d.is_etf || d.loss_making) {
+      peCard.appendChild(el('div', 'river-val', '—'));
+      psCard.appendChild(el('div', 'river-val', '—'));
+      empty.hidden = false;
+      empty.textContent = d.is_etf ? 'ETF 不適用 PE/PS' : '虧損股不顯示 PE/PS';
+    } else {
+      peCard.appendChild(el('div', 'river-val', riverNum(d.shown_pe)));
+      psCard.appendChild(el('div', 'river-val', riverNum(d.shown_ps)));
+      peCard.appendChild(el('div', 'river-meta', d.pe_role === 'hidden' ? 'PE 隱藏・' + (d.lead || '') : (d.lead || '')));
+      psCard.appendChild(el('div', 'river-meta', d.ps_role === 'primary' ? 'PS 主導' : 'PS 參考'));
+    }
+    tracks.appendChild(peCard);
+    tracks.appendChild(psCard);
+    official.appendChild(el('h3', '', '官方對照'));
+    var table = el('table');
+    var head = el('tr');
+    head.appendChild(el('th', '', '來源'));
+    head.appendChild(el('th', '', '本益比'));
+    head.appendChild(el('th', '', '股價淨值比'));
+    head.appendChild(el('th', '', '殖利率％'));
+    table.appendChild(head);
+    var ours = el('tr');
+    ours.appendChild(el('td', '', '雙軌估值'));
+    ours.appendChild(el('td', '', d.is_etf || d.loss_making ? '—' : riverNum(d.shown_pe)));
+    ours.appendChild(el('td', '', '—'));
+    ours.appendChild(el('td', '', '—'));
+    table.appendChild(ours);
+    var ov = d.official_valuation || {};
+    var off = el('tr');
+    off.appendChild(el('td', '', ov.source ? String(ov.source) : '官方日表'));
+    off.appendChild(el('td', '', riverNum(ov.pe)));
+    off.appendChild(el('td', '', riverNum(ov.pb)));
+    off.appendChild(el('td', '', riverNum(ov.dividend_yield)));
+    table.appendChild(off);
+    official.appendChild(table);
+    (d.valuation_notes || []).forEach(function (n) {
+      if (n && n.text) detail.appendChild(el('p', 'river-meta', n.text));
+    });
+    if (d.note) detail.appendChild(el('p', 'river-meta', d.note));
+    if (d.as_of) detail.appendChild(el('p', 'river-meta', '資料日 ' + String(d.as_of)));
+    if (d.basis_note) detail.appendChild(el('p', 'river-meta', d.basis_note));
+  }
+
   function showPage(page) {
     state.page = page;
     setActive('.tb-center', 'data-page', page);
@@ -1290,6 +1401,7 @@
     document.querySelectorAll('.page').forEach(function (s) { s.classList.toggle('active', s.id === 'page-' + page); });
     syncUrl();
     if (page === 'wave') scheduleCharts();
+    if (page === 'river') renderRiver();
   }
 
   function bindSearch(input) {
