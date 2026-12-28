@@ -52,6 +52,28 @@ FUSE_END = (16, 30)
 FUGLE_SYMBOLS = {"TWII": "IX0001", "OTC": "IX0043", "TWOII": "IX0043"}
 MARKET_STATUSES = ("open", "pre", "after", "closed")
 _POOL = ThreadPoolExecutor(4, thread_name_prefix="fugle-rest")
+_AUTH_LOCK = threading.Lock()
+_AUTH_REVOKED = False
+
+
+def is_auth_revoked() -> bool:
+    with _AUTH_LOCK:
+        return bool(_AUTH_REVOKED)
+
+
+def mark_auth_revoked() -> None:
+    global _AUTH_REVOKED
+    with _AUTH_LOCK:
+        was = _AUTH_REVOKED
+        _AUTH_REVOKED = True
+    if not was:
+        logger.warning("富果金鑰停權，停止 REST／WS 重連")
+
+
+def reset_auth_revoked_for_tests() -> None:
+    global _AUTH_REVOKED
+    with _AUTH_LOCK:
+        _AUTH_REVOKED = False
 
 
 def api_key() -> str:
@@ -324,6 +346,8 @@ class FugleClient:
         self.last_status: Optional[str] = None
 
     def _get(self, limiter: SoftLimiter, path: str, params: Optional[Dict[str, Any]] = None) -> Tuple[str, Any]:
+        if is_auth_revoked():
+            return "auth_revoked", None
         key = api_key()
         if not key:
             return "no_key", None
@@ -337,6 +361,9 @@ class FugleClient:
             logger.info("富果 %s 失敗：%s", path.split("/")[0], type(exc).__name__)
             return "error", None
         code = int(getattr(resp, "status_code", 0) or 0)
+        if code in (401, 403):
+            mark_auth_revoked()
+            return "auth_revoked", None
         if code == 404:
             limiter.ok()
             return "not_found", None
@@ -408,6 +435,43 @@ class FugleClient:
             self._mark_empty(key)
             return []
         return list((body or {}).get("data") or []) if status == "ok" else []
+
+    def ownership_tdcc_distribution(
+        self, symbol: str, from_date: str, to_date: str
+    ) -> Tuple[str, Any]:
+        sid = str(symbol or "").strip()
+        if is_auth_revoked():
+            return "auth_revoked", None
+        if not sid:
+            return "not_found", None
+        return self._get(
+            self.historical,
+            f"ownership/tdcc-distribution/{sid}",
+            {"from": from_date, "to": to_date},
+        )
+
+    def ownership_etf_holdings(self, symbol: str) -> Tuple[str, Any]:
+        sid = str(symbol or "").strip()
+        if is_auth_revoked():
+            return "auth_revoked", None
+        if not sid:
+            return "not_found", None
+        return self._get(self.historical, f"ownership/etf-holdings/{sid}")
+
+    def corporate_actions_dividends(self, symbol: str) -> Tuple[str, Any]:
+        sid = str(symbol or "").strip()
+        if is_auth_revoked():
+            return "auth_revoked", None
+        if not sid:
+            return "not_found", None
+        today = datetime.now(TAIPEI).date()
+        start = (today - timedelta(days=14)).isoformat()
+        end = (today + timedelta(days=60)).isoformat()
+        return self._get(
+            self.historical,
+            "corporate-actions/dividends",
+            {"symbol": sid, "start_date": start, "end_date": end},
+        )
 
     def primary_ready(self) -> bool:
         return configured() and self.intraday.headroom() > 0
@@ -771,6 +835,9 @@ class StreamGuard:
     def run_forever(self, plan: Callable[[], Sequence[str]], active: Callable[[], bool],
                     trades_plan: Optional[Callable[[], Sequence[str]]] = None) -> None:
         while True:
+            if is_auth_revoked():
+                logger.info("富果金鑰停權，停止 WS 重連")
+                return
             try:
                 ready = configured() and active() and self.acquire_leader()
             except Exception as exc:
@@ -785,10 +852,16 @@ class StreamGuard:
             try:
                 asyncio.run(self._session(plan, active, trades_plan))
             except Exception as exc:
+                if "auth_rejected" in str(exc):
+                    mark_auth_revoked()
+                    logger.warning("富果 WS 認證拒絕，停止重連")
+                    return
                 self.failures += 1
                 logger.warning("富果 WS 斷線：%s，%ss 後重連", type(exc).__name__, int(backoff_s(self.failures)))
             finally:
                 self.close_connection()
+            if is_auth_revoked():
+                return
             time.sleep(backoff_s(self.failures) if self.failures else 5)
 
     def start(self, plan: Callable[[], Sequence[str]], active: Callable[[], bool],
@@ -814,6 +887,8 @@ STREAM = StreamGuard()
 
 def limiter_tripped() -> bool:
     """任一層限流熔斷中。只讀既有客戶端，不為健檢建客戶端。"""
+    if is_auth_revoked():
+        return True
     c = _CLIENT
     return bool(c and (c.intraday.state()["tripped"] or c.historical.state()["tripped"]))
 
@@ -821,6 +896,7 @@ def limiter_tripped() -> bool:
 def health_flags() -> Dict[str, Any]:
     """只回布林與來源，不碰金鑰內容。"""
     ok = configured()
-    primary = ok and client().intraday.headroom() > 0
+    primary = ok and (not is_auth_revoked()) and client().intraday.headroom() > 0
     return {"fugle_configured": ok, "fugle_ws_connected": bool(ok and STREAM.connected),
-            "quote_primary_source": "fugle" if primary else "fallback_yahoo_mis"}
+            "quote_primary_source": "fugle" if primary else "fallback_yahoo_mis",
+            "fugle_auth_revoked": is_auth_revoked()}

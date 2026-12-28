@@ -167,6 +167,125 @@ def _inst_detail_by_date(
     return out
 
 
+def _tdcc_weekly(conn: sqlite3.Connection, symbol: str) -> Optional[Dict[str, Any]]:
+    try:
+        rows = conn.execute(
+            """
+            SELECT week_date, pct_400_plus, pct_1000_plus
+            FROM tdcc_holder_weekly
+            WHERE stock_id=?
+            ORDER BY replace(CAST(week_date AS TEXT),'-','') DESC
+            LIMIT 2
+            """,
+            (symbol,),
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return None
+    if not rows:
+        return None
+    latest = rows[0]
+    keys = latest.keys() if hasattr(latest, "keys") else []
+
+    def _cell(row, name, idx):
+        if keys and name in keys:
+            return row[name]
+        return row[idx]
+
+    week = _ymd(_cell(latest, "week_date", 0))
+    p400 = _num(_cell(latest, "pct_400_plus", 1))
+    p1000 = _num(_cell(latest, "pct_1000_plus", 2))
+    d400 = d1000 = None
+    if len(rows) >= 2:
+        prev = rows[1]
+        prev_400 = _num(_cell(prev, "pct_400_plus", 1))
+        prev_1000 = _num(_cell(prev, "pct_1000_plus", 2))
+        if p400 is not None and prev_400 is not None:
+            d400 = round(p400 - prev_400, 4)
+        if p1000 is not None and prev_1000 is not None:
+            d1000 = round(p1000 - prev_1000, 4)
+    return {
+        "week_date": week or None,
+        "pct_400_plus": p400,
+        "pct_1000_plus": p1000,
+        "delta_400_plus": d400,
+        "delta_1000_plus": d1000,
+    }
+
+
+def _etf_holdings_for_stock(conn: sqlite3.Connection, symbol: str) -> List[Dict[str, Any]]:
+    try:
+        latest = conn.execute(
+            """
+            SELECT MAX(replace(CAST(trade_date AS TEXT),'-',''))
+            FROM etf_holdings_snapshot
+            WHERE constituent_id=?
+            """,
+            (symbol,),
+        ).fetchone()
+    except sqlite3.OperationalError:
+        return []
+    day = _ymd(latest[0] if latest else "")
+    if not day:
+        return []
+    try:
+        rows = conn.execute(
+            """
+            SELECT etf_id, trade_date, weight_pct, weight_change
+            FROM etf_holdings_snapshot
+            WHERE constituent_id=? AND replace(CAST(trade_date AS TEXT),'-','')=?
+            ORDER BY COALESCE(weight_pct, 0) DESC
+            LIMIT 8
+            """,
+            (symbol, day),
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return []
+    out: List[Dict[str, Any]] = []
+    for row in rows:
+        keys = row.keys() if hasattr(row, "keys") else []
+        etf = str(row["etf_id"] if keys and "etf_id" in keys else row[0] or "")
+        as_of = _ymd(row["trade_date"] if keys and "trade_date" in keys else row[1])
+        if not etf:
+            continue
+        out.append(
+            {
+                "etf_symbol": etf,
+                "as_of": as_of or None,
+                "weight_pct": _num(row["weight_pct"] if keys and "weight_pct" in keys else row[2]),
+                "weight_change": _num(row["weight_change"] if keys and "weight_change" in keys else row[3]),
+            }
+        )
+    return out
+
+
+def _fugle_dividend(conn: sqlite3.Connection, symbol: str) -> Optional[Dict[str, Any]]:
+    try:
+        row = conn.execute(
+            """
+            SELECT ex_date, cash_dividend, stock_dividend, source
+            FROM fugle_dividends
+            WHERE stock_id=?
+            ORDER BY replace(CAST(ex_date AS TEXT),'-','') DESC
+            LIMIT 1
+            """,
+            (symbol,),
+        ).fetchone()
+    except sqlite3.OperationalError:
+        return None
+    if not row:
+        return None
+    keys = row.keys() if hasattr(row, "keys") else []
+    src = str(row["source"] if keys and "source" in keys else row[3] or "") or "fugle_dividends"
+    if src in ("twse_etfDiv", "twse_ex_rights", "tpex_exDailyQ"):
+        src = "fugle_dividends"
+    return {
+        "ex_date": _ymd(row["ex_date"] if keys and "ex_date" in keys else row[0]) or None,
+        "cash_dividend": _num(row["cash_dividend"] if keys and "cash_dividend" in keys else row[1]),
+        "stock_dividend": _num(row["stock_dividend"] if keys and "stock_dividend" in keys else row[2]),
+        "source": src,
+    }
+
+
 def _build_inst_10d(
     quotes: Sequence[sqlite3.Row],
     detail_map: Dict[str, Dict[str, Optional[int]]],
@@ -556,6 +675,9 @@ def build_chip_context(
                 "trust_streak_days": None,
                 "dealer_streak_days": None,
                 "inst_10d": [],
+                "tdcc_weekly": None,
+                "etf_holdings": [],
+                "fugle_dividend": None,
                 "margin_bal": None,
                 "margin_util": None,
                 "margin_delta_5d": None,
@@ -599,6 +721,9 @@ def build_chip_context(
         detail_days = [_ymd(r["date"]) for r in window10]
         detail_map = _inst_detail_by_date(conn, sid, detail_days)
         inst_10d = _build_inst_10d(quotes, detail_map)
+        tdcc = _tdcc_weekly(conn, sid)
+        etf_hold = _etf_holdings_for_stock(conn, sid)
+        fugle_div = _fugle_dividend(conn, sid)
         return {
             "symbol": sid,
             "as_of": day,
@@ -619,6 +744,9 @@ def build_chip_context(
             "trust_streak_days": _streak(quotes, "trust_net"),
             "dealer_streak_days": _streak(quotes, "dealer_net"),
             "inst_10d": inst_10d,
+            "tdcc_weekly": tdcc,
+            "etf_holdings": etf_hold,
+            "fugle_dividend": fugle_div,
             **margin,
             **dt,
             **lh,

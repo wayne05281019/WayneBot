@@ -169,7 +169,7 @@ def _block_snap_net(monkeypatch, margn_rows):
 
 def test_official_stale_margin_not_stamped_as_target(tmp_path, monkeypatch):
     db = str(tmp_path / "m.db")
-    _seed_margin(db, PRIOR, 8, bal0=50)
+    _seed_margin(db, PRIOR, 12, bal0=50)
     rows = [
         {
             "股票代號": str(1000 + i),
@@ -178,7 +178,7 @@ def test_official_stale_margin_not_stamped_as_target(tmp_path, monkeypatch):
             "融券今日餘額": "0",
             "融券限額": "10000",
         }
-        for i in range(8)
+        for i in range(12)
     ]
     _block_snap_net(monkeypatch, rows)
     out = osnap.sync_official_snapshots(db)
