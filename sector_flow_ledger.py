@@ -339,7 +339,7 @@ def _load_quotes(
     try:
         if _table(conn, "stock_fine_industry"):
             raw = conn.execute(
-                "SELECT d.date, d.stock_id, d.open, d.close, d.volume, d.turnover_k, d.pct_change "
+                "SELECT d.date, d.stock_id, d.open, d.high, d.close, d.volume, d.turnover_k, d.pct_change "
                 "FROM daily_quotes d INNER JOIN stock_fine_industry f ON f.stock_id=d.stock_id "
                 "WHERE d.date BETWEEN ? AND ? AND IFNULL(f.chain,'')!=''",
                 (start, end),
@@ -353,19 +353,20 @@ def _load_quotes(
                 q = ",".join("?" * len(chunk))
                 raw.extend(
                     conn.execute(
-                        f"SELECT date, stock_id, open, close, volume, turnover_k, pct_change "
+                        f"SELECT date, stock_id, open, high, close, volume, turnover_k, pct_change "
                         f"FROM daily_quotes WHERE date BETWEEN ? AND ? AND stock_id IN ({q})",
                         [start, end, *chunk],
                     ).fetchall()
                 )
     finally:
         conn.row_factory = old_rf
-    for date, sid, opn, close, vol, tk, pct in raw:
+    for date, sid, opn, high, close, vol, tk, pct in raw:
         day = _ymd(date)
         if not day:
             continue
         out.setdefault(day, {})[str(sid)] = {
             "open": _num(opn),
+            "high": _num(high),
             "close": _num(close),
             "volume": _num(vol) or 0.0,
             "turnover_twd": _turnover_twd(tk, vol, close),
@@ -781,6 +782,7 @@ def _compute_days(
     turn_a: Dict[str, List[float]] = {}
     close_a: Dict[str, List[Optional[float]]] = {}
     open_a: Dict[str, List[Optional[float]]] = {}
+    high_a: Dict[str, List[Optional[float]]] = {}
     vol_a: Dict[str, List[float]] = {}
     for i, day in enumerate(dates):
         for sid, q in (quotes.get(day) or {}).items():
@@ -788,10 +790,12 @@ def _compute_days(
                 turn_a[sid] = [0.0] * n
                 close_a[sid] = [None] * n
                 open_a[sid] = [None] * n
+                high_a[sid] = [None] * n
                 vol_a[sid] = [0.0] * n
             turn_a[sid][i] = float(q.get("turnover_twd") or 0.0)
             close_a[sid][i] = q.get("close")
             open_a[sid][i] = q.get("open")
+            high_a[sid][i] = q.get("high") if q.get("high") is not None else q.get("close")
             vol_a[sid][i] = float(q.get("volume") or 0.0)
 
     def leader_of(members: Sequence[str], i: int) -> Optional[str]:
@@ -844,6 +848,52 @@ def _compute_days(
         black = float(pct) < 0 if pct is not None else (close is not None and opn is not None and float(close) < float(opn))
         blow = mv20 is not None and mv20 > 0 and float(vol) >= LEADER_VOL_MULT * mv20 and black
         return bool((broke_today and broke_yest) or blow)
+
+    def _limit_up_at(sid: str, j: int) -> bool:
+        day_q = (quotes.get(dates[j]) or {}).get(sid) or {}
+        pct = day_q.get("pct")
+        if pct is not None:
+            return float(pct) >= LIMIT_UP_PCT
+        ret = _ret_of(day_q, close_a.get(sid, [None] * n)[j - 1] if j >= 1 else None)
+        return bool(ret is not None and ret >= LIMIT_UP_PCT)
+
+    def _made_20d_high(sid: str, j: int) -> bool:
+        highs = high_a.get(sid) or []
+        if j < 0 or j >= len(highs):
+            return False
+        cur = highs[j]
+        if cur is None:
+            return False
+        prior = [h for h in highs[max(0, j - 19): j] if h is not None]
+        return bool(prior) and float(cur) > max(prior)
+
+    def _strong_recent(sid: str, i: int) -> bool:
+        if broken_of(sid, i):
+            return False
+        lo = max(0, i - 9)
+        for j in range(lo, i + 1):
+            if _made_20d_high(sid, j) or _limit_up_at(sid, j):
+                return True
+        return False
+
+    def _recent_avg_turn(sid: str, i: int, win: int = 10) -> float:
+        arr = turn_a.get(sid) or []
+        vals = [x for x in arr[max(0, i - win + 1): i + 1] if x]
+        return (sum(vals) / len(vals)) if vals else 0.0
+
+    def vanguard_of(members: Sequence[str], i: int) -> Tuple[Optional[str], List[str]]:
+        strong = [sid for sid in members if _strong_recent(sid, i)]
+        if not strong:
+            return None, []
+        turns = {sid: _recent_avg_turn(sid, i) for sid in members}
+        ordered = sorted(v for v in turns.values() if v)
+        if not ordered:
+            return None, strong
+        thresh = ordered[max(0, int(math.ceil(len(ordered) * 0.75)) - 1)]
+        pool = [sid for sid in strong if turns.get(sid, 0.0) >= thresh]
+        if not pool:
+            return None, strong
+        return max(pool, key=lambda s: turns.get(s, 0.0)), strong
 
     share_hist: Dict[str, List[float]] = {c: [] for c in chains}
     prev_state: Dict[str, Tuple[str, int]] = {}
@@ -925,9 +975,12 @@ def _compute_days(
             excess = float(pack["med_ret"]) - twii_pct
             leader = None
             broken = False
+            vanguard = None
+            strong_sids: List[str] = []
             if emit and (leader_on is None or day == leader_on):
                 leader = leader_of(chains[chain], i)
                 broken = broken_of(leader, i) if leader else False
+                vanguard, strong_sids = vanguard_of(chains[chain], i)
             r20 = ret20.get(chain)
             strong = bool(cut is not None and r20 is not None and r20 >= cut and r20 > 0)
             state, counter, wash = _classify(
@@ -942,6 +995,12 @@ def _compute_days(
                 leader_broken=broken,
                 share_top20=chain in top20,
             )
+            rotation_zh = None
+            if emit and broken and len(strong_sids) >= 2:
+                others_broken = any(broken_of(s, i) for s in strong_sids if s != leader)
+                if not others_broken:
+                    wash = False
+                    rotation_zh = "鏈內換手"
             prev, streak0 = prev_state.get(chain, ("", 0))
             streak = streak0 + 1 if prev == state else 1
             prev_state[chain] = (state, streak)
@@ -968,6 +1027,8 @@ def _compute_days(
                 "leader_symbol": leader,
                 "leader_broken": bool(broken),
                 "wash_dish_warning": bool(wash),
+                "vanguard_symbol": vanguard,
+                "chain_rotation_zh": rotation_zh,
                 "us_anchor_group": group,
                 "us_anchor_ret_3d": uret,
                 "updated_at": now,
@@ -1321,6 +1382,8 @@ def get_stock_industry_context(
             "rank_by_share": (flow or {}).get("rank_by_share"),
             "wash_dish_warning": wash,
             "wash_dish_note_zh": wash_note,
+            "chain_rotation_zh": (flow or {}).get("chain_rotation_zh") or None,
+            "vanguard_symbol": (flow or {}).get("vanguard_symbol") or None,
             "us_anchor": us_anchor,
             "leader": leader,
             "peers": peers,

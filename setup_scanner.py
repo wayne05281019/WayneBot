@@ -438,7 +438,7 @@ def _drop_payload_conflicts(
 
 
 def _align_payload_levels(rows: List[Dict[str, Any]], db_path: str, as_of: str) -> None:
-    """候選四價與方向改讀 ChartPayload 同一組結論，避免掃描器另算一套。"""
+    """僅終榜 Top N 補齊 payload 四價。全市場入圍股禁止重入 build_chart_payload_v2。"""
     if not rows:
         return
     try:
@@ -458,6 +458,103 @@ def _align_payload_levels(rows: List[Dict[str, Any]], db_path: str, as_of: str) 
         for key in ("primary_code", "direction", "match_status", "launch_allowed"):
             if key in verdict:
                 row[key] = verdict.get(key)
+
+
+ATTACK_SETUPS = ("WAVE_2_TO_3", "WAVE_4_TO_5", "BREAKOUT_READY")
+L1_MV20_LOTS = 500.0
+
+
+def _vector_l1_stats(
+    quotes: pd.DataFrame,
+    emerging: pd.DataFrame,
+    as_of: str,
+) -> Dict[str, Dict[str, Any]]:
+    """groupby 之後一次算完 MV20／MA60／距季線，供 L1 硬閘，不重算浪。"""
+    frames = []
+    if quotes is not None and not quotes.empty:
+        frames.append(quotes)
+    if emerging is not None and not emerging.empty:
+        frames.append(emerging)
+    if not frames:
+        return {}
+    allq = pd.concat(frames, ignore_index=True)
+    allq = allq[allq["date"].map(ymd) <= as_of].copy()
+    if allq.empty:
+        return {}
+    allq["stock_id"] = allq["stock_id"].map(lambda x: str(x))
+    allq["volume"] = pd.to_numeric(allq["volume"], errors="coerce")
+    allq["close"] = pd.to_numeric(allq["close"], errors="coerce")
+    allq["high"] = pd.to_numeric(allq["high"], errors="coerce") if "high" in allq.columns else allq["close"]
+    allq = allq.sort_values(["stock_id", "date"]).reset_index(drop=True)
+    grouped = allq.groupby("stock_id", sort=False)
+    allq["mv20"] = grouped["volume"].transform(lambda s: s.rolling(20, min_periods=20).mean())
+    allq["ma60"] = grouped["close"].transform(lambda s: s.rolling(60, min_periods=60).mean())
+    last = grouped.tail(1)
+    last = last[last["date"].map(ymd) == as_of]
+    out: Dict[str, Dict[str, Any]] = {}
+    for rec in last.itertuples(index=False):
+        sid = str(getattr(rec, "stock_id", "") or "")
+        mv20 = _f(getattr(rec, "mv20", None))
+        ma60 = _f(getattr(rec, "ma60", None))
+        close = _f(getattr(rec, "close", None))
+        dist = None
+        if close is not None and ma60 is not None and ma60 != 0:
+            dist = (close - ma60) / abs(ma60)
+        out[sid] = {
+            "mv20": mv20,
+            "ma60": ma60,
+            "close": close,
+            "dist_ma60": dist,
+            "l1_ok": bool(mv20 is not None and mv20 >= L1_MV20_LOTS),
+        }
+    return out
+
+
+def _apply_verdict_ssot(
+    *,
+    setup: Dict[str, Any],
+    verdict: Optional[Dict[str, Any]],
+    raw_close: float,
+) -> Dict[str, Any]:
+    """四價與方向只認 single_verdict；缺欄才回退 classify_setup。"""
+    defense, invalidation = order_bull_levels(_px(setup.get("defense")), _px(setup.get("invalidation")))
+    confirm = _px(setup.get("confirm"))
+    entry = _px(raw_close)
+    next_stage = setup.get("sub_tag") or setup.get("setup_type")
+    trigger = "close_confirmed" if confirm is not None and raw_close >= float(confirm) else "intraday_alert"
+    if isinstance(verdict, dict):
+        if verdict.get("defense_px") and verdict.get("invalidation_px"):
+            defense, invalidation = verdict.get("defense_px"), verdict.get("invalidation_px")
+            if str(verdict.get("direction") or "") != "bear":
+                defense, invalidation = order_bull_levels(defense, invalidation)
+        if verdict.get("confirm_px") is not None:
+            confirm = _px(verdict.get("confirm_px"))
+        if verdict.get("entry_ref_px") is not None:
+            entry = _px(verdict.get("entry_ref_px"))
+        if verdict.get("next_stage"):
+            next_stage = verdict.get("next_stage")
+        if verdict.get("trigger_mode"):
+            trigger = verdict.get("trigger_mode")
+    return {
+        "entry_ref_px": entry,
+        "defense_px": defense,
+        "invalidation_px": invalidation,
+        "confirm_px": confirm,
+        "next_stage": next_stage,
+        "trigger_mode": trigger,
+    }
+
+
+def unclear_attack_reason(verdict: Optional[Dict[str, Any]], setup_type: str) -> Optional[str]:
+    """空方或結構未明不得進多頭突破／2 轉 3。"""
+    if setup_type not in ("BREAKOUT_READY", "WAVE_2_TO_3"):
+        return None
+    if not isinstance(verdict, dict):
+        return None
+    if str(verdict.get("direction") or "") == "bull":
+        return None
+    code = str(verdict.get("primary_code") or "unclear")
+    return f"single_verdict_unclear_conflict: {code}"
 
 
 def scan_setup_candidates(
@@ -569,6 +666,7 @@ def scan_setup_candidates(
     unverified = {str(sid) for sid, day, _kind in events if ymd(day) >= recent_cut}
     grouped = {str(k): g.sort_values("date") for k, g in quotes.groupby("stock_id")} if not quotes.empty else {}
     em_grouped = {str(k): g.sort_values("date") for k, g in emerging.groupby("stock_id")} if not emerging.empty else {}
+    l1_stats = _vector_l1_stats(quotes, emerging, as_of)
     scored: List[Dict[str, Any]] = []
     warnings: List[Dict[str, Any]] = []
     watch: List[Dict[str, Any]] = []
@@ -604,8 +702,14 @@ def scan_setup_candidates(
         if _limit_locked(frame):
             excluded["limit_lock"] += 1
             continue
-        avg20 = float(frame["volume"].astype(float).tail(20).mean() or 0)
+        stats = l1_stats.get(sid) or {}
+        avg20 = _f(stats.get("mv20"))
+        if avg20 is None:
+            avg20 = float(frame["volume"].astype(float).tail(20).mean() or 0)
         if market not in ("EM", "EMERGING") and avg20 < 300:
+            excluded["thin"] += 1
+            continue
+        if avg20 < L1_MV20_LOTS:
             excluded["thin"] += 1
             continue
         raw_close = float(frame["close"].iloc[-1])
@@ -618,6 +722,22 @@ def scan_setup_candidates(
         if setup is None:
             excluded["no_setup"] += 1
             continue
+        adj_close = float(work["close"].iloc[-1])
+        ma60 = _f(stats.get("ma60"))
+        if ma60 is None:
+            ma60 = float(work["close"].astype(float).tail(60).mean())
+        dist = _f(stats.get("dist_ma60"))
+        if dist is None and ma60:
+            dist = (adj_close - ma60) / abs(ma60)
+        confirm_px = _px(setup.get("confirm"))
+        confirm_dist = abs(float(confirm_px) - adj_close) / adj_close if confirm_px and adj_close else None
+        if setup["setup_type"] in ATTACK_SETUPS:
+            if not (adj_close > ma60 and dist is not None and dist > 0):
+                excluded["no_setup"] += 1
+                continue
+            if confirm_dist is not None and confirm_dist <= 0:
+                excluded["no_setup"] += 1
+                continue
         verdict = None
         try:
             from elliott_wave_engine import analyze_wave_structure
@@ -632,7 +752,7 @@ def scan_setup_candidates(
         if verdict and verdict.get("primary_code") in ("LIQUIDITY_FROZEN", "DISPOSITION_RANGE", "EX_RIGHTS_RESET", "INSUFFICIENT_DATA"):
             excluded[str(verdict.get("primary_code"))] = excluded.get(str(verdict.get("primary_code")), 0) + 1
             continue
-        conflict = bear_conflict_reason(verdict)
+        conflict = bear_conflict_reason(verdict) or unclear_attack_reason(verdict, setup["setup_type"])
         if conflict:
             excluded["single_verdict_bear_conflict"] += 1
             bear_conflicts.append({
@@ -675,11 +795,7 @@ def scan_setup_candidates(
             "heatmap_score": int(heat["points"]),
             "chip_regime_score": int(chips["points"]),
         }
-        defense, invalidation = order_bull_levels(_px(setup["defense"]), _px(setup["invalidation"]))
-        if verdict and verdict.get("defense_px") and verdict.get("invalidation_px"):
-            defense, invalidation = verdict.get("defense_px"), verdict.get("invalidation_px")
-            if str(verdict.get("direction") or "") != "bear":
-                defense, invalidation = order_bull_levels(defense, invalidation)
+        levels = _apply_verdict_ssot(setup=setup, verdict=verdict, raw_close=raw_close)
         factors = ["型態吻合", "結構完整", *vol_score["factors"], *heat["factors"], *chips["factors"]]
         if mtf["points"] == 10:
             factors.append("跨時框一致")
@@ -691,7 +807,6 @@ def scan_setup_candidates(
             risk = EXHAUST_NOTE
         elif mtf["warning"]:
             risk = mtf["warning"]
-        adj_close = float(work["close"].iloc[-1])
         dual = None
         if abs(adj_close - raw_close) > 1e-6:
             dual = "還原價與成交價並列"
@@ -706,12 +821,12 @@ def scan_setup_candidates(
             "match_score": min(100, sum(breakdown.values())),
             "score_breakdown": breakdown,
             "matched_factors": factors,
-            "entry_ref_px": _px(raw_close),
-            "defense_px": defense,
-            "invalidation_px": invalidation,
-            "confirm_px": _px(setup["confirm"]),
-            "next_stage": setup["sub_tag"] or setup["setup_type"],
-            "trigger_mode": "close_confirmed" if raw_close >= float(setup["confirm"]) else "intraday_alert",
+            "entry_ref_px": levels["entry_ref_px"],
+            "defense_px": levels["defense_px"],
+            "invalidation_px": levels["invalidation_px"],
+            "confirm_px": levels["confirm_px"],
+            "next_stage": levels["next_stage"],
+            "trigger_mode": levels["trigger_mode"],
             "in_fill_window": bool((verdict or {}).get("in_fill_window")),
             "dual_basis_note": ((verdict or {}).get("dual_basis") or {}).get("dual_basis_note") or dual,
             "primary_code": (verdict or {}).get("primary_code"),
@@ -732,13 +847,14 @@ def scan_setup_candidates(
             warnings.append(row)
         else:
             scored.append(row)
-    # 排序前先換成單一真相的四價與方向，避免用一套距離排序、再用另一套顯示。
-    _align_payload_levels(scored, db_path, as_of)
-    _align_payload_levels(warnings, db_path, as_of)
     scored = _drop_payload_conflicts(scored, bear_conflicts, excluded)
     warnings = _drop_payload_conflicts(warnings, bear_conflicts, excluded)
     picked = rank_candidates(scored, limit=limit, per_setup_limit=per_setup_limit)
     warned = rank_candidates(warnings, limit=limit, per_setup_limit=per_setup_limit)
+    _align_payload_levels(picked, db_path, as_of)
+    _align_payload_levels(warned, db_path, as_of)
+    picked = _drop_payload_conflicts(picked, bear_conflicts, excluded)
+    warned = _drop_payload_conflicts(warned, bear_conflicts, excluded)
     return {
         "as_of_date": as_of,
         "candidates": [_public(r) for r in picked],
