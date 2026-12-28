@@ -79,3 +79,15 @@ groups:
   塑化:
     primary: [DOW, LYB]
     verify: [WLK]
+  網通:
+    primary: [ANET, CSCO]
+    verify: []
+    note: 對照電子中游-網通
+  系統整合:
+    primary: [MSFT, NOW]
+    verify: []
+    note: 對照軟體-系統整合
+  工業電腦:
+    primary: [HON, ROK]
+    verify: []
+    note: 對照電子下游-工業電腦

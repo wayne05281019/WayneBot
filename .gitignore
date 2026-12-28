@@ -7,9 +7,9 @@ waynebot_data/
 waynebot_cache/
 data/*
 !data/.gitkeep
-!data/cmoney_fine_industry.json
-!data/tpex_industry_chain.json
 !data/screener_full_snapshot.json.gz
+!config/industry_seeds/
+!config/industry_seeds/*.json
 raw_cache/
 logs/
 __pycache__/

@@ -296,12 +296,15 @@ def test_state_machine_ignite_counter_safe_rotate_buildup(tmp_path):
 def test_us_anchor_mapping_and_honest_null():
     assert sfl.map_us_anchor_group("電子上游-PCB-材料設備") == "PCB"
     assert sfl.map_us_anchor_group("電子上游-記憶體製造") == "記憶體"
-    assert sfl.map_us_anchor_group("電子下游-工業電腦") is None
-    assert sfl.map_us_anchor_group("電子中游-網通") is None
-    assert sfl.map_us_anchor_group("軟體-系統整合") is None
+    assert sfl.map_us_anchor_group("電子下游-工業電腦") == "工業電腦"
+    assert sfl.map_us_anchor_group("電子中游-網通") == "網通"
+    assert sfl.map_us_anchor_group("軟體-系統整合") == "系統整合"
     assert sfl.map_us_anchor_group("電子上游-LED照明及光元件") is None
     g, ret = sfl.us_anchor_for_chain("電子下游-工業電腦")
-    assert g is None and ret is None
+    assert g == "工業電腦"
+    assert ret is None
+    g2, ret2 = sfl.us_anchor_for_chain("電子上游-LED照明及光元件")
+    assert g2 is None and ret2 is None
 
 
 def test_peer_insufficient_no_cross_chain(tmp_path):
@@ -320,7 +323,7 @@ def test_peer_insufficient_no_cross_chain(tmp_path):
     ctx3 = sfl.get_stock_industry_context(path, "2383", as_of=as_of, persist=False)
     assert ctx3["us_anchor"] and ctx3["us_anchor"]["group"] == "PCB"
     ctx4 = sfl.get_stock_industry_context(path, "2395", as_of=as_of, persist=False)
-    assert ctx4["us_anchor"] is None
+    assert ctx4["us_anchor"] and ctx4["us_anchor"]["group"] == "工業電腦"
 
 
 def test_heatmap_and_chart_payload_readonly(tmp_path, monkeypatch):

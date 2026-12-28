@@ -2,11 +2,17 @@
 from __future__ import annotations
 
 import json
+import os
+import statistics
 import time
 from pathlib import Path
+from typing import Dict, Iterable, Optional
 
-_CACHE = Path("/tmp/wayne_us_anchor_cache.json")
+ROOT = Path(__file__).resolve().parent
+_TMP_CACHE = Path("/tmp/wayne_us_anchor_cache.json")
+_DATA_CACHE = ROOT / "data" / "us_anchor_cache.json"
 _TTL = 6 * 3600
+_GROUP_KEY = "group_ret_3d"
 
 
 def _load_groups() -> dict:
@@ -57,24 +63,47 @@ def _syms(blob: str) -> list:
     return [p.strip() for p in s.split(",") if p.strip()]
 
 
-def _cache_get() -> dict:
+def _cache_file() -> Path:
+    """優先寫 data/（Render 永久碟），不可寫再退 /tmp。"""
     try:
-        data = json.loads(_CACHE.read_text(encoding="utf-8"))
+        _DATA_CACHE.parent.mkdir(parents=True, exist_ok=True)
+        if os.access(str(_DATA_CACHE.parent), os.W_OK):
+            return _DATA_CACHE
+    except Exception:
+        pass
+    return _TMP_CACHE
+
+
+def _load_blob() -> dict:
+    path = _cache_file()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
     except Exception:
         return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _save_blob(data: dict) -> None:
+    try:
+        path = _cache_file()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _cache_get() -> dict:
+    data = _load_blob()
     if time.time() - float(data.get("ts") or 0) > _TTL:
         return {}
     return dict(data.get("rows") or {})
 
 
 def _cache_put(rows: dict) -> None:
-    try:
-        _CACHE.write_text(
-            json.dumps({"ts": time.time(), "rows": rows}, ensure_ascii=False),
-            encoding="utf-8",
-        )
-    except Exception:
-        pass
+    data = _load_blob()
+    data["ts"] = time.time()
+    data["rows"] = rows
+    _save_blob(data)
 
 
 def _quote(sym: str, cached: dict):
@@ -93,6 +122,87 @@ def _quote(sym: str, cached: dict):
     out = {"pct": float(pct), "px": row.get("price"), "session": row.get("session") or ""}
     cached[sym] = out
     return out
+
+
+def _symbol_ret_3d(sym: str) -> Optional[float]:
+    """與 us_overnight._fetch_symbol 同一條 Yahoo 日 K（1d／10d），算近 3 交易日漲跌。"""
+    try:
+        from us_overnight import _SESSION, _chart_url
+
+        url = _chart_url(sym, interval="1d", range_="10d")
+        resp = _SESSION.get(url, timeout=20)
+        resp.raise_for_status()
+        result = (resp.json().get("chart") or {}).get("result") or []
+        if not result:
+            return None
+        qblock = ((result[0].get("indicators") or {}).get("quote") or [{}])[0]
+        closes = [float(x) for x in (qblock.get("close") or []) if x is not None]
+        if len(closes) < 4:
+            return None
+        last = closes[-1]
+        prev = closes[-4]
+        if prev <= 0:
+            return None
+        return (last / prev - 1.0) * 100.0
+    except Exception:
+        return None
+
+
+def read_cached_group_ret_3d(group_name: str, max_age_hours: float = 72) -> Optional[float]:
+    """純唯讀、絕不打外網。回該美股組近 3 交易日漲跌幅或 None。"""
+    name = str(group_name or "").strip()
+    if not name:
+        return None
+    rec = (_load_blob().get(_GROUP_KEY) or {}).get(name)
+    if isinstance(rec, (int, float)):
+        return float(rec)
+    if not isinstance(rec, dict):
+        return None
+    try:
+        ts = float(rec.get("ts") or 0)
+    except (TypeError, ValueError):
+        return None
+    if ts <= 0 or time.time() - ts > float(max_age_hours) * 3600.0:
+        return None
+    try:
+        val = rec.get("ret")
+        if val is None:
+            return None
+        out = float(val)
+    except (TypeError, ValueError):
+        return None
+    if out != out:
+        return None
+    return out
+
+
+def warm_anchor_ret_3d_cache(groups: Optional[Iterable[str]] = None) -> Dict[str, float]:
+    """盤後寫入各組近 3 日漲跌。失敗略過，不炸呼叫端。"""
+    all_groups = _load_groups()
+    names = list(groups) if groups is not None else list(all_groups)
+    blob = _load_blob()
+    store = dict(blob.get(_GROUP_KEY) or {})
+    written: Dict[str, float] = {}
+    now = time.time()
+    for name in names:
+        spec = all_groups.get(name) or {}
+        primary = list(spec.get("primary") or [])
+        rets = []
+        for sym in primary:
+            try:
+                val = _symbol_ret_3d(str(sym))
+            except Exception:
+                val = None
+            if val is not None:
+                rets.append(float(val))
+        if not rets:
+            continue
+        mean = round(float(statistics.mean(rets)), 4)
+        store[str(name)] = {"ret": mean, "ts": now}
+        written[str(name)] = mean
+    blob[_GROUP_KEY] = store
+    _save_blob(blob)
+    return written
 
 
 def anchor_line(theme: str) -> str:

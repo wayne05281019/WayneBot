@@ -16,9 +16,10 @@ from typing import Any, Dict, Iterable, List, Optional
 logger = logging.getLogger("WayneBot.TpexIndustry")
 
 SOURCE = "tpex_ic"
-SEED_PATH = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "data", "tpex_industry_chain.json"
-)
+_ROOT = os.path.dirname(os.path.abspath(__file__))
+_SEED_PREFERRED = os.path.join(_ROOT, "config", "industry_seeds", "tpex_industry_chain.json")
+_SEED_LEGACY = os.path.join(_ROOT, "data", "tpex_industry_chain.json")
+SEED_PATH = _SEED_PREFERRED if os.path.isfile(_SEED_PREFERRED) or not os.path.isfile(_SEED_LEGACY) else _SEED_LEGACY
 CATCHALL_LABELS = frozenset({"其他", "其他業"})
 _OVERLAID: set = set()
 
