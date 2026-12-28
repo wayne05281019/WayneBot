@@ -19,6 +19,7 @@
     heatTab: '',
     heatCache: {},
     heatLoading: '',
+    scanner: null,
     controller: null,
     seq: 0,
     liveFailCount: 0,
@@ -1545,6 +1546,106 @@
       if (!mobile.matches && b.classList.contains('active')) b.scrollIntoView({block:'nearest'});
     });
   }
+  function watchGrade(q, trigger) {
+    const fallback = {cls: trigger, text: triggers[trigger], show: trigger !== 'normal'};
+    const px = Number(q.price != null ? q.price : q.close);
+    const confirm = Number(q.confirm_px);
+    const defense = Number(q.defense_px);
+    const invalid = Number(q.invalidation_px);
+    const hasLevel = Number.isFinite(confirm) || Number.isFinite(defense) || Number.isFinite(invalid);
+    if (!hasLevel || !Number.isFinite(px) || px <= 0) return fallback;
+    const bear = q.direction === 'bear';
+    const broken = function (line) { return bear ? px > line : px < line; };
+    const sidePct = function (line) {
+      return bear ? (line - px) / line * 100 : (px - line) / line * 100;
+    };
+    if (Number.isFinite(invalid) && invalid > 0 && broken(invalid)) {
+      return {cls: 'grade-break-inv', text: '破失效', show: true};
+    }
+    if (Number.isFinite(defense) && defense > 0 && broken(defense)) {
+      return {cls: 'grade-break-def', text: '破防守', show: true};
+    }
+    if (Number.isFinite(defense) && defense > 0 && !broken(defense)) {
+      const p = sidePct(defense);
+      if (p >= 0 && p <= 3) return {cls: 'grade-near-def', text: '近防守 +' + p.toFixed(1) + '%', show: true};
+    }
+    const signed = Number.isFinite(confirm) && confirm > 0 ? sidePct(confirm) : null;
+    if (q.overheat_blocked === true || (signed != null && signed > 5)) {
+      return {cls: 'grade-hot', text: '過熱待回', show: true};
+    }
+    if (signed != null && signed >= 0 && signed <= 3) {
+      return {cls: 'grade-just', text: '剛過確認 +' + signed.toFixed(1) + '%', show: true};
+    }
+    if (signed != null && signed > 3 && signed <= 5) {
+      return {cls: 'grade-past', text: '已過確認 +' + signed.toFixed(1) + '%', show: true};
+    }
+    if (signed != null && signed < 0 && signed >= -3) {
+      return {cls: 'grade-near-conf', text: '近確認 -' + Math.abs(signed).toFixed(1) + '%', show: true};
+    }
+    return fallback;
+  }
+  function paintWatchMarks(row, q) {
+    const box = row.querySelector('.watch-marks');
+    if (!box) return;
+    clear(box);
+    if (q.confirm_px != null || q.defense_px != null) {
+      box.appendChild(document.createTextNode('確 ' + (q.confirm_px ?? '—') + '｜防 ' + (q.defense_px ?? '—')));
+    }
+    if (q.below_ma60 === true) box.appendChild(el('em', 'chip-ma', '破季線'));
+    if (q.inst_5d != null && q.inst_5d !== '') {
+      const n = Number(q.inst_5d);
+      if (Number.isFinite(n)) {
+        const sign = n > 0 ? '+' : '';
+        box.appendChild(el('em', n > 0 ? 'chip-up' : n < 0 ? 'chip-dn' : 'chip-pe', '法人5日 ' + sign + n + '張'));
+      }
+    }
+    if (q.pe != null && q.pe !== '') {
+      const pe = Number(q.pe);
+      if (Number.isFinite(pe)) box.appendChild(el('em', 'chip-pe', 'PE ' + pe.toFixed(1)));
+    }
+  }
+  function csvCell(v) {
+    var s = v == null ? '' : String(v);
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return '"' + s.replace(/"/g, '""') + '"';
+  }
+  function scannerCsvText(s) {
+    var heads = ['頁籤', '代號', '名稱', '市場', '產業', '梯隊', '吻合分', '參考價', '確認價', '防守價', '失效價', '觀察帶', '必看提醒', '風險備註'];
+    var groups = [].concat(s.tab_labels || [], [
+      {code: 'exhaust_warnings', label: '末段耗盡警戒'},
+      {code: 'disposition_watchlist', label: '處置觀察'}
+    ]);
+    var briefs = s.risk_briefs || {};
+    var lines = [heads.map(csvCell).join(',')];
+    groups.forEach(function (g) {
+      var rows = (s.tabs && s.tabs[g.code]) || s[g.code] || [];
+      rows.forEach(function (r) {
+        var brief = briefs[r.symbol] || {};
+        var zone = brief.ideal_watch_zone || {};
+        var band = (zone.low != null && zone.high != null) ? (zone.low + '–' + zone.high) : '';
+        var must = (brief.must_see || []).filter(Boolean).join('；');
+        lines.push([
+          g.label, r.symbol, r.name, r.market, r.sector, brief.t_ladder, r.match_score,
+          r.entry_ref_px, r.confirm_px, r.defense_px, r.invalidation_px, band, must, r.risk_note
+        ].map(csvCell).join(','));
+      });
+    });
+    return '\uFEFF' + lines.join('\n');
+  }
+  function exportScannerCsv() {
+    var s = state.scanner;
+    if (!s) {
+      toast('請先開啟選股再匯出');
+      return;
+    }
+    var day = String(s.as_of_date || '').replace(/\D/g, '') || 'na';
+    var blob = new Blob([scannerCsvText(s)], {type: 'text/csv;charset=utf-8'});
+    var a = el('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'waynebot_scanner_' + day + '.csv';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
   async function refreshQuotes(seq) {
     const ids = state.picks.map(r => r.symbol).slice(0, 40);
     if (!ids.length) return;
@@ -1559,16 +1660,20 @@
         const b = document.querySelector('.stock-row[data-symbol="' + q.symbol + '"]');
         if (!b) continue;
         const trigger = safeToken(q.trigger_state, TRIGGERS, 'normal');
+        const grade = watchGrade(q, trigger);
         b.querySelector('i').className = trigger;
-        b.querySelector('i').title = triggers[trigger];
-        const label = b.querySelector('span');
-        if (label) label.textContent = stockLabel(q.symbol, q.name || (pick && pick.name));
+        b.querySelector('i').title = grade.text;
+        const label = b.querySelector('span.row-label') || b.querySelector('span');
+        if (label) {
+          const tag = label.querySelector('.t-tag');
+          label.textContent = stockLabel(q.symbol, q.name || (pick && pick.name));
+          if (tag) label.appendChild(tag);
+        }
         const price = b.querySelector('strong');
         price.className = safeToken(tone(q.change ?? q.pct_change), TONES, 'flat');
         price.textContent = q.price != null ? q.price + '  ' + q.change_pct_text : '無即時價';
-        if (trigger !== 'normal') {
-          price.prepend(el('span', 'touch ' + trigger, triggers[trigger]));
-        }
+        if (grade.show) price.prepend(el('span', 'touch ' + grade.cls, grade.text));
+        paintWatchMarks(b, q);
       }
       if (data.skip_polling) return;
     } catch {
@@ -1596,6 +1701,7 @@
         const s = await resp.json();
         if (seq !== state.drawerSeq) return;
         if (!resp.ok) throw Error();
+        state.scanner = s;
         const groups = [...s.tab_labels, {code:'exhaust_warnings',label:'末段耗盡警戒'},
           {code:'disposition_watchlist',label:'處置觀察'}];
         const rows = code => s.tabs[code] || s[code] || [];
@@ -1621,16 +1727,33 @@
       info.textContent = '本機自選 ' + state.picks.length + ' / 40 · 點頂欄星號增刪';
     }
     if (!state.picks.length) list.appendChild(el('div', 'elim', '目前沒有標的'));
+    const briefs = (state.tab === 'scan' && state.scanner && state.scanner.risk_briefs) || {};
+    const closeTab = state.strategy === 'exhaust_warnings' || state.strategy === 'disposition_watchlist';
     for (const r of state.picks) {
       const b = el('button', 'stock-row' + (state.symbol === r.symbol ? ' active' : ''));
       b.dataset.symbol = r.symbol;
-      b.append(el('i', 'normal'), el('span', '', stockLabel(r.symbol, r.name)), el('strong', '', '—'));
+      const name = el('span', 'row-label', stockLabel(r.symbol, r.name));
+      const brief = briefs[r.symbol];
+      if (brief) {
+        const tier = safeToken(brief.t_ladder, T_TIERS, '');
+        if (tier) name.appendChild(el('em', 't-tag ' + tier.toLowerCase(), tier));
+      }
+      b.append(el('i', 'normal'), name, el('strong', '', '—'));
       if (r.match_score != null) {
-        const sub = el('small', '', '吻合 ' + r.match_score + ' · 切入 ' + (r.entry_ref_px ?? '—'));
+        const pxWord = closeTab ? '收盤 ' : '切入 ';
+        const sub = el('small', '', '吻合 ' + r.match_score + ' · ' + pxWord + (r.entry_ref_px ?? '—'));
         sub.append('　防守 ', el('b', 'guard', r.defense_px ?? '—'), '　失效 ', el('b', 'invalid', r.invalidation_px ?? '—'),
           '　確認 ' + (r.confirm_px ?? '—'));
         b.appendChild(sub);
       }
+      if (brief) {
+        const must = (brief.must_see || [])[0];
+        const zone = brief.ideal_watch_zone || {};
+        var hint = must || '';
+        if (!hint && zone.low != null && zone.high != null) hint = '觀察價帶 ' + zone.low + '–' + zone.high;
+        if (hint) b.appendChild(el('small', 'scan-hint', hint));
+      }
+      b.appendChild(el('small', 'watch-marks'));
       b.onclick = () => selectRow(r);
       b.onmouseenter = () => warm(r.symbol);
       b.onmouseleave = () => clearTimeout(warmTimer);
@@ -1788,6 +1911,20 @@
     if (n < 0) return '斜率降';
     return '斜率平';
   }
+  function heatToneSign(v) {
+    if (v == null || v === '' || Number(v) !== Number(v)) return '';
+    var n = Number(v);
+    if (n > 0) return 'heat-tone-up';
+    if (n < 0) return 'heat-tone-dn';
+    return '';
+  }
+  function heatToneAdv(v) {
+    if (v == null || v === '' || Number(v) !== Number(v)) return '';
+    var n = Number(v);
+    if (n >= 0.6) return 'heat-tone-up';
+    if (n <= 0.4) return 'heat-tone-dn';
+    return '';
+  }
 
   function choose(sid) {
     if (!sid) return;
@@ -1935,24 +2072,39 @@
       empty.textContent = HEAT_EMPTY_ZH[tab] || '今日無符合門檻之族群';
     } else {
       rows.forEach(function (row) {
-        var card = el('div', 'heat-card');
-        card.appendChild(el('h3', '', row.chain || '—'));
+        var fs = safeToken(row.flow_state, HEAT_TABS, '');
+        var card = el('div', 'heat-card' + (fs ? ' fs-' + fs : ''));
+        var currentChain = state.data && state.data.industry_context && state.data.industry_context.chain;
+        var isCurrent = !!(currentChain && row.chain && currentChain === row.chain);
+        if (isCurrent) card.classList.add('is-current');
+        var title = el('h3', '');
+        title.appendChild(document.createTextNode(row.chain || '—'));
+        if (isCurrent) title.appendChild(el('em', 'heat-now', '目前查詢'));
+        card.appendChild(title);
         var sharePct = (row.turnover_share == null || Number(row.turnover_share) !== Number(row.turnover_share))
           ? '—' : (Math.round(Number(row.turnover_share) * 1000) / 10) + '%';
         var advPct = (row.adv_ratio == null || Number(row.adv_ratio) !== Number(row.adv_ratio))
           ? '—' : (Math.round(Number(row.adv_ratio) * 1000) / 10) + '%';
         var streak = Number(row.streak_days) > 0 ? ('連 ' + row.streak_days + ' 日') : '連 — 日';
-        card.appendChild(el('div', 'heat-metrics',
-          '佔比 ' + sharePct + '　5日量比 ' + fmtRatio(row.share_ratio_5d) +
-          '　翻紅 ' + advPct + '　超額 ' + fmtPct(row.excess_ret, false) +
-          '　' + streak + '　' + slopeDir(row.heat_slope_3d)));
+        var metrics = el('div', 'heat-metrics');
+        metrics.appendChild(document.createTextNode('佔比 ' + sharePct + '　5日量比 ' + fmtRatio(row.share_ratio_5d) + '　'));
+        metrics.appendChild(el('span', heatToneAdv(row.adv_ratio), '翻紅 ' + advPct));
+        metrics.appendChild(document.createTextNode('　'));
+        metrics.appendChild(el('span', heatToneSign(row.excess_ret), '超額 ' + fmtPct(row.excess_ret, false)));
+        metrics.appendChild(document.createTextNode('　' + streak + '　'));
+        metrics.appendChild(el('span', heatToneSign(row.heat_slope_3d), slopeDir(row.heat_slope_3d)));
+        card.appendChild(metrics);
         var badges = el('div', 'heat-badges');
         if (row.counter_trend_ignite) badges.appendChild(el('span', 'heat-badge ignite', '逆勢點火'));
         if (row.wash_dish_warning) badges.appendChild(el('span', 'heat-badge wash' + (row.leader_broken ? ' wash-hot' : ''), '防洗碗警示'));
         badges.appendChild(el('span', 'heat-badge', '美股照妖鏡 ' + usAnchorText(row.us_anchor_group, row.us_anchor_ret_3d)));
+        if (row.chain_rotation_zh) badges.appendChild(el('span', 'heat-badge rotate', row.chain_rotation_zh));
         card.appendChild(badges);
         if (row.leader_symbol) {
           card.appendChild(jumpBtn('heat-leader', '族群龍頭 ' + stockLabel(row.leader_symbol, row.leader_name), row.leader_symbol));
+        }
+        if (row.vanguard_symbol) {
+          card.appendChild(jumpBtn('heat-leader', '急先鋒 ' + stockLabel(row.vanguard_symbol, row.vanguard_name), row.vanguard_symbol));
         }
         list.appendChild(card);
       });
@@ -2257,6 +2409,8 @@
     $('#star').onclick = toggleStar;
     $('#btn-scanner').onclick = () => drawer($('#drawer').inert);
     $('#drawer-close').onclick = () => drawer(false);
+    var exportBtn = $('#btn-export-scan');
+    if (exportBtn) exportBtn.onclick = exportScannerCsv;
     document.querySelectorAll('[data-tab]').forEach(b => { b.onclick = () => { state.tab = b.dataset.tab; drawer(true); }; });
     bindPane('daily');
     bindPane('minute');
