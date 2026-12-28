@@ -150,15 +150,40 @@ def _target1(levels: Mapping[str, Any], watching: Mapping[str, Any]) -> Optional
     return _num(watching.get("confirm_px")) or _num(levels.get("confirm_px"))
 
 
-def _short_defense_rr1(close: Optional[float], short_px: Optional[float], target: Optional[float]) -> Optional[float]:
+def _short_defense_rr1(
+    close: Optional[float],
+    short_px: Optional[float],
+    target: Optional[float],
+    *,
+    direction: str,
+    frozen: bool,
+) -> Optional[float]:
+    """多方／空方對稱 RR；凍結或無方向不估。回傳 >0 或 None，絕不為負。"""
+    if frozen or not direction:
+        return None
     if close is None or short_px is None or target is None:
         return None
     if close <= 0:
         return None
-    risk = max(close - short_px, close * FLOOR_PCT)
-    if risk <= 0:
+    if direction == "bull":
+        if not (target > close and short_px < close):
+            return None
+        risk = max(close - short_px, close * FLOOR_PCT)
+        if risk <= 0:
+            return None
+        rr = (target - close) / risk
+    elif direction == "bear":
+        if not (target < close and short_px > close):
+            return None
+        risk = max(short_px - close, close * FLOOR_PCT)
+        if risk <= 0:
+            return None
+        rr = (close - target) / risk
+    else:
         return None
-    return (target - close) / risk
+    if rr <= 0:
+        return None
+    return rr
 
 
 def _pe(valuation: Mapping[str, Any]) -> Optional[float]:
@@ -267,7 +292,9 @@ def build_stock_risk_brief(
     )
     target = _target1(levels, watching)
     wave_rr1 = _num(watching.get("rr1"))
-    short_rr = _short_defense_rr1(close, short_px, target)
+    short_rr = _short_defense_rr1(
+        close, short_px, target, direction=direction, frozen=frozen,
+    )
     dist_def = None
     if close and short_px and close > 0:
         dist_def = abs(close - short_px) / close
@@ -299,12 +326,20 @@ def build_stock_risk_brief(
     elif mv5 is not None:
         target_lots = int(SHRINK_VS_MV5 * mv5)
 
-    zone_src = watching.get("pullback_watch_zone") or {}
-    zone_low = _num(zone_src.get("zone_low")) or short_px
-    zone_high = _num(zone_src.get("zone_high"))
-    if zone_high is None and short_px and close:
-        zone_high = min(close, short_px * 1.03) if close > short_px else close
-    ideal = {"low": zone_low, "high": zone_high, "ideal_rr1": short_rr}
+    ladder = _t_ladder(t4=t4, t3=t3, t1=t1)
+    if ladder == "T4":
+        ideal = {"low": None, "high": None, "ideal_rr1": None}
+    else:
+        zone_src = watching.get("pullback_watch_zone") or {}
+        zone_low = _num(zone_src.get("zone_low")) or short_px
+        zone_high = _num(zone_src.get("zone_high"))
+        if zone_high is None and short_px and close:
+            zone_high = min(close, short_px * 1.03) if close > short_px else close
+        if zone_low is None or zone_high is None:
+            ideal = {"low": zone_low, "high": zone_high, "ideal_rr1": short_rr}
+        else:
+            lo, hi = (zone_low, zone_high) if zone_low <= zone_high else (zone_high, zone_low)
+            ideal = {"low": lo, "high": hi, "ideal_rr1": short_rr}
 
     advantages: List[str] = []
     if bull_struct and not t4:
@@ -348,7 +383,7 @@ def build_stock_risk_brief(
 
     brief = {
         "track": track,
-        "t_ladder": _t_ladder(t4=t4, t3=t3, t1=t1),
+        "t_ladder": ladder,
         "wave_rr1": None if wave_rr1 is None else float(wave_rr1),
         "short_defense_rr1": None if short_rr is None else float(short_rr),
         "ideal_watch_zone": ideal,

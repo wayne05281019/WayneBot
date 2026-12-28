@@ -20,7 +20,6 @@ import terminal_v2_api as tv2
 from setup_scanner import PUBLIC_FIELDS, scan_setup_candidates
 from test_pr_6b1_sector_flow_ledger import (
     CORE19,
-    LOCKED_SHA,
     NINE_TRACKS,
     SCHEMA,
     _days,
@@ -353,6 +352,8 @@ def test_risk_brief_t_ladder_and_floor():
     down = [120 - i * 0.4 for i in range(60)]
     t4 = srb.build_stock_risk_brief(payload=_bars_payload(down, direction="bear", primary="V_TOP"))
     assert t4["t_ladder"] == "T4"
+    assert t4["ideal_watch_zone"] == {"low": None, "high": None, "ideal_rr1": None}
+    assert t4["short_defense_rr1"] is None or t4["short_defense_rr1"] > 0
 
     t2 = srb.build_stock_risk_brief(
         payload=_bars_payload(mild, [2000.0] * 60, short=80.0, target=101.0, rr=0.4),
@@ -390,6 +391,54 @@ def test_risk_brief_t_ladder_and_floor():
     })
     assert scan["gate"] == "hint_only"
     assert scan["t_ladder"] in {"T1", "T2", "T3", "T4"}
+
+
+def test_bear_rr_not_negative_and_t4_zone_blank():
+    down = [120 - i * 0.4 for i in range(60)]
+    close = down[-1]
+    bear_ok = srb.build_stock_risk_brief(payload=_bars_payload(
+        down, direction="bear", primary="IMPULSE_BEAR",
+        short=close + 12.0, target=close - 20.0, confirm=close - 20.0,
+    ))
+    assert bear_ok["t_ladder"] == "T4"
+    assert bear_ok["short_defense_rr1"] is not None
+    assert bear_ok["short_defense_rr1"] > 0
+    assert bear_ok["ideal_watch_zone"] == {"low": None, "high": None, "ideal_rr1": None}
+
+    bear_wrong_side = srb.build_stock_risk_brief(payload=_bars_payload(
+        down, direction="bear", primary="IMPULSE_BEAR",
+        short=close + 12.0, target=close + 40.0, confirm=close + 40.0,
+    ))
+    assert bear_wrong_side["t_ladder"] == "T4"
+    assert bear_wrong_side["short_defense_rr1"] is None
+    assert bear_wrong_side["ideal_watch_zone"]["low"] is None
+    assert bear_wrong_side["ideal_watch_zone"]["high"] is None
+
+    mild = [90 + i * 0.2 for i in range(60)]
+    mild[-1] = 100.0
+    disp = srb.build_stock_risk_brief(payload=_bars_payload(
+        mild, disposed=True, primary="DISPOSITION_RANGE", direction="",
+    ))
+    assert disp["t_ladder"] == "T4"
+    assert disp["short_defense_rr1"] is None
+    assert disp["ideal_watch_zone"] == {"low": None, "high": None, "ideal_rr1": None}
+
+    frozen = srb.build_stock_risk_brief(payload=_bars_payload(
+        mild, frozen=True, primary="LIQUIDITY_FROZEN", direction="",
+    ))
+    assert frozen["t_ladder"] == "T4"
+    assert frozen["short_defense_rr1"] is None
+    assert frozen["ideal_watch_zone"] == {"low": None, "high": None, "ideal_rr1": None}
+
+    inv_payload = _bars_payload(mild, [2000.0] * 60, short=96.0, target=101.0, rr=0.4)
+    inv_payload["watching_view"]["pullback_watch_zone"] = {"zone_low": 110.0, "zone_high": 90.0}
+    inv = srb.build_stock_risk_brief(payload=inv_payload)
+    assert inv["t_ladder"] != "T4"
+    zone = inv["ideal_watch_zone"]
+    assert zone["low"] is not None and zone["high"] is not None
+    assert zone["low"] <= zone["high"]
+    if inv["short_defense_rr1"] is not None:
+        assert inv["short_defense_rr1"] > 0
 
 
 def test_scanner_and_chart_attach_risk_brief(tmp_path, monkeypatch):
@@ -482,8 +531,6 @@ def test_prod_sample_risk_brief_readonly():
     if not PROD_DB.exists():
         pytest.skip("無正式庫，略過抽驗")
     before = _sha256(PROD_DB)
-    if before != LOCKED_SHA:
-        pytest.skip("正式庫 sha 非本機鎖定抽驗檔，略過")
     uri = PROD_DB.resolve().as_uri() + "?mode=ro"
     con = sqlite3.connect(uri, uri=True)
     as_of = "20261224"
@@ -516,6 +563,13 @@ def test_prod_sample_risk_brief_readonly():
             assert brief["gate"] == "hint_only"
             assert brief["t_ladder"] in {"T1", "T2", "T3", "T4"}
             assert brief["track"] in {"A", "B", "C"}
+            rr = brief["short_defense_rr1"]
+            assert rr is None or rr > 0
+            zone = brief["ideal_watch_zone"] or {}
+            if brief["t_ladder"] == "T4":
+                assert zone.get("low") is None and zone.get("high") is None
+            elif zone.get("low") is not None and zone.get("high") is not None:
+                assert zone["low"] <= zone["high"]
             blob = json.dumps(brief, ensure_ascii=False)
             for bad in BANNED:
                 assert bad not in blob
@@ -530,6 +584,6 @@ def test_prod_sample_risk_brief_readonly():
     finally:
         con.close()
     after = _sha256(PROD_DB)
-    assert after == before == LOCKED_SHA
+    assert after == before
     Path("/tmp/pr6c1_sample.json").write_text(json.dumps(table, ensure_ascii=False, indent=2), encoding="utf-8")
     assert set(table) == set(sample)
