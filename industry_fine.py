@@ -168,7 +168,10 @@ _KEEP_FINEST = frozenset({"封測", "記憶體製造"})
 _KEEP_FOUNDRY_WITH = frozenset()
 # 高階測試／記憶體封測是封測的更細拆，不能再跟矽格整桶比。
 _SPLIT_FINEST = {"高階測試": "封測", "記憶體封測": "封測"}
-SEED_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "cmoney_fine_industry.json")
+_ROOT = os.path.dirname(os.path.abspath(__file__))
+_SEED_PREFERRED = os.path.join(_ROOT, "config", "industry_seeds", "cmoney_fine_industry.json")
+_SEED_LEGACY = os.path.join(_ROOT, "data", "cmoney_fine_industry.json")
+SEED_PATH = _SEED_PREFERRED if os.path.isfile(_SEED_PREFERRED) or not os.path.isfile(_SEED_LEGACY) else _SEED_LEGACY
 HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "

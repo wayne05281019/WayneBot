@@ -38,6 +38,10 @@ ADV_IGNITE = 0.60
 EXCESS_IGNITE = 1.5
 SHARE_BUILD = 1.05
 ADV_BUILD = 0.50
+MIN_FLOW_TURNOVER_SHARE = 0.003
+MIN_FLOW_STOCK_COUNT = 3
+PRIOR_MEAN_RATIO_FLOOR = 0.001
+ROTATE_OUT_ADV_CAP = 0.80
 TWII_COUNTER = -1.0
 TWII_HAVEN = -2.0
 EXCESS_HAVEN = 1.0
@@ -84,6 +88,9 @@ _US_ALIASES: Tuple[Tuple[str, str], ...] = (
     ("航空", "航空"),
     ("ASIC", "ASIC"),
     ("光學", "光學"),
+    ("電子中游-網通", "網通"),
+    ("軟體-系統整合", "系統整合"),
+    ("電子下游-工業電腦", "工業電腦"),
 )
 
 _COLS = (
@@ -141,7 +148,7 @@ def _table(conn: sqlite3.Connection, name: str) -> bool:
 
 
 def map_us_anchor_group(chain: str) -> Optional[str]:
-    """鏈級對照 yaml 組名。工業電腦／網通／系統整合／LED 等無組則 None。"""
+    """鏈級對照 yaml 組名。未映射冷門鏈（如 LED）誠實 None。"""
     text = str(chain or "").strip()
     if not text:
         return None
@@ -161,15 +168,6 @@ def _us_groups() -> Dict[str, Any]:
         return {}
 
 
-def _us_cache() -> Dict[str, Any]:
-    try:
-        from us_sector_anchors import _cache_get
-
-        return dict(_cache_get() or {})
-    except Exception:
-        return {}
-
-
 def us_anchor_for_chain(chain: str, conn: Optional[sqlite3.Connection] = None) -> Tuple[Optional[str], Optional[float]]:
     group = map_us_anchor_group(chain)
     if not group:
@@ -182,6 +180,14 @@ def us_anchor_for_chain(chain: str, conn: Optional[sqlite3.Connection] = None) -
 
 
 def _us_ret_3d(group: str, groups: Dict[str, Any], conn: Optional[sqlite3.Connection]) -> Optional[float]:
+    try:
+        from us_sector_anchors import read_cached_group_ret_3d
+
+        hit = read_cached_group_ret_3d(group)
+        if hit is not None:
+            return round(float(hit), 4)
+    except Exception:
+        pass
     spec = groups.get(group) or {}
     primary = list(spec.get("primary") or [])
     if conn is not None:
@@ -198,16 +204,6 @@ def _us_ret_3d(group: str, groups: Dict[str, Any], conn: Optional[sqlite3.Connec
                     rets.append((last / prev - 1.0) * 100.0)
         if rets:
             return round(float(statistics.mean(rets)), 4)
-    cached = _us_cache()
-    pcts = []
-    for sym in primary:
-        hit = cached.get(sym)
-        if isinstance(hit, dict) and hit.get("pct") is not None:
-            val = _num(hit.get("pct"))
-            if val is not None:
-                pcts.append(val)
-    if pcts:
-        return round(float(statistics.mean(pcts)), 4)
     return None
 
 
@@ -648,9 +644,16 @@ def _classify(
     strong_front: bool,
     leader_broken: bool,
     share_top20: bool = False,
+    turnover_share: float = 1.0,
+    stock_count: int = 99,
 ) -> Tuple[str, bool, bool]:
+    thin = (
+        float(turnover_share) < MIN_FLOW_TURNOVER_SHARE
+        or int(stock_count) < MIN_FLOW_STOCK_COUNT
+    )
     ignite = (
-        share_ratio_5d >= SHARE_IGNITE
+        not thin
+        and share_ratio_5d >= SHARE_IGNITE
         and adv_ratio >= ADV_IGNITE
         and excess_ret >= EXCESS_IGNITE
     )
@@ -666,7 +669,12 @@ def _classify(
     broad_strong = adv_ratio >= 0.60 and excess_ret >= 1.0
     if broad_strong:
         overheated = ret_20d is not None and ret_20d >= OVERHEAT_20D_PCT
-        if heat_slope_3d > 0 and share_ratio_5d >= SHARE_BUILD and not overheated:
+        if (
+            not thin
+            and heat_slope_3d > 0
+            and share_ratio_5d >= SHARE_BUILD
+            and not overheated
+        ):
             return "buildup", False, False
         return "neutral", False, False
     old_main = bool(strong_front or share_top20)
@@ -675,10 +683,16 @@ def _classify(
         rotate = True
     if old_main and leader_broken and (adv_ratio < 0.50 or excess_ret < 0.0):
         rotate = True
-    if rotate:
+    if rotate and not thin and adv_ratio < ROTATE_OUT_ADV_CAP:
         return "rotate_out", False, True
     overheated = ret_20d is not None and ret_20d >= OVERHEAT_20D_PCT
-    if heat_slope_3d > 0 and share_ratio_5d >= SHARE_BUILD and adv_ratio >= ADV_BUILD and not overheated:
+    if (
+        not thin
+        and heat_slope_3d > 0
+        and share_ratio_5d >= SHARE_BUILD
+        and adv_ratio >= ADV_BUILD
+        and not overheated
+    ):
         return "buildup", False, False
     return "neutral", False, False
 
@@ -968,7 +982,10 @@ def _compute_days(
             hist = share_hist[chain]
             prior = hist[-5:]
             prior_mean = (sum(prior) / len(prior)) if prior else 0.0
-            share_ratio = (share / prior_mean) if prior_mean > 0 else 1.0
+            if prior_mean < PRIOR_MEAN_RATIO_FLOOR:
+                share_ratio = 1.0
+            else:
+                share_ratio = share / prior_mean
             slope_src = hist[-2:] + [share]
             heat = _slope(slope_src) if len(slope_src) >= 2 else 0.0
             adv_ratio = (pack["adv"] / pack["valid"]) if pack["valid"] else 0.0
@@ -994,6 +1011,8 @@ def _compute_days(
                 strong_front=strong,
                 leader_broken=broken,
                 share_top20=chain in top20,
+                turnover_share=share,
+                stock_count=int(pack["stock_count"]),
             )
             rotation_zh = None
             if emit and broken and len(strong_sids) >= 2:
@@ -1060,6 +1079,17 @@ def persist_sector_flow_daily(db_path: str, as_of: Optional[str] = None) -> Dict
     """盤後寫入。表空則補近 60 交易日；失敗由呼叫端隔離。"""
     from db_migrations import run_migrations
 
+    offline = bool(
+        os.environ.get("PYTEST_CURRENT_TEST")
+        or os.getenv("WAYNE_TEST_MODE") == "1"
+    )
+    if not offline:
+        try:
+            from us_sector_anchors import warm_anchor_ret_3d_cache
+
+            warm_anchor_ret_3d_cache()
+        except Exception:
+            logger.info("美股錨點近3日快取略過", exc_info=True)
     run_migrations(db_path)
     conn = _rw(db_path)
     try:
