@@ -8,7 +8,9 @@ import logging
 import os
 import sqlite3
 import time
+from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
+from zoneinfo import ZoneInfo
 
 import requests
 
@@ -75,6 +77,42 @@ def _pick_col(headers: List[str], row: list, keywords: List[str], fallback: Opti
     return 0
 
 
+def _pick_shares_opt(
+    headers: List[str], row: list, keywords: List[str], *, forbid: str = ""
+) -> Optional[int]:
+    """欄位存在才取值；找不到欄就 None，不准拿淨額欄硬填。"""
+    for i, h in enumerate(headers):
+        hs = str(h)
+        if forbid and forbid in hs:
+            continue
+        if all(k in hs for k in keywords):
+            if i < len(row):
+                return _clean_int(row[i])
+            return None
+    return None
+
+
+def _sum_shares(*parts: Optional[int]) -> Optional[int]:
+    if all(p is None for p in parts):
+        return None
+    return sum(int(p or 0) for p in parts)
+
+
+def _lots_opt(shares: Optional[int]) -> Optional[int]:
+    if shares is None:
+        return None
+    return _shares_to_lots(int(shares))
+
+
+def _taipei_now() -> str:
+    return datetime.now(ZoneInfo("Asia/Taipei")).isoformat(timespec="seconds")
+
+
+def _tpex_fields_have_buy_sell(fields: Any) -> bool:
+    names = [str(h) for h in (fields or [])]
+    return any("買進" in h for h in names) and any("賣出" in h for h in names)
+
+
 def parse_twse_t86(payload: dict) -> Dict[str, Dict[str, int]]:
     fields = payload.get("fields") or []
     data = payload.get("data") or []
@@ -93,13 +131,67 @@ def parse_twse_t86(payload: dict) -> Dict[str, Dict[str, int]]:
         three = _pick_col(fields, r, ["三大法人買賣超"], None)
         f_lot, t_lot, d_lot = _shares_to_lots(foreign), _shares_to_lots(trust), _shares_to_lots(dealer)
         three_lot = _shares_to_lots(three) if three else (f_lot + t_lot + d_lot)
+        foreign_buy = _lots_opt(
+            _sum_shares(
+                _pick_shares_opt(fields, r, ["外陸資買進"]),
+                _pick_shares_opt(fields, r, ["外資自營商買進"]),
+            )
+        )
+        foreign_sell = _lots_opt(
+            _sum_shares(
+                _pick_shares_opt(fields, r, ["外陸資賣出"]),
+                _pick_shares_opt(fields, r, ["外資自營商賣出"]),
+            )
+        )
+        trust_buy = _lots_opt(_pick_shares_opt(fields, r, ["投信買進"]))
+        trust_sell = _lots_opt(_pick_shares_opt(fields, r, ["投信賣出"]))
+        dealer_buy = _lots_opt(
+            _sum_shares(
+                _pick_shares_opt(fields, r, ["自營商買進", "自行買賣"], forbid="外資自營"),
+                _pick_shares_opt(fields, r, ["自營商買進", "避險"], forbid="外資自營"),
+            )
+        )
+        dealer_sell = _lots_opt(
+            _sum_shares(
+                _pick_shares_opt(fields, r, ["自營商賣出", "自行買賣"], forbid="外資自營"),
+                _pick_shares_opt(fields, r, ["自營商賣出", "避險"], forbid="外資自營"),
+            )
+        )
         out[sid] = {
             "foreign_net": f_lot,
             "trust_net": t_lot,
             "dealer_net": d_lot,
             "three_net": three_lot,
+            "foreign_buy": foreign_buy,
+            "foreign_sell": foreign_sell,
+            "trust_buy": trust_buy,
+            "trust_sell": trust_sell,
+            "dealer_buy": dealer_buy,
+            "dealer_sell": dealer_sell,
+            "source": "twse_t86",
         }
     return out
+
+
+def _tpex_buy_sell(fields: Any, r: list) -> Dict[str, Optional[int]]:
+    empty = {
+        "foreign_buy": None,
+        "foreign_sell": None,
+        "trust_buy": None,
+        "trust_sell": None,
+        "dealer_buy": None,
+        "dealer_sell": None,
+    }
+    if not _tpex_fields_have_buy_sell(fields) or len(r) < 24:
+        return empty
+    return {
+        "foreign_buy": _lots_opt(_clean_int(r[2])),
+        "foreign_sell": _lots_opt(_clean_int(r[3])),
+        "trust_buy": _lots_opt(_clean_int(r[11])),
+        "trust_sell": _lots_opt(_clean_int(r[12])),
+        "dealer_buy": _lots_opt(_clean_int(r[20])),
+        "dealer_sell": _lots_opt(_clean_int(r[21])),
+    }
 
 
 def parse_tpex_t86(payload: dict) -> Dict[str, Dict[str, int]]:
@@ -107,6 +199,7 @@ def parse_tpex_t86(payload: dict) -> Dict[str, Dict[str, int]]:
     tables = payload.get("tables") or []
     if tables and isinstance(tables[0], dict):
         for tb in tables:
+            fields = tb.get("fields") or []
             for r in tb.get("data") or []:
                 if not r or len(r) < 5:
                     continue
@@ -121,11 +214,14 @@ def parse_tpex_t86(payload: dict) -> Dict[str, Dict[str, int]]:
                     dealer = _clean_int(r[22]) if len(r) > 22 else 0
                     three = _clean_int(r[-1])
                 f_lot, t_lot, d_lot = _shares_to_lots(foreign), _shares_to_lots(trust), _shares_to_lots(dealer)
+                detail = _tpex_buy_sell(fields, r)
                 out[sid] = {
                     "foreign_net": f_lot,
                     "trust_net": t_lot,
                     "dealer_net": d_lot,
                     "three_net": _shares_to_lots(three) if three else (f_lot + t_lot + d_lot),
+                    **detail,
+                    "source": "tpex_t86",
                 }
         return out
 
@@ -146,6 +242,13 @@ def parse_tpex_t86(payload: dict) -> Dict[str, Dict[str, int]]:
                 "trust_net": _shares_to_lots(trust),
                 "dealer_net": _shares_to_lots(dealer),
                 "three_net": _shares_to_lots(foreign) + _shares_to_lots(trust) + _shares_to_lots(dealer),
+                "foreign_buy": None,
+                "foreign_sell": None,
+                "trust_buy": None,
+                "trust_sell": None,
+                "dealer_buy": None,
+                "dealer_sell": None,
+                "source": "tpex_t86",
             }
         return out
     for r in data:
@@ -156,7 +259,15 @@ def parse_tpex_t86(payload: dict) -> Dict[str, Dict[str, int]]:
         trust = _clean_int(r[10]) if len(r) > 10 else 0
         dealer = _clean_int(r[13]) if len(r) > 13 else 0
         f_lot, t_lot, d_lot = _shares_to_lots(foreign), _shares_to_lots(trust), _shares_to_lots(dealer)
-        out[sid] = {"foreign_net": f_lot, "trust_net": t_lot, "dealer_net": d_lot, "three_net": f_lot + t_lot + d_lot}
+        detail = _tpex_buy_sell(fields, r)
+        out[sid] = {
+            "foreign_net": f_lot,
+            "trust_net": t_lot,
+            "dealer_net": d_lot,
+            "three_net": f_lot + t_lot + d_lot,
+            **detail,
+            "source": "tpex_t86",
+        }
     return out
 
 
@@ -252,6 +363,67 @@ def _connect(db_path: str, *, timeout_s: float = 30.0, busy_ms: int = 30000) -> 
     return conn
 
 
+def _has_daily_inst_detail(conn: sqlite3.Connection) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='daily_inst_detail'"
+    ).fetchone()
+    return bool(row)
+
+
+def _opt_chip_num(raw: Any) -> Optional[float]:
+    if raw is None:
+        return None
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def upsert_daily_inst_detail(
+    conn: sqlite3.Connection,
+    yyyymmdd: str,
+    chips: Dict[str, Dict[str, Any]],
+) -> int:
+    """寫入買賣原值明細。表不存在（精簡舊庫）就跳過，不報錯、不改 daily_quotes。"""
+    if not chips or not _has_daily_inst_detail(conn):
+        return 0
+    day = str(yyyymmdd or "").replace("-", "")[:8]
+    now = _taipei_now()
+    n = 0
+    for sid, c in chips.items():
+        stock_id = str(sid or "").strip()
+        if not stock_id:
+            continue
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO daily_inst_detail(
+                date, stock_id,
+                foreign_buy, foreign_sell, foreign_net,
+                trust_buy, trust_sell, trust_net,
+                dealer_buy, dealer_sell, dealer_net,
+                source, updated_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+            """,
+            (
+                day,
+                stock_id,
+                _opt_chip_num(c.get("foreign_buy")),
+                _opt_chip_num(c.get("foreign_sell")),
+                _opt_chip_num(c.get("foreign_net")),
+                _opt_chip_num(c.get("trust_buy")),
+                _opt_chip_num(c.get("trust_sell")),
+                _opt_chip_num(c.get("trust_net")),
+                _opt_chip_num(c.get("dealer_buy")),
+                _opt_chip_num(c.get("dealer_sell")),
+                _opt_chip_num(c.get("dealer_net")),
+                str(c.get("source") or ""),
+                now,
+            ),
+        )
+        n += 1
+    return n
+
+
 def apply_chips_to_quotes(db_path: str, yyyymmdd: str, chips: Dict[str, Dict[str, int]]) -> int:
     if not chips:
         return 0
@@ -276,6 +448,7 @@ def apply_chips_to_quotes(db_path: str, yyyymmdd: str, chips: Dict[str, Dict[str
                     ),
                 )
                 updated += cur.rowcount
+            upsert_daily_inst_detail(conn, day, chips)
             conn.commit()
             return updated
         except sqlite3.OperationalError as e:

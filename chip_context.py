@@ -125,6 +125,91 @@ def _window_sum(rows: Sequence[sqlite3.Row], key: str, n: int) -> Optional[int]:
     return total if any_val else None
 
 
+def _inst_detail_by_date(
+    conn: sqlite3.Connection, symbol: str, dates: Sequence[str]
+) -> Dict[str, Dict[str, Optional[int]]]:
+    """唯讀查 daily_inst_detail。表不存在就 OperationalError 降級成空 dict。"""
+    if not dates:
+        return {}
+    placeholders = ",".join("?" * len(dates))
+    try:
+        rows = conn.execute(
+            f"""
+            SELECT date, foreign_buy, foreign_sell, trust_buy, trust_sell,
+                   dealer_buy, dealer_sell
+            FROM daily_inst_detail
+            WHERE stock_id=? AND replace(CAST(date AS TEXT),'-','') IN ({placeholders})
+            """,
+            (symbol, *dates),
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return {}
+    out: Dict[str, Dict[str, Optional[int]]] = {}
+    for row in rows:
+        day = _ymd(row["date"] if "date" in row.keys() else row[0])
+        if not day:
+            continue
+        keys = row.keys()
+
+        def _cell(name: str) -> Optional[int]:
+            if name not in keys:
+                return None
+            return _int(row[name])
+
+        out[day] = {
+            "foreign_buy": _cell("foreign_buy"),
+            "foreign_sell": _cell("foreign_sell"),
+            "trust_buy": _cell("trust_buy"),
+            "trust_sell": _cell("trust_sell"),
+            "dealer_buy": _cell("dealer_buy"),
+            "dealer_sell": _cell("dealer_sell"),
+        }
+    return out
+
+
+def _build_inst_10d(
+    quotes: Sequence[sqlite3.Row],
+    detail_map: Dict[str, Dict[str, Optional[int]]],
+) -> List[Dict[str, Any]]:
+    """近 10 交易日，左舊右新。缺細項列時買賣原值誠實 None，不准用 net 反推。"""
+    window = list(quotes)[:10]
+    window.reverse()
+    none_detail = {
+        "foreign_buy": None,
+        "foreign_sell": None,
+        "trust_buy": None,
+        "trust_sell": None,
+        "dealer_buy": None,
+        "dealer_sell": None,
+    }
+    out: List[Dict[str, Any]] = []
+    for row in window:
+        keys = row.keys()
+        day = _ymd(row["date"])
+        detail = detail_map.get(day) or none_detail
+        pct = None
+        if "pct_change" in keys:
+            pct = _num(row["pct_change"])
+        close = _num(row["close"]) if "close" in keys else None
+        out.append(
+            {
+                "date": day,
+                "close": close,
+                "pct_change": pct,
+                "foreign_net": _int(row["foreign_net"] if "foreign_net" in keys else None),
+                "trust_net": _int(row["trust_net"] if "trust_net" in keys else None),
+                "dealer_net": _int(row["dealer_net"] if "dealer_net" in keys else None),
+                "foreign_buy": detail.get("foreign_buy"),
+                "foreign_sell": detail.get("foreign_sell"),
+                "trust_buy": detail.get("trust_buy"),
+                "trust_sell": detail.get("trust_sell"),
+                "dealer_buy": detail.get("dealer_buy"),
+                "dealer_sell": detail.get("dealer_sell"),
+            }
+        )
+    return out
+
+
 def _streak(rows: Sequence[sqlite3.Row], key: str) -> Optional[int]:
     if not rows:
         return None
@@ -469,6 +554,8 @@ def build_chip_context(
                 "inst_total_5d": None,
                 "foreign_streak_days": None,
                 "trust_streak_days": None,
+                "dealer_streak_days": None,
+                "inst_10d": [],
                 "margin_bal": None,
                 "margin_util": None,
                 "margin_delta_5d": None,
@@ -508,6 +595,10 @@ def build_chip_context(
         margin_stale = bool(
             inst_as_of and margin_as_of and str(margin_as_of) < str(inst_as_of)
         )
+        window10 = list(quotes)[:10]
+        detail_days = [_ymd(r["date"]) for r in window10]
+        detail_map = _inst_detail_by_date(conn, sid, detail_days)
+        inst_10d = _build_inst_10d(quotes, detail_map)
         return {
             "symbol": sid,
             "as_of": day,
@@ -526,6 +617,8 @@ def build_chip_context(
             "inst_total_5d": inst5,
             "foreign_streak_days": _streak(quotes, "foreign_net"),
             "trust_streak_days": _streak(quotes, "trust_net"),
+            "dealer_streak_days": _streak(quotes, "dealer_net"),
+            "inst_10d": inst_10d,
             **margin,
             **dt,
             **lh,

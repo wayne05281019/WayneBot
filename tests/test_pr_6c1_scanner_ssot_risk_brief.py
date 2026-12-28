@@ -53,7 +53,7 @@ FROZEN_COLS = (
     "share_ratio_5d", "adv_ratio", "excess_ret", "limit_up_count", "flow_state",
     "streak_days", "heat_slope_3d", "counter_trend_ignite", "leader_symbol",
     "leader_broken", "wash_dish_warning", "us_anchor_group", "us_anchor_ret_3d",
-    "updated_at",
+    "updated_at", "vanguard_symbol", "chain_rotation_zh",
 )
 
 
