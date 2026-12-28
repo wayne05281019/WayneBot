@@ -10,8 +10,9 @@
     page: 'wave',
     layers: { macro: true, pattern: true, lines: true, sub: true, ma: false, spike: false, fib: false },
     viewport: {}, live: null, tab: 'scan', strategy: '', picks: [],
-    tickTimer: 0, drawerTimer: 0, drawerSeq: 0,
+    tickTimer: 0, overviewTimer: 0, drawerTimer: 0, drawerSeq: 0,
     tickAbort: null, overview: null, headerBadges: [], sideExpanded: false, side: 'watching',
+    tfUser: false,
     nameMap: {},
     data: null,
     valuation: null,
@@ -73,6 +74,31 @@
   }
   function stockLabel(symbol, name) {
     return String(symbol || '') + ' ' + (name || state.nameMap[String(symbol || '').toUpperCase()] || '');
+  }
+  function twTick(px) {
+    var n = Number(px);
+    if (!(n > 0) || n !== n) return n;
+    if (state.data && state.data.presentation && state.data.presentation.header && state.data.presentation.header.is_index) {
+      return n;
+    }
+    var step = n < 10 ? 0.01 : n < 50 ? 0.05 : n < 100 ? 0.1 : n < 500 ? 0.5 : n < 1000 ? 1 : 5;
+    var dec = step >= 1 ? 0 : (step >= 0.1 ? 1 : 2);
+    return Number((Math.round(n / step) * step).toFixed(dec));
+  }
+  function maybeAutoSubwaveTf() {
+    if (state.tfUser || state.tf !== '60m' || !state.data) return false;
+    var sub = String((state.data.payload && state.data.payload.meta && state.data.payload.meta.subwave_tf) || '');
+    if (sub !== '30m' && sub !== '15m') return false;
+    state.tf = sub;
+    setActive('#seg-tf', 'data-tf', state.tf);
+    syncUrl();
+    var hit = cached(state.symbol, sub);
+    if (hit) {
+      state.data = hit;
+      return false;
+    }
+    load(state.symbol, state.pick);
+    return true;
   }
   function remember(data) {
     checkDay();
@@ -179,6 +205,7 @@
     clearTimeout(state.tickTimer);
     state.tickAbort?.abort();
     if (state.symbol !== sid) {
+      state.tfUser = false;
       state.sideExpanded = false;
       resetSizer();
       var indBox = $('#industry-ctx');
@@ -217,6 +244,7 @@
     state.controller = ctrl;
     if (hit) {
       state.data = hit;
+      if (maybeAutoSubwaveTf()) return;
       renderAll();
       $('#progress').hidden = true;
       loadValuation(sid, seq);
@@ -234,6 +262,7 @@
         }
         remember(res.body);
         state.data = res.body;
+        if (maybeAutoSubwaveTf()) return;
         renderAll();
       })
       .catch(function (err) {
@@ -340,6 +369,12 @@
     $('#hdr-symbol').textContent = h.symbol || state.symbol;
     rememberName(h.symbol || state.symbol, h.name);
     $('#hdr-name').textContent = h.name || state.nameMap[state.symbol] || '';
+    var chainBtn = $('#hdr-chain');
+    var chainName = chainShort((state.data && state.data.industry_context && state.data.industry_context.chain) || '');
+    if (chainBtn) {
+      chainBtn.hidden = !chainName;
+      chainBtn.textContent = chainName;
+    }
     state.headerBadges = h.badges || [];
     renderAlerts();
     renderActionBadges();
@@ -388,10 +423,12 @@
     const rows = p.targets_view.rows;
     document.querySelectorAll('.t-row').forEach((row, i) => {
       const t = rows[i], value = live ? live.live_target_rrs?.[i] : t.rr;
-      row.querySelector('.rr').textContent = '賺賠比 ' + (value == null ? '—' : value.toFixed(2));
+      row.querySelector('.rr').textContent = '賺賠比 ' + (value == null ? '—' : Number(value).toFixed(2));
       const reached = t.status === 'reached' || live?.live_reached?.[i];
       row.classList.toggle('reached', !!reached);
-      row.lastChild.textContent = reached ? '已達標' : t.status_text;
+      row.classList.toggle('rr-ok', !reached && value != null && Number(value) >= 1.5);
+      row.classList.toggle('rr-weak', !reached && value != null && Number(value) < 1.5);
+      row.lastChild.textContent = reached ? '已達標' : '未觸價';
     });
     if ($('#rr-base')) $('#rr-base').textContent = '基準：' + (live ? '即時價 ' + live.price_text : '官方收盤 ' + p.header.price_text);
   }
@@ -421,7 +458,7 @@
       var row = el('div', 't-row ' + safeToken(t.status, TARGET_STATUS, 'open'));
       row.appendChild(el('span', 't-px', t.label + ' ' + t.px_text + (t.log_text ? '／等比例 ' + t.log_text : '')));
       row.appendChild(el('span', 'rr'));
-      row.appendChild(el('span', null, t.status_text));
+      row.appendChild(el('span', null, t.status === 'reached' ? '已達標' : '未觸價'));
       row.title = [t.anchor_note, tv.method_note].filter(Boolean).join(' · ');
       tbox.appendChild(row);
     });
@@ -484,7 +521,8 @@
         if (ic) {
           var rank = ic.rank_by_share != null ? ('第 ' + ic.rank_by_share + ' 名') : (chainShort(ic.chain) || '—');
           value = rank;
-          sub = ic.flow_state_zh || (ic.wash_dish_warning ? '防洗碗' : '');
+          if (ic.chain_rotation_zh && !ic.wash_dish_warning) sub = ic.chain_rotation_zh;
+          else sub = ic.flow_state_zh || (ic.wash_dish_warning ? '防洗碗' : '');
           wash = !!ic.wash_dish_warning;
           note = ic.chain || note;
         }
@@ -597,7 +635,12 @@
     if (disc.level === 'stop') return ['red', '警戒避開｜已越過失效'];
     if (trig === 'defense_breached') return ['red', '警戒避開｜盤中穿越防守'];
     if (hard.length || v.quant_launch_blocked) {
-      const reason = hard.some(f => CHASE_FLAGS.has(f)) ? '追高過熱' : flagText(hard.slice(0, 1)) || '量化硬擋';
+      const chase = hard.some(f => CHASE_FLAGS.has(f));
+      const dist = (hv.distribution_alert || []).length;
+      if (state.side === 'holding' && chase && !dist && trig !== 'invalidation_breached' && disc.level !== 'stop') {
+        return ['amber', '高乖離留意｜守防守價'];
+      }
+      const reason = chase ? '追高過熱' : flagText(hard.slice(0, 1)) || '量化硬擋';
       return ['red', '警戒避開｜' + reason];
     }
     if (meta.is_disposition) return ['amber', '觀望等待｜處置分盤'];
@@ -747,8 +790,17 @@
     for (const text of must) body.appendChild(warnEl('div', '', '必看：' + text));
     const zone = rb.ideal_watch_zone || {};
     const px = n => TV2Canvas.fmtPx(n, !!state.data.presentation?.header?.is_index);
-    body.appendChild(el('div', '', '理想回測觀察帶　' + (zone.low == null || zone.high == null ? '—' : px(zone.low) + '–' + px(zone.high))));
-    body.appendChild(el('div', '', '理想賺賠比　' + (zone.ideal_rr1 == null ? '—' : Number(zone.ideal_rr1).toFixed(2))));
+    const asOf = monthDay(state.data.presentation?.header?.as_of_date);
+    const qmode = state.data.presentation?.header?.quote_mode;
+    const closed = qmode === 'close_fixed' || !!(state.live && (state.live.skip_polling
+      || (state.live.intraday_flow || {}).market_status === 'closed'
+      || (state.live.intraday_flow || {}).market_status === 'after'));
+    const title = el('span', '', closed ? ('次日計畫（依 ' + asOf + ' 收盤）') : '今日檢核');
+    sum.append(title);
+    body.appendChild(el('div', '', '理想回測觀察帶　' + (zone.low == null || zone.high == null ? '—' : px(twTick(zone.low)) + '–' + px(twTick(zone.high)))));
+    const rrLine = el('div', '', '理想賺賠比　' + (zone.ideal_rr1 == null ? '—' : Number(zone.ideal_rr1).toFixed(2)));
+    rrLine.title = '回測帶相對失效風險的空間倍數，僅供觀察、非買訊';
+    body.appendChild(rrLine);
   }
 
   function renderChipCtx() {
@@ -756,17 +808,32 @@
     const c = state.data?.chip_context, badges = state.data?.event_badges || [];
     box.hidden = !c && !badges.length;
     if (box.hidden) return;
-    sum.textContent = '盤後籌碼與事件（資料日 ' + monthDay(state.data.presentation?.header?.as_of_date) + '）';
+    const headerDay = state.data.presentation?.header?.as_of_date;
+    const instDay = (c && c.inst_as_of) || headerDay;
+    const marginDay = c && c.margin_as_of;
+    const marginBit = c && c.margin_stale ? ('融資 ' + monthDay(marginDay || headerDay) + ' 待更新')
+      : ('融資 ' + monthDay(marginDay || headerDay));
+    sum.textContent = '盤後籌碼與事件（法人 ' + monthDay(instDay) + '｜' + marginBit + '｜as_of_date ' + monthDay(headerDay) + '）';
     const whole = n => Math.round(n).toLocaleString('zh-TW');
     const net = n => n == null ? '—' : (n > 0 ? '+' : '') + whole(n);
-    const row = text => body.appendChild(el('div', '', text));
+    const row = (text, cls) => body.appendChild(el('div', cls || '', text));
     if (c) {
       row('三大法人買賣超（張）');
       for (const [name, key] of [['外資', 'foreign'], ['投信', 'trust'], ['自營', 'dealer']]) {
-        row(name + '　1 日 ' + net(c[key + '_1d']) + '　5 日 ' + net(c[key + '_5d']));
+        const line = el('div', '');
+        line.appendChild(document.createTextNode(name + '　1 日 '));
+        const d1 = c[key + '_1d'], d5 = c[key + '_5d'];
+        line.appendChild(el('span', d1 > 0 ? 'chip-up' : d1 < 0 ? 'chip-dn' : '', net(d1)));
+        line.appendChild(document.createTextNode('　5 日 '));
+        line.appendChild(el('span', d5 > 0 ? 'chip-up' : d5 < 0 ? 'chip-dn' : '', net(d5)));
+        body.appendChild(line);
       }
       row('融資餘額 ' + (c.margin_bal == null ? '—' : whole(c.margin_bal) + ' 張') + '　5 日增減 ' + net(c.margin_delta_5d));
-      const tags = [c.is_low_base ? '低基期' : '', c.is_high_price ? '高單價' : '', c.daytrade_suspended ? '當沖暫停' : ''].filter(Boolean);
+      const hot = (state.data.payload && state.data.payload.holding_view && (state.data.payload.holding_view.distribution_alert || []).length)
+        || (state.headerBadges || []).some(b => String(b.label || '').indexOf('高乖離') >= 0)
+        || String((state.data.payload && state.data.payload.verdict && state.data.payload.verdict.primary_code) || '') === 'PARABOLIC_RUN';
+      const low = c.is_low_base ? (hot ? '長線位階：中低' : '低基期') : '';
+      const tags = [low, c.is_high_price ? '高單價' : '', c.daytrade_suspended ? '當沖暫停' : ''].filter(Boolean);
       if (tags.length) row(tags.join('・'));
       if (c.etf_premium_discount_pct != null) {
         row('ETF T-1 折溢價 ' + signed(c.etf_premium_discount_pct, 2) + '%（淨值日 ' + monthDay(c.etf_nav_date) + '・' + (c.etf_premium_alert || '—') + '）');
@@ -831,7 +898,7 @@
     } else {
       const zone = wv.pullback_watch_zone;
       if (zone && zone.zone_low != null) {
-        row(kv('回測觀察區', px(zone.zone_low) + '–' + px(zone.zone_high), 'defense'));
+        row(kv('回測觀察區', px(twTick(zone.zone_low)) + '–' + px(twTick(zone.zone_high)), 'defense'));
       }
       const dispWatch = meta.is_disposition || wv.status_note === 'disposition_range';
       const rr1 = currentRR();
@@ -945,16 +1012,20 @@
     for (const [key, label, cls, sess] of IDX_ITEMS) {
       const f = o ? txField(o, key) : null;
       const active = !!sess && session === sess;
+      const live = !!(f && f.live === true);
       const move = f?.change ?? f?.pct_change;
-      const item = el('span', 'rg-idx ' + cls + (active ? ' rg-active' : '') + ' ' + safeToken(tone(move), TONES, 'flat'), label);
+      const dateTag = !live && f?.date ? '(' + monthDay(f.date) + ')' : '';
+      const face = (live ? '●' : '') + label + dateTag;
+      const item = el('span', 'rg-idx ' + cls + (active ? ' rg-active' : '') + (live ? ' rg-live' : '') + ' ' + safeToken(tone(move), TONES, 'flat'), face);
       let text = '—';
       if (f?.value != null) {
-        text = idxNum(f.value, f.value) +
-          (f.change == null ? '' : ' ' + (f.change > 0 ? '+' : '') + idxNum(f.change, f.value)) +
+        const chg = f.change;
+        const chgTxt = chg == null ? '' : (' ' + (chg > 0 ? '+' : (chg < 0 ? '' : '')) + idxNum(chg, Math.abs(chg) >= 1000 ? chg : f.value));
+        text = idxNum(f.value, f.value) + chgTxt +
           (f.pct_change == null ? '' : ' (' + signed(f.pct_change, 2) + '%)');
       }
       item.appendChild(el('b', '', text));
-      item.title = label + (f?.date ? '（' + monthDay(f.date) + '）' : '') + (active ? '・交易中' : '');
+      item.title = label + (f?.date ? '（' + monthDay(f.date) + '）' : '') + (live ? '・即時' : '') + (active ? '・交易中' : '');
       list.appendChild(item);
     }
   }
@@ -981,6 +1052,24 @@
     renderRegime();
     renderAction();
     fitSide();
+  }
+  function tickTaipeiClock() {
+    const node = $('#hdr-clock');
+    if (!node) return;
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Taipei', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
+    }).formatToParts(new Date());
+    const grab = t => (parts.find(p => p.type === t) || {}).value || '';
+    node.textContent = '台北 ' + grab('day') + '/' + grab('month') + ' ' + grab('hour') + ':' + grab('minute') + ':' + grab('second');
+  }
+  function startOverviewTimer() {
+    clearTimeout(state.overviewTimer);
+    if (document.hidden) return;
+    state.overviewTimer = setTimeout(function () {
+      loadOverview();
+      startOverviewTimer();
+    }, 60000);
   }
 
   function renderFresh(q) {
@@ -1070,7 +1159,7 @@
     meta.title = info.join('｜');
     const lo = q?.large_order_summary;
     let large = '百萬大單未訂閱';
-    if (why && !lo?.subscribed) large = why + '／百萬大單未訂閱';
+    if (why && !lo?.subscribed) large = '百萬大單未訂閱';
     else if (lo?.subscribed && lo.buy_n == null) large = '百萬大單尚無成交';
     else if (lo?.subscribed) {
       const wan = Math.round(((lo.buy_amt_twd || 0) - (lo.sell_amt_twd || 0)) / 1e4);
@@ -1295,9 +1384,16 @@
         $('#hdr-ts').textContent = '官方 ' + h.as_of_date + ' · ' + (stop ? '收盤 ' : '即時 ') + q.live_date + ' ' + q.update_time + delayTag;
         $('#hdr-ts').title = $('#hdr-ts').textContent;
         $('#hdr-dot').className = 'status-dot ' + safeToken(stop ? 'dot-grey' : q.live_status === 'delayed' ? 'dot-amber' : 'dot-green', DOTS, 'dot-grey');
-        const label = stop && q.live_date === h.as_of_date && !q.live_daily_bar ? '日量 ' : '今日量 ';
-        const volume = q.volume == null ? '' : label + TV2Canvas.volumeText(q.volume) +
-          (q.estimated_volume == null ? '' : ' · 預估 ' + TV2Canvas.volumeText(q.estimated_volume));
+        const post = !!stop || q.skip_polling === true;
+        const sameClose = post && q.live_date === h.as_of_date;
+        let volume;
+        if (post || sameClose) {
+          volume = '日量 ' + TV2Canvas.volumeText(h.volume);
+        } else {
+          const label = '今日量 ';
+          volume = q.volume == null ? '' : label + TV2Canvas.volumeText(q.volume) +
+            (q.estimated_volume == null ? '' : ' · 預估 ' + TV2Canvas.volumeText(q.estimated_volume));
+        }
         $('#tb-status').textContent = volume;
         bar.hidden = q.trigger_state === 'normal';
         bar.className = safeToken(q.trigger_state, TRIGGERS, 'normal');
@@ -1350,10 +1446,12 @@
   function onVisibility() {
     if (document.hidden) {
       clearTimeout(state.tickTimer);
+      clearTimeout(state.overviewTimer);
       state.tickAbort?.abort();
       return;
     }
     loadOverview();
+    startOverviewTimer();
     if (state.data && !state.data.payload.meta.is_liquidity_frozen) pollLive(state.seq);
   }
 
@@ -1965,7 +2063,8 @@
     sum.appendChild(el('span', '', chainShort(ic.chain) || ic.chain || '—'));
     sum.appendChild(el('span', '', ic.rank_by_share != null ? ('第 ' + ic.rank_by_share + ' 名') : '—'));
     var streak = Number(ic.streak_days) > 0 ? ('連 ' + ic.streak_days + ' 日') : '';
-    sum.appendChild(el('span', '', (ic.flow_state_zh || '') + (streak ? ' ' + streak : '')));
+    var rot = (!ic.wash_dish_warning && ic.chain_rotation_zh) ? ic.chain_rotation_zh : (ic.flow_state_zh || '');
+    sum.appendChild(el('span', '', rot + (streak ? ' ' + streak : '')));
     if (ic.wash_dish_warning) {
       sum.appendChild(el('span', 'ind-wash' + (ic.leader && ic.leader.broken ? ' hot' : ''), '防洗碗警戒'));
     }
@@ -2120,7 +2219,8 @@
         clusters.appendChild(el('span', 'heat-cap', (c.chain || '') + '｜' + kind + ' ' + (c.n || 0)));
         (c.symbols || []).forEach(function (sid) {
           if (!sid) return;
-          clusters.appendChild(jumpBtn('heat-cap', String(sid), sid));
+          var names = d.cluster_names || {};
+          clusters.appendChild(jumpBtn('heat-cap', stockLabel(sid, names[sid] || names[String(sid).toUpperCase()]), sid));
         });
       });
     }
@@ -2305,6 +2405,7 @@
     });
     document.querySelectorAll('#seg-tf button').forEach(function (b) {
       b.addEventListener('click', function () {
+        state.tfUser = true;
         state.tf = b.getAttribute('data-tf');
         delete state.viewport[state.tf];
         setActive('#seg-tf', 'data-tf', state.tf);
@@ -2355,6 +2456,7 @@
         state.side = b.dataset.side;
         try { localStorage.setItem(sideKey, state.side); } catch { /* 只影響下次預設視角 */ }
         renderView();
+        renderAction();
         fitSide();
       };
     });
@@ -2406,6 +2508,8 @@
         $('#toast').classList.remove('show');
       }
     });
+    var chainBtn = $('#hdr-chain');
+    if (chainBtn) chainBtn.onclick = function () { showPage('heat'); };
     $('#star').onclick = toggleStar;
     $('#btn-scanner').onclick = () => drawer($('#drawer').inert);
     $('#drawer-close').onclick = () => drawer(false);
@@ -2429,4 +2533,7 @@
   showPage(state.page);
   load(state.symbol);
   loadOverview();
+  startOverviewTimer();
+  tickTaipeiClock();
+  setInterval(tickTaipeiClock, 1000);
 })();
