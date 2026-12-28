@@ -2504,6 +2504,38 @@ class MainRunner:
                 return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
 
         _maybe("sector-flow-daily", _sector_flow_daily)
+        try:
+            from us_sector_anchors import warm_anchor_ret_3d_cache
+
+            warm_anchor_ret_3d_cache()
+        except Exception as exc:
+            logger.info("us_anchor 預熱略過：%s", type(exc).__name__)
+        try:
+            from official_snapshots import sync_fugle_enrichment_batch
+
+            sync_fugle_enrichment_batch(self.db_path)
+        except Exception as exc:
+            logger.info("富果盤後增量略過：%s", type(exc).__name__)
+        try:
+            conn = sqlite3.connect(self.db_path)
+            try:
+                n = int(conn.execute("SELECT COUNT(*) FROM stocks").fetchone()[0] or 0)
+                filled = int(
+                    conn.execute(
+                        "SELECT COUNT(*) FROM stocks WHERE capital_twd IS NOT NULL AND capital_twd>0"
+                    ).fetchone()[0]
+                    or 0
+                )
+            except sqlite3.OperationalError:
+                n, filled = 0, 0
+            finally:
+                conn.close()
+            if n == 0 or (filled / max(n, 1)) < 0.8:
+                from theme_taxonomy import enrich_stocks_from_openapi
+
+                enrich_stocks_from_openapi(self.db_path)
+        except Exception as exc:
+            logger.info("capital_twd 回填略過：%s", type(exc).__name__)
         return report
 
     @staticmethod

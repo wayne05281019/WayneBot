@@ -61,6 +61,7 @@ def clock(monkeypatch):
 
 @pytest.fixture
 def fugle(monkeypatch, clock):
+    fc.reset_auth_revoked_for_tests()
     session = FakeSession({"intraday/quote/": (200, fugle_quote())})
     monkeypatch.setenv("FUGLE_API_KEY", FAKE_KEY)
     monkeypatch.setattr(fc, "_CLIENT", fc.FugleClient(session=session))
@@ -109,7 +110,7 @@ def test_key_present_fugle_is_primary_and_parsed(fugle, legacy, db):
     assert flow["market_status"] == "open" and flow["as_of_ts"].startswith("2026-12-21T10:01")
     assert flow["large_order_buy"] is None and flow["large_order_sell"] is None and flow["net_buy_5m"] is None
     assert fc.health_flags() == {"fugle_configured": True, "fugle_ws_connected": False,
-                                 "quote_primary_source": "fugle"}
+                                 "quote_primary_source": "fugle", "fugle_auth_revoked": False}
 
 
 def test_no_key_degrades_to_yahoo_mis(monkeypatch, clock, legacy, db):
@@ -297,7 +298,9 @@ def test_health_and_logs_never_leak_key(fugle, monkeypatch, caplog):
     text = json.dumps(fc.health_flags()) + caplog.text
     for i in range(len(FAKE_KEY) - 3):
         assert FAKE_KEY[i:i + 4] not in text
-    assert set(fc.health_flags()) == {"fugle_configured", "fugle_ws_connected", "quote_primary_source"}
+    assert set(fc.health_flags()) == {
+        "fugle_configured", "fugle_ws_connected", "quote_primary_source", "fugle_auth_revoked",
+    }
     main_src = Path(api.__file__).with_name("main.py").read_text(encoding="utf-8")
     assert "from fugle_client import health_flags" in main_src and "FUGLE_API_KEY" not in main_src
 

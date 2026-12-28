@@ -36,10 +36,13 @@ def _connect_ro(path: str) -> sqlite3.Connection:
         uri = str(raw)
         if "mode=" not in uri:
             uri += ("&" if "?" in uri else "?") + "mode=ro"
-        return sqlite3.connect(uri, uri=True, timeout=30.0)
-    if not os.path.isfile(raw):
-        raise FileNotFoundError(raw)
-    return sqlite3.connect(Path(raw).resolve().as_uri() + "?mode=ro", uri=True, timeout=30.0)
+        conn = sqlite3.connect(uri, uri=True, timeout=30.0)
+    else:
+        if not os.path.isfile(raw):
+            raise FileNotFoundError(raw)
+        conn = sqlite3.connect(Path(raw).resolve().as_uri() + "?mode=ro", uri=True, timeout=30.0)
+    conn.execute("PRAGMA query_only = ON")
+    return conn
 
 TWSE_BWIBBU = "https://openapi.twse.com.tw/v1/exchangeReport/BWIBBU_ALL"
 TWSE_MARGN = "https://openapi.twse.com.tw/v1/exchangeReport/MI_MARGN"
@@ -1454,6 +1457,17 @@ def _upsert_valuation(conn: sqlite3.Connection, rows: Iterable[dict], now: str) 
 
 
 DAILY_MARGIN_CURRENT_MIN = 500
+MARGIN_STALE_MIN_CHECKED = 10
+MARGIN_STALE_MATCH_RATIO = 0.90
+FUGLE_ENRICH_ETF_MAX = 30
+FUGLE_ENRICH_STOCK_MAX = 40
+FUGLE_ENRICH_SKIP_DAYS = 6
+FUGLE_CORE_ETFS: Tuple[str, ...] = (
+    "0050", "0051", "0052", "0056", "006208", "00631L", "00632R", "00690",
+    "00692", "00713", "00757", "00850", "00878", "00881", "00893", "00900",
+    "00919", "00922", "00923", "00929", "00939", "00940", "00947", "00952",
+    "00961", "00980A", "00981A", "00675L", "00770", "00830",
+)
 
 
 def is_daily_margin_current(
@@ -1479,7 +1493,22 @@ def is_daily_margin_current(
             """,
             (day,),
         ).fetchone()
-        return int(row[0] or 0) >= int(min_rows)
+        if int(row[0] or 0) < int(min_rows):
+            return False
+        cur_rows = conn.execute(
+            """
+            SELECT stock_id, margin_bal, short_bal FROM daily_margin
+            WHERE replace(CAST(date AS TEXT), '-', '')=?
+            """,
+            (day,),
+        ).fetchall()
+        payload = [
+            {"stock_id": r[0], "margin_bal": r[1], "short_bal": r[2]}
+            for r in cur_rows
+        ]
+        if _margin_same_as_prior(conn, payload, day):
+            return False
+        return True
     except sqlite3.OperationalError:
         return False
     finally:
@@ -1489,7 +1518,7 @@ def is_daily_margin_current(
 def _margin_same_as_prior(
     conn: sqlite3.Connection, rows: Sequence[dict], target_date: str
 ) -> bool:
-    """fallback 列與前一交易日完全同值＝證交所尚未公告當日融資。"""
+    """fallback 列與前一交易日 ≥90% 同值＝證交所尚未公告當日融資。"""
     day = str(target_date or "").replace("-", "")[:8]
     if len(day) != 8 or not rows:
         return False
@@ -1528,9 +1557,9 @@ def _margin_same_as_prior(
         checked += 1
         if old[0] == item.get("margin_bal") and old[1] == item.get("short_bal"):
             matched += 1
-    if checked < 1:
+    if checked < int(MARGIN_STALE_MIN_CHECKED):
         return False
-    return matched == checked
+    return (matched / checked) >= float(MARGIN_STALE_MATCH_RATIO)
 
 
 def filter_stale_twse_margin(
@@ -1669,6 +1698,476 @@ def _upsert_etf_div(conn: sqlite3.Connection, rows: Iterable[dict], now: str) ->
         )
         n += 1
     return n
+
+
+def _has_table(conn: sqlite3.Connection, name: str) -> bool:
+    try:
+        row = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+            (name,),
+        ).fetchone()
+    except sqlite3.OperationalError:
+        return False
+    return bool(row)
+
+
+def _ymd8(raw: Any) -> str:
+    text = str(raw or "").replace("-", "")[:8]
+    return text if len(text) == 8 and text.isdigit() else ""
+
+
+def _tdcc_range_lo(range_text: str) -> Optional[int]:
+    raw = str(range_text or "").strip()
+    if not raw or raw in ("合計", "異動"):
+        return None
+    digits: List[str] = []
+    for ch in raw:
+        if ch.isdigit():
+            digits.append(ch)
+        elif digits:
+            break
+    if not digits:
+        return None
+    return int("".join(digits))
+
+
+def summarize_tdcc_week(week: dict) -> Optional[dict]:
+    """集保級距單位＝股；400 張＝400,000 股、1,000 張＝1,000,000 股。"""
+    if not isinstance(week, dict):
+        return None
+    day = _ymd8(week.get("date") or week.get("week_date"))
+    dist = week.get("distributions") or week.get("data") or []
+    if not day or not isinstance(dist, list):
+        return None
+    pct_400 = 0.0
+    pct_1000 = 0.0
+    holders = None
+    any_bucket = False
+    for bucket in dist:
+        if not isinstance(bucket, dict):
+            continue
+        label = str(bucket.get("range") or "")
+        if label == "合計":
+            try:
+                holders = int(bucket.get("holders"))
+            except (TypeError, ValueError):
+                holders = holders
+            continue
+        lo = _tdcc_range_lo(label)
+        if lo is None:
+            continue
+        try:
+            prop = float(bucket.get("proportion") if bucket.get("proportion") is not None else bucket.get("percent"))
+        except (TypeError, ValueError):
+            continue
+        any_bucket = True
+        if lo >= 400_000:
+            pct_400 += prop
+        if lo >= 1_000_000:
+            pct_1000 += prop
+    if not any_bucket:
+        return None
+    return {
+        "week_date": day,
+        "total_holders": holders,
+        "pct_400_plus": round(pct_400, 4),
+        "pct_1000_plus": round(pct_1000, 4),
+    }
+
+
+def _upsert_tdcc_holder_weekly(conn: sqlite3.Connection, rows: Iterable[dict], now: str) -> int:
+    if not _has_table(conn, "tdcc_holder_weekly"):
+        return 0
+    n = 0
+    for r in rows:
+        sid = str(r.get("stock_id") or "").strip()
+        week = _ymd8(r.get("week_date"))
+        if not sid or not week:
+            continue
+        raw = r.get("raw_json")
+        if raw is not None and not isinstance(raw, str):
+            try:
+                raw = json.dumps(raw, ensure_ascii=False)
+            except (TypeError, ValueError):
+                raw = None
+        try:
+            conn.execute(
+                """
+                INSERT INTO tdcc_holder_weekly(
+                    week_date, stock_id, total_holders, pct_400_plus, pct_1000_plus,
+                    pct_le_10, raw_json, source, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(week_date, stock_id) DO UPDATE SET
+                    total_holders=excluded.total_holders,
+                    pct_400_plus=excluded.pct_400_plus,
+                    pct_1000_plus=excluded.pct_1000_plus,
+                    pct_le_10=excluded.pct_le_10,
+                    raw_json=excluded.raw_json,
+                    source=excluded.source,
+                    updated_at=excluded.updated_at
+                """,
+                (
+                    week,
+                    sid,
+                    r.get("total_holders"),
+                    r.get("pct_400_plus"),
+                    r.get("pct_1000_plus"),
+                    r.get("pct_le_10"),
+                    raw,
+                    r.get("source") or "fugle_tdcc",
+                    now,
+                ),
+            )
+        except sqlite3.OperationalError:
+            return n
+        n += 1
+    return n
+
+
+def _upsert_etf_holdings_snapshot(conn: sqlite3.Connection, rows: Iterable[dict], now: str) -> int:
+    if not _has_table(conn, "etf_holdings_snapshot"):
+        return 0
+    n = 0
+    for r in rows:
+        etf = str(r.get("etf_id") or "").strip()
+        cid = str(r.get("constituent_id") or "").strip()
+        day = _ymd8(r.get("trade_date"))
+        if not etf or not cid or not day:
+            continue
+        try:
+            conn.execute(
+                """
+                INSERT INTO etf_holdings_snapshot(
+                    trade_date, etf_id, constituent_id, constituent_name,
+                    weight_pct, weight_change, shares, source, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(trade_date, etf_id, constituent_id) DO UPDATE SET
+                    constituent_name=excluded.constituent_name,
+                    weight_pct=excluded.weight_pct,
+                    weight_change=excluded.weight_change,
+                    shares=excluded.shares,
+                    source=excluded.source,
+                    updated_at=excluded.updated_at
+                """,
+                (
+                    day,
+                    etf,
+                    cid,
+                    str(r.get("constituent_name") or ""),
+                    r.get("weight_pct"),
+                    r.get("weight_change"),
+                    r.get("shares"),
+                    r.get("source") or "fugle_etf_holdings",
+                    now,
+                ),
+            )
+        except sqlite3.OperationalError:
+            return n
+        n += 1
+    return n
+
+
+def _upsert_fugle_dividends(conn: sqlite3.Connection, rows: Iterable[dict], now: str) -> int:
+    if not _has_table(conn, "fugle_dividends"):
+        return 0
+    n = 0
+    for r in rows:
+        sid = str(r.get("stock_id") or "").strip()
+        ex = _ymd8(r.get("ex_date"))
+        if not sid or not ex:
+            continue
+        try:
+            conn.execute(
+                """
+                INSERT INTO fugle_dividends(
+                    stock_id, ex_date, cash_dividend, stock_dividend,
+                    pay_date, record_date, source, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(stock_id, ex_date) DO UPDATE SET
+                    cash_dividend=excluded.cash_dividend,
+                    stock_dividend=excluded.stock_dividend,
+                    pay_date=excluded.pay_date,
+                    record_date=excluded.record_date,
+                    source=excluded.source,
+                    updated_at=excluded.updated_at
+                """,
+                (
+                    sid,
+                    ex,
+                    r.get("cash_dividend"),
+                    r.get("stock_dividend"),
+                    str(r.get("pay_date") or ""),
+                    str(r.get("record_date") or ""),
+                    r.get("source") or "fugle_dividends",
+                    now,
+                ),
+            )
+        except sqlite3.OperationalError:
+            return n
+        n += 1
+    return n
+
+
+def _iso_ymd(raw: str) -> str:
+    day = _ymd8(raw)
+    if not day:
+        return ""
+    return f"{day[:4]}-{day[4:6]}-{day[6:8]}"
+
+
+def _updated_within_days(conn: sqlite3.Connection, table: str, stock_id: str, days: int) -> bool:
+    if not _has_table(conn, table):
+        return False
+    col = "stock_id" if table != "etf_holdings_snapshot" else "etf_id"
+    try:
+        row = conn.execute(
+            f"SELECT MAX(updated_at) FROM {table} WHERE {col}=?",
+            (stock_id,),
+        ).fetchone()
+    except sqlite3.OperationalError:
+        return False
+    stamp = str(row[0] or "") if row else ""
+    if len(stamp) < 8:
+        return False
+    try:
+        dt = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone(timedelta(hours=8)))
+        now = datetime.now(timezone(timedelta(hours=8)))
+        return (now - dt).days < int(days)
+    except ValueError:
+        day = _ymd8(stamp)
+        if not day:
+            return False
+        try:
+            then = datetime.strptime(day, "%Y%m%d")
+        except ValueError:
+            return False
+        now = datetime.now(timezone(timedelta(hours=8)))
+        return (now.replace(tzinfo=None) - then).days < int(days)
+
+
+def _core_etf_list(conn: sqlite3.Connection) -> List[str]:
+    out: List[str] = []
+    seen = set()
+    if _has_table(conn, "stock_universe"):
+        try:
+            rows = conn.execute(
+                """
+                SELECT stock_id FROM stock_universe
+                WHERE UPPER(COALESCE(asset_type,'')) LIKE 'ETF%'
+                LIMIT ?
+                """,
+                (FUGLE_ENRICH_ETF_MAX,),
+            ).fetchall()
+        except sqlite3.OperationalError:
+            rows = []
+        for row in rows:
+            sid = str(row[0] or "").strip()
+            if sid and sid not in seen:
+                seen.add(sid)
+                out.append(sid)
+    for sid in FUGLE_CORE_ETFS:
+        if len(out) >= FUGLE_ENRICH_ETF_MAX:
+            break
+        if sid not in seen:
+            seen.add(sid)
+            out.append(sid)
+    return out[:FUGLE_ENRICH_ETF_MAX]
+
+
+def _priority_stock_ids(conn: sqlite3.Connection, cap: int) -> List[str]:
+    out: List[str] = []
+    seen = set()
+    if _has_table(conn, "daily_quotes"):
+        try:
+            rows = conn.execute(
+                """
+                SELECT stock_id FROM daily_quotes
+                WHERE replace(CAST(date AS TEXT), '-', '')=(
+                    SELECT MAX(replace(CAST(date AS TEXT), '-', '')) FROM daily_quotes
+                )
+                ORDER BY COALESCE(volume, 0) DESC
+                LIMIT ?
+                """,
+                (int(cap),),
+            ).fetchall()
+        except sqlite3.OperationalError:
+            rows = []
+        for row in rows:
+            sid = str(row[0] or "").strip()
+            if sid and sid not in seen:
+                seen.add(sid)
+                out.append(sid)
+    for sid in ("2330", "2317", "2454", "2303", "2383", "2881", "2002", "1301"):
+        if len(out) >= int(cap):
+            break
+        if sid not in seen:
+            seen.add(sid)
+            out.append(sid)
+    return out[: int(cap)]
+
+
+def _parse_tdcc_body(symbol: str, body: Any) -> List[dict]:
+    if not isinstance(body, dict):
+        return []
+    weeks = body.get("data")
+    if not isinstance(weeks, list):
+        return []
+    out: List[dict] = []
+    for week in weeks:
+        summary = summarize_tdcc_week(week if isinstance(week, dict) else {})
+        if not summary:
+            continue
+        summary["stock_id"] = str(symbol).strip()
+        summary["source"] = "fugle_tdcc"
+        summary["raw_json"] = week
+        out.append(summary)
+    return out
+
+
+def _parse_etf_holdings_body(etf_id: str, body: Any) -> List[dict]:
+    if not isinstance(body, dict):
+        return []
+    days = body.get("data")
+    if not isinstance(days, list) or not days:
+        return []
+    latest = days[0] if isinstance(days[0], dict) else None
+    if not latest:
+        return []
+    trade_date = _ymd8(latest.get("date"))
+    comps = latest.get("components") or latest.get("data") or []
+    if not trade_date or not isinstance(comps, list):
+        return []
+    out: List[dict] = []
+    for item in comps:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("symbol") or item.get("constituent_id") or "").strip()
+        if not cid:
+            continue
+        out.append(
+            {
+                "trade_date": trade_date,
+                "etf_id": str(etf_id).strip(),
+                "constituent_id": cid,
+                "constituent_name": str(item.get("name") or item.get("constituent_name") or ""),
+                "weight_pct": item.get("weight") if item.get("weight") is not None else item.get("weight_pct"),
+                "weight_change": item.get("weightChange") if item.get("weightChange") is not None else item.get("weight_change"),
+                "shares": item.get("quantity") if item.get("quantity") is not None else item.get("shares"),
+                "source": "fugle_etf_holdings",
+            }
+        )
+    return out
+
+
+def _parse_dividends_body(symbol: str, body: Any) -> List[dict]:
+    if not isinstance(body, dict):
+        return []
+    rows = body.get("data")
+    if not isinstance(rows, list):
+        return []
+    out: List[dict] = []
+    want = str(symbol or "").strip()
+    for item in rows:
+        if not isinstance(item, dict):
+            continue
+        sid = str(item.get("symbol") or item.get("stock_id") or want).strip()
+        if want and sid and sid != want:
+            continue
+        ex = _ymd8(item.get("date") or item.get("exDate") or item.get("ex_date"))
+        if not sid or not ex:
+            continue
+        cash = item.get("cashDividend")
+        if cash is None:
+            cash = item.get("cash_dividend")
+        stock = item.get("stockDividendShares")
+        if stock is None:
+            stock = item.get("stock_dividend")
+        out.append(
+            {
+                "stock_id": sid,
+                "ex_date": ex,
+                "cash_dividend": cash,
+                "stock_dividend": stock,
+                "pay_date": str(item.get("payDate") or item.get("pay_date") or ""),
+                "record_date": str(item.get("recordDate") or item.get("record_date") or ""),
+                "source": "fugle_dividends",
+            }
+        )
+    return out
+
+
+def sync_fugle_enrichment_batch(
+    db_path: str,
+    *,
+    client: Any = None,
+    now: Optional[str] = None,
+) -> Dict[str, Any]:
+    """盤後增量：富果 3 表；無 Key／停權／限流早退；不建表、不混官方除權息。"""
+    import fugle_client as fc
+
+    report: Dict[str, Any] = {
+        "ok": True,
+        "tdcc": 0,
+        "etf_holdings": 0,
+        "dividends": 0,
+        "skipped": "",
+    }
+    if fc.is_auth_revoked() or fc.limiter_tripped() or not fc.configured():
+        report["ok"] = False
+        report["skipped"] = "auth_or_limit" if (fc.is_auth_revoked() or fc.limiter_tripped()) else "no_key"
+        return report
+    path = db_path or get_db_path()
+    stamp = now or datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%dT%H:%M:%S")
+    cli = client or fc.client()
+    today = datetime.now(timezone(timedelta(hours=8))).date()
+    from_d = (today - timedelta(days=90)).isoformat()
+    to_d = today.isoformat()
+    conn = sqlite3.connect(path)
+    try:
+        etfs = _core_etf_list(conn)
+        stocks = _priority_stock_ids(conn, FUGLE_ENRICH_STOCK_MAX)
+        for etf in etfs:
+            if fc.is_auth_revoked() or fc.limiter_tripped():
+                report["ok"] = False
+                report["skipped"] = "auth_or_limit"
+                return report
+            status, body = cli.ownership_etf_holdings(etf)
+            if status != "ok":
+                continue
+            report["etf_holdings"] += _upsert_etf_holdings_snapshot(
+                conn, _parse_etf_holdings_body(etf, body), stamp
+            )
+        for sid in stocks:
+            if fc.is_auth_revoked() or fc.limiter_tripped():
+                report["ok"] = False
+                report["skipped"] = "auth_or_limit"
+                return report
+            if not _updated_within_days(conn, "tdcc_holder_weekly", sid, FUGLE_ENRICH_SKIP_DAYS):
+                status, body = cli.ownership_tdcc_distribution(sid, from_d, to_d)
+                if status == "ok":
+                    report["tdcc"] += _upsert_tdcc_holder_weekly(
+                        conn, _parse_tdcc_body(sid, body), stamp
+                    )
+            if fc.is_auth_revoked() or fc.limiter_tripped():
+                report["ok"] = False
+                report["skipped"] = "auth_or_limit"
+                return report
+            if not _updated_within_days(conn, "fugle_dividends", sid, FUGLE_ENRICH_SKIP_DAYS):
+                status, body = cli.corporate_actions_dividends(sid)
+                if status == "ok":
+                    report["dividends"] += _upsert_fugle_dividends(
+                        conn, _parse_dividends_body(sid, body), stamp
+                    )
+        conn.commit()
+    except sqlite3.OperationalError as exc:
+        report["ok"] = False
+        report["skipped"] = type(exc).__name__
+        log.info("富果盤後增量略過：%s", type(exc).__name__)
+    finally:
+        conn.close()
+    return report
 
 
 def _upsert_daytrade(conn: sqlite3.Connection, rows: Iterable[dict], now: str) -> int:
