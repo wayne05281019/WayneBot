@@ -44,10 +44,13 @@ def _connect_ro(db_path: str) -> sqlite3.Connection:
         uri = str(raw)
         if "mode=" not in uri:
             uri += ("&" if "?" in uri else "?") + "mode=ro"
-        return sqlite3.connect(uri, uri=True, timeout=30.0)
-    if not os.path.isfile(raw):
+        conn = sqlite3.connect(uri, uri=True, timeout=30.0)
+    elif not os.path.isfile(raw):
         raise FileNotFoundError(raw)
-    return sqlite3.connect(Path(raw).resolve().as_uri() + "?mode=ro", uri=True, timeout=30.0)
+    else:
+        conn = sqlite3.connect(Path(raw).resolve().as_uri() + "?mode=ro", uri=True, timeout=30.0)
+    conn.execute("PRAGMA query_only = ON")
+    return conn
 
 
 def _as_of_day(as_of: Any) -> str:
@@ -93,6 +96,18 @@ def _quotes(
         ).fetchall()
     except sqlite3.OperationalError:
         return []
+
+
+def _inst_as_of(rows: Sequence[sqlite3.Row]) -> Optional[str]:
+    """最新一筆有真實法人欄的資料日；全缺則 None。"""
+    for row in rows:
+        keys = row.keys()
+        for key in ("foreign_net", "trust_net", "dealer_net"):
+            if key not in keys:
+                continue
+            if _int(row[key]) is not None:
+                return _ymd(row["date"])
+    return None
 
 
 def _window_sum(rows: Sequence[sqlite3.Row], key: str, n: int) -> Optional[int]:
@@ -201,7 +216,12 @@ def _margin(conn: sqlite3.Connection, symbol: str, as_of: str) -> Dict[str, Any]
     except sqlite3.OperationalError:
         rows = []
     if not rows:
-        return {"margin_bal": None, "margin_util": None, "margin_delta_5d": None}
+        return {
+            "margin_bal": None,
+            "margin_util": None,
+            "margin_delta_5d": None,
+            "margin_as_of": None,
+        }
     latest = rows[0]
     bal = _int(latest["margin_bal"])
     util = _num(latest["margin_util"])
@@ -214,7 +234,12 @@ def _margin(conn: sqlite3.Connection, symbol: str, as_of: str) -> Dict[str, Any]
         old = _int(rows[-1]["margin_bal"])
         if bal is not None and old is not None:
             delta = bal - old
-    return {"margin_bal": bal, "margin_util": util, "margin_delta_5d": delta}
+    return {
+        "margin_bal": bal,
+        "margin_util": util,
+        "margin_delta_5d": delta,
+        "margin_as_of": _ymd(latest["date"]),
+    }
 
 
 def _daytrade(conn: sqlite3.Connection, symbol: str, as_of: str) -> Dict[str, Any]:
@@ -429,6 +454,9 @@ def build_chip_context(
             return {
                 "symbol": sid,
                 "as_of": day,
+                "inst_as_of": None,
+                "margin_as_of": None,
+                "margin_stale": False,
                 "foreign_1d": None,
                 "foreign_5d": None,
                 "foreign_10d": None,
@@ -475,9 +503,17 @@ def build_chip_context(
         lh = _low_high(quotes)
         fp = _fingerprints(quotes, _twii_pct_map(conn, day))
         etf = _etf_premium(conn, sid, day, _is_etf(conn, sid))
+        inst_as_of = _inst_as_of(quotes)
+        margin_as_of = margin.get("margin_as_of")
+        margin_stale = bool(
+            inst_as_of and margin_as_of and str(margin_as_of) < str(inst_as_of)
+        )
         return {
             "symbol": sid,
             "as_of": day,
+            "inst_as_of": inst_as_of,
+            "margin_as_of": margin_as_of,
+            "margin_stale": margin_stale,
             "foreign_1d": f1,
             "foreign_5d": f5,
             "foreign_10d": f10,

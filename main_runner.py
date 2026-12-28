@@ -74,6 +74,10 @@ _POSTMARKET_DOWNSTREAM_LOCK = threading.Lock()
 # 排程迴圈盤後每 60 秒補跑一次；缺口補不起來（掃描 0 檔、分 K 無來源）時不可每分鐘重掃重抓。
 _POSTMARKET_RETRY_COOLDOWN_SEC = 1800.0
 _POSTMARKET_ATTEMPTS: Dict[tuple, float] = {}
+# 開市日台北 >=20:40 融資補抓：失敗最多重試 2 次、間隔 >=15 分；不進 16:30 融合本體。
+_EVENING_MARGIN_COOLDOWN_SEC = 15 * 60
+_EVENING_MARGIN_MAX_ATTEMPTS = 3  # 首次 + 失敗重試 2 次
+_EVENING_MARGIN_STATE: Dict[tuple, Dict[str, Any]] = {}
 
 
 def _stamp_age_seconds(raw: str, *, now=None) -> float:
@@ -3957,9 +3961,98 @@ class MainRunner:
                     logger.exception("早上海選 crash 後改 computed 失敗 key=%s", key)
             raise
 
+    def _maybe_evening_margin_catchup(self, now=None) -> Dict[str, Any]:
+        """開市日台北 >=20:40 才補抓融資；避開盤中與 16:00–17:15 黑窗。冪等。"""
+        from zoneinfo import ZoneInfo
+
+        from official_snapshots import is_daily_margin_current, sync_official_snapshots
+        from tw_holidays import closed_tw_session
+
+        tw = ZoneInfo("Asia/Taipei")
+        if now is None:
+            dt = taipei_now()
+        elif getattr(now, "tzinfo", None) is None:
+            dt = now.replace(tzinfo=tw)
+        else:
+            dt = now.astimezone(tw)
+        ymd = dt.strftime("%Y%m%d")
+        out: Dict[str, Any] = {
+            "ran": False,
+            "skipped": "",
+            "ymd": ymd,
+            "ok": False,
+        }
+        mins = dt.hour * 60 + dt.minute
+        if 8 * 60 + 50 <= mins <= 13 * 60 + 45:
+            out["skipped"] = "session"
+            return out
+        if 16 * 60 <= mins <= 17 * 60 + 15:
+            out["skipped"] = "blackout"
+            return out
+        if mins < 20 * 60 + 40:
+            out["skipped"] = "before_2040"
+            return out
+        closed = closed_tw_session(now=dt, db_path=self.db_path)
+        if closed:
+            out["skipped"] = "closed"
+            return out
+        try:
+            from trading_calendar import fuse_end_trading_date
+
+            target = str(fuse_end_trading_date(now=dt) or ymd).replace("-", "")[:8]
+        except Exception:
+            target = ymd
+        out["ymd"] = target
+        if is_daily_margin_current(self.db_path, target):
+            out["skipped"] = "current"
+            out["ok"] = True
+            return out
+        key = (str(self.db_path), target)
+        state = _EVENING_MARGIN_STATE.get(key) or {"attempts": 0, "last": 0.0, "ok": False}
+        if state.get("ok"):
+            out["skipped"] = "current"
+            out["ok"] = True
+            return out
+        attempts = int(state.get("attempts") or 0)
+        if attempts >= _EVENING_MARGIN_MAX_ATTEMPTS:
+            out["skipped"] = "max_retries"
+            return out
+        last = float(state.get("last") or 0.0)
+        if attempts > 0 and last and (time.monotonic() - last) < _EVENING_MARGIN_COOLDOWN_SEC:
+            out["skipped"] = "cooldown"
+            return out
+        state["attempts"] = attempts + 1
+        state["last"] = time.monotonic()
+        _EVENING_MARGIN_STATE[key] = state
+        try:
+            snap = sync_official_snapshots(self.db_path)
+        except Exception as exc:
+            logger.warning("晚間融資補抓失敗（不擋）：%s", exc)
+            out["skipped"] = "error"
+            out["error"] = str(exc)
+            return out
+        current = is_daily_margin_current(self.db_path, target)
+        if current:
+            state["ok"] = True
+            _EVENING_MARGIN_STATE[key] = state
+        out["ran"] = True
+        out["ok"] = bool(current)
+        out["snap"] = {
+            "margin_date": (snap or {}).get("margin_date"),
+            "margin_incomplete": (snap or {}).get("margin_incomplete"),
+            "margin": (snap or {}).get("margin"),
+        }
+        logger.info("晚間融資補抓 %s：%s", target, out["snap"])
+        return out
+
     def run_evening_screen(self, skip_if_done: bool = False, notify: bool = False) -> bool:
         """台股收盤後的名單只存庫，不寄 Telegram（美股還沒開）。"""
         from import_health import latest_complete_quote_date
+
+        try:
+            self._maybe_evening_margin_catchup()
+        except Exception:
+            logger.warning("晚間融資補抓略過（不擋海選）", exc_info=True)
 
         as_of = latest_complete_quote_date(self.db_path)
         key = f"evening-{as_of or 'none'}"
@@ -4017,6 +4110,10 @@ class MainRunner:
         話筒臉改由 06:30 早報寄勝率＋大量圖；排程預設 notify=False
         （見 winrate_evening_notify_enabled）。傳入 notify=True 仍可緊急補寄。
         """
+        try:
+            self._maybe_evening_margin_catchup()
+        except Exception:
+            logger.warning("晚間融資補抓略過（不擋勝率買點）", exc_info=True)
         from import_health import latest_complete_quote_date
         from tw_holidays import closed_tw_session
         from winrate_buypoint import (
