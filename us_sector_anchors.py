@@ -63,19 +63,37 @@ def _syms(blob: str) -> list:
     return [p.strip() for p in s.split(",") if p.strip()]
 
 
-def _cache_file() -> Path:
-    """優先寫 data/（Render 永久碟），不可寫再退 /tmp。"""
+def _offline_cache() -> bool:
+    for key in ("PYTEST_CURRENT_TEST", "WAYNE_TEST_MODE"):
+        val = os.environ.get(key)
+        if val and val != "0":
+            return True
+    return False
+
+
+def _data_cache_writable() -> bool:
     try:
-        _DATA_CACHE.parent.mkdir(parents=True, exist_ok=True)
-        if os.access(str(_DATA_CACHE.parent), os.W_OK):
-            return _DATA_CACHE
+        parent = _DATA_CACHE.parent
+        return parent.is_dir() and os.access(str(parent), os.W_OK)
     except Exception:
-        pass
-    return _TMP_CACHE
+        return False
+
+
+def _cache_file(*, for_write: bool = False) -> Path:
+    """測試走 /tmp。讀徑不 mkdir。寫入才選永久碟（不可寫再 /tmp）。"""
+    if _offline_cache():
+        return _TMP_CACHE
+    if for_write:
+        return _DATA_CACHE if _data_cache_writable() else _TMP_CACHE
+    if _DATA_CACHE.is_file():
+        return _DATA_CACHE
+    if _TMP_CACHE.is_file():
+        return _TMP_CACHE
+    return _DATA_CACHE if _data_cache_writable() else _TMP_CACHE
 
 
 def _load_blob() -> dict:
-    path = _cache_file()
+    path = _cache_file(for_write=False)
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except Exception:
@@ -85,7 +103,7 @@ def _load_blob() -> dict:
 
 def _save_blob(data: dict) -> None:
     try:
-        path = _cache_file()
+        path = _cache_file(for_write=True)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     except Exception:

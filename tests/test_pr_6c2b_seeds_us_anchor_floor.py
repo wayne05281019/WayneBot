@@ -63,7 +63,7 @@ def test_industry_seeds_live_under_config_not_data():
 
 def test_us_anchor_cache_read_write_tmp_path_zero_network(tmp_path, monkeypatch):
     cache = tmp_path / "us_anchor_cache.json"
-    monkeypatch.setattr(usa, "_cache_file", lambda: cache)
+    monkeypatch.setattr(usa, "_cache_file", lambda **_k: cache)
 
     def boom(*_a, **_k):
         raise AssertionError("零外網：不該打 Yahoo")
@@ -80,7 +80,7 @@ def test_us_anchor_cache_read_write_tmp_path_zero_network(tmp_path, monkeypatch)
     assert usa.read_cached_group_ret_3d("網通") == 2.5
     assert usa.read_cached_group_ret_3d("工業電腦") is None
     stale = tmp_path / "stale.json"
-    monkeypatch.setattr(usa, "_cache_file", lambda: stale)
+    monkeypatch.setattr(usa, "_cache_file", lambda **_k: stale)
     stale.write_text(
         json.dumps({"group_ret_3d": {"網通": {"ret": 9.9, "ts": 1.0}}}),
         encoding="utf-8",
@@ -90,7 +90,7 @@ def test_us_anchor_cache_read_write_tmp_path_zero_network(tmp_path, monkeypatch)
 
 def test_warm_cache_and_us_ret_3d_reads_group_cache(tmp_path, monkeypatch):
     cache = tmp_path / "us_anchor_cache.json"
-    monkeypatch.setattr(usa, "_cache_file", lambda: cache)
+    monkeypatch.setattr(usa, "_cache_file", lambda **_k: cache)
 
     def fake_closes(sym: str):
         table = {"ANET": 3.0, "CSCO": 1.0, "HON": 4.0, "ROK": 2.0}
@@ -186,6 +186,44 @@ def test_heatmap_get_zero_network_zero_write(tmp_path, monkeypatch):
     body = json.loads(h.wfile.getvalue().decode("utf-8"))
     assert body["ok"] is True
     assert "persist=False" in Path(tv2.__file__).read_text(encoding="utf-8")
+
+
+def test_pytest_cache_path_is_tmp_not_project_data():
+    assert os.environ.get("PYTEST_CURRENT_TEST")
+    path = usa._cache_file(for_write=True)
+    assert path == usa._TMP_CACHE
+    assert "data" not in path.parts or path == usa._TMP_CACHE
+    assert path != usa._DATA_CACHE
+    read_path = usa._cache_file(for_write=False)
+    assert read_path == usa._TMP_CACHE
+
+
+def test_read_cache_missing_nested_dir_creates_nothing(tmp_path, monkeypatch):
+    nested = tmp_path / "no_such_dir" / "deeper" / "us_anchor_cache.json"
+    monkeypatch.setattr(usa, "_cache_file", lambda **_k: nested)
+    assert usa.read_cached_group_ret_3d("網通") is None
+    assert usa._load_blob() == {}
+    assert not nested.exists()
+    assert not nested.parent.exists()
+    assert not nested.parent.parent.exists()
+
+
+def test_heatmap_and_anchor_line_do_not_write_project_data_cache(tmp_path, monkeypatch):
+    from tests.test_pr_6b1_sector_flow_ledger import _seed_flow_db
+
+    project_cache = ROOT / "data" / "us_anchor_cache.json"
+    assert not project_cache.exists()
+
+    def boom(*_a, **_k):
+        raise AssertionError("零外網")
+
+    monkeypatch.setattr(usa, "_symbol_ret_3d", boom)
+    monkeypatch.setattr("us_overnight._fetch_symbol", boom)
+    path, as_of = _seed_flow_db(tmp_path / "heat2")
+    sfl.get_sector_heatmap(path, as_of=as_of, persist=False)
+    usa.anchor_line("PCB")
+    assert not project_cache.exists()
+    assert usa._cache_file(for_write=True) == usa._TMP_CACHE
 
 
 def test_persist_skips_warm_under_pytest(monkeypatch):
