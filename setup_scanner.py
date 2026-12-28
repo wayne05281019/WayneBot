@@ -395,6 +395,8 @@ def _drop_payload_conflicts(
     kept = []
     for row in rows:
         reason = bear_conflict_reason(row)
+        if reason is None and row.get("primary_code"):
+            reason = unclear_attack_reason(row, str(row.get("setup_type") or ""))
         defense = row.get("defense_px")
         invalidation = row.get("invalidation_px")
         close = row.get("entry_ref_px")
@@ -461,6 +463,14 @@ def _align_payload_levels(rows: List[Dict[str, Any]], db_path: str, as_of: str) 
 
 
 ATTACK_SETUPS = ("WAVE_2_TO_3", "WAVE_4_TO_5", "BREAKOUT_READY")
+NON_ATTACK_PRIMARY = {
+    "DOUBLE_BOTTOM", "TRIPLE_BOTTOM", "HS_BOTTOM", "BOTTOM_ABC_BOUNCE", "V_BOTTOM",
+    "BOX_RANGE", "BOX_DISTRIBUTION", "TRI_SYM", "TRI_ASC", "TRI_DESC",
+    "IMPULSE_BEAR", "V_TOP", "HS_TOP", "BROKEN_TOP", "DOUBLE_TOP", "TRIPLE_TOP",
+    "PANIC_CAPITULATION", "APPROACHING_DOWN_BREAKOUT",
+    "DISPOSITION_RANGE", "LIQUIDITY_FROZEN", "EX_RIGHTS_RESET", "INSUFFICIENT_DATA",
+    "POST_BREAK_UNDECIDED", "GAP_EXHAUSTION",
+}
 L1_MV20_LOTS = 500.0
 
 
@@ -546,15 +556,20 @@ def _apply_verdict_ssot(
 
 
 def unclear_attack_reason(verdict: Optional[Dict[str, Any]], setup_type: str) -> Optional[str]:
-    """空方或結構未明不得進多頭突破／2 轉 3。"""
-    if setup_type not in ("BREAKOUT_READY", "WAVE_2_TO_3"):
+    """空方、落底／整理或結構未明不得進多頭突破／2 轉 3／4 轉 5。"""
+    if setup_type not in ATTACK_SETUPS:
         return None
     if not isinstance(verdict, dict):
         return None
-    if str(verdict.get("direction") or "") == "bull":
-        return None
     code = str(verdict.get("primary_code") or "unclear")
-    return f"single_verdict_unclear_conflict: {code}"
+    direction = str(verdict.get("direction") or "")
+    if code in NON_ATTACK_PRIMARY or direction == "bear":
+        return f"single_verdict_unclear_conflict: {code}"
+    if direction == "bull":
+        return None
+    if setup_type in ("BREAKOUT_READY", "WAVE_2_TO_3"):
+        return f"single_verdict_unclear_conflict: {code}"
+    return None
 
 
 def scan_setup_candidates(
