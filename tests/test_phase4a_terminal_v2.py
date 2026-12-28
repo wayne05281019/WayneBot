@@ -368,8 +368,10 @@ def test_scanner_single_flight_then_precomputed(fake_db, monkeypatch):
     while tv2._SCAN_STATE["running"] and time.monotonic() < deadline:
         time.sleep(0.02)
     assert calls == ["20261218"]
+    shadow = Path(fake_db).parent / "shadow_eval"
+    assert not shadow.exists() or list(shadow.iterdir()) == []
     code, ready = tv2.scanner_view("20261218", db_path=fake_db)
-    assert code == 200 and ready["status"] == "ready" and ready["source"] == "precomputed"
+    assert code == 200 and ready["status"] == "ready" and ready["source"] == "live_memory"
     counts = {t["code"]: t["count"] for t in ready["tab_labels"]}
     assert counts == {"WAVE_2_TO_3": 1, "WAVE_4_TO_5": 0, "BOTTOM_REBOUND": 0, "BREAKOUT_READY": 1}
     assert [t["label"] for t in ready["tab_labels"]] == ["2轉3", "4轉5延伸", "落底反彈", "準備突破"]

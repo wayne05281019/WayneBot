@@ -786,9 +786,25 @@ def apply_concept_overlays(db_path: str, *, dry_run: bool = False) -> Dict[str, 
         conn.close()
 
 
-def list_concepts(db_path: str) -> List[Dict[str, Any]]:
-    ensure_concept_tags(db_path)
-    conn = _connect(db_path)
+def _query_connect(db_path: str, *, readonly: bool = False) -> sqlite3.Connection:
+    """排程／CLI 預設可寫；readonly=True 用 URI mode=ro，缺檔不建空庫。"""
+    if not readonly:
+        return _connect(db_path)
+    raw = Path(db_path)
+    if not raw.is_file():
+        raise sqlite3.OperationalError("readonly_missing_db")
+    path = str(raw.resolve())
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5.0)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA query_only=ON")
+    conn.execute("PRAGMA busy_timeout=5000")
+    return conn
+
+
+def list_concepts(db_path: str, *, readonly: bool = False) -> List[Dict[str, Any]]:
+    if not readonly:
+        ensure_concept_tags(db_path)
+    conn = _query_connect(db_path, readonly=readonly)
     try:
         rows = conn.execute(
             """
@@ -872,9 +888,11 @@ def screen_stocks(
     keyword: str = "",
     concept_mode: str = "any",  # any=聯集 all=交集
     limit: int = 200,
+    readonly: bool = False,
 ) -> List[Dict[str, Any]]:
-    ensure_concept_tags(db_path)
-    conn = _connect(db_path)
+    if not readonly:
+        ensure_concept_tags(db_path)
+    conn = _query_connect(db_path, readonly=readonly)
     try:
         closes = _latest_closes(conn)
         # candidate set
@@ -1085,7 +1103,7 @@ PRESETS = {
 }
 
 
-def run_preset(db_path: str, preset: str, limit: int = 200) -> List[Dict[str, Any]]:
+def run_preset(db_path: str, preset: str, limit: int = 200, *, readonly: bool = False) -> List[Dict[str, Any]]:
     conf = PRESETS.get(preset)
     if not conf:
         raise ValueError(f"unknown preset {preset}")
@@ -1096,6 +1114,7 @@ def run_preset(db_path: str, preset: str, limit: int = 200) -> List[Dict[str, An
             purity_grades=["A"],
             exclude_needs_check=True,
             limit=1000,
+            readonly=readonly,
         )
         out = []
         for r in rows:
@@ -1106,7 +1125,7 @@ def run_preset(db_path: str, preset: str, limit: int = 200) -> List[Dict[str, An
         return out[:limit]
     kwargs = {k: v for k, v in conf.items() if k not in ("label", "flagship_mode")}
     # 市值／股本上限改由 screen_stocks 嚴格套用（缺值不混入）
-    rows = screen_stocks(db_path, limit=1000, **kwargs)
+    rows = screen_stocks(db_path, limit=1000, readonly=readonly, **kwargs)
     return rows[:limit]
 
 

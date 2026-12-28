@@ -92,6 +92,17 @@
     border: 1px solid var(--line); border-radius: 8px; padding: 8px; font-size: .82rem;
   }
   .err { color: #ff8f8f; padding: 12px; }
+  #degradedBanner {
+    display: none;
+    margin: 0 16px 0;
+    padding: 8px 12px;
+    border: 1px solid var(--warn);
+    border-radius: 8px;
+    background: #2a2410;
+    color: #f0d48a;
+    font-size: .86rem;
+  }
+  #degradedBanner.show { display: block; }
   @media (max-width: 640px) {
     h1 { font-size: 1.02rem; }
     .presets button { flex: 1 1 42%; }
@@ -103,6 +114,7 @@
   <h1>奇兵多標籤選股 · 6 戰區 × 38 看板</h1>
   <div class="presets" id="presets"></div>
 </header>
+<div id="degradedBanner" role="status">資料庫處於唯讀降級：看板可能不完整，請稍後再試或等盤後建檔完成。</div>
 <main>
   <details class="adv" open>
     <summary>進階篩選</summary>
@@ -149,6 +161,7 @@
   <div class="list" id="list"></div>
 </main>
 <script>
+const OPS_SECRET_KEY = 'wayne_ops_secret';
 const state = {
   concepts: new Set(),
   preset: null,
@@ -159,6 +172,18 @@ const presetsEl = document.getElementById('presets');
 const warEl = document.getElementById('warzones');
 const listEl = document.getElementById('list');
 const metaEl = document.getElementById('meta');
+const degradedEl = document.getElementById('degradedBanner');
+
+function showDegraded(on) {
+  degradedEl.classList.toggle('show', !!on);
+}
+
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text;
+  return n;
+}
 
 async function jget(url) {
   const r = await fetch(url);
@@ -174,29 +199,49 @@ function selected(cls) {
   return [...document.querySelectorAll(cls + ':checked')].map(x => x.value);
 }
 
+function readOpsSecret() {
+  try { return sessionStorage.getItem(OPS_SECRET_KEY) || ''; }
+  catch (e) { return ''; }
+}
+
+function writeOpsSecret(value) {
+  try {
+    if (value) sessionStorage.setItem(OPS_SECRET_KEY, value);
+    else sessionStorage.removeItem(OPS_SECRET_KEY);
+  } catch (e) { /* 無 storage 時改走當次記憶體輸入 */ }
+}
+
+function askOpsSecret(reason) {
+  const msg = reason || '請輸入營運密鑰（僅暫存在此分頁，不會寫進程式）';
+  const value = window.prompt(msg) || '';
+  if (value) writeOpsSecret(value);
+  return value;
+}
+
 async function loadConcepts() {
   const data = await jget('/api/screener/concepts');
-  warEl.innerHTML = '';
+  showDegraded(data.degraded === true);
+  warEl.replaceChildren();
   (data.warzones || []).forEach(wz => {
-    const d = document.createElement('details');
-    d.className = 'wz';
+    const d = el('details', 'wz');
     d.open = wz.warzone <= 2;
-    d.innerHTML = `<summary>${wz.name || ('戰區'+wz.warzone)}</summary>`;
-    const grid = document.createElement('div');
-    grid.className = 'wz-grid';
+    const sum = el('summary', '', wz.name || ('戰區' + wz.warzone));
+    d.appendChild(sum);
+    const grid = el('div', 'wz-grid');
     (wz.concepts || []).forEach(c => {
-      const b = document.createElement('button');
-      b.className = 'wz-btn';
+      const b = el('button', 'wz-btn');
       b.dataset.code = c.code;
-      b.innerHTML = `${c.name}<small>${c.total} 檔 · 小奇兵 ${c.ab_cap10}</small>`;
-      b.onclick = () => {
+      b.appendChild(document.createTextNode(c.name || ''));
+      const small = el('small', '', (c.total || 0) + ' 檔 · 小奇兵 ' + (c.ab_cap10 || 0));
+      b.appendChild(small);
+      b.addEventListener('click', () => {
         if (state.concepts.has(c.code)) state.concepts.delete(c.code);
         else state.concepts.add(c.code);
         state.preset = null;
         [...presetsEl.querySelectorAll('button')].forEach(x => x.classList.remove('active'));
         b.classList.toggle('active', state.concepts.has(c.code));
         runQuery();
-      };
+      });
       grid.appendChild(b);
     });
     d.appendChild(grid);
@@ -206,18 +251,17 @@ async function loadConcepts() {
 
 async function loadPresets() {
   const data = await jget('/api/screener/presets');
-  presetsEl.innerHTML = '';
+  presetsEl.replaceChildren();
   (data.presets || []).forEach(p => {
-    const b = document.createElement('button');
-    b.textContent = p.label;
-    b.onclick = () => {
+    const b = el('button', '', p.label);
+    b.addEventListener('click', () => {
       state.preset = p.id;
       state.concepts.clear();
       [...warEl.querySelectorAll('.wz-btn')].forEach(x => x.classList.remove('active'));
       [...presetsEl.querySelectorAll('button')].forEach(x => x.classList.remove('active'));
       b.classList.add('active');
       runQuery();
-    };
+    });
     presetsEl.appendChild(b);
   });
 }
@@ -243,103 +287,129 @@ function qsFromFilters() {
 
 async function runQuery() {
   metaEl.textContent = '查詢中…';
-  listEl.innerHTML = '';
+  listEl.replaceChildren();
   try {
     let url;
     if (state.preset) {
-      url = `/api/screener/stocks?preset=${encodeURIComponent(state.preset)}&limit=200`;
+      url = '/api/screener/stocks?preset=' + encodeURIComponent(state.preset) + '&limit=200';
     } else {
       url = '/api/screener/stocks?' + qsFromFilters().toString();
     }
     const data = await jget(url);
+    showDegraded(degradedEl.classList.contains('show') || data.degraded === true);
+    if (data.degraded === true) showDegraded(true);
     const rows = data.stocks || [];
-    metaEl.textContent = `命中 ${data.count || rows.length} 檔` + (state.preset ? ` · 預設池` : '');
-    listEl.innerHTML = rows.map(renderCard).join('') || '<div class="err">無符合條件</div>';
+    metaEl.textContent = '命中 ' + (data.count || rows.length) + ' 檔' + (state.preset ? ' · 預設池' : '');
+    if (!rows.length) {
+      listEl.appendChild(el('div', 'err', '無符合條件'));
+    } else {
+      rows.forEach(s => listEl.appendChild(renderCard(s)));
+    }
     window.__rows = rows;
   } catch (e) {
     metaEl.textContent = '查詢失敗';
-    listEl.innerHTML = `<div class="err">${e.message || e}</div>`;
+    listEl.appendChild(el('div', 'err', String(e.message || e)));
   }
 }
 
 function renderCard(s) {
-  const chips = (s.concepts || []).map(c =>
-    `<span class="chip">${c.name} (${c.purity})</span>`
-  ).join('');
-  const core = (s.core_tags || []).map(c =>
-    `${c.is_primary ? '★' : ''}${c.sub}(${c.purity})`
-  ).join(' · ');
-  const mcap = s.market_cap_billion != null ? `市值 ${s.market_cap_billion} 億` : '市值 —';
-  const cap = s.capital_billion != null ? `股本 ${s.capital_billion} 億` : '股本 —';
-  return `<article class="card" data-sid="${s.stock_id}">
-    <div class="card-top">
-      <span class="sid">${s.stock_id} ${s.name}</span>
-      <span class="badge">${s.market}</span>
-      <span class="badge ${purityClass(s.purity)}">純度 ${s.purity}</span>
-      <span class="badge">${cap}</span>
-      <span class="badge">${mcap}</span>
-    </div>
-    <div class="chips">${chips || '<span class="chip">無 CONCEPT</span>'}</div>
-    <div class="rat">${s.rationale || ''}</div>
-    <details class="more">
-      <summary>IC鏈／底層標籤／覆寫</summary>
-      <div class="rat">${(s.business_summary || '').replace(/</g,'&lt;')}</div>
-      <div class="rat">底層：${core || '—'}</div>
-      <textarea placeholder='覆寫 CONCEPT JSON：[{"code":"CONCEPT_SPACE_AI","purity":"A","rationale":"..."}]'></textarea>
-      <div class="row" style="margin-top:8px">
-        <button onclick="doOverride('${s.stock_id}', this)">鎖定覆寫</button>
-      </div>
-    </details>
-  </article>`;
+  const card = el('article', 'card');
+  card.dataset.sid = String(s.stock_id || '');
+  const top = el('div', 'card-top');
+  top.appendChild(el('span', 'sid', (s.stock_id || '') + ' ' + (s.name || '')));
+  top.appendChild(el('span', 'badge', s.market || ''));
+  top.appendChild(el('span', 'badge ' + purityClass(s.purity), '純度 ' + (s.purity || '')));
+  const cap = s.capital_billion != null ? '股本 ' + s.capital_billion + ' 億' : '股本 —';
+  const mcap = s.market_cap_billion != null ? '市值 ' + s.market_cap_billion + ' 億' : '市值 —';
+  top.appendChild(el('span', 'badge', cap));
+  top.appendChild(el('span', 'badge', mcap));
+  card.appendChild(top);
+  const chips = el('div', 'chips');
+  const concepts = s.concepts || [];
+  if (!concepts.length) chips.appendChild(el('span', 'chip', '無 CONCEPT'));
+  concepts.forEach(c => chips.appendChild(el('span', 'chip', (c.name || '') + ' (' + (c.purity || '') + ')')));
+  card.appendChild(chips);
+  card.appendChild(el('div', 'rat', s.rationale || ''));
+  const more = el('details', 'more');
+  more.appendChild(el('summary', '', 'IC鏈／底層標籤／覆寫'));
+  more.appendChild(el('div', 'rat', s.business_summary || ''));
+  const core = (s.core_tags || []).map(c => (c.is_primary ? '★' : '') + (c.sub || '') + '(' + (c.purity || '') + ')').join(' · ');
+  more.appendChild(el('div', 'rat', '底層：' + (core || '—')));
+  const ta = document.createElement('textarea');
+  ta.placeholder = '覆寫 CONCEPT JSON：[{"code":"CONCEPT_SPACE_AI","purity":"A","rationale":"..."}]';
+  more.appendChild(ta);
+  const row = el('div', 'row');
+  row.style.marginTop = '8px';
+  const btn = el('button', '', '鎖定覆寫');
+  btn.dataset.sid = String(s.stock_id || '');
+  btn.addEventListener('click', () => doOverride(btn.dataset.sid, btn));
+  row.appendChild(btn);
+  more.appendChild(row);
+  card.appendChild(more);
+  return card;
 }
 
-async function doOverride(sid, btn) {
+async function doOverride(sid, btn, retried) {
   const card = btn.closest('.card');
   const ta = card.querySelector('textarea');
   let concepts = [];
   try { concepts = JSON.parse(ta.value || '[]'); }
   catch (e) { alert('JSON 格式錯誤'); return; }
+  let secret = readOpsSecret();
+  if (!secret) secret = askOpsSecret('覆寫需營運密鑰，請輸入後暫存於此分頁。');
+  const headers = {'Content-Type': 'application/json'};
+  if (secret) headers['X-Wayne-Ops-Secret'] = secret;
   const r = await fetch('/api/screener/override', {
     method: 'POST',
-    headers: {'Content-Type': 'application/json'},
+    headers: headers,
     body: JSON.stringify({ stock_id: sid, concepts })
   });
-  const data = await r.json();
+  if (r.status === 401 || r.status === 403) {
+    writeOpsSecret('');
+    alert('營運密鑰無效或未提供（HTTP ' + r.status + '）。請重新輸入後再試。');
+    if (!retried) {
+      const again = askOpsSecret('營運密鑰驗證失敗，請重新輸入。');
+      if (again) return doOverride(sid, btn, true);
+    }
+    return;
+  }
+  let data = {};
+  try { data = await r.json(); }
+  catch (e) { alert('覆寫回應無法解析'); return; }
   if (!data.ok) { alert(data.error || '覆寫失敗'); return; }
   alert(sid + ' 已鎖定覆寫');
   runQuery();
 }
 
-document.getElementById('btnCopy').onclick = async () => {
+document.getElementById('btnCopy').addEventListener('click', async () => {
   const rows = (window.__rows || []).slice(0, 30);
   const lines = rows.map(s => {
-    const tags = (s.concepts || []).map(c => `${c.name}(${c.purity})`).join('、');
-    return `${s.stock_id}｜${s.name}｜${s.market}｜${s.capital_billion ?? ''}｜${s.purity}｜${tags}｜${s.rationale || ''}`;
+    const tags = (s.concepts || []).map(c => (c.name || '') + '(' + (c.purity || '') + ')').join('、');
+    return (s.stock_id || '') + '｜' + (s.name || '') + '｜' + (s.market || '') + '｜' + (s.capital_billion ?? '') + '｜' + (s.purity || '') + '｜' + tags + '｜' + (s.rationale || '');
   });
   await navigator.clipboard.writeText(lines.join('\n'));
   metaEl.textContent = (metaEl.textContent || '') + ' · 已複製前 ' + lines.length + ' 檔';
-};
+});
 
-document.getElementById('btnClear').onclick = () => {
+document.getElementById('btnClear').addEventListener('click', () => {
   state.concepts.clear();
   state.preset = null;
   [...warEl.querySelectorAll('.wz-btn')].forEach(x => x.classList.remove('active'));
   [...presetsEl.querySelectorAll('button')].forEach(x => x.classList.remove('active'));
-};
+});
 
-document.getElementById('btnSearch').onclick = () => { state.preset = null; runQuery(); };
-document.getElementById('capBtns').onclick = (e) => {
+document.getElementById('btnSearch').addEventListener('click', () => { state.preset = null; runQuery(); });
+document.getElementById('capBtns').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-cap]');
   if (!b) return;
   [...document.getElementById('capBtns').querySelectorAll('button')].forEach(x => x.classList.remove('active'));
   b.classList.add('active');
   state.maxCap = b.dataset.cap === '' ? null : b.dataset.cap;
-};
+});
 
 (async () => {
   await loadPresets();
   await loadConcepts();
-  // 預設先跑太空 AI 奇兵
   const first = presetsEl.querySelector('button');
   if (first) first.click();
 })();

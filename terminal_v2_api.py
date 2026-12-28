@@ -1913,7 +1913,7 @@ def chart_payload_view(
 
 
 # ---------------------------------------------------------------------------
-# 選股：預算檔 → 記憶體 TTL → 背景 single-flight 單次計算
+# 選股：盤後預算檔（唯讀）→ 記憶體 TTL → 背景 single-flight（只寫記憶體，GET 零寫檔）
 # ---------------------------------------------------------------------------
 def _scanner_dir(db_path: str) -> Path:
     return Path(os.path.dirname(os.path.abspath(db_path)) or ".") / "shadow_eval"
@@ -1932,14 +1932,20 @@ def _scan_compute(db_path: str, as_of: str) -> Dict[str, Any]:
 SCAN_COMPUTE: Callable[[str, str], Dict[str, Any]] = _scan_compute
 
 
+def _cache_scan_result(db_path: str, as_of: str, result: Dict[str, Any], *, source: str) -> Dict[str, Any]:
+    shaped = _shape_scanner(result, status="ready", source=source)
+    for row in list(result.get("candidates") or []) + list(result.get("exhaust_warnings") or []):
+        sid = row.get("symbol") if isinstance(row, dict) else None
+        if sid:
+            _LEVELS.put(("scanner", db_path, as_of, sid), row)
+    SCANNER_CACHE.put(("scan", db_path, as_of), shaped)
+    return shaped
+
+
 def _scan_worker(db_path: str, as_of: str) -> None:
     try:
         result = SCAN_COMPUTE(db_path, as_of)
-        target = _scanner_file(db_path, as_of)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        tmp = target.with_suffix(".tmp")
-        tmp.write_text(json.dumps(result, ensure_ascii=False, default=str), encoding="utf-8")
-        os.replace(tmp, target)
+        _cache_scan_result(db_path, as_of, result, source="live_memory")
     except Exception:
         logger.exception("terminal-v2 選股背景計算失敗 as_of=%s", as_of)
         with _SCAN_LOCK:
@@ -2034,10 +2040,7 @@ def scanner_view(as_of: Optional[str] = None, *, db_path: Optional[str] = None) 
         return 200, cached
     found = _read_scanner_file(path, day)
     if found is not None:
-        shaped = _shape_scanner(found, status="ready", source="precomputed")
-        for row in found.get("candidates", []) + found.get("exhaust_warnings", []):
-            _LEVELS.put(("scanner", path, day, row["symbol"]), row)
-        SCANNER_CACHE.put(("scan", path, day), shaped)
+        shaped = _cache_scan_result(path, day, found, source="precomputed")
         return 200, shaped
     state = _start_scan(path, day)
     partial = {"as_of_date": day, "candidates": [

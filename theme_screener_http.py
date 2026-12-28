@@ -6,7 +6,6 @@ import json
 import logging
 import sqlite3
 from pathlib import Path
-from types import FunctionType
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs
 
@@ -51,32 +50,11 @@ def _i(qs: Dict[str, List[str]], key: str, default: int = 0) -> int:
         return default
 
 
-def _connect_readonly(db_path: str) -> sqlite3.Connection:
-    """mode=ro：庫檔不存在就拋錯，不建空檔、不寫任何列。"""
-    uri = Path(db_path).resolve().as_uri() + "?mode=ro"
-    conn = sqlite3.connect(uri, uri=True, timeout=5.0)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA busy_timeout=5000")
-    return conn
-
-
 def _readonly_queries() -> Tuple[Callable[..., Any], Callable[..., Any], Callable[..., Any]]:
-    """theme_concepts 的查詢函式一進場就 ensure_concept_tags（建表＋逐列 UPDATE）。
-
-    同一份函式碼綁到私有命名空間：寫庫入口換成 no-op、連線換成唯讀。
-    theme_concepts 模組本身不動，寫入端點與排程照舊。
-    """
+    """相容包裝：回傳 theme_concepts 原函式，呼叫端必須傳 readonly=True。"""
     import theme_concepts
 
-    ns = dict(vars(theme_concepts))
-    ns["ensure_concept_tags"] = lambda _db_path: {}
-    ns["_connect"] = _connect_readonly
-    for name in ("list_concepts", "screen_stocks", "run_preset"):
-        fn = ns[name]
-        bound = FunctionType(fn.__code__, ns, name, fn.__defaults__, fn.__closure__)
-        bound.__kwdefaults__ = fn.__kwdefaults__
-        ns[name] = bound
-    return ns["list_concepts"], ns["screen_stocks"], ns["run_preset"]
+    return theme_concepts.list_concepts, theme_concepts.screen_stocks, theme_concepts.run_preset
 
 
 def _degraded(route: str, exc: Exception, empty: Dict[str, Any]) -> Tuple[int, bytes, str]:
@@ -99,7 +77,7 @@ def handle_screener_get(route: str, path_with_qs: str, db_path: str) -> Optional
     if route == "/api/screener/concepts":
         list_concepts = _readonly_queries()[0]
         try:
-            warzones = _group_warzones(list_concepts(db_path))
+            warzones = _group_warzones(list_concepts(db_path, readonly=True))
         except sqlite3.Error as exc:
             return _degraded(route, exc, {"warzones": []})
         return _json_bytes({"ok": True, "warzones": warzones})
@@ -123,7 +101,7 @@ def handle_screener_get(route: str, path_with_qs: str, db_path: str) -> Optional
         limit = _i(qs, "limit", 200)
         if preset:
             try:
-                rows = run_preset(db_path, preset, limit=limit)
+                rows = run_preset(db_path, preset, limit=limit, readonly=True)
             except sqlite3.Error as exc:
                 return _degraded(route, exc, {"preset": preset, "count": 0, "stocks": []})
             return _json_bytes({"ok": True, "preset": preset, "count": len(rows), "stocks": rows})
@@ -149,6 +127,7 @@ def handle_screener_get(route: str, path_with_qs: str, db_path: str) -> Optional
                 keyword=((qs.get("keyword") or [""])[0] or "").strip(),
                 concept_mode=((qs.get("concept_mode") or ["any"])[0] or "any").strip(),
                 limit=limit,
+                readonly=True,
             )
         except sqlite3.Error as exc:
             return _degraded(route, exc, {"count": 0, "stocks": []})
