@@ -1878,6 +1878,21 @@ def chart_payload_view(
     except Exception:
         chip_context = None
         event_badges = list(existing_badges)
+    risk_brief = None
+    try:
+        from stock_risk_brief import build_stock_risk_brief
+
+        risk_brief = build_stock_risk_brief(
+            payload=payload,
+            presentation=presentation,
+            chip_context=chip_context,
+            industry_context=industry_context,
+            watching_view=(payload or {}).get("watching_view"),
+            holding_view=(payload or {}).get("holding_view"),
+            event_badges=event_badges,
+        )
+    except Exception:
+        risk_brief = None
     return 200, {
         "symbol": sid,
         "tf": tf,
@@ -1893,6 +1908,7 @@ def chart_payload_view(
         "industry_context": industry_context,
         "chip_context": chip_context,
         "event_badges": event_badges,
+        "risk_brief": risk_brief,
     }
 
 
@@ -1977,6 +1993,17 @@ def _shape_scanner(result: Dict[str, Any], *, status: str, source: str) -> Dict[
         code = str(row.get("setup_type") or "")
         if code in tabs:
             tabs[code].append(row)
+    briefs: Dict[str, Any] = {}
+    try:
+        from stock_risk_brief import build_scanner_risk_brief
+
+        for row in list(result.get("candidates") or []) + list(result.get("exhaust_warnings") or []):
+            sid = str(row.get("symbol") or "")
+            if not sid or sid in briefs:
+                continue
+            briefs[sid] = build_scanner_risk_brief(row)
+    except Exception:
+        briefs = {}
     return {
         "as_of_date": result.get("as_of_date"),
         "status": status,
@@ -1991,6 +2018,7 @@ def _shape_scanner(result: Dict[str, Any], *, status: str, source: str) -> Dict[
         "heatmap_stale": result.get("heatmap_stale"),
         "regime": result.get("regime"),
         "score_note": "match_score 是型態吻合分數，不是勝率",
+        "risk_briefs": briefs,
     }
 
 
