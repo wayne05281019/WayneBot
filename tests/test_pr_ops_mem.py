@@ -414,12 +414,20 @@ def test_get_on_ready_db_returns_same_data_without_write_sql(tmp_path, monkeypat
 def test_readonly_queries_leave_theme_concepts_module_untouched():
     import theme_concepts
 
+    src = Path(__file__).resolve().parents[1] / "theme_screener_http.py"
+    blob = src.read_text(encoding="utf-8")
+    assert "FunctionType" not in blob
     before = (theme_concepts._connect, theme_concepts.ensure_concept_tags, theme_concepts.screen_stocks)
-    tsh._readonly_queries()
+    fns = tsh._readonly_queries()
     assert before == (
         theme_concepts._connect,
         theme_concepts.ensure_concept_tags,
         theme_concepts.screen_stocks,
+    )
+    assert fns == (
+        theme_concepts.list_concepts,
+        theme_concepts.screen_stocks,
+        theme_concepts.run_preset,
     )
 
 
