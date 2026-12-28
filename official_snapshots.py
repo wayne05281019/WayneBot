@@ -656,7 +656,9 @@ def parse_twse_margin(rows: Sequence[dict], fallback_date: str = "") -> List[dic
         sid = str(row.get("股票代號") or row.get("Code") or "").strip()
         if not sid:
             continue
-        date = roc_to_ymd(row.get("Date") or row.get("資料日期") or "") or fb
+        payload_date = roc_to_ymd(row.get("Date") or row.get("資料日期") or "")
+        used_fallback = not bool(payload_date)
+        date = payload_date or fb
         m_bal = _int(row.get("融資今日餘額"))
         m_lim = _int(row.get("融資限額"))
         s_bal = _int(row.get("融券今日餘額"))
@@ -675,6 +677,7 @@ def parse_twse_margin(rows: Sequence[dict], fallback_date: str = "") -> List[dic
             "short_limit": s_lim,
             "short_util": s_util,
             "source": "twse_margn",
+            "used_fallback": used_fallback,
         })
     return out
 
@@ -1450,6 +1453,122 @@ def _upsert_valuation(conn: sqlite3.Connection, rows: Iterable[dict], now: str) 
     return n
 
 
+DAILY_MARGIN_CURRENT_MIN = 500
+
+
+def is_daily_margin_current(
+    db_path: str | None,
+    target_date: str,
+    *,
+    min_rows: int = DAILY_MARGIN_CURRENT_MIN,
+) -> bool:
+    """mode=ro：daily_margin 當日筆數是否已達標。缺表／缺檔＝False。"""
+    day = str(target_date or "").replace("-", "")[:8]
+    if len(day) != 8:
+        return False
+    path = db_path or get_db_path()
+    try:
+        conn = _connect_ro(path)
+    except (FileNotFoundError, sqlite3.OperationalError, OSError):
+        return False
+    try:
+        row = conn.execute(
+            """
+            SELECT COUNT(*) FROM daily_margin
+            WHERE replace(CAST(date AS TEXT), '-', '')=?
+            """,
+            (day,),
+        ).fetchone()
+        return int(row[0] or 0) >= int(min_rows)
+    except sqlite3.OperationalError:
+        return False
+    finally:
+        conn.close()
+
+
+def _margin_same_as_prior(
+    conn: sqlite3.Connection, rows: Sequence[dict], target_date: str
+) -> bool:
+    """fallback 列與前一交易日完全同值＝證交所尚未公告當日融資。"""
+    day = str(target_date or "").replace("-", "")[:8]
+    if len(day) != 8 or not rows:
+        return False
+    try:
+        prior = conn.execute(
+            """
+            SELECT MAX(replace(CAST(date AS TEXT), '-', ''))
+            FROM daily_margin
+            WHERE replace(CAST(date AS TEXT), '-', '')<?
+            """,
+            (day,),
+        ).fetchone()
+    except sqlite3.OperationalError:
+        return False
+    prior_day = str(prior[0] or "") if prior else ""
+    if len(prior_day) != 8:
+        return False
+    checked = 0
+    matched = 0
+    for item in list(rows)[:120]:
+        sid = str(item.get("stock_id") or "").strip()
+        if not sid:
+            continue
+        try:
+            old = conn.execute(
+                """
+                SELECT margin_bal, short_bal FROM daily_margin
+                WHERE stock_id=? AND replace(CAST(date AS TEXT), '-', '')=?
+                """,
+                (sid, prior_day),
+            ).fetchone()
+        except sqlite3.OperationalError:
+            return False
+        if not old:
+            continue
+        checked += 1
+        if old[0] == item.get("margin_bal") and old[1] == item.get("short_bal"):
+            matched += 1
+    if checked < 1:
+        return False
+    return matched == checked
+
+
+def filter_stale_twse_margin(
+    conn: sqlite3.Connection,
+    rows: Sequence[dict],
+    target_date: str,
+) -> List[dict]:
+    """不准把舊融資用 fallback 偽裝成 target_date 寫入。"""
+    target = str(target_date or "").replace("-", "")[:8]
+    keep: List[dict] = []
+    fallback_rows: List[dict] = []
+    for item in rows:
+        date = str(item.get("date") or "").replace("-", "")[:8]
+        if item.get("used_fallback") and target and date == target:
+            fallback_rows.append(item)
+            continue
+        keep.append(item)
+    if fallback_rows and _margin_same_as_prior(conn, fallback_rows, target):
+        log.warning(
+            "MI_MARGN 尚未公告 %s，不把與前一交易日同值的融資寫成當日",
+            target,
+        )
+        return keep
+    keep.extend(fallback_rows)
+    return keep
+
+
+def _margin_date_from_conn(conn: sqlite3.Connection) -> str:
+    try:
+        row = conn.execute(
+            "SELECT MAX(replace(CAST(date AS TEXT), '-', '')) FROM daily_margin"
+        ).fetchone()
+    except sqlite3.OperationalError:
+        return ""
+    day = str(row[0] or "") if row else ""
+    return day if len(day) == 8 else ""
+
+
 def _upsert_margin(conn: sqlite3.Connection, rows: Iterable[dict], now: str) -> int:
     n = 0
     for r in rows:
@@ -1749,16 +1868,25 @@ def sync_official_snapshots(db_path: str | None = None) -> Dict[str, Any]:
     bwibbu_dates = sorted({str(r.get("date") or "") for r in bwibbu_rows if r.get("date")})
     tpex_pe_dates = sorted({str(r.get("date") or "") for r in tpex_pe_rows if r.get("date")})
     val_n = mar_n = dt_n = nav_n = div_n = 0
+    margin_target = fuse_cap or fallback
+    margin_date = ""
     conn = sqlite3.connect(path)
     try:
         val_n += _upsert_valuation(conn, bwibbu_rows, now)
         val_n += _upsert_valuation(conn, tpex_pe_rows, now)
-        mar_n += _upsert_margin(conn, parse_twse_margin(fetched.get("margn") or [], fallback_date=fallback), now)
-        mar_n += _upsert_margin(conn, parse_tpex_margin(fetched.get("tpex_margin") or []), now)
+        twse_margin_rows = filter_stale_twse_margin(
+            conn,
+            parse_twse_margin(fetched.get("margn") or [], fallback_date=fallback),
+            margin_target,
+        )
+        tpex_margin_rows = parse_tpex_margin(fetched.get("tpex_margin") or [])
+        mar_n += _upsert_margin(conn, twse_margin_rows, now)
+        mar_n += _upsert_margin(conn, tpex_margin_rows, now)
         dt_n += _upsert_daytrade(conn, parse_twtb4u(fetched.get("twtb4u") or []), now)
         nav_n += _upsert_etf_nav(conn, parse_mis_etf_nav(fetched.get("etf_nav") or {}), now)
         div_n += _upsert_etf_div(conn, parse_etf_div(fetched.get("etf_div") or {}), now)
         conn.commit()
+        margin_date = _margin_date_from_conn(conn)
         try:
             row = conn.execute(
                 "SELECT MAX(date) FROM daily_valuation"
@@ -1768,6 +1896,9 @@ def sync_official_snapshots(db_path: str | None = None) -> Dict[str, Any]:
             val_max = ""
     finally:
         conn.close()
+    margin_incomplete = bool(
+        margin_target and (not margin_date or str(margin_date) < str(margin_target))
+    )
     # 估值落後 fuse_end：記進 errors，呼叫端可重試；不准默默當成功新數
     if fuse_cap:
         tw_max = bwibbu_dates[-1] if bwibbu_dates else ""
@@ -1837,6 +1968,8 @@ def sync_official_snapshots(db_path: str | None = None) -> Dict[str, Any]:
         "tpex_pe_max": tpex_pe_dates[-1] if tpex_pe_dates else "",
         "fuse_cap": fuse_cap,
         "margin": mar_n,
+        "margin_date": margin_date,
+        "margin_incomplete": margin_incomplete,
         "market_margin": mkt_mar_n,
         "daytrade": dt_n,
         "etf_nav": nav_n,
