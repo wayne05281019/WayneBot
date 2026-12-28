@@ -98,7 +98,7 @@ _COLS = (
     "share_ratio_5d", "adv_ratio", "excess_ret", "limit_up_count", "flow_state",
     "streak_days", "heat_slope_3d", "counter_trend_ignite", "leader_symbol",
     "leader_broken", "wash_dish_warning", "us_anchor_group", "us_anchor_ret_3d",
-    "updated_at",
+    "updated_at", "vanguard_symbol", "chain_rotation_zh",
 )
 
 
@@ -1107,12 +1107,15 @@ def persist_sector_flow_daily(db_path: str, as_of: Optional[str] = None) -> Dict
         return {"ok": True, "n": 0, "as_of": _ymd(as_of), "backfill": n == 0}
     conn = _rw(db_path)
     try:
+        pk = ("trade_date", "chain")
+        updates = [c for c in _COLS if c not in pk]
         conn.executemany(
-            "INSERT OR REPLACE INTO sector_flow_daily ("
+            "INSERT INTO sector_flow_daily ("
             + ",".join(_COLS)
             + ") VALUES ("
             + ",".join("?" * len(_COLS))
-            + ")",
+            + ") ON CONFLICT(trade_date,chain) DO UPDATE SET "
+            + ",".join(f"{c}=excluded.{c}" for c in updates),
             [
                 (
                     r["trade_date"], r["chain"], r["stock_count"], r["turnover_twd"],
@@ -1121,6 +1124,7 @@ def persist_sector_flow_daily(db_path: str, as_of: Optional[str] = None) -> Dict
                     1 if r["counter_trend_ignite"] else 0, r["leader_symbol"],
                     1 if r["leader_broken"] else 0, 1 if r["wash_dish_warning"] else 0,
                     r["us_anchor_group"], r["us_anchor_ret_3d"], r["updated_at"],
+                    r.get("vanguard_symbol"), r.get("chain_rotation_zh"),
                 )
                 for r in rows
             ],
@@ -1139,13 +1143,17 @@ def persist_sector_flow_daily(db_path: str, as_of: Optional[str] = None) -> Dict
 def _rows_from_table(conn: sqlite3.Connection, as_of: str) -> List[Dict[str, Any]]:
     if not _table(conn, "sector_flow_daily"):
         return []
+    have = {r[1] for r in conn.execute("PRAGMA table_info(sector_flow_daily)")}
+    cols = [c for c in _COLS if c in have]
+    if not cols:
+        return []
     got = conn.execute(
-        "SELECT " + ",".join(_COLS) + " FROM sector_flow_daily WHERE trade_date=?",
+        "SELECT " + ",".join(cols) + " FROM sector_flow_daily WHERE trade_date=?",
         (as_of,),
     ).fetchall()
     out = []
     for row in got:
-        item = {k: row[k] for k in _COLS}
+        item = {k: (row[k] if k in have else None) for k in _COLS}
         item["counter_trend_ignite"] = bool(item.get("counter_trend_ignite"))
         item["leader_broken"] = bool(item.get("leader_broken"))
         item["wash_dish_warning"] = bool(item.get("wash_dish_warning"))

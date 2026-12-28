@@ -339,6 +339,70 @@ def _m016_sector_flow_daily(conn: sqlite3.Connection) -> None:
     )
 
 
+def _m017_inst_detail_and_ledger_cols(conn: sqlite3.Connection) -> None:
+    """官方法人買賣明細＋下棒 B2 預建表；sector_flow_daily 雙欄冪等補齊。不建 daily_quotes。"""
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS daily_inst_detail (
+            date TEXT NOT NULL,
+            stock_id TEXT NOT NULL,
+            foreign_buy REAL,
+            foreign_sell REAL,
+            foreign_net REAL,
+            trust_buy REAL,
+            trust_sell REAL,
+            trust_net REAL,
+            dealer_buy REAL,
+            dealer_sell REAL,
+            dealer_net REAL,
+            source TEXT,
+            updated_at TEXT,
+            PRIMARY KEY(date, stock_id)
+        );
+        CREATE TABLE IF NOT EXISTS tdcc_holder_weekly (
+            week_date TEXT NOT NULL,
+            stock_id TEXT NOT NULL,
+            total_holders INTEGER,
+            pct_400_plus REAL,
+            pct_1000_plus REAL,
+            pct_le_10 REAL,
+            raw_json TEXT,
+            source TEXT,
+            updated_at TEXT,
+            PRIMARY KEY(week_date, stock_id)
+        );
+        CREATE TABLE IF NOT EXISTS etf_holdings_snapshot (
+            trade_date TEXT NOT NULL,
+            etf_id TEXT NOT NULL,
+            constituent_id TEXT NOT NULL,
+            constituent_name TEXT,
+            weight_pct REAL,
+            weight_change REAL,
+            shares REAL,
+            source TEXT,
+            updated_at TEXT,
+            PRIMARY KEY(trade_date, etf_id, constituent_id)
+        );
+        CREATE TABLE IF NOT EXISTS fugle_dividends (
+            stock_id TEXT NOT NULL,
+            ex_date TEXT NOT NULL,
+            cash_dividend REAL,
+            stock_dividend REAL,
+            pay_date TEXT,
+            record_date TEXT,
+            source TEXT,
+            updated_at TEXT,
+            PRIMARY KEY(stock_id, ex_date)
+        );
+        """
+    )
+    _add_columns(
+        conn,
+        "sector_flow_daily",
+        (("vanguard_symbol", "TEXT"), ("chain_rotation_zh", "TEXT")),
+    )
+
+
 MIGRATIONS: Tuple[Tuple[int, str, Callable[[sqlite3.Connection], None]], ...] = (
     (1, "daily_quotes 加 source/fetched_at 溯源", _m001_daily_quotes_lineage),
     (2, "daily_sector_flow 加 top_sell_*", _m002_sector_flow_top_sell),
@@ -356,6 +420,7 @@ MIGRATIONS: Tuple[Tuple[int, str, Callable[[sqlite3.Connection], None]], ...] = 
     (14, "話筒步驟落盤 tg_actor_pending", _m014_tg_actor_pending),
     (15, "大盤融資金額增減（信用交易統計）", _m015_market_margin_daily),
     (16, "sector_flow_daily 五態連續性資金帳本", _m016_sector_flow_daily),
+    (17, "daily_inst_detail 與 sector_flow_daily 雙欄", _m017_inst_detail_and_ledger_cols),
 )
 
 LATEST_VERSION = max(v for v, _, _ in MIGRATIONS)
