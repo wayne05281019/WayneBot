@@ -100,7 +100,7 @@ def test_market_overview_tx_regular_night_and_session(tmp_path, monkeypatch):
     assert closed["tx_night"]["pct_change"] == -0.2
     assert closed["tx_regular"]["date"] == "20261224"
     assert closed["fields"]["tx_day"]["value"] == closed["tx_regular"]["value"]
-    assert set(closed["fields"]) == {"taiex", "otc", "tx_day", "tx_night", "sox", "nasdaq", "tsm_adr"}
+    assert set(closed["fields"]) == {"taiex", "otc", "tx_day", "tx_night", "sox", "nasdaq", "tsm_adr", "tsmc"}
     tv2._MISC_CACHE.clear()
     night = tv2.market_overview_view(db_path=path, now=NIGHT)[1]
     assert night["tx_active_session"] == "night"

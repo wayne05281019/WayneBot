@@ -57,7 +57,19 @@ SCANNER_TABS = (
 )
 GUARDED_PRIMARIES = {"DISPOSITION_RANGE", "LIQUIDITY_FROZEN", "PARABOLIC_RUN", "EX_RIGHTS_RESET", "INSUFFICIENT_DATA"}
 _SYMBOL_RE = re.compile(r"^[0-9A-Za-z]{2,8}$")
-INDEX_NAMES = {"TWII": "加權指數", "OTC": "櫃買指數", "TWOII": "櫃買指數"}
+INDEX_NAMES = {
+    "TWII": "加權指數",
+    "OTC": "櫃買指數",
+    "TWOII": "櫃買指數",
+    "TWC00": "櫃買指數",
+    "TX": "台指期(日盤)",
+    "TXF1": "台指期(日盤)",
+}
+INDEX_ALIASES = {"TXF1": "TX", "TWC00": "OTC", "TWOII": "OTC"}
+
+
+def _canonical_sid(sid: str) -> str:
+    return INDEX_ALIASES.get(str(sid or "").strip().upper(), str(sid or "").strip().upper())
 
 
 # ---------------------------------------------------------------------------
@@ -235,7 +247,7 @@ def symbols_view(db_path=None):
                 for sid, name, market in con.execute(sql, (day or "99991231",)):
                     if name and sid not in inactive:
                         rows[sid] = (name, market)
-        rows.update({s: (INDEX_NAMES[s], "INDEX") for s in ("TWII", "OTC")})
+        rows.update({s: (INDEX_NAMES[s], "INDEX") for s in INDEX_NAMES})
         items = [dict(symbol=s, name=n, market=_MARKETS.get(m, m), norm_name=normalize_name(n),
                       phonetic_key=phonetic_key(n), pinyin_fold=pinyin_fold(n),
                       search_keys=search_keys_for(n, s))
@@ -861,7 +873,16 @@ def _health_warnings(payload: Dict[str, Any], intraday_status: Optional[str]) ->
     if intra and not intra.get("intraday_vol_reliable", True):
         note = str(intra.get("vol_coverage_note") or "分 K 量不可靠").replace("vr5/vr20", "五／二十日量比")
         out.append({"code": "intraday_vol_unreliable", "text": note})
-    if intraday_status in ("missing", "unavailable_frozen", "stale_prev_day"):
+    as_of = _ymd(meta.get("latest_daily_date") or meta.get("as_of_date"))
+    last_days = []
+    for tf in TF_ALLOWED:
+        bars = payload.get(f"bars_{tf}") or []
+        if bars:
+            last_days.append(_ymd(bars[-1].get("trade_date") or bars[-1].get("timestamp")))
+    last_bar_day = max((d for d in last_days if d), default="")
+    if last_bar_day and as_of and last_bar_day >= as_of and intraday_status == "stale_prev_day":
+        pass
+    elif intraday_status in ("missing", "unavailable_frozen", "stale_prev_day"):
         text = {
             "missing": "分 K 缺資料，不以日 K 充數",
             "unavailable_frozen": "凍結或興櫃無分 K 來源",
@@ -1211,19 +1232,34 @@ def _overlays(payload: Dict[str, Any]) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 # 分 K 狀態、冷門股有界補抓
 # ---------------------------------------------------------------------------
-def intraday_status_of(payload: Dict[str, Any], tf: str) -> Tuple[str, Optional[str]]:
+def intraday_status_of(
+    payload: Dict[str, Any],
+    tf: str,
+    *,
+    tw_market_phase: Optional[str] = None,
+) -> Tuple[str, Optional[str]]:
     meta = payload.get("meta") or {}
     intra = meta.get("intraday_availability") or {}
     bars = payload.get(f"bars_{tf}") or []
-    last_day = _ymd(bars[-1].get("trade_date")) if bars else None
+    last = bars[-1] if bars else {}
+    last_day = _ymd(last.get("trade_date") or last.get("timestamp")) if last else None
     if meta.get("is_liquidity_frozen") or str(intra.get("missing_reason") or "") == "emerging_no_minute_source":
         return "unavailable_frozen", last_day
     if not bars:
         return "missing", None
     as_of = _ymd(meta.get("latest_daily_date") or meta.get("as_of_date"))
+    settled = str(tw_market_phase or "") in {"after", "closed"}
+    if last_day and as_of and last_day >= as_of:
+        if settled:
+            return "ok", last_day
+        if str(intra.get(tf) or "") == "partial":
+            return "partial_today", last_day
+        return "ok", last_day
     if last_day and as_of and last_day < as_of:
         return "stale_prev_day", last_day
     if str(intra.get(tf) or "") == "partial":
+        if settled and last_day and as_of and last_day == as_of:
+            return "ok", last_day
         return "partial_today", last_day
     return "ok", last_day
 
@@ -1559,13 +1595,46 @@ def _hydrate_15m_from_memory(payload: Dict[str, Any], sid: str, day: str) -> Dic
     return _refresh_after_minute_hydrate(out)
 
 
+def _60m_covers_recent_days(payload: Dict[str, Any], day: str) -> bool:
+    bars = payload.get("bars_60m") or []
+    if not bars:
+        return False
+    bar_days = {
+        _ymd(b.get("trade_date") or b.get("timestamp") or b.get("t"))
+        for b in bars
+        if _ymd(b.get("trade_date") or b.get("timestamp") or b.get("t"))
+    }
+    daily_days = sorted(
+        {
+            _ymd(b.get("trade_date") or b.get("timestamp"))
+            for b in payload.get("bars_daily") or []
+            if _ymd(b.get("trade_date") or b.get("timestamp")) and _ymd(b.get("trade_date") or b.get("timestamp")) <= day
+        }
+    )
+    recent = [d for d in daily_days if d <= day][-5:]
+    if not recent:
+        return True
+    return all(d in bar_days for d in recent)
+
+
+def _merge_minute_bars(*groups: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    by_ts: Dict[str, Dict[str, Any]] = {}
+    for group in groups:
+        for bar in group or []:
+            stamp = str(bar.get("timestamp") or bar.get("t") or "")
+            if not stamp:
+                continue
+            by_ts[stamp] = bar
+    return [by_ts[k] for k in sorted(by_ts)]
+
+
 def _hydrate_minutes_from_memory(payload: Dict[str, Any], sid: str, day: str, tf: str = "60m") -> Dict[str, Any]:
     if tf == "15m":
         return _hydrate_15m_from_memory(payload, sid, day)
     meta = payload.get("meta") or {}
     if meta.get("is_liquidity_frozen"):
         return payload
-    if payload.get("bars_60m"):
+    if payload.get("bars_60m") and _60m_covers_recent_days(payload, day):
         return payload
     market = str((payload.get("meta") or {}).get("market") or "")
     native60 = [b for b in _mem_bars(sid, "60", market) if str(b.get("t") or "")[:8] <= day]
@@ -1586,9 +1655,11 @@ def _hydrate_minutes_from_memory(payload: Dict[str, Any], sid: str, day: str, tf
     if not bars60:
         return payload
     out = dict(payload)
-    out["bars_60m"] = _payload_minutes(bars60, payload)
-    if native30 and not out.get("bars_30m"):
-        out["bars_30m"] = _payload_minutes(native30, payload)
+    filled60 = _payload_minutes(bars60, payload)
+    out["bars_60m"] = _merge_minute_bars(payload.get("bars_60m") or [], filled60)
+    if native30:
+        filled30 = _payload_minutes(native30, payload)
+        out["bars_30m"] = _merge_minute_bars(out.get("bars_30m") or [], filled30)
     honesty = dict((out.get("meta") or {}).get("intraday_availability") or {})
     honesty["60m"] = "partial" if len(out["bars_60m"]) < 5 else "ok"
     honesty["missing_reason"] = None
@@ -1793,6 +1864,7 @@ def chart_payload_view(
     sid = str(symbol or "").strip().upper()
     if not _SYMBOL_RE.match(sid):
         return 400, {"error": "bad_symbol"}
+    sid = _canonical_sid(sid)
     tf = tf if tf in TF_ALLOWED else "60m"
     mode = mode if mode in MODES else "auto"
     path = db_path or _db_path()
@@ -1801,6 +1873,12 @@ def chart_payload_view(
     day = _ymd(as_of) or _latest_date(path)
     build = builder or _build_payload
     clock = now or datetime.now(TAIPEI)
+    try:
+        import fugle_client
+
+        tw_phase = str(fugle_client.market_clock(clock).get("tw") or "")
+    except Exception:
+        tw_phase = ""
     ttl = CLOSE_TTL_S if mode == "close" else PAYLOAD_TTL_S
     key = (path, sid, day, tf, mode)
     def compute():
@@ -1814,7 +1892,7 @@ def chart_payload_view(
     meta = payload.get("meta") or {}
     if not payload.get("bars_daily"):
         return 404, {"error": "no_data", "symbol": sid}
-    status, status_day = intraday_status_of(payload, tf)
+    status, status_day = intraday_status_of(payload, tf, tw_market_phase=tw_phase)
     cold_tried = False
     if status == "missing" and not _is_index(payload) and sid not in _prefetched(path, day):
         cold_tried = True
@@ -1823,13 +1901,17 @@ def chart_payload_view(
             refreshed = compute()
             PAYLOAD_CACHE.put(key, refreshed)
             payload, history, averages = copy.deepcopy(refreshed)
-            status, status_day = intraday_status_of(payload, tf)
+            status, status_day = intraday_status_of(payload, tf, tw_market_phase=tw_phase)
         elif builder is None:
             payload = _hydrate_minutes_from_memory(payload, sid, day, tf)
-            status, status_day = intraday_status_of(payload, tf)
+            status, status_day = intraday_status_of(payload, tf, tw_market_phase=tw_phase)
+    elif builder is None and not (payload.get("meta") or {}).get("is_liquidity_frozen"):
+        if not _60m_covers_recent_days(payload, day):
+            payload = _hydrate_minutes_from_memory(payload, sid, day, tf)
+            status, status_day = intraday_status_of(payload, tf, tw_market_phase=tw_phase)
     if builder is None:
         payload = _repair_open_hour_volume(payload, sid, day)
-        status, status_day = intraday_status_of(payload, tf)
+        status, status_day = intraday_status_of(payload, tf, tw_market_phase=tw_phase)
     live = mode == "auto" and _session_open(clock) and _ymd(clock.astimezone(TAIPEI).strftime("%Y%m%d")) == _ymd(meta.get("latest_daily_date"))
     quote_mode = "intraday_live" if live else "close_fixed"
     view = _sanitize(payload, tf, _ymd(meta.get("as_of_date")) or day)
@@ -1851,10 +1933,12 @@ def chart_payload_view(
                                       "frozen": bool(meta.get("is_liquidity_frozen")),
                                       "disposition": bool(meta.get("is_disposition"))})
     industry_context = None
+    skip_stock_chain = bool(_is_index(payload) or sid in INDEX_NAMES)
     try:
-        from sector_flow_ledger import get_stock_industry_context
+        if not skip_stock_chain:
+            from sector_flow_ledger import get_stock_industry_context
 
-        industry_context = get_stock_industry_context(path, sid, as_of=day, persist=False)
+            industry_context = get_stock_industry_context(path, sid, as_of=day, persist=False)
     except Exception:
         industry_context = None
     chip_context = None
@@ -1869,12 +1953,13 @@ def chart_payload_view(
     existing_badges = ["處置分盤"] if disposed else []
     event_badges = list(existing_badges)
     try:
-        from chip_context import build_chip_context, build_event_badges
+        if not skip_stock_chain:
+            from chip_context import build_chip_context, build_event_badges
 
-        chip_context = build_chip_context(path, sid, as_of=day, persist=False)
-        event_badges = build_event_badges(
-            path, sid, as_of=day, existing_badges=existing_badges, persist=False
-        )
+            chip_context = build_chip_context(path, sid, as_of=day, persist=False)
+            event_badges = build_event_badges(
+                path, sid, as_of=day, existing_badges=existing_badges, persist=False
+            )
     except Exception:
         chip_context = None
         event_badges = list(existing_badges)
@@ -2242,8 +2327,13 @@ def _lookup(sid, market):
         return q
     live_quote = _quote_source()
     if market == "INDEX":
-        if sid in {"OTC", "TWOII"}:
+        canon = _canonical_sid(sid)
+        if canon in {"OTC"}:
             return live_quote.fetch_mis_otc_index_quote(fresh=True)
+        if canon in {"TX"}:
+            from market_ticker import fetch_tx_live
+
+            return fetch_tx_live(night=False, timeout=fugle_client.MAX_WAIT_S)
         return live_quote.fetch_mis_index_quote(fresh=True, require_session=False)
     _SOURCE_DATE.day = None
     q = live_quote.fetch_lookup_quote(sid, market=market)
@@ -2332,7 +2422,7 @@ def _yahoo_minutes(sid, market, day):
         import requests
         from kline_hop import parse_yahoo_chart_bars
 
-        code = "%5ETWII" if sid in {"TWII"} else "%5ETWOII"
+        code = "%5ETWII" if sid in {"TWII", "TX", "TXF1"} else "%5ETWOII"
         resp = requests.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{code}",
                             params={"interval": "1m", "range": "1d"}, headers={"User-Agent": "Mozilla/5.0"}, timeout=2.8)
         return {int(b["t"][8:10]) * 60 + int(b["t"][10:12]): (b["o"], b["h"], b["l"], b["c"], b["v"])
@@ -2430,11 +2520,20 @@ def _replay_delayed(bus, sid):
 def _history(path, sid, market, latest):
     def load():
         start = (datetime.strptime(latest, "%Y%m%d") - timedelta(days=365)).strftime("%Y%m%d")
+        canon = _canonical_sid(sid)
+        if canon in {"TX"}:
+            with _read(path) as con:
+                return _row(
+                    con,
+                    "SELECT MAX(high),MIN(low) FROM futures_daily WHERE symbol=? AND session=? "
+                    "AND high>0 AND low>0 AND replace(date,'-','') BETWEEN ? AND ?",
+                    "TX", "regular", start, latest,
+                ) or (None, None)
         table, key = {"INDEX": ("index_daily", "symbol"), "EM": ("emerging_quotes", "stock_id")}.get(
             market, ("daily_quotes", "stock_id"))
         with _read(path) as con:
             return _row(con, f"SELECT MAX(high),MIN(low) FROM {table} WHERE {key}=? AND high>0 AND low>0 "
-                        "AND replace(date,'-','') BETWEEN ? AND ?", sid, start, latest) or (None, None)
+                        "AND replace(date,'-','') BETWEEN ? AND ?", canon if market == "INDEX" else sid, start, latest) or (None, None)
 
     return _HISTORY.get((path, sid, latest), 86400, load) if latest else (None, None)
 
@@ -2663,7 +2762,11 @@ def watchlist_quotes_view(symbols, *, db_path=None, now=None):
     quotes = []
     for s in ids:
         item = _observe(bus, s, rows[s], now)
-        quotes.append({"symbol": s, "name": names.get(s, ""), **item,
+        if item.get("live_status") != "ok":
+            closed = _closed_quote_from_db(bus.path, s)
+            if closed:
+                item = {**item, **closed}
+        quotes.append({"symbol": s, "name": names.get(s) or INDEX_NAMES.get(s, ""), **item,
                        **_trigger(item.get("price"), info[s][-1], now)})
     return 200, {"quotes": quotes, "skip_polling": not _market_open(bus, now) or now.hour < 9 or
                  all(frozen or now.hour * 60 + now.minute >= (900 if market == "EM" else 810)
@@ -2672,12 +2775,27 @@ def watchlist_quotes_view(symbols, *, db_path=None, now=None):
 
 MACRO_RISK_OFF_PCT = -2.0
 _OVERVIEW_TTL_S = 15.0
+_TX_DAY_LIVE_TTL_S = 45.0
+_TX_DAY_SNAP_LOCK = threading.Lock()
+_TX_DAY_SNAP: Dict[str, Any] = {"date": "", "field": None, "fetched_mono": 0.0}
 
 
-def _field(value=None, pct=None, day=None, source=None, status="missing", **extra):
+def _change_from_pct(value, pct):
+    if value is None or pct is None:
+        return None
+    denom = 100.0 + float(pct)
+    if abs(denom) < 1e-12:
+        return None
+    return float(value) * float(pct) / denom
+
+
+def _field(value=None, pct=None, day=None, source=None, status="missing", change=None, **extra):
     if value is None:
-        return {"value": None, "pct_change": None, "date": None, "source": None, "status": "missing", **extra}
+        return {"value": None, "pct_change": None, "change": None, "date": None, "source": None, "status": "missing", **extra}
+    if change is None:
+        change = _change_from_pct(value, pct)
     return {"value": round(value, 2), "pct_change": None if pct is None else round(pct, 2),
+            "change": None if change is None else round(change, 2),
             "date": day, "source": source, "status": status, **extra}
 
 
@@ -2686,9 +2804,11 @@ def _db_index(con, symbol):
                        (symbol,)).fetchall() if _row(con, "SELECT 1 FROM index_daily LIMIT 1") else []
     if not rows:
         return _field()
-    prev = rows[1][1] if len(rows) > 1 else None
-    return _field(float(rows[0][1]), _dist_pct(float(rows[0][1]), prev) if prev else None,
-                  _ymd(rows[0][0]), "index_daily", "close")
+    prev = float(rows[1][1]) if len(rows) > 1 else None
+    px = float(rows[0][1])
+    pct = _dist_pct(px, prev) if prev else None
+    ch = (px - prev) if prev is not None else None
+    return _field(px, pct, _ymd(rows[0][0]), "index_daily", "close", change=ch)
 
 
 def _db_tx(con, session):
@@ -2697,6 +2817,136 @@ def _db_tx(con, session):
     if not row:
         return _field()
     return _field(float(row[1]), _num(row[2]), _ymd(row[0]), "futures_daily", "close", contract_month=row[3])
+
+
+def _db_stock(con, sid):
+    try:
+        rows = con.execute(
+            "SELECT date, close FROM daily_quotes WHERE stock_id=? AND close>0 ORDER BY date DESC LIMIT 2",
+            (sid,),
+        ).fetchall()
+    except sqlite3.Error:
+        return _field()
+    if not rows:
+        return _field()
+    prev = float(rows[1][1]) if len(rows) > 1 else None
+    px = float(rows[0][1])
+    pct = _dist_pct(px, prev) if prev else None
+    ch = (px - prev) if prev is not None else None
+    return _field(px, pct, _ymd(rows[0][0]), "daily_quotes", "close", change=ch)
+
+
+def _remember_tx_day_snap(day, field):
+    if not field or _num(field.get("value")) is None:
+        return field
+    out = dict(field)
+    out["date"] = day or out.get("date")
+    with _TX_DAY_SNAP_LOCK:
+        _TX_DAY_SNAP["date"] = str(day or "")
+        _TX_DAY_SNAP["field"] = dict(out)
+        _TX_DAY_SNAP["fetched_mono"] = time.monotonic()
+    return out
+
+
+def _tx_day_overview_field(con, clock, now, deadline):
+    today = now.strftime("%Y%m%d")
+    db_field = _db_tx(con, "regular")
+    db_day = _ymd((db_field or {}).get("date"))
+    if db_day and db_day >= today and _num((db_field or {}).get("value")) is not None:
+        return db_field
+    if not clock.get("trading_day"):
+        return db_field
+    hm = now.hour * 60 + now.minute
+    waiting_settle = hm >= 13 * 60 + 45 and hm < 16 * 60 + 30
+    if str(clock.get("tx_day") or "") == "open":
+        live = _live_tx(False, deadline)
+        if live and _num(live.get("value")) is not None:
+            live = dict(live)
+            live["date"] = today
+            return _remember_tx_day_snap(today, live)
+        return db_field
+    if waiting_settle:
+        with _TX_DAY_SNAP_LOCK:
+            snap_day = str(_TX_DAY_SNAP.get("date") or "")
+            snap_field = dict(_TX_DAY_SNAP.get("field") or {})
+            last_mono = float(_TX_DAY_SNAP.get("fetched_mono") or 0)
+        if snap_day == today and _num(snap_field.get("value")) is not None:
+            snap_field["status"] = "closed_today"
+            snap_field["date"] = today
+            return snap_field
+        if last_mono <= 0 or (time.monotonic() - last_mono) >= _TX_DAY_LIVE_TTL_S:
+            live = _live_tx(False, deadline)
+            if live and _num(live.get("value")) is not None:
+                live = dict(live)
+                live["date"] = today
+                live["status"] = "closed_today"
+                return _remember_tx_day_snap(today, live)
+        return db_field
+    return db_field
+
+
+def _live_stock(bus, sid, market, now, deadline):
+    q = _result(bus.job(("quote", sid), 3, lambda: _lookup(sid, market)), deadline)
+    seen = _observe(bus, sid, q, now)
+    if seen.get("live_status") != "ok":
+        return None
+    bus.quotes.put(sid, q)
+    return _field(seen["price"], seen.get("pct_change"), bus.day, (q or {}).get("feed") or "mis", "live",
+                  change=seen.get("change"))
+
+
+def _closed_quote_from_db(path, sid):
+    canon = _canonical_sid(sid)
+    try:
+        with _read(path) as con:
+            if canon in {"TX"}:
+                row = _row(
+                    con,
+                    "SELECT date, close, pct_change FROM futures_daily WHERE symbol='TX' "
+                    "AND session='regular' AND close>0 ORDER BY date DESC LIMIT 1",
+                )
+                if not row:
+                    return {}
+                px, pct = float(row[1]), _num(row[2])
+                return {
+                    "live_status": "close",
+                    "live_date": _ymd(row[0]),
+                    "price": px,
+                    "close": px,
+                    "pct_change": pct,
+                    "change_pct_text": fmt_pct(pct),
+                    "change": _change_from_pct(px, pct),
+                    "price_source": "futures_daily",
+                }
+            if canon in INDEX_NAMES:
+                rows = con.execute(
+                    "SELECT date, close FROM index_daily WHERE symbol=? AND close>0 ORDER BY date DESC LIMIT 2",
+                    (canon,),
+                ).fetchall()
+                src = "index_daily"
+            else:
+                rows = con.execute(
+                    "SELECT date, close FROM daily_quotes WHERE stock_id=? AND close>0 ORDER BY date DESC LIMIT 2",
+                    (sid,),
+                ).fetchall()
+                src = "daily_quotes"
+    except sqlite3.Error:
+        return {}
+    if not rows:
+        return {}
+    px = float(rows[0][1])
+    prev = float(rows[1][1]) if len(rows) > 1 else None
+    pct = _dist_pct(px, prev) if prev else None
+    return {
+        "live_status": "close",
+        "live_date": _ymd(rows[0][0]),
+        "price": px,
+        "close": px,
+        "pct_change": pct,
+        "change_pct_text": fmt_pct(pct),
+        "change": round(px - prev, 2) if prev is not None else None,
+        "price_source": src,
+    }
 
 
 def _us_fields(con):
@@ -2787,12 +3037,15 @@ def market_overview_view(*, db_path=None, now=None):
         if clock["tw"] in ("open", "after"):
             live["taiex"] = _live_index(bus, "TWII", now, deadline)
             live["otc"] = _live_index(bus, "OTC", now, deadline)
-        for key, night in (("tx_day", False), ("tx_night", True)):
-            if clock[key] == "open":
-                live[key] = _live_tx(night, deadline)
+            live["tsmc"] = _live_stock(bus, "2330", "TWSE", now, deadline)
+        if clock.get("tx_night") == "open":
+            live["tx_night"] = _live_tx(True, deadline)
         with _read(path) as con:
             fields = {"taiex": _db_index(con, "TWII"), "otc": _db_index(con, "OTC"),
-                      "tx_day": _db_tx(con, "regular"), "tx_night": _db_tx(con, "night"), **_us_fields(con)}
+                      "tx_day": _tx_day_overview_field(con, clock, now, deadline),
+                      "tx_night": _db_tx(con, "night"),
+                      "tsmc": _db_stock(con, "2330"),
+                      **_us_fields(con)}
         fields.update({k: v for k, v in live.items() if v})
         context = dict(load_market_regime_context(path))
         taiex_pct = fields["taiex"]["pct_change"]

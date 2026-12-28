@@ -25,6 +25,20 @@ from wave_price_basis import build_pit_adjusted_ohlc, round_tw_tick, structure_f
 
 DAILY_BARS = 400
 SCHEMA = "2.0"
+_TX_DAY_SIDS = frozenset({"TX", "TXF1"})
+_OTC_INDEX_SIDS = frozenset({"OTC", "TWOII", "TWC00"})
+_TWII_SIDS = frozenset({"TWII", "^TWII"})
+
+
+def _canonical_chart_sid(symbol: str) -> str:
+    sid = str(symbol or "").strip().upper()
+    if sid in _TX_DAY_SIDS:
+        return "TX"
+    if sid in _OTC_INDEX_SIDS:
+        return "OTC"
+    if sid in _TWII_SIDS:
+        return "TWII"
+    return sid
 
 
 def _ymd(value: Any) -> str:
@@ -175,6 +189,13 @@ def _tick(value: Any, market: str = "") -> Optional[float]:
 
 
 def _name(symbol: str, db_path: str) -> str:
+    sid = _canonical_chart_sid(symbol)
+    if sid in {"TX"}:
+        return "台指期(日盤)"
+    if sid in {"OTC"}:
+        return "櫃買指數"
+    if sid in {"TWII"}:
+        return "加權指數"
     # 名錄表排在 emerging_quotes 之前：興櫃 CSV 來源的舊列會寫英文簡稱。
     try:
         con = sqlite3.connect(db_path)
@@ -201,7 +222,9 @@ def _name(symbol: str, db_path: str) -> str:
 def is_etf_symbol(symbol: str, db_path: Any, market: str = "") -> bool:
     """ETF 判斷唯一口徑：terminal-v2 報價列與 ChartPayload meta 共用。指數一律 False。"""
     sid = str(symbol or "").strip().upper()
-    if not sid or str(market or "").strip().lower() == "index" or sid in {"TWII", "OTC", "TWOII", "^TWII", "SOX", "^SOX"}:
+    if not sid or str(market or "").strip().lower() == "index" or sid in {
+        "TWII", "OTC", "TWOII", "^TWII", "SOX", "^SOX", "TX", "TXF1", "TWC00",
+    }:
         return False
     try:
         from universe import card_asset_type, is_etf_asset
@@ -252,7 +275,7 @@ def _listed_market(symbol: str, db_path: str) -> str:
 
 def _market_code(symbol: str, db_path: str) -> str:
     sid = str(symbol or "").strip().upper()
-    if sid in {"TWII", "OTC", "TWOII", "SOX", "^TWII"}:
+    if sid in {"TWII", "OTC", "TWOII", "SOX", "^TWII"} | _TX_DAY_SIDS | _OTC_INDEX_SIDS:
         return "index"
     listed = _listed_market(symbol, db_path)
     if listed:
@@ -279,19 +302,28 @@ def _market_code(symbol: str, db_path: str) -> str:
 
 
 def _tick_market(market: str, symbol: str) -> str:
-    if market == "index" or str(symbol).upper() in {"TWII", "OTC", "TWOII"}:
+    sid = str(symbol).upper()
+    if market == "index" or sid in {"TWII", "OTC", "TWOII"} | _TX_DAY_SIDS | _OTC_INDEX_SIDS:
         return "TWII"
     return ""
 
 
-def _load_daily(symbol: str, db_path: str, as_of: str) -> pd.DataFrame:
+def _load_daily(symbol: str, db_path: str, as_of: str, *, limit: Optional[int] = DAILY_BARS) -> pd.DataFrame:
+    sid = _canonical_chart_sid(symbol)
     con = sqlite3.connect(db_path)
     try:
-        if str(symbol).upper() in {"TWII", "OTC", "TWOII"}:
+        if sid in {"TX"}:
+            frame = pd.read_sql_query(
+                "SELECT date, open, high, low, close, volume, pct_change FROM futures_daily "
+                "WHERE symbol=? AND session=? AND close>0 ORDER BY date",
+                con,
+                params=("TX", "regular"),
+            )
+        elif sid in {"TWII", "OTC"}:
             frame = pd.read_sql_query(
                 "SELECT date, open, high, low, close, volume FROM index_daily WHERE symbol=? AND close>0 ORDER BY date",
                 con,
-                params=("TWII" if str(symbol).upper() in {"TWII", "^TWII"} else str(symbol).upper(),),
+                params=(sid,),
             )
         elif _market_code(symbol, db_path) == "emerging":
             frame = pd.read_sql_query(
@@ -305,6 +337,8 @@ def _load_daily(symbol: str, db_path: str, as_of: str) -> pd.DataFrame:
                 con,
                 params=(symbol,),
             )
+    except sqlite3.Error:
+        frame = pd.DataFrame()
     finally:
         con.close()
     if frame.empty:
@@ -312,10 +346,17 @@ def _load_daily(symbol: str, db_path: str, as_of: str) -> pd.DataFrame:
     frame["date"] = frame["date"].map(_ymd)
     if as_of:
         frame = frame[frame["date"] <= as_of]
-    frame = frame.tail(DAILY_BARS).reset_index(drop=True)
+    if limit:
+        frame = frame.tail(int(limit))
+    frame = frame.reset_index(drop=True)
     for col in ("open", "high", "low", "close", "volume"):
         frame[col] = pd.to_numeric(frame[col], errors="coerce")
-    return frame.dropna(subset=["close"])
+    frame = frame.dropna(subset=["close"])
+    if not frame.empty:
+        close = frame["close"]
+        for col in ("open", "high", "low"):
+            frame[col] = frame[col].fillna(close)
+    return frame
 
 
 def _events(symbol: str, db_path: str, as_of: str) -> List[Dict[str, Any]]:
@@ -373,7 +414,12 @@ def _event_flags(frame: pd.DataFrame, idx: int, naked: Dict[str, Any], window: D
 
 
 def _index_px(value: Any, market: str) -> float:
-    px = float(value)
+    try:
+        px = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    if px != px:
+        return 0.0
     if market == "index":
         return float(round_tw_tick(px, market="TWII"))
     return px
@@ -867,34 +913,7 @@ def _targets(res: Any, verdict: Dict[str, Any], close: float, market: str) -> Li
 
 def _load_full_daily(symbol: str, db_path: str, as_of: str) -> pd.DataFrame:
     """週線背景用全歷史，不受 400 根視窗截斷。"""
-    con = sqlite3.connect(db_path)
-    try:
-        if str(symbol).upper() in {"TWII", "OTC", "TWOII"}:
-            frame = pd.read_sql_query(
-                "SELECT date, open, high, low, close, volume FROM index_daily WHERE symbol=? AND close>0 ORDER BY date",
-                con,
-                params=("TWII" if str(symbol).upper() in {"TWII", "^TWII"} else str(symbol).upper(),),
-            )
-        elif _market_code(symbol, db_path) == "emerging":
-            frame = pd.read_sql_query(
-                "SELECT date, open, high, low, close, volume FROM emerging_quotes WHERE stock_id=? ORDER BY date",
-                con,
-                params=(symbol,),
-            )
-        else:
-            frame = pd.read_sql_query(
-                "SELECT date, open, high, low, close, volume FROM daily_quotes WHERE stock_id=? ORDER BY date",
-                con,
-                params=(symbol,),
-            )
-    finally:
-        con.close()
-    if frame.empty:
-        return frame
-    frame["date"] = frame["date"].map(_ymd)
-    if as_of:
-        frame = frame[frame["date"] <= as_of]
-    return frame.reset_index(drop=True)
+    return _load_daily(symbol, db_path, as_of, limit=None)
 
 
 def _intraday_honesty(raw, bars30, cov60, cov30, resolved, missing_reason, disposition, frozen, market) -> Dict[str, Any]:
@@ -1292,7 +1311,7 @@ def build_chart_payload_v2(
     from config import get_db_path
 
     path = db_path or get_db_path()
-    sid = str(symbol or "").strip()
+    sid = _canonical_chart_sid(symbol)
     market = _market_code(sid, path)
     tick_market = _tick_market(market, sid)
     market_latest = _ymd(latest_complete_date(path) or "")
@@ -1377,12 +1396,23 @@ def build_chart_payload_v2(
     low_day = latest_daily
     high_day = latest_daily
     if not structure.empty:
-        low_idx = structure["low"].astype(float).idxmin()
-        high_idx = structure["high"].astype(float).idxmax()
-        structural_low = float(structure.loc[low_idx, "low"])
-        structural_high = float(structure.loc[high_idx, "high"])
-        low_day = _ymd(structure.loc[low_idx, "date"])
-        high_day = _ymd(structure.loc[high_idx, "date"])
+        close_s = pd.to_numeric(structure["close"], errors="coerce") if "close" in structure.columns else None
+        low_s = pd.to_numeric(structure["low"], errors="coerce")
+        high_s = pd.to_numeric(structure["high"], errors="coerce")
+        if close_s is not None:
+            low_s = low_s.fillna(close_s)
+            high_s = high_s.fillna(close_s)
+        try:
+            if not low_s.dropna().empty:
+                low_idx = int(low_s.idxmin())
+                structural_low = float(low_s.loc[low_idx])
+                low_day = _ymd(structure.loc[low_idx, "date"])
+            if not high_s.dropna().empty:
+                high_idx = int(high_s.idxmax())
+                structural_high = float(high_s.loc[high_idx])
+                high_day = _ymd(structure.loc[high_idx, "date"])
+        except (ValueError, KeyError, TypeError):
+            pass
     daily_window = (adj if not adj.empty else raw).tail(60) if not raw.empty else raw
     daily_bars_win = [{"t": _ymd(r.date), "h": float(r.high), "l": float(r.low)} for r in daily_window.itertuples()] if not raw.empty else []
     win60 = bars60[-40:] if bars60 else []
@@ -1620,10 +1650,13 @@ def build_chart_payload_v2(
     structure_frame_used = getattr(res, "structure_df", None) if res is not None else None
     if structure_frame_used is None:
         structure_frame_used = adj
-    pe_risk, end_pe = end_wave_pe_observation(
-        res, structure_frame_used, db_path=path, symbol=sid, as_of=as_of, is_etf=is_etf,
-        disposition=bool(disposition), frozen=frozen_meta,
-    )
+    if market == "index":
+        pe_risk, end_pe = None, None
+    else:
+        pe_risk, end_pe = end_wave_pe_observation(
+            res, structure_frame_used, db_path=path, symbol=sid, as_of=as_of, is_etf=is_etf,
+            disposition=bool(disposition), frozen=frozen_meta,
+        )
     vol_watch, vol_sources = vol_digest_pullback_observation(
         vol_tag=scan.get("vol_tag"),
         elim_rows=list(scan.get("elim_rows") or []) + list(verdict.get("elim_rows") or []),
@@ -1645,37 +1678,42 @@ def build_chart_payload_v2(
         close=float(adj["close"].iloc[-1]) if not adj.empty else close, market=tick_market,
         launch_ok=launch_ok, disposition=bool(disposition), frozen=frozen_meta,
     )
-    from main_force_intent import build_stage_adaptive_intent
+    main_force = None
+    if market != "index":
+        from main_force_intent import build_stage_adaptive_intent
 
-    intent_frame = adj if not adj.empty else raw
-    mv20_lots = 0.0
-    if not intent_frame.empty and "volume" in intent_frame.columns and len(intent_frame) >= 21:
-        mv20_lots = float(intent_frame["volume"].astype(float).iloc[-21:-1].mean())
-    thin_flag = bool(
-        "thin_liquidity_mv20_lt_500" in (verdict.get("quant_downgrade_flags") or [])
-        or (mv20_lots > 0 and mv20_lots < VOL_DIGEST_MV20_MIN_LOTS)
-    )
-    interval_min = disp_info.get("match_interval_min") if isinstance(disp_info, dict) else None
-    try:
-        interval_min = int(interval_min) if interval_min is not None else None
-    except (TypeError, ValueError):
-        interval_min = None
-    main_force = build_stage_adaptive_intent(
-        intent_frame if not intent_frame.empty else None,
-        primary_mode=str(verdict.get("primary_code") or "") or None,
-        direction=direction,
-        is_disposition=bool(disposition),
-        disposition_interval_min=interval_min,
-        disposition_reason=(disp_info.get("reason") if isinstance(disp_info, dict) else None),
-        is_liquidity_frozen=bool(frozen_meta),
-        thin_liquidity=thin_flag,
-        short_defense_px=levels.get("short_defense_px") or levels.get("defense_px"),
-        resistance_px=levels.get("confirm_px"),
-        box_high=structural_high,
-        box_low=structural_low,
-        subwave_tf=subwave.get("subwave_tf"),
-        subwave_segments_count=subwave.get("subwave_segments_count"),
-    )
+        intent_frame = adj if not adj.empty else raw
+        mv20_lots = 0.0
+        if not intent_frame.empty and "volume" in intent_frame.columns and len(intent_frame) >= 21:
+            mv20_lots = float(intent_frame["volume"].astype(float).iloc[-21:-1].mean())
+        thin_flag = bool(
+            "thin_liquidity_mv20_lt_500" in (verdict.get("quant_downgrade_flags") or [])
+            or (mv20_lots > 0 and mv20_lots < VOL_DIGEST_MV20_MIN_LOTS)
+        )
+        interval_min = disp_info.get("match_interval_min") if isinstance(disp_info, dict) else None
+        try:
+            interval_min = int(interval_min) if interval_min is not None else None
+        except (TypeError, ValueError):
+            interval_min = None
+        try:
+            main_force = build_stage_adaptive_intent(
+                intent_frame if not intent_frame.empty else None,
+                primary_mode=str(verdict.get("primary_code") or "") or None,
+                direction=direction,
+                is_disposition=bool(disposition),
+                disposition_interval_min=interval_min,
+                disposition_reason=(disp_info.get("reason") if isinstance(disp_info, dict) else None),
+                is_liquidity_frozen=bool(frozen_meta),
+                thin_liquidity=thin_flag,
+                short_defense_px=levels.get("short_defense_px") or levels.get("defense_px"),
+                resistance_px=levels.get("confirm_px"),
+                box_high=structural_high,
+                box_low=structural_low,
+                subwave_tf=subwave.get("subwave_tf"),
+                subwave_segments_count=subwave.get("subwave_segments_count"),
+            )
+        except Exception:
+            main_force = None
     wave_meta = underlying_wave(res)
     bear_tag = bear_15m_tag(bars15, subwave.get("zigzag_pct_15m"), direction)
     wave_meta["wave_rule_tags"] = list(dict.fromkeys(list(wave_meta["wave_rule_tags"]) + ([bear_tag] if bear_tag else [])))

@@ -309,24 +309,42 @@ def wave_structure_anchors(res: Any, close: Optional[float]) -> Optional[Dict[st
 def recent_swing_leg(df: pd.DataFrame, *, bull: bool) -> Optional[Dict[str, Any]]:
     if df is None or len(df) < 15:
         return None
-    high = df["high"].astype(float)
-    low = df["low"].astype(float)
-    look = min(len(df), 60)
-    hi_i = int(high.iloc[-look:].idxmax())
-    lo_i = int(low.iloc[-look:].idxmin())
-    if bull:
-        # 最近一段上漲：低點在高點之前才用；否則用近 20 根低到高。
-        if lo_i < hi_i:
-            start, end = float(low.loc[lo_i]), float(high.loc[hi_i])
+    close = pd.to_numeric(df["close"], errors="coerce") if "close" in df.columns else pd.Series(dtype=float)
+    high = pd.to_numeric(df["high"], errors="coerce") if "high" in df.columns else close.copy()
+    low = pd.to_numeric(df["low"], errors="coerce") if "low" in df.columns else close.copy()
+    if close is not None and len(close):
+        high = high.fillna(close)
+        low = low.fillna(close)
+    high = high.dropna()
+    low = low.dropna()
+    if high.empty or low.empty:
+        return None
+    look = min(len(df), len(high), len(low), 60)
+    window_h = high.iloc[-look:]
+    window_l = low.iloc[-look:]
+    if window_h.empty or window_l.empty or window_h.isna().all() or window_l.isna().all():
+        return None
+    try:
+        hi_i = int(window_h.idxmax())
+        lo_i = int(window_l.idxmin())
+    except (ValueError, KeyError, TypeError):
+        return None
+    try:
+        if bull:
+            # 最近一段上漲：低點在高點之前才用；否則用近 20 根低到高。
+            if lo_i < hi_i:
+                start, end = float(low.loc[lo_i]), float(high.loc[hi_i])
+            else:
+                start, end = float(low.iloc[-20:].min()), float(high.iloc[-20:].max())
+            anchor = float(low.iloc[-10:].min())
         else:
-            start, end = float(low.iloc[-20:].min()), float(high.iloc[-20:].max())
-        anchor = float(low.iloc[-10:].min())
-    else:
-        if hi_i < lo_i:
-            start, end = float(high.loc[hi_i]), float(low.loc[lo_i])
-        else:
-            start, end = float(high.iloc[-20:].max()), float(low.iloc[-20:].min())
-        anchor = float(high.iloc[-10:].max())
+            if hi_i < lo_i:
+                start, end = float(high.loc[hi_i]), float(low.loc[lo_i])
+            else:
+                start, end = float(high.iloc[-20:].max()), float(low.iloc[-20:].min())
+            anchor = float(high.iloc[-10:].max())
+    except (ValueError, KeyError, TypeError):
+        return None
     if start <= 0 or end <= 0 or abs(end - start) / max(start, 1e-9) < 0.01:
         return None
     return {"leg_start": start, "leg_end": end, "anchor": anchor, "bull": bull, "family": "swing_equal", "w1_span": None, "w3_span": None, "w5_passed_w3": True}

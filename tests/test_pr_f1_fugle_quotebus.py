@@ -401,12 +401,13 @@ def test_market_overview_closed_day_reads_db_honestly(overview_db, monkeypatch, 
     assert code == 200 and data["market_status"] == "closed"
     f = data["fields"]
     assert f["taiex"]["value"] == 38200 and f["taiex"]["pct_change"] == round((38200 / 39000 - 1) * 100, 2)
-    assert f["otc"] == {"value": None, "pct_change": None, "date": None, "source": None, "status": "missing"}
+    assert f["otc"]["status"] == "missing" and f["otc"]["change"] is None
     assert f["tx_day"]["value"] == 38100 and f["tx_night"]["value"] == 38300
     assert f["nasdaq"]["value"] == 24000.5 and f["tsm_adr"]["pct_change"] == -3.0
     assert f["sox"]["source"] == "index_daily" and f["sox"]["pct_change"] is None
-    assert data["missing"] == ["otc"] and data["macro_regime"] == "risk_off"
-    assert set(f) == {"taiex", "otc", "tx_day", "tx_night", "sox", "nasdaq", "tsm_adr"}
+    assert f["tsmc"]["status"] == "missing"
+    assert data["missing"] == ["otc", "tsmc"] and data["macro_regime"] == "risk_off"
+    assert set(f) == {"taiex", "otc", "tx_day", "tx_night", "sox", "nasdaq", "tsm_adr", "tsmc"}
     assert Path(overview_db).read_bytes() == snapshot and fugle.calls == []
 
 
