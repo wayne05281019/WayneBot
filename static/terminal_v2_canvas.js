@@ -310,7 +310,8 @@
   function targetItems(pres) {
     var rows = ((pres.targets_view || {}).rows) || [];
     return rows.filter(function (t) { return t.status !== 'reached' && t.target_px != null; }).map(function (t, i) {
-      return { kind: 'target', price: t.target_px, color: C.target, text: t.label + ' ' + t.px_text, prio: PRIORITY.target + i * 0.01 };
+      // 冒號分隔「目標1：322」，避免「目標1 322」被讀成 1322。
+      return { kind: 'target', price: t.target_px, color: C.target, text: t.label + '：' + t.px_text, prio: PRIORITY.target + i * 0.01 };
     });
   }
 
@@ -360,7 +361,12 @@
     return q && (q.live_status === 'ok' || q.live_status === 'delayed');
   }
 
-  function drawTape(ctx, bars, x, y, labels, index, hasQuote) {
+  function tapePx(v, index) {
+    if (index) return fmtPx(v, index);
+    return String(Number(Number(v).toFixed(v < 50 ? 2 : 1)));
+  }
+
+  function drawTape(ctx, bars, x, y, labels, index, hasQuote, officialVwap) {
     var high = 0, low = 0;
     bars.forEach(function (b, i) {
       if (b.h > bars[high].h) high = i;
@@ -388,6 +394,13 @@
       labels.push({ x: x(a[0]), y: y(px), tape:true, text: a[2] + ' ' + fmtPx(px, index) + (a[1] === 'c' ? ' (' + b.time + ')' : ''),
         kind: a[1] === 'l' ? 'BOTTOM' : 'TOP', prio: 0, color: C.confirm, order: order });
     });
+    let tail = bars.length - 1;
+    while (tail >= 0 && bars[tail].vwap == null) tail--;
+    if (tail < 0) return;
+    const vwap = officialVwap ?? bars[tail].vwap;
+    // 標籤掛在虛線右端；數字有富果均價就用富果的。
+    labels.push({ x: x(tail), y: y(bars[tail].vwap), tape: true, text: '均 ' + tapePx(vwap, index),
+      kind: bars[tail].vwap > bars[tail].c ? 'TOP' : 'BOTTOM', prio: 0, color: '#E2E8F0', order: marks.length });
   }
 
   // 降階說明放不下時在「・」換行，不壓扁字。
@@ -515,13 +528,9 @@
       if (segStart !== null) flush(segStart, end - 1, parity);
     }
 
-    var step = niceStep(span, Math.max(3, Math.floor((price.y1 - price.y0) / 60)));
+    var step = niceStep(span, Math.max(3, Math.floor((price.y1 - price.y0) / (opts.tape ? 30 : 60))));
     var ticks = [];
-    if (opts.tape) {
-      for (let n = 1; n <= 7; n++) ticks.push(range.lo + span * n / 8);
-    } else {
-      for (var t = Math.ceil(range.lo / step) * step; t <= range.hi; t += step) ticks.push(t);
-    }
+    for (var t = Math.ceil(range.lo / step) * step; t <= range.hi; t += step) ticks.push(t);
     ctx.strokeStyle = C.grid;
     ctx.lineWidth = 1;
     ctx.setLineDash([]);
@@ -586,7 +595,7 @@
       }
     }
     var labelReq = [];
-    if (opts.tape) drawTape(ctx, bars, xOf, yOf, labelReq, index, isLiveQuote(live));
+    if (opts.tape) drawTape(ctx, bars, xOf, yOf, labelReq, index, isLiveQuote(live), opts.officialVwap);
     var bodyW = Math.max(1, Math.min(26, spacing * 0.68));
     const candles = out.candles = [];
     for (var j = start; !opts.tape && j < end; j++) {
@@ -718,7 +727,7 @@
       var r = { x: plot.x1 + 3, y: y - 7, w: axisW - 6, h: 14 };
       if (y < price.y0 + 6 || y > price.y1 - 6) return;
       if (sched.placed.some(function (p) { return overlap(r, p); })) return;
-      const label = opts.tape ? fmtPx(tv, index) : fmtAxis(tv, index);
+      const label = opts.tape ? tapePx(tv, index) : fmtAxis(tv, index);
       if (out.yTicks.includes(label)) return;
       out.yTicks.push(label);
       ctx.fillText(label, plot.x1 + 6, y);
@@ -741,7 +750,7 @@
     for (const above of [true, false]) {
       const far = pins.filter(l => l.kind === 'target' && (l.price > range.hi) === above);
       if (far.length) grouped.push({...far[0], text: far.length === 1 ? far[0].text :
-        '遠目標 ' + far[0].text + '～' + far.at(-1).text});
+        '遠目標 ' + far[0].text + ' ～ ' + far.at(-1).text});
     }
     grouped.forEach(function (lv) {
       var upPin = lv.price > range.hi;
@@ -807,10 +816,10 @@
       }
       out.cursor = null;
       if (out.highlight && x != null && y >= plot.y0) {
-        const labels = labelReq.filter(r=>r.hidden && Math.abs(r.x-xOf(idx)) < .5).map(r=>r.text);
         const cy = Math.min(price.y1, Math.max(price.y0, y));
         const px = range.hi - (cy-price.y0)*span/(price.y1-price.y0);
-        out.cursor = crosshair(gh.ctx, xOf(idx), cy, fmtPx(px,index), b, b[key], shape, labels, plot, axisW, index, out.capsules);
+        out.cursor = crosshair(gh.ctx, xOf(idx), cy, fmtPx(px,index), b, b[key], plot, price, axisW, index,
+          out.capsules, candles, opts.hoverBox !== false);
       }
     };
     out.hover();
@@ -1021,14 +1030,25 @@
     }
   }
 
-  function crosshair(ctx, x, y, px, b, bar, shape, labels, plot, axisW, index, capsules) {
+  // 浮框停在價格區四角中蓋到最少 K 棒的一角，同分時取游標反側。
+  function hoverCorner(x, y, w, h, price, candles) {
+    const left = price.x0 + 6, right = price.x1 - w - 6, top = price.y0 + 4, bottom = price.y1 - h - 4;
+    const farX = x < (price.x0 + price.x1) / 2 ? right : left;
+    const farY = y < (price.y0 + price.y1) / 2 ? bottom : top;
+    const nearX = farX === right ? left : right, nearY = farY === bottom ? top : bottom;
+    let best = null;
+    for (const [a, t] of [[farX, farY], [farX, nearY], [nearX, farY], [nearX, nearY]]) {
+      const box = {x: a, y: t, w, h};
+      const hits = candles.filter(c => overlap(box, c)).length + (x >= a && x <= a + w ? 1000 : 0);
+      if (!best || hits < best.hits) best = {x: a, y: t, hits};
+    }
+    return best;
+  }
+
+  function crosshair(ctx, x, y, px, b, bar, plot, price, axisW, index, capsules, candles, showBox) {
     const f = v => fmtPx(v, index);
     const rows = [b.timestamp, `開 ${f(bar.o)}　高 ${f(bar.h)}`, `低 ${f(bar.l)}　收 ${f(bar.c)}`,
-      [b.change_text_pct, !index && b.volume != null && '量 '+volumeText(b.volume), shape].filter(Boolean).join('　')];
-    for (const [k, label] of [['confirm','確認'],['defense','防守'],['invalidation','失效']]) {
-      if (b.line_distances?.[k]) rows.push(label+'　'+b.line_distances[k]);
-    }
-    rows.push(...labels);
+      [b.change_text_pct, !index && b.volume != null && '量 '+volumeText(b.volume)].filter(Boolean).join('　')];
     ctx.save();
     ctx.strokeStyle = '#CBD5E1';
     ctx.lineWidth = 1;
@@ -1056,12 +1076,11 @@
     ctx.strokeStyle = C.confirm;
     ctx.beginPath(); ctx.moveTo(plot.x1-5,y); ctx.lineTo(plot.x1,tagY+9); ctx.stroke();
     pill(plot.x1,tagY,axisW,px);
-    const right = plot.x1-x > x-plot.x0;
-    const w = Math.min(Math.max(...rows.map(s=>ctx.measureText(s).width))+20,
-                       (right ? plot.x1-x : x-plot.x0)-17);
+    if (!showBox) { ctx.restore(); return null; }
+    const w = Math.min(Math.max(...rows.map(s=>ctx.measureText(s).width))+20, plot.x1-plot.x0-12);
     const h = rows.length*19+12;
-    const a = right ? x+16 : x-16-w, t = Math.max(plot.y0,Math.min(y-h/2,plot.y1-h));
-    ctx.fillStyle = 'rgba(11,15,23,.95)';
+    const {x: a, y: t} = hoverCorner(x, y, w, h, price, candles);
+    ctx.fillStyle = 'rgba(11,15,23,0.62)';
     ctx.beginPath(); ctx.roundRect(a,t,w,h,7); ctx.fill(); ctx.stroke();
     rows.forEach((r,i) => {
       ctx.fillStyle = i === 0 ? C.confirm : i === 3 ? changeColor(parseFloat(b.change_text_pct)) : C.macro;
