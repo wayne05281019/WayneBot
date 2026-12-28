@@ -44,6 +44,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #search:focus { outline: none; border-color: var(--confirm); }
 #search::placeholder { color: var(--muted); }
 .hdr-symbol, .hdr-name { font-weight: 700; font-size: 17px; }
+.hdr-chain { height: 22px; padding: 0 8px; border-radius: 999px; font-size: 13px; font-weight: 800;
+  border: 1px solid #E2E8F0; background: #1E293B; color: #F8FAFC; flex: 0 0 auto; }
+.hdr-chain:hover { border-color: var(--gold); color: var(--gold); }
+.hdr-clock { color: var(--muted); font-size: 13px; font-weight: 700; letter-spacing: 0.02em; }
 .hdr-badges { display: inline-flex; gap: 4px; }
 .badge { font-size: 13px; padding: 1px 4px; border-radius: 4px; border: 1px solid currentColor; }
 .badge.stop { color: var(--stop); } .badge.caution { color: var(--caution); } .badge.neutral { color: var(--muted); }
@@ -212,6 +216,8 @@ table.lines td.dist { text-align: right; color: var(--secondary); width: 115px; 
 .targets { margin-top: 4px; font-size: 14px; }
 .t-row { display: flex; gap: 6px; justify-content: space-between; }
 .t-row.reached { color: var(--muted); }
+.t-row.rr-ok .rr { color: var(--text); }
+.t-row.rr-weak .rr { opacity: 0.55; }
 .t-row .t-px { font-weight: 600; min-width: 64px; }
 .scen { margin-top: 4px; font-size: 14px; font-weight: 700; display: grid; gap: 3px; }
 .scen div { padding: 2px 5px; border: 1px solid #475569; border-radius: 5px; text-wrap: pretty; }
@@ -439,7 +445,8 @@ body.drawer-open #side { flex-basis: 480px; visibility: hidden; }
   #hdr-name { grid-column:2; grid-row:2; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
   #hdr-price { grid-column:3; grid-row:1; justify-self:end; font-size:18px; }
   #hdr-change { grid-column:3; grid-row:2; justify-self:end; font-size:13px; }
-  #star { grid-column:4; grid-row:1/3; justify-self:end; }
+  #star { grid-column:4; grid-row:1; justify-self:end; }
+  #hdr-chain { grid-column:4; grid-row:2; justify-self:end; height:20px; font-size:13px; padding:0 5px; }
   #hdr-badges, #hdr-ts, #hdr-dot, #hdr-alerts, .tb-center, #seg-view, .drawer-head span { display:none; }
   .scanner-btn { width:52px; height:44px; padding:0 2px; white-space:normal; line-height:1.2; font-size:13px; border-radius:7px; }
   #pages, .page { height:auto; }

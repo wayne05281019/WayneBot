@@ -1447,6 +1447,54 @@ def _bars_for_subwave(bars: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return out
 
 
+def _bar_volume(bar: Dict[str, Any]) -> float:
+    try:
+        return float(bar.get("volume") or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _refresh_vol_coverage(
+    payload: Dict[str, Any],
+    meta: Dict[str, Any],
+    honesty: Dict[str, Any],
+    bars60: Sequence[Dict[str, Any]],
+    bars30: Sequence[Dict[str, Any]],
+    bars15: Sequence[Dict[str, Any]],
+) -> None:
+    """補柱後若已有足夠有量分 K，重算覆蓋比並清掉過期「分 K 量缺」警語。"""
+    pooled = list(bars60 or []) + list(bars30 or []) + list(bars15 or [])
+    with_vol = [b for b in pooled if _bar_volume(b) > 0]
+    if len(with_vol) < 5:
+        return
+    as_of = _ymd(meta.get("latest_daily_date") or meta.get("as_of_date"))
+    day_src = list(bars30 or []) or list(bars60 or []) or list(bars15 or [])
+    day_bars = [b for b in day_src if _ymd(b.get("trade_date") or b.get("timestamp")) == as_of]
+    intra = sum(_bar_volume(b) for b in (day_bars or with_vol))
+    daily = _num(honesty.get("daily_vol_raw"))
+    if daily is None:
+        last = list(payload.get("bars_daily") or [])[-1:]
+        if last:
+            daily = _num(last[0].get("volume"))
+    honesty["intraday_vol_sum"] = intra
+    note = str(honesty.get("vol_coverage_note") or "")
+    if daily and daily > 0 and intra > 0:
+        ratio = round(intra / float(daily), 4)
+        honesty["vol_ratio_vs_daily"] = ratio
+        honesty["daily_vol_raw"] = daily
+        if ratio >= 0.85:
+            honesty["intraday_vol_reliable"] = True
+            honesty["vol_coverage_note"] = "分 K 量覆蓋足夠，仍以官方日量為準"
+        else:
+            honesty["intraday_vol_reliable"] = False
+            honesty["vol_coverage_note"] = (
+                f"分 K 量僅佔官方日量 {ratio * 100:.1f}%，尾盤撮合未計入，慎用分 K 五／二十日量比"
+            )
+    elif intra > 0 and ("量缺" in note or not note or honesty.get("intraday_vol_reliable") is False):
+        honesty["intraday_vol_reliable"] = True
+        honesty["vol_coverage_note"] = "分 K 量覆蓋足夠，仍以官方日量為準"
+
+
 def _minute_status(count: int) -> str:
     if count <= 0:
         return "unavailable"
@@ -1489,6 +1537,7 @@ def _refresh_after_minute_hydrate(payload: Dict[str, Any]) -> Dict[str, Any]:
         honesty["30m"] = honesty.get("30m") if honesty.get("30m") in {"ok", "partial"} else _minute_status(len(bars30))
     if bars15:
         honesty["15m"] = honesty.get("15m") if honesty.get("15m") in {"ok", "partial"} else _minute_status(len(bars15))
+    _refresh_vol_coverage(out, meta, honesty, bars60, bars30, bars15)
     meta["intraday_availability"] = honesty
     if frozen:
         out["meta"] = meta
@@ -2888,6 +2937,9 @@ _OVERVIEW_TTL_S = 15.0
 _TX_DAY_LIVE_TTL_S = 45.0
 _TX_DAY_SNAP_LOCK = threading.Lock()
 _TX_DAY_SNAP: Dict[str, Any] = {"date": "", "field": None, "fetched_mono": 0.0}
+_US_LIVE_TTL_S = 60.0
+_US_LIVE_LOCK = threading.Lock()
+_US_LIVE: Dict[str, Any] = {"mono": 0.0, "quotes": None}
 
 
 def _change_from_pct(value, pct):
@@ -3059,6 +3111,71 @@ def _closed_quote_from_db(path, sid):
     }
 
 
+def _yahoo_us_index_field(yid: str) -> Optional[Dict[str, Any]]:
+    """Yahoo 指數即時一口，逾時 3s、失敗回 None、不寫庫。"""
+    import requests
+
+    resp = requests.get(
+        f"https://query1.finance.yahoo.com/v8/finance/chart/{yid}",
+        params={"interval": "1m", "range": "1d"},
+        headers={"User-Agent": "Mozilla/5.0"},
+        timeout=3.0,
+    )
+    resp.raise_for_status()
+    result = ((resp.json() or {}).get("chart") or {}).get("result") or []
+    if not result:
+        return None
+    meta = result[0].get("meta") or {}
+    px = _num(meta.get("regularMarketPrice"))
+    if not px:
+        return None
+    prev = _num(meta.get("previousClose") or meta.get("chartPreviousClose"))
+    pct = ((px - prev) / prev * 100.0) if prev else _num(meta.get("regularMarketChangePercent"))
+    chg = (px - prev) if prev else _num(meta.get("regularMarketChange"))
+    day = None
+    ts = meta.get("regularMarketTime")
+    if ts:
+        try:
+            from zoneinfo import ZoneInfo
+
+            day = datetime.fromtimestamp(int(ts), tz=ZoneInfo("America/New_York")).strftime("%Y%m%d")
+        except (OSError, OverflowError, TypeError, ValueError):
+            day = None
+    return _field(px, pct, day, "yahoo", "live", change=chg, live=True)
+
+
+def _fetch_yahoo_us_index_quotes() -> Dict[str, Dict[str, Any]]:
+    out: Dict[str, Dict[str, Any]] = {}
+    for key, yid in (("sox", "^SOX"), ("nasdaq", "^IXIC")):
+        try:
+            hit = _yahoo_us_index_field(yid)
+        except Exception:
+            hit = None
+        if hit:
+            out[key] = hit
+    return out
+
+
+def _live_us_index_quote(clock: Optional[Dict[str, Any]] = None) -> Dict[str, Dict[str, Any]]:
+    """美股盤中 60s 純記憶體快取；休市／失敗回空，由呼叫端降級 _us_fields。"""
+    if str((clock or {}).get("us") or "") != "open":
+        return {}
+    nowm = time.monotonic()
+    with _US_LIVE_LOCK:
+        cached = _US_LIVE.get("quotes")
+        if cached is not None and nowm - float(_US_LIVE.get("mono") or 0) < _US_LIVE_TTL_S:
+            return dict(cached)
+    try:
+        quotes = dict(_YAHOO_EXEC.submit(_fetch_yahoo_us_index_quotes).result(timeout=3.0) or {})
+    except Exception:
+        logger.warning("terminal-v2 美股指數 Yahoo 逾時或失敗")
+        quotes = {}
+    with _US_LIVE_LOCK:
+        _US_LIVE["mono"] = time.monotonic()
+        _US_LIVE["quotes"] = quotes
+    return dict(quotes)
+
+
 def _us_fields(con):
     row = _row(con, "SELECT as_of, payload FROM us_overnight ORDER BY as_of DESC LIMIT 1")
     try:
@@ -3156,7 +3273,23 @@ def market_overview_view(*, db_path=None, now=None):
                       "tx_night": _db_tx(con, "night"),
                       "tsmc": _db_stock(con, "2330"),
                       **_us_fields(con)}
+        live_us = _live_us_index_quote(clock)
+        for key in ("sox", "nasdaq"):
+            hit = live_us.get(key)
+            if hit and hit.get("value") is not None:
+                fields[key] = hit
+            else:
+                cur = dict(fields.get(key) or _field())
+                cur["live"] = False
+                fields[key] = cur
         fields.update({k: v for k, v in live.items() if v})
+        for key, val in list(fields.items()):
+            if not isinstance(val, dict):
+                continue
+            if "live" not in val:
+                stamped = dict(val)
+                stamped["live"] = stamped.get("status") == "live"
+                fields[key] = stamped
         context = dict(load_market_regime_context(path))
         taiex_pct = fields["taiex"]["pct_change"]
         tx_night_pct = (fields.get("tx_night") or {}).get("pct_change")
@@ -3452,9 +3585,38 @@ def sector_heatmap_view(as_of: str = "", db_path: Optional[str] = None, macro_re
             "tabs": {k: [] for k in ("buildup", "ignite", "safe_haven", "rotate_out")},
             "all_chains": [],
             "counter_clusters": [],
+            "cluster_names": {},
             "note": "db_unavailable",
         }
+    payload = dict(payload or {})
+    payload["cluster_names"] = _cluster_names(path, payload.get("counter_clusters") or [])
     return 200, payload
+
+
+def _cluster_names(db_path: Optional[str], clusters: Sequence[Dict[str, Any]]) -> Dict[str, str]:
+    sids: List[str] = []
+    for pack in clusters or []:
+        for sid in pack.get("symbols") or []:
+            text = str(sid or "").strip().upper()
+            if text and text not in sids:
+                sids.append(text)
+    if not db_path or not sids:
+        return {}
+    try:
+        marks = ",".join("?" * len(sids))
+        with _read(db_path) as con:
+            rows = con.execute(
+                f"SELECT stock_id, stock_name FROM stock_universe WHERE upper(stock_id) IN ({marks})",
+                sids,
+            ).fetchall()
+    except sqlite3.Error:
+        return {}
+    out: Dict[str, str] = {}
+    for sid, name in rows or []:
+        key = str(sid or "").strip().upper()
+        if key:
+            out[key] = str(name or "")
+    return out
 
 
 def handle_live_request(handler, route):
