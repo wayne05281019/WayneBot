@@ -26,17 +26,22 @@
     <span id="hdr-dot" class="status-dot dot-grey" title="報價狀態"></span>
     <span id="hdr-ts" class="hdr-ts num"></span>
   </div>
+  <div id="hdr-alerts" role="status" aria-label="個股警示"></div>
   <nav class="tb-center" aria-label="頁面">
     <button class="pill active" data-page="wave">波浪終端</button>
     <button class="pill" data-page="river">估值河流</button>
     <button class="pill" data-page="heat">資金熱力圖</button>
   </nav>
   <div class="tb-right">
-    <span id="hdr-regime" class="regime-light"></span>
     <button id="btn-scanner" class="scanner-btn" type="button" aria-controls="drawer" aria-expanded="false">選股 / 自選</button>
   </div>
   <div id="progress" hidden></div>
 </header>
+
+<div id="idx-strip" class="num" aria-label="大盤燈號與跨市場指數">
+  <span id="hdr-regime" class="regime-light"></span>
+  <div id="idx-list"></div>
+</div>
 
 <main id="pages">
   <section id="page-wave" class="page active">
@@ -58,6 +63,7 @@
           <summary>更多圖層 <span>4</span> ▾</summary>
           <div id="seg-layers">
             <button data-layer="macro" class="active">大浪</button><button data-layer="pattern" class="active">型態</button><button data-layer="lines" class="active">三線</button><button data-layer="sub" class="active">細微波</button><button data-layer="ma">均線</button><button data-layer="spike">60日爆量</button><button data-layer="fib">黃金分割</button>
+            <button type="button" id="hover-box" class="active" aria-pressed="true">懸停框：顯示</button>
           </div>
         </details>
         <button id="clear-overlay" type="button" hidden>× 清除疊線</button>
@@ -104,9 +110,18 @@
           <button type="button" data-side="holding">已持有</button><button type="button" data-side="watching" class="active">未持有</button>
           <button id="side-expand" type="button" hidden>展開細節</button>
         </div>
+        <div id="quick-verdict" role="status"></div>
         <div id="view-panel"></div>
         <div id="intent-panel"></div>
       </section>
+      <details id="risk-brief" hidden>
+        <summary id="risk-brief-sum">風險梯隊與必看</summary>
+        <div id="risk-brief-body"></div>
+      </details>
+      <details id="chip-ctx" hidden>
+        <summary id="chip-ctx-sum">盤後籌碼與事件</summary>
+        <div id="chip-ctx-body"></div>
+      </details>
       <section class="card" id="card1"></section>
       <section class="card" id="card2"></section>
       <section class="card" id="card3"></section>
@@ -133,12 +148,12 @@
     <div id="river-root" class="river-root">
       <header class="river-head">
         <h2>估值河流</h2>
-        <p class="river-sub">雙軌 PE／PS　滾動推論，非買訊　目前代號：<b class="ph-symbol"></b></p>
+        <p class="river-sub">雙軌 PE／PS　滾動推論，非買訊　目前代號：<b class="ph-symbol"></b><span id="river-base"></span></p>
       </header>
       <div id="river-alerts" class="river-alerts" aria-label="估值警訊"></div>
       <div id="river-tracks" class="river-tracks" aria-label="雙軌摘要"></div>
       <section id="river-official" class="river-block" aria-label="官方對照"></section>
-      <p id="river-anchor" class="river-anchor">晶圓代工龍頭常見本益比天花板參照帶約 20x–25x，僅供對照、非買訊</p>
+      <p id="river-anchor" class="river-anchor">全市場參照錨（台積電）：晶圓代工龍頭常見本益比天花板參照帶約 20x–25x，僅供對照、非買訊</p>
       <p id="river-empty" class="river-empty" hidden></p>
       <details id="river-detail">
         <summary>估值明細</summary>
