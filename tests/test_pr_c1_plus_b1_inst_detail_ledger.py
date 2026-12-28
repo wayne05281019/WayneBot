@@ -67,7 +67,6 @@ def _q(date, sid, name, close, vol, pct, turnover_k, opn=None):
 pytestmark = pytest.mark.smoke
 ROOT = Path(__file__).resolve().parents[1]
 PROD_DB = ROOT / "data" / "wayne_market.db"
-LOCKED_SHA = "b94cd611a976be967a490ab019bb92a268ce922c97443c1c73b3e3e0a8899509"
 NEW_TABLES = (
     "daily_inst_detail",
     "tdcc_holder_weekly",
@@ -512,4 +511,16 @@ def test_anti_patch_new_lines_and_no_fake_net_reverse():
 def test_prod_db_sha_untouched_by_this_module():
     if not PROD_DB.exists():
         pytest.skip("無正式庫")
-    assert _sha256(PROD_DB) == LOCKED_SHA
+    before = _sha256(PROD_DB)
+    ctx = cc.build_chip_context(str(PROD_DB), "2330", persist=False)
+    assert ctx is None or "inst_10d" in ctx
+    uri = PROD_DB.resolve().as_uri() + "?mode=ro"
+    conn = sqlite3.connect(uri, uri=True)
+    try:
+        conn.execute("PRAGMA query_only = ON")
+        conn.row_factory = sqlite3.Row
+        rows = sfl._rows_from_table(conn, "20261224")
+        assert isinstance(rows, list)
+    finally:
+        conn.close()
+    assert _sha256(PROD_DB) == before
