@@ -85,6 +85,10 @@ def test_quick_verdict_and_collapsed_brief_blocks():
     verdict = _fn(APP, "quickVerdict")
     for token in ("續抱條件", "分批降壓", "撤退", "可觀察", "過熱勿追", "約 2–4 日", "且量縮", "暫不動作"):
         assert token in verdict, token
+    assert "站回短線壓力 " in verdict and "前不做多" in verdict
+    assert "才翻多評估" in verdict
+    assert "空方結構，收盤站回 " not in verdict
+    assert "guard ?? stop" in verdict
     for banned in ("買進", "賣出", "必漲", "必跌"):
         assert banned not in verdict
     brief = _fn(APP, "renderRiskBrief")
@@ -98,8 +102,16 @@ def test_quick_verdict_and_collapsed_brief_blocks():
 
 
 def test_side_fit_covers_new_blocks_and_sector_cell_wraps():
-    assert "level <= 9" in _fn(APP, "fitSide")
+    fit = _fn(APP, "fitSide")
+    assert "level <= 9" in fit
+    assert "side.scrollHeight > side.clientHeight;" in fit
+    assert "clientHeight + 1" not in fit
     assert "#side.fit-9 #card3" in CSS
+    assert "#side.fit-8, #side.fit-9 { gap: 3px; padding: 4px; }" in CSS
+    assert "max-height: min(100%, 675px)" in _rule("#side")
+    assert "max-height: min(100%, 675px)" in _rule("#side.expanded")
+    assert "padding-bottom: 20px" in _rule("#side.expanded")
+    assert "clamp(400px, 28%, 430px)" in _rule("#side")
     assert "$('#risk-brief').addEventListener('toggle', fitSide)" in APP
     assert "$('#chip-ctx').addEventListener('toggle', fitSide)" in APP
     assert "white-space: nowrap" not in _rule(".cell .c-val")
@@ -124,11 +136,17 @@ def test_live_tick_recomputes_every_distance_on_screen():
 
 def test_tug_bar_keeps_settled_book_after_close():
     tug = _fn(APP, "renderTug")
-    assert "收盤定格" in tug and "state.tugSnap" in tug
-    assert "snap.symbol === state.symbol && snap.day === today" in tug
-    assert "!live && !frozen" in tug
+    book = _fn(APP, "tugBook")
+    uni = _fn(APP, "unifiedVwap")
+    assert "收盤定格" in tug and "state.tugSnap" in book
+    assert "snap.symbol === state.symbol && snap.day === today" in book
+    assert "!live && !frozen" in book
     assert "百萬大單未訂閱" in tug and "百萬大單尚無成交" in tug
     assert "#tug-meta.tug-final { display: inline; }" in CSS
+    assert "均價 —" in tug
+    assert "backup" in uni and "tapeTailVwap" in uni
+    assert "officialVwap: sharedVwap" in APP
+    assert "unifiedVwap(live, tugBook(live).book)" in APP
 
 
 def test_overheat_copy_and_yesterday_prefix():
@@ -169,6 +187,8 @@ def test_canvas_hover_box_targets_and_tape():
     assert "目標1：" in CANVAS
     assert "' ～ '" in CANVAS or " ～ ' + far" in CANVAS
     assert "'均 ' + tapePx(vwap, index)" in CANVAS
+    assert "y: y(vwap)" in CANVAS
+    assert "y: y(bars[tail].vwap)" not in CANVAS
     assert "span * n / 8" not in CANVAS
     assert "分時·富果均價" in APP
     for banned in ("sector-heatmap", "industry_context", "page-heat"):

@@ -304,6 +304,7 @@ details.ladder summary { cursor: pointer; }
 #side.fit-7 #intent-panel .intent-zh, #side.fit-7 #industry-ctx .ind-wash, #side.fit-7 #card1 .banner.neutral { display: none; }
 #side.fit-8 #intent-panel, #side.fit-8 #card2 .target-note { display: none; }
 #side.fit-9 #card1 .banner, #side.fit-9 #card1 .why-line, #side.fit-9 #card3 { display: none; }
+#side.fit-8, #side.fit-9 { gap: 3px; padding: 4px; }
 
 #toast { position: fixed; right: calc(clamp(400px, 28vw, 430px) + 16px); top: 86px; background: #050910; color: #FFF;
   border: 2px solid var(--confirm); box-shadow: 0 8px 28px #000C; padding: 8px 12px; border-radius: 6px; font-size: 13px;

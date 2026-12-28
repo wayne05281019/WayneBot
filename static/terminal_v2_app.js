@@ -699,7 +699,14 @@
     if (meta.is_disposition || wv.status_note === 'disposition_range') {
       return '暫不動作：處置分盤，只觀察防守 ' + px(guard) + '，不追價。';
     }
-    if (bear) return '暫不動作：空方結構，收盤站回 ' + px(stop ?? guard) + ' 以上才重新評估。';
+    if (bear) {
+      if (guard != null && stop != null && guard !== stop) {
+        return '暫不動作：空方結構，站回短線壓力 ' + px(guard) + ' 前不做多（站回 ' + px(stop) + ' 以上才翻多評估）。';
+      }
+      const one = guard ?? stop;
+      return one == null ? '暫不動作：空方結構，等重新站回再看。'
+        : '暫不動作：空方結構，站回短線壓力 ' + px(one) + ' 前不做多。';
+    }
     if (under(stop)) return '暫不動作：現價低於失效 ' + px(stop) + '，站回前只觀察。';
     const zone = wv.pullback_watch_zone || state.data.risk_brief?.ideal_watch_zone || {};
     const lo = zone.zone_low ?? zone.low, hi = zone.zone_high ?? zone.high;
@@ -1004,7 +1011,15 @@
     $('#fresh-text').textContent = text;
   }
 
-  function renderTug(q) {
+  function tapeTailVwap(q) {
+    const pts = (q && q.intraday_points) || [];
+    for (let i = pts.length - 1; i >= 0; i--) if (pts[i].vwap != null) return pts[i].vwap;
+    return null;
+  }
+  function isFugleQuote(q) {
+    return !!q && (q.price_source === 'fugle' || q.intraday_flow?.source === 'fugle');
+  }
+  function tugBook(q) {
     const frozen = state.data?.payload?.meta?.is_liquidity_frozen === true;
     const flow = q?.intraday_flow || {}, st = flow.market_status;
     const live = !!q && isLiveQuote(q) && st === 'open';
@@ -1018,7 +1033,18 @@
       if (typeof flow.outer_ratio === 'number') settled = flow;
       else if (snap && snap.symbol === state.symbol && snap.day === today) settled = snap;
     }
-    const book = live ? flow : settled;
+    return {frozen, flow, st, live, settled, book: live ? flow : settled};
+  }
+  function unifiedVwap(q, book) {
+    const bookPx = book && book.vwap != null ? book.vwap : null;
+    const tape = tapeTailVwap(q);
+    const backup = !!q && (q.price_source === 'yesterday' || (isLiveQuote(q) && !isFugleQuote(q)));
+    if (backup) return tape;
+    return bookPx ?? tape;
+  }
+  function renderTug(q) {
+    const {frozen, flow, st, live, settled, book} = tugBook(q);
+    const vwap = unifiedVwap(q, book);
     const ratio = typeof book?.outer_ratio === 'number' ? Math.max(0, Math.min(1, book.outer_ratio)) : null;
     const track = $('#tug-track');
     track.classList.toggle('has-data', ratio != null);
@@ -1032,10 +1058,10 @@
       const unit = q.market === 'EM' ? '股' : '張';
       if (flow.net_buy_5m != null) info.push('5分淨買 ' + signed(flow.net_buy_5m, 0) + unit);
       if (flow.rs_vs_taiex != null) info.push('相對大盤 ' + signed(flow.rs_vs_taiex, 2) + '%');
-      if (flow.vwap != null) info.push('均價 ' + TV2Canvas.fmtPx(flow.vwap));
+      if (vwap != null) info.push('均價 ' + TV2Canvas.fmtPx(vwap));
     } else if (settled) {
       info.push('收盤定格');
-      if (settled.vwap != null) info.push('均價 ' + TV2Canvas.fmtPx(settled.vwap));
+      info.push(vwap != null ? '均價 ' + TV2Canvas.fmtPx(vwap) : '均價 —');
     }
     const meta = $('#tug-meta');
     meta.classList.toggle('tug-final', !!settled);
@@ -1120,7 +1146,7 @@
     expand.hidden = !state.sideExpanded;
     expand.textContent = state.sideExpanded ? '收合細節' : '展開細節';
     if (mobile.matches || state.sideExpanded) return;
-    for (let level = 1; level <= 9 && side.scrollHeight > side.clientHeight + 1; level++) {
+    for (let level = 1; level <= 9 && side.scrollHeight > side.clientHeight; level++) {
       side.classList.add('fit-' + level);
       expand.hidden = false;
     }
@@ -1181,14 +1207,14 @@
       frozenMeta && status === 'unavailable_frozen' && !minute.some(b => b.is_live_overlay) ? STATUS_TEXT.unavailable_frozen :
       state.tf === '15m' && !minute.length && payload.meta?.is_disposition ? '處置分盤不降 15 分，請看 60 分' :
       !minute.length ? '此週期暫無分K資料' : null;
-    const fugle = isLiveQuote(live) && (live.price_source === 'fugle' || live.intraday_flow?.source === 'fugle');
-    const fugleVwap = fugle ? live.intraday_flow?.vwap ?? null : null;
+    const sharedVwap = unifiedVwap(live, tugBook(live).book);
+    const fugleVwap = isFugleQuote(live) ? sharedVwap : null;
     layout.minute = window.TV2Canvas.drawPane($('#pane-minute .layer-base'), $('#pane-minute .layer-hud'), {
       pane: 'minute', bars: minute, segments: payload.overlay_segments || [], presentation: p,
       layers: state.layers, basis: 'raw', compact: false, tf: state.tf, unavailable, tape, scan, live,
       frozen: frozenMeta, viewport: state.viewport[state.tf], subTag: tape ? '' : subwaveText(payload, state.tf),
       subwaveTf: (payload.meta || {}).subwave_tf,
-      hoverBox: state.hoverBox, officialVwap: fugleVwap,
+      hoverBox: state.hoverBox, officialVwap: sharedVwap,
       hudTitle: tape ? (fugleVwap != null ? '分時·富果均價' : '分時' + (minute.some(b => b.vwap != null) ? '・虛線近似均價' : '')) :
         state.tf + ' 原始' + (statusNote ? '・' + statusNote : '')
     });

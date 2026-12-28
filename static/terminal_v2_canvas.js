@@ -396,11 +396,14 @@
     });
     let tail = bars.length - 1;
     while (tail >= 0 && bars[tail].vwap == null) tail--;
-    if (tail < 0) return;
+    if (officialVwap == null && tail < 0) return;
+    if (tail < 0) tail = bars.length - 1;
     const vwap = officialVwap ?? bars[tail].vwap;
-    // 標籤掛在虛線右端；數字有富果均價就用富果的。
-    labels.push({ x: x(tail), y: y(bars[tail].vwap), tape: true, text: '均 ' + tapePx(vwap, index),
-      kind: bars[tail].vwap > bars[tail].c ? 'TOP' : 'BOTTOM', prio: 0, color: '#E2E8F0', order: marks.length });
+    if (vwap == null) return;
+    // 標籤掛在均價口徑的價位；與拔河條同一數字。
+    const anchor = bars[tail].vwap != null ? bars[tail].vwap : vwap;
+    labels.push({ x: x(tail), y: y(vwap), tape: true, text: '均 ' + tapePx(vwap, index),
+      kind: anchor > bars[tail].c ? 'TOP' : 'BOTTOM', prio: 0, color: '#E2E8F0', order: marks.length });
   }
 
   // 降階說明放不下時在「・」換行，不壓扁字。
