@@ -35,7 +35,7 @@ def test_symbols_api_read_only_and_phonetics(tmp_path, monkeypatch):
                         send_header=lambda *_: None, end_headers=lambda: None)
     api.handle_request(h, "/api/v2/symbols")
     body = json.loads(h.wfile.getvalue())
-    assert h.code == 200 and body["meta"]["count"] == 8
+    assert h.code == 200 and body["meta"]["count"] == 5 + 1 + len(api.INDEX_NAMES)
     for key, expected in zip(("來得光電", "南壓科", "台雞", "紅海", "臺灣大", "加權", "富衛香"),
                              ("7717", "2408", "2330", "2317", "3045", "TWII", "1260")):
         assert [r["symbol"] for r in body["items"] if api.phonetic_key(key) in r["phonetic_key"]] == [expected]

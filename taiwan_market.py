@@ -304,8 +304,144 @@ def _fetch_otc_index_month(year: int, month: int) -> List[Dict[str, Any]]:
     return []
 
 
+def _otc_complete_bar(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """統一櫃買日線：close 必有；缺 OHLC 時用 close 填滿，不准留下 NULL。"""
+    day = "".join(ch for ch in str((row or {}).get("date") or "") if ch.isdigit())[:8]
+    try:
+        close = float((row or {}).get("close"))
+    except (TypeError, ValueError):
+        return None
+    if len(day) != 8 or close <= 0:
+        return None
+    def _px(key: str) -> float:
+        try:
+            val = float((row or {}).get(key))
+        except (TypeError, ValueError):
+            val = 0.0
+        return val if val > 0 else close
+
+    vol = 0.0
+    try:
+        vol = float((row or {}).get("volume") or 0)
+    except (TypeError, ValueError):
+        vol = 0.0
+    pct = 0.0
+    try:
+        if (row or {}).get("pct_change") is not None:
+            pct = float(row.get("pct_change"))
+    except (TypeError, ValueError):
+        pct = 0.0
+    return {
+        "date": day,
+        "open": _px("open"),
+        "high": _px("high"),
+        "low": _px("low"),
+        "close": close,
+        "volume": vol,
+        "pct_change": pct,
+    }
+
+
+def _fetch_otc_fugle_ohlc() -> List[Dict[str, Any]]:
+    """富果 IX0043 日 K；無 Key 或失敗回空，不碰金鑰字元。"""
+    try:
+        import fugle_client
+    except Exception:
+        return []
+    try:
+        if not fugle_client.configured():
+            return []
+        now = datetime.now(timezone(timedelta(hours=8)))
+        start = (now - timedelta(days=70)).strftime("%Y-%m-%d")
+        end = now.strftime("%Y-%m-%d")
+        raw = fugle_client.client().historical_candles("OTC", start, end, "D") or []
+    except Exception:
+        logger.warning("櫃買指數富果日K抓不到", exc_info=True)
+        return []
+    out: List[Dict[str, Any]] = []
+    prev = None
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        day = "".join(ch for ch in str(item.get("date") or item.get("t") or "") if ch.isdigit())[:8]
+        try:
+            close = float(item.get("close") or item.get("c"))
+        except (TypeError, ValueError):
+            continue
+        if len(day) != 8 or close <= 0 or is_tw_index_off_session("OTC", day):
+            continue
+        pct = 0.0
+        if prev and prev > 0:
+            pct = (close - prev) / prev * 100.0
+        packed = _otc_complete_bar(
+            {
+                "date": day,
+                "open": item.get("open", item.get("o")),
+                "high": item.get("high", item.get("h")),
+                "low": item.get("low", item.get("l")),
+                "close": close,
+                "volume": item.get("volume", item.get("v")),
+                "pct_change": round(pct, 2),
+            }
+        )
+        if packed:
+            out.append(packed)
+            prev = close
+    return out
+
+
+def _fetch_otc_yahoo_ohlc(range_: str = "2mo") -> List[Dict[str, Any]]:
+    """Yahoo ^TWOII 完整 OHLC，格式對齊 _fetch_index_daily。"""
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/%5ETWOII?interval=1d&range={range_}"
+    try:
+        resp = _SESSION.get(url, timeout=20)
+        resp.raise_for_status()
+        result = (resp.json().get("chart") or {}).get("result") or []
+    except Exception:
+        logger.warning("櫃買指數 Yahoo 日K抓不到", exc_info=True)
+        return []
+    if not result:
+        return []
+    block = result[0]
+    stamps = block.get("timestamp") or []
+    q = ((block.get("indicators") or {}).get("quote") or [{}])[0]
+    opens = q.get("open") or []
+    highs = q.get("high") or []
+    lows = q.get("low") or []
+    closes = q.get("close") or []
+    vols = q.get("volume") or []
+    rows: List[Dict[str, Any]] = []
+    prev = None
+    for i, ts in enumerate(stamps):
+        cl = closes[i] if i < len(closes) else None
+        if cl is None:
+            continue
+        day = pd.Timestamp(ts, unit="s", tz="UTC").tz_convert("Asia/Taipei").strftime("%Y%m%d")
+        if is_tw_index_off_session("OTC", day):
+            continue
+        c = float(cl)
+        pct = 0.0
+        if prev and prev > 0:
+            pct = (c - prev) / prev * 100.0
+        packed = _otc_complete_bar(
+            {
+                "date": day,
+                "open": opens[i] if i < len(opens) else None,
+                "high": highs[i] if i < len(highs) else None,
+                "low": lows[i] if i < len(lows) else None,
+                "close": c,
+                "volume": vols[i] if i < len(vols) else 0,
+                "pct_change": round(pct, 2),
+            }
+        )
+        if packed:
+            rows.append(packed)
+            prev = c
+    return rows
+
+
 def _fetch_otc_index_bars() -> List[Dict[str, Any]]:
-    """近兩曆月櫃買指數日線（官方 tradingIndex）。"""
+    """櫃買指數日線：富果 IX0043 → Yahoo ^TWOII → 舊 TPEx 收盤（OHLC 用收填滿）。"""
     now = datetime.now(timezone(timedelta(hours=8)))
     months = [(now.year, now.month)]
     y, m = now.year, now.month - 1
@@ -315,12 +451,18 @@ def _fetch_otc_index_bars() -> List[Dict[str, Any]]:
     by_day: Dict[str, Dict[str, Any]] = {}
     for yy, mm in months:
         for row in _fetch_otc_index_month(yy, mm):
-            by_day[str(row["date"])] = row
+            packed = _otc_complete_bar(row)
+            if packed:
+                by_day[packed["date"]] = packed
+    for row in _fetch_otc_yahoo_ohlc():
+        by_day[row["date"]] = row
+    for row in _fetch_otc_fugle_ohlc():
+        by_day[row["date"]] = row
     return [by_day[k] for k in sorted(by_day)]
 
 
 def sync_otc_index_daily(db_path: str) -> Dict[str, Any]:
-    """盤後：櫃買指數寫入 index_daily symbol=OTC，並重算 ma20/ma60。"""
+    """盤後：櫃買指數寫入 index_daily symbol=OTC（含 OHLC），並重算 ma20/ma60。"""
     ensure_index_daily_table(db_path)
     bars = _fetch_otc_index_bars()
     if not bars:
@@ -331,14 +473,19 @@ def sync_otc_index_daily(db_path: str) -> Dict[str, Any]:
     dates: List[str] = []
     try:
         for row in bars:
-            day = str(row["date"])
-            close = float(row["close"])
+            packed = _otc_complete_bar(row)
+            if not packed:
+                continue
+            day = packed["date"]
             conn.execute(
                 """
                 INSERT INTO index_daily(
-                    date, symbol, close, volume, pct_change, regime, updated_at
-                ) VALUES (?, 'OTC', ?, ?, ?, 'unknown', ?)
+                    date, symbol, open, high, low, close, volume, pct_change, regime, updated_at
+                ) VALUES (?, 'OTC', ?, ?, ?, ?, ?, ?, 'unknown', ?)
                 ON CONFLICT(date, symbol) DO UPDATE SET
+                    open=excluded.open,
+                    high=excluded.high,
+                    low=excluded.low,
                     close=excluded.close,
                     volume=CASE
                         WHEN excluded.volume > 0 THEN excluded.volume
@@ -349,9 +496,12 @@ def sync_otc_index_daily(db_path: str) -> Dict[str, Any]:
                 """,
                 (
                     day,
-                    close,
-                    float(row.get("volume") or 0),
-                    float(row.get("pct_change") or 0),
+                    packed["open"],
+                    packed["high"],
+                    packed["low"],
+                    packed["close"],
+                    packed["volume"],
+                    packed["pct_change"],
                     now,
                 ),
             )
