@@ -8,6 +8,7 @@
   --muted: #CBD5E1;
   --up: #FF5C5C;
   --down: #2EE6B5;
+  --dn: var(--down);
   --gold: #FACC15;
   --confirm: #38BDF8;
   --defense: #F59E0B;
@@ -164,12 +165,21 @@ body.drawer-open .seg button { padding-inline: 3px; }
 .heat-tabs button { border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--muted); font-weight: 700; padding: 0 10px; height: 32px; }
 .heat-tabs button.active { background: #1E293B; color: var(--text); border-color: #334155; }
 .heat-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; min-width: 0; }
-.heat-card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.heat-card h3 { margin: 0; font-size: 14px; font-weight: 700; }
+.heat-card { background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--line); border-radius: 8px; padding: 8px 10px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.heat-card.fs-ignite { border-left-color: var(--up); background: #1A1012; }
+.heat-card.fs-buildup { border-left-color: var(--confirm); background: #101820; }
+.heat-card.fs-safe_haven { border-left-color: var(--dn); background: #0C1A16; }
+.heat-card.fs-rotate_out { border-left-color: var(--avoid); background: #1A1210; }
+.heat-card.is-current { border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); }
+.heat-card h3 { margin: 0; font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.heat-now { font-size: 13px; font-weight: 800; color: #0B0F17; background: var(--gold); border-radius: 4px; padding: 0 6px; line-height: 18px; }
 .heat-metrics { color: var(--muted); font-size: 13px; }
+.heat-tone-up { color: var(--up); font-weight: 700; }
+.heat-tone-dn { color: var(--dn); font-weight: 700; }
 .heat-badges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .heat-badge { font-size: 13px; padding: 2px 6px; border-radius: 4px; border: 1px solid currentColor; }
 .heat-badge.ignite { color: var(--confirm); }
+.heat-badge.rotate { color: #FEF3C7; border-color: var(--gold); background: #2D2006; }
 .heat-badge.wash { color: #FEF3C7; border-color: var(--caution); background: #2D2006; }
 .heat-badge.wash-hot { color: #FEE2E2; border-color: var(--avoid); background: #2F0B0E; }
 .heat-leader, .ind-jump { align-self: start; height: 30px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--confirm); background: #0C4A6E; color: #E0F2FE; font-weight: 700; }
@@ -332,7 +342,22 @@ body.drawer-open #side { flex-basis: 480px; visibility: hidden; }
 .drawer-head { border-bottom: 1px solid #334155; margin-bottom: 12px; padding-bottom: 10px; }
 .drawer-head span { margin-left: auto; font-size: 13px; color: var(--muted); }
 #drawer button { padding: 7px 10px; border-radius: 6px; }
+.stock-row .t-tag { margin-left: 6px; margin-right: 0; animation: none; }
+.stock-row .scan-hint { font-weight: 500; color: var(--secondary); }
+.stock-row .watch-marks { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.chip-ma { color: #FEE2E2; background: #2F0B0E; border: 1px solid var(--avoid); border-radius: 4px; padding: 0 5px; font-style: normal; font-weight: 700; }
+.chip-up { color: var(--up); font-style: normal; font-weight: 700; }
+.chip-dn { color: var(--dn); font-style: normal; font-weight: 700; }
+.chip-pe { color: var(--secondary); font-style: normal; }
+.touch.grade-break-inv { color: #FEE2E2; border-color: var(--invalid); background: #3F0D17; }
+.touch.grade-break-def { color: #FEE2E2; border-color: var(--avoid); background: #2F0B0E; }
+.touch.grade-near-def { color: #FEF3C7; border-color: var(--caution); background: #2D2006; }
+.touch.grade-hot { color: #FFEDD5; border-color: #F97316; background: #3B1A06; }
+.touch.grade-just { color: #D1FAE5; border-color: var(--go); background: #052E16; }
+.touch.grade-past { color: #A7F3D0; border-color: #14B8A6; background: #042F2E; }
+.touch.grade-near-conf { color: #E0F2FE; border-color: var(--confirm); background: #0C4A6E; }
 #drawer button.active, #drawer button:hover { background: #1e344c; color: #bae6fd; }
+#drawer #btn-export-scan { border: 1px solid var(--confirm); background: #0C4A6E; color: #E0F2FE; font-weight: 700; height: 30px; padding: 0 8px; }
 #drawer-close { font-size: 18px; }
 #strategies { flex-wrap: wrap; gap: 3px; }
 #strategies button { font-size: 13.5px; padding: 6px; }

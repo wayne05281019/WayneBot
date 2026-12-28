@@ -2731,6 +2731,96 @@ def _batch(bus, ids, now):
     return found
 
 
+def _overheat_blocked(levels):
+    """既有 levels 旁路：追高硬擋，或末段急噴且沒有確認價。"""
+    blob = levels or {}
+    hard = blob.get("chase_hard") or []
+    if hard:
+        return True
+    primary = str(blob.get("primary_code") or "")
+    confirm = _num(blob.get("confirm_px"))
+    return primary == "PARABOLIC_RUN" and not confirm
+
+
+def _watch_chip_snapshot(path, sids):
+    """單次 mode=ro + query_only 批次補季線／法人5日／PE；指數不進查。"""
+    empty = {"below_ma60": None, "inst_5d": None, "pe": None, "is_etf": False}
+    out = {sid: dict(empty) for sid in sids}
+    if not sids:
+        return out
+    marks = ",".join("?" * len(sids))
+    try:
+        con = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, timeout=0.4)
+    except sqlite3.Error:
+        return out
+    try:
+        con.execute("PRAGMA query_only=ON")
+        try:
+            for sid, asset in con.execute(
+                "SELECT stock_id, asset_type FROM stock_universe WHERE stock_id IN (" + marks + ")",
+                sids,
+            ):
+                out[sid]["is_etf"] = str(asset or "").upper().startswith("ETF")
+        except sqlite3.OperationalError:
+            pass
+        bars: Dict[str, List[Tuple[Any, ...]]] = {sid: [] for sid in sids}
+        try:
+            rows = con.execute(
+                "SELECT stock_id, date, close, foreign_net, trust_net, dealer_net FROM ("
+                " SELECT stock_id, date, close, foreign_net, trust_net, dealer_net,"
+                " ROW_NUMBER() OVER (PARTITION BY stock_id ORDER BY date DESC) AS rn"
+                " FROM daily_quotes WHERE stock_id IN (" + marks + ") AND close > 0"
+                ") WHERE rn <= 60",
+                sids,
+            ).fetchall()
+        except sqlite3.OperationalError:
+            rows = []
+        for row in rows:
+            pack = bars.get(row[0])
+            if pack is not None and len(pack) < 60:
+                pack.append(row)
+        for sid, pack in bars.items():
+            if len(pack) >= 60:
+                closes = [_num(r[2]) for r in pack]
+                closes = [c for c in closes if c]
+                if len(closes) >= 60:
+                    mean = sum(closes[:60]) / 60.0
+                    last = closes[0]
+                    out[sid]["below_ma60"] = bool(last < mean) if mean else None
+            nets = pack[:5]
+            seen = False
+            total = 0.0
+            for row in nets:
+                f, t, d = row[3], row[4], row[5]
+                if f is None and t is None and d is None:
+                    continue
+                seen = True
+                total += float(f or 0) + float(t or 0) + float(d or 0)
+            if seen:
+                out[sid]["inst_5d"] = int(round(total))
+        try:
+            pe_rows = con.execute(
+                "SELECT stock_id, pe FROM ("
+                " SELECT stock_id, pe, ROW_NUMBER() OVER (PARTITION BY stock_id ORDER BY date DESC) AS rn"
+                " FROM daily_valuation WHERE stock_id IN (" + marks + ")"
+                ") WHERE rn = 1",
+                sids,
+            ).fetchall()
+        except sqlite3.OperationalError:
+            pe_rows = []
+        for sid, pe in pe_rows:
+            if out[sid]["is_etf"]:
+                continue
+            n = _num(pe)
+            if n is not None and 0 < n <= 150:
+                out[sid]["pe"] = n
+    except sqlite3.Error:
+        return out
+    finally:
+        con.close()
+    return out
+
+
 def watchlist_quotes_view(symbols, *, db_path=None, now=None):
     ids = list(dict.fromkeys(s.strip().upper() for s in symbols.split(",") if s.strip()))
     if not 1 <= len(ids) <= 40 or not all(_SYMBOL_RE.fullmatch(s) for s in ids):
@@ -2759,6 +2849,11 @@ def watchlist_quotes_view(symbols, *, db_path=None, now=None):
             if rows[s]:
                 bus.quotes.put(s, rows[s])
     names = symbol_names_for(ids, bus.path)
+    chip_ids = [
+        s for s in ids
+        if info[s][0] and info[s][0] != "INDEX" and s not in INDEX_NAMES and _canonical_sid(s) not in INDEX_NAMES
+    ]
+    chips = _watch_chip_snapshot(bus.path, chip_ids)
     quotes = []
     for s in ids:
         item = _observe(bus, s, rows[s], now)
@@ -2766,8 +2861,23 @@ def watchlist_quotes_view(symbols, *, db_path=None, now=None):
             closed = _closed_quote_from_db(bus.path, s)
             if closed:
                 item = {**item, **closed}
-        quotes.append({"symbol": s, "name": names.get(s) or INDEX_NAMES.get(s, ""), **item,
-                       **_trigger(item.get("price"), info[s][-1], now)})
+        levels = info[s][-1] or {}
+        market = info[s][0]
+        snap = chips.get(s) or {}
+        index = market == "INDEX" or s in INDEX_NAMES or _canonical_sid(s) in INDEX_NAMES
+        pe = None if index or snap.get("is_etf") else snap.get("pe")
+        quotes.append({
+            "symbol": s, "name": names.get(s) or INDEX_NAMES.get(s, ""), **item,
+            **_trigger(item.get("price"), levels, now),
+            "confirm_px": _num(levels.get("confirm_px")),
+            "defense_px": _num(levels.get("defense_px")),
+            "invalidation_px": _num(levels.get("invalidation_px")),
+            "direction": levels.get("direction"),
+            "overheat_blocked": _overheat_blocked(levels),
+            "below_ma60": None if index else snap.get("below_ma60"),
+            "inst_5d": None if index else snap.get("inst_5d"),
+            "pe": pe,
+        })
     return 200, {"quotes": quotes, "skip_polling": not _market_open(bus, now) or now.hour < 9 or
                  all(frozen or now.hour * 60 + now.minute >= (900 if market == "EM" else 810)
                      for market, frozen, *_ in info.values())}
