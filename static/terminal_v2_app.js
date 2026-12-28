@@ -799,8 +799,112 @@
     sum.append(title);
     body.appendChild(el('div', '', '理想回測觀察帶　' + (zone.low == null || zone.high == null ? '—' : px(twTick(zone.low)) + '–' + px(twTick(zone.high)))));
     const rrLine = el('div', '', '理想賺賠比　' + (zone.ideal_rr1 == null ? '—' : Number(zone.ideal_rr1).toFixed(2)));
-    rrLine.title = '回測帶相對失效風險的空間倍數，僅供觀察、非買訊';
+    rrLine.title = '理想賺賠比＝(目標1 − 理想觀察帶上緣) ÷ (理想觀察帶上緣 − 失效基準)，僅供結構風險評估、非買訊';
     body.appendChild(rrLine);
+  }
+
+  function chipSignedLots(n) {
+    if (n == null || n !== n) return '—';
+    const v = Math.round(Number(n));
+    return (v > 0 ? '+' : '') + v.toLocaleString('zh-TW');
+  }
+  function chipTone(n) {
+    if (n == null || n !== n || Number(n) === 0) return 'chip-flat';
+    return Number(n) > 0 ? 'chip-up' : 'chip-dn';
+  }
+  function chipTenSlots(days) {
+    const src = Array.isArray(days) ? days.slice(-10) : [];
+    const pad = Math.max(0, 10 - src.length);
+    const slots = [];
+    for (let i = 0; i < pad; i++) slots.push(null);
+    return {slots: slots.concat(src), prev: slots.concat(src).slice(0, 5), recent: slots.concat(src).slice(5, 10)};
+  }
+  function chipNetDetail(row, key) {
+    if (!row) return '';
+    const net = row[key + '_net'];
+    const buy = row[key + '_buy'];
+    const sell = row[key + '_sell'];
+    const day = monthDay(row.date);
+    const close = row.close == null ? '—' : String(row.close);
+    const pct = row.pct_change == null ? '' : (' ' + signed(row.pct_change, 2) + '%');
+    const head = day + ' 收 ' + close + pct;
+    const hasBuy = buy != null && buy === buy;
+    const hasSell = sell != null && sell === sell;
+    if (hasBuy && hasSell) {
+      return head + '　買進 ' + Math.round(Number(buy)).toLocaleString('zh-TW')
+        + ' − 賣出 ' + Math.round(Number(sell)).toLocaleString('zh-TW')
+        + ' ＝ 淨 ' + chipSignedLots(Number(buy) - Number(sell)) + ' 張';
+    }
+    return head + '　淨 ' + chipSignedLots(net) + ' 張（無買賣明細）';
+  }
+  function chipCellTitle(row, key) {
+    if (!row) return '無資料';
+    const net = row[key + '_net'];
+    return monthDay(row.date) + ' 淨 ' + chipSignedLots(net) + ' 張';
+  }
+  function chipTenRow(days, key) {
+    const split = chipTenSlots(days);
+    const row = el('div', 'chip-10');
+    const detail = el('div', 'chip-detail');
+    function paint(group, cells) {
+      const box = el('div', 'chip-5');
+      cells.forEach(function (item) {
+        const net = item && item[key + '_net'];
+        const cell = el('button', 'chip-cell ' + chipTone(net));
+        cell.type = 'button';
+        cell.title = chipCellTitle(item, key);
+        cell.setAttribute('aria-label', cell.title);
+        cell.addEventListener('click', function () {
+          row.querySelectorAll('.chip-cell').forEach(function (n) { n.classList.remove('active'); });
+          cell.classList.add('active');
+          detail.textContent = item ? chipNetDetail(item, key) : '無資料';
+        });
+        cell.addEventListener('keydown', function (ev) {
+          if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); cell.click(); }
+        });
+        box.appendChild(cell);
+      });
+      group.appendChild(box);
+    }
+    paint(row, split.prev);
+    paint(row, split.recent);
+    row.appendChild(detail);
+    return row;
+  }
+  function renderChipExtras(c, body) {
+    const tdcc = c && c.tdcc_weekly;
+    const etfs = c && Array.isArray(c.etf_holdings) ? c.etf_holdings : [];
+    const div = c && c.fugle_dividend;
+    if (tdcc == null && !etfs.length && div == null) {
+      body.appendChild(el('div', 'chip-extra', '集保／ETF 成分／富果除息：尚無資料'));
+      return;
+    }
+    if (tdcc != null) {
+      const bits = ['集保大戶週頻', monthDay(tdcc.week_date)];
+      if (tdcc.pct_400_plus != null) bits.push('400張以上 ' + Number(tdcc.pct_400_plus).toFixed(2) + '%');
+      if (tdcc.pct_1000_plus != null) bits.push('1000張以上 ' + Number(tdcc.pct_1000_plus).toFixed(2) + '%');
+      if (tdcc.delta_400_plus != null) bits.push('400週增減 ' + signed(tdcc.delta_400_plus, 2) + '%');
+      if (tdcc.delta_1000_plus != null) bits.push('1000週增減 ' + signed(tdcc.delta_1000_plus, 2) + '%');
+      body.appendChild(el('div', 'chip-extra', bits.filter(Boolean).join('　')));
+    }
+    if (etfs.length) {
+      const line = el('div', 'chip-extra');
+      line.appendChild(document.createTextNode('持股 ETF　'));
+      etfs.slice(0, 5).forEach(function (e, i) {
+        if (i) line.appendChild(document.createTextNode('、'));
+        const w = e.weight_pct == null ? '—' : Number(e.weight_pct).toFixed(2) + '%';
+        const ch = e.weight_change == null ? '' : (' ' + signed(e.weight_change, 2) + '%');
+        line.appendChild(document.createTextNode(String(e.etf_symbol || '') + ' ' + w + ch));
+      });
+      body.appendChild(line);
+    }
+    if (div != null) {
+      const cash = div.cash_dividend == null ? '—' : String(div.cash_dividend);
+      const stk = div.stock_dividend == null ? '—' : String(div.stock_dividend);
+      const src = String(div.source || '').indexOf('fugle') >= 0 ? '富果' : '官方事件';
+      body.appendChild(el('div', 'chip-extra',
+        '除權息（' + src + '）　除息日 ' + (monthDay(div.ex_date) || '—') + '　現金 ' + cash + '　股票 ' + stk));
+    }
   }
 
   function renderChipCtx() {
@@ -826,8 +930,14 @@
         line.appendChild(el('span', d1 > 0 ? 'chip-up' : d1 < 0 ? 'chip-dn' : '', net(d1)));
         line.appendChild(document.createTextNode('　5 日 '));
         line.appendChild(el('span', d5 > 0 ? 'chip-up' : d5 < 0 ? 'chip-dn' : '', net(d5)));
-        body.appendChild(line);
+        const wrap = el('div', 'chip-row');
+        wrap.appendChild(line);
+        const days = Array.isArray(c.inst_10d) ? c.inst_10d : [];
+        if (days.length) wrap.appendChild(chipTenRow(days, key));
+        body.appendChild(wrap);
       }
+      const streak = Number(c.dealer_streak_days);
+      if (streak) row(streak > 0 ? ('自營連買 ' + streak + ' 日') : ('自營連賣 ' + Math.abs(streak) + ' 日'));
       row('融資餘額 ' + (c.margin_bal == null ? '—' : whole(c.margin_bal) + ' 張') + '　5 日增減 ' + net(c.margin_delta_5d));
       const hot = (state.data.payload && state.data.payload.holding_view && (state.data.payload.holding_view.distribution_alert || []).length)
         || (state.headerBadges || []).some(b => String(b.label || '').indexOf('高乖離') >= 0)
@@ -838,6 +948,7 @@
       if (c.etf_premium_discount_pct != null) {
         row('ETF T-1 折溢價 ' + signed(c.etf_premium_discount_pct, 2) + '%（淨值日 ' + monthDay(c.etf_nav_date) + '・' + (c.etf_premium_alert || '—') + '）');
       }
+      renderChipExtras(c, body);
     }
     if (badges.length) {
       const line = el('div', 'kv-line');
@@ -1258,11 +1369,19 @@
     const reason = [frames('_missing') && '缺 ' + frames('_missing') + ' 分', frames('_sparse') && frames('_sparse') + ' 分樣本不足',
       ...keys.map(k => why[k])].filter(Boolean).join('、');
     if (!name) return '細微波：' + (reason || '無可用分K');
-    const count = meta.subwave_segments_count;
-    const lag = tf === '15m' && state.live && state.live.live_status === 'ok' ? '・15分不含今日即時柱' : '';
-    const drawn = (payload.overlay_segments || []).some(x => x.layer === 'subwave_60m_30m' && x.source_tf === meta.subwave_tf);
-    const elsewhere = !count ? '' : !drawn ? '・本次未附線段' : meta.subwave_tf !== tf ? '・按「' + name + '」看線段' : '';
-    return '細微波 ' + name + (count != null ? '｜' + count + '段' : '') + (reason ? '（' + reason + '）' : '') + elsewhere + lag;
+    const segs = (payload.overlay_segments || []).filter(x => x.layer === 'subwave_60m_30m' && x.source_tf === meta.subwave_tf);
+    const count = segs.length ? segs.length : meta.subwave_segments_count;
+    const sessionOpen = !!(state.live && (state.live.market_status === 'open'
+      || (state.live.intraday_flow || {}).market_status === 'open'));
+    const lag = tf === '15m' && state.live && state.live.live_status === 'ok'
+      && sessionOpen && state.live.skip_polling !== true ? '・15分不含今日即時柱' : '';
+    const drawn = segs.length > 0;
+    const elsewhere = !count ? '' : !drawn ? '・本次未附線段' : '';
+    const viewName = names[tf];
+    const head = (tf && meta.subwave_tf && tf !== meta.subwave_tf && viewName)
+      ? (viewName + '圖｜細微波 ' + name)
+      : ('細微波 ' + name);
+    return head + (count != null ? '｜' + count + '段' : '') + (reason ? '（' + reason + '）' : '') + elsewhere + lag;
   }
 
   function renderCharts() {
@@ -1779,6 +1898,32 @@
     }
     if (seq === state.drawerSeq) state.drawerTimer = setTimeout(() => refreshQuotes(seq), 12000);
   }
+  function chainMirrorPins(ic, current) {
+    const out = [];
+    if (!ic) return out;
+    const cur = String(current || '');
+    const lead = ic.leader && ic.leader.symbol;
+    if (lead && String(lead) !== cur) {
+      out.push({kind: 'leader', symbol: String(lead), name: (ic.leader && ic.leader.name) || ''});
+    }
+    const vg = ic.vanguard_symbol;
+    if (vg && String(vg) !== cur && String(vg) !== String(lead || '')) {
+      out.push({kind: 'vanguard', symbol: String(vg), name: ic.vanguard_name || ''});
+    }
+    return out;
+  }
+  function chainMirrorBar(pins) {
+    const bar = el('div', 'chain-mirror');
+    bar.appendChild(el('div', 'chain-mirror-title', '同鏈照妖鏡'));
+    (pins || []).forEach(function (p) {
+      const label = p.kind === 'leader' ? '鏈龍頭 ' : '近期急先鋒 ';
+      const b = el('button', 'chain-mirror-jump', label + stockLabel(p.symbol, p.name));
+      b.type = 'button';
+      b.addEventListener('click', function () { choose(p.symbol); });
+      bar.appendChild(b);
+    });
+    return bar;
+  }
   async function drawer(open) {
     cancelWarm();
     const seq = ++state.drawerSeq;
@@ -1823,6 +1968,8 @@
     } else {
       state.picks = watched().map(symbol => ({symbol, name: state.nameMap[symbol] || ''}));
       info.textContent = '本機自選 ' + state.picks.length + ' / 40 · 點頂欄星號增刪';
+      const pins = chainMirrorPins(state.data && state.data.industry_context, state.symbol);
+      if (pins.length) list.appendChild(chainMirrorBar(pins));
     }
     if (!state.picks.length) list.appendChild(el('div', 'elim', '目前沒有標的'));
     const briefs = (state.tab === 'scan' && state.scanner && state.scanner.risk_briefs) || {};
