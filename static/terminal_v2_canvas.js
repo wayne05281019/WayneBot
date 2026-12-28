@@ -358,7 +358,16 @@
   }
 
   function isLiveQuote(q) {
-    return q && (q.live_status === 'ok' || q.live_status === 'delayed');
+    if (!(q && (q.live_status === 'ok' || q.live_status === 'delayed'))) return false;
+    if (q.skip_polling === true) return false;
+    var st = q.market_status || (q.intraday_flow && q.intraday_flow.market_status);
+    if (st === 'closed' || st === 'after') return false;
+    return true;
+  }
+  function tapeLastName(live) {
+    if (isLiveQuote(live)) return '即時價';
+    if (live && live.price != null) return '收盤價';
+    return '分時末筆';
   }
 
   function tapePx(v, index) {
@@ -385,7 +394,8 @@
       });
     });
     ctx.setLineDash([]);
-    const marks = [[high, 'h', '高'], [low, 'l', '低'], [bars.length - 1, 'c', hasQuote ? '即時價' : '分時末筆']];
+    var lastName = typeof hasQuote === 'string' ? hasQuote : (hasQuote ? '即時價' : '分時末筆');
+    const marks = [[high, 'h', '高'], [low, 'l', '低'], [bars.length - 1, 'c', lastName]];
     const opening = marks.find(([i, k]) => i === 0 && bars[0][k] === bars[0].o);
     if (opening) opening[2] = '開／' + opening[2];
     else marks.unshift([0, 'o', '開']);
@@ -598,7 +608,7 @@
       }
     }
     var labelReq = [];
-    if (opts.tape) drawTape(ctx, bars, xOf, yOf, labelReq, index, isLiveQuote(live), opts.officialVwap);
+    if (opts.tape) drawTape(ctx, bars, xOf, yOf, labelReq, index, tapeLastName(live), opts.officialVwap);
     var bodyW = Math.max(1, Math.min(26, spacing * 0.68));
     const candles = out.candles = [];
     for (var j = start; !opts.tape && j < end; j++) {
@@ -1093,6 +1103,16 @@
     return {rows,x:a,y:t,w,h};
   }
 
+  function hudExtraText(info) {
+    const q = info && info.quote;
+    var shape = String((info && info.shape) || '').trim();
+    if (!shape || shape === '未判') shape = '';
+    var vol = info && info.vol;
+    if (vol == null && info && info.bar) vol = info.bar.volume;
+    var vol0 = Number(vol) === 0;
+    var mark = vol0 ? '收盤合成桶（0量）' : (shape || (q && q.naked_k_text) || '');
+    return [q && q.live_date ? '即時 ' + q.price_text : '', (q && q.change_pct_text) || (info && info.pct), mark].filter(Boolean).join('  ');
+  }
   function drawHud(g, title, info, sub) {
     var ctx = g.ctx;
     const narrow = g.W < 700;
@@ -1111,8 +1131,7 @@
       if (info.vol != null && !info.index) text += '  量 ' + volumeText(info.vol);
     }
     const q = info?.quote;
-    const extra = [q?.live_date ? '即時 ' + q.price_text : '', q?.change_pct_text || info?.pct,
-                   info?.shape || q?.naked_k_text].filter(Boolean).join('  ');
+    const extra = hudExtraText(info);
     const line = narrow ? head : head + '  ' + text;
     const space = Math.min(g.W*.49,ctx.measureText(extra).width);
     ctx.fillText(line,8,14,g.W-space-24);
