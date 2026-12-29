@@ -1539,6 +1539,20 @@ def _refresh_after_minute_hydrate(payload: Dict[str, Any]) -> Dict[str, Any]:
         honesty["15m"] = honesty.get("15m") if honesty.get("15m") in {"ok", "partial"} else _minute_status(len(bars15))
     _refresh_vol_coverage(out, meta, honesty, bars60, bars30, bars15)
     meta["intraday_availability"] = honesty
+    note = str(honesty.get("vol_coverage_note") or "")
+    coverage_ok = "量缺" not in note and honesty.get("intraday_vol_reliable") is not False
+    if coverage_ok:
+        kept_alerts = []
+        for alert in list(meta.get("freshness_alerts") or []):
+            if not isinstance(alert, dict):
+                kept_alerts.append(alert)
+                continue
+            code = str(alert.get("code") or "")
+            reason = str(alert.get("reason") or alert.get("text") or "")
+            if code == "intraday_vol_low_coverage" or "分 K 量缺" in reason:
+                continue
+            kept_alerts.append(alert)
+        meta["freshness_alerts"] = kept_alerts
     if frozen:
         out["meta"] = meta
         return out
@@ -2159,6 +2173,12 @@ def _shape_scanner(result: Dict[str, Any], *, status: str, source: str) -> Dict[
         "regime": result.get("regime"),
         "score_note": "match_score 是型態吻合分數，不是勝率",
         "risk_briefs": briefs,
+        "rotation_unfired": list(result.get("rotation_unfired") or []),
+        "rotation_unfired_meta": dict(result.get("rotation_unfired_meta") or {
+            "gate": "pit_verified",
+            "note": "獨立通道；無標的不放寬。",
+        }),
+        "computing_eta_s": 8 if status == "computing" else 0,
     }
 
 
@@ -2176,7 +2196,9 @@ def scanner_view(as_of: Optional[str] = None, *, db_path: Optional[str] = None) 
     if found is not None:
         shaped = _cache_scan_result(path, day, found, source="precomputed")
         return 200, shaped
-    state = _start_scan(path, day)
+    with _SCAN_LOCK:
+        already = day in _SCAN_STATE["running"]
+    state = "computing" if already else _start_scan(path, day)
     partial = {"as_of_date": day, "candidates": [
         {**row, "defense_px": row.get("defense"), "invalidation_px": row.get("invalidation")}
         for row in _snapshot_rows(path, day)
