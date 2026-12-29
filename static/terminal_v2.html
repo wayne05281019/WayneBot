@@ -17,13 +17,17 @@
         aria-label="搜股" role="combobox" aria-autocomplete="list" aria-controls="matches" aria-expanded="false">
       <div id="matches" hidden role="listbox" aria-label="候選股票"></div>
     </div>
-    <span id="hdr-symbol" class="hdr-symbol"></span>
-    <span id="hdr-name" class="hdr-name"></span>
-    <button id="hdr-chain" type="button" hidden class="hdr-chain" title="切換資金熱力圖" aria-label="產業膠囊"></button>
+    <span class="tb-id">
+      <span id="hdr-symbol" class="hdr-symbol"></span>
+      <span id="hdr-name" class="hdr-name"></span>
+      <button id="hdr-chain" type="button" hidden class="hdr-chain" title="切換資金熱力圖" aria-label="產業膠囊"></button>
+    </span>
     <button id="star" type="button" aria-label="切換自選" title="加入／移除自選">☆</button>
     <span id="hdr-badges" class="hdr-badges"></span>
-    <span id="hdr-price" class="hdr-price num"></span>
-    <span id="hdr-change" class="hdr-change num"></span>
+    <span class="tb-quote">
+      <span id="hdr-price" class="hdr-price num"></span>
+      <span id="hdr-change" class="hdr-change num"></span>
+    </span>
     <span id="hdr-dot" class="status-dot dot-grey" title="報價狀態"></span>
     <span id="hdr-ts" class="hdr-ts num"></span>
   </div>
@@ -42,6 +46,7 @@
 <div id="idx-strip" class="num" aria-label="大盤燈號與跨市場指數">
   <span id="hdr-clock" class="hdr-clock num" aria-label="台北即時時鐘"></span>
   <span id="hdr-regime" class="regime-light"></span>
+  <span id="fugle-pill" class="fugle-pill" role="status" hidden></span>
   <div id="idx-list"></div>
 </div>
 
@@ -64,7 +69,7 @@
         <details id="more">
           <summary>更多圖層 <span>4</span> ▾</summary>
           <div id="seg-layers">
-            <button data-layer="macro" class="active">大浪</button><button data-layer="pattern" class="active">型態</button><button data-layer="lines" class="active">三線</button><button data-layer="sub" class="active">細微波</button><button data-layer="ma">均線</button><button data-layer="spike">60日爆量</button><button data-layer="fib">黃金分割</button>
+            <button data-layer="macro" class="active">大浪</button><button data-layer="expand" title="日K疊上細微波段；分K顯示全部細微波標籤">子浪展開</button><button data-layer="pattern" class="active">型態</button><button data-layer="lines" class="active">三線</button><button data-layer="sub" class="active">細微波</button><button data-layer="ma">均線</button><button data-layer="fib">黃金切割率</button>
             <button type="button" id="hover-box" class="active" aria-pressed="true">懸停框：顯示</button>
           </div>
         </details>
@@ -83,11 +88,16 @@
           <span id="tug-inner" class="tug-inner num">內盤 —</span>
           <span id="tug-meta" class="num"></span>
           <span id="tug-large" class="tug-pill num">百萬大單未訂閱</span>
+          <button type="button" id="book-toggle" aria-expanded="false" aria-controls="book-panel">五檔／分價</button>
         </div>
       </div>
       <div id="pane-switch" aria-label="切換圖表">
         <button type="button" data-pane="daily" class="active">日 K</button><button type="button" data-pane="minute">分 K</button>
       </div>
+      <div id="m-tf" aria-label="分 K 週期">
+        <button type="button" data-mtf="60m">60分</button><button type="button" data-mtf="30m">30分</button><button type="button" data-mtf="15m">15分</button><button type="button" data-mtf="intraday">分時</button>
+      </div>
+      <section id="book-panel" aria-label="五檔、分價量與百萬大單" hidden></section>
       <div id="panes" data-mobile="daily">
         <div class="pane" id="pane-daily">
           <canvas class="layer-base"></canvas><canvas class="layer-hud"></canvas>
@@ -100,6 +110,7 @@
     <aside id="side">
       <div id="trigger" role="status" hidden></div>
       <section id="action-card" aria-label="行動標籤與買前打勾">
+        <div id="takeover" role="status" hidden></div>
         <div id="action-light" class="action-light tone-gray" role="status">讀取中</div>
         <ul id="tri-check" aria-label="買前三秒打勾">
           <li data-check="market" class="na">大盤 —</li><li data-check="structure" class="na">結構 —</li><li data-check="risk" class="na">風控 —</li>
@@ -187,13 +198,21 @@
 </nav>
 <aside id="drawer" aria-label="選股與自選" inert>
   <div class="drawer-head">
-    <button data-tab="scan" class="active">選股</button><button data-tab="watch">自選</button>
+    <button data-tab="scan" class="active">選股</button><button data-tab="watch">自選</button><button data-tab="cockpit">持股作戰室</button>
     <button type="button" id="btn-export-scan">匯出 CSV</button>
     <span>↑ ↓ 切股　退出鍵關閉</span>
     <button id="drawer-close" aria-label="關閉抽屜">×</button>
   </div>
   <p id="drawer-help">盤後篩出接近突破或起漲結構的標的，點選可疊線檢視</p>
   <div id="strategies"></div>
+  <div id="key-bar" hidden>
+    <form id="key-form" autocomplete="off">
+      <input name="opskey" type="password" placeholder="操作密鑰" aria-label="操作密鑰" autocomplete="off" spellcheck="false">
+      <button type="submit">解鎖</button>
+    </form>
+    <div id="key-state"><span></span><button type="button" id="key-lock">上鎖</button></div>
+    <p id="key-hint" role="status"></p>
+  </div>
   <div id="drawer-info" role="status"></div>
   <div id="drawer-list"></div>
 </aside>

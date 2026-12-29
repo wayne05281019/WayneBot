@@ -357,6 +357,12 @@
     return bars.length;
   }
 
+  function nearestZones(zones, price) {
+    const gap = z => Math.abs((z.low + z.high) / 2 - price);
+    return (zones || []).filter(z => z && z.low != null && z.high != null)
+      .sort((a, b) => gap(a) - gap(b)).slice(0, 2);
+  }
+
   function isLiveQuote(q) {
     if (!(q && (q.live_status === 'ok' || q.live_status === 'delayed'))) return false;
     if (q.skip_polling === true) return false;
@@ -564,12 +570,21 @@
     if (daily && !opts.compact) {
       var ov = pres.overlays || {};
       if (opts.layers.fib && opts.basis === 'adj') {
-        (ov.fib_zones || []).forEach(function (z) {
-          if (z.low == null) return;
+        var latest = Number((bars[bars.length - 1][key] || {}).c);
+        var lastLabelY = null;
+        nearestZones(ov.fib_zones, latest).sort(function (a, b) { return b.high - a.high; }).forEach(function (z) {
           var ya = yOf(z.high);
           var yb = yOf(z.low);
-          ctx.fillStyle = 'rgba(71,85,105,0.18)';
-          ctx.fillRect(plot.x0, Math.min(ya, yb) - 1, plot.x1 - plot.x0, Math.max(2, Math.abs(yb - ya)) + 2);
+          var top = Math.min(ya, yb) - 1;
+          ctx.fillStyle = 'rgba(71,85,105,0.12)';
+          ctx.fillRect(plot.x0, top, plot.x1 - plot.x0, Math.max(2, Math.abs(yb - ya)) + 2);
+          ctx.fillStyle = 'rgba(203,213,225,0.60)';
+          ctx.font = FONT_SMALL;
+          ctx.textBaseline = 'bottom';
+          var labelY = lastLabelY == null ? top : Math.max(top, lastLabelY + 16);
+          lastLabelY = labelY;
+          ctx.fillText(z.high < latest ? '回檔觀察帶' : z.low > latest ? '反彈壓力帶' : '目前所在回檔帶', plot.x0 + 4, labelY);
+          ctx.textBaseline = 'alphabetic';
         });
       }
       if (opts.layers.ma) {
@@ -587,18 +602,22 @@
           ctx.stroke();
         });
       }
-      if (opts.layers.spike && opts.basis === 'adj') {
-        (ov.volume_spike_levels || []).forEach(function (s) {
-          if (s.price == null || s.price < range.lo || s.price > range.hi) return;
-          ctx.strokeStyle = C.spike;
-          ctx.setLineDash([4, 4]);
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(plot.x0, yOf(s.price));
-          ctx.lineTo(plot.x1, yOf(s.price));
-          ctx.stroke();
-        });
-      }
+    }
+    if (daily && opts.basis === 'adj') {
+      const gutter = Math.max(8, plotW - width);
+      ctx.save();
+      ctx.globalAlpha = 0.6;
+      ctx.strokeStyle = C.spike;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([]);
+      (pres.overlays?.volume_spike_levels || []).forEach(function (s) {
+        if (s.price == null || s.price < range.lo || s.price > range.hi) return;
+        ctx.beginPath();
+        ctx.moveTo(plot.x1 - Math.min(18, gutter), yOf(s.price));
+        ctx.lineTo(plot.x1, yOf(s.price));
+        ctx.stroke();
+      });
+      ctx.restore();
     }
     if (opts.brush) {
       ctx.fillStyle = 'rgba(56,189,248,0.09)';
@@ -664,12 +683,13 @@
         ctx.fillStyle = bv.vol_reliable === false ? C.volUnreliable :
           (ob.c === ob.o ? C.axisText : ob.c > ob.o ? C.up : C.down);
         ctx.fillRect(xOf(q) - bodyW / 2, plot.y1 - hgt, bodyW, hgt);
-        if (opts.layers.spike && (bv.event_flags || []).indexOf('gigavol_60d') >= 0) {
+        if (daily && (bv.event_flags || []).indexOf('gigavol_60d') >= 0) {
+          const tip = Math.max(vy0 + 6, plot.y1 - hgt - 2);
           ctx.fillStyle = C.spike;
           ctx.beginPath();
-          ctx.moveTo(xOf(q), plot.y1 - hgt - 2);
-          ctx.lineTo(xOf(q) - 3, plot.y1 - hgt - 7);
-          ctx.lineTo(xOf(q) + 3, plot.y1 - hgt - 7);
+          ctx.moveTo(xOf(q), tip);
+          ctx.lineTo(xOf(q) - 3, tip - 5);
+          ctx.lineTo(xOf(q) + 3, tip - 5);
           ctx.fill();
         }
       }
@@ -749,7 +769,7 @@
     var pinReserved = [];
     var topX = plot.x1 - 4;
     var botX = plot.x1 - 4;
-    if (provisionalX != null) {
+    if (provisionalX != null && isLiveQuote(live)) {
       const tag = {text:'盤中暫定', x:Math.max(plot.x0, provisionalX - 56), y:price.y0, w:56, h:18};
       ctx.fillStyle = C.bg;
       ctx.fillRect(tag.x, tag.y, tag.w, tag.h);
@@ -832,7 +852,8 @@
         const cy = Math.min(price.y1, Math.max(price.y0, y));
         const px = range.hi - (cy-price.y0)*span/(price.y1-price.y0);
         out.cursor = crosshair(gh.ctx, xOf(idx), cy, fmtPx(px,index), b, b[key], plot, price, axisW, index,
-          out.capsules, candles, opts.hoverBox !== false);
+          out.capsules, candles, opts.hoverBox !== false,
+          daily && opts.chips ? chipHoverRows(opts.chips, b.trade_date, price.y1 - price.y0 < 220) : null);
       }
     };
     out.hover();
@@ -866,9 +887,9 @@
       if (daily) {
         if (s.layer === 'macro_wave') return opts.layers.macro;
         if (s.layer === 'pattern_bound') return opts.layers.pattern && !opts.compact;
-        return false;
+        return s.layer === 'subwave_60m_30m' && !!opts.layers.expand && !opts.compact && s.source_tf === (opts.subwaveTf || opts.tf);
       }
-      return s.layer === 'subwave_60m_30m' && SUB_TFS.includes(s.source_tf) && s.source_tf === opts.tf && opts.layers.sub;
+      return s.layer === 'subwave_60m_30m' && SUB_TFS.includes(s.source_tf) && s.source_tf === opts.tf && (opts.layers.sub || opts.layers.expand);
     };
     var chosen = segs.filter(want);
     if (!daily) chosen = chosen.filter(s => keyOf(s.start_point) <= bars[end - 1].timestamp && keyOf(s.end_point) >= bars[start].timestamp);
@@ -880,7 +901,8 @@
     var seen = {};
     var firstTime = String(bars[start][field] || '');
     var order = 0;
-    var dense = !daily && opts.tf && opts.subwaveTf && opts.tf !== opts.subwaveTf;
+    var dense = !opts.layers.expand && !daily && opts.tf && opts.subwaveTf && opts.tf !== opts.subwaveTf;
+    var subLabels = [];
     var markAt = labelReq.length;
     chosen.forEach(function (s) {
       var a = indexOfTime(bars, field, keyOf(s.start_point));
@@ -890,8 +912,9 @@
       var xa = startsLeft ? xOf(start) - (start - Math.max(0, a)) * ((xOf(start + 1) - xOf(start)) || 1) : xOf(a);
       if (startsLeft && a < 0) xa = xOf(start) - 40;
       var xb = xOf(b);
-      var ya = yOf(s.start_point.price);
-      var yb = yOf(s.end_point.price);
+      var minuteOnDaily = daily && s.layer === 'subwave_60m_30m';
+      var ya = yOf(s.start_point.price * (minuteOnDaily ? adjRatio(bars[a]) : 1));
+      var yb = yOf(s.end_point.price * (minuteOnDaily ? adjRatio(bars[b]) : 1));
       var macro = s.layer === 'macro_wave';
       var pattern = s.layer === 'pattern_bound';
       var color = macro ? C.macro : pattern ? C.pattern : (order % 2 ? C.subB : C.subA);
@@ -924,7 +947,7 @@
         const candle = bars[indexOfTime(bars, field, keyOf(pt))]?.[daily ? 'ohlc_adj' : 'ohlc_raw'];
         if (!candle) return;
         var pole = (pt.kind === 'BOTTOM' || pt.kind === 'L') ? 'down' : 'up';
-        labelReq.push({ x: p[1], y: p[2], text: pointText(pt), top:yOf(candle.h), bottom:yOf(candle.l),
+        (minuteOnDaily ? subLabels : labelReq).push({ x: p[1], y: p[2], text: pointText(pt), top:yOf(candle.h), bottom:yOf(candle.l),
           kind: pt.kind, pole: pole, prio: prio, color: color, small: !macro, order: order });
       });
       order += 1;
@@ -934,6 +957,13 @@
       extra.sort(function (a, b) { return b.order - a.order; });
       extra.slice(0, 6).reverse().forEach(function (item) { labelReq.push(item); });
     }
+    subLabels.slice(-6).forEach(function (item) { labelReq.push(item); });
+  }
+
+  // 分 K 線段是原始價，疊到還原日 K 時依當日還原比例換算高度。
+  function adjRatio(bar) {
+    const raw = Number(bar?.ohlc_raw?.c), adj = Number(bar?.ohlc_adj?.c);
+    return raw > 0 && adj > 0 ? adj / raw : 1;
   }
 
   function ymdKey(v) {
@@ -1058,7 +1088,19 @@
     return best;
   }
 
-  function crosshair(ctx, x, y, px, b, bar, plot, price, axisW, index, capsules, candles, showBox) {
+  function chipHoverRows(chips, day, short) {
+    const hit = (chips || []).find(r => ymdKey(r.date) === ymdKey(day)) || {};
+    const lots = n => n == null || !Number.isFinite(Number(n)) ? '—'
+      : (Number(n) > 0 ? '+' : '') + Math.round(Number(n)).toLocaleString('zh-TW');
+    const vwap = hit.mkt_vwap_20d == null ? '—' : fmtPx(hit.mkt_vwap_20d, false);
+    const live = short
+      ? ['實測(張) 外' + lots(hit.foreign_net) + ' 投' + lots(hit.trust_net) + ' 融' + lots(hit.margin_chg)]
+      : ['當日實測進出（張）', '外資 ' + lots(hit.foreign_net) + '　投信 ' + lots(hit.trust_net), '融資增減 ' + lots(hit.margin_chg)];
+    const reference = ['市場 20 日均價參考（非持倉成本）', vwap];
+    return {rows: live.concat(short ? [reference.join(' ')] : reference), split: live.length};
+  }
+
+  function crosshair(ctx, x, y, px, b, bar, plot, price, axisW, index, capsules, candles, showBox, chip) {
     const f = v => fmtPx(v, index);
     const rows = [b.timestamp, `開 ${f(bar.o)}　高 ${f(bar.h)}`, `低 ${f(bar.l)}　收 ${f(bar.c)}`,
       [b.change_text_pct, !index && b.volume != null && '量 '+volumeText(b.volume)].filter(Boolean).join('　')];
@@ -1090,15 +1132,24 @@
     ctx.beginPath(); ctx.moveTo(plot.x1-5,y); ctx.lineTo(plot.x1,tagY+9); ctx.stroke();
     pill(plot.x1,tagY,axisW,px);
     if (!showBox) { ctx.restore(); return null; }
+    const base = rows.length;
+    if (chip) rows.push(...chip.rows);
     const w = Math.min(Math.max(...rows.map(s=>ctx.measureText(s).width))+20, plot.x1-plot.x0-12);
-    const h = rows.length*19+12;
+    const h = rows.length*19+12+(chip ? 10 : 0);
     const {x: a, y: t} = hoverCorner(x, y, w, h, price, candles);
     ctx.fillStyle = 'rgba(11,15,23,0.62)';
     ctx.beginPath(); ctx.roundRect(a,t,w,h,7); ctx.fill(); ctx.stroke();
     rows.forEach((r,i) => {
-      ctx.fillStyle = i === 0 ? C.confirm : i === 3 ? changeColor(parseFloat(b.change_text_pct)) : C.macro;
-      ctx.fillText(r,a+8,t+16+i*19,w-16);
+      const layer = !chip || i < base ? 0 : i < base + chip.split ? 1 : 2;
+      ctx.fillStyle = i === 0 ? C.confirm : i === 3 ? changeColor(parseFloat(b.change_text_pct)) : layer === 2 ? C.axisText : C.macro;
+      ctx.fillText(r,a+8,t+16+i*19+(layer === 2 ? 10 : layer === 1 ? 5 : 0),w-16);
     });
+    if (chip) {
+      ctx.strokeStyle = '#475569';
+      for (const [row, off] of [[base, 2], [base + chip.split, 7]]) {
+        ctx.beginPath(); ctx.moveTo(a+8, t+6+row*19+off); ctx.lineTo(a+w-8, t+6+row*19+off); ctx.stroke();
+      }
+    }
     ctx.restore();
     return {rows,x:a,y:t,w,h};
   }
