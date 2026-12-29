@@ -80,6 +80,21 @@ def _rw(db_path: str) -> sqlite3.Connection:
     return con
 
 
+def _ensure_write_schema(db_path: str) -> None:
+    """POST／DELETE 冪等建 _m018 三表；開機延後跑 migration 時也不准 no such table。GET 不走這條。"""
+    from db_migrations import _m018_personal_ledger_and_tug_eod
+
+    con = _rw(db_path)
+    try:
+        _m018_personal_ledger_and_tug_eod(con)
+        con.commit()
+    except sqlite3.Error:
+        con.rollback()
+        raise
+    finally:
+        con.close()
+
+
 def _table_ok(con: sqlite3.Connection, name: str) -> bool:
     try:
         row = con.execute(
@@ -408,6 +423,7 @@ def create_holding(db_path: str, payload: Dict[str, Any], *, now: Optional[datet
         "created_at": stamp,
         "updated_at": stamp,
     }
+    _ensure_write_schema(db_path)
     con = _rw(db_path)
     try:
         cur = con.execute(
@@ -439,6 +455,7 @@ def update_holding(db_path: str, payload: Dict[str, Any], *, now: Optional[datet
     if hid is None or hid <= 0:
         raise ValueError("bad_id")
     stamp = _now_iso(now)
+    _ensure_write_schema(db_path)
     con = _rw(db_path)
     try:
         row = con.execute("SELECT * FROM user_entry_snapshots WHERE id=?", (hid,)).fetchone()
@@ -485,6 +502,7 @@ def delete_holding(db_path: str, holding_id: Any) -> bool:
     hid = _int(holding_id)
     if hid is None or hid <= 0:
         raise ValueError("bad_id")
+    _ensure_write_schema(db_path)
     con = _rw(db_path)
     try:
         cur = con.execute("DELETE FROM user_entry_snapshots WHERE id=?", (hid,))
@@ -547,6 +565,7 @@ def upsert_watchlist_note(db_path: str, payload: Dict[str, Any], *, now: Optiona
         "note": str(payload.get("note") or ""),
         "updated_at": stamp,
     }
+    _ensure_write_schema(db_path)
     con = _rw(db_path)
     try:
         con.execute(
@@ -582,6 +601,7 @@ def delete_watchlist_note(db_path: str, symbol: Any) -> bool:
     sid = normalize_symbol(symbol)
     if not sid:
         raise ValueError("bad_symbol")
+    _ensure_write_schema(db_path)
     con = _rw(db_path)
     try:
         cur = con.execute("DELETE FROM user_watchlist_notes WHERE symbol=?", (sid,))

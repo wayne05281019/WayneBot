@@ -390,8 +390,23 @@ def test_http_server_post_delete_forward(tmp_path, monkeypatch):
             return exc.code, json.loads(exc.read().decode("utf-8"))
 
     try:
+        code, body = _call("GET", "/api/v2/personal/holdings", secret=None)
+        assert code == 401 and body.get("error") == "unauthorized"
         code, body = _call("POST", "/api/v2/personal/holdings", {"symbol": "2330", "avg_cost": 10, "shares": 1000}, secret=None)
         assert code == 401
+        code, body = _call("DELETE", "/api/v2/personal/holdings/1", secret=None)
+        assert code == 401
+        code, body = _call("GET", "/api/v2/personal/watchlist", secret=None)
+        assert code == 401
+        code, body = _call("GET", "/api/v2/personal/export", secret=None)
+        assert code == 401
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/v2/personal/holdings",
+            method="GET",
+            headers={"x-wayne-ops-secret": SECRET},
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            assert resp.status == 200
         code, body = _call("POST", "/api/v2/personal/holdings", {"symbol": "2330", "avg_cost": 10, "shares": 1000})
         assert code == 200 and body["ok"] is True
         hid = body["holding"]["id"]
@@ -401,11 +416,26 @@ def test_http_server_post_delete_forward(tmp_path, monkeypatch):
         assert code == 200 and body["ok"] is True
         code, body = _call("POST", "/api/v2/personal/watchlist", {"symbol": "2330", "star_level": "watch"})
         assert code == 200
+        code, body = _call("GET", "/api/v2/personal/watchlist")
+        assert code == 200 and body["notes"]
         code, body = _call("DELETE", "/api/v2/personal/watchlist/2330")
         assert code == 200
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def test_write_ensures_m018_tables_on_bare_db(tmp_path):
+    path = str(tmp_path / "bare.db")
+    sqlite3.connect(path).close()
+    row = ledger.create_holding(path, {"symbol": "2330", "avg_cost": 10, "shares": 1000})
+    assert row["id"]
+    note = ledger.upsert_watchlist_note(path, {"symbol": "2330", "star_level": "watch"})
+    assert note["symbol"] == "2330"
+    con = sqlite3.connect(path)
+    names = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    con.close()
+    assert {"user_entry_snapshots", "user_watchlist_notes", "intraday_tug_eod_snapshot"} <= names
 
 
 def test_anti_patch_and_prod_db_untouched():

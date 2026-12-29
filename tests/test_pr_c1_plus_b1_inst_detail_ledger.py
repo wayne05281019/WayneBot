@@ -141,12 +141,12 @@ def test_m017_idempotent_four_tables_and_no_daily_quotes(tmp_path):
     db = str(tmp_path / "m017.db")
     sqlite3.connect(db).close()
     first = run_migrations(db)
-    assert LATEST_VERSION == 17
+    assert LATEST_VERSION >= 17
     assert 17 in first["applied"] or first["version"] == 17
-    assert first["version"] == 17
+    assert first["version"] >= 17
     second = run_migrations(db)
     assert second["applied"] == []
-    assert second["version"] == 17
+    assert second["version"] >= 17
     conn = sqlite3.connect(db)
     names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     cols = {r[1] for r in conn.execute("PRAGMA table_info(sector_flow_daily)")}

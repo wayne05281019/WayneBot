@@ -3784,23 +3784,37 @@ def _cluster_names(db_path: Optional[str], clusters: Sequence[Dict[str, Any]]) -
     return out
 
 
+def _header_get(handler, name: str) -> str:
+    """真實 HTTP Message 不分大小寫；測試 dict 則掃鍵名。"""
+    headers = getattr(handler, "headers", None)
+    if headers is None:
+        return ""
+    want = name.lower()
+    try:
+        got = headers.get(name)
+        if got:
+            return str(got).strip()
+    except Exception:
+        pass
+    try:
+        for key, val in headers.items():
+            if str(key).lower() == want:
+                return str(val or "").strip()
+    except Exception:
+        return ""
+    return ""
+
+
 def _ops_authorized(handler) -> bool:
     """fail-closed：環境沒設密鑰或標頭不符一律 401；絕不印出密鑰明文。"""
     secret = (os.getenv("WAYNE_OPS_SECRET") or "").strip()
-    headers = getattr(handler, "headers", None)
-    got = ""
-    if headers is not None:
-        try:
-            got = (headers.get("X-Wayne-Ops-Secret") or "").strip()
-        except Exception:
-            got = ""
+    got = _header_get(handler, "X-Wayne-Ops-Secret")
     return bool(secret) and got == secret
 
 
 def _json_body(handler) -> Optional[Dict[str, Any]]:
-    headers = getattr(handler, "headers", None) or {}
     try:
-        length = int(headers.get("Content-Length") or 0)
+        length = int(_header_get(handler, "Content-Length") or 0)
     except (TypeError, ValueError):
         length = 0
     if length <= 0:
