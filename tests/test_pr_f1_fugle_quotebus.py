@@ -366,7 +366,9 @@ def test_minute_mem_takes_fugle_today_and_yahoo_history(fugle, monkeypatch):
     bars = api._fetch_yahoo_minutes_bounded("AB", "1")
     assert [b["t"] for b in bars] == ["202612180901", "202612210901"]
     assert bars[-1]["c"] == 5.5 and bars[-1]["src"] == "fugle" and bars[0]["c"] == 1
-    assert api._fetch_yahoo_minutes_bounded("AB", "60") == yahoo
+    bars60 = api._fetch_yahoo_minutes_bounded("AB", "60")
+    assert [b["t"] for b in bars60] == ["202612180901", "202612210901"]
+    assert bars60[-1]["src"] == "fugle" and bars60[0]["c"] == 1
     monkeypatch.delenv("FUGLE_API_KEY")
     assert api._fetch_yahoo_minutes_bounded("AB", "1") == yahoo
     assert "MINUTE_MEM = TTLSingleFlight" in Path(api.__file__).read_text(encoding="utf-8")

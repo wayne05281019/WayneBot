@@ -40,7 +40,10 @@ WS_SUB_SOFT = int(WS_SUB_LIMIT * SOFT_RATIO)
 WS_CONN_SOFT = 1
 TRADES_MAX_SYMBOLS = 16
 LARGE_ORDER_THRESHOLD_TWD = 1_000_000.0
+LARGE_ORDER_FLOOR_LOTS = 5
 _TRADE_CHANNELS = frozenset({"trades", "trade"})
+_WS_CHANNELS = frozenset({"aggregates", "trades", "books"})
+_CANDLE_TFS = frozenset({"15", "30", "60"})
 # (connect, read): the fallback must still fit inside the QuoteBus 3.2s window.
 REST_TIMEOUT = (0.8, 1.2)
 MAX_WAIT_S = 2.0
@@ -319,6 +322,13 @@ def intraday_flow(q: Optional[Dict[str, Any]], *, market_status: str, net_buy_5m
     }
 
 
+def large_order_threshold_twd(price: float) -> int:
+    """低於 200 元維持 100 萬；200 元以上改 5 張底線，避免高價 1 張誤判百萬大單。"""
+    px = float(price)
+    floor = px * LARGE_ORDER_FLOOR_LOTS * 1000.0
+    return int(max(LARGE_ORDER_THRESHOLD_TWD, floor))
+
+
 def empty_large_order_summary(*, subscribed: bool = False) -> Dict[str, Any]:
     return {"subscribed": bool(subscribed), "threshold_twd": int(LARGE_ORDER_THRESHOLD_TWD),
             "buy_n": None, "sell_n": None, "buy_amt_twd": None, "sell_amt_twd": None}
@@ -327,7 +337,9 @@ def empty_large_order_summary(*, subscribed: bool = False) -> Dict[str, Any]:
 def format_large_order_summary(row: Optional[Dict[str, Any]], *, subscribed: bool) -> Dict[str, Any]:
     if not subscribed or not row:
         return empty_large_order_summary(subscribed=subscribed)
-    return {"subscribed": True, "threshold_twd": int(LARGE_ORDER_THRESHOLD_TWD),
+    threshold = row.get("threshold_twd")
+    return {"subscribed": True,
+            "threshold_twd": int(threshold) if threshold is not None else int(LARGE_ORDER_THRESHOLD_TWD),
             "buy_n": int(row["buy_n"]), "sell_n": int(row["sell_n"]),
             "buy_amt_twd": row["buy_amt"], "sell_amt_twd": row["sell_amt"]}
 
@@ -436,6 +448,87 @@ class FugleClient:
             return []
         return list((body or {}).get("data") or []) if status == "ok" else []
 
+    def intraday_books(self, sid: str) -> Optional[Dict[str, Any]]:
+        """五檔委買賣；無金鑰／停權／失敗回 None。"""
+        status, body = self._get(self.intraday, f"intraday/quote/{FUGLE_SYMBOLS.get(sid, sid)}")
+        self.last_status = status
+        if status != "ok" or not isinstance(body, dict):
+            return None
+        shares = _volume_in_shares(body)
+        bids = _book_levels(body.get("bids") or body.get("bidsOrders"), shares)
+        asks = _book_levels(body.get("asks") or body.get("asksOrders"), shares)
+        if not bids and not asks:
+            return None
+        return {"symbol": str(body.get("symbol") or sid), "bids": bids, "asks": asks, "source": "fugle"}
+
+    def intraday_volumes(self, sid: str) -> Optional[Dict[str, Any]]:
+        """分價量表與最大量價 POC；無金鑰／停權／失敗回 None。"""
+        status, body = self._get(self.intraday, f"intraday/volumes/{FUGLE_SYMBOLS.get(sid, sid)}")
+        self.last_status = status
+        if status != "ok" or not isinstance(body, dict):
+            return None
+        shares = _volume_in_shares(body)
+        rows = []
+        for raw in body.get("data") or []:
+            if not isinstance(raw, dict):
+                continue
+            px = _num(raw.get("price"))
+            vol = _num(raw.get("volume") or raw.get("size"))
+            if px is None or vol is None:
+                continue
+            lots = vol / 1000.0 if shares else vol
+            rows.append({"price": px, "volume": lots})
+        if not rows:
+            return None
+        poc = max(rows, key=lambda r: r["volume"])
+        return {"symbol": str(body.get("symbol") or sid), "rows": rows, "poc_price": poc["price"],
+                "poc_volume": poc["volume"], "source": "fugle"}
+
+    def snapshot_quotes(self, market: str) -> Optional[List[Dict[str, Any]]]:
+        """TSE／OTC／ESB 全市場快照；ESB 成交量 ÷1000 轉張。失敗／停權回 None。"""
+        venue = str(market or "").strip().upper()
+        if venue not in {"TSE", "OTC", "ESB"}:
+            return None
+        status, body = self._get(self.intraday, f"snapshot/quotes/{venue}")
+        self.last_status = status
+        if status != "ok" or not isinstance(body, dict):
+            return None
+        out: List[Dict[str, Any]] = []
+        for raw in body.get("data") or []:
+            if not isinstance(raw, dict):
+                continue
+            sid = str(raw.get("symbol") or "").strip()
+            px = _num(raw.get("lastPrice") or raw.get("closePrice") or (raw.get("lastTrade") or {}).get("price"))
+            if not sid or not px:
+                continue
+            total = raw.get("total") or {}
+            vol = _num(total.get("tradeVolume") or raw.get("tradeVolume") or raw.get("volume"))
+            if venue == "ESB" and vol is not None:
+                vol = vol / 1000.0
+            ref = _num(raw.get("referencePrice") or raw.get("previousClose") or raw.get("yesterdayClose"))
+            out.append({
+                "symbol": sid, "close": px, "open": _num(raw.get("openPrice")),
+                "high": _num(raw.get("highPrice")), "low": _num(raw.get("lowPrice")),
+                "volume": vol, "yesterday_close": ref, "market": venue, "price_source": "fugle",
+            })
+        return out
+
+    def intraday_candles(self, sid: str, timeframe: str = "15") -> Optional[List[Dict[str, Any]]]:
+        """今日 15／30／60 分 K。失敗回 None（呼叫端降級 Yahoo）。"""
+        tf = _candle_tf(timeframe)
+        if not tf or sid in FUGLE_SYMBOLS:
+            return None
+        status, body = self._get(self.intraday, f"intraday/candles/{sid}", {"timeframe": tf})
+        self.last_status = status
+        if status != "ok" or not isinstance(body, dict):
+            return None
+        kind = str(body.get("type") or "").upper()
+        if kind == "INDEX":
+            return None
+        shares = _volume_in_shares(body)
+        parsed = _parse_candle_rows(body.get("data") or [], shares)
+        return parsed or None
+
     def ownership_tdcc_distribution(
         self, symbol: str, from_date: str, to_date: str
     ) -> Tuple[str, Any]:
@@ -510,6 +603,95 @@ def fetch_minutes(sid: str, day: str, clock: Dict[str, Any], market: str = "") -
     return _POOL.submit(client().minute_bars, sid, market)
 
 
+def _candle_tf(timeframe: Any) -> Optional[str]:
+    raw = str(timeframe or "").lower().replace("m", "").strip()
+    return raw if raw in _CANDLE_TFS else None
+
+
+def _book_levels(rows: Any, shares: bool) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    for raw in rows or []:
+        if not isinstance(raw, dict):
+            continue
+        px = _num(raw.get("price"))
+        sz = _num(raw.get("size") if raw.get("size") is not None else raw.get("volume"))
+        if px is None:
+            continue
+        if shares and sz is not None:
+            sz = sz / 1000.0
+        out.append({"price": px, "size": sz})
+        if len(out) >= 5:
+            break
+    return out
+
+
+def _parse_candle_rows(rows: Any, shares: bool) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        try:
+            at = datetime.fromisoformat(str(row["date"]).replace("Z", "+00:00")).astimezone(TAIPEI)
+            o, h, low, c = (float(row[k]) for k in ("open", "high", "low", "close"))
+            raw = float(row.get("volume") or 0)
+        except (KeyError, TypeError, ValueError):
+            continue
+        out.append({"t": at.strftime("%Y%m%d%H%M"), "o": o, "h": h, "l": low, "c": c,
+                    "v": raw / 1000.0 if shares else raw, "src": "fugle"})
+    return out
+
+
+def _safe_rest(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    if is_auth_revoked() or not configured():
+        return None
+    try:
+        return fn(*args, **kwargs)
+    except Exception:
+        logger.info("富果 REST 降級：%s", getattr(fn, "__name__", "call"))
+        return None
+
+
+def intraday_books(symbol: str) -> Optional[Dict[str, Any]]:
+    return _safe_rest(client().intraday_books, str(symbol or "").strip())
+
+
+def intraday_volumes(symbol: str) -> Optional[Dict[str, Any]]:
+    return _safe_rest(client().intraday_volumes, str(symbol or "").strip())
+
+
+def snapshot_quotes(market: str) -> Optional[List[Dict[str, Any]]]:
+    return _safe_rest(client().snapshot_quotes, market)
+
+
+def intraday_candles(symbol: str, timeframe: str = "15") -> Optional[List[Dict[str, Any]]]:
+    return _safe_rest(client().intraday_candles, str(symbol or "").strip(), timeframe)
+
+
+def historical_candles(symbol: str, timeframe: str = "15",
+                       start: Optional[str] = None, end: Optional[str] = None) -> Optional[List[Dict[str, Any]]]:
+    tf = _candle_tf(timeframe) or str(timeframe or "D")
+    today = datetime.now(TAIPEI).date()
+    start = start or (today - timedelta(days=10)).isoformat()
+    end = end or today.isoformat()
+    rows = _safe_rest(client().historical_candles, str(symbol or "").strip(), start, end, tf)
+    if not rows:
+        return None
+    parsed = _parse_candle_rows(rows, False)
+    return parsed or None
+
+
+def fetch_candles(sid: str, timeframe: str, clock: Dict[str, Any], market: str = "") -> Optional[List[Dict[str, Any]]]:
+    """15／30／60 分 K：先 intraday、失敗再 historical；無金鑰／停權回 None。"""
+    if sid in FUGLE_SYMBOLS or str(market or "").upper() == "INDEX":
+        return None
+    if not configured() or is_auth_revoked():
+        return None
+    bars = intraday_candles(sid, timeframe)
+    if bars:
+        return bars
+    return historical_candles(sid, timeframe)
+
+
 # ---------------------------------------------------------------------------
 # WebSocket：單一連線擁有者＋優先序訂閱＋指數退避
 # ---------------------------------------------------------------------------
@@ -541,22 +723,34 @@ def plan_trades_subscriptions(active: Iterable[str], watch: Iterable[str], radar
 
 
 def clip_ws_slots(aggregates: Sequence[str], trades: Sequence[str],
-                  cap: int = WS_SUB_SOFT) -> Tuple[List[str], List[str]]:
-    """(symbol, channel) 各佔 1 slot；trades 最多 16 檔，總數永遠 <= cap。"""
+                  books: Optional[Sequence[str]] = None,
+                  cap: int = WS_SUB_SOFT) -> Any:
+    """(symbol, channel) 各佔 1 slot；trades 最多 16、books 僅駐留單股；總數永遠 <= cap。
+
+    未傳 books 時維持既有二元組，避免舊呼叫端解包炸掉。
+    """
     seen_t: List[str] = []
     for sid in trades:
         if sid not in seen_t:
             seen_t.append(sid)
         if len(seen_t) >= TRADES_MAX_SYMBOLS:
             break
-    room = max(0, min(int(cap), WS_SUB_SOFT) - len(seen_t))
+    seen_b: List[str] = []
+    for sid in books or ():
+        if sid not in seen_b:
+            seen_b.append(sid)
+        if len(seen_b) >= 1:
+            break
+    room = max(0, min(int(cap), WS_SUB_SOFT) - len(seen_t) - len(seen_b))
     seen_a: List[str] = []
     for sid in aggregates:
         if sid not in seen_a:
             seen_a.append(sid)
         if len(seen_a) >= room:
             break
-    return seen_a, seen_t
+    if books is None:
+        return seen_a, seen_t
+    return seen_a, seen_t, seen_b
 
 
 def slot_key(sid: str, channel: str) -> str:
@@ -566,7 +760,7 @@ def slot_key(sid: str, channel: str) -> str:
 def parse_slot(item: str) -> Tuple[str, str]:
     if ":" in item:
         sid, channel = item.rsplit(":", 1)
-        if channel in ("aggregates", "trades"):
+        if channel in _WS_CHANNELS:
             return sid, channel
     return item, "aggregates"
 
@@ -653,8 +847,13 @@ class LargeOrderBook:
         size = _num(body.get("size") if body.get("size") is not None else body.get("volume"))
         if price is None or size is None or price <= 0 or size <= 0:
             return None
-        amount = float(price) * float(size)
-        if amount < LARGE_ORDER_THRESHOLD_TWD:
+        market = str(body.get("market") or body.get("type") or "").upper()
+        emerging = bool(body.get("is_emerging")) or market in _SHARE_VENUES or market in {
+            "EM", "EMERGING", "EMG", "ODDLOT"}
+        # 上市櫃 size＝張；興櫃／零股 size＝股。
+        amount = float(price) * float(size) * (1.0 if emerging else 1000.0)
+        threshold = large_order_threshold_twd(price)
+        if amount < threshold:
             return None
         side = _trade_side(body, quote)
         if side is None:
@@ -669,9 +868,12 @@ class LargeOrderBook:
                 self._day = day
             row = self._rows.get(sid)
             if row is None:
-                row = {"buy_n": 0, "sell_n": 0, "buy_amt": 0.0, "sell_amt": 0.0, "as_of": day}
+                row = {"buy_n": 0, "sell_n": 0, "buy_amt": 0.0, "sell_amt": 0.0, "as_of": day,
+                       "threshold_twd": threshold}
             elif row.get("as_of") != day:
-                row = {"buy_n": 0, "sell_n": 0, "buy_amt": 0.0, "sell_amt": 0.0, "as_of": day}
+                row = {"buy_n": 0, "sell_n": 0, "buy_amt": 0.0, "sell_amt": 0.0, "as_of": day,
+                       "threshold_twd": threshold}
+            row["threshold_twd"] = threshold
             if side == "buy":
                 row["buy_n"] = int(row["buy_n"]) + 1
                 row["buy_amt"] = float(row["buy_amt"]) + amount
@@ -715,6 +917,8 @@ class StreamGuard:
         self.thread: Optional[threading.Thread] = None
         self.large_orders = LargeOrderBook()
         self._trades_plan: Optional[Callable[[], Sequence[str]]] = None
+        self._books_plan: Optional[Callable[[], Sequence[str]]] = None
+        self._books: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
 
     def acquire_leader(self) -> bool:
         with self._lock:
@@ -780,6 +984,11 @@ class StreamGuard:
         with self._lock:
             return key in self.subscribed
 
+    def latest_books(self, sid: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            hit = self._books.get(str(sid or "").strip())
+        return dict(hit) if hit else None
+
     async def _session(self, plan: Callable[[], Sequence[str]], active: Callable[[], bool],
                        trades_plan: Optional[Callable[[], Sequence[str]]] = None) -> None:
         import aiohttp
@@ -794,8 +1003,11 @@ class StreamGuard:
                 pending: Dict[str, bool] = {}
                 while active():
                     trades = list((trades_plan or self._trades_plan or (lambda: []))())
-                    aggs, trades = clip_ws_slots(list(plan()), trades)
-                    want = [slot_key(s, "aggregates") for s in aggs] + [slot_key(s, "trades") for s in trades]
+                    books = list((self._books_plan or (lambda: []))())
+                    aggs, trades, books = clip_ws_slots(list(plan()), trades, books)
+                    want = ([slot_key(s, "aggregates") for s in aggs]
+                            + [slot_key(s, "trades") for s in trades]
+                            + [slot_key(s, "books") for s in books])
                     for key, sub_id in list(self.subscribed.items()):
                         if key not in want:
                             await ws.send_json({"event": "unsubscribe", "data": {"id": sub_id}})
@@ -816,14 +1028,25 @@ class StreamGuard:
                         event, data = (msg or {}).get("event"), (msg or {}).get("data") or {}
                         sid = str(data.get("symbol") or "")
                         channel = str(data.get("channel") or "")
-                        key = slot_key(sid, channel) if channel in ("aggregates", "trades") else ""
+                        key = slot_key(sid, channel) if channel in _WS_CHANNELS else ""
                         if event == "subscribed" and sid:
                             if not key:
                                 key = next((k for k in pending if parse_slot(k)[0] == sid), slot_key(sid, "aggregates"))
                             pending.pop(key, None)
                             self.subscribed[key] = str(data.get("id") or "")
                         elif event == "data" and sid:
-                            if _is_trade_payload(data):
+                            if channel == "books":
+                                with self._lock:
+                                    self._books[sid] = {
+                                        "symbol": sid,
+                                        "bids": _book_levels(data.get("bids"), False),
+                                        "asks": _book_levels(data.get("asks"), False),
+                                        "source": "fugle_ws",
+                                    }
+                                    self._books.move_to_end(sid)
+                                    while len(self._books) > 8:
+                                        self._books.popitem(last=False)
+                            elif _is_trade_payload(data):
                                 self.ingest_trade_event(data)
                             else:
                                 q = normalize_quote(data)
@@ -865,9 +1088,12 @@ class StreamGuard:
             time.sleep(backoff_s(self.failures) if self.failures else 5)
 
     def start(self, plan: Callable[[], Sequence[str]], active: Callable[[], bool],
-              trades_plan: Optional[Callable[[], Sequence[str]]] = None) -> None:
+              trades_plan: Optional[Callable[[], Sequence[str]]] = None,
+              books_plan: Optional[Callable[[], Sequence[str]]] = None) -> None:
         with self._lock:
             self._trades_plan = trades_plan
+            if books_plan is not None:
+                self._books_plan = books_plan
             if self.thread is None:
                 self.thread = threading.Thread(target=self.run_forever, args=(plan, active, trades_plan),
                                                name="fugle-ws", daemon=True)

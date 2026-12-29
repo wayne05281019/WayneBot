@@ -625,6 +625,51 @@ def export_personal_bundle(db_path: str, *, now: Optional[datetime] = None) -> D
     }
 
 
+def upsert_tug_eod_snapshot(db_path: str, symbol: str, trade_date: str,
+                            payload: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """13:30 收盤拔河定格；冪等建表後 INSERT OR REPLACE。timeout=5＋busy_timeout=5000。"""
+    sid = normalize_symbol(symbol)
+    day = str(trade_date or "").replace("-", "")[:8]
+    if not sid or len(day) != 8 or not day.isdigit() or not db_path:
+        return None
+    body = dict(payload or {})
+    captured = str(body.get("captured_at") or _now_iso())
+    row = {
+        "trade_date": day,
+        "symbol": sid,
+        "outer_ratio": _num(body.get("outer_ratio")),
+        "inner_ratio": _num(body.get("inner_ratio")),
+        "net_buy_5m": _num(body.get("net_buy_5m")),
+        "vwap": _num(body.get("vwap")),
+        "large_buy_cnt": _int(body.get("large_buy_cnt") if body.get("large_buy_cnt") is not None else body.get("large_order_buy")),
+        "large_sell_cnt": _int(body.get("large_sell_cnt") if body.get("large_sell_cnt") is not None else body.get("large_order_sell")),
+        "close_px": _num(body.get("close_px") if body.get("close_px") is not None else body.get("close")),
+        "source": str(body.get("source") or "eod"),
+        "captured_at": captured,
+    }
+    _ensure_write_schema(db_path)
+    con = _rw(db_path)
+    try:
+        con.execute(
+            "INSERT OR REPLACE INTO intraday_tug_eod_snapshot("
+            "trade_date,symbol,outer_ratio,inner_ratio,net_buy_5m,vwap,"
+            "large_buy_cnt,large_sell_cnt,close_px,source,captured_at"
+            ") VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                row["trade_date"], row["symbol"], row["outer_ratio"], row["inner_ratio"],
+                row["net_buy_5m"], row["vwap"], row["large_buy_cnt"], row["large_sell_cnt"],
+                row["close_px"], row["source"], row["captured_at"],
+            ),
+        )
+        con.commit()
+    except sqlite3.Error:
+        con.rollback()
+        raise
+    finally:
+        con.close()
+    return row
+
+
 def read_latest_tug_eod_snapshot(db_path: str, symbol: str) -> Optional[Dict[str, Any]]:
     sid = normalize_symbol(symbol)
     if not sid or not db_path or not Path(db_path).is_file():
