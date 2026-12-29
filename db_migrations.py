@@ -403,6 +403,64 @@ def _m017_inst_detail_and_ledger_cols(conn: sqlite3.Connection) -> None:
     )
 
 
+def _m018_personal_ledger_and_tug_eod(conn: sqlite3.Connection) -> None:
+    """個人持股進場快照／雲端自選鎖價筆記／收盤拔河定格。不改 user_holdings、daily_quotes。"""
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS user_entry_snapshots (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            symbol TEXT NOT NULL,
+            avg_cost REAL NOT NULL,
+            shares INTEGER NOT NULL,
+            entry_date TEXT,
+            market_regime TEXT,
+            wave_stage TEXT,
+            defense_px REAL,
+            invalidation_px REAL,
+            confirm_px REAL,
+            vwap_at_entry REAL,
+            outer_ratio_at_entry REAL,
+            note TEXT DEFAULT '',
+            status TEXT DEFAULT 'active',
+            closed_price REAL,
+            closed_at TEXT,
+            created_at TEXT,
+            updated_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_user_entry_snapshots_status_symbol
+            ON user_entry_snapshots(status, symbol);
+        CREATE TABLE IF NOT EXISTS user_watchlist_notes (
+            symbol TEXT PRIMARY KEY,
+            star_level TEXT DEFAULT 'watch',
+            custom_group TEXT DEFAULT '',
+            custom_industry TEXT DEFAULT '',
+            lock_price REAL,
+            lock_date TEXT,
+            target_review_date TEXT,
+            target_pullback_low REAL,
+            target_pullback_high REAL,
+            target_vol_lots REAL,
+            note TEXT DEFAULT '',
+            updated_at TEXT
+        );
+        CREATE TABLE IF NOT EXISTS intraday_tug_eod_snapshot (
+            trade_date TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            outer_ratio REAL,
+            inner_ratio REAL,
+            net_buy_5m REAL,
+            vwap REAL,
+            large_buy_cnt INTEGER,
+            large_sell_cnt INTEGER,
+            close_px REAL,
+            source TEXT,
+            captured_at TEXT,
+            PRIMARY KEY (trade_date, symbol)
+        );
+        """
+    )
+
+
 MIGRATIONS: Tuple[Tuple[int, str, Callable[[sqlite3.Connection], None]], ...] = (
     (1, "daily_quotes 加 source/fetched_at 溯源", _m001_daily_quotes_lineage),
     (2, "daily_sector_flow 加 top_sell_*", _m002_sector_flow_top_sell),
@@ -421,6 +479,7 @@ MIGRATIONS: Tuple[Tuple[int, str, Callable[[sqlite3.Connection], None]], ...] = 
     (15, "大盤融資金額增減（信用交易統計）", _m015_market_margin_daily),
     (16, "sector_flow_daily 五態連續性資金帳本", _m016_sector_flow_daily),
     (17, "daily_inst_detail 與 sector_flow_daily 雙欄", _m017_inst_detail_and_ledger_cols),
+    (18, "個人持股快照／雲端自選筆記／收盤拔河定格", _m018_personal_ledger_and_tug_eod),
 )
 
 LATEST_VERSION = max(v for v, _, _ in MIGRATIONS)
