@@ -2937,14 +2937,161 @@ def _fill_eod_tug_snapshot(result, path, sid):
     }
 
 
-def _attach_live_extras(result: Dict[str, Any], sid: str, levels: Optional[Dict[str, Any]], now: datetime) -> None:
+_ALERT_CACHE_KEYS = (
+    "pullback_low", "pullback_high", "retest_low", "retest_high",
+    "wave5_zone_low", "wave5_zone_high", "fish_zone_low", "fish_zone_high",
+    "wave5_target_px", "wave5_start_px", "impulse_start_px", "target_px",
+    "stage", "next_stage", "is_20d_high", "high_20d", "high20", "is_wave5",
+    "wave", "wave_label", "phase", "wave_phase",
+    "leader", "leader_price", "leader_defense_px", "leader_symbol",
+    "typical_volume", "avg_volume", "_avg_vol20", "primary_code",
+)
+_FUGLE_STATUS_KEYS = (
+    "fugle_renew_day", "fugle_renew_days_left", "fugle_renew_warning",
+    "fugle_auth_revoked", "fugle_auth_status", "fugle_auth_alert",
+)
+
+
+def _public_fugle_status() -> Dict[str, Any]:
+    """前端可讀之續約／停權膠囊；不含金鑰。"""
+    import fugle_client
+
+    flags = fugle_client.health_flags()
+    full = flags.as_full_dict() if hasattr(flags, "as_full_dict") else dict(flags)
+    return {key: full.get(key) for key in _FUGLE_STATUS_KEYS}
+
+
+def _heatmap_leaders_brief(path: Optional[str], day: Optional[str] = None) -> List[Dict[str, Any]]:
+    """唯讀熱力圖前段龍頭摘要；缺料回空列表，不寫庫、不報 500。"""
+    if not path:
+        return []
+    try:
+        code, payload = sector_heatmap_view(as_of=day or "", db_path=path)
+        if code != 200 or not isinstance(payload, dict):
+            return []
+        rows = payload.get("all_chains") or []
+        out: List[Dict[str, Any]] = []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            item = {
+                "chain": row.get("chain"),
+                "leader_symbol": row.get("leader_symbol"),
+                "leader_name": row.get("leader_name"),
+                "flow_state": row.get("flow_state"),
+                "turnover_share": row.get("turnover_share"),
+            }
+            if item.get("leader_symbol") or item.get("chain"):
+                out.append(item)
+            if len(out) >= 8:
+                break
+        return out
+    except Exception:
+        logger.exception("terminal-v2 簡報熱力圖龍頭讀取失敗")
+        return []
+
+
+def _cached_alert_fields(sid: str, levels: Optional[Dict[str, Any]], result: Dict[str, Any],
+                         now: datetime, path: Optional[str] = None) -> Dict[str, Any]:
+    """只讀圖表／選股快取，不重跑波浪、不寫庫。"""
+    blobs: List[Dict[str, Any]] = [dict(levels or {})]
+    day = str(result.get("official_date") or now.strftime("%Y%m%d"))
+    dbp = path or ""
+    if dbp:
+        hit = _watch_levels(dbp, day, sid)
+        if isinstance(hit, dict) and hit:
+            blobs.append(hit)
+        for tf in TF_ALLOWED:
+            found = False
+            for mode in MODES:
+                ok, cached = PAYLOAD_CACHE.peek((dbp, sid, day, tf, mode), CLOSE_TTL_S)
+                if not ok or not cached:
+                    continue
+                payload = cached[0] if isinstance(cached, (tuple, list)) else cached
+                if not isinstance(payload, dict):
+                    continue
+                lv = payload.get("levels")
+                if isinstance(lv, dict):
+                    blobs.append(lv)
+                watching = payload.get("watching_view") or {}
+                zone = watching.get("pullback_watch_zone") if isinstance(watching, dict) else None
+                if isinstance(zone, dict):
+                    blobs.append({
+                        "pullback_low": zone.get("zone_low"),
+                        "pullback_high": zone.get("zone_high"),
+                    })
+                verdict = payload.get("verdict") if isinstance(payload.get("verdict"), dict) else {}
+                if verdict.get("primary_code"):
+                    blobs.append({
+                        "stage": verdict.get("primary_code"),
+                        "primary_code": verdict.get("primary_code"),
+                    })
+                found = True
+                break
+            if found:
+                break
+    out: Dict[str, Any] = {}
+    for blob in blobs:
+        if not isinstance(blob, dict):
+            continue
+        for key in _ALERT_CACHE_KEYS:
+            if out.get(key) is None and blob.get(key) is not None:
+                out[key] = blob.get(key)
+        if out.get("wave5_target_px") is None or out.get("wave5_start_px") is None:
+            for target in blob.get("targets") or []:
+                if not isinstance(target, dict):
+                    continue
+                family = str(target.get("method_family") or "")
+                if family == "w5_equal" or "5" in str(target.get("label") or ""):
+                    if out.get("wave5_target_px") is None:
+                        out["wave5_target_px"] = target.get("target_px")
+                    if out.get("wave5_start_px") is None:
+                        out["wave5_start_px"] = target.get("wave_start_px") or target.get("anchor_px")
+                    break
+    leader = out.get("leader")
+    if not isinstance(leader, dict) and out.get("leader_symbol"):
+        leader = {
+            "symbol": out.get("leader_symbol"),
+            "price": out.get("leader_price"),
+            "defense_px": out.get("leader_defense_px"),
+        }
+        out["leader"] = leader
+    if isinstance(leader, dict) and leader.get("symbol"):
+        ok, snaps = SNAPSHOT_CACHE.peek("fugle_snapshot_quotes", SNAPSHOT_TTL_S)
+        if ok and isinstance(snaps, dict):
+            snap = snaps.get(str(leader.get("symbol") or "").strip().upper())
+            if isinstance(snap, dict):
+                merged = dict(leader)
+                if merged.get("price") is None:
+                    merged["price"] = snap.get("close") if snap.get("close") is not None else snap.get("price")
+                out["leader"] = merged
+                if out.get("leader_price") is None:
+                    out["leader_price"] = merged.get("price")
+    return out
+
+
+def _attach_live_extras(result: Dict[str, Any], sid: str, levels: Optional[Dict[str, Any]], now: datetime,
+                        path: Optional[str] = None) -> None:
     """可選露出五檔／POC／5 大警報；不改 FLOW9。"""
     import fugle_client
+    from intraday_alerts import evaluate_alerts, u_est_vol_ratio
 
     result.setdefault("orderbook", fugle_client.STREAM.latest_books(sid))
     try:
-        from intraday_alerts import evaluate_alerts
-
+        cached = _cached_alert_fields(sid, levels, result, now, path=path)
+        typical = _num(
+            cached.get("typical_volume") if cached.get("typical_volume") is not None
+            else cached.get("avg_volume") if cached.get("avg_volume") is not None
+            else cached.get("_avg_vol20")
+        )
+        session_vol = _num(result.get("volume"))
+        hm = now.hour * 60 + now.minute
+        vol_ratio = u_est_vol_ratio(session_vol, typical, hm) if _session_open(now) else None
+        stage = cached.get("stage") or cached.get("next_stage") or cached.get("primary_code")
+        is_w5 = cached.get("is_wave5")
+        if is_w5 is None and stage is not None:
+            text = str(stage).upper()
+            is_w5 = "WAVE_4_TO_5" in text or text in {"5", "W5"}
         row = {
             "symbol": sid,
             "price": result.get("price") or result.get("close"),
@@ -2952,16 +3099,41 @@ def _attach_live_extras(result: Dict[str, Any], sid: str, levels: Optional[Dict[
             "open": (result.get("session_ohlc") or {}).get("o") or result.get("open"),
             "high": (result.get("session_ohlc") or {}).get("h"),
             "yesterday_close": None,
-            "defense_px": (levels or {}).get("defense_px"),
-            "confirm_px": (levels or {}).get("confirm_px"),
-            "u_est_vol_ratio": None,
+            "defense_px": (levels or {}).get("defense_px") if levels else cached.get("defense_px"),
+            "confirm_px": (levels or {}).get("confirm_px") if levels else cached.get("confirm_px"),
+            "u_est_vol_ratio": vol_ratio,
             "large_order": result.get("large_order_summary"),
+            "pullback_low": cached.get("pullback_low"),
+            "pullback_high": cached.get("pullback_high"),
+            "retest_low": cached.get("retest_low"),
+            "retest_high": cached.get("retest_high"),
+            "wave5_zone_low": cached.get("wave5_zone_low"),
+            "wave5_zone_high": cached.get("wave5_zone_high"),
+            "fish_zone_low": cached.get("fish_zone_low"),
+            "fish_zone_high": cached.get("fish_zone_high"),
+            "wave5_target_px": cached.get("wave5_target_px"),
+            "wave5_start_px": cached.get("wave5_start_px"),
+            "impulse_start_px": cached.get("impulse_start_px"),
+            "stage": stage,
+            "is_20d_high": cached.get("is_20d_high"),
+            "high_20d": cached.get("high_20d") if cached.get("high_20d") is not None else cached.get("high20"),
+            "is_wave5": is_w5,
+            "wave": cached.get("wave") or cached.get("wave_label"),
+            "phase": cached.get("phase") or cached.get("wave_phase"),
+            "leader": cached.get("leader"),
+            "leader_price": cached.get("leader_price"),
+            "leader_defense_px": cached.get("leader_defense_px"),
+            "leader_symbol": cached.get("leader_symbol"),
         }
+        if (levels or {}).get("defense_px") is None and cached.get("defense_px") is not None:
+            row["defense_px"] = cached.get("defense_px")
+        if (levels or {}).get("confirm_px") is None and cached.get("confirm_px") is not None:
+            row["confirm_px"] = cached.get("confirm_px")
         pct = _num(result.get("pct_change"))
         px = _num(row["price"])
         if px is not None and pct is not None:
             row["yesterday_close"] = round(px / (1.0 + pct / 100.0), 4) if pct != -100 else None
-        result["intraday_alerts"] = evaluate_alerts(row, now_hm=now.hour * 60 + now.minute)
+        result["intraday_alerts"] = evaluate_alerts(row, now_hm=hm, leader=cached.get("leader"))
     except Exception:
         result.setdefault("intraday_alerts", [])
 
@@ -2969,7 +3141,7 @@ def _attach_live_extras(result: Dict[str, Any], sid: str, levels: Optional[Dict[
 def _finish_live_tick(result: Dict[str, Any], path: str, sid: str, now: datetime,
                       levels: Optional[Dict[str, Any]] = None) -> Tuple[int, Dict[str, Any]]:
     """HTTP GET 收尾：只組裝 extras，零寫 SQLite（拔河定格改由盤後排程寫）。"""
-    _attach_live_extras(result, sid, levels, now)
+    _attach_live_extras(result, sid, levels, now, path=path)
     return 200, result
 
 
@@ -3299,7 +3471,9 @@ def watchlist_quotes_view(symbols, *, db_path=None, now=None):
     missing = [s for s in ids if not rows[s] and info[s][0] and not info[s][1]]
     pending_live = False
     session_open = _session_open(now)
-    if missing and _market_open(bus, now) and session_open:
+    opened = _market_open(bus, now)
+    allow_live = bool(opened and session_open)
+    if missing and allow_live:
         deadline = time.monotonic() + _WATCH_LIVE_WAIT_S
         batch = tuple(sorted(s for s in missing if info[s][0] in ("TWSE", "OTC")))
         job = bus.job(("batch", batch), 12, lambda: _batch(bus, batch, now)) if batch else None
@@ -3316,8 +3490,9 @@ def watchlist_quotes_view(symbols, *, db_path=None, now=None):
     for s in ids:
         item = _observe(bus, s, rows[s], now)
         snap = chips.get(s) or {}
-        freshness = "live" if item.get("live_status") == "ok" else "unavailable"
-        if item.get("live_status") != "ok":
+        use_live = allow_live and item.get("live_status") == "ok"
+        freshness = "live" if use_live else "unavailable"
+        if not use_live:
             closed = {}
             last = snap.get("last_close")
             if last:
@@ -3360,7 +3535,7 @@ def watchlist_quotes_view(symbols, *, db_path=None, now=None):
             "industry_short": "" if index else (snap.get("industry_short") or ""),
             "quote_freshness": freshness,
         })
-    return 200, {"quotes": quotes, "skip_polling": not _market_open(bus, now) or now.hour < 9 or
+    return 200, {"quotes": quotes, "skip_polling": not opened or now.hour < 9 or
                  all(frozen or now.hour * 60 + now.minute >= (900 if market == "EM" else 810)
                      for market, frozen, *_ in info.values())}
 
@@ -3757,7 +3932,9 @@ def market_overview_view(*, db_path=None, now=None):
                 "tx_active_session": _tx_active_session(clock)}
 
     try:
-        return 200, _MISC_CACHE.get(("market-overview", path), _OVERVIEW_TTL_S, build)
+        payload = dict(_MISC_CACHE.get(("market-overview", path), _OVERVIEW_TTL_S, build))
+        payload["fugle_status"] = _public_fugle_status()
+        return 200, payload
     except sqlite3.Error:
         return 503, {"error": "db_unavailable", "status": "unavailable"}
 
@@ -4298,10 +4475,13 @@ def daily_brief_view(*, phase: Optional[str] = None, db_path: Optional[str] = No
         lamp = (overview or {}).get("dual_lamp") or (overview or {}).get("regime")
     except Exception:
         lamp = None
-    return 200, assemble_daily_brief(
+    brief = assemble_daily_brief(
         phase=stamp, dual_lamp=lamp if isinstance(lamp, dict) else {"regime": lamp},
-        heatmap_leaders=[], watch_defense=watches[:12], alerts=alerts[:20],
+        heatmap_leaders=_heatmap_leaders_brief(path, day),
+        watch_defense=watches[:12], alerts=alerts[:20],
     )
+    brief["fugle_status"] = _public_fugle_status()
+    return 200, brief
 
 
 def handle_request(handler: Any, route: str) -> None:
