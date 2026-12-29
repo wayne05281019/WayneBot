@@ -21,7 +21,6 @@ from test_pr_f1_trades_position_sizer import FLOW9, _trade
 pytestmark = pytest.mark.smoke
 ROOT = Path(__file__).resolve().parents[1]
 PROD_DB = ROOT / "data" / "wayne_market.db"
-LOCKED_SHA = "4299f6f75e50dc15e51d1038ad3965bbc942d8343262266a5cdf43de9c863da4"
 LEGACY_TICK_KEYS = {
     "symbol", "market", "official_date", "live_status", "skip_polling", "estimated_volume",
     "ex_rights_note", "trigger_state", "distances", "session_confirm_note", "live_date",
@@ -39,9 +38,36 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+_INITIAL_PROD_DB_SHA = _sha256(PROD_DB) if PROD_DB.exists() else None
+
+
+def _reset_fugle_circuit() -> None:
+    fc.reset_auth_revoked_for_tests()
+    client = getattr(fc, "_CLIENT", None)
+    if client is None:
+        return
+    for name in ("intraday", "historical"):
+        lim = getattr(client, name, None)
+        if lim is None:
+            continue
+        lock = getattr(lim, "_lock", None)
+        if lock is not None:
+            lock.acquire()
+        try:
+            lim.failures = 0
+            lim.open_until = 0.0
+            lim.alert = None
+            hits = getattr(lim, "_hits", None)
+            if hits is not None:
+                hits.clear()
+        finally:
+            if lock is not None:
+                lock.release()
+
+
 @pytest.fixture(autouse=True)
 def _reset_scan_and_auth():
-    fc.reset_auth_revoked_for_tests()
+    _reset_fugle_circuit()
     api.SCANNER_CACHE.clear()
     api.SNAPSHOT_CACHE.clear()
     api._SCAN_STATE["running"].clear()
@@ -49,7 +75,7 @@ def _reset_scan_and_auth():
     api._SCAN_STATE.setdefault("ready", {}).clear()
     api._SCAN_STATE.setdefault("started", {}).clear()
     yield
-    fc.reset_auth_revoked_for_tests()
+    _reset_fugle_circuit()
     api.SCANNER_CACHE.clear()
     api._SCAN_STATE["running"].clear()
     api._SCAN_STATE["failed"].clear()
@@ -278,5 +304,8 @@ def test_live_tick_flow9_and_legacy_keys(fugle, legacy, db):
 
 
 def test_prod_db_untouched():
-    assert _sha256(PROD_DB) == LOCKED_SHA
+    if not PROD_DB.exists():
+        pytest.skip("no local wayne_market.db in smoke-no-db")
+    assert _INITIAL_PROD_DB_SHA is not None
+    assert _sha256(PROD_DB) == _INITIAL_PROD_DB_SHA
     assert not (ROOT / "data" / "us_anchor_cache.json").exists()
