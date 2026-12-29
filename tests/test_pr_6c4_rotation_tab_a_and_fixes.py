@@ -22,6 +22,7 @@ pytestmark = pytest.mark.smoke
 ROOT = Path(__file__).resolve().parents[1]
 PROD_DB = ROOT / "data" / "wayne_market.db"
 APP = (ROOT / "static" / "terminal_v2_app.js").read_text(encoding="utf-8")
+CSS = (ROOT / "static" / "terminal_v2.css").read_text(encoding="utf-8")
 DAY = "20260320"
 CHAIN = "測鏈甲"
 BANNED = ("一線", "二線", "二三線", "機率", "勝率", "R/R", "0.618", "1.618")
@@ -339,6 +340,27 @@ def test_frontend_tab_poll_chip_risk_and_bans():
         assert "if symbol ==" not in src
         assert "if sid ==" not in src
     assert len(tv2.STATIC_FILES) == 3
+
+
+def test_chip_ctx_same_row_right_blocks_and_side_lock():
+    chips = _fn(APP, "renderChipCtx")
+    ten = _fn(APP, "chipTenRow")
+    assert "chip-row-head" in chips
+    assert "chip-line" in chips
+    assert "chipTenRow(days, key)" in chips
+    assert "chip-5" in ten
+    assert "chip-detail" in chips and "chip-detail" in ten
+    assert "justify-content: space-between" in CSS
+    assert "font-variant-numeric: tabular-nums" in CSS
+    assert "flex-shrink: 0" in CSS
+    assert "display: inline-flex" in CSS
+    assert "max-height: min(100%, 675px)" in CSS
+    mobile = CSS[CSS.index("@media (max-width:768px)"):]
+    assert ".chip-cell { min-height:44px" in mobile.replace("min-height: 44px", "min-height:44px")
+    assert "innerHTML" not in APP
+    for word in BANNED:
+        assert word not in APP
+        assert word not in CSS
 
 
 def test_rotation_members_use_fine_chain_not_coarse_industry(tmp_path):

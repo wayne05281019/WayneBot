@@ -927,16 +927,24 @@
     if (c) {
       row('三大法人買賣超（張）');
       for (const [name, key] of [['外資', 'foreign'], ['投信', 'trust'], ['自營', 'dealer']]) {
-        const line = el('div', '');
-        line.appendChild(document.createTextNode(name + '　1 日 '));
+        const wrap = el('div', 'chip-row');
+        const head = el('div', 'chip-row-head');
+        const line = el('div', 'chip-line');
+        line.appendChild(document.createTextNode(name + '　1日 '));
         const d1 = c[key + '_1d'], d5 = c[key + '_5d'];
         line.appendChild(el('span', d1 > 0 ? 'chip-up' : d1 < 0 ? 'chip-dn' : '', net(d1)));
-        line.appendChild(document.createTextNode('　5 日 '));
+        line.appendChild(document.createTextNode('　5日 '));
         line.appendChild(el('span', d5 > 0 ? 'chip-up' : d5 < 0 ? 'chip-dn' : '', net(d5)));
-        const wrap = el('div', 'chip-row');
-        wrap.appendChild(line);
+        head.appendChild(line);
         const days = Array.isArray(c.inst_10d) ? c.inst_10d : [];
-        if (days.length) wrap.appendChild(chipTenRow(days, key));
+        wrap.appendChild(head);
+        if (days.length) {
+          const ten = chipTenRow(days, key);
+          const d = ten.querySelector('.chip-detail');
+          if (d) ten.removeChild(d);
+          head.appendChild(ten);
+          if (d) wrap.appendChild(d);
+        }
         body.appendChild(wrap);
       }
       const streak = Number(c.dealer_streak_days);
