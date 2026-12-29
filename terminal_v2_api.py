@@ -37,6 +37,8 @@ PAYLOAD_TTL_S = 45.0
 CLOSE_TTL_S = 180.0
 SCANNER_TTL_S = 120.0
 SCANNER_FAIL_TTL_S = 600.0
+SCAN_WATCHDOG_S = 90.0
+SNAPSHOT_TTL_S = 240.0
 COLD_FETCH_TIMEOUT_S = 3.0
 COLD_NEG_TTL_S = 60.0
 CACHE_MAX_ITEMS = 48
@@ -127,13 +129,16 @@ class TTLSingleFlight:
 PAYLOAD_CACHE = TTLSingleFlight()
 _DIRECTORY = TTLSingleFlight(4)
 SCANNER_CACHE = TTLSingleFlight(max_items=8)
+SNAPSHOT_CACHE = TTLSingleFlight(max_items=4)
 _MISC_CACHE = TTLSingleFlight(max_items=16)
 MINUTE_MEM = TTLSingleFlight(max_items=MINUTE_MEM_MAX)
 _YAHOO_EXEC = ThreadPoolExecutor(max_workers=2, thread_name_prefix="tv2-yahoo")
 _COLD_NEG: Dict[str, float] = {}
 _COLD_LOCK = threading.Lock()
-_SCAN_STATE: Dict[str, Any] = {"running": set(), "failed": {}}
+_SCAN_STATE: Dict[str, Any] = {"running": set(), "failed": {}, "started": {}, "ready": {}}
 _SCAN_LOCK = threading.Lock()
+_TUG_EOD_DONE: set = set()
+_TUG_EOD_LOCK = threading.Lock()
 
 
 def _db_path() -> str:
@@ -1054,7 +1059,10 @@ def _why_chain(payload, targets, close):
         anchor, a, b, mult = (_num(t.get(k)) for k in ("anchor_px", "wave_start_px", "wave_end_px", "ratio"))
         if anchor and a and b and mult:
             if last_leg != (anchor, a, b):
-                point = "第4浪低點" if t.get("method_family") == "w5_equal" else ""
+                if t.get("method_family") == "w5_equal":
+                    point = "第4浪高點" if bear else "第4浪低點"
+                else:
+                    point = ""
                 details.append(f"自{point} {fx(anchor)} 起算，前段 {fx(a)}→{fx(b)} 相差 {fx(abs(b-a))}。")
                 last_leg = (anchor, a, b)
             details.append(f"{'減去' if bear else '加上'} {mult:g} 倍價差，")
@@ -1329,6 +1337,13 @@ def _fetch_yahoo_minutes_bounded(sid: str, interval: str, market: str = "") -> L
     today = clock["taipei_ts"][:10].replace("-", "")
     index = str(sid).upper() in INDEX_NAMES or str(market or "").upper() == "INDEX"
     is15 = str(interval) in {"15", "15m"}
+    tf = str(interval or "").lower().replace("m", "")
+    native_tf: List[Dict[str, Any]] = []
+    if not index and tf in {"15", "30", "60"}:
+        try:
+            native_tf = list(fugle_client.fetch_candles(sid, tf, clock, market) or [])
+        except Exception:
+            native_tf = []
     fugle = (None if index else fugle_client.fetch_minutes(sid, today, clock, market)
              if str(interval) in {"1", "1m"} or is15 else None)
     deadline = time.monotonic() + COLD_FETCH_TIMEOUT_S
@@ -1337,6 +1352,9 @@ def _fetch_yahoo_minutes_bounded(sid: str, interval: str, market: str = "") -> L
     except Exception:
         logger.warning("terminal-v2 記憶體分K逾時或失敗 sid=%s iv=%s", sid, interval)
         bars = []
+    today_native = [b for b in native_tf if str(b.get("t") or "")[:8] == today]
+    if today_native:
+        return [b for b in bars if str(b.get("t") or "")[:8] != today] + today_native
     if fugle is None:
         return bars
     try:
@@ -2150,6 +2168,10 @@ def _scan_compute(db_path: str, as_of: str) -> Dict[str, Any]:
 SCAN_COMPUTE: Callable[[str, str], Dict[str, Any]] = _scan_compute
 
 
+def _scan_key(db_path: str, as_of: str) -> Tuple[str, str]:
+    return (str(db_path), str(as_of))
+
+
 def _cache_scan_result(db_path: str, as_of: str, result: Dict[str, Any], *, source: str) -> Dict[str, Any]:
     shaped = _shape_scanner(result, status="ready", source=source)
     for row in list(result.get("candidates") or []) + list(result.get("exhaust_warnings") or []):
@@ -2157,31 +2179,77 @@ def _cache_scan_result(db_path: str, as_of: str, result: Dict[str, Any], *, sour
         if sid:
             _LEVELS.put(("scanner", db_path, as_of, sid), row)
     SCANNER_CACHE.put(("scan", db_path, as_of), shaped)
+    with _SCAN_LOCK:
+        _SCAN_STATE["ready"][_scan_key(db_path, as_of)] = shaped
+        _SCAN_STATE["failed"].pop(as_of, None)
+        _SCAN_STATE["failed"].pop(_scan_key(db_path, as_of), None)
     return shaped
 
 
 def _scan_worker(db_path: str, as_of: str) -> None:
+    key = _scan_key(db_path, as_of)
     try:
         result = SCAN_COMPUTE(db_path, as_of)
+        if not isinstance(result, dict):
+            result = {"as_of_date": as_of, "candidates": []}
         _cache_scan_result(db_path, as_of, result, source="live_memory")
     except Exception:
         logger.exception("terminal-v2 選股背景計算失敗 as_of=%s", as_of)
         with _SCAN_LOCK:
+            _SCAN_STATE["failed"][key] = time.monotonic()
             _SCAN_STATE["failed"][as_of] = time.monotonic()
     finally:
         with _SCAN_LOCK:
+            _SCAN_STATE["running"].discard(key)
             _SCAN_STATE["running"].discard(as_of)
+            _SCAN_STATE["started"].pop(key, None)
+
+
+def _scan_timed_out(key: Any, as_of: str) -> bool:
+    started = _SCAN_STATE["started"].get(key)
+    if started is None:
+        started = _SCAN_STATE["started"].get(as_of)
+    if started is None:
+        return False
+    return time.monotonic() - float(started) >= SCAN_WATCHDOG_S
+
+
+def _release_stale_scan(db_path: str, as_of: str) -> bool:
+    """背景執行緒卡死／逾時：記失敗並從 running 釋放，避免永遠 computing。"""
+    key = _scan_key(db_path, as_of)
+    with _SCAN_LOCK:
+        running = key in _SCAN_STATE["running"] or as_of in _SCAN_STATE["running"]
+        if not running or not _scan_timed_out(key, as_of):
+            return False
+        logger.error("terminal-v2 選股背景計算逾時 as_of=%s watchdog=%ss", as_of, int(SCAN_WATCHDOG_S))
+        _SCAN_STATE["running"].discard(key)
+        _SCAN_STATE["running"].discard(as_of)
+        _SCAN_STATE["started"].pop(key, None)
+        now = time.monotonic()
+        _SCAN_STATE["failed"][key] = now
+        _SCAN_STATE["failed"][as_of] = now
+        return True
 
 
 def _start_scan(db_path: str, as_of: str) -> str:
+    key = _scan_key(db_path, as_of)
+    _release_stale_scan(db_path, as_of)
     with _SCAN_LOCK:
-        if as_of in _SCAN_STATE["running"]:
+        if key in _SCAN_STATE["running"] or as_of in _SCAN_STATE["running"]:
             return "computing"
-        failed_at = _SCAN_STATE["failed"].get(as_of)
+        failed_at = _SCAN_STATE["failed"].get(key) or _SCAN_STATE["failed"].get(as_of)
         if failed_at and time.monotonic() - failed_at < SCANNER_FAIL_TTL_S:
             return "failed"
-        _SCAN_STATE["running"].add(as_of)
-    threading.Thread(target=_scan_worker, args=(db_path, as_of), name=f"tv2-scan-{as_of}", daemon=True).start()
+        _SCAN_STATE["running"].add(key)
+        _SCAN_STATE["started"][key] = time.monotonic()
+    try:
+        threading.Thread(target=_scan_worker, args=(db_path, as_of), name=f"tv2-scan-{as_of}", daemon=True).start()
+    except Exception:
+        logger.exception("terminal-v2 選股執行緒啟動失敗 as_of=%s", as_of)
+        with _SCAN_LOCK:
+            _SCAN_STATE["running"].discard(key)
+            _SCAN_STATE["failed"][key] = time.monotonic()
+        return "failed"
     return "computing"
 
 
@@ -2252,6 +2320,53 @@ def _shape_scanner(result: Dict[str, Any], *, status: str, source: str) -> Dict[
     }
 
 
+def _snapshot_quotes_cached() -> Dict[str, Any]:
+    """3 路快照獨立 TTL（180–300s），與 SCANNER_TTL_S=120s 分開。失敗回空、不造假。"""
+
+    def load() -> Dict[str, Any]:
+        import fugle_client
+
+        merged: Dict[str, Any] = {}
+        try:
+            for venue in ("TSE", "OTC", "ESB"):
+                rows = fugle_client.snapshot_quotes(venue) or []
+                for row in rows:
+                    sid = str((row or {}).get("symbol") or "").strip().upper()
+                    if sid:
+                        merged[sid] = row
+        except Exception:
+            logger.exception("terminal-v2 三路快照失敗")
+        return merged
+
+    try:
+        return dict(SNAPSHOT_CACHE.get("fugle_snapshot_quotes", SNAPSHOT_TTL_S, load) or {})
+    except Exception:
+        return {}
+
+
+def _overlay_scanner_payload(payload: Dict[str, Any], *, now: Optional[datetime] = None) -> Dict[str, Any]:
+    clock = now or datetime.now(TAIPEI)
+    session = _session_open(clock)
+    hm = clock.hour * 60 + clock.minute if session else None
+    snaps = _snapshot_quotes_cached() if session else {}
+    if not snaps and not session:
+        return payload
+    try:
+        from intraday_alerts import overlay_scanner_rows
+
+        out = dict(payload)
+        tabs = {}
+        for code, rows in (payload.get("tabs") or {}).items():
+            tabs[code] = overlay_scanner_rows(rows or [], snaps, now_hm=hm, session_open=session)
+        out["tabs"] = tabs
+        if payload.get("exhaust_warnings"):
+            out["exhaust_warnings"] = overlay_scanner_rows(
+                payload.get("exhaust_warnings") or [], snaps, now_hm=hm, session_open=session)
+        return out
+    except Exception:
+        return payload
+
+
 def scanner_view(as_of: Optional[str] = None, *, db_path: Optional[str] = None) -> Tuple[int, Dict[str, Any]]:
     path = db_path or _db_path()
     if not path or not Path(path).exists():
@@ -2259,21 +2374,35 @@ def scanner_view(as_of: Optional[str] = None, *, db_path: Optional[str] = None) 
     day = _ymd(as_of) or _latest_date(path)
     if not day:
         return 404, {"error": "no_trading_day"}
+    _release_stale_scan(path, day)
     ok, cached = SCANNER_CACHE.peek(("scan", path, day), SCANNER_TTL_S)
     if ok:
-        return 200, cached
+        return 200, _overlay_scanner_payload(cached)
     found = _read_scanner_file(path, day)
     if found is not None:
         shaped = _cache_scan_result(path, day, found, source="precomputed")
-        return 200, shaped
+        return 200, _overlay_scanner_payload(shaped)
+    key = _scan_key(path, day)
     with _SCAN_LOCK:
-        already = day in _SCAN_STATE["running"]
-    state = "computing" if already else _start_scan(path, day)
+        ready = _SCAN_STATE["ready"].get(key)
+        already = key in _SCAN_STATE["running"] or day in _SCAN_STATE["running"]
+        failed_at = _SCAN_STATE["failed"].get(key) or _SCAN_STATE["failed"].get(day)
+    if ready:
+        if not already:
+            _start_scan(path, day)
+        return 200, _overlay_scanner_payload(ready)
+    if already:
+        state = "computing"
+    else:
+        state = _start_scan(path, day)
+    if state == "failed":
+        empty = _shape_scanner({"as_of_date": day, "candidates": []}, status="failed", source="compute_failed")
+        return 200, empty
     partial = {"as_of_date": day, "candidates": [
         {**row, "defense_px": row.get("defense"), "invalidation_px": row.get("invalidation")}
         for row in _snapshot_rows(path, day)
     ]}
-    return 200, _shape_scanner(partial, status=state, source="snapshot_partial")
+    return 200, _overlay_scanner_payload(_shape_scanner(partial, status=state, source="snapshot_partial"))
 
 
 def _sector_rank(db_path: str, as_of: str, symbol: str) -> Optional[Dict[str, Any]]:
@@ -2574,10 +2703,18 @@ def _yahoo_minutes(sid, market, day):
     ) if t.strftime("%Y%m%d") == day}
 
 
-def _overlay(day, hm, ohlc, volume):
+def _overlay(day, hm, ohlc, volume, *, prev_close=None, volume_source=None):
     date = f"{day[:4]}-{day[4:6]}-{day[6:]}"
-    return {"trade_date": day, "timestamp": date + (f" {hm[:2]}:{hm[2:]}" if hm else ""),
-            "ohlc_raw": ohlc, "ohlc_adj": ohlc, "volume": volume, "is_live_overlay": True, "event_flags": []}
+    close = _num((ohlc or {}).get("c"))
+    pct = _dist_pct(close, _num(prev_close)) if prev_close is not None else None
+    bar = {"trade_date": day, "timestamp": date + (f" {hm[:2]}:{hm[2:]}" if hm else ""),
+           "ohlc_raw": ohlc, "ohlc_adj": ohlc, "volume": volume, "is_live_overlay": True, "event_flags": []}
+    if pct is not None:
+        bar["change_pct"] = pct
+        bar["change_text_pct"] = fmt_pct(pct)
+    if volume_source:
+        bar["volume_source"] = volume_source
+    return bar
 
 
 def _aggregate(day, points, buckets):
@@ -2781,6 +2918,80 @@ def _fill_eod_tug_snapshot(result, path, sid):
     }
 
 
+def _attach_live_extras(result: Dict[str, Any], sid: str, levels: Optional[Dict[str, Any]], now: datetime) -> None:
+    """可選露出五檔／POC／5 大警報；不改 FLOW9。"""
+    import fugle_client
+
+    result.setdefault("orderbook", fugle_client.STREAM.latest_books(sid))
+    try:
+        from intraday_alerts import evaluate_alerts
+
+        row = {
+            "symbol": sid,
+            "price": result.get("price") or result.get("close"),
+            "close": result.get("close") or result.get("price"),
+            "open": (result.get("session_ohlc") or {}).get("o") or result.get("open"),
+            "high": (result.get("session_ohlc") or {}).get("h"),
+            "yesterday_close": None,
+            "defense_px": (levels or {}).get("defense_px"),
+            "confirm_px": (levels or {}).get("confirm_px"),
+            "u_est_vol_ratio": None,
+            "large_order": result.get("large_order_summary"),
+        }
+        pct = _num(result.get("pct_change"))
+        px = _num(row["price"])
+        if px is not None and pct is not None:
+            row["yesterday_close"] = round(px / (1.0 + pct / 100.0), 4) if pct != -100 else None
+        result["intraday_alerts"] = evaluate_alerts(row, now_hm=now.hour * 60 + now.minute)
+    except Exception:
+        result.setdefault("intraday_alerts", [])
+
+
+def _maybe_write_tug_eod(result: Dict[str, Any], path: str, sid: str, now: datetime) -> None:
+    """13:30 後冪等單次寫入拔河定格。測試／未收盤不寫。"""
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return
+    if not path or not Path(path).is_file():
+        return
+    local = now.astimezone(TAIPEI) if now.tzinfo else now.replace(tzinfo=TAIPEI)
+    if local.weekday() >= 5:
+        return
+    if local.hour * 60 + local.minute < 13 * 60 + 30:
+        return
+    day = local.strftime("%Y%m%d")
+    token = (str(Path(path).resolve()), day, str(sid))
+    with _TUG_EOD_LOCK:
+        if token in _TUG_EOD_DONE:
+            return
+        _TUG_EOD_DONE.add(token)
+    try:
+        from personal_ledger import upsert_tug_eod_snapshot
+
+        flow = result.get("intraday_flow") if isinstance(result.get("intraday_flow"), dict) else {}
+        upsert_tug_eod_snapshot(path, sid, day, {
+            "outer_ratio": flow.get("outer_ratio"),
+            "inner_ratio": (1.0 - flow["outer_ratio"]) if _num(flow.get("outer_ratio")) is not None else None,
+            "net_buy_5m": flow.get("net_buy_5m"),
+            "vwap": flow.get("vwap"),
+            "large_buy_cnt": flow.get("large_order_buy"),
+            "large_sell_cnt": flow.get("large_order_sell"),
+            "close_px": result.get("close") or result.get("price"),
+            "source": "eod",
+            "captured_at": local.isoformat(timespec="seconds"),
+        })
+    except Exception:
+        logger.exception("terminal-v2 收盤拔河定格失敗 sid=%s", sid)
+        with _TUG_EOD_LOCK:
+            _TUG_EOD_DONE.discard(token)
+
+
+def _finish_live_tick(result: Dict[str, Any], path: str, sid: str, now: datetime,
+                      levels: Optional[Dict[str, Any]] = None) -> Tuple[int, Dict[str, Any]]:
+    _attach_live_extras(result, sid, levels, now)
+    _maybe_write_tug_eod(result, path, sid, now)
+    return 200, result
+
+
 def live_tick_view(symbol, include_intraday=False, *, db_path=None, now=None):
     import fugle_client
 
@@ -2810,7 +3021,7 @@ def live_tick_view(symbol, include_intraday=False, *, db_path=None, now=None):
     if gated:
         result["intraday_note"] = "流動性凍結" if frozen else "休市或尚無今日分時"
         _fill_eod_tug_snapshot(result, bus.path, sid)
-        return 200, result
+        return _finish_live_tick(result, bus.path, sid, now, levels)
     with bus.lock:
         bus.active[sid] = time.monotonic()
         bus.active.move_to_end(sid)
@@ -2825,18 +3036,18 @@ def live_tick_view(symbol, include_intraday=False, *, db_path=None, now=None):
         delayed = _replay_delayed(bus, sid)
         if delayed:
             result.update(delayed)
-            return 200, result
+            return _finish_live_tick(result, bus.path, sid, now, levels)
     result.update(_observe(bus, sid, q, now))
     if result["live_status"] != "ok":
         if result["live_status"] == "unavailable":
             delayed = _replay_delayed(bus, sid)
             if delayed:
                 result.update(delayed)
-                return 200, result
+                return _finish_live_tick(result, bus.path, sid, now, levels)
         if include_intraday and result["live_status"] == "unavailable" and path.done():
             result.update(_stitch(bus, sid, market, _result(path, start + 3), now))
             result["live_date"] = bus.day
-        return 200, result
+        return _finish_live_tick(result, bus.path, sid, now, levels)
     bus.quotes.put(sid, q)
     if q.get("disposition") and not result["event_badges"]:
         result["event_badges"] = ["處置分盤"]
@@ -2866,12 +3077,17 @@ def live_tick_view(symbol, include_intraday=False, *, db_path=None, now=None):
         result["naked_k_text"] = _live_k_text(q, market, disp, ex, levels)
         result["ranges"] = _ranges(px, h, low, _history(bus.path, sid, market, latest))
         if (not latest or latest < bus.day) and minute < 1030:
-            bar = _overlay(bus.day, "", result["session_ohlc"], result["volume"])
+            prev = _num(q.get("yesterday_close"))
+            bar = _overlay(bus.day, "", result["session_ohlc"], result["volume"],
+                           prev_close=prev, volume_source="session_cumulative_lots")
             if up and px == h == up:
                 bar["event_flags"].append("locked_up")
             if down and px == low == down:
                 bar["event_flags"].append("locked_dn")
-            bar.update(change_text_pct=result.get("change_pct_text"), shape=result["naked_k_text"],
+            pct_text = result.get("change_pct_text")
+            if not pct_text or pct_text in {"+0.0%", "—", "0.0%"}:
+                pct_text = fmt_pct(_dist_pct(px, prev)) if prev else pct_text
+            bar.update(change_text_pct=pct_text, shape=result["naked_k_text"],
                        line_distances=result["distances"])
             bar["averages"] = {basis: {f"ma{n}": _ma(tail + [px], n)[-1] for n in (5, 10, 20, 60)}
                                for basis, tail in levels.get("ma_tails", {}).items()}
@@ -2886,7 +3102,7 @@ def live_tick_view(symbol, include_intraday=False, *, db_path=None, now=None):
     _store_last_ok(bus, sid, result)
     if result.get("skip_polling"):
         _fill_eod_tug_snapshot(result, bus.path, sid)
-    return 200, result
+    return _finish_live_tick(result, bus.path, sid, now, levels)
 
 
 def _batch(bus, ids, now):
@@ -4033,6 +4249,58 @@ def _send_json(handler: Any, code: int, payload: Dict[str, Any], cache: str) -> 
     _send(handler, code, body, "application/json; charset=utf-8", cache if code == 200 else "no-store")
 
 
+def orderbook_view(symbol: str, *, db_path: Optional[str] = None) -> Tuple[int, Dict[str, Any]]:
+    sid = str(symbol or "").strip().upper()
+    if not _SYMBOL_RE.fullmatch(sid):
+        return 400, {"error": "bad_symbol"}
+    import fugle_client
+
+    books = fugle_client.STREAM.latest_books(sid) or fugle_client.intraday_books(sid)
+    volumes = fugle_client.intraday_volumes(sid)
+    return 200, {
+        "symbol": sid,
+        "orderbook": books,
+        "volumes_poc": None if not volumes else {
+            "price": volumes.get("poc_price"),
+            "volume": volumes.get("poc_volume"),
+            "source": volumes.get("source"),
+        },
+        "volumes": volumes,
+    }
+
+
+def daily_brief_view(*, phase: Optional[str] = None, db_path: Optional[str] = None,
+                     now: Optional[datetime] = None) -> Tuple[int, Dict[str, Any]]:
+    from intraday_alerts import assemble_daily_brief, evaluate_alerts
+
+    clock = now or datetime.now(TAIPEI)
+    hm = clock.hour * 60 + clock.minute
+    stamp = phase or ("pre" if hm < 540 else "post" if hm >= 810 else "open")
+    path = db_path or _db_path()
+    day = _ymd(clock.strftime("%Y%m%d"))
+    alerts: List[Dict[str, Any]] = []
+    watches: List[Dict[str, Any]] = []
+    try:
+        code, scan = scanner_view(day, db_path=path)
+        if code == 200:
+            for rows in (scan.get("tabs") or {}).values():
+                for row in rows or []:
+                    alerts.extend(evaluate_alerts(row, now_hm=hm))
+                    watches.append(row)
+    except Exception:
+        logger.exception("terminal-v2 簡報選股讀取失敗")
+    lamp = None
+    try:
+        _ov_code, overview = market_overview_view()
+        lamp = (overview or {}).get("dual_lamp") or (overview or {}).get("regime")
+    except Exception:
+        lamp = None
+    return 200, assemble_daily_brief(
+        phase=stamp, dual_lamp=lamp if isinstance(lamp, dict) else {"regime": lamp},
+        heatmap_leaders=[], watch_defense=watches[:12], alerts=alerts[:20],
+    )
+
+
 def handle_request(handler: Any, route: str) -> None:
     from urllib.parse import parse_qs, urlparse
 
@@ -4059,6 +4327,14 @@ def handle_request(handler: Any, route: str) -> None:
     if route == "/api/v2/scanner":
         code, payload = scanner_view(first("as_of") or None)
         _send_json(handler, code, payload, "public, max-age=60" if payload.get("status") == "ready" else "no-store")
+        return
+    if route == "/api/v2/orderbook":
+        code, payload = orderbook_view(first("symbol"))
+        _send_json(handler, code, payload, "no-store")
+        return
+    if route == "/api/v2/daily-brief":
+        code, payload = daily_brief_view(phase=first("phase") or None)
+        _send_json(handler, code, payload, "no-store")
         return
     if route == "/api/v2/position-size":
         code, payload = position_size_view(query)

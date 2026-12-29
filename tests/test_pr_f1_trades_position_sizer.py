@@ -39,10 +39,12 @@ def _risk(shares, entry, defense, kind="stock", discount=1.0, floor=20, odd=Fals
 
 def test_million_twd_counts_shares_not_lots():
     book = fc.LargeOrderBook()
-    hit = book.ingest_trade_event(_trade("AA", 500, 2000, aggressor="buy"))
-    miss = book.ingest_trade_event(_trade("AA", 500, 1999, aggressor="buy"))
+    # 上市櫃 size＝張；100 元×10 張＝100 萬，5 張底線仍為 100 萬。
+    hit = book.ingest_trade_event(_trade("AA", 100, 10, aggressor="buy"))
+    miss = book.ingest_trade_event(_trade("AA", 100, 9, aggressor="buy"))
     row = book.get_large_order_summary("AA")
     assert hit["buy_n"] == 1 and hit["buy_amt"] == 1_000_000.0
+    assert hit["threshold_twd"] == 1_000_000
     assert miss is None and row["buy_n"] == 1 and row["sell_n"] == 0
     assert row["buy_amt"] == 1_000_000.0 and "trades" not in row
 
@@ -67,12 +69,12 @@ def test_side_from_ask_bid_or_honest_skip():
 
 def test_day_rollover_and_bounded_sixteen():
     book = fc.LargeOrderBook()
-    book.ingest_trade_event(_trade("OLD", 500, 2000, aggressor="buy", date="20261221"))
-    book.ingest_trade_event(_trade("NEW", 500, 2000, aggressor="sell", date="20261222"))
+    book.ingest_trade_event(_trade("OLD", 100, 10, aggressor="buy", date="20261221"))
+    book.ingest_trade_event(_trade("NEW", 100, 10, aggressor="sell", date="20261222"))
     assert book.get_large_order_summary("OLD") is None
     assert book.get_large_order_summary("NEW")["sell_n"] == 1
     for i in range(30):
-        book.ingest_trade_event(_trade(f"S{i:02d}", 500, 2000, aggressor="buy", date="20261222"))
+        book.ingest_trade_event(_trade(f"S{i:02d}", 100, 10, aggressor="buy", date="20261222"))
     assert len(book) == 16
     dumped = json.dumps(book._rows, default=str)
     assert "[[" not in dumped
@@ -92,7 +94,7 @@ def test_aggregates_and_trades_share_240_slots_and_block_list():
 
 def test_live_tick_large_order_when_subscribed(fugle, legacy, db):
     fc.STREAM.subscribed[fc.slot_key("AB", "trades")] = "1"
-    fc.STREAM.ingest_trade_event(_trade("AB", 500, 2000, aggressor="buy"))
+    fc.STREAM.ingest_trade_event(_trade("AB", 100, 10, aggressor="buy"))
     row = api.live_tick_view("AB", now=NOW)[1]
     assert set(row["intraday_flow"]) == FLOW9
     assert row["intraday_flow"]["large_order_buy"] == 1
@@ -103,7 +105,7 @@ def test_live_tick_large_order_when_subscribed(fugle, legacy, db):
 
 
 def test_live_tick_unsubscribed_keeps_none(fugle, legacy, db):
-    fc.STREAM.ingest_trade_event(_trade("AB", 500, 2000, aggressor="buy"))
+    fc.STREAM.ingest_trade_event(_trade("AB", 100, 10, aggressor="buy"))
     row = api.live_tick_view("AB", now=NOW)[1]
     assert row["intraday_flow"]["large_order_buy"] is None
     assert row["intraday_flow"]["large_order_sell"] is None
