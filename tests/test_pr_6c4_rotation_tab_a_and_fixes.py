@@ -83,10 +83,14 @@ def _seed(path: Path, *, twii_pct: float = 1.0, extra: str = "") -> None:
         );
         CREATE TABLE disposition_notices (stock_id TEXT, start_ymd TEXT, end_ymd TEXT);
         CREATE TABLE monthly_revenue (
-            stock_id TEXT, yyyymm TEXT, yoy_pct REAL, mom_pct REAL
+            stock_id TEXT, yyyymm TEXT, yoy_pct REAL, mom_pct REAL, published_roc TEXT
         );
         CREATE TABLE quarterly_income (
-            stock_id TEXT, year INTEGER, season INTEGER, operating_income REAL, net_income REAL, eps REAL
+            stock_id TEXT, year INTEGER, season INTEGER, operating_income REAL, net_income REAL, eps REAL,
+            published_roc TEXT
+        );
+        CREATE TABLE stock_fine_industry (
+            stock_id TEXT, chain TEXT, tags_json TEXT, cat_id TEXT, source TEXT, fetched_at TEXT
         );
         """
     )
@@ -106,6 +110,10 @@ def _seed(path: Path, *, twii_pct: float = 1.0, extra: str = "") -> None:
             "INSERT INTO stock_universe VALUES (?,?,?,?,?,?)",
             (sid, name, "TW", CHAIN, "STOCK", 1),
         )
+        con.execute(
+            "INSERT INTO stock_fine_industry VALUES (?,?,?,?,?,?)",
+            (sid, CHAIN, "[]", "", "test", ""),
+        )
         for i, d in enumerate(days):
             last = d == DAY
             base = 100.0 + i * 0.05
@@ -120,14 +128,14 @@ def _seed(path: Path, *, twii_pct: float = 1.0, extra: str = "") -> None:
                 "INSERT INTO daily_quotes VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (d, sid, base, high, low, close, vol, foreign, 0, 0),
             )
-        for year, season in ((2025, 1), (2025, 2), (2025, 3), (2025, 4)):
+        for year, season in ((2024, 1), (2024, 2), (2024, 3), (2023, 4)):
             con.execute(
-                "INSERT INTO quarterly_income VALUES (?,?,?,?,?,?)",
-                (sid, year, season, 10.0, 8.0, 1.2),
+                "INSERT INTO quarterly_income VALUES (?,?,?,?,?,?,?)",
+                (sid, year, season, 10.0, 8.0, 1.2, ""),
             )
         con.execute(
-            "INSERT INTO monthly_revenue VALUES (?,?,?,?)",
-            (sid, "202602", yoy_map.get(sid, 22.0), mom_map.get(sid, 5.5)),
+            "INSERT INTO monthly_revenue VALUES (?,?,?,?,?)",
+            (sid, "202602", yoy_map.get(sid, 22.0), mom_map.get(sid, 5.5), ""),
         )
     prev = (datetime.strptime(DAY, "%Y%m%d") - timedelta(days=3)).strftime("%Y%m%d")
     con.execute("INSERT INTO index_daily VALUES ('TWII',?, 23000, 22800, ?)", (prev, 0.2))
@@ -331,6 +339,118 @@ def test_frontend_tab_poll_chip_risk_and_bans():
         assert "if symbol ==" not in src
         assert "if sid ==" not in src
     assert len(tv2.STATIC_FILES) == 3
+
+
+def test_rotation_members_use_fine_chain_not_coarse_industry(tmp_path):
+    db = tmp_path / "fine.db"
+    con = sqlite3.connect(db)
+    con.executescript(
+        """
+        CREATE TABLE stock_universe (
+            stock_id TEXT, stock_name TEXT, market_type TEXT, industry TEXT,
+            asset_type TEXT, is_active INTEGER
+        );
+        CREATE TABLE stock_fine_industry (
+            stock_id TEXT, chain TEXT, tags_json TEXT, cat_id TEXT, source TEXT, fetched_at TEXT
+        );
+        CREATE TABLE daily_quotes (stock_id TEXT, date TEXT, stock_name TEXT, market TEXT);
+        """
+    )
+    chain = "電子中游-金屬製品"
+    con.execute(
+        "INSERT INTO stock_universe VALUES (?,?,?,?,?,?)",
+        ("2059", "川湖", "TW", "電子零組件業", "STOCK", 1),
+    )
+    con.execute(
+        "INSERT INTO stock_fine_industry VALUES (?,?,?,?,?,?)",
+        ("2059", chain, "[]", "", "test", ""),
+    )
+    con.execute("INSERT INTO daily_quotes VALUES (?,?,?,?)", ("2059", "20261228", "川湖", "TW"))
+    con.commit()
+    con.close()
+    uri = db.resolve().as_uri() + "?mode=ro"
+    ro = sqlite3.connect(uri, uri=True)
+    try:
+        ro.execute("PRAGMA query_only=ON")
+        got = setup_scanner._rotation_members(ro, [chain])
+    finally:
+        ro.close()
+    assert [row["symbol"] for row in got[chain]] == ["2059"]
+    assert got[chain][0]["name"] == "川湖"
+
+
+def test_rotation_members_fallback_without_fine_table(tmp_path):
+    db = tmp_path / "nofine.db"
+    con = sqlite3.connect(db)
+    con.execute(
+        "CREATE TABLE stock_universe (stock_id, stock_name, market_type, industry, asset_type, is_active)"
+    )
+    con.execute(
+        "INSERT INTO stock_universe VALUES (?,?,?,?,?,?)",
+        ("8808", "未噴辛", "TW", CHAIN, "STOCK", 1),
+    )
+    con.commit()
+    con.close()
+    uri = db.resolve().as_uri() + "?mode=ro"
+    ro = sqlite3.connect(uri, uri=True)
+    try:
+        ro.execute("PRAGMA query_only=ON")
+        got = setup_scanner._rotation_members(ro, [CHAIN])
+    finally:
+        ro.close()
+    assert [row["symbol"] for row in got[CHAIN]] == ["8808"]
+
+
+def test_rotation_fundamentals_pit_publish_gates(tmp_path):
+    db = tmp_path / "pit.db"
+    con = sqlite3.connect(db)
+    con.executescript(
+        """
+        CREATE TABLE monthly_revenue (
+            stock_id TEXT, yyyymm TEXT, yoy_pct REAL, mom_pct REAL, published_roc TEXT
+        );
+        CREATE TABLE quarterly_income (
+            stock_id TEXT, year INTEGER, season INTEGER, operating_income REAL,
+            net_income REAL, eps REAL, published_roc TEXT
+        );
+        """
+    )
+    con.execute(
+        "INSERT INTO monthly_revenue VALUES (?,?,?,?,?)",
+        ("2059", "202611", 40.0, 9.0, "1151217"),
+    )
+    con.execute(
+        "INSERT INTO monthly_revenue VALUES (?,?,?,?,?)",
+        ("2060", "202611", 21.0, 6.0, ""),
+    )
+    for year, season in ((2026, 3), (2025, 4), (2025, 3), (2025, 2)):
+        con.execute(
+            "INSERT INTO quarterly_income VALUES (?,?,?,?,?,?,?)",
+            ("2070", year, season, 10.0, 8.0, 1.2, ""),
+        )
+    con.commit()
+    con.close()
+    uri = db.resolve().as_uri() + "?mode=ro"
+    ro = sqlite3.connect(uri, uri=True)
+    try:
+        ro.execute("PRAGMA query_only=ON")
+        early = setup_scanner._rotation_fundamentals(ro, "20261210", ["2059", "2060"])
+        late = setup_scanner._rotation_fundamentals(ro, "20261218", ["2059", "2060"])
+        statute_day = setup_scanner._rotation_fundamentals(ro, "20261209", ["2060"])
+        q_early = setup_scanner._rotation_fundamentals(ro, "20261113", ["2070"])
+        q_ok = setup_scanner._rotation_fundamentals(ro, "20261114", ["2070"])
+    finally:
+        ro.close()
+    assert early["2059"]["yoy"] is None and early["2059"]["mom"] is None
+    assert late["2059"]["yoy"] == 40.0 and late["2059"]["mom"] == 9.0
+    assert statute_day["2060"]["yoy"] is None
+    assert early["2060"]["yoy"] == 21.0
+    assert setup_scanner._monthly_statutory_ymd("202611") == "20261210"
+    src = inspect.getsource(setup_scanner._rotation_fundamentals)
+    assert "published_roc" in src
+    assert setup_scanner._quarter_statutory_ymd(2026, 3) == "20261114"
+    assert q_early["2070"]["eps_ok"] is False
+    assert q_ok["2070"]["eps_ok"] is True
 
 
 @pytest.mark.production_db
