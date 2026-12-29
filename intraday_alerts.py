@@ -10,10 +10,14 @@ LEADER_DIVERGENCE = "LEADER_DIVERGENCE"
 LARGE_ORDER_DISTRIBUTION = "LARGE_ORDER_DISTRIBUTION"
 BREAKOUT_VOLUME_CONFIRM = "BREAKOUT_VOLUME_CONFIRM"
 GAP_UP_ABORT = "GAP_UP_ABORT"
+PULLBACK_ZONE_TOUCH = "PULLBACK_ZONE_TOUCH"
+WAVE5_SATISFACTION_ZONE = "WAVE5_SATISFACTION_ZONE"
 GAP_ABORT_PCT = 5.0
 U_VOL_RATIO_OK = 1.0
 LEADER_WEAK_PCT = -1.5
 LEADER_LEAD_GAP_PCT = 1.0
+WAVE5_ZONE_LO = 0.85
+WAVE5_ZONE_HI = 0.90
 
 
 def _num(value: Any) -> Optional[float]:
@@ -73,8 +77,26 @@ def evaluate_leader_divergence(row: Dict[str, Any], leader: Optional[Dict[str, A
         return None
     px = _num(row.get("price") if row.get("price") is not None else row.get("close"))
     prev = _num(row.get("yesterday_close") or row.get("prev_close"))
-    lead_px = _num(lead.get("price") if lead.get("price") is not None else lead.get("close"))
+    lead_px = _num(lead.get("price") if lead.get("price") is not None else lead.get("close")
+                   or row.get("leader_price"))
     lead_prev = _num(lead.get("yesterday_close") or lead.get("prev_close"))
+    lead_def = _num(
+        lead.get("defense_px") if lead.get("defense_px") is not None else lead.get("defense")
+        or row.get("leader_defense_px")
+    )
+    if lead_px is not None and lead_def is not None and lead_px < lead_def:
+        return {
+            "code": LEADER_DIVERGENCE,
+            "symbol": _sid(row),
+            "leader": str(lead.get("symbol") or row.get("leader_symbol") or ""),
+            "gate": HINT_ONLY,
+            "leader_price": lead_px,
+            "leader_defense_px": lead_def,
+            "leader_defense_breach": True,
+            "own_chg_pct": _pct(px, prev),
+            "leader_chg_pct": _pct(lead_px, lead_prev),
+            "note": "同鏈龍頭跌破短線防守價，僅提示照妖鏡，不是買賣訊號",
+        }
     own = _pct(px, prev)
     lead_chg = _pct(lead_px, lead_prev)
     if own is None or lead_chg is None:
@@ -91,6 +113,69 @@ def evaluate_leader_divergence(row: Dict[str, Any], leader: Optional[Dict[str, A
         "own_chg_pct": own,
         "leader_chg_pct": lead_chg,
         "note": "同鏈龍頭翻弱或大幅領跌，僅提示背離",
+    }
+
+
+def evaluate_pullback_zone_touch(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    px = _num(row.get("price") if row.get("price") is not None else row.get("close"))
+    lo = _num(row.get("pullback_low") if row.get("pullback_low") is not None else row.get("retest_low"))
+    hi = _num(row.get("pullback_high") if row.get("pullback_high") is not None else row.get("retest_high"))
+    defense = _num(row.get("defense_px") if row.get("defense_px") is not None else row.get("defense"))
+    if px is None or lo is None or hi is None or hi < lo:
+        return None
+    if not (lo <= px <= hi):
+        return None
+    if defense is not None and px < defense:
+        return None
+    return {
+        "code": PULLBACK_ZONE_TOUCH,
+        "symbol": _sid(row),
+        "gate": HINT_ONLY,
+        "price": px,
+        "pullback_low": lo,
+        "pullback_high": hi,
+        "defense_px": defense,
+        "note": "現價回落到左側回測觀察帶且未破短線防守，僅提示結構，不是買賣訊號",
+    }
+
+
+def evaluate_wave5_satisfaction_zone(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    px = _num(row.get("price") if row.get("price") is not None else row.get("close"))
+    lo = _num(row.get("wave5_zone_low") or row.get("fish_zone_low"))
+    hi = _num(row.get("wave5_zone_high") or row.get("fish_zone_high"))
+    target = _num(row.get("wave5_target_px") or row.get("target_px") or row.get("wave5_target"))
+    start = _num(row.get("wave5_start_px") or row.get("impulse_start_px"))
+    if lo is None and hi is None and target is not None:
+        if start is not None:
+            span = target - start
+            lo = start + span * WAVE5_ZONE_LO
+            hi = start + span * WAVE5_ZONE_HI
+        else:
+            lo = target * WAVE5_ZONE_LO
+            hi = target * WAVE5_ZONE_HI
+    if px is None or lo is None or hi is None or hi < lo:
+        return None
+    if not (lo <= px <= hi):
+        return None
+    wave = str(row.get("wave") or row.get("wave_label") or row.get("impulse_wave") or "").strip()
+    is_w5 = bool(row.get("is_wave5")) or wave.upper() in {"5", "W5", "第5", "第5小波"}
+    phase = str(row.get("phase") or row.get("wave_phase") or "").strip().upper()
+    high20 = _num(row.get("high_20d") if row.get("high_20d") is not None else row.get("high20"))
+    session_high = _num(row.get("high") if row.get("high") is not None else row.get("session_high"))
+    peak = session_high if session_high is not None else px
+    phase_c_hold = phase in {"C", "STAGE_C"} and high20 is not None and peak >= high20
+    if not (is_w5 or phase_c_hold):
+        return None
+    return {
+        "code": WAVE5_SATISFACTION_ZONE,
+        "symbol": _sid(row),
+        "gate": HINT_ONLY,
+        "price": px,
+        "zone_low": lo,
+        "zone_high": hi,
+        "takeover_primary_glow": True,
+        "phase_c_hold": bool(phase_c_hold),
+        "note": "現價踏入魚身滿足帶下緣，僅提示結構，不是買賣訊號",
     }
 
 
@@ -157,12 +242,14 @@ _EVALUATORS = (
     evaluate_large_order_distribution,
     evaluate_breakout_volume_confirm,
     evaluate_gap_up_abort,
+    evaluate_pullback_zone_touch,
+    evaluate_wave5_satisfaction_zone,
 )
 
 
 def evaluate_alerts(row: Dict[str, Any], *, now_hm: Any = None,
                     leader: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
-    """5 大高確定性警報。輸出結構化列表，gate 一律 hint_only，不附勝率。"""
+    """高確定性警報。輸出結構化列表，gate 一律 hint_only，不附勝率。"""
     payload = dict(row)
     if leader:
         payload["leader"] = leader
