@@ -367,7 +367,10 @@ def build_stock_risk_brief(
 
     must_see: List[str] = []
     if short_px:
-        must_see.append(_clean(f"收盤需守短線防守價{short_px:g}"))
+        if bear:
+            must_see.append(_clean(f"反彈受壓於空方防守價{short_px:g}（站回前不做多）"))
+        else:
+            must_see.append(_clean(f"收盤需守短線防守價{short_px:g}"))
     if digest:
         must_see.append(_clean("早盤09:00–09:30隔日沖消化，不追"))
     elif overheat or t3:
