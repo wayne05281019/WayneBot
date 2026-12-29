@@ -8,7 +8,8 @@
     view: '55',
     basis: 'adj',
     page: 'wave',
-    layers: { macro: true, pattern: true, lines: true, sub: true, ma: false, spike: false, fib: false },
+    layers: { macro: true, expand: false, pattern: true, lines: true, sub: true, ma: false, fib: false },
+    drawerDigest: '', cloud: null, book: null, bookError: false, bookTimer: 0,
     viewport: {}, live: null, tab: 'scan', strategy: '', picks: [],
     tickTimer: 0, overviewTimer: 0, drawerTimer: 0, scanPollTimer: 0, scanPollLeft: 0, drawerSeq: 0,
     tickAbort: null, overview: null, headerBadges: [], sideExpanded: false, side: 'watching',
@@ -90,7 +91,7 @@
     var sub = String((state.data.payload && state.data.payload.meta && state.data.payload.meta.subwave_tf) || '');
     if (sub !== '30m' && sub !== '15m') return false;
     state.tf = sub;
-    setActive('#seg-tf', 'data-tf', state.tf);
+    syncTfActive();
     syncUrl();
     var hit = cached(state.symbol, sub);
     if (hit) {
@@ -204,7 +205,8 @@
     $('#why').close();
     clearTimeout(state.tickTimer);
     state.tickAbort?.abort();
-    if (state.symbol !== sid) {
+    const switched = state.symbol !== sid;
+    if (switched) {
       state.tfUser = false;
       state.sideExpanded = false;
       resetSizer();
@@ -230,6 +232,12 @@
     state.symbol = sid;
     state.data = null;
     state.valuation = null;
+    if (switched) {
+      state.book = null;
+      state.bookError = false;
+      renderBook();
+      loadBook();
+    }
     window.__tv2Layout = {};
     window.__tv2Ready = null;
     $('#trigger').hidden = true;
@@ -430,7 +438,7 @@
       row.classList.toggle('rr-weak', !reached && value != null && Number(value) < 1.5);
       row.lastChild.textContent = reached ? '已達標' : '未觸價';
     });
-    if ($('#rr-base')) $('#rr-base').textContent = '基準：' + (live ? '即時價 ' + live.price_text : '官方收盤 ' + p.header.price_text);
+    if ($('#rr-base')) $('#rr-base').textContent = '基準：' + (live ? (marketShut(live) ? '收盤價 ' : '即時價 ') + live.price_text : '官方收盤 ' + p.header.price_text);
   }
 
   function renderCard2(p) {
@@ -443,6 +451,7 @@
       var name = el('td', 'k-' + safeToken(r.key, LINE_KEYS, 'confirm'), r.label);
       var px = el('td', 'px', r.px_text);
       if (r.raw_text) px.appendChild(el('span', 'raw-sub', r.raw_text));
+      if (r.key === 'defense_invalidation' && sameStructure()) px.appendChild(el('span', 'same-tag', '同結構防線'));
       tr.appendChild(name);
       tr.appendChild(px);
       var dist = el('td', 'dist', r.distance_text);
@@ -686,6 +695,7 @@
     const node = $('#action-light');
     node.textContent = text;
     node.className = 'action-light tone-' + safeToken(light, LIGHTS, 'gray');
+    renderTakeover(node);
     const checks = {
       market: {tailwind: true, chop: 'wait', risk_off: false}[state.overview?.macro_regime],
       structure: structureCheck(v, w, meta),
@@ -797,13 +807,18 @@
       || (state.live.intraday_flow || {}).market_status === 'after'));
     const must0 = must[0] || '';
     const pxHit = /防守價\s*([0-9]+(?:\.[0-9]+)?)/.exec(must0);
-    const guardBit = pxHit ? ('守 ' + pxHit[1]) : '';
+    const sideWord = state.data.payload?.verdict?.direction === 'bear' ? '壓 ' : '守 ';
+    const guardBit = pxHit ? (sideWord + pxHit[1]) : '';
     const planBit = closed ? ('次日計畫(' + asOf + '收)') : '今日檢核';
     sum.append(el('span', '', [guardBit, planBit].filter(Boolean).join('｜')));
-    body.appendChild(el('div', '', '理想回測觀察帶　' + (zone.low == null || zone.high == null ? '—' : px(twTick(zone.low)) + '–' + px(twTick(zone.high)))));
-    const rrLine = el('div', '', '理想賺賠比　' + (zone.ideal_rr1 == null ? '—' : Number(zone.ideal_rr1).toFixed(2)));
-    rrLine.title = '理想賺賠比＝(目標1 − 理想觀察帶上緣) ÷ (理想觀察帶上緣 − 失效基準)，僅供結構風險評估、非買訊';
-    body.appendChild(rrLine);
+    if (zone.low != null && zone.high != null) {
+      body.appendChild(el('div', '', '理想回測觀察帶　' + px(twTick(zone.low)) + '–' + px(twTick(zone.high))));
+    }
+    if (zone.ideal_rr1 != null) {
+      const rrLine = el('div', '', '理想賺賠比　' + Number(zone.ideal_rr1).toFixed(2));
+      rrLine.title = '理想賺賠比＝(目標1 − 理想觀察帶上緣) ÷ (理想觀察帶上緣 − 失效基準)，僅供結構風險評估、非買訊';
+      body.appendChild(rrLine);
+    }
   }
 
   function chipSignedLots(n) {
@@ -997,7 +1012,8 @@
       const short = hv.short_defense_px, swing = hv.swing_invalidation_px, protect = hv.structure_protect_px;
       const near = short != null && swing != null && swing !== 0 && Math.abs(short - swing) / Math.abs(swing) < .008;
       if (near) {
-        row(kv('防守／失效', short === swing ? px(short) : px(short) + '／' + px(swing), 'invalid'), el('span', 'v-warn', '兩道接近'),
+        row(kv('防守／失效', short === swing ? px(short) : px(short) + '／' + px(swing), 'invalid'),
+          el('span', 'v-warn', sameStructure() ? '同結構防線' : '兩道接近'),
           protect != null && protect !== short && protect !== swing ? kv('結構保護', px(protect)) : null);
       } else {
         row(kv('短線防守', px(short) + pctTxt(livePct(short, hv.short_defense_pct)), 'defense'),
@@ -1088,11 +1104,13 @@
       node.appendChild(el('b', '', value));
       if (dist) node.appendChild(el('small', '', dist));
       box.appendChild(node);
+      return node;
     };
     const q = liveQuoteNow();
     for (const r of rows) {
       const key = r.key === 'defense_invalidation' ? 'defense' : r.key;
-      cell(r.label, r.px_text, kinds[safeToken(r.key, LINE_KEYS, '')], (q && q.distances?.[key]) || r.distance_text);
+      const node = cell(r.label, r.px_text, kinds[safeToken(r.key, LINE_KEYS, '')], (q && q.distances?.[key]) || r.distance_text);
+      if (r.key === 'defense_invalidation' && sameStructure()) node.appendChild(el('small', 'same-tag', '同結構防線'));
     }
     const rr = currentRR();
     cell('賺賠比', rr == null ? '—' : Number(rr).toFixed(2));
@@ -1171,6 +1189,7 @@
       if (!resp.ok) return;
       state.overview = await resp.json();
     } catch { return; /* 大盤膠囊失敗不擋主圖 */ }
+    renderFugle(state.overview);
     renderRegime();
     renderAction();
     fitSide();
@@ -1442,6 +1461,8 @@
       pane: 'daily', bars: daily, segments: payload.overlay_segments || [], presentation: p,
       viewport: state.viewport.daily, brush: layout.minute.visible, scan: state.basis === 'adj' ? scan : null,
       layers: state.layers, basis: state.basis, compact: compact, tf: state.tf, live, frozen: frozenMeta,
+      subwaveTf: (payload.meta || {}).subwave_tf,
+      chips: p.header?.is_index ? null : (d.chip_context?.daily_chips || []),
       wavePivots: payload.daily_wave_pivots || [], hoverBox: state.hoverBox,
       hudTitle: '日K ' + (state.basis === 'adj' ? '還原' : '原始・結構線隱藏')
     });
@@ -1548,6 +1569,8 @@
       }
       renderFresh(q);
       renderTug(q);
+      renderBook();
+      if (!state.bookTimer && isLiveQuote(state.live) && !marketShut(state.live)) loadBook();
       renderKeyline();
       renderView();
       renderLadderLive();
@@ -1577,11 +1600,14 @@
     if (document.hidden) {
       clearTimeout(state.tickTimer);
       clearTimeout(state.overviewTimer);
+      clearTimeout(state.bookTimer);
+      state.bookTimer = 0;
       state.tickAbort?.abort();
       return;
     }
     loadOverview();
     startOverviewTimer();
+    loadBook();
     if (state.data && !state.data.payload.meta.is_liquidity_frozen) pollLive(state.seq);
   }
 
@@ -1736,6 +1762,15 @@
   const watchKey = 'wayne.tv2.watch';
   const sideKey = 'wayne.tv2.side';
   const hoverKey = 'wayne.tv2.hoverbox';
+  function syncTfActive() {
+    const shown = mobile.matches ? $('#panes').getAttribute('data-mobile') === 'minute' : state.view !== 'daily';
+    setActive('#seg-tf', 'data-tf', shown ? state.tf : '');
+    setActive('#m-tf', 'data-mtf', state.tf);
+    $('#m-tf').classList.toggle('show', shown);
+  }
+  function paintLayerCount() {
+    $('#more span').textContent = document.querySelectorAll('#seg-layers button[data-layer].active').length;
+  }
   function paintHoverToggle() {
     const b = $('#hover-box');
     b.classList.toggle('active', state.hoverBox);
@@ -1747,20 +1782,54 @@
       return JSON.parse(localStorage.getItem(watchKey) || '[]').filter(s => /^[0-9A-Z]{2,8}$/.test(s)).slice(0, 40);
     } catch { return []; }
   }
+  function starLevel(sid) {
+    const note = state.cloud?.get(sid);
+    if (note) return note.star_level === 'holding' ? 'holding' : 'watch';
+    return watched().includes(sid) ? 'watch' : '';
+  }
   function updateStar() {
-    const on = watched().includes(state.symbol);
-    $('#star').textContent = on ? '★' : '☆';
-    $('#star').setAttribute('aria-pressed', String(on));
+    const level = starLevel(state.symbol);
+    const star = $('#star');
+    star.textContent = level ? '★' : '☆';
+    star.classList.toggle('star-holding', level === 'holding');
+    star.classList.toggle('star-watch', level === 'watch');
+    star.setAttribute('aria-pressed', String(!!level));
+    star.title = state.cloud ? '點一下切換：觀察星（青色）→ 持股星（琥珀金）→ 移除'
+      : '加入／移除本機觀察星；解鎖持股作戰室後可用雙色雲端星';
+  }
+  function saveLocal(ids) {
+    try { localStorage.setItem(watchKey, JSON.stringify(ids)); return true; }
+    catch { toast('瀏覽器無法儲存自選'); return false; }
   }
   function toggleStar() {
+    if (state.cloud) { cycleCloudStar(state.symbol); return; }
     const ids = watched(), i = ids.indexOf(state.symbol);
     if (i >= 0) ids.splice(i, 1);
     else if (ids.length < 40) ids.push(state.symbol);
     else return toast('自選上限 40 檔');
-    try { localStorage.setItem(watchKey, JSON.stringify(ids)); }
-    catch { return toast('瀏覽器無法儲存自選'); }
+    if (!saveLocal(ids)) return;
     updateStar();
     if (state.tab === 'watch' && !$('#drawer').inert) drawer(true);
+  }
+  // 雲端寫入是整列覆蓋，改星等時要把原有欄位一起送回。
+  async function cycleCloudStar(sid) {
+    const level = starLevel(sid), note = state.cloud.get(sid);
+    try {
+      if (level === 'holding') {
+        if (!window.confirm(sid + ' 要從自選移除嗎？')) return;
+        if (note) await personal('DELETE', 'watchlist/' + encodeURIComponent(sid));
+        saveLocal(watched().filter(s => s !== sid));
+        toast('已移除 ' + sid);
+      } else {
+        const next = level === 'watch' ? 'holding' : 'watch';
+        await personal('POST', 'watchlist', Object.assign({}, note, {symbol: sid, star_level: next}));
+        toast(sid + (next === 'holding' ? ' 已標為持股星' : ' 已加入觀察星'));
+      }
+      await loadCloud();
+      if (state.tab === 'watch' && !$('#drawer').inert) drawer(true);
+    } catch (err) {
+      if (err.message !== 'locked') toast('雲端自選暫時無法儲存');
+    }
   }
   function selectRow(row) {
     if (mobile.matches) {
@@ -1888,6 +1957,10 @@
         if (pick) pick.name = q.name || pick.name || state.nameMap[q.symbol] || '';
         const b = document.querySelector('.stock-row[data-symbol="' + q.symbol + '"]');
         if (!b) continue;
+        const sig = JSON.stringify([q.price, q.change_pct_text, q.trigger_state, q.name, q.confirm_px, q.defense_px,
+          q.invalidation_px, q.below_ma60, q.inst_5d, q.pe, q.overheat_blocked, q.direction, q.industry_short, q.industry_name]);
+        if (b.dataset.sig === sig) continue;
+        b.dataset.sig = sig;
         const trigger = safeToken(q.trigger_state, TRIGGERS, 'normal');
         const grade = watchGrade(q, trigger);
         b.querySelector('i').className = trigger;
@@ -1895,8 +1968,12 @@
         const label = b.querySelector('span.row-label') || b.querySelector('span');
         if (label) {
           const tag = label.querySelector('.t-tag');
+          const star = label.querySelector('.row-star');
           label.textContent = stockLabel(q.symbol, q.name || (pick && pick.name));
+          if (star) label.prepend(star);
           if (tag) label.appendChild(tag);
+          const industry = state.tab === 'watch' && (q.industry_short || q.industry_name);
+          if (industry) label.appendChild(el('span', 'ind-chip', industry));
         }
         const price = b.querySelector('strong');
         price.className = safeToken(tone(q.change ?? q.pct_change), TONES, 'flat');
@@ -1949,14 +2026,25 @@
       state.scanPollLeft = 0;
       return;
     }
-    const tabs = clear($('#strategies')), list = clear($('#drawer-list')), info = $('#drawer-info');
     setActive('.drawer-head', 'data-tab', state.tab);
     $('#drawer-help').hidden = state.tab !== 'scan';
-    state.picks = [];
+    $('#btn-export-scan').hidden = state.tab === 'cockpit';
+    paintKeyBar();
+    const tabs = $('#strategies'), list = $('#drawer-list'), info = $('#drawer-info');
+    if (state.tab !== 'scan' || !state.drawerDigest) {
+      state.drawerDigest = '';
+      state.picks = [];
+      clear(tabs);
+      clear(list);
+    }
+    if (state.tab === 'cockpit') {
+      state.scanPollLeft = 0;
+      return renderCockpit(seq);
+    }
     var scanStatus = '';
     var scanEta = 0;
     if (state.tab === 'scan') {
-      info.textContent = '讀取選股…';
+      if (!state.drawerDigest) info.textContent = '讀取選股…';
       try {
         const resp = await fetch('/api/v2/scanner');
         const s = await resp.json();
@@ -1970,17 +2058,10 @@
           {code:'rotation_unfired',label:'輪動未噴（已驗證）'}];
         const rows = code => (s.tabs && s.tabs[code]) || s[code] || [];
         if (!state.strategy) state.strategy = (groups.find(g => rows(g.code).length) || groups[0]).code;
-        for (const group of groups) {
-          const btn = el('button', group.code === state.strategy ? 'active' : '', group.label + ' (' + rows(group.code).length + ')');
-          btn.onclick = () => { state.strategy = group.code; drawer(true); };
-          tabs.appendChild(btn);
-        }
         for (const group of groups) rememberNames(rows(group.code));
-        state.picks = rows(state.strategy).map(r => Object.assign({}, r, {
-          name: r.name || state.nameMap[r.symbol] || ''
-        }));
-        info.textContent = [s.as_of_date, s.status === 'ready' ? '型態吻合分數' : s.status === 'computing' ? ('背景計算中（約 ' + scanEta + ' 秒）') : '暫不可用',
+        const infoText = [s.as_of_date, s.status === 'ready' ? '型態吻合分數' : s.status === 'computing' ? ('背景計算中（約 ' + scanEta + ' 秒）') : '暫不可用',
           s.heatmap_stale ? '資金表過期 ' + (s.heatmap_as_of || '') : ''].filter(Boolean).join(' · ');
+        if (info.textContent !== infoText) info.textContent = infoText;
         if (s.status === 'computing') {
           if (state.scanPollLeft <= 0) state.scanPollLeft = 24;
           state.scanPollLeft -= 1;
@@ -1992,6 +2073,23 @@
         } else {
           state.scanPollLeft = 0;
         }
+        const digest = scanDigest(s, groups, rows);
+        if (digest === state.drawerDigest) {
+          list.querySelectorAll('.stock-row').forEach(b => b.classList.toggle('active', b.dataset.symbol === state.symbol));
+          refreshQuotes(seq);
+          return;
+        }
+        state.drawerDigest = digest;
+        clear(tabs);
+        clear(list);
+        for (const group of groups) {
+          const btn = el('button', group.code === state.strategy ? 'active' : '', group.label + ' (' + rows(group.code).length + ')');
+          btn.onclick = () => { state.strategy = group.code; drawer(true); };
+          tabs.appendChild(btn);
+        }
+        state.picks = rows(state.strategy).map(r => Object.assign({}, r, {
+          name: r.name || state.nameMap[r.symbol] || ''
+        }));
       } catch {
         if (seq === state.drawerSeq) info.textContent = '選股暫時無法讀取';
         state.scanPollLeft = 0;
@@ -1999,8 +2097,16 @@
       }
     } else {
       state.scanPollLeft = 0;
-      state.picks = watched().map(symbol => ({symbol, name: state.nameMap[symbol] || ''}));
-      info.textContent = '本機自選 ' + state.picks.length + ' / 40 · 點頂欄星號增刪';
+      if (opsKey() && !state.cloud) {
+        info.textContent = '讀取雲端自選…';
+        try { await loadCloud(); } catch { /* 讀不到就只列本機自選 */ }
+        if (seq !== state.drawerSeq) return;
+        paintKeyBar();
+      }
+      state.picks = watchRows();
+      info.textContent = '本機自選 ' + watched().length + ' / 40 · ' + (state.cloud
+        ? '雲端自選 ' + state.cloud.size + ' 檔（琥珀金星＝持股、青色星＝觀察）' : '點頂欄星號增刪') +
+        (state.picks.length > 40 ? ' · 僅前 40 檔帶行情' : '');
       const pins = chainMirrorPins(state.data && state.data.industry_context, state.symbol);
       if (pins.length) list.appendChild(chainMirrorBar(pins));
     }
@@ -2024,12 +2130,16 @@
         const tier = safeToken(brief.t_ladder, T_TIERS, '');
         if (tier) name.appendChild(el('em', 't-tag ' + tier.toLowerCase(), tier));
       }
+      const level = state.tab === 'watch' ? starLevel(r.symbol) : '';
+      if (level) name.prepend(el('span', 'row-star ' + level, '★'));
       b.append(el('i', 'normal'), name, el('strong', '', '—'));
       if (r.match_score != null) {
         const pxWord = closeTab ? '收盤 ' : '切入 ';
-        const sub = el('small', '', '吻合 ' + r.match_score + ' · ' + pxWord + (r.entry_ref_px ?? '—'));
-        sub.append('　防守 ', el('b', 'guard', r.defense_px ?? '—'), '　失效 ', el('b', 'invalid', r.invalidation_px ?? '—'),
-          '　確認 ' + (r.confirm_px ?? '—'));
+        const sub = el('small', '', '吻合 ' + r.match_score + (r.entry_ref_px == null ? '' : ' · ' + pxWord + r.entry_ref_px));
+        if (r.defense_px != null) sub.append('　防守 ', el('b', 'guard', r.defense_px));
+        if (r.invalidation_px != null) sub.append('　失效 ', el('b', 'invalid', r.invalidation_px));
+        if (r.defense_px != null && r.defense_px === r.invalidation_px) sub.append(el('em', 'same-tag', '同結構防線'));
+        if (r.confirm_px != null) sub.append('　確認 ' + r.confirm_px);
         b.appendChild(sub);
       }
       if (brief) {
@@ -2046,6 +2156,361 @@
       list.appendChild(b);
     }
     refreshQuotes(seq);
+  }
+
+  // 只比對畫面上看得到的欄位；即時價由 refreshQuotes 逐列更新，不觸發整列重繪。
+  function scanDigest(s, groups, rows) {
+    const briefs = s.risk_briefs || {};
+    const shown = rows(state.strategy);
+    return JSON.stringify([state.strategy, shown.length || s.status, groups.map(g => [g.code, g.label, rows(g.code).length]),
+      shown.map(r => {
+        const b = briefs[r.symbol] || {};
+        return [r.symbol, r.name, r.match_score, r.entry_ref_px, r.defense_px, r.invalidation_px, r.confirm_px,
+          b.t_ladder, (b.must_see || [])[0], b.ideal_watch_zone?.low, b.ideal_watch_zone?.high];
+      })]);
+  }
+
+  function marketShut(q) {
+    const st = (q?.intraday_flow || {}).market_status || q?.market_status;
+    return !!q && (q.skip_polling === true || st === 'closed' || st === 'after');
+  }
+
+  function sameStructure() {
+    const d = state.data;
+    if (!d) return false;
+    const hv = d.payload?.holding_view || {};
+    return d.payload?.levels?.level_note === 'defense_equals_invalidation_same_structure'
+      || d.presentation?.three_lines?.defense_equals_invalidation === true
+      || (hv.short_defense_px != null && hv.short_defense_px === hv.swing_invalidation_px);
+  }
+
+  function takeoverAlert() {
+    if (state.side !== 'holding') return null;
+    return (liveQuoteNow()?.intraday_alerts || []).find(a => a && a.takeover_primary_glow === true
+      && (!a.symbol || String(a.symbol).toUpperCase() === state.symbol)) || null;
+  }
+  function renderTakeover(light) {
+    const box = $('#takeover'), hit = takeoverAlert();
+    box.hidden = !hit;
+    light.classList.toggle('calm', !!hit);
+    if (!hit) { clear(box); return; }
+    const px = n => TV2Canvas.fmtPx(n, false);
+    clear(box).appendChild(el('b', '', '調節提醒｜魚身滿足帶' +
+      (hit.zone_low != null && hit.zone_high != null ? ' ' + px(hit.zone_low) + '–' + px(hit.zone_high) : '')));
+    if (hit.note) box.appendChild(el('span', '', hit.note));
+  }
+
+  function renderFugle(o) {
+    const s = (o && o.fugle_status) || {}, pill = $('#fugle-pill');
+    const revoked = s.fugle_auth_revoked === true;
+    let text = '';
+    if (revoked) text = '富果停權：行情降級改用備援';
+    else if (s.fugle_renew_warning === true) {
+      const days = Number(s.fugle_renew_days_left);
+      text = !Number.isFinite(days) ? '富果需續約' : days >= 0 ? '富果續約倒數 ' + days + ' 天' : '富果續約已逾期 ' + (-days) + ' 天';
+    }
+    pill.hidden = !text;
+    pill.textContent = text;
+    pill.classList.toggle('revoked', revoked);
+    pill.title = [s.fugle_renew_day && '續約日 ' + s.fugle_renew_day, s.fugle_auth_alert].filter(Boolean).join('｜');
+  }
+
+  // 五檔／分價量只在面板打開時才向後端要。
+  function renderBook() {
+    const panel = $('#book-panel');
+    if (panel.hidden) return;
+    clear(panel);
+    const head = el('div', 'book-head');
+    const close = el('button', '', '收合');
+    close.type = 'button';
+    close.onclick = () => toggleBook(false);
+    head.append(el('b', '', '盤口　' + stockLabel(state.symbol)), close);
+    panel.appendChild(head);
+    const q = state.live, shut = marketShut(q);
+    const note = text => panel.appendChild(el('div', 'book-note', text));
+    if (shut) note('已收盤：以下為最後取得的資料');
+    const data = state.book;
+    if (state.bookError) note('盤口暫時無法讀取');
+    else if (!data) note('讀取盤口…');
+    else {
+      const ob = data.orderbook || {};
+      const bids = ob.bids || [], asks = ob.asks || [];
+      const size = n => n == null ? '—' : Math.round(n).toLocaleString('zh-TW');
+      const px = n => n == null ? '—' : TV2Canvas.fmtPx(n, false);
+      if (bids.length || asks.length) {
+        const table = el('table', 'book-five');
+        const tr = cells => {
+          const row = el('tr');
+          cells.forEach(([tag, cls, text]) => row.appendChild(el(tag, cls, text)));
+          table.appendChild(row);
+        };
+        tr([['th', '', '買量(張)'], ['th', '', '買價'], ['th', '', '賣價'], ['th', '', '賣量(張)']]);
+        for (let i = 0; i < Math.max(bids.length, asks.length); i++) {
+          const b = bids[i] || {}, a = asks[i] || {};
+          tr([['td', '', size(b.size)], ['td', 'up', px(b.price)], ['td', 'down', px(a.price)], ['td', '', size(a.size)]]);
+        }
+        panel.appendChild(table);
+      } else note(shut ? '收盤：暫無五檔' : '暫無五檔資料');
+      const rows = (data.volumes && data.volumes.rows) || [];
+      const poc = data.volumes_poc;
+      if (poc && poc.price != null) {
+        panel.appendChild(el('div', 'book-poc', '成交最多價位（POC）' + px(poc.price) + '｜' + size(poc.volume) + ' 張'));
+        const top = rows.slice().sort((a, b) => b.volume - a.volume).slice(0, 8).sort((a, b) => b.price - a.price);
+        const max = Math.max(1, ...top.map(r => r.volume));
+        for (const r of top) {
+          const line = el('div', 'book-vol' + (r.price === poc.price ? ' poc' : ''));
+          const bar = el('i');
+          bar.style.width = Math.max(2, r.volume / max * 100).toFixed(1) + '%';
+          const track = el('span', 'book-track');
+          track.appendChild(bar);
+          line.append(el('span', '', px(r.price)), track, el('span', '', size(r.volume)));
+          panel.appendChild(line);
+        }
+      } else note(shut ? '收盤：暫無分價量' : '暫無分價量資料');
+    }
+    const lo = q?.large_order_summary;
+    const wan = n => Math.round((n || 0) / 1e4).toLocaleString('zh-TW') + ' 萬';
+    let big = '百萬大單：未訂閱';
+    if (lo?.subscribed && lo.buy_n == null) big = '百萬大單：尚無成交';
+    else if (lo?.subscribed) big = '百萬大單：買 ' + lo.buy_n + ' 筆 ' + wan(lo.buy_amt_twd) + '／賣 ' + lo.sell_n + ' 筆 ' + wan(lo.sell_amt_twd);
+    panel.appendChild(el('div', 'book-large', big));
+  }
+  async function loadBook() {
+    clearTimeout(state.bookTimer);
+    state.bookTimer = 0;
+    if ($('#book-panel').hidden || document.hidden) return;
+    const sid = state.symbol;
+    try {
+      const resp = await fetch('/api/v2/orderbook?symbol=' + encodeURIComponent(sid), {cache:'no-store'});
+      const body = await resp.json();
+      if (sid !== state.symbol) return;
+      if (!resp.ok) throw new Error('orderbook');
+      state.book = body;
+      state.bookError = false;
+    } catch {
+      if (sid !== state.symbol) return;
+      state.bookError = true;
+    }
+    renderBook();
+    clearTimeout(state.bookTimer);
+    state.bookTimer = isLiveQuote(state.live) && !marketShut(state.live) ? setTimeout(loadBook, 5000) : 0;
+  }
+  function toggleBook(open) {
+    const panel = $('#book-panel');
+    panel.hidden = !open;
+    $('#book-toggle').setAttribute('aria-expanded', String(open));
+    renderBook();
+    loadBook();
+  }
+
+  // 操作密鑰只放本分頁的 sessionStorage，只用來打個人 API。
+  const opsStore = 'wayne.tv2.ops';
+  function opsKey() {
+    try { return sessionStorage.getItem(opsStore) || ''; } catch { return ''; }
+  }
+  function paintKeyBar() {
+    const on = !!opsKey();
+    $('#key-bar').hidden = state.tab === 'scan';
+    $('#key-form').hidden = on;
+    $('#key-state').hidden = !on;
+    $('#key-state span').textContent = on ? '已解鎖（密鑰只存在本分頁）' : '';
+  }
+  function lockPersonal(hint) {
+    try { sessionStorage.removeItem(opsStore); } catch { /* 無痕模式本來就沒存 */ }
+    state.cloud = null;
+    $('#key-hint').textContent = hint;
+    paintKeyBar();
+    updateStar();
+  }
+  async function personal(method, path, body) {
+    const key = opsKey();
+    if (!key) throw new Error('locked');
+    const init = {method, headers: {'X-Wayne-Ops-Secret': key}, cache: 'no-store'};
+    if (body) {
+      init.headers['Content-Type'] = 'application/json';
+      init.body = JSON.stringify(body);
+    }
+    const resp = await fetch('/api/v2/personal/' + path, init);
+    if (resp.status === 401) {
+      lockPersonal('密鑰不正確，請重新輸入');
+      throw new Error('locked');
+    }
+    if (!resp.ok) throw new Error('personal');
+    return resp.json();
+  }
+  async function loadCloud() {
+    const data = await personal('GET', 'watchlist');
+    state.cloud = new Map((data.notes || []).map(n => [String(n.symbol), n]));
+    rememberNames(data.notes);
+    updateStar();
+  }
+  function watchRows() {
+    const local = watched().map(symbol => ({symbol, name: state.nameMap[symbol] || ''}));
+    const cloud = [...(state.cloud ? state.cloud.values() : [])]
+      .sort((a, b) => (b.star_level === 'holding') - (a.star_level === 'holding'))
+      .map(n => ({symbol: String(n.symbol), name: n.name || state.nameMap[n.symbol] || ''}));
+    return cloud.concat(local.filter(r => !cloud.some(c => c.symbol === r.symbol)));
+  }
+
+  const money = n => n == null ? '—' : Math.round(n).toLocaleString('zh-TW');
+  const pctText = n => n == null || !Number.isFinite(n) ? '—' : (n > 0 ? '+' : '') + n.toFixed(1) + '%';
+  async function renderCockpit(seq) {
+    const list = clear($('#drawer-list')), info = $('#drawer-info');
+    if (!opsKey()) {
+      info.textContent = '持股作戰室未解鎖';
+      list.appendChild(el('div', 'elim', '請先在上方輸入操作密鑰解鎖，才能檢視與管理個人持股與雲端自選。'));
+      return;
+    }
+    info.textContent = '讀取持股…';
+    let data;
+    try {
+      data = await personal('GET', 'holdings');
+      if (!state.cloud) await loadCloud();
+    } catch (err) {
+      if (seq !== state.drawerSeq) return;
+      if (err.message === 'locked') return renderCockpit(seq);
+      info.textContent = '持股暫時無法讀取';
+      return;
+    }
+    if (seq !== state.drawerSeq) return;
+    paintCockpit(data);
+    refreshHoldings(seq, data.active || []);
+  }
+  async function refreshHoldings(seq, rows) {
+    const ids = [...new Set(rows.map(h => h.symbol))].slice(0, 40);
+    if (!ids.length) return;
+    try {
+      const resp = await fetch('/api/v2/watchlist-quotes?symbols=' + encodeURIComponent(ids.join(',')), {cache:'no-store'});
+      const data = await resp.json();
+      if (seq !== state.drawerSeq) return;
+      for (const q of data.quotes || []) {
+        rememberName(q.symbol, q.name);
+        for (const h of rows) {
+          if (h.symbol !== q.symbol) continue;
+          paintHolding(document.querySelector('.hold-card[data-id="' + Number(h.id) + '"]'), h, q, !!data.skip_polling);
+        }
+      }
+      if (data.skip_polling) return;
+    } catch { /* 行情失敗時保留收盤價估算 */ }
+    if (seq === state.drawerSeq) state.drawerTimer = setTimeout(() => refreshHoldings(seq, rows), 12000);
+  }
+  function paintHolding(card, h, q, shut) {
+    if (!card) return;
+    const live = q && q.price != null && Number(q.price) > 0;
+    const price = live ? Number(q.price) : h.last_price;
+    const cost = Number(h.avg_cost), defense = h.defense_px == null ? null : Number(h.defense_px);
+    card.querySelector('.hold-name').textContent = stockLabel(h.symbol, q?.name);
+    const industry = q?.industry_short || q?.industry_name || h.chain || '';
+    const chip = card.querySelector('.ind-chip');
+    chip.textContent = industry;
+    chip.hidden = !industry;
+    const ret = price != null && cost > 0 ? (price / cost - 1) * 100 : null;
+    const pnl = price != null && cost > 0 ? (price - cost) * Number(h.shares) : null;
+    const px = card.querySelector('.hold-px');
+    clear(px).append((live && !shut ? '現價 ' : '收盤價 ') + (price ?? '—') + '　報酬 ',
+      el('b', safeToken(tone(ret), TONES, 'flat'), pctText(ret) + (pnl == null ? '' : '（' + (pnl > 0 ? '+' : '') + money(pnl) + ' 元）')));
+    const guard = card.querySelector('.hold-guard');
+    const gap = defense > 0 && price != null ? (price - defense) / defense * 100 : null;
+    const broken = gap != null && gap < 0;
+    card.classList.toggle('breach', broken);
+    guard.textContent = !(defense > 0) ? '未設防守價'
+      : '防守價 ' + defense + (gap == null ? '' : broken ? '　已跌破 ' + Math.abs(gap).toFixed(1) + '%' : '　距防守 ' + pctText(gap));
+  }
+  function holdingCard(h) {
+    const card = el('div', 'hold-card');
+    card.dataset.id = h.id;
+    const head = el('div', 'hold-head');
+    const chip = el('span', 'ind-chip', h.chain || '');
+    chip.hidden = !h.chain;
+    head.append(el('span', 'row-star holding', '★'), el('b', 'hold-name', stockLabel(h.symbol)), chip);
+    card.append(head, el('div', 'hold-px'), el('div', 'hold-meta', '成本 ' + h.avg_cost + '　股數 ' +
+      money(h.shares) + (h.entry_date ? '　進場 ' + h.entry_date : '')), el('div', 'hold-guard'));
+    if (h.note) card.appendChild(el('div', 'hold-note', h.note));
+    const actions = el('div', 'hold-actions');
+    const slot = el('div');
+    const act = (label, fn) => {
+      const b = el('button', '', label);
+      b.type = 'button';
+      b.onclick = fn;
+      actions.appendChild(b);
+    };
+    act('看圖', () => selectRow({symbol: h.symbol}));
+    act('修改', () => clear(slot).appendChild(personalForm([
+      ['avg_cost', '成本價', h.avg_cost], ['shares', '股數', h.shares], ['note', '備註', h.note || '']
+    ], '儲存', v => personal('POST', 'holdings', {id: h.id, avg_cost: v.avg_cost, shares: v.shares, note: v.note}))));
+    act('出清', () => clear(slot).appendChild(personalForm([['closed_price', '出清價', '']], '確認出清',
+      v => personal('POST', 'holdings', {id: h.id, status: 'closed', closed_price: v.closed_price}))));
+    act('刪除', async () => {
+      if (!window.confirm('刪除 ' + h.symbol + ' 這筆持股紀錄？刪除後無法復原。')) return;
+      try {
+        await personal('DELETE', 'holdings/' + Number(h.id));
+        drawer(true);
+      } catch (err) { if (err.message !== 'locked') toast('刪除失敗，請稍後再試'); }
+    });
+    card.append(actions, slot);
+    paintHolding(card, h, null, true);
+    return card;
+  }
+  function personalForm(fields, submitText, send) {
+    const form = el('form', 'hold-form');
+    for (const [name, label, value] of fields) {
+      const wrap = el('label', '', label);
+      const input = el('input');
+      input.name = name;
+      input.value = value ?? '';
+      if (!['note', 'symbol'].includes(name)) { input.type = 'number'; input.step = 'any'; input.min = '0'; input.inputMode = 'decimal'; }
+      if (!['note', 'defense_px', 'invalidation_px'].includes(name)) input.required = true;
+      wrap.appendChild(input);
+      form.appendChild(wrap);
+    }
+    const ok = el('button', '', submitText);
+    ok.type = 'submit';
+    form.appendChild(ok);
+    form.onsubmit = async e => {
+      e.preventDefault();
+      const values = {};
+      for (const [name] of fields) {
+        const raw = form.elements[name].value.trim();
+        values[name] = ['note', 'symbol'].includes(name) ? raw : raw === '' ? null : Number(raw);
+      }
+      ok.disabled = true;
+      try {
+        await send(values);
+        toast('已儲存');
+        drawer(true);
+      } catch (err) {
+        ok.disabled = false;
+        if (err.message !== 'locked') toast('儲存失敗，請檢查代號、成本與股數');
+      }
+    };
+    return form;
+  }
+  function paintCockpit(data) {
+    const list = clear($('#drawer-list')), info = $('#drawer-info');
+    const active = data.active || [], closed = data.closed || [];
+    info.textContent = '持股 ' + active.length + ' 筆 · 只供持股紀錄與風控檢核，非買賣訊號';
+    const sum = el('div', 'hold-sum');
+    sum.append(el('span', '', '投入 ' + money(data.total_invested) + ' 元'),
+      el('span', '', '市值 ' + money(data.total_market_value) + ' 元'),
+      el('span', '', '未實現 ' + money(data.total_unrealized_pnl) + ' 元（最近收盤估算）'));
+    list.appendChild(sum);
+    const alert = data.concentration?.alert;
+    if (alert) list.appendChild(el('div', 'hold-warn', '產業集中提醒：' + alert.chain + ' 佔 ' + Number(alert.pct).toFixed(1) + '%'));
+    if (!active.length) list.appendChild(el('div', 'elim', '目前沒有進行中的持股'));
+    for (const h of active) list.appendChild(holdingCard(h));
+    const add = el('details', 'hold-add');
+    add.appendChild(el('summary', '', '新增持股'));
+    add.appendChild(personalForm([['symbol', '代號', ''], ['avg_cost', '成本價', ''], ['shares', '股數', ''],
+      ['defense_px', '防守價（選填）', ''], ['invalidation_px', '失效價（選填）', ''], ['note', '備註', '']],
+      '新增', v => personal('POST', 'holdings', v)));
+    list.appendChild(add);
+    if (closed.length) {
+      const box = el('details', 'hold-add');
+      box.appendChild(el('summary', '', '已出清 ' + closed.length + ' 筆'));
+      for (const h of closed) box.appendChild(el('div', 'hold-meta', stockLabel(h.symbol) + '　成本 ' + h.avg_cost +
+        '　出清 ' + (h.closed_price ?? '—') + '　股數 ' + money(h.shares)));
+      list.appendChild(box);
+    }
   }
 
   var rafId = 0;
@@ -2157,7 +2622,8 @@
     table.appendChild(off);
     official.appendChild(table);
     (d.valuation_notes || []).forEach(function (n) {
-      if (n && n.text) detail.appendChild(el('p', 'river-meta', n.text));
+      // 台積電參照句已固定寫在頁面上，後端同一句不再重印。
+      if (n && n.text && n.kind !== 'foundry_pe_ceiling') detail.appendChild(el('p', 'river-meta', n.text));
     });
     if (d.note) detail.appendChild(el('p', 'river-meta', d.note));
     if (d.as_of) detail.appendChild(el('p', 'river-meta', '資料日 ' + String(d.as_of)));
@@ -2390,7 +2856,7 @@
         if (row.leader_symbol) {
           card.appendChild(jumpBtn('heat-leader', '族群龍頭 ' + stockLabel(row.leader_symbol, row.leader_name), row.leader_symbol));
         }
-        if (row.vanguard_symbol) {
+        if (row.vanguard_symbol && row.vanguard_symbol !== row.leader_symbol) {
           card.appendChild(jumpBtn('heat-leader', '急先鋒 ' + stockLabel(row.vanguard_symbol, row.vanguard_name), row.vanguard_symbol));
         }
         list.appendChild(card);
@@ -2591,20 +3057,29 @@
     document.querySelectorAll('.tb-center .pill').forEach(function (b) {
       b.addEventListener('click', function () { showPage(b.getAttribute('data-page')); });
     });
+    function chooseTf(tf) {
+      state.tfUser = true;
+      state.tf = tf;
+      delete state.viewport[state.tf];
+      // 只看日 K 時點分 K 週期，直接切到分 K 圖，避免兩個週期同時亮著。
+      if (!mobile.matches && state.view === 'daily') $('#seg-view button[data-view="minute"]').click();
+      if (mobile.matches && $('#panes').getAttribute('data-mobile') === 'daily') $('#pane-switch button[data-pane="minute"]').click();
+      syncTfActive();
+      load(state.symbol, state.pick);
+    }
     document.querySelectorAll('#seg-tf button').forEach(function (b) {
-      b.addEventListener('click', function () {
-        state.tfUser = true;
-        state.tf = b.getAttribute('data-tf');
-        delete state.viewport[state.tf];
-        setActive('#seg-tf', 'data-tf', state.tf);
-        load(state.symbol, state.pick);
-      });
+      b.addEventListener('click', function () { chooseTf(b.getAttribute('data-tf')); });
     });
+    document.querySelectorAll('#m-tf button').forEach(function (b) {
+      b.addEventListener('click', function () { chooseTf(b.getAttribute('data-mtf')); });
+    });
+    mobile.addEventListener('change', syncTfActive);
     document.querySelectorAll('#seg-view button').forEach(function (b) {
       b.addEventListener('click', function () {
         state.view = b.getAttribute('data-view');
         setActive('#seg-view', 'data-view', state.view);
         $('#panes').setAttribute('data-view', state.view);
+        syncTfActive();
         syncUrl();
         scheduleCharts();
       });
@@ -2627,7 +3102,7 @@
         var k = b.getAttribute('data-layer');
         state.layers[k] = !state.layers[k];
         b.classList.toggle('active', state.layers[k]);
-        $('#more span').textContent = Object.values(state.layers).filter(Boolean).length;
+        paintLayerCount();
         scheduleCharts();
       });
     });
@@ -2635,6 +3110,7 @@
       b.onclick = () => {
         $('#panes').setAttribute('data-mobile', b.dataset.pane);
         setActive('#pane-switch', 'data-pane', b.dataset.pane);
+        syncTfActive();
         scheduleCharts();
       };
     });
@@ -2699,6 +3175,18 @@
     var chainBtn = $('#hdr-chain');
     if (chainBtn) chainBtn.onclick = function () { showPage('heat'); };
     $('#star').onclick = toggleStar;
+    $('#book-toggle').onclick = () => toggleBook($('#book-panel').hidden);
+    $('#key-form').onsubmit = e => {
+      e.preventDefault();
+      const input = $('#key-form').elements.opskey, key = input.value.trim();
+      if (!/^[\x21-\x7E]{1,200}$/.test(key)) { $('#key-hint').textContent = '密鑰格式不對（只接受英數與半形符號）'; return; }
+      try { sessionStorage.setItem(opsStore, key); }
+      catch { $('#key-hint').textContent = '瀏覽器無法暫存密鑰'; return; }
+      input.value = '';
+      $('#key-hint').textContent = '';
+      loadCloud().catch(() => {}).finally(() => drawer(true));
+    };
+    $('#key-lock').onclick = () => { lockPersonal('已上鎖'); drawer(true); };
     $('#btn-scanner').onclick = () => drawer($('#drawer').inert);
     $('#drawer-close').onclick = () => drawer(false);
     var exportBtn = $('#btn-export-scan');
@@ -2714,14 +3202,16 @@
   try { if (localStorage.getItem(sideKey) === 'holding') state.side = 'holding'; } catch { /* 用預設視角 */ }
   try { state.hoverBox = localStorage.getItem(hoverKey) !== 'off'; } catch { /* 用預設顯示 */ }
   paintHoverToggle();
-  setActive('#seg-tf', 'data-tf', state.tf);
   setActive('#seg-view', 'data-view', state.view);
   $('#panes').setAttribute('data-view', state.view);
+  syncTfActive();
+  paintLayerCount();
   bind();
   showPage(state.page);
   load(state.symbol);
   loadOverview();
   startOverviewTimer();
+  if (opsKey()) loadCloud().catch(() => {});
   tickTaipeiClock();
   setInterval(tickTaipeiClock, 1000);
 })();
