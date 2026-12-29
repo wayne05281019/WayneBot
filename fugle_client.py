@@ -1190,6 +1190,10 @@ class _HealthFlags(dict):
             if dict.__contains__(self, key):
                 yield key
 
+    def as_full_dict(self) -> Dict[str, Any]:
+        """完整非機密旗標；set()／== 仍只見四核心欄。"""
+        return {key: dict.get(self, key) for key in dict.keys(self)}
+
 
 def _renew_day() -> date:
     raw = (os.getenv("FUGLE_RENEW_DAY") or FUGLE_RENEW_DAY).strip()[:10]

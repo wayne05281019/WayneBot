@@ -349,15 +349,23 @@ def assemble_daily_brief(*, phase: str, dual_lamp: Optional[Dict[str, Any]] = No
                 _num(row.get("defense_px") if row.get("defense_px") is not None else row.get("defense")),
             ),
         })
+    extra_keys = (
+        "takeover_primary_glow", "leader_defense_px", "leader_defense_breach",
+        "u_est_vol_ratio", "confirmed_after_1000",
+    )
     codes = []
     for item in alerts or []:
         if isinstance(item, dict) and item.get("code"):
-            codes.append({
+            row = {
                 "code": item.get("code"),
                 "symbol": item.get("symbol"),
                 "gate": item.get("gate") or HINT_ONLY,
                 "note": item.get("note"),
-            })
+            }
+            for key in extra_keys:
+                if key in item:
+                    row[key] = item.get(key)
+            codes.append(row)
     return {
         "phase": stamp,
         "dual_lamp": lamps,
