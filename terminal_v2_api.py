@@ -1278,20 +1278,37 @@ def _prefetched(db_path: str, as_of: str) -> set:
     return _MISC_CACHE.get(("prefetched", db_path, as_of), 300.0, _load)
 
 
-def _cold_fetch_minutes(symbol: str, db_path: str, as_of: str, timeout_s: float = COLD_FETCH_TIMEOUT_S) -> bool:
-    """冷門股只檢查排程是否已補齊歷史，禁止由 HTTP 觸發寫庫。"""
+def _tf_interval(tf: str) -> str:
+    raw = str(tf or "60").strip().lower().replace("m", "")
+    return raw if raw in {"1", "15", "30", "60"} else "60"
+
+
+def _cold_fetch_minutes(
+    symbol: str,
+    db_path: str,
+    as_of: str,
+    timeout_s: float = COLD_FETCH_TIMEOUT_S,
+    interval: str = "60",
+) -> bool:
+    """冷門股只檢查排程是否已補齊該 interval 歷史，禁止由 HTTP 觸發寫庫。"""
+    iv = _tf_interval(interval)
+    cache_key = f"{symbol}:{iv}"
     now = time.monotonic()
     with _COLD_LOCK:
-        until = _COLD_NEG.get(symbol)
+        until = _COLD_NEG.get(cache_key)
         if until and until > now:
             return False
         if len(_COLD_NEG) >= 256:
             _COLD_NEG.pop(next(iter(_COLD_NEG)))
-        _COLD_NEG[symbol] = now + COLD_NEG_TTL_S
+        _COLD_NEG[cache_key] = now + COLD_NEG_TTL_S
     try:
         with _read(db_path, timeout=min(0.25, timeout_s)) as con:
-            return bool(_row(con, "SELECT 1 FROM minute_bars WHERE stock_id=? AND ts BETWEEN ? AND ? LIMIT 1",
-                             symbol, as_of + "0900", as_of + "1500"))
+            return bool(_row(
+                con,
+                "SELECT 1 FROM minute_bars WHERE stock_id=? AND CAST(interval AS TEXT)=? "
+                "AND ts BETWEEN ? AND ? LIMIT 1",
+                symbol, iv, as_of + "0900", as_of + "1500",
+            ))
     except sqlite3.Error:
         return False
 
@@ -1637,17 +1654,61 @@ def _refresh_after_minute_hydrate(payload: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
-def _hydrate_15m_from_memory(payload: Dict[str, Any], sid: str, day: str) -> Dict[str, Any]:
-    """缺庫 15 分只進有界 TTL 記憶體；處置分盤與流動性凍結不打遠端。"""
+def _official_chart_day(payload: Dict[str, Any], day: str) -> str:
     meta = payload.get("meta") or {}
-    if payload.get("bars_15m") or meta.get("is_liquidity_frozen") or meta.get("is_disposition"):
+    for key in ("latest_daily_date", "as_of_date"):
+        got = _ymd(meta.get(key))
+        if got:
+            return got
+    daily = payload.get("bars_daily") or []
+    if daily:
+        got = _ymd(daily[-1].get("trade_date") or daily[-1].get("timestamp"))
+        if got:
+            return got
+    return _ymd(day)
+
+
+def _15m_last_day(payload: Dict[str, Any]) -> str:
+    last = ""
+    for bar in payload.get("bars_15m") or []:
+        got = _ymd(bar.get("trade_date") or bar.get("timestamp") or bar.get("t"))
+        if got > last:
+            last = got
+    return last
+
+
+def _15m_needs_memory_fill(payload: Dict[str, Any], day: str) -> bool:
+    meta = payload.get("meta") or {}
+    if meta.get("is_liquidity_frozen") or meta.get("is_disposition"):
+        return False
+    official = _official_chart_day(payload, day)
+    bars15 = payload.get("bars_15m") or []
+    if not bars15:
+        return True
+    last15 = _15m_last_day(payload)
+    if official and last15 < official:
+        return True
+    today_n = sum(
+        1 for b in bars15
+        if _ymd(b.get("trade_date") or b.get("timestamp") or b.get("t")) == official
+    )
+    return bool(official and today_n == 0)
+
+
+def _hydrate_15m_from_memory(payload: Dict[str, Any], sid: str, day: str) -> Dict[str, Any]:
+    """缺庫或過期 15 分只進有界 TTL 記憶體；處置分盤與流動性凍結不打遠端。"""
+    meta = payload.get("meta") or {}
+    if meta.get("is_liquidity_frozen") or meta.get("is_disposition"):
+        return payload
+    if not _15m_needs_memory_fill(payload, day):
         return payload
     market = str(meta.get("market") or "")
     bars15 = [b for b in _mem_bars(sid, "15", market) if str(b.get("t") or "")[:8] <= day]
     if not bars15:
         return payload
     out = dict(payload)
-    out["bars_15m"] = _payload_minutes(bars15, payload)
+    filled = _payload_minutes(bars15, payload)
+    out["bars_15m"] = _merge_minute_bars(payload.get("bars_15m") or [], filled)
     honesty = dict(meta.get("intraday_availability") or {})
     honesty["15m"] = "partial" if len([b for b in bars15 if str(b.get("t") or "")[:8] == day]) < len(_session_clocks(market, "15")) else "ok"
     honesty["count_15m"] = len(out["bars_15m"])
@@ -1957,10 +2018,17 @@ def chart_payload_view(
         return 404, {"error": "no_data", "symbol": sid}
     status, status_day = intraday_status_of(payload, tf, tw_market_phase=tw_phase)
     cold_tried = False
+    iv = _tf_interval(tf)
+    frozen = bool((payload.get("meta") or {}).get("is_liquidity_frozen"))
     if status == "missing" and not _is_index(payload) and sid not in _prefetched(path, day):
         cold_tried = True
         fetch = cold_fetch or _cold_fetch_minutes
-        if fetch(sid, path, day):
+        found = (
+            _cold_fetch_minutes(sid, path, day, interval=iv)
+            if cold_fetch is None
+            else bool(fetch(sid, path, day))
+        )
+        if found:
             refreshed = compute()
             PAYLOAD_CACHE.put(key, refreshed)
             payload, history, averages = copy.deepcopy(refreshed)
@@ -1968,8 +2036,10 @@ def chart_payload_view(
         elif builder is None:
             payload = _hydrate_minutes_from_memory(payload, sid, day, tf)
             status, status_day = intraday_status_of(payload, tf, tw_market_phase=tw_phase)
-    elif builder is None and not (payload.get("meta") or {}).get("is_liquidity_frozen"):
-        if not _60m_covers_recent_days(payload, day):
+    elif builder is None and not frozen:
+        need_15 = tf == "15m" and _15m_needs_memory_fill(payload, day)
+        need_other = tf != "15m" and not _60m_covers_recent_days(payload, day)
+        if need_15 or need_other:
             payload = _hydrate_minutes_from_memory(payload, sid, day, tf)
             status, status_day = intraday_status_of(payload, tf, tw_market_phase=tw_phase)
     if builder is None:
@@ -3031,7 +3101,8 @@ def watchlist_quotes_view(symbols, *, db_path=None, now=None):
     rows = {s: bus.quotes.peek(s, 12)[1] for s in ids}
     missing = [s for s in ids if not rows[s] and info[s][0] and not info[s][1]]
     pending_live = False
-    if missing and _market_open(bus, now) and now.hour >= 9:
+    session_open = _session_open(now)
+    if missing and _market_open(bus, now) and session_open:
         deadline = time.monotonic() + _WATCH_LIVE_WAIT_S
         batch = tuple(sorted(s for s in missing if info[s][0] in ("TWSE", "OTC")))
         job = bus.job(("batch", batch), 12, lambda: _batch(bus, batch, now)) if batch else None

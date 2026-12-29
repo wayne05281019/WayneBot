@@ -380,8 +380,9 @@ def test_anti_patch_and_dynamic_prod_sha_unchanged():
     for token in BANNED:
         assert token not in blob, token
     chip_src = Path(ROOT / "chip_context.py").read_text(encoding="utf-8")
-    assert "均價" not in chip_src
     assert "均價 ×" not in blob and "均價×" not in blob
+    avg_lines = [ln for ln in chip_src.splitlines() if "均價" in ln]
+    assert avg_lines and all("成交量加權均價參考" in ln and "非法人" in ln for ln in avg_lines)
     assert "主力成本" not in chip_src
     assert "daytrade_ratio_5d" in Path(ROOT / "chip_context.py").read_text(encoding="utf-8")
     assert "None" in Path(ROOT / "chip_context.py").read_text(encoding="utf-8")

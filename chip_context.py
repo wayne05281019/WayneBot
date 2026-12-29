@@ -50,6 +50,7 @@ def _connect_ro(db_path: str) -> sqlite3.Connection:
     else:
         conn = sqlite3.connect(Path(raw).resolve().as_uri() + "?mode=ro", uri=True, timeout=30.0)
     conn.execute("PRAGMA query_only = ON")
+    conn.execute("PRAGMA busy_timeout = 5000")
     return conn
 
 
@@ -284,6 +285,159 @@ def _fugle_dividend(conn: sqlite3.Connection, symbol: str) -> Optional[Dict[str,
         "stock_dividend": _num(row["stock_dividend"] if keys and "stock_dividend" in keys else row[2]),
         "source": src,
     }
+
+
+DAILY_CHIPS_WINDOW = 240
+DAILY_CHIPS_META = {
+    "window_days": DAILY_CHIPS_WINDOW,
+    "vwap_basis_zh": "市場20日成交量加權均價參考（非法人或融資真實持倉成本）",
+}
+
+
+def _empty_chip_base(sid: str, day: str) -> Dict[str, Any]:
+    return {
+        "symbol": sid,
+        "as_of": day,
+        "inst_as_of": None,
+        "margin_as_of": None,
+        "margin_stale": False,
+        "foreign_1d": None,
+        "foreign_5d": None,
+        "foreign_10d": None,
+        "trust_1d": None,
+        "trust_5d": None,
+        "trust_10d": None,
+        "dealer_1d": None,
+        "dealer_5d": None,
+        "dealer_10d": None,
+        "inst_total_5d": None,
+        "foreign_streak_days": None,
+        "trust_streak_days": None,
+        "dealer_streak_days": None,
+        "inst_10d": [],
+        "daily_chips": [],
+        "daily_chips_meta": dict(DAILY_CHIPS_META),
+        "tdcc_weekly": None,
+        "etf_holdings": [],
+        "fugle_dividend": None,
+        "margin_bal": None,
+        "margin_util": None,
+        "margin_delta_5d": None,
+        "daytrade_suspended": None,
+        "daytrade_ratio_5d": None,
+        "gain_from_500d_low_pct": None,
+        "gain_60d_pct": None,
+        "is_low_base": None,
+        "is_high_price": None,
+        "red_black_vol_ratio_10d": None,
+        "relative_resist_count_10d": None,
+        "major_holder_distribution_warn": None,
+        "etf_premium_discount_pct": None,
+        "etf_nav_date": None,
+        "etf_nav": None,
+        "etf_premium_alert": None,
+    }
+
+
+def _margin_map(
+    conn: sqlite3.Connection, symbol: str, as_of: str, limit: int
+) -> Dict[str, Optional[int]]:
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = conn.execute(
+            """
+            SELECT date, margin_bal
+            FROM daily_margin
+            WHERE stock_id=? AND replace(CAST(date AS TEXT),'-','')<=?
+            ORDER BY replace(CAST(date AS TEXT),'-','') DESC
+            LIMIT ?
+            """,
+            (symbol, as_of, int(limit)),
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return {}
+    out: Dict[str, Optional[int]] = {}
+    for row in rows:
+        day = _ymd(row["date"] if "date" in row.keys() else row[0])
+        if not day:
+            continue
+        keys = row.keys()
+        raw = row["margin_bal"] if keys and "margin_bal" in keys else row[1]
+        out[day] = _int(raw)
+    return out
+
+
+def _mkt_vwap_20d(quotes: Sequence[sqlite3.Row], idx: int) -> Optional[float]:
+    """該日（含）往前 20 交易日市場成交量加權收盤；不足或量為 0 則 None。"""
+    chunk = list(quotes)[idx:idx + 20]
+    if len(chunk) < 20:
+        return None
+    num = 0.0
+    den = 0.0
+    for row in chunk:
+        keys = row.keys()
+        close = _num(row["close"] if "close" in keys else None)
+        vol = _num(row["volume"] if "volume" in keys else None)
+        if close is None or vol is None or vol <= 0:
+            continue
+        num += close * vol
+        den += vol
+    if den <= 0:
+        return None
+    return round(num / den, 4)
+
+
+def _build_daily_chips(
+    quotes: Sequence[sqlite3.Row],
+    detail_map: Dict[str, Dict[str, Optional[int]]],
+    margin_map: Dict[str, Optional[int]],
+) -> List[Dict[str, Any]]:
+    """近 240 交易日，左舊右新。缺細項／融資列誠實 None，不准反推持倉成本。"""
+    window = list(quotes)[:DAILY_CHIPS_WINDOW]
+    none_detail = {
+        "foreign_buy": None,
+        "foreign_sell": None,
+        "trust_buy": None,
+        "trust_sell": None,
+        "dealer_buy": None,
+        "dealer_sell": None,
+    }
+    out: List[Dict[str, Any]] = []
+    n = len(window)
+    for pos in range(n - 1, -1, -1):
+        row = window[pos]
+        keys = row.keys()
+        day = _ymd(row["date"])
+        if not day:
+            continue
+        detail = detail_map.get(day) or none_detail
+        bal = margin_map.get(day)
+        prev_bal = None
+        if pos + 1 < len(quotes):
+            prev_day = _ymd(quotes[pos + 1]["date"])
+            if prev_day in margin_map:
+                prev_bal = margin_map.get(prev_day)
+        chg = None
+        if bal is not None and prev_bal is not None:
+            chg = bal - prev_bal
+        out.append(
+            {
+                "date": day,
+                "foreign_net": _int(row["foreign_net"] if "foreign_net" in keys else None),
+                "trust_net": _int(row["trust_net"] if "trust_net" in keys else None),
+                "dealer_net": _int(row["dealer_net"] if "dealer_net" in keys else None),
+                "foreign_buy": detail.get("foreign_buy"),
+                "foreign_sell": detail.get("foreign_sell"),
+                "trust_buy": detail.get("trust_buy"),
+                "trust_sell": detail.get("trust_sell"),
+                "dealer_buy": detail.get("dealer_buy"),
+                "dealer_sell": detail.get("dealer_sell"),
+                "margin_balance": bal,
+                "margin_chg": chg,
+                "mkt_vwap_20d": _mkt_vwap_20d(quotes, pos),
+            }
+        )
+    return out
 
 
 def _build_inst_10d(
@@ -655,46 +809,7 @@ def build_chip_context(
         conn.row_factory = sqlite3.Row
         quotes = _quotes(conn, sid, day, 520)
         if not quotes:
-            return {
-                "symbol": sid,
-                "as_of": day,
-                "inst_as_of": None,
-                "margin_as_of": None,
-                "margin_stale": False,
-                "foreign_1d": None,
-                "foreign_5d": None,
-                "foreign_10d": None,
-                "trust_1d": None,
-                "trust_5d": None,
-                "trust_10d": None,
-                "dealer_1d": None,
-                "dealer_5d": None,
-                "dealer_10d": None,
-                "inst_total_5d": None,
-                "foreign_streak_days": None,
-                "trust_streak_days": None,
-                "dealer_streak_days": None,
-                "inst_10d": [],
-                "tdcc_weekly": None,
-                "etf_holdings": [],
-                "fugle_dividend": None,
-                "margin_bal": None,
-                "margin_util": None,
-                "margin_delta_5d": None,
-                "daytrade_suspended": None,
-                "daytrade_ratio_5d": None,
-                "gain_from_500d_low_pct": None,
-                "gain_60d_pct": None,
-                "is_low_base": None,
-                "is_high_price": None,
-                "red_black_vol_ratio_10d": None,
-                "relative_resist_count_10d": None,
-                "major_holder_distribution_warn": None,
-                "etf_premium_discount_pct": None,
-                "etf_nav_date": None,
-                "etf_nav": None,
-                "etf_premium_alert": None,
-            }
+            return _empty_chip_base(sid, day)
         f1 = _window_sum(quotes, "foreign_net", 1)
         f5 = _window_sum(quotes, "foreign_net", 5)
         f10 = _window_sum(quotes, "foreign_net", 10)
@@ -717,10 +832,13 @@ def build_chip_context(
         margin_stale = bool(
             inst_as_of and margin_as_of and str(margin_as_of) < str(inst_as_of)
         )
-        window10 = list(quotes)[:10]
-        detail_days = [_ymd(r["date"]) for r in window10]
-        detail_map = _inst_detail_by_date(conn, sid, detail_days)
+        chip_days = [_ymd(r["date"]) for r in list(quotes)[:DAILY_CHIPS_WINDOW] if _ymd(r["date"])]
+        detail_map = _inst_detail_by_date(conn, sid, chip_days)
         inst_10d = _build_inst_10d(quotes, detail_map)
+        margin_series = _margin_map(
+            conn, sid, day, DAILY_CHIPS_WINDOW + 1
+        )
+        daily_chips = _build_daily_chips(quotes, detail_map, margin_series)
         tdcc = _tdcc_weekly(conn, sid)
         etf_hold = _etf_holdings_for_stock(conn, sid)
         fugle_div = _fugle_dividend(conn, sid)
@@ -744,6 +862,8 @@ def build_chip_context(
             "trust_streak_days": _streak(quotes, "trust_net"),
             "dealer_streak_days": _streak(quotes, "dealer_net"),
             "inst_10d": inst_10d,
+            "daily_chips": daily_chips,
+            "daily_chips_meta": dict(DAILY_CHIPS_META),
             "tdcc_weekly": tdcc,
             "etf_holdings": etf_hold,
             "fugle_dividend": fugle_div,
