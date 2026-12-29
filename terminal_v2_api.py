@@ -137,8 +137,7 @@ _COLD_NEG: Dict[str, float] = {}
 _COLD_LOCK = threading.Lock()
 _SCAN_STATE: Dict[str, Any] = {"running": set(), "failed": {}, "started": {}, "ready": {}}
 _SCAN_LOCK = threading.Lock()
-_TUG_EOD_DONE: set = set()
-_TUG_EOD_LOCK = threading.Lock()
+BOOKS_ACTIVE_TTL_S = 20.0
 
 
 def _db_path() -> str:
@@ -2279,7 +2278,21 @@ def _snapshot_rows(db_path: str, as_of: str) -> List[Dict[str, Any]]:
         return []
 
 
-def _shape_scanner(result: Dict[str, Any], *, status: str, source: str) -> Dict[str, Any]:
+def _remaining_scan_eta_s(db_path: str, as_of: str) -> int:
+    """computing 倒數：對齊 SCAN_WATCHDOG_S；首輪快回仍給 8（既有抽屜輪詢），其後報剩餘秒。"""
+    key = _scan_key(db_path, as_of)
+    started = _SCAN_STATE["started"].get(key) or _SCAN_STATE["started"].get(as_of)
+    if started is None:
+        return int(SCAN_WATCHDOG_S)
+    elapsed = time.monotonic() - float(started)
+    if elapsed < 1.0:
+        return 8
+    remain = int(SCAN_WATCHDOG_S - elapsed)
+    return max(1, min(int(SCAN_WATCHDOG_S), remain))
+
+
+def _shape_scanner(result: Dict[str, Any], *, status: str, source: str,
+                   computing_eta_s: Optional[int] = None) -> Dict[str, Any]:
     tabs = {code: [] for code, _ in SCANNER_TABS}
     for row in result.get("candidates") or []:
         code = str(row.get("setup_type") or "")
@@ -2316,7 +2329,10 @@ def _shape_scanner(result: Dict[str, Any], *, status: str, source: str) -> Dict[
             "gate": "pit_verified",
             "note": "獨立通道；無標的不放寬。",
         }),
-        "computing_eta_s": 8 if status == "computing" else 0,
+        "computing_eta_s": (
+            int(SCAN_WATCHDOG_S if computing_eta_s is None else computing_eta_s)
+            if status == "computing" else 0
+        ),
     }
 
 
@@ -2402,7 +2418,10 @@ def scanner_view(as_of: Optional[str] = None, *, db_path: Optional[str] = None) 
         {**row, "defense_px": row.get("defense"), "invalidation_px": row.get("invalidation")}
         for row in _snapshot_rows(path, day)
     ]}
-    return 200, _overlay_scanner_payload(_shape_scanner(partial, status=state, source="snapshot_partial"))
+    eta = _remaining_scan_eta_s(path, day) if state == "computing" else 0
+    return 200, _overlay_scanner_payload(
+        _shape_scanner(partial, status=state, source="snapshot_partial", computing_eta_s=eta)
+    )
 
 
 def _sector_rank(db_path: str, as_of: str, symbol: str) -> Optional[Dict[str, Any]]:
@@ -2947,48 +2966,10 @@ def _attach_live_extras(result: Dict[str, Any], sid: str, levels: Optional[Dict[
         result.setdefault("intraday_alerts", [])
 
 
-def _maybe_write_tug_eod(result: Dict[str, Any], path: str, sid: str, now: datetime) -> None:
-    """13:30 後冪等單次寫入拔河定格。測試／未收盤不寫。"""
-    if os.environ.get("PYTEST_CURRENT_TEST"):
-        return
-    if not path or not Path(path).is_file():
-        return
-    local = now.astimezone(TAIPEI) if now.tzinfo else now.replace(tzinfo=TAIPEI)
-    if local.weekday() >= 5:
-        return
-    if local.hour * 60 + local.minute < 13 * 60 + 30:
-        return
-    day = local.strftime("%Y%m%d")
-    token = (str(Path(path).resolve()), day, str(sid))
-    with _TUG_EOD_LOCK:
-        if token in _TUG_EOD_DONE:
-            return
-        _TUG_EOD_DONE.add(token)
-    try:
-        from personal_ledger import upsert_tug_eod_snapshot
-
-        flow = result.get("intraday_flow") if isinstance(result.get("intraday_flow"), dict) else {}
-        upsert_tug_eod_snapshot(path, sid, day, {
-            "outer_ratio": flow.get("outer_ratio"),
-            "inner_ratio": (1.0 - flow["outer_ratio"]) if _num(flow.get("outer_ratio")) is not None else None,
-            "net_buy_5m": flow.get("net_buy_5m"),
-            "vwap": flow.get("vwap"),
-            "large_buy_cnt": flow.get("large_order_buy"),
-            "large_sell_cnt": flow.get("large_order_sell"),
-            "close_px": result.get("close") or result.get("price"),
-            "source": "eod",
-            "captured_at": local.isoformat(timespec="seconds"),
-        })
-    except Exception:
-        logger.exception("terminal-v2 收盤拔河定格失敗 sid=%s", sid)
-        with _TUG_EOD_LOCK:
-            _TUG_EOD_DONE.discard(token)
-
-
 def _finish_live_tick(result: Dict[str, Any], path: str, sid: str, now: datetime,
                       levels: Optional[Dict[str, Any]] = None) -> Tuple[int, Dict[str, Any]]:
+    """HTTP GET 收尾：只組裝 extras，零寫 SQLite（拔河定格改由盤後排程寫）。"""
     _attach_live_extras(result, sid, levels, now)
-    _maybe_write_tug_eod(result, path, sid, now)
     return 200, result
 
 
@@ -3843,6 +3824,26 @@ def _stream_trades_plan(now=None):
     return fugle_client.plan_trades_subscriptions(active, watch, radar, blocked)
 
 
+def _stream_books_plan(now=None):
+    """駐留單股 books：只訂當前 active，逾時／切走即從清單消失（WS 迴圈退訂）。"""
+    import fugle_client
+
+    now = now or datetime.now(TAIPEI)
+    bus = _bus(now, _db_path())
+    latest = _latest_date(bus.path)
+    with bus.lock:
+        active = [s for s, t in reversed(bus.active.items()) if time.monotonic() - t < BOOKS_ACTIVE_TTL_S]
+    out: List[str] = []
+    for sid in active:
+        market, frozen, disp, *_ = _instrument(bus, sid, latest)
+        if frozen or disp or market not in ("TWSE", "OTC"):
+            continue
+        out.append(sid)
+        if len(out) >= fugle_client.WS_SUB_SOFT:
+            break
+    return out
+
+
 def _stream_active():
     import fugle_client
 
@@ -3858,7 +3859,9 @@ def start_live_warmer():
     import fugle_client
 
     if fugle_client.configured():
-        fugle_client.STREAM.start(_stream_plan, _stream_active, _stream_trades_plan)
+        fugle_client.STREAM.start(
+            _stream_plan, _stream_active, _stream_trades_plan, books_plan=_stream_books_plan
+        )
 
     def run():
         delay = 60

@@ -354,10 +354,18 @@ def build_stock_risk_brief(
             advantages.append(_clean(f"外資連買{n}日"))
     rot = industry.get("chain_rotation_zh")
     flow_zh = industry.get("flow_state_zh")
-    if rot:
-        advantages.append(_clean(str(rot)))
-    elif flow_zh:
-        advantages.append(_clean(f"產業鏈{flow_zh}"))
+    flow_blob = " ".join(str(x) for x in (flow_zh, rot, industry.get("flow_state")) if x)
+    rotate_out = (
+        str(flow_zh or "") == "rotate_out"
+        or str(industry.get("flow_state") or "") == "rotate_out"
+        or "舊主流輪出" in flow_blob
+        or "輸出" in flow_blob
+    )
+    if not rotate_out:
+        if rot:
+            advantages.append(_clean(str(rot)))
+        elif flow_zh:
+            advantages.append(_clean(f"產業鏈{flow_zh}"))
     if track == "B" and pe is not None:
         advantages.append(_clean(f"本益比{pe:g}倍，低估觀察"))
     diag = _clean(str(intent.get("diagnosis_zh") or ""))
@@ -375,7 +383,7 @@ def build_stock_risk_brief(
         must_see.append(_clean("早盤09:00–09:30隔日沖消化，不追"))
     elif overheat or t3:
         must_see.append(_clean("過熱，等2–5日拉回再看"))
-    elif target_lots is not None:
+    elif target_lots is not None and ladder != "T4":
         must_see.append(_clean(f"量縮對照約{target_lots}張"))
     badges = [str(x) for x in (event_badges or []) if x]
     for badge in badges:

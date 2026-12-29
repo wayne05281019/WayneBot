@@ -313,7 +313,7 @@ def _limit_locked(df: pd.DataFrame) -> bool:
 def regime_as_of(db_path: str, as_of: str) -> Dict[str, Any]:
     """只讀 as_of 當天與之前的加權。缺列標 unavailable。"""
     out = {"twii_regime": "unavailable", "headwind_warning": False, "as_of": None}
-    con = sqlite3.connect(db_path)
+    con = _connect_ro(db_path)
     try:
         row = con.execute(
             "SELECT date, close, ma20 FROM index_daily WHERE symbol='TWII' AND date<=? AND close>0 "
@@ -599,7 +599,7 @@ def scan_setup_candidates(
             "disposition_watchlist": [], "bear_conflict_watchlist": [], "excluded": {},
             "rotation_unfired": [], "rotation_unfired_meta": dict(ROTATION_UNFIRED_META),
         }
-    con = sqlite3.connect(db_path)
+    con = _connect_ro(db_path)
     try:
         master = _master(con)
         sessions = [ymd(r[0]) for r in con.execute(
@@ -916,6 +916,7 @@ def _connect_ro(db_path: str) -> sqlite3.Connection:
         uri = Path(text).resolve().as_uri() + "?mode=ro"
     con = sqlite3.connect(uri, uri=True, timeout=30.0)
     con.execute("PRAGMA query_only=ON")
+    con.execute("PRAGMA busy_timeout=5000")
     return con
 
 

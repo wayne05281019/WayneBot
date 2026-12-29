@@ -1886,6 +1886,14 @@ class MainRunner:
         result = scan_setup_candidates(self.db_path, as_of_date=as_of)
         write_scanner_snapshot(result.get("candidates") or [], str(scan_path))
         try:
+            self._atomic_write_scanner_budget(as_of, result)
+        except Exception as exc:
+            logger.warning("選股預算檔寫入失敗 as_of=%s：%s", as_of, exc)
+        try:
+            self._persist_tug_eod_snapshots(as_of)
+        except Exception as exc:
+            logger.warning("收盤拔河定格略過 as_of=%s：%s", as_of, exc)
+        try:
             import importlib.util
 
             script = Path(__file__).resolve().parent / "scripts" / "shadow_eval.py"
@@ -1907,6 +1915,64 @@ class MainRunner:
             scan_path.name,
             shadow_path.name,
         )
+
+    def _scanner_budget_path(self, as_of: str) -> Any:
+        from pathlib import Path
+
+        parent = os.path.dirname(os.path.abspath(self.db_path)) or "."
+        return Path(parent) / "shadow_eval" / f"terminal_v2_scanner_{as_of}.json"
+
+    def _atomic_write_scanner_budget(self, as_of: str, result: Optional[Dict[str, Any]] = None) -> None:
+        """原子寫出 terminal_v2_scanner_{as_of}.json，格式對齊 _read_scanner_file。"""
+        import json
+        from pathlib import Path
+
+        from setup_scanner import scan_setup_candidates
+
+        dest = self._scanner_budget_path(as_of)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        payload = result if isinstance(result, dict) else scan_setup_candidates(
+            self.db_path, as_of_date=as_of
+        )
+        if not isinstance(payload, dict):
+            payload = {"as_of_date": as_of, "candidates": []}
+        body = dict(payload)
+        body.setdefault("as_of_date", as_of)
+        tmp = dest.with_name(dest.name + ".tmp")
+        tmp.write_text(json.dumps(body, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, dest)
+
+    def _persist_tug_eod_snapshots(self, as_of: str) -> None:
+        """13:30 後／盤後唯一正式寫入點：冪等 upsert 拔河定格。失敗只記 log。"""
+        from personal_ledger import list_watchlist_notes, upsert_tug_eod_snapshot
+
+        day = str(as_of or "").replace("-", "")[:8]
+        if len(day) != 8 or not day.isdigit():
+            return
+        sids: List[str] = []
+        try:
+            sids.extend(str(n.get("symbol") or "") for n in (list_watchlist_notes(self.db_path) or []))
+        except Exception:
+            logger.debug("拔河定格讀自選略過", exc_info=True)
+        try:
+            from terminal_v2_api import _bus
+
+            bus = _bus(taipei_now(), self.db_path)
+            with bus.lock:
+                sids.extend(list(bus.active.keys()))
+                sids.extend(list(bus.watch.keys()))
+        except Exception:
+            logger.debug("拔河定格讀 QuoteBus 略過", exc_info=True)
+        seen = set()
+        for raw in sids:
+            sid = str(raw or "").strip().upper()
+            if not sid or sid in seen:
+                continue
+            seen.add(sid)
+            try:
+                upsert_tug_eod_snapshot(self.db_path, sid, day, {"source": "eod"})
+            except Exception:
+                logger.exception("收盤拔河定格失敗 sid=%s", sid)
 
     def _postmarket_target_day(self, target_ymd: Optional[str] = None) -> str:
         """回傳官方日 K 已齊的台股交易日；指定日未齊或還沒收盤回空字串。"""
@@ -1979,6 +2045,16 @@ class MainRunner:
             report["skipped"] = "no_completed_session"
             return report
         report["day"] = day
+        try:
+            budget = self._scanner_budget_path(day)
+            if not budget.is_file():
+                self._atomic_write_scanner_budget(day)
+        except Exception as exc:
+            logger.warning("選股預算檔補寫略過 day=%s：%s", day, exc)
+        try:
+            self._persist_tug_eod_snapshots(day)
+        except Exception as exc:
+            logger.warning("收盤拔河定格略過 day=%s：%s", day, exc)
         if not refresh_minutes:
             try:
                 if not (
