@@ -814,6 +814,11 @@ class HealthHandler(BaseHTTPRequestHandler):
         import json
 
         route = self.path.split("?")[0]
+        if route.startswith("/api/v2/"):
+            from terminal_v2_api import handle_request
+
+            handle_request(self, route)
+            return
         if route == "/api/screener/override":
             if not self._ops_authorized():
                 return
@@ -1207,6 +1212,16 @@ class HealthHandler(BaseHTTPRequestHandler):
             self.wfile.write(body)
         except BrokenPipeError:
             pass
+
+    def do_DELETE(self):
+        route = self.path.split("?")[0]
+        if route.startswith("/api/v2/"):
+            from terminal_v2_api import handle_request
+
+            handle_request(self, route)
+            return
+        self.send_response(404)
+        self.end_headers()
 
     def log_message(self, format, *args):
         return

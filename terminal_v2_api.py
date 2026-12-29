@@ -2682,6 +2682,35 @@ def _flow(bus, sid, q, now, clock, market, gate_off, *, large_order=None):
                                       large_order=large_order)
 
 
+def _fill_eod_tug_snapshot(result, path, sid):
+    """盤後且外盤比缺值時，唯讀收盤拔河定格回填；intraday_flow 維持原 9 鍵。"""
+    flow = result.get("intraday_flow")
+    if not isinstance(flow, dict) or flow.get("outer_ratio") is not None:
+        return
+    try:
+        from personal_ledger import read_latest_tug_eod_snapshot
+
+        snap = read_latest_tug_eod_snapshot(path, sid)
+    except Exception:
+        return
+    if not snap:
+        return
+    filled = dict(flow)
+    if snap.get("outer_ratio") is not None:
+        filled["outer_ratio"] = snap.get("outer_ratio")
+    if snap.get("net_buy_5m") is not None:
+        filled["net_buy_5m"] = snap.get("net_buy_5m")
+    if snap.get("vwap") is not None:
+        filled["vwap"] = snap.get("vwap")
+    result["intraday_flow"] = filled
+    result["eod_tug_snapshot"] = {
+        "trade_date": snap.get("trade_date"),
+        "source": snap.get("source"),
+        "captured_at": snap.get("captured_at"),
+        "close_px": snap.get("close_px"),
+    }
+
+
 def live_tick_view(symbol, include_intraday=False, *, db_path=None, now=None):
     import fugle_client
 
@@ -2710,6 +2739,7 @@ def live_tick_view(symbol, include_intraday=False, *, db_path=None, now=None):
         result["intraday_status"] = "unavailable_frozen"
     if gated:
         result["intraday_note"] = "流動性凍結" if frozen else "休市或尚無今日分時"
+        _fill_eod_tug_snapshot(result, bus.path, sid)
         return 200, result
     with bus.lock:
         bus.active[sid] = time.monotonic()
@@ -2784,6 +2814,8 @@ def live_tick_view(symbol, include_intraday=False, *, db_path=None, now=None):
             point["change_text_pct"] = fmt_pct(_dist_pct(point["c"], _num(q.get("yesterday_close"))))
             point["line_distances"] = _line_state(point["c"], levels)[1]
     _store_last_ok(bus, sid, result)
+    if result.get("skip_polling"):
+        _fill_eod_tug_snapshot(result, bus.path, sid)
     return 200, result
 
 
@@ -2813,27 +2845,83 @@ def _overheat_blocked(levels):
     return primary == "PARABOLIC_RUN" and not confirm
 
 
+def _industry_short(name: str) -> str:
+    text = str(name or "").strip()
+    if not text:
+        return ""
+    for sep in ("／", "/", ">", "＞", "-"):
+        if sep in text:
+            text = text.split(sep)[-1].strip()
+    return text[:8]
+
+
+def _watch_levels(path, day, sid):
+    """只讀記憶體與既有選股快取；未造訪自選不重跑 analyze_wave_structure。"""
+    hit = _LEVELS.peek((path, day, sid), 86400)[1]
+    if hit:
+        return hit
+    hit = _LEVELS.peek(("scanner", path, day, sid), 86400)[1]
+    if hit:
+        return hit
+    ok, cached = SCANNER_CACHE.peek(("scan", path, day), SCANNER_TTL_S)
+    if ok and isinstance(cached, dict):
+        for rows in (cached.get("tabs") or {}).values():
+            for row in rows or []:
+                if str((row or {}).get("symbol") or "").upper() == sid:
+                    return row
+    found = _read_scanner_file(path, day)
+    if isinstance(found, dict):
+        for row in list(found.get("candidates") or []):
+            if str((row or {}).get("symbol") or "").upper() == sid:
+                return row
+    return {}
+
+
 def _watch_chip_snapshot(path, sids):
     """單次 mode=ro + query_only 批次補季線／法人5日／PE；指數不進查。"""
-    empty = {"below_ma60": None, "inst_5d": None, "pe": None, "is_etf": False}
+    empty = {
+        "below_ma60": None, "inst_5d": None, "pe": None, "is_etf": False,
+        "name": "", "last_close": None, "prev_close": None, "last_date": None,
+        "industry_name": "", "industry_short": "",
+    }
     out = {sid: dict(empty) for sid in sids}
     if not sids:
         return out
     marks = ",".join("?" * len(sids))
     try:
-        con = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, timeout=0.4)
+        con = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, timeout=5.0)
     except sqlite3.Error:
         return out
     try:
         con.execute("PRAGMA query_only=ON")
+        con.execute("PRAGMA busy_timeout=5000")
         try:
-            for sid, asset in con.execute(
-                "SELECT stock_id, asset_type FROM stock_universe WHERE stock_id IN (" + marks + ")",
+            for sid, name, asset in con.execute(
+                "SELECT stock_id, stock_name, asset_type FROM stock_universe WHERE stock_id IN (" + marks + ")",
                 sids,
             ):
-                out[sid]["is_etf"] = str(asset or "").upper().startswith("ETF")
+                if sid in out:
+                    out[sid]["name"] = str(name or "")
+                    out[sid]["is_etf"] = str(asset or "").upper().startswith("ETF")
         except sqlite3.OperationalError:
-            pass
+            try:
+                for sid, name in con.execute(
+                    "SELECT stock_id, stock_name FROM stock_universe WHERE stock_id IN (" + marks + ")",
+                    sids,
+                ):
+                    if sid in out:
+                        out[sid]["name"] = str(name or "")
+            except sqlite3.OperationalError:
+                pass
+            try:
+                for sid, asset in con.execute(
+                    "SELECT stock_id, asset_type FROM stock_universe WHERE stock_id IN (" + marks + ")",
+                    sids,
+                ):
+                    if sid in out:
+                        out[sid]["is_etf"] = str(asset or "").upper().startswith("ETF")
+            except sqlite3.OperationalError:
+                pass
         bars: Dict[str, List[Tuple[Any, ...]]] = {sid: [] for sid in sids}
         try:
             rows = con.execute(
@@ -2851,6 +2939,13 @@ def _watch_chip_snapshot(path, sids):
             if pack is not None and len(pack) < 60:
                 pack.append(row)
         for sid, pack in bars.items():
+            if pack:
+                out[sid]["last_close"] = _num(pack[0][2])
+                out[sid]["last_date"] = pack[0][1]
+                if len(pack) > 1:
+                    out[sid]["prev_close"] = _num(pack[1][2])
+                if not out[sid].get("name"):
+                    pass
             if len(pack) >= 60:
                 closes = [_num(r[2]) for r in pack]
                 closes = [c for c in closes if c]
@@ -2885,11 +2980,38 @@ def _watch_chip_snapshot(path, sids):
             n = _num(pe)
             if n is not None and 0 < n <= 150:
                 out[sid]["pe"] = n
+        try:
+            for sid, chain in con.execute(
+                "SELECT stock_id, chain FROM stock_fine_industry WHERE stock_id IN (" + marks + ")",
+                sids,
+            ):
+                if sid in out:
+                    name = str(chain or "").strip()
+                    out[sid]["industry_name"] = name
+                    out[sid]["industry_short"] = _industry_short(name)
+        except sqlite3.OperationalError:
+            pass
+        missing_names = [s for s in sids if not out[s].get("name")]
+        if missing_names:
+            nmarks = ",".join("?" * len(missing_names))
+            try:
+                for sid, name in con.execute(
+                    "SELECT stock_id, stock_name FROM emerging_quotes WHERE stock_id IN (" + nmarks + ") "
+                    "AND IFNULL(stock_name,'')!='' GROUP BY stock_id",
+                    missing_names,
+                ):
+                    if sid in out and name:
+                        out[sid]["name"] = str(name)
+            except sqlite3.OperationalError:
+                pass
     except sqlite3.Error:
         return out
     finally:
         con.close()
     return out
+
+
+_WATCH_LIVE_WAIT_S = 0.12
 
 
 def watchlist_quotes_view(symbols, *, db_path=None, now=None):
@@ -2908,8 +3030,9 @@ def watchlist_quotes_view(symbols, *, db_path=None, now=None):
     info = {s: _instrument(bus, s, latest) for s in ids}
     rows = {s: bus.quotes.peek(s, 12)[1] for s in ids}
     missing = [s for s in ids if not rows[s] and info[s][0] and not info[s][1]]
+    pending_live = False
     if missing and _market_open(bus, now) and now.hour >= 9:
-        deadline = time.monotonic() + 2.8
+        deadline = time.monotonic() + _WATCH_LIVE_WAIT_S
         batch = tuple(sorted(s for s in missing if info[s][0] in ("TWSE", "OTC")))
         job = bus.job(("batch", batch), 12, lambda: _batch(bus, batch, now)) if batch else None
         single = {s: bus.job(("quote", s), 3, lambda s=s: _lookup(s, info[s][0])) for s in missing if s not in batch}
@@ -2919,35 +3042,55 @@ def watchlist_quotes_view(symbols, *, db_path=None, now=None):
             rows[s] = _result(future, deadline)
             if rows[s]:
                 bus.quotes.put(s, rows[s])
-    names = symbol_names_for(ids, bus.path)
-    chip_ids = [
-        s for s in ids
-        if info[s][0] and info[s][0] != "INDEX" and s not in INDEX_NAMES and _canonical_sid(s) not in INDEX_NAMES
-    ]
-    chips = _watch_chip_snapshot(bus.path, chip_ids)
+        pending_live = any(not rows.get(s) for s in missing)
+    chips = _watch_chip_snapshot(bus.path, ids)
     quotes = []
     for s in ids:
         item = _observe(bus, s, rows[s], now)
+        snap = chips.get(s) or {}
+        freshness = "live" if item.get("live_status") == "ok" else "unavailable"
         if item.get("live_status") != "ok":
-            closed = _closed_quote_from_db(bus.path, s)
+            closed = {}
+            last = snap.get("last_close")
+            if last:
+                prev = snap.get("prev_close")
+                pct = _dist_pct(last, prev) if prev else None
+                closed = {
+                    "live_status": "close",
+                    "live_date": _ymd(snap.get("last_date")),
+                    "price": last,
+                    "close": last,
+                    "pct_change": pct,
+                    "change_pct_text": fmt_pct(pct),
+                    "change": round(last - prev, 2) if prev is not None else None,
+                    "price_source": "daily_quotes",
+                }
+            else:
+                closed = _closed_quote_from_db(bus.path, s)
             if closed:
                 item = {**item, **closed}
-        levels = info[s][-1] or {}
+                freshness = "official_close"
+            if pending_live and s in missing and not rows.get(s):
+                freshness = "pending_live"
+        levels = info[s][-1] or _watch_levels(bus.path, latest, s) or {}
         market = info[s][0]
-        snap = chips.get(s) or {}
         index = market == "INDEX" or s in INDEX_NAMES or _canonical_sid(s) in INDEX_NAMES
         pe = None if index or snap.get("is_etf") else snap.get("pe")
+        name = snap.get("name") or INDEX_NAMES.get(s, "") or INDEX_NAMES.get(_canonical_sid(s), "")
         quotes.append({
-            "symbol": s, "name": names.get(s) or INDEX_NAMES.get(s, ""), **item,
+            "symbol": s, "name": name, **item,
             **_trigger(item.get("price"), levels, now),
             "confirm_px": _num(levels.get("confirm_px")),
-            "defense_px": _num(levels.get("defense_px")),
-            "invalidation_px": _num(levels.get("invalidation_px")),
+            "defense_px": _num(levels.get("defense_px") or levels.get("defense")),
+            "invalidation_px": _num(levels.get("invalidation_px") or levels.get("invalidation")),
             "direction": levels.get("direction"),
             "overheat_blocked": _overheat_blocked(levels),
             "below_ma60": None if index else snap.get("below_ma60"),
             "inst_5d": None if index else snap.get("inst_5d"),
             "pe": pe,
+            "industry_name": "" if index else (snap.get("industry_name") or ""),
+            "industry_short": "" if index else (snap.get("industry_short") or ""),
+            "quote_freshness": freshness,
         })
     return 200, {"quotes": quotes, "skip_polling": not _market_open(bus, now) or now.hour < 9 or
                  all(frozen or now.hour * 60 + now.minute >= (900 if market == "EM" else 810)
@@ -3641,6 +3784,135 @@ def _cluster_names(db_path: Optional[str], clusters: Sequence[Dict[str, Any]]) -
     return out
 
 
+def _header_get(handler, name: str) -> str:
+    """真實 HTTP Message 不分大小寫；測試 dict 則掃鍵名。"""
+    headers = getattr(handler, "headers", None)
+    if headers is None:
+        return ""
+    want = name.lower()
+    try:
+        got = headers.get(name)
+        if got:
+            return str(got).strip()
+    except Exception:
+        pass
+    try:
+        for key, val in headers.items():
+            if str(key).lower() == want:
+                return str(val or "").strip()
+    except Exception:
+        return ""
+    return ""
+
+
+def _ops_authorized(handler) -> bool:
+    """fail-closed：環境沒設密鑰或標頭不符一律 401；絕不印出密鑰明文。"""
+    secret = (os.getenv("WAYNE_OPS_SECRET") or "").strip()
+    got = _header_get(handler, "X-Wayne-Ops-Secret")
+    return bool(secret) and got == secret
+
+
+def _json_body(handler) -> Optional[Dict[str, Any]]:
+    try:
+        length = int(_header_get(handler, "Content-Length") or 0)
+    except (TypeError, ValueError):
+        length = 0
+    if length <= 0:
+        return {}
+    rfile = getattr(handler, "rfile", None)
+    if rfile is None:
+        return {}
+    raw = rfile.read(min(length, 1_000_000))
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except Exception:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _request_method(handler) -> str:
+    return str(getattr(handler, "command", None) or "GET").upper()
+
+
+def handle_personal_request(handler, route: str) -> bool:
+    """個人持股／自選全套。未匹配回 False；匹配後已送 JSON。"""
+    if not route.startswith("/api/v2/personal/"):
+        return False
+    if not _ops_authorized(handler):
+        _send_json(handler, 401, {"ok": False, "error": "unauthorized"}, "no-store")
+        return True
+    method = _request_method(handler)
+    path = _db_path()
+    from personal_ledger import (
+        create_holding,
+        delete_holding,
+        delete_watchlist_note,
+        export_personal_bundle,
+        list_holdings_bundle,
+        list_watchlist_notes,
+        update_holding,
+        upsert_watchlist_note,
+    )
+
+    hold_m = re.fullmatch(r"/api/v2/personal/holdings(?:/(\d+))?", route)
+    watch_m = re.fullmatch(r"/api/v2/personal/watchlist(?:/([0-9A-Za-z]{2,8}))?", route)
+    try:
+        if route == "/api/v2/personal/export" and method == "GET":
+            _send_json(handler, 200, export_personal_bundle(path), "no-store")
+            return True
+        if hold_m:
+            hid = hold_m.group(1)
+            if method == "GET" and hid is None:
+                _send_json(handler, 200, list_holdings_bundle(path), "no-store")
+                return True
+            if method == "DELETE" and hid is not None:
+                ok = delete_holding(path, hid)
+                _send_json(handler, 200 if ok else 404, {"ok": ok, "id": int(hid)}, "no-store")
+                return True
+            if method == "POST" and hid is None:
+                body = _json_body(handler)
+                if body is None:
+                    _send_json(handler, 400, {"ok": False, "error": "bad_json"}, "no-store")
+                    return True
+                if body.get("id") is not None:
+                    row = update_holding(path, body)
+                    if row is None:
+                        _send_json(handler, 404, {"ok": False, "error": "not_found"}, "no-store")
+                    else:
+                        _send_json(handler, 200, {"ok": True, "holding": row}, "no-store")
+                    return True
+                row = create_holding(path, body)
+                _send_json(handler, 200, {"ok": True, "holding": row}, "no-store")
+                return True
+        if watch_m:
+            sid = watch_m.group(1)
+            if method == "GET" and sid is None:
+                _send_json(handler, 200, {"notes": list_watchlist_notes(path)}, "no-store")
+                return True
+            if method == "DELETE" and sid is not None:
+                ok = delete_watchlist_note(path, sid)
+                _send_json(handler, 200 if ok else 404, {"ok": ok, "symbol": sid.upper()}, "no-store")
+                return True
+            if method == "POST" and sid is None:
+                body = _json_body(handler)
+                if body is None:
+                    _send_json(handler, 400, {"ok": False, "error": "bad_json"}, "no-store")
+                    return True
+                row = upsert_watchlist_note(path, body)
+                _send_json(handler, 200, {"ok": True, "note": row}, "no-store")
+                return True
+        _send_json(handler, 404, {"ok": False, "error": "not_found"}, "no-store")
+        return True
+    except ValueError as exc:
+        _send_json(handler, 400, {"ok": False, "error": str(exc)}, "no-store")
+        return True
+    except sqlite3.Error:
+        _send_json(handler, 503, {"ok": False, "error": "db_unavailable"}, "no-store")
+        return True
+
+
 def handle_live_request(handler, route):
     from urllib.parse import parse_qs, urlparse
 
@@ -3693,6 +3965,8 @@ def _send_json(handler: Any, code: int, payload: Dict[str, Any], cache: str) -> 
 def handle_request(handler: Any, route: str) -> None:
     from urllib.parse import parse_qs, urlparse
 
+    if handle_personal_request(handler, route):
+        return
     if route == "/api/v2/symbols":
         return handle_symbols(handler)
     if route == "/api/v2/symbol-search":

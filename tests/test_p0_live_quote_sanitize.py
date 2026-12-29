@@ -146,7 +146,9 @@ def test_timeout_deadline_matches_mis_read():
     src = (ROOT / "terminal_v2_api.py").read_text(encoding="utf-8")
     assert "start + 3.2" in src
     assert "timeout=2.5" in src
-    assert "time.monotonic() + 2.8" in src
+    assert "_WATCH_LIVE_WAIT_S" in src
+    assert "time.monotonic() + _WATCH_LIVE_WAIT_S" in src
+    assert 0 < float(api._WATCH_LIVE_WAIT_S) <= 0.5
     assert "_LAST_OK_TTL_S = 30.0" in src
 
 
