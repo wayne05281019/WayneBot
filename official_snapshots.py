@@ -42,6 +42,19 @@ def _connect_ro(path: str) -> sqlite3.Connection:
             raise FileNotFoundError(raw)
         conn = sqlite3.connect(Path(raw).resolve().as_uri() + "?mode=ro", uri=True, timeout=30.0)
     conn.execute("PRAGMA query_only = ON")
+    try:
+        conn.execute("PRAGMA busy_timeout=5000")
+    except sqlite3.Error:
+        pass
+    return conn
+
+
+def _connect_rw(path: str, timeout: float = 30.0) -> sqlite3.Connection:
+    conn = sqlite3.connect(os.fspath(path), timeout=float(timeout))
+    try:
+        conn.execute("PRAGMA busy_timeout=5000;")
+    except sqlite3.Error:
+        pass
     return conn
 
 TWSE_BWIBBU = "https://openapi.twse.com.tw/v1/exchangeReport/BWIBBU_ALL"
@@ -420,7 +433,7 @@ def refresh_one_etf_nav(
     if not rows:
         return 0
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    conn = sqlite3.connect(path)
+    conn = _connect_rw(path)
     try:
         n = _upsert_etf_nav(conn, rows, now)
         conn.commit()
@@ -430,7 +443,7 @@ def refresh_one_etf_nav(
 
 
 def _universe_etf_ids(db_path: str) -> List[str]:
-    conn = sqlite3.connect(db_path)
+    conn = _connect_rw(db_path)
     try:
         rows = conn.execute(
             "SELECT stock_id FROM stock_universe WHERE UPPER(COALESCE(asset_type,'')) LIKE 'ETF%'"
@@ -486,7 +499,7 @@ def fill_missing_etf_nav(
     if not collected:
         return 0
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    conn = sqlite3.connect(path)
+    conn = _connect_rw(path)
     try:
         n = _upsert_etf_nav(conn, collected, now)
         conn.commit()
@@ -547,7 +560,7 @@ def ensure_schema(db_path: str | None = None) -> str:
     parent = os.path.dirname(path)
     if parent:
         os.makedirs(parent, exist_ok=True)
-    conn = sqlite3.connect(path)
+    conn = _connect_rw(path)
     try:
         conn.executescript(
             """
@@ -683,6 +696,48 @@ def parse_twse_margin(rows: Sequence[dict], fallback_date: str = "") -> List[dic
             "used_fallback": used_fallback,
         })
     return out
+
+
+def parse_twse_margin_rwd_tables(blobs: Sequence[Any], fallback_date: str = "") -> List[dict]:
+    """rwd MI_MARGN 的 tables 列轉成 parse_twse_margin 能吃的 dict。"""
+    fb = str(fallback_date or "").replace("-", "")[:8]
+    shaped: List[dict] = []
+    for table in blobs or []:
+        if not isinstance(table, dict):
+            continue
+        if table.get("股票代號") or table.get("Code"):
+            shaped.append(table)
+            continue
+        fields = [str(x) for x in (table.get("fields") or [])]
+        data = table.get("data") or []
+        joined = "".join(fields)
+        if "融資今日餘額" not in joined:
+            continue
+        if not any("代號" in f for f in fields):
+            continue
+        for row in data:
+            if not isinstance(row, (list, tuple)):
+                continue
+            item = {fields[i]: row[i] if i < len(row) else "" for i in range(len(fields))}
+            if fb and not (item.get("Date") or item.get("資料日期")):
+                item["Date"] = fb
+            shaped.append(item)
+    return parse_twse_margin(shaped, fallback_date=fb)
+
+
+def fetch_twse_stock_margin_rwd(ymd: str, timeout: int = 45) -> List[dict]:
+    """OpenAPI 仍停在前日時，用 rwd 指定日補個股融資。失敗回空，不打假數。"""
+    d = str(ymd or "").replace("-", "")[:8]
+    if len(d) != 8 or not d.isdigit():
+        return []
+    q = urlencode({"date": d, "response": "json", "selectType": "ALL"})
+    url = f"{TWSE_MI_MARGN_RWD}?{q}"
+    try:
+        blobs = fetch_json(url, timeout=timeout)
+    except Exception as exc:
+        log.warning("rwd MI_MARGN 個股 %s 失敗：%s", d, exc)
+        return []
+    return parse_twse_margin_rwd_tables(blobs, fallback_date=d)
 
 
 def parse_tpex_margin(rows: Sequence[dict]) -> List[dict]:
@@ -867,7 +922,7 @@ def sync_market_margin_daily(db_path: str | None = None, ymd: str = "") -> Dict[
         if date in seen_dates:
             continue
         seen_dates.add(date)
-        conn = sqlite3.connect(path)
+        conn = _connect_rw(path)
         try:
             wrote += _upsert_market_margin(conn, row, now)
             conn.commit()
@@ -885,7 +940,7 @@ def latest_market_margin(
         return None
     ensure_schema(path)
     cap = str(as_of or "").replace("-", "")[:8]
-    conn = sqlite3.connect(path)
+    conn = _connect_rw(path)
     try:
         if len(cap) == 8 and cap.isdigit():
             row = conn.execute(
@@ -1567,23 +1622,23 @@ def filter_stale_twse_margin(
     rows: Sequence[dict],
     target_date: str,
 ) -> List[dict]:
-    """不准把舊融資用 fallback 偽裝成 target_date 寫入。"""
+    """不准把舊融資用 fallback 或與前日同值的列偽裝成 target_date 寫入。"""
     target = str(target_date or "").replace("-", "")[:8]
     keep: List[dict] = []
-    fallback_rows: List[dict] = []
+    today_rows: List[dict] = []
     for item in rows:
         date = str(item.get("date") or "").replace("-", "")[:8]
-        if item.get("used_fallback") and target and date == target:
-            fallback_rows.append(item)
+        if target and date == target:
+            today_rows.append(item)
             continue
         keep.append(item)
-    if fallback_rows and _margin_same_as_prior(conn, fallback_rows, target):
+    if today_rows and _margin_same_as_prior(conn, today_rows, target):
         log.warning(
             "MI_MARGN 尚未公告 %s，不把與前一交易日同值的融資寫成當日",
             target,
         )
         return keep
-    keep.extend(fallback_rows)
+    keep.extend(today_rows)
     return keep
 
 
@@ -2124,7 +2179,7 @@ def sync_fugle_enrichment_batch(
     today = datetime.now(timezone(timedelta(hours=8))).date()
     from_d = (today - timedelta(days=90)).isoformat()
     to_d = today.isoformat()
-    conn = sqlite3.connect(path)
+    conn = _connect_rw(path)
     try:
         etfs = _core_etf_list(conn)
         stocks = _priority_stock_ids(conn, FUGLE_ENRICH_STOCK_MAX)
@@ -2274,7 +2329,7 @@ def overlay_index_ohlc(db_path: str, rows: Sequence[dict]) -> int:
 def overlay_industry(db_path: str, pairs: Sequence[Tuple[str, str]]) -> int:
     if not pairs:
         return 0
-    conn = sqlite3.connect(db_path)
+    conn = _connect_rw(db_path)
     n = 0
     try:
         has = conn.execute(
@@ -2369,7 +2424,7 @@ def sync_official_snapshots(db_path: str | None = None) -> Dict[str, Any]:
     val_n = mar_n = dt_n = nav_n = div_n = 0
     margin_target = fuse_cap or fallback
     margin_date = ""
-    conn = sqlite3.connect(path)
+    conn = _connect_rw(path)
     try:
         val_n += _upsert_valuation(conn, bwibbu_rows, now)
         val_n += _upsert_valuation(conn, tpex_pe_rows, now)
@@ -2378,6 +2433,16 @@ def sync_official_snapshots(db_path: str | None = None) -> Dict[str, Any]:
             parse_twse_margin(fetched.get("margn") or [], fallback_date=fallback),
             margin_target,
         )
+        twse_target_n = sum(
+            1 for r in twse_margin_rows
+            if str(r.get("date") or "").replace("-", "")[:8] == str(margin_target or "")
+        )
+        if margin_target and twse_target_n <= 0:
+            rwd_rows = fetch_twse_stock_margin_rwd(margin_target)
+            if rwd_rows:
+                twse_margin_rows = filter_stale_twse_margin(
+                    conn, list(twse_margin_rows) + rwd_rows, margin_target
+                )
         tpex_margin_rows = parse_tpex_margin(fetched.get("tpex_margin") or [])
         mar_n += _upsert_margin(conn, twse_margin_rows, now)
         mar_n += _upsert_margin(conn, tpex_margin_rows, now)
@@ -2483,7 +2548,7 @@ def sync_official_snapshots(db_path: str | None = None) -> Dict[str, Any]:
 def latest_valuation(stock_id: str, db_path: str | None = None) -> Optional[Dict[str, Any]]:
     path = db_path or get_db_path()
     ensure_schema(path)
-    conn = sqlite3.connect(path)
+    conn = _connect_rw(path)
     try:
         row = conn.execute(
             """
@@ -2502,7 +2567,7 @@ def latest_valuation(stock_id: str, db_path: str | None = None) -> Optional[Dict
 def latest_margin(stock_id: str, db_path: str | None = None) -> Optional[Dict[str, Any]]:
     path = db_path or get_db_path()
     ensure_schema(path)
-    conn = sqlite3.connect(path)
+    conn = _connect_rw(path)
     try:
         row = conn.execute(
             """
@@ -2534,7 +2599,7 @@ def paused_daytrade_ids(db_path: str | None = None, as_of: str | None = None) ->
     if not path or not os.path.isfile(path):
         return set()
     ensure_schema(path)
-    conn = sqlite3.connect(path)
+    conn = _connect_rw(path)
     try:
         if as_of:
             day = str(as_of).replace("-", "")[:8]
@@ -2738,7 +2803,7 @@ def etf_div_plain_rows(
             day = taipei_today_str()
         except Exception:
             day = datetime.now().strftime("%Y%m%d")
-    conn = sqlite3.connect(path)
+    conn = _connect_rw(path)
     try:
         rows = conn.execute(
             """

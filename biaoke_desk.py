@@ -20,6 +20,12 @@ _CATCHUP = os.path.join(_DIR, "catchup.json")  # 1709 之後的公開主文；ov
 _YEAR_END = re.compile(r"(去年年底|去年底|年底|年終|過年|年終獎金|2025年底|12月)")
 _PROGRESS = re.compile(r"(進步|怎麼觀察|如何觀察|為什麼進步|為何進步|觀察方法|細微波)")
 
+def _connect(db_path: str) -> sqlite3.Connection:
+    conn = sqlite3.connect(db_path, timeout=30.0)
+    conn.execute("PRAGMA busy_timeout=5000")
+    return conn
+
+
 _BIAOKE_POSTS_DDL = """
 CREATE TABLE IF NOT EXISTS biaoke_posts (
     id TEXT PRIMARY KEY,
@@ -43,7 +49,7 @@ def ensure_biaoke_posts_table(db_path: str) -> None:
     parent = os.path.dirname(os.path.abspath(db_path))
     if parent:
         os.makedirs(parent, exist_ok=True)
-    conn = sqlite3.connect(db_path, timeout=30.0)
+    conn = _connect(db_path)
     try:
         conn.execute(_BIAOKE_POSTS_DDL)
         cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(biaoke_posts)")}
@@ -69,7 +75,7 @@ def upsert_biaoke_posts(db_path: str, rows: List[Dict[str, Any]]) -> int:
     ensure_biaoke_posts_table(db_path)
     now = datetime.now().isoformat(timespec="seconds")
     n = 0
-    conn = sqlite3.connect(db_path, timeout=30.0)
+    conn = _connect(db_path)
     try:
         for row in rows:
             aid = str(row.get("id") or "").strip()
@@ -127,7 +133,7 @@ def upsert_biaoke_posts(db_path: str, rows: List[Dict[str, Any]]) -> int:
 def _overlay_posts(db_path: Optional[str]) -> List[Dict[str, Any]]:
     if not db_path or not os.path.isfile(db_path):
         return []
-    conn = sqlite3.connect(db_path, timeout=30.0)
+    conn = _connect(db_path)
     try:
         hit = conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='biaoke_posts'"

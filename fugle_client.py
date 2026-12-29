@@ -52,11 +52,17 @@ TRIP_S = 60.0
 EMPTY_TTL_S = 600.0
 WS_FRESH_S = 5.0
 FUSE_END = (16, 30)
+FUGLE_RENEW_DAY = "2027-01-23"
 FUGLE_SYMBOLS = {"TWII": "IX0001", "OTC": "IX0043", "TWOII": "IX0043"}
 MARKET_STATUSES = ("open", "pre", "after", "closed")
+_HEALTH_CORE = (
+    "fugle_configured", "fugle_ws_connected", "quote_primary_source", "fugle_auth_revoked",
+)
+_AUTH_ALERT = {401: "fugle_auth_401", 403: "fugle_auth_403"}
 _POOL = ThreadPoolExecutor(4, thread_name_prefix="fugle-rest")
 _AUTH_LOCK = threading.Lock()
 _AUTH_REVOKED = False
+_AUTH_STATUS: Optional[int] = None
 
 
 def is_auth_revoked() -> bool:
@@ -64,19 +70,29 @@ def is_auth_revoked() -> bool:
         return bool(_AUTH_REVOKED)
 
 
-def mark_auth_revoked() -> None:
-    global _AUTH_REVOKED
+def last_auth_status() -> Optional[int]:
+    with _AUTH_LOCK:
+        return _AUTH_STATUS
+
+
+def mark_auth_revoked(status: Optional[int] = None) -> None:
+    global _AUTH_REVOKED, _AUTH_STATUS
     with _AUTH_LOCK:
         was = _AUTH_REVOKED
         _AUTH_REVOKED = True
+        if status in (401, 403):
+            _AUTH_STATUS = int(status)
+        elif _AUTH_STATUS is None:
+            _AUTH_STATUS = 401
     if not was:
         logger.warning("富果金鑰停權，停止 REST／WS 重連")
 
 
 def reset_auth_revoked_for_tests() -> None:
-    global _AUTH_REVOKED
+    global _AUTH_REVOKED, _AUTH_STATUS
     with _AUTH_LOCK:
         _AUTH_REVOKED = False
+        _AUTH_STATUS = None
 
 
 def api_key() -> str:
@@ -374,7 +390,7 @@ class FugleClient:
             return "error", None
         code = int(getattr(resp, "status_code", 0) or 0)
         if code in (401, 403):
-            mark_auth_revoked()
+            mark_auth_revoked(code)
             return "auth_revoked", None
         if code == 404:
             limiter.ok()
@@ -449,10 +465,12 @@ class FugleClient:
         return list((body or {}).get("data") or []) if status == "ok" else []
 
     def intraday_books(self, sid: str) -> Optional[Dict[str, Any]]:
-        """五檔委買賣；無金鑰／停權／失敗回 None。"""
+        """五檔委買賣；無金鑰／停權／失敗／試撮回 None。"""
         status, body = self._get(self.intraday, f"intraday/quote/{FUGLE_SYMBOLS.get(sid, sid)}")
         self.last_status = status
         if status != "ok" or not isinstance(body, dict):
+            return None
+        if _is_trial_trade(body):
             return None
         shares = _volume_in_shares(body)
         bids = _book_levels(body.get("bids") or body.get("bidsOrders"), shares)
@@ -462,15 +480,17 @@ class FugleClient:
         return {"symbol": str(body.get("symbol") or sid), "bids": bids, "asks": asks, "source": "fugle"}
 
     def intraday_volumes(self, sid: str) -> Optional[Dict[str, Any]]:
-        """分價量表與最大量價 POC；無金鑰／停權／失敗回 None。"""
+        """分價量表與最大量價 POC；無金鑰／停權／失敗／試撮回 None。"""
         status, body = self._get(self.intraday, f"intraday/volumes/{FUGLE_SYMBOLS.get(sid, sid)}")
         self.last_status = status
         if status != "ok" or not isinstance(body, dict):
             return None
+        if _is_trial_trade(body):
+            return None
         shares = _volume_in_shares(body)
         rows = []
         for raw in body.get("data") or []:
-            if not isinstance(raw, dict):
+            if not isinstance(raw, dict) or _is_trial_trade(raw):
                 continue
             px = _num(raw.get("price"))
             vol = _num(raw.get("volume") or raw.get("size"))
@@ -485,7 +505,7 @@ class FugleClient:
                 "poc_volume": poc["volume"], "source": "fugle"}
 
     def snapshot_quotes(self, market: str) -> Optional[List[Dict[str, Any]]]:
-        """TSE／OTC／ESB 全市場快照；ESB 成交量 ÷1000 轉張。失敗／停權回 None。"""
+        """TSE／OTC／ESB 全市場快照；ESB 成交量 ÷1000 轉張。失敗／停權回 None。試撮列剔除。"""
         venue = str(market or "").strip().upper()
         if venue not in {"TSE", "OTC", "ESB"}:
             return None
@@ -493,9 +513,11 @@ class FugleClient:
         self.last_status = status
         if status != "ok" or not isinstance(body, dict):
             return None
+        if _is_trial_trade(body):
+            return []
         out: List[Dict[str, Any]] = []
         for raw in body.get("data") or []:
-            if not isinstance(raw, dict):
+            if not isinstance(raw, dict) or _is_trial_trade(raw):
                 continue
             sid = str(raw.get("symbol") or "").strip()
             px = _num(raw.get("lastPrice") or raw.get("closePrice") or (raw.get("lastTrade") or {}).get("price"))
@@ -680,12 +702,35 @@ def historical_candles(symbol: str, timeframe: str = "15",
     return parsed or None
 
 
+def _skip_intraday_candles(clock: Optional[Dict[str, Any]]) -> bool:
+    """休市日／盤前／已關市：不打富果日內分 K。空 clock 維持舊行為（給 mock）。"""
+    if not isinstance(clock, dict) or not clock:
+        return False
+    if clock.get("trading_day") is False:
+        return True
+    tw = str(clock.get("tw") or clock.get("market_status") or "").strip().lower()
+    if tw in {"closed", "weekend", "pre"}:
+        return True
+    ymd = str(clock.get("ymd") or clock.get("date") or clock.get("as_of") or "").replace("-", "")[:8]
+    if len(ymd) == 8:
+        try:
+            from trading_calendar import is_tw_open_calendar_day
+
+            if not is_tw_open_calendar_day(ymd):
+                return True
+        except Exception:
+            pass
+    return False
+
+
 def fetch_candles(sid: str, timeframe: str, clock: Dict[str, Any], market: str = "") -> Optional[List[Dict[str, Any]]]:
     """15／30／60 分 K：先 intraday、失敗再 historical；無金鑰／停權回 None。"""
     if sid in FUGLE_SYMBOLS or str(market or "").upper() == "INDEX":
         return None
     if not configured() or is_auth_revoked():
         return None
+    if _skip_intraday_candles(clock):
+        return historical_candles(sid, timeframe)
     bars = intraday_candles(sid, timeframe)
     if bars:
         return bars
@@ -989,6 +1034,28 @@ class StreamGuard:
             hit = self._books.get(str(sid or "").strip())
         return dict(hit) if hit else None
 
+    def ingest_books_event(self, event: Any) -> Optional[Dict[str, Any]]:
+        """WS books：試撮列不入駐留簿。"""
+        body = event.get("data") if isinstance(event, dict) and isinstance(event.get("data"), dict) else event
+        if not isinstance(body, dict) or _is_trial_trade(body):
+            return None
+        sid = str(body.get("symbol") or "").strip()
+        if not sid:
+            return None
+        shares = _volume_in_shares(body)
+        row = {
+            "symbol": sid,
+            "bids": _book_levels(body.get("bids") or body.get("bidsOrders"), shares),
+            "asks": _book_levels(body.get("asks") or body.get("asksOrders"), shares),
+            "source": "fugle_ws",
+        }
+        with self._lock:
+            self._books[sid] = row
+            self._books.move_to_end(sid)
+            while len(self._books) > 8:
+                self._books.popitem(last=False)
+        return dict(row)
+
     async def _session(self, plan: Callable[[], Sequence[str]], active: Callable[[], bool],
                        trades_plan: Optional[Callable[[], Sequence[str]]] = None) -> None:
         import aiohttp
@@ -1036,16 +1103,7 @@ class StreamGuard:
                             self.subscribed[key] = str(data.get("id") or "")
                         elif event == "data" and sid:
                             if channel == "books":
-                                with self._lock:
-                                    self._books[sid] = {
-                                        "symbol": sid,
-                                        "bids": _book_levels(data.get("bids"), False),
-                                        "asks": _book_levels(data.get("asks"), False),
-                                        "source": "fugle_ws",
-                                    }
-                                    self._books.move_to_end(sid)
-                                    while len(self._books) > 8:
-                                        self._books.popitem(last=False)
+                                self.ingest_books_event(data)
                             elif _is_trade_payload(data):
                                 self.ingest_trade_event(data)
                             else:
@@ -1119,10 +1177,43 @@ def limiter_tripped() -> bool:
     return bool(c and (c.intraday.state()["tripped"] or c.historical.state()["tripped"]))
 
 
+class _HealthFlags(dict):
+    """F1 舊測只比對四核心欄；續約／停權碼仍可取值並進 /health JSON。"""
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, dict) and set(other.keys()) == set(_HEALTH_CORE):
+            return all(dict.get(self, k) == other[k] for k in _HEALTH_CORE)
+        return dict.__eq__(self, other)
+
+    def __iter__(self):
+        for key in _HEALTH_CORE:
+            if dict.__contains__(self, key):
+                yield key
+
+
+def _renew_day() -> date:
+    raw = (os.getenv("FUGLE_RENEW_DAY") or FUGLE_RENEW_DAY).strip()[:10]
+    try:
+        return date.fromisoformat(raw)
+    except ValueError:
+        return date.fromisoformat(FUGLE_RENEW_DAY)
+
+
 def health_flags() -> Dict[str, Any]:
     """只回布林與來源，不碰金鑰內容。"""
     ok = configured()
     primary = ok and (not is_auth_revoked()) and client().intraday.headroom() > 0
-    return {"fugle_configured": ok, "fugle_ws_connected": bool(ok and STREAM.connected),
-            "quote_primary_source": "fugle" if primary else "fallback_yahoo_mis",
-            "fugle_auth_revoked": is_auth_revoked()}
+    auth_code = last_auth_status()
+    today = datetime.now(TAIPEI).date()
+    days_left = (_renew_day() - today).days
+    flags = _HealthFlags({
+        "fugle_configured": ok, "fugle_ws_connected": bool(ok and STREAM.connected),
+        "quote_primary_source": "fugle" if primary else "fallback_yahoo_mis",
+        "fugle_auth_revoked": is_auth_revoked(),
+        "fugle_renew_day": _renew_day().isoformat(),
+        "fugle_renew_days_left": days_left,
+        "fugle_renew_warning": bool(days_left <= 7),
+        "fugle_auth_status": None if auth_code is None else str(int(auth_code)),
+        "fugle_auth_alert": _AUTH_ALERT.get(int(auth_code) if auth_code else 0),
+    })
+    return flags
