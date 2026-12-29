@@ -354,18 +354,20 @@ body.drawer-open #side { flex-basis: 480px; visibility: hidden; }
 .chip-ma { color: #FEE2E2; background: #2F0B0E; border: 1px solid var(--avoid); border-radius: 4px; padding: 0 5px; font-style: normal; font-weight: 700; }
 .chip-up { color: var(--up); font-style: normal; font-weight: 700; }
 .chip-dn { color: var(--dn); font-style: normal; font-weight: 700; }
-.chip-row { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.chip-10 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; max-width: 100%; }
-.chip-5 { display: flex; gap: 4px; }
-.chip-10 .chip-5 + .chip-5 { margin-left: 10px; }
-.chip-cell { width: 12px; height: 16px; min-width: 12px; min-height: 16px; padding: 0; border-radius: 2px;
-  border: 1px solid #1F2937; background: #334155; }
+.chip-row { display: flex; flex-direction: column; gap: 2px; min-width: 0; max-width: 100%; overflow-x: hidden; }
+.chip-row-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; max-width: 100%; }
+.chip-line { min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.chip-10 { display: inline-flex; flex-wrap: nowrap; align-items: center; flex-shrink: 0; gap: 0; min-width: 0; max-width: 100%; }
+.chip-5 { display: inline-flex; align-items: center; gap: 2px; }
+.chip-10 .chip-5 + .chip-5 { margin-left: 6px; }
+.chip-cell { width: 8px; height: 12px; min-width: 8px; min-height: 12px; padding: 0; border-radius: 2px;
+  border: 1px solid #1F2937; background: #334155; cursor: pointer; }
 .chip-cell.chip-up { background: #FF5C5C; border-color: #FF5C5C; color: transparent; }
 .chip-cell.chip-dn { background: #2EE6B5; border-color: #2EE6B5; color: transparent; }
 .chip-cell.chip-flat { background: #334155; border-color: #475569; color: transparent; }
-.chip-cell.active { outline: 2px solid #FACC15; outline-offset: 1px; }
-.chip-detail { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  max-width: 100%; min-height: 0; }
+.chip-cell:hover { outline: 1px solid #E2E8F0; outline-offset: 1px; }
+.chip-cell.active { outline: 1px solid #FACC15; outline-offset: 1px; }
+.chip-detail { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; max-width: 100%; min-height: 0; }
 .chip-extra { font-size: 13px; color: var(--secondary); overflow-wrap: anywhere; max-width: 100%; }
 .chain-mirror { border: 1px solid #334155; border-radius: 8px; padding: 8px; margin-bottom: 8px; background: #0B1220; }
 .chain-mirror-title { font-weight: 700; font-size: 13px; margin-bottom: 6px; color: var(--text); }
@@ -525,7 +527,8 @@ body.drawer-open #side { flex-basis: 480px; visibility: hidden; }
   #sizer-form input, #sizer-form select, #sizer-form button { height:44px; }
   #industry-ctx summary { min-height:44px; }
   #risk-brief summary, #chip-ctx summary { height:44px; line-height:44px; }
-  .chip-10 { overflow-x: hidden; max-width: 100%; }
+  .chip-row-head { flex-wrap: wrap; }
+  .chip-10 { overflow-x: hidden; max-width: 100%; flex-wrap: wrap; }
   .chip-10 .chip-5 + .chip-5 { margin-left: 0; flex-basis: 100%; }
   .chip-cell { min-height:44px; min-width:44px; width:44px; height:44px; }
   .chip-detail { white-space: normal; }

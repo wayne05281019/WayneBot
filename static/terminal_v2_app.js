@@ -10,7 +10,7 @@
     page: 'wave',
     layers: { macro: true, pattern: true, lines: true, sub: true, ma: false, spike: false, fib: false },
     viewport: {}, live: null, tab: 'scan', strategy: '', picks: [],
-    tickTimer: 0, overviewTimer: 0, drawerTimer: 0, drawerSeq: 0,
+    tickTimer: 0, overviewTimer: 0, drawerTimer: 0, scanPollTimer: 0, scanPollLeft: 0, drawerSeq: 0,
     tickAbort: null, overview: null, headerBadges: [], sideExpanded: false, side: 'watching',
     tfUser: false,
     nameMap: {},
@@ -785,7 +785,7 @@
     if (!rb) return;
     const tier = safeToken(rb.t_ladder, T_TIERS, 'T2');
     const must = rb.must_see || [];
-    sum.append(el('span', 't-tag ' + tier.toLowerCase(), tier + ' ' + T_ZH[tier]), warnEl('span', '', must[0] || '無額外必看條件'));
+    sum.append(el('span', 't-tag ' + tier.toLowerCase(), tier + ' ' + T_ZH[tier]));
     for (const text of (rb.advantages || []).slice(0, 3)) body.appendChild(warnEl('div', '', '優勢：' + text));
     for (const text of must) body.appendChild(warnEl('div', '', '必看：' + text));
     const zone = rb.ideal_watch_zone || {};
@@ -795,8 +795,11 @@
     const closed = qmode === 'close_fixed' || !!(state.live && (state.live.skip_polling
       || (state.live.intraday_flow || {}).market_status === 'closed'
       || (state.live.intraday_flow || {}).market_status === 'after'));
-    const title = el('span', '', closed ? ('次日計畫（依 ' + asOf + ' 收盤）') : '今日檢核');
-    sum.append(title);
+    const must0 = must[0] || '';
+    const pxHit = /防守價\s*([0-9]+(?:\.[0-9]+)?)/.exec(must0);
+    const guardBit = pxHit ? ('守 ' + pxHit[1]) : '';
+    const planBit = closed ? ('次日計畫(' + asOf + '收)') : '今日檢核';
+    sum.append(el('span', '', [guardBit, planBit].filter(Boolean).join('｜')));
     body.appendChild(el('div', '', '理想回測觀察帶　' + (zone.low == null || zone.high == null ? '—' : px(twTick(zone.low)) + '–' + px(twTick(zone.high)))));
     const rrLine = el('div', '', '理想賺賠比　' + (zone.ideal_rr1 == null ? '—' : Number(zone.ideal_rr1).toFixed(2)));
     rrLine.title = '理想賺賠比＝(目標1 − 理想觀察帶上緣) ÷ (理想觀察帶上緣 − 失效基準)，僅供結構風險評估、非買訊';
@@ -917,23 +920,31 @@
     const marginDay = c && c.margin_as_of;
     const marginBit = c && c.margin_stale ? ('融資 ' + monthDay(marginDay || headerDay) + ' 待更新')
       : ('融資 ' + monthDay(marginDay || headerDay));
-    sum.textContent = '盤後籌碼與事件（法人 ' + monthDay(instDay) + '｜' + marginBit + '｜as_of_date ' + monthDay(headerDay) + '）';
+    sum.textContent = '盤後籌碼與事件（法人 ' + monthDay(instDay) + '｜' + marginBit + '）';
     const whole = n => Math.round(n).toLocaleString('zh-TW');
     const net = n => n == null ? '—' : (n > 0 ? '+' : '') + whole(n);
     const row = (text, cls) => body.appendChild(el('div', cls || '', text));
     if (c) {
       row('三大法人買賣超（張）');
       for (const [name, key] of [['外資', 'foreign'], ['投信', 'trust'], ['自營', 'dealer']]) {
-        const line = el('div', '');
-        line.appendChild(document.createTextNode(name + '　1 日 '));
+        const wrap = el('div', 'chip-row');
+        const head = el('div', 'chip-row-head');
+        const line = el('div', 'chip-line');
+        line.appendChild(document.createTextNode(name + '　1日 '));
         const d1 = c[key + '_1d'], d5 = c[key + '_5d'];
         line.appendChild(el('span', d1 > 0 ? 'chip-up' : d1 < 0 ? 'chip-dn' : '', net(d1)));
-        line.appendChild(document.createTextNode('　5 日 '));
+        line.appendChild(document.createTextNode('　5日 '));
         line.appendChild(el('span', d5 > 0 ? 'chip-up' : d5 < 0 ? 'chip-dn' : '', net(d5)));
-        const wrap = el('div', 'chip-row');
-        wrap.appendChild(line);
+        head.appendChild(line);
         const days = Array.isArray(c.inst_10d) ? c.inst_10d : [];
-        if (days.length) wrap.appendChild(chipTenRow(days, key));
+        wrap.appendChild(head);
+        if (days.length) {
+          const ten = chipTenRow(days, key);
+          const d = ten.querySelector('.chip-detail');
+          if (d) ten.removeChild(d);
+          head.appendChild(ten);
+          if (d) wrap.appendChild(d);
+        }
         body.appendChild(wrap);
       }
       const streak = Number(c.dealer_streak_days);
@@ -1830,7 +1841,8 @@
     var heads = ['頁籤', '代號', '名稱', '市場', '產業', '梯隊', '吻合分', '參考價', '確認價', '防守價', '失效價', '觀察帶', '必看提醒', '風險備註'];
     var groups = [].concat(s.tab_labels || [], [
       {code: 'exhaust_warnings', label: '末段耗盡警戒'},
-      {code: 'disposition_watchlist', label: '處置觀察'}
+      {code: 'disposition_watchlist', label: '處置觀察'},
+      {code: 'rotation_unfired', label: '輪動未噴（已驗證）'}
     ]);
     var briefs = s.risk_briefs || {};
     var lines = [heads.map(csvCell).join(',')];
@@ -1928,15 +1940,21 @@
     cancelWarm();
     const seq = ++state.drawerSeq;
     clearTimeout(state.drawerTimer);
+    clearTimeout(state.scanPollTimer);
     $('#drawer').inert = !open;
     $('#drawer').classList.toggle('open', open);
     document.body.classList.toggle('drawer-open', open);
     $('#btn-scanner').setAttribute('aria-expanded', String(open));
-    if (!open) return;
+    if (!open) {
+      state.scanPollLeft = 0;
+      return;
+    }
     const tabs = clear($('#strategies')), list = clear($('#drawer-list')), info = $('#drawer-info');
     setActive('.drawer-head', 'data-tab', state.tab);
     $('#drawer-help').hidden = state.tab !== 'scan';
     state.picks = [];
+    var scanStatus = '';
+    var scanEta = 0;
     if (state.tab === 'scan') {
       info.textContent = '讀取選股…';
       try {
@@ -1945,9 +1963,12 @@
         if (seq !== state.drawerSeq) return;
         if (!resp.ok) throw Error();
         state.scanner = s;
+        scanStatus = s.status || '';
+        scanEta = Number(s.computing_eta_s) || 8;
         const groups = [...s.tab_labels, {code:'exhaust_warnings',label:'末段耗盡警戒'},
-          {code:'disposition_watchlist',label:'處置觀察'}];
-        const rows = code => s.tabs[code] || s[code] || [];
+          {code:'disposition_watchlist',label:'處置觀察'},
+          {code:'rotation_unfired',label:'輪動未噴（已驗證）'}];
+        const rows = code => (s.tabs && s.tabs[code]) || s[code] || [];
         if (!state.strategy) state.strategy = (groups.find(g => rows(g.code).length) || groups[0]).code;
         for (const group of groups) {
           const btn = el('button', group.code === state.strategy ? 'active' : '', group.label + ' (' + rows(group.code).length + ')');
@@ -1958,22 +1979,42 @@
         state.picks = rows(state.strategy).map(r => Object.assign({}, r, {
           name: r.name || state.nameMap[r.symbol] || ''
         }));
-        info.textContent = [s.as_of_date, s.status === 'ready' ? '型態吻合分數' : s.status === 'computing' ? '背景計算中' : '暫不可用',
+        info.textContent = [s.as_of_date, s.status === 'ready' ? '型態吻合分數' : s.status === 'computing' ? ('背景計算中（約 ' + scanEta + ' 秒）') : '暫不可用',
           s.heatmap_stale ? '資金表過期 ' + (s.heatmap_as_of || '') : ''].filter(Boolean).join(' · ');
-        if (s.status === 'computing') setTimeout(() => { if (seq === state.drawerSeq) drawer(true); }, 4000);
+        if (s.status === 'computing') {
+          if (state.scanPollLeft <= 0) state.scanPollLeft = 24;
+          state.scanPollLeft -= 1;
+          if (state.scanPollLeft > 0) {
+            state.scanPollTimer = setTimeout(function () {
+              if (seq === state.drawerSeq) drawer(true);
+            }, 2500);
+          }
+        } else {
+          state.scanPollLeft = 0;
+        }
       } catch {
         if (seq === state.drawerSeq) info.textContent = '選股暫時無法讀取';
+        state.scanPollLeft = 0;
         return;
       }
     } else {
+      state.scanPollLeft = 0;
       state.picks = watched().map(symbol => ({symbol, name: state.nameMap[symbol] || ''}));
       info.textContent = '本機自選 ' + state.picks.length + ' / 40 · 點頂欄星號增刪';
       const pins = chainMirrorPins(state.data && state.data.industry_context, state.symbol);
       if (pins.length) list.appendChild(chainMirrorBar(pins));
     }
-    if (!state.picks.length) list.appendChild(el('div', 'elim', '目前沒有標的'));
+    if (!state.picks.length) {
+      var emptyTxt = '目前沒有標的';
+      if (state.tab === 'scan' && scanStatus === 'computing') {
+        emptyTxt = '背景計算中，約 ' + scanEta + ' 秒後自動更新';
+      } else if (state.tab === 'scan' && state.strategy === 'rotation_unfired') {
+        emptyTxt = '今日無符合嚴格條件之輪動未噴標的（狙擊空手）';
+      }
+      list.appendChild(el('div', 'elim', emptyTxt));
+    }
     const briefs = (state.tab === 'scan' && state.scanner && state.scanner.risk_briefs) || {};
-    const closeTab = state.strategy === 'exhaust_warnings' || state.strategy === 'disposition_watchlist';
+    const closeTab = state.strategy === 'exhaust_warnings' || state.strategy === 'disposition_watchlist' || state.strategy === 'rotation_unfired';
     for (const r of state.picks) {
       const b = el('button', 'stock-row' + (state.symbol === r.symbol ? ' active' : ''));
       b.dataset.symbol = r.symbol;

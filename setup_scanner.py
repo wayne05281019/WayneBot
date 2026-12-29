@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
+from collections import defaultdict
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import pandas as pd
 
@@ -24,6 +26,16 @@ PUBLIC_FIELDS = (
     "mtf_unavailable", "headwind_warning", "risk_note",
     "primary_code", "direction", "match_status", "launch_allowed",
 )
+
+ROTATION_UNFIRED_META = {
+    "gate": "pit_verified",
+    "verified_days": 488,
+    "note": (
+        "獨立通道；驗證門檻：大盤單日絕對漲跌幅未滿 2.5% 且非急跌落地、"
+        "族群佔比與上漲家數與超額報酬達標、排除成交額前段權值、未噴防追高、"
+        "月營收與量價吸籌、此外資連買濾網僅此通道。無標的不放寬。"
+    ),
+}
 
 
 def _px(value: Any) -> Optional[float]:
@@ -582,7 +594,11 @@ def scan_setup_candidates(
 ) -> Dict[str, Any]:
     as_of = ymd(as_of_date) or latest_complete_date(db_path)
     if not as_of:
-        return {"as_of_date": None, "candidates": [], "exhaust_warnings": [], "disposition_watchlist": [], "bear_conflict_watchlist": [], "excluded": {}}
+        return {
+            "as_of_date": None, "candidates": [], "exhaust_warnings": [],
+            "disposition_watchlist": [], "bear_conflict_watchlist": [], "excluded": {},
+            "rotation_unfired": [], "rotation_unfired_meta": dict(ROTATION_UNFIRED_META),
+        }
     con = sqlite3.connect(db_path)
     try:
         master = _master(con)
@@ -870,6 +886,10 @@ def scan_setup_candidates(
     _align_payload_levels(warned, db_path, as_of)
     picked = _drop_payload_conflicts(picked, bear_conflicts, excluded)
     warned = _drop_payload_conflicts(warned, bear_conflicts, excluded)
+    try:
+        rotation = scan_rotation_unfired_candidates(db_path, as_of=as_of)
+    except Exception:
+        rotation = []
     return {
         "as_of_date": as_of,
         "candidates": [_public(r) for r in picked],
@@ -880,7 +900,564 @@ def scan_setup_candidates(
         "heatmap_as_of": heat_as_of,
         "heatmap_stale": stale,
         "regime": regime,
+        "rotation_unfired": rotation,
+        "rotation_unfired_meta": dict(ROTATION_UNFIRED_META),
     }
+
+
+def _connect_ro(db_path: str) -> sqlite3.Connection:
+    raw = os.fspath(db_path)
+    text = str(raw)
+    if text.startswith("file:"):
+        uri = text
+        if "mode=" not in uri:
+            uri += ("&" if "?" in uri else "?") + "mode=ro"
+    else:
+        uri = Path(text).resolve().as_uri() + "?mode=ro"
+    con = sqlite3.connect(uri, uri=True, timeout=30.0)
+    con.execute("PRAGMA query_only=ON")
+    return con
+
+
+def _as_pct(value: Any) -> Optional[float]:
+    num = _f(value)
+    if num is None:
+        return None
+    if abs(num) <= 2.0:
+        return num * 100.0
+    return num
+
+
+def _columns(con: sqlite3.Connection, table: str) -> set:
+    try:
+        return {str(row[1]) for row in con.execute(f"PRAGMA table_info({table})")}
+    except sqlite3.Error:
+        return set()
+
+
+def _roc_to_ymd(raw: Any) -> Optional[str]:
+    digits = "".join(ch for ch in str(raw or "") if ch.isdigit())
+    if len(digits) == 7:
+        year = int(digits[:3]) + 1911
+        return f"{year:04d}{digits[3:]}"
+    if len(digits) == 8 and digits[:4].isdigit():
+        return digits
+    return None
+
+
+def _monthly_statutory_ymd(yyyymm: str) -> Optional[str]:
+    text = str(yyyymm or "").strip()
+    if len(text) != 6 or not text.isdigit():
+        return None
+    year, month = int(text[:4]), int(text[4:6])
+    if month < 1 or month > 12:
+        return None
+    if month == 12:
+        return f"{year + 1}0110"
+    return f"{year}{month + 1:02d}10"
+
+
+def _quarter_statutory_ymd(year: Any, season: Any) -> Optional[str]:
+    try:
+        yv, sv = int(year), int(season)
+    except (TypeError, ValueError):
+        return None
+    if sv == 1:
+        return f"{yv}0515"
+    if sv == 2:
+        return f"{yv}0814"
+    if sv == 3:
+        return f"{yv}1114"
+    if sv == 4:
+        return f"{yv + 1}0331"
+    return None
+
+
+def _pit_visible(as_of: str, published_roc: Any, statutory: Optional[str]) -> bool:
+    day = ymd(as_of)
+    if not day:
+        return False
+    actual = _roc_to_ymd(published_roc)
+    gate = actual or statutory
+    if not gate:
+        return False
+    return gate <= day
+
+
+def _twii_day_pct(con: sqlite3.Connection, as_of: str) -> Optional[float]:
+    if not _table_exists(con, "index_daily"):
+        return None
+    rows = con.execute(
+        "SELECT date, close, pct_change FROM index_daily "
+        "WHERE (symbol='TWII' OR symbol='^TWII') AND date<=? AND close>0 "
+        "ORDER BY date DESC LIMIT 2",
+        (as_of,),
+    ).fetchall()
+    if not rows:
+        return None
+    day, close, pct = rows[0]
+    if ymd(day) != as_of:
+        return None
+    got = _f(pct)
+    if got is not None:
+        return got
+    if len(rows) < 2:
+        return None
+    prev = _f(rows[1][1])
+    last = _f(close)
+    if not prev or prev <= 0 or last is None:
+        return None
+    return (last / prev - 1.0) * 100.0
+
+
+def _rotation_hot_chains(con: sqlite3.Connection, as_of: str) -> List[Dict[str, Any]]:
+    if not _table_exists(con, "sector_flow_daily"):
+        return []
+    out: List[Dict[str, Any]] = []
+    for rec in con.execute(
+        "SELECT chain, share_ratio_5d, adv_ratio, excess_ret, leader_symbol "
+        "FROM sector_flow_daily WHERE trade_date=?",
+        (as_of,),
+    ):
+        share, adv, excess = _f(rec[1]), _f(rec[2]), _f(rec[3])
+        if share is None or adv is None or excess is None:
+            continue
+        if share >= 1.3 and adv >= 0.60 and excess >= 1.5:
+            out.append({
+                "chain": str(rec[0] or "").strip(),
+                "share_ratio_5d": share,
+                "adv_ratio": adv,
+                "excess_ret": excess,
+                "leader_symbol": str(rec[4] or "").strip(),
+            })
+    return [row for row in out if row["chain"]]
+
+
+def _rotation_members(con: sqlite3.Connection, chains: Sequence[str]) -> Dict[str, List[Dict[str, str]]]:
+    grouped: Dict[str, List[Dict[str, str]]] = {c: [] for c in chains}
+    if not chains:
+        return grouped
+    if _table_exists(con, "stock_fine_industry"):
+        return _rotation_members_from_fine(con, chains, grouped)
+    if not _table_exists(con, "stock_universe"):
+        return grouped
+    marks = ",".join("?" * len(chains))
+    sql = (
+        "SELECT stock_id, stock_name, market_type, industry FROM stock_universe "
+        f"WHERE industry IN ({marks})"
+    )
+    for rec in con.execute(sql, tuple(chains)):
+        _append_rotation_member(grouped, rec[0], rec[3], rec[1], rec[2])
+    return grouped
+
+
+def _append_rotation_member(
+    grouped: Dict[str, List[Dict[str, str]]],
+    sid_raw: Any,
+    chain_raw: Any,
+    name_raw: Any,
+    market_raw: Any,
+) -> None:
+    sid = str(sid_raw or "").strip()
+    chain = str(chain_raw or "").strip()
+    if chain not in grouped:
+        return
+    if not sid.isdigit() or len(sid) != 4:
+        return
+    if any(row["symbol"] == sid for row in grouped[chain]):
+        return
+    grouped[chain].append({
+        "symbol": sid,
+        "name": str(name_raw or "").strip(),
+        "market": str(market_raw or "").strip(),
+    })
+
+
+def _rotation_member_labels(
+    con: sqlite3.Connection, sids: Sequence[str],
+) -> Dict[str, Tuple[str, str]]:
+    out: Dict[str, Tuple[str, str]] = {}
+    if not sids:
+        return out
+    marks = ",".join("?" * len(sids))
+    if _table_exists(con, "stock_universe"):
+        ucols = _columns(con, "stock_universe")
+        pick_name = "stock_name" if "stock_name" in ucols else ""
+        pick_mkt = "market_type" if "market_type" in ucols else ("market" if "market" in ucols else "")
+        fields = ["stock_id"]
+        if pick_name:
+            fields.append(pick_name)
+        if pick_mkt:
+            fields.append(pick_mkt)
+        for rec in con.execute(
+            f"SELECT {', '.join(fields)} FROM stock_universe WHERE stock_id IN ({marks})",
+            tuple(sids),
+        ):
+            sid = str(rec[0] or "").strip()
+            name = market = ""
+            cursor = 1
+            if pick_name:
+                name = str(rec[cursor] or "").strip()
+                cursor += 1
+            if pick_mkt:
+                market = str(rec[cursor] or "").strip()
+            out[sid] = (name, market)
+    need = [sid for sid in sids if not (out.get(sid) or ("", ""))[0]]
+    if need and _table_exists(con, "daily_quotes"):
+        qcols = _columns(con, "daily_quotes")
+        q_name = "stock_name" if "stock_name" in qcols else ""
+        q_mkt = "market" if "market" in qcols else ""
+        q_marks = ",".join("?" * len(need))
+        fields = ["stock_id"]
+        if q_name:
+            fields.append(q_name)
+        if q_mkt:
+            fields.append(q_mkt)
+        for rec in con.execute(
+            f"SELECT {', '.join(fields)} FROM daily_quotes WHERE stock_id IN ({q_marks}) ORDER BY date DESC",
+            tuple(need),
+        ):
+            sid = str(rec[0] or "").strip()
+            prev = out.get(sid) or ("", "")
+            if prev[0]:
+                continue
+            cursor = 1
+            name = prev[0]
+            market = prev[1]
+            if q_name:
+                name = str(rec[cursor] or "").strip() or name
+                cursor += 1
+            if q_mkt:
+                market = str(rec[cursor] or "").strip() or market
+            out[sid] = (name, market)
+    return out
+
+
+def _rotation_members_from_fine(
+    con: sqlite3.Connection,
+    chains: Sequence[str],
+    grouped: Dict[str, List[Dict[str, str]]],
+) -> Dict[str, List[Dict[str, str]]]:
+    cols = _columns(con, "stock_fine_industry")
+    sid_col = "stock_id" if "stock_id" in cols else ("symbol" if "symbol" in cols else "")
+    chain_col = "chain" if "chain" in cols else ""
+    if not sid_col or not chain_col:
+        return grouped
+    marks = ",".join("?" * len(chains))
+    pairs: List[Tuple[str, str]] = []
+    for rec in con.execute(
+        f"SELECT {sid_col}, {chain_col} FROM stock_fine_industry WHERE {chain_col} IN ({marks})",
+        tuple(chains),
+    ):
+        sid = str(rec[0] or "").strip()
+        chain = str(rec[1] or "").strip()
+        if chain in grouped and sid.isdigit() and len(sid) == 4:
+            pairs.append((sid, chain))
+    labels = _rotation_member_labels(con, [sid for sid, _ in pairs])
+    for sid, chain in pairs:
+        name, market = labels.get(sid) or ("", "")
+        _append_rotation_member(grouped, sid, chain, name, market)
+    return grouped
+
+
+def _rotation_disp(con: sqlite3.Connection, as_of: str) -> set:
+    if not _table_exists(con, "disposition_notices"):
+        return set()
+    return {
+        str(r[0])
+        for r in con.execute(
+            "SELECT stock_id FROM disposition_notices WHERE start_ymd<=? AND end_ymd>=?",
+            (as_of, as_of),
+        )
+        if str(r[0]).isdigit() and len(str(r[0])) == 4
+    }
+
+
+def _rotation_quotes(
+    con: sqlite3.Connection, as_of: str, sids: Sequence[str], lookback: int = 120,
+) -> Dict[str, List[Tuple[str, float, float, float, float, float, Optional[float]]]]:
+    out: Dict[str, List[Tuple[str, float, float, float, float, float, Optional[float]]]] = defaultdict(list)
+    if not sids or not _table_exists(con, "daily_quotes"):
+        return out
+    days = [
+        ymd(r[0])
+        for r in con.execute(
+            "SELECT DISTINCT date FROM daily_quotes WHERE date<=? ORDER BY date DESC LIMIT ?",
+            (as_of, lookback),
+        )
+    ]
+    if not days:
+        return out
+    start = days[-1]
+    marks = ",".join("?" * len(sids))
+    rows = con.execute(
+        f"SELECT stock_id, date, open, high, low, close, volume, foreign_net "
+        f"FROM daily_quotes WHERE date>=? AND date<=? AND stock_id IN ({marks}) ORDER BY date",
+        tuple([start, as_of, *sids]),
+    )
+    for rec in rows:
+        sid = str(rec[0] or "").strip()
+        day = ymd(rec[1])
+        o, h, lo, c, v = _f(rec[2]), _f(rec[3]), _f(rec[4]), _f(rec[5]), _f(rec[6])
+        if not day or None in (o, h, lo, c, v):
+            continue
+        out[sid].append((day, float(o), float(h), float(lo), float(c), float(v), _f(rec[7])))
+    return out
+
+
+def _rotation_fundamentals(
+    con: sqlite3.Connection, as_of: str, sids: Sequence[str],
+) -> Dict[str, Dict[str, Any]]:
+    fund: Dict[str, Dict[str, Any]] = {s: {"eps_ok": False, "yoy": None, "mom": None} for s in sids}
+    if not sids:
+        return fund
+    marks = ",".join("?" * len(sids))
+    if _table_exists(con, "quarterly_income"):
+        qcols = _columns(con, "quarterly_income")
+        pub_col = "published_roc" if "published_roc" in qcols else ""
+        fields = "stock_id, year, season, operating_income, net_income, eps"
+        if pub_col:
+            fields += f", {pub_col}"
+        qrows = con.execute(
+            f"SELECT {fields} FROM quarterly_income WHERE stock_id IN ({marks}) "
+            f"ORDER BY year DESC, season DESC",
+            tuple(sids),
+        )
+        buckets: Dict[str, List[Tuple[float, float]]] = defaultdict(list)
+        for rec in qrows:
+            sid = str(rec[0] or "").strip()
+            if len(buckets[sid]) >= 4:
+                continue
+            statutory = _quarter_statutory_ymd(rec[1], rec[2])
+            published = rec[6] if pub_col else ""
+            if not _pit_visible(as_of, published, statutory):
+                continue
+            opi, neti, eps = _f(rec[3]), _f(rec[4]), _f(rec[5])
+            if opi is None:
+                opi = neti
+            if opi is None or eps is None:
+                buckets[sid].append((-1.0, -1.0))
+            else:
+                buckets[sid].append((opi, eps))
+        for sid, pairs in buckets.items():
+            fund[sid]["eps_ok"] = len(pairs) >= 4 and all(a > 0 and b > 0 for a, b in pairs[:4])
+    if _table_exists(con, "monthly_revenue"):
+        yyyymm = as_of[:6]
+        mcols = _columns(con, "monthly_revenue")
+        pub_col = "published_roc" if "published_roc" in mcols else ""
+        fields = "stock_id, yyyymm, yoy_pct, mom_pct"
+        if pub_col:
+            fields += f", {pub_col}"
+        mrows = con.execute(
+            f"SELECT {fields} FROM monthly_revenue "
+            f"WHERE stock_id IN ({marks}) AND yyyymm<=? ORDER BY yyyymm DESC",
+            tuple([*sids, yyyymm]),
+        )
+        seen = set()
+        for rec in mrows:
+            sid = str(rec[0] or "").strip()
+            if sid in seen:
+                continue
+            statutory = _monthly_statutory_ymd(str(rec[1] or ""))
+            published = rec[4] if pub_col else ""
+            if not _pit_visible(as_of, published, statutory):
+                continue
+            seen.add(sid)
+            fund[sid]["yoy"] = _as_pct(rec[2])
+            fund[sid]["mom"] = _as_pct(rec[3])
+    return fund
+
+
+def _rb_vol_ratio(bars: Sequence[Tuple]) -> Optional[float]:
+    if len(bars) < 6:
+        return None
+    win = bars[-11:-1] if len(bars) >= 11 else bars[:-1]
+    if len(win) < 5:
+        return None
+    up = dn = 0.0
+    prev_c = None
+    for rec in win:
+        close, vol = rec[4], rec[5]
+        if prev_c is not None:
+            if close > prev_c:
+                up += vol
+            elif close < prev_c:
+                dn += vol
+        prev_c = close
+    if dn <= 0:
+        return None if up <= 0 else 99.0
+    return up / dn
+
+
+def _median(vals: Sequence[float]) -> Optional[float]:
+    arr = sorted(v for v in vals if v is not None and v == v)
+    if not arr:
+        return None
+    mid = len(arr) // 2
+    if len(arr) % 2:
+        return arr[mid]
+    return (arr[mid - 1] + arr[mid]) / 2.0
+
+
+def scan_rotation_unfired_candidates(
+    db_path: str,
+    as_of: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """頁籤 A：輪動未噴獨立通道。只讀、不過 SETUP_TYPES／PUBLIC_FIELDS、不放寬硬湊。"""
+    day = ymd(as_of) or latest_complete_date(db_path)
+    if not day:
+        return []
+    try:
+        con = _connect_ro(db_path)
+    except sqlite3.Error:
+        return []
+    try:
+        twii = _twii_day_pct(con, day)
+        if twii is None or abs(twii) >= 2.5 or twii <= -2.0:
+            return []
+        hot = _rotation_hot_chains(con, day)
+        if not hot:
+            return []
+        chain_names = [h["chain"] for h in hot]
+        members = _rotation_members(con, chain_names)
+        sids: List[str] = []
+        seen = set()
+        for rows in members.values():
+            for row in rows:
+                sid = row["symbol"]
+                if sid in seen:
+                    continue
+                seen.add(sid)
+                sids.append(sid)
+        if not sids:
+            return []
+        quotes = _rotation_quotes(con, day, sids)
+        disp = _rotation_disp(con, day)
+        fund = _rotation_fundamentals(con, day, sids)
+        by_chain: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+        for pack in hot:
+            chain = pack["chain"]
+            rows = members.get(chain) or []
+            scored: List[Dict[str, Any]] = []
+            turns: List[Tuple[str, float]] = []
+            for row in rows:
+                sid = row["symbol"]
+                bars = quotes.get(sid) or []
+                if not bars or bars[-1][0] != day or len(bars) < 21:
+                    continue
+                last = bars[-1]
+                prev = bars[-2]
+                avg20 = sum(b[5] for b in bars[-21:-1]) / 20.0
+                if avg20 < 500:
+                    continue
+                med_turn_vals = [b[4] * b[5] for b in bars[-120:]]
+                med = _median(med_turn_vals)
+                if med is None:
+                    continue
+                turns.append((sid, med))
+                scored.append({
+                    "row": row, "bars": bars, "last": last, "prev": prev,
+                    "avg20": avg20, "med": med, "pack": pack,
+                })
+            n_cut = max(3, int((len(turns) * 0.25) + 0.999))
+            ranked_turn = sorted(turns, key=lambda x: x[1], reverse=True)
+            leaders = {sid for sid, _ in ranked_turn[:n_cut]}
+            lead_sym = pack.get("leader_symbol") or ""
+            if lead_sym:
+                leaders.add(lead_sym)
+            amt20 = []
+            kept: List[Dict[str, Any]] = []
+            for item in scored:
+                sid = item["row"]["symbol"]
+                if sid in leaders or sid in disp:
+                    continue
+                last, prev, bars = item["last"], item["prev"], item["bars"]
+                close, high, prev_c = last[4], last[2], prev[4]
+                if prev_c <= 0:
+                    continue
+                chg = (close / prev_c - 1.0) * 100.0
+                if chg >= 4.0:
+                    continue
+                if close >= prev_c * 1.095 and close >= high * 0.999:
+                    continue
+                ma20 = sum(b[4] for b in bars[-20:]) / 20.0
+                if ma20 <= 0:
+                    continue
+                bias = (close / ma20 - 1.0) * 100.0
+                if bias >= 20.0:
+                    continue
+                fin = fund.get(sid) or {}
+                if not fin.get("eps_ok"):
+                    continue
+                yoy, mom = fin.get("yoy"), fin.get("mom")
+                if yoy is None and mom is None:
+                    continue
+                if not ((yoy is not None and yoy >= 20.0) or (mom is not None and mom >= 5.0)):
+                    continue
+                rb = _rb_vol_ratio(bars)
+                if rb is None or rb < 1.15:
+                    continue
+                foreign = [b[6] for b in bars[-2:] if b[6] is not None]
+                if len(foreign) >= 2 and all(v > 0 for v in foreign):
+                    continue
+                turn20 = sum(b[4] * b[5] for b in bars[-21:-1]) / 20.0
+                amt20.append(turn20)
+                kept.append({
+                    **item,
+                    "chg": chg,
+                    "bias": bias,
+                    "yoy": yoy or 0.0,
+                    "mom": mom or 0.0,
+                    "rb": rb,
+                    "turn20": turn20,
+                    "defense": ma20,
+                })
+            if not kept:
+                continue
+            ordered_amt = sorted(amt20)
+            n_amt = len(ordered_amt)
+            pool: List[Dict[str, Any]] = []
+            for item in kept:
+                rank = sum(1 for x in ordered_amt if x <= item["turn20"])
+                pctile = rank / float(n_amt) if n_amt else 0.0
+                if pctile < 0.40:
+                    continue
+                mix = item["mom"] + 0.5 * item["yoy"]
+                pool.append({**item, "mix": mix, "pctile": pctile})
+            pool.sort(key=lambda x: (x["mix"], x["rb"]), reverse=True)
+            by_chain[chain].extend(pool[:3])
+        flat: List[Dict[str, Any]] = []
+        for chain, pool in by_chain.items():
+            for item in pool:
+                row = item["row"]
+                pack = item["pack"]
+                summary = (
+                    f"{pack['chain']}　超額{pack['excess_ret']:+.1f}%　"
+                    f"乖離{item['bias']:+.1f}%　營收MoM{item['mom']:+.1f}%／YoY{item['yoy']:+.1f}%　"
+                    f"紅黑量比{item['rb']:.2f}　防守參考{item['defense']:.2f}"
+                )
+                flat.append({
+                    "symbol": row["symbol"],
+                    "name": row["name"],
+                    "market": row["market"],
+                    "sector": pack["chain"],
+                    "as_of_date": day,
+                    "gate": "pit_verified",
+                    "summary": summary,
+                    "excess_ret": pack["excess_ret"],
+                    "bias_ma20_pct": round(item["bias"], 2),
+                    "rev_mom": round(item["mom"], 2),
+                    "rev_yoy": round(item["yoy"], 2),
+                    "rb_vol_ratio": round(item["rb"], 3),
+                    "defense_px": _px(item["defense"]),
+                    "entry_ref_px": _px(item["last"][4]),
+                })
+        flat.sort(key=lambda r: (r.get("rev_mom", 0) + 0.5 * r.get("rev_yoy", 0), r.get("rb_vol_ratio", 0)), reverse=True)
+        return flat[:3]
+    except sqlite3.Error:
+        return []
+    finally:
+        con.close()
 
 
 def write_scanner_snapshot(rows: Sequence[Dict[str, Any]], path: str = SNAPSHOT) -> List[Dict[str, Any]]:
