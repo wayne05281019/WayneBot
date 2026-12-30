@@ -39,6 +39,7 @@ WS_SUB_SOFT = int(WS_SUB_LIMIT * SOFT_RATIO)
 # Leaves the second official connection free for an overlapping deploy.
 WS_CONN_SOFT = 1
 TRADES_MAX_SYMBOLS = 16
+WS_RESUB_S = 2.0
 LARGE_ORDER_THRESHOLD_TWD = 1_000_000.0
 LARGE_ORDER_FLOOR_LOTS = 5
 _TRADE_CHANNELS = frozenset({"trades", "trade"})
@@ -964,6 +965,11 @@ class StreamGuard:
         self._trades_plan: Optional[Callable[[], Sequence[str]]] = None
         self._books_plan: Optional[Callable[[], Sequence[str]]] = None
         self._books: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
+        self._wake = threading.Event()
+
+    def wake_resub(self) -> None:
+        """切股後喚醒 WS 訂閱迴圈，不必等滿輪詢間隔。"""
+        self._wake.set()
 
     def acquire_leader(self) -> bool:
         with self._lock:
@@ -1032,10 +1038,14 @@ class StreamGuard:
     def latest_books(self, sid: str) -> Optional[Dict[str, Any]]:
         with self._lock:
             hit = self._books.get(str(sid or "").strip())
-        return dict(hit) if hit else None
+        if not hit:
+            return None
+        if not hit.get("bids") and not hit.get("asks"):
+            return None
+        return dict(hit)
 
     def ingest_books_event(self, event: Any) -> Optional[Dict[str, Any]]:
-        """WS books：試撮列不入駐留簿。"""
+        """WS books：試撮列不入駐留簿。空買賣簿不准蓋掉既有有效五檔。"""
         body = event.get("data") if isinstance(event, dict) and isinstance(event.get("data"), dict) else event
         if not isinstance(body, dict) or _is_trial_trade(body):
             return None
@@ -1049,6 +1059,8 @@ class StreamGuard:
             "asks": _book_levels(body.get("asks") or body.get("asksOrders"), shares),
             "source": "fugle_ws",
         }
+        if not row["bids"] and not row["asks"]:
+            return None
         with self._lock:
             self._books[sid] = row
             self._books.move_to_end(sid)
@@ -1086,10 +1098,14 @@ class StreamGuard:
                             sid, channel = parse_slot(key)
                             await ws.send_json({"event": "subscribe",
                                                 "data": {"channel": channel, "symbol": sid}})
-                    deadline = time.monotonic() + 15
+                    deadline = time.monotonic() + WS_RESUB_S
                     while time.monotonic() < deadline and active():
+                        if self._wake.is_set():
+                            self._wake.clear()
+                            break
+                        wait = min(1.0, max(0.05, deadline - time.monotonic()))
                         try:
-                            msg = await ws.receive_json(timeout=5)
+                            msg = await ws.receive_json(timeout=wait)
                         except asyncio.TimeoutError:
                             continue
                         event, data = (msg or {}).get("event"), (msg or {}).get("data") or {}
@@ -1152,6 +1168,7 @@ class StreamGuard:
             self._trades_plan = trades_plan
             if books_plan is not None:
                 self._books_plan = books_plan
+            self._wake.set()
             if self.thread is None:
                 self.thread = threading.Thread(target=self.run_forever, args=(plan, active, trades_plan),
                                                name="fugle-ws", daemon=True)

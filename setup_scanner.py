@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import threading
 from collections import defaultdict
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -59,18 +60,46 @@ def _f(value: Any) -> Optional[float]:
     return num
 
 
+_LAST_COMPLETE_DATE: Optional[str] = None
+_LAST_COMPLETE_LOCK = threading.Lock()
+
+
+def _complete_date_uri(db_path: str) -> str:
+    raw = os.fspath(db_path)
+    text = str(raw)
+    if text.startswith("file:"):
+        uri = text
+        if "mode=" not in uri:
+            uri += ("&" if "?" in uri else "?") + "mode=ro"
+        return uri
+    return Path(text).resolve().as_uri() + "?mode=ro"
+
+
 def latest_complete_date(db_path: str) -> Optional[str]:
-    con = sqlite3.connect(db_path)
+    """唯讀短逾時查完整交易日；寫鎖時立刻回保底日。仍須當日 >=1000 筆才算完整。"""
+    global _LAST_COMPLETE_DATE
     try:
-        rows = con.execute(
-            "SELECT date, COUNT(*) FROM daily_quotes GROUP BY date ORDER BY date DESC LIMIT 12"
-        ).fetchall()
-    finally:
-        con.close()
+        con = sqlite3.connect(_complete_date_uri(db_path), uri=True, timeout=0.5)
+        try:
+            con.execute("PRAGMA query_only=ON")
+            con.execute("PRAGMA busy_timeout=500")
+            rows = con.execute(
+                "SELECT date, COUNT(*) FROM daily_quotes GROUP BY date ORDER BY date DESC LIMIT 12"
+            ).fetchall()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        with _LAST_COMPLETE_LOCK:
+            return _LAST_COMPLETE_DATE
+    found = None
     for day, n in rows:
         if int(n) >= 1000:
-            return ymd(day)
-    return None
+            found = ymd(day)
+            break
+    if found:
+        with _LAST_COMPLETE_LOCK:
+            _LAST_COMPLETE_DATE = found
+    return found
 
 
 def order_bull_levels(defense: Optional[float], invalidation: Optional[float]) -> tuple:
