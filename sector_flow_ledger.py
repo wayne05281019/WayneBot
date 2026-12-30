@@ -1161,6 +1161,42 @@ def _compute_days(
     return out
 
 
+def _latest_complete_table_as_of(
+    conn: sqlite3.Connection,
+    mapping: Dict[str, str],
+    wanted: str,
+) -> Tuple[str, List[Dict[str, Any]], str]:
+    """主圖只讀表：目標日無完整列就退回最近一個完整交易日，絕不現場重算。"""
+    wanted = _ymd(wanted)
+    if wanted:
+        rows = _rows_from_table(conn, wanted)
+        if rows and not _sector_table_snapshot_incomplete(rows, mapping):
+            return wanted, rows, "table"
+    if not _table(conn, "sector_flow_daily"):
+        return wanted, [], "table_missing"
+    dates = [
+        _ymd(r[0])
+        for r in conn.execute(
+            "SELECT DISTINCT trade_date FROM sector_flow_daily ORDER BY trade_date DESC"
+        ).fetchall()
+    ]
+    for day in dates:
+        if not day or day == wanted:
+            continue
+        rows = _rows_from_table(conn, day)
+        if rows and not _sector_table_snapshot_incomplete(rows, mapping):
+            return day, rows, "table_fallback"
+    if wanted:
+        rows = _rows_from_table(conn, wanted)
+        if rows:
+            return wanted, rows, "table"
+    for day in dates:
+        rows = _rows_from_table(conn, day) if day else []
+        if rows:
+            return day, rows, "table_fallback"
+    return wanted, [], "table_missing"
+
+
 def _sector_table_snapshot_incomplete(
     table_rows: Sequence[Dict[str, Any]],
     mapping: Dict[str, str],
@@ -1325,27 +1361,29 @@ def _heatmap_bundle_compute(
     db_path: str,
     as_of: Optional[str],
     macro_regime: str,
+    allow_on_the_fly: bool = True,
 ) -> Dict[str, Any]:
     path = os.path.realpath(str(db_path))
     as_of_day = _ymd(as_of)
     regime = str(macro_regime or "chop")
+    otf = bool(allow_on_the_fly)
     mtime = _db_mtime(db_path)
-    key = (path, mtime, as_of_day, regime)
+    key = (path, mtime, as_of_day, regime, otf)
     hit = _cache_get(key)
     if hit is not None:
         return hit
-    rows_key = (path, mtime, as_of_day, "_rows")
+    rows_key = (path, mtime, as_of_day, "_rows", otf)
     rows_hit = _cache_get(rows_key)
     conn = _ro(db_path)
     try:
         if not as_of_day and _table(conn, "daily_quotes"):
             row = conn.execute("SELECT MAX(date) FROM daily_quotes").fetchone()
             as_of_day = _ymd((row or [""])[0])
-            key = (path, mtime, as_of_day, regime)
+            key = (path, mtime, as_of_day, regime, otf)
             hit = _cache_get(key)
             if hit is not None:
                 return hit
-            rows_key = (path, mtime, as_of_day, "_rows")
+            rows_key = (path, mtime, as_of_day, "_rows", otf)
             rows_hit = _cache_get(rows_key)
         table_rows = []
         source = "on_the_fly_ro"
@@ -1368,11 +1406,17 @@ def _heatmap_bundle_compute(
         if live_map:
             mapping = live_map
         if (not table_rows) or _sector_table_snapshot_incomplete(table_rows, mapping):
-            flow, clusters, mapping = compute_sector_flow_window_with_meta(
-                db_path, as_of_day, lookback_days=OTF_WINDOW
-            )
-            table_rows = [r for r in flow if r.get("trade_date") == as_of_day]
-            source = "on_the_fly_ro"
+            if allow_on_the_fly:
+                flow, clusters, mapping = compute_sector_flow_window_with_meta(
+                    db_path, as_of_day, lookback_days=OTF_WINDOW
+                )
+                table_rows = [r for r in flow if r.get("trade_date") == as_of_day]
+                source = "on_the_fly_ro"
+            else:
+                as_of_day, table_rows, source = _latest_complete_table_as_of(
+                    conn, mapping, as_of_day
+                )
+                clusters = []
             names = _load_names(conn, list(mapping))
             _cache_put(
                 rows_key,
@@ -1427,16 +1471,22 @@ def _heatmap_bundle(
     db_path: str,
     as_of: Optional[str],
     macro_regime: str,
+    allow_on_the_fly: bool = True,
 ) -> Dict[str, Any]:
     path = os.path.realpath(str(db_path))
     as_of_day = _ymd(as_of)
     regime = str(macro_regime or "chop")
+    otf = bool(allow_on_the_fly)
     hold_key = (path, as_of_day, regime)
     mtime = _db_mtime(db_path)
-    key = (path, mtime, as_of_day, regime)
+    key = (path, mtime, as_of_day, regime, otf)
     hit = _cache_get(key)
     if hit is not None:
         return hit
+    if not otf:
+        ready = _cache_get((path, mtime, as_of_day, regime, True))
+        if ready is not None:
+            return ready
     busy = _heat_busy(db_path)
     if busy:
         held = _heat_last_get(hold_key) or _heat_last_get((path, "", regime)) or _heat_last_any_for_path(path)
@@ -1454,7 +1504,9 @@ def _heatmap_bundle(
             if held is not None:
                 return _mark_heatmap_stale(held)
         try:
-            bundle = _heatmap_bundle_compute(db_path, as_of, macro_regime)
+            bundle = _heatmap_bundle_compute(
+                db_path, as_of, macro_regime, allow_on_the_fly=allow_on_the_fly
+            )
         except sqlite3.OperationalError as exc:
             if _sqlite_locked(exc):
                 return _heat_held_or_empty(path, as_of_day, regime)
@@ -1468,7 +1520,7 @@ def _heatmap_bundle(
                 return _mark_heatmap_stale(held)
             raise
         day = str((bundle.get("payload") or {}).get("as_of") or as_of_day)
-        key = (path, _db_mtime(db_path), day or as_of_day, regime)
+        key = (path, _db_mtime(db_path), day or as_of_day, regime, otf)
         _cache_put(key, bundle, _heat_ttl())
         _heat_last_put((path, day, regime), bundle)
         _heat_last_put((path, as_of_day, regime), bundle)
@@ -1525,8 +1577,9 @@ def get_stock_industry_context(
                 "SELECT MAX(date) FROM daily_quotes WHERE stock_id=?", (sid,)
             ).fetchone()
             as_of_day = _ymd((hit or [""])[0])
-        bundle = _heatmap_bundle(db_path, as_of_day, "chop")
+        bundle = _heatmap_bundle(db_path, as_of_day, "chop", allow_on_the_fly=False)
         rows = list(bundle.get("ranked") or [])
+        as_of_day = _ymd((bundle.get("payload") or {}).get("as_of")) or as_of_day
         flow = next((r for r in rows if r.get("chain") == chain), None)
         members = [k for k, v in mapping.items() if v == chain] if chain else []
         names = _load_names(conn, members or [sid])

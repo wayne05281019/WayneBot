@@ -42,6 +42,7 @@ SCANNER_FAIL_TTL_S = 600.0
 SCAN_WATCHDOG_S = 90.0
 SNAPSHOT_TTL_S = 240.0
 COLD_FETCH_TIMEOUT_S = 3.0
+CHART_HYDRATE_BUDGET_S = 1.5
 COLD_NEG_TTL_S = 60.0
 CACHE_MAX_ITEMS = 48
 CACHE_LOCK_WAIT_S = 6.0
@@ -1430,10 +1431,13 @@ def _cold_fetch_minutes(
         return False
 
 
-def _fetch_yahoo_minutes_bounded(sid: str, interval: str, market: str = "") -> List[Dict[str, Any]]:
+def _fetch_yahoo_minutes_bounded(
+    sid: str, interval: str, market: str = "", timeout_s: Optional[float] = None
+) -> List[Dict[str, Any]]:
     """Yahoo HTTP 硬逾時 ≤ COLD_FETCH_TIMEOUT_S，失敗回空；不寫庫。
 
     1 分 K 另並行抓富果今日分 K，有就替換今日段，前幾日仍是 Yahoo。指數不打富果 candles。
+    主圖 GET 可傳 timeout_s（牆鐘上限）並略過無逾時的富果 candles，避免串行堵 9–15 秒。
     """
     import fugle_client
 
@@ -1442,22 +1446,24 @@ def _fetch_yahoo_minutes_bounded(sid: str, interval: str, market: str = "") -> L
 
         return list(_download_yahoo_minutes(sid, interval) or [])
 
+    cap = COLD_FETCH_TIMEOUT_S if timeout_s is None else max(0.05, float(timeout_s))
     clock = fugle_client.market_clock()
     today = clock["taipei_ts"][:10].replace("-", "")
     index = str(sid).upper() in INDEX_NAMES or str(market or "").upper() == "INDEX"
     is15 = str(interval) in {"15", "15m"}
     tf = str(interval or "").lower().replace("m", "")
     native_tf: List[Dict[str, Any]] = []
-    if not index and tf in {"15", "30", "60"}:
+    chart_budgeted = timeout_s is not None
+    if not index and tf in {"15", "30", "60"} and not chart_budgeted:
         try:
             native_tf = list(fugle_client.fetch_candles(sid, tf, clock, market) or [])
         except Exception:
             native_tf = []
-    fugle = (None if index else fugle_client.fetch_minutes(sid, today, clock, market)
+    fugle = (None if index or chart_budgeted else fugle_client.fetch_minutes(sid, today, clock, market)
              if str(interval) in {"1", "1m"} or is15 else None)
-    deadline = time.monotonic() + COLD_FETCH_TIMEOUT_S
+    deadline = time.monotonic() + cap
     try:
-        bars = list(_YAHOO_EXEC.submit(load).result(timeout=COLD_FETCH_TIMEOUT_S) or [])
+        bars = list(_YAHOO_EXEC.submit(load).result(timeout=cap) or [])
     except Exception:
         logger.warning("terminal-v2 記憶體分K逾時或失敗 sid=%s iv=%s", sid, interval)
         bars = []
@@ -1478,7 +1484,9 @@ def _fetch_yahoo_minutes_bounded(sid: str, interval: str, market: str = "") -> L
     return [b for b in bars if str(b.get("t") or "")[:8] != today] + fresh
 
 
-def _yahoo_bars_mem(symbol: str, interval: str, market: str = "") -> List[Dict[str, Any]]:
+def _yahoo_bars_mem(
+    symbol: str, interval: str, market: str = "", timeout_s: Optional[float] = None
+) -> List[Dict[str, Any]]:
     """Yahoo 分 K 只進 TTL 記憶體，不寫 minute_bars、不碰 daily_quotes。"""
     sid = str(symbol or "").strip().upper()
     key = (sid, str(interval))
@@ -1492,15 +1500,27 @@ def _yahoo_bars_mem(symbol: str, interval: str, market: str = "") -> List[Dict[s
         ttl = 0.0
     else:
         ttl = MINUTE_MEM_TTL_S
-    return list(MINUTE_MEM.get(key, ttl, lambda: _fetch_yahoo_minutes_bounded(sid, interval, market)))
+
+    def _load():
+        try:
+            return _fetch_yahoo_minutes_bounded(sid, interval, market, timeout_s=timeout_s)
+        except TypeError:
+            return _fetch_yahoo_minutes_bounded(sid, interval, market)
+
+    return list(MINUTE_MEM.get(key, ttl, _load))
 
 
-def _mem_bars(sid: str, interval: str, market: str = "") -> List[Dict[str, Any]]:
+def _mem_bars(
+    sid: str, interval: str, market: str = "", timeout_s: Optional[float] = None
+) -> List[Dict[str, Any]]:
     """傳 market 給真實實作；兩參數 mock 仍可用。"""
     try:
-        return _yahoo_bars_mem(sid, interval, market)
+        return _yahoo_bars_mem(sid, interval, market, timeout_s=timeout_s)
     except TypeError:
-        return _yahoo_bars_mem(sid, interval)
+        try:
+            return _yahoo_bars_mem(sid, interval, market)
+        except TypeError:
+            return _yahoo_bars_mem(sid, interval)
 
 
 def _bucket_1m(bars: Sequence[Dict[str, Any]], clocks: Sequence[str], day: str) -> List[Dict[str, Any]]:
@@ -1822,15 +1842,46 @@ def _15m_needs_memory_fill(payload: Dict[str, Any], day: str) -> bool:
     return bool(official and today_n == 0)
 
 
-def _hydrate_15m_from_memory(payload: Dict[str, Any], sid: str, day: str) -> Dict[str, Any]:
+def _mark_intraday_skip_network(payload: Dict[str, Any], tf: str, reason: str = "after_hours_no_network") -> Dict[str, Any]:
+    """盤後／休市缺分K：誠實標缺，不准在 GET 主圖打外網。"""
+    slot = "15m" if tf == "15m" else ("30m" if tf == "30m" else "60m")
+    if payload.get(f"bars_{slot}"):
+        return payload
+    out = dict(payload)
+    meta = dict(out.get("meta") or {})
+    honesty = dict(meta.get("intraday_availability") or {})
+    honesty[slot] = "missing"
+    honesty["missing_reason"] = reason
+    src_key = "source_" + slot
+    honesty[src_key] = "skipped_network"
+    meta["intraday_availability"] = honesty
+    out["meta"] = meta
+    return out
+
+
+def _hydrate_15m_from_memory(
+    payload: Dict[str, Any],
+    sid: str,
+    day: str,
+    *,
+    allow_network: bool = True,
+    budget_s: Optional[float] = None,
+) -> Dict[str, Any]:
     """缺庫或過期 15 分只進有界 TTL 記憶體；處置分盤與流動性凍結不打遠端。"""
     meta = payload.get("meta") or {}
     if meta.get("is_liquidity_frozen") or meta.get("is_disposition"):
         return payload
     if not _15m_needs_memory_fill(payload, day):
         return payload
+    if not allow_network:
+        return _mark_intraday_skip_network(payload, "15m")
     market = str(meta.get("market") or "")
-    bars15 = [b for b in _mem_bars(sid, "15", market) if str(b.get("t") or "")[:8] <= day]
+    remain = None if budget_s is None else max(0.05, float(budget_s))
+    try:
+        raw15 = _mem_bars(sid, "15", market, timeout_s=remain)
+    except TypeError:
+        raw15 = _mem_bars(sid, "15", market)
+    bars15 = [b for b in raw15 if str(b.get("t") or "")[:8] <= day]
     if not bars15:
         return payload
     out = dict(payload)
@@ -1879,22 +1930,59 @@ def _merge_minute_bars(*groups: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]
     return [by_ts[k] for k in sorted(by_ts)]
 
 
-def _hydrate_minutes_from_memory(payload: Dict[str, Any], sid: str, day: str, tf: str = "60m") -> Dict[str, Any]:
+def _hydrate_minutes_from_memory(
+    payload: Dict[str, Any],
+    sid: str,
+    day: str,
+    tf: str = "60m",
+    *,
+    allow_network: bool = True,
+    tf_only: bool = False,
+    budget_s: Optional[float] = None,
+) -> Dict[str, Any]:
     if tf == "15m":
-        return _hydrate_15m_from_memory(payload, sid, day)
+        return _hydrate_15m_from_memory(
+            payload, sid, day, allow_network=allow_network, budget_s=budget_s
+        )
     meta = payload.get("meta") or {}
     if meta.get("is_liquidity_frozen"):
         return payload
     if payload.get("bars_60m") and _60m_covers_recent_days(payload, day):
         return payload
+    if not allow_network:
+        return _mark_intraday_skip_network(payload, tf)
     market = str((payload.get("meta") or {}).get("market") or "")
-    native60 = [b for b in _mem_bars(sid, "60", market) if str(b.get("t") or "")[:8] <= day]
-    native30 = [b for b in _mem_bars(sid, "30", market) if str(b.get("t") or "")[:8] <= day]
-    ones: List[Dict[str, Any]] = []
-    if not native60 and not native30:
-        ones = [b for b in _mem_bars(sid, "1", market) if str(b.get("t") or "")[:8] <= day]
-        native60 = _bucket_1m(ones, _session_clocks(market, "60"), day)
-        native30 = _bucket_1m(ones, _session_clocks(market, "30"), day)
+    deadline = None if budget_s is None else time.monotonic() + max(0.05, float(budget_s))
+
+    def _take(iv: str) -> List[Dict[str, Any]]:
+        if deadline is not None and time.monotonic() >= deadline:
+            return []
+        remain = None if deadline is None else max(0.05, deadline - time.monotonic())
+        try:
+            bars = _mem_bars(sid, iv, market, timeout_s=remain)
+        except TypeError:
+            bars = _mem_bars(sid, iv, market)
+        return [b for b in bars if str(b.get("t") or "")[:8] <= day]
+
+    want = _tf_interval(tf)
+    if tf_only:
+        native60 = _take("60") if want in {"60", "1"} else []
+        native30 = _take("30") if want == "30" else []
+        if want == "60" and not native60 and (deadline is None or time.monotonic() < deadline):
+            native30 = _take("30")
+        ones: List[Dict[str, Any]] = []
+        if not native60 and not native30:
+            ones = _take("1")
+            native60 = _bucket_1m(ones, _session_clocks(market, "60"), day)
+            native30 = _bucket_1m(ones, _session_clocks(market, "30"), day)
+    else:
+        native60 = _take("60")
+        native30 = _take("30")
+        ones = []
+        if not native60 and not native30:
+            ones = _take("1")
+            native60 = _bucket_1m(ones, _session_clocks(market, "60"), day)
+            native30 = _bucket_1m(ones, _session_clocks(market, "30"), day)
     try:
         from intraday_coverage import resolve_60m_bars, session_kind
 
@@ -1921,7 +2009,9 @@ def _hydrate_minutes_from_memory(payload: Dict[str, Any], sid: str, day: str, tf
     return _refresh_after_minute_hydrate(out)
 
 
-def _repair_open_hour_volume(payload: Dict[str, Any], sid: str, day: str) -> Dict[str, Any]:
+def _repair_open_hour_volume(
+    payload: Dict[str, Any], sid: str, day: str, *, allow_network: bool = True
+) -> Dict[str, Any]:
     if _is_index(payload) or str(sid or "").strip().upper() in INDEX_NAMES:
         return payload
     daily = (payload.get("bars_daily") or [None])[-1]
@@ -1936,6 +2026,8 @@ def _repair_open_hour_volume(payload: Dict[str, Any], sid: str, day: str) -> Dic
     market = str((payload.get("meta") or {}).get("market") or "")
     clocks = _session_clocks(market, "60")
     if not same:
+        if not allow_network:
+            return payload
         filled = _bucket_1m(_mem_bars(sid, "1", market), clocks, d_day)
         if not filled:
             return payload
@@ -1945,6 +2037,8 @@ def _repair_open_hour_volume(payload: Dict[str, Any], sid: str, day: str) -> Dic
     first = next((b for b in same if str(b.get("timestamp") or "").endswith("09:00")), same[0])
     last = same[-1]
     if _num(first.get("volume")) not in (None, 0) and _num(last.get("volume")) not in (None, 0):
+        return payload
+    if not allow_network:
         return payload
     filled = _bucket_1m(_mem_bars(sid, "1", market), clocks, d_day)
     if not filled:
@@ -2130,6 +2224,7 @@ def chart_payload_view(
         tw_phase = str(fugle_client.market_clock(clock).get("tw") or "")
     except Exception:
         tw_phase = ""
+    allow_minute_net = mode != "close" and _session_open(clock) and tw_phase == "open"
     ttl = CLOSE_TTL_S if mode == "close" else PAYLOAD_TTL_S
     key = (path, sid, day, tf, mode)
     def compute():
@@ -2171,16 +2266,26 @@ def chart_payload_view(
             payload, history, averages = copy.deepcopy(refreshed)
             status, status_day = intraday_status_of(payload, tf, tw_market_phase=tw_phase)
         elif builder is None:
-            payload = _hydrate_minutes_from_memory(payload, sid, day, tf)
+            payload = _hydrate_minutes_from_memory(
+                payload, sid, day, tf,
+                allow_network=allow_minute_net,
+                tf_only=True,
+                budget_s=CHART_HYDRATE_BUDGET_S if allow_minute_net else None,
+            )
             status, status_day = intraday_status_of(payload, tf, tw_market_phase=tw_phase)
     elif builder is None and not frozen:
         need_15 = tf == "15m" and _15m_needs_memory_fill(payload, day)
         need_other = tf != "15m" and not _60m_covers_recent_days(payload, day)
         if need_15 or need_other:
-            payload = _hydrate_minutes_from_memory(payload, sid, day, tf)
+            payload = _hydrate_minutes_from_memory(
+                payload, sid, day, tf,
+                allow_network=allow_minute_net,
+                tf_only=True,
+                budget_s=CHART_HYDRATE_BUDGET_S if allow_minute_net else None,
+            )
             status, status_day = intraday_status_of(payload, tf, tw_market_phase=tw_phase)
     if builder is None:
-        payload = _repair_open_hour_volume(payload, sid, day)
+        payload = _repair_open_hour_volume(payload, sid, day, allow_network=allow_minute_net)
         status, status_day = intraday_status_of(payload, tf, tw_market_phase=tw_phase)
     live = mode == "auto" and _session_open(clock) and _ymd(clock.astimezone(TAIPEI).strftime("%Y%m%d")) == _ymd(meta.get("latest_daily_date"))
     quote_mode = "intraday_live" if live else "close_fixed"
