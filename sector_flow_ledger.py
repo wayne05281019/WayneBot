@@ -111,16 +111,29 @@ def _now() -> str:
     return datetime.now(TAIPEI).isoformat(timespec="seconds")
 
 
+_RO_TIMEOUT_S = 0.4
+_RO_BUSY_MS = 400
+_HEAT_FLIGHT_WAIT_S = 1.5
+
+
 def _ro(db_path: str) -> sqlite3.Connection:
     raw = os.fspath(db_path)
-    if str(raw).startswith("file:"):
-        uri = str(raw)
-        if "mode=" not in uri:
-            uri += ("&" if "?" in uri else "?") + "mode=ro"
+    if isinstance(raw, bytes):
+        raw = os.fsdecode(raw)
+    raw = str(raw or "")
+    if raw == ":memory:" or raw.startswith(":memory:"):
+        conn = sqlite3.connect(raw, timeout=_RO_TIMEOUT_S)
     else:
-        uri = Path(raw).resolve().as_uri() + "?mode=ro"
-    conn = sqlite3.connect(uri, uri=True, timeout=30.0)
+        if raw.startswith("file:"):
+            uri = raw
+            if "mode=" not in uri:
+                uri += ("&" if "?" in uri else "?") + "mode=ro"
+        else:
+            uri = Path(raw).resolve().as_uri() + "?mode=ro"
+        conn = sqlite3.connect(uri, uri=True, timeout=_RO_TIMEOUT_S)
     conn.row_factory = sqlite3.Row
+    conn.execute(f"PRAGMA busy_timeout={int(_RO_BUSY_MS)}")
+    conn.execute("PRAGMA query_only=ON")
     return conn
 
 
@@ -469,6 +482,67 @@ def _heat_last_put(key: Any, val: Any) -> None:
         _HEAT_LAST_OK.move_to_end(key)
         while len(_HEAT_LAST_OK) > _HEAT_MAX:
             _HEAT_LAST_OK.popitem(last=False)
+
+
+def _heat_last_any_for_path(path: str) -> Any:
+    """同庫路徑任一合理保底；不限 busy_gate。"""
+    now = time.monotonic()
+    with _HEAT_LOCK:
+        for key, hit in reversed(list(_HEAT_LAST_OK.items())):
+            if not hit:
+                continue
+            ts, val = hit
+            if now - ts > _HEAT_LAST_OK_S:
+                continue
+            if isinstance(key, tuple) and key and str(key[0]) == str(path):
+                return val
+    return None
+
+
+def _sqlite_locked(exc: BaseException) -> bool:
+    msg = str(exc).lower()
+    return "locked" in msg or "busy" in msg
+
+
+def _empty_heatmap_bundle(as_of_day: str, regime: str) -> Dict[str, Any]:
+    tabs = {k: [] for k in TABS}
+    payload = {
+        "ok": True,
+        "as_of": as_of_day,
+        "macro_regime": regime,
+        "default_tab": "buildup",
+        "source": "locked_fallback",
+        "stale": True,
+        "tabs": tabs,
+        "all_chains": [],
+        "counter_clusters": [],
+        "counts": {**{k: 0 for k in TABS}, "neutral": 0},
+        "note": "CMoney 144 鏈為唯一母體；次級標籤不改名次。非買訊。",
+    }
+    return {"payload": payload, "ranked": [], "mapping": {}}
+
+
+def _mark_heatmap_stale(bundle: Dict[str, Any]) -> Dict[str, Any]:
+    payload = dict((bundle or {}).get("payload") or {})
+    payload["stale"] = True
+    if not payload.get("source"):
+        payload["source"] = "locked_fallback"
+    return {
+        "payload": payload,
+        "ranked": list((bundle or {}).get("ranked") or []),
+        "mapping": dict((bundle or {}).get("mapping") or {}),
+    }
+
+
+def _heat_held_or_empty(path: str, as_of_day: str, regime: str) -> Dict[str, Any]:
+    held = (
+        _heat_last_get((path, as_of_day, regime))
+        or _heat_last_get((path, "", regime))
+        or _heat_last_any_for_path(path)
+    )
+    if held is not None:
+        return _mark_heatmap_stale(held)
+    return _empty_heatmap_bundle(as_of_day, regime)
 
 
 def clear_heatmap_cache() -> None:
@@ -1365,23 +1439,33 @@ def _heatmap_bundle(
         return hit
     busy = _heat_busy(db_path)
     if busy:
-        held = _heat_last_get(hold_key) or _heat_last_get((path, "", regime))
+        held = _heat_last_get(hold_key) or _heat_last_get((path, "", regime)) or _heat_last_any_for_path(path)
         if held is not None:
-            return held
-    with _HEAT_FLIGHT:
+            return _mark_heatmap_stale(held)
+    acquired = _HEAT_FLIGHT.acquire(timeout=_HEAT_FLIGHT_WAIT_S)
+    if not acquired:
+        return _heat_held_or_empty(path, as_of_day, regime)
+    try:
         hit = _cache_get(key)
         if hit is not None:
             return hit
         if busy:
-            held = _heat_last_get(hold_key) or _heat_last_get((path, "", regime))
+            held = _heat_last_get(hold_key) or _heat_last_get((path, "", regime)) or _heat_last_any_for_path(path)
             if held is not None:
-                return held
+                return _mark_heatmap_stale(held)
         try:
             bundle = _heatmap_bundle_compute(db_path, as_of, macro_regime)
-        except Exception:
-            held = _heat_last_get(hold_key) or _heat_last_get((path, "", regime))
+        except sqlite3.OperationalError as exc:
+            if _sqlite_locked(exc):
+                return _heat_held_or_empty(path, as_of_day, regime)
+            held = _heat_last_get(hold_key) or _heat_last_get((path, "", regime)) or _heat_last_any_for_path(path)
             if held is not None:
-                return held
+                return _mark_heatmap_stale(held)
+            return _empty_heatmap_bundle(as_of_day, regime)
+        except Exception:
+            held = _heat_last_get(hold_key) or _heat_last_get((path, "", regime)) or _heat_last_any_for_path(path)
+            if held is not None:
+                return _mark_heatmap_stale(held)
             raise
         day = str((bundle.get("payload") or {}).get("as_of") or as_of_day)
         key = (path, _db_mtime(db_path), day or as_of_day, regime)
@@ -1389,6 +1473,8 @@ def _heatmap_bundle(
         _heat_last_put((path, day, regime), bundle)
         _heat_last_put((path, as_of_day, regime), bundle)
         return bundle
+    finally:
+        _HEAT_FLIGHT.release()
 
 
 def build_sector_heatmap_payload(
@@ -1424,7 +1510,10 @@ def get_stock_industry_context(
     sid = str(symbol or "").strip().upper()
     if not sid:
         return None
-    conn = _ro(db_path)
+    try:
+        conn = _ro(db_path)
+    except sqlite3.OperationalError:
+        return None
     try:
         mapping = _load_mapping(conn)
         chain = mapping.get(sid)
