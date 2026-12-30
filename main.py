@@ -2804,7 +2804,11 @@ def run_web():
                     max_fetch=5,
                 )
                 logger.info("啟動法人缺日補齊（已有籌碼日跳過）：%s", bf)
-                rb = rebake_share_as_lot_chip_dates(get_db_path(), since_ymd="20260101")
+                rb = rebake_share_as_lot_chip_dates(
+                    get_db_path(),
+                    since_ymd="20260101",
+                    ignore_verified=False,
+                )
                 logger.info("啟動法人殘值日重抓：%s", rb)
                 try:
                     from vol_zone_chart import scrub_daily_quotes_share_volumes

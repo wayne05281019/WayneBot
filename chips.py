@@ -4,11 +4,13 @@
 # ==============================================================================
 from __future__ import annotations
 
+import json
 import logging
 import os
 import sqlite3
 import time
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
@@ -739,10 +741,70 @@ def _looks_like_share_as_lot(volume: int, three_net: int, *, vol_mult: int = 3) 
     return 50 <= three <= 999 and three > max(vol, 1) * max(1, int(vol_mult))
 
 
+def _share_as_lot_verified_path(db_path: str) -> str:
+    """與 SQLite 同目錄的輕量標記檔；不改既有資料表。"""
+    p = Path(str(db_path or ""))
+    return str(p.with_name(p.name + ".share_as_lot_verified.json"))
+
+
+def load_share_as_lot_verified_dates(db_path: str) -> List[str]:
+    path = _share_as_lot_verified_path(db_path)
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+        return []
+    days = raw.get("dates") if isinstance(raw, dict) else raw
+    out: List[str] = []
+    seen = set()
+    for item in days or []:
+        day = str(item or "").replace("-", "")[:8]
+        if len(day) == 8 and day.isdigit() and day not in seen:
+            seen.add(day)
+            out.append(day)
+    return out
+
+
+def mark_share_as_lot_verified_dates(db_path: str, dates: List[str]) -> List[str]:
+    """把已官方重抓仍觸發 ×3 的日期記成豁免；同日不重複。"""
+    path = str(db_path or "")
+    if not path:
+        return []
+    have = set(load_share_as_lot_verified_dates(path))
+    added: List[str] = []
+    for item in dates or []:
+        day = str(item or "").replace("-", "")[:8]
+        if len(day) != 8 or not day.isdigit() or day in have:
+            continue
+        have.add(day)
+        added.append(day)
+    if not added:
+        return []
+    payload = {
+        "dates": sorted(have),
+        "updated_at": datetime.now(ZoneInfo("Asia/Taipei")).isoformat(timespec="seconds"),
+    }
+    dest = Path(_share_as_lot_verified_path(path))
+    tmp = dest.with_suffix(dest.suffix + ".tmp")
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        os.replace(str(tmp), str(dest))
+    except OSError:
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except OSError:
+            pass
+        logger.warning("法人殘值豁免標記寫入失敗 path=%s", dest)
+        return []
+    return added
+
+
 def dates_with_share_as_lot_residue(
     db_path: str,
     *,
     since_ymd: str = "20260101",
+    ignore_verified: bool = False,
 ) -> List[str]:
     """回傳仍有「股當張」列的交易日（上市＋上櫃 daily_quotes）。"""
     path = db_path or get_db_path()
@@ -772,6 +834,10 @@ def dates_with_share_as_lot_residue(
             seen.add(day)
             days.append(day)
     days.sort()
+    if not ignore_verified:
+        skip = set(load_share_as_lot_verified_dates(path))
+        if skip:
+            days = [d for d in days if d not in skip]
     return days
 
 
@@ -821,13 +887,18 @@ def rebake_share_as_lot_chip_dates(
     since_ymd: str = "20260101",
     sleep_s: float = 0.45,
     max_dates: int = 120,
+    ignore_verified: bool = False,
 ) -> Dict[str, Any]:
     """對仍有股當張殘值的交易日，整日重抓上市＋上櫃 T86 覆寫成張。
 
     單日仍 locked／busy（重試用盡）不准整段中止；記失敗日、續下一日。
+    官方重抓成功後若低量股仍觸發 ×3，記豁免，開機不再重寫。
+    ignore_verified=True 時略過豁免、強制再驗。
     """
     path = db_path or get_db_path()
-    days = dates_with_share_as_lot_residue(path, since_ymd=since_ymd)
+    days = dates_with_share_as_lot_residue(
+        path, since_ymd=since_ymd, ignore_verified=ignore_verified
+    )
     if max_dates > 0:
         days = days[-int(max_dates) :]
     sess = requests.Session()
@@ -848,7 +919,18 @@ def rebake_share_as_lot_chip_dates(
             failed.append(str(d))
         if i < len(days) - 1:
             time.sleep(max(0.0, float(sleep_s)))
-    left = dates_with_share_as_lot_residue(path, since_ymd=since_ymd)
+    left_raw = dates_with_share_as_lot_residue(
+        path, since_ymd=since_ymd, ignore_verified=True
+    )
+    left_raw_set = set(left_raw)
+    exempt = [
+        d for d, n in done if int(n or 0) > 0 and str(d) in left_raw_set
+    ]
+    if exempt and not ignore_verified:
+        mark_share_as_lot_verified_dates(path, exempt)
+    left = dates_with_share_as_lot_residue(
+        path, since_ymd=since_ymd, ignore_verified=ignore_verified
+    )
     return {
         "dates": len(days),
         "updated_rows": total,
@@ -856,6 +938,7 @@ def rebake_share_as_lot_chip_dates(
         "failed_dates": failed[:12],
         "failed_n": len(failed),
         "still_residue_dates": len(left),
+        "exempted_n": len(exempt),
     }
 
 

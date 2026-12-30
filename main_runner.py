@@ -74,6 +74,9 @@ _POSTMARKET_DOWNSTREAM_LOCK = threading.Lock()
 # 排程迴圈盤後每 60 秒補跑一次；缺口補不起來（掃描 0 檔、分 K 無來源）時不可每分鐘重掃重抓。
 _POSTMARKET_RETRY_COOLDOWN_SEC = 1800.0
 _POSTMARKET_ATTEMPTS: Dict[tuple, float] = {}
+# 16:35 後個人加密備份：同日同內容只備一次（記憶體指紋，不寫正式庫）。
+_PR6D2D_BACKUP_MEMO: Dict[str, str] = {}
+
 # 開市日台北 >=20:40 融資補抓：失敗最多重試 2 次、間隔 >=15 分；不進 16:30 融合本體。
 _EVENING_MARGIN_COOLDOWN_SEC = 15 * 60
 _EVENING_MARGIN_MAX_ATTEMPTS = 3  # 首次 + 失敗重試 2 次
@@ -737,6 +740,10 @@ class MainRunner:
                     continue
                 premature = False
                 reason = ""
+                # 柱已齊＝真的融完。不准因 GHA／開機補蓋的 finished_at 早於 16:30
+                # 把已入庫日拆掉，導致 skip_if_done 放行後再搶 600 秒租約。
+                if latest and latest >= key:
+                    continue
                 fin_raw = str(finished_at or "").strip()
                 if fin_raw:
                     try:
@@ -1621,7 +1628,9 @@ class MainRunner:
                 from chips import rebake_share_as_lot_chip_dates, scrub_share_as_lot_residue_offline
 
                 n_zero = scrub_share_as_lot_residue_offline(self.db_path)
-                rb = rebake_share_as_lot_chip_dates(self.db_path, since_ymd="20260101")
+                rb = rebake_share_as_lot_chip_dates(
+                    self.db_path, since_ymd="20260101", ignore_verified=False
+                )
                 logger.info("法人殘值離線歸零 %s；殘值日重抓 %s", n_zero, rb)
             except Exception as e_rb:
                 logger.warning("法人殘值重抓略過：%s", e_rb)
@@ -2334,6 +2343,26 @@ class MainRunner:
         from import_health import increment_health_ok
 
         return increment_health_ok(health)
+
+    def _listed_chips_ready_for_fuse(
+        self, fuse_key: str, health: Dict[str, Any]
+    ) -> bool:
+        """官盤上市櫃＋法人已齊（興櫃未齊不擋）。開機 skip_if_done 用來避 600 秒租約。"""
+        from import_health import MIN_CHIPS_NONZERO, MIN_TW, MIN_TWO
+
+        key = str(fuse_key or "").replace("-", "")[:8]
+        if len(key) != 8 or not key.isdigit():
+            return False
+        h = health or {}
+        tw = int(h.get("tw") or 0)
+        two = int(h.get("two") or 0)
+        chips = int(h.get("chips_nonzero") or 0)
+        if tw < int(MIN_TW) or two < int(MIN_TWO) or chips < int(MIN_CHIPS_NONZERO):
+            return False
+        day = str(h.get("date") or "").replace("-", "")[:8]
+        if day and len(day) == 8 and day < key:
+            return False
+        return True
 
     def _sync_emerging_required(
         self, cap: str, *, label: str = "興櫃"
@@ -3204,6 +3233,20 @@ class MainRunner:
                 logger.exception("柱齊補蓋後靜默各軌補跑失敗")
             self._refresh_screener_market_fields(label="fuse-ready")
             self._ensure_postmarket_downstream(cap_ready)
+            return True
+        if skip_if_done and self._listed_chips_ready_for_fuse(fuse_key, health_ready):
+            logger.info(
+                "ℹ️ %s 官盤＋法人已齊，開機／補跑不搶盤後融合租約（不重抓）",
+                fuse_key,
+            )
+            try:
+                self._run_post_fuse_silent_tracks(
+                    cap_ready or fuse_end_date(), skip_ok=True
+                )
+            except Exception:
+                logger.exception("官盤已齊跳過租約後靜默各軌補跑失敗")
+            self._refresh_screener_market_fields(label="fuse-listed-ready")
+            self._ensure_postmarket_downstream(cap_ready or fuse_key)
             return True
         if not self.try_claim_pipeline(
             fuse_key,
@@ -4702,6 +4745,50 @@ def run_silent_reconciliation(
     return verdict
 
 
+def _personal_ledger_fingerprint(db_path: str) -> str:
+    """持股／自選／筆記筆數＋更新時間摘要；只讀、不寫庫。"""
+    path = str(db_path or "").strip()
+    if not path:
+        return ""
+    tables = (
+        "user_entry_snapshots",
+        "user_watchlist_notes",
+        "user_holdings",
+        "user_watchlist",
+        "user_notes",
+    )
+    uri = path
+    conn = None
+    parts: List[str] = []
+    try:
+        if path not in (":memory:",) and not path.startswith("file:"):
+            uri = f"file:{path}?mode=ro"
+            conn = sqlite3.connect(uri, uri=True, timeout=1.0)
+        else:
+            conn = sqlite3.connect(path, timeout=1.0)
+        for table in tables:
+            try:
+                n = int(conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] or 0)
+            except sqlite3.Error:
+                n = -1
+            mx = ""
+            try:
+                row = conn.execute(f"SELECT MAX(updated_at) FROM {table}").fetchone()
+                mx = str((row[0] if row else "") or "")
+            except sqlite3.Error:
+                mx = ""
+            parts.append(f"{table}:{n}:{mx}")
+    except sqlite3.Error:
+        return ""
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+    return "|".join(parts)
+
+
 def run_personal_encrypted_backup(db_path: str, as_of: str = "", *, now=None) -> Dict[str, Any]:
     from personal_backup import backup_personal_ledger, default_backup_path
 
@@ -4800,7 +4887,18 @@ def tick_pr6d2d_jobs(
     if "close" in forced or (12 * 60 + 45 <= mins <= 12 * 60 + 48):
         _safe("close", lambda: run_close_roster_brief(payload, send_fn=send_fn))
     if "backup" in forced or mins >= 16 * 60 + 35:
-        _safe("backup", lambda: run_personal_encrypted_backup(path, as_of=ymd, now=dt))
+        def _backup_once() -> Dict[str, Any]:
+            fp = _personal_ledger_fingerprint(path)
+            prev_ymd = str(_PR6D2D_BACKUP_MEMO.get("ymd") or "")
+            prev_fp = str(_PR6D2D_BACKUP_MEMO.get("fp") or "")
+            if "backup" not in forced and prev_ymd == ymd and prev_fp == fp:
+                return {"ok": True, "skipped": "unchanged", "ymd": ymd}
+            out = run_personal_encrypted_backup(path, as_of=ymd, now=dt)
+            _PR6D2D_BACKUP_MEMO["ymd"] = ymd
+            _PR6D2D_BACKUP_MEMO["fp"] = fp
+            return out
+
+        _safe("backup", _backup_once)
     if "recon1720" in forced or (17 * 60 + 20 <= mins <= 17 * 60 + 25):
         _safe(
             "recon1720",
