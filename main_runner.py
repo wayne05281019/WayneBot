@@ -3213,8 +3213,28 @@ class MainRunner:
         except Exception:
             cap_ready = ""
             health_ready = {}
+        try:
+            today_taipei_ymd = str(taipei_today_str() or "").replace("-", "")[:8]
+        except Exception:
+            today_taipei_ymd = ""
+        if len(today_taipei_ymd) != 8 or not today_taipei_ymd.isdigit():
+            today_taipei_ymd = str(getattr(self, "today_str", "") or "").replace(
+                "-", ""
+            )[:8]
+        fuse_ymd = str(fuse_key or "").replace("-", "")[:8]
+        # 當日（fuse_key >= 今日台北日）且 pipeline 尚未 success：即使日K＋法人
+        # 已入庫，仍必須真融合、蓋 success、寄完成通知、跑晚報。捷徑只准用在
+        # 核對「過去交易日」（fuse_key < 今日），且 skip_if_done=True。
+        past_fuse_day = (
+            len(today_taipei_ymd) == 8
+            and today_taipei_ymd.isdigit()
+            and len(fuse_ymd) == 8
+            and fuse_ymd.isdigit()
+            and fuse_ymd < today_taipei_ymd
+        )
         if (
             skip_if_done
+            and past_fuse_day
             and cap_ready
             and str(cap_ready) == str(fuse_key)
             and self._increment_ok(health_ready)
@@ -3234,7 +3254,11 @@ class MainRunner:
             self._refresh_screener_market_fields(label="fuse-ready")
             self._ensure_postmarket_downstream(cap_ready)
             return True
-        if skip_if_done and self._listed_chips_ready_for_fuse(fuse_key, health_ready):
+        if (
+            skip_if_done
+            and past_fuse_day
+            and self._listed_chips_ready_for_fuse(fuse_key, health_ready)
+        ):
             logger.info(
                 "ℹ️ %s 官盤＋法人已齊，開機／補跑不搶盤後融合租約（不重抓）",
                 fuse_key,

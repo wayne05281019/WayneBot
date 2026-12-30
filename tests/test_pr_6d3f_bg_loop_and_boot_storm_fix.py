@@ -64,43 +64,142 @@ def test_demote_keeps_success_when_bars_already_complete(tmp_path, monkeypatch):
     assert st[0] == "success"
 
 
-def test_skip_if_done_complete_day_does_not_claim_lease(tmp_path, monkeypatch):
-    """skip_if_done=True 且官盤＋法人已齊：不准搶 600 秒租約。"""
+def _chip_ready_health(day: str) -> dict:
+    return {
+        "date": day,
+        "tw": 1320,
+        "two": 890,
+        "em": 10,
+        "chips_nonzero": 1800,
+    }
+
+
+def _stub_fuse_runner(tmp_path, monkeypatch, *, today: str, fuse_key: str, completed: bool):
     from main_runner import MainRunner
 
-    db = tmp_path / "inc.db"
+    db = tmp_path / f"inc-{today}-{fuse_key}.db"
     db.write_text("", encoding="utf-8")
     runner = MainRunner.__new__(MainRunner)
     runner.db_path = str(db)
-    runner.today_str = DAY
+    runner.today_str = today
     runner.fetcher = None
     runner.demote_premature_increment_success = lambda **_k: 0
-    runner.already_completed_today = lambda *_a: False
-    runner._increment_ok = lambda _h: False
+    runner.already_completed_today = lambda *_a: completed
+    runner._increment_ok = lambda _h: True
     runner._refresh_official_sidecars = lambda: None
     runner._run_post_fuse_silent_tracks = lambda *_a, **_k: {}
     runner._refresh_screener_market_fields = lambda **_k: None
     runner._ensure_postmarket_downstream = lambda *_a, **_k: {}
     runner._mark_pipeline = lambda *_a, **_k: None
     monkeypatch.setattr("tw_holidays.closed_tw_session", lambda *a, **k: None)
-    monkeypatch.setattr("main_runner.fuse_end_date", lambda *a, **k: DAY)
+    monkeypatch.setattr("main_runner.taipei_today_str", lambda: today)
+    monkeypatch.setattr("main_runner.fuse_end_date", lambda *a, **k: fuse_key)
     monkeypatch.setattr(
         "import_health.audit_import",
-        lambda *a, **k: {
-            "date": DAY,
-            "tw": 1320,
-            "two": 890,
-            "em": 10,
-            "chips_nonzero": 1800,
-        },
+        lambda *a, **k: _chip_ready_health(fuse_key),
     )
+    return runner
+
+
+def test_same_day_1630_ready_bars_without_success_must_claim_lease(
+    tmp_path, monkeypatch
+):
+    """防漏：當日 16:30、柱與法人已齊、pipeline 尚未 success → 不准提早跳過。"""
+    today = "20261231"
+    runner = _stub_fuse_runner(
+        tmp_path, monkeypatch, today=today, fuse_key=today, completed=False
+    )
+    now = datetime(2026, 12, 31, 16, 30, tzinfo=ZoneInfo("Asia/Taipei"))
+    monkeypatch.setattr("main_runner.taipei_now", lambda: now)
+    claims: list[int] = []
+    runner.try_claim_pipeline = lambda *a, **k: claims.append(1) or False
+    assert runner.run_increment_job(skip_if_done=True, notify=False) is True
+    assert claims == [1]
+
+
+def test_same_day_success_demote_keeps_and_skip_does_not_claim_lease(
+    tmp_path, monkeypatch
+):
+    """同日已 success（finished_at 早於 16:30）且柱齊：不誤拆、不搶租約。"""
+    from main_runner import MainRunner
+    from wayne_db import ensure_core_schema
+
+    db = tmp_path / "ok.db"
+    ensure_core_schema(str(db))
+    conn = sqlite3.connect(str(db))
+    conn.execute(
+        "INSERT INTO pipeline_runs(run_date, finished_at, status, notes) VALUES (?,?,?,?)",
+        (
+            DAY,
+            "2026-12-30T01:12:11+08:00",
+            "success",
+            "increment already-complete cap=20261230 tw=1322 two=896 em=367",
+        ),
+    )
+    conn.commit()
+    conn.close()
+    now = datetime(2026, 12, 30, 19, 30, tzinfo=ZoneInfo("Asia/Taipei"))
+    monkeypatch.setattr("main_runner.taipei_now", lambda: now)
+    monkeypatch.setattr("main_runner.taipei_today_str", lambda: DAY)
+    monkeypatch.setattr("main_runner.fuse_end_date", lambda *a, **k: DAY)
+    monkeypatch.setattr(
+        "import_health.latest_complete_quote_date",
+        lambda *a, **k: DAY,
+    )
+    monkeypatch.setattr("tw_holidays.closed_tw_session", lambda *a, **k: None)
+    monkeypatch.setattr(
+        "import_health.audit_import",
+        lambda *a, **k: _chip_ready_health(DAY),
+    )
+    runner = MainRunner.__new__(MainRunner)
+    runner.db_path = str(db)
+    runner.today_str = DAY
+    runner.fetcher = None
+    runner._refresh_official_sidecars = lambda: None
+    runner._run_post_fuse_silent_tracks = lambda *_a, **_k: {}
+    runner._refresh_screener_market_fields = lambda **_k: None
+    runner._ensure_postmarket_downstream = lambda *_a, **_k: {}
+    assert runner.demote_premature_increment_success(now=now) == 0
+    st = sqlite3.connect(str(db)).execute(
+        "SELECT status FROM pipeline_runs WHERE run_date=?",
+        (DAY,),
+    ).fetchone()
+    assert st[0] == "success"
 
     def _no_claim(*_a, **_k):
-        raise AssertionError("已完成日不准搶 600 秒租約")
+        raise AssertionError("當日已 success 不准搶 600 秒租約")
 
     runner.try_claim_pipeline = _no_claim
     assert runner.run_increment_job(skip_if_done=True, notify=False) is True
 
+
+def test_past_day_listed_chips_ready_skip_does_not_claim_lease(
+    tmp_path, monkeypatch
+):
+    """跨日後核對昨日：skip_if_done 且柱＋法人已齊 → 不搶租約。"""
+    runner = _stub_fuse_runner(
+        tmp_path,
+        monkeypatch,
+        today="20261231",
+        fuse_key=DAY,
+        completed=False,
+    )
+    runner._increment_ok = lambda _h: False
+    now = datetime(2026, 12, 31, 1, 0, tzinfo=ZoneInfo("Asia/Taipei"))
+    monkeypatch.setattr("main_runner.taipei_now", lambda: now)
+
+    def _no_claim(*_a, **_k):
+        raise AssertionError("過去交易日柱齊不准搶 600 秒租約")
+
+    runner.try_claim_pipeline = _no_claim
+    assert runner.run_increment_job(skip_if_done=True, notify=False) is True
+
+
+def test_skip_if_done_false_force_rerun_claims_lease(tmp_path, monkeypatch):
+    """skip_if_done=False 強制重跑：一律不走捷徑，必須搶租約。"""
+    runner = _stub_fuse_runner(
+        tmp_path, monkeypatch, today="20261231", fuse_key=DAY, completed=False
+    )
     claims: list[int] = []
     runner.try_claim_pipeline = lambda *a, **k: claims.append(1) or False
     assert runner.run_increment_job(skip_if_done=False, notify=False) is True
@@ -120,6 +219,7 @@ def test_skip_if_done_incomplete_day_still_claims(tmp_path, monkeypatch):
     runner.already_completed_today = lambda *_a: False
     runner._increment_ok = lambda _h: False
     monkeypatch.setattr("tw_holidays.closed_tw_session", lambda *a, **k: None)
+    monkeypatch.setattr("main_runner.taipei_today_str", lambda: DAY)
     monkeypatch.setattr("main_runner.fuse_end_date", lambda *a, **k: DAY)
     monkeypatch.setattr("import_health.audit_import", lambda *a, **k: {})
     claims: list[int] = []
