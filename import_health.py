@@ -5,7 +5,11 @@ from __future__ import annotations
 import os
 import sqlite3
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+_HEALTH_RO_TIMEOUT_S = 0.4
+_HEALTH_BUSY_MS = 400
 
 MIN_TW = 800
 MIN_TWO = 600
@@ -91,6 +95,31 @@ def clear_complete_date_cache(db_path: str = "") -> None:
         _COMPLETE_DATE_CACHE.clear()
 
 
+def _health_readonly_uri(db_path: str) -> str:
+    raw = str(db_path or "")
+    if raw == ":memory:" or raw.startswith(":memory:"):
+        return raw
+    if raw.startswith("file:"):
+        if "mode=" not in raw:
+            raw = raw + ("&" if "?" in raw else "?") + "mode=ro"
+        return raw
+    return Path(raw).resolve().as_uri() + "?mode=ro"
+
+
+def connect_health_readonly(
+    db_path: str, timeout: float = _HEALTH_RO_TIMEOUT_S
+) -> sqlite3.Connection:
+    """/health 唯讀短逾時：mode=ro、timeout=0.4、busy_timeout=400、query_only。"""
+    uri = _health_readonly_uri(db_path)
+    if uri == ":memory:" or uri.startswith(":memory:"):
+        con = sqlite3.connect(uri, timeout=timeout)
+    else:
+        con = sqlite3.connect(uri, uri=True, timeout=timeout)
+    con.execute(f"PRAGMA busy_timeout={int(_HEALTH_BUSY_MS)}")
+    con.execute("PRAGMA query_only=ON")
+    return con
+
+
 def db_liveness_ok(db_path: str, min_bytes: int = 1) -> bool:
     """健檢／開機閘：檔在＋SQLite 檔頭＋SELECT 1（短 busy_timeout）。
 
@@ -114,9 +143,8 @@ def db_liveness_ok(db_path: str, min_bytes: int = 1) -> bool:
     if not head.startswith(b"SQLite format 3"):
         return False
     try:
-        conn = sqlite3.connect(path, timeout=1.0)
+        conn = connect_health_readonly(path)
         try:
-            conn.execute("PRAGMA busy_timeout=1000")
             conn.execute("SELECT 1").fetchone()
         finally:
             conn.close()
@@ -260,26 +288,33 @@ def latest_complete_quote_date(
             return hit[1]
     except OSError:
         stamp = None
-    conn = sqlite3.connect(db_path)
-    cur = conn.cursor()
-    rows = cur.execute(
-        """
-        SELECT date AS d,
-               SUM(CASE WHEN market IN ('TW','TSE') THEN 1 ELSE 0 END) AS tw,
-               SUM(CASE WHEN market IN ('TWO','OTC','ROCO') THEN 1 ELSE 0 END) AS two
-        FROM daily_quotes
-        WHERE date IN (
-            SELECT d FROM (
-                SELECT DISTINCT date AS d FROM daily_quotes
-                ORDER BY date DESC
-                LIMIT 40
+    path = str(db_path or "").strip()
+    if not path:
+        return None
+    if path not in (":memory:",) and not path.startswith(":memory:") and not path.startswith("file:"):
+        if not os.path.isfile(path):
+            return None
+    conn = connect_health_readonly(path)
+    try:
+        rows = conn.execute(
+            """
+            SELECT date AS d,
+                   SUM(CASE WHEN market IN ('TW','TSE') THEN 1 ELSE 0 END) AS tw,
+                   SUM(CASE WHEN market IN ('TWO','OTC','ROCO') THEN 1 ELSE 0 END) AS two
+            FROM daily_quotes
+            WHERE date IN (
+                SELECT d FROM (
+                    SELECT DISTINCT date AS d FROM daily_quotes
+                    ORDER BY date DESC
+                    LIMIT 40
+                )
             )
-        )
-        GROUP BY date
-        ORDER BY d DESC
-        """
-    ).fetchall()
-    conn.close()
+            GROUP BY date
+            ORDER BY d DESC
+            """
+        ).fetchall()
+    finally:
+        conn.close()
     found = None
     for date, tw, two in rows:
         d = normalize_ymd(date)

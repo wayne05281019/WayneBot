@@ -42,6 +42,12 @@ _HEALTH_DATA_TTL_S = 45.0
 _HEALTH_DATA_LAST_OK: dict = {"payload": None}
 _HEALTH_LIVE_LAST_OK: dict = {"snapshot": None}
 _HEALTH_PAYLOAD_LAST_OK: dict = {}
+_HEALTH_SUMMARY_CACHE: dict = {
+    "coverage": {"at": 0.0, "payload": None},
+    "freshness": {"at": 0.0, "payload": None},
+    "hygiene": {"at": 0.0, "payload": None},
+}
+_HEALTH_SUMMARY_TTL_S = 12.0
 _HEALTH_RO_TIMEOUT_S = 0.4
 _HEALTH_BUSY_MS = 400
 _HEALTH_REQUIRED_KEYS = (
@@ -168,6 +174,25 @@ def _last_known_db_ok(live: dict, live_last: dict) -> bool:
     if "db_ok" in (live_last or {}) and live_last.get("db_ok") is not None:
         return bool(live_last.get("db_ok"))
     return False
+
+
+def _health_summary_cached(kind: str, loader):
+    """coverage／freshness／hygiene：12 秒記憶體快取；撞鎖優先吐上次、沒快取就拋錯。"""
+    now = time.time()
+    slot = _HEALTH_SUMMARY_CACHE.setdefault(kind, {"at": 0.0, "payload": None})
+    if slot.get("payload") is not None and (now - float(slot.get("at") or 0)) < _HEALTH_SUMMARY_TTL_S:
+        return slot["payload"]
+    try:
+        val = loader()
+    except sqlite3.OperationalError as exc:
+        if _health_locked_error(exc):
+            if slot.get("payload") is not None:
+                return slot["payload"]
+            raise
+        raise
+    slot["payload"] = val
+    slot["at"] = now
+    return val
 
 
 def _health_lock_fallback_payload(live: dict) -> dict:
@@ -389,6 +414,15 @@ def _cheap_health_data() -> dict:
         return out
     try:
         latest = str(latest_complete_quote_date(path) or "").replace("-", "")[:8]
+    except sqlite3.OperationalError as exc:
+        if _health_locked_error(exc):
+            raise
+        last = _HEALTH_DATA_LAST_OK.get("payload")
+        if last is not None:
+            _HEALTH_DATA_CACHE["at"] = now
+            _HEALTH_DATA_CACHE["payload"] = last
+            return last
+        latest = ""
     except sqlite3.Error:
         last = _HEALTH_DATA_LAST_OK.get("payload")
         if last is not None:
@@ -458,6 +492,9 @@ def _cheap_health_data() -> dict:
                     out["biaoke_latest_at"] = (day + " " + hm).strip()
         finally:
             conn.close()
+    except sqlite3.OperationalError as exc:
+        if _health_locked_error(exc):
+            raise
     except Exception:
         pass
     try:
@@ -526,6 +563,28 @@ class HealthHandler(BaseHTTPRequestHandler):
             self.wfile.write(body)
         except BrokenPipeError:
             pass
+
+    def _serve_health_locked(self, live: dict) -> None:
+        payload = _health_lock_fallback_payload(live)
+        try:
+            from disk_guard import disk_health_fields
+
+            payload.update(disk_health_fields())
+        except Exception as exc:
+            payload.setdefault("disk_ok", None)
+            payload["disk_alert"] = "unknown"
+            payload["disk_alert_zh"] = f"磁碟用量讀不到：{exc}"
+        try:
+            from fugle_client import health_flags
+
+            payload.update(health_flags())
+        except Exception:
+            payload.setdefault("fugle_auth_revoked", False)
+        payload["serving"] = True
+        payload["ok"] = True
+        payload["status"] = "healthy"
+        payload["db_locked"] = True
+        self._json(200, payload)
 
     def _serve_live_scenario(self, route: str) -> None:
         from live_scenario_terminal import (
@@ -656,33 +715,7 @@ class HealthHandler(BaseHTTPRequestHandler):
 
             live = _liveness_snapshot()
             if live.get("db_locked"):
-                payload = _health_lock_fallback_payload(live)
-                try:
-                    from disk_guard import disk_health_fields
-
-                    payload.update(disk_health_fields())
-                except Exception as exc:
-                    payload.setdefault("disk_ok", None)
-                    payload["disk_alert"] = "unknown"
-                    payload["disk_alert_zh"] = f"磁碟用量讀不到：{exc}"
-                try:
-                    from fugle_client import health_flags
-
-                    payload.update(health_flags())
-                except Exception:
-                    payload.setdefault("fugle_auth_revoked", False)
-                payload["serving"] = True
-                payload["ok"] = True
-                payload["status"] = "healthy"
-                body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json; charset=utf-8")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                try:
-                    self.wfile.write(body)
-                except BrokenPipeError:
-                    pass
+                self._serve_health_locked(live)
                 return
             payload = {
                 "service": "WayneBot",
@@ -805,10 +838,24 @@ class HealthHandler(BaseHTTPRequestHandler):
                         from config import get_db_path
                         from intraday_coverage import intraday_coverage_summary
 
-                        payload["intraday_coverage"] = intraday_coverage_summary(
-                            str(get_db_path() or ""),
-                            target_date=str(payload.get("latest_complete") or "") or None,
+                        payload["intraday_coverage"] = _health_summary_cached(
+                            "coverage",
+                            lambda: intraday_coverage_summary(
+                                str(get_db_path() or ""),
+                                target_date=str(payload.get("latest_complete") or "") or None,
+                            ),
                         )
+                    except sqlite3.OperationalError as exc:
+                        if _health_locked_error(exc):
+                            raise
+                        payload["intraday_coverage"] = {
+                            "latest_date": None, "raw_max_minute_date": None,
+                            "symbols_30m": 0, "symbols_60m": 0,
+                            "core_missing_30m": 0, "core_missing_60m": 0,
+                            "scanner_top10_expected": 0,
+                            "scanner_top10_covered_30m": 0, "scanner_top10_covered_60m": 0,
+                            "last_refresh_at": None, "missing_symbols_count": 0,
+                        }
                     except Exception:
                         payload["intraday_coverage"] = {
                             "latest_date": None, "raw_max_minute_date": None,
@@ -819,9 +866,24 @@ class HealthHandler(BaseHTTPRequestHandler):
                             "last_refresh_at": None, "missing_symbols_count": 0,
                         }
                     try:
+                        from config import get_db_path
                         from intraday_coverage import table_freshness_summary
 
-                        payload["table_freshness"] = table_freshness_summary(str(get_db_path() or ""))
+                        payload["table_freshness"] = _health_summary_cached(
+                            "freshness",
+                            lambda: table_freshness_summary(str(get_db_path() or "")),
+                        )
+                    except sqlite3.OperationalError as exc:
+                        if _health_locked_error(exc):
+                            raise
+                        payload["table_freshness"] = {
+                            "daily_sector_flow_max_date": None,
+                            "disposition_table_exists": False,
+                            "disposition_max_end_date": None,
+                            "ex_rights_official_max_date": None,
+                            "shadow_live_days_count": 0,
+                            "scanner_live_days_count": 0,
+                        }
                     except Exception:
                         payload["table_freshness"] = {
                             "daily_sector_flow_max_date": None,
@@ -850,6 +912,12 @@ class HealthHandler(BaseHTTPRequestHandler):
                     payload["tx_night_date"] = str(data.get("tx_night_date") or "")
                     if data.get("private_n") is not None:
                         payload["private_n"] = int(data.get("private_n") or 0)
+                except sqlite3.OperationalError as exc:
+                    if _health_locked_error(exc):
+                        self._serve_health_locked({**live, "db_locked": True})
+                        return
+                    payload["data_ok"] = False
+                    payload["data_error"] = str(exc)
                 except Exception as e:
                     payload["data_ok"] = False
                     payload["data_error"] = str(e)
@@ -898,7 +966,21 @@ class HealthHandler(BaseHTTPRequestHandler):
                 from config import get_db_path
                 from data_hygiene import health_hygiene_summary
 
-                payload["data_hygiene"] = health_hygiene_summary(str(get_db_path() or ""))
+                payload["data_hygiene"] = _health_summary_cached(
+                    "hygiene",
+                    lambda: health_hygiene_summary(str(get_db_path() or "")),
+                )
+            except sqlite3.OperationalError as exc:
+                if _health_locked_error(exc):
+                    self._serve_health_locked({**live, "db_locked": True})
+                    return
+                payload["data_hygiene"] = {
+                    "dirty_pct_remaining": -1,
+                    "fake_heuristic_remaining": -1,
+                    "corrupt_files_count": -1,
+                    "last_hygiene_ok": None,
+                    "last_hygiene_at": None,
+                }
             except Exception:
                 payload["data_hygiene"] = {
                     "dirty_pct_remaining": -1,
@@ -2636,8 +2718,21 @@ def run_web():
                 n_zero = scrub_share_as_lot_residue_offline(get_db_path())
                 if n_zero:
                     logger.warning("啟動籌碼股當張離線歸零 %s 列", n_zero)
-                bf = backfill_chips(get_db_path(), days=90)
-                logger.info("啟動法人近窗重抓（蓋股當張）：%s", bf)
+                extra_wait = max(0.0, float(backfill_delay_s) - float(index_delay_s))
+                if extra_wait > 0:
+                    logger.info(
+                        "Render：法人缺日補齊再延後 %.0f 秒，避開開機寫庫高峰",
+                        extra_wait,
+                    )
+                    time.sleep(extra_wait)
+                bf = backfill_chips(
+                    get_db_path(),
+                    days=90,
+                    sleep_s=0.4,
+                    skip_filled=True,
+                    max_fetch=5,
+                )
+                logger.info("啟動法人缺日補齊（已有籌碼日跳過）：%s", bf)
                 rb = rebake_share_as_lot_chip_dates(get_db_path(), since_ymd="20260101")
                 logger.info("啟動法人殘值日重抓：%s", rb)
                 try:
