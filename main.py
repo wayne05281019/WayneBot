@@ -161,6 +161,15 @@ def _health_db_ok_short(db_path: str) -> bool:
         return False
 
 
+def _last_known_db_ok(live: dict, live_last: dict) -> bool:
+    """鎖表時沿用上次真實查詢；從未成功過不准硬寫 True。"""
+    if "db_ok" in (live or {}) and live.get("db_ok") is not None:
+        return bool(live.get("db_ok"))
+    if "db_ok" in (live_last or {}) and live_last.get("db_ok") is not None:
+        return bool(live_last.get("db_ok"))
+    return False
+
+
 def _health_lock_fallback_payload(live: dict) -> dict:
     """寫庫鎖住時 1 秒內回 200：沿用上次成功欄位，缺的用安全預設補齊。"""
     last = dict(_HEALTH_PAYLOAD_LAST_OK or {})
@@ -175,7 +184,8 @@ def _health_lock_fallback_payload(live: dict) -> dict:
         "git_sha": _code_revision(),
         "ok": True,
         "status": "healthy",
-        "db_ok": live_last.get("db_ok", True),
+        "db_ok": _last_known_db_ok(live, live_last),
+        "db_locked": True,
         "data_ok": data_last.get("data_ok"),
         "polling_alive": live_last.get("polling_alive"),
         "disk_ok": last.get("disk_ok"),
@@ -256,12 +266,18 @@ def _liveness_snapshot() -> dict:
     db_ok = False
     db_locked = False
     try:
+        # 先走 0.4s 唯讀短逾時，確認不卡寫鎖；通過後才呼叫 db_liveness_ok。
+        # db_liveness_ok 在 import_health 不收 timeout，鎖表時不准讓它等 1s。
         db_ok = bool(_health_db_ok_short(db_path))
+        if db_ok:
+            from import_health import db_liveness_ok
+
+            db_ok = bool(db_liveness_ok(db_path, min_bytes=1))
     except sqlite3.OperationalError as exc:
         if _health_locked_error(exc):
             db_locked = True
             prev = _HEALTH_LIVE_LAST_OK.get("snapshot") or {}
-            db_ok = bool(prev.get("db_ok", True))
+            db_ok = _last_known_db_ok({}, prev)
         else:
             detail["db_error"] = str(exc)
     except Exception as exc:
@@ -284,7 +300,7 @@ def _liveness_snapshot() -> dict:
                 prev = _HEALTH_LIVE_LAST_OK.get("snapshot") or {}
                 polling = prev.get("polling_alive")
                 detail["polling_age_s"] = prev.get("polling_age_s")
-                detail["db_ok"] = bool(prev.get("db_ok", db_ok))
+                detail["db_ok"] = _last_known_db_ok({"db_ok": db_ok}, prev)
             else:
                 polling = None
         except sqlite3.Error:
@@ -2569,7 +2585,8 @@ def run_web():
             start_market_db_recovery_loop()
     logger.info("啟動 Telegram 聽筒（資料庫索引改背景執行，避免重啟後按鈕無回應）")
 
-    index_delay_s = 600 if render_lite_boot() else 0
+    # boot grace／watchdog 首次睡眠仍 600s；索引再晚 180s，避免同一分鐘雙重寫庫互卡
+    index_delay_s = 780 if render_lite_boot() else 0
     backfill_delay_s = 900 if render_lite_boot() else 0
     if not render_lite_boot() and os.getenv("RENDER"):
         index_delay_s = 60
