@@ -625,6 +625,83 @@ def export_personal_bundle(db_path: str, *, now: Optional[datetime] = None) -> D
     }
 
 
+PERSONAL_EXPORT_TABLES = (
+    "user_entry_snapshots",
+    "user_watchlist_notes",
+    "user_holdings",
+    "user_watchlist",
+    "user_notes",
+)
+_BUNDLE_REQUIRED = {
+    "user_entry_snapshots": ("symbol", "avg_cost", "shares", "status"),
+    "user_watchlist_notes": ("symbol", "star_level"),
+    "user_holdings": ("symbol",),
+    "user_watchlist": ("symbol",),
+    "user_notes": ("symbol",),
+}
+
+
+def dump_personal_tables_readonly(db_path: str, *, now: Optional[datetime] = None) -> Dict[str, Any]:
+    """GET 風格唯讀匯出：缺表當空、不建表、不寫庫。給加密備份用。"""
+    tables: Dict[str, Any] = {}
+    empty = {
+        "schema_version": SCHEMA_VERSION,
+        "exported_at": _now_iso(now),
+        "tables": {name: {"count": 0, "rows": []} for name in PERSONAL_EXPORT_TABLES},
+    }
+    if not db_path or not Path(db_path).is_file():
+        return empty
+    try:
+        with closing(_ro(db_path)) as con:
+            for name in PERSONAL_EXPORT_TABLES:
+                if not _table_ok(con, name):
+                    tables[name] = {"count": 0, "rows": []}
+                    continue
+                try:
+                    rows = [_row_dict(r) for r in con.execute(f'SELECT * FROM "{name}"')]
+                except sqlite3.Error:
+                    rows = []
+                tables[name] = {"count": len(rows), "rows": rows}
+    except sqlite3.Error:
+        return empty
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "exported_at": _now_iso(now),
+        "tables": tables,
+    }
+
+
+def verify_exported_bundle(bundle: Dict[str, Any]) -> Dict[str, Any]:
+    """核對備份信封筆數與必要欄，不回寫資料庫。"""
+    tables = (bundle or {}).get("tables") or {}
+    counts: Dict[str, int] = {}
+    missing: list = []
+    for name in PERSONAL_EXPORT_TABLES:
+        block = tables.get(name) or {}
+        rows = list(block.get("rows") or [])
+        declared = int(block.get("count") or 0)
+        n = len(rows)
+        counts[name] = n
+        if declared and declared != n:
+            missing.append(f"{name}:count")
+        need = _BUNDLE_REQUIRED.get(name) or ()
+        for row in rows:
+            if not isinstance(row, dict):
+                missing.append(f"{name}:row")
+                continue
+            for field in need:
+                if field not in row:
+                    missing.append(f"{name}:{field}")
+                    break
+    ok = not missing and int(bundle.get("schema_version") or 0) >= 1
+    return {
+        "ok": ok,
+        "reason": "" if ok else "integrity",
+        "counts": counts,
+        "missing_fields": missing,
+    }
+
+
 def upsert_tug_eod_snapshot(db_path: str, symbol: str, trade_date: str,
                             payload: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """13:30 收盤拔河定格；冪等建表後 INSERT OR REPLACE。timeout=5＋busy_timeout=5000。"""

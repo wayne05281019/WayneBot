@@ -2593,6 +2593,10 @@ class MainRunner:
         except Exception as exc:
             logger.info("富果盤後增量略過：%s", type(exc).__name__)
         try:
+            self.run_personal_encrypted_backup(as_of=day)
+        except Exception:
+            logger.exception("盤後個人加密備份略過（不擋融合）")
+        try:
             conn = sqlite3.connect(self.db_path)
             try:
                 n = int(conn.execute("SELECT COUNT(*) FROM stocks").fetchone()[0] or 0)
@@ -4222,6 +4226,10 @@ class MainRunner:
             self._maybe_evening_margin_catchup()
         except Exception:
             logger.warning("晚間融資補抓略過（不擋勝率買點）", exc_info=True)
+        try:
+            self.run_silent_reconciliation(slot="2100")
+        except Exception:
+            logger.exception("21:00 盤後靜默對質略過（不擋勝率買點）")
         from import_health import latest_complete_quote_date
         from tw_holidays import closed_tw_session
         from winrate_buypoint import (
@@ -4545,6 +4553,269 @@ class MainRunner:
     def run_pipeline(self, skip_if_done: bool = False) -> bool:
         """相容舊呼叫：只做盤後融合，不寄海選。"""
         return self.run_increment_job(skip_if_done=skip_if_done)
+
+    def run_personal_encrypted_backup(self, as_of: str = "", *, now=None) -> Dict[str, Any]:
+        return run_personal_encrypted_backup(self.db_path, as_of=as_of, now=now)
+
+    def run_silent_reconciliation(
+        self,
+        slot: str = "1720",
+        *,
+        now=None,
+        snapshot: Optional[Dict[str, Any]] = None,
+        send_fn=None,
+    ) -> Dict[str, Any]:
+        return run_silent_reconciliation(
+            self.db_path, slot=slot, now=now, snapshot=snapshot, send_fn=send_fn
+        )
+
+    def run_open_session_brief(self, payload: Optional[Dict[str, Any]] = None, *, send_fn=None) -> Dict[str, Any]:
+        return run_open_session_brief(payload, send_fn=send_fn)
+
+    def run_close_roster_brief(self, payload: Optional[Dict[str, Any]] = None, *, send_fn=None) -> Dict[str, Any]:
+        return run_close_roster_brief(payload, send_fn=send_fn)
+
+    def tick_pr6d2d_jobs(self, now=None, **kwargs) -> Dict[str, Any]:
+        return tick_pr6d2d_jobs(now=now, db_path=self.db_path, **kwargs)
+
+
+def inspect_silent_reconciliation(snapshot: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """純唯讀對質：官盤末日落後、法人缺漏、融資過期、鎖庫。全正常則 silent。"""
+    snap = dict(snapshot or {})
+    issues: List[str] = []
+    labels = {
+        "quote_lag": "官盤日線末日落後",
+        "chips_missing": "三大法人明細缺漏",
+        "margin_stale": "晚間融資仍停前日",
+        "db_lock": "資料庫鎖庫或異常狀態",
+    }
+    if snap.get("quote_lag"):
+        issues.append("quote_lag")
+    if snap.get("chips_missing"):
+        issues.append("chips_missing")
+    if snap.get("margin_stale"):
+        issues.append("margin_stale")
+    if snap.get("db_lock"):
+        issues.append("db_lock")
+    silent = not issues
+    alert = ""
+    if issues:
+        bits = [labels[k] for k in issues if k in labels]
+        alert = "盤後靜默對質告警：" + "、".join(bits)
+    return {"silent": silent, "issues": issues, "alert": alert}
+
+
+def collect_reconciliation_snapshot(db_path: str, now=None) -> Dict[str, Any]:
+    snap: Dict[str, Any] = {
+        "quote_lag": False,
+        "chips_missing": False,
+        "margin_stale": False,
+        "db_lock": False,
+    }
+    if not db_path or not os.path.isfile(db_path):
+        snap["db_lock"] = True
+        return snap
+    try:
+        con = sqlite3.connect(f"file:{os.path.abspath(db_path)}?mode=ro", uri=True, timeout=2.0)
+        try:
+            con.execute("PRAGMA query_only=ON")
+            con.execute("SELECT 1")
+        finally:
+            con.close()
+    except sqlite3.OperationalError as exc:
+        msg = str(exc or "").lower()
+        if "locked" in msg or "busy" in msg:
+            snap["db_lock"] = True
+            return snap
+        snap["db_lock"] = True
+        return snap
+    except sqlite3.Error:
+        snap["db_lock"] = True
+        return snap
+    try:
+        from config import fuse_end_date
+        from import_health import latest_complete_quote_date
+
+        fuse = str(fuse_end_date(now) or "").replace("-", "")[:8]
+        latest = str(latest_complete_quote_date(db_path, now=now) or "").replace("-", "")[:8]
+        if not latest or (fuse and latest < fuse):
+            snap["quote_lag"] = True
+    except Exception:
+        snap["quote_lag"] = True
+    try:
+        from chips import check_institutional_coverage
+        from config import fuse_end_date
+
+        fuse = str(fuse_end_date(now) or "").replace("-", "")[:8]
+        health = check_institutional_coverage(db_path, fuse) if fuse else {}
+        snap["chips_missing"] = str(health.get("status") or "") == "ALERT"
+    except Exception:
+        snap["chips_missing"] = True
+    try:
+        from config import fuse_end_date
+        from official_snapshots import is_daily_margin_current
+
+        fuse = str(fuse_end_date(now) or "").replace("-", "")[:8]
+        snap["margin_stale"] = not bool(is_daily_margin_current(db_path, fuse)) if fuse else True
+    except Exception:
+        snap["margin_stale"] = True
+    return snap
+
+
+def run_silent_reconciliation(
+    db_path: str,
+    *,
+    slot: str = "1720",
+    now=None,
+    snapshot: Optional[Dict[str, Any]] = None,
+    send_fn=None,
+) -> Dict[str, Any]:
+    from config import taipei_now
+
+    dt = now or taipei_now()
+    ymd = dt.strftime("%Y%m%d") if hasattr(dt, "strftime") else str(taipei_today_str())
+    tag = "2100" if str(slot) == "2100" else "1720"
+    key = f"silent-recon-{tag}-{ymd}"
+    snap = snapshot if snapshot is not None else collect_reconciliation_snapshot(db_path, now=dt)
+    verdict = inspect_silent_reconciliation(snap)
+    verdict["key"] = key
+    verdict["slot"] = tag
+    if verdict.get("silent"):
+        logger.info("盤後靜默對質 %s 正常，不打擾", key)
+        return verdict
+    alert = verdict.get("alert") or "盤後靜默對質告警"
+    if send_fn is not None:
+        try:
+            send_fn(alert)
+        except TypeError:
+            try:
+                send_fn(alert, "")
+            except Exception:
+                logger.exception("對質告警發送略過")
+        except Exception:
+            logger.exception("對質告警發送略過")
+    elif not os.environ.get("PYTEST_CURRENT_TEST"):
+        try:
+            MainRunner(db_path)._broadcast_family(alert)
+        except Exception:
+            logger.exception("對質告警推播略過")
+    return verdict
+
+
+def run_personal_encrypted_backup(db_path: str, as_of: str = "", *, now=None) -> Dict[str, Any]:
+    from personal_backup import backup_personal_ledger, default_backup_path
+
+    dest = default_backup_path(db_path, now=now)
+    try:
+        return backup_personal_ledger(db_path, dest, now=now)
+    except Exception:
+        logger.exception("個人加密備份失敗（不擋主排程）")
+        return {"ok": False, "skipped": "error", "path": dest}
+
+
+def run_open_session_brief(payload: Optional[Dict[str, Any]] = None, *, send_fn=None) -> Dict[str, Any]:
+    from bot_servers import format_open_brief, send_gated_session_push
+
+    text = format_open_brief(payload)
+    posted = send_fn
+    wrapper = None
+    if posted is not None:
+        wrapper = lambda body, chat_id: posted(body, chat_id)
+    return send_gated_session_push(text, send_fn=wrapper)
+
+
+def run_close_roster_brief(payload: Optional[Dict[str, Any]] = None, *, send_fn=None) -> Dict[str, Any]:
+    from bot_servers import format_close_roster, send_gated_session_push
+
+    text = format_close_roster(payload)
+    wrapper = None
+    if send_fn is not None:
+        wrapper = lambda body, chat_id: send_fn(body, chat_id)
+    return send_gated_session_push(text, send_fn=wrapper)
+
+
+def run_intraday_guard_alerts(
+    events: Optional[List[Dict[str, Any]]] = None,
+    *,
+    as_of: str = "",
+    send_fn=None,
+) -> Dict[str, Any]:
+    from bot_servers import format_intraday_alerts, send_gated_session_push
+
+    text = format_intraday_alerts(events, as_of=as_of)
+    if not text:
+        return {"sent": 0, "skipped": "empty_or_deduped", "text": ""}
+    wrapper = None
+    if send_fn is not None:
+        wrapper = lambda body, chat_id: send_fn(body, chat_id)
+    return send_gated_session_push(text, send_fn=wrapper)
+
+
+def tick_pr6d2d_jobs(
+    now=None,
+    db_path: Optional[str] = None,
+    *,
+    send_fn=None,
+    payload: Optional[Dict[str, Any]] = None,
+    snapshot: Optional[Dict[str, Any]] = None,
+    events: Optional[List[Dict[str, Any]]] = None,
+    force: Optional[tuple] = None,
+) -> Dict[str, Any]:
+    """開市日核對 09:05／盤中警戒／12:45／17:20／21:00／盤後備份。失敗不擋 16:30 融合。"""
+    from config import taipei_now
+    from tw_holidays import closed_tw_session
+
+    report: Dict[str, Any] = {"ran": []}
+    if os.environ.get("PYTEST_CURRENT_TEST") and not db_path and not force:
+        report["skipped"] = "pytest"
+        return report
+    dt = now or taipei_now()
+    path = db_path or get_db_path()
+    forced = set(force or ())
+    try:
+        closed = closed_tw_session(now=dt, db_path=path)
+    except Exception:
+        closed = None
+    mins = int(dt.hour) * 60 + int(dt.minute)
+    ymd = dt.strftime("%Y%m%d")
+    if closed and not forced:
+        report["skipped"] = "closed"
+        return report
+
+    def _safe(name: str, fn) -> None:
+        try:
+            report[name] = fn()
+            report["ran"].append(name)
+        except Exception:
+            logger.exception("PR6D-2D %s 略過（不擋主排程）", name)
+            report[name] = {"ok": False, "skipped": "error"}
+
+    if "open" in forced or mins == 9 * 60 + 5 or (9 * 60 + 5 <= mins <= 9 * 60 + 8):
+        _safe("open", lambda: run_open_session_brief(payload, send_fn=send_fn))
+    if "intraday" in forced or (9 * 60 + 30 <= mins <= 13 * 60 + 25):
+        _safe(
+            "intraday",
+            lambda: run_intraday_guard_alerts(events, as_of=ymd, send_fn=send_fn),
+        )
+    if "close" in forced or (12 * 60 + 45 <= mins <= 12 * 60 + 48):
+        _safe("close", lambda: run_close_roster_brief(payload, send_fn=send_fn))
+    if "backup" in forced or mins >= 16 * 60 + 35:
+        _safe("backup", lambda: run_personal_encrypted_backup(path, as_of=ymd, now=dt))
+    if "recon1720" in forced or (17 * 60 + 20 <= mins <= 17 * 60 + 25):
+        _safe(
+            "recon1720",
+            lambda: run_silent_reconciliation(
+                path, slot="1720", now=dt, snapshot=snapshot, send_fn=send_fn
+            ),
+        )
+    if "recon2100" in forced or (21 * 60 <= mins <= 21 * 60 + 5):
+        _safe(
+            "recon2100",
+            lambda: run_silent_reconciliation(
+                path, slot="2100", now=dt, snapshot=snapshot, send_fn=send_fn
+            ),
+        )
+    return report
 
 
 def main():
