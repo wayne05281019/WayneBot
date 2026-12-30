@@ -508,6 +508,244 @@ def push_phone_update_starting(*, sha: str = "", note: str | None = None) -> int
     return n
 
 
+# ---------- PR 6D-2D：三時段主動推播組裝與安全發送（純文字，非買訊）----------
+TG_SESSION_PUSH_MAX = 1024
+_SESSION_PUSH_BANNED = (
+    "請買", "請賣", "立即買", "立即賣", "買進訊號", "賣出訊號",
+    "一" + "線", "二" + "線", "二三" + "線",
+    "主" + "力成本", "外" + "資成本", "投" + "信成本", "融" + "資成本",
+)
+_INTRADAY_DEDUPE: Dict[tuple, str] = {}
+_INTRADAY_DEDUPE_LOCK = threading.Lock()
+_PR6D2D_TICK_STARTED = False
+
+
+def session_push_enabled() -> bool:
+    raw = (os.getenv("WAYNE_TG_SESSION_PUSH") or "").strip().lower()
+    return raw in ("1", "true", "yes", "on")
+
+
+def session_push_recipients() -> List[str]:
+    try:
+        from config import allowed_telegram_uids
+    except Exception:
+        return []
+    return [str(u).strip() for u in allowed_telegram_uids() if str(u).strip()]
+
+
+def terminal_v2_href(symbol: str, base_url: str = "") -> str:
+    from portrait_chart_v2 import build_terminal_v2_deep_link
+
+    base = str(base_url or os.getenv("WAYNE_PUBLIC_BASE_URL") or "").strip()
+    if not base:
+        base = "https://waynebot-service.onrender.com"
+    return build_terminal_v2_deep_link(base, symbol)
+
+
+def gate_session_push_text(text: str, *, is_public_chat: bool = False) -> str:
+    """七道推播閘門中的文字側：html.escape、長度≤1024、公開群不洩社團原文、禁買賣指令／假勝率。"""
+    from portrait_chart_v2 import guard_public_group_no_club_leak, sanitize_telegram_caption
+
+    raw = str(text or "")
+    for token in _SESSION_PUSH_BANNED:
+        if token in raw:
+            raw = raw.replace(token, "觀察")
+    raw = re.sub(r"勝率\s*\d+(\.\d+)?\s*%", "勝率未校準略", raw)
+    raw = guard_public_group_no_club_leak(raw, is_public_chat=is_public_chat)
+    return sanitize_telegram_caption(raw, max_len=TG_SESSION_PUSH_MAX, already_html=False)
+
+
+def _link_bit(symbol: str) -> str:
+    href = terminal_v2_href(symbol)
+    sid = str(symbol or "").strip().upper()
+    if href:
+        return f"{sid} {href}"
+    return f"{sid} /terminal-v2/{sid}"
+
+
+def format_open_brief(payload: Optional[Dict[str, Any]] = None) -> str:
+    """09:05 開盤重點：大盤雙層安全燈、盤前熱力前段、持股短線防守距離。非買訊。"""
+    data = dict(payload or {})
+    lights = str(data.get("safety_lights") or "雙層安全燈尚未取得官方柱").strip()
+    heat = str(data.get("heatmap_lead") or "盤前熱力前段族群尚未齊").strip()
+    holds = list(data.get("holdings") or [])
+    lines = ["09:05 開盤重點（觀察，非進出場指令）", lights, heat]
+    if not holds:
+        lines.append("持股短線防守：目前沒有進行中持股")
+    for item in holds[:6]:
+        sid = str(item.get("symbol") or "").strip().upper()
+        dist = item.get("defense_distance_pct")
+        dist_s = f"{float(dist):+.1f}%" if dist is not None else "尚無距離"
+        lines.append(f"持股防守 {_link_bit(sid)} 距離 {dist_s}")
+    return gate_session_push_text("\n".join(lines))
+
+
+def format_intraday_alerts(events: Optional[List[Dict[str, Any]]] = None, *, as_of: str = "") -> str:
+    """盤中即時警戒：破防 hint_only、龍頭破防照妖鏡、第5小波魚身滿足帶。同股同類當日去重。"""
+    day = str(as_of or "").replace("-", "")[:8]
+    kept: List[str] = []
+    for ev in list(events or []):
+        if not isinstance(ev, dict):
+            continue
+        sid = str(ev.get("symbol") or "").strip().upper()
+        kind = str(ev.get("kind") or "").strip()
+        if not sid or not kind:
+            continue
+        if not remember_intraday_alert(day, sid, kind):
+            continue
+        if kind == "defense_break":
+            kept.append(
+                f"{_link_bit(sid)} 短線防守距離已觸或低於刻度（10:00 確認 hint_only，非進出場）"
+            )
+        elif kind == "leader_mirror":
+            kept.append(f"{_link_bit(sid)} 同族群龍頭破防照妖鏡（觀察）")
+        elif kind == "wave5_body":
+            kept.append(f"{_link_bit(sid)} 第5小波進入魚身滿足帶，僅作調節提醒")
+    if not kept:
+        return ""
+    return gate_session_push_text("盤中即時警戒（去重，非買賣訊號）\n" + "\n".join(kept[:8]))
+
+
+def format_close_roster(payload: Optional[Dict[str, Any]] = None) -> str:
+    """12:45 尾盤達標名單：選股池頁籤 A 與自選觀察股現況摘要。"""
+    data = dict(payload or {})
+    pool = list(data.get("tab_a") or data.get("pool") or [])
+    watch = list(data.get("watchlist") or [])
+    lines = ["12:45 尾盤達標名單（現況摘要，非買賣訊號）"]
+    if pool:
+        bits = []
+        for item in pool[:8]:
+            sid = str((item.get("symbol") if isinstance(item, dict) else item) or "").strip().upper()
+            if sid:
+                bits.append(_link_bit(sid))
+        lines.append("頁籤A " + "、".join(bits) if bits else "頁籤A 空")
+    else:
+        lines.append("頁籤A 今日沒有達標列")
+    if watch:
+        bits = []
+        for item in watch[:8]:
+            sid = str((item.get("symbol") if isinstance(item, dict) else item) or "").strip().upper()
+            if sid:
+                bits.append(_link_bit(sid))
+        lines.append("自選觀察 " + "、".join(bits))
+    else:
+        lines.append("自選觀察：目前沒有列")
+    return gate_session_push_text("\n".join(lines))
+
+
+def remember_intraday_alert(day: str, symbol: str, kind: str) -> bool:
+    """同股同類當日第一次回 True，之後 False（防洗版）。"""
+    ymd = str(day or "").replace("-", "")[:8]
+    sid = str(symbol or "").strip().upper()
+    k = str(kind or "").strip()
+    if not ymd or not sid or not k:
+        return False
+    key = (ymd, sid, k)
+    with _INTRADAY_DEDUPE_LOCK:
+        if key in _INTRADAY_DEDUPE:
+            return False
+        _INTRADAY_DEDUPE[key] = ymd
+        if len(_INTRADAY_DEDUPE) > 4000:
+            stale = [old for old in _INTRADAY_DEDUPE if old[0] != ymd]
+            for old in stale:
+                _INTRADAY_DEDUPE.pop(old, None)
+        return True
+
+
+def send_gated_session_push(
+    text: str,
+    *,
+    send_fn=None,
+    is_public_chat: bool = False,
+) -> Dict[str, Any]:
+    """僅環境變數明確啟用且有合法 chat_id 才發送。測試預設不打外網。"""
+    out: Dict[str, Any] = {"sent": 0, "skipped": "", "text": ""}
+    gated = gate_session_push_text(text, is_public_chat=is_public_chat)
+    out["text"] = gated
+    if not gated:
+        out["skipped"] = "empty"
+        return out
+    if not session_push_enabled():
+        out["skipped"] = "disabled"
+        return out
+    recips = session_push_recipients()
+    if not recips:
+        out["skipped"] = "no_recipients"
+        return out
+    if os.environ.get("PYTEST_CURRENT_TEST") and send_fn is None:
+        out["skipped"] = "pytest"
+        return out
+    poster = send_fn
+    if poster is None:
+        poster = lambda body, chat_id: _sync_send_whitelist_one(chat_id, body)
+    n = 0
+    for cid in recips:
+        try:
+            if poster(gated, cid):
+                n += 1
+        except Exception:
+            logger.exception("三時段推播略過 uid")
+    out["sent"] = n
+    return out
+
+
+def _sync_send_whitelist_one(chat_id: str, text: str) -> bool:
+    raw = str(text or "").strip()
+    cid = str(chat_id or "").strip()
+    if not raw or not cid:
+        return False
+    try:
+        from config import get_telegram_token
+    except Exception:
+        return False
+    token = str(get_telegram_token() or "").strip()
+    if not token:
+        return False
+    import requests
+
+    resp = requests.post(
+        f"https://api.telegram.org/bot{token}/sendMessage",
+        json={
+            "chat_id": cid,
+            "text": raw,
+            "parse_mode": "HTML",
+            "disable_web_page_preview": True,
+        },
+        timeout=15,
+    )
+    return int(getattr(resp, "status_code", 0) or 0) == 200
+
+
+def ensure_pr6d2d_tick_loop() -> bool:
+    """常駐每 60 秒核對三時段／對質／備份。pytest 與明確關閉不啟動。"""
+    global _PR6D2D_TICK_STARTED
+    if _PR6D2D_TICK_STARTED:
+        return True
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return False
+    if (os.getenv("WAYNE_SKIP_PR6D2D_TICK") or "").strip().lower() in ("1", "true", "yes"):
+        return False
+    if (os.getenv("WAYNE_SKIP_POLLING") or "").strip().lower() in ("1", "true", "yes"):
+        if (os.getenv("WAYNE_PR6D2D_TICK") or "").strip().lower() not in ("1", "true", "yes"):
+            return False
+
+    def _loop():
+        while True:
+            try:
+                from main_runner import tick_pr6d2d_jobs
+
+                tick_pr6d2d_jobs()
+            except Exception:
+                logger.exception("PR6D-2D 排程核對失敗（不擋話筒）")
+            time.sleep(60.0)
+
+    t = threading.Thread(target=_loop, name="pr6d2d-tick", daemon=True)
+    t.start()
+    _PR6D2D_TICK_STARTED = True
+    logger.info("PR6D-2D 三時段／對質／備份核對迴圈已掛上")
+    return True
+
+
 def _http_url(url: str) -> str:
     """Telegram URL 鈕只收 http(s)；缺 scheme 會讓整則訊息送不出去。"""
     u = str(url or "").strip()
@@ -982,6 +1220,10 @@ class WayneTelegramBot:
         self._actor_bg_tasks: Dict[str, list] = {}
         # actor → 飆大多檔結構圖按需會話（名單／預渲快取）；按人才出圖、互不覆蓋。
         self._biaoke_advice_sess: Dict[str, dict] = {}
+        try:
+            ensure_pr6d2d_tick_loop()
+        except Exception:
+            logger.debug("PR6D-2D 排程核對略過", exc_info=True)
 
     @staticmethod
     def _actor_key(
