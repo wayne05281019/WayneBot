@@ -44,6 +44,8 @@ SNAPSHOT_TTL_S = 240.0
 COLD_FETCH_TIMEOUT_S = 3.0
 COLD_NEG_TTL_S = 60.0
 CACHE_MAX_ITEMS = 48
+CACHE_LOCK_WAIT_S = 6.0
+INDUSTRY_CTX_WAIT_S = 0.6
 MINUTE_MEM_TTL_S = 90.0
 MINUTE_MEM_NEG_TTL_S = COLD_NEG_TTL_S
 MINUTE_MEM_MAX = 32
@@ -132,7 +134,15 @@ class TTLSingleFlight:
                 return old
         with self._guard:
             lock = self._locks.setdefault(key, threading.Lock())
-        with lock:
+        acquired = lock.acquire(timeout=CACHE_LOCK_WAIT_S)
+        if not acquired:
+            held, old = self._peek_last_ok(key)
+            if held:
+                if used_fallback is not None:
+                    used_fallback.append(True)
+                return old
+            raise TimeoutError("single_flight_timeout")
+        try:
             ok, value = self._peek(key, ttl)
             if ok:
                 return value
@@ -154,6 +164,8 @@ class TTLSingleFlight:
                 raise
             self.put(key, value)
             return value
+        finally:
+            lock.release()
 
     def clear(self) -> None:
         with self._guard:
@@ -181,11 +193,33 @@ _WATCH_HOLD_LOCK = threading.Lock()
 _WATCH_HOLD_MAX = 80
 
 
+def _call_bounded(fn: Callable[[], Any], timeout_s: float, default: Any = None) -> Any:
+    box: Dict[str, Any] = {"v": default}
+
+    def _run() -> None:
+        try:
+            box["v"] = fn()
+        except Exception:
+            box["v"] = default
+
+    worker = threading.Thread(target=_run, daemon=True)
+    worker.start()
+    worker.join(max(0.05, float(timeout_s)))
+    return box["v"]
+
+
 def _busy_gate(db_path: Optional[str] = None) -> bool:
-    try:
+    def _load() -> bool:
         from busy_window_notice import is_busy_window_active
 
-        return bool(is_busy_window_active(db_path=str(db_path or _db_path() or ""), reclaim_stale=False))
+        return bool(
+            is_busy_window_active(
+                db_path=str(db_path or _db_path() or ""), reclaim_stale=False
+            )
+        )
+
+    try:
+        return bool(_call_bounded(_load, 0.4, False))
     except Exception:
         return False
 
@@ -2170,13 +2204,13 @@ def chart_payload_view(
                                       "disposition": bool(meta.get("is_disposition"))})
     industry_context = None
     skip_stock_chain = bool(_is_index(payload) or sid in INDEX_NAMES)
-    try:
-        if not skip_stock_chain:
+    if not skip_stock_chain:
+        def _load_industry():
             from sector_flow_ledger import get_stock_industry_context
 
-            industry_context = get_stock_industry_context(path, sid, as_of=day, persist=False)
-    except Exception:
-        industry_context = None
+            return get_stock_industry_context(path, sid, as_of=day, persist=False)
+
+        industry_context = _call_bounded(_load_industry, INDUSTRY_CTX_WAIT_S, None)
     chip_context = None
     view_meta = (view.get("meta") or {}) if isinstance(view, dict) else {}
     banner = (presentation.get("regime_banner") or {}) if isinstance(presentation, dict) else {}
@@ -2188,17 +2222,22 @@ def chart_payload_view(
     )
     existing_badges = ["處置分盤"] if disposed else []
     event_badges = list(existing_badges)
-    try:
-        if not skip_stock_chain:
+    if not skip_stock_chain:
+        def _load_chips():
             from chip_context import build_chip_context, build_event_badges
 
-            chip_context = build_chip_context(path, sid, as_of=day, persist=False)
-            event_badges = build_event_badges(
+            ctx = build_chip_context(path, sid, as_of=day, persist=False)
+            badges = build_event_badges(
                 path, sid, as_of=day, existing_badges=existing_badges, persist=False
             )
-    except Exception:
-        chip_context = None
-        event_badges = list(existing_badges)
+            return ctx, badges
+
+        loaded = _call_bounded(_load_chips, INDUSTRY_CTX_WAIT_S, None)
+        if isinstance(loaded, tuple) and len(loaded) == 2:
+            chip_context, event_badges = loaded
+        else:
+            chip_context = None
+            event_badges = list(existing_badges)
     risk_brief = None
     try:
         from stock_risk_brief import build_stock_risk_brief

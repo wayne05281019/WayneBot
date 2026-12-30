@@ -47,7 +47,9 @@ _HEALTH_SUMMARY_CACHE: dict = {
     "freshness": {"at": 0.0, "payload": None},
     "hygiene": {"at": 0.0, "payload": None},
 }
-_HEALTH_SUMMARY_TTL_S = 12.0
+_HEALTH_SUMMARY_TTL_S = 25.0
+_HEALTH_TX_TTL_S = 25.0
+_HEALTH_TX_CACHE: dict = {"path": "", "at": 0.0, "payload": None}
 _HEALTH_RO_TIMEOUT_S = 0.4
 _HEALTH_BUSY_MS = 400
 _HEALTH_REQUIRED_KEYS = (
@@ -176,10 +178,11 @@ def _last_known_db_ok(live: dict, live_last: dict) -> bool:
     return False
 
 
-def _health_summary_cached(kind: str, loader):
-    """coverage／freshness／hygiene：12 秒記憶體快取；撞鎖優先吐上次、沒快取就拋錯。"""
+def _health_summary_cached(kind: str, loader, db_path: str = ""):
+    """coverage／freshness／hygiene：依庫路徑 25 秒快取；撞鎖優先吐上次、沒快取就拋錯。"""
     now = time.time()
-    slot = _HEALTH_SUMMARY_CACHE.setdefault(kind, {"at": 0.0, "payload": None})
+    cache_key = f"{kind}::{db_path or ''}"
+    slot = _HEALTH_SUMMARY_CACHE.setdefault(cache_key, {"at": 0.0, "payload": None})
     if slot.get("payload") is not None and (now - float(slot.get("at") or 0)) < _HEALTH_SUMMARY_TTL_S:
         return slot["payload"]
     try:
@@ -231,6 +234,8 @@ def _health_lock_fallback_payload(live: dict) -> dict:
     payload["uptime_s"] = live.get("uptime_s")
     payload["booting"] = live.get("booting", False)
     payload["git_sha"] = _code_revision()
+    if "polling_alive" in (live or {}):
+        payload["polling_alive"] = live.get("polling_alive")
     return payload
 
 
@@ -384,6 +389,41 @@ def _cheap_health_data() -> dict:
             probe.execute("SELECT name FROM sqlite_master LIMIT 1").fetchone()
         finally:
             probe.close()
+    except sqlite3.OperationalError as exc:
+        if _health_locked_error(exc):
+            last = _HEALTH_DATA_LAST_OK.get("payload")
+            if last is not None:
+                _HEALTH_DATA_CACHE["at"] = now
+                _HEALTH_DATA_CACHE["payload"] = last
+                return last
+            raise
+        last = _HEALTH_DATA_LAST_OK.get("payload")
+        if last is not None:
+            _HEALTH_DATA_CACHE["at"] = now
+            _HEALTH_DATA_CACHE["payload"] = last
+            return last
+        cap = str(fuse_end_date() or "").replace("-", "")[:8]
+        out = {
+            "data_ok": None,
+            "cap": cap,
+            "latest_complete": "",
+            "reasons": [],
+            "biaoke_n": 0,
+            "biaoke_replies": 0,
+            "biaoke_latest_id": "",
+            "biaoke_latest_at": "",
+            "tx_15_n": 0,
+            "tx_zip_n": 0,
+            "tx_15_from": "",
+            "tx_15_to": "",
+            "tx_night_n": 0,
+            "tx_night_high": "",
+            "tx_night_low": "",
+            "tx_night_date": "",
+        }
+        _HEALTH_DATA_CACHE["at"] = now
+        _HEALTH_DATA_CACHE["payload"] = out
+        return out
     except Exception:
         last = _HEALTH_DATA_LAST_OK.get("payload")
         if last is not None:
@@ -500,7 +540,35 @@ def _cheap_health_data() -> dict:
     try:
         from taifex_ticks import tx_health_stats
 
-        out.update(tx_health_stats(path))
+        tx_now = time.time()
+        tx_hit = _HEALTH_TX_CACHE
+        if (
+            tx_hit.get("payload") is not None
+            and tx_hit.get("path") == path
+            and (tx_now - float(tx_hit.get("at") or 0)) < _HEALTH_TX_TTL_S
+        ):
+            out.update(tx_hit["payload"])
+        else:
+            guard = connect_health_readonly(path)
+            try:
+                guard.execute("SELECT 1").fetchone()
+            finally:
+                guard.close()
+            stats = tx_health_stats(path)
+            _HEALTH_TX_CACHE["path"] = path
+            _HEALTH_TX_CACHE["at"] = tx_now
+            _HEALTH_TX_CACHE["payload"] = dict(stats)
+            out.update(stats)
+    except sqlite3.OperationalError as exc:
+        if _health_locked_error(exc):
+            last = _HEALTH_DATA_LAST_OK.get("payload")
+            if last is not None:
+                out.update({k: last.get(k, out.get(k)) for k in (
+                    "tx_15_n", "tx_zip_n", "tx_15_from", "tx_15_to",
+                    "tx_night_n", "tx_night_high", "tx_night_low", "tx_night_date",
+                )})
+            else:
+                raise
     except Exception:
         pass
     # 私人本列數（合計，不含 uid／內容）——換庫後要看得出有沒有從 corrupt 救回
@@ -844,6 +912,7 @@ class HealthHandler(BaseHTTPRequestHandler):
                                 str(get_db_path() or ""),
                                 target_date=str(payload.get("latest_complete") or "") or None,
                             ),
+                            str(get_db_path() or ""),
                         )
                     except sqlite3.OperationalError as exc:
                         if _health_locked_error(exc):
@@ -872,6 +941,7 @@ class HealthHandler(BaseHTTPRequestHandler):
                         payload["table_freshness"] = _health_summary_cached(
                             "freshness",
                             lambda: table_freshness_summary(str(get_db_path() or "")),
+                            str(get_db_path() or ""),
                         )
                     except sqlite3.OperationalError as exc:
                         if _health_locked_error(exc):
@@ -969,6 +1039,7 @@ class HealthHandler(BaseHTTPRequestHandler):
                 payload["data_hygiene"] = _health_summary_cached(
                     "hygiene",
                     lambda: health_hygiene_summary(str(get_db_path() or "")),
+                    str(get_db_path() or ""),
                 )
             except sqlite3.OperationalError as exc:
                 if _health_locked_error(exc):

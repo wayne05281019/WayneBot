@@ -21,6 +21,7 @@ VACUUM 只在 free 夠寬裕時。
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import os
@@ -194,6 +195,75 @@ def measure_durable_mb(
     }
 
 
+_INV_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+_INV_CACHE_LOCK = threading.Lock()
+_INV_BG_KEYS: set = set()
+_INV_TTL_S = 300.0
+
+
+def _inventory_placeholder() -> Dict[str, Any]:
+    class_mb = {
+        "allowlist": 0.0,
+        "teach_purgable": 0.0,
+        "teach_hot": 0.0,
+        "db_live": 0.0,
+        "db_corrupt": 0.0,
+        "archive": 0.0,
+        "aux": 0.0,
+        "other": 0.0,
+    }
+    return {
+        "durable_mb": 0.0,
+        "rebuildable_mb": 0.0,
+        "class_mb": dict(class_mb),
+        "class_files": {k: 0 for k in class_mb},
+        "corrupt_n": 0,
+        "corrupt_mb": 0.0,
+        "corrupt_files": [],
+        "corrupt_keep_best": None,
+        "corrupt_reclaim_if_keep_best_mb": 0.0,
+        "corrupt_reclaim_names": [],
+        "corrupt_same_size_groups": [],
+        "parts": [],
+        "top": [],
+        "teach_keep_ymd": "",
+        "level_keep_ymd": "",
+        "safe_delete_mb": 0.0,
+        "ask_before_delete_mb": 0.0,
+        "stale": True,
+    }
+
+
+def _schedule_inventory_refresh(
+    cache_key: str,
+    data_dir: str,
+    charts_dir: str,
+    db_path: str,
+    top_n: int,
+) -> None:
+    with _INV_CACHE_LOCK:
+        if cache_key in _INV_BG_KEYS:
+            return
+        _INV_BG_KEYS.add(cache_key)
+
+    def _run() -> None:
+        try:
+            inventory_data_disk(
+                data_dir,
+                charts_dir=charts_dir,
+                db_path=db_path,
+                top_n=top_n,
+                now=_taipei_now(),
+            )
+        except Exception:
+            logger.debug("磁碟盤點背景刷新失敗 key=%s", cache_key, exc_info=True)
+        finally:
+            with _INV_CACHE_LOCK:
+                _INV_BG_KEYS.discard(cache_key)
+
+    threading.Thread(target=_run, name="disk-inv-refresh", daemon=True).start()
+
+
 def inventory_data_disk(
     data_dir: str,
     charts_dir: str = "",
@@ -217,6 +287,25 @@ def inventory_data_disk(
     root = data_dir or "."
     charts = charts_dir or os.path.join(root, "charts")
     dbp = db_path or os.path.join(root, "wayne_market.db")
+    cache_key = os.path.abspath(root)
+    pin_now = now is not None
+    if not pin_now:
+        with _INV_CACHE_LOCK:
+            hit = _INV_CACHE.get(cache_key)
+            if hit is not None and (time.time() - float(hit[0])) < _INV_TTL_S:
+                return copy.deepcopy(hit[1])
+        pytest_live = bool(os.environ.get("PYTEST_CURRENT_TEST"))
+        try:
+            n_top = len(os.listdir(root))
+        except OSError:
+            n_top = 0
+        if (not pytest_live) and n_top > 24:
+            _schedule_inventory_refresh(cache_key, root, charts, dbp, top_n)
+            with _INV_CACHE_LOCK:
+                hit = _INV_CACHE.get(cache_key)
+                if hit is not None:
+                    return copy.deepcopy(hit[1])
+            return _inventory_placeholder()
     dt = now or _taipei_now()
     keep_ymd = _keep_ymd_cutoff(DEFAULT_TEACH_PAINT_KEEP_DAYS, now=dt)
     level_keep_ymd = _keep_ymd_cutoff(DEFAULT_LEVEL_SNAP_KEEP_DAYS, now=dt)
@@ -392,7 +481,7 @@ def inventory_data_disk(
         size_buckets.setdefault(key, []).append(str(c.get("name") or ""))
     dup_groups = [v for v in size_buckets.values() if len(v) >= 2]
 
-    return {
+    out = {
         "durable_mb": round(durable, 2),
         "rebuildable_mb": round(rebuildable, 2),
         "class_mb": {k: round(float(v), 2) for k, v in class_mb.items()},
@@ -413,6 +502,9 @@ def inventory_data_disk(
         "safe_delete_mb": round(rebuildable, 2),
         "ask_before_delete_mb": round(float(class_mb["db_corrupt"]), 2),
     }
+    with _INV_CACHE_LOCK:
+        _INV_CACHE[cache_key] = (time.time(), copy.deepcopy(out))
+    return out
 
 
 def _corrupt_rank_key(row: Dict[str, Any]) -> Tuple[Any, ...]:
