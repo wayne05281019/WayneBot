@@ -30,6 +30,7 @@ HEADERS = {
 MIN_TW_CHIPS = 1000
 MIN_TP_CHIPS = 600
 MIN_CHIP_NAMES = 1000
+CHIP_FILLED_MIN = 100  # 與 import_health.MIN_CHIPS_NONZERO 對齊：達標就不重抓
 
 
 class ChipsCoverageError(RuntimeError):
@@ -591,7 +592,15 @@ def datetime_weekday_open(day: str) -> bool:
         return False
 
 
-def backfill_chips(db_path: str = None, days: int = 30, sleep_s: float = 0.45) -> Dict[str, Any]:
+def backfill_chips(
+    db_path: str = None,
+    days: int = 30,
+    sleep_s: float = 0.45,
+    *,
+    skip_filled: bool = True,
+    min_filled: int = CHIP_FILLED_MIN,
+    max_fetch: Optional[int] = None,
+) -> Dict[str, Any]:
     path = db_path or get_db_path()
     conn = _connect(path)
     try:
@@ -602,6 +611,7 @@ def backfill_chips(db_path: str = None, days: int = 30, sleep_s: float = 0.45) -
                 (days,),
             )
         ]
+        filled_n = {d: _chip_nonzero(conn, d) for d in dates} if skip_filled else {}
     finally:
         conn.close()
     sess = requests.Session()
@@ -609,7 +619,18 @@ def backfill_chips(db_path: str = None, days: int = 30, sleep_s: float = 0.45) -
     total = 0
     done = []
     failed: List[str] = []
-    for i, d in enumerate(dates):
+    skipped: List[str] = []
+    deferred: List[str] = []
+    fetched = 0
+    wrote_any = False
+    for d in dates:
+        if skip_filled and int(filled_n.get(d) or 0) >= int(min_filled):
+            skipped.append(d)
+            done.append((d, 0))
+            continue
+        if max_fetch is not None and fetched >= max(0, int(max_fetch)):
+            deferred.append(d)
+            continue
         try:
             n = update_chips_for_date(path, d, sess)
         except ChipsCoverageError as e:
@@ -618,8 +639,12 @@ def backfill_chips(db_path: str = None, days: int = 30, sleep_s: float = 0.45) -
             n = 0
         total += n
         done.append((d, n))
-        if i < len(dates) - 1:
+        fetched += 1
+        wrote_any = True
+        if sleep_s:
             time.sleep(sleep_s)
+    if wrote_any and sleep_s:
+        time.sleep(min(0.5, max(0.2, float(sleep_s))))
     sector = {"ok": True, "dates": [], "written": 0}
     try:
         from money_flow import recompute_sector_flow, sector_flow_missing_dates
@@ -645,6 +670,10 @@ def backfill_chips(db_path: str = None, days: int = 30, sleep_s: float = 0.45) -
         "detail": done[:8],
         "failed_dates": failed[:12],
         "failed_n": len(failed),
+        "skipped_n": len(skipped),
+        "skipped_dates": skipped[:12],
+        "deferred_n": len(deferred),
+        "fetched_n": fetched,
         "ok": not failed,
         "sector_flow": sector,
     }
