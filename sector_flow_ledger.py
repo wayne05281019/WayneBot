@@ -261,8 +261,11 @@ def _secondary_tags(sid: str) -> List[str]:
 _THEME_CACHE: Optional[Dict[str, Any]] = None
 _SEED_CACHE: Optional[Dict[str, List[str]]] = None
 _HEAT_LOCK = threading.Lock()
+_HEAT_FLIGHT = threading.Lock()
 _HEAT_LRU: "OrderedDict[Any, Tuple[float, float, Any]]" = OrderedDict()
+_HEAT_LAST_OK: "OrderedDict[Any, Tuple[float, Any]]" = OrderedDict()
 _HEAT_MAX = 16
+_HEAT_LAST_OK_S = 1800.0
 
 
 def _theme_json() -> Dict[str, Any]:
@@ -435,8 +438,37 @@ def _heat_ttl() -> float:
     if now.weekday() < 5:
         mins = now.hour * 60 + now.minute
         if 9 * 60 <= mins <= 13 * 60 + 30:
-            return 60.0
+            return 300.0
     return 300.0
+
+
+def _heat_busy(db_path: str = "") -> bool:
+    try:
+        from busy_window_notice import is_busy_window_active
+
+        return bool(is_busy_window_active(db_path=str(db_path or ""), reclaim_stale=False))
+    except Exception:
+        return False
+
+
+def _heat_last_get(key: Any) -> Any:
+    now = time.monotonic()
+    with _HEAT_LOCK:
+        hit = _HEAT_LAST_OK.get(key)
+        if not hit:
+            return None
+        ts, val = hit
+        if now - ts > _HEAT_LAST_OK_S:
+            return None
+        return val
+
+
+def _heat_last_put(key: Any, val: Any) -> None:
+    with _HEAT_LOCK:
+        _HEAT_LAST_OK[key] = (time.monotonic(), val)
+        _HEAT_LAST_OK.move_to_end(key)
+        while len(_HEAT_LAST_OK) > _HEAT_MAX:
+            _HEAT_LAST_OK.popitem(last=False)
 
 
 def clear_heatmap_cache() -> None:
@@ -1215,7 +1247,7 @@ def _counter_clusters(
     return clusters
 
 
-def _heatmap_bundle(
+def _heatmap_bundle_compute(
     db_path: str,
     as_of: Optional[str],
     macro_regime: str,
@@ -1315,6 +1347,48 @@ def _heatmap_bundle(
     bundle = {"payload": payload, "ranked": ranked, "mapping": mapping}
     _cache_put(key, bundle, _heat_ttl())
     return bundle
+
+
+def _heatmap_bundle(
+    db_path: str,
+    as_of: Optional[str],
+    macro_regime: str,
+) -> Dict[str, Any]:
+    path = os.path.realpath(str(db_path))
+    as_of_day = _ymd(as_of)
+    regime = str(macro_regime or "chop")
+    hold_key = (path, as_of_day, regime)
+    mtime = _db_mtime(db_path)
+    key = (path, mtime, as_of_day, regime)
+    hit = _cache_get(key)
+    if hit is not None:
+        return hit
+    busy = _heat_busy(db_path)
+    if busy:
+        held = _heat_last_get(hold_key) or _heat_last_get((path, "", regime))
+        if held is not None:
+            return held
+    with _HEAT_FLIGHT:
+        hit = _cache_get(key)
+        if hit is not None:
+            return hit
+        if busy:
+            held = _heat_last_get(hold_key) or _heat_last_get((path, "", regime))
+            if held is not None:
+                return held
+        try:
+            bundle = _heatmap_bundle_compute(db_path, as_of, macro_regime)
+        except Exception:
+            held = _heat_last_get(hold_key) or _heat_last_get((path, "", regime))
+            if held is not None:
+                return held
+            raise
+        day = str((bundle.get("payload") or {}).get("as_of") or as_of_day)
+        key = (path, _db_mtime(db_path), day or as_of_day, regime)
+        _cache_put(key, bundle, _heat_ttl())
+        _heat_last_put((path, day, regime), bundle)
+        _heat_last_put((path, as_of_day, regime), bundle)
+        return bundle
 
 
 def build_sector_heatmap_payload(

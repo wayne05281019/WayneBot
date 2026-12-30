@@ -33,8 +33,10 @@ logger = logging.getLogger(__name__)
 TAIPEI = timezone(timedelta(hours=8))
 TF_ALLOWED = ("60m", "30m", "15m")
 MODES = ("auto", "close")
-PAYLOAD_TTL_S = 45.0
+PAYLOAD_TTL_S = 180.0
 CLOSE_TTL_S = 180.0
+CACHE_LAST_OK_S = 1800.0
+BOOKS_REST_TTL_S = 8.0
 SCANNER_TTL_S = 120.0
 SCANNER_FAIL_TTL_S = 600.0
 SCAN_WATCHDOG_S = 90.0
@@ -80,6 +82,7 @@ def _canonical_sid(sid: str) -> str:
 class TTLSingleFlight:
     def __init__(self, max_items: int = CACHE_MAX_ITEMS) -> None:
         self._data: "OrderedDict[Any, Tuple[float, Any]]" = OrderedDict()
+        self._last_ok: "OrderedDict[Any, Tuple[float, Any]]" = OrderedDict()
         self._locks: Dict[Any, threading.Lock] = {}
         self._guard = threading.Lock()
         self._max = int(max_items)
@@ -96,32 +99,66 @@ class TTLSingleFlight:
     def peek(self, key: Any, ttl: float) -> Tuple[bool, Any]:
         return self._peek(key, ttl)
 
+    def _peek_last_ok(self, key: Any) -> Tuple[bool, Any]:
+        with self._guard:
+            hit = self._last_ok.get(key)
+            if hit is not None and time.monotonic() - hit[0] < CACHE_LAST_OK_S:
+                return True, hit[1]
+        return False, None
+
     def put(self, key: Any, value: Any) -> None:
         with self._guard:
-            self._data[key] = (time.monotonic(), value)
+            stamp = time.monotonic()
+            self._data[key] = (stamp, value)
+            self._last_ok[key] = (stamp, value)
             self._data.move_to_end(key)
+            self._last_ok.move_to_end(key)
             while len(self._data) > self._max:
                 old, _ = self._data.popitem(last=False)
                 self._locks.pop(old, None)
+            while len(self._last_ok) > self._max:
+                self._last_ok.popitem(last=False)
 
-    def get(self, key: Any, ttl: float, fn: Callable[[], Any]) -> Any:
+    def get(self, key: Any, ttl: float, fn: Callable[[], Any], *, busy: bool = False,
+            used_fallback: Optional[List[bool]] = None) -> Any:
         ok, value = self._peek(key, ttl)
         if ok:
             return value
+        if busy:
+            held, old = self._peek_last_ok(key)
+            if held:
+                if used_fallback is not None:
+                    used_fallback.append(True)
+                return old
         with self._guard:
             lock = self._locks.setdefault(key, threading.Lock())
         with lock:
             ok, value = self._peek(key, ttl)
             if ok:
                 return value
+            if busy:
+                held, old = self._peek_last_ok(key)
+                if held:
+                    if used_fallback is not None:
+                        used_fallback.append(True)
+                    return old
             self.compute_calls += 1
-            value = fn()
+            try:
+                value = fn()
+            except Exception:
+                held, old = self._peek_last_ok(key)
+                if held:
+                    if used_fallback is not None:
+                        used_fallback.append(True)
+                    return old
+                raise
             self.put(key, value)
             return value
 
     def clear(self) -> None:
         with self._guard:
             self._data.clear()
+            self._last_ok.clear()
             self._locks.clear()
             self.compute_calls = 0
 
@@ -138,6 +175,45 @@ _COLD_LOCK = threading.Lock()
 _SCAN_STATE: Dict[str, Any] = {"running": set(), "failed": {}, "started": {}, "ready": {}}
 _SCAN_LOCK = threading.Lock()
 BOOKS_ACTIVE_TTL_S = 20.0
+_BOOKS_REST = TTLSingleFlight(max_items=16)
+_WATCH_HOLD: "OrderedDict[str, Tuple[float, Dict[str, Any]]]" = OrderedDict()
+_WATCH_HOLD_LOCK = threading.Lock()
+_WATCH_HOLD_MAX = 80
+
+
+def _busy_gate(db_path: Optional[str] = None) -> bool:
+    try:
+        from busy_window_notice import is_busy_window_active
+
+        return bool(is_busy_window_active(db_path=str(db_path or _db_path() or ""), reclaim_stale=False))
+    except Exception:
+        return False
+
+
+def _usable_books(books: Any) -> bool:
+    return bool(isinstance(books, dict) and (books.get("bids") or books.get("asks")))
+
+
+def _store_watch_hold(row: Dict[str, Any]) -> None:
+    sid = str(row.get("symbol") or "")
+    if not sid or row.get("price") in (None, ""):
+        return
+    with _WATCH_HOLD_LOCK:
+        _WATCH_HOLD[sid] = (time.monotonic(), dict(row))
+        _WATCH_HOLD.move_to_end(sid)
+        while len(_WATCH_HOLD) > _WATCH_HOLD_MAX:
+            _WATCH_HOLD.popitem(last=False)
+
+
+def _replay_watch_hold(sid: str) -> Optional[Dict[str, Any]]:
+    with _WATCH_HOLD_LOCK:
+        hit = _WATCH_HOLD.get(sid)
+        if not hit:
+            return None
+        ts, row = hit
+        if time.monotonic() - ts > CACHE_LAST_OK_S:
+            return None
+        return dict(row)
 
 
 def _db_path() -> str:
@@ -2025,11 +2101,21 @@ def chart_payload_view(
     def compute():
         return _chart_data(sid, day, path, build, builder is None)
 
+    used_fallback: List[bool] = []
     try:
-        payload, history, averages = copy.deepcopy(PAYLOAD_CACHE.get(key, ttl, compute))
+        payload, history, averages = copy.deepcopy(
+            PAYLOAD_CACHE.get(key, ttl, compute, busy=_busy_gate(path), used_fallback=used_fallback)
+        )
     except Exception:
         logger.exception("terminal-v2 payload 失敗 sid=%s", sid)
-        return 500, {"error": "payload_failed"}
+        held, old = PAYLOAD_CACHE._peek_last_ok(key)
+        if held:
+            payload, history, averages = copy.deepcopy(old)
+            used_fallback.append(True)
+        else:
+            return 500, {"error": "payload_failed"}
+    if used_fallback:
+        payload["cache_fallback"] = True
     meta = payload.get("meta") or {}
     if not payload.get("bars_daily"):
         return 404, {"error": "no_data", "symbol": sid}
@@ -2128,7 +2214,7 @@ def chart_payload_view(
         )
     except Exception:
         risk_brief = None
-    return 200, {
+    out = {
         "symbol": sid,
         "tf": tf,
         "mode": mode,
@@ -2145,6 +2231,9 @@ def chart_payload_view(
         "event_badges": event_badges,
         "risk_brief": risk_brief,
     }
+    if used_fallback:
+        out["cache_fallback"] = True
+    return 200, out
 
 
 # ---------------------------------------------------------------------------
@@ -2231,6 +2320,8 @@ def _release_stale_scan(db_path: str, as_of: str) -> bool:
 
 
 def _start_scan(db_path: str, as_of: str) -> str:
+    if _busy_gate(db_path):
+        return "computing"
     key = _scan_key(db_path, as_of)
     _release_stale_scan(db_path, as_of)
     with _SCAN_LOCK:
@@ -2261,6 +2352,72 @@ def _read_scanner_file(db_path: str, as_of: str) -> Optional[Dict[str, Any]]:
     except Exception:
         logger.warning("terminal-v2 選股預算檔壞掉：%s", target.name)
         return None
+
+
+def _scanner_has_candidates(raw: Any) -> bool:
+    if not isinstance(raw, dict):
+        return False
+    if raw.get("candidates"):
+        return True
+    tabs = raw.get("tabs") or {}
+    return any(rows for rows in tabs.values())
+
+
+def _latest_disk_scanner(db_path: str) -> Optional[Dict[str, Any]]:
+    folder = _scanner_dir(db_path)
+    if not folder.is_dir():
+        return None
+    best_day = ""
+    best: Optional[Dict[str, Any]] = None
+    for path in folder.glob("terminal_v2_scanner_*.json"):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if not _scanner_has_candidates(data):
+            continue
+        day = str(data.get("as_of_date") or "").replace("-", "")[:8]
+        if not day:
+            day = path.stem.replace("terminal_v2_scanner_", "")[:8]
+        if day >= best_day:
+            best_day = day
+            best = data
+    return best
+
+
+def _memory_ready_scanner(db_path: str) -> Optional[Dict[str, Any]]:
+    best_day = ""
+    best: Optional[Dict[str, Any]] = None
+    path = str(db_path)
+    with _SCAN_LOCK:
+        ready = dict(_SCAN_STATE.get("ready") or {})
+    for key, payload in ready.items():
+        if isinstance(key, tuple) and str(key[0]) != path:
+            continue
+        if not isinstance(payload, dict) or payload.get("status") != "ready":
+            continue
+        if not _scanner_has_candidates(payload):
+            continue
+        day = str(payload.get("as_of_date") or (key[1] if isinstance(key, tuple) and len(key) > 1 else ""))
+        if day >= best_day:
+            best_day = day
+            best = payload
+    return best
+
+
+def _hold_scanner_payload(db_path: str) -> Optional[Dict[str, Any]]:
+    mem = _memory_ready_scanner(db_path)
+    disk = _latest_disk_scanner(db_path)
+    mem_day = str((mem or {}).get("as_of_date") or "")
+    disk_day = str((disk or {}).get("as_of_date") or "")
+    if disk and disk_day >= mem_day:
+        return _shape_scanner(disk, status="ready", source="disk_hold")
+    if mem:
+        out = dict(mem)
+        out["source"] = mem.get("source") or "live_memory"
+        out["cache_fallback"] = True
+        return out
+    return None
 
 
 def _snapshot_rows(db_path: str, as_of: str) -> List[Dict[str, Any]]:
@@ -2398,11 +2555,20 @@ def scanner_view(as_of: Optional[str] = None, *, db_path: Optional[str] = None) 
     if found is not None:
         shaped = _cache_scan_result(path, day, found, source="precomputed")
         return 200, _overlay_scanner_payload(shaped)
+    hold = _hold_scanner_payload(path)
+    busy = _busy_gate(path)
     key = _scan_key(path, day)
     with _SCAN_LOCK:
         ready = _SCAN_STATE["ready"].get(key)
         already = key in _SCAN_STATE["running"] or day in _SCAN_STATE["running"]
         failed_at = _SCAN_STATE["failed"].get(key) or _SCAN_STATE["failed"].get(day)
+    if busy:
+        if ready:
+            return 200, _overlay_scanner_payload(ready)
+        if hold:
+            return 200, _overlay_scanner_payload(hold)
+        empty = _shape_scanner({"as_of_date": day, "candidates": []}, status="computing", source="busy_hold")
+        return 200, _overlay_scanner_payload(empty)
     if ready:
         if not already:
             _start_scan(path, day)
@@ -2412,8 +2578,12 @@ def scanner_view(as_of: Optional[str] = None, *, db_path: Optional[str] = None) 
     else:
         state = _start_scan(path, day)
     if state == "failed":
+        if hold:
+            return 200, _overlay_scanner_payload(hold)
         empty = _shape_scanner({"as_of_date": day, "candidates": []}, status="failed", source="compute_failed")
         return 200, empty
+    if hold:
+        return 200, _overlay_scanner_payload(hold)
     partial = {"as_of_date": day, "candidates": [
         {**row, "defense_px": row.get("defense"), "invalidation_px": row.get("invalidation")}
         for row in _snapshot_rows(path, day)
@@ -3473,7 +3643,8 @@ def watchlist_quotes_view(symbols, *, db_path=None, now=None):
     session_open = _session_open(now)
     opened = _market_open(bus, now)
     allow_live = bool(opened and session_open)
-    if missing and allow_live:
+    busy = _busy_gate(bus.path)
+    if missing and allow_live and not busy:
         deadline = time.monotonic() + _WATCH_LIVE_WAIT_S
         batch = tuple(sorted(s for s in missing if info[s][0] in ("TWSE", "OTC")))
         job = bus.job(("batch", batch), 12, lambda: _batch(bus, batch, now)) if batch else None
@@ -3485,7 +3656,11 @@ def watchlist_quotes_view(symbols, *, db_path=None, now=None):
             if rows[s]:
                 bus.quotes.put(s, rows[s])
         pending_live = any(not rows.get(s) for s in missing)
-    chips = _watch_chip_snapshot(bus.path, ids)
+    try:
+        chips = {} if busy else _watch_chip_snapshot(bus.path, ids)
+    except sqlite3.Error:
+        chips = {}
+        busy = True
     quotes = []
     for s in ids:
         item = _observe(bus, s, rows[s], now)
@@ -3509,7 +3684,11 @@ def watchlist_quotes_view(symbols, *, db_path=None, now=None):
                     "price_source": "daily_quotes",
                 }
             else:
-                closed = _closed_quote_from_db(bus.path, s)
+                try:
+                    closed = {} if busy else _closed_quote_from_db(bus.path, s)
+                except sqlite3.Error:
+                    closed = {}
+                    busy = True
             if closed:
                 item = {**item, **closed}
                 freshness = "official_close"
@@ -3535,6 +3714,16 @@ def watchlist_quotes_view(symbols, *, db_path=None, now=None):
             "industry_short": "" if index else (snap.get("industry_short") or ""),
             "quote_freshness": freshness,
         })
+        if quotes[-1].get("price") not in (None, ""):
+            _store_watch_hold(quotes[-1])
+        else:
+            held = _replay_watch_hold(s)
+            if held and held.get("price") not in (None, ""):
+                keep = ("price", "close", "pct_change", "change_pct_text", "change",
+                        "live_date", "live_status", "price_source")
+                quotes[-1].update({k: held.get(k) for k in keep if held.get(k) is not None})
+                quotes[-1]["quote_freshness"] = "last_ok"
+                quotes[-1]["cache_fallback"] = True
     return 200, {"quotes": quotes, "skip_polling": not opened or now.hour < 9 or
                  all(frozen or now.hour * 60 + now.minute >= (900 if market == "EM" else 810)
                      for market, frozen, *_ in info.values())}
@@ -4435,7 +4624,24 @@ def orderbook_view(symbol: str, *, db_path: Optional[str] = None) -> Tuple[int, 
         return 400, {"error": "bad_symbol"}
     import fugle_client
 
-    books = fugle_client.STREAM.latest_books(sid) or fugle_client.intraday_books(sid)
+    try:
+        fugle_client.STREAM.wake_resub()
+    except Exception:
+        pass
+    ws = fugle_client.STREAM.latest_books(sid)
+    books = ws if _usable_books(ws) else None
+    if books is None:
+        def rest():
+            return fugle_client.intraday_books(sid)
+
+        try:
+            rest_books = _BOOKS_REST.get(sid, BOOKS_REST_TTL_S, rest)
+        except Exception:
+            rest_books = None
+        books = rest_books if _usable_books(rest_books) else None
+        if books is None:
+            held, old = _BOOKS_REST._peek_last_ok(sid)
+            books = old if held and _usable_books(old) else None
     volumes = fugle_client.intraday_volumes(sid)
     return 200, {
         "symbol": sid,
