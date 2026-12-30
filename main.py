@@ -8,11 +8,13 @@ main.py - WayneBot 統一啟動入口
 
 import logging
 import os
+import sqlite3
 import sys
 import threading
 import time
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 from config import (
     daily_scheduler_enabled,
@@ -37,6 +39,26 @@ logger = logging.getLogger("WayneBot")
 _PROCESS_STARTED_AT = time.time()
 _HEALTH_DATA_CACHE: dict = {"at": 0.0, "payload": None}
 _HEALTH_DATA_TTL_S = 45.0
+_HEALTH_DATA_LAST_OK: dict = {"payload": None}
+_HEALTH_LIVE_LAST_OK: dict = {"snapshot": None}
+_HEALTH_PAYLOAD_LAST_OK: dict = {}
+_HEALTH_RO_TIMEOUT_S = 0.4
+_HEALTH_BUSY_MS = 400
+_HEALTH_REQUIRED_KEYS = (
+    "git_sha",
+    "booting",
+    "uptime_s",
+    "serving",
+    "ok",
+    "db_ok",
+    "data_ok",
+    "polling_alive",
+    "disk_ok",
+    "busy_gate",
+    "fugle_auth_revoked",
+    "latest_complete",
+    "cap",
+)
 # 開機強制種飆大底圖的狀態（失敗不准吞；/health 要看得到）
 _BIAOKE_SEED_STATUS: dict = {
     "biaoke_seed_ok": None,
@@ -79,6 +101,158 @@ def _in_boot_grace() -> bool:
     return _uptime_seconds() < _boot_grace_seconds()
 
 
+def _health_readonly_uri(db_path: str) -> str:
+    raw = str(db_path or "")
+    if raw == ":memory:" or raw.startswith(":memory:"):
+        return raw
+    if raw.startswith("file:"):
+        if "mode=" not in raw:
+            raw = raw + ("&" if "?" in raw else "?") + "mode=ro"
+        return raw
+    return Path(raw).resolve().as_uri() + "?mode=ro"
+
+
+def connect_health_readonly(db_path: str, timeout: float = _HEALTH_RO_TIMEOUT_S) -> sqlite3.Connection:
+    """健檢讀庫：唯讀短逾時。寫鎖時快速拋錯，不准把 /health 卡超過 1 秒。"""
+    uri = _health_readonly_uri(db_path)
+    if uri == ":memory:" or uri.startswith(":memory:"):
+        con = sqlite3.connect(uri, timeout=timeout)
+    else:
+        con = sqlite3.connect(uri, uri=True, timeout=timeout)
+    con.execute(f"PRAGMA busy_timeout={int(_HEALTH_BUSY_MS)}")
+    con.execute("PRAGMA query_only=ON")
+    return con
+
+
+def _health_locked_error(exc: BaseException) -> bool:
+    msg = str(exc).lower()
+    return "locked" in msg or "busy" in msg
+
+
+def _health_db_ok_short(db_path: str) -> bool:
+    """SELECT 1 短逾時；寫鎖拋 OperationalError 給上層改吃上次成功快取。"""
+    path = str(db_path or "").strip()
+    if not path or not os.path.isfile(path):
+        return False
+    try:
+        if os.path.getsize(path) < 1:
+            return False
+    except OSError:
+        return False
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(16)
+    except OSError:
+        return False
+    if not head.startswith(b"SQLite format 3"):
+        return False
+    try:
+        con = connect_health_readonly(path)
+        try:
+            con.execute("SELECT name FROM sqlite_master LIMIT 1").fetchone()
+        finally:
+            con.close()
+        return True
+    except sqlite3.OperationalError as exc:
+        if _health_locked_error(exc):
+            raise
+        return False
+    except sqlite3.Error:
+        return False
+
+
+def _last_known_db_ok(live: dict, live_last: dict) -> bool:
+    """鎖表時沿用上次真實查詢；從未成功過不准硬寫 True。"""
+    if "db_ok" in (live or {}) and live.get("db_ok") is not None:
+        return bool(live.get("db_ok"))
+    if "db_ok" in (live_last or {}) and live_last.get("db_ok") is not None:
+        return bool(live_last.get("db_ok"))
+    return False
+
+
+def _health_lock_fallback_payload(live: dict) -> dict:
+    """寫庫鎖住時 1 秒內回 200：沿用上次成功欄位，缺的用安全預設補齊。"""
+    last = dict(_HEALTH_PAYLOAD_LAST_OK or {})
+    live_last = _HEALTH_LIVE_LAST_OK.get("snapshot") or {}
+    data_last = _HEALTH_DATA_LAST_OK.get("payload") or {}
+    payload = {
+        "service": "WayneBot",
+        "serving": True,
+        "booting": live.get("booting", False),
+        "uptime_s": live.get("uptime_s"),
+        "boot_grace_s": _boot_grace_seconds(),
+        "git_sha": _code_revision(),
+        "ok": True,
+        "status": "healthy",
+        "db_ok": _last_known_db_ok(live, live_last),
+        "db_locked": True,
+        "data_ok": data_last.get("data_ok"),
+        "polling_alive": live_last.get("polling_alive"),
+        "disk_ok": last.get("disk_ok"),
+        "busy_gate": last.get("busy_gate"),
+        "fugle_auth_revoked": last.get("fugle_auth_revoked", False),
+        "latest_complete": data_last.get("latest_complete") or last.get("latest_complete") or "",
+        "cap": data_last.get("cap") or last.get("cap") or "",
+        "serving_reasons": [],
+    }
+    for key in _HEALTH_REQUIRED_KEYS:
+        if key not in payload:
+            payload[key] = last.get(key)
+        if payload.get(key) is None and key in last:
+            payload[key] = last[key]
+    payload["serving"] = True
+    payload["ok"] = True
+    payload["status"] = "healthy"
+    payload["uptime_s"] = live.get("uptime_s")
+    payload["booting"] = live.get("booting", False)
+    payload["git_sha"] = _code_revision()
+    return payload
+
+
+def _health_polling_fields(db_path: str) -> tuple:
+    """健檢心跳：同一條短逾時唯讀連線。寫鎖拋 OperationalError。"""
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+
+    from config import taipei_now
+    from ops_watchdog import HEARTBEAT_POLLING, _POLLING_STALE_SECONDS
+
+    try:
+        con = connect_health_readonly(db_path)
+        try:
+            row = con.execute(
+                "SELECT beat_at FROM ops_heartbeat WHERE kind=?",
+                (str(HEARTBEAT_POLLING),),
+            ).fetchone()
+        finally:
+            con.close()
+    except sqlite3.OperationalError as exc:
+        if _health_locked_error(exc):
+            raise
+        return None, None
+    except sqlite3.Error:
+        return None, None
+    if not row or not row[0]:
+        return None, None
+    try:
+        raw = str(row[0]).strip()
+        if raw.endswith("Z"):
+            raw = raw[:-1] + "+00:00"
+        beat = datetime.fromisoformat(raw)
+    except ValueError:
+        return None, None
+    tw = ZoneInfo("Asia/Taipei")
+    if beat.tzinfo is None:
+        beat = beat.replace(tzinfo=timezone.utc)
+    ref = taipei_now()
+    if getattr(ref, "tzinfo", None) is None:
+        ref = ref.replace(tzinfo=tw)
+    else:
+        ref = ref.astimezone(tw)
+    age = max(0.0, (ref - beat.astimezone(tw)).total_seconds())
+    return age <= float(_POLLING_STALE_SECONDS), age
+
+
 def _liveness_snapshot() -> dict:
     """行程能不能服務：庫可讀、輪詢心跳沒過舊。資料新鮮度不列入。
 
@@ -90,38 +264,78 @@ def _liveness_snapshot() -> dict:
     detail = {"uptime_s": round(_uptime_seconds(), 1), "booting": _in_boot_grace()}
 
     db_ok = False
+    db_locked = False
     try:
-        from import_health import db_liveness_ok
+        # 先走 0.4s 唯讀短逾時，確認不卡寫鎖；通過後才呼叫 db_liveness_ok。
+        # db_liveness_ok 在 import_health 不收 timeout，鎖表時不准讓它等 1s。
+        db_ok = bool(_health_db_ok_short(db_path))
+        if db_ok:
+            from import_health import db_liveness_ok
 
-        db_ok = bool(db_liveness_ok(db_path, min_bytes=1))
+            db_ok = bool(db_liveness_ok(db_path, min_bytes=1))
+    except sqlite3.OperationalError as exc:
+        if _health_locked_error(exc):
+            db_locked = True
+            prev = _HEALTH_LIVE_LAST_OK.get("snapshot") or {}
+            db_ok = _last_known_db_ok({}, prev)
+        else:
+            detail["db_error"] = str(exc)
     except Exception as exc:
         detail["db_error"] = str(exc)
     detail["db_ok"] = db_ok
+    detail["db_locked"] = db_locked
 
     polling = None
-    try:
-        from ops_watchdog import heartbeat_age_seconds, polling_alive
-
-        polling = polling_alive(db_path)
-        detail["polling_age_s"] = heartbeat_age_seconds(db_path, "telegram_polling")
-    except Exception:
-        pass
+    if db_locked:
+        prev = _HEALTH_LIVE_LAST_OK.get("snapshot") or {}
+        polling = prev.get("polling_alive")
+        detail["polling_age_s"] = prev.get("polling_age_s")
+    else:
+        try:
+            polling, age = _health_polling_fields(db_path)
+            detail["polling_age_s"] = age
+        except sqlite3.OperationalError as exc:
+            if _health_locked_error(exc):
+                db_locked = True
+                prev = _HEALTH_LIVE_LAST_OK.get("snapshot") or {}
+                polling = prev.get("polling_alive")
+                detail["polling_age_s"] = prev.get("polling_age_s")
+                detail["db_ok"] = _last_known_db_ok({"db_ok": db_ok}, prev)
+            else:
+                polling = None
+        except sqlite3.Error:
+            polling = None
+        except Exception:
+            pass
+    if db_locked:
+        detail["db_locked"] = True
     detail["polling_alive"] = polling
 
     # 只有「確定壞了」才算不能服務：庫讀不到，或輪詢曾經活著但心跳已停。
     serving = True
     reasons = []
-    if not db_ok:
-        serving = False
-        reasons.append("資料庫無法讀取")
-    if polling is False:
-        serving = False
-        reasons.append("Telegram 輪詢心跳過舊")
-    if not serving and _in_boot_grace():
+    if db_locked:
         serving = True
-        reasons = [f"啟動中（{int(_uptime_seconds())}s）：{'／'.join(reasons)}"]
+        reasons = []
+    else:
+        if not db_ok:
+            serving = False
+            reasons.append("資料庫無法讀取")
+        if polling is False:
+            serving = False
+            reasons.append("Telegram 輪詢心跳過舊")
+        if not serving and _in_boot_grace():
+            serving = True
+            reasons = [f"啟動中（{int(_uptime_seconds())}s）：{'／'.join(reasons)}"]
     detail["serving"] = serving
     detail["serving_reasons"] = reasons
+    if not db_locked:
+        _HEALTH_LIVE_LAST_OK["snapshot"] = {
+            "db_ok": db_ok,
+            "polling_alive": polling,
+            "polling_age_s": detail.get("polling_age_s"),
+            "serving": serving,
+        }
     return detail
 
 
@@ -139,7 +353,49 @@ def _cheap_health_data() -> dict:
     from import_health import latest_complete_quote_date
 
     path = get_db_path()
-    latest = str(latest_complete_quote_date(path) or "").replace("-", "")[:8]
+    try:
+        probe = connect_health_readonly(path)
+        try:
+            probe.execute("SELECT name FROM sqlite_master LIMIT 1").fetchone()
+        finally:
+            probe.close()
+    except Exception:
+        last = _HEALTH_DATA_LAST_OK.get("payload")
+        if last is not None:
+            _HEALTH_DATA_CACHE["at"] = now
+            _HEALTH_DATA_CACHE["payload"] = last
+            return last
+        cap = str(fuse_end_date() or "").replace("-", "")[:8]
+        out = {
+            "data_ok": None,
+            "cap": cap,
+            "latest_complete": "",
+            "reasons": [],
+            "biaoke_n": 0,
+            "biaoke_replies": 0,
+            "biaoke_latest_id": "",
+            "biaoke_latest_at": "",
+            "tx_15_n": 0,
+            "tx_zip_n": 0,
+            "tx_15_from": "",
+            "tx_15_to": "",
+            "tx_night_n": 0,
+            "tx_night_high": "",
+            "tx_night_low": "",
+            "tx_night_date": "",
+        }
+        _HEALTH_DATA_CACHE["at"] = now
+        _HEALTH_DATA_CACHE["payload"] = out
+        return out
+    try:
+        latest = str(latest_complete_quote_date(path) or "").replace("-", "")[:8]
+    except sqlite3.Error:
+        last = _HEALTH_DATA_LAST_OK.get("payload")
+        if last is not None:
+            _HEALTH_DATA_CACHE["at"] = now
+            _HEALTH_DATA_CACHE["payload"] = last
+            return last
+        latest = ""
     cap = str(fuse_end_date() or "").replace("-", "")[:8]
     data_ok = bool(latest and cap and latest >= cap)
     reasons = []
@@ -166,9 +422,7 @@ def _cheap_health_data() -> dict:
         "tx_night_date": "",
     }
     try:
-        import sqlite3
-
-        conn = sqlite3.connect(path, timeout=2.0)
+        conn = connect_health_readonly(path)
         try:
             hit = conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='biaoke_posts'"
@@ -221,6 +475,7 @@ def _cheap_health_data() -> dict:
         out["private_n"] = int(_BIAOKE_SEED_STATUS.get("private_n") or 0)
     _HEALTH_DATA_CACHE["at"] = now
     _HEALTH_DATA_CACHE["payload"] = out
+    _HEALTH_DATA_LAST_OK["payload"] = out
     return out
 
 
@@ -400,6 +655,35 @@ class HealthHandler(BaseHTTPRequestHandler):
             import json
 
             live = _liveness_snapshot()
+            if live.get("db_locked"):
+                payload = _health_lock_fallback_payload(live)
+                try:
+                    from disk_guard import disk_health_fields
+
+                    payload.update(disk_health_fields())
+                except Exception as exc:
+                    payload.setdefault("disk_ok", None)
+                    payload["disk_alert"] = "unknown"
+                    payload["disk_alert_zh"] = f"磁碟用量讀不到：{exc}"
+                try:
+                    from fugle_client import health_flags
+
+                    payload.update(health_flags())
+                except Exception:
+                    payload.setdefault("fugle_auth_revoked", False)
+                payload["serving"] = True
+                payload["ok"] = True
+                payload["status"] = "healthy"
+                body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                try:
+                    self.wfile.write(body)
+                except BrokenPipeError:
+                    pass
+                return
             payload = {
                 "service": "WayneBot",
                 "serving": live.get("serving", False),
@@ -625,6 +909,8 @@ class HealthHandler(BaseHTTPRequestHandler):
                 }
             payload["ok"] = bool(payload["serving"])
             payload["status"] = "healthy" if payload["serving"] else "unhealthy"
+            _HEALTH_PAYLOAD_LAST_OK.clear()
+            _HEALTH_PAYLOAD_LAST_OK.update(payload)
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             self.send_response(200 if payload["serving"] else 503)
             self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -2299,7 +2585,8 @@ def run_web():
             start_market_db_recovery_loop()
     logger.info("啟動 Telegram 聽筒（資料庫索引改背景執行，避免重啟後按鈕無回應）")
 
-    index_delay_s = 600 if render_lite_boot() else 0
+    # boot grace／watchdog 首次睡眠仍 600s；索引再晚 180s，避免同一分鐘雙重寫庫互卡
+    index_delay_s = 780 if render_lite_boot() else 0
     backfill_delay_s = 900 if render_lite_boot() else 0
     if not render_lite_boot() and os.getenv("RENDER"):
         index_delay_s = 60

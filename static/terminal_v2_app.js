@@ -12,7 +12,8 @@
     drawerDigest: '', cloud: null, book: null, bookError: false, bookTimer: 0,
     viewport: {}, live: null, tab: 'scan', strategy: '', picks: [],
     tickTimer: 0, overviewTimer: 0, drawerTimer: 0, scanPollTimer: 0, scanPollLeft: 0, drawerSeq: 0,
-    tickAbort: null, overview: null, headerBadges: [], sideExpanded: false, side: 'watching',
+    tickAbort: null, bookAbort: null, valAbort: null, heatAbort: null,
+    overview: null, headerBadges: [], sideExpanded: false, side: 'watching',
     tfUser: false,
     nameMap: {},
     data: null,
@@ -205,6 +206,8 @@
     $('#why').close();
     clearTimeout(state.tickTimer);
     state.tickAbort?.abort();
+    state.bookAbort?.abort();
+    state.valAbort?.abort();
     const switched = state.symbol !== sid;
     if (switched) {
       state.tfUser = false;
@@ -2280,14 +2283,17 @@
     state.bookTimer = 0;
     if ($('#book-panel').hidden || document.hidden) return;
     const sid = state.symbol;
+    state.bookAbort?.abort();
+    const ctrl = state.bookAbort = new AbortController();
     try {
-      const resp = await fetch('/api/v2/orderbook?symbol=' + encodeURIComponent(sid), {cache:'no-store'});
+      const resp = await fetch('/api/v2/orderbook?symbol=' + encodeURIComponent(sid), {cache:'no-store', signal: ctrl.signal});
       const body = await resp.json();
       if (sid !== state.symbol) return;
       if (!resp.ok) throw new Error('orderbook');
       state.book = body;
       state.bookError = false;
-    } catch {
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
       if (sid !== state.symbol) return;
       state.bookError = true;
     }
@@ -2529,7 +2535,9 @@
     var asOf = day ? String(day).replace(/\D/g, '').slice(0, 8) : '';
     var url = '/api/v2/valuation?symbol=' + encodeURIComponent(sid);
     if (asOf) url += '&as_of=' + encodeURIComponent(asOf);
-    fetch(url, { cache: 'no-store' })
+    state.valAbort?.abort();
+    var ctrl = state.valAbort = new AbortController();
+    fetch(url, { cache: 'no-store', signal: ctrl.signal })
       .then(function (r) {
         if (!r.ok) return { ok: false };
         return r.json().then(function (j) { return { ok: true, body: j }; });
@@ -2539,7 +2547,8 @@
         state.valuation = (res && res.ok && res.body && res.body.ok !== false) ? res.body : { ok: false, symbol: sid };
         if (state.page === 'river') renderRiver();
       })
-      .catch(function () {
+      .catch(function (err) {
+        if (err && err.name === 'AbortError') return;
         if (seq !== state.seq) return;
         state.valuation = { ok: false, symbol: sid };
         if (state.page === 'river') renderRiver();
@@ -2756,18 +2765,17 @@
       renderHeat();
       return;
     }
-    if (state.heatLoading === url) {
-      renderHeat();
-      return;
-    }
+    state.heatAbort?.abort();
+    var ctrl = state.heatAbort = new AbortController();
     state.heatLoading = url;
     renderHeat();
-    fetch(url, { cache: 'no-store' })
+    fetch(url, { cache: 'no-store', signal: ctrl.signal })
       .then(function (r) {
         if (!r.ok) return { ok: false };
         return r.json().then(function (j) { return { ok: true, body: j }; });
       })
       .then(function (res) {
+        if (ctrl.signal.aborted) return;
         state.heatLoading = '';
         if (res && res.ok && res.body && res.body.ok !== false) {
           state.heatmap = res.body;
@@ -2777,7 +2785,8 @@
         }
         if (state.page === 'heat') renderHeat();
       })
-      .catch(function () {
+      .catch(function (err) {
+        if (err && err.name === 'AbortError') return;
         state.heatLoading = '';
         state.heatmap = { ok: false };
         if (state.page === 'heat') renderHeat();

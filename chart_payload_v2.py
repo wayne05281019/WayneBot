@@ -1,6 +1,7 @@
 """ChartPayload v2：只消費既有單一真相與官方柱，不另寫判斷大腦。"""
 from __future__ import annotations
 
+import os
 import sqlite3
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -20,7 +21,7 @@ from intraday_coverage import (
 from phase3_eval import launch_allowed
 from setup_scanner import latest_complete_date
 from single_verdict import subwave_state, underlying_wave
-from wave_core_guard import get_effective_volume, load_market_regime_context, naked_k_classify
+from wave_core_guard import _readonly_sqlite_uri, get_effective_volume, load_market_regime_context, naked_k_classify
 from wave_price_basis import build_pit_adjusted_ohlc, round_tw_tick, structure_frame
 
 DAILY_BARS = 400
@@ -46,6 +47,23 @@ def _ymd(value: Any) -> str:
 
 
 _RAW_RATIO_JUMP = 0.002
+_CHART_RO_TIMEOUT_S = 0.5
+_CHART_BUSY_MS = 500
+
+
+def connect_chart_readonly(db_path: Any, timeout: float = _CHART_RO_TIMEOUT_S) -> sqlite3.Connection:
+    """主圖讀庫：唯讀短逾時。寫鎖時快速拋錯，不准累加等到把執行緒卡死。"""
+    raw = os.fspath(db_path) if not isinstance(db_path, str) else db_path
+    if isinstance(raw, bytes):
+        raw = os.fsdecode(raw)
+    raw = str(raw or "")
+    if raw == ":memory:" or raw.startswith(":memory:"):
+        con = sqlite3.connect(raw, timeout=timeout)
+    else:
+        con = sqlite3.connect(_readonly_sqlite_uri(raw), uri=True, timeout=timeout)
+    con.execute(f"PRAGMA busy_timeout={int(_CHART_BUSY_MS)}")
+    con.execute("PRAGMA query_only=ON")
+    return con
 
 
 def _confirm_raw(frame: pd.DataFrame, confirm_px: Optional[float], market: str = "") -> Optional[float]:
@@ -198,7 +216,7 @@ def _name(symbol: str, db_path: str) -> str:
         return "加權指數"
     # 名錄表排在 emerging_quotes 之前：興櫃 CSV 來源的舊列會寫英文簡稱。
     try:
-        con = sqlite3.connect(db_path)
+        con = connect_chart_readonly(db_path)
         for sql in (
             "SELECT name FROM stocks WHERE stock_id=? LIMIT 1",
             "SELECT stock_name FROM daily_quotes WHERE stock_id=? ORDER BY date DESC LIMIT 1",
@@ -240,7 +258,7 @@ _LISTED_TYPES = {"TWSE", "TW", "OTC", "TWO", "TPEX"}
 def _listed_market(symbol: str, db_path: str) -> str:
     """興櫃轉上市櫃後 emerging_quotes 仍留舊列：上市櫃身分以 stock_universe 或較新的 daily_quotes 為準。"""
     try:
-        con = sqlite3.connect(db_path)
+        con = connect_chart_readonly(db_path)
         try:
             n_daily, daily_max = con.execute(
                 "SELECT COUNT(*), MAX(date) FROM daily_quotes WHERE stock_id=?", (symbol,),
@@ -281,7 +299,7 @@ def _market_code(symbol: str, db_path: str) -> str:
     if listed:
         return listed
     try:
-        con = sqlite3.connect(db_path)
+        con = connect_chart_readonly(db_path)
         hit = con.execute("SELECT 1 FROM emerging_quotes WHERE stock_id=? LIMIT 1", (symbol,)).fetchone()
         con.close()
         if hit:
@@ -310,7 +328,7 @@ def _tick_market(market: str, symbol: str) -> str:
 
 def _load_daily(symbol: str, db_path: str, as_of: str, *, limit: Optional[int] = DAILY_BARS) -> pd.DataFrame:
     sid = _canonical_chart_sid(symbol)
-    con = sqlite3.connect(db_path)
+    con = connect_chart_readonly(db_path)
     try:
         if sid in {"TX"}:
             frame = pd.read_sql_query(
@@ -363,7 +381,7 @@ def _events(symbol: str, db_path: str, as_of: str) -> List[Dict[str, Any]]:
     if _market_code(symbol, db_path) in {"index", "emerging"}:
         return []
     try:
-        con = sqlite3.connect(db_path)
+        con = connect_chart_readonly(db_path)
         rows = con.execute(
             "SELECT stock_id, ex_date, kind, close_before, ref_price, factor, source FROM ex_rights WHERE stock_id=?",
             (symbol,),
@@ -429,7 +447,7 @@ def disposition_intervals(symbol: str, db_path: str, as_of: str) -> Optional[Lis
     """截至 as_of 已公告的處置區間 [start, end]，唯讀。沒有 disposition_notices 表時回 None。"""
     day = _ymd(as_of)
     try:
-        con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        con = connect_chart_readonly(db_path)
     except sqlite3.Error:
         return None
     try:
@@ -984,7 +1002,7 @@ def _pit_pe_eps(db_path: str, symbol: str, as_of: str) -> Tuple[Optional[float],
     if not db_path or len(day) != 8:
         return None, None
     try:
-        con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        con = connect_chart_readonly(db_path)
     except sqlite3.Error:
         return None, None
     try:
