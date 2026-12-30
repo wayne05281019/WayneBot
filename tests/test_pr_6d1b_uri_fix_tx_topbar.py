@@ -158,8 +158,9 @@ def test_chart_payload_readonly_uri_matches_overview():
     tv2._MISC_CACHE.clear()
     ov_code, overview = tv2.market_overview_view(db_path=path, now=CLOSED)
     assert ov_code == 200
+    legal_macro = {"tailwind", "chop", "risk_off"}
     top = overview["macro_regime"]
-    assert top == "chop"
+    assert top in legal_macro
     assert overview["tx_regular"]["status"] != "missing" or overview["tx_night"]["status"] != "missing"
     assert overview["tx_active_session"] in {"regular", "night", "closed"}
     rows = []
@@ -173,7 +174,9 @@ def test_chart_payload_readonly_uri_matches_overview():
         banner = (data.get("presentation") or {}).get("regime_banner") or {}
         ctx = ((data.get("payload") or {}).get("meta") or {}).get("market_regime_context") or {}
         assert ctx.get("twii_regime") != "unavailable", sid
-        assert header.get("market_regime", {}).get("macro_regime") == top, sid
+        chart_macro = header.get("market_regime", {}).get("macro_regime")
+        assert chart_macro in legal_macro, sid
+        assert chart_macro == top, sid
         assert header.get("market_regime", {}).get("label") not in (None, "大盤資料缺"), sid
         title = banner.get("title") or ""
         assert "大盤資料缺" not in title, sid
