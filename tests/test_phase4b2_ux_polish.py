@@ -93,15 +93,16 @@ def test_payload_single_flight_and_isolation(db):
         calls.append(args)
         return _payload()
 
-    def load(tf):
-        return api.chart_payload_view("AB", tf, db_path=db, builder=build)[1]
+    def load(tf, sid="AB"):
+        return api.chart_payload_view(sid, tf, db_path=db, builder=build)[1]
 
     with ThreadPoolExecutor(4) as pool:
         out = list(pool.map(load, ["60m"] * 4))
     assert len(calls) == 1
     out[0]["payload"]["levels"].clear()
     assert load("60m")["payload"]["levels"] == _payload()["levels"]
-    assert load("30m")["tf"] == "30m" and len(calls) == 2
+    assert load("30m")["tf"] == "30m" and len(calls) == 1
+    assert load("60m", "CD")["tf"] == "60m" and len(calls) == 2
 
 
 @pytest.mark.parametrize("sid,name,defense,stop,needle", [
