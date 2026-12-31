@@ -128,20 +128,13 @@
     clearTimeout(warmTimer);
     warming?.abort();
   }
+  const INDEX_SIDS = new Set(['TWII', 'OTC', 'TX', 'TXF1', 'TWOII', 'TWC00']);
+  function isIndexSid(sid) {
+    return INDEX_SIDS.has(String(sid || '').toUpperCase());
+  }
   function warm(sid) {
-    clearTimeout(warmTimer);
-    warmTimer = setTimeout(async () => {
-      const tf = effectiveTF();
-      if (warming || cached(sid, tf) || state.symbol === sid) return;
-      const ctrl = warming = new AbortController();
-      const timeout = setTimeout(() => ctrl.abort(), 4500);
-      try {
-        const resp = await fetch(chartURL(sid, tf), {signal:ctrl.signal, cache:'no-store'});
-        const data = resp.ok && await resp.json();
-        if (data && !ctrl.signal.aborted) remember(data);
-      } catch { /* 預熱失敗不打斷目前畫面 */ }
-      finally { clearTimeout(timeout); warming = null; }
-    }, 180);
+    /* 已關閉滑過自選冷主圖預熱，避免單核白算。保留函式簽名給既有呼叫。 */
+    void sid;
   }
   var $ = function (sel) { return document.querySelector(sel); };
   var STATUS_TEXT = {
@@ -240,7 +233,7 @@
     if (!keepFrame) state.data = null;
     if (switched) {
       clearBookOverlay();
-      loadBook();
+      if (!isIndexSid(sid)) loadBook();
     }
     if (!keepFrame) {
       window.__tv2Layout = {};
@@ -264,17 +257,39 @@
       if (maybeAutoSubwaveTf()) return;
       renderAll();
       $('#progress').hidden = true;
-      loadValuation(sid, seq);
+      if (!isIndexSid(sid)) loadValuation(sid, seq);
+      else {
+        state.valuation = { ok: false, symbol: sid, skip_reason: 'index' };
+      }
       return;
     }
-    loadValuation(sid, seq);
+    if (!isIndexSid(sid)) loadValuation(sid, seq);
+    else state.valuation = { ok: false, symbol: sid, skip_reason: 'index' };
     $('#tb-status').textContent = keepFrame ? ('切換週期 ' + sid + '…') : ('載入 ' + sid + '…');
     fetch(chartURL(sid, tf), {signal:ctrl.signal, cache:'no-store'})
-      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+      .then(function (r) {
+        return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; }).catch(function () {
+          return { ok: r.ok, status: r.status, body: {} };
+        });
+      })
       .then(function (res) {
         if (seq !== state.seq) return;
         if (!res.ok) {
-          $('#tb-status').textContent = sid + '：查無完整行情';
+          if (res.status === 503 && res.body && res.body.error === 'busy_timeout') {
+            $('#tb-status').textContent = '系統忙碌中，請稍後點重試';
+            $('#tb-status').onclick = function () {
+              $('#tb-status').onclick = null;
+              load(sid, state.pick);
+            };
+            toast('系統忙碌中，請稍後點重試');
+            if (switched) clearBookOverlay();
+            return;
+          }
+          if (res.status === 404 || (res.body && res.body.error === 'no_data')) {
+            $('#tb-status').textContent = sid + '：查無完整行情';
+          } else {
+            $('#tb-status').textContent = sid + '：載入失敗';
+          }
           if (switched) clearBookOverlay();
           return;
         }
@@ -608,9 +623,11 @@
   function shouldRejectIncomingLive(prev, incoming) {
     if (!prev || !isFreshLockedLive(prev)) return false;
     if (!incoming) return true;
-    if (incoming.live_status === 'close') return true;
     if (incoming.quote_freshness === 'pending_live') return true;
     const a = liveDateKey(prev), b = liveDateKey(incoming);
+    const official = incoming.quote_freshness === 'official_close' || incoming.live_status === 'close';
+    if (official && (!a || !b || b >= a)) return false;
+    if (incoming.live_status === 'close') return true;
     return !!(a && b && b < a);
   }
   function applyLiveQuoteLock(incoming) {
@@ -618,6 +635,10 @@
     if (!sid) return incoming;
     const prev = liveQuoteLock.get(sid);
     if (shouldRejectIncomingLive(prev, incoming)) return prev;
+    if (incoming && (incoming.quote_freshness === 'official_close' || incoming.live_status === 'close')) {
+      liveQuoteLock.delete(sid);
+      return incoming;
+    }
     if (incoming && isFreshLockedLive(incoming) && (incoming.quote_freshness === 'live' || incoming.quote_freshness == null)) {
       const copy = Object.assign({symbol: sid}, incoming);
       liveQuoteLock.set(sid, copy);
@@ -1693,7 +1714,7 @@
       renderFresh(q);
       renderTug(q);
       renderBook();
-      if (!state.bookTimer && isLiveQuote(state.live) && !marketShut(state.live)) loadBook();
+      if (!state.bookTimer && isLiveQuote(state.live) && !marketShut(state.live) && !isIndexSid(state.symbol)) loadBook();
       renderKeyline();
       renderView();
       renderLadderLive();
@@ -1730,7 +1751,7 @@
     }
     loadOverview();
     startOverviewTimer();
-    loadBook();
+    if (!isIndexSid(state.symbol)) loadBook();
     if (state.data && !state.data.payload.meta.is_liquidity_frozen) pollLive(state.seq);
   }
 
@@ -2352,6 +2373,10 @@
     panel.appendChild(head);
     const q = state.live, shut = marketShut(q);
     const note = text => panel.appendChild(el('div', 'book-note', text));
+    if (isIndexSid(state.symbol)) {
+      note('指數無個股五檔');
+      return;
+    }
     if (shut) note('已收盤：以下為最後取得的資料');
     const data = state.book;
     if (state.bookError) note('盤口暫時無法讀取');
@@ -2406,6 +2431,12 @@
     const sid = state.symbol;
     state.bookAbort?.abort();
     const ctrl = state.bookAbort = new AbortController();
+    if (isIndexSid(sid)) {
+      state.book = { skip_reason: 'index' };
+      state.bookError = false;
+      renderBook();
+      return;
+    }
     try {
       const resp = await fetch('/api/v2/orderbook?symbol=' + encodeURIComponent(sid), {cache:'no-store', signal: ctrl.signal});
       const body = await resp.json();
@@ -2652,6 +2683,11 @@
   }
 
   function loadValuation(sid, seq) {
+    if (isIndexSid(sid)) {
+      state.valuation = { ok: false, symbol: sid, skip_reason: 'index' };
+      if (state.page === 'river') renderRiver();
+      return;
+    }
     var day = state.data && (state.data.as_of_date || state.data.as_of);
     var asOf = day ? String(day).replace(/\D/g, '').slice(0, 8) : '';
     var url = '/api/v2/valuation?symbol=' + encodeURIComponent(sid);
@@ -2697,7 +2733,7 @@
     }
     if (d.ok === false) {
       empty.hidden = false;
-      empty.textContent = '估值資料暫時無法顯示';
+      empty.textContent = d.skip_reason === 'index' ? '指數無個股估值' : '估值資料暫時無法顯示';
       return;
     }
     if (d.non_op_inflation_flag) {

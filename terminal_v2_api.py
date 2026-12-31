@@ -179,6 +179,9 @@ class TTLSingleFlight:
 
 
 PAYLOAD_CACHE = TTLSingleFlight()
+# 全站主圖冷啟動併發上限：放在 compute() 內，同股仍共用一次計算。
+_PAYLOAD_COMPUTE_SLOTS = threading.BoundedSemaphore(2)
+_PAYLOAD_COMPUTE_WAIT_S = 1.8
 _DIRECTORY = TTLSingleFlight(4)
 SCANNER_CACHE = TTLSingleFlight(max_items=8)
 SNAPSHOT_CACHE = TTLSingleFlight(max_items=4)
@@ -2265,7 +2268,13 @@ def chart_payload_view(
     ttl = CLOSE_TTL_S if mode == "close" else PAYLOAD_TTL_S
     key = (path, sid, day, _DAILY_CACHE_TF, mode, quote_mode)
     def compute():
-        return _chart_data(sid, day, path, build, builder is None)
+        got = _PAYLOAD_COMPUTE_SLOTS.acquire(timeout=_PAYLOAD_COMPUTE_WAIT_S)
+        if not got:
+            raise TimeoutError("payload_compute_slots_busy")
+        try:
+            return _chart_data(sid, day, path, build, builder is None)
+        finally:
+            _PAYLOAD_COMPUTE_SLOTS.release()
 
     used_fallback: List[bool] = []
     try:
@@ -3070,7 +3079,7 @@ def _yahoo_minutes(sid, market, day):
         import requests
         from kline_hop import parse_yahoo_chart_bars
 
-        code = "%5ETWII" if sid in {"TWII", "TX", "TXF1"} else "%5ETWOII"
+        code = "%5ETWII" if sid in {"TWII", "TX", "TXF1"} else "%5ETWO"
         resp = requests.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{code}",
                             params={"interval": "1m", "range": "1d"}, headers={"User-Agent": "Mozilla/5.0"}, timeout=2.8)
         return {int(b["t"][8:10]) * 60 + int(b["t"][10:12]): (b["o"], b["h"], b["l"], b["c"], b["v"])
@@ -3896,11 +3905,8 @@ def watchlist_quotes_view(symbols, *, db_path=None, now=None):
                     item["cache_fallback"] = True
                     freshness = "last_ok"
                     reused = True
-            if reused:
-                closed = {}
-            else:
-                closed = {}
             last = snap.get("last_close") if not reused else None
+            closed = {}
             if not reused:
                 if last:
                     prev = snap.get("prev_close")
@@ -3917,10 +3923,9 @@ def watchlist_quotes_view(symbols, *, db_path=None, now=None):
                     }
                 else:
                     try:
-                        closed = {} if busy else _closed_quote_from_db(bus.path, s)
+                        closed = _closed_quote_from_db(bus.path, s)
                     except sqlite3.Error:
                         closed = {}
-                        busy = True
                 if closed:
                     item = {**item, **closed}
                     freshness = "official_close"
@@ -5175,7 +5180,7 @@ def handle_request(handler: Any, route: str) -> None:
         if name not in STATIC_FILES:
             _send_json(handler, 404, {"error": "not_found"}, "no-store")
             return
-        _send(handler, 200, (STATIC_DIR / name).read_bytes(), STATIC_FILES[name], "public, max-age=300")
+        _send(handler, 200, (STATIC_DIR / name).read_bytes(), STATIC_FILES[name], "no-cache")
         return
     if route in ("/terminal-v2", "/terminal-v2/") or route.startswith("/terminal-v2/"):
         tail = route[len("/terminal-v2"):].strip("/")
