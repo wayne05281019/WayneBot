@@ -243,7 +243,8 @@ def test_watchlist_after_hours_busy_falls_back_not_blank(tmp_path, monkeypatch):
 def test_yahoo_otc_index_no_twoii_and_static_js_nocache():
     src = inspect.getsource(api._yahoo_minutes)
     assert "%5ETWOII" not in src
-    assert "%5ETWO" in src
+    assert "%5ETWO" not in src
+    assert "%5ETWII" in src
     h = type("H", (), {})()
     h.path = "/terminal-v2/static/terminal_v2_app.js"
     h.headers = {"Accept-Encoding": ""}

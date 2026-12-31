@@ -441,7 +441,7 @@ def _fetch_otc_yahoo_ohlc(range_: str = "2mo") -> List[Dict[str, Any]]:
 
 
 def _fetch_otc_index_bars() -> List[Dict[str, Any]]:
-    """櫃買指數日線：富果 IX0043 → Yahoo ^TWOII → 舊 TPEx 收盤（OHLC 用收填滿）。"""
+    """櫃買指數日線：櫃買官方月線 → 富果 IX0043。不再打失效 Yahoo 櫃買指數代號。"""
     now = datetime.now(timezone(timedelta(hours=8)))
     months = [(now.year, now.month)]
     y, m = now.year, now.month - 1
@@ -454,8 +454,6 @@ def _fetch_otc_index_bars() -> List[Dict[str, Any]]:
             packed = _otc_complete_bar(row)
             if packed:
                 by_day[packed["date"]] = packed
-    for row in _fetch_otc_yahoo_ohlc():
-        by_day[row["date"]] = row
     for row in _fetch_otc_fugle_ohlc():
         by_day[row["date"]] = row
     return [by_day[k] for k in sorted(by_day)]
