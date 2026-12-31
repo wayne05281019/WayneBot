@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import gzip
+import hmac
 import json
 import logging
 import os
@@ -4694,11 +4695,54 @@ def _header_get(handler, name: str) -> str:
     return ""
 
 
+def _cookie_session_token(handler) -> str:
+    try:
+        import personal_webauthn as wa
+    except Exception:
+        return ""
+    return wa.parse_session_token_from_cookie(_header_get(handler, "Cookie"))
+
+
 def _ops_authorized(handler) -> bool:
-    """fail-closed：環境沒設密鑰或標頭不符一律 401；絕不印出密鑰明文。"""
+    """fail-closed：有效密鑰標頭或有效 Session Cookie 才過；絕不印出密鑰明文。"""
     secret = (os.getenv("WAYNE_OPS_SECRET") or "").strip()
     got = _header_get(handler, "X-Wayne-Ops-Secret")
-    return bool(secret) and got == secret
+    if secret and got:
+        try:
+            if hmac.compare_digest(got, secret):
+                return True
+        except Exception:
+            pass
+    token = _cookie_session_token(handler)
+    if not token:
+        return False
+    try:
+        import personal_webauthn as wa
+
+        return bool(wa.verify_session_token(_db_path(), token))
+    except Exception:
+        return False
+
+
+def _auth_method(handler) -> Optional[str]:
+    secret = (os.getenv("WAYNE_OPS_SECRET") or "").strip()
+    got = _header_get(handler, "X-Wayne-Ops-Secret")
+    if secret and got:
+        try:
+            if hmac.compare_digest(got, secret):
+                return "secret"
+        except Exception:
+            pass
+    token = _cookie_session_token(handler)
+    if token:
+        try:
+            import personal_webauthn as wa
+
+            if wa.verify_session_token(_db_path(), token):
+                return "session"
+        except Exception:
+            return None
+    return None
 
 
 def _json_body(handler) -> Optional[Dict[str, Any]]:
@@ -4802,6 +4846,112 @@ def handle_personal_request(handler, route: str) -> bool:
         return True
 
 
+def handle_auth_request(handler, route: str) -> bool:
+    """Face ID／Passkey 與 Session。未匹配回 False；匹配後已送 JSON。"""
+    if not route.startswith("/api/v2/auth/"):
+        return False
+    import personal_webauthn as wa
+
+    method = _request_method(handler)
+    path = _db_path()
+
+    def _unauth():
+        _send_json(handler, 401, {"ok": False, "error": "unauthorized"}, "no-store")
+        return True
+
+    try:
+        if route == "/api/v2/auth/webauthn/register/begin":
+            if method != "POST":
+                _send_json(handler, 405, {"ok": False, "error": "method_not_allowed"}, "no-store")
+                return True
+            if not _ops_authorized(handler):
+                return _unauth()
+            _send_json(handler, 200, wa.begin_register(path), "no-store")
+            return True
+        if route == "/api/v2/auth/webauthn/register/finish":
+            if method != "POST":
+                _send_json(handler, 405, {"ok": False, "error": "method_not_allowed"}, "no-store")
+                return True
+            if not _ops_authorized(handler):
+                return _unauth()
+            body = _json_body(handler)
+            if body is None:
+                _send_json(handler, 400, {"ok": False, "error": "bad_json"}, "no-store")
+                return True
+            out = wa.finish_register(path, body)
+            code = 200 if out.get("ok") else (400 if out.get("error") == "challenge_invalid" else 400)
+            _send_json(handler, code, out, "no-store")
+            return True
+        if route == "/api/v2/auth/webauthn/login/begin":
+            if method != "POST":
+                _send_json(handler, 405, {"ok": False, "error": "method_not_allowed"}, "no-store")
+                return True
+            out = wa.begin_login(path)
+            if not out.get("ok") and out.get("error") == "no_credentials":
+                _send_json(handler, 404, out, "no-store")
+                return True
+            _send_json(handler, 200 if out.get("ok") else 400, out, "no-store")
+            return True
+        if route == "/api/v2/auth/webauthn/login/finish":
+            if method != "POST":
+                _send_json(handler, 405, {"ok": False, "error": "method_not_allowed"}, "no-store")
+                return True
+            body = _json_body(handler)
+            if body is None:
+                _send_json(handler, 400, {"ok": False, "error": "bad_json"}, "no-store")
+                return True
+            out = wa.finish_login(path, body)
+            if out.get("ok"):
+                cookie = str(out.pop("set_cookie", "") or "")
+                out.pop("token", None)
+                extra = [("Set-Cookie", cookie)] if cookie else None
+                _send_json(handler, 200, out, "no-store", extra_headers=extra)
+                return True
+            err = str(out.get("error") or "auth_failed")
+            code = 400 if err == "challenge_invalid" else 401
+            _send_json(handler, code, {"ok": False, "error": err}, "no-store")
+            return True
+        if route == "/api/v2/auth/logout":
+            if method != "POST":
+                _send_json(handler, 405, {"ok": False, "error": "method_not_allowed"}, "no-store")
+                return True
+            wa.revoke_session_token(path, _cookie_session_token(handler))
+            _send_json(
+                handler,
+                200,
+                {"ok": True},
+                "no-store",
+                extra_headers=[("Set-Cookie", wa.clear_session_cookie_header())],
+            )
+            return True
+        if route == "/api/v2/auth/session":
+            if method != "GET":
+                _send_json(handler, 405, {"ok": False, "error": "method_not_allowed"}, "no-store")
+                return True
+            method_name = _auth_method(handler)
+            _send_json(
+                handler,
+                200,
+                {
+                    "ok": True,
+                    "authenticated": bool(method_name),
+                    "has_credentials": wa.has_registered_credentials(path),
+                    "auth_method": method_name,
+                },
+                "no-store",
+            )
+            return True
+        _send_json(handler, 404, {"ok": False, "error": "not_found"}, "no-store")
+        return True
+    except sqlite3.Error:
+        _send_json(handler, 503, {"ok": False, "error": "db_unavailable"}, "no-store")
+        return True
+    except Exception:
+        logger.exception("auth request failed")
+        _send_json(handler, 500, {"ok": False, "error": "auth_failed"}, "no-store")
+        return True
+
+
 def handle_live_request(handler, route):
     from urllib.parse import parse_qs, urlparse
 
@@ -4825,7 +4975,14 @@ def page_html(symbol: str = "") -> str:
     return raw.replace("__SID__", safe)
 
 
-def _send(handler: Any, code: int, body: bytes, content_type: str, cache: str) -> None:
+def _send(
+    handler: Any,
+    code: int,
+    body: bytes,
+    content_type: str,
+    cache: str,
+    extra_headers: Optional[Sequence[Tuple[str, str]]] = None,
+) -> None:
     accept = str(handler.headers.get("Accept-Encoding") or "") if getattr(handler, "headers", None) else ""
     gz = "gzip" in accept and len(body) > 2048
     if gz:
@@ -4839,6 +4996,9 @@ def _send(handler: Any, code: int, body: bytes, content_type: str, cache: str) -
     if gz:
         handler.send_header("Content-Encoding", "gzip")
         handler.send_header("Vary", "Accept-Encoding")
+    for key, value in extra_headers or ():
+        if key and value is not None:
+            handler.send_header(str(key), str(value))
     handler.end_headers()
     try:
         handler.wfile.write(body)
@@ -4846,9 +5006,22 @@ def _send(handler: Any, code: int, body: bytes, content_type: str, cache: str) -
         pass
 
 
-def _send_json(handler: Any, code: int, payload: Dict[str, Any], cache: str) -> None:
+def _send_json(
+    handler: Any,
+    code: int,
+    payload: Dict[str, Any],
+    cache: str,
+    extra_headers: Optional[Sequence[Tuple[str, str]]] = None,
+) -> None:
     body = json.dumps(payload, ensure_ascii=False, default=str, separators=(",", ":")).encode("utf-8")
-    _send(handler, code, body, "application/json; charset=utf-8", cache if code == 200 else "no-store")
+    _send(
+        handler,
+        code,
+        body,
+        "application/json; charset=utf-8",
+        cache if code == 200 else "no-store",
+        extra_headers=extra_headers,
+    )
 
 
 def _watch_index_live_quote(bus, sid: str, now: datetime, deadline: float) -> Optional[Dict[str, Any]]:
@@ -4951,6 +5124,8 @@ def daily_brief_view(*, phase: Optional[str] = None, db_path: Optional[str] = No
 def handle_request(handler: Any, route: str) -> None:
     from urllib.parse import parse_qs, urlparse
 
+    if handle_auth_request(handler, route):
+        return
     if handle_personal_request(handler, route):
         return
     if route == "/api/v2/symbols":

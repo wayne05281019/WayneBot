@@ -461,6 +461,36 @@ def _m018_personal_ledger_and_tug_eod(conn: sqlite3.Connection) -> None:
     )
 
 
+def _m019_webauthn_auth_tables(conn: sqlite3.Connection) -> None:
+    """Face ID／Passkey 憑證、一次性 challenge、Session 雜湊。不改既有個人五表。"""
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS user_webauthn_credentials (
+            credential_id TEXT PRIMARY KEY,
+            public_key_b64 TEXT NOT NULL,
+            sign_count INTEGER NOT NULL DEFAULT 0,
+            transports TEXT DEFAULT '',
+            label TEXT DEFAULT '',
+            created_at TEXT NOT NULL,
+            last_used_at TEXT
+        );
+        CREATE TABLE IF NOT EXISTS user_webauthn_challenges (
+            challenge TEXT PRIMARY KEY,
+            purpose TEXT NOT NULL,
+            expires_at INTEGER NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS user_auth_sessions (
+            token_hash TEXT PRIMARY KEY,
+            credential_id TEXT,
+            expires_at INTEGER NOT NULL,
+            created_at TEXT NOT NULL,
+            last_seen_at TEXT
+        );
+        """
+    )
+
+
 MIGRATIONS: Tuple[Tuple[int, str, Callable[[sqlite3.Connection], None]], ...] = (
     (1, "daily_quotes 加 source/fetched_at 溯源", _m001_daily_quotes_lineage),
     (2, "daily_sector_flow 加 top_sell_*", _m002_sector_flow_top_sell),
@@ -480,6 +510,7 @@ MIGRATIONS: Tuple[Tuple[int, str, Callable[[sqlite3.Connection], None]], ...] = 
     (16, "sector_flow_daily 五態連續性資金帳本", _m016_sector_flow_daily),
     (17, "daily_inst_detail 與 sector_flow_daily 雙欄", _m017_inst_detail_and_ledger_cols),
     (18, "個人持股快照／雲端自選筆記／收盤拔河定格", _m018_personal_ledger_and_tug_eod),
+    (19, "WebAuthn 憑證／challenge／Session 雜湊", _m019_webauthn_auth_tables),
 )
 
 LATEST_VERSION = max(v for v, _, _ in MIGRATIONS)

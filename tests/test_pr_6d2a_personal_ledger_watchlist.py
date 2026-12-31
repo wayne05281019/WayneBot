@@ -122,9 +122,9 @@ def test_m018_idempotent_three_tables_and_no_user_holdings_or_daily_quotes(tmp_p
     sqlite3.connect(path).close()
     versions = [v for v, _, _ in MIGRATIONS]
     assert 18 in versions
-    assert MIGRATIONS[-1][0] == 18
+    assert MIGRATIONS[-1][0] >= 18
     first = run_migrations(path)
-    assert first["version"] == 18
+    assert first["version"] >= 18
     assert 18 in first["applied"] or first["version"] == 18
     second = run_migrations(path)
     assert second["applied"] == []
