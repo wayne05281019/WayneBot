@@ -1632,6 +1632,55 @@ def scrub_cmoney_chrome_overlay(db_path: str) -> int:
     return n
 
 
+def maybe_absorb_after_ingest(
+    db_path: str,
+    stats: Optional[Dict[str, Any]] = None,
+    *,
+    now: Optional[datetime] = None,
+    absorb_fn: Any = None,
+) -> Dict[str, Any]:
+    """抓文後內嵌彙整：開盤尖峰略過寫庫；進行中則安全略過，不准跟專程排程互鎖。"""
+    out: Dict[str, Any] = {}
+    blob = stats if isinstance(stats, dict) else None
+    dbp = str(db_path or "").strip()
+    if not dbp:
+        out = {"ok": False, "reason": "no_db"}
+        if blob is not None:
+            blob["absorb"] = out
+        return out
+    try:
+        from biaoke_absorb import (
+            absorb_slot_id,
+            in_open_peak_absorb_window,
+            run_absorb,
+            taipei_now,
+        )
+
+        do_absorb = absorb_fn or run_absorb
+        dt = taipei_now(now)
+        if in_open_peak_absorb_window(dt):
+            out = {"ok": True, "skipped": True, "reason": "open_peak"}
+            if blob is not None:
+                blob["absorb"] = out
+            return out
+        slot = absorb_slot_id(dt)
+        if slot:
+            out = do_absorb(dbp, slot=slot, now=dt) or {}
+            if blob is not None:
+                blob["absorb"] = out
+            return out
+        out = {"ok": True, "skipped": True, "reason": "not_slot"}
+        if blob is not None:
+            blob["absorb"] = out
+        return out
+    except Exception:
+        logger.exception("飆大神經元彙整窗略過")
+        out = {"ok": False, "reason": "error"}
+        if blob is not None:
+            blob["absorb"] = out
+        return out
+
+
 def ingest_public_posts(
     corpus_path: str = "",
     *,
@@ -1835,11 +1884,9 @@ def ingest_public_posts(
             stats["skipped_walk"] = True
     if dbp:
         try:
-            from biaoke_absorb import absorb_slot_id, run_absorb, taipei_now
+            from biaoke_absorb import run_absorb
 
-            slot = absorb_slot_id(taipei_now())
-            if slot:
-                stats["absorb"] = run_absorb(dbp, slot=slot)
+            maybe_absorb_after_ingest(dbp, stats, absorb_fn=run_absorb)
         except Exception:
             logger.exception("飆大神經元彙整窗略過")
     if dest and not _is_git_seed_path(dest):

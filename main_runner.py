@@ -76,6 +76,11 @@ _POSTMARKET_RETRY_COOLDOWN_SEC = 1800.0
 _POSTMARKET_ATTEMPTS: Dict[tuple, float] = {}
 # 16:35 後個人加密備份：同日同內容只備一次（記憶體指紋，不寫正式庫）。
 _PR6D2D_BACKUP_MEMO: Dict[str, str] = {}
+# 早報 catch_up：同交易日官方側車對齊一次即停（記憶體，不寫正式庫）。
+_OFFICIAL_SIDECAR_ALIGNED_YMD = ""
+# 開市日 08:45–09:15：catch_up 已寄分支不准再刷官方側車（避開開盤寫鎖尖峰）。
+_SIDECAR_CATCHUP_BLOCK_FROM_MIN = 8 * 60 + 45
+_SIDECAR_CATCHUP_BLOCK_UNTIL_MIN = 9 * 60 + 15
 
 # 開市日台北 >=20:40 融資補抓：失敗最多重試 2 次、間隔 >=15 分；不進 16:30 融合本體。
 _EVENING_MARGIN_COOLDOWN_SEC = 15 * 60
@@ -3630,6 +3635,78 @@ class MainRunner:
             logger.warning("今早官方側車略過：%s", e)
         finally:
             ex.shutdown(wait=False, cancel_futures=True)
+        try:
+            self._note_official_sidecar_aligned()
+        except Exception:
+            pass
+
+    def _note_official_sidecar_aligned(self, ymd: str = "") -> None:
+        """記下本行程今日已對齊官方側車一次（catch_up 不再連刷）。"""
+        global _OFFICIAL_SIDECAR_ALIGNED_YMD
+        day = str(ymd or "").replace("-", "")[:8]
+        if len(day) != 8:
+            try:
+                day = str(taipei_now().strftime("%Y%m%d") or "")[:8]
+            except Exception:
+                day = ""
+        if len(day) != 8:
+            return
+        self._official_sidecar_aligned_ymd = day
+        _OFFICIAL_SIDECAR_ALIGNED_YMD = day
+
+    def _official_sidecar_already_aligned(self, ymd: str = "") -> bool:
+        day = str(ymd or "").replace("-", "")[:8]
+        if len(day) != 8:
+            try:
+                day = str(taipei_now().strftime("%Y%m%d") or "")[:8]
+            except Exception:
+                return False
+        inst = str(getattr(self, "_official_sidecar_aligned_ymd", "") or "")
+        glob = str(_OFFICIAL_SIDECAR_ALIGNED_YMD or "")
+        return bool(day) and day in (inst, glob)
+
+    def _catchup_sidecar_open_peak_blocked(self, now: Optional[datetime] = None) -> bool:
+        """開市日 08:45–09:15 catch_up 不准補刷官方側車。"""
+        try:
+            dt = taipei_now() if now is None else now
+            if getattr(dt, "tzinfo", None) is None:
+                from zoneinfo import ZoneInfo
+
+                dt = dt.replace(tzinfo=ZoneInfo("Asia/Taipei"))
+            ymd = dt.strftime("%Y%m%d")
+            from trading_calendar import is_tw_open_calendar_day
+
+            if not is_tw_open_calendar_day(ymd):
+                return False
+            hm = int(dt.hour) * 60 + int(dt.minute)
+            return (
+                _SIDECAR_CATCHUP_BLOCK_FROM_MIN
+                <= hm
+                <= _SIDECAR_CATCHUP_BLOCK_UNTIL_MIN
+            )
+        except Exception:
+            return False
+
+    def _refresh_official_sidecars_on_morning_skip(
+        self, *, skip_if_done: bool = True
+    ) -> bool:
+        """早報已寄／已算出的 skip 分支：首次仍對側車；同日再 catch_up 或開盤尖峰則略過。
+
+        skip_if_done=False 強制重跑不走這裡。未寄出的 06:30 本體仍直接呼叫
+        ``_refresh_official_sidecars``（首次對齊）。
+        """
+        if skip_if_done and self._catchup_sidecar_open_peak_blocked():
+            logger.info("早報已完成，開盤尖峰略過官方側車（catch_up 不寫庫）")
+            return False
+        if skip_if_done and self._official_sidecar_already_aligned():
+            logger.info("早報已完成，官方側車今日已對齊，略過（catch_up 不連刷）")
+            return False
+        self._refresh_official_sidecars()
+        try:
+            self._note_official_sidecar_aligned()
+        except Exception:
+            pass
+        return True
 
     def _push_morning_winrate(
         self,
@@ -3875,7 +3952,9 @@ class MainRunner:
             if self.honor_push_delivery(key, notes="morning-skip-receipt"):
                 if has_rows:
                     logger.info("早上海選 %s 已有寄出回執，略過寄送；仍對官方側車。", key)
-                    self._refresh_official_sidecars()
+                    self._refresh_official_sidecars_on_morning_skip(
+                        skip_if_done=skip_if_done
+                    )
                     return True
                 logger.warning(
                     "早上海選 %s 已有寄出回執但 screen_sessions 空，重掃補快取（不重寄）",
@@ -3885,11 +3964,15 @@ class MainRunner:
                 rebuild_only = True
             if status == "success" and has_rows:
                 logger.info("早上海選 %s 已寄過，略過寄送；仍對官方側車。", key)
-                self._refresh_official_sidecars()
+                self._refresh_official_sidecars_on_morning_skip(
+                    skip_if_done=skip_if_done
+                )
                 return True
             if status == "computed" and not notify and has_rows:
                 logger.info("早上海選 %s 已算出（不寄），略過；仍對官方側車。", key)
-                self._refresh_official_sidecars()
+                self._refresh_official_sidecars_on_morning_skip(
+                    skip_if_done=skip_if_done
+                )
                 return True
             if status in ("success", "computed") and not has_rows:
                 # success＝已寄過只補快取；computed＝尚未寄到，必須重掃並仍可寄（§14）。

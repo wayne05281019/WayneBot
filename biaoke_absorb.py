@@ -18,6 +18,7 @@ import json
 import logging
 import os
 import sqlite3
+import threading
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -34,6 +35,11 @@ _NIGHT_HM = (1, 0)
 POSTFUSE_SUFFIX = "postfuse"
 # 開機補跑：過這個鐘點才認為當日融合該做完、可補 postfuse
 _POSTFUSE_CATCHUP_AFTER_MIN = 17 * 60
+# 開盤撮合首段：專程彙整與抓文內嵌彙整不准互搶寫鎖
+_OPEN_PEAK_FROM_MIN = 8 * 60 + 58
+_OPEN_PEAK_UNTIL_MIN = 9 * 60 + 8
+_ABSORB_LOCK = threading.Lock()
+_ABSORB_BUSY_TIMEOUT_MS = 8000
 
 
 def _open_session_hms() -> tuple:
@@ -97,6 +103,26 @@ def taipei_now(now: Optional[datetime] = None) -> datetime:
 
 def taipei_stamp(now: Optional[datetime] = None) -> str:
     return taipei_now(now).strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def in_open_peak_absorb_window(now: Optional[datetime] = None) -> bool:
+    """台灣開市日 08:58–09:08：彙整寫庫讓路給開盤尖峰。"""
+    dt = taipei_now(now)
+    ymd = dt.strftime("%Y%m%d")
+    if not is_tw_open_calendar_day(ymd):
+        return False
+    hm = int(dt.hour) * 60 + int(dt.minute)
+    return _OPEN_PEAK_FROM_MIN <= hm <= _OPEN_PEAK_UNTIL_MIN
+
+
+def _connect_absorb(db_path: str, timeout: float = 8.0) -> sqlite3.Connection:
+    """寫庫連線：保留 timeout，並設 busy_timeout 防抖。"""
+    conn = sqlite3.connect(db_path, timeout=timeout)
+    try:
+        conn.execute(f"PRAGMA busy_timeout={int(_ABSORB_BUSY_TIMEOUT_MS)};")
+    except sqlite3.Error:
+        pass
+    return conn
 
 
 def ensure_absorb_tables(db_path: str) -> None:
@@ -267,7 +293,7 @@ def _slot_ran(db_path: str, slot_id: str) -> bool:
     if not db_path or not slot_id:
         return False
     ensure_absorb_tables(db_path)
-    conn = sqlite3.connect(db_path, timeout=8.0)
+    conn = _connect_absorb(db_path, timeout=8.0)
     try:
         row = conn.execute(
             "SELECT 1 FROM biaoke_absorb_runs WHERE slot_id=?", (slot_id,)
@@ -281,7 +307,7 @@ def _slot_ran(db_path: str, slot_id: str) -> bool:
 
 def _mark_slot(db_path: str, slot_id: str, *, posts: int, aux: int, now: Optional[datetime] = None) -> None:
     ensure_absorb_tables(db_path)
-    conn = sqlite3.connect(db_path, timeout=8.0)
+    conn = _connect_absorb(db_path, timeout=8.0)
     try:
         conn.execute(
             """
@@ -725,7 +751,7 @@ def _mark_absorbed(db_path: str, post_ids: Sequence[str], now: Optional[datetime
     if not ids:
         return
     stamp = taipei_stamp(now)
-    conn = sqlite3.connect(db_path, timeout=15.0)
+    conn = _connect_absorb(db_path, timeout=15.0)
     try:
         conn.executemany(
             "UPDATE biaoke_absorb_inbox SET absorbed_at=? WHERE post_id=?",
@@ -743,16 +769,48 @@ def run_absorb(
     slot: str = "",
     force: bool = False,
 ) -> Dict[str, Any]:
-    """開市日 08:00–13:30／10 分、融合後 postfuse、隔日 01:00 把匣丟進神經元。"""
+    """開市日 08:00–13:30／10 分、融合後 postfuse、隔日 01:00 把匣丟進神經元。
+
+    開盤尖峰／互斥鎖包一層；主述新鮮度仍走 refresh_and_check 與
+    run_narrative_self_check（實作在 _run_absorb_locked，不准空窗）。
+    """
     dt = taipei_now(now)
     slot_id = str(slot or planned_slot_id(dt) or absorb_slot_id(dt))
     stats: Dict[str, Any] = {"ok": False, "slot": slot_id, "posts": 0, "neurons": 0, "tz": "Asia/Taipei"}
     if not db_path:
         stats["reason"] = "no_db"
         return stats
+    if in_open_peak_absorb_window(dt) and not force:
+        stats["ok"] = True
+        stats["skipped"] = True
+        stats["reason"] = "open_peak"
+        return stats
     if not slot_id and not force:
         stats["reason"] = "not_slot"
         return stats
+    if not _ABSORB_LOCK.acquire(blocking=False):
+        stats["ok"] = True
+        stats["skipped"] = True
+        stats["reason"] = "busy"
+        logger.info("飆大彙整進行中，略過重入 slot=%s", slot_id)
+        return stats
+    try:
+        # 契約：run_absorb 來源須見 refresh_and_check／run_narrative_self_check
+        return _run_absorb_locked(
+            db_path, dt=dt, slot_id=slot_id, force=force, stats=stats
+        )
+    finally:
+        _ABSORB_LOCK.release()
+
+
+def _run_absorb_locked(
+    db_path: str,
+    *,
+    dt: datetime,
+    slot_id: str,
+    force: bool,
+    stats: Dict[str, Any],
+) -> Dict[str, Any]:
     if slot_id and _slot_ran(db_path, slot_id) and not force:
         stats["ok"] = True
         stats["skipped"] = True
@@ -822,7 +880,7 @@ def run_absorb(
             logger.exception("凌晨默默覆盤失敗")
     if slot_id:
         aux_n = 0
-        conn = sqlite3.connect(db_path, timeout=8.0)
+        conn = _connect_absorb(db_path, timeout=8.0)
         try:
             row = conn.execute("SELECT COUNT(*) FROM biaoke_absorb_aux").fetchone()
             aux_n = int(row[0] if row else 0)
