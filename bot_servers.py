@@ -716,6 +716,65 @@ def _sync_send_whitelist_one(chat_id: str, text: str) -> bool:
     return int(getattr(resp, "status_code", 0) or 0) == 200
 
 
+def _fugle_renew_alert_marker_path() -> str:
+    db = get_db_path()
+    parent = os.path.dirname(os.path.abspath(db)) or "data"
+    return os.path.join(parent, ".wayne_fugle_renew_alert_day")
+
+
+def _maybe_push_fugle_renew_alert(*, now: Optional[datetime] = None) -> bool:
+    """富果續約倒數：僅 7 日窗內、台北 08:30–21:00、每日最多 1 次。不寫正式庫。"""
+    try:
+        from fugle_client import health_flags
+
+        flags = health_flags()
+    except Exception:
+        logger.warning("富果續約告警讀旗標失敗（不擋排程）", exc_info=True)
+        return False
+    if not bool(flags.get("fugle_renew_warning")):
+        return False
+    from zoneinfo import ZoneInfo
+
+    tz = ZoneInfo("Asia/Taipei")
+    stamp = now or datetime.now(tz)
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=tz)
+    else:
+        stamp = stamp.astimezone(tz)
+    minutes = stamp.hour * 60 + stamp.minute
+    if minutes < 8 * 60 + 30 or minutes >= 21 * 60:
+        return False
+    day = stamp.strftime("%Y%m%d")
+    marker = _fugle_renew_alert_marker_path()
+    try:
+        with open(marker, encoding="utf-8") as fh:
+            if fh.read().strip() == day:
+                return False
+    except OSError:
+        pass
+    days_left = flags.get("fugle_renew_days_left")
+    renew_day = str(flags.get("fugle_renew_day") or "2027-01-23").strip() or "2027-01-23"
+    text = f"富果行情授權即將到期：剩餘 {days_left} 日（到期日 {renew_day}）。請於到期前續約。"
+    sent = 0
+    try:
+        sent = int(_sync_send_whitelist_text(text) or 0)
+    except Exception:
+        logger.warning("富果續約告警發送失敗（不擋排程）", exc_info=True)
+        return False
+    if sent <= 0:
+        logger.warning("富果續約告警未送達白名單")
+        return False
+    try:
+        parent = os.path.dirname(marker)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        with open(marker, "w", encoding="utf-8") as fh:
+            fh.write(day)
+    except OSError:
+        logger.warning("富果續約告警去重標記寫入失敗（不擋排程）", exc_info=True)
+    return True
+
+
 def ensure_pr6d2d_tick_loop() -> bool:
     """常駐每 60 秒核對三時段／對質／備份。pytest 與明確關閉不啟動。"""
     global _PR6D2D_TICK_STARTED
@@ -737,6 +796,10 @@ def ensure_pr6d2d_tick_loop() -> bool:
                 tick_pr6d2d_jobs()
             except Exception:
                 logger.exception("PR6D-2D 排程核對失敗（不擋話筒）")
+            try:
+                _maybe_push_fugle_renew_alert()
+            except Exception:
+                logger.warning("富果續約告警核對失敗（不擋排程）", exc_info=True)
             time.sleep(60.0)
 
     t = threading.Thread(target=_loop, name="pr6d2d-tick", daemon=True)
