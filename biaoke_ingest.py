@@ -1983,6 +1983,59 @@ def _carry_parent_names(
     return rows
 
 
+_MARKED_LEVEL_HIT_MEMO: Dict[str, str] = {}
+
+
+def _level_hit_sig(html: str) -> str:
+    nums = []
+    for n in re.findall(r"\d{4,}", str(html or "")):
+        if len(n) == 8 and n.startswith("20"):
+            continue
+        nums.append(n)
+    return ",".join(sorted(set(nums)))
+
+
+def maybe_push_marked_level_hits_once(
+    db_path: str, *, now: Optional[datetime] = None
+) -> Dict[str, Any]:
+    """台北當日＋同一關卡鍵值只推一次（記憶防重；不另動告警模組檔）。"""
+    import biaoke_alert as ba
+
+    dt = now or datetime.now(TAIPEI)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=TAIPEI)
+    else:
+        dt = dt.astimezone(TAIPEI)
+    ymd = dt.strftime("%Y%m%d")
+    orig = ba._send_family
+
+    def _gated(html, **kw):
+        sig = _level_hit_sig(html)
+        if sig and _MARKED_LEVEL_HIT_MEMO.get(ymd) == sig:
+            return 0
+        sent = orig(html, **kw)
+        if sent and sig:
+            _MARKED_LEVEL_HIT_MEMO[ymd] = sig
+        return sent
+
+    ba._send_family = _gated  # type: ignore[method-assign]
+    try:
+        return ba.maybe_push_marked_level_hits(db_path, now=now)
+    finally:
+        ba._send_family = orig
+
+
+def maybe_paint_after_poll(added: int, db_path: str = "") -> bool:
+    """無新文時不空轉畫教具圖；有新文才補畫。"""
+    if int(added or 0) <= 0:
+        return False
+    from biaoke_level_learn import maybe_paint_open_day_after_ingest
+    from config import get_db_path
+
+    maybe_paint_open_day_after_ingest(str(db_path or get_db_path() or ""))
+    return True
+
+
 def _after_ingest_analyze(db_path: str, events: Sequence[Dict[str, Any]]) -> None:
     """抓到就存官方 tape、六顆神經元、觀察、急推（出清／到底／碰已點位）、輔助匣。
 
@@ -2082,13 +2135,12 @@ def _after_ingest_analyze(db_path: str, events: Sequence[Dict[str, Any]]) -> Non
     try:
         from biaoke_alert import (
             maybe_push_drop_alert,
-            maybe_push_marked_level_hits,
             maybe_push_watch_week_posts,
         )
 
         maybe_push_drop_alert(db_path, packed)
         maybe_push_watch_week_posts(db_path, packed)
-        maybe_push_marked_level_hits(db_path)
+        maybe_push_marked_level_hits_once(db_path)
     except Exception:
         logger.exception("飆大緊急推播略過")
     try:
@@ -2114,34 +2166,36 @@ def _after_ingest_analyze(db_path: str, events: Sequence[Dict[str, Any]]) -> Non
         logger.exception("飆大危險時段對質略過")
 
 
-def run_biaoke_ingest_quiet() -> None:
+def run_biaoke_ingest_quiet() -> Dict[str, Any]:
     """排程／輪詢用：失敗不影響 16:30 融合、不進海選。
 
     單元測預設略過真抓（否則 ownership／catch-up 會掛死外網數十分鐘）。
     要測真匯入：設 WAYNE_BIAOKE_INGEST_LIVE=1，或直接呼叫 ingest_public_posts（可塞 Fake session）。
     morning-claim 進行中略過：跟 06:30 全掃搶 DB／記憶體會把常駐 OOM 掉（§14）。
     """
+    empty: Dict[str, Any] = {"added": 0}
     if os.environ.get("PYTEST_CURRENT_TEST") and not os.environ.get(
         "WAYNE_BIAOKE_INGEST_LIVE"
     ):
-        return
+        return empty
     try:
         from main_runner import MainRunner
 
         if MainRunner().morning_claim_is_fresh_running():
             logger.info("飆大輪詢：morning-claim 進行中，略過本輪抓文")
-            return
+            return empty
     except Exception:
         logger.debug("查 morning-claim 略過", exc_info=True)
     try:
         from config import get_db_path
 
-        ingest_public_posts(
+        return ingest_public_posts(
             db_path=get_db_path(),
             refresh_latest=refresh_latest_now(),
-        )
+        ) or empty
     except Exception:
         logger.exception("飆大定時匯入失敗")
+        return empty
 
 
 def start_biaoke_poller() -> Optional[Any]:
@@ -2163,13 +2217,9 @@ def start_biaoke_poller() -> Optional[Any]:
         except Exception:
             logger.exception("飆大舊推文清除略過")
         while True:
-            run_biaoke_ingest_quiet()
+            stats = run_biaoke_ingest_quiet() or {}
             try:
-                # 無新文時仍走稀疏槽（夜盤／盤中偶爾看一下）
-                from biaoke_level_learn import maybe_paint_open_day_after_ingest
-                from config import get_db_path
-
-                maybe_paint_open_day_after_ingest(get_db_path())
+                maybe_paint_after_poll(int((stats or {}).get("added") or 0))
             except Exception:
                 logger.exception("飆大輪詢活畫略過")
             wait = poll_wait_seconds()

@@ -214,7 +214,7 @@ def test_evening_stays_silent_in_every_role(monkeypatch, recorder):
         assert recorder.calls[0][1]["notify"] is False
 
 
-def test_catch_up_after_2100_runs_winrate_on_data_role(monkeypatch, recorder):
+def test_catch_up_after_2100_skips_retired_winrate_on_data_role(monkeypatch, recorder):
     from datetime import datetime
     from zoneinfo import ZoneInfo
 
@@ -224,11 +224,9 @@ def test_catch_up_after_2100_runs_winrate_on_data_role(monkeypatch, recorder):
     main.catch_up_missed_jobs(now)
     kinds = [c[0] for c in recorder.calls]
     # §14：morning before fuse so catch-up cannot DB-lock 早報
-    assert kinds == ["open_check", "morning", "fuse", "evening", "winrate"]
-    wr = [c for c in recorder.calls if c[0] == "winrate"][0]
-    assert wr[1]["skip_if_done"] is True
-    # 預設不寄；話筒改 06:30 早報
-    assert wr[1]["notify"] is False
+    # 21:00 勝率全掃已停用，補跑不再自動呼叫 run_winrate_buypoint
+    assert kinds == ["open_check", "morning", "fuse", "evening"]
+    assert "winrate" not in kinds
 
 
 def test_winrate_dispatch_silent_unless_env(monkeypatch, recorder):
@@ -456,10 +454,7 @@ def test_catch_up_winrate_after_2100(monkeypatch, recorder):
     now = datetime(2026, 10, 2, 21, 5, tzinfo=ZoneInfo("Asia/Taipei"))
     main.catch_up_missed_jobs(now)
     kinds = [c[0] for c in recorder.calls]
-    assert "winrate" in kinds
-    wr = [c for c in recorder.calls if c[0] == "winrate"][0]
-    assert wr[1]["skip_if_done"] is True
-    assert wr[1]["notify"] is False  # 話筒改 06:30；21:00 只落檔
+    assert "winrate" not in kinds
 
 
 def test_catch_up_winrate_stale_roster_before_2100(monkeypatch, recorder):
@@ -477,9 +472,7 @@ def test_catch_up_winrate_stale_roster_before_2100(monkeypatch, recorder):
     now = datetime(2026, 10, 2, 12, 30, tzinfo=ZoneInfo("Asia/Taipei"))
     main.catch_up_missed_jobs(now)
     kinds = [c[0] for c in recorder.calls]
-    assert "winrate" in kinds
-    wr = [c for c in recorder.calls if c[0] == "winrate"][0]
-    assert wr[1]["notify"] is False
+    assert "winrate" not in kinds
 
 
 def test_catch_up_skips_winrate_when_roster_current_before_2100(monkeypatch, recorder):

@@ -40,7 +40,7 @@ def test_ingest_hooks_level_learn_and_live_paint():
     assert "force=bool(level_seen or his_fresh)" in src
     assert "maybe_push_level_teach_update" in src
     poll = inspect.getsource(start_biaoke_poller)
-    assert "maybe_paint_open_day_after_ingest" in poll
+    assert "maybe_paint_after_poll" in poll
 
 
 def test_sparse_slots_not_every_minute():

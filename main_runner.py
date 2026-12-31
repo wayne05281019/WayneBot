@@ -5024,7 +5024,7 @@ def tick_pr6d2d_jobs(
     events: Optional[List[Dict[str, Any]]] = None,
     force: Optional[tuple] = None,
 ) -> Dict[str, Any]:
-    """開市日核對 09:05／盤中警戒／12:45／17:20／21:00／盤後備份。失敗不擋 16:30 融合。"""
+    """開市日核對 09:05／盤中警戒／12:45／盤後備份。17:20／21:00 靜默對質已停用。失敗不擋 16:30 融合。"""
     from config import taipei_now
     from tw_holidays import closed_tw_session
 
@@ -5075,20 +5075,7 @@ def tick_pr6d2d_jobs(
             return out
 
         _safe("backup", _backup_once)
-    if "recon1720" in forced or (17 * 60 + 20 <= mins <= 17 * 60 + 25):
-        _safe(
-            "recon1720",
-            lambda: run_silent_reconciliation(
-                path, slot="1720", now=dt, snapshot=snapshot, send_fn=send_fn
-            ),
-        )
-    if "recon2100" in forced or (21 * 60 <= mins <= 21 * 60 + 5):
-        _safe(
-            "recon2100",
-            lambda: run_silent_reconciliation(
-                path, slot="2100", now=dt, snapshot=snapshot, send_fn=send_fn
-            ),
-        )
+    # recon1720／recon2100 靜默對質告警已停用（不再每分鐘連洗晚間融資）。
     return report
 
 

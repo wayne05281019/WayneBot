@@ -659,7 +659,7 @@ def test_runner_has_winrate_job():
     sig = inspect.signature(MainRunner.run_winrate_buypoint)
     assert "notify" in sig.parameters
     src = open("main.py", encoding="utf-8").read()
-    assert '(21, 0, "winrate")' in src
+    assert '(21, 0, "winrate")' not in src
     assert "run_winrate_buypoint" in src
     runner_src = inspect.getsource(MainRunner.run_winrate_buypoint)
     assert "render_page_pairs" in runner_src
