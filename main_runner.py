@@ -2650,6 +2650,20 @@ class MainRunner:
                 enrich_stocks_from_openapi(self.db_path)
         except Exception as exc:
             logger.info("capital_twd 回填略過：%s", type(exc).__name__)
+        try:
+            from terminal_v2_api import precompute_chart_payload_cache
+
+            cache_rep = precompute_chart_payload_cache(self.db_path, day)
+            report["tracks"]["chart-payload-cache"] = cache_rep
+            logger.info(
+                "圖表快取預計算 as_of=%s ok=%s n=%s",
+                (cache_rep or {}).get("as_of"),
+                (cache_rep or {}).get("ok"),
+                (cache_rep or {}).get("n"),
+            )
+        except Exception as exc:
+            logger.info("圖表快取預計算略過：%s", type(exc).__name__)
+            report["tracks"]["chart-payload-cache"] = "error"
         return report
 
     @staticmethod
