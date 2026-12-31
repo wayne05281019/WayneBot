@@ -54,7 +54,7 @@ EMPTY_TTL_S = 600.0
 WS_FRESH_S = 5.0
 FUSE_END = (16, 30)
 FUGLE_RENEW_DAY = "2027-01-23"
-FUGLE_SYMBOLS = {"TWII": "IX0001", "OTC": "IX0043", "TWOII": "IX0043"}
+FUGLE_SYMBOLS = {"TWII": "IX0001", "OTC": "IX0043", "TWOII": "IX0043", "TWC00": "IX0043"}
 MARKET_STATUSES = ("open", "pre", "after", "closed")
 _HEALTH_CORE = (
     "fugle_configured", "fugle_ws_connected", "quote_primary_source", "fugle_auth_revoked",
@@ -474,8 +474,8 @@ class FugleClient:
         if _is_trial_trade(body):
             return None
         shares = _volume_in_shares(body)
-        bids = _book_levels(body.get("bids") or body.get("bidsOrders"), shares)
-        asks = _book_levels(body.get("asks") or body.get("asksOrders"), shares)
+        bids = _book_levels(_book_raw_levels(body, "bids"), shares)
+        asks = _book_levels(_book_raw_levels(body, "asks"), shares)
         if not bids and not asks:
             return None
         return {"symbol": str(body.get("symbol") or sid), "bids": bids, "asks": asks, "source": "fugle"}
@@ -629,6 +629,13 @@ def fetch_minutes(sid: str, day: str, clock: Dict[str, Any], market: str = "") -
 def _candle_tf(timeframe: Any) -> Optional[str]:
     raw = str(timeframe or "").lower().replace("m", "").strip()
     return raw if raw in _CANDLE_TFS else None
+
+
+def _book_raw_levels(body: Dict[str, Any], side: str) -> Any:
+    """頂層 bids/asks／*Orders，以及巢狀 order.bids／order.asks。"""
+    nested = body.get("order") if isinstance(body.get("order"), dict) else {}
+    orders = "bidsOrders" if side == "bids" else "asksOrders"
+    return body.get(side) or body.get(orders) or nested.get(side) or nested.get(orders)
 
 
 def _book_levels(rows: Any, shares: bool) -> List[Dict[str, Any]]:
@@ -833,10 +840,21 @@ def _trade_body(event: Any) -> Dict[str, Any]:
 
 
 def _is_trial_trade(body: Dict[str, Any]) -> bool:
+    """只認明確試撮。連續搓合時殘留 lastTrial 不可整筆丟棄。
+
+    盤前／無正式成交的逐筆若只帶 lastTrial（既有大單測試），仍視為試撮。
+    """
     if body.get("isTrial") is True:
         return True
-    trial = body.get("lastTrial")
-    return bool(trial)
+    if not body.get("lastTrial"):
+        return False
+    if body.get("lastTrade") is not None or body.get("lastPrice") is not None:
+        return False
+    if "openPrice" in body or "avgPrice" in body:
+        return False
+    if _book_raw_levels(body, "bids") or _book_raw_levels(body, "asks"):
+        return False
+    return True
 
 
 def _is_trade_payload(body: Dict[str, Any]) -> bool:

@@ -1804,6 +1804,16 @@ def _15m_last_day(payload: Dict[str, Any]) -> str:
     return last
 
 
+def _minute_bar_day(bar: Dict[str, Any]) -> str:
+    return _ymd(bar.get("trade_date") or bar.get("timestamp") or bar.get("t"))
+
+
+def _tf_has_day(payload: Dict[str, Any], tf: str, day: str) -> bool:
+    if not day:
+        return False
+    return any(_minute_bar_day(b) == day for b in payload.get(f"bars_{tf}") or [])
+
+
 def _15m_needs_memory_fill(payload: Dict[str, Any], day: str) -> bool:
     meta = payload.get("meta") or {}
     if meta.get("is_liquidity_frozen") or meta.get("is_disposition"):
@@ -1812,13 +1822,12 @@ def _15m_needs_memory_fill(payload: Dict[str, Any], day: str) -> bool:
     bars15 = payload.get("bars_15m") or []
     if not bars15:
         return True
+    if day and not _tf_has_day(payload, "15m", day):
+        return True
     last15 = _15m_last_day(payload)
     if official and last15 < official:
         return True
-    today_n = sum(
-        1 for b in bars15
-        if _ymd(b.get("trade_date") or b.get("timestamp") or b.get("t")) == official
-    )
+    today_n = sum(1 for b in bars15 if _minute_bar_day(b) == official)
     return bool(official and today_n == 0)
 
 
@@ -1885,7 +1894,9 @@ def _hydrate_minutes_from_memory(payload: Dict[str, Any], sid: str, day: str, tf
     meta = payload.get("meta") or {}
     if meta.get("is_liquidity_frozen"):
         return payload
-    if payload.get("bars_60m") and _60m_covers_recent_days(payload, day):
+    if payload.get("bars_60m") and _60m_covers_recent_days(payload, day) and (
+        not day or _tf_has_day(payload, "60m", day)
+    ):
         return payload
     market = str((payload.get("meta") or {}).get("market") or "")
     native60 = [b for b in _mem_bars(sid, "60", market) if str(b.get("t") or "")[:8] <= day]
@@ -2121,9 +2132,14 @@ def chart_payload_view(
     path = db_path or _db_path()
     if not path or not Path(path).exists():
         return 503, {"error": "db_unavailable"}
-    day = _ymd(as_of) or _latest_date(path)
-    build = builder or _build_payload
     clock = now or datetime.now(TAIPEI)
+    today = _ymd(clock.astimezone(TAIPEI).strftime("%Y%m%d"))
+    day = _ymd(as_of) or _latest_date(path)
+    hist_as_of = bool(_ymd(as_of) and _ymd(as_of) != today)
+    live = mode == "auto" and _session_open(clock) and not hist_as_of
+    quote_mode = "intraday_live" if live else "close_fixed"
+    minute_cap = today if live else (_ymd(as_of) or day)
+    build = builder or _build_payload
     try:
         import fugle_client
 
@@ -2131,7 +2147,7 @@ def chart_payload_view(
     except Exception:
         tw_phase = ""
     ttl = CLOSE_TTL_S if mode == "close" else PAYLOAD_TTL_S
-    key = (path, sid, day, tf, mode)
+    key = (path, sid, day, tf, mode, quote_mode)
     def compute():
         return _chart_data(sid, day, path, build, builder is None)
 
@@ -2170,21 +2186,24 @@ def chart_payload_view(
             PAYLOAD_CACHE.put(key, refreshed)
             payload, history, averages = copy.deepcopy(refreshed)
             status, status_day = intraday_status_of(payload, tf, tw_market_phase=tw_phase)
-        elif builder is None:
-            payload = _hydrate_minutes_from_memory(payload, sid, day, tf)
+        if builder is None and (not found or live):
+            payload = _hydrate_minutes_from_memory(payload, sid, minute_cap, tf)
             status, status_day = intraday_status_of(payload, tf, tw_market_phase=tw_phase)
     elif builder is None and not frozen:
-        need_15 = tf == "15m" and _15m_needs_memory_fill(payload, day)
-        need_other = tf != "15m" and not _60m_covers_recent_days(payload, day)
+        need_15 = tf == "15m" and _15m_needs_memory_fill(payload, minute_cap)
+        need_other = tf != "15m" and not (
+            _60m_covers_recent_days(payload, minute_cap) and _tf_has_day(payload, "60m", minute_cap)
+        )
         if need_15 or need_other:
-            payload = _hydrate_minutes_from_memory(payload, sid, day, tf)
+            payload = _hydrate_minutes_from_memory(payload, sid, minute_cap, tf)
             status, status_day = intraday_status_of(payload, tf, tw_market_phase=tw_phase)
+    if live and builder is None and not frozen and not _tf_has_day(payload, tf, today):
+        payload = _hydrate_minutes_from_memory(payload, sid, minute_cap, tf)
+        status, status_day = intraday_status_of(payload, tf, tw_market_phase=tw_phase)
     if builder is None:
         payload = _repair_open_hour_volume(payload, sid, day)
         status, status_day = intraday_status_of(payload, tf, tw_market_phase=tw_phase)
-    live = mode == "auto" and _session_open(clock) and _ymd(clock.astimezone(TAIPEI).strftime("%Y%m%d")) == _ymd(meta.get("latest_daily_date"))
-    quote_mode = "intraday_live" if live else "close_fixed"
-    view = _sanitize(payload, tf, _ymd(meta.get("as_of_date")) or day)
+    view = _sanitize(payload, tf, minute_cap)
     sector = _sector_rank(path, day, sid)
     presentation = build_presentation_model(payload, quote_mode=quote_mode, intraday_status=status, sector_rank=sector)
     levels = {**payload.get("levels", {}), "direction": presentation["verdict"]["direction"]}
@@ -3683,18 +3702,32 @@ def watchlist_quotes_view(symbols, *, db_path=None, now=None):
     opened = _market_open(bus, now)
     allow_live = bool(opened and session_open)
     busy = _busy_gate(bus.path)
-    if missing and allow_live and not busy:
+    index_sids = [s for s in ids if _canonical_sid(s) in {"OTC", "TX"}]
+    stock_missing = [s for s in missing if s not in index_sids]
+    if stock_missing and allow_live and not busy:
         deadline = time.monotonic() + _WATCH_LIVE_WAIT_S
-        batch = tuple(sorted(s for s in missing if info[s][0] in ("TWSE", "OTC")))
+        batch = tuple(sorted(s for s in stock_missing if info[s][0] in ("TWSE", "OTC")))
         job = bus.job(("batch", batch), 12, lambda: _batch(bus, batch, now)) if batch else None
-        single = {s: bus.job(("quote", s), 3, lambda s=s: _lookup(s, info[s][0])) for s in missing if s not in batch}
+        single = {s: bus.job(("quote", s), 3, lambda s=s: _lookup(s, info[s][0])) for s in stock_missing if s not in batch}
         if job:
             rows.update(_result(job, deadline) or {})
         for s, future in single.items():
             rows[s] = _result(future, deadline)
             if rows[s]:
                 bus.quotes.put(s, rows[s])
-        pending_live = any(not rows.get(s) for s in missing)
+        pending_live = any(not rows.get(s) for s in stock_missing)
+    if index_sids and allow_live and not busy:
+        import fugle_client
+
+        idx_deadline = time.monotonic() + fugle_client.MAX_WAIT_S
+        for s in index_sids:
+            if rows.get(s):
+                continue
+            live_q = _watch_index_live_quote(bus, s, now, idx_deadline)
+            if live_q:
+                rows[s] = live_q
+                bus.quotes.put(s, live_q)
+        pending_live = pending_live or any(not rows.get(s) for s in index_sids if s in missing or s in index_sids)
     try:
         chips = {} if busy else _watch_chip_snapshot(bus.path, ids)
     except sqlite3.Error:
@@ -4657,6 +4690,24 @@ def _send_json(handler: Any, code: int, payload: Dict[str, Any], cache: str) -> 
     _send(handler, code, body, "application/json; charset=utf-8", cache if code == 200 else "no-store")
 
 
+def _watch_index_live_quote(bus, sid: str, now: datetime, deadline: float) -> Optional[Dict[str, Any]]:
+    """盤中自選 TXF1／TWC00 走指數／期貨即時口，不受個股 0.12 秒短窗砍斷。"""
+    canon = _canonical_sid(sid)
+    field = _live_tx(False, deadline) if canon in {"TX"} else _live_index(bus, "OTC", now, deadline)
+    px = _num((field or {}).get("value"))
+    if px is None:
+        return None
+    stamp = str((field or {}).get("update_time") or now.strftime("%H:%M:%S"))
+    return {
+        "close": px,
+        "pct_change": (field or {}).get("pct_change"),
+        "change": (field or {}).get("change"),
+        "price_source": (field or {}).get("source"),
+        "update_time": stamp,
+        "feed": (field or {}).get("source"),
+    }
+
+
 def orderbook_view(symbol: str, *, db_path: Optional[str] = None) -> Tuple[int, Dict[str, Any]]:
     sid = str(symbol or "").strip().upper()
     if not _SYMBOL_RE.fullmatch(sid):
@@ -4670,13 +4721,15 @@ def orderbook_view(symbol: str, *, db_path: Optional[str] = None) -> Tuple[int, 
     ws = fugle_client.STREAM.latest_books(sid)
     books = ws if _usable_books(ws) else None
     if books is None:
-        def rest():
-            return fugle_client.intraday_books(sid)
-
-        try:
-            rest_books = _BOOKS_REST.get(sid, BOOKS_REST_TTL_S, rest)
-        except Exception:
-            rest_books = None
+        hit, cached = _BOOKS_REST.peek(sid, BOOKS_REST_TTL_S)
+        rest_books = cached if hit and _usable_books(cached) else None
+        if rest_books is None:
+            try:
+                rest_books = fugle_client.intraday_books(sid)
+            except Exception:
+                rest_books = None
+            if _usable_books(rest_books):
+                _BOOKS_REST.put(sid, rest_books)
         books = rest_books if _usable_books(rest_books) else None
         if books is None:
             held, old = _BOOKS_REST._peek_last_ok(sid)
