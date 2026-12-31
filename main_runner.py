@@ -71,6 +71,8 @@ _PROCESS_BOOT_EPOCH = time.time()
 
 # 提早返回的盤後路徑不經 try_claim_pipeline，下游補跑自己擋重入。
 _POSTMARKET_DOWNSTREAM_LOCK = threading.Lock()
+# 融合主線收尾後的法人歷史側車：同行程只准一條在跑。
+_CHIP_HISTORY_SIDECAR_LOCK = threading.Lock()
 # 排程迴圈盤後每 60 秒補跑一次；缺口補不起來（掃描 0 檔、分 K 無來源）時不可每分鐘重掃重抓。
 _POSTMARKET_RETRY_COOLDOWN_SEC = 1800.0
 _POSTMARKET_ATTEMPTS: Dict[tuple, float] = {}
@@ -1600,7 +1602,7 @@ class MainRunner:
             )
 
         try:
-            from chips import ChipsCoverageError, update_chips_for_date, backfill_chips
+            from chips import ChipsCoverageError, update_chips_for_date
             try:
                 n = update_chips_for_date(self.db_path, self.today_str)
                 logger.info(f"當日法人更新 {n} 列")
@@ -1623,22 +1625,10 @@ class MainRunner:
                     (str(latest).replace("-", ""),),
                 ).fetchone()[0]
             conn.close()
-            # 股→張公式修好後，庫裡若已有「股當張」殘值，chip_sum≠0 不會觸發回補。
-            # 每晚重抓近 90 交易日＋殘值日，把錯單位蓋成張。
-            why = "最近交易日籌碼仍為 0" if chip_sum == 0 else "重抓近窗蓋掉股當張殘值"
-            logger.info("%s，回補近 90 個交易日法人…", why)
-            bf = backfill_chips(self.db_path, days=90)
-            logger.info(f"法人回補：{bf}")
-            try:
-                from chips import rebake_share_as_lot_chip_dates, scrub_share_as_lot_residue_offline
-
-                n_zero = scrub_share_as_lot_residue_offline(self.db_path)
-                rb = rebake_share_as_lot_chip_dates(
-                    self.db_path, since_ymd="20260101", ignore_verified=False
-                )
-                logger.info("法人殘值離線歸零 %s；殘值日重抓 %s", n_zero, rb)
-            except Exception as e_rb:
-                logger.warning("法人殘值重抓略過：%s", e_rb)
+            if chip_sum == 0:
+                logger.info("最近交易日籌碼仍為 0；歷史缺日改由融合收尾後的限額側車補跑")
+            else:
+                logger.info("當日法人已寫入；近窗歷史缺日改由融合收尾後的限額側車補跑")
         except Exception as e:
             logger.error(f"法人籌碼更新失敗: {e}", exc_info=True)
         try:
@@ -3301,6 +3291,7 @@ class MainRunner:
             return True
         start_time = time.time()
         key = str(fuse_key)
+        spawn_chip_sidecar = False
         try:
             from busy_window_notice import busy_window
 
@@ -3340,10 +3331,9 @@ class MainRunner:
                             if hasattr(self.fetcher, "sync_paired_markets"):
                                 self.fetcher.sync_paired_markets()
                             try:
-                                from chips import backfill_chips, update_chips_for_date
+                                from chips import update_chips_for_date
 
                                 update_chips_for_date(self.db_path, cap)
-                                backfill_chips(self.db_path, days=90)
                             except Exception as e_chip:
                                 logger.warning("補齊輪法人再抓略過：%s", e_chip)
                             em_fill = self._sync_emerging_required(
@@ -3400,6 +3390,7 @@ class MainRunner:
                         health.get("em"),
                         elapsed,
                     )
+                    spawn_chip_sidecar = True
                     # 融合 success 只代表官方柱齊；後面各靜默軌自己蓋 sv-* 成功／失敗戳。
                     try:
                         silent_rep = self._run_post_fuse_silent_tracks(cap, skip_ok=False)
@@ -3446,6 +3437,44 @@ class MainRunner:
             except Exception:
                 logger.exception("盤後融合例外後下游補跑失敗")
             return False
+        finally:
+            if spawn_chip_sidecar:
+                self._spawn_chip_history_sidecar()
+
+    def _run_chip_history_sidecar(self) -> None:
+        """融合主線收尾並釋放忙碌窗之後，限額補跑歷史法人缺日（不擋 16:30 落盤）。"""
+        if not _CHIP_HISTORY_SIDECAR_LOCK.acquire(blocking=False):
+            logger.info("法人歷史側車已在跑，略過本輪")
+            return
+        try:
+            from chips import (
+                backfill_chips,
+                rebake_share_as_lot_chip_dates,
+                scrub_share_as_lot_residue_offline,
+            )
+
+            bf = backfill_chips(
+                self.db_path, days=90, skip_filled=True, max_dates=5
+            )
+            logger.info("融合後法人歷史側車回補：%s", bf)
+            n_zero = scrub_share_as_lot_residue_offline(self.db_path)
+            rb = rebake_share_as_lot_chip_dates(
+                self.db_path, since_ymd="20260101", ignore_verified=False, max_dates=5
+            )
+            logger.info("融合後法人殘值離線歸零 %s；殘值日重抓 %s", n_zero, rb)
+        except Exception:
+            logger.exception("融合後法人歷史側車失敗（不回寫融合成功戳）")
+        finally:
+            _CHIP_HISTORY_SIDECAR_LOCK.release()
+
+    def _spawn_chip_history_sidecar(self) -> None:
+        worker = threading.Thread(
+            target=self._run_chip_history_sidecar,
+            name="chip-history-sidecar",
+            daemon=True,
+        )
+        worker.start()
+        logger.info("已排融合後法人歷史側車（單輪最多 5 日）")
 
     def _run_closed_day_morning_digest(
         self,

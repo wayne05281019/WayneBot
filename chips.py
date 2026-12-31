@@ -366,6 +366,14 @@ def _connect(db_path: str, *, timeout_s: float = 30.0, busy_ms: int = 30000) -> 
     return conn
 
 
+def _chip_day_keys(day: str) -> Tuple[str, str]:
+    compact = str(day or "").replace("-", "")[:8]
+    dashed = compact
+    if len(compact) == 8 and compact.isdigit():
+        dashed = f"{compact[:4]}-{compact[4:6]}-{compact[6:8]}"
+    return compact, dashed
+
+
 def _has_daily_inst_detail(conn: sqlite3.Connection) -> bool:
     row = conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='daily_inst_detail'"
@@ -431,6 +439,7 @@ def apply_chips_to_quotes(db_path: str, yyyymmdd: str, chips: Dict[str, Dict[str
     if not chips:
         return 0
     day = str(yyyymmdd or "").replace("-", "")[:8]
+    compact, dashed = _chip_day_keys(day)
     last_err: Optional[BaseException] = None
     for attempt in range(6):
         conn = None
@@ -441,13 +450,14 @@ def apply_chips_to_quotes(db_path: str, yyyymmdd: str, chips: Dict[str, Dict[str
             for sid, c in chips.items():
                 cur.execute(
                     """UPDATE daily_quotes SET foreign_net=?, trust_net=?, dealer_net=?
-                       WHERE replace(date,'-','')=? AND stock_id=?""",
+                       WHERE stock_id=? AND date IN (?, ?)""",
                     (
                         int(c.get("foreign_net", 0) or 0),
                         int(c.get("trust_net", 0) or 0),
                         int(c.get("dealer_net", 0) or 0),
-                        day,
                         sid,
+                        compact,
+                        dashed,
                     ),
                 )
                 updated += cur.rowcount
@@ -495,13 +505,14 @@ def update_chips_for_date(
 
 
 def _chip_nonzero(conn: sqlite3.Connection, day: str) -> int:
+    compact, dashed = _chip_day_keys(day)
     row = conn.execute(
         """
         SELECT COUNT(*) FROM daily_quotes
-        WHERE replace(date,'-','')=?
+        WHERE date IN (?, ?)
           AND (ABS(COALESCE(foreign_net,0))+ABS(COALESCE(trust_net,0))+ABS(COALESCE(dealer_net,0)))>0
         """,
-        (day,),
+        (compact, dashed),
     ).fetchone()
     return int(row[0] or 0) if row else 0
 
@@ -602,17 +613,21 @@ def backfill_chips(
     skip_filled: bool = True,
     min_filled: int = CHIP_FILLED_MIN,
     max_fetch: Optional[int] = None,
+    max_dates: Optional[int] = 5,
 ) -> Dict[str, Any]:
     path = db_path or get_db_path()
     conn = _connect(path)
     try:
-        dates = [
-            str(r[0]).replace("-", "")[:8]
-            for r in conn.execute(
-                "SELECT DISTINCT replace(date,'-','') FROM daily_quotes ORDER BY 1 DESC LIMIT ?",
-                (days,),
-            )
-        ]
+        seen = set()
+        dates: List[str] = []
+        for r in conn.execute(
+            "SELECT DISTINCT date FROM daily_quotes ORDER BY date DESC LIMIT ?",
+            (days,),
+        ):
+            d = str(r[0] or "").replace("-", "")[:8]
+            if d and d not in seen:
+                seen.add(d)
+                dates.append(d)
         filled_n = {d: _chip_nonzero(conn, d) for d in dates} if skip_filled else {}
     finally:
         conn.close()
@@ -625,12 +640,17 @@ def backfill_chips(
     deferred: List[str] = []
     fetched = 0
     wrote_any = False
+    work_cap = None if max_dates is None else max(0, int(max_dates))
+    fetch_cap = None if max_fetch is None else max(0, int(max_fetch))
     for d in dates:
         if skip_filled and int(filled_n.get(d) or 0) >= int(min_filled):
             skipped.append(d)
             done.append((d, 0))
             continue
-        if max_fetch is not None and fetched >= max(0, int(max_fetch)):
+        if work_cap is not None and fetched >= work_cap:
+            deferred.append(d)
+            continue
+        if fetch_cap is not None and fetched >= fetch_cap:
             deferred.append(d)
             continue
         try:
@@ -643,6 +663,7 @@ def backfill_chips(
         done.append((d, n))
         fetched += 1
         wrote_any = True
+        logger.info("法人回補進度 %s 本輪已抓 %s 日 寫入 %s 列", d, fetched, n)
         if sleep_s:
             time.sleep(sleep_s)
     if wrote_any and sleep_s:
@@ -886,7 +907,7 @@ def rebake_share_as_lot_chip_dates(
     *,
     since_ymd: str = "20260101",
     sleep_s: float = 0.45,
-    max_dates: int = 120,
+    max_dates: int = 5,
     ignore_verified: bool = False,
 ) -> Dict[str, Any]:
     """對仍有股當張殘值的交易日，整日重抓上市＋上櫃 T86 覆寫成張。
@@ -911,6 +932,7 @@ def rebake_share_as_lot_chip_dates(
             n = update_chips_for_date(path, d, sess)
             total += n
             done.append((d, n))
+            logger.info("法人殘值日重抓進度 %s %s/%s 寫入 %s 列", d, i + 1, len(days), n)
         except sqlite3.OperationalError as e:
             msg = str(e).lower()
             if "locked" not in msg and "busy" not in msg:
