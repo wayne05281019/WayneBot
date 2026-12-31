@@ -241,8 +241,16 @@ def test_precompute_writes_cache_not_prod_db(tmp_path, monkeypatch):
 
 def test_post_fuse_hook_and_frontend_history_param():
     src = inspect.getsource(main_runner.MainRunner._run_post_fuse_silent_tracks)
-    assert "precompute_chart_payload_cache" in src
-    assert "chart-payload-cache" in src
+    pre = inspect.getsource(main_runner.MainRunner._run_chart_payload_precompute)
+    assert "precompute_chart_payload_cache" in pre
+    assert "chart-payload-cache" in pre
+    assert "include_chart_cache" in src
+    job = inspect.getsource(main_runner.MainRunner.run_increment_job)
+    assert "include_chart_cache=False" in job
+    assert "_spawn_chart_payload_precompute" in job
+    assert "with busy_window(\"fuse\"" not in inspect.getsource(
+        main_runner.MainRunner._spawn_chart_payload_precompute
+    )
     app = APP_JS.read_text(encoding="utf-8")
     assert "include_history=1" in app
     assert "載入完整日K" in app
@@ -297,9 +305,9 @@ def test_anti_patch_and_prod_db_untouched():
     assert "ALTER TABLE daily_quotes" not in new_src
     assert "CREATE TABLE daily_quotes" not in new_src
     assert "overlay_segments" in inspect.getsource(api._trim_chart_wire)
-    hook = inspect.getsource(main_runner.MainRunner._run_post_fuse_silent_tracks)
+    hook = inspect.getsource(main_runner.MainRunner._run_chart_payload_precompute)
     tail = hook.split("precompute_chart_payload_cache")[-1]
-    assert "wayne_market.db" not in tail.split("return report")[0]
+    assert "wayne_market.db" not in tail
     app = APP_JS.read_text(encoding="utf-8")
     assert "/live/terminal" not in app
     if PROD_DB.exists() and _INITIAL_PROD_DB_SHA:

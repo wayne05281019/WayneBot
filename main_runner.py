@@ -2490,7 +2490,7 @@ class MainRunner:
         return out
 
     def _run_post_fuse_silent_tracks(
-        self, cap: str = "", *, skip_ok: bool = False
+        self, cap: str = "", *, skip_ok: bool = False, include_chart_cache: bool = True
     ) -> Dict[str, Any]:
         """盤後融合成功後：各靜默軌分開落檔、分開蓋成功／失敗戳。
 
@@ -2640,20 +2640,8 @@ class MainRunner:
                 enrich_stocks_from_openapi(self.db_path)
         except Exception as exc:
             logger.info("capital_twd 回填略過：%s", type(exc).__name__)
-        try:
-            from terminal_v2_api import precompute_chart_payload_cache
-
-            cache_rep = precompute_chart_payload_cache(self.db_path, day)
-            report["tracks"]["chart-payload-cache"] = cache_rep
-            logger.info(
-                "圖表快取預計算 as_of=%s ok=%s n=%s",
-                (cache_rep or {}).get("as_of"),
-                (cache_rep or {}).get("ok"),
-                (cache_rep or {}).get("n"),
-            )
-        except Exception as exc:
-            logger.info("圖表快取預計算略過：%s", type(exc).__name__)
-            report["tracks"]["chart-payload-cache"] = "error"
+        if include_chart_cache:
+            self._run_chart_payload_precompute(day, report)
         return report
 
     @staticmethod
@@ -3292,6 +3280,7 @@ class MainRunner:
         start_time = time.time()
         key = str(fuse_key)
         spawn_chip_sidecar = False
+        chart_cache_day = ""
         try:
             from busy_window_notice import busy_window
 
@@ -3391,9 +3380,13 @@ class MainRunner:
                         elapsed,
                     )
                     spawn_chip_sidecar = True
+                    chart_cache_day = str(cap or "")
                     # 融合 success 只代表官方柱齊；後面各靜默軌自己蓋 sv-* 成功／失敗戳。
+                    # 主圖快取預計算改到忙碌窗結束後，避免把融合忙碌窗再拉長。
                     try:
-                        silent_rep = self._run_post_fuse_silent_tracks(cap, skip_ok=False)
+                        silent_rep = self._run_post_fuse_silent_tracks(
+                            cap, skip_ok=False, include_chart_cache=False
+                        )
                         logger.info("盤後靜默各軌：%s", silent_rep.get("tracks"))
                     except Exception:
                         logger.exception("盤後靜默各軌入口失敗（融合仍保持 success）")
@@ -3440,6 +3433,8 @@ class MainRunner:
         finally:
             if spawn_chip_sidecar:
                 self._spawn_chip_history_sidecar()
+            if chart_cache_day:
+                self._spawn_chart_payload_precompute(chart_cache_day)
 
     def _run_chip_history_sidecar(self) -> None:
         """融合主線收尾並釋放忙碌窗之後，限額補跑歷史法人缺日（不擋 16:30 落盤）。"""
@@ -3475,6 +3470,37 @@ class MainRunner:
         )
         worker.start()
         logger.info("已排融合後法人歷史側車（單輪最多 5 日）")
+
+    def _run_chart_payload_precompute(
+        self, day: str, report: Optional[Dict[str, Any]] = None
+    ) -> None:
+        """寫入主圖瘦身快取 JSON；不寫正式庫、不另開融合忙碌窗。"""
+        try:
+            from terminal_v2_api import precompute_chart_payload_cache
+
+            cache_rep = precompute_chart_payload_cache(self.db_path, day)
+            if report is not None:
+                report["tracks"]["chart-payload-cache"] = cache_rep
+            logger.info(
+                "圖表快取預計算 as_of=%s ok=%s n=%s",
+                (cache_rep or {}).get("as_of"),
+                (cache_rep or {}).get("ok"),
+                (cache_rep or {}).get("n"),
+            )
+        except Exception as exc:
+            logger.info("圖表快取預計算略過：%s", type(exc).__name__)
+            if report is not None:
+                report["tracks"]["chart-payload-cache"] = "error"
+
+    def _spawn_chart_payload_precompute(self, day: str) -> None:
+        worker = threading.Thread(
+            target=self._run_chart_payload_precompute,
+            args=(day,),
+            name="chart-payload-precompute",
+            daemon=True,
+        )
+        worker.start()
+        logger.info("已排融合忙碌窗結束後的主圖快取預計算 as_of=%s", day)
 
     def _run_closed_day_morning_digest(
         self,
