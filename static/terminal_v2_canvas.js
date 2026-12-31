@@ -853,7 +853,11 @@
         const px = range.hi - (cy-price.y0)*span/(price.y1-price.y0);
         out.cursor = crosshair(gh.ctx, xOf(idx), cy, fmtPx(px,index), b, b[key], plot, price, axisW, index,
           out.capsules, candles, opts.hoverBox !== false,
-          daily && opts.chips ? chipHoverRows(opts.chips, b.trade_date, price.y1 - price.y0 < 220) : null);
+          daily && opts.chips ? chipHoverRows(opts.chips, b.trade_date, price.y1 - price.y0 < 220, {
+            is_live_overlay: !!b.is_live_overlay,
+            as_of: opts.chipAsOf || (opts.live && (opts.live.official_date || opts.live.as_of))
+              || (((opts.presentation || {}).header || {}).as_of_date)
+          }) : null);
       }
     };
     out.hover();
@@ -1060,10 +1064,8 @@
       var xx = xOf(j);
       if (d !== prevDay) {
         prevDay = d;
-        if (xx - lastX >= MIN_DATE_GAP && xx < plot.x1 - 30) {
-          ctx.fillText(d.slice(4, 6) + '/' + d.slice(6, 8), xx, y);
-          lastX = xx;
-        }
+        ctx.fillText(d.slice(4, 6) + '/' + d.slice(6, 8), Math.max(plot.x0, xx), y);
+        lastX = xx;
         continue;
       }
       if ((perDay[d] || 0) * spacing >= 110 && xx - lastX >= MIN_DATE_GAP && xx < plot.x1 - 30) {
@@ -1088,11 +1090,15 @@
     return best;
   }
 
-  function chipHoverRows(chips, day, short) {
-    const hit = (chips || []).find(r => ymdKey(r.date) === ymdKey(day)) || {};
+  function chipHoverRows(chips, day, short, extra) {
+    extra = extra || {};
+    const asOf = extra.as_of || extra.chipAsOf;
+    const liveBar = extra.is_live_overlay === true
+      || (asOf && ymdKey(day) && ymdKey(asOf) && ymdKey(day) > ymdKey(asOf));
+    const hit = liveBar ? {} : ((chips || []).find(r => ymdKey(r.date) === ymdKey(day)) || {});
     const lots = n => n == null || !Number.isFinite(Number(n)) ? '—'
       : (Number(n) > 0 ? '+' : '') + Math.round(Number(n)).toLocaleString('zh-TW');
-    const vwap = hit.mkt_vwap_20d == null ? '—' : fmtPx(hit.mkt_vwap_20d, false);
+    const vwap = liveBar ? '—' : (hit.mkt_vwap_20d == null ? '—' : fmtPx(hit.mkt_vwap_20d, false));
     const live = short
       ? ['實測(張) 外' + lots(hit.foreign_net) + ' 投' + lots(hit.trust_net) + ' 融' + lots(hit.margin_chg)]
       : ['當日實測進出（張）', '外資 ' + lots(hit.foreign_net) + '　投信 ' + lots(hit.trust_net), '融資增減 ' + lots(hit.margin_chg)];

@@ -30,6 +30,8 @@
     hoverBox: true
   };
   var cache = new Map();
+  var liveQuoteLock = new Map();
+  const CHART_FETCH_TIMEOUT_MS = 25000;
   const taipei = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Taipei'});
   let cacheDay, latest = '', warming, warmTimer, motion;
   const mobile = matchMedia('(max-width:768px), (orientation:landscape) and (pointer:coarse) and (max-height:540px)');
@@ -209,6 +211,7 @@
     state.bookAbort?.abort();
     state.valAbort?.abort();
     const switched = state.symbol !== sid;
+    const keepFrame = !switched && state.data && String(state.data.symbol || '').toUpperCase() === sid;
     if (switched) {
       state.tfUser = false;
       state.sideExpanded = false;
@@ -233,18 +236,18 @@
     state.pick = pick || null;
     $('#clear-overlay').hidden = state.pick?.entry_ref_px == null;
     state.symbol = sid;
-    state.data = null;
     state.valuation = null;
+    if (!keepFrame) state.data = null;
     if (switched) {
-      state.book = null;
-      state.bookError = false;
-      renderBook();
+      clearBookOverlay();
       loadBook();
     }
-    window.__tv2Layout = {};
-    window.__tv2Ready = null;
-    $('#trigger').hidden = true;
-    $('#panes').style.visibility = 'hidden';
+    if (!keepFrame) {
+      window.__tv2Layout = {};
+      window.__tv2Ready = null;
+      $('#trigger').hidden = true;
+      $('#panes').style.visibility = 'hidden';
+    }
     updateStar();
     syncUrl();
     document.querySelectorAll('.ph-symbol').forEach(function (n) { n.textContent = sid; });
@@ -253,7 +256,10 @@
     var hit = cached(sid, tf);
     var ctrl = new AbortController();
     state.controller = ctrl;
+    var chartTimedOut = false;
+    var chartTimer = setTimeout(function () { chartTimedOut = true; ctrl.abort(); }, CHART_FETCH_TIMEOUT_MS);
     if (hit) {
+      clearTimeout(chartTimer);
       state.data = hit;
       if (maybeAutoSubwaveTf()) return;
       renderAll();
@@ -262,13 +268,14 @@
       return;
     }
     loadValuation(sid, seq);
-    $('#tb-status').textContent = '載入 ' + sid + '…';
+    $('#tb-status').textContent = keepFrame ? ('切換週期 ' + sid + '…') : ('載入 ' + sid + '…');
     fetch(chartURL(sid, tf), {signal:ctrl.signal, cache:'no-store'})
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
       .then(function (res) {
         if (seq !== state.seq) return;
         if (!res.ok) {
           $('#tb-status').textContent = sid + '：查無完整行情';
+          if (switched) clearBookOverlay();
           return;
         }
         remember(res.body);
@@ -277,9 +284,22 @@
         renderAll();
       })
       .catch(function (err) {
-        if (err && err.name === 'AbortError') return;
-        if (seq === state.seq) $('#tb-status').textContent = sid + '：連線失敗';
-      }).finally(() => { if (seq === state.seq) $('#progress').hidden = true; });
+        if (err && err.name === 'AbortError') {
+          if (chartTimedOut && seq === state.seq) {
+            $('#tb-status').textContent = '圖表請求逾時，請稍後重試';
+            toast('圖表請求逾時，請稍後重試');
+            clearBookOverlay();
+          }
+          return;
+        }
+        if (seq === state.seq) {
+          $('#tb-status').textContent = sid + '：連線失敗';
+          clearBookOverlay();
+        }
+      }).finally(() => {
+        clearTimeout(chartTimer);
+        if (seq === state.seq) $('#progress').hidden = true;
+      });
   }
 
   function tone(value) {
@@ -371,12 +391,23 @@
   function paintDiscipline(node, p) {
     let d = p.discipline_1line || {};
     if (d.level !== 'stop' && overheatedPastConfirm()) d = {level: 'caution', text: '高乖離過熱・已逾確認價，勿追高改等拉回'};
+    const liveNote = liveBreakConfirmNote();
+    if (liveNote && d.level !== 'stop') d = {level: d.level || 'neutral', text: liveNote};
     node.textContent = d.text || '—';
     node.className = 'discipline ' + safeToken(d.level, DISCIPLINE_LEVELS, 'neutral');
   }
 
   function renderHeader(p) {
-    var h = p.header || {};
+    var h = Object.assign({}, p.header || {});
+    var liveFace = applyLiveQuoteLock(isLiveQuote(state.live) ? state.live : null);
+    if (liveFace && liveFace.price != null) {
+      h.price_text = liveFace.price_text || String(liveFace.price);
+      if (liveFace.change_text != null) h.change_text = liveFace.change_text;
+      if (liveFace.change_pct_text) h.change_pct_text = liveFace.change_pct_text;
+      if (liveFace.change != null) h.change = liveFace.change;
+      if (liveFace.update_time) h.quote_ts = liveFace.update_time;
+      if (h.quote_mode === 'close_fixed') h.quote_mode = 'intraday_live';
+    }
     $('#hdr-symbol').textContent = h.symbol || state.symbol;
     rememberName(h.symbol || state.symbol, h.name);
     $('#hdr-name').textContent = h.name || state.nameMap[state.symbol] || '';
@@ -413,7 +444,7 @@
     card.appendChild(face);
     var b = p.regime_banner;
     if (b) card.appendChild(warnEl('div', 'banner ' + safeToken(b.level, BANNER_LEVELS, 'neutral'), b.title + (b.honesty ? '・' + b.honesty : '')));
-    card.appendChild(el('div', 'quick', (p.quick_read || {}).text));
+    card.appendChild(el('div', 'quick', liveBreakConfirmNote() || (p.quick_read || {}).text));
     if (b && b.underlying_structure_ref) card.appendChild(el('div', 'sub-ref', b.underlying_structure_ref.text));
     const why = p.why_chain;
     const line = el('div', 'why-line');
@@ -457,8 +488,10 @@
       if (r.key === 'defense_invalidation' && sameStructure()) px.appendChild(el('span', 'same-tag', '同結構防線'));
       tr.appendChild(name);
       tr.appendChild(px);
-      var dist = el('td', 'dist', r.distance_text);
+      var linePx = r.px_raw != null ? r.px_raw : r.px_adj;
+      var dist = el('td', 'dist', distPct(linePx) != null ? distPctText(linePx) : r.distance_text);
       dist.dataset.line = r.key === 'defense_invalidation' ? 'defense' : r.key;
+      dist.dataset.linePx = linePx == null ? '' : String(linePx);
       tr.appendChild(dist);
       table.appendChild(tr);
     });
@@ -560,6 +593,76 @@
 
   function isLiveQuote(q) {
     return q && (q.live_status === 'ok' || q.live_status === 'delayed');
+  }
+  function liveDateKey(q) {
+    return String((q && (q.live_date || q.date)) || '').replace(/\D/g, '');
+  }
+  function isFreshLockedLive(q) {
+    if (!q) return false;
+    const st = String(q.live_status || '');
+    if (st !== 'ok' && st !== 'delayed') return false;
+    const fresh = q.quote_freshness;
+    if (fresh === 'pending_live' || fresh === 'official_close') return false;
+    return fresh === 'live' || fresh == null;
+  }
+  function shouldRejectIncomingLive(prev, incoming) {
+    if (!prev || !isFreshLockedLive(prev)) return false;
+    if (!incoming) return true;
+    if (incoming.live_status === 'close') return true;
+    if (incoming.quote_freshness === 'pending_live') return true;
+    const a = liveDateKey(prev), b = liveDateKey(incoming);
+    return !!(a && b && b < a);
+  }
+  function applyLiveQuoteLock(incoming) {
+    const sid = String((incoming && incoming.symbol) || state.symbol || '').toUpperCase();
+    if (!sid) return incoming;
+    const prev = liveQuoteLock.get(sid);
+    if (shouldRejectIncomingLive(prev, incoming)) return prev;
+    if (incoming && isFreshLockedLive(incoming) && (incoming.quote_freshness === 'live' || incoming.quote_freshness == null)) {
+      const copy = Object.assign({symbol: sid}, incoming);
+      liveQuoteLock.set(sid, copy);
+      return copy;
+    }
+    return incoming;
+  }
+  function refPx() {
+    const q = liveQuoteNow();
+    if (q && q.price > 0) return Number(q.price);
+    const h = state.data && state.data.presentation && state.data.presentation.header;
+    const raw = Number(h && (h.price_raw != null ? h.price_raw : h.price));
+    if (raw > 0) return raw;
+    return currentPx();
+  }
+  function distPct(line) {
+    const px = refPx(), lv = Number(line);
+    if (!(px > 0) || !Number.isFinite(lv)) return null;
+    return (px - lv) / px * 100;
+  }
+  function distPctText(line) {
+    const n = distPct(line);
+    return n == null ? '—' : signed(n) + '%';
+  }
+  function liveBreakConfirmNote() {
+    const payload = state.data && state.data.payload;
+    if (!payload || (payload.verdict && payload.verdict.direction === 'bear')) return '';
+    const wv = payload.watching_view;
+    const confirm = Number(wv && wv.confirm_px);
+    const now = currentPx();
+    if (!(confirm > 0) || !(now > confirm)) return '';
+    const index = !!(state.data && state.data.presentation && state.data.presentation.header && state.data.presentation.header.is_index);
+    return '盤中已過確認 ' + TV2Canvas.fmtPx(confirm, index) + '：等收盤站穩／回測不破再確認';
+  }
+  function clearBookOverlay() {
+    state.book = null;
+    state.bookError = false;
+    state.bookAbort?.abort();
+    const panel = $('#book-panel');
+    if (panel) {
+      panel.hidden = true;
+      const tog = $('#book-toggle');
+      if (tog) tog.setAttribute('aria-expanded', 'false');
+    }
+    if (typeof renderBook === 'function') renderBook();
   }
 
   function rangeSessionLabel() {
@@ -778,7 +881,7 @@
     if (light === 'gray') return '結構未明：暫不動作，等可判讀的價位。';
     const confirm = wv.confirm_px, rr = currentRR();
     const retest = area ? '回測帶 ' + area + ' 守穩量縮' : '';
-    if (confirm != null && now > confirm) return '已穿確認價 ' + px(confirm) + '：不追價，等' + (retest || '回測守穩') + '再評估。';
+    if (confirm != null && now > confirm) return liveBreakConfirmNote() || ('已穿確認價 ' + px(confirm) + '：不追價，等' + (retest || '回測守穩') + '再評估。');
     const paths = [retest, confirm != null ? '收盤突破確認 ' + px(confirm) : ''].filter(Boolean).join('，或');
     if (!paths) return '結構未明：暫不動作，等可判讀的價位。';
     if (rr != null && rr < 1.5) return '暫不追：賺賠比 ' + Number(rr).toFixed(2) + ' 未達 1.5，等' + paths + '。';
@@ -1010,7 +1113,10 @@
     const bear = v.direction === 'bear';
     const pctTxt = n => n == null ? '' : '（' + signed(n) + '%）';
     const q = liveQuoteNow();
-    const livePct = (level, fallback) => q && q.price > 0 && level != null ? (level / q.price - 1) * 100 : fallback;
+    const livePct = (level, fallback) => {
+      const n = distPct(level);
+      return n == null ? fallback : n;
+    };
     if (state.side === 'holding') {
       const short = hv.short_defense_px, swing = hv.swing_invalidation_px, protect = hv.structure_protect_px;
       const near = short != null && swing != null && swing !== 0 && Math.abs(short - swing) / Math.abs(swing) < .008;
@@ -1070,9 +1176,9 @@
         wv.launch_allowed ? '啟動條件具備：仍照確認價與防守執行' :
         (String(v.primary_code || '') === 'PARABOLIC_RUN' && confirmPx == null) ?
           '高乖離急噴・不追高，改盯回測防守' :
-        intradayOnly ? '盤中已穿確認價：收盤站穩才算突破' :
+        (liveBreakConfirmNote() || (intradayOnly ? '盤中已穿確認價：收盤站穩才算突破' :
         crossed ? '已穿確認價・因量價／乖離過熱暫鎖切入' :
-          '尚未突破確認：先觀察，不追價';
+          '尚未突破確認：先觀察，不追價'));
       if (wv.status_note === 'disposition_range') note(guide, 'v-note');
       else note(STATUS_NOTE[wv.status_note] || guide, wv.status_note ? 'v-warn' : 'v-note');
     }
@@ -1112,7 +1218,9 @@
     const q = liveQuoteNow();
     for (const r of rows) {
       const key = r.key === 'defense_invalidation' ? 'defense' : r.key;
-      const node = cell(r.label, r.px_text, kinds[safeToken(r.key, LINE_KEYS, '')], (q && q.distances?.[key]) || r.distance_text);
+      const linePx = r.px_raw != null ? r.px_raw : r.px_adj;
+      const node = cell(r.label, r.px_text, kinds[safeToken(r.key, LINE_KEYS, '')],
+        distPct(linePx) != null ? distPctText(linePx) : ((q && q.distances?.[key]) || r.distance_text));
       if (r.key === 'defense_invalidation' && sameStructure()) node.appendChild(el('small', 'same-tag', '同結構防線'));
     }
     const rr = currentRR();
@@ -1126,10 +1234,10 @@
       const px = Number(node.dataset.ladderPx);
       const usable = now != null && px > 0;
       if (node.dataset.ladderRole != null) {
-        const role = !usable ? node.dataset.ladderRole : px > now ? '壓力' : px < now ? '支撐' : '平價';
+        const role = !usable ? node.dataset.ladderRole : px > now ? '上方壓力' : px < now ? '下方支撐／已越過' : '平價';
         node.textContent = role + ' ' + node.dataset.ladderText;
       } else {
-        node.textContent = node.dataset.ladderText + '　' + (usable ? signed((px / now - 1) * 100) + '%' : node.dataset.ladderDist);
+        node.textContent = node.dataset.ladderText + '　' + (usable ? distPctText(px) : node.dataset.ladderDist);
       }
     }
   }
@@ -1323,10 +1431,15 @@
     const p = state.data.presentation || {}, payload = state.data.payload || {};
     const form = $('#sizer-form').elements;
     $('#sizer').hidden = !!p.header?.is_index;
-    const guard = (p.three_lines?.rows || []).find(r => ['defense', 'defense_invalidation'].includes(r.key));
+    const rows = p.three_lines?.rows || [];
+    const pxOf = r => r && (r.px_raw != null ? r.px_raw : r.px_adj);
+    const defRow = rows.find(r => r.key === 'defense' && pxOf(r) != null)
+      || rows.find(r => r.key === 'defense_invalidation' && pxOf(r) != null);
+    const hv = payload.holding_view || {};
+    const invRow = rows.find(r => r.key === 'invalidation' && pxOf(r) != null);
     const values = {
       entry_px: isLiveQuote(state.live) ? state.live.price : p.header?.price_raw,
-      defense_px: guard ? guard.px_raw ?? guard.px_adj : payload.holding_view?.short_defense_px,
+      defense_px: defRow ? pxOf(defRow) : (hv.short_defense_px != null ? hv.short_defense_px : (invRow ? pxOf(invRow) : hv.swing_invalidation_px)),
       kind: payload.meta?.is_etf ? 'etf' : 'stock'
     };
     for (const [name, value] of Object.entries(values)) {
@@ -1406,8 +1519,9 @@
     const count = segs.length ? segs.length : meta.subwave_segments_count;
     const sessionOpen = !!(state.live && (state.live.market_status === 'open'
       || (state.live.intraday_flow || {}).market_status === 'open'));
+    const has15 = !!(state.live && Array.isArray(state.live.live_bars_15m) && state.live.live_bars_15m.length);
     const lag = tf === '15m' && state.live && state.live.live_status === 'ok'
-      && sessionOpen && state.live.skip_polling !== true ? '・15分不含今日即時柱' : '';
+      && sessionOpen && state.live.skip_polling !== true && !has15 ? '・15分不含今日即時柱' : '';
     const drawn = segs.length > 0;
     const elsewhere = !count ? '' : !drawn ? '・本次未附線段' : '';
     const viewName = names[tf];
@@ -1435,7 +1549,8 @@
         .map(([k, name]) => ({key:k, price:state.pick[k + '_px'], text:name + ' ' + state.pick[k + '_px']})) : null;
     const byTime = new Map((payload['bars_' + state.tf] || []).map(b => [b.timestamp, b]));
     if (isLiveQuote(live)) {
-      for (const b of live['live_bars_' + state.tf] || []) {
+      const overlay = live['live_bars_' + state.tf] || (state.tf === '15m' ? live.live_bars_15m : null) || [];
+      for (const b of overlay) {
         if (b.trade_date > d.as_of_date) byTime.set(b.timestamp, b);
       }
     }
@@ -1466,6 +1581,7 @@
       layers: state.layers, basis: state.basis, compact: compact, tf: state.tf, live, frozen: frozenMeta,
       subwaveTf: (payload.meta || {}).subwave_tf,
       chips: p.header?.is_index ? null : (d.chip_context?.daily_chips || []),
+      chipAsOf: d.chip_context?.as_of || d.chip_context?.inst_as_of || d.as_of_date,
       wavePivots: payload.daily_wave_pivots || [], hoverBox: state.hoverBox,
       hudTitle: '日K ' + (state.basis === 'adj' ? '還原' : '原始・結構線隱藏')
     });
@@ -1485,6 +1601,7 @@
     renderView();
     renderIntent();
     renderKeyline();
+    renderLadderLive();
     renderFresh(null);
     renderTug(null);
     sizerDefaults();
@@ -1513,7 +1630,8 @@
     let stop = false;
     try {
       const resp = await fetch('/api/v2/live-tick?symbol=' + state.symbol + '&include_intraday=1', {signal:ctrl.signal});
-      const q = await resp.json();
+      const raw = await resp.json();
+      const q = applyLiveQuoteLock(Object.assign({symbol: state.symbol}, raw || {})) || raw;
       if (seq !== state.seq || ctrl.signal.aborted) return;
       stop = q.skip_polling;
       if (q.official_date && q.official_date > state.data.as_of_date && q.official_date !== state.refreshDay) {
@@ -1553,12 +1671,14 @@
         bar.className = safeToken(q.trigger_state, TRIGGERS, 'normal');
         bar.textContent = [triggers[q.trigger_state], q.session_confirm_note].filter(Boolean).join(' ｜ ');
         for (const cell of document.querySelectorAll('[data-line]')) {
-          cell.textContent = (q.distances || {})[cell.dataset.line] || '—';
+          const linePx = Number(cell.dataset.linePx);
+          cell.textContent = Number.isFinite(linePx) ? distPctText(linePx) : ((q.distances || {})[cell.dataset.line] || '—');
         }
         renderRanges(q.ranges || p.ranges);
       } else {
         state.liveFailCount = (state.liveFailCount || 0) + 1;
-        if (state.liveFailCount < 3) {
+        const locked = liveQuoteLock.get(state.symbol);
+        if (state.liveFailCount < 3 || isFreshLockedLive(locked) || isLiveQuote(state.live)) {
           $('#hdr-dot').className = 'status-dot dot-amber';
         } else {
           state.live = q;
@@ -1857,7 +1977,7 @@
     const bear = q.direction === 'bear';
     const broken = function (line) { return bear ? px > line : px < line; };
     const sidePct = function (line) {
-      return bear ? (line - px) / line * 100 : (px - line) / line * 100;
+      return (px - line) / px * 100;
     };
     if (Number.isFinite(invalid) && invalid > 0 && broken(invalid)) {
       return {cls: 'grade-break-inv', text: '破失效', show: true};
@@ -1954,7 +2074,8 @@
       const resp = await fetch('/api/v2/watchlist-quotes?symbols=' + encodeURIComponent(ids.join(',')));
       const data = await resp.json();
       if (seq !== state.drawerSeq) return;
-      for (const q of data.quotes || []) {
+      for (const incoming of data.quotes || []) {
+        const q = applyLiveQuoteLock(incoming) || incoming;
         rememberName(q.symbol, q.name);
         const pick = state.picks.find(r => r.symbol === q.symbol);
         if (pick) pick.name = q.name || pick.name || state.nameMap[q.symbol] || '';
