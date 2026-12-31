@@ -32,14 +32,12 @@ PERSONAL_TABLES: Sequence[str] = (
     "user_watchlist_notes",
     "user_holdings",
     "user_watchlist",
-    "user_notes",
 )
 REQUIRED_FIELDS = {
     "user_entry_snapshots": ("symbol", "avg_cost", "shares", "status"),
     "user_watchlist_notes": ("symbol", "star_level"),
     "user_holdings": ("symbol",),
     "user_watchlist": ("symbol",),
-    "user_notes": ("symbol",),
 }
 
 
@@ -200,6 +198,10 @@ def backup_personal_ledger(
         )
         out["snapshot"] = plaintext_snapshot_path
     out["ok"] = True
+    try:
+        prune_old_personal_backups(str(Path(dest_path).parent), keep=30)
+    except Exception:
+        logger.warning("個人備份清理舊檔失敗（主備份仍成功）", exc_info=True)
     logger.info("個人加密備份完成 tables=%s", ",".join(f"{k}:{v}" for k, v in counts.items()))
     return out
 
@@ -241,3 +243,51 @@ def default_backup_path(db_path: str, *, now: Optional[datetime] = None) -> str:
     day = stamp.astimezone(TAIPEI).strftime("%Y%m%d")
     parent = Path(db_path).resolve().parent
     return str(parent / "personal_backups" / f"personal-{day}.wb1b")
+
+
+def _backup_name_affixes() -> tuple[str, str]:
+    """與 default_backup_path 同源：前綴 personal-、副檔名 .wb1b。"""
+    sample = Path(default_backup_path("wayne_market.db"))
+    suffix = sample.suffix or ".wb1b"
+    stem = sample.stem
+    prefix = stem.rsplit("-", 1)[0] + "-" if "-" in stem else "personal-"
+    return prefix, suffix
+
+
+def prune_old_personal_backups(backup_dir: str, keep: int = 30) -> int:
+    """只刪本模組備份檔中超過 keep 份的較舊者。目錄／正式庫／損毀檔一律不碰。"""
+    folder = Path(backup_dir)
+    if keep < 0 or not folder.is_dir():
+        return 0
+    prefix, suffix = _backup_name_affixes()
+    candidates: list[Path] = []
+    try:
+        entries = list(folder.iterdir())
+    except OSError:
+        logger.warning("個人備份目錄讀取失敗 path=%s", folder, exc_info=True)
+        return 0
+    for path in entries:
+        try:
+            if not path.is_file():
+                continue
+            name = path.name
+            if name == "wayne_market.db" or ".corrupt-" in name:
+                continue
+            if not name.startswith(prefix) or not name.endswith(suffix):
+                continue
+            if not path.is_file():
+                continue
+            candidates.append(path)
+        except OSError:
+            continue
+    candidates.sort(key=lambda p: (p.stat().st_mtime, p.name), reverse=True)
+    removed = 0
+    for stale in candidates[keep:]:
+        try:
+            if stale.name == "wayne_market.db" or not stale.is_file():
+                continue
+            stale.unlink()
+            removed += 1
+        except OSError:
+            logger.warning("個人備份舊檔刪除失敗 path=%s", stale, exc_info=True)
+    return removed

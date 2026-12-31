@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import time
 from contextlib import closing
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -13,6 +14,7 @@ from stock_links import listed_kline_ok, quote_market
 
 INTERVALS = ("D", "1", "15", "30", "60", "5D", "10D", "M", "Q")
 _BAR_LIMIT = 1600
+_MINUTE_LOCK_BACKOFFS = (0.3, 0.6, 1.0, 1.5)
 _PAGE = Path(__file__).with_name("kline_page.html").read_text(encoding="utf-8")
 
 def normalize_interval(raw: str) -> str:
@@ -403,6 +405,13 @@ def load_minute_bars(
     return out
 
 
+def _is_sqlite_lock_error(exc: BaseException) -> bool:
+    if not isinstance(exc, sqlite3.OperationalError):
+        return False
+    msg = str(exc).lower()
+    return "locked" in msg or "busy" in msg
+
+
 def save_minute_bars(
     stock_id: str,
     interval: str,
@@ -416,33 +425,46 @@ def save_minute_bars(
     if not sid or not db_path or not bars:
         return 0
     ensure_minute_bars_table(db_path)
-    written = 0
-    with closing(_connect(db_path)) as conn:
-        for b in bars:
-            ts = str((b or {}).get("t") or "")
-            try:
-                o = float(b["o"])
-                h = float(b["h"])
-                l = float(b["l"])
-                c = float(b["c"])
-                v = float(b.get("v") or 0)
-            except (TypeError, ValueError, KeyError):
-                continue
-            if not ts or c <= 0:
-                continue
-            conn.execute(
-                """
-                INSERT INTO minute_bars(stock_id, interval, ts, o, h, l, c, v, source)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(stock_id, interval, ts) DO UPDATE SET
-                    o=excluded.o, h=excluded.h, l=excluded.l,
-                    c=excluded.c, v=excluded.v, source=excluded.source
-                """,
-                (sid, iv, ts, o, h, l, c, v, source),
-            )
-            written += 1
-        conn.commit()
-    return written
+    last_lock: Optional[sqlite3.OperationalError] = None
+    for attempt in range(len(_MINUTE_LOCK_BACKOFFS) + 1):
+        written = 0
+        try:
+            with closing(_connect(db_path)) as conn:
+                for b in bars:
+                    ts = str((b or {}).get("t") or "")
+                    try:
+                        o = float(b["o"])
+                        h = float(b["h"])
+                        l = float(b["l"])
+                        c = float(b["c"])
+                        v = float(b.get("v") or 0)
+                    except (TypeError, ValueError, KeyError):
+                        continue
+                    if not ts or c <= 0:
+                        continue
+                    conn.execute(
+                        """
+                        INSERT INTO minute_bars(stock_id, interval, ts, o, h, l, c, v, source)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(stock_id, interval, ts) DO UPDATE SET
+                            o=excluded.o, h=excluded.h, l=excluded.l,
+                            c=excluded.c, v=excluded.v, source=excluded.source
+                        """,
+                        (sid, iv, ts, o, h, l, c, v, source),
+                    )
+                    written += 1
+                conn.commit()
+            return written
+        except sqlite3.OperationalError as exc:
+            if not _is_sqlite_lock_error(exc):
+                raise
+            last_lock = exc
+            if attempt >= len(_MINUTE_LOCK_BACKOFFS):
+                raise
+            time.sleep(_MINUTE_LOCK_BACKOFFS[attempt])
+    if last_lock is not None:
+        raise last_lock
+    return 0
 
 
 def parse_yahoo_chart_bars(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
