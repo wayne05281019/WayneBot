@@ -62,7 +62,11 @@
     const token = String(val ?? '');
     return allowSet.has(token) ? token : (fallback ?? '');
   }
-  const chartURL = (sid, tf) => `/api/v2/chart-payload?symbol=${encodeURIComponent(sid)}&tf=${tf}&mode=auto`;
+  const chartURL = (sid, tf, extra) => {
+    var u = '/api/v2/chart-payload?symbol=' + encodeURIComponent(sid) + '&tf=' + tf + '&mode=auto';
+    if (extra && extra.include_history) u += '&include_history=1';
+    return u;
+  };
   const cacheKey = (sid, tf, day) => [sid, tf, 'auto', day].join('|');
   function checkDay() {
     const today = taipei.format(Date.now());
@@ -1562,7 +1566,8 @@
     var compact = state.view === '35';
     const live = state.live || {};
     const tape = state.tf === 'intraday';
-    const daily = (d.bars_daily_history || payload.bars_daily).slice();
+    const daily = (d.bars_daily_history && d.bars_daily_history.length
+      ? d.bars_daily_history : (payload.bars_daily || [])).slice();
     if (isLiveQuote(live) && live.live_daily_bar && live.live_date > daily.at(-1).trade_date) daily.push(live.live_daily_bar);
     const scan = state.pick && state.pick.entry_ref_px != null ?
       [['entry_ref', '切入'], ['defense', '防守'], ['invalidation', '失效'], ['confirm', '確認']]
@@ -3199,12 +3204,10 @@
   function bind() {
     $('#why button').onclick = () => $('#why').close();
     document.addEventListener('pointerdown', e => { if (!e.target.closest('#more')) $('#more').open = false; });
-    $('#periods').onclick = e => {
-      const range = e.target.dataset.range, v = window.__tv2Layout?.daily?.visible;
-      if (!range || !v) return;
+    function applyPeriod(range, bars) {
+      const v = window.__tv2Layout?.daily?.visible;
+      if (!range || !v || !bars?.length) return;
       cancelAnimationFrame(motion);
-      const bars = state.data.bars_daily_history;
-      if (!bars?.length) return;
       let count = range === 'latest' ? Math.min(120, v.total) : v.total;
       if (+range) {
         const last = new Date(bars.at(-1).timestamp);
@@ -3214,6 +3217,42 @@
       }
       setActive('#periods', 'data-range', range);
       animateView('daily', v, count, v.total, 1);
+    }
+    function dailyBarsForPeriod() {
+      const d = state.data || {};
+      return (d.bars_daily_history && d.bars_daily_history.length)
+        ? d.bars_daily_history : ((d.payload && d.payload.bars_daily) || []);
+    }
+    $('#periods').onclick = e => {
+      const range = e.target.dataset.range;
+      if (!range || !state.data) return;
+      const needFull = range === 'all' || !!Number(range);
+      const haveHist = !!(state.data.bars_daily_history && state.data.bars_daily_history.length);
+      if (needFull && !haveHist) {
+        const sid = state.symbol;
+        const seq = state.seq;
+        $('#tb-status').textContent = '載入完整日K…';
+        fetch(chartURL(sid, effectiveTF(), {include_history: true}), {cache: 'no-store'})
+          .then(function (r) { return r.json().then(function (j) { return {ok: r.ok, body: j}; }); })
+          .then(function (res) {
+            if (seq !== state.seq || !res.ok || !res.body) return;
+            if (Array.isArray(res.body.bars_daily_history) && res.body.bars_daily_history.length) {
+              state.data.bars_daily_history = res.body.bars_daily_history;
+            }
+            if (res.body.payload && Array.isArray(res.body.payload.bars_daily)
+                && res.body.payload.bars_daily.length > (state.data.payload.bars_daily || []).length) {
+              state.data.payload.bars_daily = res.body.payload.bars_daily;
+            }
+            state.data.history_omitted = false;
+            remember(state.data);
+            renderCharts();
+            applyPeriod(range, dailyBarsForPeriod());
+            $('#tb-status').textContent = '';
+          })
+          .catch(function () { $('#tb-status').textContent = '完整日K暫無法載入'; });
+        return;
+      }
+      applyPeriod(range, dailyBarsForPeriod());
     };
     $('#clear-overlay').onclick = () => {
       state.pick = null;

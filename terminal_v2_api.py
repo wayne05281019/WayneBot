@@ -2231,6 +2231,221 @@ def _chart_data(sid, day, path, build, production):
     return p, history, averages
 
 
+# 出網首包近端可視窗（波浪已在伺服器算完；只裁柱、不改 overlay／樞紐）。
+NEAR_DAILY_BARS = 120
+NEAR_60M_BARS = 80
+NEAR_30M_BARS = 80
+NEAR_15M_BARS = 96
+NEAR_CHIP_DAYS = 60
+CHART_CACHE_DIRNAME = "chart_payload_cache"
+CHART_CACHE_MAX_BYTES = 8 * 1024 * 1024
+CHART_CACHE_TTL_S = 48 * 3600.0
+CHART_CACHE_NAME_RE = re.compile(r"^[0-9A-Z]{2,8}_(15m|30m|60m)_\d{8}\.json$")
+CHART_PRECOMPUTE_CAP = 80
+HOT_VOLUME_TOP_N = 50
+
+
+def chart_payload_cache_dir(db_path: str) -> Path:
+    return Path(os.path.dirname(os.path.abspath(db_path or "")) or ".") / CHART_CACHE_DIRNAME
+
+
+def _safe_chart_cache_path(cache_dir: Path, name: str) -> Optional[Path]:
+    """只允許快取目錄內、符合檔名規則的 JSON；拒絕路徑跳脫。"""
+    if not CHART_CACHE_NAME_RE.match(str(name or "")):
+        return None
+    try:
+        root = Path(cache_dir).resolve()
+        target = (root / name).resolve()
+        target.relative_to(root)
+    except (OSError, ValueError):
+        return None
+    if target.suffix.lower() != ".json":
+        return None
+    return target
+
+
+def chart_cache_filename(sid: str, tf: str, day: str) -> str:
+    return f"{str(sid).strip().upper()}_{tf}_{day}.json"
+
+
+def _trim_chart_wire(out: Dict[str, Any], *, include_history: bool) -> Dict[str, Any]:
+    """出網前裁切；overlay_segments／daily_wave_pivots 原樣保留。"""
+    view = out.get("payload") if isinstance(out.get("payload"), dict) else {}
+    caps = {
+        "bars_daily": NEAR_DAILY_BARS,
+        "bars_60m": NEAR_60M_BARS,
+        "bars_30m": NEAR_30M_BARS,
+        "bars_15m": NEAR_15M_BARS,
+    }
+    trimmed: List[str] = []
+    if not include_history:
+        out.pop("bars_daily_history", None)
+        out["history_omitted"] = True
+        out["history_available"] = True
+        for key, cap in caps.items():
+            bars = view.get(key)
+            if isinstance(bars, list) and len(bars) > cap:
+                view[key] = bars[-cap:]
+                trimmed.append(key)
+        chips_wrap = out.get("chip_context")
+        if isinstance(chips_wrap, dict):
+            chips = chips_wrap.get("daily_chips")
+            if isinstance(chips, list) and len(chips) > NEAR_CHIP_DAYS:
+                chips_wrap["daily_chips"] = chips[-NEAR_CHIP_DAYS:]
+                trimmed.append("daily_chips")
+    out["wire_trim"] = {
+        "include_history": bool(include_history),
+        "trimmed": trimmed,
+        "near_daily": NEAR_DAILY_BARS,
+    }
+    return out
+
+
+def read_chart_payload_cache(
+    db_path: str, sid: str, tf: str, day: str
+) -> Optional[Dict[str, Any]]:
+    """永久碟快取唯讀；缺檔、過期、壞檔或路徑不安全即回 None。"""
+    name = chart_cache_filename(sid, tf, day)
+    target = _safe_chart_cache_path(chart_payload_cache_dir(db_path), name)
+    if target is None or not target.is_file():
+        return None
+    try:
+        if target.stat().st_size > CHART_CACHE_MAX_BYTES:
+            return None
+        age = time.time() - target.stat().st_mtime
+        if age > CHART_CACHE_TTL_S:
+            return None
+        raw = target.read_bytes()
+        data = json.loads(raw.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    if str(data.get("symbol") or "").upper() != str(sid).upper():
+        return None
+    if str(data.get("as_of_date") or "") != str(day):
+        return None
+    payload = data.get("payload")
+    if not isinstance(payload, dict) or not payload.get("bars_daily"):
+        return None
+    data["cache_source"] = "disk"
+    return data
+
+
+def write_chart_payload_cache_file(
+    db_path: str, sid: str, tf: str, day: str, payload: Dict[str, Any]
+) -> bool:
+    """原子寫入 JSON；不碰 wayne_market.db。"""
+    cache_dir = chart_payload_cache_dir(db_path)
+    name = chart_cache_filename(sid, tf, day)
+    target = _safe_chart_cache_path(cache_dir, name)
+    if target is None or not isinstance(payload, dict):
+        return False
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        blob = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        tmp = target.with_name(target.name + ".tmp")
+        fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+        try:
+            os.write(fd, blob)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.replace(str(tmp), str(target))
+        return True
+    except OSError:
+        logger.info("圖表快取寫入略過 sid=%s", sid)
+        return False
+
+
+def _precompute_symbol_pool(db_path: str, day: str) -> List[str]:
+    """唯讀：自選、選股、熱門成交量前 50。失敗就略過該桶。"""
+    seen: List[str] = []
+    got = set()
+
+    def _add(raw: Any) -> None:
+        sid = _canonical_sid(str(raw or "").strip().upper())
+        if not _SYMBOL_RE.match(sid) or sid in got:
+            return
+        got.add(sid)
+        seen.append(sid)
+
+    try:
+        with _read(db_path) as con:
+            for table, col in (
+                ("user_watchlist", "stock_code"),
+                ("user_holdings", "stock_code"),
+            ):
+                try:
+                    for row in con.execute(
+                        f"SELECT DISTINCT {col} FROM {table} WHERE TRIM(COALESCE({col},'')) != ''"
+                    ):
+                        _add(row[0])
+                except sqlite3.OperationalError:
+                    continue
+            try:
+                for row in con.execute(
+                    "SELECT stock_id FROM daily_quotes WHERE date=? "
+                    "AND TRIM(COALESCE(stock_id,'')) != '' "
+                    "ORDER BY COALESCE(volume,0) DESC LIMIT ?",
+                    (day, HOT_VOLUME_TOP_N),
+                ):
+                    _add(row[0])
+            except sqlite3.OperationalError:
+                pass
+    except Exception:
+        logger.info("圖表快取名單讀庫略過", exc_info=True)
+    try:
+        scan_path = _scanner_file(db_path, day)
+        if scan_path.is_file():
+            blob = json.loads(scan_path.read_text(encoding="utf-8"))
+            for row in list(blob.get("candidates") or []) + list(blob.get("exhaust_warnings") or []):
+                if isinstance(row, dict):
+                    _add(row.get("symbol"))
+            for rows in (blob.get("tabs") or {}).values():
+                for row in rows or []:
+                    if isinstance(row, dict):
+                        _add(row.get("symbol"))
+    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+        pass
+    return seen[:CHART_PRECOMPUTE_CAP]
+
+
+def precompute_chart_payload_cache(
+    db_path: str,
+    as_of: str,
+    *,
+    now: Optional[datetime] = None,
+    builder: Optional[Callable[[str, str, str], Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """盤後預計算瘦身首包 JSON。只寫 chart_payload_cache／不寫正式庫。"""
+    day = _ymd(as_of)
+    report: Dict[str, Any] = {"as_of": day, "ok": 0, "skip": 0, "error": 0, "n": 0}
+    if not day or not db_path:
+        report["skip"] = 1
+        return report
+    symbols = _precompute_symbol_pool(db_path, day)
+    report["n"] = len(symbols)
+    clock = now or datetime.now(TAIPEI)
+    for sid in symbols:
+        try:
+            code, body = chart_payload_view(
+                sid, "60m", "close", as_of=day, db_path=db_path, now=clock,
+                builder=builder, include_history=False,
+            )
+            if code != 200 or not isinstance(body, dict):
+                report["skip"] += 1
+                continue
+            if write_chart_payload_cache_file(db_path, sid, "60m", day, body):
+                report["ok"] += 1
+            else:
+                report["error"] += 1
+        except Exception:
+            logger.info("圖表快取預計算略過 sid=%s", sid, exc_info=True)
+            report["error"] += 1
+    return report
+
+
 def chart_payload_view(
     symbol: str,
     tf: str = "60m",
@@ -2241,6 +2456,7 @@ def chart_payload_view(
     now: Optional[datetime] = None,
     builder: Optional[Callable[[str, str, str], Dict[str, Any]]] = None,
     cold_fetch: Optional[Callable[[str, str, str], bool]] = None,
+    include_history: bool = False,
 ) -> Tuple[int, Dict[str, Any]]:
     sid = str(symbol or "").strip().upper()
     if not _SYMBOL_RE.match(sid):
@@ -2258,6 +2474,13 @@ def chart_payload_view(
     live = mode == "auto" and _session_open(clock) and not hist_as_of
     quote_mode = "intraday_live" if live else "close_fixed"
     minute_cap = today if live else (_ymd(as_of) or day)
+    if not live and not include_history and builder is None:
+        disk = read_chart_payload_cache(path, sid, tf, day)
+        if disk is not None:
+            disk["quote_mode"] = quote_mode
+            disk["tf"] = tf
+            disk["mode"] = mode
+            return 200, disk
     build = builder or _build_payload
     try:
         import fugle_client
@@ -2431,6 +2654,7 @@ def chart_payload_view(
     }
     if used_fallback:
         out["cache_fallback"] = True
+    out = _trim_chart_wire(out, include_history=bool(include_history))
     return 200, out
 
 
@@ -5147,7 +5371,11 @@ def handle_request(handler: Any, route: str) -> None:
     query = parse_qs(urlparse(handler.path).query)
     first = lambda name, default="": (query.get(name) or [default])[0]  # noqa: E731
     if route == "/api/v2/chart-payload":
-        code, payload = chart_payload_view(first("symbol"), first("tf", "60m"), first("mode", "auto"), as_of=first("as_of") or None)
+        want_hist = str(first("include_history") or "").strip().lower() in ("1", "true", "yes")
+        code, payload = chart_payload_view(
+            first("symbol"), first("tf", "60m"), first("mode", "auto"),
+            as_of=first("as_of") or None, include_history=want_hist,
+        )
         cache = "public, max-age=300" if payload.get("quote_mode") == "close_fixed" else "public, max-age=15"
         _send_json(handler, code, payload, cache)
         return
