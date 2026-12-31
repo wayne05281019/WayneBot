@@ -1819,6 +1819,12 @@ PRIVATE_USER_TABLES: tuple[str, ...] = (
     "ai_lessons",
     "tg_issue_reports",
     "tg_bot_outbound",
+    # PR 6D-3K：個人自選筆記／持股快照與 WebAuthn 認證表，公開 Release zip 必須剔除。
+    "user_watchlist_notes",
+    "user_entry_snapshots",
+    "user_webauthn_credentials",
+    "user_webauthn_challenges",
+    "user_auth_sessions",
 )
 
 
