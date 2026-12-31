@@ -1728,12 +1728,8 @@ def catch_up_missed_jobs(now=None) -> None:
         except Exception:
             logger.exception("補跑海選快取失敗（不擋）")
 
-    # D.C 情境預估日對質：最高指令只准台北 03:00–04:00（含週末）。
-    # 準點 03:00 排程；晚上／白天／deploy catch-up 不准再拉整輪渲圖。
-    need_dc_sf = (
-        scheduler_owns("dc_sf_silent")
-        and (3 * 60) <= mins < (4 * 60)
-    )
+    # 03:00 DC 情境靜默驗證已停用：不再排程、不再開機補跑（底層模組仍保留）。
+    need_dc_sf = False
     if now.weekday() >= 5:
         # 週末仍補深夜開盤查核（查週一／週日），其他盤中排程略過。
         # 另：若最新基準日 screen_sessions 空，補建快取（不寄），避免週末按海選全掃逾時。
@@ -1745,14 +1741,6 @@ def catch_up_missed_jobs(now=None) -> None:
                 runner.run_nightly_open_check(now=now)
             except Exception:
                 logger.exception("補跑深夜開盤查核失敗（不擋）")
-        if need_dc_sf:
-            try:
-                from dc_scenario_silent_verify import night_tick as dc_sf_night_tick
-
-                logger.info("補跑：台北 03:00–04:00 窗內，D.C 情境預估日對質（不擋飆大）")
-                dc_sf_night_tick(skip_if_done=True, now=now)
-            except Exception:
-                logger.exception("補跑 dc_sf_silent 失敗（不擋）")
         runner = runner or MainRunner()
         _ensure_screen_cache(runner)
         return
@@ -1764,31 +1752,9 @@ def catch_up_missed_jobs(now=None) -> None:
     need_huang = scheduler_owns("huang_teach") and mins >= (14 * 60 + 30)
     # 雙時段比價（原 12:45 midday）已永久停用：不准補跑、不准再寄。
     need_evening = scheduler_owns("evening") and mins >= 20 * 60
-    # 準點／過 21:00：補寄。另：盤後基準日名單不是現行藍▲掃（card_lz_paint）
-    # → 重開立刻補掃並推，不必空等 21:00（錯推更正／部署後重推）。
-    need_winrate = scheduler_owns("winrate") and mins >= 21 * 60
-    winrate_stale = False
-    if scheduler_owns("winrate") and not need_winrate:
-        try:
-            from config import get_db_path
-            from import_health import latest_complete_quote_date
-            from winrate_buypoint import roster_is_current
-
-            _as_of = latest_complete_quote_date(get_db_path())
-            if _as_of and not roster_is_current(get_db_path(), _as_of):
-                need_winrate = True
-                winrate_stale = True
-        except Exception:
-            logger.debug("勝率買點名單是否現行略過", exc_info=True)
+    # 21:00 勝率全掃已停用：不再排程、不再開機補跑（06:30 早報仍可即時重算 leave_zero）。
+    need_winrate = False
     runner = MainRunner()
-    if need_dc_sf:
-        try:
-            from dc_scenario_silent_verify import night_tick as dc_sf_night_tick
-
-            logger.info("補跑：台北 03:00–04:00 窗內，D.C 情境預估日對質（不擋飆大）")
-            dc_sf_night_tick(skip_if_done=True, now=now)
-        except Exception:
-            logger.exception("補跑 dc_sf_silent 失敗（不擋）")
     if not any(
         (
             need_fuse,
@@ -1920,52 +1886,6 @@ def catch_up_missed_jobs(now=None) -> None:
     if need_evening:
         logger.info("補跑：已過台灣 20:00，晚間快照若已寫過仍再跑 AI 模擬倉")
         runner.run_evening_screen(skip_if_done=True, notify=False)
-    if need_winrate:
-        try:
-            runner.reconcile_push_deliveries(prefix="winrate-bp-")
-        except Exception:
-            logger.exception("補跑 winrate reconcile 失敗（不擋）")
-        from config import winrate_evening_notify_enabled
-
-        # 話筒臉改 06:30 勝率＋大量圖；21:00 預設只落檔／AI（WAYNE_WINRATE_NOTIFY=1 才寄）
-        wr_notify = scheduler_may_push("winrate") and winrate_evening_notify_enabled()
-        try:
-            from datetime import datetime
-            from zoneinfo import ZoneInfo
-
-            if datetime.now(ZoneInfo("Asia/Taipei")).strftime("%Y%m%d") == "20261002":
-                wr_notify = False
-                logger.info("補跑：2026-10-02 使用者鎖今晚不推勝率買點→只重掃")
-        except Exception:
-            logger.debug("勝率買點當晚不推判斷略過", exc_info=True)
-        # 當日若已寄過（pipeline success 或寄出回執）但掃版鍵失效→只重掃不重寄
-        try:
-            from import_health import latest_complete_quote_date
-            from winrate_buypoint import pipeline_run_key, roster_is_current
-
-            _as_of = latest_complete_quote_date(runner.db_path)
-            _key = pipeline_run_key(_as_of or "none")
-            if (
-                wr_notify
-                and _as_of
-                and runner.push_already_delivered(_key)
-                and not roster_is_current(runner.db_path, _as_of)
-            ):
-                wr_notify = False
-                logger.info("補跑：勝率買點當日已寄過、名單非現行→重掃不重寄")
-        except Exception:
-            logger.debug("勝率買點是否已寄判斷略過", exc_info=True)
-        if winrate_stale:
-            logger.info(
-                "補跑：勝率買點名單非現行藍▲掃，立刻重掃%s",
-                "並補寄" if wr_notify else "（不寄）",
-            )
-        else:
-            logger.info(
-                "補跑：已過台灣 21:00，勝率買點落檔／AI%s",
-                "並補寄" if wr_notify else "（話筒不寄；早報才寄）",
-            )
-        runner.run_winrate_buypoint(skip_if_done=True, notify=wr_notify)
     # 平日補跑之後仍確認快取在；success 但 sessions 空會被 morning 路徑補，這裡再兜一次。
     _ensure_screen_cache(runner)
 
@@ -2132,18 +2052,16 @@ def start_daily_scheduler():
         from datetime import timedelta
 
         now = _taipei_now()
-        # open_check＝02:45（輕）；dc_sf_silent＝03:00（03:00–04:00 窗；與飆大 01:00 錯開）
+        # open_check＝02:45（輕）。dc_sf_silent（03:00）與 winrate（21:00）已停用。
         # 盤後飆大彙整＝融合成功後 postfuse＋隔日 01:00（見 biaoke_absorb；已拿掉 17:40／18:50／22:30）
         # 雙時段比價（原 12:45 midday）已永久刪除，不准再排。
         slots = (
             (2, 45, "open_check"),
-            (3, 0, "dc_sf_silent"),
             (6, 30, "morning"),
             (6, 45, "recovery"),  # 復原路漏斗早盤版（吃昨收 desk）
             (14, 30, "huang_teach"),  # 黃培碩當日片對讀飆大→教導畫線（開市日）
             (16, 30, "fuse"),
             (20, 0, "evening"),
-            (21, 0, "winrate"),
             (5, 10, "typhoon"),
             (22, 15, "typhoon"),
         )
@@ -2151,8 +2069,8 @@ def start_daily_scheduler():
         for day_off in range(0, 8):
             day = now + timedelta(days=day_off)
             for hour, minute, kind in slots:
-                if kind in ("open_check", "dc_sf_silent"):
-                    # 每天都跑（含週末）：開盤查核／D.C 情境預估日對質（30 日曆日窗內另判）
+                if kind == "open_check":
+                    # 每天都跑（含週末）：開盤查核
                     pass
                 elif kind == "typhoon":
                     if day.weekday() == 5:
@@ -2235,8 +2153,7 @@ def start_daily_scheduler():
             time.sleep(wait)
             try:
                 now = _taipei_now()
-                if kind in ("open_check", "dc_sf_silent"):
-                    # dc_sf_silent 含週末；與飆大隔離，失敗不擋其他排程
+                if kind == "open_check":
                     pass
                 elif kind == "typhoon":
                     if now.weekday() == 5:
@@ -2654,15 +2571,7 @@ def run_web():
         ).start()
     except Exception:
         logger.exception("分K背景補抓啟動失敗（不擋開機）")
-    # 新版一上線就跟兩支話筒說「正在更新：…」（只 sendMessage，不搶 getUpdates）
-    try:
-        from bot_servers import push_phone_update_starting
-
-        n_start = push_phone_update_starting()
-        if n_start:
-            logger.info("話筒正在更新推播 %s 人", n_start)
-    except Exception:
-        logger.exception("話筒正在更新推播失敗（不擋開機）")
+    # 開機／部署不再推「正在更新：PR…」，讓部署安靜完成。
     # 碟滿會讓 SQLite「database or disk is full」→ Failed。先清可重建出圖快取並排程週期掃。
     try:
         from disk_guard import ensure_disk_headroom, start_disk_guard

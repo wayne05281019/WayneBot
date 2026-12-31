@@ -128,20 +128,20 @@ def test_main_scheduler_wires_dc_sf_silent_isolated():
     assert "dc_sf_night_tick" in src or "night_tick" in src
     assert "return" in src  # 專鍵提早 return，不走飆大 ingest 鏈
     slot_src = inspect.getsource(main_mod.start_daily_scheduler)
-    assert "(3, 0, \"dc_sf_silent\")" in slot_src or "(3, 0, 'dc_sf_silent')" in slot_src
+    assert "(3, 0, \"dc_sf_silent\")" not in slot_src
+    assert "(3, 0, 'dc_sf_silent')" not in slot_src
     absorb = open("biaoke_absorb.py", encoding="utf-8").read()
     assert "dc_sf_silent" in absorb and "互不影響" in absorb
     assert "03:00" in absorb and "04:00" in absorb
 
 
 def test_catch_up_dc_sf_only_in_0300_0400_window():
-    """補跑只 03:00–04:00；晚上／白天／deploy 不准再拉整輪渲圖。"""
+    """03:00 DC 情境靜默驗證已停用：開機補跑不再拉整輪渲圖。"""
     import main as main_mod
 
     src = inspect.getsource(main_mod.catch_up_missed_jobs)
-    assert "(3 * 60)" in src or "3 * 60" in src
-    assert "(4 * 60)" in src or "4 * 60" in src
-    assert "need_dc_sf" in src
+    assert "need_dc_sf = False" in src
+    assert "dc_sf_night_tick" not in src
     assert "03:00–04:00" in src or "03:00-04:00" in src or "outside" in open(
         "dc_scenario_silent_verify.py", encoding="utf-8"
     ).read()

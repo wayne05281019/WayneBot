@@ -4159,6 +4159,7 @@ class WayneTelegramBot:
         symbol: str = "",
         session_kind: str = "close",
         as_of: str = "",
+        already_html: bool = False,
     ):
         try:
             import json
@@ -4180,7 +4181,7 @@ class WayneTelegramBot:
                 validate_telegram_photo_spec,
             )
 
-            cap = sanitize_telegram_caption(caption or "")
+            cap = sanitize_telegram_caption(caption or "", already_html=already_html)
             cap = guard_public_group_no_club_leak(
                 cap,
                 is_public_chat=is_public_chat_type(chat_type),
@@ -6858,6 +6859,7 @@ class WayneTelegramBot:
                     vpath,
                     caption=f"<b>{html_escape(sid)}</b> {label}　{vol_caption}",
                     reply_markup=markup if (vol_only or not has_card) else None,
+                    already_html=True,
                 )
             if has_card:
                 self._send_photo(
@@ -6865,6 +6867,7 @@ class WayneTelegramBot:
                     cpath,
                     caption=f"<b>{html_escape(sid)}</b> {label}　高低溫度卡",
                     reply_markup=markup,
+                    already_html=True,
                 )
             elif markup is not None and not has_volume:
                 self._send_html(
@@ -15333,11 +15336,6 @@ class WayneTelegramBot:
                 install_bot_hooks(app.bot, db_path=getattr(self, "db_path", "") or "")
             except Exception:
                 logger.exception("tg_message_ttl Bot hook 失敗")
-            try:
-                # 聽筒起來當下若開機推播還沒送，補一則「正在更新」
-                push_phone_update_starting()
-            except Exception:
-                logger.exception("手機正在更新通知失敗")
             try:
                 await self._notify_phones_updated(app)
             except Exception:
