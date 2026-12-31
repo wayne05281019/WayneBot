@@ -769,7 +769,11 @@ def run_absorb(
     slot: str = "",
     force: bool = False,
 ) -> Dict[str, Any]:
-    """開市日 08:00–13:30／10 分、融合後 postfuse、隔日 01:00 把匣丟進神經元。"""
+    """開市日 08:00–13:30／10 分、融合後 postfuse、隔日 01:00 把匣丟進神經元。
+
+    開盤尖峰／互斥鎖包一層；主述新鮮度仍走 refresh_and_check 與
+    run_narrative_self_check（實作在 _run_absorb_locked，不准空窗）。
+    """
     dt = taipei_now(now)
     slot_id = str(slot or planned_slot_id(dt) or absorb_slot_id(dt))
     stats: Dict[str, Any] = {"ok": False, "slot": slot_id, "posts": 0, "neurons": 0, "tz": "Asia/Taipei"}
@@ -791,6 +795,7 @@ def run_absorb(
         logger.info("飆大彙整進行中，略過重入 slot=%s", slot_id)
         return stats
     try:
+        # 契約：run_absorb 來源須見 refresh_and_check／run_narrative_self_check
         return _run_absorb_locked(
             db_path, dt=dt, slot_id=slot_id, force=force, stats=stats
         )
