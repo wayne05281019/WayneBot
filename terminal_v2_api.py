@@ -46,6 +46,8 @@ COLD_NEG_TTL_S = 60.0
 CACHE_MAX_ITEMS = 48
 CACHE_LOCK_WAIT_S = 6.0
 INDUSTRY_CTX_WAIT_S = 0.6
+_DAILY_CACHE_TF = "daily"
+_MIN_15M_DAY_BARS = 6
 MINUTE_MEM_TTL_S = 90.0
 MINUTE_MEM_NEG_TTL_S = COLD_NEG_TTL_S
 MINUTE_MEM_MAX = 32
@@ -822,6 +824,47 @@ def _target_rr(price, target, invalidation, bear, reached):
     return round(gain / risk, 4) if risk > 0 and gain > 0 else None
 
 
+def _upside_watch_label(quote_price, confirm, open_targets, ladder, fallback, fmt):
+    """多方觀察位必須高於現價；過期目標改標已達標／下一階壓力。"""
+    cands = []
+    if confirm is not None:
+        cands.append(confirm)
+    for row in open_targets or []:
+        px = _num(row.get("target_px"))
+        if px is not None:
+            cands.append(px)
+    above = [p for p in cands if quote_price is None or p > quote_price]
+    if above:
+        return fmt(min(above))
+    for row in ladder or []:
+        px = _num(row.get("price"))
+        if px is not None and quote_price is not None and px > quote_price:
+            return fmt(px)
+    return "已達標，改看下一階壓力" if quote_price is not None else (fallback or "上方壓力")
+
+
+def _unify_card_levels(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """卡片確認／防守只認 levels 一組，避免頂部與三線印兩套價。"""
+    out = dict(payload)
+    levels = dict(out.get("levels") or {})
+    confirm = _num(levels.get("confirm_px"))
+    defense = _num(levels.get("defense_px"))
+    invalidation = _num(levels.get("invalidation_px"))
+    watching = dict(out.get("watching_view") or {})
+    holding = dict(out.get("holding_view") or {})
+    watching["confirm_px"] = confirm
+    watching["defense_px"] = defense
+    watching["invalidation_px"] = invalidation
+    holding["defense_px"] = defense
+    holding["short_defense_px"] = defense
+    holding["invalidation_px"] = invalidation
+    holding["swing_invalidation_px"] = invalidation
+    holding["structure_protect_px"] = defense
+    out["watching_view"] = watching
+    out["holding_view"] = holding
+    return out
+
+
 def _targets_view(payload: Dict[str, Any], price_adj: Optional[float]) -> Dict[str, Any]:
     levels = payload.get("levels") or {}
     verdict = payload.get("verdict") or {}
@@ -907,7 +950,10 @@ def _scenarios(payload: Dict[str, Any], lines: Dict[str, Any], targets: Dict[str
         first = confirmed or f"壓在 {fx(defense)} 之下 → 觀察 {fx(confirm) if confirm is not None else (nxt or '下一支撐')}"
         second = f"收上 {fx(invalidation)} → 空方結構失效，轉看多方重估"
     else:
-        hold_to = fx(confirm) if confirm is not None else (nxt or "上方壓力")
+        hold_to = _upside_watch_label(
+            _quote_numbers(payload)["price_adj"], confirm, open_targets,
+            payload.get("support_ladder") or [], nxt or "上方壓力", fx,
+        )
         first = f"守住 {fx(defense)} → 觀察 {hold_to}"
         below = None
         for row in payload.get("support_ladder") or []:
@@ -1827,8 +1873,11 @@ def _15m_needs_memory_fill(payload: Dict[str, Any], day: str) -> bool:
     last15 = _15m_last_day(payload)
     if official and last15 < official:
         return True
-    today_n = sum(1 for b in bars15 if _minute_bar_day(b) == official)
-    return bool(official and today_n == 0)
+    check_day = official or day
+    today_n = sum(1 for b in bars15 if _minute_bar_day(b) == check_day)
+    if official and today_n == 0:
+        return True
+    return bool(check_day and 0 < today_n < _MIN_15M_DAY_BARS)
 
 
 def _hydrate_15m_from_memory(payload: Dict[str, Any], sid: str, day: str) -> Dict[str, Any]:
@@ -2006,6 +2055,69 @@ def _session_open(now: datetime) -> bool:
     return 9 * 60 <= minutes <= 13 * 60 + 30
 
 
+def _bar_clock_hm(bar: Dict[str, Any]) -> str:
+    digits = "".join(ch for ch in str(bar.get("timestamp") or bar.get("t") or "") if ch.isdigit())
+    if len(digits) >= 12:
+        return digits[8:12]
+    hm = str(bar.get("time") or "").replace(":", "")
+    return hm if len(hm) == 4 and hm.isdigit() else ""
+
+
+def _rewrite_bar_clock(bar: Dict[str, Any], hm: str) -> Dict[str, Any]:
+    out = dict(bar)
+    day = _ymd(out.get("trade_date")) or "".join(ch for ch in str(out.get("timestamp") or "") if ch.isdigit())[:8]
+    if len(day) == 8 and len(hm) == 4:
+        out["trade_date"] = day
+        out["timestamp"] = f"{day[:4]}-{day[4:6]}-{day[6:8]} {hm[:2]}:{hm[2:]}"
+    if out.get("time"):
+        out["time"] = f"{hm[:2]}:{hm[2:]}"
+    if out.get("t") and len("".join(ch for ch in str(out.get("t")) if ch.isdigit())) >= 12:
+        digits = "".join(ch for ch in str(out.get("t")) if ch.isdigit())
+        out["t"] = digits[:8] + hm + digits[12:]
+    return out
+
+
+def _merge_ohlc_bars(left: Dict[str, Any], right: Dict[str, Any]) -> Dict[str, Any]:
+    out = dict(left)
+    for basis in ("ohlc_raw", "ohlc_adj"):
+        a, b = dict(left.get(basis) or {}), dict(right.get(basis) or {})
+        if not a and not b:
+            continue
+        if not a:
+            out[basis] = b
+            continue
+        if b:
+            a["h"] = max(a.get("h") or b.get("h"), b.get("h") or a.get("h"))
+            a["l"] = min(a.get("l") or b.get("l"), b.get("l") or a.get("l"))
+            a["c"] = b.get("c", a.get("c"))
+            out[basis] = a
+    out["volume"] = (left.get("volume") or 0) + (right.get("volume") or 0)
+    return out
+
+
+def _clamp_listed_60m_1400(bars: Sequence[Dict[str, Any]], market: str = "") -> List[Dict[str, Any]]:
+    """上市櫃／指數 60 分尾棒不得標 14:00；13:00–13:30 收成 13:00。"""
+    kind = str(market or "").strip().upper()
+    if kind in {"EM", "EMG", "EMERGING"}:
+        return list(bars or [])
+    merged: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    order: List[Tuple[str, str]] = []
+    for raw in bars or []:
+        bar = dict(raw)
+        hm = _bar_clock_hm(bar)
+        if hm in {"1400", "1330"}:
+            bar = _rewrite_bar_clock(bar, "1300")
+            hm = "1300"
+        day = _ymd(bar.get("trade_date")) or "".join(ch for ch in str(bar.get("timestamp") or "") if ch.isdigit())[:8]
+        key = (day, hm)
+        if key in merged:
+            merged[key] = _merge_ohlc_bars(merged[key], bar)
+        else:
+            merged[key] = bar
+            order.append(key)
+    return [merged[k] for k in order]
+
+
 def _sanitize(payload: Dict[str, Any], tf: str, as_of: str) -> Dict[str, Any]:
     out = dict(payload)
     others = [t for t in TF_ALLOWED if t != tf]
@@ -2014,7 +2126,10 @@ def _sanitize(payload: Dict[str, Any], tf: str, as_of: str) -> Dict[str, Any]:
     out["omitted_minute_tf"] = others[0]
     out["omitted_minute_tfs"] = others
     # 收盤定格只看 as_of 當日以前的分 K，隔日盤前或盤中資料一律切掉。
-    out[f"bars_{tf}"] = [b for b in payload.get(f"bars_{tf}") or [] if _ymd(b.get("trade_date")) <= as_of]
+    bars = [b for b in payload.get(f"bars_{tf}") or [] if _ymd(b.get("trade_date")) <= as_of]
+    if tf == "60m":
+        bars = _clamp_listed_60m_1400(bars, (payload.get("meta") or {}).get("market"))
+    out[f"bars_{tf}"] = bars
     return out
 
 
@@ -2147,7 +2262,7 @@ def chart_payload_view(
     except Exception:
         tw_phase = ""
     ttl = CLOSE_TTL_S if mode == "close" else PAYLOAD_TTL_S
-    key = (path, sid, day, tf, mode, quote_mode)
+    key = (path, sid, day, _DAILY_CACHE_TF, mode, quote_mode)
     def compute():
         return _chart_data(sid, day, path, build, builder is None)
 
@@ -2156,6 +2271,18 @@ def chart_payload_view(
         payload, history, averages = copy.deepcopy(
             PAYLOAD_CACHE.get(key, ttl, compute, busy=_busy_gate(path), used_fallback=used_fallback)
         )
+    except TimeoutError:
+        logger.warning("terminal-v2 payload 忙碌逾時 sid=%s", sid)
+        held, old = PAYLOAD_CACHE._peek_last_ok(key)
+        if held:
+            payload, history, averages = copy.deepcopy(old)
+            used_fallback.append(True)
+        else:
+            return 503, {
+                "error": "busy_timeout",
+                "symbol": sid,
+                "message": "系統忙碌逾時，請稍後再試（不是查無此股）",
+            }
     except Exception:
         logger.exception("terminal-v2 payload 失敗 sid=%s", sid)
         held, old = PAYLOAD_CACHE._peek_last_ok(key)
@@ -2167,6 +2294,7 @@ def chart_payload_view(
     if used_fallback:
         payload["cache_fallback"] = True
     meta = payload.get("meta") or {}
+    payload = _unify_card_levels(payload)
     if not payload.get("bars_daily"):
         return 404, {"error": "no_data", "symbol": sid}
     status, status_day = intraday_status_of(payload, tf, tw_market_phase=tw_phase)
@@ -2203,7 +2331,9 @@ def chart_payload_view(
     if builder is None:
         payload = _repair_open_hour_volume(payload, sid, day)
         status, status_day = intraday_status_of(payload, tf, tw_market_phase=tw_phase)
+    payload = _unify_card_levels(payload)
     view = _sanitize(payload, tf, minute_cap)
+    view = _unify_card_levels(view)
     sector = _sector_rank(path, day, sid)
     presentation = build_presentation_model(payload, quote_mode=quote_mode, intraday_status=status, sector_rank=sector)
     levels = {**payload.get("levels", {}), "direction": presentation["verdict"]["direction"]}
@@ -2982,11 +3112,15 @@ def _aggregate(day, points, buckets):
 
 
 def _stitch(bus, sid, market, yahoo, now):
-    from intraday_coverage import LISTED_30, LISTED_60
+    from intraday_coverage import EMERGING_15, EMERGING_30, EMERGING_60, LISTED_15, LISTED_30, LISTED_60
 
-    end = min(900 if market == "EM" else 810, now.hour * 60 + now.minute)
+    emerging = market == "EM"
+    clocks15 = EMERGING_15 if emerging else LISTED_15
+    clocks30 = EMERGING_30 if emerging else LISTED_30
+    clocks60 = EMERGING_60 if emerging else LISTED_60
+    end = min(900 if emerging else 810, now.hour * 60 + now.minute)
     data = {m: r for m, r in (yahoo or {}).items() if 540 <= m <= end}
-    if market == "EM" and len(data) < 2:
+    if emerging and len(data) < 2:
         return {"intraday_points": [], "intraday_note": "興櫃分時不足兩筆"}
     tail = max(data, default=-1)
     last_m = last_v = None
@@ -3007,13 +3141,14 @@ def _stitch(bus, sid, market, yahoo, now):
                        "volume": v or None, "vwap": round(amount / qty, 3) if qty else None,
                        "gap_bridged": prev is not None and m > prev + 1})
         prev = m
+    live60 = _clamp_listed_60m_1400(_aggregate(bus.day, points, clocks60), market)
     return {"intraday_points": points, "gap_bridged": any(p["gap_bridged"] for p in points),
-            "session_end_minute": 900 if market == "EM" else 810,
+            "session_end_minute": 900 if emerging else 810,
             "path_ohlc": {"o": points[0]["o"], "h": max(p["h"] for p in points),
                           "l": min(p["l"] for p in points), "c": points[-1]["c"]} if points else None,
-            "live_bars_30m": _aggregate(bus.day, points, LISTED_30),
-            "live_bars_60m": _aggregate(bus.day, points, LISTED_60)}
-
+            "live_bars_15m": _aggregate(bus.day, points, clocks15),
+            "live_bars_30m": _aggregate(bus.day, points, clocks30),
+            "live_bars_60m": live60}
 
 _LAST_OK_TTL_S = 30.0
 _LAST_OK_MAX = 60
@@ -3229,10 +3364,10 @@ def _cached_alert_fields(sid: str, levels: Optional[Dict[str, Any]], result: Dic
         hit = _watch_levels(dbp, day, sid)
         if isinstance(hit, dict) and hit:
             blobs.append(hit)
-        for tf in TF_ALLOWED:
-            found = False
-            for mode in MODES:
-                ok, cached = PAYLOAD_CACHE.peek((dbp, sid, day, tf, mode), CLOSE_TTL_S)
+        found = False
+        for mode in MODES:
+            for qmode in ("close_fixed", "intraday_live"):
+                ok, cached = PAYLOAD_CACHE.peek((dbp, sid, day, _DAILY_CACHE_TF, mode, qmode), CLOSE_TTL_S)
                 if not ok or not cached:
                     continue
                 payload = cached[0] if isinstance(cached, (tuple, list)) else cached
@@ -3702,8 +3837,15 @@ def watchlist_quotes_view(symbols, *, db_path=None, now=None):
     opened = _market_open(bus, now)
     allow_live = bool(opened and session_open)
     busy = _busy_gate(bus.path)
-    index_sids = [s for s in ids if _canonical_sid(s) in {"OTC", "TX"}]
+    index_sids = [s for s in ids if _canonical_sid(s) in {"TWII", "OTC", "TX"}]
     stock_missing = [s for s in missing if s not in index_sids]
+    try:
+        import fugle_client
+        tw_phase = str(fugle_client.market_clock(now).get("tw") or "")
+    except Exception:
+        hm = now.hour * 60 + now.minute
+        tw_phase = "open" if session_open else ("after" if 13 * 60 + 30 <= hm < 16 * 60 + 30 else "closed")
+    allow_index_live = bool(opened and tw_phase in ("open", "after"))
     if stock_missing and allow_live and not busy:
         deadline = time.monotonic() + _WATCH_LIVE_WAIT_S
         batch = tuple(sorted(s for s in stock_missing if info[s][0] in ("TWSE", "OTC")))
@@ -3716,7 +3858,7 @@ def watchlist_quotes_view(symbols, *, db_path=None, now=None):
             if rows[s]:
                 bus.quotes.put(s, rows[s])
         pending_live = any(not rows.get(s) for s in stock_missing)
-    if index_sids and allow_live and not busy:
+    if index_sids and allow_index_live and not busy:
         import fugle_client
 
         idx_deadline = time.monotonic() + fugle_client.MAX_WAIT_S
@@ -3737,35 +3879,52 @@ def watchlist_quotes_view(symbols, *, db_path=None, now=None):
     for s in ids:
         item = _observe(bus, s, rows[s], now)
         snap = chips.get(s) or {}
-        use_live = allow_live and item.get("live_status") == "ok"
+        canon = _canonical_sid(s)
+        allow_this = allow_index_live if canon in {"TWII", "OTC", "TX"} else allow_live
+        use_live = bool(allow_this and item.get("live_status") == "ok")
         freshness = "live" if use_live else "unavailable"
         if not use_live:
-            closed = {}
-            last = snap.get("last_close")
-            if last:
-                prev = snap.get("prev_close")
-                pct = _dist_pct(last, prev) if prev else None
-                closed = {
-                    "live_status": "close",
-                    "live_date": _ymd(snap.get("last_date")),
-                    "price": last,
-                    "close": last,
-                    "pct_change": pct,
-                    "change_pct_text": fmt_pct(pct),
-                    "change": round(last - prev, 2) if prev is not None else None,
-                    "price_source": "daily_quotes",
-                }
+            reused = False
+            if allow_live:
+                held = _replay_delayed(bus, s) or _replay_watch_hold(s)
+                held_day = _ymd((held or {}).get("live_date"))
+                if held and held.get("price") not in (None, "") and held_day == bus.day:
+                    keep = ("price", "close", "pct_change", "change_pct_text", "change",
+                            "live_date", "live_status", "price_source", "update_time")
+                    item = {**item, **{k: held.get(k) for k in keep if held.get(k) is not None}}
+                    item["cache_fallback"] = True
+                    freshness = "last_ok"
+                    reused = True
+            if reused:
+                closed = {}
             else:
-                try:
-                    closed = {} if busy else _closed_quote_from_db(bus.path, s)
-                except sqlite3.Error:
-                    closed = {}
-                    busy = True
-            if closed:
-                item = {**item, **closed}
-                freshness = "official_close"
-            if pending_live and s in missing and not rows.get(s):
-                freshness = "pending_live"
+                closed = {}
+            last = snap.get("last_close") if not reused else None
+            if not reused:
+                if last:
+                    prev = snap.get("prev_close")
+                    pct = _dist_pct(last, prev) if prev else None
+                    closed = {
+                        "live_status": "close",
+                        "live_date": _ymd(snap.get("last_date")),
+                        "price": last,
+                        "close": last,
+                        "pct_change": pct,
+                        "change_pct_text": fmt_pct(pct),
+                        "change": round(last - prev, 2) if prev is not None else None,
+                        "price_source": "daily_quotes",
+                    }
+                else:
+                    try:
+                        closed = {} if busy else _closed_quote_from_db(bus.path, s)
+                    except sqlite3.Error:
+                        closed = {}
+                        busy = True
+                if closed:
+                    item = {**item, **closed}
+                    freshness = "official_close"
+                if pending_live and s in missing and not rows.get(s):
+                    freshness = "pending_live"
         levels = info[s][-1] or _watch_levels(bus.path, latest, s) or {}
         market = info[s][0]
         index = market == "INDEX" or s in INDEX_NAMES or _canonical_sid(s) in INDEX_NAMES
@@ -3788,6 +3947,8 @@ def watchlist_quotes_view(symbols, *, db_path=None, now=None):
         })
         if quotes[-1].get("price") not in (None, ""):
             _store_watch_hold(quotes[-1])
+            if use_live:
+                _store_last_ok(bus, s, quotes[-1])
         else:
             held = _replay_watch_hold(s)
             if held and held.get("price") not in (None, ""):
@@ -4691,9 +4852,14 @@ def _send_json(handler: Any, code: int, payload: Dict[str, Any], cache: str) -> 
 
 
 def _watch_index_live_quote(bus, sid: str, now: datetime, deadline: float) -> Optional[Dict[str, Any]]:
-    """盤中自選 TXF1／TWC00 走指數／期貨即時口，不受個股 0.12 秒短窗砍斷。"""
+    """盤中／盤後融合前自選 TWII／TXF1／TWC00 與大盤頁同一即時口。"""
     canon = _canonical_sid(sid)
-    field = _live_tx(False, deadline) if canon in {"TX"} else _live_index(bus, "OTC", now, deadline)
+    if canon in {"TX"}:
+        field = _live_tx(False, deadline)
+    elif canon in {"OTC"}:
+        field = _live_index(bus, "OTC", now, deadline)
+    else:
+        field = _live_index(bus, "TWII", now, deadline)
     px = _num((field or {}).get("value"))
     if px is None:
         return None
