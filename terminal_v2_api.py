@@ -2240,6 +2240,7 @@ NEAR_CHIP_DAYS = 60
 CHART_CACHE_DIRNAME = "chart_payload_cache"
 CHART_CACHE_MAX_BYTES = 8 * 1024 * 1024
 CHART_CACHE_TTL_S = 48 * 3600.0
+CHART_CACHE_MAX_FILES = 400
 CHART_CACHE_NAME_RE = re.compile(r"^[0-9A-Z]{2,8}_(15m|30m|60m)_\d{8}\.json$")
 CHART_PRECOMPUTE_CAP = 80
 HOT_VOLUME_TOP_N = 50
@@ -2332,19 +2333,39 @@ def read_chart_payload_cache(
     return data
 
 
+def _prune_expired_chart_cache(db_path: str) -> None:
+    """檔數超過上限時，只刪已過期 JSON；不阻塞主線、不碰正式庫。"""
+    cache_dir = chart_payload_cache_dir(db_path)
+    try:
+        files = [p for p in cache_dir.iterdir() if p.is_file() and p.suffix == ".json"]
+    except OSError:
+        return
+    if len(files) <= CHART_CACHE_MAX_FILES:
+        return
+    now = time.time()
+    for item in files:
+        try:
+            if now - item.stat().st_mtime > CHART_CACHE_TTL_S:
+                item.unlink()
+        except OSError:
+            continue
+
+
 def write_chart_payload_cache_file(
     db_path: str, sid: str, tf: str, day: str, payload: Dict[str, Any]
 ) -> bool:
-    """原子寫入 JSON；不碰 wayne_market.db。"""
+    """原子寫入 JSON；暫存檔名含行程／執行緒／隨機碼，避免併發互踩。不碰 wayne_market.db。"""
     cache_dir = chart_payload_cache_dir(db_path)
     name = chart_cache_filename(sid, tf, day)
     target = _safe_chart_cache_path(cache_dir, name)
     if target is None or not isinstance(payload, dict):
         return False
+    tmp: Optional[Path] = None
     try:
         cache_dir.mkdir(parents=True, exist_ok=True)
         blob = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        tmp = target.with_name(target.name + ".tmp")
+        unique = f"{os.getpid()}.{threading.get_ident()}.{os.urandom(8).hex()}"
+        tmp = target.with_name(f"{target.name}.{unique}.tmp")
         fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
         try:
             os.write(fd, blob)
@@ -2352,10 +2373,60 @@ def write_chart_payload_cache_file(
         finally:
             os.close(fd)
         os.replace(str(tmp), str(target))
+        tmp = None
         return True
     except OSError:
         logger.info("圖表快取寫入略過 sid=%s", sid)
         return False
+    finally:
+        if tmp is not None:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+
+
+def _spawn_ondemand_chart_cache(
+    db_path: str, sid: str, tf: str, day: str, payload: Dict[str, Any]
+) -> None:
+    """盤後瘦身首包背景寫入永久碟；失敗只記 warning，不影響回應。"""
+    snapshot = copy.deepcopy(payload)
+
+    def _work() -> None:
+        try:
+            _prune_expired_chart_cache(db_path)
+            write_chart_payload_cache_file(db_path, sid, tf, day, snapshot)
+        except Exception:
+            logger.warning("盤後圖表快取背景寫入失敗 sid=%s", sid, exc_info=True)
+
+    threading.Thread(target=_work, name="chart-cache-ondemand", daemon=True).start()
+
+
+def _should_write_ondemand_chart_cache(
+    *,
+    live: bool,
+    quote_mode: str,
+    tw_phase: str,
+    builder: Optional[Callable[..., Any]],
+    include_history: bool,
+    used_fallback: bool,
+    body: Dict[str, Any],
+) -> bool:
+    if live or quote_mode != "close_fixed":
+        return False
+    if tw_phase not in {"after", "closed"}:
+        return False
+    if builder is not None or include_history or used_fallback:
+        return False
+    if not isinstance(body, dict) or body.get("error"):
+        return False
+    day = str(body.get("as_of_date") or "")
+    if len("".join(ch for ch in day if ch.isdigit())) != 8:
+        return False
+    payload = body.get("payload")
+    if not isinstance(payload, dict) or not payload.get("bars_daily"):
+        return False
+    return True
 
 
 def _precompute_symbol_pool(db_path: str, day: str) -> List[str]:
@@ -2655,6 +2726,16 @@ def chart_payload_view(
     if used_fallback:
         out["cache_fallback"] = True
     out = _trim_chart_wire(out, include_history=bool(include_history))
+    if _should_write_ondemand_chart_cache(
+        live=live,
+        quote_mode=quote_mode,
+        tw_phase=tw_phase,
+        builder=builder,
+        include_history=bool(include_history),
+        used_fallback=bool(used_fallback),
+        body=out,
+    ):
+        _spawn_ondemand_chart_cache(path, sid, tf, day, out)
     return 200, out
 
 
@@ -3300,10 +3381,13 @@ def _yahoo_minutes(sid, market, day):
     if market == "INDEX":
         # Index ticks may all have zero volume. Do not run the stock path's
         # _trim_trailing_zero_vol, which would retain only the opening tick.
+        # 櫃買指數 Yahoo 代號必 404；安全回空，交給既有富果／本地分時。加權維持原代號。
+        if sid not in {"TWII", "TX", "TXF1"}:
+            return {}
         import requests
         from kline_hop import parse_yahoo_chart_bars
 
-        code = "%5ETWII" if sid in {"TWII", "TX", "TXF1"} else "%5ETWO"
+        code = "%5ETWII"
         resp = requests.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{code}",
                             params={"interval": "1m", "range": "1d"}, headers={"User-Agent": "Mozilla/5.0"}, timeout=2.8)
         return {int(b["t"][8:10]) * 60 + int(b["t"][10:12]): (b["o"], b["h"], b["l"], b["c"], b["v"])
