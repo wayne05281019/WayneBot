@@ -233,7 +233,7 @@
     if (!keepFrame) state.data = null;
     if (switched) {
       clearBookOverlay();
-      if (!isIndexSid(sid)) loadBook();
+      if (!(typeof isIndexSid === 'function' && isIndexSid(sid))) loadBook();
     }
     if (!keepFrame) {
       window.__tv2Layout = {};
@@ -257,13 +257,13 @@
       if (maybeAutoSubwaveTf()) return;
       renderAll();
       $('#progress').hidden = true;
-      if (!isIndexSid(sid)) loadValuation(sid, seq);
+      if (!(typeof isIndexSid === 'function' && isIndexSid(sid))) loadValuation(sid, seq);
       else {
         state.valuation = { ok: false, symbol: sid, skip_reason: 'index' };
       }
       return;
     }
-    if (!isIndexSid(sid)) loadValuation(sid, seq);
+    if (!(typeof isIndexSid === 'function' && isIndexSid(sid))) loadValuation(sid, seq);
     else state.valuation = { ok: false, symbol: sid, skip_reason: 'index' };
     $('#tb-status').textContent = keepFrame ? ('切換週期 ' + sid + '…') : ('載入 ' + sid + '…');
     fetch(chartURL(sid, tf), {signal:ctrl.signal, cache:'no-store'})
@@ -1714,7 +1714,7 @@
       renderFresh(q);
       renderTug(q);
       renderBook();
-      if (!state.bookTimer && isLiveQuote(state.live) && !marketShut(state.live) && !isIndexSid(state.symbol)) loadBook();
+      if (!state.bookTimer && isLiveQuote(state.live) && !marketShut(state.live) && !(typeof isIndexSid === 'function' && isIndexSid(state.symbol))) loadBook();
       renderKeyline();
       renderView();
       renderLadderLive();
@@ -1751,7 +1751,7 @@
     }
     loadOverview();
     startOverviewTimer();
-    if (!isIndexSid(state.symbol)) loadBook();
+    if (!(typeof isIndexSid === 'function' && isIndexSid(state.symbol))) loadBook();
     if (state.data && !state.data.payload.meta.is_liquidity_frozen) pollLive(state.seq);
   }
 
@@ -2373,7 +2373,7 @@
     panel.appendChild(head);
     const q = state.live, shut = marketShut(q);
     const note = text => panel.appendChild(el('div', 'book-note', text));
-    if (isIndexSid(state.symbol)) {
+    if (typeof isIndexSid === 'function' && isIndexSid(state.symbol)) {
       note('指數無個股五檔');
       return;
     }
@@ -2431,7 +2431,7 @@
     const sid = state.symbol;
     state.bookAbort?.abort();
     const ctrl = state.bookAbort = new AbortController();
-    if (isIndexSid(sid)) {
+    if (typeof isIndexSid === 'function' && isIndexSid(sid)) {
       state.book = { skip_reason: 'index' };
       state.bookError = false;
       renderBook();
@@ -2683,7 +2683,7 @@
   }
 
   function loadValuation(sid, seq) {
-    if (isIndexSid(sid)) {
+    if (typeof isIndexSid === 'function' && isIndexSid(sid)) {
       state.valuation = { ok: false, symbol: sid, skip_reason: 'index' };
       if (state.page === 'river') renderRiver();
       return;
