@@ -27,7 +27,12 @@
     seq: 0,
     liveFailCount: 0,
     tugSnap: null,
-    hoverBox: true
+    hoverBox: true,
+    userId: 'owner',
+    categories: [],
+    catFilter: 'all',
+    restorePayload: null,
+    restoreFileName: ''
   };
   var cache = new Map();
   var liveQuoteLock = new Map();
@@ -2180,6 +2185,7 @@
     $('#drawer-help').hidden = state.tab !== 'scan';
     $('#btn-export-scan').hidden = state.tab === 'cockpit';
     paintKeyBar();
+    paintPersonalChrome();
     const tabs = $('#strategies'), list = $('#drawer-list'), info = $('#drawer-info');
     if (state.tab !== 'scan' || !state.drawerDigest) {
       state.drawerDigest = '';
@@ -2189,6 +2195,8 @@
     }
     if (state.tab === 'cockpit') {
       state.scanPollLeft = 0;
+      const infoC = $('#drawer-info');
+      if (opsKey() && infoC) infoC.textContent = '空間 ' + (state.userId || 'owner') + ' · 讀取持股…';
       return renderCockpit(seq);
     }
     var scanStatus = '';
@@ -2254,7 +2262,15 @@
         paintKeyBar();
       }
       state.picks = watchRows();
-      info.textContent = '本機自選 ' + watched().length + ' / 40 · ' + (state.cloud
+      if (state.catFilter && state.catFilter !== 'all') {
+        state.picks = state.picks.filter(r => {
+          const g = String((state.cloud && state.cloud.get(r.symbol) || {}).custom_group || '');
+          if (state.catFilter === 'none') return !g;
+          return g === state.catFilter;
+        });
+      }
+      paintCatChips();
+      info.textContent = '空間 ' + (state.userId || 'owner') + ' · 本機自選 ' + watched().length + ' / 40 · ' + (state.cloud
         ? '雲端自選 ' + state.cloud.size + ' 檔（琥珀金星＝持股、青色星＝觀察）' : '點頂欄星號增刪') +
         (state.picks.length > 40 ? ' · 僅前 40 檔帶行情' : '');
       const pins = chainMirrorPins(state.data && state.data.industry_context, state.symbol);
@@ -2303,7 +2319,13 @@
       b.onclick = () => selectRow(r);
       b.onmouseenter = () => warm(r.symbol);
       b.onmouseleave = () => clearTimeout(warmTimer);
-      list.appendChild(b);
+      if (state.tab === 'watch' && state.cloud && state.cloud.get(r.symbol)) {
+        const wrap = el('div', 'watch-item');
+        wrap.append(b, categorySelect(r.symbol));
+        list.appendChild(wrap);
+      } else {
+        list.appendChild(b);
+      }
     }
     refreshQuotes(seq);
   }
@@ -2466,8 +2488,57 @@
     loadBook();
   }
 
-  // 操作密鑰只放本分頁的 sessionStorage，只用來打個人 API。
+  // 操作密鑰只放本分頁的 sessionStorage，只用來打個人 API。空間名稱可記在 localStorage。
   const opsStore = 'wayne.tv2.ops';
+  const userStore = 'wayne.tv2.userId';
+  function sanitizeUserId(raw) {
+    var cleaned = String(raw == null ? '' : raw).trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32);
+    return cleaned || 'owner';
+  }
+  function readStoredUserId() {
+    try { return sanitizeUserId(localStorage.getItem(userStore)); } catch { return 'owner'; }
+  }
+  function writeStoredUserId(id) {
+    try { localStorage.setItem(userStore, id); } catch { /* 無痕模式只影響下次預設 */ }
+  }
+  function filterNotesByCategory(notes, filter) {
+    var rows = notes || [];
+    if (!filter || filter === 'all') return rows.slice();
+    return rows.filter(function (n) {
+      var g = String((n && n.custom_group) || '');
+      if (filter === 'none') return !g;
+      return g === filter;
+    });
+  }
+  function assembleRestoreBody(opts) {
+    var body = { confirm: !!(opts && opts.confirm === true) };
+    if (opts && opts.passphrase) body.passphrase = String(opts.passphrase);
+    if (opts && opts.payload_b64) body.payload_b64 = String(opts.payload_b64);
+    else if (opts && opts.filename) body.filename = String(opts.filename);
+    return body;
+  }
+  function restoreErrorText(status, payload) {
+    var code = payload && payload.error;
+    if (status === 401 || code === 'unauthorized') return '尚未解鎖或密鑰不正確';
+    if (status === 403 || code === 'bad_key') return '解密密碼不對';
+    if (code === 'missing_key') return '請輸入解密密碼，或確認伺服器已設預設密鑰';
+    if (code === 'restore_failed') return '備份檔可能損壞，無法還原';
+    if (code === 'confirm_required') return '請先確認再還原';
+    if (code === 'missing_source') return '請先選伺服器備份或上傳本機檔';
+    if (code === 'ambiguous_source') return '請只選一種來源：伺服器檔或本機上傳';
+    if (code === 'bad_json') return '還原資料格式不對';
+    if (status === 400) return '還原失敗，請檢查檔案與密碼';
+    return '還原失敗，請稍後再試';
+  }
+  function bytesToB64(buf) {
+    var bytes = new Uint8Array(buf);
+    var chunk = 0x8000;
+    var parts = [];
+    for (var i = 0; i < bytes.length; i += chunk) {
+      parts.push(String.fromCharCode.apply(null, bytes.subarray(i, i + chunk)));
+    }
+    return btoa(parts.join(''));
+  }
   function opsKey() {
     try { return sessionStorage.getItem(opsStore) || ''; } catch { return ''; }
   }
@@ -2488,24 +2559,229 @@
   async function personal(method, path, body) {
     const key = opsKey();
     if (!key) throw new Error('locked');
-    const init = {method, headers: {'X-Wayne-Ops-Secret': key}, cache: 'no-store'};
+    const init = {method, headers: {'X-Wayne-Ops-Secret': key, 'X-Wayne-User-Id': state.userId || 'owner'}, cache: 'no-store'};
     if (body) {
       init.headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(body);
     }
     const resp = await fetch('/api/v2/personal/' + path, init);
+    let data = {};
+    try { data = await resp.json(); } catch { data = {}; }
     if (resp.status === 401) {
       lockPersonal('密鑰不正確，請重新輸入');
       throw new Error('locked');
     }
-    if (!resp.ok) throw new Error('personal');
-    return resp.json();
+    if (!resp.ok) {
+      const err = new Error('personal');
+      err.status = resp.status;
+      err.payload = data;
+      throw err;
+    }
+    return data;
   }
   async function loadCloud() {
     const data = await personal('GET', 'watchlist');
     state.cloud = new Map((data.notes || []).map(n => [String(n.symbol), n]));
     rememberNames(data.notes);
     updateStar();
+    try { await loadCategories(); } catch { state.categories = []; }
+  }
+  async function loadCategories() {
+    const data = await personal('GET', 'categories');
+    state.categories = data.categories || [];
+  }
+  function paintPersonalChrome() {
+    const personalTab = state.tab === 'watch' || state.tab === 'cockpit';
+    const unlocked = !!opsKey();
+    const space = $('#ledger-space');
+    const cats = $('#cat-bar');
+    const restore = $('#restore-panel');
+    if (space) space.hidden = !personalTab;
+    if (cats) cats.hidden = !(personalTab && state.tab === 'watch' && unlocked);
+    if (restore) restore.hidden = !(personalTab && unlocked);
+    if ($('#space-now')) $('#space-now').textContent = '目前空間：' + (state.userId || 'owner');
+    const input = $('#space-id');
+    if (input && document.activeElement !== input) input.value = state.userId || 'owner';
+  }
+  function applySpace() {
+    const id = sanitizeUserId($('#space-id') ? $('#space-id').value : state.userId);
+    state.userId = id;
+    writeStoredUserId(id);
+    state.cloud = null;
+    state.categories = [];
+    state.catFilter = 'all';
+    $('#space-now').textContent = '目前空間：' + id + '（正在載入）';
+    toast('已切到空間 ' + id);
+    if (!opsKey()) { paintPersonalChrome(); drawer(true); return; }
+    loadCloud().catch(function () { /* 讀不到就只列本機自選 */ }).finally(function () { drawer(true); });
+  }
+  function paintCatChips() {
+    const box = $('#cat-chips');
+    if (!box) return;
+    clear(box);
+    const notes = [...(state.cloud ? state.cloud.values() : [])];
+    const uncat = notes.filter(n => !String(n.custom_group || '')).length;
+    const chips = [{id: 'all', label: '全部', n: notes.length}, {id: 'none', label: '未分類', n: uncat}];
+    for (const c of state.categories) chips.push({id: c.name, label: c.name, n: Number(c.stock_count) || 0, custom: true});
+    for (const chip of chips) {
+      const b = el('button', state.catFilter === chip.id ? 'active' : '', chip.label + '（' + chip.n + '）');
+      b.type = 'button';
+      b.onclick = () => { state.catFilter = chip.id; drawer(true); };
+      box.appendChild(b);
+      if (chip.custom && state.catFilter === chip.id) {
+        const rename = el('button', '', '改名');
+        rename.type = 'button';
+        rename.onclick = () => renameCategory(chip.id);
+        const del = el('button', '', '刪除分類');
+        del.type = 'button';
+        del.onclick = () => deleteCategory(chip.id);
+        box.append(rename, del);
+      }
+    }
+  }
+  async function addCategory(name) {
+    const cleaned = String(name || '').trim();
+    if (!cleaned) { $('#cat-hint').textContent = '分類名稱不能空白'; return; }
+    try {
+      await personal('POST', 'categories', {name: cleaned});
+      $('#cat-hint').textContent = '已新增分類';
+      $('#cat-name').value = '';
+      await loadCategories();
+      drawer(true);
+    } catch (err) {
+      if (err.message !== 'locked') $('#cat-hint').textContent = '新增分類失敗';
+    }
+  }
+  async function renameCategory(oldName) {
+    const next = window.prompt('把分類「' + oldName + '」改成什麼名字？對應個股標籤會一起改。', oldName);
+    if (next == null) return;
+    const cleaned = String(next).trim();
+    if (!cleaned) { $('#cat-hint').textContent = '分類名稱不能空白'; return; }
+    try {
+      await personal('PUT', 'categories', {old_name: oldName, new_name: cleaned});
+      if (state.catFilter === oldName) state.catFilter = cleaned;
+      await loadCloud();
+      drawer(true);
+    } catch (err) {
+      if (err.message !== 'locked') $('#cat-hint').textContent = '改名失敗';
+    }
+  }
+  async function deleteCategory(name) {
+    if (!window.confirm('刪除分類「' + name + '」只會拿掉分類標籤，不會刪除股票。確定嗎？')) return;
+    try {
+      await personal('DELETE', 'categories', {name});
+      if (state.catFilter === name) state.catFilter = 'all';
+      await loadCloud();
+      drawer(true);
+    } catch (err) {
+      if (err.message !== 'locked') $('#cat-hint').textContent = '刪除分類失敗';
+    }
+  }
+  function categorySelect(sid) {
+    const note = (state.cloud && state.cloud.get(sid)) || {};
+    const sel = el('select', 'cat-pick');
+    sel.setAttribute('aria-label', sid + ' 所屬分類');
+    sel.style.maxWidth = '46%';
+    const blank = el('option', '', '未分類');
+    blank.value = '';
+    sel.appendChild(blank);
+    for (const c of state.categories) {
+      const o = el('option', '', c.name);
+      o.value = c.name;
+      sel.appendChild(o);
+    }
+    sel.value = String(note.custom_group || '');
+    sel.onclick = e => e.stopPropagation();
+    sel.onchange = async () => {
+      try {
+        await personal('POST', 'watchlist', Object.assign({}, note, {symbol: sid, custom_group: sel.value}));
+        await loadCloud();
+        drawer(true);
+      } catch (err) {
+        if (err.message !== 'locked') toast('分類更新失敗');
+      }
+    };
+    return sel;
+  }
+  async function loadBackupList() {
+    const box = $('#restore-list');
+    const hint = $('#restore-hint');
+    if (!box) return;
+    clear(box);
+    hint.textContent = '讀取伺服器備份…';
+    try {
+      const data = await personal('GET', 'backups');
+      const items = data.backups || [];
+      if (!items.length) {
+        box.appendChild(el('div', 'elim', '伺服器目前沒有加密備份檔，可用本機上傳。'));
+        hint.textContent = '';
+        return;
+      }
+      for (const item of items) {
+        const lab = el('label', '');
+        const radio = el('input');
+        radio.type = 'radio';
+        radio.name = 'restore-src';
+        radio.value = item.filename;
+        radio.onclick = () => {
+          state.restoreFileName = item.filename;
+          state.restorePayload = null;
+          const fi = $('#restore-file');
+          if (fi) fi.value = '';
+        };
+        lab.append(radio, (item.filename || '') + '　' + (item.mtime || '') + '　' + Math.round((item.size || 0) / 1024) + ' KB');
+        box.appendChild(lab);
+      }
+      hint.textContent = '請選一份伺服器備份，或改上傳本機檔。';
+    } catch (err) {
+      if (err.message !== 'locked') hint.textContent = '備份清單讀不到';
+    }
+  }
+  async function readRestoreFile(file) {
+    const hint = $('#restore-hint');
+    if (!file) { state.restorePayload = null; return; }
+    try {
+      const buf = await file.arrayBuffer();
+      state.restorePayload = bytesToB64(buf);
+      state.restoreFileName = '';
+      document.querySelectorAll('input[name="restore-src"]').forEach(r => { r.checked = false; });
+      hint.textContent = '已讀本機檔 ' + file.name + '（' + Math.round(file.size / 1024) + ' KB）';
+    } catch {
+      state.restorePayload = null;
+      hint.textContent = '本機檔讀取失敗';
+    }
+  }
+  async function startRestore() {
+    const hint = $('#restore-hint');
+    const passInput = $('#restore-pass');
+    const passphrase = passInput ? passInput.value : '';
+    const filename = state.restorePayload ? '' : state.restoreFileName;
+    if (!state.restorePayload && !filename) {
+      hint.textContent = '請先選伺服器備份或上傳本機檔';
+      return;
+    }
+    const uid = state.userId || 'owner';
+    if (!window.confirm('即將覆蓋目前空間「' + uid + '」的個人持股、自選與分類。台股行情資料不會被改動。確定還原？')) return;
+    const body = assembleRestoreBody({
+      confirm: true,
+      passphrase,
+      payload_b64: state.restorePayload || '',
+      filename
+    });
+    hint.textContent = '還原中…';
+    try {
+      const data = await personal('POST', 'restore', body);
+      if (passInput) passInput.value = '';
+      const restored = data.restored || {};
+      const parts = Object.keys(restored).map(k => k + ' ' + restored[k] + ' 筆');
+      hint.textContent = '還原完成：' + (parts.join('、') || '沒有寫入列');
+      toast(hint.textContent);
+      await loadCloud();
+      drawer(true);
+    } catch (err) {
+      if (err.message === 'locked') return;
+      hint.textContent = restoreErrorText(err.status, err.payload);
+    }
   }
   function watchRows() {
     const local = watched().map(symbol => ({symbol, name: state.nameMap[symbol] || ''}));
@@ -2651,7 +2927,7 @@
   function paintCockpit(data) {
     const list = clear($('#drawer-list')), info = $('#drawer-info');
     const active = data.active || [], closed = data.closed || [];
-    info.textContent = '持股 ' + active.length + ' 筆 · 只供持股紀錄與風控檢核，非買賣訊號';
+    info.textContent = '空間 ' + (state.userId || 'owner') + ' · 持股 ' + active.length + ' 筆 · 只供持股紀錄與風控檢核，非買賣訊號';
     const sum = el('div', 'hold-sum');
     sum.append(el('span', '', '投入 ' + money(data.total_invested) + ' 元'),
       el('span', '', '市值 ' + money(data.total_market_value) + ' 元'),
@@ -3392,6 +3668,25 @@
       loadCloud().catch(() => {}).finally(() => drawer(true));
     };
     $('#key-lock').onclick = () => { lockPersonal('已上鎖'); drawer(true); };
+    const spaceApply = $('#space-apply');
+    if (spaceApply) spaceApply.onclick = applySpace;
+    const spaceId = $('#space-id');
+    if (spaceId) spaceId.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); applySpace(); }
+    });
+    const catForm = $('#cat-form');
+    if (catForm) catForm.onsubmit = e => {
+      e.preventDefault();
+      addCategory($('#cat-name') ? $('#cat-name').value : '');
+    };
+    const restorePanel = $('#restore-panel');
+    if (restorePanel) restorePanel.addEventListener('toggle', () => {
+      if (restorePanel.open) loadBackupList();
+    });
+    const restoreFile = $('#restore-file');
+    if (restoreFile) restoreFile.onchange = () => readRestoreFile(restoreFile.files && restoreFile.files[0]);
+    const restoreGo = $('#restore-go');
+    if (restoreGo) restoreGo.onclick = startRestore;
     $('#btn-scanner').onclick = () => drawer($('#drawer').inert);
     $('#drawer-close').onclick = () => drawer(false);
     var exportBtn = $('#btn-export-scan');
@@ -3404,6 +3699,7 @@
   }
 
   readUrl();
+  state.userId = readStoredUserId();
   try { if (localStorage.getItem(sideKey) === 'holding') state.side = 'holding'; } catch { /* 用預設視角 */ }
   try { state.hoverBox = localStorage.getItem(hoverKey) !== 'off'; } catch { /* 用預設顯示 */ }
   paintHoverToggle();

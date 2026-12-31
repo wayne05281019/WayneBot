@@ -213,6 +213,29 @@
     <div id="key-state"><span></span><button type="button" id="key-lock">上鎖</button></div>
     <p id="key-hint" role="status"></p>
   </div>
+  <div id="ledger-space" hidden>
+    <label for="space-id">帳本空間</label>
+    <input id="space-id" type="text" maxlength="32" placeholder="預設 owner" autocomplete="off" spellcheck="false" aria-label="帳本空間名稱">
+    <button type="button" id="space-apply">切換空間</button>
+    <span id="space-now"></span>
+  </div>
+  <div id="cat-bar" hidden>
+    <div id="cat-chips" role="tablist" aria-label="自訂分類" style="display:flex;flex-wrap:nowrap;gap:6px;overflow-x:auto"></div>
+    <form id="cat-form" class="hold-form" autocomplete="off">
+      <label>新分類名稱<input id="cat-name" name="catname" type="text" maxlength="40" placeholder="例如 長抱" autocomplete="off" spellcheck="false"></label>
+      <button type="submit">新增分類</button>
+    </form>
+    <p id="cat-hint" role="status"></p>
+  </div>
+  <details id="restore-panel" hidden>
+    <summary>加密備份還原</summary>
+    <p id="restore-warn" class="hold-warn">還原會覆蓋這個空間的持股、自選與分類，絕不會動到台股行情資料。請先看清楚，再按還原並做第二次確認。</p>
+    <div id="restore-list"></div>
+    <label>從本機上傳加密備份<input id="restore-file" type="file" accept=".wb1b,.bin,application/octet-stream"></label>
+    <label>解密密碼（可留空，改用伺服器預設密鑰）<input id="restore-pass" type="password" autocomplete="off" spellcheck="false"></label>
+    <button type="button" id="restore-go">還原備份</button>
+    <p id="restore-hint" role="status"></p>
+  </details>
   <div id="drawer-info" role="status"></div>
   <div id="drawer-list"></div>
 </aside>
@@ -222,6 +245,6 @@
 </dialog>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="/terminal-v2/static/terminal_v2_canvas.js?v=20270101"></script>
-<script src="/terminal-v2/static/terminal_v2_app.js?v=20270101"></script>
+<script src="/terminal-v2/static/terminal_v2_app.js?v=20270101b"></script>
 </body>
 </html>
