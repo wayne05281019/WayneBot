@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import gzip
+import hashlib
 import hmac
 import json
 import logging
@@ -5016,8 +5017,44 @@ def _cookie_session_token(handler) -> str:
     return wa.parse_session_token_from_cookie(_header_get(handler, "Cookie"))
 
 
+def _const_secret_eq(left: str, right: str) -> bool:
+    a = hashlib.sha256(str(left).encode("utf-8")).digest()
+    b = hashlib.sha256(str(right).encode("utf-8")).digest()
+    return hmac.compare_digest(a, b)
+
+
+def _ops_user_secret_map() -> list:
+    raw = str(os.getenv("WAYNE_OPS_USER_SECRETS") or "").strip()
+    if not raw:
+        return []
+    out = []
+    for part in raw.split(","):
+        chunk = part.strip()
+        if ":" not in chunk:
+            continue
+        uid, secret = chunk.split(":", 1)
+        uid = uid.strip()
+        secret = secret.strip()
+        if uid and secret:
+            out.append((uid, secret))
+    return out
+
+
+def _match_ops_user_secret(handler) -> Optional[str]:
+    got = _header_get(handler, "X-Wayne-Ops-Secret")
+    if not got:
+        return None
+    matched = None
+    for uid, secret in _ops_user_secret_map():
+        if _const_secret_eq(got, secret):
+            matched = uid
+    return matched
+
+
 def _ops_authorized(handler) -> bool:
     """fail-closed：有效密鑰標頭或有效 Session Cookie 才過；絕不印出密鑰明文。"""
+    if _match_ops_user_secret(handler):
+        return True
     secret = (os.getenv("WAYNE_OPS_SECRET") or "").strip()
     got = _header_get(handler, "X-Wayne-Ops-Secret")
     if secret and got:
@@ -5037,7 +5074,26 @@ def _ops_authorized(handler) -> bool:
         return False
 
 
+def _personal_user_id(handler) -> str:
+    from personal_ledger import normalize_user_id
+
+    mapped = _match_ops_user_secret(handler)
+    if mapped:
+        return normalize_user_id(mapped)
+    secret = (os.getenv("WAYNE_OPS_SECRET") or "").strip()
+    got = _header_get(handler, "X-Wayne-Ops-Secret")
+    if secret and got:
+        try:
+            if hmac.compare_digest(got, secret):
+                return normalize_user_id(_header_get(handler, "X-Wayne-User-Id"))
+        except Exception:
+            pass
+    return "owner"
+
+
 def _auth_method(handler) -> Optional[str]:
+    if _match_ops_user_secret(handler):
+        return "secret"
     secret = (os.getenv("WAYNE_OPS_SECRET") or "").strip()
     got = _header_get(handler, "X-Wayne-Ops-Secret")
     if secret and got:
@@ -5091,6 +5147,7 @@ def handle_personal_request(handler, route: str) -> bool:
         return True
     method = _request_method(handler)
     path = _db_path()
+    uid = _personal_user_id(handler)
     from personal_ledger import (
         create_holding,
         delete_holding,
@@ -5106,48 +5163,54 @@ def handle_personal_request(handler, route: str) -> bool:
     watch_m = re.fullmatch(r"/api/v2/personal/watchlist(?:/([0-9A-Za-z]{2,8}))?", route)
     try:
         if route == "/api/v2/personal/export" and method == "GET":
-            _send_json(handler, 200, export_personal_bundle(path), "no-store")
+            _send_json(handler, 200, export_personal_bundle(path, user_id=uid), "no-store")
             return True
+        if route == "/api/v2/personal/categories":
+            return _handle_personal_categories(handler, path, uid, method)
+        if route == "/api/v2/personal/backups" and method == "GET":
+            return _handle_personal_backups(handler, path)
+        if route == "/api/v2/personal/restore" and method == "POST":
+            return _handle_personal_restore(handler, path, uid)
         if hold_m:
             hid = hold_m.group(1)
             if method == "GET" and hid is None:
-                _send_json(handler, 200, list_holdings_bundle(path), "no-store")
+                _send_json(handler, 200, list_holdings_bundle(path, user_id=uid), "no-store")
                 return True
             if method == "DELETE" and hid is not None:
-                ok = delete_holding(path, hid)
-                _send_json(handler, 200 if ok else 404, {"ok": ok, "id": int(hid)}, "no-store")
+                ok = delete_holding(path, hid, user_id=uid)
+                _send_json(handler, 200 if ok else 404, {"ok": ok, "id": int(hid), "user_id": uid}, "no-store")
                 return True
-            if method == "POST" and hid is None:
+            if method in {"POST", "PUT"} and hid is None:
                 body = _json_body(handler)
                 if body is None:
                     _send_json(handler, 400, {"ok": False, "error": "bad_json"}, "no-store")
                     return True
                 if body.get("id") is not None:
-                    row = update_holding(path, body)
+                    row = update_holding(path, body, user_id=uid)
                     if row is None:
                         _send_json(handler, 404, {"ok": False, "error": "not_found"}, "no-store")
                     else:
-                        _send_json(handler, 200, {"ok": True, "holding": row}, "no-store")
+                        _send_json(handler, 200, {"ok": True, "holding": row, "user_id": uid}, "no-store")
                     return True
-                row = create_holding(path, body)
-                _send_json(handler, 200, {"ok": True, "holding": row}, "no-store")
+                row = create_holding(path, body, user_id=uid)
+                _send_json(handler, 200, {"ok": True, "holding": row, "user_id": uid}, "no-store")
                 return True
         if watch_m:
             sid = watch_m.group(1)
             if method == "GET" and sid is None:
-                _send_json(handler, 200, {"notes": list_watchlist_notes(path)}, "no-store")
+                _send_json(handler, 200, {"notes": list_watchlist_notes(path, user_id=uid), "user_id": uid}, "no-store")
                 return True
             if method == "DELETE" and sid is not None:
-                ok = delete_watchlist_note(path, sid)
-                _send_json(handler, 200 if ok else 404, {"ok": ok, "symbol": sid.upper()}, "no-store")
+                ok = delete_watchlist_note(path, sid, user_id=uid)
+                _send_json(handler, 200 if ok else 404, {"ok": ok, "symbol": sid.upper(), "user_id": uid}, "no-store")
                 return True
-            if method == "POST" and sid is None:
+            if method in {"POST", "PUT"} and sid is None:
                 body = _json_body(handler)
                 if body is None:
                     _send_json(handler, 400, {"ok": False, "error": "bad_json"}, "no-store")
                     return True
-                row = upsert_watchlist_note(path, body)
-                _send_json(handler, 200, {"ok": True, "note": row}, "no-store")
+                row = upsert_watchlist_note(path, body, user_id=uid)
+                _send_json(handler, 200, {"ok": True, "note": row, "user_id": uid}, "no-store")
                 return True
         _send_json(handler, 404, {"ok": False, "error": "not_found"}, "no-store")
         return True
@@ -5157,6 +5220,144 @@ def handle_personal_request(handler, route: str) -> bool:
     except sqlite3.Error:
         _send_json(handler, 503, {"ok": False, "error": "db_unavailable"}, "no-store")
         return True
+
+
+def _personal_rw(db_path: str) -> sqlite3.Connection:
+    from personal_ledger import _ensure_write_schema, _rw
+
+    _ensure_write_schema(db_path)
+    return _rw(db_path)
+
+
+def _handle_personal_categories(handler, path: str, uid: str, method: str) -> bool:
+    from personal_ledger import (
+        create_watchlist_category,
+        delete_watchlist_category,
+        list_watchlist_categories,
+        rename_watchlist_category,
+    )
+
+    if method == "GET":
+        con = _personal_rw(path)
+        try:
+            rows = list_watchlist_categories(con, user_id=uid)
+        finally:
+            con.close()
+        _send_json(handler, 200, {"ok": True, "categories": rows, "user_id": uid}, "no-store")
+        return True
+    body = _json_body(handler)
+    if body is None:
+        _send_json(handler, 400, {"ok": False, "error": "bad_json"}, "no-store")
+        return True
+    con = _personal_rw(path)
+    try:
+        if method == "POST":
+            row = create_watchlist_category(
+                con,
+                body.get("name"),
+                user_id=uid,
+                color=str(body.get("color") or ""),
+                sort_order=int(body.get("sort_order") or 0),
+            )
+            con.commit()
+            _send_json(handler, 200, {"ok": True, "category": row, "user_id": uid}, "no-store")
+            return True
+        if method in {"PUT", "PATCH"}:
+            row = rename_watchlist_category(
+                con,
+                body.get("old_name") or body.get("name"),
+                body.get("new_name") or body.get("name"),
+                user_id=uid,
+                color=body.get("color"),
+                sort_order=body.get("sort_order"),
+            )
+            con.commit()
+            _send_json(handler, 200, {"ok": True, "category": row, "user_id": uid}, "no-store")
+            return True
+        if method == "DELETE":
+            ok = delete_watchlist_category(con, body.get("name"), user_id=uid)
+            con.commit()
+            _send_json(handler, 200 if ok else 404, {"ok": ok, "user_id": uid}, "no-store")
+            return True
+    except ValueError as exc:
+        con.rollback()
+        _send_json(handler, 400, {"ok": False, "error": str(exc)}, "no-store")
+        return True
+    except sqlite3.Error:
+        con.rollback()
+        _send_json(handler, 503, {"ok": False, "error": "db_unavailable"}, "no-store")
+        return True
+    finally:
+        con.close()
+    _send_json(handler, 405, {"ok": False, "error": "method_not_allowed"}, "no-store")
+    return True
+
+
+def _handle_personal_backups(handler, path: str) -> bool:
+    import personal_backup as pb
+
+    folder = str(Path(path).resolve().parent / "personal_backups")
+    items = pb.list_encrypted_personal_backups(folder)
+    _send_json(handler, 200, {"ok": True, "backups": items}, "no-store")
+    return True
+
+
+def _handle_personal_restore(handler, path: str, uid: str) -> bool:
+    import base64
+    import personal_backup as pb
+
+    body = _json_body(handler)
+    if body is None:
+        _send_json(handler, 400, {"ok": False, "error": "bad_json"}, "no-store")
+        return True
+    if body.get("confirm") is not True:
+        _send_json(handler, 400, {"ok": False, "error": "confirm_required"}, "no-store")
+        return True
+    passphrase = str(body.get("passphrase") or "").strip()
+    filename = str(body.get("filename") or "").strip()
+    payload_b64 = str(body.get("payload_b64") or "").strip()
+    folder = str(Path(path).resolve().parent / "personal_backups")
+    try:
+        if filename and payload_b64:
+            _send_json(handler, 400, {"ok": False, "error": "ambiguous_source"}, "no-store")
+            return True
+        if filename:
+            secret = passphrase or pb.resolve_backup_key() or ""
+            if not secret:
+                _send_json(handler, 400, {"ok": False, "error": "missing_key"}, "no-store")
+                return True
+            out = pb.restore_personal_backup_file(
+                path, filename, secret, user_id=uid, allowed_dir=folder
+            )
+        elif payload_b64:
+            if not passphrase:
+                _send_json(handler, 400, {"ok": False, "error": "missing_key"}, "no-store")
+                return True
+            blob = base64.b64decode(payload_b64, validate=True)
+            out = pb.restore_personal_backup_bytes(path, blob, passphrase, user_id=uid)
+        else:
+            _send_json(handler, 400, {"ok": False, "error": "missing_source"}, "no-store")
+            return True
+    except ValueError as exc:
+        err = str(exc)
+        code = 403 if err == "bad_key" else 400
+        _send_json(handler, code, {"ok": False, "error": err}, "no-store")
+        return True
+    except Exception:
+        _send_json(handler, 400, {"ok": False, "error": "restore_failed"}, "no-store")
+        return True
+    _send_json(
+        handler,
+        200,
+        {
+            "ok": True,
+            "user_id": uid,
+            "restored": out.get("restored") or {},
+            "verify": out.get("verify") or {},
+        },
+        "no-store",
+    )
+    return True
 
 
 def handle_auth_request(handler, route: str) -> bool:
@@ -5242,6 +5443,7 @@ def handle_auth_request(handler, route: str) -> bool:
                 _send_json(handler, 405, {"ok": False, "error": "method_not_allowed"}, "no-store")
                 return True
             method_name = _auth_method(handler)
+            user_id = _personal_user_id(handler) if method_name else None
             _send_json(
                 handler,
                 200,
@@ -5250,6 +5452,7 @@ def handle_auth_request(handler, route: str) -> bool:
                     "authenticated": bool(method_name),
                     "has_credentials": wa.has_registered_credentials(path),
                     "auth_method": method_name,
+                    "user_id": user_id,
                 },
                 "no-store",
             )
