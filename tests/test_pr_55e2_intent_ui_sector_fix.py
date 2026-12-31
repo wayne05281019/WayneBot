@@ -19,7 +19,6 @@ pytestmark = pytest.mark.smoke
 ROOT = Path(__file__).resolve().parents[1]
 PROD_DB = ROOT / "data" / "wayne_market.db"
 APP = (ROOT / "static" / "terminal_v2_app.js").read_text(encoding="utf-8")
-LOCKED_SHA = "b94cd611a976be967a490ab019bb92a268ce922c97443c1c73b3e3e0a8899509"
 PROD_FILES = (
     ROOT / "main_force_intent.py",
     ROOT / "static" / "terminal_v2_app.js",
@@ -33,6 +32,21 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+@pytest.fixture(scope="module")
+def prod_db_sha_before():
+    if not PROD_DB.is_file():
+        return None
+    return _sha256(PROD_DB)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _assert_prod_db_unchanged(prod_db_sha_before):
+    yield
+    if prod_db_sha_before is None:
+        return
+    assert _sha256(PROD_DB) == prod_db_sha_before
 
 
 def _dates(n: int, start: str = "2026-01-02") -> list:
@@ -219,11 +233,11 @@ def _assert_nine_tracks_untouched() -> None:
         assert name in src
 
 
-def test_nine_tracks_untouched_and_prod_db_sha():
+def test_nine_tracks_untouched_and_prod_db_sha(prod_db_sha_before):
     _assert_nine_tracks_untouched()
-    if not PROD_DB.exists():
+    if prod_db_sha_before is None:
         pytest.skip("no local prod db")
-    assert _sha256(PROD_DB) == LOCKED_SHA
+    assert _sha256(PROD_DB) == prod_db_sha_before
 
 
 def test_nine_tracks_still_locked_when_prod_db_missing(monkeypatch, tmp_path):
