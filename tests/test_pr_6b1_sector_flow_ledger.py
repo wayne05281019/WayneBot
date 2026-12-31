@@ -21,7 +21,6 @@ import terminal_v2_api as tv2
 pytestmark = pytest.mark.smoke
 ROOT = Path(__file__).resolve().parents[1]
 PROD_DB = ROOT / "data" / "wayne_market.db"
-LOCKED_SHA = "b94cd611a976be967a490ab019bb92a268ce922c97443c1c73b3e3e0a8899509"
 PROD_FILES = (
     ROOT / "db_migrations.py",
     ROOT / "sector_flow_ledger.py",

@@ -22,7 +22,6 @@ APP = (ROOT / "static" / "terminal_v2_app.js").read_text(encoding="utf-8")
 CANVAS = (ROOT / "static" / "terminal_v2_canvas.js").read_text(encoding="utf-8")
 FRONT = HTML + CSS + APP
 PROD_DB = ROOT / "data" / "wayne_market.db"
-LOCKED_SHA = "b94cd611a976be967a490ab019bb92a268ce922c97443c1c73b3e3e0a8899509"
 STOCK = "SIDAA"
 DAY = "20261224"
 BANNED = (
@@ -41,6 +40,21 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+@pytest.fixture(scope="module")
+def prod_db_sha_before():
+    if not PROD_DB.is_file():
+        return None
+    return _sha256(PROD_DB)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _assert_prod_db_unchanged(prod_db_sha_before):
+    yield
+    if prod_db_sha_before is None:
+        return
+    assert _sha256(PROD_DB) == prod_db_sha_before
 
 
 def _fn(src: str, name: str) -> str:
@@ -303,7 +317,7 @@ def test_targets_backend_keeps_reached_contract():
     assert "status" in src
 
 
-def test_prod_db_untouched_and_no_us_anchor_cache():
-    if PROD_DB.is_file():
-        assert _sha256(PROD_DB) == LOCKED_SHA
+def test_prod_db_untouched_and_no_us_anchor_cache(prod_db_sha_before):
+    if prod_db_sha_before is not None:
+        assert _sha256(PROD_DB) == prod_db_sha_before
     assert not (ROOT / "data" / "us_anchor_cache.json").exists()

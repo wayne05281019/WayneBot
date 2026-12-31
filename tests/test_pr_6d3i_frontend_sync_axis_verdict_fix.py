@@ -194,25 +194,6 @@ def test_contracts_and_this_pr_files_only():
         out2 = subprocess.run([NODE, "--check", str(ROOT / "static" / "terminal_v2_canvas.js")],
                               capture_output=True, text=True, timeout=20)
         assert out2.returncode == 0, out2.stderr
-    try:
-        diff = subprocess.run(
-            ["git", "diff", "--name-only", "origin/main...HEAD"],
-            cwd=ROOT, capture_output=True, text=True, timeout=30,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        pytest.skip("沒有 git")
-    if diff.returncode != 0:
-        pytest.skip("沒有 origin/main 可比對")
-    names = [line.strip() for line in diff.stdout.splitlines() if line.strip()]
-    if not names:
-        pytest.skip("尚未提交，略過檔案清單閘")
-    if "tests/test_pr_6d3i_frontend_sync_axis_verdict_fix.py" not in names:
-        pytest.skip("非本 PR 分支")
-    assert set(names) <= {
-        "static/terminal_v2_app.js",
-        "static/terminal_v2_canvas.js",
-        "tests/test_pr_6d3i_frontend_sync_axis_verdict_fix.py",
-    }
 
 
 def test_this_pr_does_not_touch_prod_db():

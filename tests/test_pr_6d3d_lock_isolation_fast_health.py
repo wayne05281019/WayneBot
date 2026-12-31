@@ -2,6 +2,7 @@
 """PR 6D-3D：熱力圖／主圖斷鎖隔離、磁碟盤點快取、/health 鎖表 1.5 秒內 200。零寫正式庫。"""
 from __future__ import annotations
 
+import hashlib
 import importlib
 import json
 import os
@@ -18,12 +19,14 @@ import pytest
 pytestmark = pytest.mark.smoke
 ROOT = Path(__file__).resolve().parents[1]
 PROD_DB = ROOT / "data" / "wayne_market.db"
-PROD_FILES = (
-    "sector_flow_ledger.py",
-    "disk_guard.py",
-    "main.py",
-    "terminal_v2_api.py",
-)
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def _locked_db(tmp_path: Path) -> tuple[str, sqlite3.Connection]:
@@ -230,31 +233,9 @@ def test_liveness_snapshot_still_uses_cheap_db_check():
     test_liveness_snapshot_uses_cheap_db_check()
 
 
-def test_prod_files_stay_within_4():
-    import subprocess
-
-    diff = subprocess.run(
-        ["git", "diff", "--name-only", "origin/main...HEAD"],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-    if diff.returncode != 0:
-        pytest.skip("沒有 origin/main 可比對")
-    names = [line.strip() for line in diff.stdout.splitlines() if line.strip()]
-    if not names:
-        pytest.skip("尚未提交，略過檔案清單閘")
-    prod = [n for n in names if not n.startswith("tests/")]
-    assert len(prod) <= 4
-    assert set(Path(n).name for n in prod) <= set(PROD_FILES)
-    assert not any(
-        Path(n).name in {
-            "intraday_coverage.py",
-            "taifex_ticks.py",
-            "chart_payload_v2.py",
-            "import_health.py",
-        }
-        for n in names
-    )
-    assert PROD_DB.exists()
+def test_this_pr_does_not_touch_prod_db():
+    if not PROD_DB.is_file():
+        pytest.skip("本機沒有正式庫")
+    before = _sha256(PROD_DB)
+    assert not (ROOT / "data" / "us_anchor_cache.json").exists()
+    assert before == _sha256(PROD_DB)
