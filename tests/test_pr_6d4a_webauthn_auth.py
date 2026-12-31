@@ -211,11 +211,11 @@ def test_m019_tables_and_latest_version(tmp_path):
     sqlite3.connect(path).close()
     versions = [v for v, _, _ in MIGRATIONS]
     assert 19 in versions
-    assert MIGRATIONS[-1][0] == 19
+    assert MIGRATIONS[-1][0] >= 19
     src = db_migrations._m018_personal_ledger_and_tug_eod
     assert "user_webauthn" not in src.__name__
     first = run_migrations(path)
-    assert first["version"] == 19
+    assert first["version"] >= 19
     second = run_migrations(path)
     assert second["applied"] == []
     con = sqlite3.connect(path)

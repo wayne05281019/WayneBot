@@ -6,11 +6,12 @@
 """
 from __future__ import annotations
 
+import re
 import sqlite3
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Set
 from zoneinfo import ZoneInfo
 
 TAIPEI = ZoneInfo("Asia/Taipei")
@@ -23,7 +24,27 @@ TRAIL_START_PCT = 5.0
 CHAIN_WARN_PCT = 40.0
 CHAIN_HIGH_PCT = 50.0
 OVERLAP_PCT = 1.0
-_SYMBOL_RE = __import__("re").compile(r"^[0-9A-Za-z]{2,8}$")
+_SYMBOL_RE = re.compile(r"^[0-9A-Za-z]{2,8}$")
+_USER_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
+RESTORE_WHITELIST = frozenset(
+    {
+        "user_entry_snapshots",
+        "user_watchlist_notes",
+        "user_watchlist_categories",
+        "user_holdings",
+        "user_watchlist",
+    }
+)
+MARKET_TABLES_BLOCKED = frozenset(
+    {"daily_quotes", "index_daily", "daily_inst_detail"}
+)
+
+
+def normalize_user_id(user_id: Any) -> str:
+    text = str(user_id or "").strip()
+    if not _USER_ID_RE.fullmatch(text):
+        return "owner"
+    return text
 
 
 def _now_iso(now: Optional[datetime] = None) -> str:
@@ -81,18 +102,26 @@ def _rw(db_path: str) -> sqlite3.Connection:
 
 
 def _ensure_write_schema(db_path: str) -> None:
-    """POST／DELETE 冪等建 _m018 三表；開機延後跑 migration 時也不准 no such table。GET 不走這條。"""
-    from db_migrations import _m018_personal_ledger_and_tug_eod
+    """POST／DELETE 冪等建 _m018 三表＋_m020 user_id／分類；開機延後跑 migration 時也不准 no such table。GET 不走這條。"""
+    from db_migrations import _m018_personal_ledger_and_tug_eod, _m020_personal_userid_and_categories
 
     con = _rw(db_path)
     try:
         _m018_personal_ledger_and_tug_eod(con)
+        _m020_personal_userid_and_categories(con)
         con.commit()
     except sqlite3.Error:
         con.rollback()
         raise
     finally:
         con.close()
+
+
+def _table_columns(con: sqlite3.Connection, name: str) -> Set[str]:
+    try:
+        return {str(r[1]) for r in con.execute(f'PRAGMA table_info("{name}")')}
+    except sqlite3.Error:
+        return set()
 
 
 def _table_ok(con: sqlite3.Connection, name: str) -> bool:
@@ -336,7 +365,9 @@ def _concentration(active: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
-def list_holdings_bundle(db_path: str, *, now: Optional[datetime] = None) -> Dict[str, Any]:
+def list_holdings_bundle(
+    db_path: str, *, now: Optional[datetime] = None, user_id: str = "owner"
+) -> Dict[str, Any]:
     empty = {
         "active": [],
         "closed": [],
@@ -360,9 +391,19 @@ def list_holdings_bundle(db_path: str, *, now: Optional[datetime] = None) -> Dic
         with closing(_ro(db_path)) as con:
             if not _table_ok(con, "user_entry_snapshots"):
                 return empty
-            rows = con.execute(
-                "SELECT * FROM user_entry_snapshots ORDER BY id ASC"
-            ).fetchall()
+            uid = normalize_user_id(user_id)
+            cols = _table_columns(con, "user_entry_snapshots")
+            if "user_id" in cols:
+                rows = con.execute(
+                    "SELECT * FROM user_entry_snapshots WHERE user_id=? ORDER BY id ASC",
+                    (uid,),
+                ).fetchall()
+            elif uid == "owner":
+                rows = con.execute(
+                    "SELECT * FROM user_entry_snapshots ORDER BY id ASC"
+                ).fetchall()
+            else:
+                rows = []
             packed = [_row_dict(r) for r in rows]
             sids = [str(r.get("symbol") or "").upper() for r in packed if r.get("symbol")]
             quotes = _latest_quotes(con, sids)
@@ -396,7 +437,9 @@ def list_holdings_bundle(db_path: str, *, now: Optional[datetime] = None) -> Dic
     }
 
 
-def create_holding(db_path: str, payload: Dict[str, Any], *, now: Optional[datetime] = None) -> Dict[str, Any]:
+def create_holding(
+    db_path: str, payload: Dict[str, Any], *, now: Optional[datetime] = None, user_id: str = "owner"
+) -> Dict[str, Any]:
     sid = normalize_symbol(payload.get("symbol"))
     cost = _num(payload.get("avg_cost"))
     shares = _int(payload.get("shares"))
@@ -422,18 +465,19 @@ def create_holding(db_path: str, payload: Dict[str, Any], *, now: Optional[datet
         "closed_at": None,
         "created_at": stamp,
         "updated_at": stamp,
+        "user_id": normalize_user_id(user_id),
     }
     _ensure_write_schema(db_path)
     con = _rw(db_path)
     try:
         cur = con.execute(
             "INSERT INTO user_entry_snapshots("
-            "symbol,avg_cost,shares,entry_date,market_regime,wave_stage,defense_px,"
+            "user_id,symbol,avg_cost,shares,entry_date,market_regime,wave_stage,defense_px,"
             "invalidation_px,confirm_px,vwap_at_entry,outer_ratio_at_entry,note,status,"
             "closed_price,closed_at,created_at,updated_at"
-            ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
-                fields["symbol"], fields["avg_cost"], fields["shares"], fields["entry_date"],
+                fields["user_id"], fields["symbol"], fields["avg_cost"], fields["shares"], fields["entry_date"],
                 fields["market_regime"], fields["wave_stage"], fields["defense_px"],
                 fields["invalidation_px"], fields["confirm_px"], fields["vwap_at_entry"],
                 fields["outer_ratio_at_entry"], fields["note"], fields["status"],
@@ -450,7 +494,9 @@ def create_holding(db_path: str, payload: Dict[str, Any], *, now: Optional[datet
         con.close()
 
 
-def update_holding(db_path: str, payload: Dict[str, Any], *, now: Optional[datetime] = None) -> Optional[Dict[str, Any]]:
+def update_holding(
+    db_path: str, payload: Dict[str, Any], *, now: Optional[datetime] = None, user_id: str = "owner"
+) -> Optional[Dict[str, Any]]:
     hid = _int(payload.get("id"))
     if hid is None or hid <= 0:
         raise ValueError("bad_id")
@@ -458,7 +504,11 @@ def update_holding(db_path: str, payload: Dict[str, Any], *, now: Optional[datet
     _ensure_write_schema(db_path)
     con = _rw(db_path)
     try:
-        row = con.execute("SELECT * FROM user_entry_snapshots WHERE id=?", (hid,)).fetchone()
+        uid = normalize_user_id(user_id)
+        row = con.execute(
+            "SELECT * FROM user_entry_snapshots WHERE id=? AND user_id=?",
+            (hid, uid),
+        ).fetchone()
         if row is None:
             return None
         data = _row_dict(row)
@@ -483,10 +533,10 @@ def update_holding(db_path: str, payload: Dict[str, Any], *, now: Optional[datet
         data["updated_at"] = stamp
         con.execute(
             "UPDATE user_entry_snapshots SET avg_cost=?, shares=?, note=?, status=?,"
-            " closed_price=?, closed_at=?, updated_at=? WHERE id=?",
+            " closed_price=?, closed_at=?, updated_at=? WHERE id=? AND user_id=?",
             (
                 data["avg_cost"], data["shares"], data["note"], data["status"],
-                data["closed_price"], data["closed_at"], data["updated_at"], hid,
+                data["closed_price"], data["closed_at"], data["updated_at"], hid, uid,
             ),
         )
         con.commit()
@@ -498,14 +548,17 @@ def update_holding(db_path: str, payload: Dict[str, Any], *, now: Optional[datet
         con.close()
 
 
-def delete_holding(db_path: str, holding_id: Any) -> bool:
+def delete_holding(db_path: str, holding_id: Any, *, user_id: str = "owner") -> bool:
     hid = _int(holding_id)
     if hid is None or hid <= 0:
         raise ValueError("bad_id")
     _ensure_write_schema(db_path)
     con = _rw(db_path)
     try:
-        cur = con.execute("DELETE FROM user_entry_snapshots WHERE id=?", (hid,))
+        cur = con.execute(
+            "DELETE FROM user_entry_snapshots WHERE id=? AND user_id=?",
+            (hid, normalize_user_id(user_id)),
+        )
         con.commit()
         return cur.rowcount > 0
     except sqlite3.Error:
@@ -515,7 +568,9 @@ def delete_holding(db_path: str, holding_id: Any) -> bool:
         con.close()
 
 
-def list_watchlist_notes(db_path: str, *, now: Optional[datetime] = None) -> List[Dict[str, Any]]:
+def list_watchlist_notes(
+    db_path: str, *, now: Optional[datetime] = None, user_id: str = "owner"
+) -> List[Dict[str, Any]]:
     if not db_path or not Path(db_path).is_file():
         return []
     today = _today(now)
@@ -523,7 +578,20 @@ def list_watchlist_notes(db_path: str, *, now: Optional[datetime] = None) -> Lis
         with closing(_ro(db_path)) as con:
             if not _table_ok(con, "user_watchlist_notes"):
                 return []
-            rows = [_row_dict(r) for r in con.execute("SELECT * FROM user_watchlist_notes ORDER BY symbol")]
+            uid = normalize_user_id(user_id)
+            cols = _table_columns(con, "user_watchlist_notes")
+            if "user_id" in cols:
+                raw_rows = con.execute(
+                    "SELECT * FROM user_watchlist_notes WHERE user_id=? ORDER BY symbol",
+                    (uid,),
+                ).fetchall()
+            elif uid == "owner":
+                raw_rows = con.execute(
+                    "SELECT * FROM user_watchlist_notes ORDER BY symbol"
+                ).fetchall()
+            else:
+                raw_rows = []
+            rows = [_row_dict(r) for r in raw_rows]
             sids = [str(r.get("symbol") or "").upper() for r in rows]
             quotes = _latest_quotes(con, sids)
     except sqlite3.Error:
@@ -543,7 +611,9 @@ def list_watchlist_notes(db_path: str, *, now: Optional[datetime] = None) -> Lis
     return out
 
 
-def upsert_watchlist_note(db_path: str, payload: Dict[str, Any], *, now: Optional[datetime] = None) -> Dict[str, Any]:
+def upsert_watchlist_note(
+    db_path: str, payload: Dict[str, Any], *, now: Optional[datetime] = None, user_id: str = "owner"
+) -> Dict[str, Any]:
     sid = normalize_symbol(payload.get("symbol"))
     star = str(payload.get("star_level") or "watch").strip().lower()
     if not sid:
@@ -564,16 +634,17 @@ def upsert_watchlist_note(db_path: str, payload: Dict[str, Any], *, now: Optiona
         "target_vol_lots": _num(payload.get("target_vol_lots")),
         "note": str(payload.get("note") or ""),
         "updated_at": stamp,
+        "user_id": normalize_user_id(user_id),
     }
     _ensure_write_schema(db_path)
     con = _rw(db_path)
     try:
         con.execute(
             "INSERT INTO user_watchlist_notes("
-            "symbol,star_level,custom_group,custom_industry,lock_price,lock_date,"
+            "user_id,symbol,star_level,custom_group,custom_industry,lock_price,lock_date,"
             "target_review_date,target_pullback_low,target_pullback_high,target_vol_lots,"
-            "note,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) "
-            "ON CONFLICT(symbol) DO UPDATE SET "
+            "note,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT(user_id, symbol) DO UPDATE SET "
             "star_level=excluded.star_level, custom_group=excluded.custom_group,"
             "custom_industry=excluded.custom_industry, lock_price=excluded.lock_price,"
             "lock_date=excluded.lock_date, target_review_date=excluded.target_review_date,"
@@ -582,9 +653,10 @@ def upsert_watchlist_note(db_path: str, payload: Dict[str, Any], *, now: Optiona
             "target_vol_lots=excluded.target_vol_lots, note=excluded.note,"
             "updated_at=excluded.updated_at",
             (
-                fields["symbol"], fields["star_level"], fields["custom_group"], fields["custom_industry"],
-                fields["lock_price"], fields["lock_date"], fields["target_review_date"],
-                fields["target_pullback_low"], fields["target_pullback_high"], fields["target_vol_lots"],
+                fields["user_id"], fields["symbol"], fields["star_level"], fields["custom_group"],
+                fields["custom_industry"], fields["lock_price"], fields["lock_date"],
+                fields["target_review_date"], fields["target_pullback_low"],
+                fields["target_pullback_high"], fields["target_vol_lots"],
                 fields["note"], fields["updated_at"],
             ),
         )
@@ -597,14 +669,17 @@ def upsert_watchlist_note(db_path: str, payload: Dict[str, Any], *, now: Optiona
         con.close()
 
 
-def delete_watchlist_note(db_path: str, symbol: Any) -> bool:
+def delete_watchlist_note(db_path: str, symbol: Any, *, user_id: str = "owner") -> bool:
     sid = normalize_symbol(symbol)
     if not sid:
         raise ValueError("bad_symbol")
     _ensure_write_schema(db_path)
     con = _rw(db_path)
     try:
-        cur = con.execute("DELETE FROM user_watchlist_notes WHERE symbol=?", (sid,))
+        cur = con.execute(
+            "DELETE FROM user_watchlist_notes WHERE user_id=? AND symbol=?",
+            (normalize_user_id(user_id), sid),
+        )
         con.commit()
         return cur.rowcount > 0
     except sqlite3.Error:
@@ -614,9 +689,11 @@ def delete_watchlist_note(db_path: str, symbol: Any) -> bool:
         con.close()
 
 
-def export_personal_bundle(db_path: str, *, now: Optional[datetime] = None) -> Dict[str, Any]:
-    holdings = list_holdings_bundle(db_path, now=now)
-    notes = list_watchlist_notes(db_path, now=now)
+def export_personal_bundle(
+    db_path: str, *, now: Optional[datetime] = None, user_id: str = "owner"
+) -> Dict[str, Any]:
+    holdings = list_holdings_bundle(db_path, now=now, user_id=user_id)
+    notes = list_watchlist_notes(db_path, now=now, user_id=user_id)
     return {
         "schema_version": SCHEMA_VERSION,
         "exported_at": _now_iso(now),
@@ -630,25 +707,166 @@ PERSONAL_EXPORT_TABLES = (
     "user_watchlist_notes",
     "user_holdings",
     "user_watchlist",
-    "user_notes",
+    "user_watchlist_categories",
 )
 _BUNDLE_REQUIRED = {
     "user_entry_snapshots": ("symbol", "avg_cost", "shares", "status"),
     "user_watchlist_notes": ("symbol", "star_level"),
     "user_holdings": ("symbol",),
     "user_watchlist": ("symbol",),
-    "user_notes": ("symbol",),
+    "user_watchlist_categories": ("name",),
 }
 
 
-def dump_personal_tables_readonly(db_path: str, *, now: Optional[datetime] = None) -> Dict[str, Any]:
-    """GET 風格唯讀匯出：缺表當空、不建表、不寫庫。給加密備份用。"""
+def _normalize_category_name(name: Any) -> str:
+    return str(name or "").strip()
+
+
+def list_watchlist_categories(
+    conn: sqlite3.Connection, user_id: str = "owner"
+) -> List[Dict[str, Any]]:
+    uid = normalize_user_id(user_id)
+    if not _table_ok(conn, "user_watchlist_categories"):
+        return []
+    rows = conn.execute(
+        "SELECT * FROM user_watchlist_categories WHERE user_id=? "
+        "ORDER BY sort_order ASC, name ASC",
+        (uid,),
+    ).fetchall()
+    out = []
+    for row in rows:
+        item = _row_dict(row)
+        name = str(item.get("name") or "")
+        n = 0
+        if _table_ok(conn, "user_watchlist_notes"):
+            n = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM user_watchlist_notes "
+                    "WHERE user_id=? AND custom_group=?",
+                    (uid, name),
+                ).fetchone()[0]
+            )
+        item["stock_count"] = n
+        out.append(item)
+    return out
+
+
+def create_watchlist_category(
+    conn: sqlite3.Connection,
+    name: Any,
+    user_id: str = "owner",
+    color: str = "",
+    sort_order: int = 0,
+) -> Dict[str, Any]:
+    uid = normalize_user_id(user_id)
+    label = _normalize_category_name(name)
+    if not label:
+        raise ValueError("bad_name")
+    stamp = _now_iso()
+    order = _int(sort_order)
+    if order is None:
+        order = 0
+    try:
+        cur = conn.execute(
+            "INSERT INTO user_watchlist_categories("
+            "user_id,name,sort_order,color,created_at,updated_at"
+            ") VALUES (?,?,?,?,?,?)",
+            (uid, label, order, str(color or ""), stamp, stamp),
+        )
+    except sqlite3.IntegrityError as exc:
+        raise ValueError("duplicate_name") from exc
+    return {
+        "id": int(cur.lastrowid),
+        "user_id": uid,
+        "name": label,
+        "sort_order": order,
+        "color": str(color or ""),
+        "created_at": stamp,
+        "updated_at": stamp,
+        "stock_count": 0,
+    }
+
+
+def rename_watchlist_category(
+    conn: sqlite3.Connection,
+    old_name: Any,
+    new_name: Any,
+    user_id: str = "owner",
+    color: Optional[str] = None,
+    sort_order: Optional[int] = None,
+) -> Dict[str, Any]:
+    uid = normalize_user_id(user_id)
+    src = _normalize_category_name(old_name)
+    dest = _normalize_category_name(new_name) or src
+    if not src or not dest:
+        raise ValueError("bad_name")
+    row = conn.execute(
+        "SELECT * FROM user_watchlist_categories WHERE user_id=? AND name=?",
+        (uid, src),
+    ).fetchone()
+    if row is None:
+        raise ValueError("not_found")
+    data = _row_dict(row)
+    if dest != src:
+        clash = conn.execute(
+            "SELECT 1 FROM user_watchlist_categories WHERE user_id=? AND name=?",
+            (uid, dest),
+        ).fetchone()
+        if clash:
+            raise ValueError("duplicate_name")
+    stamp = _now_iso()
+    new_color = data.get("color") if color is None else str(color or "")
+    new_order = data.get("sort_order") if sort_order is None else _int(sort_order)
+    if new_order is None:
+        new_order = 0
+    conn.execute(
+        "UPDATE user_watchlist_categories SET name=?, color=?, sort_order=?, updated_at=? "
+        "WHERE user_id=? AND name=?",
+        (dest, new_color, new_order, stamp, uid, src),
+    )
+    if dest != src and _table_ok(conn, "user_watchlist_notes"):
+        conn.execute(
+            "UPDATE user_watchlist_notes SET custom_group=? "
+            "WHERE user_id=? AND custom_group=?",
+            (dest, uid, src),
+        )
+    data.update(
+        {"name": dest, "color": new_color, "sort_order": new_order, "updated_at": stamp}
+    )
+    return data
+
+
+def delete_watchlist_category(
+    conn: sqlite3.Connection, name: Any, user_id: str = "owner"
+) -> bool:
+    uid = normalize_user_id(user_id)
+    label = _normalize_category_name(name)
+    if not label:
+        raise ValueError("bad_name")
+    cur = conn.execute(
+        "DELETE FROM user_watchlist_categories WHERE user_id=? AND name=?",
+        (uid, label),
+    )
+    if _table_ok(conn, "user_watchlist_notes"):
+        conn.execute(
+            "UPDATE user_watchlist_notes SET custom_group='' "
+            "WHERE user_id=? AND custom_group=?",
+            (uid, label),
+        )
+    return cur.rowcount > 0
+
+
+def dump_personal_tables_readonly(
+    db_path: str, *, now: Optional[datetime] = None, user_id: Optional[str] = None
+) -> Dict[str, Any]:
+    """GET 風格唯讀匯出：缺表當空、不建表、不寫庫。給加密備份用。未傳 user_id 匯出全部列。"""
     tables: Dict[str, Any] = {}
     empty = {
         "schema_version": SCHEMA_VERSION,
         "exported_at": _now_iso(now),
         "tables": {name: {"count": 0, "rows": []} for name in PERSONAL_EXPORT_TABLES},
     }
+    uid = None if user_id is None else normalize_user_id(user_id)
     if not db_path or not Path(db_path).is_file():
         return empty
     try:
@@ -658,7 +876,14 @@ def dump_personal_tables_readonly(db_path: str, *, now: Optional[datetime] = Non
                     tables[name] = {"count": 0, "rows": []}
                     continue
                 try:
-                    rows = [_row_dict(r) for r in con.execute(f'SELECT * FROM "{name}"')]
+                    cols = _table_columns(con, name)
+                    if uid is not None and "user_id" in cols:
+                        raw = con.execute(
+                            f'SELECT * FROM "{name}" WHERE user_id=?', (uid,)
+                        ).fetchall()
+                    else:
+                        raw = con.execute(f'SELECT * FROM "{name}"').fetchall()
+                    rows = [_row_dict(r) for r in raw]
                 except sqlite3.Error:
                     rows = []
                 tables[name] = {"count": len(rows), "rows": rows}
@@ -672,11 +897,14 @@ def dump_personal_tables_readonly(db_path: str, *, now: Optional[datetime] = Non
 
 
 def verify_exported_bundle(bundle: Dict[str, Any]) -> Dict[str, Any]:
-    """核對備份信封筆數與必要欄，不回寫資料庫。"""
+    """核對備份信封筆數與必要欄，不回寫資料庫。舊包缺分類表視為空陣列。"""
     tables = (bundle or {}).get("tables") or {}
     counts: Dict[str, int] = {}
     missing: list = []
     for name in PERSONAL_EXPORT_TABLES:
+        if name == "user_watchlist_categories" and name not in tables:
+            counts[name] = 0
+            continue
         block = tables.get(name) or {}
         rows = list(block.get("rows") or [])
         declared = int(block.get("count") or 0)
@@ -699,6 +927,89 @@ def verify_exported_bundle(bundle: Dict[str, Any]) -> Dict[str, Any]:
         "reason": "" if ok else "integrity",
         "counts": counts,
         "missing_fields": missing,
+    }
+
+
+def restore_personal_tables_from_bundle(
+    conn: sqlite3.Connection,
+    bundle: Dict[str, Any],
+    *,
+    user_id: str = "owner",
+    mode: str = "replace_user",
+) -> Dict[str, Any]:
+    """單一交易原子還原白名單個人表。非白名單／行情表一律忽略。"""
+    if mode != "replace_user":
+        raise ValueError("bad_mode")
+    check = verify_exported_bundle(bundle)
+    if not check.get("ok"):
+        raise ValueError("integrity")
+    uid = normalize_user_id(user_id)
+    from db_migrations import _m018_personal_ledger_and_tug_eod, _m020_personal_userid_and_categories
+
+    _m018_personal_ledger_and_tug_eod(conn)
+    _m020_personal_userid_and_categories(conn)
+    tables = (bundle or {}).get("tables") or {}
+    restored: Dict[str, int] = {}
+    try:
+        conn.commit()
+    except sqlite3.Error:
+        pass
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        for name in (
+            "user_entry_snapshots",
+            "user_watchlist_notes",
+            "user_watchlist_categories",
+            "user_holdings",
+            "user_watchlist",
+        ):
+            if name not in RESTORE_WHITELIST:
+                continue
+            if not _table_ok(conn, name):
+                continue
+            cols = _table_columns(conn, name)
+            if "user_id" in cols:
+                conn.execute(f'DELETE FROM "{name}" WHERE user_id=?', (uid,))
+            elif uid == "owner":
+                conn.execute(f'DELETE FROM "{name}"')
+            else:
+                restored[name] = 0
+                continue
+            if name not in tables:
+                restored[name] = 0
+                continue
+            rows = list((tables.get(name) or {}).get("rows") or [])
+            n = 0
+            skip_cols = {"id"}
+            write_cols = [c for c in cols if c not in skip_cols]
+            for raw in rows:
+                if not isinstance(raw, dict):
+                    raise ValueError("integrity")
+                payload = {k: v for k, v in raw.items() if k in write_cols}
+                payload["user_id"] = uid if "user_id" in cols else payload.get("user_id")
+                use = [c for c in write_cols if c in payload or c == "user_id"]
+                if "user_id" not in cols:
+                    use = [c for c in use if c != "user_id"]
+                if not use:
+                    continue
+                marks = ",".join("?" * len(use))
+                quoted = ",".join(f'"{c}"' for c in use)
+                values = tuple(payload.get(c) if c != "user_id" else uid for c in use)
+                conn.execute(
+                    f'INSERT INTO "{name}" ({quoted}) VALUES ({marks})',
+                    values,
+                )
+                n += 1
+            restored[name] = n
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return {
+        "ok": True,
+        "user_id": uid,
+        "verify": check,
+        "restored": restored,
     }
 
 

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import sqlite3
 from datetime import datetime
 from typing import Any, Callable, Dict, List, Tuple
@@ -491,6 +492,136 @@ def _m019_webauthn_auth_tables(conn: sqlite3.Connection) -> None:
     )
 
 
+def _m020_personal_userid_and_categories(conn: sqlite3.Connection) -> None:
+    """無損補 user_id、重建自選筆記複合主鍵、新增無限分類表。不改行情表。"""
+    tmp_name = "user_watchlist_notes_m020_old"
+    if _table_exists(conn, tmp_name):
+        if _table_exists(conn, "user_watchlist_notes"):
+            conn.execute("DROP TABLE user_watchlist_notes")
+        conn.execute(f'ALTER TABLE "{tmp_name}" RENAME TO user_watchlist_notes')
+
+    if _table_exists(conn, "user_entry_snapshots"):
+        _add_columns(
+            conn,
+            "user_entry_snapshots",
+            (("user_id", "TEXT NOT NULL DEFAULT 'owner'"),),
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_user_entry_snapshots_user_status_symbol "
+            "ON user_entry_snapshots(user_id, status, symbol)"
+        )
+
+    if _table_exists(conn, "user_watchlist_notes"):
+        have = _columns(conn, "user_watchlist_notes")
+        sql_row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
+            ("user_watchlist_notes",),
+        ).fetchone()
+        sql_text = re.sub(r"\s+", "", str(sql_row[0] or "").upper()) if sql_row else ""
+        has_composite = "PRIMARYKEY(USER_ID,SYMBOL)" in sql_text
+        if "user_id" not in have or not has_composite:
+            infos = list(conn.execute("PRAGMA table_info(user_watchlist_notes)"))
+            old_cols = [str(r[1]) for r in infos]
+            conn.execute(
+                'ALTER TABLE user_watchlist_notes RENAME TO "user_watchlist_notes_m020_old"'
+            )
+            col_defs = ["user_id TEXT NOT NULL DEFAULT 'owner'"]
+            seen = {"user_id"}
+            for info in infos:
+                name = str(info[1])
+                if name in seen:
+                    continue
+                seen.add(name)
+                decl = str(info[2] or "TEXT").strip() or "TEXT"
+                notnull = " NOT NULL" if int(info[3] or 0) and name != "symbol" else ""
+                default = ""
+                if info[4] is not None:
+                    default = f" DEFAULT {info[4]}"
+                col_defs.append(f'"{name}" {decl}{notnull}{default}')
+            if "symbol" not in seen:
+                col_defs.append("symbol TEXT NOT NULL")
+            conn.execute(
+                "CREATE TABLE user_watchlist_notes ("
+                + ", ".join(col_defs)
+                + ", PRIMARY KEY (user_id, symbol))"
+            )
+            copy_cols = [c for c in old_cols if c != "user_id"]
+            quoted = ", ".join(f'"{c}"' for c in copy_cols)
+            conn.execute(
+                "INSERT INTO user_watchlist_notes(user_id, "
+                + quoted
+                + ") SELECT 'owner', "
+                + quoted
+                + ' FROM "user_watchlist_notes_m020_old"'
+            )
+            conn.execute('DROP TABLE "user_watchlist_notes_m020_old"')
+
+        _add_columns(
+            conn,
+            "user_watchlist_notes",
+            (
+                ("star_level", "TEXT DEFAULT 'watch'"),
+                ("custom_group", "TEXT DEFAULT ''"),
+                ("custom_industry", "TEXT DEFAULT ''"),
+                ("lock_price", "REAL"),
+                ("lock_date", "TEXT"),
+                ("target_review_date", "TEXT"),
+                ("target_pullback_low", "REAL"),
+                ("target_pullback_high", "REAL"),
+                ("target_vol_lots", "REAL"),
+                ("note", "TEXT DEFAULT ''"),
+                ("updated_at", "TEXT"),
+            ),
+        )
+
+    if _table_exists(conn, "user_entry_snapshots"):
+        _add_columns(
+            conn,
+            "user_entry_snapshots",
+            (
+                ("entry_date", "TEXT"),
+                ("market_regime", "TEXT"),
+                ("wave_stage", "TEXT"),
+                ("defense_px", "REAL"),
+                ("invalidation_px", "REAL"),
+                ("confirm_px", "REAL"),
+                ("vwap_at_entry", "REAL"),
+                ("outer_ratio_at_entry", "REAL"),
+                ("note", "TEXT DEFAULT ''"),
+                ("status", "TEXT DEFAULT 'active'"),
+                ("closed_price", "REAL"),
+                ("closed_at", "TEXT"),
+                ("created_at", "TEXT"),
+                ("updated_at", "TEXT"),
+            ),
+        )
+
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS user_watchlist_categories (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id TEXT NOT NULL DEFAULT 'owner',
+            name TEXT NOT NULL,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            color TEXT NOT NULL DEFAULT '',
+            created_at TEXT,
+            updated_at TEXT,
+            UNIQUE(user_id, name)
+        )
+        """
+    )
+    if _table_exists(conn, "user_watchlist_notes"):
+        stamp = datetime.now().isoformat(timespec="seconds")
+        conn.execute(
+            "INSERT OR IGNORE INTO user_watchlist_categories("
+            "user_id, name, sort_order, color, created_at, updated_at"
+            ") SELECT DISTINCT user_id, custom_group, 0, '', ?, ? "
+            "FROM user_watchlist_notes "
+            "WHERE TRIM(COALESCE(custom_group, '')) != ''",
+            (stamp, stamp),
+        )
+
+
 MIGRATIONS: Tuple[Tuple[int, str, Callable[[sqlite3.Connection], None]], ...] = (
     (1, "daily_quotes 加 source/fetched_at 溯源", _m001_daily_quotes_lineage),
     (2, "daily_sector_flow 加 top_sell_*", _m002_sector_flow_top_sell),
@@ -511,6 +642,7 @@ MIGRATIONS: Tuple[Tuple[int, str, Callable[[sqlite3.Connection], None]], ...] = 
     (17, "daily_inst_detail 與 sector_flow_daily 雙欄", _m017_inst_detail_and_ledger_cols),
     (18, "個人持股快照／雲端自選筆記／收盤拔河定格", _m018_personal_ledger_and_tug_eod),
     (19, "WebAuthn 憑證／challenge／Session 雜湊", _m019_webauthn_auth_tables),
+    (20, "個人帳本 user_id 無損隔離與無限分類表", _m020_personal_userid_and_categories),
 )
 
 LATEST_VERSION = max(v for v, _, _ in MIGRATIONS)

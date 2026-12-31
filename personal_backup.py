@@ -32,12 +32,14 @@ PERSONAL_TABLES: Sequence[str] = (
     "user_watchlist_notes",
     "user_holdings",
     "user_watchlist",
+    "user_watchlist_categories",
 )
 REQUIRED_FIELDS = {
     "user_entry_snapshots": ("symbol", "avg_cost", "shares", "status"),
     "user_watchlist_notes": ("symbol", "star_level"),
     "user_holdings": ("symbol",),
     "user_watchlist": ("symbol",),
+    "user_watchlist_categories": ("name",),
 }
 
 
@@ -252,6 +254,114 @@ def _backup_name_affixes() -> tuple[str, str]:
     stem = sample.stem
     prefix = stem.rsplit("-", 1)[0] + "-" if "-" in stem else "personal-"
     return prefix, suffix
+
+
+def _resolved_under(path: Path, root: Path) -> bool:
+    try:
+        dest = path.resolve()
+        base = root.resolve()
+    except OSError as exc:
+        raise ValueError("backup_path_escape") from exc
+    dest_s = str(dest)
+    base_s = str(base)
+    return dest_s == base_s or dest_s.startswith(base_s + os.sep)
+
+
+def restore_personal_backup_bytes(
+    db_path: str,
+    encrypted_bytes: bytes,
+    passphrase: str,
+    *,
+    user_id: str = "owner",
+) -> Dict[str, Any]:
+    secret = str(passphrase or "").strip()
+    if not secret:
+        raise ValueError("missing_key")
+    try:
+        plain = decrypt_bytes(encrypted_bytes, secret)
+        bundle = json.loads(plain.decode("utf-8"))
+    except (ValueError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise ValueError("bad_key") from exc
+    if not isinstance(bundle, dict):
+        raise ValueError("integrity")
+    from personal_ledger import restore_personal_tables_from_bundle
+
+    con = sqlite3.connect(str(db_path), timeout=5.0)
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA busy_timeout=5000")
+    try:
+        out = restore_personal_tables_from_bundle(con, bundle, user_id=user_id)
+    finally:
+        con.close()
+    return {
+        "ok": True,
+        "user_id": out.get("user_id"),
+        "restored": out.get("restored") or {},
+        "verify": out.get("verify") or {},
+    }
+
+
+def restore_personal_backup_file(
+    db_path: str,
+    backup_path: str,
+    passphrase: str,
+    *,
+    user_id: str = "owner",
+    allowed_dir: Optional[str] = None,
+) -> Dict[str, Any]:
+    raw = str(backup_path or "")
+    if ".." in Path(raw).parts or ".." in raw:
+        raise ValueError("backup_path_escape")
+    if allowed_dir:
+        name = Path(raw).name
+        if not name or name != raw.replace("\\", "/").rstrip("/").split("/")[-1]:
+            raise ValueError("backup_path_escape")
+        if name != raw:
+            raise ValueError("backup_path_escape")
+        root = Path(allowed_dir)
+        candidate = root / name
+        if not _resolved_under(candidate, root) or candidate.resolve().parent != root.resolve():
+            raise ValueError("backup_path_escape")
+        raw_path = candidate
+    else:
+        raw_path = Path(raw)
+    if not raw_path.is_file():
+        raise ValueError("backup_missing")
+    blob = raw_path.read_bytes()
+    return restore_personal_backup_bytes(db_path, blob, passphrase, user_id=user_id)
+
+
+def list_encrypted_personal_backups(backup_dir: str) -> list:
+    folder = Path(backup_dir)
+    if not folder.is_dir():
+        return []
+    prefix, suffix = _backup_name_affixes()
+    out = []
+    try:
+        entries = list(folder.iterdir())
+    except OSError:
+        return []
+    for path in entries:
+        try:
+            if not path.is_file():
+                continue
+            name = path.name
+            if not name.startswith(prefix) or not name.endswith(suffix):
+                continue
+            if ".." in name or "/" in name:
+                continue
+            stat = path.stat()
+            out.append(
+                {
+                    "filename": name,
+                    "size": int(stat.st_size),
+                    "mtime": datetime.fromtimestamp(stat.st_mtime).isoformat(timespec="seconds"),
+                }
+            )
+        except OSError:
+            continue
+    out.sort(key=lambda row: row.get("mtime") or "", reverse=True)
+    return out
 
 
 def prune_old_personal_backups(backup_dir: str, keep: int = 30) -> int:
