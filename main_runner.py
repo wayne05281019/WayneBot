@@ -1893,12 +1893,20 @@ class MainRunner:
         self, as_of: str = "", *, blocking: bool = False
     ) -> Dict[str, Any]:
         """開機非阻塞、休市／融合已成功捷徑：fuse_end 缺買賣明細才補。pytest 不打外網。"""
-        from chips import ensure_daily_inst_detail_table_at, inst_detail_covers_date
+        pytest_now = bool(os.environ.get("PYTEST_CURRENT_TEST"))
+        live = os.getenv("WAYNE_CHIPS_HEAL_LIVE") == "1"
+        cap_hint = str(as_of or "").replace("-", "")[:8]
+        if pytest_now and not live:
+            logger.info("法人買賣明細自癒略過（測試不打外網） cap=%s", cap_hint)
+            return {
+                "needed": False,
+                "as_of": cap_hint,
+                "blocking": blocking,
+                "started": False,
+                "skipped": "pytest",
+            }
 
-        try:
-            ensure_daily_inst_detail_table_at(self.db_path)
-        except Exception as exc:
-            logger.warning("自癒前確保 daily_inst_detail 表失敗：%s", exc)
+        from chips import ensure_daily_inst_detail_table_at, inst_detail_heal_gap_readonly
 
         cap = str(as_of or fuse_end_date() or "").replace("-", "")[:8]
         out: Dict[str, Any] = {
@@ -1911,20 +1919,22 @@ class MainRunner:
             out["skipped"] = "no_fuse_end"
             return out
         try:
-            covers = bool(inst_detail_covers_date(self.db_path, cap))
+            covers, has_nets = inst_detail_heal_gap_readonly(self.db_path, cap)
         except Exception as exc:
-            logger.warning("法人買賣明細覆蓋檢查失敗 cap=%s：%s", cap, exc)
-            covers = False
+            logger.warning("法人買賣明細缺漏唯讀檢查失敗 cap=%s：%s", cap, exc)
+            out["skipped"] = "readonly_check_failed"
+            return out
         if covers:
             out["skipped"] = "detail_covers"
             return out
-        out["needed"] = True
-        pytest_now = bool(os.environ.get("PYTEST_CURRENT_TEST"))
-        live = os.getenv("WAYNE_CHIPS_HEAL_LIVE") == "1"
-        if pytest_now and not live:
-            out["skipped"] = "pytest"
-            logger.info("法人買賣明細自癒略過（測試不打外網） cap=%s", cap)
+        if not has_nets:
+            out["skipped"] = "no_quote_nets"
             return out
+        out["needed"] = True
+        try:
+            ensure_daily_inst_detail_table_at(self.db_path)
+        except Exception as exc:
+            logger.warning("自癒前確保 daily_inst_detail 表失敗：%s", exc)
 
         def _go() -> None:
             if not _INST_DETAIL_HEAL_LOCK.acquire(blocking=False):

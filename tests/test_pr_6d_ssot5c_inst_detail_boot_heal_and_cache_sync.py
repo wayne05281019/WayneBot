@@ -221,7 +221,7 @@ def test_inst_detail_query_error_warns_and_unfilled(tmp_path, monkeypatch, caplo
     assert any("讀 daily_inst_detail 失敗" in rec.getMessage() for rec in caplog.records)
 
 
-def test_upsert_skips_missing_table_and_boot_ensure_creates(tmp_path):
+def test_upsert_skips_missing_table_and_boot_ensure_creates(tmp_path, monkeypatch):
     path, con = _open_tmp(tmp_path, "legacy-no-table.db")
     payload = {
         "2330": {
@@ -246,9 +246,24 @@ def test_upsert_skips_missing_table_and_boot_ensure_creates(tmp_path):
     heal_src = inspect.getsource(MainRunner._maybe_heal_inst_detail_at_fuse_end)
     assert "ensure_daily_inst_detail_table_at" in init_src
     assert "ensure_daily_inst_detail_table_at" in heal_src
-    dummy = _runner(path)
+    path2, con2 = _open_tmp(tmp_path, "legacy-heal-creates.db")
+    _insert_quote_nets(con2, DAY, 120)
+    con2.commit()
+    con2.close()
+    monkeypatch.setenv("WAYNE_CHIPS_HEAL_LIVE", "1")
+
+    def fake_ensure(db_path=None, now=None, lookback_open_days=8):
+        con3 = sqlite3.connect(db_path)
+        chips.ensure_daily_inst_detail_table(con3)
+        _insert_detail(con3, DAY, 120)
+        con3.commit()
+        con3.close()
+        return {"ok": True, "fuse_end": DAY, "skipped": ""}
+
+    monkeypatch.setattr("agent_quote_truth.ensure_chips_at_fuse_end", fake_ensure)
+    dummy = _runner(path2)
     dummy._maybe_heal_inst_detail_at_fuse_end(as_of=DAY, blocking=True)
-    con = sqlite3.connect(path)
+    con = sqlite3.connect(path2)
     names3 = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     con.close()
     assert "daily_inst_detail" in names3
@@ -446,6 +461,45 @@ def subprocess_unchanged(path: Path) -> bool:
         return True
     assert _sha256(path) == LEAVE_ZERO_MAIN_SHA256[path.name]
     return True
+
+
+def test_pytest_default_heal_leaves_sqlite_bytes_unchanged(tmp_path):
+    path, con = _open_tmp(tmp_path, "closed-no-write.db")
+    _insert_quote_nets(con, DAY, 120)
+    con.commit()
+    con.close()
+    before = Path(path).read_bytes()
+    out = _runner(path)._maybe_heal_inst_detail_at_fuse_end(as_of=DAY, blocking=True)
+    assert out.get("skipped") == "pytest"
+    assert out["needed"] is False
+    assert Path(path).read_bytes() == before
+
+
+def test_live_heal_creates_table_when_20261231_nets_missing_detail(tmp_path, monkeypatch):
+    path, con = _open_tmp(tmp_path, "live-create.db")
+    _insert_quote_nets(con, DAY, 120)
+    con.commit()
+    con.close()
+    monkeypatch.setenv("WAYNE_CHIPS_HEAL_LIVE", "1")
+    monkeypatch.setattr("trading_calendar.fuse_end_trading_date", lambda now=None: DAY)
+
+    def fake_ensure(db_path=None, now=None, lookback_open_days=8):
+        con2 = sqlite3.connect(db_path)
+        _insert_detail(con2, DAY, 120)
+        con2.commit()
+        con2.close()
+        return {"ok": True, "fuse_end": DAY, "skipped": ""}
+
+    monkeypatch.setattr("agent_quote_truth.ensure_chips_at_fuse_end", fake_ensure)
+    out = _runner(path)._maybe_heal_inst_detail_at_fuse_end(as_of=DAY, blocking=True)
+    assert out["needed"] is True
+    assert out["started"] is True
+    con = sqlite3.connect(path)
+    names = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    n = chips._inst_detail_row_count(con, DAY)
+    con.close()
+    assert "daily_inst_detail" in names
+    assert n >= 100
 
 
 def test_anti_patch_and_leave_zero_untouched():

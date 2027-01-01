@@ -366,6 +366,15 @@ def _connect(db_path: str, *, timeout_s: float = 30.0, busy_ms: int = 30000) -> 
     return conn
 
 
+def _readonly_connect(db_path: str, *, timeout_s: float = 15.0) -> sqlite3.Connection:
+    """純唯讀連線：不准 PRAGMA 寫入、不准建表。"""
+    from urllib.parse import quote
+
+    path = os.path.abspath(str(db_path))
+    uri = "file:" + quote(path, safe="/") + "?mode=ro"
+    return sqlite3.connect(uri, uri=True, timeout=max(1.0, float(timeout_s)))
+
+
 def _chip_day_keys(day: str) -> Tuple[str, str]:
     compact = str(day or "").replace("-", "")[:8]
     dashed = compact
@@ -498,6 +507,37 @@ def inst_detail_covers_date(
     except sqlite3.Error as exc:
         logger.warning("讀 daily_inst_detail 失敗 date=%s：%s", day, exc)
         return False
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+
+
+def inst_detail_heal_gap_readonly(
+    db_path: str,
+    date_str: str,
+    *,
+    min_rows: int = CHIP_FILLED_MIN,
+) -> Tuple[bool, bool]:
+    """純唯讀：(明細已齊, 日K已有淨張)。不建表、不改 SQLite 檔。"""
+    path = str(db_path or "")
+    day = str(date_str or "").replace("-", "")[:8]
+    if not path or not os.path.isfile(path) or len(day) != 8:
+        return True, False
+    conn = None
+    try:
+        conn = _readonly_connect(path)
+        covers = _inst_detail_filled(conn, day, min_rows=min_rows)
+        try:
+            nets = _chip_nonzero(conn, day)
+        except sqlite3.Error:
+            nets = 0
+        return bool(covers), int(nets) >= int(min_rows)
+    except sqlite3.Error as exc:
+        logger.warning("唯讀檢查法人明細缺漏失敗 date=%s：%s", day, exc)
+        return False, False
     finally:
         if conn is not None:
             try:
