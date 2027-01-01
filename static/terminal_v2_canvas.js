@@ -700,8 +700,8 @@
     var hasMacroWave = daily && (opts.segments || []).some(function (s) {
       return s.layer === 'macro_wave' && s.start_point && s.end_point;
     });
-    if (daily && opts.layers.macro && !opts.tape && !hasMacroWave) {
-      drawDailyWaveSkeleton(ctx, opts, bars, start, end, xOf, yOf, price, labelReq);
+    if (daily && opts.layers.macro && !opts.tape) {
+      drawDailyWaveSkeleton(ctx, opts, bars, start, end, xOf, yOf, price, labelReq, hasMacroWave);
     }
 
     var axisItems = [];
@@ -869,15 +869,19 @@
     var daily = opts.pane === 'daily';
     var index = !!(((opts.presentation || {}).header) || {}).is_index;
     function pointText(pt) {
+      const wave = String(pt.wave_label || '').trim();
       const raw = String(pt.label || pt.display_text || '').trim();
       var name;
-      if (raw.indexOf('起點') === 0) name = '起點';
+      if (wave) name = wave;
+      else if (/^[①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳]/.test(raw) || /^\[[0-9]+\]/.test(raw) || /^\([0-5]\)/.test(raw)) {
+        name = (raw.match(/^[①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳]/) || raw.match(/^\[[0-9]+\]/) || raw.match(/^\([0-5]\)/) || [raw])[0];
+      } else if (raw.indexOf('起點') === 0) name = '起點';
       else {
         const letter = raw.match(/^([a-g])(?=\s|$|[0-9])/i);
         if (letter) name = letter[1].toLowerCase();
         else {
           name = raw.replace(/([上下]軌)\d+/, '$1').replace(/(?:\s+[\d,]+(?:\.\d+)?)+$/, '');
-          name = ({H:'高', L:'低'}[name] || name);
+          if (name === 'H' || name === 'L') name = ({H:'高', L:'低'}[name]);
         }
       }
       return name + ' ' + fmtPx(pt.price, index);
@@ -891,7 +895,11 @@
       if (daily) {
         if (s.layer === 'macro_wave') return opts.layers.macro;
         if (s.layer === 'pattern_bound') return opts.layers.pattern && !opts.compact;
-        return s.layer === 'subwave_60m_30m' && !!opts.layers.expand && !opts.compact && s.source_tf === (opts.subwaveTf || opts.tf);
+        if (s.layer === 'subwave_60m_30m') {
+          var dailyTf = opts.subwaveTf || (SUB_TFS.indexOf(opts.tf) >= 0 ? opts.tf : '15m');
+          return !opts.compact && (opts.layers.sub || opts.layers.expand) && s.source_tf === dailyTf;
+        }
+        return false;
       }
       return s.layer === 'subwave_60m_30m' && SUB_TFS.includes(s.source_tf) && s.source_tf === opts.tf && (opts.layers.sub || opts.layers.expand);
     };
@@ -974,7 +982,7 @@
     return String(v || '').replaceAll('-', '').replaceAll('/', '').slice(0, 8);
   }
 
-  function drawDailyWaveSkeleton(ctx, opts, bars, start, end, xOf, yOf, price, labelReq) {
+  function drawDailyWaveSkeleton(ctx, opts, bars, start, end, xOf, yOf, price, labelReq, skipStroke) {
     var pivots = opts.wavePivots || [];
     if (!pivots.length || pivots.length < 2) return;
     var byDay = {};
@@ -982,38 +990,56 @@
       var key = ymdKey(bars[i].trade_date);
       if (key && byDay[key] == null) byDay[key] = i;
     }
-    var pts = [];
+    var firstKey = ymdKey(bars[start] && bars[start].trade_date);
+    var vis = [];
+    var leftClip = null;
     for (var p = 0; p < pivots.length; p++) {
       var pv = pivots[p] || {};
       var px = Number(pv.price);
       if (!isFinite(px)) continue;
-      var idx = byDay[ymdKey(pv.date || pv.trade_date || pv.ts)];
+      var key = ymdKey(pv.date || pv.trade_date || pv.ts);
+      var idx = byDay[key];
       if (idx == null && pv.idx != null && pv.idx >= 0 && pv.idx < bars.length) idx = pv.idx;
-      if (idx == null) continue;
-      pts.push({
-        i: idx, x: xOf(idx), y: yOf(px), price: px,
-        label: String(pv.label || pv.sub_label || pv.wave || '').trim(),
-        kind: String(pv.kind || '')
+      var lab = String(pv.label || pv.sub_label || pv.wave || pv.wave_label || '').trim();
+      var kind = String(pv.kind || '');
+      if (idx == null) {
+        if (key && firstKey && key < firstKey) {
+          leftClip = { i: start, x: price.x0, y: yOf(px), price: px, label: lab, kind: kind, clipped: true };
+        }
+        continue;
+      }
+      if (idx < start) {
+        leftClip = { i: idx, x: price.x0, y: yOf(px), price: px, label: lab, kind: kind, clipped: true };
+        continue;
+      }
+      if (idx >= end) continue;
+      vis.push({
+        i: idx, x: xOf(idx), y: yOf(px), price: px, label: lab, kind: kind, clipped: false
       });
     }
+    var pts = [];
+    if (leftClip && vis.length) pts.push(leftClip);
+    for (var v = 0; v < vis.length; v++) pts.push(vis[v]);
     if (pts.length < 2) return;
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(price.x0, price.y0, price.x1 - price.x0, price.y1 - price.y0);
-    ctx.clip();
-    ctx.strokeStyle = 'rgba(226,232,240,0.42)';
-    ctx.lineWidth = 1.55;
-    ctx.setLineDash([]);
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(pts[0].x, pts[0].y);
-    for (var n = 1; n < pts.length; n++) ctx.lineTo(pts[n].x, pts[n].y);
-    ctx.stroke();
-    ctx.restore();
+    if (!skipStroke) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(price.x0, price.y0, price.x1 - price.x0, price.y1 - price.y0);
+      ctx.clip();
+      ctx.strokeStyle = 'rgba(226,232,240,0.42)';
+      ctx.lineWidth = 1.55;
+      ctx.setLineDash([]);
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (var n = 1; n < pts.length; n++) ctx.lineTo(pts[n].x, pts[n].y);
+      ctx.stroke();
+      ctx.restore();
+    }
     for (var q = 0; q < pts.length; q++) {
       var pt = pts[q];
-      if (!pt.label || pt.i < start || pt.i >= end) continue;
+      if (!pt.label || pt.clipped || pt.i < start || pt.i >= end) continue;
       if (pt.x < price.x0 || pt.x > price.x1) continue;
       var candle = bars[pt.i] && (bars[pt.i].ohlc_adj || bars[pt.i].ohlc_raw);
       labelReq.push({

@@ -104,7 +104,7 @@ def test_chart_payload_contract_and_index_ticks(tmp_path):
     _write_db(db, frame=frame)
     as_of = str(frame["date"].iloc[-1])
     payload = build_chart_payload_v2("2330", as_of, db_path=str(db))
-    assert payload["meta"]["schema_version"] == "2.0"
+    assert payload["meta"]["schema_version"] == "2.1"
     bar = payload["bars_daily"][-1]
     for key in ("trade_date", "ohlc_raw", "ohlc_adj", "volume", "vr5", "vr20", "naked_k_tag", "event_flags"):
         assert key in bar
@@ -127,13 +127,15 @@ def test_overlay_alternates_and_pins_to_bar_extremes(tmp_path):
     payload = build_chart_payload_v2("2330", str(frame["date"].iloc[-1]), db_path=str(db))
     macros = [s for s in payload["overlay_segments"] if s["layer"] == "macro_wave"]
     by_day = {b["trade_date"]: b for b in payload["bars_daily"]}
-    prev_kind = None
+    assert macros
+    prev_end = None
     for seg in macros:
-        for end in ("start_point", "end_point"):
-            pt = seg[end]
-            if prev_kind is not None:
-                assert pt["kind"] != prev_kind
-            prev_kind = pt["kind"]
+        a, b = seg["start_point"], seg["end_point"]
+        assert a["kind"] != b["kind"]
+        if prev_end is not None:
+            assert a["kind"] == prev_end["kind"]
+        prev_end = b
+        for pt in (a, b):
             bar = by_day.get(pt["trade_date"])
             if not bar:
                 continue

@@ -141,6 +141,7 @@ class WaveAnalysisResult:
     trailing_stop: float = 0.0
     wave_rule_tags: List[str] = field(default_factory=list)
     big_mid_small_w1_sub4_zone: Optional[Dict[str, Any]] = None
+    is_reference: bool = False
 
     @property
     def vol_support_price(self) -> Optional[float]:
@@ -2564,6 +2565,10 @@ def _analyze_wave_structure_body(df, stock_id, stock_name, disposition, _kwargs)
     except Exception:
         pass
     res.structure_df = df
+    try:
+        attach_structure_reference_pivots(res, df)
+    except Exception:
+        pass
     return res
 
 
@@ -3014,6 +3019,101 @@ def _analyze_core(
     if gate_why:
         box.anchor_note = f"未定 (0)：{(bear_why or gate_why[-1])}"
     return box
+
+
+def _dated_structure_pivot(df: pd.DataFrame, piv: Any) -> Optional[Pivot]:
+    if df is None or len(df) < 1 or piv is None:
+        return None
+    try:
+        idx = int(getattr(piv, "idx", 0) or 0)
+    except (TypeError, ValueError):
+        return None
+    idx = max(0, min(idx, len(df) - 1))
+    kind_raw = str(getattr(piv, "kind", "") or "").upper()
+    kind = "H" if kind_raw[:1] in ("H", "T") else "L"
+    try:
+        px = float(getattr(piv, "price", 0) or 0)
+    except (TypeError, ValueError):
+        px = 0.0
+    if px <= 0:
+        px = float(df["high" if kind == "H" else "low"].iloc[idx])
+    ds = str(getattr(piv, "date_str", "") or "")
+    if not ds:
+        ds = pd.to_datetime(df["date"]).dt.strftime("%m/%d").iloc[idx]
+    return Pivot(idx, ds, float(px), kind)
+
+
+def _reference_labels_for_swings(pivs: List[Pivot]) -> List[Tuple[str, Pivot]]:
+    """ZigZag 轉折改成結構參考浪號。空頭骨架從高點起，不准改標成多頭五浪。"""
+    use = list(pivs[-8:] if len(pivs) > 8 else pivs)
+    if len(use) < 2:
+        return []
+    if use[0].kind == "H":
+        names = ("(0)起跌", "(1)", "(2)", "(3)", "(4)", "(5)", "(6)", "(7)")
+    else:
+        names = ("(0)", "(1)", "(2)", "(3)", "(4)", "(5)", "(6)", "(7)")
+    return [(names[i] if i < len(names) else f"({i})", p) for i, p in enumerate(use)]
+
+
+def attach_structure_reference_pivots(res: WaveAnalysisResult, df: pd.DataFrame) -> None:
+    """主判定已有正式樞紐就不動；箱型／型態／無樞紐時用 ZigZag 補結構參考浪。"""
+    if res is None or df is None or len(df) < 2:
+        return
+    if list(res.major_pivots or []):
+        return
+    mode = str(res.mode or "")
+    if mode in ("FALLBACK_VPA", "EX_RIGHTS_HOLD"):
+        return
+    labeled: List[Tuple[str, Pivot]] = []
+    pattern = getattr(res, "chart_pattern", None)
+    if pattern is not None:
+        raw_pts: List[Tuple[str, Any]] = []
+        for idx, px, lab in list(getattr(pattern, "points", None) or []):
+            kind = "H" if str(lab).upper()[:1] in ("H", "T") or "頂" in str(lab) or "高" in str(lab) else "L"
+            if str(lab).upper()[:1] in ("L", "B") or "底" in str(lab) or "低" in str(lab):
+                kind = "L"
+            raw_pts.append((str(lab or kind), Pivot(int(idx), "", float(px), kind)))
+        if len(raw_pts) < 2:
+            for idx, px, kind in list(getattr(pattern, "context", None) or []):
+                k = "H" if str(kind).upper()[:1] in ("H", "T") else "L"
+                word = "前高" if k == "H" else "前低"
+                raw_pts.append((word, Pivot(int(idx), "", float(px), k)))
+        for lab, piv in raw_pts:
+            dated = _dated_structure_pivot(df, piv)
+            if dated is not None:
+                labeled.append((lab, dated))
+    if len(labeled) < 2:
+        swings = list(getattr(res, "swing_pivots", None) or [])
+        if len(swings) < 2:
+            tail_n = min(80, len(df))
+            tail = df.tail(tail_n).reset_index(drop=True)
+            swings = extract_adaptive_zigzag(tail, pct_thresh=0.08, atr_mult=1.0)
+            offset = len(df) - tail_n
+            swings = [Pivot(int(p.idx) + offset, p.date_str, float(p.price), p.kind) for p in swings]
+        dated_swings: List[Pivot] = []
+        for piv in swings:
+            dated = _dated_structure_pivot(df, piv)
+            if dated is not None:
+                dated_swings.append(dated)
+        labeled = _reference_labels_for_swings(dated_swings)
+    if len(labeled) < 2 and mode == "FALLBACK_FIB_BOX":
+        win = df.tail(min(60, len(df)))
+        hi_idx = int(win["high"].idxmax())
+        lo_idx = int(win["low"].idxmin())
+        hi = _dated_structure_pivot(df, Pivot(hi_idx, "", float(df["high"].iloc[hi_idx]), "H"))
+        lo = _dated_structure_pivot(df, Pivot(lo_idx, "", float(df["low"].iloc[lo_idx]), "L"))
+        if hi is not None and lo is not None and hi.idx != lo.idx:
+            labeled = [("箱底", lo), ("箱頂", hi)] if lo.idx < hi.idx else [("箱頂", hi), ("箱底", lo)]
+    cleaned: List[Tuple[str, Pivot]] = []
+    for lab, piv in labeled:
+        if cleaned and cleaned[-1][1].idx == piv.idx and cleaned[-1][1].kind == piv.kind:
+            cleaned[-1] = (lab, piv)
+            continue
+        cleaned.append((lab, piv))
+    if len(cleaned) < 2:
+        return
+    res.major_pivots = cleaned
+    res.is_reference = True
 
 
 def _fallback_fib_box(

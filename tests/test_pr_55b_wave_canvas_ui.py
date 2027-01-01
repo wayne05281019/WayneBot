@@ -42,7 +42,8 @@ def test_daily_wave_skeleton_consumes_backend_pivots():
     assert "opts.wavePivots" in CANVAS
     assert "payload.daily_wave_pivots" in APP
     assert "wavePivots: payload.daily_wave_pivots" in APP
-    assert "if (daily && opts.layers.macro && !opts.tape && !hasMacroWave)" in CANVAS
+    assert "if (daily && opts.layers.macro && !opts.tape)" in CANVAS
+    assert "drawDailyWaveSkeleton(ctx, opts, bars, start, end, xOf, yOf, price, labelReq, hasMacroWave)" in CANVAS
     assert "s.layer === 'macro_wave' && s.start_point && s.end_point" in CANVAS
     assert "pivots.length < 2" in CANVAS
     fn = CANVAS[CANVAS.index("function drawDailyWaveSkeleton"):CANVAS.index("function drawTimeAxis")]
