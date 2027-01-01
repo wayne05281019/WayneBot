@@ -12950,6 +12950,20 @@ class WayneTelegramBot:
             else:
 
                 def _render():
+                    from portrait_chart_v2 import render_telegram_concise_chart
+
+                    ssot_mode = "intraday" if snap is not None else "close"
+                    try:
+                        cpath, ccap, cmeta = render_telegram_concise_chart(
+                            code,
+                            db_path=self.db_path,
+                            out_png=out,
+                            mode=ssot_mode,
+                        )
+                    except Exception:
+                        cpath, ccap, cmeta = "", "", {}
+                    if cpath:
+                        return cpath, ccap, cmeta
                     return render_scenario_forecast(
                         code, self.db_path, out, card=card, snapshot=snap, notice=sf_notice
                     )
@@ -13809,6 +13823,26 @@ class WayneTelegramBot:
                 vol_zone_task = asyncio.create_task(_run_vol_zone_prep())
             os.makedirs(self.charts_dir, exist_ok=True)
             uid_key = uid or self._uid_from_message(message)
+            try:
+                from portrait_chart_v2 import render_telegram_concise_chart
+                from wayne_navigator import submit_mpl_paint
+
+                ssot_out = self._scratch_chart_path(self.charts_dir, code, "ssot5a", uid_key)
+
+                def _paint_ssot():
+                    return render_telegram_concise_chart(
+                        code, db_path=self.db_path, out_png=ssot_out, mode="close"
+                    )
+
+                ssot_path, ssot_cap, _ssot_meta = await asyncio.wait_for(
+                    asyncio.wrap_future(submit_mpl_paint(_paint_ssot)),
+                    timeout=20.0,
+                )
+                if ssot_path:
+                    await send_photo(ssot_path, (ssot_cap or "精簡單圖")[:1024], markup=hub, kind="ssot")
+                    hub_on = True
+            except Exception:
+                logger.debug("統一精簡單圖略過 code=%s", code, exc_info=True)
             glance_path = self._scratch_chart_path(self.charts_dir, code, "glance", uid_key)
             card_path_f = self._scratch_chart_path(self.charts_dir, code, "card", uid_key)
             ohlc = ohlc if ohlc is not None else card.get("_ohlc")
