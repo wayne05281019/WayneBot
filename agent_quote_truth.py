@@ -11,10 +11,13 @@
 """
 from __future__ import annotations
 
+import logging
 import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
+
+logger = logging.getLogger("WayneBot.QuoteTruth")
 
 TP = timezone(timedelta(hours=8))
 
@@ -692,10 +695,19 @@ def ensure_chips_at_fuse_end(
         out["missing_zh"] = f"無法載入交易日：{exc}"
         return out
     try:
-        from chips import inst_detail_covers_date, update_chips_for_date
+        from chips import (
+            ensure_daily_inst_detail_table_at,
+            inst_detail_covers_date,
+            update_chips_for_date,
+        )
     except Exception as exc:
         out["missing_zh"] = f"無法載入籌碼模組：{exc}"
         return out
+
+    try:
+        ensure_daily_inst_detail_table_at(path)
+    except Exception as exc:
+        logger.warning("fuse_end 確保 daily_inst_detail 表失敗 cap=%s：%s", cap, exc)
 
     # 從「已有齊備法人的次一開市日」補到 fuse_end；並強制重跑近窗稀疏日。
     days: List[str] = []
@@ -718,8 +730,9 @@ def ensure_chips_at_fuse_end(
     detail_covers = True
     try:
         detail_covers = bool(inst_detail_covers_date(path, cap))
-    except Exception:
-        detail_covers = True
+    except Exception as exc:
+        logger.warning("fuse_end 買賣明細覆蓋檢查失敗 cap=%s：%s", cap, exc)
+        detail_covers = False
     out["detail_covers"] = bool(detail_covers)
 
     # 無缺口日才早退（淨張已到 fuse_end 且買賣明細也齊）
@@ -740,6 +753,7 @@ def ensure_chips_at_fuse_end(
         try:
             n = int(update_chips_for_date(path, d) or 0)
         except Exception as exc:
+            logger.warning("fuse_end 法人補抓失敗 date=%s：%s", d, exc)
             filled.append({"date": d, "updated_rows": 0, "error": str(exc)})
             continue
         total += n

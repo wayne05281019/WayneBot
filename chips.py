@@ -366,6 +366,15 @@ def _connect(db_path: str, *, timeout_s: float = 30.0, busy_ms: int = 30000) -> 
     return conn
 
 
+def _readonly_connect(db_path: str, *, timeout_s: float = 15.0) -> sqlite3.Connection:
+    """純唯讀連線：不准 PRAGMA 寫入、不准建表。"""
+    from urllib.parse import quote
+
+    path = os.path.abspath(str(db_path))
+    uri = "file:" + quote(path, safe="/") + "?mode=ro"
+    return sqlite3.connect(uri, uri=True, timeout=max(1.0, float(timeout_s)))
+
+
 def _chip_day_keys(day: str) -> Tuple[str, str]:
     compact = str(day or "").replace("-", "")[:8]
     dashed = compact
@@ -379,6 +388,53 @@ def _has_daily_inst_detail(conn: sqlite3.Connection) -> bool:
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='daily_inst_detail'"
     ).fetchone()
     return bool(row)
+
+
+def ensure_daily_inst_detail_table(conn: sqlite3.Connection) -> None:
+    """建表入口：開機／自癒／fuse_end 補齊明確呼叫。低層 upsert 不准偷偷建表。"""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS daily_inst_detail (
+            date TEXT NOT NULL,
+            stock_id TEXT NOT NULL,
+            foreign_buy REAL,
+            foreign_sell REAL,
+            foreign_net REAL,
+            trust_buy REAL,
+            trust_sell REAL,
+            trust_net REAL,
+            dealer_buy REAL,
+            dealer_sell REAL,
+            dealer_net REAL,
+            source TEXT,
+            updated_at TEXT,
+            PRIMARY KEY(date, stock_id)
+        )
+        """
+    )
+
+
+def ensure_daily_inst_detail_table_at(db_path: str) -> bool:
+    """路徑版建表；失敗記 warning，回 False。"""
+    path = str(db_path or "")
+    if not path:
+        logger.warning("確保 daily_inst_detail 表失敗：無資料庫路徑")
+        return False
+    conn = None
+    try:
+        conn = _connect(path)
+        ensure_daily_inst_detail_table(conn)
+        conn.commit()
+        return True
+    except sqlite3.Error as exc:
+        logger.warning("確保 daily_inst_detail 表失敗 path=%s：%s", path, exc)
+        return False
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
 
 
 def _inst_detail_row_count(conn: sqlite3.Connection, date_str: str) -> int:
@@ -407,11 +463,27 @@ def _inst_detail_filled(
     *,
     min_rows: int = CHIP_FILLED_MIN,
 ) -> bool:
-    """買賣明細是否齊。精簡舊庫無表時不擋淨張跳過（回 True）。"""
-    n = _inst_detail_row_count(conn, date_str)
+    """買賣明細是否齊。表存在但列不足／查詢例外＝未齊並記 warning。
+
+    表不存在於 sqlite_master 回 False（正式庫自癒用）。舊庫無表跳過
+    只准在 backfill_chips(skip_filled=True) 退回淨張判斷，不走這條當已齊。
+    """
+    try:
+        n = _inst_detail_row_count(conn, date_str)
+    except sqlite3.Error as exc:
+        logger.warning("讀 daily_inst_detail 失敗 date=%s：%s", date_str, exc)
+        return False
     if n < 0:
-        return True
-    return n >= int(min_rows)
+        return False
+    if n < int(min_rows):
+        logger.warning(
+            "daily_inst_detail 未齊 date=%s rows=%s min=%s",
+            date_str,
+            n,
+            min_rows,
+        )
+        return False
+    return True
 
 
 def inst_detail_covers_date(
@@ -420,7 +492,10 @@ def inst_detail_covers_date(
     *,
     min_rows: int = CHIP_FILLED_MIN,
 ) -> bool:
-    """路徑版：fuse_end 日是否已有合理筆數買賣張明細。無表／讀失敗視為不擋早退。"""
+    """路徑版：fuse_end 日是否已有合理筆數買賣張明細。
+
+    表存在但缺列／查詢例外＝未齊並記 warning，不准靜默當已齊。
+    """
     path = str(db_path or get_db_path() or "")
     day = str(date_str or "").replace("-", "")[:8]
     if not path or len(day) != 8:
@@ -429,8 +504,40 @@ def inst_detail_covers_date(
     try:
         conn = _connect(path)
         return _inst_detail_filled(conn, day, min_rows=min_rows)
-    except sqlite3.Error:
-        return True
+    except sqlite3.Error as exc:
+        logger.warning("讀 daily_inst_detail 失敗 date=%s：%s", day, exc)
+        return False
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+
+
+def inst_detail_heal_gap_readonly(
+    db_path: str,
+    date_str: str,
+    *,
+    min_rows: int = CHIP_FILLED_MIN,
+) -> Tuple[bool, bool]:
+    """純唯讀：(明細已齊, 日K已有淨張)。不建表、不改 SQLite 檔。"""
+    path = str(db_path or "")
+    day = str(date_str or "").replace("-", "")[:8]
+    if not path or not os.path.isfile(path) or len(day) != 8:
+        return True, False
+    conn = None
+    try:
+        conn = _readonly_connect(path)
+        covers = _inst_detail_filled(conn, day, min_rows=min_rows)
+        try:
+            nets = _chip_nonzero(conn, day)
+        except sqlite3.Error:
+            nets = 0
+        return bool(covers), int(nets) >= int(min_rows)
+    except sqlite3.Error as exc:
+        logger.warning("唯讀檢查法人明細缺漏失敗 date=%s：%s", day, exc)
+        return False, False
     finally:
         if conn is not None:
             try:
@@ -453,8 +560,14 @@ def upsert_daily_inst_detail(
     yyyymmdd: str,
     chips: Dict[str, Dict[str, Any]],
 ) -> int:
-    """寫入買賣原值明細。表不存在（精簡舊庫）就跳過，不報錯、不改 daily_quotes。"""
-    if not chips or not _has_daily_inst_detail(conn):
+    """寫入買賣原值明細。表不在 sqlite_master 就記 warning 回 0，不准偷偷建表。"""
+    if not chips:
+        logger.warning("法人買賣明細無資料可寫 date=%s", yyyymmdd)
+        return 0
+    if not _has_daily_inst_detail(conn):
+        logger.warning(
+            "daily_inst_detail 表不存在，略過寫入 date=%s", yyyymmdd
+        )
         return 0
     day = str(yyyymmdd or "").replace("-", "")[:8]
     now = _taipei_now()
@@ -687,8 +800,18 @@ def backfill_chips(
                 seen.add(d)
                 dates.append(d)
         filled_n = {d: _chip_nonzero(conn, d) for d in dates} if skip_filled else {}
+        # 無表最小舊庫：退回僅依淨張判斷，不阻擋 skip_filled 跳過。
+        # 表已存在：該日明細不足＝未齊，必須再抓。
+        has_detail_table = _has_daily_inst_detail(conn) if skip_filled else False
         detail_ok = (
-            {d: _inst_detail_filled(conn, d, min_rows=min_filled) for d in dates}
+            {
+                d: (
+                    True
+                    if not has_detail_table
+                    else _inst_detail_filled(conn, d, min_rows=min_filled)
+                )
+                for d in dates
+            }
             if skip_filled
             else {}
         )
