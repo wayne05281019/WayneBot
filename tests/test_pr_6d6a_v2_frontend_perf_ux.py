@@ -64,7 +64,7 @@ def test_this_pr_touches_at_most_four_frontend_prod_files():
     if out.returncode != 0:
         pytest.skip("沒有 origin/main 可比對")
     changed = [ln.strip() for ln in out.stdout.splitlines() if ln.strip()]
-    if "tests/test_pr_6d6a_v2_frontend_perf_ux.py" not in changed:
+    if not any(p.startswith("tests/test_pr_6d6a") or p.startswith("tests/test_pr_6d_6a") for p in changed):
         pytest.skip("非本 PR 分支")
     prod = [p for p in changed if not p.startswith("tests/")]
     assert set(prod) <= {
@@ -135,10 +135,11 @@ def test_canvas_height_lock_and_label_dedup():
 
 def test_mobile_first_screen_contrast_heat_empty_and_low_rr_badge():
     mobile = CSS[CSS.index("@media (max-width:768px)"):]
-    chart = mobile.index("#chart-col { order:-20;")
-    action = mobile.index("#action-card { order:-5;")
+    action = mobile.index("#action-card { order:-22;")
+    keyline = mobile.index("#keyline { order:-21;")
+    chart = mobile.index("#chart-col { order:-18;")
     card1 = mobile.index("#card1 { order:-3;")
-    assert chart < action < card1
+    assert action < keyline < chart < card1
     assert "--unclear: #94A3B8;" in CSS
     assert ".heat-empty { margin: 0; color: #F8FAFC;" in CSS
     assert 'id="heat-empty"' in HTML and 'aria-live="polite"' in HTML
@@ -147,10 +148,17 @@ def test_mobile_first_screen_contrast_heat_empty_and_low_rr_badge():
     assert "資金熱力圖讀取中" in heat
     assert "HEAT_EMPTY_ZH" in APP
     assert ".rr-warn" in CSS
+    assert ".heat-jump-tab" in CSS
+    assert "background: #854D0E" in CSS
+    assert "color: #FFFBEB" in CSS
     badges = _fn(APP, "renderActionBadges")
     assert "低風報 " in badges
+    assert "rr < 1" in badges
     assert "rr-warn" in badges
-    assert "rr-warn" in APP[APP.index("function drawer"): APP.index("function renderCockpit")] or "低風報" in APP
+    heat = _fn(APP, "renderHeat")
+    assert "prefer" in heat and "ignite" in heat
+    assert "d.is_etf" in _fn(APP, "renderRiver")
+    assert "每股營收（非每股淨值） —" in APP
 
 
 def test_banned_words_no_symbol_special_case_and_static_whitelist():

@@ -914,7 +914,7 @@
     if (trimObs) add('15分五小波調節參考', 'caution');
     if (hv.end_wave_pe_risk) add('末端估值風險', 'caution');
     const rr = Number((payload.watching_view || {}).rr1);
-    if (Number.isFinite(rr) && (payload.watching_view.rr_warning || rr < 1)) {
+    if (Number.isFinite(rr) && rr < 1) {
       add('低風報 ' + rr.toFixed(1) + 'x', 'caution', 'rr-warn');
     }
   }
@@ -2410,7 +2410,7 @@
         if (r.confirm_px != null) sub.append('　確認 ' + r.confirm_px);
         const rr = Number(r.rr1);
         if (Number.isFinite(rr)) {
-          const low = !!(r.rr_warning || rr < 1);
+          const low = rr < 1;
           sub.append('　', el('em', low ? 'rr-warn' : 'rr-ok', '風報 ' + rr.toFixed(1) + 'x' + (low ? '（低風報）' : '')));
         }
         if (head || sub.childNodes.length) b.appendChild(sub);
@@ -3283,7 +3283,9 @@
     off.appendChild(el('td', '', riverNum(ov.dividend_yield)));
     table.appendChild(off);
     official.appendChild(table);
-    if (d.ttm_rev_per_share != null) {
+    if (d.is_etf) {
+      official.appendChild(el('p', 'river-meta', '每股營收（非每股淨值） —'));
+    } else if (d.ttm_rev_per_share != null) {
       official.appendChild(el('p', 'river-meta', '每股營收（非每股淨值） ' + riverNum(d.ttm_rev_per_share)));
     }
     if (d.book_value_per_share != null) {
@@ -3504,6 +3506,22 @@
       return;
     }
     if (!state.heatTab) state.heatTab = safeToken(d.default_tab, HEAT_TABS, 'buildup');
+    var tab = safeToken(state.heatTab, HEAT_TABS, 'buildup');
+    var rows = ((d.tabs || {})[tab]) || [];
+    if (!rows.length) {
+      var prefer = ['ignite', 'buildup', 'rotate_out', 'safe_haven'];
+      var pi;
+      for (pi = 0; pi < prefer.length; pi++) {
+        var cand = prefer[pi];
+        var candRows = ((d.tabs || {})[cand]) || [];
+        if (candRows.length) {
+          state.heatTab = cand;
+          tab = cand;
+          rows = candRows;
+          break;
+        }
+      }
+    }
     document.querySelectorAll('#heat-tabs [data-heat-tab]').forEach(function (b) {
       var key = safeToken(b.getAttribute('data-heat-tab'), HEAT_TABS, '');
       b.classList.toggle('active', key && key === state.heatTab);
@@ -3515,8 +3533,6 @@
     meta.appendChild(el('span', 'heat-chip', '大盤 ' + regimeZh));
     meta.appendChild(el('span', 'heat-chip', '來源 ' + srcZh));
     meta.appendChild(el('span', 'heat-chip', '蓄勢 ' + (counts.buildup || 0) + '　啟動 ' + (counts.ignite || 0) + '　避風港 ' + (counts.safe_haven || 0) + '　輪出 ' + (counts.rotate_out || 0)));
-    var tab = safeToken(state.heatTab, HEAT_TABS, 'buildup');
-    var rows = ((d.tabs || {})[tab]) || [];
     var locate = $('#heat-locate');
     var chainNow = currentChainName();
     var homeTab = chainNow ? ((d.chain_tab || {})[chainNow] || '') : '';

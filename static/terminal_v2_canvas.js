@@ -492,7 +492,12 @@
     const daily = opts.pane === 'daily';
     const narrow = W < 700;
     const sub = wrapParts(gh.ctx, !daily && opts.subTag || '', W - 16);
-    var plot = { x0: PAD_L, x1: W - axisW, y0: HUD_H + (daily ? 20 : 0) + (narrow ? 22 : 0) + sub.length * SUB_H, y1: H - TIME_H };
+    var hudH = HUD_H + (narrow ? 22 : 0) + sub.length * SUB_H;
+    var tgtH = daily ? 18 : 0;
+    var maPad = daily ? 16 : 0;
+    var plot = { x0: PAD_L, x1: W - axisW, y0: hudH + tgtH + maPad, y1: H - TIME_H };
+    out.hudBox = { x: 0, y: 0, w: W, h: hudH };
+    out.targetBar = daily ? { x: 0, y: hudH, w: W, h: tgtH } : null;
     out.plot = plot;
     if (opts.unavailable) {
       ctx.fillStyle = C.frozen;
@@ -742,6 +747,10 @@
     });
     if (daily && opts.layers.macro && !opts.tape) {
       drawDailyWaveSkeleton(ctx, opts, bars, start, end, xOf, yOf, price, labelReq, hasMacroWave);
+      if (opts._pivotAudit) {
+        out.pivotRaw = opts._pivotAudit.raw;
+        out.pivotKept = opts._pivotAudit.kept;
+      }
     }
 
     var axisItems = [];
@@ -850,6 +859,20 @@
       return { x: r.x, y: r.y, w: r.w, h: r.h, text: r.text, prio: r.prio, pole: r.pole, ay: r.ay };
     });
     out.dropped.labels = ls.dropped;
+    out.labelOverlaps = 0;
+    out.labelMinGap = null;
+    if (out.labels.length) {
+      var gi, gj, gap = Infinity;
+      for (gi = 0; gi < out.labels.length; gi++) {
+        for (gj = gi + 1; gj < out.labels.length; gj++) {
+          var a = out.labels[gi], b = out.labels[gj];
+          if (overlap(a, b)) out.labelOverlaps += 1;
+          var xHit = a.x < b.x + b.w && b.x < a.x + a.w;
+          if (xHit) gap = Math.min(gap, Math.max(a.y, b.y) - Math.min(a.y + a.h, b.y + b.h));
+        }
+      }
+      if (gap !== Infinity) out.labelMinGap = gap;
+    }
 
     out.timeTicks = drawTimeAxis(ctx, opts, bars, start, end, xOf, plot, spacing);
     out.hover = function (x, date, y) {
@@ -878,6 +901,22 @@
         bar: opts.tape ? live.session_ohlc || live.path_ohlc : b[key],
         ts: opts.tape ? live.live_date : b.timestamp, vol:opts.tape ? q?.volume : b.volume, index, quote:q, shape: barShape(b, !!opts.frozen)
       } : {bar:b[key], vol:b.volume, ts:b.timestamp, index, shape, pct:b.change_text_pct}, sub);
+      if (out.targetBar) {
+        var tctx = gh.ctx;
+        var tbar = out.targetBar;
+        var trows = ((pres.targets_view || {}).rows) || [];
+        var topen = trows.filter(function (t) { return t && t.status !== 'reached'; })[0];
+        var ttext = topen ? ('目標 ' + (topen.px_text || topen.label || '')) : '';
+        tctx.fillStyle = 'rgba(76, 29, 149, 0.92)';
+        tctx.fillRect(tbar.x, tbar.y, tbar.w, tbar.h);
+        if (ttext) {
+          tctx.fillStyle = '#F8FAFC';
+          tctx.font = FONT_SMALL;
+          tctx.textBaseline = 'middle';
+          tctx.fillText(ttext, 8, tbar.y + tbar.h / 2, tbar.w - 16);
+        }
+        out.targetBar.text = ttext;
+      }
       if (daily) {
         const c = gh.ctx;
         c.font = FONT_SMALL;
@@ -1035,6 +1074,8 @@
     var vis = [];
     var leftClip = null;
     var seenPv = Object.create(null);
+    var pivotRaw = pivots.length;
+    var pivotKept = 0;
     for (var p = 0; p < pivots.length; p++) {
       var pv = pivots[p] || {};
       var px = Number(pv.price);
@@ -1047,6 +1088,7 @@
       var dup = (idx != null ? String(idx) : key) + '|' + px.toFixed(2) + '|' + lab;
       if (seenPv[dup]) continue;
       seenPv[dup] = true;
+      pivotKept += 1;
       if (idx == null) {
         if (key && firstKey && key < firstKey) {
           leftClip = { i: start, x: price.x0, y: yOf(px), price: px, label: lab, kind: kind, clipped: true };
@@ -1065,6 +1107,7 @@
     var pts = [];
     if (leftClip && vis.length) pts.push(leftClip);
     for (var v = 0; v < vis.length; v++) pts.push(vis[v]);
+    opts._pivotAudit = { raw: pivotRaw, kept: pivotKept };
     if (pts.length < 2) return;
     if (!skipStroke) {
       ctx.save();
@@ -1277,6 +1320,7 @@
     fmtPx,
     drawPane: drawPane,
     _overlap: overlap,
-    _dedupLabelRequests: dedupLabelRequests
+    _dedupLabelRequests: dedupLabelRequests,
+    _labelDupKey: labelDupKey
   };
 })();
