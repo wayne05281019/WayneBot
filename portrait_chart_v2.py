@@ -492,6 +492,8 @@ def build_telegram_ssot_bundle(
         "holding_view": holding,
         "watching_view": watching,
         "structure_observations": dict(payload.get("structure_observations") or {}),
+        "payload": payload,
+        "presentation": presentation,
         "meta": {
             "subwave_tf": meta_in.get("subwave_tf"),
             "is_etf": bool(meta_in.get("is_etf")),
@@ -634,6 +636,422 @@ def aligned_canvas_prices(res: Any) -> Dict[str, Any]:
         "ssot_defense": _finite(ssot.get("defense_px")),
         "ssot_invalidation": _finite(ssot.get("invalidation_px")),
     }
+
+
+INTRADAY_WAIT_FORBIDDEN = "盤中已過確認：等收盤站穩"
+_CONCISE_MA = (5, 20, 60)
+_CONCISE_BAR_MAX = 80
+
+
+def _cjk_fontprop(bold: bool = False):
+    try:
+        from ui_theme import cjk_font
+
+        return cjk_font(bold=bold)
+    except Exception:
+        pass
+    from matplotlib import font_manager
+
+    root = os.path.dirname(os.path.abspath(__file__))
+    names = ("NotoSansTC-w860.ttf", "NotoSansTC-w560.ttf") if bold else ("NotoSansTC-w560.ttf",)
+    candidates = [os.path.join(root, "fonts", name) for name in names]
+    candidates.extend(
+        [
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+        ]
+    )
+    for path in candidates:
+        if os.path.isfile(path):
+            return font_manager.FontProperties(fname=path)
+    return font_manager.FontProperties()
+
+
+def _bar_ohlc(bar: Mapping[str, Any]) -> Tuple[Optional[float], Optional[float], Optional[float], Optional[float], Optional[float], str]:
+    adj = bar.get("ohlc_adj") if isinstance(bar.get("ohlc_adj"), Mapping) else None
+    raw = bar.get("ohlc_raw") if isinstance(bar.get("ohlc_raw"), Mapping) else None
+    src = adj or raw or bar
+    day = _as_text(bar.get("trade_date") or bar.get("date") or "").replace("-", "")[:8]
+    return (
+        _finite(src.get("o") if isinstance(src, Mapping) else None),
+        _finite(src.get("h") if isinstance(src, Mapping) else None),
+        _finite(src.get("l") if isinstance(src, Mapping) else None),
+        _finite(src.get("c") if isinstance(src, Mapping) else None),
+        _finite(bar.get("volume") or bar.get("est_volume")),
+        day,
+    )
+
+
+def _sma(values: Sequence[Optional[float]], window: int) -> List[Optional[float]]:
+    out: List[Optional[float]] = []
+    buf: List[float] = []
+    for val in values:
+        if val is None:
+            buf = []
+            out.append(None)
+            continue
+        buf.append(float(val))
+        if len(buf) > window:
+            buf.pop(0)
+        out.append(sum(buf) / len(buf) if len(buf) == window else None)
+    return out
+
+
+def telegram_concise_card_copy(bundle: Optional[Mapping[str, Any]]) -> str:
+    """從 SSOT presentation／payload 組圖卡中繼文字，不准另算價位或波浪。"""
+    data = dict(bundle or {})
+    pres = dict(data.get("presentation") or {})
+    payload = dict(data.get("payload") or {})
+    header = dict(pres.get("header") or {})
+    meta = dict(payload.get("meta") or data.get("meta") or {})
+    lines = dict(pres.get("three_lines") or {})
+    disp = dict(pres.get("disposition_control") or {})
+    phase = _as_text(pres.get("market_phase_label") or header.get("market_phase_label"))
+    bits: List[str] = []
+    sid = _as_text(header.get("symbol") or meta.get("symbol") or "")
+    name = _as_text(header.get("name") or "")
+    as_of = _as_text(header.get("as_of_date") or meta.get("as_of") or meta.get("as_of_date") or "")
+    bits.append(" ".join(x for x in (sid, name, as_of) if x))
+    px_txt = _as_text(header.get("price_text") or "")
+    chg = _as_text(header.get("change_pct_text") or "")
+    if px_txt or chg:
+        bits.append(" ".join(x for x in (px_txt, chg) if x))
+    verdict = dict(pres.get("verdict") or {})
+    primary = _as_text(verdict.get("primary_name_zh") or data.get("primary_name_zh") or "")
+    if primary:
+        bits.append(primary)
+    if phase:
+        bits.append(phase)
+    if bool(disp.get("active")):
+        bits.append(_as_text(disp.get("status_zh") or "處置控盤"))
+        window = dict(disp.get("window") or {})
+        start = _as_text(window.get("start_date") or "")
+        end = _as_text(window.get("end_date") or "")
+        if start or end:
+            bits.append(f"處置期間 {start}–{end}".strip("–"))
+        note = _as_text(disp.get("subwave_note") or "")
+        if note:
+            bits.append(note)
+    confirm = _finite(data.get("confirm_px"))
+    defense = _finite(data.get("defense_px"))
+    same_cd = confirm is not None and defense is not None and abs(confirm - defense) < 1e-9
+    if same_cd:
+        bits.append("關鍵多空分界位")
+    for row in lines.get("rows") or []:
+        if not isinstance(row, Mapping):
+            continue
+        label = _as_text(row.get("label") or "")
+        px_text = _as_text(row.get("px_text") or "")
+        dist = _as_text(row.get("dist_text") or "")
+        bits.append(" ".join(x for x in (label, px_text, dist) if x))
+    tgt_px = _finite(pres.get("primary_target_px"))
+    tgt_txt = _as_text(pres.get("primary_target_text") or "")
+    if tgt_txt:
+        bits.append(tgt_txt)
+    elif tgt_px is not None:
+        bits.append(f"主目標 {tgt_px:g}")
+    log_txt = _as_text(pres.get("log_reference_target_text") or "")
+    if log_txt:
+        bits.append(log_txt)
+    elif _finite(pres.get("log_reference_target_px")) is not None:
+        bits.append("等比例參考")
+    for piv in payload.get("daily_wave_pivots") or []:
+        if not isinstance(piv, Mapping):
+            continue
+        lab = _as_text(piv.get("label") or piv.get("raw_label") or "")
+        if lab:
+            bits.append(lab)
+    trim = bool(pres.get("subwave_15m_trim_observation"))
+    if trim and not bool(disp.get("active")):
+        bits.append("15分五小波短線調節觀察")
+    rr1 = _finite(data.get("rr1"))
+    if rr1 is not None:
+        bits.append(f"風報比 {rr1:g}")
+    chip_day = _as_text((payload.get("chip_context") or {}).get("inst_as_of") if isinstance(payload.get("chip_context"), Mapping) else "")
+    if not chip_day:
+        chip_day = _as_text(meta.get("inst_as_of") or "")
+    if chip_day:
+        bits.append(f"法人 {chip_day}")
+    blob = "｜".join(x for x in bits if x)
+    return blob.replace(INTRADAY_WAIT_FORBIDDEN, "")
+
+
+def _level_lines(bundle: Mapping[str, Any]) -> List[Tuple[str, float, str]]:
+    pres = dict(bundle.get("presentation") or {})
+    rows: List[Tuple[str, float, str]] = []
+    confirm = _finite(bundle.get("confirm_px"))
+    defense = _finite(bundle.get("defense_px"))
+    same_cd = confirm is not None and defense is not None and abs(confirm - defense) < 1e-9
+    seen: set = set()
+    for row in (dict(pres.get("three_lines") or {}).get("rows") or []):
+        if not isinstance(row, Mapping):
+            continue
+        px = _finite(row.get("px_adj"))
+        if px is None:
+            continue
+        label = _as_text(row.get("label") or row.get("key") or "線")
+        if same_cd and _as_text(row.get("key")) in {"confirm", "defense", "defense_invalidation"}:
+            label = "關鍵多空分界位"
+        key = round(px, 6)
+        if key in seen:
+            continue
+        seen.add(key)
+        rows.append((label, px, _as_text(row.get("dist_text") or "")))
+    tgt = _finite(pres.get("primary_target_px"))
+    if tgt is not None and round(tgt, 6) not in seen:
+        rows.append(("主目標", tgt, _as_text(pres.get("primary_target_text") or "")))
+    log_px = _finite(pres.get("log_reference_target_px"))
+    if log_px is not None and round(log_px, 6) not in seen:
+        rows.append(("等比例參考", log_px, _as_text(pres.get("log_reference_target_text") or "等比例參考")))
+    return rows
+
+
+def render_telegram_concise_chart(
+    symbol: str,
+    db_path: str = "",
+    as_of: str = "",
+    mode: str = "close",
+    out_png: str = "",
+    *,
+    bundle: Optional[Mapping[str, Any]] = None,
+) -> Tuple[str, str, Dict[str, Any]]:
+    """Telegram 豎版精簡單圖。只吃 build_telegram_ssot_bundle，不重算價位與波浪。"""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import Rectangle
+
+    sid = _as_text(symbol).strip()
+    ssot = dict(bundle) if isinstance(bundle, Mapping) and bundle else build_telegram_ssot_bundle(
+        sid, db_path=db_path, as_of=as_of, mode=mode
+    )
+    if not ssot:
+        return "", "精簡單圖暫略。不是買訊。", {}
+    payload = dict(ssot.get("payload") or {})
+    presentation = dict(ssot.get("presentation") or {})
+    header = dict(presentation.get("header") or {})
+    copy = telegram_concise_card_copy(ssot)
+    caption = "精簡單圖｜與網頁主圖同源同價。不是買訊。"
+    fig = None
+    path = _as_text(out_png).strip()
+    if not path:
+        path = os.path.join("/tmp", f"wayne-ssot5a-{_safe_symbol(sid) or 'x'}.png")
+    try:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        bars = list(payload.get("bars_daily") or [])[-_CONCISE_BAR_MAX:]
+        parsed = [_bar_ohlc(b) for b in bars if isinstance(b, Mapping)]
+        parsed = [row for row in parsed if row[1] is not None and row[2] is not None and row[3] is not None]
+        fig = plt.figure(figsize=(9.0, 16.0), dpi=120, facecolor="#0F172A")
+        gs = fig.add_gridspec(4, 1, height_ratios=[0.9, 3.4, 0.7, 1.5], hspace=0.12)
+        ax_h = fig.add_subplot(gs[0, 0])
+        ax_k = fig.add_subplot(gs[1, 0])
+        ax_v = fig.add_subplot(gs[2, 0], sharex=ax_k)
+        ax_s = fig.add_subplot(gs[3, 0])
+        for ax in (ax_h, ax_k, ax_v, ax_s):
+            ax.set_facecolor("#0F172A")
+            ax.tick_params(colors="#94A3B8")
+            for spine in ax.spines.values():
+                spine.set_color("#334155")
+        ax_h.set_xticks([])
+        ax_h.set_yticks([])
+        ax_s.set_xticks([])
+        ax_s.set_yticks([])
+        for spine in ax_h.spines.values():
+            spine.set_visible(False)
+        for spine in ax_s.spines.values():
+            spine.set_visible(False)
+        fp = _cjk_fontprop()
+        fp_b = _cjk_fontprop(True)
+        title = " ".join(
+            x
+            for x in (
+                _as_text(header.get("symbol") or sid),
+                _as_text(header.get("name") or ""),
+                _as_text(header.get("as_of_date") or ""),
+            )
+            if x
+        )
+        ax_h.text(0.01, 0.72, title or sid, color="#F8FAFC", fontsize=16, fontproperties=fp_b, transform=ax_h.transAxes)
+        verdict_map = presentation.get("verdict") if isinstance(presentation.get("verdict"), Mapping) else {}
+        px_line = " ".join(
+            x
+            for x in (
+                _as_text(header.get("price_text") or ""),
+                _as_text(header.get("change_pct_text") or ""),
+                _as_text((verdict_map or {}).get("primary_name_zh") or ssot.get("primary_name_zh") or ""),
+            )
+            if x
+        )
+        ax_h.text(0.01, 0.42, px_line, color="#E2E8F0", fontsize=13, fontproperties=fp, transform=ax_h.transAxes)
+        phase = _as_text(presentation.get("market_phase_label") or header.get("market_phase_label") or "")
+        ax_h.text(0.01, 0.14, phase, color="#38BDF8", fontsize=12, fontproperties=fp_b, transform=ax_h.transAxes)
+        disp = dict(presentation.get("disposition_control") or {})
+        if bool(disp.get("active")):
+            ax_h.text(
+                0.99,
+                0.14,
+                _as_text(disp.get("status_zh") or "處置控盤"),
+                color="#FBBF24",
+                fontsize=11,
+                fontproperties=fp_b,
+                ha="right",
+                transform=ax_h.transAxes,
+            )
+        if parsed:
+            xs = list(range(len(parsed)))
+            highs = [row[1] for row in parsed]
+            lows = [row[2] for row in parsed]
+            closes = [row[3] for row in parsed]
+            opens = [row[0] if row[0] is not None else row[3] for row in parsed]
+            vols = [row[4] or 0.0 for row in parsed]
+            width = 0.6
+            for i, (o, h, l, c, _v, _d) in enumerate(parsed):
+                color = "#F87171" if (c or 0) >= (o or 0) else "#34D399"
+                ax_k.vlines(i, l, h, color=color, linewidth=1.0, zorder=2)
+                body_lo = min(o or c, c)
+                body_hi = max(o or c, c)
+                ax_k.add_patch(
+                    Rectangle(
+                        (i - width / 2.0, body_lo),
+                        width,
+                        max(body_hi - body_lo, 1e-9),
+                        facecolor=color,
+                        edgecolor=color,
+                        zorder=3,
+                    )
+                )
+                ax_v.add_patch(
+                    Rectangle(
+                        (i - width / 2.0, 0.0),
+                        width,
+                        max(float(vols[i]), 0.0),
+                        facecolor="#475569",
+                        edgecolor="none",
+                    )
+                )
+            ma_colors = {5: "#FBBF24", 20: "#60A5FA", 60: "#C084FC"}
+            for win in _CONCISE_MA:
+                series = _sma(closes, win)
+                ax_k.plot(
+                    xs,
+                    [v if v is not None else float("nan") for v in series],
+                    color=ma_colors.get(win, "#94A3B8"),
+                    linewidth=1.0,
+                    label=f"MA{win}",
+                )
+            ymin = min(lows) if lows else 0.0
+            ymax = max(highs) if highs else 1.0
+            pad = (ymax - ymin) * 0.08 if ymax > ymin else 1.0
+            ax_k.set_ylim(ymin - pad, ymax + pad)
+            ax_v.set_xlim(-1, len(parsed))
+            ax_k.set_xlim(-1, len(parsed))
+            date_map = {row[5]: idx for idx, row in enumerate(parsed) if row[5]}
+            for seg in payload.get("overlay_segments") or []:
+                if not isinstance(seg, Mapping):
+                    continue
+                if _as_text(seg.get("layer")) != "pattern_bound":
+                    continue
+                a = dict(seg.get("start_point") or {})
+                b = dict(seg.get("end_point") or {})
+                da = _as_text(a.get("trade_date") or seg.get("start_date") or "").replace("-", "")[:8]
+                db = _as_text(b.get("trade_date") or seg.get("end_date") or "").replace("-", "")[:8]
+                if da not in date_map or db not in date_map:
+                    continue
+                pa = _finite(a.get("price"))
+                pb = _finite(b.get("price"))
+                if pa is None or pb is None:
+                    continue
+                ax_k.plot([date_map[da], date_map[db]], [pa, pb], color="#F472B6", linewidth=1.4, zorder=4)
+            xs_p, ys_p, labs = [], [], []
+            for piv in payload.get("daily_wave_pivots") or []:
+                if not isinstance(piv, Mapping):
+                    continue
+                day = _as_text(piv.get("date") or "").replace("-", "")[:8]
+                px = _finite(piv.get("price"))
+                lab = _as_text(piv.get("label") or piv.get("raw_label") or "")
+                if day not in date_map or px is None or not lab:
+                    continue
+                xs_p.append(date_map[day])
+                ys_p.append(px)
+                labs.append(lab)
+            if xs_p:
+                ax_k.plot(xs_p, ys_p, color="#F8FAFC", linewidth=1.2, marker="o", markersize=4, zorder=5)
+                for x, y, lab in zip(xs_p, ys_p, labs):
+                    ax_k.annotate(
+                        lab,
+                        (x, y),
+                        textcoords="offset points",
+                        xytext=(0, 8),
+                        ha="center",
+                        color="#FDE68A",
+                        fontsize=9,
+                        fontproperties=fp_b,
+                        zorder=6,
+                    )
+            line_colors = {
+                "確認": "#38BDF8",
+                "防守": "#FBBF24",
+                "失效": "#F87171",
+                "防守=失效": "#FB7185",
+                "關鍵多空分界位": "#F472B6",
+                "主目標": "#A3E635",
+                "等比例參考": "#22D3EE",
+            }
+            for label, px, dist in _level_lines(ssot):
+                color = line_colors.get(label, "#94A3B8")
+                ax_k.axhline(px, color=color, linewidth=1.0, linestyle="--", zorder=4)
+                ax_k.text(
+                    len(parsed) - 0.6,
+                    px,
+                    f"{label} {px:g} {dist}".strip(),
+                    color=color,
+                    fontsize=8,
+                    fontproperties=fp,
+                    ha="right",
+                    va="bottom",
+                )
+            ax_k.legend(loc="upper left", fontsize=8, facecolor="#1E293B", edgecolor="#334155", labelcolor="#E2E8F0")
+            ax_v.set_ylabel("量", color="#94A3B8", fontproperties=fp, fontsize=9)
+            ax_k.set_ylabel("價", color="#94A3B8", fontproperties=fp, fontsize=9)
+            if parsed:
+                ax_k.set_xticks([0, len(parsed) // 2, len(parsed) - 1])
+                ax_k.set_xticklabels(
+                    [parsed[0][5], parsed[len(parsed) // 2][5], parsed[-1][5]],
+                    fontproperties=fp,
+                    fontsize=8,
+                    color="#94A3B8",
+                )
+        ax_s.text(
+            0.02,
+            0.96,
+            copy.replace("｜", "\n"),
+            color="#E2E8F0",
+            fontsize=10,
+            fontproperties=fp,
+            va="top",
+            transform=ax_s.transAxes,
+            wrap=True,
+        )
+        fig.savefig(path, format="png", facecolor=fig.get_facecolor(), bbox_inches="tight")
+    except Exception:
+        path = ""
+        caption = "精簡單圖暫略。不是買訊。"
+        copy = ""
+    finally:
+        if fig is not None:
+            plt.close(fig)
+    meta = {
+        "card_copy": copy,
+        "confirm_px": ssot.get("confirm_px"),
+        "defense_px": ssot.get("defense_px"),
+        "invalidation_px": ssot.get("invalidation_px"),
+        "primary_target_px": (presentation.get("primary_target_px") if presentation else None),
+        "market_phase_label": presentation.get("market_phase_label") if presentation else None,
+        "ssot": True,
+    }
+    return path, caption, meta
 
 
 FILE_ID_CACHE = TelegramFileIdCache(FILE_ID_CACHE_MAX)
