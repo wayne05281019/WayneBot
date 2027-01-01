@@ -35,7 +35,8 @@ BANNED = ("一線", "二線", "機率", "勝率")
 FROZEN_PUBLIC = (
     "symbol", "name", "market", "sector", "as_of_date",
     "setup_type", "sub_tag", "match_score", "score_breakdown", "matched_factors",
-    "entry_ref_px", "defense_px", "invalidation_px", "confirm_px", "next_stage",
+    "close_px", "entry_ref_px", "defense_px", "invalidation_px", "confirm_px",
+    "target_px", "target_1_px", "rr1", "rr_warning", "next_stage",
     "trigger_mode", "in_fill_window", "dual_basis_note", "heatmap_as_of",
     "heatmap_stale", "heatmap_rank", "chip_summary", "vol_reliable",
     "mtf_unavailable", "headwind_warning", "risk_note",

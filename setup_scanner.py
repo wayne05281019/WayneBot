@@ -1016,8 +1016,7 @@ def scan_setup_candidates(
         rotation = scan_rotation_unfired_candidates(db_path, as_of=as_of)
     except Exception:
         rotation = []
-    _align_payload_levels(watch, db_path, as_of)
-    _align_payload_levels(rotation, db_path, as_of)
+    # 處置／輪動已用 classify_setup 與四價接點補欄，禁止再進 payload 重算浪。
     for row in picked:
         _stamp_row_levels(row)
     for row in warned:
