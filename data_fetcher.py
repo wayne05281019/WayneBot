@@ -1238,6 +1238,14 @@ class DataFetcher:
                 fetched_at=excluded.fetched_at;
             """, all_records)
             conn.commit()
+            if not skip_chips and tw_t86:
+                try:
+                    from chips import upsert_daily_inst_detail
+
+                    upsert_daily_inst_detail(conn, target_date, tw_t86)
+                    conn.commit()
+                except Exception as e:
+                    print(f"⚠️ {target_date} 法人買賣明細入庫失敗，日K已寫入：{e}")
             conn.close()
             print(f"✅ {target_date} 增量更新成功：寫入 {len(all_records)} 筆 (上市: {len(tw_records)}, 上櫃: {len(two_records)})")
             if not skip_repair:

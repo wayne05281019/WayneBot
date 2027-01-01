@@ -381,6 +381,64 @@ def _has_daily_inst_detail(conn: sqlite3.Connection) -> bool:
     return bool(row)
 
 
+def _inst_detail_row_count(conn: sqlite3.Connection, date_str: str) -> int:
+    """該日 daily_inst_detail 具買賣張明細的列數。表不存在回 -1。"""
+    if not _has_daily_inst_detail(conn):
+        return -1
+    compact, dashed = _chip_day_keys(date_str)
+    row = conn.execute(
+        """
+        SELECT COUNT(*) FROM daily_inst_detail
+        WHERE date IN (?, ?)
+          AND (
+            COALESCE(foreign_buy,0)+COALESCE(foreign_sell,0)
+            +COALESCE(trust_buy,0)+COALESCE(trust_sell,0)
+            +COALESCE(dealer_buy,0)+COALESCE(dealer_sell,0)
+          ) > 0
+        """,
+        (compact, dashed),
+    ).fetchone()
+    return int(row[0] or 0) if row else 0
+
+
+def _inst_detail_filled(
+    conn: sqlite3.Connection,
+    date_str: str,
+    *,
+    min_rows: int = CHIP_FILLED_MIN,
+) -> bool:
+    """買賣明細是否齊。精簡舊庫無表時不擋淨張跳過（回 True）。"""
+    n = _inst_detail_row_count(conn, date_str)
+    if n < 0:
+        return True
+    return n >= int(min_rows)
+
+
+def inst_detail_covers_date(
+    db_path: str,
+    date_str: str,
+    *,
+    min_rows: int = CHIP_FILLED_MIN,
+) -> bool:
+    """路徑版：fuse_end 日是否已有合理筆數買賣張明細。無表／讀失敗視為不擋早退。"""
+    path = str(db_path or get_db_path() or "")
+    day = str(date_str or "").replace("-", "")[:8]
+    if not path or len(day) != 8:
+        return True
+    conn = None
+    try:
+        conn = _connect(path)
+        return _inst_detail_filled(conn, day, min_rows=min_rows)
+    except sqlite3.Error:
+        return True
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+
+
 def _opt_chip_num(raw: Any) -> Optional[float]:
     if raw is None:
         return None
@@ -629,6 +687,11 @@ def backfill_chips(
                 seen.add(d)
                 dates.append(d)
         filled_n = {d: _chip_nonzero(conn, d) for d in dates} if skip_filled else {}
+        detail_ok = (
+            {d: _inst_detail_filled(conn, d, min_rows=min_filled) for d in dates}
+            if skip_filled
+            else {}
+        )
     finally:
         conn.close()
     sess = requests.Session()
@@ -643,7 +706,11 @@ def backfill_chips(
     work_cap = None if max_dates is None else max(0, int(max_dates))
     fetch_cap = None if max_fetch is None else max(0, int(max_fetch))
     for d in dates:
-        if skip_filled and int(filled_n.get(d) or 0) >= int(min_filled):
+        if (
+            skip_filled
+            and int(filled_n.get(d) or 0) >= int(min_filled)
+            and detail_ok.get(d)
+        ):
             skipped.append(d)
             done.append((d, 0))
             continue
