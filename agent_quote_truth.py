@@ -692,7 +692,7 @@ def ensure_chips_at_fuse_end(
         out["missing_zh"] = f"無法載入交易日：{exc}"
         return out
     try:
-        from chips import update_chips_for_date
+        from chips import inst_detail_covers_date, update_chips_for_date
     except Exception as exc:
         out["missing_zh"] = f"無法載入籌碼模組：{exc}"
         return out
@@ -715,13 +715,24 @@ def ensure_chips_at_fuse_end(
             days.append(d)
     days = sorted(set(days))
 
-    # 無缺口日才早退
-    if before == cap and not thin_days:
+    detail_covers = True
+    try:
+        detail_covers = bool(inst_detail_covers_date(path, cap))
+    except Exception:
+        detail_covers = True
+    out["detail_covers"] = bool(detail_covers)
+
+    # 無缺口日才早退（淨張已到 fuse_end 且買賣明細也齊）
+    if before == cap and not thin_days and detail_covers:
         out["ok"] = True
         out["after"] = before
         out["skipped"] = "already_at_fuse_end"
         out["pct_repaired"] = _pct_repair()
         return out
+
+    if before == cap and not thin_days and not detail_covers and cap not in days:
+        days.append(cap)
+        days = sorted(set(days))
 
     filled: List[Dict[str, Any]] = []
     total = 0
