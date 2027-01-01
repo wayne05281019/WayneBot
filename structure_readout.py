@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import logging
 import math
 import sqlite3
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -12,6 +13,8 @@ import pandas as pd
 
 from fib_projection_engine import fib_projection_engine
 from wave_price_basis import round_tw_tick
+
+logger = logging.getLogger(__name__)
 
 PRICE_BASIS_NOTE = (
     "結構／波浪／型態／均線／Fib 測距／overlay_segments 皆採截至當日 T 之點時前復權還原價（adj）；"
@@ -58,15 +61,29 @@ def lookup_disposition_pit(symbol: str, as_of: str, db_path: str) -> Dict[str, A
     try:
         con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
         try:
-            rows = con.execute(
-                "SELECT start_ymd, end_ymd, interval_min, measure FROM disposition_notices WHERE stock_id=?",
-                (sid,),
-            ).fetchall()
-        except sqlite3.Error:
-            rows = []
+            try:
+                rows = con.execute(
+                    "SELECT start_ymd, end_ymd, interval_min, measure FROM disposition_notices WHERE stock_id=?",
+                    (sid,),
+                ).fetchall()
+            except sqlite3.Error as exc:
+                logger.warning("處置點時 disposition_notices 讀取失敗 sid=%s as_of=%s：%s", sid, day, exc)
+                rows = []
+            have = {(_ymd(a), _ymd(b)) for a, b, _i, _m in rows}
+            try:
+                for a, b, _z, title in con.execute(
+                    "SELECT start_ymd, end_ymd, 0, title FROM recovery_punish WHERE stock_id=? AND kind='punish'",
+                    (sid,),
+                ):
+                    key = (_ymd(a), _ymd(b))
+                    if key[0] and key not in have:
+                        rows.append((a, b, 0, title))
+            except sqlite3.Error as exc:
+                logger.info("處置點時 recovery_punish 備援不可用 sid=%s：%s", sid, exc)
         finally:
             con.close()
-    except sqlite3.Error:
+    except sqlite3.Error as exc:
+        logger.warning("處置點時連線失敗 sid=%s as_of=%s：%s", sid, day, exc)
         return empty
     hits = [r for r in rows if _ymd(r[0]) and _ymd(r[0]) <= day <= _ymd(r[1])]
     if hits:

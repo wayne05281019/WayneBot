@@ -34,6 +34,8 @@ _ZH_NUM = {"一": 1, "二": 2, "兩": 2, "三": 3, "四": 4, "五": 5, "六": 6,
 _FW_DIGITS = str.maketrans("０１２３４５６７８９", "0123456789")
 _INTERVAL_RE = re.compile(r"約?每\s*([0-9０-９一二兩三四五六七八九十]{1,4})\s*分鐘")
 _ROC_RE = re.compile(r"(\d{2,3})\D+(\d{1,2})\D+(\d{1,2})\D+(\d{2,3})\D+(\d{1,2})\D+(\d{1,2})")
+_DATE_FULL_RE = re.compile(r"(?<!\d)(\d{2,4})\D+(\d{1,2})\D+(\d{1,2})(?!\d)")
+_DATE_MD_RE = re.compile(r"(?<!\d)(\d{1,2})\D+(\d{1,2})(?!\d)")
 
 
 @dataclass
@@ -82,15 +84,43 @@ def parse_match_interval(text: str) -> int:
     return max(vals) if vals else 0
 
 
+def _ce_ymd(year: int, month: int, day: int) -> str:
+    """民國 2～3 碼或西元 4 碼 → YYYYMMDD；月份／日期不合法回空。"""
+    if not (1 <= int(month) <= 12 and 1 <= int(day) <= 31):
+        return ""
+    y = int(year)
+    ce = y if y >= 1911 else 1911 + y
+    if ce < 1990 or ce > 2100:
+        return ""
+    return f"{ce:04d}{int(month):02d}{int(day):02d}"
+
+
 def parse_roc_period(period: str) -> Tuple[str, str]:
-    m = _ROC_RE.search(str(period or "").translate(_FW_DIGITS))
+    """民國／西元起迄 → YYYYMMDD。含跨年 115→116、省略迄年、西元四碼。"""
+    text = str(period or "").translate(_FW_DIGITS)
+    found = [
+        (m.start(), m.end(), int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        for m in _DATE_FULL_RE.finditer(text)
+    ]
+    start_ymd = end_ymd = ""
+    if len(found) >= 2:
+        start_ymd = _ce_ymd(found[0][2], found[0][3], found[0][4])
+        end_ymd = _ce_ymd(found[1][2], found[1][3], found[1][4])
+    elif len(found) == 1:
+        _s, end0, y1, mo1, d1 = found[0]
+        start_ymd = _ce_ymd(y1, mo1, d1)
+        md = _DATE_MD_RE.search(text[end0:])
+        if md and start_ymd:
+            end_ymd = _ce_ymd(y1, int(md.group(1)), int(md.group(2)))
+            if end_ymd and end_ymd < start_ymd:
+                end_ymd = _ce_ymd(y1 + 1, int(md.group(1)), int(md.group(2)))
+    if start_ymd and end_ymd:
+        return start_ymd, end_ymd
+    m = _ROC_RE.search(text)
     if not m:
         return "", ""
     y1, mo1, d1, y2, mo2, d2 = (int(x) for x in m.groups())
-    return (
-        f"{1911 + y1:04d}{mo1:02d}{d1:02d}",
-        f"{1911 + y2:04d}{mo2:02d}{d2:02d}",
-    )
+    return _ce_ymd(y1, mo1, d1), _ce_ymd(y2, mo2, d2)
 
 
 def parse_twse_rows(raw: Any) -> List[Dict[str, Any]]:
@@ -156,7 +186,14 @@ def fetch_disposition_rows(timeout: float = _FETCH_TIMEOUT_SEC) -> Tuple[List[Di
         futs = [(ex.submit(_get_json, u, timeout), parse, lab) for u, parse, lab in jobs]
         for fut, parse, lab in futs:
             try:
-                rows.extend(parse(fut.result(timeout=timeout + 1.0)))
+                raw = fut.result(timeout=timeout + 1.0)
+                parsed = parse(raw)
+                if not parsed:
+                    n_raw = len(raw) if isinstance(raw, list) else (
+                        len((raw or {}).get("tables") or []) if isinstance(raw, dict) else 0
+                    )
+                    logger.warning("處置名單 %s 有回傳但 0 列可解析 raw_n=%s", lab, n_raw)
+                rows.extend(parsed)
                 ok_n += 1
             except Exception as exc:
                 logger.warning("處置名單 %s 抓取失敗：%s", lab, exc)
@@ -229,12 +266,13 @@ def _load_stored(db_path: str) -> List[Dict[str, Any]]:
                     if (a, b, c) not in have:
                         out.append({"stock_id": a, "start_ymd": b, "end_ymd": c, "interval_min": 0,
                                     "measure": t or "", "market": ""})
-            except sqlite3.Error:
-                pass
+            except sqlite3.Error as exc:
+                logger.info("處置名單 recovery_punish 備援略過：%s", exc)
             return out
         finally:
             con.close()
-    except sqlite3.Error:
+    except sqlite3.Error as exc:
+        logger.warning("處置名單庫讀取失敗：%s", exc)
         return []
 
 
@@ -247,18 +285,63 @@ def clear_disposition_cache() -> None:
         _CACHE.clear()
 
 
-def _stored_today(db_path: str) -> bool:
+def _fetched_ymd(db_path: str) -> str:
     if not db_path or not os.path.isfile(db_path):
-        return False
+        return ""
     try:
         con = sqlite3.connect(db_path, timeout=5.0)
         try:
             row = con.execute("SELECT MAX(fetched_at) FROM disposition_notices").fetchone()
         finally:
             con.close()
-    except sqlite3.Error:
-        return False
-    return bool(row and row[0] and str(row[0])[:10].replace("-", "") == _today())
+    except sqlite3.Error as exc:
+        logger.warning("處置名單 fetched_at 讀取失敗：%s", exc)
+        return ""
+    return str(row[0] or "")[:10].replace("-", "")[:8] if row and row[0] else ""
+
+
+def session_anchor_ymd(db_path: str = "", as_of: str = "") -> str:
+    """對齊最新已收交易日（fuse_end／latest_complete），休市不用日曆日 0101。"""
+    day = re.sub(r"\D", "", str(as_of or ""))[:8]
+    if len(day) == 8:
+        return day
+    try:
+        from config import fuse_end_date
+
+        cap = str(fuse_end_date() or "").replace("-", "")[:8]
+        if len(cap) == 8:
+            return cap
+    except Exception:
+        logger.debug("處置名單 fuse_end 讀取失敗", exc_info=True)
+    if db_path and os.path.isfile(db_path):
+        try:
+            con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+            try:
+                row = con.execute(
+                    "SELECT MAX(REPLACE(date,'-','')) FROM daily_quotes"
+                ).fetchone()
+            finally:
+                con.close()
+            cap = re.sub(r"\D", "", str(row[0] or ""))[:8] if row else ""
+            if len(cap) == 8:
+                return cap
+        except sqlite3.Error:
+            pass
+    return _today()
+
+
+def disposition_notices_need_sync(db_path: str, as_of: str = "") -> bool:
+    """fetched_at 日曆日 < 最新有效交易日，或表不存在／無落檔時間 → 需要補同步。"""
+    anchor = session_anchor_ymd(db_path, as_of)
+    got = _fetched_ymd(db_path)
+    if not got:
+        return True
+    return got < anchor
+
+
+def _stored_today(db_path: str) -> bool:
+    """相容舊名：已對齊最新有效交易日（含跨年休市）即視為當日已落檔。"""
+    return not disposition_notices_need_sync(db_path)
 
 
 def _refresh_bg(db_path: str) -> None:
@@ -279,20 +362,47 @@ def _refresh_bg(db_path: str) -> None:
     threading.Thread(target=_go, daemon=True).start()
 
 
+def maybe_sync_disposition_notices(
+    db_path: str, as_of: str = "", *, blocking: bool = False, force: bool = False
+) -> Dict[str, Any]:
+    """表相對最新有效交易日過期才補抓。測試預設不打外網；非阻塞走背景執行緒。"""
+    anchor = session_anchor_ymd(db_path, as_of)
+    needed = force or disposition_notices_need_sync(db_path, anchor)
+    out: Dict[str, Any] = {"needed": needed, "as_of": anchor, "blocking": blocking, "started": False}
+    if not needed:
+        return out
+    allow_net = not os.getenv("PYTEST_CURRENT_TEST") or os.getenv("WAYNE_DISPOSITION_LIVE") == "1"
+    if not allow_net:
+        out["skipped"] = "pytest"
+        logger.info("處置名單補同步略過（測試不打外網） as_of=%s", anchor)
+        return out
+    if blocking:
+        rows, checked = _load_blocking(db_path)
+        out.update({"started": True, "checked": checked, "rows": len(rows or [])})
+        logger.info("處置名單同步 as_of=%s checked=%s rows=%s", anchor, checked, len(rows or []))
+        return out
+    _refresh_bg(db_path)
+    out["started"] = True
+    logger.info("處置名單背景補同步已排 as_of=%s", anchor)
+    return out
+
+
 def load_disposition_rows(db_path: str = "", *, force: bool = False) -> Tuple[List[Dict[str, Any]], bool]:
     """同日快取：過期先回舊名單、背景更新（查股不等網路）；當日沒任何名單才同步抓。回 (rows, checked)。"""
     now = time.time()
+    anchor = session_anchor_ymd(db_path)
     with _CACHE_LOCK:
         hit = dict(_CACHE)
-    if not force and hit.get("day") == _today():
-        if now - float(hit.get("at") or 0) >= _CACHE_TTL_SEC:
+    if not force and hit.get("day") == anchor:
+        if now - float(hit.get("at") or 0) >= _CACHE_TTL_SEC and _today() == anchor:
             _refresh_bg(db_path)
         return list(hit.get("rows") or []), bool(hit.get("checked"))
-    if not force and _stored_today(db_path):
+    if not force and not disposition_notices_need_sync(db_path, anchor):
         stored = _load_stored(db_path)
         with _CACHE_LOCK:
-            _CACHE.update({"day": _today(), "at": 0.0, "rows": stored, "checked": bool(stored)})
-        _refresh_bg(db_path)
+            _CACHE.update({"day": anchor, "at": now, "rows": stored, "checked": bool(stored)})
+        if _today() == anchor:
+            _refresh_bg(db_path)
         return stored, bool(stored)
     return _load_blocking(db_path)
 

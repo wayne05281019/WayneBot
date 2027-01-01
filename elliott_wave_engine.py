@@ -3055,6 +3055,92 @@ def _reference_labels_for_swings(pivs: List[Pivot]) -> List[Tuple[str, Pivot]]:
     return [(names[i] if i < len(names) else f"({i})", p) for i, p in enumerate(use)]
 
 
+def _extend_pivots_after_pattern(df: pd.DataFrame, labeled: List[Tuple[str, Pivot]]) -> List[Tuple[str, Pivot]]:
+    """型態點完成後，若後面還有顯著推進，用 ZigZag 銜接到最新一根。"""
+    if df is None or len(labeled) < 2 or len(df) < 4:
+        return labeled
+    _last_lab, last_piv = labeled[-1]
+    last_idx = int(last_piv.idx)
+    n = len(df)
+    if n - 1 - last_idx < 3:
+        return labeled
+    swings = extract_adaptive_zigzag(df, pct_thresh=0.08, atr_mult=1.0, start_idx=last_idx)
+    extra: List[Pivot] = []
+    for piv in swings:
+        dated = _dated_structure_pivot(df, piv)
+        if dated is None or int(dated.idx) <= last_idx:
+            continue
+        extra.append(dated)
+    if extra:
+        tail_from = int(extra[-1].idx)
+        rest = df.iloc[tail_from + 1 :] if tail_from + 1 < n else df.iloc[0:0]
+        if len(rest):
+            if extra[-1].kind == "L":
+                hi_i = int(rest["high"].idxmax())
+                hi_p = float(df["high"].iloc[hi_i])
+                if hi_p > extra[-1].price:
+                    dated = _dated_structure_pivot(df, Pivot(hi_i, "", hi_p, "H"))
+                    if dated is not None:
+                        extra.append(dated)
+            else:
+                lo_i = int(rest["low"].idxmin())
+                lo_p = float(df["low"].iloc[lo_i])
+                if lo_p < extra[-1].price:
+                    dated = _dated_structure_pivot(df, Pivot(lo_i, "", lo_p, "L"))
+                    if dated is not None:
+                        extra.append(dated)
+    elif n - 1 > last_idx:
+        last_px = float(last_piv.price or 0.0)
+        if last_px > 0:
+            if str(last_piv.kind).upper()[:1] == "L":
+                hi_i = int(df["high"].iloc[last_idx + 1 :].idxmax())
+                hi_p = float(df["high"].iloc[hi_i])
+                if (hi_p - last_px) / last_px >= 0.08:
+                    dated = _dated_structure_pivot(df, Pivot(hi_i, "", hi_p, "H"))
+                    if dated is not None:
+                        extra.append(dated)
+            else:
+                lo_i = int(df["low"].iloc[last_idx + 1 :].idxmin())
+                lo_p = float(df["low"].iloc[lo_i])
+                if (last_px - lo_p) / last_px >= 0.08:
+                    dated = _dated_structure_pivot(df, Pivot(lo_i, "", lo_p, "L"))
+                    if dated is not None:
+                        extra.append(dated)
+    if not extra:
+        return labeled
+    significant: List[Pivot] = []
+    base_px = float(last_piv.price or 0.0)
+    for piv in extra:
+        if base_px <= 0:
+            break
+        if abs(float(piv.price) - base_px) / base_px >= 0.08:
+            significant.append(piv)
+            base_px = float(piv.price)
+    extra = significant
+    if not extra:
+        return labeled
+    out = list(labeled)
+    n_ext = 0
+    for piv in extra:
+        prev = out[-1][1]
+        if int(piv.idx) <= int(prev.idx):
+            continue
+        if prev.kind == piv.kind:
+            if int(prev.idx) == last_idx:
+                continue
+            better = (piv.kind == "H" and piv.price > prev.price) or (piv.kind == "L" and piv.price < prev.price)
+            if better:
+                out[-1] = (out[-1][0], piv)
+            continue
+        n_ext += 1
+        if n_ext == 1:
+            lab = "主升" if prev.kind == "L" else "主跌"
+        else:
+            lab = f"(延{n_ext})"
+        out.append((lab, piv))
+    return out
+
+
 def attach_structure_reference_pivots(res: WaveAnalysisResult, df: pd.DataFrame) -> None:
     """主判定已有正式樞紐就不動；箱型／型態／無樞紐時用 ZigZag 補結構參考浪。"""
     if res is None or df is None or len(df) < 2:
@@ -3082,6 +3168,8 @@ def attach_structure_reference_pivots(res: WaveAnalysisResult, df: pd.DataFrame)
             dated = _dated_structure_pivot(df, piv)
             if dated is not None:
                 labeled.append((lab, dated))
+        if len(labeled) >= 2:
+            labeled = _extend_pivots_after_pattern(df, labeled)
     if len(labeled) < 2:
         swings = list(getattr(res, "swing_pivots", None) or [])
         if len(swings) < 2:
