@@ -8,6 +8,15 @@
 <meta name="robots" content="noindex, nofollow">
 <title>WayneBot 終端 v2</title>
 <link rel="stylesheet" href="/terminal-v2/static/terminal_v2.css">
+<style>
+#river-canvas-wrap{width:100%;max-width:100%}
+#river-canvas{width:100%;height:220px;display:block;background:#0b1220;border-radius:8px}
+#river-legend{display:flex;flex-wrap:wrap;gap:.6em;margin:.4em 0 0;font-size:12px;color:#9aa4b2}
+#river-anchor[hidden],#heat-locate[hidden]{display:none}
+#heat-locate{margin:0 0 .6em;padding:.5em .7em;border:1px solid #334;border-radius:8px;font-size:13px}
+#heat-locate button{margin-left:.6em}
+@media (max-width:768px){#river-canvas{height:180px}}
+</style>
 </head>
 <body data-initial-symbol="__SID__">
 <header id="topbar" class="topbar">
@@ -167,7 +176,11 @@
       <div id="river-alerts" class="river-alerts" aria-label="估值警訊"></div>
       <div id="river-tracks" class="river-tracks" aria-label="雙軌摘要"></div>
       <section id="river-official" class="river-block" aria-label="官方對照"></section>
-      <p id="river-anchor" class="river-anchor">全市場參照錨（台積電）：晶圓代工龍頭常見本益比天花板參照帶約 20x–25x，僅供對照、非買訊</p>
+      <div id="river-canvas-wrap" class="river-canvas-wrap">
+        <canvas id="river-canvas" width="640" height="220" aria-label="估值河流圖"></canvas>
+        <p id="river-legend" class="river-legend"></p>
+      </div>
+      <p id="river-anchor" class="river-anchor" hidden></p>
       <p id="river-empty" class="river-empty" hidden></p>
       <details id="river-detail">
         <summary>估值明細</summary>
@@ -182,6 +195,7 @@
         <p class="heat-sub">CMoney 鏈資金五態　非買訊　目前代號：<b class="ph-symbol"></b></p>
       </header>
       <div id="heat-meta" class="heat-meta" aria-label="熱力圖摘要"></div>
+      <div id="heat-locate" class="heat-locate" hidden></div>
       <div id="heat-tabs" class="heat-tabs" role="tablist" aria-label="資金五態頁籤">
         <button type="button" role="tab" data-heat-tab="buildup">蓄勢第 0 天</button>
         <button type="button" role="tab" data-heat-tab="ignite">啟動擴散</button>
@@ -245,7 +259,7 @@
   <div></div>
 </dialog>
 <div id="toast" role="status" aria-live="polite"></div>
-<script src="/terminal-v2/static/terminal_v2_canvas.js?v=20270101c"></script>
-<script src="/terminal-v2/static/terminal_v2_app.js?v=20270101c"></script>
+<script src="/terminal-v2/static/terminal_v2_canvas.js?v=20270101d"></script>
+<script src="/terminal-v2/static/terminal_v2_app.js?v=20270101d"></script>
 </body>
 </html>

@@ -346,6 +346,82 @@ def _is_financial(industry: str, name: str) -> bool:
     return any(key in text for key in ("金融", "金控", "銀行", "保險", "證券", "票券"))
 
 
+def _industry_blob(*parts: str) -> str:
+    return " ".join(str(p or "") for p in parts)
+
+
+def is_foundry_pe_anchor(industry: str, chain: str = "") -> bool:
+    """晶圓代工 20x–25x 參照只給半導體／晶圓代工，不給網通、傳產、金融。"""
+    text = _industry_blob(industry, chain)
+    if any(key in text for key in ("網通", "通信", "通路", "金融", "金控", "銀行", "保險", "鋼鐵", "航運", "塑膠")):
+        return False
+    return "晶圓代工" in text or "半導體" in text
+
+
+def _load_industry_chain(conn: sqlite3.Connection, sid: str) -> str:
+    if not _table(conn, "stock_fine_industry"):
+        return ""
+    cols = _cols(conn, "stock_fine_industry")
+    if "chain" not in cols or "stock_id" not in cols:
+        return ""
+    row = conn.execute(
+        "SELECT chain FROM stock_fine_industry WHERE stock_id=? AND IFNULL(chain,'')!='' LIMIT 1",
+        (sid,),
+    ).fetchone()
+    return str(row[0] or "").strip() if row else ""
+
+
+def _load_official_pb(conn: sqlite3.Connection, sid: str, day: str) -> Optional[float]:
+    if not _table(conn, "daily_valuation"):
+        return None
+    cols = _cols(conn, "daily_valuation")
+    if "pb" not in cols or "stock_id" not in cols:
+        return None
+    stamp = ymd(day) or "99991231"
+    row = conn.execute(
+        "SELECT pb FROM daily_valuation WHERE stock_id=? AND date<=? ORDER BY date DESC LIMIT 1",
+        (sid, stamp),
+    ).fetchone()
+    if not row:
+        return None
+    pb = _f(row[0])
+    return pb if pb and pb > 0 else None
+
+
+def enrich_river_bands(
+    river: Sequence[Dict[str, Any]],
+    pe_bands: Dict[str, Optional[float]],
+    ps_bands: Dict[str, Optional[float]],
+) -> List[Dict[str, Any]]:
+    """每根補低估／合理／偏高倍數與對應股價帶，並標 unit=pe|ps。"""
+    out: List[Dict[str, Any]] = []
+    for item in river or ():
+        row = dict(item)
+        pe, ps, px = row.get("pe"), row.get("ps"), row.get("px")
+        unit = "pe" if pe is not None else ("ps" if ps is not None else "")
+        bands = pe_bands if unit == "pe" else ps_bands
+        row["unit"] = unit
+        row["close"] = px
+        row["undervalue"] = bands.get("p25")
+        row["fair"] = bands.get("p50")
+        row["elevated"] = bands.get("p75")
+        base = None
+        try:
+            if unit == "pe" and pe and px:
+                base = float(px) / float(pe)
+            elif unit == "ps" and ps and px:
+                base = float(px) / float(ps)
+        except (TypeError, ValueError, ZeroDivisionError):
+            base = None
+        if base and base > 0:
+            lo, mid, hi = bands.get("p25"), bands.get("p50"), bands.get("p75")
+            row["undervalue_px"] = (float(lo) * base) if lo is not None else None
+            row["fair_px"] = (float(mid) * base) if mid is not None else None
+            row["elevated_px"] = (float(hi) * base) if hi is not None else None
+        out.append(row)
+    return out
+
+
 def _is_etf(sid: str, asset: str, name: str) -> bool:
     if str(sid) in {"0050", "0056"}:
         return True
@@ -423,12 +499,13 @@ def rev_drop_flag(months: Sequence[Dict[str, Any]], income_rows: Sequence[Dict[s
     return float(last_rev) * 3.0 < float(last_q) * REV_DROP_Q_RATIO
 
 
-def valuation_notes(*, industry: str, pe: Optional[float], is_etf: bool) -> List[Dict[str, Any]]:
+def valuation_notes(*, industry: str, pe: Optional[float], is_etf: bool, chain: str = "") -> List[Dict[str, Any]]:
     if is_etf:
         return [{"kind": "etf", "text": _ETF_NOTE}]
     notes: List[Dict[str, Any]] = []
     ind = str(industry or "")
-    if "半導體" in ind:
+    ch = str(chain or "")
+    if is_foundry_pe_anchor(ind, ch):
         notes.append({
             "kind": "foundry_pe_ceiling",
             "text": "晶圓代工龍頭常見本益比天花板參照帶約 20x–25x，僅供對照、非買訊",
@@ -490,6 +567,10 @@ class ValuationRiverView:
     non_op_inflation_flag: bool = False
     rev_drop_flag: bool = False
     valuation_notes: List[Dict[str, Any]] = field(default_factory=list)
+    industry: str = ""
+    industry_chain: str = ""
+    shown_pb: Optional[float] = None
+    book_value_per_share: Optional[float] = None
 
     def to_dict(self) -> Dict[str, Any]:
         shown_ps = self.ps if keep_ps(self.ps, floor=PS_MIN) else None
@@ -537,6 +618,18 @@ class ValuationRiverView:
             "non_op_inflation_flag": bool(self.non_op_inflation_flag),
             "rev_drop_flag": bool(self.rev_drop_flag),
             "valuation_notes": list(self.valuation_notes or []),
+            "industry": self.industry or None,
+            "industry_chain": self.industry_chain or None,
+            "shown_pb": self.shown_pb,
+            "book_value_per_share": self.book_value_per_share,
+            "ttm_rev_per_share_label": "每股營收（非每股淨值）",
+            "field_labels": {
+                "pe": "PE（本益比）",
+                "ps": "PS（股價營收比）",
+                "pb": "PB（股價淨值比）",
+                "ttm_rev_per_share": "每股營收（非每股淨值）",
+                "book_value_per_share": "每股淨值",
+            },
         }
 
 
@@ -874,6 +967,7 @@ def _build_from_conn(
     previous_shares: Optional[float],
 ) -> ValuationRiverView:
     industry = name = asset = market = ""
+    chain = _load_industry_chain(conn, sid)
     if _table(conn, "stock_universe"):
         cols = _cols(conn, "stock_universe")
         want = [c for c in ("stock_name", "market_type", "asset_type", "industry") if c in cols]
@@ -896,7 +990,8 @@ def _build_from_conn(
             sid, is_etf=True, is_financial=financial, note=_ETF_NOTE,
             lead="股價營收比主導", pe_hidden=True, pe_role="hidden", ps_role="hidden",
             bias_label=label, bias_hex=color,
-            valuation_notes=valuation_notes(industry=industry, pe=None, is_etf=True),
+            valuation_notes=valuation_notes(industry=industry, pe=None, is_etf=True, chain=chain),
+            industry=industry, industry_chain=chain,
         )
     income_rows: List[Dict[str, Any]] = []
     if _table(conn, "quarterly_income"):
@@ -974,6 +1069,7 @@ def _build_from_conn(
         river.append({"d": day, "px": px, "pe": pe, "ps": ps})
     pe_bands = bands_of(pe_sample)
     ps_bands = bands_of(ps_sample)
+    river = enrich_river_bands(river, pe_bands, ps_bands)
     last_px = window[-1][1] if window else (prices[-1][1] if prices else 0.0)
     last_day = window[-1][0] if window else stamp
     ttm_eps = _ttm_eps_asof(quarters, last_day or stamp or "99991231")
@@ -985,6 +1081,10 @@ def _build_from_conn(
     if not keep_ps(ps_now):
         ps_now = None
     flag_day = last_day or stamp
+    official_pb = _load_official_pb(conn, sid, flag_day)
+    book_value = None
+    if official_pb and last_px > 0:
+        book_value = last_px / float(official_pb)
     view = ValuationRiverView(
         stock_id=sid,
         as_of=flag_day,
@@ -1011,9 +1111,20 @@ def _build_from_conn(
         note="滾動推論，非買訊",
         non_op_inflation_flag=non_op_inflation_flag(income_rows, flag_day),
         rev_drop_flag=rev_drop_flag(months, income_rows, flag_day),
+        industry=industry,
+        industry_chain=chain,
+        shown_pb=official_pb,
+        book_value_per_share=book_value,
     )
     out = _apply_mode(view, mode)
-    return replace(out, valuation_notes=valuation_notes(industry=industry, pe=out.pe, is_etf=False))
+    return replace(
+        out,
+        valuation_notes=valuation_notes(industry=industry, pe=out.pe, is_etf=False, chain=chain),
+        industry=industry,
+        industry_chain=chain,
+        shown_pb=official_pb,
+        book_value_per_share=book_value,
+    )
 
 
 def ensure_bands_table(conn: sqlite3.Connection) -> None:

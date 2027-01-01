@@ -3065,14 +3065,100 @@
   }
 
   const OFFICIAL_SOURCE_ZH = new Map([['twse_bwibbu', '證交所官方（BWIBBU）'], ['tpex_pe', '櫃買中心官方（本益比日表）']]);
+  const HEAT_TAB_ZH = { buildup: '蓄勢第 0 天', ignite: '啟動擴散', safe_haven: '紅燈避風港', rotate_out: '輪出防洗碗' };
+
+  function currentChainName() {
+    return (state.data && state.data.industry_context && state.data.industry_context.chain)
+      || (state.valuation && state.valuation.industry_chain)
+      || '';
+  }
+
+  function drawRiverCanvas(canvas, series, lastPx) {
+    if (!canvas || typeof canvas.getContext !== 'function') return false;
+    var ctx = canvas.getContext('2d');
+    if (!ctx) return false;
+    var wrap = canvas.parentNode;
+    var w = Math.max(280, (wrap && wrap.clientWidth) || canvas.clientWidth || 320);
+    var h = Math.max(160, Math.min(280, Math.round(w * 0.38)));
+    var dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    canvas.style.width = w + 'px';
+    canvas.style.height = h + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    var padL = 44, padR = 12, padT = 12, padB = 22;
+    var innerW = w - padL - padR, innerH = h - padT - padB;
+    var ys = [];
+    series.forEach(function (row) {
+      ['px', 'close', 'undervalue_px', 'fair_px', 'elevated_px'].forEach(function (k) {
+        var n = Number(row[k]);
+        if (n === n && n > 0) ys.push(n);
+      });
+    });
+    if (lastPx && Number(lastPx) === Number(lastPx)) ys.push(Number(lastPx));
+    var lo = Math.min.apply(null, ys), hi = Math.max.apply(null, ys);
+    if (!(hi > lo)) { hi = lo + 1; }
+    var yOf = function (v) { return padT + innerH * (1 - ((Number(v) - lo) / (hi - lo))); };
+    var xOf = function (i) { return padL + innerW * (series.length === 1 ? 0.5 : i / (series.length - 1)); };
+    function fillBand(lowKey, highKey, color) {
+      ctx.beginPath();
+      series.forEach(function (row, i) {
+        var y = Number(row[highKey]);
+        if (!(y === y && y > 0)) y = Number(row.px);
+        var x = xOf(i);
+        if (i === 0) ctx.moveTo(x, yOf(y)); else ctx.lineTo(x, yOf(y));
+      });
+      for (var j = series.length - 1; j >= 0; j--) {
+        var y2 = Number(series[j][lowKey]);
+        if (!(y2 === y2 && y2 > 0)) y2 = Number(series[j].px);
+        ctx.lineTo(xOf(j), yOf(y2));
+      }
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
+    fillBand('fair_px', 'elevated_px', 'rgba(244,67,54,0.22)');
+    fillBand('undervalue_px', 'fair_px', 'rgba(76,175,80,0.22)');
+    ctx.beginPath();
+    series.forEach(function (row, i) {
+      var px = Number(row.px != null ? row.px : row.close);
+      var x = xOf(i), y = yOf(px);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.strokeStyle = '#e8eef7';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    var last = series[series.length - 1];
+    var lastY = yOf(Number(last.px != null ? last.px : last.close));
+    ctx.fillStyle = '#00e5ff';
+    ctx.beginPath();
+    ctx.arc(xOf(series.length - 1), lastY, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#9aa4b2';
+    ctx.font = '11px sans-serif';
+    ctx.fillText(riverNum(lo), 4, yOf(lo) + 4);
+    ctx.fillText(riverNum(hi), 4, yOf(hi) + 4);
+    ctx.fillText(String(series[0].d || '').slice(0, 8), padL, h - 6);
+    ctx.fillText(String(last.d || '').slice(0, 8), w - padR - 56, h - 6);
+    ctx.fillStyle = '#e8eef7';
+    ctx.fillText('最新 ' + riverNum(last.px != null ? last.px : last.close), w - 92, Math.max(14, lastY - 8));
+    return true;
+  }
+
   function renderRiver() {
     var alerts = $('#river-alerts');
     var tracks = $('#river-tracks');
     var official = $('#river-official');
     var empty = $('#river-empty');
     var detail = $('#river-detail-body');
+    var anchor = $('#river-anchor');
+    var canvas = $('#river-canvas');
+    var legend = $('#river-legend');
     if (!alerts || !tracks || !official || !empty || !detail) return;
     clear(alerts); clear(tracks); clear(official); clear(detail);
+    if (legend) { clear(legend); legend.textContent = ''; }
+    if (anchor) { anchor.hidden = true; anchor.textContent = ''; }
     empty.hidden = true;
     empty.textContent = '';
     const h = state.data?.presentation?.header;
@@ -3085,7 +3171,7 @@
     }
     if (d.ok === false) {
       empty.hidden = false;
-      empty.textContent = d.skip_reason === 'index' ? '指數無個股估值' : '估值資料暫時無法顯示';
+      empty.textContent = d.skip_reason === 'index' ? '指數無個股估值河流序列' : '估值資料暫時無法顯示';
       return;
     }
     if (d.non_op_inflation_flag) {
@@ -3101,9 +3187,11 @@
       alerts.appendChild(el('span', 'river-alert ' + safeToken('info', BADGE_LEVELS, 'neutral'), '低估名單有列'));
     }
     var peCard = el('div', 'river-card');
-    peCard.appendChild(el('h3', '', '本益比 PE'));
+    peCard.appendChild(el('h3', '', 'PE（本益比）'));
     var psCard = el('div', 'river-card');
-    psCard.appendChild(el('h3', '', '股價營收比 PS'));
+    psCard.appendChild(el('h3', '', 'PS（股價營收比）'));
+    var pbCard = el('div', 'river-card');
+    pbCard.appendChild(el('h3', '', 'PB（股價淨值比）'));
     if (d.is_etf || d.loss_making) {
       peCard.appendChild(el('div', 'river-val', '—'));
       psCard.appendChild(el('div', 'river-val', '—'));
@@ -3115,23 +3203,27 @@
       peCard.appendChild(el('div', 'river-meta', d.pe_role === 'hidden' ? 'PE 隱藏・' + (d.lead || '') : (d.lead || '')));
       psCard.appendChild(el('div', 'river-meta', d.ps_role === 'primary' ? 'PS 主導' : 'PS 參考'));
     }
+    var ov = d.official_valuation || {};
+    var pbVal = d.shown_pb != null ? d.shown_pb : ov.pb;
+    pbCard.appendChild(el('div', 'river-val', riverNum(pbVal)));
+    pbCard.appendChild(el('div', 'river-meta', '官方股價淨值比，不是股價營收比'));
     tracks.appendChild(peCard);
     tracks.appendChild(psCard);
+    tracks.appendChild(pbCard);
     official.appendChild(el('h3', '', '官方對照'));
     var table = el('table');
     var head = el('tr');
     head.appendChild(el('th', '', '來源'));
-    head.appendChild(el('th', '', '本益比'));
-    head.appendChild(el('th', '', '股價淨值比'));
+    head.appendChild(el('th', '', 'PE（本益比）'));
+    head.appendChild(el('th', '', 'PB（股價淨值比）'));
     head.appendChild(el('th', '', '殖利率％'));
     table.appendChild(head);
     var ours = el('tr');
     ours.appendChild(el('td', '', '雙軌估值'));
     ours.appendChild(el('td', '', d.is_etf || d.loss_making ? '—' : riverNum(d.shown_pe)));
-    ours.appendChild(el('td', '', '—'));
+    ours.appendChild(el('td', '', riverNum(pbVal)));
     ours.appendChild(el('td', '', '—'));
     table.appendChild(ours);
-    var ov = d.official_valuation || {};
     var off = el('tr');
     off.appendChild(el('td', '', OFFICIAL_SOURCE_ZH.get(String(ov.source)) || '官方日表'));
     off.appendChild(el('td', '', riverNum(ov.pe)));
@@ -3139,10 +3231,39 @@
     off.appendChild(el('td', '', riverNum(ov.dividend_yield)));
     table.appendChild(off);
     official.appendChild(table);
-    (d.valuation_notes || []).forEach(function (n) {
-      // 台積電參照句已固定寫在頁面上，後端同一句不再重印。
-      if (n && n.text && n.kind !== 'foundry_pe_ceiling') detail.appendChild(el('p', 'river-meta', n.text));
+    if (d.ttm_rev_per_share != null) {
+      official.appendChild(el('p', 'river-meta', '每股營收（非每股淨值） ' + riverNum(d.ttm_rev_per_share)));
+    }
+    if (d.book_value_per_share != null) {
+      official.appendChild(el('p', 'river-meta', '每股淨值 ' + riverNum(d.book_value_per_share) + '（由官方 PB 反推）'));
+    }
+    var series = (d.river || []).filter(function (row) {
+      return row && (Number(row.px) > 0 || Number(row.close) > 0);
     });
+    if (series.length >= 2 && canvas) {
+      drawRiverCanvas(canvas, series, d.price);
+      if (legend) {
+        legend.appendChild(el('span', '', '綠帶低估　紅帶偏高　折線收盤'));
+        var last = series[series.length - 1];
+        if (last && last.unit) legend.appendChild(el('span', '', '單位 ' + (last.unit === 'ps' ? 'PS（股價營收比）' : 'PE（本益比）')));
+      }
+    } else {
+      empty.hidden = false;
+      empty.textContent = d.is_etf ? 'ETF 不適用 PE/PS' : (d.skip_reason === 'index' ? '指數無個股估值河流序列' : '河流序列不足（新上市或資料不足），無法畫估值帶');
+      if (legend) legend.appendChild(el('span', '', '無足夠河流序列'));
+    }
+    (d.valuation_notes || []).forEach(function (n) {
+      if (!n || !n.text) return;
+      if (n.kind === 'foundry_pe_ceiling' && anchor) {
+        anchor.hidden = false;
+        anchor.textContent = n.text;
+        return;
+      }
+      detail.appendChild(el('p', 'river-meta', n.text));
+    });
+    if (d.industry_chain || d.industry) {
+      detail.appendChild(el('p', 'river-meta', '產業鏈 ' + (d.industry_chain || '—') + '　產業 ' + (d.industry || '—')));
+    }
     if (d.note) detail.appendChild(el('p', 'river-meta', d.note));
     if (d.as_of) detail.appendChild(el('p', 'river-meta', '資料日 ' + String(d.as_of)));
     if (d.basis_note) detail.appendChild(el('p', 'river-meta', d.basis_note));
@@ -3338,6 +3459,28 @@
     meta.appendChild(el('span', 'heat-chip', '蓄勢 ' + (counts.buildup || 0) + '　啟動 ' + (counts.ignite || 0) + '　避風港 ' + (counts.safe_haven || 0) + '　輪出 ' + (counts.rotate_out || 0)));
     var tab = safeToken(state.heatTab, HEAT_TABS, 'buildup');
     var rows = ((d.tabs || {})[tab]) || [];
+    var locate = $('#heat-locate');
+    var chainNow = currentChainName();
+    var homeTab = chainNow ? ((d.chain_tab || {})[chainNow] || '') : '';
+    if (locate) {
+      clear(locate);
+      if (!chainNow) {
+        locate.hidden = true;
+      } else {
+        locate.hidden = false;
+        var homeZh = HEAT_TAB_ZH[homeTab] || (homeTab ? homeTab : '本日未入四態榜');
+        locate.appendChild(el('span', '', '目前查詢 ' + (state.symbol || '') + '　所屬板塊 ' + chainNow + '　所在頁籤 ' + homeZh));
+        if (homeTab && homeTab !== tab) {
+          var jump = el('button', 'heat-jump-tab', '切到所屬頁籤並高亮');
+          jump.type = 'button';
+          jump.addEventListener('click', function () {
+            state.heatTab = safeToken(homeTab, HEAT_TABS, 'buildup');
+            renderHeat();
+          });
+          locate.appendChild(jump);
+        }
+      }
+    }
     if (!rows.length) {
       empty.hidden = false;
       empty.textContent = HEAT_EMPTY_ZH[tab] || '今日無符合門檻之族群';
