@@ -163,6 +163,12 @@ class MainRunner:
         logger.info(f"🚀 初始化 WayneBot 主排程 (DB: {self.db_path}, 日期: {self.today_str})")
         ensure_core_schema(self.db_path)
         try:
+            from chips import ensure_daily_inst_detail_table_at
+
+            ensure_daily_inst_detail_table_at(self.db_path)
+        except Exception:
+            logger.warning("開機確保 daily_inst_detail 表略過", exc_info=True)
+        try:
             from dongzhu_tape import ensure_dongzhu_tape_tables, tape_store_path
 
             ensure_dongzhu_tape_tables(tape_store_path(self.db_path))
@@ -1887,7 +1893,12 @@ class MainRunner:
         self, as_of: str = "", *, blocking: bool = False
     ) -> Dict[str, Any]:
         """開機非阻塞、休市／融合已成功捷徑：fuse_end 缺買賣明細才補。pytest 不打外網。"""
-        from chips import inst_detail_covers_date
+        from chips import ensure_daily_inst_detail_table_at, inst_detail_covers_date
+
+        try:
+            ensure_daily_inst_detail_table_at(self.db_path)
+        except Exception as exc:
+            logger.warning("自癒前確保 daily_inst_detail 表失敗：%s", exc)
 
         cap = str(as_of or fuse_end_date() or "").replace("-", "")[:8]
         out: Dict[str, Any] = {

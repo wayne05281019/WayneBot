@@ -695,10 +695,19 @@ def ensure_chips_at_fuse_end(
         out["missing_zh"] = f"無法載入交易日：{exc}"
         return out
     try:
-        from chips import inst_detail_covers_date, update_chips_for_date
+        from chips import (
+            ensure_daily_inst_detail_table_at,
+            inst_detail_covers_date,
+            update_chips_for_date,
+        )
     except Exception as exc:
         out["missing_zh"] = f"無法載入籌碼模組：{exc}"
         return out
+
+    try:
+        ensure_daily_inst_detail_table_at(path)
+    except Exception as exc:
+        logger.warning("fuse_end 確保 daily_inst_detail 表失敗 cap=%s：%s", cap, exc)
 
     # 從「已有齊備法人的次一開市日」補到 fuse_end；並強制重跑近窗稀疏日。
     days: List[str] = []

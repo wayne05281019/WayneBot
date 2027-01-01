@@ -381,8 +381,8 @@ def _has_daily_inst_detail(conn: sqlite3.Connection) -> bool:
     return bool(row)
 
 
-def _ensure_daily_inst_detail(conn: sqlite3.Connection) -> None:
-    """寫入前確保買賣明細表存在；精簡舊庫也不准靜默跳過。"""
+def ensure_daily_inst_detail_table(conn: sqlite3.Connection) -> None:
+    """建表入口：開機／自癒／fuse_end 補齊明確呼叫。低層 upsert 不准偷偷建表。"""
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS daily_inst_detail (
@@ -403,6 +403,29 @@ def _ensure_daily_inst_detail(conn: sqlite3.Connection) -> None:
         )
         """
     )
+
+
+def ensure_daily_inst_detail_table_at(db_path: str) -> bool:
+    """路徑版建表；失敗記 warning，回 False。"""
+    path = str(db_path or "")
+    if not path:
+        logger.warning("確保 daily_inst_detail 表失敗：無資料庫路徑")
+        return False
+    conn = None
+    try:
+        conn = _connect(path)
+        ensure_daily_inst_detail_table(conn)
+        conn.commit()
+        return True
+    except sqlite3.Error as exc:
+        logger.warning("確保 daily_inst_detail 表失敗 path=%s：%s", path, exc)
+        return False
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
 
 
 def _inst_detail_row_count(conn: sqlite3.Connection, date_str: str) -> int:
@@ -431,11 +454,27 @@ def _inst_detail_filled(
     *,
     min_rows: int = CHIP_FILLED_MIN,
 ) -> bool:
-    """買賣明細是否齊。無表＝未齊，不准當成已覆蓋而早退。"""
-    n = _inst_detail_row_count(conn, date_str)
+    """買賣明細是否齊。表存在但列不足／查詢例外＝未齊並記 warning。
+
+    表不存在於 sqlite_master 回 False（正式庫自癒用）。舊庫無表跳過
+    只准在 backfill_chips(skip_filled=True) 退回淨張判斷，不走這條當已齊。
+    """
+    try:
+        n = _inst_detail_row_count(conn, date_str)
+    except sqlite3.Error as exc:
+        logger.warning("讀 daily_inst_detail 失敗 date=%s：%s", date_str, exc)
+        return False
     if n < 0:
         return False
-    return n >= int(min_rows)
+    if n < int(min_rows):
+        logger.warning(
+            "daily_inst_detail 未齊 date=%s rows=%s min=%s",
+            date_str,
+            n,
+            min_rows,
+        )
+        return False
+    return True
 
 
 def inst_detail_covers_date(
@@ -444,7 +483,10 @@ def inst_detail_covers_date(
     *,
     min_rows: int = CHIP_FILLED_MIN,
 ) -> bool:
-    """路徑版：fuse_end 日是否已有合理筆數買賣張明細。無表／讀失敗＝未齊。"""
+    """路徑版：fuse_end 日是否已有合理筆數買賣張明細。
+
+    表存在但缺列／查詢例外＝未齊並記 warning，不准靜默當已齊。
+    """
     path = str(db_path or get_db_path() or "")
     day = str(date_str or "").replace("-", "")[:8]
     if not path or len(day) != 8:
@@ -478,14 +520,14 @@ def upsert_daily_inst_detail(
     yyyymmdd: str,
     chips: Dict[str, Dict[str, Any]],
 ) -> int:
-    """寫入買賣原值明細。缺表就建表再寫；失敗記 warning，不准靜默吞掉。"""
+    """寫入買賣原值明細。表不在 sqlite_master 就記 warning 回 0，不准偷偷建表。"""
     if not chips:
         logger.warning("法人買賣明細無資料可寫 date=%s", yyyymmdd)
         return 0
-    try:
-        _ensure_daily_inst_detail(conn)
-    except sqlite3.Error as exc:
-        logger.warning("建立 daily_inst_detail 失敗 date=%s：%s", yyyymmdd, exc)
+    if not _has_daily_inst_detail(conn):
+        logger.warning(
+            "daily_inst_detail 表不存在，略過寫入 date=%s", yyyymmdd
+        )
         return 0
     day = str(yyyymmdd or "").replace("-", "")[:8]
     now = _taipei_now()
@@ -718,8 +760,18 @@ def backfill_chips(
                 seen.add(d)
                 dates.append(d)
         filled_n = {d: _chip_nonzero(conn, d) for d in dates} if skip_filled else {}
+        # 無表最小舊庫：退回僅依淨張判斷，不阻擋 skip_filled 跳過。
+        # 表已存在：該日明細不足＝未齊，必須再抓。
+        has_detail_table = _has_daily_inst_detail(conn) if skip_filled else False
         detail_ok = (
-            {d: _inst_detail_filled(conn, d, min_rows=min_filled) for d in dates}
+            {
+                d: (
+                    True
+                    if not has_detail_table
+                    else _inst_detail_filled(conn, d, min_rows=min_filled)
+                )
+                for d in dates
+            }
             if skip_filled
             else {}
         )

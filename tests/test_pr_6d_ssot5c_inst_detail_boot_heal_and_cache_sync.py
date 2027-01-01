@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import inspect
 import json
+import logging
 import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
@@ -183,11 +184,74 @@ def test_holiday_closed_and_boot_wiring():
     heal_src = inspect.getsource(MainRunner._maybe_heal_inst_detail_at_fuse_end)
     assert "_maybe_heal_inst_detail_at_fuse_end" in init_src
     assert "blocking=False" in init_src
+    assert "ensure_daily_inst_detail_table_at" in init_src
     assert "cap_closed" in incr_src
     assert incr_src.count("_maybe_heal_inst_detail_at_fuse_end") >= 2
     assert "daemon=True" in heal_src
     assert "PYTEST_CURRENT_TEST" in heal_src
     assert "ensure_chips_at_fuse_end" in heal_src
+    assert "ensure_daily_inst_detail_table_at" in heal_src
+
+
+def test_missing_20261231_detail_rows_not_covered(tmp_path, caplog):
+    path, con = _open_tmp(tmp_path, "missing-rows.db")
+    con.executescript(DETAIL_DDL)
+    _insert_quote_nets(con, DAY, 120)
+    con.commit()
+    con.close()
+    with caplog.at_level(logging.WARNING):
+        assert chips.inst_detail_covers_date(path, DAY) is False
+    assert any("daily_inst_detail 未齊" in rec.getMessage() for rec in caplog.records)
+
+
+def test_inst_detail_query_error_warns_and_unfilled(tmp_path, monkeypatch, caplog):
+    path, con = _open_tmp(tmp_path, "query-err.db")
+    con.executescript(DETAIL_DDL)
+    _insert_quote_nets(con, DAY, 120)
+    _insert_detail(con, DAY, 120)
+    con.commit()
+    con.close()
+
+    def _boom(conn, date_str):
+        raise sqlite3.OperationalError("simulated query fail")
+
+    monkeypatch.setattr(chips, "_inst_detail_row_count", _boom)
+    with caplog.at_level(logging.WARNING):
+        assert chips.inst_detail_covers_date(path, DAY) is False
+    assert any("讀 daily_inst_detail 失敗" in rec.getMessage() for rec in caplog.records)
+
+
+def test_upsert_skips_missing_table_and_boot_ensure_creates(tmp_path):
+    path, con = _open_tmp(tmp_path, "legacy-no-table.db")
+    payload = {
+        "2330": {
+            "foreign_net": 8,
+            "trust_net": 1,
+            "dealer_net": 0,
+            "foreign_buy": 12,
+            "foreign_sell": 4,
+        }
+    }
+    n = chips.upsert_daily_inst_detail(con, DAY, payload)
+    names = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    con.commit()
+    assert n == 0
+    assert "daily_inst_detail" not in names
+    chips.ensure_daily_inst_detail_table(con)
+    con.commit()
+    names2 = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    con.close()
+    assert "daily_inst_detail" in names2
+    init_src = inspect.getsource(MainRunner.__init__)
+    heal_src = inspect.getsource(MainRunner._maybe_heal_inst_detail_at_fuse_end)
+    assert "ensure_daily_inst_detail_table_at" in init_src
+    assert "ensure_daily_inst_detail_table_at" in heal_src
+    dummy = _runner(path)
+    dummy._maybe_heal_inst_detail_at_fuse_end(as_of=DAY, blocking=True)
+    con = sqlite3.connect(path)
+    names3 = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    con.close()
+    assert "daily_inst_detail" in names3
 
 
 def test_ensure_chips_writes_buy_sell_from_update(tmp_path, monkeypatch):
