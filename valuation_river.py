@@ -371,6 +371,121 @@ def _load_industry_chain(conn: sqlite3.Connection, sid: str) -> str:
     return str(row[0] or "").strip() if row else ""
 
 
+def _load_official_pe(conn: sqlite3.Connection, sid: str, day: str) -> Optional[float]:
+    if not _table(conn, "daily_valuation"):
+        return None
+    cols = _cols(conn, "daily_valuation")
+    if "pe" not in cols or "stock_id" not in cols:
+        return None
+    stamp = ymd(day) or "99991231"
+    row = conn.execute(
+        "SELECT pe FROM daily_valuation WHERE stock_id=? AND date<=? ORDER BY date DESC LIMIT 1",
+        (sid, stamp),
+    ).fetchone()
+    if not row:
+        return None
+    pe = _f(row[0])
+    return pe if pe and pe > 0 else None
+
+
+def _peer_is_etf(asset: str, name: str, sid: str) -> bool:
+    return _is_etf(sid, asset, name)
+
+
+def _load_peer_pe_table(
+    conn: sqlite3.Connection,
+    sid: str,
+    chain: str,
+    day: str,
+    *,
+    is_etf: bool,
+) -> Tuple[List[Dict[str, Any]], Optional[float], int, str]:
+    if is_etf or not chain:
+        return [], None, 0, chain
+    peers_ids: List[str] = []
+    if _table(conn, "stock_fine_industry"):
+        cols = _cols(conn, "stock_fine_industry")
+        if "chain" in cols and "stock_id" in cols:
+            peers_ids = [
+                str(r[0])
+                for r in conn.execute(
+                    "SELECT stock_id FROM stock_fine_industry WHERE chain=? AND IFNULL(chain,'')!=''",
+                    (chain,),
+                )
+            ]
+    if sid not in peers_ids:
+        peers_ids.append(sid)
+    uni: Dict[str, Tuple[str, str]] = {}
+    if _table(conn, "stock_universe") and peers_ids:
+        ucols = _cols(conn, "stock_universe")
+        want = [c for c in ("stock_id", "stock_name", "asset_type") if c in ucols]
+        if "stock_id" in ucols:
+            marks = ",".join("?" * len(peers_ids))
+            for row in conn.execute(
+                f"SELECT {', '.join(want)} FROM stock_universe WHERE stock_id IN ({marks})",
+                peers_ids,
+            ):
+                data = {want[i]: row[i] for i in range(len(want))}
+                uni[str(data.get("stock_id") or "")] = (
+                    str(data.get("stock_name") or ""),
+                    str(data.get("asset_type") or ""),
+                )
+    filtered: List[str] = []
+    for pid in peers_ids:
+        name, asset = uni.get(pid, ("", ""))
+        if pid != sid and _peer_is_etf(asset, name, pid):
+            continue
+        filtered.append(pid)
+    quotes: Dict[str, Tuple[Optional[float], float]] = {}
+    if _table(conn, "daily_quotes") and filtered:
+        marks = ",".join("?" * len(filtered))
+        stamp = ymd(day) or "99991231"
+        for row in conn.execute(
+            f"SELECT stock_id, close, volume FROM daily_quotes "
+            f"WHERE date=? AND stock_id IN ({marks})",
+            [stamp, *filtered],
+        ):
+            quotes[str(row[0])] = (_f(row[1]), float(row[2] or 0))
+    rows: List[Dict[str, Any]] = []
+    for pid in filtered:
+        name, asset = uni.get(pid, ("", ""))
+        if pid != sid and _peer_is_etf(asset, name, pid):
+            continue
+        pe = _load_official_pe(conn, pid, day)
+        pb = _load_official_pb(conn, pid, day)
+        close, vol = quotes.get(pid, (None, 0.0))
+        rows.append({
+            "symbol": pid,
+            "name": name,
+            "pe": pe,
+            "pb": pb,
+            "close": close,
+            "is_self": pid == sid,
+            "_vol": vol,
+        })
+    others = [r for r in rows if not r["is_self"]]
+    others.sort(key=lambda r: -float(r.get("_vol") or 0))
+    self_row = next((r for r in rows if r["is_self"]), None)
+    picked = []
+    if self_row:
+        picked.append(self_row)
+    for row in others:
+        if len(picked) >= 8:
+            break
+        picked.append(row)
+    if len(picked) < 5:
+        picked = picked  # 不足仍據實輸出
+    clean = []
+    pes: List[float] = []
+    for row in picked:
+        row.pop("_vol", None)
+        clean.append(row)
+        if row.get("pe") is not None:
+            pes.append(float(row["pe"]))
+    med = round(float(statistics.median(pes)), 4) if pes else None
+    return clean, med, len(clean), chain
+
+
 def _load_official_pb(conn: sqlite3.Connection, sid: str, day: str) -> Optional[float]:
     if not _table(conn, "daily_valuation"):
         return None
@@ -418,6 +533,12 @@ def enrich_river_bands(
             row["undervalue_px"] = (float(lo) * base) if lo is not None else None
             row["fair_px"] = (float(mid) * base) if mid is not None else None
             row["elevated_px"] = (float(hi) * base) if hi is not None else None
+        row["band_cheap_mult"] = bands.get("p25")
+        row["band_fair_mult"] = bands.get("p50")
+        row["band_expensive_mult"] = bands.get("p75")
+        row["band_cheap_px"] = row.get("undervalue_px")
+        row["band_fair_px"] = row.get("fair_px")
+        row["band_expensive_px"] = row.get("elevated_px")
         out.append(row)
     return out
 
@@ -571,6 +692,11 @@ class ValuationRiverView:
     industry_chain: str = ""
     shown_pb: Optional[float] = None
     book_value_per_share: Optional[float] = None
+    peer_pe_list: List[Dict[str, Any]] = field(default_factory=list)
+    peer_median_pe: Optional[float] = None
+    peer_count: int = 0
+    peer_sector_name: str = ""
+    etf_notice: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         shown_ps = self.ps if keep_ps(self.ps, floor=PS_MIN) else None
@@ -630,6 +756,69 @@ class ValuationRiverView:
                 "ttm_rev_per_share": "每股營收（非每股淨值）",
                 "book_value_per_share": "每股淨值",
             },
+            **self._band_payload(),
+        }
+
+    def _band_payload(self) -> Dict[str, Any]:
+        if self.is_etf:
+            return {
+                "band_cheap_px": None,
+                "band_fair_px": None,
+                "band_expensive_px": None,
+                "band_cheap_mult": None,
+                "band_fair_mult": None,
+                "band_expensive_mult": None,
+                "band_label_zh": None,
+                "comparison_basis": None,
+                "peer_pe_list": [],
+                "peer_median_pe": None,
+                "peer_count": 0,
+                "peer_sector_name": None,
+                "etf_notice": self.etf_notice or "ETF 為一籃子成分股組合，不適用個股本益比與同業估值對照",
+            }
+        last = (self.river or [{}])[-1] if self.river else {}
+        cheap = _f(last.get("band_cheap_px") if last else None) or _f(last.get("undervalue_px") if last else None)
+        fair = _f(last.get("band_fair_px") if last else None) or _f(last.get("fair_px") if last else None)
+        exp = _f(last.get("band_expensive_px") if last else None) or _f(last.get("elevated_px") if last else None)
+        cheap_m = _f(last.get("band_cheap_mult") if last else None) or _f((self.pe_bands or {}).get("p25"))
+        fair_m = _f(last.get("band_fair_mult") if last else None) or _f((self.pe_bands or {}).get("p50"))
+        exp_m = _f(last.get("band_expensive_mult") if last else None) or _f((self.pe_bands or {}).get("p75"))
+        if cheap is not None and fair is not None and exp is not None and not (cheap < fair < exp):
+            px = _f(self.price)
+            if px and cheap_m and fair_m and exp_m and cheap_m < fair_m < exp_m:
+                base = px / float(self.pe) if self.pe else None
+                if base and base > 0:
+                    cheap, fair, exp = float(cheap_m) * base, float(fair_m) * base, float(exp_m) * base
+        label = None
+        px = _f(self.price)
+        if px is not None and cheap is not None and fair is not None and exp is not None:
+            if px <= cheap:
+                label = "便宜"
+            elif px >= exp:
+                label = "昂貴"
+            else:
+                label = "合理"
+        elif self.pe_pct is not None:
+            if self.pe_pct <= 25:
+                label = "便宜"
+            elif self.pe_pct >= 75:
+                label = "昂貴"
+            else:
+                label = "合理"
+        return {
+            "band_cheap_px": cheap,
+            "band_fair_px": fair,
+            "band_expensive_px": exp,
+            "band_cheap_mult": cheap_m,
+            "band_fair_mult": fair_m,
+            "band_expensive_mult": exp_m,
+            "band_label_zh": label,
+            "comparison_basis": "依自身歷史分位評估，並提供同產業鏈個股 PE 橫向對照",
+            "peer_pe_list": list(self.peer_pe_list or []),
+            "peer_median_pe": self.peer_median_pe,
+            "peer_count": int(self.peer_count or 0),
+            "peer_sector_name": self.peer_sector_name or self.industry_chain or None,
+            "etf_notice": None,
         }
 
 
@@ -992,6 +1181,8 @@ def _build_from_conn(
             bias_label=label, bias_hex=color,
             valuation_notes=valuation_notes(industry=industry, pe=None, is_etf=True, chain=chain),
             industry=industry, industry_chain=chain,
+            peer_pe_list=[], peer_median_pe=None, peer_count=0, peer_sector_name=chain,
+            etf_notice="ETF 為一籃子成分股組合，不適用個股本益比與同業估值對照",
         )
     income_rows: List[Dict[str, Any]] = []
     if _table(conn, "quarterly_income"):
@@ -1117,6 +1308,9 @@ def _build_from_conn(
         book_value_per_share=book_value,
     )
     out = _apply_mode(view, mode)
+    peers, med, pcount, psector = _load_peer_pe_table(
+        conn, sid, chain, flag_day, is_etf=False,
+    )
     return replace(
         out,
         valuation_notes=valuation_notes(industry=industry, pe=out.pe, is_etf=False, chain=chain),
@@ -1124,6 +1318,10 @@ def _build_from_conn(
         industry_chain=chain,
         shown_pb=official_pb,
         book_value_per_share=book_value,
+        peer_pe_list=peers,
+        peer_median_pe=med,
+        peer_count=pcount,
+        peer_sector_name=psector,
     )
 
 
