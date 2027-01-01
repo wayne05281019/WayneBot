@@ -26,6 +26,12 @@ LEAVE_ZERO = (
     ROOT / "leave_zero_layers.py",
     ROOT / "winrate_buypoint.py",
 )
+# smoke-no-db 預設淺層 checkout，沒有 origin/main；雜湊對齊目前 main 上的黃金買點三檔。
+LEAVE_ZERO_MAIN_SHA256 = {
+    "decision_card_signals.py": "546d2880177e304eec7b8b52d6e43ae17065de00ecc74769999404be4597dc9d",
+    "leave_zero_layers.py": "4405835a1bfface84052bc39d673780c96487e6c246a92cccba332125608ab51",
+    "winrate_buypoint.py": "1887b530807462087173764ba6dd0a5d440f7ec94dcc50ade6f2402fc60a810c",
+}
 PROD_PY = (
     ROOT / "data_fetcher.py",
     ROOT / "chips.py",
@@ -382,10 +388,21 @@ def test_ssot5b_no_symbol_special_case_and_leave_zero_untouched():
 
 
 def subprocess_unchanged(path: Path) -> bool:
-    from subprocess import check_output
+    import subprocess
 
-    diff = check_output(["git", "diff", "origin/main", "--", str(path.name)], cwd=str(ROOT))
-    assert diff == b""
+    probe = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", "origin/main"],
+        cwd=str(ROOT),
+        capture_output=True,
+    )
+    if probe.returncode == 0:
+        diff = subprocess.check_output(
+            ["git", "diff", "origin/main", "--", path.name],
+            cwd=str(ROOT),
+        )
+        assert diff == b"", path.name
+        return True
+    assert _sha256(path) == LEAVE_ZERO_MAIN_SHA256[path.name]
     return True
 
 
