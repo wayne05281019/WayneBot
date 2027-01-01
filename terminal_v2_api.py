@@ -2340,6 +2340,53 @@ def _trim_chart_wire(out: Dict[str, Any], *, include_history: bool) -> Dict[str,
     return out
 
 
+def _chip_context_null_buys_with_nets(data: Dict[str, Any]) -> tuple:
+    """快取 chip_context：最新法人日有淨張但買賣張為 null 時回 (inst_as_of, True)。"""
+    wrap = data.get("chip_context")
+    if not isinstance(wrap, dict):
+        return "", False
+    inst_as_of = str(wrap.get("inst_as_of") or "").replace("-", "")[:8]
+    if len(inst_as_of) != 8 or not inst_as_of.isdigit():
+        return "", False
+    hit = None
+    for key in ("daily_chips", "inst_10d"):
+        block = wrap.get(key)
+        if not isinstance(block, list):
+            continue
+        for row in reversed(block):
+            if not isinstance(row, dict):
+                continue
+            if str(row.get("date") or "").replace("-", "")[:8] == inst_as_of:
+                hit = row
+                break
+        if hit is not None:
+            break
+    if hit is None:
+        return inst_as_of, False
+
+    def _has_num(raw: Any) -> bool:
+        if raw is None:
+            return False
+        try:
+            return float(raw) != 0.0
+        except (TypeError, ValueError):
+            return False
+
+    has_net = any(
+        _has_num(hit.get(k)) for k in ("foreign_net", "trust_net", "dealer_net")
+    )
+    buy_keys = (
+        "foreign_buy",
+        "foreign_sell",
+        "trust_buy",
+        "trust_sell",
+        "dealer_buy",
+        "dealer_sell",
+    )
+    null_buys = all(hit.get(k) is None for k in buy_keys)
+    return inst_as_of, bool(has_net and null_buys)
+
+
 def read_chart_payload_cache(
     db_path: str, sid: str, tf: str, day: str
 ) -> Optional[Dict[str, Any]]:
@@ -2374,6 +2421,15 @@ def read_chart_payload_cache(
     pres = str(meta.get("presentation_cache_ver") or top.get("presentation_cache_ver") or "")
     if ver != str(_CHART_SCHEMA) or pres != str(PRESENTATION_CACHE_VER):
         return None
+    inst_as_of, stale_null = _chip_context_null_buys_with_nets(data)
+    if stale_null and inst_as_of:
+        try:
+            from chips import inst_detail_covers_date
+
+            if inst_detail_covers_date(db_path, inst_as_of):
+                return None
+        except Exception:
+            logger.info("圖表快取法人明細覆蓋檢查略過 as_of=%s", inst_as_of)
     data["cache_source"] = "disk"
     return data
 

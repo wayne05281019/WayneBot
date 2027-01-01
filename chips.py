@@ -381,6 +381,30 @@ def _has_daily_inst_detail(conn: sqlite3.Connection) -> bool:
     return bool(row)
 
 
+def _ensure_daily_inst_detail(conn: sqlite3.Connection) -> None:
+    """寫入前確保買賣明細表存在；精簡舊庫也不准靜默跳過。"""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS daily_inst_detail (
+            date TEXT NOT NULL,
+            stock_id TEXT NOT NULL,
+            foreign_buy REAL,
+            foreign_sell REAL,
+            foreign_net REAL,
+            trust_buy REAL,
+            trust_sell REAL,
+            trust_net REAL,
+            dealer_buy REAL,
+            dealer_sell REAL,
+            dealer_net REAL,
+            source TEXT,
+            updated_at TEXT,
+            PRIMARY KEY(date, stock_id)
+        )
+        """
+    )
+
+
 def _inst_detail_row_count(conn: sqlite3.Connection, date_str: str) -> int:
     """該日 daily_inst_detail 具買賣張明細的列數。表不存在回 -1。"""
     if not _has_daily_inst_detail(conn):
@@ -407,10 +431,10 @@ def _inst_detail_filled(
     *,
     min_rows: int = CHIP_FILLED_MIN,
 ) -> bool:
-    """買賣明細是否齊。精簡舊庫無表時不擋淨張跳過（回 True）。"""
+    """買賣明細是否齊。無表＝未齊，不准當成已覆蓋而早退。"""
     n = _inst_detail_row_count(conn, date_str)
     if n < 0:
-        return True
+        return False
     return n >= int(min_rows)
 
 
@@ -420,7 +444,7 @@ def inst_detail_covers_date(
     *,
     min_rows: int = CHIP_FILLED_MIN,
 ) -> bool:
-    """路徑版：fuse_end 日是否已有合理筆數買賣張明細。無表／讀失敗視為不擋早退。"""
+    """路徑版：fuse_end 日是否已有合理筆數買賣張明細。無表／讀失敗＝未齊。"""
     path = str(db_path or get_db_path() or "")
     day = str(date_str or "").replace("-", "")[:8]
     if not path or len(day) != 8:
@@ -429,8 +453,9 @@ def inst_detail_covers_date(
     try:
         conn = _connect(path)
         return _inst_detail_filled(conn, day, min_rows=min_rows)
-    except sqlite3.Error:
-        return True
+    except sqlite3.Error as exc:
+        logger.warning("讀 daily_inst_detail 失敗 date=%s：%s", day, exc)
+        return False
     finally:
         if conn is not None:
             try:
@@ -453,8 +478,14 @@ def upsert_daily_inst_detail(
     yyyymmdd: str,
     chips: Dict[str, Dict[str, Any]],
 ) -> int:
-    """寫入買賣原值明細。表不存在（精簡舊庫）就跳過，不報錯、不改 daily_quotes。"""
-    if not chips or not _has_daily_inst_detail(conn):
+    """寫入買賣原值明細。缺表就建表再寫；失敗記 warning，不准靜默吞掉。"""
+    if not chips:
+        logger.warning("法人買賣明細無資料可寫 date=%s", yyyymmdd)
+        return 0
+    try:
+        _ensure_daily_inst_detail(conn)
+    except sqlite3.Error as exc:
+        logger.warning("建立 daily_inst_detail 失敗 date=%s：%s", yyyymmdd, exc)
         return 0
     day = str(yyyymmdd or "").replace("-", "")[:8]
     now = _taipei_now()

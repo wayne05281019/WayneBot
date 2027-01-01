@@ -78,6 +78,8 @@ _POSTMARKET_RETRY_COOLDOWN_SEC = 1800.0
 _POSTMARKET_ATTEMPTS: Dict[tuple, float] = {}
 # 16:35 後個人加密備份：同日同內容只備一次（記憶體指紋，不寫正式庫）。
 _PR6D2D_BACKUP_MEMO: Dict[str, str] = {}
+# 開機／休市法人買賣明細自癒：同行程只准一條在跑。
+_INST_DETAIL_HEAL_LOCK = threading.Lock()
 # 早報 catch_up：同交易日官方側車對齊一次即停（記憶體，不寫正式庫）。
 _OFFICIAL_SIDECAR_ALIGNED_YMD = ""
 # 開市日 08:45–09:15：catch_up 已寄分支不准再刷官方側車（避開開盤寫鎖尖峰）。
@@ -180,6 +182,10 @@ class MainRunner:
             self._maybe_sync_disposition_notices(blocking=False)
         except Exception:
             logger.debug("開機處置名單補同步略過", exc_info=True)
+        try:
+            self._maybe_heal_inst_detail_at_fuse_end(blocking=False)
+        except Exception:
+            logger.warning("開機法人買賣明細自癒略過", exc_info=True)
 
         FetcherCls = DataFetcher or TaiwanMarketFetcher
         if FetcherCls:
@@ -1877,6 +1883,69 @@ class MainRunner:
             self.db_path, as_of=as_of, blocking=blocking, force=force
         )
 
+    def _maybe_heal_inst_detail_at_fuse_end(
+        self, as_of: str = "", *, blocking: bool = False
+    ) -> Dict[str, Any]:
+        """開機非阻塞、休市／融合已成功捷徑：fuse_end 缺買賣明細才補。pytest 不打外網。"""
+        from chips import inst_detail_covers_date
+
+        cap = str(as_of or fuse_end_date() or "").replace("-", "")[:8]
+        out: Dict[str, Any] = {
+            "needed": False,
+            "as_of": cap,
+            "blocking": blocking,
+            "started": False,
+        }
+        if len(cap) != 8 or not cap.isdigit():
+            out["skipped"] = "no_fuse_end"
+            return out
+        try:
+            covers = bool(inst_detail_covers_date(self.db_path, cap))
+        except Exception as exc:
+            logger.warning("法人買賣明細覆蓋檢查失敗 cap=%s：%s", cap, exc)
+            covers = False
+        if covers:
+            out["skipped"] = "detail_covers"
+            return out
+        out["needed"] = True
+        pytest_now = bool(os.environ.get("PYTEST_CURRENT_TEST"))
+        live = os.getenv("WAYNE_CHIPS_HEAL_LIVE") == "1"
+        if pytest_now and not live:
+            out["skipped"] = "pytest"
+            logger.info("法人買賣明細自癒略過（測試不打外網） cap=%s", cap)
+            return out
+
+        def _go() -> None:
+            if not _INST_DETAIL_HEAL_LOCK.acquire(blocking=False):
+                logger.info("法人買賣明細自癒已在跑，略過 cap=%s", cap)
+                return
+            logger.warning("法人買賣明細自癒啟動 cap=%s", cap)
+            try:
+                from agent_quote_truth import ensure_chips_at_fuse_end
+
+                result = ensure_chips_at_fuse_end(db_path=self.db_path)
+                logger.warning(
+                    "法人買賣明細自癒完成 cap=%s ok=%s skipped=%s",
+                    cap,
+                    (result or {}).get("ok"),
+                    (result or {}).get("skipped"),
+                )
+            except Exception:
+                logger.warning("法人買賣明細自癒失敗 cap=%s", cap, exc_info=True)
+            finally:
+                _INST_DETAIL_HEAL_LOCK.release()
+
+        if blocking:
+            _go()
+            out["started"] = True
+            return out
+        threading.Thread(
+            target=_go, name="inst-detail-boot-heal", daemon=True
+        ).start()
+        out["started"] = True
+        logger.warning("法人買賣明細背景自癒已排 cap=%s", cap)
+        return out
+
     def _persist_live_eval_snapshots(self, as_of: str) -> None:
         """盤後把 shadow／scanner 上線列寫到與行情庫同一持久目錄，同日重跑不重複。"""
         import os
@@ -3199,6 +3268,12 @@ class MainRunner:
                 self._maybe_sync_disposition_notices(as_of=cap_closed, blocking=True)
             except Exception:
                 logger.exception("休市日處置名單補同步失敗")
+            try:
+                self._maybe_heal_inst_detail_at_fuse_end(
+                    as_of=cap_closed, blocking=False
+                )
+            except Exception:
+                logger.warning("休市日法人買賣明細自癒失敗", exc_info=True)
             # 融合 success ≠ 各靜默軌都寫進庫；休市仍補跑缺／失敗軌（無 busy）
             try:
                 self._run_post_fuse_silent_tracks(cap_closed, skip_ok=True)
@@ -3213,6 +3288,12 @@ class MainRunner:
                 self._maybe_sync_disposition_notices(as_of=fuse_end_date(), blocking=True)
             except Exception:
                 logger.exception("融合已成功後處置名單補同步失敗")
+            try:
+                self._maybe_heal_inst_detail_at_fuse_end(
+                    as_of=fuse_end_date(), blocking=False
+                )
+            except Exception:
+                logger.warning("融合已成功後法人買賣明細自癒失敗", exc_info=True)
             # 融合已成功仍要補跑缺／失敗的靜默軌（不准被融合 success 蓋掉）
             try:
                 self._run_post_fuse_silent_tracks(fuse_end_date(), skip_ok=True)
@@ -3264,6 +3345,12 @@ class MainRunner:
             )
             logger.info("ℹ️ %s 官方柱已齊，補蓋盤後融合紀錄（不重抓）", cap_ready)
             try:
+                self._maybe_heal_inst_detail_at_fuse_end(
+                    as_of=cap_ready, blocking=False
+                )
+            except Exception:
+                logger.warning("柱齊補蓋後法人買賣明細自癒失敗", exc_info=True)
+            try:
                 self._run_post_fuse_silent_tracks(cap_ready, skip_ok=True)
             except Exception:
                 logger.exception("柱齊補蓋後靜默各軌補跑失敗")
@@ -3279,6 +3366,12 @@ class MainRunner:
                 "ℹ️ %s 官盤＋法人已齊，開機／補跑不搶盤後融合租約（不重抓）",
                 fuse_key,
             )
+            try:
+                self._maybe_heal_inst_detail_at_fuse_end(
+                    as_of=cap_ready or fuse_end_date(), blocking=False
+                )
+            except Exception:
+                logger.warning("官盤已齊捷徑法人買賣明細自癒失敗", exc_info=True)
             try:
                 self._run_post_fuse_silent_tracks(
                     cap_ready or fuse_end_date(), skip_ok=True
