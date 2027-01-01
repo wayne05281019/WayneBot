@@ -28,10 +28,13 @@
   var PRIORITY = { invalidation: 0, defense_invalidation: 0, defense: 1, confirm: 2, price: 3, target: 4 };
 
   function prep(canvas) {
-    var rect = canvas.getBoundingClientRect();
+    var host = canvas.parentElement || canvas;
+    var rect = host.getBoundingClientRect();
     var dpr = Math.min(window.devicePixelRatio || 1, 3);
     var w = Math.max(1, Math.round(rect.width));
     var h = Math.max(1, Math.round(rect.height));
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
@@ -40,6 +43,26 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
     return { ctx: ctx, W: w, H: h };
+  }
+
+  function labelDupKey(rq) {
+    var bar = String(rq.barKey || rq.date || rq.order || '');
+    var px = Number(rq.price);
+    if (!isFinite(px)) px = Number(rq.y);
+    var pxs = isFinite(px) ? px.toFixed(2) : '';
+    return bar + '|' + Math.round(Number(rq.x) || 0) + '|' + pxs + '|' + String(rq.text || '');
+  }
+
+  function dedupLabelRequests(requests) {
+    var seen = Object.create(null);
+    var out = [];
+    (requests || []).forEach(function (rq) {
+      var k = labelDupKey(rq);
+      if (seen[k]) return;
+      seen[k] = true;
+      out.push(rq);
+    });
+    return out;
   }
 
   function overlap(a, b) {
@@ -182,10 +205,13 @@
 
   /* ---------- 圖內標籤：極性鎖定同側、偏移有上限、邊界同高側放 ---------- */
   function scheduleLabels(ctx, requests, box, reserved, candles) {
+    requests = dedupLabelRequests(requests);
     var placed = [];
     var dropped = 0;
     var MAX_GAP = 48;
     var gaps = [10, 18, 28, 38, 48];
+    var spanX = (box.x1 - box.x0) || 1;
+    var lateX = box.x0 + spanX * 0.78;
     var peak = null, valley = null;
     requests.forEach(function (rq) {
       var p = labelPole(rq);
@@ -213,6 +239,13 @@
           cands.push({ x: rq.x + 3, y: yd }, { x: rq.x - 3 - w, y: yd }, { x: rq.x - w / 2, y: yd });
         }
       });
+      if (rq.x >= lateX) {
+        var step;
+        for (step = 8; step <= 56; step += 8) {
+          if (pole === 'up') cands.push({ x: rq.x - w - 8, y: (rq.top ?? rq.y) - step - h });
+          else cands.push({ x: rq.x - w - 8, y: (rq.bottom ?? rq.y) + step });
+        }
+      }
       var ySide = Math.max(box.y0 + 2, Math.min(box.y1 - h - 2, rq.y - h / 2));
       if (pole === 'up') ySide = Math.min(ySide, rq.y - h / 2);
       else ySide = Math.max(ySide, rq.y - h / 2);
@@ -232,9 +265,13 @@
         for (var i = 0; i < cands.length; i++) {
           var r = { x: cands[i].x, y: cands[i].y, w: w, h: h, side: !!cands[i].side };
           if (!inside(r, box)) continue;
-          if (placed.some(function (p) { return overlap(r, p); })) continue;
-          if (reserved.some(function (p) { return overlap(r, p); })) continue;
-          if (pass === 0 && candles.some(c => overlap(r, c))) continue;
+          var pad = rq.x >= lateX ? 6 : 1;
+          var hits = function (p) {
+            return r.x < p.x + p.w + pad && p.x < r.x + r.w + pad && r.y < p.y + p.h + pad && p.y < r.y + r.h + pad;
+          };
+          if (placed.some(hits)) continue;
+          if (reserved.some(hits)) continue;
+          if (pass === 0 && candles.some(hits)) continue;
           hit = r;
           break;
         }
@@ -455,7 +492,12 @@
     const daily = opts.pane === 'daily';
     const narrow = W < 700;
     const sub = wrapParts(gh.ctx, !daily && opts.subTag || '', W - 16);
-    var plot = { x0: PAD_L, x1: W - axisW, y0: HUD_H + (daily ? 20 : 0) + (narrow ? 22 : 0) + sub.length * SUB_H, y1: H - TIME_H };
+    var hudH = HUD_H + (narrow ? 22 : 0) + sub.length * SUB_H;
+    var tgtH = daily ? 18 : 0;
+    var maPad = daily ? 16 : 0;
+    var plot = { x0: PAD_L, x1: W - axisW, y0: hudH + tgtH + maPad, y1: H - TIME_H };
+    out.hudBox = { x: 0, y: 0, w: W, h: hudH };
+    out.targetBar = daily ? { x: 0, y: hudH, w: W, h: tgtH } : null;
     out.plot = plot;
     if (opts.unavailable) {
       ctx.fillStyle = C.frozen;
@@ -705,6 +747,10 @@
     });
     if (daily && opts.layers.macro && !opts.tape) {
       drawDailyWaveSkeleton(ctx, opts, bars, start, end, xOf, yOf, price, labelReq, hasMacroWave);
+      if (opts._pivotAudit) {
+        out.pivotRaw = opts._pivotAudit.raw;
+        out.pivotKept = opts._pivotAudit.kept;
+      }
     }
 
     var axisItems = [];
@@ -808,11 +854,25 @@
     });
 
     var labelBox = { x0: plot.x0, x1: plot.x1, y0: price.y0, y1: price.y1 };
-    var ls = scheduleLabels(ctx, labelReq, labelBox, pinReserved, candles);
+    var ls = scheduleLabels(ctx, dedupLabelRequests(labelReq), labelBox, pinReserved, candles);
     out.labels = ls.placed.map(function (r) {
       return { x: r.x, y: r.y, w: r.w, h: r.h, text: r.text, prio: r.prio, pole: r.pole, ay: r.ay };
     });
     out.dropped.labels = ls.dropped;
+    out.labelOverlaps = 0;
+    out.labelMinGap = null;
+    if (out.labels.length) {
+      var gi, gj, gap = Infinity;
+      for (gi = 0; gi < out.labels.length; gi++) {
+        for (gj = gi + 1; gj < out.labels.length; gj++) {
+          var a = out.labels[gi], b = out.labels[gj];
+          if (overlap(a, b)) out.labelOverlaps += 1;
+          var xHit = a.x < b.x + b.w && b.x < a.x + a.w;
+          if (xHit) gap = Math.min(gap, Math.max(a.y, b.y) - Math.min(a.y + a.h, b.y + b.h));
+        }
+      }
+      if (gap !== Infinity) out.labelMinGap = gap;
+    }
 
     out.timeTicks = drawTimeAxis(ctx, opts, bars, start, end, xOf, plot, spacing);
     out.hover = function (x, date, y) {
@@ -841,6 +901,22 @@
         bar: opts.tape ? live.session_ohlc || live.path_ohlc : b[key],
         ts: opts.tape ? live.live_date : b.timestamp, vol:opts.tape ? q?.volume : b.volume, index, quote:q, shape: barShape(b, !!opts.frozen)
       } : {bar:b[key], vol:b.volume, ts:b.timestamp, index, shape, pct:b.change_text_pct}, sub);
+      if (out.targetBar) {
+        var tctx = gh.ctx;
+        var tbar = out.targetBar;
+        var trows = ((pres.targets_view || {}).rows) || [];
+        var topen = trows.filter(function (t) { return t && t.status !== 'reached'; })[0];
+        var ttext = topen ? ('目標 ' + (topen.px_text || topen.label || '')) : '';
+        tctx.fillStyle = 'rgba(76, 29, 149, 0.92)';
+        tctx.fillRect(tbar.x, tbar.y, tbar.w, tbar.h);
+        if (ttext) {
+          tctx.fillStyle = '#F8FAFC';
+          tctx.font = FONT_SMALL;
+          tctx.textBaseline = 'middle';
+          tctx.fillText(ttext, 8, tbar.y + tbar.h / 2, tbar.w - 16);
+        }
+        out.targetBar.text = ttext;
+      }
       if (daily) {
         const c = gh.ctx;
         c.font = FONT_SMALL;
@@ -963,7 +1039,8 @@
         if (!candle) return;
         var pole = (pt.kind === 'BOTTOM' || pt.kind === 'L') ? 'down' : 'up';
         (minuteOnDaily ? subLabels : labelReq).push({ x: p[1], y: p[2], text: pointText(pt), top:yOf(candle.h), bottom:yOf(candle.l),
-          kind: pt.kind, pole: pole, prio: prio, color: color, small: !macro, order: order });
+          kind: pt.kind, pole: pole, prio: prio, color: color, small: !macro, order: order,
+          price: pt.price, barKey: keyOf(pt) });
       });
       order += 1;
     });
@@ -996,6 +1073,9 @@
     var firstKey = ymdKey(bars[start] && bars[start].trade_date);
     var vis = [];
     var leftClip = null;
+    var seenPv = Object.create(null);
+    var pivotRaw = pivots.length;
+    var pivotKept = 0;
     for (var p = 0; p < pivots.length; p++) {
       var pv = pivots[p] || {};
       var px = Number(pv.price);
@@ -1005,6 +1085,10 @@
       if (idx == null && pv.idx != null && pv.idx >= 0 && pv.idx < bars.length) idx = pv.idx;
       var lab = String(pv.label || pv.sub_label || pv.wave || pv.wave_label || '').trim();
       var kind = String(pv.kind || '');
+      var dup = (idx != null ? String(idx) : key) + '|' + px.toFixed(2) + '|' + lab;
+      if (seenPv[dup]) continue;
+      seenPv[dup] = true;
+      pivotKept += 1;
       if (idx == null) {
         if (key && firstKey && key < firstKey) {
           leftClip = { i: start, x: price.x0, y: yOf(px), price: px, label: lab, kind: kind, clipped: true };
@@ -1023,6 +1107,7 @@
     var pts = [];
     if (leftClip && vis.length) pts.push(leftClip);
     for (var v = 0; v < vis.length; v++) pts.push(vis[v]);
+    opts._pivotAudit = { raw: pivotRaw, kept: pivotKept };
     if (pts.length < 2) return;
     if (!skipStroke) {
       ctx.save();
@@ -1048,7 +1133,8 @@
       labelReq.push({
         x: pt.x, y: pt.y, text: pt.label, kind: pt.kind || 'wave',
         pole: (pt.kind === 'L' || pt.kind === 'BOTTOM') ? 'down' : 'up',
-        prio: 0, color: C.macro, small: false, order: q,
+        prio: 0, color: C.macro, small: false, order: q, price: pt.price,
+        barKey: String(bars[pt.i] && bars[pt.i].trade_date || ''),
         top: candle ? yOf(candle.h) : pt.y - 12, bottom: candle ? yOf(candle.l) : pt.y + 12
       });
     }
@@ -1233,6 +1319,8 @@
     volumeText,
     fmtPx,
     drawPane: drawPane,
-    _overlap: overlap
+    _overlap: overlap,
+    _dedupLabelRequests: dedupLabelRequests,
+    _labelDupKey: labelDupKey
   };
 })();

@@ -37,7 +37,15 @@
   };
   var cache = new Map();
   var liveQuoteLock = new Map();
+  var valCache = new Map();
+  var valInflight = new Map();
+  var symbolsSession = null;
+  var symbolsInflight = null;
+  var overviewAt = 0;
+  var switchBadgeTimer = 0;
   const CHART_FETCH_TIMEOUT_MS = 25000;
+  const SWITCH_BADGE_MS = 200;
+  const BUSY_RETRY_MS = 400;
   const taipei = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Taipei'});
   let cacheDay, latest = '', warming, warmTimer, motion;
   const mobile = matchMedia('(max-width:768px), (orientation:landscape) and (pointer:coarse) and (max-height:540px)');
@@ -103,16 +111,31 @@
     if (state.tfUser || state.tf !== '60m' || !state.data) return false;
     var sub = String((state.data.payload && state.data.payload.meta && state.data.payload.meta.subwave_tf) || '');
     if (sub !== '30m' && sub !== '15m') return false;
-    state.tf = sub;
-    syncTfActive();
-    syncUrl();
-    var hit = cached(state.symbol, sub);
-    if (hit) {
-      state.data = hit;
-      return false;
-    }
-    load(state.symbol, state.pick);
-    return true;
+    // 細微波週期只當疊線來源，切股不另發 30m／15m chart-payload。
+    return false;
+  }
+  function armSwitchBadge() {
+    clearTimeout(switchBadgeTimer);
+    switchBadgeTimer = setTimeout(function () {
+      var n = $('#switch-loading');
+      if (n) n.hidden = false;
+    }, SWITCH_BADGE_MS);
+  }
+  function hideSwitchBadge() {
+    clearTimeout(switchBadgeTimer);
+    var n = $('#switch-loading');
+    if (n) n.hidden = true;
+  }
+  function fetchWithBusyRetry(url, opts, retried) {
+    return fetch(url, opts).then(function (resp) {
+      if (resp && resp.status === 503 && !retried) {
+        return new Promise(function (ok) { setTimeout(ok, BUSY_RETRY_MS); }).then(function () {
+          if (opts && opts.signal && opts.signal.aborted) return resp;
+          return fetchWithBusyRetry(url, opts, true);
+        });
+      }
+      return resp;
+    });
   }
   function remember(data) {
     checkDay();
@@ -232,6 +255,7 @@
     cancelWarm();
     cancelAnimationFrame(motion);
     $('#progress').hidden = false;
+    armSwitchBadge();
     $('#why').close();
     clearTimeout(state.tickTimer);
     state.tickAbort?.abort();
@@ -289,17 +313,13 @@
       state.data = hit;
       if (maybeAutoSubwaveTf()) return;
       renderAll();
+      loadValuation(sid, seq);
       $('#progress').hidden = true;
-      if (!(typeof isIndexSid === 'function' && isIndexSid(sid))) loadValuation(sid, seq);
-      else {
-        state.valuation = { ok: false, symbol: sid, skip_reason: 'index' };
-      }
+      hideSwitchBadge();
       return;
     }
-    if (!(typeof isIndexSid === 'function' && isIndexSid(sid))) loadValuation(sid, seq);
-    else state.valuation = { ok: false, symbol: sid, skip_reason: 'index' };
     $('#tb-status').textContent = keepFrame ? ('切換週期 ' + sid + '…') : ('載入 ' + sid + '…');
-    fetch(chartURL(sid, tf), {signal:ctrl.signal, cache:'no-store'})
+    fetchWithBusyRetry(chartURL(sid, tf), {signal:ctrl.signal, cache:'no-store'}, false)
       .then(function (r) {
         return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; }).catch(function () {
           return { ok: r.ok, status: r.status, body: {} };
@@ -310,7 +330,7 @@
         if (!res.ok) {
           if (res.status === 503 && res.body && res.body.error === 'busy_timeout') {
             setChartRetry(sid, '系統忙碌中，請稍後點重試');
-            toast('系統忙碌中，請稍後點重試');
+            toast('伺服器忙碌，請稍候重試');
             if (switched) clearBookOverlay();
             return;
           }
@@ -326,6 +346,7 @@
         state.data = res.body;
         if (maybeAutoSubwaveTf()) return;
         renderAll();
+        loadValuation(sid, seq);
       })
       .catch(function (err) {
         if (err && err.name === 'AbortError') {
@@ -342,7 +363,10 @@
         }
       }).finally(() => {
         clearTimeout(chartTimer);
-        if (seq === state.seq) $('#progress').hidden = true;
+        if (seq === state.seq) {
+          $('#progress').hidden = true;
+          hideSwitchBadge();
+        }
       });
   }
 
@@ -889,6 +913,10 @@
     const trimObs = !!(state.data.presentation && state.data.presentation.subwave_15m_trim_observation === true);
     if (trimObs) add('15分五小波調節參考', 'caution');
     if (hv.end_wave_pe_risk) add('末端估值風險', 'caution');
+    const rr = Number((payload.watching_view || {}).rr1);
+    if (Number.isFinite(rr) && rr < 1) {
+      add('低風報 ' + rr.toFixed(1) + 'x', 'caution', 'rr-warn');
+    }
   }
 
   function firstOpenTarget() {
@@ -1379,10 +1407,18 @@
   }
 
   async function loadOverview() {
+    if (state.overview && overviewAt && Date.now() - overviewAt < 60000) {
+      renderFugle(state.overview);
+      renderRegime();
+      renderAction();
+      fitSide();
+      return;
+    }
     try {
       const resp = await fetch('/api/v2/market-overview', {cache:'no-store'});
       if (!resp.ok) return;
       state.overview = await resp.json();
+      overviewAt = Date.now();
     } catch { return; /* 大盤膠囊失敗不擋主圖 */ }
     renderFugle(state.overview);
     renderRegime();
@@ -1704,6 +1740,7 @@
     window.__tv2Ready = { symbol: state.symbol, tf: state.tf, view: state.view, at: Date.now() };
     if (d.payload.meta.is_liquidity_frozen === true) window.__tv2Ready.live = 'frozen';
     else pollLive(state.seq);
+    if (state.page === 'river') loadValuation(state.symbol, state.seq);
   }
 
   const triggers = {normal:'未觸價', confirm_touched:'觸及確認', defense_breached:'穿越防守', invalidation_breached:'穿越失效'};
@@ -2373,7 +2410,7 @@
         if (r.confirm_px != null) sub.append('　確認 ' + r.confirm_px);
         const rr = Number(r.rr1);
         if (Number.isFinite(rr)) {
-          const low = !!(r.rr_warning || rr < 1);
+          const low = rr < 1;
           sub.append('　', el('em', low ? 'rr-warn' : 'rr-ok', '風報 ' + rr.toFixed(1) + 'x' + (low ? '（低風報）' : '')));
         }
         if (head || sub.childNodes.length) b.appendChild(sub);
@@ -3026,7 +3063,9 @@
   var rafId = 0;
   function scheduleCharts() {
     cancelAnimationFrame(rafId);
-    rafId = requestAnimationFrame(renderCharts);
+    rafId = requestAnimationFrame(function () {
+      rafId = requestAnimationFrame(renderCharts);
+    });
   }
 
   function riverNum(v) {
@@ -3040,23 +3079,36 @@
       if (state.page === 'river') renderRiver();
       return;
     }
+    if (state.page !== 'river') return;
     var day = state.data && (state.data.as_of_date || state.data.as_of);
     var asOf = day ? String(day).replace(/\D/g, '').slice(0, 8) : '';
-    var url = '/api/v2/valuation?symbol=' + encodeURIComponent(sid);
-    if (asOf) url += '&as_of=' + encodeURIComponent(asOf);
+    if (!asOf) return;
+    var url = '/api/v2/valuation?symbol=' + encodeURIComponent(sid) + '&as_of=' + encodeURIComponent(asOf);
+    var key = String(sid) + '|' + asOf;
+    if (valCache.has(key)) {
+      if (seq !== state.seq) return;
+      state.valuation = valCache.get(key);
+      renderRiver();
+      return;
+    }
+    if (valInflight.has(key)) return;
     state.valAbort?.abort();
     var ctrl = state.valAbort = new AbortController();
-    fetch(url, { cache: 'no-store', signal: ctrl.signal })
+    valInflight.set(key, true);
+    fetchWithBusyRetry(url, { cache: 'no-store', signal: ctrl.signal }, false)
       .then(function (r) {
         if (!r.ok) return { ok: false };
         return r.json().then(function (j) { return { ok: true, body: j }; });
       })
       .then(function (res) {
+        valInflight.delete(key);
         if (seq !== state.seq) return;
         state.valuation = (res && res.ok && res.body && res.body.ok !== false) ? res.body : { ok: false, symbol: sid };
+        if (state.valuation && state.valuation.ok !== false) valCache.set(key, state.valuation);
         if (state.page === 'river') renderRiver();
       })
       .catch(function (err) {
+        valInflight.delete(key);
         if (err && err.name === 'AbortError') return;
         if (seq !== state.seq) return;
         state.valuation = { ok: false, symbol: sid };
@@ -3231,7 +3283,9 @@
     off.appendChild(el('td', '', riverNum(ov.dividend_yield)));
     table.appendChild(off);
     official.appendChild(table);
-    if (d.ttm_rev_per_share != null) {
+    if (d.is_etf) {
+      official.appendChild(el('p', 'river-meta', '每股營收（非每股淨值） —'));
+    } else if (d.ttm_rev_per_share != null) {
       official.appendChild(el('p', 'river-meta', '每股營收（非每股淨值） ' + riverNum(d.ttm_rev_per_share)));
     }
     if (d.book_value_per_share != null) {
@@ -3433,6 +3487,12 @@
     empty.hidden = true;
     empty.textContent = '';
     var d = state.heatmap;
+    if (state.heatLoading) {
+      empty.hidden = false;
+      empty.textContent = '資金熱力圖讀取中';
+      clusters.hidden = true;
+      return;
+    }
     if (!d) {
       empty.hidden = false;
       empty.textContent = '資金熱力圖讀取中';
@@ -3446,6 +3506,22 @@
       return;
     }
     if (!state.heatTab) state.heatTab = safeToken(d.default_tab, HEAT_TABS, 'buildup');
+    var tab = safeToken(state.heatTab, HEAT_TABS, 'buildup');
+    var rows = ((d.tabs || {})[tab]) || [];
+    if (!rows.length) {
+      var prefer = ['ignite', 'buildup', 'rotate_out', 'safe_haven'];
+      var pi;
+      for (pi = 0; pi < prefer.length; pi++) {
+        var cand = prefer[pi];
+        var candRows = ((d.tabs || {})[cand]) || [];
+        if (candRows.length) {
+          state.heatTab = cand;
+          tab = cand;
+          rows = candRows;
+          break;
+        }
+      }
+    }
     document.querySelectorAll('#heat-tabs [data-heat-tab]').forEach(function (b) {
       var key = safeToken(b.getAttribute('data-heat-tab'), HEAT_TABS, '');
       b.classList.toggle('active', key && key === state.heatTab);
@@ -3457,8 +3533,6 @@
     meta.appendChild(el('span', 'heat-chip', '大盤 ' + regimeZh));
     meta.appendChild(el('span', 'heat-chip', '來源 ' + srcZh));
     meta.appendChild(el('span', 'heat-chip', '蓄勢 ' + (counts.buildup || 0) + '　啟動 ' + (counts.ignite || 0) + '　避風港 ' + (counts.safe_haven || 0) + '　輪出 ' + (counts.rotate_out || 0)));
-    var tab = safeToken(state.heatTab, HEAT_TABS, 'buildup');
-    var rows = ((d.tabs || {})[tab]) || [];
     var locate = $('#heat-locate');
     var chainNow = currentChainName();
     var homeTab = chainNow ? ((d.chain_tab || {})[chainNow] || '') : '';
@@ -3549,6 +3623,7 @@
     syncUrl();
     if (page === 'wave') scheduleCharts();
     if (page === 'river') renderRiver();
+    if (page === 'river') loadValuation(state.symbol, state.seq);
     if (page === 'heat') loadHeatmap();
   }
 
@@ -3684,11 +3759,22 @@
         focusRow(active + (e.key === 'ArrowDown' ? 1 : -1));
       }
     };
-    fetch('/api/v2/symbols').then(r => r.json()).then(data => {
-      items = data.items || []; sounds = data.meta?.sounds || {};
+    function applySymbols(data) {
+      items = (data && data.items) || [];
+      sounds = (data && data.meta && data.meta.sounds) || {};
       rememberNames(items);
       if (document.activeElement === input) update();
-    }).catch(() => { input.placeholder = '請輸入代號'; });
+    }
+    if (symbolsSession) applySymbols(symbolsSession);
+    else {
+      if (!symbolsInflight) {
+        symbolsInflight = fetch('/api/v2/symbols').then(r => r.json()).then(data => {
+          symbolsSession = data || { items: [] };
+          return symbolsSession;
+        }).finally(function () { symbolsInflight = null; });
+      }
+      symbolsInflight.then(applySymbols).catch(() => { input.placeholder = '請輸入代號'; });
+    }
   }
 
   function bind() {
