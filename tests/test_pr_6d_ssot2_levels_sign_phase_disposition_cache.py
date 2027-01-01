@@ -105,6 +105,9 @@ def test_cache_schema_version_miss_and_hit(tmp_path, monkeypatch):
         },
     }
     (cache_dir / "2330_60m_20261231.json").write_text(json.dumps(ok), encoding="utf-8")
+    assert api.read_chart_payload_cache(path, "2330", "60m", YDAY) is None
+    ok["payload"]["meta"]["presentation_cache_ver"] = api.PRESENTATION_CACHE_VER
+    (cache_dir / "2330_60m_20261231.json").write_text(json.dumps(ok), encoding="utf-8")
     hit = api.read_chart_payload_cache(path, "2330", "60m", YDAY)
     assert hit is not None and hit.get("cache_source") == "disk"
     rebuilt = {"symbol": "2330", "as_of_date": YDAY, "payload": {"bars_daily": [_bar(YDAY, 101)]}}
@@ -112,6 +115,8 @@ def test_cache_schema_version_miss_and_hit(tmp_path, monkeypatch):
     dumped = json.loads((cache_dir / "2330_60m_20261231.json").read_text(encoding="utf-8"))
     assert dumped["payload"]["meta"]["schema_version"] == "2.1"
     assert dumped["meta"]["schema_version"] == "2.1"
+    assert dumped["payload"]["meta"]["presentation_cache_ver"] == api.PRESENTATION_CACHE_VER
+    assert dumped["meta"]["presentation_cache_ver"] == api.PRESENTATION_CACHE_VER
 
 
 def test_dist_pct_and_line_state_signs_are_unified():

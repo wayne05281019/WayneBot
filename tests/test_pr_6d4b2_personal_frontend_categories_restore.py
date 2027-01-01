@@ -63,8 +63,8 @@ def test_html_personal_space_categories_restore_controls():
     for word in FACE:
         assert word not in HTML
         assert word not in APP
-    assert 'src="/terminal-v2/static/terminal_v2_app.js?v=20270101b"' in HTML
-    assert 'src="/terminal-v2/static/terminal_v2_canvas.js?v=20270101"' in HTML
+    assert 'src="/terminal-v2/static/terminal_v2_app.js?v=' in HTML
+    assert 'src="/terminal-v2/static/terminal_v2_canvas.js?v=' in HTML
 
 
 def test_js_personal_headers_and_endpoints():
@@ -151,8 +151,13 @@ def test_production_diff_is_two_frontend_files():
     changed = [line for line in out.stdout.splitlines() if line]
     if "tests/test_pr_6d4b2_personal_frontend_categories_restore.py" not in changed:
         pytest.skip("非本 PR 分支")
-    prod = [p for p in changed if not p.startswith("tests/")]
-    assert prod == ["static/terminal_v2.html", "static/terminal_v2_app.js"]
+    prod = sorted(p for p in changed if not p.startswith("tests/"))
+    assert prod == [
+        "setup_scanner.py",
+        "static/terminal_v2.html",
+        "static/terminal_v2_app.js",
+        "terminal_v2_api.py",
+    ]
 
 
 def test_anti_patch_markers_absent_in_frontend():

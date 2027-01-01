@@ -21,7 +21,8 @@ SNAPSHOT = "artifacts/shadow_eval/scanner_snapshots.jsonl"
 PUBLIC_FIELDS = (
     "symbol", "name", "market", "sector", "as_of_date",
     "setup_type", "sub_tag", "match_score", "score_breakdown", "matched_factors",
-    "entry_ref_px", "defense_px", "invalidation_px", "confirm_px", "next_stage",
+    "close_px", "entry_ref_px", "defense_px", "invalidation_px", "confirm_px",
+    "target_px", "target_1_px", "rr1", "rr_warning", "next_stage",
     "trigger_mode", "in_fill_window", "dual_basis_note", "heatmap_as_of",
     "heatmap_stale", "heatmap_rank", "chip_summary", "vol_reliable",
     "mtf_unavailable", "headwind_warning", "risk_note",
@@ -37,6 +38,90 @@ ROTATION_UNFIRED_META = {
         "月營收與量價吸籌、此外資連買濾網僅此通道。無標的不放寬。"
     ),
 }
+
+
+def _rr1(entry: Any, defense: Any, target: Any) -> Optional[float]:
+    """風報比＝(目標−基準)/(基準−防守)。防守>=基準或目標<=基準則不編造。"""
+    try:
+        entry_px = float(entry)
+        defense_px = float(defense)
+        target_px = float(target)
+    except (TypeError, ValueError):
+        return None
+    if min(entry_px, defense_px, target_px) <= 0:
+        return None
+    if defense_px >= entry_px or target_px <= entry_px:
+        return None
+    return round((target_px - entry_px) / (entry_px - defense_px), 2)
+
+
+def _first_open_target_px(levels: Any) -> Optional[float]:
+    if not isinstance(levels, dict):
+        return None
+    rows = levels.get("targets") or []
+    if not isinstance(rows, list):
+        return None
+    open_px = None
+    for item in rows:
+        if not isinstance(item, dict):
+            continue
+        px = _px(item.get("target_px"))
+        if px is None:
+            continue
+        if str(item.get("status") or "") != "reached":
+            return px
+        if open_px is None:
+            open_px = px
+    return open_px
+
+
+def _stamp_row_levels(row: Dict[str, Any]) -> Dict[str, Any]:
+    """補齊展示欄與透明風報比，不改黃金買點公式。"""
+    if row.get("close_px") is None and row.get("entry_ref_px") is not None:
+        row["close_px"] = row.get("entry_ref_px")
+    if row.get("entry_ref_px") is None and row.get("close_px") is not None:
+        row["entry_ref_px"] = row.get("close_px")
+    if row.get("target_px") is None and row.get("target_1_px") is not None:
+        row["target_px"] = row.get("target_1_px")
+    if row.get("target_1_px") is None and row.get("target_px") is not None:
+        row["target_1_px"] = row.get("target_px")
+    rr = _rr1(
+        row.get("entry_ref_px") or row.get("close_px"),
+        row.get("defense_px"),
+        row.get("target_px") or row.get("target_1_px"),
+    )
+    row["rr1"] = rr
+    row["rr_warning"] = bool(rr is not None and rr < 1.0)
+    return row
+
+
+def _fill_levels_from_frame(row: Dict[str, Any], frame: Any, as_of: str) -> None:
+    """處置／輪動缺欄時，用既有 classify_setup／四價接點補；缺資料保持 None。"""
+    if frame is None or getattr(frame, "empty", True):
+        _stamp_row_levels(row)
+        return
+    work = frame.copy()
+    if "date" in work.columns:
+        work = work[work["date"].map(ymd) <= as_of].tail(80)
+    if work is None or work.empty:
+        _stamp_row_levels(row)
+        return
+    try:
+        raw_close = float(work["close"].iloc[-1])
+    except (TypeError, ValueError, KeyError, IndexError):
+        _stamp_row_levels(row)
+        return
+    row["close_px"] = row.get("close_px") or _px(raw_close)
+    row["entry_ref_px"] = row.get("entry_ref_px") or _px(raw_close)
+    setup = classify_setup(work) if len(work) >= 60 else None
+    if setup:
+        levels = _apply_verdict_ssot(setup=setup, verdict=None, raw_close=raw_close)
+        for key in ("defense_px", "invalidation_px", "confirm_px", "entry_ref_px"):
+            if row.get(key) is None:
+                row[key] = levels.get(key)
+        if row.get("target_px") is None:
+            row["target_px"] = _px(setup.get("confirm"))
+    _stamp_row_levels(row)
 
 
 def _px(value: Any) -> Optional[float]:
@@ -498,9 +583,16 @@ def _align_payload_levels(rows: List[Dict[str, Any]], db_path: str, as_of: str) 
         for key in ("entry_ref_px", "defense_px", "invalidation_px", "confirm_px", "next_stage", "trigger_mode"):
             if key in levels:
                 row[key] = levels.get(key)
+        if row.get("close_px") is None and levels.get("entry_ref_px") is not None:
+            row["close_px"] = levels.get("entry_ref_px")
+        target = _first_open_target_px(levels)
+        if target is not None:
+            row["target_px"] = target
+            row["target_1_px"] = target
         for key in ("primary_code", "direction", "match_status", "launch_allowed"):
             if key in verdict:
                 row[key] = verdict.get(key)
+        _stamp_row_levels(row)
 
 
 ATTACK_SETUPS = ("WAVE_2_TO_3", "WAVE_4_TO_5", "BREAKOUT_READY")
@@ -735,7 +827,12 @@ def scan_setup_candidates(
     names = {item["symbol"]: item for item in master}
     for sid in sorted(disp):
         item = names.get(sid) or {}
-        watch.append({"symbol": sid, "name": item.get("name"), "reason": "DISPOSITION_RANGE"})
+        rec = {"symbol": sid, "name": item.get("name"), "reason": "DISPOSITION_RANGE", "as_of_date": as_of}
+        frame = grouped.get(sid)
+        if frame is None:
+            frame = em_grouped.get(sid)
+        _fill_levels_from_frame(rec, frame, as_of)
+        watch.append(rec)
     for item in master:
         sid = item["symbol"]
         if item["mapping_unverified"] or sid in unverified or not item["name"]:
@@ -919,6 +1016,15 @@ def scan_setup_candidates(
         rotation = scan_rotation_unfired_candidates(db_path, as_of=as_of)
     except Exception:
         rotation = []
+    # 處置／輪動已用 classify_setup 與四價接點補欄，禁止再進 payload 重算浪。
+    for row in picked:
+        _stamp_row_levels(row)
+    for row in warned:
+        _stamp_row_levels(row)
+    for row in watch:
+        _stamp_row_levels(row)
+    for row in rotation:
+        _stamp_row_levels(row)
     return {
         "as_of_date": as_of,
         "candidates": [_public(r) for r in picked],
@@ -1481,7 +1587,13 @@ def scan_rotation_unfired_candidates(
                     "rb_vol_ratio": round(item["rb"], 3),
                     "defense_px": _px(item["defense"]),
                     "entry_ref_px": _px(item["last"][4]),
+                    "close_px": _px(item["last"][4]),
+                    "invalidation_px": None,
+                    "confirm_px": None,
+                    "target_px": None,
+                    "target_1_px": None,
                 })
+                _stamp_row_levels(flat[-1])
         flat.sort(key=lambda r: (r.get("rev_mom", 0) + 0.5 * r.get("rev_yoy", 0), r.get("rb_vol_ratio", 0)), reverse=True)
         return flat[:3]
     except sqlite3.Error:

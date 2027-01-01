@@ -2279,6 +2279,7 @@ CHART_CACHE_MAX_BYTES = 8 * 1024 * 1024
 CHART_CACHE_TTL_S = 48 * 3600.0
 CHART_CACHE_MAX_FILES = 400
 CHART_CACHE_NAME_RE = re.compile(r"^[0-9A-Z]{2,8}_(15m|30m|60m)_\d{8}\.json$")
+PRESENTATION_CACHE_VER = "20270101-ssot3"
 CHART_PRECOMPUTE_CAP = 80
 HOT_VOLUME_TOP_N = 50
 
@@ -2370,7 +2371,8 @@ def read_chart_payload_cache(
     meta = payload.get("meta") if isinstance(payload.get("meta"), dict) else {}
     top = data.get("meta") if isinstance(data.get("meta"), dict) else {}
     ver = str(meta.get("schema_version") or top.get("schema_version") or "")
-    if ver != str(_CHART_SCHEMA):
+    pres = str(meta.get("presentation_cache_ver") or top.get("presentation_cache_ver") or "")
+    if ver != str(_CHART_SCHEMA) or pres != str(PRESENTATION_CACHE_VER):
         return None
     data["cache_source"] = "disk"
     return data
@@ -2411,10 +2413,12 @@ def write_chart_payload_cache_file(
         if inner is not None:
             meta = dict(inner.get("meta") or {})
             meta["schema_version"] = str(_CHART_SCHEMA)
+            meta["presentation_cache_ver"] = str(PRESENTATION_CACHE_VER)
             inner["meta"] = meta
             stamped["payload"] = inner
         stamped_meta = dict(stamped.get("meta") or {})
         stamped_meta["schema_version"] = str(_CHART_SCHEMA)
+        stamped_meta["presentation_cache_ver"] = str(PRESENTATION_CACHE_VER)
         stamped["meta"] = stamped_meta
         cache_dir.mkdir(parents=True, exist_ok=True)
         blob = json.dumps(stamped, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -2483,8 +2487,40 @@ def _should_write_ondemand_chart_cache(
     return True
 
 
+def _precompute_volume_fill_blocked(sid: str) -> bool:
+    """成交量補位不納 00 開頭 ETF／權證，避免擠掉選股池。"""
+    text = str(sid or "").strip().upper()
+    return text.startswith("00")
+
+
+def _precompute_add_scanner_blob(blob: Any, add) -> None:
+    if not isinstance(blob, dict):
+        return
+    buckets = [
+        blob.get("candidates"),
+        blob.get("exhaust"),
+        blob.get("exhaust_warnings"),
+        blob.get("disposition_watchlist"),
+        blob.get("rotation_unfired"),
+    ]
+    for bucket in buckets:
+        for row in bucket or []:
+            if isinstance(row, dict):
+                add(row.get("symbol"))
+            else:
+                add(row)
+    tabs = blob.get("tabs") or {}
+    if isinstance(tabs, dict):
+        for rows in tabs.values():
+            for row in rows or []:
+                if isinstance(row, dict):
+                    add(row.get("symbol"))
+                else:
+                    add(row)
+
+
 def _precompute_symbol_pool(db_path: str, day: str) -> List[str]:
-    """唯讀：自選、選股、熱門成交量前 50。失敗就略過該桶。"""
+    """唯讀優先序：大盤核心＋自選持股 → 選股全分頁 → 成交量補位（去 ETF）。"""
     seen: List[str] = []
     got = set()
 
@@ -2495,6 +2531,8 @@ def _precompute_symbol_pool(db_path: str, day: str) -> List[str]:
         got.add(sid)
         seen.append(sid)
 
+    for core in ("TWII", "TWOII"):
+        _add(core)
     try:
         with _read(db_path) as con:
             for table, col in (
@@ -2508,31 +2546,34 @@ def _precompute_symbol_pool(db_path: str, day: str) -> List[str]:
                         _add(row[0])
                 except sqlite3.OperationalError:
                     continue
-            try:
-                for row in con.execute(
-                    "SELECT stock_id FROM daily_quotes WHERE date=? "
-                    "AND TRIM(COALESCE(stock_id,'')) != '' "
-                    "ORDER BY COALESCE(volume,0) DESC LIMIT ?",
-                    (day, HOT_VOLUME_TOP_N),
-                ):
-                    _add(row[0])
-            except sqlite3.OperationalError:
-                pass
     except Exception:
         logger.info("圖表快取名單讀庫略過", exc_info=True)
     try:
         scan_path = _scanner_file(db_path, day)
         if scan_path.is_file():
             blob = json.loads(scan_path.read_text(encoding="utf-8"))
-            for row in list(blob.get("candidates") or []) + list(blob.get("exhaust_warnings") or []):
-                if isinstance(row, dict):
-                    _add(row.get("symbol"))
-            for rows in (blob.get("tabs") or {}).values():
-                for row in rows or []:
-                    if isinstance(row, dict):
-                        _add(row.get("symbol"))
+            _precompute_add_scanner_blob(blob, _add)
     except (OSError, json.JSONDecodeError, TypeError, ValueError):
         pass
+    try:
+        with _read(db_path) as con:
+            try:
+                for row in con.execute(
+                    "SELECT stock_id FROM daily_quotes WHERE date=? "
+                    "AND TRIM(COALESCE(stock_id,'')) != '' "
+                    "ORDER BY COALESCE(volume,0) DESC LIMIT ?",
+                    (day, max(HOT_VOLUME_TOP_N * 4, 80)),
+                ):
+                    if len(seen) >= CHART_PRECOMPUTE_CAP:
+                        break
+                    sid = _canonical_sid(str(row[0] or "").strip().upper())
+                    if _precompute_volume_fill_blocked(sid):
+                        continue
+                    _add(sid)
+            except sqlite3.OperationalError:
+                pass
+    except Exception:
+        logger.info("圖表快取成交量補位略過", exc_info=True)
     return seen[:CHART_PRECOMPUTE_CAP]
 
 
