@@ -47,7 +47,11 @@ COLD_FETCH_TIMEOUT_S = 3.0
 COLD_NEG_TTL_S = 60.0
 CACHE_MAX_ITEMS = 48
 CACHE_LOCK_WAIT_S = 6.0
-INDUSTRY_CTX_WAIT_S = 0.6
+INDUSTRY_CTX_WAIT_S = 1.2
+CHIP_CTX_WAIT_S = 1.8
+LATEST_COMPLETE_TTL_S = 60.0
+YAHOO_MINUTES_TIMEOUT_S = 2.8
+YAHOO_MINUTES_RANGE = "1d"
 _DAILY_CACHE_TF = "daily"
 _MIN_15M_DAY_BARS = 6
 MINUTE_MEM_TTL_S = 90.0
@@ -187,6 +191,8 @@ _DIRECTORY = TTLSingleFlight(4)
 SCANNER_CACHE = TTLSingleFlight(max_items=8)
 SNAPSHOT_CACHE = TTLSingleFlight(max_items=4)
 _MISC_CACHE = TTLSingleFlight(max_items=16)
+_LCD_CACHE: Dict[str, Tuple[float, str]] = {}
+_LCD_LOCK = threading.Lock()
 MINUTE_MEM = TTLSingleFlight(max_items=MINUTE_MEM_MAX)
 _YAHOO_EXEC = ThreadPoolExecutor(max_workers=2, thread_name_prefix="tv2-yahoo")
 _COLD_NEG: Dict[str, float] = {}
@@ -827,6 +833,47 @@ def _three_lines(payload: Dict[str, Any], close_adj: Optional[float]) -> Dict[st
         "dual_basis_note": "當期還原=原始" if equal_basis else ("還原價／原始價並列" if fill else None),
         "trigger_mode": levels.get("trigger_mode"),
     }
+
+
+def _intraday_reason(sid: str, status: Optional[str], payload: Optional[Dict[str, Any]] = None) -> Optional[str]:
+    key = str(sid or "").strip().upper()
+    meta = (payload or {}).get("meta") or {}
+    meta_sid = str(meta.get("symbol") or "").strip().upper()
+    names = {key, meta_sid, INDEX_ALIASES.get(key, ""), INDEX_ALIASES.get(meta_sid, "")}
+    if status == "missing" and names & {"OTC", "TWOII", "TWC00"}:
+        return "櫃買指數目前僅提供日線與波浪結構，盤中分K尚未同步"
+    return None
+
+
+def _rr_status_fields(payload: Dict[str, Any], presentation: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    watching = (payload or {}).get("watching_view") or {}
+    levels = (payload or {}).get("levels") or {}
+    defense = _num(levels.get("defense_px"))
+    if defense is None:
+        defense = _num(watching.get("defense_px"))
+    invalidation = _num(levels.get("invalidation_px"))
+    if invalidation is None:
+        invalidation = _num(watching.get("invalidation_px"))
+    rr1 = _num(watching.get("rr1"))
+    rows = (((presentation or {}).get("targets_view") or {}).get("rows")) or []
+    if not rows:
+        for item in levels.get("targets") or []:
+            rows.append({"target_px": item.get("target_px"), "status": item.get("status")})
+    priced = [r for r in rows if _num(r.get("target_px")) is not None]
+    open_tg = [r for r in priced if str(r.get("status") or "") != "reached"]
+    if defense is None and invalidation is None:
+        return {
+            "rr1": rr1,
+            "rr_status": "no_defense",
+            "rr_reason": "暫無有效防守位",
+        }
+    if priced and not open_tg:
+        return {
+            "rr1": None,
+            "rr_status": "target_reached",
+            "rr_reason": "已觸及目標區・暫無新風報比",
+        }
+    return {"rr1": rr1, "rr_status": None, "rr_reason": None}
 
 
 def _target_rr(price, target, invalidation, bear, reached):
@@ -2076,16 +2123,32 @@ def _repair_open_hour_volume(payload: Dict[str, Any], sid: str, day: str) -> Dic
     return out
 
 
+def clear_latest_complete_date_cache() -> None:
+    """測試用：清掉 process 內 latest_complete_date 短 TTL，避免跨庫污染。"""
+    with _LCD_LOCK:
+        _LCD_CACHE.clear()
+
+
+def cached_latest_complete_date(db_path: str) -> str:
+    """latest_complete_date 的 process 內 60 秒快取；鍵綁定真實路徑。"""
+    key = os.path.realpath(str(db_path or ""))
+    now = time.monotonic()
+    with _LCD_LOCK:
+        hit = _LCD_CACHE.get(key)
+        if hit and now - hit[0] < LATEST_COMPLETE_TTL_S:
+            return hit[1]
+    from setup_scanner import latest_complete_date
+
+    day = _ymd(latest_complete_date(_ReadOnlyDB(db_path)) or "")
+    with _LCD_LOCK:
+        _LCD_CACHE[key] = (now, day)
+    return day
+
+
 def _latest_date(db_path: str) -> str:
     if not db_path or not Path(db_path).is_file():
         raise sqlite3.OperationalError("行情庫尚未就緒")
-
-    def _load() -> str:
-        from setup_scanner import latest_complete_date
-
-        return _ymd(latest_complete_date(_ReadOnlyDB(db_path)) or "")
-
-    return _MISC_CACHE.get(("latest", db_path), 60.0, _load)
+    return cached_latest_complete_date(db_path)
 
 
 def _session_open(now: datetime) -> bool:
@@ -2836,7 +2899,7 @@ def chart_payload_view(
             )
             return ctx, badges
 
-        loaded = _call_bounded(_load_chips, INDUSTRY_CTX_WAIT_S, None)
+        loaded = _call_bounded(_load_chips, CHIP_CTX_WAIT_S, None)
         if isinstance(loaded, tuple) and len(loaded) == 2:
             chip_context, event_badges = loaded
         else:
@@ -2864,6 +2927,7 @@ def chart_payload_view(
         "as_of_date": meta.get("as_of_date"),
         "intraday_status": status,
         "intraday_as_of_date": status_day,
+        "intraday_reason": _intraday_reason(sid, status, payload),
         "cold_fetch_attempted": cold_tried,
         "quote_mode": quote_mode,
         "payload": view,
@@ -2874,6 +2938,10 @@ def chart_payload_view(
         "event_badges": event_badges,
         "risk_brief": risk_brief,
     }
+    out.update(_rr_status_fields(payload, presentation))
+    if isinstance(industry_context, dict):
+        out["sector_canonical"] = industry_context.get("sector_canonical") or industry_context.get("chain")
+        out["heatmap_tab"] = industry_context.get("heatmap_tab")
     if used_fallback:
         out["cache_fallback"] = True
     out = _trim_chart_wire(out, include_history=bool(include_history))
@@ -3543,10 +3611,15 @@ def _yahoo_minutes(sid, market, day):
 
         code = "%5ETWII"
         resp = requests.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{code}",
-                            params={"interval": "1m", "range": "1d"}, headers={"User-Agent": "Mozilla/5.0"}, timeout=2.8)
+                            params={"interval": "1m", "range": YAHOO_MINUTES_RANGE},
+                            headers={"User-Agent": "Mozilla/5.0"}, timeout=YAHOO_MINUTES_TIMEOUT_S)
         return {int(b["t"][8:10]) * 60 + int(b["t"][10:12]): (b["o"], b["h"], b["l"], b["c"], b["v"])
                 for b in parse_yahoo_chart_bars(resp.json()) if b["t"][:8] == day}
-    path = (fetch_yahoo_price_by_times(sid, ymd=day) if market == "EM" else fetch_yahoo_1m_path(sid, market, ymd=day)) or {}
+
+    def _fetch():
+        return (fetch_yahoo_price_by_times(sid, ymd=day) if market == "EM" else fetch_yahoo_1m_path(sid, market, ymd=day)) or {}
+
+    path = _call_bounded(_fetch, YAHOO_MINUTES_TIMEOUT_S, {}) or {}
     return {t.hour * 60 + t.minute: (o, h, low, c, v) for t, o, h, low, c, v in zip(
         *(path.get(k, []) for k in ("times", "opens", "highs", "lows", "closes", "volumes_lots"))
     ) if t.strftime("%Y%m%d") == day}
@@ -5201,6 +5274,33 @@ def sector_heatmap_view(as_of: str = "", db_path: Optional[str] = None, macro_re
     return 200, payload
 
 
+def sector_members_view(symbol: str = "", chain: str = "", as_of: str = "", db_path: Optional[str] = None):
+    """GET /api/v2/sector-members：sqlite mode=ro、persist=False，不寫庫、不發外網。"""
+    from sector_flow_ledger import lookup_sector_members
+
+    sid = "".join(ch for ch in str(symbol or "") if ch.isalnum())[:8]
+    query_chain = str(chain or "").strip()
+    if not sid and not query_chain:
+        return 400, {"ok": False, "error": "need_symbol_or_chain"}
+    path = db_path or _db_path()
+    day = "".join(ch for ch in str(as_of or "") if ch.isdigit())[:8]
+    try:
+        payload = lookup_sector_members(
+            path, symbol=sid, chain=query_chain, as_of=day or None, persist=False,
+        )
+    except sqlite3.Error:
+        return 200, {
+            "ok": False,
+            "symbol": sid.upper() if sid else "",
+            "sector_canonical": None,
+            "heatmap_tab": None,
+            "members": [],
+            "member_count": 0,
+            "note": "db_unavailable",
+        }
+    return 200, dict(payload or {})
+
+
 def _cluster_names(db_path: Optional[str], clusters: Sequence[Dict[str, Any]]) -> Dict[str, str]:
     sids: List[str] = []
     for pack in clusters or []:
@@ -5927,6 +6027,12 @@ def handle_request(handler: Any, route: str) -> None:
         return
     if route == "/api/v2/sector-heatmap":
         code, payload = sector_heatmap_view(first("as_of") or "", _db_path())
+        _send_json(handler, code, payload, "no-store")
+        return
+    if route == "/api/v2/sector-members":
+        code, payload = sector_members_view(
+            first("symbol") or "", first("chain") or "", first("as_of") or "", _db_path(),
+        )
         _send_json(handler, code, payload, "no-store")
         return
     if route.startswith("/terminal-v2/static/"):

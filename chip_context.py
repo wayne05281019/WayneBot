@@ -79,6 +79,11 @@ def _is_etf(conn: sqlite3.Connection, symbol: str) -> bool:
         return str(asset).upper().startswith("ETF")
 
 
+CHIP_QUOTE_LIMIT = 500
+TWII_PCT_LIMIT = 40
+TWII_LOOKBACK_CAL_DAYS = 90
+
+
 def _quotes(
     conn: sqlite3.Connection, symbol: str, as_of: str, limit: int
 ) -> List[sqlite3.Row]:
@@ -318,7 +323,11 @@ def _empty_chip_base(sid: str, day: str) -> Dict[str, Any]:
         "daily_chips": [],
         "daily_chips_meta": dict(DAILY_CHIPS_META),
         "tdcc_weekly": None,
+        "tdcc_status": "not_synced",
+        "tdcc_note": "集保週資料尚未同步",
         "etf_holdings": [],
+        "etf_status": "not_synced",
+        "etf_note": "ETF 成分持股尚未同步",
         "fugle_dividend": None,
         "margin_bal": None,
         "margin_util": None,
@@ -387,6 +396,14 @@ def _mkt_vwap_20d(quotes: Sequence[sqlite3.Row], idx: int) -> Optional[float]:
     return round(num / den, 4)
 
 
+def _vwap_20d_by_index(quotes: Sequence[sqlite3.Row], n: int) -> List[Optional[float]]:
+    """只算近窗 n 根所需的 20 日 VWAP，避免對多餘歷史重掃。"""
+    out: List[Optional[float]] = [None] * n
+    for idx in range(n):
+        out[idx] = _mkt_vwap_20d(quotes, idx)
+    return out
+
+
 def _build_daily_chips(
     quotes: Sequence[sqlite3.Row],
     detail_map: Dict[str, Dict[str, Optional[int]]],
@@ -404,6 +421,7 @@ def _build_daily_chips(
     }
     out: List[Dict[str, Any]] = []
     n = len(window)
+    vwaps = _vwap_20d_by_index(quotes, n)
     for pos in range(n - 1, -1, -1):
         row = window[pos]
         keys = row.keys()
@@ -434,7 +452,7 @@ def _build_daily_chips(
                 "dealer_sell": detail.get("dealer_sell"),
                 "margin_balance": bal,
                 "margin_chg": chg,
-                "mkt_vwap_20d": _mkt_vwap_20d(quotes, pos),
+                "mkt_vwap_20d": vwaps[pos] if pos < len(vwaps) else None,
             }
         )
     return out
@@ -523,6 +541,12 @@ def _pct_from_rows(rows: Sequence[sqlite3.Row], idx: int) -> Optional[float]:
 
 def _twii_pct_map(conn: sqlite3.Connection, as_of: str) -> Dict[str, float]:
     conn.row_factory = sqlite3.Row
+    day = _ymd(as_of) or _as_of_day(as_of)
+    start = ""
+    try:
+        start = (datetime.strptime(day, "%Y%m%d") - timedelta(days=TWII_LOOKBACK_CAL_DAYS)).strftime("%Y%m%d")
+    except ValueError:
+        start = ""
     try:
         rows = conn.execute(
             """
@@ -530,21 +554,24 @@ def _twii_pct_map(conn: sqlite3.Connection, as_of: str) -> Dict[str, float]:
             FROM index_daily
             WHERE (symbol='TWII' OR symbol='^TWII')
               AND replace(CAST(date AS TEXT),'-','')<=?
-            ORDER BY replace(CAST(date AS TEXT),'-',''),
+              AND (?='' OR replace(CAST(date AS TEXT),'-','')>=?)
+            ORDER BY replace(CAST(date AS TEXT),'-','') DESC,
                      CASE WHEN symbol='TWII' THEN 0 ELSE 1 END
+            LIMIT ?
             """,
-            (as_of,),
+            (day, start, start, int(TWII_PCT_LIMIT)),
         ).fetchall()
     except sqlite3.OperationalError:
         return {}
-    ordered: List[sqlite3.Row] = []
+    newest_first: List[sqlite3.Row] = []
     seen = set()
     for row in rows:
-        day = _ymd(row["date"])
-        if not day or day in seen:
+        stamp = _ymd(row["date"])
+        if not stamp or stamp in seen:
             continue
-        seen.add(day)
-        ordered.append(row)
+        seen.add(stamp)
+        newest_first.append(row)
+    ordered = list(reversed(newest_first))
     out: Dict[str, float] = {}
     for i, row in enumerate(ordered):
         pct = _num(row["pct_change"] if "pct_change" in row.keys() else None)
@@ -807,7 +834,7 @@ def build_chip_context(
         return None
     try:
         conn.row_factory = sqlite3.Row
-        quotes = _quotes(conn, sid, day, 520)
+        quotes = _quotes(conn, sid, day, CHIP_QUOTE_LIMIT)
         if not quotes:
             return _empty_chip_base(sid, day)
         f1 = _window_sum(quotes, "foreign_net", 1)
@@ -842,6 +869,14 @@ def build_chip_context(
         tdcc = _tdcc_weekly(conn, sid)
         etf_hold = _etf_holdings_for_stock(conn, sid)
         fugle_div = _fugle_dividend(conn, sid)
+        if tdcc:
+            tdcc_status, tdcc_note = "ok", None
+        else:
+            tdcc_status, tdcc_note = "not_synced", "集保週資料尚未同步"
+        if etf_hold:
+            etf_status, etf_note = "ok", None
+        else:
+            etf_status, etf_note = "not_synced", "ETF 成分持股尚未同步"
         return {
             "symbol": sid,
             "as_of": day,
@@ -865,7 +900,11 @@ def build_chip_context(
             "daily_chips": daily_chips,
             "daily_chips_meta": dict(DAILY_CHIPS_META),
             "tdcc_weekly": tdcc,
+            "tdcc_status": tdcc_status,
+            "tdcc_note": tdcc_note,
             "etf_holdings": etf_hold,
+            "etf_status": etf_status,
+            "etf_note": etf_note,
             "fugle_dividend": fugle_div,
             **margin,
             **dt,

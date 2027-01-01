@@ -220,6 +220,9 @@ def _us_ret_3d(group: str, groups: Dict[str, Any], conn: Optional[sqlite3.Connec
     return None
 
 
+HEATMAP_MEMBER_CAP = 24
+
+
 def _load_mapping(conn: sqlite3.Connection) -> Dict[str, str]:
     if not _table(conn, "stock_fine_industry"):
         return {}
@@ -232,6 +235,149 @@ def _load_mapping(conn: sqlite3.Connection) -> Dict[str, str]:
         if key and name:
             out[key] = name
     return out
+
+
+def _mapping_get(mapping: Dict[str, str], sid: str) -> str:
+    raw = str(sid or "").strip()
+    if not raw:
+        return ""
+    return (
+        str(mapping.get(raw) or "")
+        or str(mapping.get(raw.upper()) or "")
+        or str(mapping.get(raw.lower()) or "")
+    )
+
+
+def canonical_chain_name(query: str, mapping: Optional[Dict[str, str]] = None) -> str:
+    """權威全名、短名或代號 → 產業鏈全名。找不到回空字串。"""
+    q = str(query or "").strip()
+    mapping = dict(mapping or {})
+    if not q:
+        return ""
+    hit = _mapping_get(mapping, q)
+    if hit:
+        return hit
+    chains = sorted({str(v) for v in mapping.values() if v}, key=len, reverse=True)
+    if q in chains:
+        return q
+    for full, short in _US_ALIASES:
+        if q == short or q == full:
+            if full in chains:
+                return full
+            for chain in chains:
+                if short in chain or full in chain:
+                    return chain
+    for chain in chains:
+        if chain.endswith("-" + q) or chain.endswith(q) or q == chain:
+            return chain
+    return ""
+
+
+def _disposition_ids(conn: sqlite3.Connection, as_of: str) -> set:
+    day = _ymd(as_of)
+    if not day or not _table(conn, "disposition_notices"):
+        return set()
+    cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(disposition_notices)")}
+    if "stock_id" not in cols:
+        return set()
+    start_col = "start_ymd" if "start_ymd" in cols else ("start" if "start" in cols else "")
+    end_col = "end_ymd" if "end_ymd" in cols else ("end" if "end" in cols else "")
+    try:
+        if start_col and end_col:
+            rows = conn.execute(
+                f"SELECT stock_id FROM disposition_notices "
+                f"WHERE replace(CAST({start_col} AS TEXT),'-','')<=? "
+                f"AND ({end_col} IS NULL OR {end_col}='' OR replace(CAST({end_col} AS TEXT),'-','')>=?)",
+                (day, day),
+            ).fetchall()
+        else:
+            rows = conn.execute("SELECT stock_id FROM disposition_notices").fetchall()
+    except sqlite3.OperationalError:
+        return set()
+    return {str(r[0] or "").strip() for r in rows if r and r[0]}
+
+
+def _member_card(
+    sid: str,
+    name: str,
+    quote: Optional[Dict[str, Any]],
+    *,
+    disposed: bool = False,
+) -> Dict[str, Any]:
+    q = quote or {}
+    close = _num(q.get("close"))
+    chg = _num(q.get("pct"))
+    if chg is None:
+        chg = _num(q.get("chg_pct"))
+    return {
+        "symbol": sid,
+        "name": name or "",
+        "close": None if close is None else round(float(close), 4),
+        "chg_pct": None if chg is None else round(float(chg), 4),
+        "turnover": float(q.get("turnover_twd") or 0.0),
+        "is_disposition": bool(disposed),
+    }
+
+
+def _stats_from_members(members: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    rows = list(members or [])
+    adv = dec = flat = 0
+    chgs: List[float] = []
+    for row in rows:
+        chg = _num(row.get("chg_pct"))
+        if chg is None:
+            flat += 1
+            continue
+        chgs.append(float(chg))
+        if chg > 1e-9:
+            adv += 1
+        elif chg < -1e-9:
+            dec += 1
+        else:
+            flat += 1
+    n = len(rows)
+    avg = round(sum(chgs) / len(chgs), 4) if chgs else None
+    ratio = round(adv / n, 4) if n else None
+    return {
+        "member_count": n,
+        "adv_count": adv,
+        "dec_count": dec,
+        "flat_count": flat,
+        "adv_ratio": ratio,
+        "avg_chg_pct": avg,
+    }
+
+
+def _chain_members_list(
+    mapping: Dict[str, str],
+    chain: str,
+    names: Dict[str, str],
+    day_q: Dict[str, Dict[str, Any]],
+    disposed: set,
+    *,
+    cap: int = HEATMAP_MEMBER_CAP,
+    include_disposition: bool = False,
+) -> List[Dict[str, Any]]:
+    sids = [sid for sid, name in mapping.items() if name == chain]
+    seen = set()
+    uniq: List[str] = []
+    for sid in sids:
+        key = str(sid)
+        if key in seen:
+            continue
+        seen.add(key)
+        uniq.append(key)
+    cards = [
+        _member_card(sid, names.get(sid, ""), day_q.get(sid), disposed=sid in disposed)
+        for sid in uniq
+    ]
+    cards.sort(key=lambda r: (-float(r.get("turnover") or 0), str(r.get("symbol") or "")))
+    if cap and len(cards) > cap:
+        cards = cards[:cap]
+    if not include_disposition:
+        for row in cards:
+            row.pop("is_disposition", None)
+    return cards
 
 
 def _load_names(conn: sqlite3.Connection, sids: Sequence[str]) -> Dict[str, str]:
@@ -1357,6 +1503,8 @@ def _heatmap_bundle_compute(
         twii_pct = 0.0
         names: Dict[str, str] = {}
         clusters: List[Dict[str, Any]] = []
+        member_quotes: Dict[str, Dict[str, Any]] = {}
+        disposed: set = set()
         if rows_hit:
             table_rows = list(rows_hit.get("table_rows") or [])
             source = rows_hit.get("source") or source
@@ -1390,6 +1538,12 @@ def _heatmap_bundle_compute(
             )
         elif not names:
             names = _load_names(conn, list(mapping))
+        if as_of_day and mapping:
+            try:
+                member_quotes = (_load_quotes(conn, list(mapping), as_of_day, as_of_day) or {}).get(as_of_day) or {}
+            except sqlite3.OperationalError:
+                member_quotes = {}
+            disposed = _disposition_ids(conn, as_of_day)
     finally:
         conn.close()
     ranked = sorted(table_rows, key=lambda r: (-float(r.get("turnover_share") or 0), r.get("chain") or ""))
@@ -1398,6 +1552,19 @@ def _heatmap_bundle_compute(
         row["flow_state_zh"] = FLOW_STATE_ZH.get(str(row.get("flow_state") or ""), str(row.get("flow_state") or ""))
         if row.get("leader_symbol"):
             row["leader_name"] = names.get(str(row["leader_symbol"]), "")
+        chain = str(row.get("chain") or "")
+        members = _chain_members_list(
+            mapping, chain, names, member_quotes, disposed, cap=HEATMAP_MEMBER_CAP, include_disposition=False,
+        ) if chain else []
+        stats = _stats_from_members(members)
+        row["members"] = members
+        row["member_count"] = stats["member_count"]
+        row["adv_count"] = stats["adv_count"]
+        row["dec_count"] = stats["dec_count"]
+        row["flat_count"] = stats["flat_count"]
+        if stats["adv_ratio"] is not None:
+            row["adv_ratio"] = stats["adv_ratio"]
+        row["avg_chg_pct"] = stats["avg_chg_pct"]
     tabs = {k: [r for r in ranked if r.get("flow_state") == k] for k in TABS}
     if regime == "risk_off":
         default_tab = "safe_haven"
@@ -1502,7 +1669,7 @@ def locate_symbol_chain_tab(
     conn = _ro(db_path)
     try:
         mapping = _load_mapping(conn)
-        chain = mapping.get(sid) or mapping.get(sid.upper()) or mapping.get(sid.lower()) or ""
+        chain = canonical_chain_name(sid, mapping)
         if _table(conn, "stock_universe"):
             cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(stock_universe)")}
             if "industry" in cols and "stock_id" in cols:
@@ -1526,6 +1693,8 @@ def locate_symbol_chain_tab(
         "industry": industry,
         "industry_chain": chain,
         "tab": tab or None,
+        "heatmap_tab": tab or None,
+        "sector_canonical": chain,
         "tab_index": idx,
         "tab_zh": FLOW_STATE_ZH.get(tab, "") if tab else "",
     }
@@ -1561,7 +1730,8 @@ def get_stock_industry_context(
 ) -> Optional[Dict[str, Any]]:
     if persist:
         persist = False
-    sid = str(symbol or "").strip().upper()
+    sid = str(symbol or "").strip()
+    sid_key = sid.upper()
     if not sid:
         return None
     try:
@@ -1570,7 +1740,12 @@ def get_stock_industry_context(
         return None
     try:
         mapping = _load_mapping(conn)
-        chain = mapping.get(sid)
+        chain = canonical_chain_name(sid, mapping) or canonical_chain_name(sid_key, mapping)
+        if not chain:
+            for tag in _seed_tags_for(sid) + _seed_tags_for(sid_key):
+                chain = canonical_chain_name(tag, mapping)
+                if chain:
+                    break
         if not chain:
             return None
         as_of_day = _ymd(as_of)
@@ -1583,7 +1758,7 @@ def get_stock_industry_context(
         rows = list(bundle.get("ranked") or [])
         flow = next((r for r in rows if r.get("chain") == chain), None)
         members = [k for k, v in mapping.items() if v == chain] if chain else []
-        names = _load_names(conn, members or [sid])
+        names = _load_names(conn, members or [sid, sid_key])
         day_q = {}
         if as_of_day and members:
             quotes = _load_quotes(conn, members, as_of_day, as_of_day)
@@ -1622,11 +1797,15 @@ def get_stock_industry_context(
                 "broken": bool((flow or {}).get("leader_broken")),
             }
         state = (flow or {}).get("flow_state") or "neutral"
+        tab_map = dict((bundle.get("payload") or {}).get("chain_tab") or {})
+        heatmap_tab = str(tab_map.get(chain) or "") or None
         return {
-            "symbol": sid,
+            "symbol": sid_key or sid,
             "as_of": as_of_day,
             "chain": chain,
-            "secondary_tags": _secondary_tags(sid),
+            "sector_canonical": chain,
+            "heatmap_tab": heatmap_tab,
+            "secondary_tags": _secondary_tags(sid) or _secondary_tags(sid_key),
             "flow_state": state,
             "flow_state_zh": FLOW_STATE_ZH.get(state, state),
             "streak_days": int((flow or {}).get("streak_days") or 0),
@@ -1647,3 +1826,58 @@ def get_stock_industry_context(
         }
     finally:
         conn.close()
+
+
+def lookup_sector_members(
+    db_path: str,
+    *,
+    symbol: str = "",
+    chain: str = "",
+    as_of: Optional[str] = None,
+    persist: bool = False,
+) -> Dict[str, Any]:
+    """全產業鏈成分股清單。未入四態榜仍回傳全體同鏈；persist 一律視為 False。"""
+    if persist:
+        persist = False
+    sid = str(symbol or "").strip()
+    raw_chain = str(chain or "").strip()
+    conn = _ro(db_path)
+    try:
+        mapping = _load_mapping(conn)
+        as_of_day = _ymd(as_of)
+        if not as_of_day and _table(conn, "daily_quotes"):
+            row = conn.execute("SELECT MAX(date) FROM daily_quotes").fetchone()
+            as_of_day = _ymd((row or [""])[0])
+        canonical = canonical_chain_name(raw_chain, mapping) if raw_chain else ""
+        if not canonical and sid:
+            canonical = canonical_chain_name(sid, mapping)
+            if not canonical:
+                for tag in _seed_tags_for(sid) + _seed_tags_for(sid.upper()):
+                    canonical = canonical_chain_name(tag, mapping)
+                    if canonical:
+                        break
+        sids = [k for k, v in mapping.items() if v == canonical] if canonical else []
+        names = _load_names(conn, sids)
+        day_q: Dict[str, Dict[str, Any]] = {}
+        if as_of_day and sids:
+            day_q = (_load_quotes(conn, sids, as_of_day, as_of_day) or {}).get(as_of_day) or {}
+        disposed = _disposition_ids(conn, as_of_day)
+        members = _chain_members_list(
+            mapping, canonical, names, day_q, disposed, cap=0, include_disposition=True,
+        )
+        stats = _stats_from_members(members)
+    finally:
+        conn.close()
+    bundle = _heatmap_bundle(db_path, as_of_day, "chop") if canonical else {}
+    tab_map = dict(((bundle or {}).get("payload") or {}).get("chain_tab") or {})
+    tab = str(tab_map.get(canonical) or "") or None
+    return {
+        "ok": True,
+        "as_of": as_of_day,
+        "symbol": sid.upper() if sid else "",
+        "query_chain": raw_chain or None,
+        "sector_canonical": canonical or None,
+        "heatmap_tab": tab,
+        "members": members,
+        **stats,
+    }
