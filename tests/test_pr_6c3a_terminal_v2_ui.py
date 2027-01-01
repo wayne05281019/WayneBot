@@ -184,8 +184,12 @@ def test_canvas_hover_box_targets_and_tape():
     assert "#seg-layers button[data-layer]" in APP
     assert "懸停框：" in APP and "僅頂部列（零遮擋）" in APP
     assert "t.label + '：' + t.px_text" in CANVAS
-    assert "目標1：" in CANVAS
-    assert "' ～ '" in CANVAS or " ～ ' + far" in CANVAS
+    assert "pres.primary_target_text" in CANVAS
+    assert "primary_target_text ? pres.primary_target_text" in CANVAS
+    assert "'目標 ' + (idx + 1) + ': '" in CANVAS
+    assert "join('｜')" in CANVAS
+    assert "遠目標 " not in CANVAS
+    assert " ～ ' + far" not in CANVAS
     assert "'均 ' + tapePx(vwap, index)" in CANVAS
     assert "y: y(vwap)" in CANVAS
     assert "y: y(bars[tail].vwap)" not in CANVAS
