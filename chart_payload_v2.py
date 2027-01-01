@@ -600,6 +600,228 @@ def _aligned_pattern(res: Any, direction: Any) -> Any:
     return pattern
 
 
+_BOUND_CODES = {
+    "DOUBLE_BOTTOM", "DOUBLE_TOP", "TRIPLE_BOTTOM", "TRIPLE_TOP",
+    "HS_BOTTOM", "HS_TOP", "BROKEN_BOTTOM", "BROKEN_TOP",
+    "V_BOTTOM", "V_TOP", "TRI_SYM", "TRI_ASC", "TRI_DESC",
+    "WEDGE_FALLING", "WEDGE_RISING", "BOX_RANGE",
+    "BOX_ACCUMULATION", "BOX_CONTINUATION", "BOX_DISTRIBUTION",
+    "GAP_BREAKAWAY", "GAP_MEASURING", "GAP_EXHAUSTION",
+}
+
+
+def _bar_clock(ts: Any) -> str:
+    digits = "".join(ch for ch in str(ts or "") if ch.isdigit())
+    if len(digits) >= 12:
+        return digits[8:12]
+    return digits[-4:] if len(digits) >= 4 else ""
+
+
+def align_15m_session_tail(
+    bars: Sequence[Dict[str, Any]],
+    *,
+    market: str = "",
+) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """統一 15 分末桶標籤為收盤 13:30，並拿掉無量幽靈尾桶。不把最後一筆真實成交量洗成 0。"""
+    kind = session_kind(market)
+    note: Dict[str, Any] = {"aligned_close_label": False, "dropped_zero_tail": 0}
+    rows = [dict(b) for b in (bars or []) if isinstance(b, dict)]
+    if kind in {"emerging", "us"} or not rows:
+        return rows, note
+    dropped = 0
+    while len(rows) >= 2:
+        last = rows[-1]
+        clock = _bar_clock(last.get("t"))
+        vol = float(last.get("v") or 0)
+        if clock == "1330" and vol <= 0:
+            rows.pop()
+            dropped += 1
+            continue
+        o, h, lo, c = last.get("o"), last.get("h"), last.get("l"), last.get("c")
+        if clock in {"1315", "1330"} and vol <= 0 and o == h == lo == c:
+            prev_vol = float(rows[-2].get("v") or 0)
+            if prev_vol > 0:
+                rows.pop()
+                dropped += 1
+                continue
+        break
+    note["dropped_zero_tail"] = dropped
+    last = rows[-1]
+    clock = _bar_clock(last.get("t"))
+    day = _ymd(last.get("t"))
+    if clock == "1315" and day:
+        last = dict(last)
+        last["t"] = f"{day}1330"
+        last["bucket_start"] = f"{day}1315"
+        last["label_clock"] = "13:30"
+        last["bar_role"] = last.get("bar_role") or "session_close"
+        rows[-1] = last
+        note["aligned_close_label"] = True
+    return rows, note
+
+
+def minute_completeness_note(
+    *,
+    market: str,
+    is_etf: bool,
+    bars15: Sequence[Any],
+    bars60: Sequence[Any],
+    native_15_count: int,
+) -> Dict[str, Any]:
+    n15 = len(list(bars15 or []))
+    n60 = len(list(bars60 or []))
+    out: Dict[str, Any] = {
+        "count_15m": n15,
+        "count_60m": n60,
+        "native_15m_rows": int(native_15_count),
+        "incomplete": False,
+        "note": None,
+    }
+    if market in {"index"}:
+        return out
+    if int(native_15_count) <= 0 and n15 == 0:
+        out["incomplete"] = True
+        out["note"] = (
+            "minute_bars 沒有 15 分列，不是 payload 誤裁；"
+            f"60 分當日可見 {n60} 根。ETF／個股若原始庫只有整點 60 分，前端不要發明 15 分 K。"
+            if is_etf or n60
+            else "minute_bars 沒有 15 分列。"
+        )
+    return out
+
+
+def build_pattern_bound(
+    pattern: Any,
+    frame: pd.DataFrame,
+    *,
+    primary_code: str = "",
+    tick_market: str = "",
+) -> Optional[Dict[str, Any]]:
+    """有名就要有線：把主判型態的上下緣／頸線整理成可畫座標。不捏造沒有高低依據的點。"""
+    code = str(primary_code or getattr(pattern, "code", "") or "")
+    if code not in _BOUND_CODES:
+        return None
+    if frame is None or getattr(frame, "empty", True):
+        return None
+    lines = list(getattr(pattern, "lines", None) or []) if pattern is not None else []
+    pts = list(getattr(pattern, "points", None) or []) if pattern is not None else []
+    neck = getattr(pattern, "neck", None) if pattern is not None else None
+    name = str(getattr(pattern, "name", "") or code)
+    start_idx = 0
+    end_idx = len(frame) - 1
+    upper = lower = None
+    roles: List[str] = []
+    def _as_point(item: Any) -> Optional[Tuple[int, float]]:
+        if isinstance(item, (list, tuple)) and len(item) >= 2:
+            try:
+                return int(item[0]), float(item[1])
+            except (TypeError, ValueError):
+                return None
+        return None
+
+    def _as_segment(line: Any) -> Optional[Tuple[Any, str]]:
+        if not isinstance(line, (list, tuple)):
+            return None
+        if len(line) == 2 and isinstance(line[1], str):
+            return line[0], line[1]
+        if len(line) == 2 and _as_point(line[0]) and _as_point(line[1]):
+            return line, ""
+        return None
+
+    if lines:
+        ys = []
+        idxs = []
+        for line in lines:
+            parsed = _as_segment(line)
+            if parsed is None and isinstance(line, (list, tuple)):
+                for inner in line:
+                    parsed = _as_segment(inner)
+                    if parsed is None:
+                        continue
+                    ends, lab = parsed
+                    roles.append(str(lab or ""))
+                    pts = ends if isinstance(ends, (list, tuple)) else ()
+                    for item in pts:
+                        pt = _as_point(item)
+                        if pt is None:
+                            continue
+                        idxs.append(pt[0])
+                        ys.append(pt[1])
+                continue
+            if parsed is None:
+                continue
+            ends, lab = parsed
+            roles.append(str(lab or ""))
+            pts = ends if isinstance(ends, (list, tuple)) else ()
+            for item in pts:
+                pt = _as_point(item)
+                if pt is None:
+                    continue
+                idxs.append(pt[0])
+                ys.append(pt[1])
+        if idxs:
+            start_idx, end_idx = min(idxs), max(idxs)
+        if ys:
+            upper, lower = max(ys), min(ys)
+    if (upper is None or lower is None) and pts:
+        ys = []
+        idxs = []
+        for item in pts:
+            if not isinstance(item, (list, tuple)) or len(item) < 2:
+                continue
+            idxs.append(int(item[0]))
+            try:
+                ys.append(float(item[1]))
+            except (TypeError, ValueError):
+                continue
+        if idxs:
+            start_idx, end_idx = min(start_idx, min(idxs)) if lines else min(idxs), max(end_idx, max(idxs))
+        if ys:
+            upper = max(ys) if upper is None else upper
+            lower = min(ys) if lower is None else lower
+    derived = False
+    if (upper is None or lower is None) and code.startswith("BOX"):
+        seg = frame.tail(40)
+        try:
+            upper = float(seg["high"].max())
+            lower = float(seg["low"].min())
+            start_idx = max(0, len(frame) - len(seg))
+            end_idx = len(frame) - 1
+            derived = True
+            roles = roles or ["箱頂", "箱底"]
+        except (TypeError, ValueError, KeyError):
+            return None
+    if upper is None and neck is not None:
+        try:
+            upper = lower = float(neck)
+            roles = roles or ["頸線"]
+        except (TypeError, ValueError):
+            return None
+    if upper is None or lower is None:
+        return {
+            "code": code,
+            "name_zh": name,
+            "missing_coords": True,
+            "note": "原始型態未附可畫座標，未捏造點位",
+        }
+    start_idx = max(0, min(int(start_idx), len(frame) - 1))
+    end_idx = max(0, min(int(end_idx), len(frame) - 1))
+    start_date = _ymd(frame["date"].iloc[start_idx]) if "date" in frame.columns else ""
+    end_date = _ymd(frame["date"].iloc[end_idx]) if "date" in frame.columns else ""
+    return {
+        "code": code,
+        "name_zh": name,
+        "start_date": start_date,
+        "end_date": end_date,
+        "upper_px": _tick(upper, tick_market),
+        "lower_px": _tick(lower, tick_market),
+        "neck_px": _tick(neck, tick_market) if neck is not None else _tick((float(upper) + float(lower)) / 2.0, tick_market),
+        "line_roles": [r for r in roles if r] or (["箱頂", "箱底"] if code.startswith("BOX") else ["頸線"]),
+        "derived_from_window": derived,
+        "missing_coords": False,
+    }
+
+
 def _pin_price(frame: pd.DataFrame, idx: int, kind: str) -> Tuple[float, str]:
     i = max(0, min(int(idx), len(frame) - 1))
     if str(kind).upper().startswith("H") or str(kind).upper() == "TOP":
@@ -1429,6 +1651,10 @@ def build_chart_payload_v2(
     bars60 = resolved["bars"]
     bars30 = clean_session_bars(ladder["bars_30m_raw"], interval="30", market=session_market)
     bars15 = [] if (frozen or disposition) else ladder["bars_15m"]
+    native_15_n = len(bars15_all or [])
+    tail_note: Dict[str, Any] = {}
+    if bars15:
+        bars15, tail_note = align_15m_session_tail(bars15, market=session_market)
     cov60 = day_coverage(bars60, latest_daily or as_of, interval="60", market=session_market)
     cov30 = day_coverage(bars30, latest_daily or as_of, interval="30", market=session_market)
     cov15 = day_coverage(bars15, latest_daily or as_of, interval="15", market=session_market)
@@ -1594,16 +1820,22 @@ def build_chart_payload_v2(
     dual = dict(verdict.get("dual_basis") or {})
     from structure_readout import (
         PRICE_BASIS_NOTE,
+        boundary_copy,
         build_targets,
         confirm_stage,
         drop_inverted_parabolic_confirm,
         dual_scenarios_payload,
+        enabled_pattern_guide,
+        level_diff_note_for,
+        level_origins_for,
         macro_weekly_levels,
+        pattern_guide_for,
         separate_defense,
         short_structure_defense,
         split_elim_rows,
         support_ladder,
         wave_anchor_note,
+        wave_guide_for,
         disposition_volume_stats,
     )
 
@@ -1800,6 +2032,99 @@ def build_chart_payload_v2(
     bear_tag = bear_15m_tag(bars15, subwave.get("zigzag_pct_15m"), direction)
     wave_meta["wave_rule_tags"] = list(dict.fromkeys(list(wave_meta["wave_rule_tags"]) + ([bear_tag] if bear_tag else [])))
     wave_pivots = [] if frozen_meta else daily_wave_pivots(res, structure_frame_used, tick_market)
+    pattern_obj = _aligned_pattern(res, direction)
+    pattern_bound = build_pattern_bound(
+        pattern_obj,
+        adj if not adj.empty else raw,
+        primary_code=str(verdict.get("primary_code") or ""),
+        tick_market=tick_market,
+    )
+    if pattern_bound is None and str(verdict.get("primary_code") or "") in _BOUND_CODES:
+        pattern_bound = build_pattern_bound(
+            pattern_obj or type("P", (), {"code": verdict.get("primary_code"), "name": verdict.get("primary_name_zh"), "lines": [], "points": [], "neck": stage.get("confirm_px")})(),
+            adj if not adj.empty else raw,
+            primary_code=str(verdict.get("primary_code") or ""),
+            tick_market=tick_market,
+        )
+    fib_pack = dict(getattr(res, "fib_pack", None) or {})
+    if not fib_pack and res is not None and not adj.empty:
+        from headless_core import projection_pack as _projection_pack
+
+        fib_pack = _projection_pack(adj, bull=str(direction or "") != "bear")
+    fib_out = None
+    if fib_pack:
+        ratios = dict(fib_pack.get("ratios") or {})
+        if not ratios:
+            try:
+                lo = float(fib_pack.get("anchor_low_px") or 0)
+                hi = float(fib_pack.get("anchor_high_px") or 0)
+            except (TypeError, ValueError):
+                lo = hi = 0.0
+            if lo > 0 and hi > lo:
+                span = hi - lo
+                ratios = {
+                    "0.382": round(hi - span * 0.382, 4),
+                    "0.500": round(hi - span * 0.500, 4),
+                    "0.618": round(hi - span * 0.618, 4),
+                    "0.786": round(hi - span * 0.786, 4),
+                }
+        fib_out = {
+            "anchor_low_date": fib_pack.get("anchor_low_date"),
+            "anchor_low_px": fib_pack.get("anchor_low_px"),
+            "anchor_high_date": fib_pack.get("anchor_high_date"),
+            "anchor_high_px": fib_pack.get("anchor_high_px"),
+            "direction": fib_pack.get("direction"),
+            "ratios": ratios,
+            "fib_guide": fib_pack.get("fib_guide"),
+            "clusters": fib_pack.get("clusters") or [],
+        }
+    neck_px = None
+    if pattern_bound:
+        neck_px = pattern_bound.get("neck_px")
+    if neck_px is None:
+        neck_px = getattr(pattern_obj, "neck", None)
+    tgt0 = None
+    rows = list(levels.get("targets") or [])
+    if rows:
+        tgt0 = rows[0].get("target_px") if isinstance(rows[0], dict) else rows[0]
+    bound_note = boundary_copy(close, levels.get("confirm_px"), levels.get("defense_px"))
+    if bound_note:
+        levels["confirm_reason"] = bound_note["note"]
+        levels["next_stage"] = bound_note["label"]
+        levels["level_note"] = bound_note["note"]
+    wave_label = (
+        (wave_pivots[-1].get("raw_label") if wave_pivots else None)
+        or wave_meta.get("underlying_wave_label")
+        or verdict.get("primary_name_zh")
+    )
+    minute_note = minute_completeness_note(
+        market=market, is_etf=is_etf, bars15=bars15, bars60=bars60, native_15_count=native_15_n,
+    )
+    if tail_note:
+        minute_note["align_15m"] = tail_note
+    honesty["minute_completeness"] = minute_note
+    extras = {
+        "pattern_bound": pattern_bound,
+        "pattern_guide": pattern_guide_for(verdict.get("primary_code")),
+        "pattern_guide_all": enabled_pattern_guide(),
+        "wave_guide": wave_guide_for(
+            label=wave_label,
+            mode=wave_meta.get("underlying_wave_mode") or verdict.get("primary_code"),
+            direction=direction,
+            raw_label=wave_label,
+        ),
+        "level_origins": level_origins_for(
+            primary=verdict.get("primary_code"),
+            confirm_px=levels.get("confirm_px"),
+            defense_px=levels.get("defense_px"),
+            invalidation_px=invalidation,
+            target_px=tgt0,
+            neck_px=neck_px,
+            pattern_name=verdict.get("primary_name_zh"),
+        ),
+        "level_diff_note": level_diff_note_for(neck_px, levels.get("defense_px")),
+        "fib": fib_out,
+    }
     return {
         "meta": {
             "schema_version": SCHEMA,
@@ -1886,4 +2211,11 @@ def build_chart_payload_v2(
         "main_force_intent": main_force,
         "daily_wave_pivots": wave_pivots,
         "wave_meta": wave_meta,
+        "pattern_bound": extras["pattern_bound"],
+        "pattern_guide": extras["pattern_guide"],
+        "pattern_guide_all": extras["pattern_guide_all"],
+        "wave_guide": extras["wave_guide"],
+        "level_origins": extras["level_origins"],
+        "level_diff_note": extras["level_diff_note"],
+        "fib": extras["fib"],
     }
