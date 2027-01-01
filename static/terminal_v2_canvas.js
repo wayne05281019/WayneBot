@@ -28,10 +28,13 @@
   var PRIORITY = { invalidation: 0, defense_invalidation: 0, defense: 1, confirm: 2, price: 3, target: 4 };
 
   function prep(canvas) {
-    var rect = canvas.getBoundingClientRect();
+    var host = canvas.parentElement || canvas;
+    var rect = host.getBoundingClientRect();
     var dpr = Math.min(window.devicePixelRatio || 1, 3);
     var w = Math.max(1, Math.round(rect.width));
     var h = Math.max(1, Math.round(rect.height));
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
@@ -40,6 +43,26 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
     return { ctx: ctx, W: w, H: h };
+  }
+
+  function labelDupKey(rq) {
+    var bar = String(rq.barKey || rq.date || rq.order || '');
+    var px = Number(rq.price);
+    if (!isFinite(px)) px = Number(rq.y);
+    var pxs = isFinite(px) ? px.toFixed(2) : '';
+    return bar + '|' + Math.round(Number(rq.x) || 0) + '|' + pxs + '|' + String(rq.text || '');
+  }
+
+  function dedupLabelRequests(requests) {
+    var seen = Object.create(null);
+    var out = [];
+    (requests || []).forEach(function (rq) {
+      var k = labelDupKey(rq);
+      if (seen[k]) return;
+      seen[k] = true;
+      out.push(rq);
+    });
+    return out;
   }
 
   function overlap(a, b) {
@@ -182,10 +205,13 @@
 
   /* ---------- 圖內標籤：極性鎖定同側、偏移有上限、邊界同高側放 ---------- */
   function scheduleLabels(ctx, requests, box, reserved, candles) {
+    requests = dedupLabelRequests(requests);
     var placed = [];
     var dropped = 0;
     var MAX_GAP = 48;
     var gaps = [10, 18, 28, 38, 48];
+    var spanX = (box.x1 - box.x0) || 1;
+    var lateX = box.x0 + spanX * 0.78;
     var peak = null, valley = null;
     requests.forEach(function (rq) {
       var p = labelPole(rq);
@@ -213,6 +239,13 @@
           cands.push({ x: rq.x + 3, y: yd }, { x: rq.x - 3 - w, y: yd }, { x: rq.x - w / 2, y: yd });
         }
       });
+      if (rq.x >= lateX) {
+        var step;
+        for (step = 8; step <= 56; step += 8) {
+          if (pole === 'up') cands.push({ x: rq.x - w - 8, y: (rq.top ?? rq.y) - step - h });
+          else cands.push({ x: rq.x - w - 8, y: (rq.bottom ?? rq.y) + step });
+        }
+      }
       var ySide = Math.max(box.y0 + 2, Math.min(box.y1 - h - 2, rq.y - h / 2));
       if (pole === 'up') ySide = Math.min(ySide, rq.y - h / 2);
       else ySide = Math.max(ySide, rq.y - h / 2);
@@ -232,9 +265,13 @@
         for (var i = 0; i < cands.length; i++) {
           var r = { x: cands[i].x, y: cands[i].y, w: w, h: h, side: !!cands[i].side };
           if (!inside(r, box)) continue;
-          if (placed.some(function (p) { return overlap(r, p); })) continue;
-          if (reserved.some(function (p) { return overlap(r, p); })) continue;
-          if (pass === 0 && candles.some(c => overlap(r, c))) continue;
+          var pad = rq.x >= lateX ? 6 : 1;
+          var hits = function (p) {
+            return r.x < p.x + p.w + pad && p.x < r.x + r.w + pad && r.y < p.y + p.h + pad && p.y < r.y + r.h + pad;
+          };
+          if (placed.some(hits)) continue;
+          if (reserved.some(hits)) continue;
+          if (pass === 0 && candles.some(hits)) continue;
           hit = r;
           break;
         }
@@ -808,7 +845,7 @@
     });
 
     var labelBox = { x0: plot.x0, x1: plot.x1, y0: price.y0, y1: price.y1 };
-    var ls = scheduleLabels(ctx, labelReq, labelBox, pinReserved, candles);
+    var ls = scheduleLabels(ctx, dedupLabelRequests(labelReq), labelBox, pinReserved, candles);
     out.labels = ls.placed.map(function (r) {
       return { x: r.x, y: r.y, w: r.w, h: r.h, text: r.text, prio: r.prio, pole: r.pole, ay: r.ay };
     });
@@ -963,7 +1000,8 @@
         if (!candle) return;
         var pole = (pt.kind === 'BOTTOM' || pt.kind === 'L') ? 'down' : 'up';
         (minuteOnDaily ? subLabels : labelReq).push({ x: p[1], y: p[2], text: pointText(pt), top:yOf(candle.h), bottom:yOf(candle.l),
-          kind: pt.kind, pole: pole, prio: prio, color: color, small: !macro, order: order });
+          kind: pt.kind, pole: pole, prio: prio, color: color, small: !macro, order: order,
+          price: pt.price, barKey: keyOf(pt) });
       });
       order += 1;
     });
@@ -996,6 +1034,7 @@
     var firstKey = ymdKey(bars[start] && bars[start].trade_date);
     var vis = [];
     var leftClip = null;
+    var seenPv = Object.create(null);
     for (var p = 0; p < pivots.length; p++) {
       var pv = pivots[p] || {};
       var px = Number(pv.price);
@@ -1005,6 +1044,9 @@
       if (idx == null && pv.idx != null && pv.idx >= 0 && pv.idx < bars.length) idx = pv.idx;
       var lab = String(pv.label || pv.sub_label || pv.wave || pv.wave_label || '').trim();
       var kind = String(pv.kind || '');
+      var dup = (idx != null ? String(idx) : key) + '|' + px.toFixed(2) + '|' + lab;
+      if (seenPv[dup]) continue;
+      seenPv[dup] = true;
       if (idx == null) {
         if (key && firstKey && key < firstKey) {
           leftClip = { i: start, x: price.x0, y: yOf(px), price: px, label: lab, kind: kind, clipped: true };
@@ -1048,7 +1090,8 @@
       labelReq.push({
         x: pt.x, y: pt.y, text: pt.label, kind: pt.kind || 'wave',
         pole: (pt.kind === 'L' || pt.kind === 'BOTTOM') ? 'down' : 'up',
-        prio: 0, color: C.macro, small: false, order: q,
+        prio: 0, color: C.macro, small: false, order: q, price: pt.price,
+        barKey: String(bars[pt.i] && bars[pt.i].trade_date || ''),
         top: candle ? yOf(candle.h) : pt.y - 12, bottom: candle ? yOf(candle.l) : pt.y + 12
       });
     }
@@ -1233,6 +1276,7 @@
     volumeText,
     fmtPx,
     drawPane: drawPane,
-    _overlap: overlap
+    _overlap: overlap,
+    _dedupLabelRequests: dedupLabelRequests
   };
 })();

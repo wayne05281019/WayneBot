@@ -115,6 +115,7 @@
         <div class="pane" id="pane-minute">
           <canvas class="layer-base"></canvas><canvas class="layer-hud"></canvas>
         </div>
+        <div id="switch-loading" hidden role="status">切換讀取中…</div>
       </div>
     </div>
     <aside id="side">
@@ -203,7 +204,7 @@
         <button type="button" role="tab" data-heat-tab="rotate_out">輪出防洗碗</button>
       </div>
       <div id="heat-list" class="heat-list" role="tabpanel"></div>
-      <p id="heat-empty" class="heat-empty" hidden></p>
+      <p id="heat-empty" class="heat-empty" hidden role="status" aria-live="polite"></p>
       <section id="heat-clusters" class="heat-clusters" aria-label="跨鏈逆勢群聚" hidden></section>
     </div>
   </section>
