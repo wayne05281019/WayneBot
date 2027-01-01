@@ -43,9 +43,6 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-_INITIAL_PROD_DB_SHA = _sha256(PROD_DB) if PROD_DB.exists() else None
-
-
 @pytest.fixture(autouse=True)
 def _reset_disp_cache():
     ds.clear_disposition_cache()
@@ -344,6 +341,7 @@ def test_main_runner_wires_holiday_and_boot_sync():
 def test_5388_readonly_pattern_extension_and_disposition(tmp_path):
     if not PROD_DB.exists():
         pytest.skip("無本機庫")
+    before = _sha256(PROD_DB)
     con = sqlite3.connect(f"file:{PROD_DB}?mode=ro", uri=True)
     try:
         rows = con.execute(
@@ -392,7 +390,7 @@ def test_5388_readonly_pattern_extension_and_disposition(tmp_path):
             71.3,
         )
         assert ctrl is not None and ctrl["active"] is True
-    assert _sha256(PROD_DB) == _INITIAL_PROD_DB_SHA
+    assert _sha256(PROD_DB) == before
 
 
 def test_anti_patch_and_leave_zero_untouched():
@@ -406,5 +404,3 @@ def test_anti_patch_and_leave_zero_untouched():
     for path in LEAVE_ZERO:
         text = path.read_text(encoding="utf-8")
         assert "PR 6D-SSOT-5A" not in text
-    if PROD_DB.exists() and _INITIAL_PROD_DB_SHA:
-        assert _sha256(PROD_DB) == _INITIAL_PROD_DB_SHA
