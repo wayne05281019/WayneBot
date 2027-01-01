@@ -943,6 +943,9 @@ def separate_defense(
     inv_px = float(invalidation)
     max_sep = _max_sep_pct(df, close)
     if abs(defense_px - inv_px) > 1e-9:
+        rel = abs(defense_px - inv_px) / close if close > 1e-9 else abs(defense_px - inv_px)
+        if rel < 0.01:
+            return defense, invalidation, "defense_invalidation_same_structure_near"
         d2, i2, note = clamp_invalidation_distance(
             df, defense, invalidation, bull=bull, market=market,
             primary_code=primary_code, liquidity_frozen=liquidity_frozen,
@@ -958,6 +961,140 @@ def separate_defense(
     if far_note == "defense_far_no_near_structure":
         return defense, invalidation, far_note
     return defense, invalidation, "defense_equals_invalidation_same_structure"
+
+
+DISPOSITION_NEAR_DISCONNECT = 0.15
+DISPOSITION_VOL_SHRINK = 0.85
+SUBWAVE_DISP_NOTE = "分盤搓合期間不採計 15 分細微波，以日線型態與防守位為準"
+
+
+def _disposition_bar_rows(daily_bars) -> List[Dict[str, float]]:
+    """把日 K 列或 DataFrame 收成 date／close／low／volume，缺欄就跳過。"""
+    rows: List[Dict[str, float]] = []
+    if daily_bars is None:
+        return rows
+    if isinstance(daily_bars, pd.DataFrame):
+        if daily_bars.empty:
+            return rows
+        dates = daily_bars["date"] if "date" in daily_bars.columns else daily_bars.index
+        closes = daily_bars["close"] if "close" in daily_bars.columns else None
+        lows = daily_bars["low"] if "low" in daily_bars.columns else closes
+        vols = daily_bars["volume"] if "volume" in daily_bars.columns else None
+        for i in range(len(daily_bars)):
+            day = _ymd(dates.iloc[i] if hasattr(dates, "iloc") else dates[i])
+            try:
+                close = float(closes.iloc[i]) if closes is not None else None
+            except (TypeError, ValueError, AttributeError):
+                close = None
+            try:
+                low = float(lows.iloc[i]) if lows is not None else close
+            except (TypeError, ValueError, AttributeError):
+                low = close
+            try:
+                vol = float(vols.iloc[i]) if vols is not None else None
+            except (TypeError, ValueError, AttributeError):
+                vol = None
+            if day and close is not None and close > 0:
+                rows.append({"date": day, "close": close, "low": low if low and low > 0 else close, "volume": vol or 0.0})
+        return rows
+    for bar in daily_bars or []:
+        if not isinstance(bar, dict):
+            continue
+        day = _ymd(bar.get("trade_date") or bar.get("date") or bar.get("timestamp"))
+        ohlc = bar.get("ohlc_adj") if isinstance(bar.get("ohlc_adj"), dict) else None
+        if not ohlc:
+            ohlc = bar.get("ohlc_raw") if isinstance(bar.get("ohlc_raw"), dict) else {}
+        try:
+            close = float(ohlc.get("c") if ohlc.get("c") is not None else bar.get("close"))
+        except (TypeError, ValueError):
+            continue
+        try:
+            low = float(ohlc.get("l") if ohlc is not None and ohlc.get("l") is not None else bar.get("low") or close)
+        except (TypeError, ValueError):
+            low = close
+        try:
+            vol = float(bar.get("volume") or 0.0)
+        except (TypeError, ValueError):
+            vol = 0.0
+        if day and close > 0:
+            rows.append({"date": day, "close": close, "low": low if low > 0 else close, "volume": vol})
+    return rows
+
+
+def evaluate_disposition_control(
+    daily_bars,
+    disposition_meta: Optional[Dict[str, Any]],
+    defense_px: Optional[float],
+) -> Optional[Dict[str, Any]]:
+    """處置期間才給客觀控盤狀態；非處置或資料不足回 None。不寫代號特判。"""
+    meta = disposition_meta if isinstance(disposition_meta, dict) else {}
+    if not meta.get("is_disposition"):
+        return None
+    rows = _disposition_bar_rows(daily_bars)
+    if not rows:
+        return None
+    last = rows[-1]
+    last_close = float(last["close"])
+    start = _ymd(meta.get("start_date") or meta.get("start_ymd"))
+    end = _ymd(meta.get("end_date") or meta.get("end_ymd"))
+    interval = meta.get("match_interval_min") or meta.get("interval_min")
+    try:
+        interval_min = int(interval) if interval not in (None, "") else None
+    except (TypeError, ValueError):
+        interval_min = None
+    near = rows[-10:]
+    near_low = min(float(r["low"]) for r in near)
+    ma5 = sum(float(r["close"]) for r in rows[-5:]) / max(1, min(5, len(rows)))
+    near_ref = max(near_low, min(ma5, last_close))
+    try:
+        structure_px = float(defense_px) if defense_px is not None else None
+    except (TypeError, ValueError):
+        structure_px = None
+    detached = bool(
+        structure_px is not None
+        and near_low > 0
+        and structure_px < near_low * (1.0 - DISPOSITION_NEAR_DISCONNECT)
+    )
+    if detached or structure_px is None:
+        defense_ref = float(round_tw_tick(near_ref))
+    else:
+        defense_ref = float(structure_px)
+    in_win = [r for r in rows if start and start <= r["date"] <= (end or r["date"])] if start else rows[-10:]
+    pre = [r for r in rows if start and r["date"] < start] if start else rows[:-10]
+    pre10 = pre[-10:]
+    def _avg_vol(items: List[Dict[str, float]]) -> Optional[float]:
+        vals = [float(r["volume"]) for r in items if float(r.get("volume") or 0) > 0]
+        if not vals:
+            return None
+        return sum(vals) / len(vals)
+
+    disp_avg = _avg_vol(in_win)
+    pre_avg = _avg_vol(pre10)
+    vol_ratio = round(disp_avg / pre_avg, 4) if disp_avg and pre_avg and pre_avg > 0 else None
+    held = last_close >= defense_ref - 1e-9
+    if not held:
+        status, status_zh = "weakening", "處置控盤鬆動・跌破防守轉弱"
+    elif vol_ratio is not None and vol_ratio < DISPOSITION_VOL_SHRINK:
+        status, status_zh = "strong_control", "處置強勢控盤・量縮守穩防守"
+    else:
+        status, status_zh = "range_hold", "處置區間控盤・守穩防守"
+    return {
+        "active": True,
+        "status": status,
+        "status_zh": status_zh,
+        "defense_ref_px": defense_ref,
+        "structure_defense_px": structure_px,
+        "near_defense_px": defense_ref if detached else None,
+        "detached_structure_defense": detached,
+        "vol_ratio": vol_ratio,
+        "last_close": last_close,
+        "window": {
+            "start_date": start or None,
+            "end_date": end or None,
+            "interval_min": interval_min,
+        },
+        "subwave_note": SUBWAVE_DISP_NOTE,
+    }
 
 
 SHORT_DEFENSE_TRIGGER = 0.08

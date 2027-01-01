@@ -146,7 +146,7 @@ def test_chip_hover_hides_inst_on_live_overlay_and_15m_overlay_enabled():
 
 
 def test_distance_denominator_confirm_copy_and_sizer_defense():
-    assert "return (px - lv) / px * 100;" in _fn(APP, "distPct")
+    assert "return (lv / px - 1) * 100;" in _fn(APP, "distPct")
     assert "livePct(short, hv.short_defense_pct)" in APP
     assert "livePct(swing, hv.invalidation_pct)" in APP
     view = _fn(APP, "renderView")
@@ -156,7 +156,9 @@ def test_distance_denominator_confirm_copy_and_sizer_defense():
     assert "上方壓力" in ladder
     assert "distPctText(px)" in ladder
     assert "盤中已過確認 " in _fn(APP, "liveBreakConfirmNote")
-    assert "等收盤站穩／回測不破再確認" in APP
+    assert "待收盤站穩" in _fn(APP, "liveBreakConfirmNote")
+    assert "qmode === 'intraday_live'" in _fn(APP, "liveBreakConfirmNote")
+    assert "等收盤站穩／回測不破再確認" not in APP
     sizer = _fn(APP, "sizerDefaults")
     assert "r.key === 'defense'" in sizer
     assert "defense_invalidation" in sizer

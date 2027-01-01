@@ -309,9 +309,12 @@
 
   function targetItems(pres) {
     var rows = ((pres.targets_view || {}).rows) || [];
+    var primary = pres && pres.primary_target_px;
     return rows.filter(function (t) { return t.status !== 'reached' && t.target_px != null; }).map(function (t, i) {
-      // 冒號分隔「目標1：322」，避免「目標1 322」被讀成 1322。
-      return { kind: 'target', price: t.target_px, color: C.target, text: t.label + '：' + t.px_text, prio: PRIORITY.target + i * 0.01 };
+      var isPrimary = primary != null && t.target_px === primary;
+      var label = isPrimary && pres.primary_target_text ? pres.primary_target_text : (t.label + '：' + t.px_text);
+      if (!isPrimary && t.dual_track && t.log_text) label = t.label + '：' + t.px_text + '｜等比例參考 ' + t.log_text;
+      return { kind: 'target', price: t.target_px, color: C.target, text: label, prio: PRIORITY.target + i * 0.01 };
     });
   }
 
@@ -783,7 +786,7 @@
     for (const above of [true, false]) {
       const far = pins.filter(l => l.kind === 'target' && (l.price > range.hi) === above);
       if (far.length) grouped.push({...far[0], text: far.length === 1 ? far[0].text :
-        '遠目標 ' + far[0].text + ' ～ ' + far.at(-1).text});
+        far.map(function (item, idx) { return '目標 ' + (idx + 1) + ': ' + item.text; }).join('｜')});
     }
     grouped.forEach(function (lv) {
       var upPin = lv.price > range.hi;
