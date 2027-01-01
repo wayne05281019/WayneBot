@@ -518,6 +518,8 @@ def _empty_heatmap_bundle(as_of_day: str, regime: str) -> Dict[str, Any]:
         "counter_clusters": [],
         "counts": {**{k: 0 for k in TABS}, "neutral": 0},
         "note": "CMoney 144 鏈為唯一母體；次級標籤不改名次。非買訊。",
+        "chain_tab": {},
+        "chain_tab_index": {},
     }
     return {"payload": payload, "ranked": [], "mapping": {}}
 
@@ -1403,6 +1405,14 @@ def _heatmap_bundle_compute(
         default_tab = "ignite"
     else:
         default_tab = "buildup"
+    chain_tab: Dict[str, str] = {}
+    chain_tab_index: Dict[str, int] = {}
+    for idx, key in enumerate(TABS):
+        for row in tabs[key]:
+            name = str(row.get("chain") or "").strip()
+            if name and name not in chain_tab:
+                chain_tab[name] = key
+                chain_tab_index[name] = idx
     payload = {
         "ok": True,
         "as_of": as_of_day,
@@ -1417,6 +1427,8 @@ def _heatmap_bundle_compute(
             "neutral": sum(1 for r in ranked if r.get("flow_state") == "neutral"),
         },
         "note": "CMoney 144 鏈為唯一母體；次級標籤不改名次。非買訊。",
+        "chain_tab": chain_tab,
+        "chain_tab_index": chain_tab_index,
     }
     bundle = {"payload": payload, "ranked": ranked, "mapping": mapping}
     _cache_put(key, bundle, _heat_ttl())
@@ -1475,6 +1487,48 @@ def _heatmap_bundle(
         return bundle
     finally:
         _HEAT_FLIGHT.release()
+
+
+def locate_symbol_chain_tab(
+    db_path: str,
+    symbol: str,
+    as_of: Optional[str] = None,
+    macro_regime: str = "chop",
+) -> Dict[str, Any]:
+    """任意代號 → 標準產業鏈名稱與所屬熱力圖頁籤（唯讀）。"""
+    sid = str(symbol or "").strip()
+    chain = ""
+    industry = ""
+    conn = _ro(db_path)
+    try:
+        mapping = _load_mapping(conn)
+        chain = mapping.get(sid) or mapping.get(sid.upper()) or mapping.get(sid.lower()) or ""
+        if _table(conn, "stock_universe"):
+            cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(stock_universe)")}
+            if "industry" in cols and "stock_id" in cols:
+                row = conn.execute(
+                    "SELECT industry FROM stock_universe WHERE stock_id=? LIMIT 1",
+                    (sid,),
+                ).fetchone()
+                if row:
+                    industry = str(row[0] or "")
+    finally:
+        conn.close()
+    payload = build_sector_heatmap_payload(
+        db_path, as_of=as_of, macro_regime=macro_regime, persist=False,
+    )
+    tab_map = dict((payload or {}).get("chain_tab") or {})
+    tab = str(tab_map.get(chain) or "")
+    idx = list(TABS).index(tab) if tab in TABS else None
+    return {
+        "symbol": sid,
+        "chain": chain,
+        "industry": industry,
+        "industry_chain": chain,
+        "tab": tab or None,
+        "tab_index": idx,
+        "tab_zh": FLOW_STATE_ZH.get(tab, "") if tab else "",
+    }
 
 
 def build_sector_heatmap_payload(

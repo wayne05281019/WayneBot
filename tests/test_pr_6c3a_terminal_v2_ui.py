@@ -207,7 +207,8 @@ def test_river_page_localizes_source_and_keeps_locks():
     assert "String(ov.source) : '官方日表'" not in APP
     assert "證交所官方（BWIBBU）" in APP
     assert "#river-base" in river and "基準日" in river
-    assert "全市場參照錨（台積電）" in HTML
-    for locked in ("20x–25x", "僅供對照、非買訊", "估值明細"):
-        assert locked in HTML + APP, locked
+    assert "全市場參照錨（台積電）" not in HTML
+    assert "20x–25x" not in HTML
+    assert "估值明細" in HTML
+    assert "foundry_pe_ceiling" in APP
     assert not re.search(r"""['"`][0-9]{4}['"`]""", APP)

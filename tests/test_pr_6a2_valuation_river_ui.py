@@ -38,10 +38,11 @@ def test_page_river_mounts_valuation_shell():
     for node in (
         "river-root", "river-alerts", "river-tracks", "river-official",
         "river-anchor", "river-empty", "river-detail", "river-detail-body",
+        "river-canvas",
     ):
         assert f'id="{node}"' in HTML, node
-    assert "20x–25x" in HTML
-    assert "僅供對照、非買訊" in HTML
+    assert "全市場參照錨（台積電）" not in HTML
+    assert "20x–25x" not in HTML
     assert "估值明細" in HTML
     assert "function loadValuation" in APP
     assert "function renderRiver" in APP

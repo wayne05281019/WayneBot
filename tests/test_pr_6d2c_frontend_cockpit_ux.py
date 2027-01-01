@@ -283,7 +283,9 @@ def test_chart_layers_subwave_spike_and_fib():
 
 
 def test_river_reference_sentence_and_heat_vanguard_dedupe():
-    assert "n.kind !== 'foundry_pe_ceiling'" in _fn(APP, "renderRiver")
+    assert "foundry_pe_ceiling" in _fn(APP, "renderRiver")
+    assert "n.kind === 'foundry_pe_ceiling'" in _fn(APP, "renderRiver")
+    assert "n.kind !== 'foundry_pe_ceiling'" not in _fn(APP, "renderRiver")
     assert "vanguard_symbol !== " in APP
     assert ".heat-metrics span, .heat-badge { white-space:nowrap; }" in CSS
 
