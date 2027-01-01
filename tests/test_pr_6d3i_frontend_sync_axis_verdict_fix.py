@@ -46,7 +46,7 @@ def test_same_symbol_tf_switch_keeps_panes_and_chart_has_timeout():
     load = _fn(APP, "load")
     assert "const keepFrame = !switched && state.data" in load
     assert "if (!keepFrame) state.data = null;" in load
-    assert "if (!keepFrame)" in load and "$('#panes').style.visibility = 'hidden'" in load
+    assert "$('#panes').style.visibility = 'hidden'" not in load
     assert "CHART_FETCH_TIMEOUT_MS = 25000" in APP
     assert "圖表請求逾時，請稍後重試" in load
     assert "chartTimedOut" in load

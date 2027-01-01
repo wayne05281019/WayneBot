@@ -250,7 +250,7 @@ def test_same_structure_label_and_missing_values_hidden():
     """)
     assert result == [True, True, False, False, False]
     assert APP.count("'同結構防線'") >= 3
-    assert "r.entry_ref_px == null ? ''" in APP
+    assert "closePx == null ? ''" in APP
     assert "if (r.defense_px != null)" in APP and "if (r.invalidation_px != null)" in APP
 
 

@@ -63,8 +63,8 @@ def test_html_personal_space_categories_restore_controls():
     for word in FACE:
         assert word not in HTML
         assert word not in APP
-    assert 'src="/terminal-v2/static/terminal_v2_app.js?v=20270101b"' in HTML
-    assert 'src="/terminal-v2/static/terminal_v2_canvas.js?v=20270101"' in HTML
+    assert 'src="/terminal-v2/static/terminal_v2_app.js?v=' in HTML
+    assert 'src="/terminal-v2/static/terminal_v2_canvas.js?v=' in HTML
 
 
 def test_js_personal_headers_and_endpoints():

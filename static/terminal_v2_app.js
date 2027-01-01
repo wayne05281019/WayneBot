@@ -26,6 +26,7 @@
     controller: null,
     seq: 0,
     liveFailCount: 0,
+    rowClickTimer: 0,
     tugSnap: null,
     hoverBox: true,
     userId: 'owner',
@@ -182,15 +183,38 @@
     if (['30m', '15m', 'intraday'].includes(qs.get('tf'))) state.tf = qs.get('tf');
     if (['35', 'daily', 'minute'].includes(qs.get('view'))) state.view = qs.get('view');
     if (qs.get('page') === 'river' || qs.get('page') === 'heat') state.page = qs.get('page');
+    normalizeDailyTf();
   }
 
+  function normalizeDailyTf() {
+    if (state.view === 'daily' && state.tf === 'intraday') state.tf = '60m';
+  }
   function syncUrl() {
+    normalizeDailyTf();
     var qs = new URLSearchParams();
     if (state.tf !== '60m') qs.set('tf', state.tf);
     if (state.view !== '55') qs.set('view', state.view);
     if (state.page !== 'wave') qs.set('page', state.page);
     var q = qs.toString();
     history.replaceState(null, '', '/terminal-v2/' + encodeURIComponent(state.symbol) + (q ? '?' + q : ''));
+  }
+  function setChartRetry(sid, msg) {
+    var status = $('#tb-status');
+    if (status) status.textContent = msg;
+    var btn = $('#chart-retry');
+    if (!btn) return;
+    btn.hidden = false;
+    btn.onclick = function () {
+      btn.hidden = true;
+      btn.onclick = null;
+      load(sid, state.pick);
+    };
+  }
+  function hideChartRetry() {
+    var btn = $('#chart-retry');
+    if (!btn) return;
+    btn.hidden = true;
+    btn.onclick = null;
   }
 
   function setActive(groupSel, attr, value) {
@@ -204,6 +228,7 @@
     if (!/^[0-9A-Z]{2,8}$/.test(sid)) { toast('代號格式不對'); return; }
     var seq = ++state.seq;
     state.liveFailCount = 0;
+    hideChartRetry();
     cancelWarm();
     cancelAnimationFrame(motion);
     $('#progress').hidden = false;
@@ -248,7 +273,6 @@
       window.__tv2Layout = {};
       window.__tv2Ready = null;
       $('#trigger').hidden = true;
-      $('#panes').style.visibility = 'hidden';
     }
     updateStar();
     syncUrl();
@@ -285,19 +309,15 @@
         if (seq !== state.seq) return;
         if (!res.ok) {
           if (res.status === 503 && res.body && res.body.error === 'busy_timeout') {
-            $('#tb-status').textContent = '系統忙碌中，請稍後點重試';
-            $('#tb-status').onclick = function () {
-              $('#tb-status').onclick = null;
-              load(sid, state.pick);
-            };
+            setChartRetry(sid, '系統忙碌中，請稍後點重試');
             toast('系統忙碌中，請稍後點重試');
             if (switched) clearBookOverlay();
             return;
           }
           if (res.status === 404 || (res.body && res.body.error === 'no_data')) {
-            $('#tb-status').textContent = sid + '：查無完整行情';
+            setChartRetry(sid, sid + '：查無完整行情');
           } else {
-            $('#tb-status').textContent = sid + '：載入失敗';
+            setChartRetry(sid, sid + '：載入失敗');
           }
           if (switched) clearBookOverlay();
           return;
@@ -310,14 +330,14 @@
       .catch(function (err) {
         if (err && err.name === 'AbortError') {
           if (chartTimedOut && seq === state.seq) {
-            $('#tb-status').textContent = '圖表請求逾時，請稍後重試';
+            setChartRetry(sid, '圖表請求逾時，請稍後重試');
             toast('圖表請求逾時，請稍後重試');
             clearBookOverlay();
           }
           return;
         }
         if (seq === state.seq) {
-          $('#tb-status').textContent = sid + '：連線失敗';
+          setChartRetry(sid, sid + '：連線失敗');
           clearBookOverlay();
         }
       }).finally(() => {
@@ -700,10 +720,10 @@
     const panel = $('#book-panel');
     if (panel) {
       panel.hidden = true;
+      clear(panel);
       const tog = $('#book-toggle');
       if (tog) tog.setAttribute('aria-expanded', 'false');
     }
-    if (typeof renderBook === 'function') renderBook();
   }
 
   function rangeSessionLabel() {
@@ -2022,16 +2042,20 @@
     }
   }
   function selectRow(row) {
-    if (mobile.matches) {
-      drawer(false);
-      window.scrollTo(0,0);
-    }
-    showPage('wave');
-    load(row.symbol, state.tab === 'scan' ? row : null);
-    document.querySelectorAll('.stock-row').forEach(b => {
-      b.classList.toggle('active', b.dataset.symbol === row.symbol);
-      if (!mobile.matches && b.classList.contains('active')) b.scrollIntoView({block:'nearest'});
-    });
+    clearTimeout(state.rowClickTimer);
+    state.rowClickTimer = setTimeout(function () {
+      if (mobile.matches) {
+        drawer(false);
+        window.scrollTo(0,0);
+      }
+      showPage('wave');
+      if (state.view === 'daily' && state.tf === 'intraday') state.tf = '60m';
+      load(row.symbol, state.tab === 'scan' ? row : null);
+      document.querySelectorAll('.stock-row').forEach(b => {
+        b.classList.toggle('active', b.dataset.symbol === row.symbol);
+        if (!mobile.matches && b.classList.contains('active')) b.scrollIntoView({block:'nearest'});
+      });
+    }, 180);
   }
   function watchGrade(q, trigger) {
     const fallback = {cls: trigger, text: triggers[trigger], show: trigger !== 'normal'};
@@ -2335,14 +2359,24 @@
       const level = state.tab === 'watch' ? starLevel(r.symbol) : '';
       if (level) name.prepend(el('span', 'row-star ' + level, '★'));
       b.append(el('i', 'normal'), name, el('strong', '', '—'));
-      if (r.match_score != null) {
+      const closePx = r.close_px != null ? r.close_px : r.entry_ref_px;
+      const hasLevel = closePx != null || r.defense_px != null || r.invalidation_px != null || r.confirm_px != null || r.target_px != null || r.target_1_px != null;
+      if (r.match_score != null || hasLevel) {
         const pxWord = closeTab ? '收盤 ' : '切入 ';
-        const sub = el('small', '', '吻合 ' + r.match_score + (r.entry_ref_px == null ? '' : ' · ' + pxWord + r.entry_ref_px));
+        const head = r.match_score != null
+          ? ('吻合 ' + r.match_score + (closePx == null ? '' : ' · ' + pxWord + closePx))
+          : (closePx == null ? '' : pxWord + closePx);
+        const sub = el('small', '', head);
         if (r.defense_px != null) sub.append('　防守 ', el('b', 'guard', r.defense_px));
         if (r.invalidation_px != null) sub.append('　失效 ', el('b', 'invalid', r.invalidation_px));
         if (r.defense_px != null && r.defense_px === r.invalidation_px) sub.append(el('em', 'same-tag', '同結構防線'));
         if (r.confirm_px != null) sub.append('　確認 ' + r.confirm_px);
-        b.appendChild(sub);
+        const rr = Number(r.rr1);
+        if (Number.isFinite(rr)) {
+          const low = !!(r.rr_warning || rr < 1);
+          sub.append('　', el('em', low ? 'rr-warn' : 'rr-ok', '風報 ' + rr.toFixed(1) + 'x' + (low ? '（低風報）' : '')));
+        }
+        if (head || sub.childNodes.length) b.appendChild(sub);
       }
       if (brief) {
         const must = (brief.must_see || [])[0];
@@ -2504,6 +2538,7 @@
       const resp = await fetch('/api/v2/orderbook?symbol=' + encodeURIComponent(sid), {cache:'no-store', signal: ctrl.signal});
       const body = await resp.json();
       if (sid !== state.symbol) return;
+      if (body && body.symbol && String(body.symbol).toUpperCase() !== sid) return;
       if (!resp.ok) throw new Error('orderbook');
       state.book = body;
       state.bookError = false;
