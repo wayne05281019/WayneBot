@@ -364,7 +364,23 @@ def recent_swing_leg(df: pd.DataFrame, *, bull: bool) -> Optional[Dict[str, Any]
         return None
     if start <= 0 or end <= 0 or abs(end - start) / max(start, 1e-9) < 0.01:
         return None
-    return {"leg_start": start, "leg_end": end, "anchor": anchor, "bull": bull, "family": "swing_equal", "w1_span": None, "w3_span": None, "w5_passed_w3": True}
+    start_date = end_date = ""
+    if "date" in getattr(df, "columns", []):
+        try:
+            if bull and lo_i < hi_i:
+                start_date, end_date = _ymd(df.loc[lo_i, "date"]), _ymd(df.loc[hi_i, "date"])
+            elif (not bull) and hi_i < lo_i:
+                start_date, end_date = _ymd(df.loc[hi_i, "date"]), _ymd(df.loc[lo_i, "date"])
+            else:
+                start_date = _ymd(df["date"].iloc[-20])
+                end_date = _ymd(df["date"].iloc[-1])
+        except (ValueError, KeyError, TypeError, IndexError):
+            start_date = end_date = ""
+    return {
+        "leg_start": start, "leg_end": end, "anchor": anchor, "bull": bull,
+        "family": "swing_equal", "w1_span": None, "w3_span": None, "w5_passed_w3": True,
+        "start_date": start_date or None, "end_date": end_date or None,
+    }
 
 
 BEAR_TARGET_MAX_DROP = 0.50
@@ -1596,3 +1612,199 @@ def split_elim_rows(rows: Sequence[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]
             item["tier"] = "core_v1"
             core.append(item)
     return core, shadow
+
+
+def _guide(title: str, what: str, brk: str, brn: str) -> Dict[str, str]:
+    return {"title": title, "what_it_is": what, "breakout_meaning": brk, "breakdown_meaning": brn}
+
+
+PATTERN_GUIDE: Dict[str, Dict[str, str]] = {
+    "DOUBLE_BOTTOM": _guide("W底", "兩個相近低點中間夾一次反彈，像英文字 W。", "收盤站穩頸線＝底部成立，回測頸線不破可看成多方接手。", "跌破右腳低點＝這套底部作廢，先當成跌勢還沒走完。"),
+    "DOUBLE_TOP": _guide("M頭", "兩個相近高點中間夾一次回落，像英文字 M。", "反抽頸線不過＝頭部壓力仍在。", "收盤跌破頸線＝頭部成立，反抽不過就減碼。"),
+    "TRIPLE_BOTTOM": _guide("三重底", "三次在相近低檔止跌，比 W 底多一次確認。", "帶量站穩頸線＝底部轉強。", "跌破第三次低點＝支撐失效。"),
+    "TRIPLE_TOP": _guide("三重頂", "三次在相近高檔過不去，比 M 頭多一次確認。", "反抽頸線不過＝壓力仍在。", "收破頸線＝頭部成立。"),
+    "HS_BOTTOM": _guide("頭肩底", "左肩、更低的頭、右肩，頸線連兩肩高點。", "站穩頸線＝底部反轉啟動。", "跌破右肩低點＝型態失效。"),
+    "HS_TOP": _guide("頭肩頂", "左肩、更高的頭、右肩，頸線連兩肩低點。", "反抽頸線不過＝頭部壓力。", "收破頸線＝頭部成立，不需放量。"),
+    "TRI_SYM": _guide("對稱三角", "高低點同時收斂，多空暫時均衡。", "向上帶量突破上緣＝整理結束偏多。", "跌破下緣＝整理結束偏空。"),
+    "TRI_ASC": _guide("上升三角", "高點接近、低點抬高，多方較積極。", "站穩上緣＝偏多表態。", "跌破上升下緣＝這套落空。"),
+    "TRI_DESC": _guide("下降三角", "低點接近、高點壓低，空方較積極。", "站回上緣＝空方受阻。", "跌破平底＝偏空表態。"),
+    "WEDGE_FALLING": _guide("下降楔型", "高低點都往下但幅度收斂，常是跌深後的消化。", "向上突破上緣＝跌勢消化偏多。", "再破下緣＝續跌。"),
+    "WEDGE_RISING": _guide("上升楔型", "高低點都往上但幅度收斂，常是漲多後的消化。", "再過上緣＝續強但要防末升。", "跌破下緣＝漲勢消化偏空。"),
+    "BOX_RANGE": _guide("箱型", "一段時間在固定高低之間來回。", "站穩箱頂＝突破待變。", "跌破箱底＝轉弱。"),
+    "BOX_CONTINUATION": _guide("中繼箱", "漲／跌一段後在中間高度做箱型整理，不是底部也不是頭部。", "站穩箱頂＝中繼結束續原方向偏多。", "跌破箱底＝中繼失敗改方向。"),
+    "BOX_ACCUMULATION": _guide("低檔箱", "靠近近期低檔的箱型，像在底部換手。", "站穩上緣＝離開低檔區。", "再破箱底＝低檔還沒守住。"),
+    "BOX_DISTRIBUTION": _guide("高檔箱", "靠近近期高檔的箱型，像在高檔換手。", "再過箱頂＝高檔續強。", "跌破箱底＝高檔出貨成立。"),
+    "GAP_BREAKAWAY": _guide("突破缺口", "跳空離開原區間，中間沒有成交。", "缺口不補＝突破有效。", "快速回補＝假突破。"),
+    "GAP_MEASURING": _guide("測量缺口", "趨勢中段的跳空，常出現在走勢半路。", "缺口保留＝中段仍在。", "回補＝力道減弱。"),
+    "GAP_EXHAUSTION": _guide("竭盡缺口", "末端放量跳空後立刻走弱，像力氣用盡。", "不適用追高突破。", "回補並走弱＝這段力道結束。"),
+    "V_BOTTOM": _guide("V轉", "急跌後幾乎對稱急彈，底部很尖。", "站回下跌起點附近＝V 轉完成。", "再破尖底＝只是反彈。"),
+    "V_TOP": _guide("V型頂", "急漲後幾乎對稱急跌，頂部很尖。", "反抽尖頂不過＝頭部。", "跌破頸線＝V 頂完成。"),
+    "BROKEN_BOTTOM": _guide("破底翻", "先跌破前低再快速拉回，像洗掉停損後翻多。", "站回破位並站穩前低＝破底翻觀察。", "再破新低＝洗盤失敗。"),
+    "BROKEN_TOP": _guide("破頂翻", "先突破前高再快速跌回，像誘多後翻空。", "反抽不過前高＝破頂翻。", "再創高＝誘空失敗。"),
+    "IMPULSE_BULL": _guide("多頭五浪推動", "上升趨勢裡較完整的 1-2-3-4-5 推動。", "第 3 或第 5 段創新高＝推動仍在。", "跌破第 4 段低點＝這組推動結束。"),
+    "IMPULSE_BEAR": _guide("空頭五浪推動", "下跌趨勢裡較完整的 (1)-(2)-(3)-(4)-(5) 推動。", "反彈不過前高＝空頭推動仍在。", "站回第 4 段高點＝這組空頭推動結束。"),
+    "DISPOSITION_RANGE": _guide("處置分盤區間", "官方處置分盤期間，撮合制度改變，量價不能用平常方式讀。", "分盤結束後才看突破。", "分盤結束後才看跌破。"),
+    "PARABOLIC_RUN": _guide("高乖離急漲", "價格離均線過遠的急噴，容易先回測。", "不提供追高突破價。", "回到均線／防守＝降溫，再破防守才轉弱。"),
+}
+
+
+def pattern_guide_for(code: Any) -> Optional[Dict[str, str]]:
+    key = str(code or "").strip().upper()
+    row = PATTERN_GUIDE.get(key)
+    if not row:
+        return None
+    return dict(row)
+
+
+def enabled_pattern_guide() -> Dict[str, Dict[str, str]]:
+    from chart_patterns import ENABLED_PATTERNS_V1
+
+    out = {}
+    for code in sorted(ENABLED_PATTERNS_V1):
+        guide = pattern_guide_for(code)
+        if guide:
+            out[code] = guide
+    return out
+
+
+def wave_guide_for(
+    *,
+    label: Any = "",
+    mode: Any = "",
+    direction: Any = "",
+    raw_label: Any = "",
+) -> Optional[Dict[str, str]]:
+    text = str(raw_label or label or "")
+    mode_s = str(mode or "")
+    dir_s = str(direction or "")
+    if any(token in text for token in ("左腳", "右腳")):
+        side = "左腳" if "左腳" in text else "右腳"
+        return {
+            "title": side,
+            "what_it_is": f"{side}是這段型態的轉折樞紐，用來量高度與頸線。",
+            "why_now": f"圖上標 {text or side}，是因為最近這段高低點符合該腳的位置。",
+            "meaning": "守住右腳／跌破右腳，比猜下一個數字更重要。",
+        }
+    if "主升" in text:
+        return {"title": "主升", "what_it_is": "這段是主升段樞紐。", "why_now": "高低點顯示主升段已標出。", "meaning": "主升未破前偏多，破了改看回撤。"}
+    if "主跌" in text:
+        return {"title": "主跌", "what_it_is": "這段是主跌段樞紐。", "why_now": "高低點顯示主跌段已標出。", "meaning": "主跌未收復前偏空。"}
+    if "空" in text or mode_s == "IMPULSE_BEAR" or (dir_s == "bear" and "(" in text):
+        return {
+            "title": "空頭浪",
+            "what_it_is": "空方推動用 (0)(1)(2)(3)(4) 這類括號浪號，代表下跌段的節奏。",
+            "why_now": f"目前標成 {text or mode_s or '空頭推動'}，因為日K 仍是空方結構。",
+            "meaning": "反彈不過前高就還在空方節奏；站回關鍵第 4 段高點才談結束。",
+        }
+    if any(ch in text for ch in ("A", "B", "C", "a", "b", "c")) and not any(ch.isdigit() for ch in text):
+        return {
+            "title": "A-B-C 修正",
+            "what_it_is": "三波修正：A 先逆勢、B 反彈／回檔、C 再走完。",
+            "why_now": f"目前標在 {text or 'A/B/C'}。",
+            "meaning": "C 走完才談原方向續走；中途當修正看待。",
+        }
+    circled = ("①", "②", "③", "④", "⑤")
+    if any(ch in text for ch in circled):
+        digit = next((ch for ch in circled if ch in text), "")
+        return {
+            "title": f"子浪{digit or text}",
+            "what_it_is": "細一級的推動／回檔小波，服務大一級的方向。",
+            "why_now": f"現價附近的轉折被標成 {text or digit}。",
+            "meaning": "子浪用來說明節奏，不能單獨當進出場。",
+        }
+    if mode_s == "IMPULSE_BULL" or dir_s == "bull":
+        return {
+            "title": "多頭浪",
+            "what_it_is": "多方推動用 1～5，2、4 是回檔，3 通常不是最短段。",
+            "why_now": f"目前標成 {text or mode_s or '多頭推動'}。",
+            "meaning": "回檔不破前一浪起點，這組推動才算還在。",
+        }
+    if text or mode_s:
+        return {
+            "title": str(text or mode_s),
+            "what_it_is": "這是目前結構標籤，用來說明節奏不是買訊。",
+            "why_now": f"引擎把現段標成 {text or mode_s}。",
+            "meaning": "先對官方柱，再決定要不要信這段標籤。",
+        }
+    return None
+
+
+def level_origins_for(
+    *,
+    primary: Any = "",
+    confirm_px: Any = None,
+    defense_px: Any = None,
+    invalidation_px: Any = None,
+    target_px: Any = None,
+    neck_px: Any = None,
+    pattern_name: Any = "",
+) -> Dict[str, str]:
+    code = str(primary or "")
+    name = str(pattern_name or "")
+    box = code.startswith("BOX") or "箱" in name
+    hs = code.startswith("HS_") or "頭肩" in name
+    fib = "等幅" in name or code in {"IMPULSE_BULL", "IMPULSE_BEAR"}
+    out: Dict[str, str] = {}
+    if confirm_px is not None:
+        if box:
+            out["confirm"] = "箱體上緣壓力，收盤站穩才算突破"
+        elif hs:
+            out["confirm"] = "頸線結構，收盤站穩／跌破才算型態啟動"
+        elif code == "PARABOLIC_RUN":
+            out["confirm"] = "高乖離不提供追高確認，改盯回測"
+        elif confirm_px == defense_px:
+            out["confirm"] = "關鍵多空分界位（確認與防守同一價）"
+        else:
+            out["confirm"] = "結構突破／確認價，來自型態頸線或近窗高低"
+    if defense_px is not None:
+        if defense_px == confirm_px:
+            out["defense"] = "關鍵多空分界位，也是最新風控防線"
+        elif hs or (neck_px is not None and abs(float(defense_px) - float(neck_px)) <= 1e-6):
+            out["defense"] = "頸線結構支撐／壓力"
+        elif box:
+            out["defense"] = "箱緣／前波右腳低點這類結構防線"
+        else:
+            out["defense"] = "最新風控防線，來自近端結構低／高點"
+    if invalidation_px is not None:
+        out["invalidation"] = "更深一層的型態失效價，跌破／站回就當這套結構作廢"
+    if target_px is not None:
+        out["target"] = "等幅滿足目標" if (fib or box or hs) else "結構延伸目標"
+    return out
+
+
+def level_diff_note_for(neck_px: Any, defense_px: Any) -> Optional[str]:
+    try:
+        neck = float(neck_px)
+        defense = float(defense_px)
+    except (TypeError, ValueError):
+        return None
+    if neck <= 0 or defense <= 0:
+        return None
+    if abs(neck - defense) <= 1e-6:
+        return None
+    return (
+        f"圖上頸線／邊界 {neck:.2f} 是型態完成線；行動卡防守 {defense:.2f} 是最新風控防線。"
+        f"實戰先守 {defense:.2f}，頸線只說明結構有沒有做完。"
+    )
+
+
+def boundary_copy(close: Any, confirm_px: Any, defense_px: Any) -> Optional[Dict[str, str]]:
+    try:
+        c = float(close)
+        conf = float(confirm_px)
+        dfn = float(defense_px)
+    except (TypeError, ValueError):
+        return None
+    if abs(conf - dfn) > 1e-6:
+        return None
+    if c > conf:
+        return {
+            "label": "關鍵多空分界位",
+            "stance": "above",
+            "note": f"已站上關鍵分界位 {conf:.2f}，回測守穩續偏多／失守轉弱",
+        }
+    return {
+        "label": "關鍵多空分界位",
+        "stance": "below",
+        "note": f"站上 {conf:.2f} 轉強／未過續整理",
+    }

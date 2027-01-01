@@ -1517,12 +1517,21 @@ MARGIN_STALE_MATCH_RATIO = 0.90
 FUGLE_ENRICH_ETF_MAX = 30
 FUGLE_ENRICH_STOCK_MAX = 40
 FUGLE_ENRICH_SKIP_DAYS = 6
+FUGLE_STOCK_TIMEOUT_S = 4.0
+FUGLE_BATCH_BUDGET_S = 40.0
 FUGLE_CORE_ETFS: Tuple[str, ...] = (
     "0050", "0051", "0052", "0056", "006208", "00631L", "00632R", "00690",
     "00692", "00713", "00757", "00850", "00878", "00881", "00893", "00900",
     "00919", "00922", "00923", "00929", "00939", "00940", "00947", "00952",
     "00961", "00980A", "00981A", "00675L", "00770", "00830",
 )
+FUGLE_CORE_WEIGHTS: Tuple[str, ...] = (
+    "2330", "2317", "2454", "2303", "2383", "2308", "2412", "3711", "3034", "2379",
+)
+FUGLE_CORE_FINANCIALS: Tuple[str, ...] = (
+    "2881", "2882", "2891", "2884", "2886", "2880", "2885", "2892",
+)
+FUGLE_CORE_SEED_ETFS: Tuple[str, ...] = ("0050", "0056", "00878", "006208", "00919")
 
 
 def is_daily_margin_current(
@@ -1832,6 +1841,7 @@ def summarize_tdcc_week(week: dict) -> Optional[dict]:
 
 def _upsert_tdcc_holder_weekly(conn: sqlite3.Connection, rows: Iterable[dict], now: str) -> int:
     if not _has_table(conn, "tdcc_holder_weekly"):
+        log.warning("tdcc_holder_weekly 表不存在，略過寫入")
         return 0
     n = 0
     for r in rows:
@@ -2032,8 +2042,18 @@ def _core_etf_list(conn: sqlite3.Connection) -> List[str]:
 
 
 def _priority_stock_ids(conn: sqlite3.Connection, cap: int) -> List[str]:
+    """成交量熱門 ＋ 權值／金控／主流 ETF 種子 ＋ 處置／強勢名單，去重後嚴守上限。"""
+    limit = max(1, int(cap))
     out: List[str] = []
     seen = set()
+
+    def _add(sid: Any) -> None:
+        text = str(sid or "").strip().upper()
+        if not text or text in seen or len(out) >= limit:
+            return
+        seen.add(text)
+        out.append(text)
+
     if _has_table(conn, "daily_quotes"):
         try:
             rows = conn.execute(
@@ -2045,22 +2065,44 @@ def _priority_stock_ids(conn: sqlite3.Connection, cap: int) -> List[str]:
                 ORDER BY COALESCE(volume, 0) DESC
                 LIMIT ?
                 """,
-                (int(cap),),
+                (limit,),
             ).fetchall()
         except sqlite3.OperationalError:
             rows = []
         for row in rows:
-            sid = str(row[0] or "").strip()
-            if sid and sid not in seen:
-                seen.add(sid)
-                out.append(sid)
-    for sid in ("2330", "2317", "2454", "2303", "2383", "2881", "2002", "1301"):
-        if len(out) >= int(cap):
-            break
-        if sid not in seen:
-            seen.add(sid)
-            out.append(sid)
-    return out[: int(cap)]
+            _add(row[0])
+    for sid in FUGLE_CORE_WEIGHTS + FUGLE_CORE_FINANCIALS + FUGLE_CORE_SEED_ETFS:
+        _add(sid)
+    if _has_table(conn, "disposition_notices"):
+        try:
+            rows = conn.execute(
+                """
+                SELECT DISTINCT stock_id FROM disposition_notices
+                ORDER BY COALESCE(end_ymd, start_ymd, '') DESC
+                LIMIT 12
+                """
+            ).fetchall()
+        except sqlite3.OperationalError:
+            rows = []
+        for row in rows:
+            _add(row[0])
+    if _has_table(conn, "daily_quotes"):
+        try:
+            rows = conn.execute(
+                """
+                SELECT stock_id FROM daily_quotes
+                WHERE replace(CAST(date AS TEXT), '-', '')=(
+                    SELECT MAX(replace(CAST(date AS TEXT), '-', '')) FROM daily_quotes
+                )
+                ORDER BY COALESCE(pct_change, 0) DESC
+                LIMIT 8
+                """
+            ).fetchall()
+        except sqlite3.OperationalError:
+            rows = []
+        for row in rows:
+            _add(row[0])
+    return out[:limit]
 
 
 def _parse_tdcc_body(symbol: str, body: Any) -> List[dict]:
@@ -2168,10 +2210,13 @@ def sync_fugle_enrichment_batch(
         "etf_holdings": 0,
         "dividends": 0,
         "skipped": "",
+        "priority_n": 0,
+        "timed_out": 0,
     }
     if fc.is_auth_revoked() or fc.limiter_tripped() or not fc.configured():
         report["ok"] = False
         report["skipped"] = "auth_or_limit" if (fc.is_auth_revoked() or fc.limiter_tripped()) else "no_key"
+        log.info("富果盤後增量略過：%s", report["skipped"])
         return report
     path = db_path or get_db_path()
     stamp = now or datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%dT%H:%M:%S")
@@ -2179,10 +2224,13 @@ def sync_fugle_enrichment_batch(
     today = datetime.now(timezone(timedelta(hours=8))).date()
     from_d = (today - timedelta(days=90)).isoformat()
     to_d = today.isoformat()
+    started = datetime.now(timezone.utc)
     conn = _connect_rw(path)
     try:
         etfs = _core_etf_list(conn)
         stocks = _priority_stock_ids(conn, FUGLE_ENRICH_STOCK_MAX)
+        report["priority_n"] = len(stocks)
+        report["priority_preview"] = list(stocks[:12])
         for etf in etfs:
             if fc.is_auth_revoked() or fc.limiter_tripped():
                 report["ok"] = False
@@ -2195,16 +2243,26 @@ def sync_fugle_enrichment_batch(
                 conn, _parse_etf_holdings_body(etf, body), stamp
             )
         for sid in stocks:
+            elapsed = (datetime.now(timezone.utc) - started).total_seconds()
+            if elapsed >= float(FUGLE_BATCH_BUDGET_S):
+                report["timed_out"] += 1
+                report["skipped"] = report["skipped"] or "batch_budget"
+                log.warning("富果盤後增量達批次預算 %.1fs，提早結束", elapsed)
+                break
             if fc.is_auth_revoked() or fc.limiter_tripped():
                 report["ok"] = False
                 report["skipped"] = "auth_or_limit"
                 return report
+            one_t0 = datetime.now(timezone.utc)
             if not _updated_within_days(conn, "tdcc_holder_weekly", sid, FUGLE_ENRICH_SKIP_DAYS):
                 status, body = cli.ownership_tdcc_distribution(sid, from_d, to_d)
                 if status == "ok":
                     report["tdcc"] += _upsert_tdcc_holder_weekly(
                         conn, _parse_tdcc_body(sid, body), stamp
                     )
+            if (datetime.now(timezone.utc) - one_t0).total_seconds() >= float(FUGLE_STOCK_TIMEOUT_S):
+                report["timed_out"] += 1
+                continue
             if fc.is_auth_revoked() or fc.limiter_tripped():
                 report["ok"] = False
                 report["skipped"] = "auth_or_limit"
@@ -2361,6 +2419,115 @@ def overlay_industry(db_path: str, pairs: Sequence[Tuple[str, str]]) -> int:
     finally:
         conn.close()
     return n
+
+
+def inspect_inst_detail_gap(db_path: str | None = None) -> Dict[str, Any]:
+    """唯讀：daily_inst_detail 末日 vs daily_quotes 末日，列出缺日。不寫庫、不打外網。"""
+    path = db_path or get_db_path()
+    out: Dict[str, Any] = {
+        "quotes_max": "",
+        "inst_max": "",
+        "missing": [],
+        "skipped": "",
+    }
+    try:
+        conn = _connect_ro(path)
+    except (FileNotFoundError, sqlite3.OperationalError, OSError) as exc:
+        out["skipped"] = type(exc).__name__
+        return out
+    try:
+        if not _has_table(conn, "daily_quotes"):
+            out["skipped"] = "no_quotes"
+            return out
+        qmax = conn.execute(
+            "SELECT MAX(replace(CAST(date AS TEXT), '-', '')) FROM daily_quotes"
+        ).fetchone()
+        out["quotes_max"] = str((qmax or [""])[0] or "")
+        if not _has_table(conn, "daily_inst_detail"):
+            out["skipped"] = "no_inst_table"
+            log.warning("daily_inst_detail 表不存在，無法對齊 %s", out["quotes_max"])
+            return out
+        imax = conn.execute(
+            "SELECT MAX(replace(CAST(date AS TEXT), '-', '')) FROM daily_inst_detail"
+        ).fetchone()
+        out["inst_max"] = str((imax or [""])[0] or "")
+        if not out["quotes_max"]:
+            return out
+        rows = conn.execute(
+            """
+            SELECT DISTINCT replace(CAST(date AS TEXT), '-', '')
+            FROM daily_quotes
+            WHERE replace(CAST(date AS TEXT), '-', '')>?
+              AND replace(CAST(date AS TEXT), '-', '')<=?
+            ORDER BY 1
+            """,
+            (out["inst_max"] or "00000000", out["quotes_max"]),
+        ).fetchall()
+        out["missing"] = [str(r[0]) for r in rows if str(r[0] or "").isdigit()]
+        if out["missing"]:
+            log.warning(
+                "daily_inst_detail 停在 %s，quotes 已到 %s，缺 %s",
+                out["inst_max"], out["quotes_max"], ",".join(out["missing"]),
+            )
+        return out
+    except sqlite3.OperationalError as exc:
+        out["skipped"] = type(exc).__name__
+        log.warning("daily_inst_detail 缺口檢查略過：%s", type(exc).__name__)
+        return out
+    finally:
+        conn.close()
+
+
+def sync_daily_inst_detail_gap(
+    db_path: str,
+    *,
+    fetch_chips_for_date: Any = None,
+    session: Any = None,
+    max_days: int = 3,
+    timeout_s: float = 8.0,
+) -> Dict[str, Any]:
+    """把缺日的 daily_inst_detail 寫進指定庫。測試注入 fetch；正式路徑可選允許外網。"""
+    report: Dict[str, Any] = {"ok": True, "wrote": 0, "days": [], "skipped": ""}
+    gap = inspect_inst_detail_gap(db_path)
+    report.update({k: gap.get(k) for k in ("quotes_max", "inst_max", "missing")})
+    missing = list(gap.get("missing") or [])[: max(0, int(max_days))]
+    if gap.get("skipped"):
+        report["ok"] = False
+        report["skipped"] = gap["skipped"]
+        return report
+    if not missing:
+        report["skipped"] = "already_current"
+        return report
+    fetcher = fetch_chips_for_date
+    if fetcher is None:
+        report["ok"] = False
+        report["skipped"] = "no_fetcher"
+        log.warning("daily_inst_detail 缺 %s 但未提供 fetcher，不打外網", ",".join(missing))
+        return report
+    conn = _connect_rw(db_path)
+    try:
+        from chips import ensure_daily_inst_detail_table, upsert_daily_inst_detail
+
+        ensure_daily_inst_detail_table(conn)
+        started = datetime.now(timezone.utc)
+        for day in missing:
+            if (datetime.now(timezone.utc) - started).total_seconds() >= float(timeout_s):
+                report["skipped"] = "timeout"
+                break
+            chips = fetcher(session, day) if session is not None else fetcher(day)
+            if not chips:
+                continue
+            n = upsert_daily_inst_detail(conn, day, chips)
+            report["wrote"] += int(n or 0)
+            report["days"].append(day)
+        conn.commit()
+    except Exception as exc:
+        report["ok"] = False
+        report["skipped"] = type(exc).__name__
+        log.warning("daily_inst_detail 補洞略過：%s", type(exc).__name__)
+    finally:
+        conn.close()
+    return report
 
 
 def sync_official_snapshots(db_path: str | None = None) -> Dict[str, Any]:
@@ -2523,6 +2690,31 @@ def sync_official_snapshots(db_path: str | None = None) -> Dict[str, Any]:
         errors["market_margin"] = str(exc)
         log.warning("大盤融資統計寫庫略過：%s", exc)
 
+    fugle_rep: Dict[str, Any] = {}
+    try:
+        fugle_rep = sync_fugle_enrichment_batch(path)
+        if fugle_rep.get("skipped"):
+            log.info("官方快照附掛富果增量：%s", fugle_rep.get("skipped"))
+    except Exception as exc:
+        fugle_rep = {"ok": False, "skipped": type(exc).__name__}
+        log.warning("官方快照附掛富果增量略過：%s", type(exc).__name__)
+
+    inst_gap = inspect_inst_detail_gap(path)
+    inst_heal: Dict[str, Any] = {"skipped": "pytest" if os.environ.get("PYTEST_CURRENT_TEST") else "no_fetcher"}
+    if inst_gap.get("missing") and not os.environ.get("PYTEST_CURRENT_TEST"):
+        try:
+            import requests
+            from chips import fetch_chips_for_date as _fetch_chips
+
+            inst_heal = sync_daily_inst_detail_gap(
+                path,
+                fetch_chips_for_date=_fetch_chips,
+                session=requests.Session(),
+            )
+        except Exception as exc:
+            inst_heal = {"ok": False, "skipped": type(exc).__name__}
+            log.warning("官方快照附掛法人明細補洞略過：%s", type(exc).__name__)
+
     return {
         "ok": not errors
         or val_n + mar_n + dt_n + fmt_n + ohlc_n + nav_n + div_n + mkt_mar_n > 0,
@@ -2542,6 +2734,9 @@ def sync_official_snapshots(db_path: str | None = None) -> Dict[str, Any]:
         "index_ohlc": ohlc_n,
         "industry": ind_n,
         "errors": errors,
+        "fugle_enrichment": fugle_rep,
+        "inst_detail_gap": inst_gap,
+        "inst_detail_heal": inst_heal,
     }
 
 

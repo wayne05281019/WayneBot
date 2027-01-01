@@ -7,8 +7,12 @@ from pathlib import Path
 
 
 def _mk_db(tmp_path: Path) -> str:
-    """近窗說法＋柱要以台北「今天」為準，不准寫死日（14 日窗一過就紅）。"""
-    from datetime import datetime, timedelta
+    """主文日期＝台北昨（14 日近窗仍吃得到）；官方柱 as_of 鎖 2026-10-08。
+
+    峰距對齊原 fixture。當年峰用 as_of 曆年；若柱末日跟台北昨綁在一起，
+    跨 1/1 時峰落在去年、距峰被壓成末日近高，4991／4971 會被 −10% 門檻濾掉。
+    """
+    from datetime import date, datetime, timedelta
     from zoneinfo import ZoneInfo
 
     db = str(tmp_path / "wayne_market.db")
@@ -35,10 +39,12 @@ def _mk_db(tmp_path: Path) -> str:
         "就是空手不要再介入全新及穩懋，要去找低位階還在底部的 InP，"
         "當然聯亞是標配一股不賣。"
     )
-    # as_of＝台北昨；對齊原 fixture 相對峰日（相對 2026-10-08）
-    as_of_dt = datetime.now(ZoneInfo("Asia/Taipei")).date() - timedelta(days=1)
+    # 主文鎖在近窗；柱末日鎖原 fixture 日，與 136／169／170 日峰同曆年
+    post_date = (datetime.now(ZoneInfo("Asia/Taipei")).date() - timedelta(days=1)).strftime(
+        "%Y-%m-%d"
+    )
+    as_of_dt = date(2026, 10, 8)
     as_of = as_of_dt.strftime("%Y%m%d")
-    post_date = as_of_dt.strftime("%Y-%m-%d")
     # 主文＋自回：week_spoken 要有非 reply 根才串樓中樓
     conn.execute(
         "INSERT INTO biaoke_posts(id,date,time,text,kind) VALUES(?,?,?,?,?)",

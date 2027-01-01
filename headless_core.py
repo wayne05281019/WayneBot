@@ -705,29 +705,73 @@ def state_match(res: Any, df: pd.DataFrame, scan: Dict[str, Any], nonwave: str) 
     }
 
 
+def _ymd_cell(df: pd.DataFrame, idx: Any) -> str:
+    if df is None or "date" not in getattr(df, "columns", []):
+        return ""
+    try:
+        return "".join(ch for ch in str(df.loc[idx, "date"]) if ch.isdigit())[:8]
+    except Exception:
+        return ""
+
+
 def projection_pack(df: pd.DataFrame, *, bull: bool, wave1_extreme: Optional[float] = None, unlocked: bool = False) -> Dict[str, Any]:
     if df is None or len(df) < 10:
         return {}
     from structure_readout import recent_swing_leg
 
     leg = recent_swing_leg(df, bull=bull)
+    low_date = high_date = ""
     if leg is None:
         start = float(df["low"].iloc[-20:].min()) if bull else float(df["high"].iloc[-20:].max())
         end = float(df["high"].iloc[-20:].max()) if bull else float(df["low"].iloc[-20:].min())
         anchor = end
+        try:
+            if bull:
+                low_date = _ymd_cell(df, df["low"].iloc[-20:].idxmin())
+                high_date = _ymd_cell(df, df["high"].iloc[-20:].idxmax())
+            else:
+                high_date = _ymd_cell(df, df["high"].iloc[-20:].idxmax())
+                low_date = _ymd_cell(df, df["low"].iloc[-20:].idxmin())
+        except (ValueError, KeyError, TypeError):
+            low_date = high_date = ""
     else:
         start, end, anchor = float(leg["leg_start"]), float(leg["leg_end"]), float(leg["anchor"])
+        low_date = str(leg.get("start_date") or "") if bull else str(leg.get("end_date") or "")
+        high_date = str(leg.get("end_date") or "") if bull else str(leg.get("start_date") or "")
+    if start > end:
+        low_px, high_px = float(end), float(start)
+        low_date, high_date = high_date, low_date
+    else:
+        low_px, high_px = float(start), float(end)
     # 只用傳入這段的近端波段，不用全窗最低到最高，避免把歷史振幅再加一次。
     w4 = filter_w4_overlap(retrace_levels(start, end, kind="w4"), wave1_extreme, bull=bull)
     ext = measured_targets(start, end, bull=bull, unlocked=unlocked, anchor=anchor)
-    marks = [{"price": px, "family": "retrace", "anchor": f"{start:.4f}-{end:.4f}", "name": f"回撤{k}"} for k, px in retrace_levels(start, end).items()]
+    retr = retrace_levels(start, end)
+    marks = [{"price": px, "family": "retrace", "anchor": f"{start:.4f}-{end:.4f}", "name": f"回撤{k}"} for k, px in retr.items()]
     marks += [{"price": px, "family": "extension", "anchor": f"{start:.4f}-{end:.4f}", "name": f"等幅{k}"} for k, px in ext["linear_target"].items()]
     atr = None
     pct = atr_pct(df)
     if pct is not None:
         atr = pct / 100.0 * float(df["close"].iloc[-1])
     clusters = confluence_clusters(marks, float(df["close"].iloc[-1]), atr)
-    return {"w4": w4, "extension": ext, "clusters": clusters, "flat_b": flat_b_band(start, end)}
+    direction = "回檔觀察" if bull else "反彈壓力"
+    guide = (
+        f"由 {low_date or '近低'} {low_px:.2f} 拉到 {high_date or '近高'} {high_px:.2f} 的黃金切割；"
+        f"{'多頭回檔' if bull else '空頭反彈'}守住 0.618 視為結構仍在，跌破／越過 0.618 則這段測距失效改看更深一檔。"
+    )
+    return {
+        "w4": w4,
+        "extension": ext,
+        "clusters": clusters,
+        "flat_b": flat_b_band(start, end),
+        "anchor_low_date": low_date or None,
+        "anchor_low_px": round(low_px, 4),
+        "anchor_high_date": high_date or None,
+        "anchor_high_px": round(high_px, 4),
+        "direction": direction,
+        "ratios": {k: retr.get(k) for k in ("0.382", "0.500", "0.618", "0.786")},
+        "fib_guide": guide,
+    }
 
 
 def _readonly_db_mtime() -> float:
@@ -844,7 +888,7 @@ def _prior_verdicts(df: pd.DataFrame, *, minute_bars, market, disposition, ex_ri
         attach_headless(
             prev_res, cut, minute_bars=None, market=market, disposition=disposition,
             ex_rights=ex_rights, emerging_lots=emerging_lots, anti_flap=False, ex_rights_rows=ex_rights_rows,
-            stock_id=stock_id,
+            stock_id=stock_id, lite=True,
         )
         verdict = getattr(prev_res, "single_verdict", None)
         if use_cache:
@@ -896,9 +940,13 @@ def _prior_verdicts(df: pd.DataFrame, *, minute_bars, market, disposition, ex_ri
     return out
 
 
-def attach_headless(res: Any, df: pd.DataFrame, *, minute_bars: Optional[Sequence[Any]] = None, market: str = "", prev_tier: Optional[str] = None, hold_days: int = 0, disposition: bool = False, ex_rights: bool = False, emerging_lots: Optional[float] = None, anti_flap: bool = True, ex_rights_rows: Optional[Sequence[Any]] = None, stock_id: str = "") -> Any:
-    """把 2B 契約掛到既有結果上。主 mode 與既有目標數字不動。"""
-    from chart_patterns import scan_patterns_v1
+def attach_headless(res: Any, df: pd.DataFrame, *, minute_bars: Optional[Sequence[Any]] = None, market: str = "", prev_tier: Optional[str] = None, hold_days: int = 0, disposition: bool = False, ex_rights: bool = False, emerging_lots: Optional[float] = None, anti_flap: bool = True, ex_rights_rows: Optional[Sequence[Any]] = None, stock_id: str = "", lite: Optional[bool] = None) -> Any:
+    """把 2B 契約掛到既有結果上。主 mode 與既有目標數字不動。
+
+    lite=True（近窗 hysteresis 重跑）：仍算出主判，略過縮圖／Fib／雙劇本等展示層，避免全史重複掃描。
+    """
+    from chart_patterns import detect_chart_pattern, scan_patterns_v1
+    skip_extras = bool(not anti_flap) if lite is None else bool(lite)
 
     sid = str(stock_id or getattr(res, "stock_id", "") or "")
     if sid:
@@ -923,6 +971,14 @@ def attach_headless(res: Any, df: pd.DataFrame, *, minute_bars: Optional[Sequenc
     from structure_readout import detect_post_break, evaluate_c_follow
 
     scan = scan_patterns_v1(df, vol_reliable=vol_ok and not disposition, disposition=disposition, emerging_lots=emerging_lots)
+    if getattr(res, "chart_pattern", None) is None:
+        try:
+            found = detect_chart_pattern(df, vol_reliable=vol_ok and not disposition)
+        except Exception:
+            found = None
+        primary_code = str((scan.get("primary") or {}).get("code") or "")
+        if found is not None and (not primary_code or str(getattr(found, "code", "")) == primary_code):
+            res.chart_pattern = found
     broken = detect_post_break(df)
     res.post_break = broken
     scan["post_break"] = bool(broken.get("active")) and broken.get("phase") != "reclaim_watch"
@@ -1029,6 +1085,8 @@ def attach_headless(res: Any, df: pd.DataFrame, *, minute_bars: Optional[Sequenc
     res.direction = verdict.get("direction")
     res.mtf_resonance = verdict.get("mtf_resonance")
     res.mtf_reason = verdict.get("mtf_reason")
+    if skip_extras:
+        return res
     res.thumbnail_def = thumbnail_def(res, minute_bars)
     res.subwave_split = split_subwaves(role == "CONFIRMED", minute_bars, [])
     try:
