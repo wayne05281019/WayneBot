@@ -513,7 +513,8 @@
       tr.appendChild(name);
       tr.appendChild(px);
       var linePx = r.px_raw != null ? r.px_raw : r.px_adj;
-      var dist = el('td', 'dist', distPct(linePx) != null ? distPctText(linePx) : r.distance_text);
+      var distFace = (r.dist_pct != null && r.dist_text) ? r.dist_text : (distPct(linePx) != null ? distPctText(linePx) : r.distance_text);
+      var dist = el('td', 'dist', distFace);
       dist.dataset.line = r.key === 'defense_invalidation' ? 'defense' : r.key;
       dist.dataset.linePx = linePx == null ? '' : String(linePx);
       tr.appendChild(dist);
@@ -525,7 +526,9 @@
     if (tv.empty_text) tbox.appendChild(el('div', 'elim', tv.empty_text));
     (tv.rows || []).forEach(function (t) {
       var row = el('div', 't-row ' + safeToken(t.status, TARGET_STATUS, 'open'));
-      row.appendChild(el('span', 't-px', t.label + ' ' + t.px_text + (t.log_text ? '／等比例 ' + t.log_text : '')));
+      var tlabel = t.label + ' ' + t.px_text;
+      if (p.primary_target_px != null && t.target_px === p.primary_target_px) tlabel = p.primary_target_text || tlabel;
+      row.appendChild(el('span', 't-px', tlabel + (t.log_text ? '／等比例參考 ' + t.log_text : '')));
       row.appendChild(el('span', 'rr'));
       row.appendChild(el('span', null, t.status === 'reached' ? '已達標' : '未觸價'));
       row.title = [t.anchor_note, tv.method_note].filter(Boolean).join(' · ');
@@ -666,7 +669,7 @@
   function distPct(line) {
     const px = refPx(), lv = Number(line);
     if (!(px > 0) || !Number.isFinite(lv)) return null;
-    return (px - lv) / px * 100;
+    return (lv / px - 1) * 100;
   }
   function distPctText(line) {
     const n = distPct(line);
@@ -674,13 +677,21 @@
   }
   function liveBreakConfirmNote() {
     const payload = state.data && state.data.payload;
+    const pres = state.data && state.data.presentation;
     if (!payload || (payload.verdict && payload.verdict.direction === 'bear')) return '';
     const wv = payload.watching_view;
     const confirm = Number(wv && wv.confirm_px);
     const now = currentPx();
     if (!(confirm > 0) || !(now > confirm)) return '';
-    const index = !!(state.data && state.data.presentation && state.data.presentation.header && state.data.presentation.header.is_index);
-    return '盤中已過確認 ' + TV2Canvas.fmtPx(confirm, index) + '：等收盤站穩／回測不破再確認';
+    const qmode = (pres && pres.header && pres.header.quote_mode) || '';
+    const index = !!(pres && pres.header && pres.header.is_index);
+    if (qmode === 'close_fixed') {
+      return '已收盤站上確認位｜次日觀察回測支撐與續強';
+    }
+    if (qmode === 'intraday_live') {
+      return '盤中已過確認 ' + TV2Canvas.fmtPx(confirm, index) + '：待收盤站穩｜盤中即時價位已更新｜日線結構待收盤定格';
+    }
+    return '';
   }
   function clearBookOverlay() {
     state.book = null;
@@ -855,7 +866,8 @@
       box.appendChild(warnEl('span', 'badge ' + safeToken(level, BADGE_LEVELS, 'neutral') + (extra ? ' ' + extra : ''), text));
     for (const b of alertItems()) add(b.label, b.level, 'm-only');
     if (meta.is_etf) add('ETF 模式', 'info');
-    if (hv.subwave_trim_hint || payload.structure_observations?.subwave_15m_trim_hint) add('15分五小波調節參考', 'caution');
+    const trimObs = !!(state.data.presentation && state.data.presentation.subwave_15m_trim_observation === true);
+    if (trimObs) add('15分五小波調節參考', 'caution');
     if (hv.end_wave_pe_risk) add('末端估值風險', 'caution');
   }
 
@@ -1162,13 +1174,15 @@
       if (hv.short_defense_basis_zh) note(hv.short_defense_basis_zh, 'v-note v-extra');
       if (hv.invalidation_basis_zh) note(hv.invalidation_basis_zh, 'v-note v-extra');
       const trim = hv.trim_reference;
-      if (trim && trim.hint_zh) note(trim.hint_zh, 'v-note');
-      else if (hv.subwave_trim_hint) note('15分細微波：五小波滿足，可留意短線調節', 'v-warn');
+      const trimObs = (state.data.presentation && state.data.presentation.subwave_15m_trim_observation === true);
+      const dailyPat = v.primary_name_zh || v.primary_code || '日線結構';
+      if (trimObs) note('日線格局：' + dailyPat + '｜短線位階：高檔警戒／五小波滿足', 'v-warn');
+      else if (trim && trim.hint_zh) note(trim.hint_zh, 'v-note');
       const vol = flagText(hv.vol_alert), dist = flagText(hv.distribution_alert);
       if (vol) note('量能警戒：' + vol, 'v-warn');
       if (dist) note('派發警戒：' + dist, 'v-warn');
       if (!vol && !dist) note('量能／派發：無警戒', 'v-note v-extra');
-      if (!trim && !hv.subwave_trim_hint) note('15分細微波：未見五小波調節訊號', 'v-note v-extra');
+      if (!trimObs && !trim) note('15分細微波：未見五小波調節訊號', 'v-note v-extra');
       if (hv.end_wave_pe_risk) note(PE_NOTE[hv.end_wave_pe_risk] || '末端估值需留意', 'v-warn');
       const guide = bear ? '空方結構：反彈到防守仍是壓力，不加碼' : '守住防守續抱觀察，收破失效即撤銷';
       note(STATUS_NOTE[hv.status_note] || guide, hv.status_note ? 'v-warn' : 'v-note v-extra');
@@ -1212,7 +1226,27 @@
       if (wv.status_note === 'disposition_range') note(guide, 'v-note');
       else note(STATUS_NOTE[wv.status_note] || guide, wv.status_note ? 'v-warn' : 'v-note');
     }
+    renderDispositionControl(panel, state.data.presentation || {});
     if (meta.in_fill_window) note('除權息填息窗：此區為還原價', 'v-note v-extra');
+  }
+
+  function renderDispositionControl(panel, p) {
+    const dc = p && p.disposition_control;
+    if (!dc || dc.active !== true) return;
+    const box = el('div', 'disp-ctrl');
+    box.appendChild(el('div', 'disp-title', '處置主力控盤狀態'));
+    box.appendChild(el('div', 'disp-status', dc.status_zh || dc.status || ''));
+    const win = dc.window || {};
+    const range = [win.start_date, win.end_date].filter(Boolean).join('～');
+    if (range) box.appendChild(el('div', 'disp-win', '處置區間 ' + range + (win.interval_min ? '｜分盤 ' + win.interval_min + ' 分' : '')));
+    if (dc.vol_ratio != null) box.appendChild(el('div', 'disp-vol', '相對量能比 ' + Number(dc.vol_ratio).toFixed(2)));
+    const ref = dc.near_defense_px != null ? dc.near_defense_px : dc.defense_ref_px;
+    if (ref != null) box.appendChild(el('div', 'disp-def', '近端結構防守 ' + TV2Canvas.fmtPx(ref)));
+    if (dc.detached_structure_defense && dc.structure_defense_px != null) {
+      box.appendChild(el('div', 'disp-old', '大結構防守 ' + TV2Canvas.fmtPx(dc.structure_defense_px)));
+    }
+    if (dc.subwave_note) box.appendChild(el('div', 'disp-note', dc.subwave_note));
+    panel.appendChild(box);
   }
 
   function renderIntent() {
@@ -1591,7 +1625,8 @@
     const frozenMeta = payload.meta?.is_liquidity_frozen === true;
     const statusNote = frozenMeta && status === 'unavailable_frozen' ? STATUS_TEXT.unavailable_frozen :
       (status !== 'unavailable_frozen' && STATUS_TEXT[status] ? STATUS_TEXT[status] : '');
-    const unavailable = tape ? (minute.length < 2 ? live.intraday_note || '尚無今日分時' : null) :
+    const lastSession = tape && live.is_last_session === true;
+    const unavailable = tape ? (minute.length < 2 ? live.intraday_note || '尚無分時資料' : null) :
       frozenMeta && status === 'unavailable_frozen' && !minute.some(b => b.is_live_overlay) ? STATUS_TEXT.unavailable_frozen :
       state.tf === '15m' && !minute.length && payload.meta?.is_disposition ? '處置分盤不降 15 分，請看 60 分' :
       !minute.length ? '此週期暫無分K資料' : null;
@@ -1603,7 +1638,8 @@
       frozen: frozenMeta, viewport: state.viewport[state.tf], subTag: tape ? '' : subwaveText(payload, state.tf),
       subwaveTf: (payload.meta || {}).subwave_tf,
       hoverBox: state.hoverBox, officialVwap: sharedVwap,
-      hudTitle: tape ? (fugleVwap != null ? '分時·富果均價' : '分時' + (minute.some(b => b.vwap != null) ? '・虛線近似均價' : '')) :
+      hudTitle: tape ? (lastSession ? ('休市｜最近交易日 ' + (live.intraday_date || live.live_date || '') + ' 分時') :
+        (fugleVwap != null ? '分時·富果均價' : '分時' + (minute.some(b => b.vwap != null) ? '・虛線近似均價' : ''))) :
         state.tf + ' 原始' + (statusNote ? '・' + statusNote : '')
     });
     layout.daily = window.TV2Canvas.drawPane($('#pane-daily .layer-base'), $('#pane-daily .layer-hud'), {

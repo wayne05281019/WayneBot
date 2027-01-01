@@ -162,7 +162,7 @@ def test_directional_states(direction, confirm, defense, invalid):
 
 def test_7717_reference_denominator_on_card_and_tick(db, monkeypatch):
     levels = dict(defense_px=600, invalidation_px=575)
-    expected = {"defense": "緩衝 19.2%", "invalidation": "緩衝 22.6%"}
+    expected = {"defense": "緩衝 -19.2%", "invalidation": "緩衝 -22.6%"}
     api._LEVELS.put((db, "20261218", "CD"), levels)
     monkeypatch.setattr(api, "_lookup", lambda *_: dict(QUOTE, open=775, high=775, low=734, close=743, yesterday_close=765))
     tick = api.live_tick_view("CD", now=NOW)[1]

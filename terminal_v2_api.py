@@ -772,6 +772,15 @@ def _three_lines(payload: Dict[str, Any], close_adj: Optional[float]) -> Dict[st
         "confirm": _num(levels.get("confirm_raw")),
     }
     same = defense is not None and invalidation is not None and abs(defense - invalidation) < 1e-9
+    if (
+        not same
+        and defense is not None
+        and invalidation is not None
+        and close_adj is not None
+        and abs(close_adj) > 1e-9
+        and abs(defense - invalidation) / abs(close_adj) < 0.01
+    ):
+        same = True
     distances = _line_state(close_adj, {**levels, "direction": direction})[1]
 
     def _row(key: str, label: str, px: Optional[float], note: str) -> Dict[str, Any]:
@@ -996,6 +1005,8 @@ def _discipline(payload: Dict[str, Any], price_adj: Optional[float]) -> Dict[str
         hold = f"站回 {fx(defense)} 前不做多" if defense is not None else "不做多"
         tail = f"，收破 {fx(confirm)} 確認轉弱" if confirm is not None else ""
         return {"text": hold + tail, "level": "caution"}
+    if confirm is not None and defense is not None and abs(confirm - defense) < 1e-9:
+        return {"text": f"關鍵多空分界位 {fx(confirm)}（站上偏強、跌破轉弱）", "level": "neutral"}
     if verdict.get("launch_allowed") and confirm is not None and defense is not None:
         return {"text": f"站穩 {fx(confirm)} 才執行，跌破 {fx(defense)} 停損", "level": "action"}
     if confirm is not None and defense is not None:
@@ -1290,10 +1301,35 @@ def build_presentation_model(
         "quote_ts": ts.strip(),
         "market_regime": regime,
         "as_of_date": meta.get("as_of_date"),
+        "market_phase_label": (
+            "盤中即時價位與距離已更新｜日線主判待收盤定格"
+            if quote_mode == "intraday_live"
+            else "盤後定格｜次日觀察回測支撐與續強"
+        ),
     }
+    open_tg = [r for r in (targets.get("rows") or []) if r.get("status") != "reached" and r.get("target_px") is not None]
+    primary_tg = open_tg[0] if open_tg else None
+    log_tg = primary_tg if primary_tg and primary_tg.get("dual_track") and primary_tg.get("log_px") is not None else None
+    disp_meta = dict(meta.get("disposition_info") or {})
+    if meta.get("is_disposition"):
+        disp_meta["is_disposition"] = True
+    try:
+        from structure_readout import evaluate_disposition_control
+        disp_ctrl = evaluate_disposition_control(
+            payload.get("bars_daily"), disp_meta, _num((payload.get("levels") or {}).get("defense_px"))
+        )
+    except Exception:
+        disp_ctrl = None
     return {
         "schema": "presentation.v1",
         "header": header,
+        "market_phase_label": header["market_phase_label"],
+        "primary_target_px": None if not primary_tg else primary_tg.get("target_px"),
+        "primary_target_text": None if not primary_tg else f"{primary_tg.get('label')} {primary_tg.get('px_text')}",
+        "log_reference_target_px": None if not log_tg else log_tg.get("log_px"),
+        "log_reference_target_text": None if not log_tg else f"等比例參考目標 {log_tg.get('log_text')}",
+        "disposition_control": disp_ctrl,
+        "subwave_15m_trim_observation": bool((payload.get("structure_observations") or {}).get("subwave_15m_trim_hint")),
         "regime_banner": _regime_banner(payload, regime),
         "quick_read": _quick_read(payload),
         "why_chain": _why_chain(payload, targets, quote["price_adj"]),
@@ -2330,6 +2366,12 @@ def read_chart_payload_cache(
     payload = data.get("payload")
     if not isinstance(payload, dict) or not payload.get("bars_daily"):
         return None
+    from chart_payload_v2 import SCHEMA_VERSION as _CHART_SCHEMA
+    meta = payload.get("meta") if isinstance(payload.get("meta"), dict) else {}
+    top = data.get("meta") if isinstance(data.get("meta"), dict) else {}
+    ver = str(meta.get("schema_version") or top.get("schema_version") or "")
+    if ver != str(_CHART_SCHEMA):
+        return None
     data["cache_source"] = "disk"
     return data
 
@@ -2363,8 +2405,19 @@ def write_chart_payload_cache_file(
         return False
     tmp: Optional[Path] = None
     try:
+        from chart_payload_v2 import SCHEMA_VERSION as _CHART_SCHEMA
+        stamped = copy.deepcopy(payload)
+        inner = stamped.get("payload") if isinstance(stamped.get("payload"), dict) else None
+        if inner is not None:
+            meta = dict(inner.get("meta") or {})
+            meta["schema_version"] = str(_CHART_SCHEMA)
+            inner["meta"] = meta
+            stamped["payload"] = inner
+        stamped_meta = dict(stamped.get("meta") or {})
+        stamped_meta["schema_version"] = str(_CHART_SCHEMA)
+        stamped["meta"] = stamped_meta
         cache_dir.mkdir(parents=True, exist_ok=True)
-        blob = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        blob = json.dumps(stamped, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         unique = f"{os.getpid()}.{threading.get_ident()}.{os.urandom(8).hex()}"
         tmp = target.with_name(f"{target.name}.{unique}.tmp")
         fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
@@ -3351,21 +3404,24 @@ def _observe(bus, sid, q, now):
 
 
 def _line_state(price, levels):
-    """共用收盤與即時口徑：從目前參考價出發，方向只決定觸價語意。"""
+    """共用收盤與即時口徑：距離％＝(點位／基準價-1)×100；方向只決定觸價語意。"""
     state, distances = "normal", {}
-    sign = -1 if levels.get("direction") == "bear" else 1
+    bear = levels.get("direction") == "bear"
     for key, event in (("confirm", "confirm_touched"), ("defense", "defense_breached"), ("invalidation", "invalidation_breached")):
         line = _num(levels.get(key + "_px"))
         if not line or not price or price <= 0:
             continue
-        delta = sign * (price - line) / price * 100
-        if key != "confirm":
-            delta = -delta
-        if delta >= 0:
-            state = event
-            text = f"已穿 +{delta:.1f}%" if delta else "已觸價"
+        dist = _dist_pct(line, price)
+        if key == "confirm":
+            crossed = (price <= line) if bear else (price >= line)
         else:
-            text = ("尚距" if key == "confirm" else "緩衝") + f" {-delta:.1f}%"
+            crossed = (price >= line) if bear else (price <= line)
+        if crossed:
+            state = event
+            text = "已觸價" if dist in (None, 0) else f"已穿 {fmt_pct(dist)}"
+        else:
+            prefix = "尚距" if key == "confirm" else "緩衝"
+            text = prefix + (f" {fmt_pct(dist)}" if dist is not None else "")
         distances[key] = text
     return state, distances
 
@@ -3827,6 +3883,85 @@ def _finish_live_tick(result: Dict[str, Any], path: str, sid: str, now: datetime
     return 200, result
 
 
+def _fmt_ymd_dash(day: str) -> str:
+    digits = "".join(ch for ch in str(day or "") if ch.isdigit())[:8]
+    if len(digits) != 8:
+        return str(day or "")
+    return f"{digits[:4]}-{digits[4:6]}-{digits[6:]}"
+
+
+def _last_session_intraday_from_db(path: str, sid: str) -> Optional[Dict[str, Any]]:
+    """休市／盤前唯讀最近一個有分時的交易日；完全沒資料回 None。"""
+    if not path or not sid:
+        return None
+    canon = _canonical_sid(sid)
+    try:
+        with _read(path) as con:
+            day_row = _row(
+                con,
+                "SELECT MAX(substr(replace(ts,'-',''),1,8)) FROM minute_bars "
+                "WHERE stock_id IN (?, ?) AND CAST(interval AS TEXT) IN ('1','1m')",
+                sid, canon,
+            )
+            day = str(day_row[0] or "") if day_row else ""
+            iv = "1"
+            if len("".join(ch for ch in day if ch.isdigit())) != 8:
+                day_row = _row(
+                    con,
+                    "SELECT MAX(substr(replace(ts,'-',''),1,8)) FROM minute_bars "
+                    "WHERE stock_id IN (?, ?) AND CAST(interval AS TEXT) IN ('15','15m')",
+                    sid, canon,
+                )
+                day = str(day_row[0] or "") if day_row else ""
+                iv = "15"
+            digits = "".join(ch for ch in day if ch.isdigit())[:8]
+            if len(digits) != 8:
+                return None
+            rows = _rows(
+                con,
+                "SELECT ts, o, h, l, c, v FROM minute_bars "
+                "WHERE stock_id IN (?, ?) AND CAST(interval AS TEXT)=? "
+                "AND substr(replace(ts,'-',''),1,8)=? ORDER BY ts",
+                sid, canon, iv if iv != "1" else "1", digits,
+            ) or []
+            if not rows and iv == "1":
+                rows = _rows(
+                    con,
+                    "SELECT ts, o, h, l, c, v FROM minute_bars "
+                    "WHERE stock_id IN (?, ?) AND CAST(interval AS TEXT) IN ('1','1m') "
+                    "AND substr(replace(ts,'-',''),1,8)=? ORDER BY ts",
+                    sid, canon, digits,
+                ) or []
+    except sqlite3.Error:
+        return None
+    points = []
+    for ts, o, h, low, c, v in rows:
+        raw = "".join(ch for ch in str(ts or "") if ch.isdigit())
+        if len(raw) < 12:
+            continue
+        minute = int(raw[8:10]) * 60 + int(raw[10:12])
+        try:
+            points.append({
+                "time": f"{minute // 60:02d}:{minute % 60:02d}",
+                "minute": minute,
+                "o": float(o), "h": float(h), "l": float(low), "c": float(c),
+                "volume": None if v in (None, 0) else float(v),
+                "vwap": None, "gap_bridged": False,
+            })
+        except (TypeError, ValueError):
+            continue
+    if len(points) < 2:
+        return None
+    dash = _fmt_ymd_dash(digits)
+    return {
+        "intraday_points": points,
+        "is_last_session": True,
+        "intraday_date": dash,
+        "live_date": digits,
+        "intraday_note": f"休市中｜顯示最近交易日 {dash} 分時走勢",
+    }
+
+
 def live_tick_view(symbol, include_intraday=False, *, db_path=None, now=None):
     import fugle_client
 
@@ -3855,6 +3990,13 @@ def live_tick_view(symbol, include_intraday=False, *, db_path=None, now=None):
         result["intraday_status"] = "unavailable_frozen"
     if gated:
         result["intraday_note"] = "流動性凍結" if frozen else "休市或尚無今日分時"
+        if not frozen:
+            last = _last_session_intraday_from_db(bus.path, sid)
+            if last:
+                result.update(last)
+            else:
+                result["is_last_session"] = False
+                result["intraday_note"] = "尚無分時資料"
         _fill_eod_tug_snapshot(result, bus.path, sid)
         return _finish_live_tick(result, bus.path, sid, now, levels)
     with bus.lock:
