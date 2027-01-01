@@ -176,6 +176,11 @@ class MainRunner:
         except Exception:
             logger.debug("行情庫清假略過", exc_info=True)
 
+        try:
+            self._maybe_sync_disposition_notices(blocking=False)
+        except Exception:
+            logger.debug("開機處置名單補同步略過", exc_info=True)
+
         FetcherCls = DataFetcher or TaiwanMarketFetcher
         if FetcherCls:
             self.fetcher = FetcherCls(db_path=self.db_path, cache_dir=self.cache_dir)
@@ -1856,15 +1861,21 @@ class MainRunner:
         # 正式融合一律重抓分 K：覆蓋檢查只看當天有沒有棒，盤中寫入的半天資料會被當成已齊。
         self._ensure_postmarket_downstream(refresh_minutes=True)
         try:
-            from disposition_status import ensure_disposition_table, load_disposition_rows
-
-            ensure_disposition_table(self.db_path)
-            rows, checked = load_disposition_rows(self.db_path, force=True)
-            logger.info("處置公告落盤 checked=%s rows=%s", checked, len(rows or []))
+            self._maybe_sync_disposition_notices(blocking=True, force=True)
         except Exception as e_disp:
             logger.warning("處置公告落盤略過：%s", e_disp)
 
         return inserted_count
+
+    def _maybe_sync_disposition_notices(
+        self, as_of: str = "", *, blocking: bool = False, force: bool = False
+    ) -> Dict[str, Any]:
+        """開機非阻塞、盤後／休市對齊 latest_complete；pytest 不打外網。"""
+        from disposition_status import maybe_sync_disposition_notices
+
+        return maybe_sync_disposition_notices(
+            self.db_path, as_of=as_of, blocking=blocking, force=force
+        )
 
     def _persist_live_eval_snapshots(self, as_of: str) -> None:
         """盤後把 shadow／scanner 上線列寫到與行情庫同一持久目錄，同日重跑不重複。"""
@@ -3184,6 +3195,10 @@ class MainRunner:
                 f"{note_tail}",
                 run_date=fuse_key,
             )
+            try:
+                self._maybe_sync_disposition_notices(as_of=cap_closed, blocking=True)
+            except Exception:
+                logger.exception("休市日處置名單補同步失敗")
             # 融合 success ≠ 各靜默軌都寫進庫；休市仍補跑缺／失敗軌（無 busy）
             try:
                 self._run_post_fuse_silent_tracks(cap_closed, skip_ok=True)
@@ -3194,6 +3209,10 @@ class MainRunner:
         if skip_if_done and self.already_completed_today(fuse_key):
             logger.info("ℹ️ %s 盤後融合已成功，仍對官方側車（月營收續補）。", fuse_key)
             self._refresh_official_sidecars()
+            try:
+                self._maybe_sync_disposition_notices(as_of=fuse_end_date(), blocking=True)
+            except Exception:
+                logger.exception("融合已成功後處置名單補同步失敗")
             # 融合已成功仍要補跑缺／失敗的靜默軌（不准被融合 success 蓋掉）
             try:
                 self._run_post_fuse_silent_tracks(fuse_end_date(), skip_ok=True)
