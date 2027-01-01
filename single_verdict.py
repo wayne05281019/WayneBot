@@ -188,6 +188,9 @@ def _locked_dn_session(df: pd.DataFrame) -> bool:
 
 
 GATED_WAVE_MODES = ("IMPULSE_BULL", "IMPULSE_BEAR", "MAJOR_WAVE2_PULLBACK")
+STRUCTURE_WAVE_MODES = GATED_WAVE_MODES + (
+    "BOTTOM_ABC_BOUNCE", "CORRECTIVE_ABC", "FALLBACK_FIB_BOX", "CHART_PATTERN",
+)
 NEAR_HIGH_MAX_GAP = 0.15
 YEAR_BARS = 250
 
@@ -195,13 +198,16 @@ YEAR_BARS = 250
 def underlying_wave(res: Any) -> Dict[str, Any]:
     """通過波浪硬閘的底層結構。制度層或高乖離蓋住主判時仍照實保留，不當買賣訊號。"""
     mode = str(getattr(res, "mode", "") or "")
-    if mode not in GATED_WAVE_MODES:
-        return {"underlying_wave_mode": None, "underlying_wave_label": None, "wave_rule_tags": []}
-    return {
-        "underlying_wave_mode": mode,
-        "underlying_wave_label": str(getattr(res, "title_badge", "") or "") or None,
-        "wave_rule_tags": list(getattr(res, "wave_rule_tags", None) or []),
-    }
+    label = str(getattr(res, "title_badge", "") or "") or None
+    tags = list(getattr(res, "wave_rule_tags", None) or [])
+    empty = {"underlying_wave_mode": None, "underlying_wave_label": None, "wave_rule_tags": []}
+    if mode in GATED_WAVE_MODES:
+        return {"underlying_wave_mode": mode, "underlying_wave_label": label, "wave_rule_tags": tags}
+    if mode not in STRUCTURE_WAVE_MODES:
+        return empty
+    if list(getattr(res, "major_pivots", None) or []) or bool(getattr(res, "is_reference", False)):
+        return {"underlying_wave_mode": mode, "underlying_wave_label": label, "wave_rule_tags": tags}
+    return empty
 
 
 def near_year_high_bull(df: pd.DataFrame) -> bool:

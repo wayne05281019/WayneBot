@@ -25,7 +25,8 @@ from wave_core_guard import _readonly_sqlite_uri, get_effective_volume, load_mar
 from wave_price_basis import build_pit_adjusted_ohlc, round_tw_tick, structure_frame
 
 DAILY_BARS = 400
-SCHEMA = "2.0"
+SCHEMA_VERSION = "2.1"
+SCHEMA = SCHEMA_VERSION
 _TX_DAY_SIDS = frozenset({"TX", "TXF1"})
 _OTC_INDEX_SIDS = frozenset({"OTC", "TWOII", "TWC00"})
 _TWII_SIDS = frozenset({"TWII", "^TWII"})
@@ -606,7 +607,21 @@ def _pin_price(frame: pd.DataFrame, idx: int, kind: str) -> Tuple[float, str]:
     return float(frame["low"].iloc[i]), "BOTTOM"
 
 
-def _point(time: str, trade_date: str, price: float, kind: str, label: str, price_basis: str = "adj") -> Dict[str, Any]:
+def _circled_wave_label(n: int) -> str:
+    if 1 <= n <= 20:
+        return chr(0x2460 + n - 1)
+    return str(n)
+
+
+def _point(
+    time: str,
+    trade_date: str,
+    price: float,
+    kind: str,
+    label: str,
+    price_basis: str = "adj",
+    wave_label: str = "",
+) -> Dict[str, Any]:
     side = "頂" if kind == "TOP" else "底"
     text = f"{label} {side} {price:.1f}" if price < 1000 else f"{label} {side} {price:.1f}"
     if abs(price - round(price)) < 1e-9:
@@ -614,7 +629,7 @@ def _point(time: str, trade_date: str, price: float, kind: str, label: str, pric
         text = f"{label} {side} {shown}"
     else:
         text = f"{label} {side} {price:.1f}" if price < 1000 else f"{label} {side} {price:.2f}"
-    return {
+    out = {
         "time": time,
         "trade_date": trade_date,
         "price": float(price),
@@ -623,6 +638,9 @@ def _point(time: str, trade_date: str, price: float, kind: str, label: str, pric
         "label": label,
         "display_text": text,
     }
+    if wave_label:
+        out["wave_label"] = wave_label
+    return out
 
 
 def _segments_from_pivots(
@@ -741,6 +759,8 @@ def _subwave_segments(bars: Sequence[Dict[str, Any]], *, source_tf: str, pct: Op
     segs = []
     for i in range(len(cleaned) - 1):
         a, b = cleaned[i], cleaned[i + 1]
+        start_lab = _circled_wave_label(i + 1)
+        end_lab = _circled_wave_label(i + 2)
         segs.append({
             "id": f"subwave-{source_tf}-{i}",
             "layer": "subwave_60m_30m",
@@ -748,10 +768,12 @@ def _subwave_segments(bars: Sequence[Dict[str, Any]], *, source_tf: str, pct: Op
             "status": "candidate_or_active",
             "style_hint": "dashed",
             "price_basis": "raw",
+            "source_tf_wave_count": len(cleaned) - 1,
+            "wave_label": end_lab,
             "start_date": _ymd(a[1]),
             "end_date": _ymd(b[1]),
-            "start_point": _point(_iso(a[1]), _ymd(a[1]), a[2], a[3], a[0], "raw"),
-            "end_point": _point(_iso(b[1]), _ymd(b[1]), b[2], b[3], b[0], "raw"),
+            "start_point": _point(_iso(a[1]), _ymd(a[1]), a[2], a[3], a[0], "raw", wave_label=start_lab),
+            "end_point": _point(_iso(b[1]), _ymd(b[1]), b[2], b[3], b[0], "raw", wave_label=end_lab),
         })
     return segs
 
@@ -1076,15 +1098,36 @@ def vol_digest_pullback_observation(
     return True, sources
 
 
+def _overlay_15m_seg_count(overlay_segments: Optional[Sequence[Dict[str, Any]]]) -> int:
+    n = 0
+    for seg in overlay_segments or []:
+        if str(seg.get("source_tf") or "") == "15m" and str(seg.get("layer") or "") == "subwave_60m_30m":
+            n += 1
+    return n
+
+
 def subwave_15m_trim_observation(
-    subwave: Dict[str, Any], *, direction: Any, disposition: bool, frozen: bool, primary_code: str = "",
+    subwave: Dict[str, Any],
+    *,
+    direction: Any,
+    disposition: bool,
+    frozen: bool,
+    primary_code: str = "",
+    overlay_segments: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> bool:
-    """§10.7-3 15 分五小波滿足的短線調節觀察；只在明確多頭推動才亮，不是賣訊。"""
-    count = subwave.get("subwave_segments_count")
+    """§10.7-3 15 分五小波滿足的短線調節觀察；只在明確多頭推動才亮，不是賣訊。
+
+    有 overlay_segments 時必須實際寫入 >=5 段 15m 座標才為真；未傳入時退回計數字段（舊契約）。
+    """
     if disposition or frozen or subwave.get("subwave_tf") != "15m":
         return False
-    if count is None or count < TRIM_15M_MIN_SEGMENTS:
-        return False
+    if overlay_segments is not None:
+        if _overlay_15m_seg_count(overlay_segments) < TRIM_15M_MIN_SEGMENTS:
+            return False
+    else:
+        count = subwave.get("subwave_segments_count")
+        if count is None or count < TRIM_15M_MIN_SEGMENTS:
+            return False
     if str(direction or "") != "bull":
         return False
     code = str(primary_code or "")
@@ -1106,7 +1149,10 @@ def _confirmed_neck_support(
     return None
 
 
-WAVE_PIVOT_MODES = ("IMPULSE_BULL", "IMPULSE_BEAR", "MAJOR_WAVE2_PULLBACK", "BOTTOM_ABC_BOUNCE", "CORRECTIVE_ABC")
+WAVE_PIVOT_MODES = (
+    "IMPULSE_BULL", "IMPULSE_BEAR", "MAJOR_WAVE2_PULLBACK", "BOTTOM_ABC_BOUNCE",
+    "CORRECTIVE_ABC", "FALLBACK_FIB_BOX", "CHART_PATTERN",
+)
 RANGE_UPPER_FIB = 0.382
 _SHORT_BASIS_ZH = {
     "near_pivot_low": "近 15 日回測樞紐低點",
@@ -1117,7 +1163,12 @@ _SHORT_BASIS_ZH = {
 
 
 def _wave_label(label: str) -> Tuple[str, Optional[str]]:
-    text = str(label or "").replace("空", "")
+    text = str(label or "").replace("空", "").strip()
+    if text.startswith("[") and "]" in text and text[1:2].isdigit():
+        inner = text[1:text.index("]")]
+        return f"[{inner}]", None
+    if text and text[0] >= "①" and text[0] <= "⑳":
+        return text[0], None
     if text.startswith("(") and len(text) >= 3 and text[1].isdigit():
         if text[2] == "-" and len(text) >= 5 and text[3].isdigit():
             return text[1], f"{text[1]}-{text[3]}"
@@ -1127,23 +1178,35 @@ def _wave_label(label: str) -> Tuple[str, Optional[str]]:
         return text.lower(), None
     if text == "起點":
         return "0", None
+    if "箱" in text or text in ("前高", "前低"):
+        return text, None
     return "", None
 
 
 def daily_wave_pivots(res: Any, frame: Optional[pd.DataFrame], market: str) -> List[Dict[str, Any]]:
-    """通過波浪硬閘或 A-B-C 的日線關鍵轉折，供前端直接連折線；浪號只取合規 0–5／a–c，其餘留空。"""
-    if res is None or frame is None or frame.empty or str(getattr(res, "mode", "") or "") not in WAVE_PIVOT_MODES:
+    """引擎有合法結構樞紐（含箱型／型態／參考浪）就輸出日浪折點；凍結時由呼叫端清空。"""
+    if res is None or frame is None or frame.empty:
+        return []
+    pivs = list(getattr(res, "major_pivots", None) or [])
+    if not pivs:
+        return []
+    mode = str(getattr(res, "mode", "") or "")
+    if mode and mode not in WAVE_PIVOT_MODES and not bool(getattr(res, "is_reference", False)):
         return []
     out: List[Dict[str, Any]] = []
-    for lab, piv in list(getattr(res, "major_pivots", None) or []):
+    ref = bool(getattr(res, "is_reference", False))
+    for lab, piv in pivs:
         idx = int(getattr(piv, "idx", -1))
         px = _tick(getattr(piv, "price", None), market)
         if px is None or not 0 <= idx < len(frame):
             continue
         label, sub = _wave_label(lab)
+        kind = "H" if str(getattr(piv, "kind", "")) == "H" else "L"
+        if not label:
+            label = str(lab or kind)
         out.append({
             "date": _ymd(frame["date"].iloc[idx]), "price": px, "label": label, "sub_label": sub,
-            "kind": "H" if str(getattr(piv, "kind", "")) == "H" else "L", "raw_label": str(lab),
+            "kind": kind, "raw_label": str(lab), "is_reference": ref,
         })
     return out
 
@@ -1689,6 +1752,7 @@ def build_chart_payload_v2(
         "subwave_15m_trim_hint": subwave_15m_trim_observation(
             subwave, direction=direction, disposition=bool(disposition), frozen=frozen_meta,
             primary_code=str(verdict.get("primary_code") or ""),
+            overlay_segments=overlays,
         ),
     }
     holding_view, watching_view = build_dual_views(

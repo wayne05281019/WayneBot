@@ -394,8 +394,10 @@ def test_daily_wave_pivots_only_for_gated_modes():
     assert [p["label"] for p in pts] == ["0", "1", "2", "3", "4"]
     assert [p["kind"] for p in pts] == ["L", "H", "L", "H", "L"]
     assert all(len(p["date"]) == 8 for p in pts)
-    box = type("R", (), {"mode": "FALLBACK_FIB_BOX", "major_pivots": res.major_pivots})()
-    assert cpv2.daily_wave_pivots(box, frame, "TWSE") == []
+    box = type("R", (), {"mode": "FALLBACK_FIB_BOX", "major_pivots": res.major_pivots, "is_reference": True})()
+    box_pts = cpv2.daily_wave_pivots(box, frame, "TWSE")
+    assert [p["label"] for p in box_pts] == ["0", "1", "2", "3", "4"]
+    assert all(p.get("is_reference") is True for p in box_pts)
 
 
 def _write_db(path: Path, symbol: str, frame: pd.DataFrame) -> None:
