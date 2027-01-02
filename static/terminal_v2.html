@@ -29,7 +29,7 @@
     <span class="tb-id">
       <span id="hdr-symbol" class="hdr-symbol"></span>
       <span id="hdr-name" class="hdr-name"></span>
-      <button id="hdr-chain" type="button" hidden class="hdr-chain" title="切換資金熱力圖" aria-label="產業膠囊"></button>
+      <button id="hdr-chain" type="button" hidden class="hdr-chain" title="看同族群全名單" aria-label="產業膠囊"></button>
     </span>
     <button id="star" type="button" aria-label="切換自選" title="加入／移除自選">☆</button>
     <span id="hdr-badges" class="hdr-badges"></span>
@@ -129,6 +129,7 @@
         <div id="action-badges"></div>
       </section>
       <div id="keyline" aria-label="關鍵價與賺賠比"></div>
+      <section id="guide-box" class="guide-box" hidden aria-label="型態與波浪白話解說"></section>
       <section id="dual-view">
         <div class="view-tabs">
           <button type="button" data-side="holding">已持有</button><button type="button" data-side="watching" class="active">未持有</button>
@@ -178,9 +179,11 @@
       <div id="river-tracks" class="river-tracks" aria-label="雙軌摘要"></div>
       <section id="river-official" class="river-block" aria-label="官方對照"></section>
       <div id="river-canvas-wrap" class="river-canvas-wrap">
+        <div id="river-skel" class="river-skel" hidden role="status">估值圖載入中</div>
         <canvas id="river-canvas" width="640" height="220" aria-label="估值河流圖"></canvas>
         <p id="river-legend" class="river-legend"></p>
       </div>
+      <section id="river-bands" class="river-block" aria-label="估值三價與同業對照"></section>
       <p id="river-anchor" class="river-anchor" hidden></p>
       <p id="river-empty" class="river-empty" hidden></p>
       <details id="river-detail">
@@ -196,6 +199,7 @@
         <p class="heat-sub">CMoney 鏈資金五態　非買訊　目前代號：<b class="ph-symbol"></b></p>
       </header>
       <div id="heat-meta" class="heat-meta" aria-label="熱力圖摘要"></div>
+      <p id="heat-legend" class="heat-legend" aria-label="熱力圖白話圖例"></p>
       <div id="heat-locate" class="heat-locate" hidden></div>
       <div id="heat-tabs" class="heat-tabs" role="tablist" aria-label="資金五態頁籤">
         <button type="button" role="tab" data-heat-tab="buildup">蓄勢第 0 天</button>
@@ -219,7 +223,8 @@
     <span>↑ ↓ 切股　退出鍵關閉</span>
     <button id="drawer-close" aria-label="關閉抽屜">×</button>
   </div>
-  <p id="drawer-help">盤後篩出接近突破或起漲結構的標的，點選可疊線檢視</p>
+      <p id="drawer-help">盤後篩出接近突破或起漲結構的標的，點選可疊線檢視</p>
+      <p id="scan-help" class="scan-help" hidden></p>
   <div id="strategies"></div>
   <div id="key-bar" hidden>
     <form id="key-form" autocomplete="off">
@@ -260,7 +265,18 @@
   <div></div>
 </dialog>
 <div id="toast" role="status" aria-live="polite"></div>
-<script src="/terminal-v2/static/terminal_v2_canvas.js?v=20270101d"></script>
-<script src="/terminal-v2/static/terminal_v2_app.js?v=20270101d"></script>
+<div id="sector-panel" class="sector-panel" hidden role="dialog" aria-modal="true" aria-labelledby="sector-title">
+  <div class="sector-card">
+    <h2 id="sector-title">同族群全名單</h2>
+    <p id="sector-meta"></p>
+    <div id="sector-list"></div>
+    <div class="sector-actions">
+      <button type="button" id="sector-to-heat">前往資金熱力圖</button>
+      <button type="button" id="sector-close">關閉</button>
+    </div>
+  </div>
+</div>
+<script src="/terminal-v2/static/terminal_v2_canvas.js?v=20270102a"></script>
+<script src="/terminal-v2/static/terminal_v2_app.js?v=20270102a"></script>
 </body>
 </html>
