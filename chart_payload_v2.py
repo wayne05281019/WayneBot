@@ -513,6 +513,13 @@ def _daily_bars(
 ) -> List[Dict[str, Any]]:
     mkt = "EM" if market == "emerging" else "TWSE"
     out = []
+    # 逐根取值時 pandas 會深拷貝 attrs；逐根判讀用不到它，先拿掉。
+    if getattr(raw, "attrs", None):
+        raw = raw.copy(deep=False)
+        raw.attrs = {}
+    if getattr(adj, "attrs", None):
+        adj = adj.copy(deep=False)
+        adj.attrs = {}
     for i in range(len(raw)):
         bar_disp = _bar_disposition(raw, i, disposition=disposition, intervals=intervals, disp_info=disp_info)
         vol = get_effective_volume(raw, i, bar_disp, market_type=mkt)
@@ -543,14 +550,83 @@ def _daily_bars(
     return out
 
 
+# 分 K 收盤偏離日 K 原始收盤超過一成（漲跌幅上限），代表來源自帶另一套還原比例。
+MINUTE_SOURCE_TOL = 0.11
+
+
+def minute_adj_factors(bars: Sequence[Dict[str, Any]], daily: Dict[str, Tuple[float, float]]) -> Dict[str, float]:
+    """分 K 換到日 K 還原價的逐日乘數。daily＝{日: (原始收, 還原收)}。
+
+    只處理有還原的日子。外部來源自帶的還原比例和官方不同時，同一段還原比例共用一個乘數，對齊日 K 還原收盤。
+    """
+    last: Dict[str, float] = {}
+    for bar in bars or []:
+        close = _finite(bar.get("c"))
+        if close and close > 0:
+            last[_ymd(bar.get("t"))] = close
+    groups: Dict[float, List[Tuple[str, float, float, float]]] = {}
+    for day, close in last.items():
+        raw_c, adj_c = daily.get(day) or (0.0, 0.0)
+        if not (raw_c and adj_c and raw_c > 0 and adj_c > 0) or abs(adj_c / raw_c - 1.0) < 1e-6:
+            continue
+        groups.setdefault(round(adj_c / raw_c, 4), []).append((day, close, raw_c, adj_c))
+    out: Dict[str, float] = {}
+    for rows in groups.values():
+        drift = sorted(close / raw_c for _, close, raw_c, _ in rows)[len(rows) // 2]
+        scale = 1.0 / drift if abs(drift - 1.0) > MINUTE_SOURCE_TOL else 1.0
+        out.update({day: adj_c / raw_c * scale for day, _, raw_c, adj_c in rows})
+    return out
+
+
+def foreign_minute_factors(factors: Dict[str, float], daily: Dict[str, Tuple[float, float]]) -> Dict[str, float]:
+    """來源本身就不是原始價的日子；回傳換回官方原始價的乘數。
+
+    前端分 K 圖畫原始價，疊到日 K 時自己乘一次還原比例，所以分 K 的 ohlc_raw 一律是官方原始價。
+    """
+    out = {}
+    for d, f in factors.items():
+        scale = f / (daily[d][1] / daily[d][0])
+        if abs(scale - 1.0) > 0.01:
+            out[d] = scale
+    return out
+
+
+def adjust_minutes(bars: Sequence[Dict[str, Any]], factors: Dict[str, float]) -> List[Dict[str, Any]]:
+    if not factors:
+        return list(bars or [])
+    out = []
+    for bar in bars or []:
+        fac = factors.get(_ymd(bar.get("t")))
+        if fac is None:
+            out.append(bar)
+            continue
+        out.append({**bar, **{k: round(float(bar[k]) * fac, 4) for k in ("o", "h", "l", "c") if bar.get(k) is not None}})
+    return out
+
+
+def _daily_close_pairs(daily_adj: pd.DataFrame) -> Dict[str, Tuple[float, float]]:
+    if daily_adj is None or daily_adj.empty or "raw_close" not in daily_adj.columns:
+        return {}
+    return {
+        _ymd(d): (_finite(r) or 0.0, _finite(a) or 0.0)
+        for d, r, a in zip(daily_adj["date"].tolist(), daily_adj["raw_close"].tolist(), daily_adj["close"].tolist())
+    }
+
+
+def _official_minutes(
+    bars: Sequence[Dict[str, Any]], pairs: Dict[str, Tuple[float, float]],
+) -> Tuple[Sequence[Dict[str, Any]], Dict[str, float]]:
+    """回傳（官方原始價分 K, 換到日 K 還原價的逐日乘數）。"""
+    factors = minute_adj_factors(bars, pairs)
+    foreign = foreign_minute_factors(factors, pairs)
+    if not foreign:
+        return bars, factors
+    official = {d: pairs[d][1] / pairs[d][0] for d in foreign}
+    return adjust_minutes(bars, foreign), {**factors, **official}
+
+
 def _minute_payload(bars: Sequence[Dict[str, Any]], daily_adj: pd.DataFrame, *, market: str = "") -> List[Dict[str, Any]]:
-    factor_by_day = {}
-    if daily_adj is not None and not daily_adj.empty and "raw_close" in daily_adj.columns:
-        for _, row in daily_adj.iterrows():
-            raw_c = float(row.get("raw_close") or 0)
-            adj_c = float(row.get("close") or 0)
-            if raw_c > 0:
-                factor_by_day[_ymd(row["date"])] = adj_c / raw_c
+    bars, factor_by_day = _official_minutes(bars, _daily_close_pairs(daily_adj))
     frame = pd.DataFrame([
         {
             "date": _ymd(bar.get("t")),
@@ -1088,6 +1164,8 @@ SUBWAVE_WINDOW = {"60m": 40, "30m": 40, "15m": 48}
 ZZ15_FLOOR = 0.006
 ZZ15_CAP = 0.025
 ZZ15_MAX_PIVOTS = 12
+# 子浪只留最近幾段，編號從 1 起算，不會一路累積到數十、上百。
+SUBWAVE_MAX_SEGS = 9
 
 
 def zigzag_pct_15m(bars: Sequence[Dict[str, Any]]) -> Optional[float]:
@@ -1122,7 +1200,11 @@ def zigzag_pct_15m(bars: Sequence[Dict[str, Any]]) -> Optional[float]:
     return round(pct, 5)
 
 
-def _subwave_segments(bars: Sequence[Dict[str, Any]], *, source_tf: str, pct: Optional[float] = None) -> List[Dict[str, Any]]:
+def _subwave_segments(
+    bars: Sequence[Dict[str, Any]], *, source_tf: str, pct: Optional[float] = None,
+    drawn: Optional[Sequence[Dict[str, Any]]] = None,
+) -> List[Dict[str, Any]]:
+    """轉折用 bars（還原價）找，輸出座標取 drawn 同一根的原始價，與分 K 圖的 ohlc_raw 一致。"""
     if not bars:
         return []
     from wave_confirm_60m import core_swings, zigzag
@@ -1137,13 +1219,15 @@ def _subwave_segments(bars: Sequence[Dict[str, Any]], *, source_tf: str, pct: Op
     nodes = []
     by_t = {str(b["t"]): b for b in bars}
     ordered = list(bars)
+    shown = list(drawn) if drawn is not None and len(drawn) == len(ordered) else ordered
+    shown_by_t = by_t if shown is ordered else {str(b["t"]): b for b in shown}
     for item in swings:
         idx = int(item.get("i") or item.get("idx") or 0)
         kind_raw = str(item.get("kind") or "")
         if 0 <= idx < len(ordered):
-            bar = ordered[idx]
+            bar = shown[idx]
         else:
-            bar = by_t.get(str(item.get("t") or "")) or (ordered[-1] if ordered else None)
+            bar = shown_by_t.get(str(item.get("t") or "")) or (shown[-1] if shown else None)
         if not bar:
             continue
         kind = "TOP" if kind_raw.upper().startswith("H") else "BOTTOM"
@@ -1154,6 +1238,7 @@ def _subwave_segments(bars: Sequence[Dict[str, Any]], *, source_tf: str, pct: Op
         if cleaned and cleaned[-1][3] == node[3]:
             continue
         cleaned.append(node)
+    cleaned = cleaned[-(SUBWAVE_MAX_SEGS + 1):]
     segs = []
     for i in range(len(cleaned) - 1):
         a, b = cleaned[i], cleaned[i + 1]
@@ -1218,10 +1303,16 @@ def resolve_subwave_tf(
         return pick("15m", "requested_15m")
     if clear("60m"):
         return pick("60m", None)
-    why60 = "60m_missing" if not windows["60m"] else "60m_sparse"
+    def why(tf: str) -> str:
+        # 只有根數真的不夠才叫樣本不足；根數夠但轉折太少是結構未清。
+        if not windows[tf]:
+            return f"{tf}_missing"
+        return f"{tf}_sparse" if len(windows[tf]) < SUBWAVE_MIN_BARS else "subwave_structure_unclear"
+
+    why60 = why("60m")
     if clear("30m"):
         return pick("30m", why60)
-    why30 = "30m_missing" if not windows["30m"] else "30m_sparse"
+    why30 = why("30m")
     if disposition:
         for tf in ("30m", "60m"):
             if segs[tf]:
@@ -1229,7 +1320,7 @@ def resolve_subwave_tf(
         out["subwave_downgrade_reason"] = "disposition_no_15m"
         return out
     if clear("15m"):
-        return pick("15m", f"{why60},{why30}")
+        return pick("15m", ",".join(dict.fromkeys((why60, why30))))
     if not any(windows.values()):
         out["subwave_downgrade_reason"] = "no_minute_bars"
     else:
@@ -1552,6 +1643,8 @@ WAVE_PIVOT_MODES = (
     "CORRECTIVE_ABC", "FALLBACK_FIB_BOX", "CHART_PATTERN",
 )
 RANGE_UPPER_FIB = 0.382
+# 有畫出的箱頂與箱底時，現價要落在箱體最上面兩成才算接近箱頂。
+RANGE_TOP_ZONE = 0.20
 _SHORT_BASIS_ZH = {
     "near_pivot_low": "近 15 日回測樞紐低點",
     "near_pivot_high": "近 15 日反彈樞紐高點",
@@ -1639,10 +1732,20 @@ def _pct(px: Any, close: Optional[float]) -> Optional[float]:
     return round((p / float(close) - 1.0) * 100.0, 2)
 
 
-def _trim_reference(primary: str, underlying: Any, observations: Dict[str, Any], levels: Dict[str, Any], close: Optional[float]) -> Optional[Dict[str, Any]]:
+def _trim_reference(
+    primary: str, underlying: Any, observations: Dict[str, Any], levels: Dict[str, Any], close: Optional[float],
+    bound: Optional[Dict[str, Any]] = None,
+) -> Optional[Dict[str, Any]]:
     """依結構類型分流的調節參考；只是結構提示，不是賣訊。"""
     if str(underlying or primary) in ("IMPULSE_BULL", "MAJOR_WAVE2_PULLBACK") and observations.get("subwave_15m_trim_hint"):
         return {"kind": "impulse", "hint_zh": "推動型：細微已滿 5 小波，逢高可留意分批調節一半", "non_signal": True}
+    if bound and not bound.get("missing_coords") and primary.startswith(RANGE_CODES_PREFIX) and close:
+        top, bottom = _finite(bound.get("upper_px")), _finite(bound.get("lower_px"))
+        if top and bottom and top > bottom:
+            # 確認價常是箱體中軸，位置一律用圖上的箱頂與箱底量。
+            if float(close) >= top - RANGE_TOP_ZONE * (top - bottom):
+                return {"kind": "range", "hint_zh": "震盪型：已近箱頂上緣，壓力區留意換股", "non_signal": True}
+            return None
     conf, base = _finite(levels.get("confirm_px")), _finite(levels.get("defense_px"))
     if primary.startswith(RANGE_CODES_PREFIX) and close and conf and base and conf > base:
         if float(close) >= conf - RANGE_UPPER_FIB * (conf - base):
@@ -1720,6 +1823,7 @@ def build_dual_views(
     launch_ok: bool,
     disposition: bool,
     frozen: bool,
+    bound: Optional[Dict[str, Any]] = None,
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """已持有／未持有雙視角前置契約：只重排既有結論，不另下判斷。"""
     hard = list(verdict.get("quant_downgrade_flags") or [])
@@ -1747,7 +1851,7 @@ def build_dual_views(
         "invalidation_pct": _pct(levels.get("invalidation_px"), close),
         "invalidation_basis_zh": "波段結構失效線（波段生命線）",
         "trim_reference": None if status_note else _trim_reference(
-            primary, verdict.get("underlying_wave_mode"), observations, levels, close,
+            primary, verdict.get("underlying_wave_mode"), observations, levels, close, bound,
         ),
         "structure_protect_px": defense if protect is None else protect,
         "vol_alert": [f for f in hard + soft if f.startswith("climax_vol")],
@@ -1777,6 +1881,39 @@ def build_dual_views(
         ),
     }
     return holding, watching
+
+
+def targets_beyond_confirm(
+    pack: Dict[str, Any], *, close: float, confirm_px: Optional[float], invalidation: Optional[float], market: str,
+) -> Dict[str, Any]:
+    """確認價還沒到時，未達目標必須越過確認價；剛好等於確認價的那一列拿掉，不足兩列就從確認價外推補上。"""
+    from structure_readout import _calibrate_to_confirm
+
+    rows = [dict(r) for r in pack.get("targets") or []]
+    if not rows:
+        return pack
+    leg = pack.get("leg") or {}
+    a, b = _finite(leg.get("leg_start")), _finite(leg.get("leg_end"))
+    span = abs(b - a) if a is not None and b is not None else None
+    conf = _finite(confirm_px)
+    open_rows = [r for r in rows if r.get("status") != "reached" and _finite(r.get("target_px")) is not None]
+    side = str(open_rows[0].get("direction") or "") if open_rows else ""
+    if conf and close and side in ("bull", "bear") and (conf > close if side == "bull" else conf < close):
+        beyond = [r for r in open_rows if (float(r["target_px"]) > conf if side == "bull" else float(r["target_px"]) < conf)]
+        if len(beyond) < len(open_rows):
+            if len(beyond) < 2:
+                beyond, _flag = _calibrate_to_confirm(
+                    [{**r, "target_px": close} if r not in beyond else r for r in open_rows], close=close, side=side,
+                    confirm_px=conf, leg_span=span, invalidation=invalidation, market=market,
+                )
+            rows = [r for r in rows if r.get("status") == "reached"] + beyond
+    for r in rows:
+        if r.get("projection_basis") == "confirm_px" and conf:
+            r["anchor_px"] = conf
+            if span:
+                r["projection_span"] = round(span, 4)
+    markers = [{"name": f"{r['method_family']}_{r['ratio']:.2f}x", "price": r["target_px"]} for r in rows if r.get("ratio") is not None]
+    return {**pack, "targets": rows, "markers": markers}
 
 
 def build_chart_payload_v2(
@@ -1898,12 +2035,17 @@ def build_chart_payload_v2(
             pass
     daily_window = (adj if not adj.empty else raw).tail(60) if not raw.empty else raw
     daily_bars_win = [{"t": _ymd(r.date), "h": float(r.high), "l": float(r.low)} for r in daily_window.itertuples()] if not raw.empty else []
-    win60 = bars60[-40:] if bars60 else []
-    last30_day = _ymd(bars30[-1].get("t")) if bars30 else ""
-    win30 = [b for b in bars30 if _ymd(b.get("t")) == last30_day] if last30_day else []
+    pairs = _daily_close_pairs(adj)
+    raw60, fac60 = _official_minutes(bars60, pairs)
+    raw30, fac30 = _official_minutes(bars30, pairs)
+    raw15, fac15 = _official_minutes(bars15, pairs)
+    sub60, sub30, sub15 = adjust_minutes(raw60, fac60), adjust_minutes(raw30, fac30), adjust_minutes(raw15, fac15)
+    win60 = sub60[-40:] if sub60 else []
+    last30_day = _ymd(sub30[-1].get("t")) if sub30 else ""
+    win30 = [b for b in sub30 if _ymd(b.get("t")) == last30_day] if last30_day else []
     frozen_or_missing = frozen or not bars60
     subwave = resolve_subwave_tf(
-        bars60, bars30, bars15, disposition=bool(disposition),
+        sub60, sub30, sub15, disposition=bool(disposition),
         frozen=bool(frozen or verdict.get("primary_code") == "LIQUIDITY_FROZEN"), prefer=subwave_tf,
     )
     if subwave["subwave_downgrade_reason"] == "liquidity_frozen" and bars15:
@@ -1917,11 +2059,11 @@ def build_chart_payload_v2(
         macros = list(getattr(res, "major_pivots", None) or [])
         overlays.extend(_segments_from_pivots(macros, adj, layer="macro_wave", source_tf="D", status=status))
         if not frozen_or_missing:
-            overlays.extend(_subwave_segments(bars60, source_tf="60m"))
-            if bars30:
-                overlays.extend(_subwave_segments(bars30, source_tf="30m"))
+            overlays.extend(_subwave_segments(sub60, source_tf="60m", drawn=raw60))
+            if sub30:
+                overlays.extend(_subwave_segments(sub30, source_tf="30m", drawn=raw30))
         if bars15 and subwave.get("zigzag_pct_15m") is not None:
-            overlays.extend(_subwave_segments(bars15[-SUBWAVE_WINDOW["15m"]:], source_tf="15m", pct=subwave["zigzag_pct_15m"]))
+            overlays.extend(_subwave_segments(sub15[-SUBWAVE_WINDOW["15m"]:], source_tf="15m", pct=subwave["zigzag_pct_15m"], drawn=raw15[-SUBWAVE_WINDOW["15m"]:]))
         pattern = getattr(res, "chart_pattern", None)
         if pattern is not None and not macros:
             ctx = []
@@ -2054,6 +2196,10 @@ def build_chart_payload_v2(
         invalidation=invalidation, market=tick_market, frozen=frozen_primary,
         direction=direction, defense=defense, confirm_px=stage.get("confirm_px"),
     )
+    pack = targets_beyond_confirm(
+        pack, close=float((adj["close"].iloc[-1] if not adj.empty else close) or 0),
+        confirm_px=stage.get("confirm_px"), invalidation=invalidation, market=tick_market,
+    )
     short = short_structure_defense(
         adj if not adj.empty else raw, defense=defense, invalidation=invalidation,
         bull=str(direction or "") != "bear", market=tick_market,
@@ -2159,7 +2305,7 @@ def build_chart_payload_v2(
     holding_view, watching_view = build_dual_views(
         levels=levels, verdict=verdict, observations=observations,
         close=float(adj["close"].iloc[-1]) if not adj.empty else close, market=tick_market,
-        launch_ok=launch_ok, disposition=bool(disposition), frozen=frozen_meta,
+        launch_ok=launch_ok, disposition=bool(disposition), frozen=frozen_meta, bound=pattern_bound,
     )
     main_force = None
     if market != "index":
@@ -2198,7 +2344,7 @@ def build_chart_payload_v2(
         except Exception:
             main_force = None
     wave_meta = underlying_wave(res)
-    bear_tag = bear_15m_tag(bars15, subwave.get("zigzag_pct_15m"), direction)
+    bear_tag = bear_15m_tag(sub15 if bars15 else bars15, subwave.get("zigzag_pct_15m"), direction)
     wave_meta["wave_rule_tags"] = list(dict.fromkeys(list(wave_meta["wave_rule_tags"]) + ([bear_tag] if bear_tag else [])))
     wave_pivots = [] if frozen_meta else daily_wave_pivots(res, structure_frame_used, tick_market)
     fib_pack = dict(getattr(res, "fib_pack", None) or {})

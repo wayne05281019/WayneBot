@@ -11,6 +11,13 @@ T4_CODES = {
     "V_TOP", "HS_TOP", "BROKEN_TOP", "DOUBLE_TOP", "TRIPLE_TOP",
     "IMPULSE_BEAR", "PANIC_CAPITULATION", "APPROACHING_DOWN_BREAKOUT",
 }
+# 這幾類只代表暫避，本身沒有空方方向。
+NEUTRAL_T4_CODES = {"DISPOSITION_RANGE", "LIQUIDITY_FROZEN", "EX_RIGHTS_RESET", "INSUFFICIENT_DATA"}
+FLOW_GOOD_STATES = {"ignite", "buildup", "safe_haven"}
+FLOW_GOOD_WORDS = ("啟動", "擴散", "蓄勢", "避風港", "輪入", "流入", "點火", "升溫")
+FLOW_WEAK_WORDS = ("降溫", "一般", "輪出", "輸出", "流出", "退潮", "計算中", "換手", "轉弱", "過熱")
+# 台股全市場單日成交量遠低於 1 億張；指數日量到這個量級就是以股為單位。
+INDEX_SHARE_SCALE = 1e8
 T3_CODES = {"PARABOLIC_RUN"}
 T3_TAGS = {"PARABOLIC_EXHAUST_WARN", "W4_TO_5_EXHAUST_WARN"}
 BULL_SETUPS = {"WAVE_2_TO_3", "WAVE_4_TO_5", "BREAKOUT_READY", "BOTTOM_REBOUND"}
@@ -66,7 +73,7 @@ def _ohlc_bars(payload: Mapping[str, Any]) -> List[Dict[str, Any]]:
     bars = list(payload.get("bars_daily") or [])
     out = []
     for bar in bars:
-        ohlc = bar.get("ohlc_raw") or bar.get("ohlc_adj") or bar
+        ohlc = bar.get("ohlc_adj") or bar.get("ohlc_raw") or bar
         close = _num(ohlc.get("c") if isinstance(ohlc, Mapping) else None)
         if close is None:
             close = _num(ohlc.get("close") if isinstance(ohlc, Mapping) else None)
@@ -79,6 +86,54 @@ def _ohlc_bars(payload: Mapping[str, Any]) -> List[Dict[str, Any]]:
         vol = _num(bar.get("volume"))
         out.append({"c": close, "h": high, "l": low, "v": vol})
     return [b for b in out if b.get("c") is not None]
+
+
+def _is_index(meta: Mapping[str, Any]) -> bool:
+    return bool(meta.get("is_index")) or str(meta.get("market") or "").lower() == "index"
+
+
+def _index_lots(vol: Optional[float]) -> Optional[float]:
+    """指數日量統一成張：以股記錄的來源先除以 1000。"""
+    if vol is None:
+        return None
+    return vol / 1000.0 if vol >= INDEX_SHARE_SCALE else vol
+
+
+def _volume_text(lots: int, *, index: bool) -> str:
+    if index and lots >= 10000:
+        return f"{lots / 10000.0:.1f}萬張"
+    return f"{lots}張"
+
+
+def _flow_advantage(industry: Mapping[str, Any]) -> Optional[str]:
+    """只有資金轉強的產業狀態才算優勢；降溫、一般、計算中與換手都不列。"""
+    state = str(industry.get("flow_state") or "")
+    flow_zh = str(industry.get("flow_state_zh") or "")
+    rot = str(industry.get("chain_rotation_zh") or "")
+    if state in ("rotate_out", "neutral") or flow_zh == "rotate_out":
+        return None
+    if any(w in flow_zh for w in FLOW_WEAK_WORDS):
+        return None
+    if rot and not any(w in rot for w in FLOW_WEAK_WORDS) and any(w in rot for w in FLOW_GOOD_WORDS):
+        return rot
+    if flow_zh and (state in FLOW_GOOD_STATES or any(w in flow_zh for w in FLOW_GOOD_WORDS)):
+        return f"產業鏈{flow_zh}"
+    return None
+
+
+def _guard_text(close: Optional[float], guard: float, *, bear: bool, neutral: bool) -> str:
+    """依現價與價位的實際上下關係敘述。"""
+    if close is None:
+        return f"反彈受壓於空方防守價{guard:g}（站回前不做多）" if bear else f"收盤需守短線防守價{guard:g}"
+    if bear:
+        if close > guard:
+            return f"現價已站上空方防守價{guard:g}，空方壓力待確認"
+        return f"反彈受壓於空方防守價{guard:g}（站回前不做多）"
+    if close < guard:
+        return f"現價低於短線防守價{guard:g}，站回前先觀察"
+    if neutral:
+        return f"現價在短線防守價{guard:g}之上，暫避期間只觀察"
+    return f"收盤需守短線防守價{guard:g}"
 
 
 def _mean(vals: Sequence[Optional[float]]) -> Optional[float]:
@@ -256,6 +311,10 @@ def build_stock_risk_brief(
     close = _num(row.get("entry_ref_px"))
     if close is None and bars:
         close = _num(bars[-1].get("c"))
+    index = _is_index(meta)
+    if index:
+        for b in bars:
+            b["v"] = _index_lots(b.get("v"))
     vols = [b.get("v") for b in bars]
     mv20 = _mean(vols[-20:]) if vols else _num(row.get("_avg_vol20"))
     mv5 = _mean(vols[-5:]) if vols else None
@@ -352,20 +411,9 @@ def build_stock_risk_brief(
             n = 0
         if n >= 2:
             advantages.append(_clean(f"外資連買{n}日"))
-    rot = industry.get("chain_rotation_zh")
-    flow_zh = industry.get("flow_state_zh")
-    flow_blob = " ".join(str(x) for x in (flow_zh, rot, industry.get("flow_state")) if x)
-    rotate_out = (
-        str(flow_zh or "") == "rotate_out"
-        or str(industry.get("flow_state") or "") == "rotate_out"
-        or "舊主流輪出" in flow_blob
-        or "輸出" in flow_blob
-    )
-    if not rotate_out:
-        if rot:
-            advantages.append(_clean(str(rot)))
-        elif flow_zh:
-            advantages.append(_clean(f"產業鏈{flow_zh}"))
+    flow_good = _flow_advantage(industry)
+    if flow_good:
+        advantages.append(_clean(flow_good))
     if track == "B" and pe is not None:
         advantages.append(_clean(f"本益比{pe:g}倍，低估觀察"))
     diag = _clean(str(intent.get("diagnosis_zh") or ""))
@@ -375,16 +423,14 @@ def build_stock_risk_brief(
 
     must_see: List[str] = []
     if short_px:
-        if bear:
-            must_see.append(_clean(f"反彈受壓於空方防守價{short_px:g}（站回前不做多）"))
-        else:
-            must_see.append(_clean(f"收盤需守短線防守價{short_px:g}"))
+        neutral = direction != "bear" and primary in NEUTRAL_T4_CODES
+        must_see.append(_clean(_guard_text(close, short_px, bear=bear and not neutral, neutral=neutral)))
     if digest:
         must_see.append(_clean("早盤09:00–09:30隔日沖消化，不追"))
     elif overheat or t3:
         must_see.append(_clean("過熱，等2–5日拉回再看"))
     elif target_lots is not None and ladder != "T4":
-        must_see.append(_clean(f"量縮對照約{target_lots}張"))
+        must_see.append(_clean(f"量縮對照約{_volume_text(target_lots, index=index)}"))
     badges = [str(x) for x in (event_badges or []) if x]
     for badge in badges:
         if "D-" in badge or badge.startswith("D"):
