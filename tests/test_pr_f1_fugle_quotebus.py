@@ -324,7 +324,12 @@ def test_live_tick_and_watchlist_backward_compatible(monkeypatch, clock, legacy,
     monkeypatch.setattr(midday_review, "fetch_mis_batch", lambda ids, db, timeout: {s: dict(LEGACY) for s in ids})
     api._bus(NOW, db).quotes.clear()
     code, data = api.watchlist_quotes_view("AB,CD", now=NOW)
-    assert code == 200 and set(data) == {"quotes", "skip_polling"}
+    keys = set(data)
+    assert code == 200
+    assert {"quotes", "skip_polling"}.issubset(keys)
+    assert keys <= {"quotes", "skip_polling", "sparks"}
+    if "sparks" in data:
+        assert isinstance(data["sparks"], dict)
     assert [q["symbol"] for q in data["quotes"]] == ["AB", "CD"] and data["quotes"][0]["price"] == 105
     assert list(api._bus(NOW, db).watch)[:2] == ["AB", "CD"]
 

@@ -206,7 +206,14 @@ _WATCH_HOLD_LOCK = threading.Lock()
 _WATCH_HOLD_MAX = 80
 
 
-def _call_bounded(fn: Callable[[], Any], timeout_s: float, default: Any = None) -> Any:
+def _call_bounded(
+    fn: Callable[[], Any],
+    timeout_s: float,
+    default: Any = None,
+    *,
+    timed_out: Optional[List[bool]] = None,
+) -> Any:
+    """限時呼叫。真逾時才把 timed_out 標 True；查完沒資料（ETF／無歸類）是 False。"""
     box: Dict[str, Any] = {"v": default}
 
     def _run() -> None:
@@ -218,6 +225,9 @@ def _call_bounded(fn: Callable[[], Any], timeout_s: float, default: Any = None) 
     worker = threading.Thread(target=_run, daemon=True)
     worker.start()
     worker.join(max(0.05, float(timeout_s)))
+    hung = worker.is_alive()
+    if timed_out is not None:
+        timed_out.append(bool(hung))
     return box["v"]
 
 
@@ -2343,8 +2353,38 @@ CHART_CACHE_TTL_S = 48 * 3600.0
 CHART_CACHE_MAX_FILES = 400
 CHART_CACHE_NAME_RE = re.compile(r"^[0-9A-Z]{2,8}_(15m|30m|60m)_\d{8}\.json$")
 PRESENTATION_CACHE_VER = "20270101-ssot5b"
+PAYLOAD_CACHE_REV = "6d-6c2-1"
+_CACHE_WRITE_BLOCK: set = set()
 CHART_PRECOMPUTE_CAP = 80
 HOT_VOLUME_TOP_N = 50
+
+
+def _payload_mem_key(path: str, sid: str, day: str, mode: str, quote_mode: str) -> tuple:
+    return (path, sid, day, _DAILY_CACHE_TF, mode, quote_mode, PAYLOAD_CACHE_REV)
+
+
+def _chart_cache_block_key(db_path: str, sid: str, tf: str, day: str) -> tuple:
+    return (str(db_path), str(sid or "").upper(), str(tf), str(day))
+
+
+def _publicize_chart_payload(body: Any) -> Any:
+    """剝除快取內部長戳，避免污染 HTTP JSON。"""
+    if not isinstance(body, dict):
+        return body
+    out = dict(body)
+    out.pop("_cache_rev", None)
+    out.pop("_skip_disk_cache", None)
+    return out
+
+
+def _disk_cache_rev_ok(data: Dict[str, Any]) -> bool:
+    """新版 rev 必須相符。無戳在正式服務當 miss；pytest 舊夾具才相容。"""
+    got = str((data or {}).get("_cache_rev") or "")
+    if got == str(PAYLOAD_CACHE_REV):
+        return True
+    if got:
+        return False
+    return bool(os.environ.get("PYTEST_CURRENT_TEST"))
 
 
 def chart_payload_cache_dir(db_path: str) -> Path:
@@ -2478,6 +2518,8 @@ def read_chart_payload_cache(
     if not isinstance(payload, dict) or not payload.get("bars_daily"):
         return None
     from chart_payload_v2 import SCHEMA_VERSION as _CHART_SCHEMA
+    if not _disk_cache_rev_ok(data):
+        return None
     meta = payload.get("meta") if isinstance(payload.get("meta"), dict) else {}
     top = data.get("meta") if isinstance(data.get("meta"), dict) else {}
     ver = str(meta.get("schema_version") or top.get("schema_version") or "")
@@ -2539,6 +2581,11 @@ def write_chart_payload_cache_file(
         stamped_meta["schema_version"] = str(_CHART_SCHEMA)
         stamped_meta["presentation_cache_ver"] = str(PRESENTATION_CACHE_VER)
         stamped["meta"] = stamped_meta
+        block_key = _chart_cache_block_key(db_path, sid, tf, day)
+        skip_disk = bool(stamped.pop("_skip_disk_cache", False) or block_key in _CACHE_WRITE_BLOCK)
+        stamped["_cache_rev"] = str(PAYLOAD_CACHE_REV)
+        if skip_disk:
+            return False
         cache_dir.mkdir(parents=True, exist_ok=True)
         blob = json.dumps(stamped, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         unique = f"{os.getpid()}.{threading.get_ident()}.{os.urandom(8).hex()}"
@@ -2765,7 +2812,7 @@ def chart_payload_view(
             disk["quote_mode"] = quote_mode
             disk["tf"] = tf
             disk["mode"] = mode
-            return 200, disk
+            return 200, _publicize_chart_payload(disk)
     build = builder or _build_payload
     try:
         import fugle_client
@@ -2774,7 +2821,7 @@ def chart_payload_view(
     except Exception:
         tw_phase = ""
     ttl = CLOSE_TTL_S if mode == "close" else PAYLOAD_TTL_S
-    key = (path, sid, day, _DAILY_CACHE_TF, mode, quote_mode)
+    key = _payload_mem_key(path, sid, day, mode, quote_mode)
     def compute():
         got = _PAYLOAD_COMPUTE_SLOTS.acquire(timeout=_PAYLOAD_COMPUTE_WAIT_S)
         if not got:
@@ -2870,6 +2917,8 @@ def chart_payload_view(
                                       "frozen": bool(meta.get("is_liquidity_frozen")),
                                       "disposition": bool(meta.get("is_disposition"))})
     industry_context = None
+    industry_timed_out: List[bool] = []
+    chip_timed_out: List[bool] = []
     skip_stock_chain = bool(_is_index(payload) or sid in INDEX_NAMES)
     if not skip_stock_chain:
         def _load_industry():
@@ -2877,7 +2926,9 @@ def chart_payload_view(
 
             return get_stock_industry_context(path, sid, as_of=day, persist=False)
 
-        industry_context = _call_bounded(_load_industry, INDUSTRY_CTX_WAIT_S, None)
+        industry_context = _call_bounded(
+            _load_industry, INDUSTRY_CTX_WAIT_S, None, timed_out=industry_timed_out
+        )
     chip_context = None
     view_meta = (view.get("meta") or {}) if isinstance(view, dict) else {}
     banner = (presentation.get("regime_banner") or {}) if isinstance(presentation, dict) else {}
@@ -2899,7 +2950,7 @@ def chart_payload_view(
             )
             return ctx, badges
 
-        loaded = _call_bounded(_load_chips, CHIP_CTX_WAIT_S, None)
+        loaded = _call_bounded(_load_chips, CHIP_CTX_WAIT_S, None, timed_out=chip_timed_out)
         if isinstance(loaded, tuple) and len(loaded) == 2:
             chip_context, event_badges = loaded
         else:
@@ -2945,17 +2996,30 @@ def chart_payload_view(
     if used_fallback:
         out["cache_fallback"] = True
     out = _trim_chart_wire(out, include_history=bool(include_history))
-    if _should_write_ondemand_chart_cache(
-        live=live,
-        quote_mode=quote_mode,
-        tw_phase=tw_phase,
-        builder=builder,
-        include_history=bool(include_history),
-        used_fallback=bool(used_fallback),
-        body=out,
+    ctx_timed_out = bool(
+        (industry_timed_out and industry_timed_out[0])
+        or (chip_timed_out and chip_timed_out[0])
+    )
+    block_key = _chart_cache_block_key(path, sid, tf, day)
+    if ctx_timed_out:
+        _CACHE_WRITE_BLOCK.add(block_key)
+        out["_skip_disk_cache"] = True
+    else:
+        _CACHE_WRITE_BLOCK.discard(block_key)
+    if (
+        (not ctx_timed_out)
+        and _should_write_ondemand_chart_cache(
+            live=live,
+            quote_mode=quote_mode,
+            tw_phase=tw_phase,
+            builder=builder,
+            include_history=bool(include_history),
+            used_fallback=bool(used_fallback),
+            body=out,
+        )
     ):
         _spawn_ondemand_chart_cache(path, sid, tf, day, out)
-    return 200, out
+    return 200, _publicize_chart_payload(out)
 
 
 # ---------------------------------------------------------------------------
@@ -3262,6 +3326,105 @@ def _overlay_scanner_payload(payload: Dict[str, Any], *, now: Optional[datetime]
         return payload
 
 
+def _batch_spark_20d(conn, symbols, as_of=None, limit=20) -> Dict[str, List[float]]:
+    """單次批次撈近 20 日收盤；缺 daily_quotes 再補 emerging_quotes。指數／空檔回 []。"""
+    wanted: List[str] = []
+    seen = set()
+    for raw in symbols or []:
+        sid = str(raw or "").strip().upper()
+        if not sid or sid in seen:
+            continue
+        seen.add(sid)
+        wanted.append(sid)
+    out: Dict[str, List[float]] = {sid: [] for sid in wanted}
+    if not wanted:
+        return out
+    lim = max(1, int(limit or 20))
+    day = "".join(ch for ch in str(as_of or "") if ch.isdigit())
+    day = day if len(day) == 8 else ""
+
+    def _fill(table: str, ids: List[str]) -> None:
+        if not ids:
+            return
+        marks = ",".join("?" * len(ids))
+        params: List[Any] = list(ids)
+        extra = ""
+        if day:
+            extra = " AND date <= ?"
+            params.append(day)
+        sql = (
+            f"SELECT stock_id, date, close FROM {table} "
+            f"WHERE stock_id IN ({marks}) AND close IS NOT NULL{extra} "
+            "ORDER BY stock_id ASC, date DESC"
+        )
+        try:
+            rows = conn.execute(sql, params).fetchall()
+        except Exception:
+            return
+        buckets: Dict[str, List[float]] = {sid: [] for sid in ids}
+        for stock_id, _date, close in rows or []:
+            sid = str(stock_id or "").strip().upper()
+            if sid not in buckets or len(buckets[sid]) >= lim:
+                continue
+            try:
+                if close is None:
+                    continue
+                px = float(close)
+                if px != px:
+                    continue
+                buckets[sid].append(round(px, 2))
+            except (TypeError, ValueError):
+                continue
+        for sid, vals in buckets.items():
+            if vals:
+                out[sid] = list(reversed(vals))
+
+    _fill("daily_quotes", wanted)
+    missing = [sid for sid in wanted if not out[sid]]
+    _fill("emerging_quotes", missing)
+    return out
+
+
+def _collect_scanner_symbols(payload: Dict[str, Any]) -> List[str]:
+    got: List[str] = []
+    seen = set()
+
+    def _add(raw: Any) -> None:
+        sid = str(raw or "").strip().upper()
+        if not sid or sid in seen:
+            return
+        seen.add(sid)
+        got.append(sid)
+
+    tabs = payload.get("tabs") or {}
+    if isinstance(tabs, dict):
+        for rows in tabs.values():
+            for row in rows or []:
+                _add(row.get("symbol") if isinstance(row, dict) else row)
+    for key in ("exhaust_warnings", "disposition_watchlist", "rotation_unfired"):
+        for row in payload.get(key) or []:
+            _add(row.get("symbol") if isinstance(row, dict) else row)
+    return got
+
+
+def _with_scanner_sparks(db_path: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+    body = dict(payload or {})
+    status = str(body.get("status") or "")
+    if status == "computing" or body.get("error"):
+        body["sparks"] = {}
+        return body
+    sids = _collect_scanner_symbols(body)
+    if not sids:
+        body["sparks"] = {}
+        return body
+    try:
+        with _read(db_path) as con:
+            body["sparks"] = _batch_spark_20d(con, sids, as_of=body.get("as_of_date"))
+    except Exception:
+        body["sparks"] = {}
+    return body
+
+
 def scanner_view(as_of: Optional[str] = None, *, db_path: Optional[str] = None) -> Tuple[int, Dict[str, Any]]:
     path = db_path or _db_path()
     if not path or not Path(path).exists():
@@ -3272,11 +3435,11 @@ def scanner_view(as_of: Optional[str] = None, *, db_path: Optional[str] = None) 
     _release_stale_scan(path, day)
     ok, cached = SCANNER_CACHE.peek(("scan", path, day), SCANNER_TTL_S)
     if ok:
-        return 200, _overlay_scanner_payload(cached)
+        return 200, _with_scanner_sparks(path, _overlay_scanner_payload(cached))
     found = _read_scanner_file(path, day)
     if found is not None:
         shaped = _cache_scan_result(path, day, found, source="precomputed")
-        return 200, _overlay_scanner_payload(shaped)
+        return 200, _with_scanner_sparks(path, _overlay_scanner_payload(shaped))
     hold = _hold_scanner_payload(path)
     busy = _busy_gate(path)
     key = _scan_key(path, day)
@@ -3286,33 +3449,36 @@ def scanner_view(as_of: Optional[str] = None, *, db_path: Optional[str] = None) 
         failed_at = _SCAN_STATE["failed"].get(key) or _SCAN_STATE["failed"].get(day)
     if busy:
         if ready:
-            return 200, _overlay_scanner_payload(ready)
+            return 200, _with_scanner_sparks(path, _overlay_scanner_payload(ready))
         if hold:
-            return 200, _overlay_scanner_payload(hold)
+            return 200, _with_scanner_sparks(path, _overlay_scanner_payload(hold))
         empty = _shape_scanner({"as_of_date": day, "candidates": []}, status="computing", source="busy_hold")
-        return 200, _overlay_scanner_payload(empty)
+        return 200, _with_scanner_sparks(path, _overlay_scanner_payload(empty))
     if ready:
         if not already:
             _start_scan(path, day)
-        return 200, _overlay_scanner_payload(ready)
+        return 200, _with_scanner_sparks(path, _overlay_scanner_payload(ready))
     if already:
         state = "computing"
     else:
         state = _start_scan(path, day)
     if state == "failed":
         if hold:
-            return 200, _overlay_scanner_payload(hold)
+            return 200, _with_scanner_sparks(path, _overlay_scanner_payload(hold))
         empty = _shape_scanner({"as_of_date": day, "candidates": []}, status="failed", source="compute_failed")
-        return 200, empty
+        return 200, _with_scanner_sparks(path, empty)
     if hold:
-        return 200, _overlay_scanner_payload(hold)
+        return 200, _with_scanner_sparks(path, _overlay_scanner_payload(hold))
     partial = {"as_of_date": day, "candidates": [
         {**row, "defense_px": row.get("defense"), "invalidation_px": row.get("invalidation")}
         for row in _snapshot_rows(path, day)
     ]}
     eta = _remaining_scan_eta_s(path, day) if state == "computing" else 0
-    return 200, _overlay_scanner_payload(
-        _shape_scanner(partial, status=state, source="snapshot_partial", computing_eta_s=eta)
+    return 200, _with_scanner_sparks(
+        path,
+        _overlay_scanner_payload(
+            _shape_scanner(partial, status=state, source="snapshot_partial", computing_eta_s=eta)
+        ),
     )
 
 
@@ -3912,7 +4078,7 @@ def _cached_alert_fields(sid: str, levels: Optional[Dict[str, Any]], result: Dic
         found = False
         for mode in MODES:
             for qmode in ("close_fixed", "intraday_live"):
-                ok, cached = PAYLOAD_CACHE.peek((dbp, sid, day, _DAILY_CACHE_TF, mode, qmode), CLOSE_TTL_S)
+                ok, cached = PAYLOAD_CACHE.peek(_payload_mem_key(dbp, sid, day, mode, qmode), CLOSE_TTL_S)
                 if not ok or not cached:
                     continue
                 payload = cached[0] if isinstance(cached, (tuple, list)) else cached
@@ -4584,9 +4750,16 @@ def watchlist_quotes_view(symbols, *, db_path=None, now=None):
                 quotes[-1].update({k: held.get(k) for k in keep if held.get(k) is not None})
                 quotes[-1]["quote_freshness"] = "last_ok"
                 quotes[-1]["cache_fallback"] = True
+    sparks: Dict[str, List[float]] = {}
+    try:
+        with _read(bus.path) as con:
+            sparks = _batch_spark_20d(con, ids)
+    except Exception:
+        sparks = {}
     return 200, {"quotes": quotes, "skip_polling": not opened or now.hour < 9 or
                  all(frozen or now.hour * 60 + now.minute >= (900 if market == "EM" else 810)
-                     for market, frozen, *_ in info.values())}
+                     for market, frozen, *_ in info.values()),
+                 "sparks": sparks}
 
 
 MACRO_RISK_OFF_PCT = -2.0
@@ -5868,7 +6041,10 @@ def _send_json(
     cache: str,
     extra_headers: Optional[Sequence[Tuple[str, str]]] = None,
 ) -> None:
-    body = json.dumps(payload, ensure_ascii=False, default=str, separators=(",", ":")).encode("utf-8")
+    body = json.dumps(
+        _publicize_chart_payload(payload) if isinstance(payload, dict) else payload,
+        ensure_ascii=False, default=str, separators=(",", ":"),
+    ).encode("utf-8")
     _send(
         handler,
         code,

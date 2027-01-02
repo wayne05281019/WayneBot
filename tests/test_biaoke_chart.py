@@ -1309,10 +1309,15 @@ def test_biaoke_chart_dpi_is_lighter_than_nav():
 
 @pytest.mark.production_db
 def test_parallel_channel_follows_biaoke_rails(production_db):
-    """通道用語／邏輯對齊飆大：下降壓＋平行撐 或 上升軌＋平行壓，二擇一。"""
+    """通道用語／邏輯對齊飆大：下降壓＋平行撐 或 上升軌＋平行壓，二擇一。
+
+    2345 下降通道案例鎖在 20261230。本機庫 as_of 即此日（末端 168 根
+    20260427–20261230，kind=desc）；CI 從 Releases v1.0-data 滾入更新柱後
+    滑動最新窗會改判 asc。12/31 之後新 K 不准再拿來沖掉 desc 斷言。
+    """
     import inspect
 
-    from biaoke_chart import infer_parallel_channel, _paint_parallel_channel
+    from biaoke_chart import _ymd8, infer_parallel_channel, _paint_parallel_channel
 
     src = inspect.getsource(infer_parallel_channel)
     assert "下降壓" in src
@@ -1341,9 +1346,15 @@ def test_parallel_channel_follows_biaoke_rails(production_db):
     from biaoke_brain import load_bars
     from biaoke_chart import _BARS
 
-    bars = load_bars(production_db, "2345", n=360)
+    bars = [
+        b
+        for b in load_bars(production_db, "2345", n=800)
+        if _ymd8(b.get("date")) <= "20261230"
+    ]
     assert bars
-    ch = infer_parallel_channel(bars[-_BARS:])
+    work = bars[-_BARS:]
+    assert _ymd8(work[-1].get("date")) == "20261230"
+    ch = infer_parallel_channel(work)
     assert ch.get("kind") == "desc"
     assert ch.get("name_u") == "下降壓"
     assert ch.get("name_l") == "平行撐"
