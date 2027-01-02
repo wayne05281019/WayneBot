@@ -608,7 +608,8 @@ def test_discipline_and_anti_patch():
         srb._index_lots, srb._volume_text, cp2.minute_adj_factors, cp2.adjust_minutes, cp2.targets_beyond_confirm,
         cp2._trim_reference, cp2._subwave_segments, api._chip_job, api._k_text, api._missing_data_text,
         api._adjust_rows, api._history, api._watch_levels, api._us_session_day, api._payload_minutes))
-    assert not re.findall(r"""["'][0-9]{4,6}[A-Z]?["']""", new_src)
+    # 0900 是分 K 缺時間時的開盤時刻，不是代號。
+    assert not [w for w in re.findall(r"""["']([0-9]{4,6}[A-Z]?)["']""", new_src) if w != "0900"]
     assert not re.search(r"\b(sid|symbol|stock_id)\s*(==|in)\s*[\"'({]", new_src)
     for gone in ("資料不完整，部分欄位缺", "下一層支撐重估", 'primary_name_zh(prev) if prev else "—"',
                  'v.get("match_status") == "confirmed" or (close', 'why60 = "60m_missing" if not windows["60m"]'):
