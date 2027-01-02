@@ -20,6 +20,10 @@
     valuation: null,
     heatmap: null,
     heatTab: '',
+    heatSeedPending: true,
+    heatSeedFor: '',
+    sectorSeq: 0,
+    guideOpen: false,
     heatCache: {},
     heatLoading: '',
     scanner: null,
@@ -274,6 +278,11 @@
     history.replaceState(null, '', '/terminal-v2/' + encodeURIComponent(state.symbol) + (q ? '?' + q : ''));
   }
   function setChartRetry(sid, msg) {
+    // 主圖讀不到就不會再發估值請求，估值頁不能一直停在載入中。
+    if (!state.data && !state.valuation) {
+      state.valuation = { ok: false, symbol: sid };
+      if (state.page === 'river') renderRiver();
+    }
     var status = $('#tb-status');
     if (status) status.textContent = msg;
     var btn = $('#chart-retry');
@@ -318,6 +327,7 @@
     if (switched) {
       state.tfUser = false;
       state.sideExpanded = false;
+      state.guideOpen = false;
       resetSizer();
       var indBox = $('#industry-ctx');
       if (indBox) indBox.open = false;
@@ -436,11 +446,46 @@
     const close = Number((last.ohlc_adj || last.ohlc_raw || {}).c);
     return Number.isFinite(close) ? close : null;
   }
+  // Number(null) 與 Number('') 都是 0，缺值一律先擋掉。
+  function validRR(rr) {
+    return rr !== null && rr !== undefined && rr !== '' && Number.isFinite(Number(rr)) && Number(rr) > 0 ? Number(rr) : null;
+  }
+  function isLowRR(rr) {
+    return rr !== null && rr !== undefined && rr !== '' && Number.isFinite(Number(rr)) && Number(rr) > 0 && Number(rr) < 1;
+  }
+  function settledRR() {
+    const d = state.data || {};
+    // 後端已判定無賺賠比並附原因時，以後端頂層結果為準。
+    if (d.rr_reason && 'rr1' in d) return validRR(d.rr1);
+    return validRR(d.payload?.watching_view?.rr1);
+  }
+  function rrReasonText() {
+    const d = state.data || {};
+    if (settledRR() != null) return '';
+    return String(d.rr_reason || (d.industry_context || {}).rr_reason || '');
+  }
   function currentRR() {
     const q = liveQuoteNow();
-    if (!q || !q.live_target_rrs) return state.data?.payload?.watching_view?.rr1;
+    if (!q || !q.live_target_rrs) return settledRR();
     const i = (q.live_reached || []).findIndex(hit => !hit);
-    return i < 0 ? null : q.live_target_rrs[i];
+    return i < 0 ? null : validRR(q.live_target_rrs[i]);
+  }
+  // 後端內部代碼（英文底線字串）不直接給使用者看。
+  function readableNote(text) {
+    const s = String(text ?? '').trim();
+    return s && !/^[A-Za-z0-9_.:-]+$/.test(s) ? s : '';
+  }
+  function samePx(a, b) {
+    return a != null && b != null && a !== '' && b !== '' && Math.abs(Number(a) - Number(b)) <= 1e-6;
+  }
+  const BOUNDARY_LABEL = '確認＝防守（關鍵多空分界位）';
+  function mergedLines(rows) {
+    const list = rows || [];
+    const conf = list.find(r => r.key === 'confirm');
+    const def = list.find(r => r.key === 'defense' || r.key === 'defense_invalidation');
+    if (!conf || !def || !samePx(conf.px_adj ?? conf.px_raw, def.px_adj ?? def.px_raw)) return list;
+    const label = def.key === 'defense' ? BOUNDARY_LABEL : '確認＝防守＝失效（關鍵多空分界位）';
+    return list.filter(r => r !== conf).map(r => r === def ? Object.assign({}, r, {label, merged: true}) : r);
   }
   // 盤中翻紅時，昨收留下的轉黑／長黑警訊要標「昨」，免得和紅盤打架。
   function warnText(text) {
@@ -536,6 +581,7 @@
     if (chainBtn) {
       chainBtn.hidden = false;
       chainBtn.textContent = chainName || '無產業鏈';
+      chainBtn.title = chainName ? chainName + '｜看同族群全名單' : '無產業鏈';
       chainBtn.dataset.hasChain = chainName ? '1' : '';
     }
     state.headerBadges = h.badges || [];
@@ -598,11 +644,12 @@
 
   function renderCard2(p) {
     var card = clear($('#card2'));
+    clear($('#ladder-dock'));
     var lines = p.three_lines || {};
     card.appendChild(el('h3', null, '三線執行價位' + (lines.dual_basis_note ? '（' + lines.dual_basis_note + '）' : '')));
     var table = el('table', 'lines');
-    (lines.rows || []).forEach(function (r) {
-      var tr = el('tr');
+    mergedLines(lines.rows).forEach(function (r) {
+      var tr = el('tr', r.merged ? 'merged-line' : null);
       var name = el('td', 'k-' + safeToken(r.key, LINE_KEYS, 'confirm'), r.label);
       var px = el('td', 'px', r.px_text);
       if (r.raw_text) px.appendChild(el('span', 'raw-sub', r.raw_text));
@@ -614,27 +661,15 @@
       var dist = el('td', 'dist', distFace);
       dist.dataset.line = r.key === 'defense_invalidation' ? 'defense' : r.key;
       dist.dataset.linePx = linePx == null ? '' : String(linePx);
+      dist.dataset.lineDist = r.distance_text || '';
       tr.appendChild(dist);
       table.appendChild(tr);
-      var origins = (state.data && (state.data.payload || {}).level_origins) || {};
-      var originKey = r.key === 'defense_invalidation' ? 'defense' : r.key;
-      if (origins[originKey]) {
-        var originRow = el('tr');
-        originRow.appendChild(el('td', '', ''));
-        var originTd = el('td', 'elim', origins[originKey]);
-        originTd.colSpan = 2;
-        originRow.appendChild(originTd);
-        table.appendChild(originRow);
-      }
     });
     card.appendChild(table);
-    var levelNote = (state.data && state.data.payload && state.data.payload.levels && state.data.payload.levels.level_note)
-      || (state.data && state.data.payload && state.data.payload.levels && state.data.payload.levels.confirm_reason);
-    if ((state.data.payload || {}).level_diff_note) {
-      card.appendChild(el('div', 'diff-note', (state.data.payload || {}).level_diff_note));
-    } else if (levelNote && String(levelNote).indexOf('關鍵多空分界') >= 0) {
-      card.appendChild(el('div', 'diff-note', String(levelNote)));
-    }
+    var lv = (state.data.payload || {}).levels || {};
+    var levelNote = readableNote(lv.level_note), confirmNote = readableNote(lv.confirm_reason);
+    if (levelNote) card.appendChild(el('div', 'diff-note level-note', levelNote));
+    if (confirmNote && confirmNote !== levelNote) card.appendChild(el('div', 'diff-note confirm-note', '確認條件：' + confirmNote));
     var tv = p.targets_view || {};
     var tbox = el('div', 'targets');
     if (tv.empty_text) tbox.appendChild(el('div', 'elim', tv.empty_text));
@@ -696,8 +731,9 @@
         state.sideExpanded = true;
         det.open = true;
         fitSide();
+        det.scrollIntoView({block: 'nearest'});
       });
-      card.appendChild(gate);
+      clear($('#ladder-dock')).appendChild(gate);
     }
   }
 
@@ -991,12 +1027,13 @@
     const trimObs = !!(state.data.presentation && state.data.presentation.subwave_15m_trim_observation === true);
     if (trimObs) add('15分五小波調節參考', 'caution');
     if (hv.end_wave_pe_risk) add('末端估值風險', 'caution');
-    const rr = Number((payload.watching_view || {}).rr1);
-    const rrReason = state.data.rr_reason || (state.data.industry_context || {}).rr_reason;
-    if (Number.isFinite(rr) && rr < 1) {
+    const rr = settledRR();
+    const rrReason = rrReasonText();
+    if (isLowRR(rr) && rr < 1) {
       add('低風報 ' + rr.toFixed(1) + 'x', 'caution', 'rr-warn');
-    } else if (!Number.isFinite(rr) && rrReason) {
-      add(rrReason, 'caution', 'rr-warn');
+    } else if (rrReason) {
+      // 缺賺賠比的原因全頁只在這裡出現一次。
+      add(rrReason, 'caution', 'rr-reason');
     }
   }
 
@@ -1332,9 +1369,11 @@
       const rrOk = rr1 != null && Number(rr1) >= 1.5;
       const rrPass = q ? rrOk && !wv.status_note : wv.rr_pass_1_5;
       const rrFace = dispWatch && rrOk ? '賺賠比達標（處置觀望）' : (rrPass ? '達 1.5 倍' : '未達 1.5 倍');
-      row(kv(bear ? '確認轉弱' : '突破確認', px(wv.confirm_px), 'confirm'),
-        kv('賺賠比', rr1 == null ? (state.data.rr_reason || '—') : Number(rr1).toFixed(2)),
-        el('span', (dispWatch && rrOk) || rrPass ? 'v-note' : 'v-warn', rr1 == null && state.data.rr_reason ? state.data.rr_reason : rrFace));
+      const lvNow = payload.levels || {};
+      const merged = samePx(wv.confirm_px, lvNow.defense_px ?? lvNow.defense_adj);
+      row(kv(merged ? BOUNDARY_LABEL : bear ? '確認轉弱' : '突破確認', px(wv.confirm_px), merged ? 'defense v-merged' : 'confirm'),
+        kv('賺賠比', rr1 == null ? '—' : Number(rr1).toFixed(2)),
+        rr1 == null && rrReasonText() ? null : el('span', (dispWatch && rrOk) || rrPass ? 'v-note' : 'v-warn', rrFace));
       if (wv.range_mid_poor_rr === true && wv.range_mid_note_zh) note(wv.range_mid_note_zh, 'v-warn');
       const hard = flagText(wv.chase_hard);
       if (hard) note('追高硬擋：' + hard, 'v-warn');
@@ -1406,7 +1445,7 @@
   function renderKeyline() {
     const box = clear($('#keyline'));
     if (!state.data) return;
-    const rows = state.data.presentation?.three_lines?.rows || [];
+    const rows = mergedLines(state.data.presentation?.three_lines?.rows);
     const kinds = {confirm: 'confirm', defense: 'defense', invalidation: 'invalid', defense_invalidation: 'invalid'};
     const cell = (label, value, kind, dist) => {
       const node = el('div', 'k-cell' + (kind ? ' ' + kind : ''), label);
@@ -1419,13 +1458,12 @@
     for (const r of rows) {
       const key = r.key === 'defense_invalidation' ? 'defense' : r.key;
       const linePx = r.px_raw != null ? r.px_raw : r.px_adj;
-      const node = cell(r.label, r.px_text, kinds[safeToken(r.key, LINE_KEYS, '')],
+      const node = cell(r.label, r.px_text, (kinds[safeToken(r.key, LINE_KEYS, '')] || '') + (r.merged ? ' k-merged' : ''),
         distPct(linePx) != null ? distPctText(linePx) : ((q && q.distances?.[key]) || r.distance_text));
       if (r.key === 'defense_invalidation' && sameStructure()) node.appendChild(el('small', 'same-tag', '同結構防線'));
     }
     const rr = currentRR();
-    const rrReason = state.data.rr_reason;
-    cell('賺賠比', rr == null ? (rrReason || '—') : Number(rr).toFixed(2));
+    cell('賺賠比', rr == null ? '—' : Number(rr).toFixed(2));
   }
 
   function renderLadderLive() {
@@ -1752,6 +1790,7 @@
     const tape = state.tf === 'intraday';
     const daily = (d.bars_daily_history && d.bars_daily_history.length
       ? d.bars_daily_history : (payload.bars_daily || [])).slice();
+    const settledBars = daily.length;
     if (isLiveQuote(live) && live.live_daily_bar && live.live_date > daily.at(-1).trade_date) daily.push(live.live_daily_bar);
     const scan = state.pick && state.pick.entry_ref_px != null ?
       [['entry_ref', '切入'], ['defense', '防守'], ['invalidation', '失效'], ['confirm', '確認']]
@@ -1788,7 +1827,7 @@
         state.tf + ' 原始' + (statusNote ? '・' + statusNote : '')
     });
     layout.daily = window.TV2Canvas.drawPane($('#pane-daily .layer-base'), $('#pane-daily .layer-hud'), {
-      pane: 'daily', bars: daily, segments: payload.overlay_segments || [], presentation: p,
+      pane: 'daily', bars: daily, settledBars, segments: payload.overlay_segments || [], presentation: p,
       viewport: state.viewport.daily, brush: layout.minute.visible, scan: state.basis === 'adj' ? scan : null,
       layers: state.layers, basis: state.basis, compact: compact, tf: state.tf, live, frozen: frozenMeta,
       subwaveTf: (payload.meta || {}).subwave_tf,
@@ -1823,6 +1862,10 @@
     renderIndustryCtx();
     renderGuides();
     if (state.page === 'river') renderRiver();
+    if (state.page === 'heat' && state.heatSeedFor !== state.symbol) {
+      state.heatSeedPending = true;
+      renderHeat();
+    }
     $('#tb-status').textContent = '日量 ' + TV2Canvas.volumeText(p.header.volume);
     document.title = (p.header || {}).symbol + ' ' + ((p.header || {}).name || '') + '｜終端 v2';
     $('#panes').style.visibility = $('#side').style.visibility = '';
@@ -1901,7 +1944,7 @@
           renderHeader(p);
           ratios(p);
           renderRanges(p.ranges);
-          document.querySelectorAll('[data-line]').forEach((cell, i) => { cell.textContent = p.three_lines.rows[i].distance_text; });
+          document.querySelectorAll('[data-line]').forEach(cell => { cell.textContent = cell.dataset.lineDist; });
           $('#tb-status').textContent = '日量 ' + TV2Canvas.volumeText(p.header.volume);
           if (!stop || q.live_status === 'stale_prev_day') $('#hdr-ts').textContent = '即時未更新・官方 ' + p.header.as_of_date;
         }
@@ -2378,7 +2421,7 @@
       return;
     }
     setActive('.drawer-head', 'data-tab', state.tab);
-    $('#drawer-help').hidden = state.tab !== 'scan';
+    if (state.tab !== 'scan') { $('#scan-help').hidden = true; $('#scan-help').textContent = ''; }
     $('#btn-export-scan').hidden = state.tab === 'cockpit';
     paintKeyBar();
     paintPersonalChrome();
@@ -2414,7 +2457,7 @@
         const rows = code => (s.tabs && s.tabs[code]) || s[code] || [];
         if (!state.strategy) state.strategy = (groups.find(g => rows(g.code).length) || groups[0]).code;
         for (const group of groups) rememberNames(rows(group.code));
-        const infoText = [s.as_of_date, s.status === 'ready' ? '型態吻合分數' : s.status === 'computing' ? ('背景計算中（約 ' + scanEta + ' 秒）') : '暫不可用',
+        const infoText = [s.as_of_date, s.status === 'ready' ? '' : s.status === 'computing' ? ('背景計算中（約 ' + scanEta + ' 秒）') : '暫不可用',
           s.heatmap_stale ? '資金表過期 ' + (s.heatmap_as_of || '') : ''].filter(Boolean).join(' · ');
         if (info.textContent !== infoText) info.textContent = infoText;
         if (s.status === 'computing') {
@@ -2476,8 +2519,8 @@
     var help = $('#scan-help');
     if (help) {
       if (state.tab === 'scan') {
-        help.hidden = false;
-        help.textContent = SCAN_HELP[state.strategy] || SCAN_HELP.WAVE_2_TO_3;
+        help.textContent = SCAN_HELP[state.strategy] || '';
+        help.hidden = !help.textContent;
       } else {
         help.hidden = true;
         help.textContent = '';
@@ -2518,10 +2561,12 @@
         if (r.invalidation_px != null) sub.append('　失效 ', el('b', 'invalid', r.invalidation_px));
         if (r.defense_px != null && r.defense_px === r.invalidation_px) sub.append(el('em', 'same-tag', '同結構防線'));
         if (r.confirm_px != null) sub.append('　確認 ' + r.confirm_px);
-        const rr = Number(r.rr1);
-        if (Number.isFinite(rr)) {
-          const low = rr < 1;
+        const rr = validRR(r.rr1);
+        if (rr != null) {
+          const low = isLowRR(rr);
           sub.append('　', el('em', low ? 'rr-warn' : 'rr-ok', '風報 ' + rr.toFixed(1) + 'x' + (low ? '（低風報）' : '')));
+        } else if (r.rr_reason) {
+          sub.append('　', el('em', 'rr-reason', r.rr_reason));
         }
         if (head || sub.childNodes.length) b.appendChild(sub);
       }
@@ -3186,6 +3231,13 @@
     return String(Math.round(Number(v) * 100) / 100);
   }
 
+  function settleMissingValuation(sid) {
+    // 主圖還在讀就繼續等；主圖已回來卻沒有日期，就收掉載入遮罩。
+    if (!state.data) return;
+    state.valuation = { ok: false, symbol: sid };
+    renderRiver();
+  }
+
   function loadValuation(sid, seq) {
     if (typeof isIndexSid === 'function' && isIndexSid(sid)) {
       state.valuation = { ok: false, symbol: sid, skip_reason: 'index' };
@@ -3195,7 +3247,7 @@
     if (state.page !== 'river') return;
     var day = state.data && (state.data.as_of_date || state.data.as_of);
     var asOf = day ? String(day).replace(/\D/g, '').slice(0, 8) : '';
-    if (!asOf) return;
+    if (!asOf) return settleMissingValuation(sid);
     var url = '/api/v2/valuation?symbol=' + encodeURIComponent(sid) + '&as_of=' + encodeURIComponent(asOf);
     var key = String(sid) + '|' + asOf;
     if (valCache.has(key)) {
@@ -3204,10 +3256,13 @@
       renderRiver();
       return;
     }
+    var flying = valInflight.get(key);
+    if (flying && flying.signal.aborted) valInflight.delete(key);
     if (valInflight.has(key)) return;
     state.valAbort?.abort();
     var ctrl = state.valAbort = new AbortController();
-    valInflight.set(key, true);
+    valInflight.set(key, ctrl);
+    var release = function () { if (valInflight.get(key) === ctrl) valInflight.delete(key); };
     state.valuation = null;
     renderRiver();
     fetchWithBusyRetry(url, { cache: 'no-store', signal: ctrl.signal }, false)
@@ -3216,14 +3271,14 @@
         return r.json().then(function (j) { return { ok: true, body: j }; });
       })
       .then(function (res) {
-        valInflight.delete(key);
+        release();
         if (seq !== state.seq) return;
         state.valuation = (res && res.ok && res.body && res.body.ok !== false) ? res.body : { ok: false, symbol: sid };
         if (state.valuation && state.valuation.ok !== false) valCache.set(key, state.valuation);
         if (state.page === 'river') renderRiver();
       })
       .catch(function (err) {
-        valInflight.delete(key);
+        release();
         if (err && err.name === 'AbortError') return;
         if (seq !== state.seq) return;
         state.valuation = { ok: false, symbol: sid };
@@ -3249,6 +3304,7 @@
 
   function closeSectorMembers() {
     var panel = $('#sector-panel');
+    state.sectorSeq += 1;
     if (panel) panel.hidden = true;
   }
 
@@ -3260,8 +3316,9 @@
     openSectorMembers();
   }
 
-  function openSectorMembers() {
-    if (!hasSectorChain()) {
+  function openSectorMembers(pickedChain) {
+    var picked = typeof pickedChain === 'string' ? pickedChain : '';
+    if (!picked && !hasSectorChain()) {
       toast('此商品無單一產業鏈名單');
       return;
     }
@@ -3273,12 +3330,17 @@
     clear(list);
     if (metaEl) metaEl.textContent = '讀取中';
     var sid = state.symbol;
-    var chain = (state.data.industry_context || {}).sector_canonical || currentChainName();
-    var url = '/api/v2/sector-members?symbol=' + encodeURIComponent(sid);
-    if (chain) url += '&chain=' + encodeURIComponent(chain);
+    var chain = picked || (state.data.industry_context || {}).sector_canonical || currentChainName();
+    var url = picked ? '/api/v2/sector-members?chain=' + encodeURIComponent(picked)
+      : '/api/v2/sector-members?symbol=' + encodeURIComponent(sid) + (chain ? '&chain=' + encodeURIComponent(chain) : '');
+    var seq = ++state.sectorSeq;
+    $('#sector-title').textContent = chain ? chain + ' 全名單' : '同族群全名單';
+    $('#sector-to-heat').hidden = state.page === 'heat';
+    $('#sector-close').focus({preventScroll: true});
     fetch(url, { cache: 'no-store' })
       .then(function (r) { return r.json(); })
       .then(function (d) {
+        if (seq !== state.sectorSeq) return;
         clear(list);
         if (!d || d.ok === false) {
           if (metaEl) metaEl.textContent = '名單暫時無法顯示';
@@ -3298,7 +3360,9 @@
           var chgTxt = (chg == null || Number(chg) !== Number(chg)) ? '—' : ((Number(chg) > 0 ? '+' : '') + (Math.round(Number(chg) * 10) / 10) + '%');
           var turn = Number(m.turnover);
           var turnTxt = Number.isFinite(turn) && turn > 0 ? (Math.round(turn / 1e8 * 10) / 10 + '億') : '';
-          b.appendChild(el('span', '', riverNum(m.close) + '　' + chgTxt));
+          var quote = el('span', 'num', riverNum(m.close) + '　');
+          quote.appendChild(el('span', safeToken(tone(Number(chg)), TONES, 'flat'), chgTxt));
+          b.appendChild(quote);
           var mark = el('span', m.is_disposition ? 'disp' : '', (turnTxt || '') + (m.is_disposition ? '　處置' : ''));
           b.appendChild(mark);
           b.addEventListener('click', function () {
@@ -3309,6 +3373,7 @@
         });
       })
       .catch(function () {
+        if (seq !== state.sectorSeq) return;
         if (metaEl) metaEl.textContent = '名單暫時無法顯示';
       });
   }
@@ -3407,6 +3472,13 @@
     var bands = $('#river-bands');
     if (bands) clear(bands);
     var d = state.valuation;
+    var etfOnly = !!(d && d.ok !== false && d.is_etf === true);
+    var settled = !!d;
+    ['#river-alerts', '#river-tracks', '#river-official', '#river-detail'].forEach(function (sel) {
+      $(sel).hidden = !settled || etfOnly || d.ok === false;
+    });
+    $('#river-canvas-wrap').hidden = etfOnly;
+    if (bands) bands.hidden = !settled || d.ok === false;
     if (!d) {
       empty.hidden = false;
       empty.textContent = '估值讀取中';
@@ -3415,10 +3487,19 @@
       return;
     }
     if (skel) skel.hidden = true;
-    if (canvas) canvas.style.opacity = '';
+    if (canvas) canvas.style.opacity = '1';
     if (d.ok === false) {
       empty.hidden = false;
       empty.textContent = d.skip_reason === 'index' ? '指數無個股估值河流序列' : '估值資料暫時無法顯示';
+      return;
+    }
+    if (etfOnly) {
+      if (bands) {
+        var notice = el('div', 'etf-notice');
+        notice.appendChild(el('strong', '', 'ETF 不適用 PE/PS'));
+        notice.appendChild(el('div', '', d.etf_notice || 'ETF 為一籃子成分股組合，不適用個股本益比與同業估值對照'));
+        bands.appendChild(notice);
+      }
       return;
     }
     if (d.non_op_inflation_flag) {
@@ -3443,7 +3524,7 @@
       peCard.appendChild(el('div', 'river-val', '—'));
       psCard.appendChild(el('div', 'river-val', '—'));
       empty.hidden = false;
-      empty.textContent = d.is_etf ? 'ETF 不適用 PE/PS' : '虧損股不顯示 PE/PS';
+      empty.textContent = '虧損股不顯示 PE/PS';
     } else {
       peCard.appendChild(el('div', 'river-val', riverNum(d.shown_pe)));
       psCard.appendChild(el('div', 'river-val', riverNum(d.shown_ps)));
@@ -3478,12 +3559,7 @@
     off.appendChild(el('td', '', riverNum(ov.dividend_yield)));
     table.appendChild(off);
     official.appendChild(table);
-    if (d.is_etf) {
-      official.appendChild(el('p', 'river-meta', '每股營收（非每股淨值） —'));
-      if (bands) {
-        bands.appendChild(el('div', 'etf-notice', d.etf_notice || 'ETF 為一籃子成分股組合，不適用個股本益比與同業估值對照'));
-      }
-    } else if (d.ttm_rev_per_share != null) {
+    if (d.ttm_rev_per_share != null) {
       official.appendChild(el('p', 'river-meta', '每股營收（非每股淨值） ' + riverNum(d.ttm_rev_per_share)));
     }
     if (d.book_value_per_share != null) {
@@ -3501,7 +3577,7 @@
       }
     } else {
       empty.hidden = false;
-      empty.textContent = d.is_etf ? 'ETF 不適用 PE/PS' : (d.skip_reason === 'index' ? '指數無個股估值河流序列' : '河流序列不足（新上市或資料不足），無法畫估值帶');
+      empty.textContent = d.skip_reason === 'index' ? '指數無個股估值河流序列' : '河流序列不足（新上市或資料不足），無法畫估值帶';
       if (legend) legend.appendChild(el('span', '', '無足夠河流序列'));
     }
     (d.valuation_notes || []).forEach(function (n) {
@@ -3519,13 +3595,20 @@
     if (d.note) detail.appendChild(el('p', 'river-meta', d.note));
     if (d.as_of) detail.appendChild(el('p', 'river-meta', '資料日 ' + String(d.as_of)));
     if (d.basis_note) detail.appendChild(el('p', 'river-meta', d.basis_note));
-    if (bands && !d.is_etf) {
+    if (bands) {
       if (d.band_cheap_px != null || d.band_fair_px != null || d.band_expensive_px != null) {
+        if (d.band_label_zh) {
+          var nowRow = el('div', 'band-row');
+          nowRow.appendChild(el('span', 'band-pill band-now', '目前位階：' + d.band_label_zh));
+          bands.appendChild(nowRow);
+        }
         var row = el('div', 'band-row');
-        if (d.band_label_zh) row.appendChild(el('span', 'band-pill', d.band_label_zh));
-        row.appendChild(el('span', 'band-pill cheap', '便宜 ' + riverNum(d.band_cheap_px)));
-        row.appendChild(el('span', 'band-pill fair', '合理 ' + riverNum(d.band_fair_px)));
-        row.appendChild(el('span', 'band-pill dear', '昂貴 ' + riverNum(d.band_expensive_px)));
+        [['cheap', '便宜', 'cheap'], ['fair', '合理', 'fair'], ['expensive', '昂貴', 'dear']].forEach(function (b) {
+          var pill = el('span', 'band-pill ' + b[2], b[1] + ' ' + riverNum(d['band_' + b[0] + '_px']));
+          var mult = d['band_' + b[0] + '_mult'];
+          if (mult != null && Number(mult) > 0) pill.appendChild(el('span', 'band-mult', '（' + riverNum(mult) + ' 倍）'));
+          row.appendChild(pill);
+        });
         bands.appendChild(row);
         if (d.comparison_basis) bands.appendChild(el('p', 'river-meta', d.comparison_basis));
       }
@@ -3547,6 +3630,7 @@
         });
         bands.appendChild(pt);
       }
+      bands.hidden = !bands.firstChild;
     }
   }
 
@@ -3558,25 +3642,53 @@
     var pg = payload.pattern_guide;
     var wg = payload.wave_guide;
     var fib = payload.fib || {};
-    var has = !!(pg || wg || fib.fib_guide);
+    var origins = payload.level_origins || {};
+    var originRows = [['confirm', '確認'], ['defense', '防守'], ['invalidation', '失效'], ['target', '目標']]
+      .filter(function (o) { return origins[o[0]]; });
+    var has = !!(pg || wg || fib.fib_guide || originRows.length || payload.level_diff_note);
     box.hidden = !has;
     if (!has) return;
+    var det = el('details', 'guide-fold');
+    det.open = !!state.guideOpen;
+    var brief = [pg && (pg.title || '型態'), wg && (wg.title || '波浪'), fib.fib_guide && '黃金切割'].filter(Boolean).join('｜');
+    var sum = el('summary', 'guide-sum', brief ? '白話解說：' + brief : '點位由來');
+    sum.title = sum.textContent;
+    det.appendChild(sum);
+    var body = el('div', 'guide-body');
     if (pg) {
       var p = el('div', 'guide-item');
       p.appendChild(el('strong', '', pg.title || '型態'));
       p.appendChild(document.createTextNode('　' + (pg.what_it_is || '')));
       if (pg.breakout_meaning) p.appendChild(el('div', '', '過線：' + pg.breakout_meaning));
       if (pg.breakdown_meaning) p.appendChild(el('div', '', '破線：' + pg.breakdown_meaning));
-      box.appendChild(p);
+      body.appendChild(p);
     }
     if (wg) {
       var w = el('div', 'guide-item');
       w.appendChild(el('strong', '', wg.title || '波浪'));
       if (wg.why_now) w.appendChild(el('div', '', wg.why_now));
       if (wg.meaning) w.appendChild(el('div', '', wg.meaning));
-      box.appendChild(w);
+      body.appendChild(w);
     }
-    if (fib.fib_guide) box.appendChild(el('div', 'guide-item', fib.fib_guide));
+    if (fib.fib_guide) body.appendChild(el('div', 'guide-item', fib.fib_guide));
+    if (originRows.length || payload.level_diff_note) {
+      var o = el('div', 'guide-item guide-origins');
+      o.appendChild(el('strong', '', '點位由來'));
+      originRows.forEach(function (pair) {
+        var line = el('div', 'origin-row', pair[1] + '：' + origins[pair[0]]);
+        line.dataset.origin = pair[0];
+        o.appendChild(line);
+      });
+      if (payload.level_diff_note) o.appendChild(el('div', 'diff-note', payload.level_diff_note));
+      body.appendChild(o);
+    }
+    det.appendChild(body);
+    det.addEventListener('toggle', function () {
+      if (!det.isConnected || det.open === !!state.guideOpen) return;
+      state.guideOpen = det.open;
+      fitSide();
+    });
+    box.appendChild(det);
   }
 
   function chainShort(name) {
@@ -3694,6 +3806,13 @@
     }
   }
 
+  function pickHeatTab(key) {
+    state.heatTab = safeToken(key, HEAT_TABS, 'buildup');
+    state.heatSeedPending = false;
+    state.heatSeedFor = state.symbol;
+    renderHeat();
+  }
+
   function loadHeatmap() {
     var day = state.data && (state.data.as_of_date || state.data.as_of);
     var asOf = day ? String(day).replace(/\D/g, '').slice(0, 8) : '';
@@ -3743,6 +3862,16 @@
     empty.hidden = true;
     empty.textContent = '';
     var d = state.heatmap;
+    var paintTabs = function (active) {
+      list.dataset.tabKey = active;
+      document.querySelectorAll('#heat-tabs [data-heat-tab]').forEach(function (b) {
+        var key = safeToken(b.getAttribute('data-heat-tab'), HEAT_TABS, '');
+        var on = !!key && key === active;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-selected', String(on));
+      });
+    };
+    paintTabs(state.heatTab);
     if (state.heatLoading) {
       empty.hidden = false;
       empty.textContent = '資金熱力圖讀取中';
@@ -3761,27 +3890,28 @@
       clusters.hidden = true;
       return;
     }
-    if (!state.heatTab) state.heatTab = safeToken(d.default_tab, HEAT_TABS, 'buildup');
-    var tab = safeToken(state.heatTab, HEAT_TABS, 'buildup');
-    var rows = ((d.tabs || {})[tab]) || [];
-    if (!rows.length) {
-      var prefer = ['ignite', 'buildup', 'rotate_out', 'safe_haven'];
-      var pi;
-      for (pi = 0; pi < prefer.length; pi++) {
-        var cand = prefer[pi];
-        var candRows = ((d.tabs || {})[cand]) || [];
-        if (candRows.length) {
-          state.heatTab = cand;
-          tab = cand;
-          rows = candRows;
-          break;
-        }
-      }
+    var rowsOf = function (key) { return ((d.tabs || {})[key]) || []; };
+    // 個股所屬頁籤只當一次性的初始定位，套用後立刻清掉；之後只認 state.heatTab。
+    var seeded = '';
+    if (state.heatSeedPending && state.data) {
+      state.heatSeedPending = false;
+      state.heatSeedFor = state.symbol;
+      var wantTab = safeToken(state.data.heatmap_tab || (state.data.industry_context || {}).heatmap_tab, HEAT_TABS, '');
+      if (wantTab && rowsOf(wantTab).length) seeded = wantTab;
     }
-    document.querySelectorAll('#heat-tabs [data-heat-tab]').forEach(function (b) {
-      var key = safeToken(b.getAttribute('data-heat-tab'), HEAT_TABS, '');
-      b.classList.toggle('active', key && key === state.heatTab);
-    });
+    if (seeded) {
+      state.heatTab = seeded;
+    } else if (!HEAT_TABS.has(state.heatTab)) {
+      var first = safeToken(d.default_tab, HEAT_TABS, 'buildup');
+      if (!rowsOf(first).length) {
+        var prefer = ['ignite', 'buildup', 'rotate_out', 'safe_haven'];
+        first = prefer.find(function (cand) { return rowsOf(cand).length; }) || first;
+      }
+      state.heatTab = first;
+    }
+    var tab = state.heatTab;
+    var rows = rowsOf(tab);
+    paintTabs(tab);
     var regimeZh = { tailwind: '順風', chop: '震盪', risk_off: '風險警戒' }[d.macro_regime] || '震盪';
     var srcZh = d.source === 'table' ? '盤後帳本' : '唯讀即時計算';
     var counts = d.counts || {};
@@ -3791,12 +3921,6 @@
     meta.appendChild(el('span', 'heat-chip', '蓄勢 ' + (counts.buildup || 0) + '　啟動 ' + (counts.ignite || 0) + '　避風港 ' + (counts.safe_haven || 0) + '　輪出 ' + (counts.rotate_out || 0)));
     var legend = $('#heat-legend');
     if (legend) legend.textContent = '翻紅％＝上漲家數佔比　超額＝相對大盤強弱　斜率升＝資金持續流入';
-    var wantTab = (state.data && (state.data.heatmap_tab || (state.data.industry_context || {}).heatmap_tab)) || '';
-    if (wantTab && HEAT_TABS.has(wantTab) && ((d.tabs || {})[wantTab] || []).length) {
-      state.heatTab = safeToken(wantTab, HEAT_TABS, tab);
-      tab = state.heatTab;
-      rows = ((d.tabs || {})[tab]) || [];
-    }
     var locate = $('#heat-locate');
     var chainNow = currentChainName();
     var homeTab = chainNow ? ((d.chain_tab || {})[chainNow] || '') : '';
@@ -3811,10 +3935,7 @@
         if (homeTab && homeTab !== tab) {
           var jump = el('button', 'heat-jump-tab', '切到所屬頁籤並高亮');
           jump.type = 'button';
-          jump.addEventListener('click', function () {
-            state.heatTab = safeToken(homeTab, HEAT_TABS, 'buildup');
-            renderHeat();
-          });
+          jump.addEventListener('click', function () { pickHeatTab(homeTab); });
           locate.appendChild(jump);
         }
         if (!homeTab || !((d.tabs || {})[homeTab] || []).length) {
@@ -3839,6 +3960,17 @@
         title.appendChild(document.createTextNode(row.chain || '—'));
         if (isCurrent) title.appendChild(el('em', 'heat-now', '目前查詢'));
         card.appendChild(title);
+        card.dataset.tabKey = tab;
+        var breadth = el('div', 'heat-breadth num');
+        if (row.adv_count != null && row.dec_count != null) {
+          var cnt = el('span', 'heat-count');
+          cnt.append(el('span', 'heat-tone-up', '漲 ' + row.adv_count), ' / ', el('span', 'heat-tone-dn', '跌 ' + row.dec_count));
+          breadth.appendChild(cnt);
+        }
+        if (row.avg_chg_pct != null && Number.isFinite(Number(row.avg_chg_pct))) {
+          breadth.appendChild(el('span', 'heat-avg ' + heatToneSign(row.avg_chg_pct), '平均漲跌 ' + fmtPct(row.avg_chg_pct, false)));
+        }
+        if (breadth.firstChild) card.appendChild(breadth);
         var sharePct = (row.turnover_share == null || Number(row.turnover_share) !== Number(row.turnover_share))
           ? '—' : (Math.round(Number(row.turnover_share) * 1000) / 10) + '%';
         var advPct = (row.adv_ratio == null || Number(row.adv_ratio) !== Number(row.adv_ratio))
@@ -3864,6 +3996,16 @@
         if (row.vanguard_symbol && row.vanguard_symbol !== row.leader_symbol) {
           card.appendChild(jumpBtn('heat-leader', '急先鋒 ' + stockLabel(row.vanguard_symbol, row.vanguard_name), row.vanguard_symbol));
         }
+        if (row.chain) {
+          var members = el('button', 'heat-members', '看全名單' + (Number(row.member_count) > 0 ? '（' + row.member_count + ' 檔）' : ''));
+          members.type = 'button';
+          card.appendChild(members);
+          card.classList.add('clickable');
+          card.addEventListener('click', function (ev) {
+            if (ev.target.closest('.heat-leader')) return;
+            openSectorMembers(String(row.chain));
+          });
+        }
         list.appendChild(card);
       });
     }
@@ -3886,6 +4028,10 @@
   }
 
   function showPage(page) {
+    if (page === 'heat' && state.page !== 'heat') {
+      state.heatSeedPending = true;
+      state.heatSeedFor = '';
+    }
     state.page = page;
     setActive('.tb-center', 'data-page', page);
     setActive('#m-pages', 'data-page', page);
@@ -4189,10 +4335,7 @@
     $('#risk-brief').addEventListener('toggle', fitSide);
     $('#chip-ctx').addEventListener('toggle', fitSide);
     document.querySelectorAll('#heat-tabs [data-heat-tab]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        state.heatTab = safeToken(b.getAttribute('data-heat-tab'), HEAT_TABS, 'buildup');
-        renderHeat();
-      });
+      b.addEventListener('click', function () { pickHeatTab(b.getAttribute('data-heat-tab')); });
     });
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('resize', fitSide);
@@ -4200,6 +4343,10 @@
     bindSearch(search);
     document.addEventListener('keydown', function (e) {
       if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.keyCode === 229 || $('#why').open) return;
+      if (!$('#sector-panel').hidden) {
+        if (e.key === 'Escape') { e.preventDefault(); closeSectorMembers(); }
+        return;
+      }
       if (e.key !== 'Escape' && e.target !== search && e.target.closest?.('input,select,textarea')) return;
       if (e.key === '/' && document.activeElement !== search) { e.preventDefault(); search.focus(); search.select(); return; }
       if (document.activeElement === search && e.key !== 'Escape') return;
@@ -4227,6 +4374,9 @@
     if (chainBtn) chainBtn.onclick = function () { onChainCapsule(); };
     var sectorClose = $('#sector-close');
     if (sectorClose) sectorClose.onclick = closeSectorMembers;
+    $('#sector-panel').addEventListener('click', function (e) {
+      if (e.target === e.currentTarget) closeSectorMembers();
+    });
     var sectorHeat = $('#sector-to-heat');
     if (sectorHeat) sectorHeat.onclick = function () {
       closeSectorMembers();

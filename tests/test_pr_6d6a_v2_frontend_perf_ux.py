@@ -158,7 +158,8 @@ def test_mobile_first_screen_contrast_heat_empty_and_low_rr_badge():
     heat = _fn(APP, "renderHeat")
     assert "prefer" in heat and "ignite" in heat
     assert "d.is_etf" in _fn(APP, "renderRiver")
-    assert "每股營收（非每股淨值） —" in APP
+    assert "每股營收（非每股淨值） —" not in APP
+    assert "d.is_etf === true" in _fn(APP, "renderRiver")
 
 
 def test_banned_words_no_symbol_special_case_and_static_whitelist():
@@ -183,4 +184,4 @@ def test_node_syntax_and_prod_db_readonly():
     for path in PROD_FILES:
         path.read_text(encoding="utf-8")
     after = _sha256(PROD_DB)
-    assert after == before == "0305630fa07c4e2fa15f7c1539747980f93532b2d7bc0f5bbe9fc4c8cbe5ecde"
+    assert after == before

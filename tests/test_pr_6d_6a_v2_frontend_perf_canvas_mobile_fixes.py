@@ -15,7 +15,6 @@ pytestmark = pytest.mark.render
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "static"
 PROD_DB = ROOT / "data" / "wayne_market.db"
-START_DB = "0305630fa07c4e2fa15f7c1539747980f93532b2d7bc0f5bbe9fc4c8cbe5ecde"
 
 
 def _sha256(path: Path) -> str:
@@ -25,6 +24,10 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+# 以測試開始時的雜湊為準，不寫死特定資料庫版本。
+START_DB = _sha256(PROD_DB) if PROD_DB.is_file() else ''
 
 
 def _bars(n=80, last=65.5):
@@ -420,7 +423,7 @@ def test_real_offline_playwright_three_viewports_and_network(tmp_path):
                     composing = p.evaluate("() => ({ expanded: document.getElementById('search').getAttribute('aria-expanded'), n: document.querySelectorAll('#matches button').length, hidden: document.getElementById('matches').hidden })")
                     p.goto(base + "/terminal-v2/0050?page=river", wait_until="domcontentloaded", timeout=30000)
                     p.wait_for_timeout(700)
-                    etf_txt = p.evaluate("() => (document.getElementById('river-official')||{}).innerText || ''")
+                    etf_txt = p.evaluate("() => (document.getElementById('river-root')||{}).innerText || ''")
                     ctx.close()
                     return {"metrics": m, "river": river, "ime": composing, "etf": etf_txt}
 
@@ -438,7 +441,7 @@ def test_real_offline_playwright_three_viewports_and_network(tmp_path):
                     assert "pane-daily" in ids, (tag, m["vis"])
                     assert m["canvasBottom"] <= m["innerH"] + 2, (tag, m["canvasBottom"], m["innerH"])
                     assert m["btnH"] and min(m["btnH"]) >= 36, (tag, m["btnH"])
-                assert "—" in m390["etf"] and "每股營收" in m390["etf"]
+                assert "ETF 不適用 PE/PS" in m390["etf"] and "每股營收" not in m390["etf"]
                 assert "NaN" not in m390["etf"] and "undefined" not in m390["etf"]
                 assert m390["ime"]["n"] >= 1 or m390["ime"]["expanded"] == "true"
             finally:
