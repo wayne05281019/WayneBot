@@ -17,7 +17,6 @@ pytestmark = pytest.mark.render
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "static"
 PROD_DB = ROOT / "data" / "wayne_market.db"
-START_DB = "0305630fa07c4e2fa15f7c1539747980f93532b2d7bc0f5bbe9fc4c8cbe5ecde"
 FRONT_FILES = (
     "static/terminal_v2.html",
     "static/terminal_v2.css",
@@ -38,6 +37,10 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+# 以測試開始時的雜湊為準，不寫死特定資料庫版本。
+START_DB = _sha256(PROD_DB) if PROD_DB.is_file() else ''
 
 
 def _bars(n=80, last=65.5):
@@ -422,13 +425,16 @@ def test_real_offline_playwright_full_assembly_three_viewports():
                 page.locator('#seg-layers [data-layer="fib"]').click()
                 page.locator('#seg-layers [data-layer="ma"]').click()
                 page.wait_for_timeout(250)
+                page.locator("#guide-box summary").click()
                 guides = page.evaluate("() => (document.getElementById('guide-box')||{}).innerText || ''")
                 assert "中繼箱" in guides and "過線" in guides
                 assert "多頭浪" in guides
                 assert "黃金切割" in guides
-                card2 = page.evaluate("() => (document.getElementById('card2')||{}).innerText || ''")
-                assert "箱體上緣" in card2 or "結構防線" in card2
-                assert "71.30" in card2 or "頸線" in card2
+                # 6D-6E 起點位由來收進白話解說折疊區。
+                origins = page.evaluate("() => (document.querySelector('#guide-box .guide-origins')||{}).innerText || ''")
+                assert "箱體上緣" in origins or "結構防線" in origins
+                assert "71.30" in origins or "頸線" in origins
+                page.locator("#guide-box summary").click()
                 h0 = page.evaluate("() => Math.round(document.querySelector('#pane-daily canvas.layer-base').getBoundingClientRect().height)")
                 page.locator('#seg-tf [data-tf="intraday"]').click()
                 _wait_ready(page)

@@ -129,7 +129,10 @@
         <div id="action-badges"></div>
       </section>
       <div id="keyline" aria-label="關鍵價與賺賠比"></div>
-      <section id="guide-box" class="guide-box" hidden aria-label="型態與波浪白話解說"></section>
+      <div id="side-tools">
+        <section id="guide-box" class="guide-box" hidden aria-label="型態與波浪白話解說"></section>
+        <div id="ladder-dock"></div>
+      </div>
       <section id="dual-view">
         <div class="view-tabs">
           <button type="button" data-side="holding">已持有</button><button type="button" data-side="watching" class="active">未持有</button>
@@ -223,8 +226,7 @@
     <span>↑ ↓ 切股　退出鍵關閉</span>
     <button id="drawer-close" aria-label="關閉抽屜">×</button>
   </div>
-      <p id="drawer-help">盤後篩出接近突破或起漲結構的標的，點選可疊線檢視</p>
-      <p id="scan-help" class="scan-help" hidden></p>
+  <p id="scan-help" class="scan-help" hidden></p>
   <div id="strategies"></div>
   <div id="key-bar" hidden>
     <form id="key-form" autocomplete="off">
@@ -267,16 +269,18 @@
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="sector-panel" class="sector-panel" hidden role="dialog" aria-modal="true" aria-labelledby="sector-title">
   <div class="sector-card">
-    <h2 id="sector-title">同族群全名單</h2>
+    <header class="sector-head">
+      <h2 id="sector-title">同族群全名單</h2>
+      <button type="button" id="sector-close">關閉</button>
+    </header>
     <p id="sector-meta"></p>
     <div id="sector-list"></div>
     <div class="sector-actions">
       <button type="button" id="sector-to-heat">前往資金熱力圖</button>
-      <button type="button" id="sector-close">關閉</button>
     </div>
   </div>
 </div>
-<script src="/terminal-v2/static/terminal_v2_canvas.js?v=20270102a"></script>
-<script src="/terminal-v2/static/terminal_v2_app.js?v=20270102a"></script>
+<script src="/terminal-v2/static/terminal_v2_canvas.js?v=20270102b"></script>
+<script src="/terminal-v2/static/terminal_v2_app.js?v=20270102b"></script>
 </body>
 </html>

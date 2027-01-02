@@ -324,6 +324,79 @@
     return { placed: placed, dropped: dropped };
   }
 
+  /* ---------- 水平線標籤（型態邊界、黃金切割）：沿線找空位，避開已排好的浪號與釘選 ---------- */
+  function scheduleLineLabels(ctx, requests, box, taken) {
+    var placed = [];
+    var dropped = 0;
+    var h = 17, gap = 3;
+    var spanW = box.x1 - box.x0;
+    var hits = function (r, o) {
+      return r.x < o.x + o.w + gap && o.x < r.x + r.w + gap && r.y < o.y + o.h + 2 && o.y < r.y + r.h + 2;
+    };
+    dedupLabelRequests(requests).slice().sort(function (a, b) { return a.prio - b.prio; }).forEach(function (rq) {
+      ctx.font = FONT_SMALL;
+      var w = Math.ceil(ctx.measureText(rq.text).width) + 8;
+      if (w + 4 > spanW || box.y1 - box.y0 < h) { dropped += 1; return; }
+      var room = spanW - w - 4;
+      var xs = [0, 0.25, 0.5, 0.75, 1].map(function (f) { return box.x0 + 2 + room * (rq.align === 'right' ? 1 - f : f); });
+      var up = rq.y - h - 1, down = rq.y + 2;
+      var ys = rq.below ? [down, up] : [up, down];
+      for (var k = 1; k <= 3; k++) ys.push(up - k * (h + 2), down + k * (h + 2));
+      var hit = null;
+      for (var i = 0; i < ys.length && !hit; i++) {
+        for (var j = 0; j < xs.length; j++) {
+          var r = { x: xs[j], y: Math.max(box.y0 + 1, Math.min(box.y1 - h - 1, ys[i])), w: w, h: h };
+          if (taken.some(function (o) { return hits(r, o); }) || placed.some(function (o) { return hits(r, o); })) continue;
+          hit = r;
+          break;
+        }
+      }
+      if (!hit) { dropped += 1; return; }
+      hit.text = rq.text;
+      hit.prio = rq.prio;
+      hit.pole = hit.y + h / 2 <= rq.y ? 'up' : 'down';
+      hit.ay = rq.y;
+      hit.group = rq.group;
+      hit.color = rq.color;
+      placed.push(hit);
+    });
+    placed.forEach(function (r) {
+      var cy = r.y + r.h / 2;
+      if (Math.abs(cy - r.ay) > h) {
+        ctx.setLineDash([]);
+        ctx.strokeStyle = r.color;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(r.x + 6, r.ay);
+        ctx.lineTo(r.x + 6, r.ay < cy ? r.y : r.y + r.h);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(11,15,23,0.85)';
+      ctx.fillRect(r.x, r.y, r.w, r.h);
+      ctx.fillStyle = r.color;
+      ctx.font = FONT_SMALL;
+      ctx.textBaseline = 'middle';
+      ctx.fillText(r.text, r.x + 4, cy);
+    });
+    return { placed: placed, dropped: dropped };
+  }
+
+  // 均線陣列涵蓋完整歷史，日 K 可能只帶末端一段；一律以最後一根正式收盤柱對齊陣列末端。
+  function alignAverages(averages, bars, settled, basis) {
+    var n = Math.max(0, Math.min(bars.length, settled == null ? bars.length : settled));
+    var out = {};
+    ['ma5', 'ma10', 'ma20', 'ma60'].forEach(function (k) {
+      var src = Array.isArray(averages[k]) ? averages[k] : [];
+      var shift = src.length - n;
+      out[k] = bars.map(function (b, i) {
+        var v = i < n && i + shift >= 0 ? src[i + shift] : null;
+        if (v == null) v = b && b.averages && b.averages[basis] ? b.averages[basis][k] : null;
+        return v == null || !isFinite(Number(v)) ? null : Number(v);
+      });
+    });
+    return out;
+  }
+
   function levelItems(pres, basis) {
     var out = [];
     var rows = ((pres.three_lines || {}).rows) || [];
@@ -610,38 +683,43 @@
     ctx.beginPath();
     ctx.rect(plot.x0, price.y0, plot.x1 - plot.x0, price.y1 - price.y0);
     ctx.clip();
-    const averages = pres.overlays?.averages?.[opts.basis] || {};
-    const average = (k,i) => averages[k]?.[i] ?? bars[i]?.averages?.[opts.basis]?.[k];
+    const averages = daily && opts.layers.ma
+      ? alignAverages(pres.overlays?.averages?.[opts.basis] || {}, bars, opts.settledBars, opts.basis) : {};
+    const average = (k,i) => averages[k]?.[i];
+    const lineReq = [];
+    const lineLabel = (group, text, y, color, prio, extra) => {
+      if (!isFinite(y) || y < price.y0 || y > price.y1) return;
+      lineReq.push(Object.assign({ group, text, y, x: 0, price: y, color, prio }, extra));
+    };
     if (daily && !opts.compact) {
       var ov = pres.overlays || {};
       if (opts.layers.fib && opts.basis === 'adj') {
         var latest = Number((bars[bars.length - 1][key] || {}).c);
-        var lastLabelY = null;
         nearestZones(ov.fib_zones, latest).sort(function (a, b) { return b.high - a.high; }).forEach(function (z) {
           var ya = yOf(z.high);
           var yb = yOf(z.low);
           var top = Math.min(ya, yb) - 1;
           ctx.fillStyle = 'rgba(71,85,105,0.12)';
           ctx.fillRect(plot.x0, top, plot.x1 - plot.x0, Math.max(2, Math.abs(yb - ya)) + 2);
-          ctx.fillStyle = 'rgba(203,213,225,0.60)';
-          ctx.font = FONT_SMALL;
-          ctx.textBaseline = 'bottom';
-          var labelY = lastLabelY == null ? top : Math.max(top, lastLabelY + 16);
-          lastLabelY = labelY;
-          ctx.fillText(z.high < latest ? '回檔觀察帶' : z.low > latest ? '反彈壓力帶' : '目前所在回檔帶', plot.x0 + 4, labelY);
-          ctx.textBaseline = 'alphabetic';
+          lineLabel('zone', z.high < latest ? '回檔觀察帶' : z.low > latest ? '反彈壓力帶' : '目前所在回檔帶',
+            Math.max(price.y0, Math.min(price.y1, top)), '#CBD5E1', 11);
         });
       }
       if (opts.layers.ma) {
+        out.maDrawn = {};
         ['ma5','ma10','ma20','ma60'].forEach(function (key) {
           ctx.strokeStyle = C[key];
           ctx.lineWidth = 1.2;
           ctx.setLineDash([]);
           ctx.beginPath();
           var pen = false;
+          var drawn = out.maDrawn[key] = { points: 0, first: null, last: null };
           for (var i = start; i < end; i++) {
             var v = average(key,i);
             if (v == null) { pen = false; continue; }
+            if (!drawn.points) drawn.first = v;
+            drawn.points += 1;
+            drawn.last = v;
             if (!pen) { ctx.moveTo(xOf(i), yOf(v)); pen = true; } else ctx.lineTo(xOf(i), yOf(v));
           }
           ctx.stroke();
@@ -670,11 +748,7 @@
             ctx.lineTo(plot.x1, yb);
             ctx.stroke();
             ctx.setLineDash([]);
-            ctx.fillStyle = C.pattern;
-            ctx.font = FONT_SMALL;
-            ctx.textBaseline = 'bottom';
-            ctx.fillText(ln.role + ' ' + fmtPx(ln.px, index), plot.x0 + 4, yb - 1);
-            ctx.textBaseline = 'alphabetic';
+            lineLabel('pattern', ln.role + ' ' + fmtPx(ln.px, index), yb, C.pattern, 10);
           });
         }
       }
@@ -683,7 +757,7 @@
         var ratioMap = fib.ratios || {};
         Object.keys(ratioMap).forEach(function (rk) {
           var fp = Number(ratioMap[rk]);
-          if (!Number.isFinite(fp)) return;
+          if (ratioMap[rk] == null || !Number.isFinite(fp)) return;
           var yf = yOf(fp);
           ctx.strokeStyle = C.fib;
           ctx.lineWidth = 1;
@@ -693,15 +767,11 @@
           ctx.lineTo(plot.x1, yf);
           ctx.stroke();
           ctx.setLineDash([]);
-          ctx.fillStyle = '#94A3B8';
-          ctx.font = FONT_SMALL;
-          ctx.textBaseline = 'bottom';
-          ctx.fillText(rk + ' ' + fmtPx(fp, index), plot.x1 - 92, yf - 1);
-          ctx.textBaseline = 'alphabetic';
+          lineLabel('fib', rk + ' ' + fmtPx(fp, index), yf, '#94A3B8', 12, { align: 'right' });
         });
         [['anchor_low_px', '近低'], ['anchor_high_px', '近高']].forEach(function (pair) {
           var ap = Number(fib[pair[0]]);
-          if (!Number.isFinite(ap)) return;
+          if (fib[pair[0]] == null || !Number.isFinite(ap)) return;
           var ya = yOf(ap);
           ctx.strokeStyle = '#64748B';
           ctx.setLineDash([1, 4]);
@@ -710,9 +780,7 @@
           ctx.lineTo(plot.x1, ya);
           ctx.stroke();
           ctx.setLineDash([]);
-          ctx.fillStyle = '#94A3B8';
-          ctx.font = FONT_SMALL;
-          ctx.fillText(pair[1] + ' ' + fmtPx(ap, index), plot.x0 + 4, ya + 12);
+          lineLabel('fib', pair[1] + ' ' + fmtPx(ap, index), ya, '#94A3B8', 13, { below: true });
         });
       }
     }
@@ -923,10 +991,11 @@
 
     var labelBox = { x0: plot.x0, x1: plot.x1, y0: price.y0, y1: price.y1 };
     var ls = scheduleLabels(ctx, dedupLabelRequests(labelReq), labelBox, pinReserved, candles);
-    out.labels = ls.placed.map(function (r) {
-      return { x: r.x, y: r.y, w: r.w, h: r.h, text: r.text, prio: r.prio, pole: r.pole, ay: r.ay };
+    var ll = scheduleLineLabels(ctx, lineReq, labelBox, pinReserved.concat(ls.placed));
+    out.labels = ls.placed.concat(ll.placed).map(function (r) {
+      return { x: r.x, y: r.y, w: r.w, h: r.h, text: r.text, prio: r.prio, pole: r.pole, ay: r.ay, group: r.group || 'mark' };
     });
-    out.dropped.labels = ls.dropped;
+    out.dropped.labels = ls.dropped + ll.dropped;
     out.labelOverlaps = 0;
     out.labelMinGap = null;
     if (out.labels.length) {
@@ -990,10 +1059,12 @@
         c.font = FONT_SMALL;
         c.textBaseline = 'middle';
         var maY = hudH + tgtH + Math.max(8, maPad / 2);
+        out.maReadout = {};
         ['ma5','ma10','ma20','ma60'].forEach((k,i) => {
           c.fillStyle = C[k];
           const step = Math.min(128,(W-8)/4);
-          c.fillText(k.toUpperCase()+' '+fmtPx(average(k,idx), false), 6+i*step, maY, step-4);
+          out.maReadout[k] = k.toUpperCase()+' '+fmtPx(average(k,idx), false);
+          c.fillText(out.maReadout[k], 6+i*step, maY, step-4);
         });
         c.textBaseline = 'alphabetic';
       }
