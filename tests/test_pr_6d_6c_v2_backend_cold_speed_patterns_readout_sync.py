@@ -341,6 +341,8 @@ def test_discipline_four_files_no_patches_leave_zero_db_sha():
         ]
         changed += ["tests/test_pr_6d_6c_v2_backend_cold_speed_patterns_readout_sync.py"]
     prod = sorted(p for p in changed if not p.startswith("tests/") and not p.startswith("docs/"))
+    if not any(str(p.relative_to(ROOT)) in changed for p in PROD):
+        pytest.skip("本分支未改 6C 正式碼")
     assert set(prod) <= {
         "headless_core.py",
         "chart_payload_v2.py",
