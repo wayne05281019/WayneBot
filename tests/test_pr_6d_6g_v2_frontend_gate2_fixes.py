@@ -620,7 +620,7 @@ def test_10_discipline_and_anti_patch():
         for word in base.BANNED + ("outerHTML", "R/R", "fuse_end", "16:30", "primary_code =", "rr_ratio ="):
             assert word not in text, f"{name}: {word}"
         assert not re.findall(r"""['"`][0-9]{4}['"`]""", text), name
-    assert html.count("?v=20270102c") == 2 and "20270102b" not in html
+    assert html.count("?v=20270102d") == 2 and "20270102b" not in html
     assert "#topbar:has(#matches:not([hidden]))" in css and "min-width: 28px; width: 28px" not in css
     for gone in ("submitSearch.armed", "grab('day') + '/' + grab('month')", "input.onblur = () => setTimeout(close, 150)",
                  "if ((rows || []).length > 1) return paint(rows);", "live.intraday_note || d.intraday_reason"):

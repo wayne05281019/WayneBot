@@ -594,10 +594,25 @@
     const confirmPx = Number(wv.confirm_px), px = currentPx();
     return hot && wv.launch_allowed === false && confirmPx > 0 && px > confirmPx;
   }
+  // 後端把這個價位定為回測、收回或觀察線時，照後端的名稱與說明顯示，不套突破確認的說法。
+  const WATCH_STAGE = /回測|不追高|收回|觀察|破位|中軸/;
+  function watchStage() {
+    const payload = state.data?.payload || {}, lv = payload.levels || {};
+    if (payload.verdict?.direction === 'bear' || lv.confirm_px == null) return null;
+    if (samePx(lv.confirm_px, lv.defense_px ?? lv.defense_adj)) return null;
+    const label = readableNote(lv.next_stage);
+    if (!label || !(lv.trigger_mode === 'reclaim_watch' || WATCH_STAGE.test(label))) return null;
+    const reason = readableNote(lv.confirm_reason);
+    return {label, short: label.split('・')[0], reason: reason || label, text: reason ? label + '｜' + reason : label};
+  }
+  // 觀察型價位在首卡沿用後端原句，同一段說明不在畫面上重複。
+  function card1Note(own) {
+    return own && watchStage() ? '' : liveBreakConfirmNote();
+  }
   function paintDiscipline(node, p) {
     let d = p.discipline_1line || {};
-    if (d.level !== 'stop' && overheatedPastConfirm()) d = {level: 'caution', text: '高乖離過熱・已逾確認價，勿追高改等拉回'};
-    const liveNote = liveBreakConfirmNote();
+    if (d.level !== 'stop' && !watchStage() && overheatedPastConfirm()) d = {level: 'caution', text: '高乖離過熱・已逾確認價，勿追高改等拉回'};
+    const liveNote = card1Note(d.text);
     if (liveNote && d.level !== 'stop') d = {level: d.level || 'neutral', text: liveNote};
     node.textContent = d.text || '—';
     node.className = 'discipline ' + safeToken(d.level, DISCIPLINE_LEVELS, 'neutral');
@@ -652,7 +667,8 @@
     card.appendChild(face);
     var b = p.regime_banner;
     if (b) card.appendChild(warnEl('div', 'banner ' + safeToken(b.level, BANNER_LEVELS, 'neutral'), b.title + (b.honesty ? '・' + b.honesty : '')));
-    card.appendChild(el('div', 'quick', liveBreakConfirmNote() || (p.quick_read || {}).text));
+    const quick = (p.quick_read || {}).text;
+    card.appendChild(el('div', 'quick', card1Note(quick) || quick));
     if (b && b.underlying_structure_ref) card.appendChild(el('div', 'sub-ref', b.underlying_structure_ref.text));
     const why = p.why_chain;
     const line = el('div', 'why-line');
@@ -710,7 +726,7 @@
     var lv = (state.data.payload || {}).levels || {};
     var levelNote = readableNote(lv.level_note), confirmNote = readableNote(lv.confirm_reason);
     if (levelNote) card.appendChild(el('div', 'diff-note level-note', levelNote));
-    if (confirmNote && confirmNote !== levelNote) card.appendChild(el('div', 'diff-note confirm-note', '確認條件：' + confirmNote));
+    if (confirmNote && confirmNote !== levelNote) card.appendChild(el('div', 'diff-note confirm-note', (watchStage()?.short || '確認條件') + '：' + confirmNote));
     var tv = p.targets_view || {};
     var tbox = el('div', 'targets');
     if (tv.empty_text) tbox.appendChild(el('div', 'elim', tv.empty_text));
@@ -928,10 +944,13 @@
     if (!(confirm > 0) || !(now > confirm)) return '';
     const qmode = (pres && pres.header && pres.header.quote_mode) || '';
     const index = !!(pres && pres.header && pres.header.is_index);
+    const watch = watchStage();
     if (qmode === 'close_fixed') {
+      if (watch) return watch.reason;
       return '已收盤站上確認位｜次日觀察回測支撐與續強';
     }
     if (qmode === 'intraday_live') {
+      if (watch) return '盤中在 ' + TV2Canvas.fmtPx(confirm, index) + ' 之上｜' + watch.reason;
       return '盤中已過確認 ' + TV2Canvas.fmtPx(confirm, index) + '：待收盤站穩｜盤中即時價位已更新｜日線結構待收盤定格';
     }
     return '';
@@ -996,10 +1015,13 @@
     bare_k_bear_conflict: 'K 棒轉弱', intent_distribution_conflict: '量價派發衝突', high_vol_distribution: '高檔爆量派發',
     target_inverted: '目標已在現價之下', target_rr_too_low: '目標賺賠比偏低', target_projection_capped: '遠目標已收斂',
     target_far_clamped: '遠目標已依波動收斂', target_projection_dropped: '遠目標已略過', volume_missing: '缺量能資料',
-    locked_dn_targets_suppressed: '跌停鎖死，暫收斂上方目標', low_vol_consolidation_warn: '量縮整理警戒'
+    locked_dn_targets_suppressed: '跌停鎖死，暫收斂上方目標', low_vol_consolidation_warn: '量縮整理警戒',
+    avoid_grade_structure: '暫避型態・先觀望', avoid_grade_below_ma60: '未站上季線・先觀望',
+    avoid_grade_limit_lock: '連續跌停・先觀望', parabolic_chase_warn: '高乖離急漲・不追高',
+    target_recalibrated_to_confirm: '目標已依確認價重新校準', target_limit_down_converged: '跌停日遠目標已收斂'
   };
   const CHASE_FLAGS = new Set(['climax_vol_3x', 'climax_vol_4x_severe', 'ma20_bias_ge_20pct']);
-  const BIAS_SOFT = new Set(['ma20_bias_ge_20pct', 'ma20_bias_15_20_soft']);
+  const BIAS_SOFT = new Set(['ma20_bias_ge_20pct', 'ma20_bias_15_20_soft', 'parabolic_chase_warn']);
   const CLAMP_SOFT = new Set(['target_far_clamped', 'target_projection_capped']);
   const flagText = list => [...new Set((list || []).map(f => FLAG_ZH[f] || '其他量化條件'))].join('、');
   const STATUS_NOTE = {liquidity_frozen: '流動性凍結：成交恢復前不動作', disposition_range: '處置分盤：只看防守，不追價'};
@@ -1174,8 +1196,10 @@
     if (light === 'gray') return '結構未明：暫不動作，等可判讀的價位。';
     const confirm = wv.confirm_px, rr = currentRR();
     const retest = area ? '回測帶 ' + area + ' 守穩量縮' : '';
+    const watch = watchStage();
+    if (watch && confirm != null && now > confirm) return liveBreakConfirmNote() || watch.text;
     if (confirm != null && now > confirm) return liveBreakConfirmNote() || ('已穿確認價 ' + px(confirm) + '：不追價，等' + (retest || '回測守穩') + '再評估。');
-    const paths = [retest, confirm != null ? '收盤突破確認 ' + px(confirm) : ''].filter(Boolean).join('，或');
+    const paths = [retest, confirm != null ? (watch ? '收盤站穩' + watch.short + ' ' : '收盤突破確認 ') + px(confirm) : ''].filter(Boolean).join('，或');
     if (!paths) return '結構未明：暫不動作，等可判讀的價位。';
     if (rr != null && rr < 1.5) return '暫不追：賺賠比 ' + Number(rr).toFixed(2) + ' 未達 1.5，等' + paths + '。';
     return '可觀察：' + paths + ' 再評估。';
@@ -1456,7 +1480,8 @@
       const rrFace = dispWatch && rrOk ? '賺賠比達標（處置觀望）' : (rrPass ? '達 1.5 倍' : '未達 1.5 倍');
       const lvNow = payload.levels || {};
       const merged = samePx(wv.confirm_px, lvNow.defense_px ?? lvNow.defense_adj);
-      row(kv(merged ? BOUNDARY_LABEL : bear ? '確認轉弱' : '突破確認', px(wv.confirm_px), merged ? 'defense v-merged' : 'confirm'),
+      const watch = watchStage();
+      row(kv(merged ? BOUNDARY_LABEL : bear ? '確認轉弱' : watch ? watch.label : '突破確認', px(wv.confirm_px), merged ? 'defense v-merged' : 'confirm'),
         kv('賺賠比', rr1 == null ? '—' : Number(rr1).toFixed(2)),
         rr1 == null && rrReasonText() ? null : el('span', (dispWatch && rrOk) || rrPass ? 'v-note' : 'v-warn', rrFace));
       if (wv.range_mid_poor_rr === true && wv.range_mid_note_zh) note(wv.range_mid_note_zh, 'v-warn');
@@ -1477,6 +1502,7 @@
       // 只有盤中價穿越、又沒有追高旗標時，不能說成過熱暫鎖。
       const intradayOnly = crossed && !past(closePx) && !(wv.chase_hard || []).some(f => CHASE_FLAGS.has(f));
       const guide = bear ? '空方結構：不做多，等重新站回再看' :
+        watch ? (liveBreakConfirmNote() || watch.reason) :
         wv.launch_allowed ? '啟動條件具備：仍照確認價與防守執行' :
         (String(v.primary_code || '') === 'PARABOLIC_RUN' && confirmPx == null) ?
           '高乖離急噴・不追高，改盯回測防守' :
@@ -1487,7 +1513,15 @@
       else note(STATUS_NOTE[wv.status_note] || guide, wv.status_note ? 'v-warn' : 'v-note');
     }
     renderDispositionControl(panel, state.data.presentation || {});
-    if (meta.in_fill_window) note('除權息填息窗：此區為還原價', 'v-note v-extra');
+    if (meta.in_fill_window) note(fillWindowNote(meta), 'v-note v-extra');
+  }
+  // 圖表資料以說明開頭與徽章區分官方除權息和依跳空推估的價格基準調整。
+  function fillWindowNote(meta) {
+    const badge = (state.data?.presentation?.header?.badges || []).find(b => b.code === 'fill_window');
+    const title = String(badge?.label || '');
+    const guessed = meta.official_ex === false || String(meta.source || '').toLowerCase().startsWith('heuristic') ||
+      String(meta.dual_basis_note || '').startsWith('價格基準調整') || title.startsWith('價格基準調整');
+    return (guessed ? '價格基準調整（依跳空推估，非官方除息）' : '除權息填息窗') + '：此區為還原價';
   }
 
   function renderDispositionControl(panel, p) {
@@ -1778,9 +1812,10 @@
       if (!sizer.dirty[name]) form[name].value = value ?? '';
     }
   }
-  function paintSizer(out, r) {
+  // reason 只在當沖買不起整張時才有，由呼叫端另外傳入。
+  function paintSizer(out, r, reason) {
     const money = n => Math.round(n).toLocaleString('zh-TW') + ' 元';
-    if (!r.total_shares) out.appendChild(el('div', 'sizer-hint', '限損額度不足以買進 1 股'));
+    if (!r.total_shares) out.appendChild(el('div', 'sizer-hint', readableNote(reason) || '限損額度不足以買進 1 股'));
     else if (r.is_odd_lot_only) out.appendChild(el('div', 'sizer-big odd', '零股 ' + r.odd_shares + ' 股'));
     else out.appendChild(el('div', 'sizer-big', '可買 ' + r.lots + ' 張'));
     if (r.total_shares) {
@@ -1808,7 +1843,7 @@
       const body = await resp.json();
       if (ctrl.signal.aborted) return;
       if (!resp.ok || !body.ok) throw new Error('position-size');
-      paintSizer(clear(out), body);
+      paintSizer(clear(out), body, body.reason);
     } catch (err) {
       if (err?.name === 'AbortError') return;
       clear(out).appendChild(el('div', 'sizer-hint', '試算暫時無法完成，請稍後再試'));
@@ -3963,7 +3998,7 @@
       if (t) body.appendChild(el('span', 'heat-badge', String(t)));
     });
     var us = ic.us_anchor;
-    body.appendChild(el('div', 'ind-note', '美股照妖鏡 ' + (us ? usAnchorText(us.group, us.ret_3d) : '—')));
+    if (us && us.group) body.appendChild(el('div', 'ind-note', '美股照妖鏡 ' + usAnchorText(us.group, us.ret_3d)));
     if (ic.leader && ic.leader.symbol) {
       var leadTxt = '族群龍頭 ' + stockLabel(ic.leader.symbol, ic.leader.name);
       if (ic.leader.broken) leadTxt += '｜收破均線';
@@ -4162,7 +4197,7 @@
         var badges = el('div', 'heat-badges');
         if (row.counter_trend_ignite) badges.appendChild(el('span', 'heat-badge ignite', '逆勢點火'));
         if (row.wash_dish_warning) badges.appendChild(el('span', 'heat-badge wash' + (row.leader_broken ? ' wash-hot' : ''), '防洗碗警示'));
-        badges.appendChild(el('span', 'heat-badge', '美股照妖鏡 ' + usAnchorText(row.us_anchor_group, row.us_anchor_ret_3d)));
+        if (row.us_anchor_group) badges.appendChild(el('span', 'heat-badge', '美股照妖鏡 ' + usAnchorText(row.us_anchor_group, row.us_anchor_ret_3d)));
         if (row.chain_rotation_zh) badges.appendChild(el('span', 'heat-badge rotate', row.chain_rotation_zh));
         card.appendChild(badges);
         if (row.leader_symbol) {

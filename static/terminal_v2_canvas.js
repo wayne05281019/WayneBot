@@ -1287,7 +1287,7 @@
     var segs = opts.segments || [];
     var daily = opts.pane === 'daily';
     var index = !!(((opts.presentation || {}).header) || {}).is_index;
-    function pointText(pt) {
+    function pointText(pt, shown) {
       const wave = String(pt.wave_label || '').trim();
       const raw = String(pt.label || pt.display_text || '').trim();
       var name;
@@ -1303,7 +1303,7 @@
           if (name === 'H' || name === 'L') name = ({H:'高', L:'低'}[name]);
         }
       }
-      return name + ' ' + fmtPx(pt.price, index);
+      return name + ' ' + fmtPx(shown === undefined ? pt.price : shown, index);
     }
     var field = daily ? 'trade_date' : 'timestamp';
     var keyOf = function (pt) {
@@ -1344,8 +1344,11 @@
       if (startsLeft && a < 0) xa = xOf(start) - 40;
       var xb = xOf(b);
       var minuteOnDaily = daily && s.layer === 'subwave_60m_30m';
-      var ya = yOf(s.start_point.price * (minuteOnDaily ? adjRatio(bars[a]) : 1));
-      var yb = yOf(s.end_point.price * (minuteOnDaily ? adjRatio(bars[b]) : 1));
+      // 線條與字標共用同一個價位，日 K 上的子浪才會和右軸一致。
+      var shownPx = function (pt, i) { return minuteOnDaily ? pt.price * adjRatio(bars[i]) : pt.price; };
+      var pa = shownPx(s.start_point, a), pb = shownPx(s.end_point, b);
+      var ya = yOf(pa);
+      var yb = yOf(pb);
       var macro = s.layer === 'macro_wave';
       var pattern = s.layer === 'pattern_bound';
       var color = macro ? C.macro : pattern ? C.pattern : (order % 2 ? C.subB : C.subA);
@@ -1367,9 +1370,9 @@
         var t = (price.x0 - xa) / ((xb - xa) || 1);
         var yEdge = ya + (yb - ya) * Math.max(0, Math.min(1, t));
         var leftPole = (s.start_point.kind === 'BOTTOM' || s.start_point.kind === 'L') ? 'down' : 'up';
-        labelReq.push({ x: price.x0 + 2, y: yEdge, text: '◀ ' + pointText(s.start_point), kind: s.start_point.kind, pole: leftPole, prio: 0, color: color, fixed: true, order: order });
+        labelReq.push({ x: price.x0 + 2, y: yEdge, text: '◀ ' + pointText(s.start_point, pa), kind: s.start_point.kind, pole: leftPole, prio: 0, color: color, fixed: true, order: order });
       }
-      [[s.start_point, xa, ya, startsLeft], [s.end_point, xb, yb, false]].forEach(function (p) {
+      [[s.start_point, xa, ya, startsLeft, pa], [s.end_point, xb, yb, false, pb]].forEach(function (p) {
         var pt = p[0];
         if (p[3] || !pt || !(pt.label || pt.display_text)) return;
         if (rail && pt !== s.end_point) return;
@@ -1380,9 +1383,9 @@
         const candle = bars[indexOfTime(bars, field, keyOf(pt))]?.[daily ? 'ohlc_adj' : 'ohlc_raw'];
         if (!candle) return;
         var pole = (pt.kind === 'BOTTOM' || pt.kind === 'L') ? 'down' : 'up';
-        (minuteOnDaily ? subLabels : labelReq).push({ x: p[1], y: p[2], text: pointText(pt), top:yOf(candle.h), bottom:yOf(candle.l),
+        (minuteOnDaily ? subLabels : labelReq).push({ x: p[1], y: p[2], text: pointText(pt, p[4]), top:yOf(candle.h), bottom:yOf(candle.l),
           kind: pt.kind, pole: pole, prio: prio, color: color, small: !macro, order: order,
-          price: pt.price, barKey: keyOf(pt), railEnd: !!rail });
+          price: p[4], barKey: keyOf(pt), railEnd: !!rail });
       });
       order += 1;
     });
@@ -1394,7 +1397,7 @@
     subLabels.slice(-6).forEach(function (item) { labelReq.push(item); });
   }
 
-  // 分 K 線段是原始價，疊到還原日 K 時依當日還原比例換算高度。
+  // 分 K 線段是原始價，疊到還原日 K 時依當日還原比例換算高度與字標。
   function adjRatio(bar) {
     const raw = Number(bar?.ohlc_raw?.c), adj = Number(bar?.ohlc_adj?.c);
     return raw > 0 && adj > 0 ? adj / raw : 1;
