@@ -148,6 +148,21 @@ def _raw_gap_pair(frame: pd.DataFrame, ex_day: str) -> tuple:
     return float(prev), float(event)
 
 
+FILL_WINDOW_DAYS = 20
+BASIS_ADJUST_PREFIX = "價格基準調整後"
+
+
+def is_heuristic_event(row: Optional[Dict[str, Any]]) -> bool:
+    """依跳空推估、未經官方除權息表確認的調整事件。沒帶來源的舊資料沿用原本的除權息解讀。"""
+    row = row or {}
+    return str(row.get("source") or "").strip().lower().startswith("heuristic") or str(row.get("kind") or "") == "啟發式"
+
+
+def is_basis_adjust_note(note: Any) -> bool:
+    """圖表資料只帶 dual_basis_note，靠這段開頭辨認非官方的價格基準調整。"""
+    return str(note or "").startswith(BASIS_ADJUST_PREFIX)
+
+
 def build_pit_adjusted_ohlc(
     df_raw: pd.DataFrame,
     ex_rights_rows: Sequence[Dict[str, Any]] | None = None,
@@ -195,8 +210,12 @@ def build_pit_adjusted_ohlc(
     if latest is not None:
         days_since = sum(1 for d in ymds if latest[0] < d <= as_of)
     kind = str(latest[1].get("kind") or "") if latest else None
-    in_window = days_since is not None and days_since < 20
-    if in_window:
+    # in_fill_window 同時是並列還原價與原始價的開關，非官方事件也要保留；是否算除息另看 official_ex。
+    in_window = days_since is not None and days_since < FILL_WINDOW_DAYS
+    heuristic = latest is not None and is_heuristic_event(latest[1])
+    if in_window and heuristic:
+        note = f"{BASIS_ADJUST_PREFIX}第 {days_since} 日（依跳空推估，未經官方確認），結構採還原價、防守同步對照原價"
+    elif in_window:
         note = f"除息後第 {days_since} 日（填息觀察窗），結構採還原價、防守同步對照原價"
     else:
         note = "不在填息觀察窗，結構與防守都用當日原始價"
@@ -208,6 +227,8 @@ def build_pit_adjusted_ohlc(
         "close_before": _num(latest[1].get("close_before")) if latest else None,
         "ref_price": _num(latest[1].get("ref_price")) if latest else None,
         "dual_basis_note": note,
+        "source": (str(latest[1].get("source") or "") or None) if latest else None,
+        "official_ex": latest is not None and not heuristic,
     }
     return out.drop(columns=["_ymd"])
 
@@ -246,6 +267,8 @@ def ex_rights_window(frame: pd.DataFrame) -> Dict[str, Any]:
     window.setdefault("close_before", None)
     window.setdefault("ref_price", None)
     window.setdefault("dual_basis_note", "")
+    window.setdefault("source", None)
+    window.setdefault("official_ex", bool(window["latest_ex_date"] or window["in_fill_window"]) and not is_heuristic_event(window))
     return window
 
 

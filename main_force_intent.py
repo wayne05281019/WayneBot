@@ -489,9 +489,10 @@ def build_stage_adaptive_intent(
         if second_by_old_rule or second_by_reason:
             tags.append("disposition_20m_alert")
             if second_by_old_rule:
-                parts.append("20 分盤二度警示・優先警戒")
+                parts.append(f"{int(interval)} 分盤二度警示・優先警戒")
             else:
-                parts.append("再次處置（2 分盤全額圈存）二度警戒・優先風控")
+                minutes = int(interval) if interval is not None and interval >= 1 else 2
+                parts.append(f"再次處置（{minutes} 分盤全額圈存）二度警戒・優先風控")
         return _pack(
             "E",
             "處置分盤自身撮合節奏（不以常規 2–3 日量比）",

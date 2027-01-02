@@ -641,6 +641,20 @@ def _quote_numbers(payload: Dict[str, Any]) -> Dict[str, Any]:
     return {"price_raw": raw_c, "price_adj": adj_c, "ref_raw": ref, "change": change, "change_pct": pct}
 
 
+def _basis_adjusted(meta: Dict[str, Any]) -> bool:
+    """近期價格調整來自推估跳空，不是官方除權息。"""
+    from wave_price_basis import is_basis_adjust_note
+
+    return bool(meta.get("in_fill_window")) and is_basis_adjust_note(meta.get("dual_basis_note"))
+
+
+def _still_filling(payload: Dict[str, Any]) -> bool:
+    """盤中 K 線沿用最後一根日 K 的判斷：官方除權息、仍在觀察窗內且還沒填完。"""
+    meta = payload.get("meta") or {}
+    tag = _last_bars(payload)[0].get("naked_k_tag")
+    return bool(meta.get("in_fill_window")) and not _basis_adjusted(meta) and tag in ("EX_RIGHTS_FILL", "EX_RIGHTS_GAP")
+
+
 def _badges(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
     meta = payload.get("meta") or {}
     verdict = payload.get("verdict") or {}
@@ -654,7 +668,8 @@ def _badges(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
     if meta.get("is_liquidity_frozen"):
         out.append({"code": "liquidity_frozen", "label": "興櫃凍結", "level": "stop"})
     if meta.get("in_fill_window"):
-        out.append({"code": "fill_window", "label": "除權息填息窗", "level": "caution"})
+        label = "價格基準調整" if _basis_adjusted(meta) else "除權息填息窗"
+        out.append({"code": "fill_window", "label": label, "level": "caution"})
     if meta.get("high_vol_reversal_recheck") or verdict.get("high_vol_reversal_recheck") or any(
         a.get("code") == "high_vol_reversal_recheck" for a in meta.get("freshness_alerts") or []
     ):
@@ -1221,7 +1236,7 @@ _K_NAMES = {
     "REGULAR": "一般線", "UPPER_WICK": "上影線", "LOWER_WICK": "下影線",
     "STRONG_BLACK": "強勢長黑", "STRONG_RED": "強勢長紅", "LONG_BLACK": "長黑", "LONG_RED": "長紅",
     "DISPOSITION_BAR": "處置分盤", "LIQUIDITY_FROZEN": "流動凍結", "EX_RIGHTS_FILL": "填息中",
-    "EX_RIGHTS_GAP": "除權息缺口", "EMERGING_AVG_ONLY": "僅有均價", "POST_DISPOSITION_TURNOVER": "解禁換手",
+    "EX_RIGHTS_GAP": "除權息缺口", "BASIS_ADJUST_GAP": "基準調整缺口", "EMERGING_AVG_ONLY": "僅有均價", "POST_DISPOSITION_TURNOVER": "解禁換手",
     "locked_up": "漲停鎖死", "locked_dn": "跌停鎖死",
 }
 
@@ -1343,7 +1358,7 @@ def _why_chain(payload, targets, close):
     if primary == "BOTTOM_ABC_BOUNCE" and wave_src:
         position += f"主圖波浪疊圖來自五浪結構的{wave_src}，與右卡主判分層並列。"
     if meta.get("in_fill_window"):
-        position += "除權息後，結構看還原價。"
+        position += "價格基準調整後，結構看還原價。" if _basis_adjusted(meta) else "除權息後，結構看還原價。"
 
     def source(px):
         for segment in segs:
@@ -2512,7 +2527,7 @@ CHART_CACHE_TTL_S = 48 * 3600.0
 CHART_CACHE_MAX_FILES = 400
 CHART_CACHE_NAME_RE = re.compile(r"^[0-9A-Z]{2,8}_(15m|30m|60m)_\d{8}\.json$")
 PRESENTATION_CACHE_VER = "20270101-ssot5b"
-PAYLOAD_CACHE_REV = "6d-6h1-1"
+PAYLOAD_CACHE_REV = "6d-6h3-1"
 _CACHE_WRITE_BLOCK: set = set()
 CHART_PRECOMPUTE_CAP = 80
 HOT_VOLUME_TOP_N = 50
@@ -3154,7 +3169,7 @@ def chart_payload_view(
         tails = {basis: [b["ohlc_" + basis]["c"] for b in history[-59:]] for basis in ("adj", "raw")}
         _LEVELS.put((path, day, sid), {**levels, "targets": copy.deepcopy(levels.get("targets") or []),
                                       "ma_tails": tails,
-                                      "fill": bool(meta.get("in_fill_window")),
+                                      "fill": _still_filling(payload),
                                       "frozen": bool(meta.get("is_liquidity_frozen")),
                                       "disposition": bool(meta.get("is_disposition"))})
     industry_context = None
@@ -4032,6 +4047,11 @@ def _instrument(bus, sid, latest):
             frozen = bool(em and emerging_liquidity_frozen(vols, last_lots))
             disp = _row(con, "SELECT 1 FROM disposition_notices WHERE stock_id=? AND ? BETWEEN start_ymd AND end_ymd", sid, bus.day)
             ex = _row(con, "SELECT 1 FROM ex_rights WHERE stock_id=? AND ex_date=?", sid, bus.day)
+            if ex and any(col[1] == "source" for col in _rows(con, "PRAGMA table_info(ex_rights)")):
+                from wave_price_basis import is_heuristic_event
+
+                src = _row(con, "SELECT source FROM ex_rights WHERE stock_id=? AND ex_date=?", sid, bus.day)
+                ex = not is_heuristic_event({"source": src[0] if src else ""})
             return market, frozen, bool(disp), bool(ex)
 
     market, frozen, disp, ex = bus.info.get((sid, latest), 300, load)
