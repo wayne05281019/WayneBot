@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 import sqlite3
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -372,8 +373,10 @@ def recent_swing_leg(df: pd.DataFrame, *, bull: bool) -> Optional[Dict[str, Any]
             elif (not bull) and hi_i < lo_i:
                 start_date, end_date = _ymd(df.loc[hi_i, "date"]), _ymd(df.loc[lo_i, "date"])
             else:
-                start_date = _ymd(df["date"].iloc[-20])
-                end_date = _ymd(df["date"].iloc[-1])
+                # 日期必須是實際創出該高／低價的那一天。
+                near_lo = _ymd(df.loc[low.iloc[-20:].idxmin(), "date"])
+                near_hi = _ymd(df.loc[high.iloc[-20:].idxmax(), "date"])
+                start_date, end_date = (near_lo, near_hi) if bull else (near_hi, near_lo)
         except (ValueError, KeyError, TypeError, IndexError):
             start_date = end_date = ""
     return {
@@ -1644,7 +1647,7 @@ PATTERN_GUIDE: Dict[str, Dict[str, str]] = {
     "IMPULSE_BULL": _guide("多頭五浪推動", "上升趨勢裡較完整的 1-2-3-4-5 推動。", "第 3 或第 5 段創新高＝推動仍在。", "跌破第 4 段低點＝這組推動結束。"),
     "IMPULSE_BEAR": _guide("空頭五浪推動", "下跌趨勢裡較完整的 (1)-(2)-(3)-(4)-(5) 推動。", "反彈不過前高＝空頭推動仍在。", "站回第 4 段高點＝這組空頭推動結束。"),
     "DISPOSITION_RANGE": _guide("處置分盤區間", "官方處置分盤期間，撮合制度改變，量價不能用平常方式讀。", "分盤結束後才看突破。", "分盤結束後才看跌破。"),
-    "PARABOLIC_RUN": _guide("高乖離急漲", "價格離均線過遠的急噴，容易先回測。", "不提供追高突破價。", "回到均線／防守＝降溫，再破防守才轉弱。"),
+    "PARABOLIC_RUN": _guide("高乖離急漲", "價格離均線過遠的急噴，容易先回測。", "乖離過大不追高；若有列出 5 日均線，只當回測觀察線。", "回到均線／防守＝降溫，再破防守才轉弱。"),
 }
 
 
@@ -1667,66 +1670,390 @@ def enabled_pattern_guide() -> Dict[str, Dict[str, str]]:
     return out
 
 
+def _num_or_none(value: Any) -> Optional[float]:
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return None
+    return out if math.isfinite(out) and out > 0 else None
+
+
+def _same_px(a: Any, b: Any) -> bool:
+    x, y = _num_or_none(a), _num_or_none(b)
+    return x is not None and y is not None and abs(x - y) <= 1e-6
+
+
+def _px_text(value: Any) -> str:
+    px = _num_or_none(value)
+    if px is None:
+        return ""
+    return f"{px:.2f}".rstrip("0").rstrip(".")
+
+
+def _day_text(value: Any) -> str:
+    day = _ymd(value)
+    return f"{day[4:6]}/{day[6:8]}" if len(day) == 8 else ""
+
+
+def _bar_rows(bars: Any) -> List[Dict[str, Any]]:
+    """把畫布用的 bars_daily（還原價）收成 date／h／l／c。"""
+    rows: List[Dict[str, Any]] = []
+    for bar in bars or []:
+        if not isinstance(bar, dict):
+            continue
+        ohlc = bar.get("ohlc_adj") if isinstance(bar.get("ohlc_adj"), dict) else {}
+        h, lo, c = _num_or_none(ohlc.get("h")), _num_or_none(ohlc.get("l")), _num_or_none(ohlc.get("c"))
+        day = _ymd(bar.get("trade_date"))
+        if day and h and lo and c:
+            rows.append({"date": day, "h": h, "l": lo, "c": c, "flags": list(bar.get("event_flags") or [])})
+    return rows
+
+
+def _wave_no(text: str) -> Optional[int]:
+    m = re.match(r"^\(?([0-9]{1,2})\)?", text.strip())
+    return int(m.group(1)) if m else None
+
+
+def _wg(title: str, what: str, why: str, meaning: str) -> Dict[str, str]:
+    return {"title": title, "what_it_is": what, "why_now": why, "meaning": meaning}
+
+
+_IMPULSE_WHAT = {
+    True: "上升趨勢常分五段走：第 1、3、5 段上漲，第 2、4 段回檔。",
+    False: "空頭下跌常分五段走：第 1、3、5 段下跌，第 2、4 段反彈。",
+}
+_IMPULSE_MEANING = {
+    True: "回檔守住前一個低點，上升趨勢就還在；跌破就先觀望。",
+    False: "反彈過不了前一個高點，跌勢就還沒結束；站回前高才算轉強。",
+}
+_IMPULSE_STEP = {
+    True: {1: "第一段上漲", 2: "上漲後的第一次回檔", 3: "第二段上漲", 4: "上漲後的第二次回檔", 5: "第三段上漲"},
+    False: {1: "第一段下跌", 2: "下跌後的第一次反彈", 3: "第二段下跌", 4: "下跌後的第二次反彈", 5: "第三段下跌"},
+}
+SURGE_3D_PCT = 0.08
+
+
+def _surge_text(rows: List[Dict[str, Any]], bull: bool) -> str:
+    """近 3 個交易日急漲／急跌或當日漲跌停時，回一句實際漲跌幅。"""
+    if len(rows) < 2:
+        return ""
+    base = rows[max(0, len(rows) - 4)]["c"]
+    move = rows[-1]["c"] / base - 1.0
+    days = min(3, len(rows) - 1)
+    flags = rows[-1]["flags"]
+    if bull and ("locked_up" in flags or move >= SURGE_3D_PCT):
+        lock = "當日漲停，" if "locked_up" in flags else ""
+        return f"{lock}近 {days} 個交易日{'上漲' if move >= 0 else '下跌'} {abs(move) * 100:.1f}%"
+    if (not bull) and ("locked_dn" in flags or move <= -SURGE_3D_PCT):
+        lock = "當日跌停，" if "locked_dn" in flags else ""
+        return f"{lock}近 {days} 個交易日{'下跌' if move < 0 else '上漲'} {abs(move) * 100:.1f}%"
+    return ""
+
+
+def _impulse_guide(text: str, bull: bool, pivots: List[Dict[str, Any]], rows: List[Dict[str, Any]]) -> Dict[str, str]:
+    title = "多頭走勢" if bull else "空頭走勢"
+    what, meaning = _IMPULSE_WHAT[bull], _IMPULSE_MEANING[bull]
+    no = _wave_no(text)
+    step = _IMPULSE_STEP[bull].get(no or 0, "")
+    if not step:
+        return _wg(title, what, "目前走勢偏多，高低點逐步墊高。" if bull else "目前走勢偏空，高低點逐步下移。", meaning)
+    if len(pivots) < 2 or not rows:
+        return _wg(title, what, f"最近一個轉折點是第 {no} 段（{step}）。", meaning)
+    last, prev = pivots[-1], pivots[-2]
+    last_px, prev_px = float(last["price"]), float(prev["price"])
+    close = rows[-1]["c"]
+    when = _day_text(last.get("date"))
+    sign = 1.0 if bull else -1.0
+    go, back = ("上漲", "回檔") if bull else ("下跌", "反彈")
+    extreme, pivot_word = ("前高", "低點") if bull else ("前低", "高點")
+    cross, hold = ("站上", "守住") if bull else ("跌破", "壓在")
+    surge = _surge_text(rows, bull)
+    lead = f"{surge}，" if surge else ""
+    if no in (2, 4):
+        moved = sign * (close - last_px) / last_px * 100.0
+        guard = (
+            f"只要守住 {when} 低點 {_px_text(last_px)}，上升趨勢就還在；跌破就先觀望。" if bull
+            else f"只要壓在 {when} 高點 {_px_text(last_px)} 之下，跌勢就還沒結束；站回才算轉強。"
+        )
+        if sign * (close - prev_px) > 0:
+            why = (
+                f"{when} 第 {no} 段{back}在 {_px_text(last_px)} 結束。{lead}"
+                f"現價 {_px_text(close)} 已{cross}{extreme} {_px_text(prev_px)}，正走下一段{go}。"
+            )
+            return _wg(f"{title}・續{'漲' if bull else '跌'}", what, why, guard)
+        if sign * (close - last_px) < 0:
+            why = f"現價 {_px_text(close)} 已{'跌破' if bull else '站上'} {when} 第 {no} 段{pivot_word} {_px_text(last_px)}，原本的走勢{'轉弱' if bull else '被打破'}。"
+            return _wg(f"{title}・轉折", what, why, "等重新站回這個價位，再看原本的走勢能否延續。" if bull else "等重新跌回這個價位之下，再看跌勢是否延續。")
+        span = abs(prev_px - last_px)
+        if surge or (span > 0 and abs(close - last_px) >= span * 0.5):
+            why = (
+                f"{when} 第 {no} 段{back}在 {_px_text(last_px)} 止住。{lead}"
+                f"現價 {_px_text(close)} 已從該點{go} {moved:.1f}%，接下來觀察能否{cross}{extreme} {_px_text(prev_px)}。"
+            )
+            return _wg(title, what, why, guard)
+        why = f"{when} 第 {no} 段{back}到 {_px_text(last_px)}，現價 {_px_text(close)} 仍在這附近整理，{extreme}在 {_px_text(prev_px)}。"
+        return _wg(title, what, why, guard)
+    off = sign * (last_px - close) / last_px * 100.0
+    if off <= 0:
+        why = f"{lead}第 {no} 段（{step}）仍在進行，現價 {_px_text(close)}。"
+    else:
+        why = f"{when} 第 {no} 段（{step}）走到 {_px_text(last_px)}，現價 {_px_text(close)}，距該點 {off:.1f}%。"
+    return _wg(title, what, why, meaning)
+
+
+def _swing_position(rows: List[Dict[str, Any]]) -> str:
+    """近 20 日區間位置與近期漲跌，給沒有完整波浪的走勢用。"""
+    if len(rows) < 2:
+        return ""
+    win = rows[-20:]
+    hi, lo, close = max(r["h"] for r in win), min(r["l"] for r in win), rows[-1]["c"]
+    move = (close / win[0]["c"] - 1.0) * 100.0
+    pos = (close - lo) / (hi - lo) if hi > lo else 0.5
+    where = "高檔" if pos >= 0.7 else "低檔" if pos <= 0.3 else "中段"
+    surge = _surge_text(rows, True) or _surge_text(rows, False)
+    lead = f"{surge}；" if surge else ""
+    return (
+        f"{lead}近 {len(win)} 個交易日{'上漲' if move >= 0 else '下跌'} {abs(move):.1f}%，"
+        f"現價 {_px_text(close)} 位在區間 {_px_text(lo)}～{_px_text(hi)} 的{where}。"
+    )
+
+
 def wave_guide_for(
     *,
     label: Any = "",
     mode: Any = "",
     direction: Any = "",
     raw_label: Any = "",
+    primary: Any = "",
+    pattern_name: Any = "",
+    pivots: Optional[Sequence[Dict[str, Any]]] = None,
+    bars: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> Optional[Dict[str, str]]:
-    text = str(raw_label or label or "")
+    """白話說明目前走到哪一段；有日 K 時依現價相對最後轉折點的位置描述。"""
+    text = str(raw_label or label or "").strip()
     mode_s = str(mode or "")
     dir_s = str(direction or "")
+    code = str(primary or "")
+    name = str(pattern_name or "").strip()
+    pts = [p for p in (pivots or []) if isinstance(p, dict) and _num_or_none(p.get("price"))]
+    rows = _bar_rows(bars)
+    position = _swing_position(rows)
+    if code in ("LIQUIDITY_FROZEN", "INSUFFICIENT_DATA"):
+        return _wg("暫不判讀", "成交太少或資料不足時，不判斷走勢段落。", "目前成交量或歷史資料不夠，先不判斷走勢。", "等成交恢復、資料補齊後再看。")
+    if mode_s == "MAJOR_WAVE2_PULLBACK":
+        why = "前一輪五段上漲已經走完，現在進入較大級別的回檔。"
+        if pts and rows:
+            top = float(pts[-1]["price"])
+            why = f"{_day_text(pts[-1].get('date'))} 在 {_px_text(top)} 走完前一輪五段上漲，現價 {_px_text(rows[-1]['c'])}，目前是較大級別的回檔。"
+        return _wg("大級別回檔", "一整輪上漲走完後，常見一段時間較長的回檔。", why, "等回檔止穩、重新站回前高，再看下一段。")
+    if mode_s in ("IMPULSE_BULL", "IMPULSE_BEAR") and (pts or not rows):
+        return _impulse_guide(text, mode_s == "IMPULSE_BULL", pts, rows)
+    letter = re.fullmatch(r"(修)?\(?([ABCabc])\)?", text)
+    if letter and mode_s in ("BOTTOM_ABC_BOUNCE", "CORRECTIVE_ABC", ""):
+        leg = letter.group(2).upper()
+        bounce = mode_s == "BOTTOM_ABC_BOUNCE" and not letter.group(1)
+        if bounce:
+            title, what = "落底後反彈", "跌勢落底後，反彈常分三段：先上漲（A）、再回檔（B）、再上漲（C）。"
+            meaning = "回檔守住前低，反彈才有機會延續；跌破前低就當作反彈結束。"
+            step = {"A": "第一段上漲", "B": "反彈中的回檔", "C": "第二段上漲"}[leg]
+        else:
+            title, what = "三段整理", "逆著原趨勢的整理常分三段：A 先反向、B 拉回、C 再走一段。"
+            meaning = "三段整理走完前，先當作整理看待。"
+            step = {"A": "第一段整理", "B": "整理中的拉回", "C": "第三段整理"}[leg]
+        if not pts or not rows:
+            return _wg(title, what, f"最近一個轉折點是 {leg} 段（{step}）。", meaning)
+        last = pts[-1]
+        last_px, close = float(last["price"]), rows[-1]["c"]
+        move = (close / last_px - 1.0) * 100.0
+        why = f"{_day_text(last.get('date'))} {leg} 段（{step}）走到 {_px_text(last_px)}"
+        surge = _surge_text(rows, move >= 0)
+        if abs(move) < 0.05:
+            why += "，現價仍在這附近。"
+        else:
+            why += f"，之後{'上漲' if move > 0 else '下跌'} {abs(move):.1f}% 到 {_px_text(close)}。"
+        if surge:
+            why += f"{surge}。"
+        return _wg(title, what, why, meaning)
+    if mode_s.startswith("FALLBACK"):
+        return _wg(
+            "區間與轉折", "改看區間高低與最近的轉折點，判斷現價偏高或偏低。",
+            position + "這段走勢排不出標準的五段，圖上編號只代表轉折點的先後順序。",
+            "以區間高低點和防守價為準，不必套用波浪段數。",
+        )
+    guide = PATTERN_GUIDE.get(code)
+    if guide and code not in ("DISPOSITION_RANGE", "IMPULSE_BULL", "IMPULSE_BEAR") and (rows or mode_s == "CHART_PATTERN"):
+        if code == "PARABOLIC_RUN":
+            meaning = guide["breakout_meaning"]
+        elif code.startswith(("TRI_", "BOX_", "WEDGE_", "GAP_")) and code != "GAP_EXHAUSTION":
+            meaning = guide["breakout_meaning"] + guide["breakdown_meaning"]
+        else:
+            meaning = guide["breakdown_meaning"]
+        return _wg(guide["title"], guide["what_it_is"], f"目前以「{guide['title']}」觀察。{position or guide['what_it_is']}", meaning)
     if any(token in text for token in ("左腳", "右腳")):
         side = "左腳" if "左腳" in text else "右腳"
-        return {
-            "title": side,
-            "what_it_is": f"{side}是這段型態的轉折樞紐，用來量高度與頸線。",
-            "why_now": f"圖上標 {text or side}，是因為最近這段高低點符合該腳的位置。",
-            "meaning": "守住右腳／跌破右腳，比猜下一個數字更重要。",
-        }
-    if "主升" in text:
-        return {"title": "主升", "what_it_is": "這段是主升段樞紐。", "why_now": "高低點顯示主升段已標出。", "meaning": "主升未破前偏多，破了改看回撤。"}
-    if "主跌" in text:
-        return {"title": "主跌", "what_it_is": "這段是主跌段樞紐。", "why_now": "高低點顯示主跌段已標出。", "meaning": "主跌未收復前偏空。"}
-    if "空" in text or mode_s == "IMPULSE_BEAR" or (dir_s == "bear" and "(" in text):
-        return {
-            "title": "空頭浪",
-            "what_it_is": "空方推動用 (0)(1)(2)(3)(4) 這類括號浪號，代表下跌段的節奏。",
-            "why_now": f"目前標成 {text or mode_s or '空頭推動'}，因為日K 仍是空方結構。",
-            "meaning": "反彈不過前高就還在空方節奏；站回關鍵第 4 段高點才談結束。",
-        }
-    if any(ch in text for ch in ("A", "B", "C", "a", "b", "c")) and not any(ch.isdigit() for ch in text):
-        return {
-            "title": "A-B-C 修正",
-            "what_it_is": "三波修正：A 先逆勢、B 反彈／回檔、C 再走完。",
-            "why_now": f"目前標在 {text or 'A/B/C'}。",
-            "meaning": "C 走完才談原方向續走；中途當修正看待。",
-        }
-    circled = ("①", "②", "③", "④", "⑤")
-    if any(ch in text for ch in circled):
-        digit = next((ch for ch in circled if ch in text), "")
-        return {
-            "title": f"子浪{digit or text}",
-            "what_it_is": "細一級的推動／回檔小波，服務大一級的方向。",
-            "why_now": f"現價附近的轉折被標成 {text or digit}。",
-            "meaning": "子浪用來說明節奏，不能單獨當進出場。",
-        }
-    if mode_s == "IMPULSE_BULL" or dir_s == "bull":
-        return {
-            "title": "多頭浪",
-            "what_it_is": "多方推動用 1～5，2、4 是回檔，3 通常不是最短段。",
-            "why_now": f"目前標成 {text or mode_s or '多頭推動'}。",
-            "meaning": "回檔不破前一浪起點，這組推動才算還在。",
-        }
-    if text or mode_s:
-        return {
-            "title": str(text or mode_s),
-            "what_it_is": "這是目前結構標籤，用來說明節奏不是買訊。",
-            "why_now": f"引擎把現段標成 {text or mode_s}。",
-            "meaning": "先對官方柱，再決定要不要信這段標籤。",
-        }
+        return _wg(side, f"{side}是底部型態的其中一個低點，用來量出型態高度與頸線。", f"圖上的{side}是這段走勢的轉折低點。{position}", "守住右腳低點，底部才有機會成立；跌破就先觀望。")
+    if mode_s == "CHART_PATTERN" or "主升" in text or "主跌" in text:
+        up = "主升" in text
+        down = "主跌" in text
+        if len(rows) >= 2:
+            move20 = rows[-1]["c"] / rows[-20:][0]["c"] - 1.0
+            up, down = move20 >= 0.03, move20 <= -0.03
+        title = "近期上漲段" if up else "近期下跌段" if down else "近期轉折"
+        what = "依最近幾個高低轉折點觀察走勢。"
+        why = position or ("最近一段走勢向上。" if up else "最近一段走勢向下。" if down else "最近一段走勢在轉折點附近。")
+        meaning = "守住最近的低點就維持偏多，跌破就先觀望。" if up else "站回最近的高點前維持偏空。" if down else "以最近的高低轉折點和防守價為準。"
+        return _wg(title, what, why, meaning)
+    circled = "①②③④⑤"
+    digit = next((ch for ch in circled if ch in text), "")
+    if digit:
+        no = circled.index(digit) + 1
+        return _wg(f"短線第 {no} 段", "大波段裡較小的漲跌段落。", f"現價附近走到短線第 {no} 段。", "短線段落只用來輔助觀察，不能單獨當進出場依據。")
+    if not rows:
+        if "空" in text or (dir_s == "bear" and "(" in text):
+            return _impulse_guide(text, False, [], [])
+        if _wave_no(text) in (1, 2, 3, 4, 5) and dir_s != "bear":
+            return _impulse_guide(text, True, [], [])
+    if text or mode_s or code:
+        shown = name if re.search("[一-鿿]", name) else ""
+        lead = f"目前狀態是「{shown}」。" if shown else ""
+        return _wg("近期走勢", "目前沒有完整的五段走勢，改看近期漲跌與區間位置。", f"{lead}{position or '目前沒有完整的五段走勢可判讀。'}", "以近期高低點和防守價為準。")
     return None
+
+
+def defense_source_for(
+    defense_px: Any,
+    *,
+    df: Optional[pd.DataFrame] = None,
+    market: str = "",
+    primary: Any = "",
+    direction: Any = "",
+    level_note: Any = "",
+    contract: Optional[Dict[str, Any]] = None,
+    short_source: Any = "",
+    pivots: Optional[Sequence[Dict[str, Any]]] = None,
+    ratios: Optional[Dict[str, Any]] = None,
+    pattern_defense: Any = None,
+) -> Dict[str, Any]:
+    """查出防守價實際來自哪裡，以及離現價多遠。只描述，不改價。"""
+    px = _num_or_none(defense_px)
+    if px is None or df is None or getattr(df, "empty", True):
+        return {}
+    contract = contract if isinstance(contract, dict) else {}
+    bull = str(direction or "") != "bear"
+    code = str(primary or "")
+    notes = {str(level_note or ""), str(contract.get("level_note") or "")}
+    closes = pd.to_numeric(df["close"], errors="coerce").astype(float)
+    close = float(closes.iloc[-1])
+    dist = ((close - px) if bull else (px - close)) / close if close > 0 else 0.0
+    out: Dict[str, Any] = {
+        "kind": "structure", "date": "", "label": "",
+        "dist_pct": round(dist * 100.0, 1),
+        "far": bool(dist > SHORT_DEFENSE_TRIGGER + 1e-12),
+        "no_near": "defense_far_no_near_structure" in notes or str(short_source or "") == "no_near_structure",
+    }
+    if code in ("LIQUIDITY_FROZEN", "INSUFFICIENT_DATA"):
+        out["kind"] = "frozen"
+        return out
+    if "defense_split_secondary_structure" in notes:
+        out["kind"] = "secondary"
+    elif "defense_reanchored_near_structure" in notes:
+        out["kind"] = "reanchored"
+    else:
+        hit = next((p for p in reversed(list(pivots or [])) if isinstance(p, dict) and _same_px(p.get("price"), px)), None)
+        if hit is not None:
+            out.update(kind="pivot", date=_ymd(hit.get("date")))
+            return out
+        if isinstance(pattern_defense, (list, tuple)) and len(pattern_defense) >= 2 and _same_px(_tick(pattern_defense[0], market), px):
+            out.update(kind="pattern", label=str(pattern_defense[1] or ""))
+            return out
+        for key, val in (ratios or {}).items():
+            if _same_px(_tick(val, market), px):
+                out.update(kind="fib", label=str(key))
+                return out
+        for n in (5, 10, 20, 60):
+            if len(closes) >= n and _same_px(_tick(float(closes.tail(n).mean()), market), px):
+                out.update(kind="ma", label=f"{n} 日均線")
+                return out
+        if contract.get("anchor_source") == "range_fallback":
+            out["kind"] = "range_fallback"
+    col = "low" if bull else "high"
+    vals = pd.to_numeric(df[col], errors="coerce").astype(float).tolist()
+    for i in range(len(vals) - 1, max(-1, len(vals) - 121), -1):
+        if _same_px(_tick(vals[i], market), px):
+            out["date"] = _ymd(df["date"].iloc[i]) if "date" in df.columns else ""
+            if out["kind"] == "structure":
+                out["kind"] = "prior_extreme"
+            break
+    return out
+
+
+def _defense_origin(src: Dict[str, Any], bear: bool) -> str:
+    kind = str(src.get("kind") or "")
+    word = "前高" if bear else "前低"
+    when = _day_text(src.get("date"))
+    when = f" {when} " if when else ""
+    label = str(src.get("label") or "")
+    label = {"刺破極值": "刺破低點" if not bear else "刺破高點", "極值": "高點" if bear else "低點", "減分價": "轉折高點" if bear else "轉折低點",
+             "上軌": "上軌延伸價", "下軌": "下軌延伸價"}.get(label, label)
+    base = {
+        "frozen": "成交不足，這個價位只當區間參考",
+        "secondary": f"取{when}{word}當短線防守，比型態極值更靠近現價",
+        "reanchored": f"原本的防守太遠，改用較近的{when}{word}",
+        "pivot": f"取{when}的轉折{'高' if bear else '低'}點",
+        "pattern": f"取型態的{label or '防守位'}",
+        "fib": f"沒有合適的轉折點，改用這段漲跌幅回撤 {label} 的位置",
+        "ma": f"沒有合適的轉折點，改用{label}",
+        "range_fallback": f"沒有可用的波浪轉折點，改用{when}{word}區間參考" if when else "沒有可用的波浪轉折點，改用區間參考價",
+        "prior_extreme": f"取{when}{word}",
+    }.get(kind, "依目前走勢結構推算的防守參考")
+    if kind == "frozen":
+        return base
+    dist = src.get("dist_pct")
+    if src.get("far") and dist is not None:
+        gap = "附近沒有更近的轉折點，" if src.get("no_near") else ""
+        return f"{base}；{gap}距現價 {float(dist):.1f}%，屬較遠的防守"
+    return base
+
+
+def _confirm_origin(
+    code: str, confirm: float, *, bear: bool, box: bool, hs: bool, neck: Optional[float],
+    upper: Optional[float], lower: Optional[float], reason: str, defense: Optional[float],
+) -> str:
+    act = "收盤跌破" if bear else "收盤站穩"
+    if code == "PARABOLIC_RUN":
+        return f"{_px_text(confirm)} 是 5 日均線，只當回測觀察線；目前乖離過大，不追高"
+    if box:
+        if upper is not None and _same_px(confirm, upper):
+            return f"箱頂上緣壓力 {_px_text(upper)}，{act}才算突破"
+        if lower is not None and _same_px(confirm, lower):
+            return f"箱底下緣支撐 {_px_text(lower)}，{act}才算表態"
+        if upper is not None and lower is not None and lower < confirm < upper:
+            where = "箱體中軸（頸線確認位）" if _same_px(confirm, neck) else "箱體內的確認位"
+            return f"{where}{'' if where.endswith('）') else ' '}{_px_text(confirm)}，{act}代表箱內轉{'弱' if bear else '強'}；真正的箱頂壓力在 {_px_text(upper)}"
+        if code == "BOX_RANGE" or "箱頂" in reason:
+            return "箱頂上緣壓力，收盤站穩才算突破"
+        return "箱體內的中軸確認位，收盤站穩代表箱內轉強；箱頂壓力另看上緣"
+    if _same_px(confirm, defense):
+        return "關鍵多空分界位（確認與防守同一價）"
+    if code.startswith(("TRI_", "WEDGE_")) and "近 20 日" not in reason:
+        return f"收斂軌道延伸到今天的位置 {_px_text(confirm)}，{act}才算表態"
+    if code.startswith("GAP_") and "近 20 日" not in reason:
+        return f"跳空缺口前一日的收盤價 {_px_text(confirm)}"
+    if _same_px(confirm, neck) or (hs and neck is None and not reason):
+        return f"型態頸線，{act}才算型態成立"
+    if "近 20 日高" in reason:
+        return "近 20 個交易日的最高價，收盤站上才算突破"
+    if "近 20 日低" in reason:
+        return "近 20 個交易日的最低價，收盤跌破才算續弱"
+    if "壓力軌" in reason:
+        return "下降壓力線今天的位置，收盤站穩才算突破"
+    if "支撐軌" in reason:
+        return "上升支撐線今天的位置，收盤跌破代表轉弱"
+    if "破位軌" in reason:
+        return "先前跌破的支撐線，收盤站回才算收復"
+    if "頸線" in reason:
+        return f"同一型態另一種畫法的頸線 {_px_text(confirm)}（圖上頸線在 {_px_text(neck)}），{act}才算確認" if neck is not None else f"型態確認價 {_px_text(confirm)}，{act}才算確認"
+    return f"依近期走勢訂出的確認價，{act}才算表態"
 
 
 def level_origins_for(
@@ -1738,53 +2065,61 @@ def level_origins_for(
     target_px: Any = None,
     neck_px: Any = None,
     pattern_name: Any = "",
+    direction: Any = "",
+    upper_px: Any = None,
+    lower_px: Any = None,
+    confirm_reason: Any = "",
+    defense_source: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, str]:
     code = str(primary or "")
     name = str(pattern_name or "")
     box = code.startswith("BOX") or "箱" in name
     hs = code.startswith("HS_") or "頭肩" in name
     fib = "等幅" in name or code in {"IMPULSE_BULL", "IMPULSE_BEAR"}
+    bear = str(direction or "") == "bear"
+    confirm, defense = _num_or_none(confirm_px), _num_or_none(defense_px)
+    neck, upper, lower = _num_or_none(neck_px), _num_or_none(upper_px), _num_or_none(lower_px)
+    src = defense_source if isinstance(defense_source, dict) else {}
     out: Dict[str, str] = {}
-    if confirm_px is not None:
-        if box:
-            out["confirm"] = "箱體上緣壓力，收盤站穩才算突破"
-        elif hs:
-            out["confirm"] = "頸線結構，收盤站穩／跌破才算型態啟動"
-        elif code == "PARABOLIC_RUN":
-            out["confirm"] = "高乖離不提供追高確認，改盯回測"
-        elif confirm_px == defense_px:
-            out["confirm"] = "關鍵多空分界位（確認與防守同一價）"
-        else:
-            out["confirm"] = "結構突破／確認價，來自型態頸線或近窗高低"
-    if defense_px is not None:
-        if defense_px == confirm_px:
+    if confirm is not None:
+        out["confirm"] = _confirm_origin(
+            code, confirm, bear=bear, box=box, hs=hs, neck=neck, upper=upper, lower=lower,
+            reason=str(confirm_reason or ""), defense=defense,
+        )
+    if defense is not None:
+        if _same_px(defense, confirm):
             out["defense"] = "關鍵多空分界位，也是最新風控防線"
-        elif hs or (neck_px is not None and abs(float(defense_px) - float(neck_px)) <= 1e-6):
-            out["defense"] = "頸線結構支撐／壓力"
+        elif _same_px(defense, neck) or (hs and not src):
+            text = f"型態頸線，當作{'壓力' if bear else '支撐'}"
+            if src.get("far") and src.get("dist_pct") is not None:
+                text += f"；距現價 {float(src['dist_pct']):.1f}%，屬較遠的防守"
+            out["defense"] = text
+        elif box and (_same_px(defense, lower) or _same_px(defense, upper)):
+            out["defense"] = "箱底下緣支撐" if _same_px(defense, lower) else "箱頂上緣壓力"
+        elif src:
+            out["defense"] = _defense_origin(src, bear)
         elif box:
-            out["defense"] = "箱緣／前波右腳低點這類結構防線"
+            out["defense"] = "箱體內或箱緣的防守參考"
         else:
-            out["defense"] = "最新風控防線，來自近端結構低／高點"
+            out["defense"] = "依目前走勢結構推算的防守參考"
     if invalidation_px is not None:
-        out["invalidation"] = "更深一層的型態失效價，跌破／站回就當這套結構作廢"
+        if src.get("kind") == "frozen":
+            out["invalidation"] = "成交不足，這個價位只當區間參考"
+        else:
+            out["invalidation"] = f"收盤{'站上' if bear else '跌破'}這裡，原本的走勢判斷就不成立"
     if target_px is not None:
         out["target"] = "等幅滿足目標" if (fib or box or hs) else "結構延伸目標"
     return out
 
 
 def level_diff_note_for(neck_px: Any, defense_px: Any) -> Optional[str]:
-    try:
-        neck = float(neck_px)
-        defense = float(defense_px)
-    except (TypeError, ValueError):
-        return None
-    if neck <= 0 or defense <= 0:
-        return None
-    if abs(neck - defense) <= 1e-6:
+    """neck_px 只接受圖上實際畫出的頸線；沒畫就不產生說明。"""
+    neck, defense = _num_or_none(neck_px), _num_or_none(defense_px)
+    if neck is None or defense is None or abs(neck - defense) <= 1e-6:
         return None
     return (
-        f"圖上頸線／邊界 {neck:.2f} 是型態完成線；行動卡防守 {defense:.2f} 是最新風控防線。"
-        f"實戰先守 {defense:.2f}，頸線只說明結構有沒有做完。"
+        f"圖上頸線 {neck:.2f} 是型態完成線，用來看型態有沒有成立；"
+        f"防守 {defense:.2f} 是目前的風控防線。兩者用途不同，控管風險以 {defense:.2f} 為準。"
     )
 
 

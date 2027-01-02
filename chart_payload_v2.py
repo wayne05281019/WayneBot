@@ -690,6 +690,66 @@ def minute_completeness_note(
     return out
 
 
+_BOTTOM_CODES = {"DOUBLE_BOTTOM", "TRIPLE_BOTTOM", "HS_BOTTOM", "BROKEN_BOTTOM", "V_BOTTOM"}
+_TOP_CODES = {"DOUBLE_TOP", "TRIPLE_TOP", "HS_TOP", "BROKEN_TOP", "V_TOP"}
+_RAIL_CODES = {"TRI_SYM", "TRI_ASC", "TRI_DESC", "WEDGE_FALLING", "WEDGE_RISING"}
+
+
+def _pattern_points(pattern: Any, n: int) -> List[Tuple[int, float, str]]:
+    out = []
+    for item in list(getattr(pattern, "points", None) or []):
+        if not isinstance(item, (list, tuple)) or len(item) < 2:
+            continue
+        try:
+            idx, px = int(item[0]), float(item[1])
+        except (TypeError, ValueError):
+            continue
+        if 0 <= idx < n and px > 0 and px == px:
+            out.append((idx, px, str(item[2]) if len(item) > 2 else ""))
+    return sorted(out, key=lambda p: p[0])
+
+
+def _pattern_lines(lines: Any, n: int) -> List[Tuple[Tuple[int, float], Tuple[int, float], str]]:
+    """攤平型態線段；接受 (兩端點, 標籤)、兩端點，或外層再包一層的寫法。"""
+    def end(item):
+        if isinstance(item, (list, tuple)) and len(item) >= 2:
+            try:
+                idx, px = int(item[0]), float(item[1])
+            except (TypeError, ValueError):
+                return None
+            if 0 <= idx < n and px > 0 and px == px:
+                return idx, px
+        return None
+
+    out = []
+    for line in list(lines or []):
+        if not isinstance(line, (list, tuple)):
+            continue
+        if len(line) == 2 and isinstance(line[1], str):
+            ends, lab = line
+            if isinstance(ends, (list, tuple)) and len(ends) == 2 and end(ends[0]) and end(ends[1]):
+                out.append((end(ends[0]), end(ends[1]), lab))
+        elif len(line) == 2 and end(line[0]) and end(line[1]):
+            out.append((end(line[0]), end(line[1]), ""))
+        else:
+            out.extend(_pattern_lines(line, n))
+    return out
+
+
+def _rail_pair(points, lines, *, upper: bool):
+    """取軌道上最後兩個實際轉折點；不足兩點才用原始擬合線。"""
+    tag, lead = ("上軌", "起跌頂") if upper else ("下軌", "起漲底")
+    named = [(i, px) for i, px, lab in points if lab.startswith(tag)]
+    if len(named) < 2:
+        named = [(i, px) for i, px, lab in points if lab.startswith((tag, lead))]
+    if len(named) >= 2 and named[-1][0] > named[-2][0]:
+        return named[-2], named[-1]
+    for a, b, lab in lines:
+        if lab == tag and b[0] > a[0]:
+            return a, b
+    return None
+
+
 def build_pattern_bound(
     pattern: Any,
     frame: pd.DataFrame,
@@ -697,129 +757,244 @@ def build_pattern_bound(
     primary_code: str = "",
     tick_market: str = "",
 ) -> Optional[Dict[str, Any]]:
-    """有名就要有線：把主判型態的上下緣／頸線整理成可畫座標。不捏造沒有高低依據的點。"""
+    """型態邊界唯一來源：上緣、下緣、頸線各一條，圖上線段也由這份產生。界線無效就不畫。"""
     code = str(primary_code or getattr(pattern, "code", "") or "")
     if code not in _BOUND_CODES:
         return None
     if frame is None or getattr(frame, "empty", True):
         return None
-    lines = list(getattr(pattern, "lines", None) or []) if pattern is not None else []
-    pts = list(getattr(pattern, "points", None) or []) if pattern is not None else []
-    neck = getattr(pattern, "neck", None) if pattern is not None else None
+    own = str(getattr(pattern, "code", "") or "") if pattern is not None else ""
+    if own and own != code:
+        pattern = None
+    n = len(frame)
+    last = n - 1
     name = str(getattr(pattern, "name", "") or code)
-    start_idx = 0
-    end_idx = len(frame) - 1
-    upper = lower = None
-    roles: List[str] = []
-    def _as_point(item: Any) -> Optional[Tuple[int, float]]:
-        if isinstance(item, (list, tuple)) and len(item) >= 2:
-            try:
-                return int(item[0]), float(item[1])
-            except (TypeError, ValueError):
-                return None
-        return None
-
-    def _as_segment(line: Any) -> Optional[Tuple[Any, str]]:
-        if not isinstance(line, (list, tuple)):
-            return None
-        if len(line) == 2 and isinstance(line[1], str):
-            return line[0], line[1]
-        if len(line) == 2 and _as_point(line[0]) and _as_point(line[1]):
-            return line, ""
-        return None
-
-    if lines:
-        ys = []
-        idxs = []
-        for line in lines:
-            parsed = _as_segment(line)
-            if parsed is None and isinstance(line, (list, tuple)):
-                for inner in line:
-                    parsed = _as_segment(inner)
-                    if parsed is None:
-                        continue
-                    ends, lab = parsed
-                    roles.append(str(lab or ""))
-                    pts = ends if isinstance(ends, (list, tuple)) else ()
-                    for item in pts:
-                        pt = _as_point(item)
-                        if pt is None:
-                            continue
-                        idxs.append(pt[0])
-                        ys.append(pt[1])
-                continue
-            if parsed is None:
-                continue
-            ends, lab = parsed
-            roles.append(str(lab or ""))
-            pts = ends if isinstance(ends, (list, tuple)) else ()
-            for item in pts:
-                pt = _as_point(item)
-                if pt is None:
-                    continue
-                idxs.append(pt[0])
-                ys.append(pt[1])
-        if idxs:
-            start_idx, end_idx = min(idxs), max(idxs)
-        if ys:
-            upper, lower = max(ys), min(ys)
-    if (upper is None or lower is None) and pts:
-        ys = []
-        idxs = []
-        for item in pts:
-            if not isinstance(item, (list, tuple)) or len(item) < 2:
-                continue
-            idxs.append(int(item[0]))
-            try:
-                ys.append(float(item[1]))
-            except (TypeError, ValueError):
-                continue
-        if idxs:
-            start_idx, end_idx = min(start_idx, min(idxs)) if lines else min(idxs), max(end_idx, max(idxs))
-        if ys:
-            upper = max(ys) if upper is None else upper
-            lower = min(ys) if lower is None else lower
+    points = _pattern_points(pattern, n)
+    lines = _pattern_lines(getattr(pattern, "lines", None), n)
+    neck = _tick(getattr(pattern, "neck", None), tick_market)
     derived = False
-    if (upper is None or lower is None) and code.startswith("BOX"):
-        seg = frame.tail(40)
-        try:
-            upper = float(seg["high"].max())
-            lower = float(seg["low"].min())
-            start_idx = max(0, len(frame) - len(seg))
-            end_idx = len(frame) - 1
-            derived = True
-            roles = roles or ["箱頂", "箱底"]
-        except (TypeError, ValueError, KeyError):
-            return None
-    if upper is None and neck is not None:
-        try:
-            upper = lower = float(neck)
-            roles = roles or ["頸線"]
-        except (TypeError, ValueError):
-            return None
-    if upper is None or lower is None:
-        return {
-            "code": code,
-            "name_zh": name,
-            "missing_coords": True,
-            "note": "原始型態未附可畫座標，未捏造點位",
-        }
-    start_idx = max(0, min(int(start_idx), len(frame) - 1))
-    end_idx = max(0, min(int(end_idx), len(frame) - 1))
-    start_date = _ymd(frame["date"].iloc[start_idx]) if "date" in frame.columns else ""
-    end_date = _ymd(frame["date"].iloc[end_idx]) if "date" in frame.columns else ""
+
+    def day(i: int) -> str:
+        return _ymd(frame["date"].iloc[max(0, min(int(i), last))]) if "date" in frame.columns else ""
+
+    def missing(note: str = "原始型態未附可畫座標，未捏造點位") -> Dict[str, Any]:
+        return {"code": code, "name_zh": name, "missing_coords": True, "note": note}
+
+    def edge(role: str, i0: int, p0: float, i1: int, p1: float, side: str) -> Dict[str, Any]:
+        return {"role": role, "side": side, "start_date": day(i0), "start_px": p0, "end_date": day(i1), "end_px": p1}
+
+    def flat(role: str, i0: int, px: float, side: str) -> Dict[str, Any]:
+        return edge(role, min(i0, max(0, last - 1)), px, last, px, side)
+
+    if code in _RAIL_CODES:
+        up, dn = _rail_pair(points, lines, upper=True), _rail_pair(points, lines, upper=False)
+        if up is None or dn is None:
+            return missing()
+        (u0, u1), (d0, d1) = [[(i, _tick(px, tick_market)) for i, px in pair] for pair in (up, dn)]
+        if None in (u0[1], u1[1], d0[1], d1[1]) or u1[1] < d1[1]:
+            return missing("上下軌交錯，不畫型態邊界")
+        edges = [edge("上軌", *u0, *u1, "upper"), edge("下軌", *d0, *d1, "lower")]
+        upper, lower, neck = u1[1], d1[1], None
+        start, end = min(u0[0], d0[0]), max(u1[0], d1[0])
+    elif code.startswith("BOX"):
+        tops = [a[1] for a, _b, lab in lines if lab == "箱頂"]
+        bots = [a[1] for a, _b, lab in lines if lab == "箱底"]
+        if tops and bots:
+            upper, lower = _tick(tops[0], tick_market), _tick(bots[0], tick_market)
+            start = min(a[0] for a, _b, _lab in lines)
+        else:
+            seg = frame.tail(40)
+            try:
+                upper, lower = _tick(seg["high"].max(), tick_market), _tick(seg["low"].min(), tick_market)
+            except (TypeError, ValueError, KeyError):
+                return None
+            start, derived = n - len(seg), True
+        if upper is None or lower is None or upper <= lower:
+            return missing("箱體上下緣無效，不畫型態邊界")
+        # 箱頂本身已是上緣；只有落在箱內的中軸才另畫一條頸線。
+        neck = neck if neck is not None and lower < neck < upper else None
+        end = last
+        edges = [flat("箱頂", start, upper, "upper"), flat("箱底", start, lower, "lower")]
+        if neck is not None:
+            edges.append(flat("頸線", start, neck, "neck"))
+    elif code.startswith("GAP_"):
+        if pattern is None or n < 2:
+            return missing()
+        prev_h, prev_l = float(frame["high"].iloc[-2]), float(frame["low"].iloc[-2])
+        now_h, now_l = float(frame["high"].iloc[-1]), float(frame["low"].iloc[-1])
+        if now_l > prev_h:
+            upper, lower = _tick(now_l, tick_market), _tick(prev_h, tick_market)
+        elif now_h < prev_l:
+            upper, lower = _tick(prev_l, tick_market), _tick(now_h, tick_market)
+        else:
+            return missing("最近兩根日 K 沒有缺口，不畫型態邊界")
+        if upper is None or lower is None or upper <= lower:
+            return missing("缺口上下緣無效，不畫型態邊界")
+        neck, start, end = None, last - 1, last
+        edges = [flat("缺口上緣", start, upper, "upper"), flat("缺口下緣", start, lower, "lower")]
+    else:
+        bottom = code in _BOTTOM_CODES
+        if neck is None:
+            neck_line = next((b for _a, b, lab in lines if lab == "頸線"), None)
+            neck = _tick(neck_line[1], tick_market) if neck_line else None
+        if neck is None or not points:
+            return missing()
+        pivot = (min if bottom else max)(points, key=lambda p: p[1])
+        extreme = _tick(pivot[1], tick_market)
+        upper, lower = (neck, extreme) if bottom else (extreme, neck)
+        if extreme is None or upper <= lower:
+            return missing("頸線與型態極值位置不合理，不畫型態邊界")
+        start = min([p[0] for p in points] + [a[0] for a, _b, _lab in lines])
+        end = last
+        if bottom:
+            edges = [flat("頸線", start, upper, "upper"), flat("下緣支撐", start, lower, "lower")]
+        else:
+            edges = [flat("上緣壓力", start, upper, "upper"), flat("頸線", start, lower, "lower")]
+        edges[1 if bottom else 0]["pivot_date"] = day(pivot[0])
     return {
         "code": code,
         "name_zh": name,
-        "start_date": start_date,
-        "end_date": end_date,
-        "upper_px": _tick(upper, tick_market),
-        "lower_px": _tick(lower, tick_market),
-        "neck_px": _tick(neck, tick_market) if neck is not None else _tick((float(upper) + float(lower)) / 2.0, tick_market),
-        "line_roles": [r for r in roles if r] or (["箱頂", "箱底"] if code.startswith("BOX") else ["頸線"]),
+        "start_date": day(start),
+        "end_date": day(end),
+        "upper_px": upper,
+        "lower_px": lower,
+        "neck_px": neck,
+        "line_roles": [edges[0]["role"], edges[1]["role"]],
+        "shape": "sloped" if code in _RAIL_CODES else "flat",
+        "edges": edges,
+        "confirmed": bool(getattr(pattern, "confirmed", False)),
         "derived_from_window": derived,
         "missing_coords": False,
     }
+
+
+def pattern_bound_segments(bound: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """圖上的型態線段只從 pattern_bound 產生，價格與邊界完全相同。"""
+    if not bound or bound.get("missing_coords"):
+        return []
+    sloped = bound.get("shape") == "sloped"
+    status = "confirmed" if bound.get("confirmed") else "candidate_or_active"
+    segs = []
+    for i, e in enumerate(bound.get("edges") or []):
+        kind = {"upper": "TOP", "lower": "BOTTOM"}.get(e["side"], "BOUND")
+        ends = []
+        for which in ("start", "end"):
+            d, px = e[f"{which}_date"], e[f"{which}_px"]
+            pt = _point(_iso(d), d, px, kind if sloped else "BOUND", e["role"])
+            if not sloped:
+                # 水平邊界的名稱與價格已由畫布標一次，端點不再重複標字。
+                pt["label"] = pt["display_text"] = ""
+            ends.append(pt)
+        seg = {
+            "id": f"pattern_bound-{i}",
+            "layer": "pattern_bound",
+            "source_tf": "D",
+            "status": status,
+            "style_hint": "solid" if status == "confirmed" else "dashed",
+            "price_basis": "adj",
+            "role": e["role"],
+            "start_date": e["start_date"],
+            "end_date": e["end_date"],
+            "start_px": e["start_px"],
+            "end_px": e["end_px"],
+            "start_point": ends[0],
+            "end_point": ends[1],
+        }
+        if e.get("pivot_date"):
+            seg["pivot_date"], seg["pivot_kind"] = e["pivot_date"], kind
+        segs.append(seg)
+    return segs
+
+
+def _bound_pattern(res: Any, frame: pd.DataFrame, primary: str, direction: Any, *, disposition: bool, lots: Any) -> Any:
+    """主判是型態時，找回同一個型態物件；主判不是型態時沿用同向的底層型態。"""
+    pattern = _aligned_pattern(res, direction)
+    if primary not in _BOUND_CODES:
+        code = str(getattr(pattern, "code", "") or "")
+        return None if code.startswith("GAP_") else pattern
+    if pattern is not None and str(getattr(pattern, "code", "")) == primary:
+        return pattern
+    if frame is None or len(frame) < 40:
+        return None
+    try:
+        from chart_patterns import _collect_hits, _pv
+
+        pv, _ = _pv(frame)
+        hits = [h for h in _collect_hits(frame, pv, True, disposition, lots) if h.code == primary and h.phase != "rejected"]
+    except Exception:
+        return None
+    hits = [h for h in hits if {str(h.side), str(direction or "")} != {"bull", "bear"}]
+    return max(hits, key=lambda h: (h.confirmed, h.last_idx)) if hits else None
+
+
+def fib_from_bars(fib_pack: Optional[Dict[str, Any]], bars_daily: Sequence[Dict[str, Any]], *, bull: bool) -> Optional[Dict[str, Any]]:
+    """黃金切割錨點一律取自送給畫布的 bars_daily 還原價：低錨＝該日最低價，高錨＝該日最高價。"""
+    if not fib_pack:
+        return None
+    rows = []
+    for bar in bars_daily or []:
+        ohlc = bar.get("ohlc_adj") or {}
+        hi, lo, d = _finite(ohlc.get("h")), _finite(ohlc.get("l")), _ymd(bar.get("trade_date"))
+        if d and hi and lo and hi > 0 and lo > 0:
+            rows.append((d, hi, lo))
+    if len(rows) < 10:
+        return None
+    direction = fib_pack.get("direction")
+    if direction in ("回檔觀察", "反彈壓力"):
+        bull = direction == "回檔觀察"
+
+    def extremes(look: int) -> Tuple[int, int]:
+        idx = range(max(0, len(rows) - look), len(rows))
+        return min(idx, key=lambda i: rows[i][2]), max(idx, key=lambda i: rows[i][1])
+
+    lo_i, hi_i = extremes(60)
+    ordered = lo_i < hi_i if bull else hi_i < lo_i
+    if len(rows) < 15 or not ordered:
+        lo_i, hi_i = extremes(20)
+    else:
+        a, b = (rows[lo_i][2], rows[hi_i][1]) if bull else (rows[hi_i][1], rows[lo_i][2])
+        if abs(b - a) / a < 0.01:
+            lo_i, hi_i = extremes(20)
+    lo_d, lo_px = rows[lo_i][0], rows[lo_i][2]
+    hi_d, hi_px = rows[hi_i][0], rows[hi_i][1]
+    if hi_px <= lo_px:
+        return None
+    from fib_projection_engine import retrace_levels
+
+    retr = retrace_levels(lo_px, hi_px) if bull else retrace_levels(hi_px, lo_px)
+    ratios = {k: retr.get(k) for k in ("0.382", "0.500", "0.618", "0.786")}
+    low_txt, high_txt = f"{lo_d} 低點 {lo_px:.2f}", f"{hi_d} 高點 {hi_px:.2f}"
+    if (lo_i < hi_i) == bull and lo_i != hi_i:
+        head = f"由 {low_txt} 漲到 {high_txt}" if bull else f"由 {high_txt} 跌到 {low_txt}"
+    else:
+        head = f"取近期區間 {low_txt} 到 {high_txt}"
+    tail = "回檔守住 0.618 代表漲勢結構仍在，跌破就改看更深一檔" if bull else "反彈壓在 0.618 之下代表跌勢結構仍在，站上就改看更高一檔"
+    return {
+        "anchor_low_date": lo_d,
+        "anchor_low_px": lo_px,
+        "anchor_high_date": hi_d,
+        "anchor_high_px": hi_px,
+        "direction": "回檔觀察" if bull else "反彈壓力",
+        "ratios": ratios,
+        "fib_guide": f"{head} 的黃金切割；{tail}。",
+        "clusters": fib_pack.get("clusters") or [],
+    }
+
+
+def vol_gap_15m(day_volumes: Sequence[Any], daily_vol: Any, *, auction_missing: bool = False) -> Dict[str, Any]:
+    """15 分 K 當日量加總與官方日量的差距。只說明，不補量。"""
+    total = float(sum(_finite(v) or 0.0 for v in day_volumes or []))
+    daily = _finite(daily_vol)
+    if total <= 0 or not daily or daily <= 0:
+        return {"vol_15m_sum": None, "vol_15m_ratio": None, "vol_15m_gap_note": None}
+    ratio = round(total / daily, 4)
+    note = None
+    if ratio < 0.95:
+        cause = "分 K 來源未含收盤集合競價，也可能不含盤後與零股" if auction_missing else "分 K 來源可能未含收盤集合競價、盤後與零股"
+        note = f"15 分 K 量加總 {total:,.0f}，為官方日量 {daily:,.0f} 的 {ratio * 100:.1f}%；{cause}，差額不補，以官方日量為準。"
+    elif ratio > 1.05:
+        note = f"15 分 K 量加總 {total:,.0f}，高於官方日量 {daily:,.0f}，兩者統計口徑不同，以官方日量為準。"
+    return {"vol_15m_sum": round(total, 3), "vol_15m_ratio": ratio, "vol_15m_gap_note": note}
 
 
 def _pin_price(frame: pd.DataFrame, idx: int, kind: str) -> Tuple[float, str]:
@@ -1734,6 +1909,8 @@ def build_chart_payload_v2(
         bars15 = []
         cov15 = day_coverage(bars15, latest_daily or as_of, interval="15", market=session_market)
     overlays: List[Dict[str, Any]] = []
+    pattern_bound: Optional[Dict[str, Any]] = None
+    bound_src = None
     if res is not None and not adj.empty:
         status = "confirmed" if str(getattr(res, "structure_role", "")) == "CONFIRMED" else "candidate_or_active"
         macros = list(getattr(res, "major_pivots", None) or [])
@@ -1750,29 +1927,14 @@ def build_chart_payload_v2(
             for idx, px, kind in list(getattr(pattern, "context", None) or []):
                 ctx.append((str(kind), type("P", (), {"idx": idx, "kind": kind, "date_str": str(adj["date"].iloc[max(0, min(int(idx), len(adj) - 1))])})()))
             overlays.extend(_segments_from_pivots(ctx, adj, layer="macro_wave", source_tf="D", status="candidate_or_active"))
-        pattern = _aligned_pattern(res, direction)
-        if pattern is not None:
-            pts = list(getattr(pattern, "points", None) or [])
-            fake = []
-            for idx, px, lab in pts:
-                i = max(0, min(int(idx), len(adj) - 1))
-                hi = float(adj["high"].iloc[i])
-                lo = float(adj["low"].iloc[i])
-                kind = "H" if abs(float(px) - hi) <= abs(float(px) - lo) else "L"
-                fake.append((str(lab), type("P", (), {"idx": i, "kind": kind, "date_str": str(adj["date"].iloc[i])})()))
-            overlays.extend(_segments_from_pivots(fake, adj, layer="pattern_bound", source_tf="D", status="confirmed" if getattr(pattern, "confirmed", False) else "candidate_or_active"))
-            for n, line in enumerate(list(getattr(pattern, "lines", None) or [])):
-                ends, lab = line if isinstance(line, (list, tuple)) and len(line) == 2 else (None, "")
-                if not ends or len(ends) != 2:
-                    continue
-                fake_line = []
-                for idx, px in ends:
-                    i = max(0, min(int(idx), len(adj) - 1))
-                    hi = float(adj["high"].iloc[i])
-                    lo = float(adj["low"].iloc[i])
-                    kind = "H" if abs(float(px) - hi) <= abs(float(px) - lo) else "L"
-                    fake_line.append((str(lab or "頸線"), type("P", (), {"idx": i, "kind": kind, "date_str": str(adj["date"].iloc[i])})()))
-                overlays.extend(_segments_from_pivots(fake_line, adj, layer="pattern_bound", source_tf="D", status="candidate_or_active"))
+        primary_now = str(verdict.get("primary_code") or "")
+        if not (frozen or primary_now in ("LIQUIDITY_FROZEN", "INSUFFICIENT_DATA")):
+            bound_src = _bound_pattern(res, adj, primary_now, direction, disposition=bool(disposition), lots=lots)
+            if primary_now in _BOUND_CODES or bound_src is not None:
+                pattern_bound = build_pattern_bound(bound_src, adj, primary_code=primary_now if primary_now in _BOUND_CODES else "", tick_market=tick_market)
+                if pattern_bound and pattern_bound.get("missing_coords") and primary_now not in _BOUND_CODES:
+                    pattern_bound = None
+                overlays.extend(pattern_bound_segments(pattern_bound))
         for i, cluster in enumerate((getattr(res, "fib_pack", None) or {}).get("clusters") or []):
             px = _tick(cluster.get("price") if isinstance(cluster, dict) else cluster, tick_market)
             if px is None:
@@ -1806,6 +1968,11 @@ def build_chart_payload_v2(
         "source_15m": (minute_source or ladder["source_15m"]) if bars15 else "unavailable",
         "source_30m": (minute_source or ladder["source_30m"]) if bars30 else "unavailable",
     })
+    if market not in {"index", "emerging"}:
+        honesty.update(vol_gap_15m(
+            [b.get("v") for b in bars15 if _ymd(b.get("t")) == latest_daily],
+            honesty.get("daily_vol_raw"), auction_missing=bool(honesty.get("closing_auction_missing")),
+        ))
     alerts = check_post_close_recheck_alerts(
         latest_daily_date=latest_daily,
         market_latest_complete_date=market_latest,
@@ -1823,6 +1990,7 @@ def build_chart_payload_v2(
         boundary_copy,
         build_targets,
         confirm_stage,
+        defense_source_for,
         drop_inverted_parabolic_confirm,
         dual_scenarios_payload,
         enabled_pattern_guide,
@@ -2032,57 +2200,14 @@ def build_chart_payload_v2(
     bear_tag = bear_15m_tag(bars15, subwave.get("zigzag_pct_15m"), direction)
     wave_meta["wave_rule_tags"] = list(dict.fromkeys(list(wave_meta["wave_rule_tags"]) + ([bear_tag] if bear_tag else [])))
     wave_pivots = [] if frozen_meta else daily_wave_pivots(res, structure_frame_used, tick_market)
-    pattern_obj = _aligned_pattern(res, direction)
-    pattern_bound = build_pattern_bound(
-        pattern_obj,
-        adj if not adj.empty else raw,
-        primary_code=str(verdict.get("primary_code") or ""),
-        tick_market=tick_market,
-    )
-    if pattern_bound is None and str(verdict.get("primary_code") or "") in _BOUND_CODES:
-        pattern_bound = build_pattern_bound(
-            pattern_obj or type("P", (), {"code": verdict.get("primary_code"), "name": verdict.get("primary_name_zh"), "lines": [], "points": [], "neck": stage.get("confirm_px")})(),
-            adj if not adj.empty else raw,
-            primary_code=str(verdict.get("primary_code") or ""),
-            tick_market=tick_market,
-        )
     fib_pack = dict(getattr(res, "fib_pack", None) or {})
     if not fib_pack and res is not None and not adj.empty:
         from headless_core import projection_pack as _projection_pack
 
         fib_pack = _projection_pack(adj, bull=str(direction or "") != "bear")
-    fib_out = None
-    if fib_pack:
-        ratios = dict(fib_pack.get("ratios") or {})
-        if not ratios:
-            try:
-                lo = float(fib_pack.get("anchor_low_px") or 0)
-                hi = float(fib_pack.get("anchor_high_px") or 0)
-            except (TypeError, ValueError):
-                lo = hi = 0.0
-            if lo > 0 and hi > lo:
-                span = hi - lo
-                ratios = {
-                    "0.382": round(hi - span * 0.382, 4),
-                    "0.500": round(hi - span * 0.500, 4),
-                    "0.618": round(hi - span * 0.618, 4),
-                    "0.786": round(hi - span * 0.786, 4),
-                }
-        fib_out = {
-            "anchor_low_date": fib_pack.get("anchor_low_date"),
-            "anchor_low_px": fib_pack.get("anchor_low_px"),
-            "anchor_high_date": fib_pack.get("anchor_high_date"),
-            "anchor_high_px": fib_pack.get("anchor_high_px"),
-            "direction": fib_pack.get("direction"),
-            "ratios": ratios,
-            "fib_guide": fib_pack.get("fib_guide"),
-            "clusters": fib_pack.get("clusters") or [],
-        }
-    neck_px = None
-    if pattern_bound:
-        neck_px = pattern_bound.get("neck_px")
-    if neck_px is None:
-        neck_px = getattr(pattern_obj, "neck", None)
+    fib_out = fib_from_bars(fib_pack, daily_bars, bull=str(direction or "") != "bear")
+    drawn = pattern_bound if pattern_bound and not pattern_bound.get("missing_coords") else {}
+    neck_px = drawn.get("neck_px")
     tgt0 = None
     rows = list(levels.get("targets") or [])
     if rows:
@@ -2096,6 +2221,13 @@ def build_chart_payload_v2(
         (wave_pivots[-1].get("raw_label") if wave_pivots else None)
         or wave_meta.get("underlying_wave_label")
         or verdict.get("primary_name_zh")
+    )
+    defense_src = defense_source_for(
+        levels.get("defense_px"), df=adj if not adj.empty else raw, market=tick_market,
+        primary="LIQUIDITY_FROZEN" if frozen else primary_code, direction=direction,
+        level_note=level_note, contract=getattr(res, "level_contract", None) or {},
+        short_source=levels.get("short_defense_source"), pivots=wave_pivots,
+        ratios=(fib_out or {}).get("ratios"), pattern_defense=getattr(bound_src, "defense", None),
     )
     minute_note = minute_completeness_note(
         market=market, is_etf=is_etf, bars15=bars15, bars60=bars60, native_15_count=native_15_n,
@@ -2112,6 +2244,10 @@ def build_chart_payload_v2(
             mode=wave_meta.get("underlying_wave_mode") or verdict.get("primary_code"),
             direction=direction,
             raw_label=wave_label,
+            primary="LIQUIDITY_FROZEN" if frozen else primary_code,
+            pattern_name=verdict.get("primary_name_zh"),
+            pivots=wave_pivots,
+            bars=daily_bars,
         ),
         "level_origins": level_origins_for(
             primary=verdict.get("primary_code"),
@@ -2121,6 +2257,11 @@ def build_chart_payload_v2(
             target_px=tgt0,
             neck_px=neck_px,
             pattern_name=verdict.get("primary_name_zh"),
+            direction=direction,
+            upper_px=drawn.get("upper_px"),
+            lower_px=drawn.get("lower_px"),
+            confirm_reason=stage.get("confirm_reason"),
+            defense_source=defense_src,
         ),
         "level_diff_note": level_diff_note_for(neck_px, levels.get("defense_px")),
         "fib": fib_out,

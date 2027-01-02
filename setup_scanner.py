@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import threading
 from collections import defaultdict
@@ -13,7 +14,7 @@ import pandas as pd
 
 from phase3_eval import upsert_snapshots, ymd
 from wave_core_guard import get_effective_volume
-from wave_price_basis import build_pit_adjusted_ohlc, round_tw_tick
+from wave_price_basis import build_pit_adjusted_ohlc, round_tw_tick, structure_frame
 
 SETUP_TYPES = ("WAVE_2_TO_3", "WAVE_4_TO_5", "BOTTOM_REBOUND", "BREAKOUT_READY")
 EXHAUST_NOTE = "末段耗盡警戒，勿追高"
@@ -29,8 +30,10 @@ PUBLIC_FIELDS = (
     "primary_code", "direction", "match_status", "launch_allowed",
 )
 
+LEVELS_SOURCE = "chart_payload_v2"
 ROTATION_UNFIRED_META = {
     "gate": "pit_verified",
+    "levels_source": LEVELS_SOURCE,
     "verified_days": 488,
     "note": (
         "獨立通道；驗證門檻：大盤單日絕對漲跌幅未滿 2.5% 且非急跌落地、"
@@ -831,6 +834,8 @@ def scan_setup_candidates(
         frame = grouped.get(sid)
         if frame is None:
             frame = em_grouped.get(sid)
+        else:
+            frame = _adjusted_frame(frame, ex_rows.get(sid) or [], as_of)
         _fill_levels_from_frame(rec, frame, as_of)
         watch.append(rec)
     for item in master:
@@ -1016,7 +1021,7 @@ def scan_setup_candidates(
         rotation = scan_rotation_unfired_candidates(db_path, as_of=as_of)
     except Exception:
         rotation = []
-    # 處置／輪動已用 classify_setup 與四價接點補欄，禁止再進 payload 重算浪。
+    # 輪動終榜已在通道內對齊個股頁價位；處置名單維持不在掃描內重算浪，由服務端用個股頁快取對齊。
     for row in picked:
         _stamp_row_levels(row)
     for row in warned:
@@ -1435,6 +1440,84 @@ def _median(vals: Sequence[float]) -> Optional[float]:
     return (arr[mid - 1] + arr[mid]) / 2.0
 
 
+def _ex_events(con: sqlite3.Connection, as_of: str, sids: Sequence[str]) -> Dict[str, List[Dict[str, Any]]]:
+    """一次讀出候選股截至當日的除權息／分割事件，欄位與個股頁相同。"""
+    out: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+    cols = ("stock_id", "ex_date", "kind", "close_before", "ref_price", "factor", "source")
+    if not sids or not _table_exists(con, "ex_rights") or not set(cols) <= _columns(con, "ex_rights"):
+        return out
+    marks = ",".join("?" * len(sids))
+    for rec in con.execute(f"SELECT {', '.join(cols)} FROM ex_rights WHERE stock_id IN ({marks})", tuple(sids)):
+        row = dict(zip(cols, rec))
+        row["ex_date"] = ymd(row["ex_date"])
+        if row["ex_date"] and row["ex_date"] <= as_of:
+            out[str(row["stock_id"])].append(row)
+    return out
+
+
+def _adjusted_bars(bars: List[Tuple], events: Sequence[Dict[str, Any]], as_of: str) -> List[Tuple]:
+    """把 (日, 開, 高, 低, 收, 量, 外資) 換成與個股頁相同的還原價；量與外資不動。"""
+    if not events or not bars:
+        return bars
+    frame = pd.DataFrame([b[:6] for b in bars], columns=["date", "open", "high", "low", "close", "volume"])
+    try:
+        adj = structure_frame(frame, list(events), as_of_date=as_of)
+        vals = adj[["open", "high", "low", "close"]].astype(float).to_numpy().tolist()
+    except Exception:
+        return bars
+    if len(vals) != len(bars) or any(v != v or v <= 0 for r in vals for v in r):
+        return bars
+    return [(b[0], *r, b[5], b[6]) for b, r in zip(bars, vals)]
+
+
+def _adjusted_frame(frame: Any, events: Sequence[Dict[str, Any]], as_of: str) -> Any:
+    if not events or frame is None or getattr(frame, "empty", True):
+        return frame
+    try:
+        work = frame[frame["date"].map(ymd) <= as_of].tail(80).reset_index(drop=True)
+        return structure_frame(work, list(events), as_of_date=as_of)
+    except Exception:
+        return frame
+
+
+def apply_chart_levels(row: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str, Any]:
+    """觀察名單的價位整組照抄個股頁；個股頁沒有的價就留空，摘要裡的防守參考同步改寫。"""
+    levels = payload.get("levels") or {}
+    verdict = payload.get("verdict") or {}
+    for key in ("defense_px", "invalidation_px", "confirm_px", "next_stage", "trigger_mode"):
+        row[key] = levels.get(key)
+    if levels.get("entry_ref_px") is not None:
+        row["entry_ref_px"] = levels.get("entry_ref_px")
+    target = _first_open_target_px(levels)
+    row["target_px"] = row["target_1_px"] = target
+    for key in ("primary_code", "direction", "match_status", "launch_allowed"):
+        row[key] = verdict.get(key)
+    if isinstance(row.get("summary"), str) and "防守參考" in row["summary"]:
+        defense = _f(row.get("defense_px"))
+        text = f"防守參考{defense:.2f}" if defense else "防守參考暫無"
+        row["summary"] = re.sub(r"防守參考(?:[0-9.]+|暫無)", text, row["summary"])
+    return _stamp_row_levels(row)
+
+
+def _sync_chart_levels(rows: List[Dict[str, Any]], db_path: str, as_of: str) -> List[Dict[str, Any]]:
+    """只對最終入選的少數幾檔取個股頁價位；取不到就清空價位，不留另一套算法的數字。"""
+    if not rows:
+        return rows
+    try:
+        from chart_payload_v2 import build_chart_payload_v2
+    except Exception:
+        build_chart_payload_v2 = None
+    for row in rows:
+        payload: Dict[str, Any] = {}
+        if build_chart_payload_v2 is not None:
+            try:
+                payload = build_chart_payload_v2(str(row.get("symbol") or ""), as_of, db_path=db_path) or {}
+            except Exception:
+                payload = {}
+        apply_chart_levels(row, payload)
+    return rows
+
+
 def scan_rotation_unfired_candidates(
     db_path: str,
     as_of: Optional[str] = None,
@@ -1468,6 +1551,7 @@ def scan_rotation_unfired_candidates(
         if not sids:
             return []
         quotes = _rotation_quotes(con, day, sids)
+        ex_events = _ex_events(con, day, sids)
         disp = _rotation_disp(con, day)
         fund = _rotation_fundamentals(con, day, sids)
         by_chain: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
@@ -1507,7 +1591,10 @@ def scan_rotation_unfired_candidates(
                 sid = item["row"]["symbol"]
                 if sid in leaders or sid in disp:
                     continue
-                last, prev, bars = item["last"], item["prev"], item["bars"]
+                turn20 = sum(b[4] * b[5] for b in item["bars"][-21:-1]) / 20.0
+                # 漲跌幅、乖離與量價方向都用還原價，避免分割或除權造成假跌幅。
+                bars = _adjusted_bars(item["bars"], ex_events.get(sid) or [], day)
+                last, prev = bars[-1], bars[-2]
                 close, high, prev_c = last[4], last[2], prev[4]
                 if prev_c <= 0:
                     continue
@@ -1536,7 +1623,6 @@ def scan_rotation_unfired_candidates(
                 foreign = [b[6] for b in bars[-2:] if b[6] is not None]
                 if len(foreign) >= 2 and all(v > 0 for v in foreign):
                     continue
-                turn20 = sum(b[4] * b[5] for b in bars[-21:-1]) / 20.0
                 amt20.append(turn20)
                 kept.append({
                     **item,
@@ -1595,7 +1681,7 @@ def scan_rotation_unfired_candidates(
                 })
                 _stamp_row_levels(flat[-1])
         flat.sort(key=lambda r: (r.get("rev_mom", 0) + 0.5 * r.get("rev_yoy", 0), r.get("rb_vol_ratio", 0)), reverse=True)
-        return flat[:3]
+        return _sync_chart_levels(flat[:3], db_path, day)
     except sqlite3.Error:
         return []
     finally:

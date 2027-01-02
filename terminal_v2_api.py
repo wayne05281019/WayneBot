@@ -1062,6 +1062,8 @@ def _discipline(payload: Dict[str, Any], price_adj: Optional[float]) -> Dict[str
         hold = f"站回 {fx(defense)} 前不做多" if defense is not None else "不做多"
         tail = f"，收破 {fx(confirm)} 確認轉弱" if confirm is not None else ""
         return {"text": hold + tail, "level": "caution"}
+    if str(verdict.get("primary_code") or "") == "PARABOLIC_RUN" and confirm is not None and defense is not None:
+        return {"text": f"乖離過大不追高，觀察回測 {fx(confirm)}，失守 {fx(defense)} 轉弱", "level": "caution"}
     if confirm is not None and defense is not None and abs(confirm - defense) < 1e-9:
         return {"text": f"關鍵多空分界位 {fx(confirm)}（站上偏強、跌破轉弱）", "level": "neutral"}
     if verdict.get("launch_allowed") and confirm is not None and defense is not None:
@@ -1235,6 +1237,10 @@ def _why_chain(payload, targets, close):
         for segment in segs:
             if segment.get("layer") != "pattern_bound":
                 continue
+            pivot_day = _ymd(segment.get("pivot_date"))
+            pivot_role = {"TOP": "波段前高", "BOTTOM": "波段前低"}.get(segment.get("pivot_kind"))
+            if pivot_role and len(pivot_day) == 8 and px and _num(segment.get("start_px")) == px:
+                return f"{pivot_day[4:6]}/{pivot_day[6:]}的{pivot_role}"
             for key in ("start_point", "end_point"):
                 pt = segment.get(key) or {}
                 date = _ymd(pt.get("trade_date"))
@@ -1276,7 +1282,9 @@ def _why_chain(payload, targets, close):
         defend = (f"{fx(guard)} 只作區間參考。" if guard else "") + "成交不足，不能據此進場。"
     details = []
     dual = payload.get("dual_scenarios") or {}
-    if confirm and not frozen and not dual.get("suppressed_reason"):
+    if confirm and not frozen and primary == "PARABOLIC_RUN":
+        details.append(f"{fx(confirm)} 是 5 日均線回測觀察線，目前乖離過大，不追高。")
+    elif confirm and not frozen and not dual.get("suppressed_reason"):
         met = v.get("match_status") == "confirmed" or (close and (close < confirm if bear else close > confirm))
         verb = ("已跌破" if met else "等收盤跌破") if bear else ("已站上" if met else "等收盤站上")
         details.append(f"{verb} {fx(confirm)} 確認{'轉弱' if bear else '轉強'}。")
@@ -1751,6 +1759,16 @@ def _refresh_vol_coverage(
     bars15: Sequence[Dict[str, Any]],
 ) -> None:
     """補柱後若已有足夠有量分 K，重算覆蓋比並清掉過期「分 K 量缺」警語。"""
+    if bars15 and meta.get("market") not in {"index", "emerging"}:
+        from chart_payload_v2 import vol_gap_15m
+
+        last_day = _ymd(meta.get("latest_daily_date") or meta.get("as_of_date"))
+        tail = list(payload.get("bars_daily") or [])[-1:]
+        official = _num(honesty.get("daily_vol_raw")) or (_num(tail[0].get("volume")) if tail else None)
+        honesty.update(vol_gap_15m(
+            [_bar_volume(b) for b in bars15 if _ymd(b.get("trade_date") or b.get("timestamp")) == last_day],
+            official, auction_missing=bool(honesty.get("closing_auction_missing")),
+        ))
     pooled = list(bars60 or []) + list(bars30 or []) + list(bars15 or [])
     with_vol = [b for b in pooled if _bar_volume(b) > 0]
     if len(with_vol) < 5:
@@ -2353,7 +2371,7 @@ CHART_CACHE_TTL_S = 48 * 3600.0
 CHART_CACHE_MAX_FILES = 400
 CHART_CACHE_NAME_RE = re.compile(r"^[0-9A-Z]{2,8}_(15m|30m|60m)_\d{8}\.json$")
 PRESENTATION_CACHE_VER = "20270101-ssot5b"
-PAYLOAD_CACHE_REV = "6d-6c2-1"
+PAYLOAD_CACHE_REV = "6d-6f-1"
 _CACHE_WRITE_BLOCK: set = set()
 CHART_PRECOMPUTE_CAP = 80
 HOT_VOLUME_TOP_N = 50
@@ -2375,6 +2393,69 @@ def _publicize_chart_payload(body: Any) -> Any:
     out.pop("_cache_rev", None)
     out.pop("_skip_disk_cache", None)
     return out
+
+
+def _context_timed_out(*contexts: Any) -> bool:
+    """產業或籌碼內容自己標了逾時，也算缺料。"""
+    return any(isinstance(c, dict) and c.get("timed_out") is True for c in contexts)
+
+
+def lookup_sector_canonical(db_path: str, sid: str) -> str:
+    """單股正式產業鏈：只查對照表與靜態種子，不等熱力圖。"""
+    from sector_flow_ledger import _load_mapping, _seed_tags_for, canonical_chain_name
+
+    key = str(sid or "").strip()
+    if not key:
+        return ""
+    try:
+        with _read(db_path) as con:
+            hit = _row(con, "SELECT chain FROM stock_fine_industry WHERE stock_id IN (?, ?) AND IFNULL(chain,'')!='' LIMIT 1", key, key.upper())
+            chain = str((hit or [""])[0] or "").strip()
+            if chain:
+                return chain
+            tags = _seed_tags_for(key) or _seed_tags_for(key.upper())
+            if not tags:
+                return ""
+            mapping = _load_mapping(con)
+    except Exception:
+        return ""
+    for tag in tags:
+        chain = canonical_chain_name(tag, mapping)
+        if chain:
+            return chain
+    return ""
+
+
+def _basic_industry_context(sid: str, day: str, chain: str, *, timed_out: bool) -> Dict[str, Any]:
+    """熱力圖來不及算時，至少給正式產業鏈與基本歸屬；資金狀態留空不猜。"""
+    try:
+        from sector_flow_ledger import _secondary_tags
+
+        tags = list(_secondary_tags(sid) or [])
+    except Exception:
+        tags = []
+    return {
+        "symbol": str(sid).upper(),
+        "as_of": day,
+        "chain": chain,
+        "sector_canonical": chain,
+        "heatmap_tab": None,
+        "secondary_tags": tags,
+        "flow_state": None,
+        "flow_state_zh": "資金狀態計算中",
+        "streak_days": 0,
+        "rank_by_share": None,
+        "wash_dish_warning": False,
+        "wash_dish_note_zh": "",
+        "chain_rotation_zh": None,
+        "us_anchor": None,
+        "leader": None,
+        "peers": [],
+        "peer_insufficient": False,
+        "peer_note_zh": "",
+        "partial": True,
+        "timed_out": bool(timed_out),
+    }
 
 
 def _disk_cache_rev_ok(data: Dict[str, Any]) -> bool:
@@ -2582,7 +2663,11 @@ def write_chart_payload_cache_file(
         stamped_meta["presentation_cache_ver"] = str(PRESENTATION_CACHE_VER)
         stamped["meta"] = stamped_meta
         block_key = _chart_cache_block_key(db_path, sid, tf, day)
-        skip_disk = bool(stamped.pop("_skip_disk_cache", False) or block_key in _CACHE_WRITE_BLOCK)
+        skip_disk = bool(
+            stamped.pop("_skip_disk_cache", False)
+            or block_key in _CACHE_WRITE_BLOCK
+            or _context_timed_out(stamped.get("industry_context"), stamped.get("chip_context"))
+        )
         stamped["_cache_rev"] = str(PAYLOAD_CACHE_REV)
         if skip_disk:
             return False
@@ -2971,6 +3056,20 @@ def chart_payload_view(
         )
     except Exception:
         risk_brief = None
+    industry_late = bool(industry_timed_out and industry_timed_out[0]) or _context_timed_out(industry_context)
+    ctx_timed_out = bool(
+        industry_late
+        or (chip_timed_out and chip_timed_out[0])
+        or _context_timed_out(chip_context)
+    )
+    if not skip_stock_chain and not meta.get("is_etf"):
+        known = (industry_context.get("sector_canonical") or industry_context.get("chain")) if isinstance(industry_context, dict) else None
+        if not known:
+            chain = lookup_sector_canonical(path, sid)
+            if chain:
+                industry_context = _basic_industry_context(sid, day, chain, timed_out=industry_late)
+                # 對照表查得到、完整內容卻沒回來，這份缺料不留長效快取。
+                ctx_timed_out = True
     out = {
         "symbol": sid,
         "tf": tf,
@@ -2996,10 +3095,6 @@ def chart_payload_view(
     if used_fallback:
         out["cache_fallback"] = True
     out = _trim_chart_wire(out, include_history=bool(include_history))
-    ctx_timed_out = bool(
-        (industry_timed_out and industry_timed_out[0])
-        or (chip_timed_out and chip_timed_out[0])
-    )
     block_key = _chart_cache_block_key(path, sid, tf, day)
     if ctx_timed_out:
         _CACHE_WRITE_BLOCK.add(block_key)
@@ -3407,8 +3502,110 @@ def _collect_scanner_symbols(payload: Dict[str, Any]) -> List[str]:
     return got
 
 
+_WATCH_SYNC = TTLSingleFlight(512)
+_WATCH_SYNC_LOCK = threading.Lock()
+_WATCH_SYNC_RUNNING: set = set()
+_WATCH_SYNC_TTL_S = 6 * 3600.0
+
+
+def _slim_levels(payload: Any) -> Dict[str, Any]:
+    body = payload if isinstance(payload, dict) else {}
+    return {"levels": dict(body.get("levels") or {}), "verdict": dict(body.get("verdict") or {})}
+
+
+def _cached_chart_levels(db_path: str, day: str, sid: str) -> Optional[Dict[str, Any]]:
+    ok, hit = _WATCH_SYNC.peek((db_path, day, sid), _WATCH_SYNC_TTL_S)
+    if ok:
+        return hit
+    for mode in MODES:
+        ok, mem = PAYLOAD_CACHE.peek(_payload_mem_key(db_path, sid, day, mode, "close_fixed"), CLOSE_TTL_S)
+        if ok and isinstance(mem, tuple) and mem and isinstance(mem[0], dict):
+            got = _slim_levels(mem[0])
+            _WATCH_SYNC.put((db_path, day, sid), got)
+            return got
+    for tf in ("60m", "15m", "30m"):
+        disk = read_chart_payload_cache(db_path, sid, tf, day)
+        if disk is not None:
+            got = _slim_levels(disk.get("payload"))
+            _WATCH_SYNC.put((db_path, day, sid), got)
+            return got
+    return None
+
+
+def _watch_sync_worker(db_path: str, day: str, sids: List[str], rebuild_rotation: bool) -> None:
+    key = (db_path, day)
+    try:
+        if rebuild_rotation:
+            from setup_scanner import scan_rotation_unfired_candidates
+
+            try:
+                rows = scan_rotation_unfired_candidates(_ReadOnlyDB(db_path), as_of=day)
+            except Exception:
+                logger.warning("terminal-v2 輪動名單重算失敗 as_of=%s", day, exc_info=True)
+                rows = []
+            _WATCH_SYNC.put((db_path, day, "*rotation"), list(rows))
+        for sid in sids:
+            if not _PAYLOAD_COMPUTE_SLOTS.acquire(timeout=_PAYLOAD_COMPUTE_WAIT_S):
+                return
+            try:
+                got = _slim_levels(_build_payload(sid, day, db_path))
+            except Exception:
+                got = _slim_levels({})
+            finally:
+                _PAYLOAD_COMPUTE_SLOTS.release()
+            _WATCH_SYNC.put((db_path, day, sid), got)
+    finally:
+        with _WATCH_SYNC_LOCK:
+            _WATCH_SYNC_RUNNING.discard(key)
+
+
+def _with_chart_levels(db_path: str, body: Dict[str, Any]) -> Dict[str, Any]:
+    """觀察名單價位對齊個股頁：先讀個股頁快取，缺的交給單線背景補算；舊版預算檔的輪動名單整批重算。"""
+    meta = body.get("rotation_unfired_meta") or {}
+    day = _ymd(body.get("as_of_date"))
+    if not day or body.get("status") != "ready" or not meta.get("verified_days"):
+        return body
+    from setup_scanner import LEVELS_SOURCE, apply_chart_levels
+
+    stale = meta.get("levels_source") != LEVELS_SOURCE
+    rebuild = False
+    if stale and body.get("rotation_unfired"):
+        ok, fresh = _WATCH_SYNC.peek((db_path, day, "*rotation"), _WATCH_SYNC_TTL_S)
+        body["rotation_unfired"] = [dict(r) for r in fresh] if ok else []
+        rebuild = not ok
+        if ok:
+            body["rotation_unfired_meta"] = {**meta, "levels_source": LEVELS_SOURCE}
+    missing: List[str] = []
+    synced = []
+    for row in body.get("disposition_watchlist") or []:
+        if not isinstance(row, dict) or not row.get("symbol"):
+            synced.append(row)
+            continue
+        sid = str(row["symbol"]).upper()
+        got = _cached_chart_levels(db_path, day, sid)
+        if got is None:
+            missing.append(sid)
+        synced.append(apply_chart_levels(dict(row), got or {}))
+    body["disposition_watchlist"] = synced
+    if (missing or rebuild) and not _busy_gate(db_path):
+        with _WATCH_SYNC_LOCK:
+            start = (db_path, day) not in _WATCH_SYNC_RUNNING
+            if start:
+                _WATCH_SYNC_RUNNING.add((db_path, day))
+        if start:
+            threading.Thread(
+                target=_watch_sync_worker, args=(db_path, day, missing, rebuild),
+                name=f"tv2-levels-{day}", daemon=True,
+            ).start()
+    return body
+
+
 def _with_scanner_sparks(db_path: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     body = dict(payload or {})
+    try:
+        body = _with_chart_levels(db_path, body)
+    except Exception:
+        logger.warning("terminal-v2 觀察名單價位對齊略過", exc_info=True)
     status = str(body.get("status") or "")
     if status == "computing" or body.get("error"):
         body["sparks"] = {}
