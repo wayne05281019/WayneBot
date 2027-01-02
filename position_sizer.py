@@ -10,6 +10,9 @@ TAX_RATE = {"stock": 0.003, "etf": 0.001, "daytrade": 0.0015}
 FEE_RATE = 0.001425
 LOT_SHARES = 1000
 ODD_CAP = 999
+# 台股現股當沖只限整張，盤中零股不得當沖。
+WHOLE_LOT_ONLY_KINDS = ("daytrade",)
+WHOLE_LOT_ONLY_REASON = "單張預估風險超過限損上限，現股當沖不支援零股"
 
 
 def calculate_position_size(max_loss_twd: float, entry_px: float, defense_px: float, *,
@@ -40,6 +43,7 @@ def calculate_position_size(max_loss_twd: float, entry_px: float, defense_px: fl
     direction = "long" if entry > defense else "short"
     price_diff = abs(entry - defense)
     floor_lot, floor_odd = int(min_fee), int(odd_min_fee)
+    whole_lots_only = kind in WHOLE_LOT_ONLY_KINDS
 
     def costs(shares: int, odd: bool):
         floor_fee = floor_odd if odd else floor_lot
@@ -69,6 +73,8 @@ def calculate_position_size(max_loss_twd: float, entry_px: float, defense_px: fl
         return best
 
     def max_odd(hi: int) -> int:
+        if whole_lots_only:
+            return 0
         best, lo = 0, 1
         hi = min(hi, ODD_CAP)
         while lo <= hi:
@@ -83,9 +89,10 @@ def calculate_position_size(max_loss_twd: float, entry_px: float, defense_px: fl
         return {
             "kind": kind, "direction": direction, "entry_px": entry, "defense_px": defense,
             "max_loss_twd": cap, "fee_discount": discount, "tax_rate": tax_rate,
-            "lots": 0, "odd_shares": 0, "total_shares": 0, "is_odd_lot_only": True,
+            "lots": 0, "odd_shares": 0, "total_shares": 0, "is_odd_lot_only": not whole_lots_only,
             "position_notional_twd": 0.0, "buy_fee": 0, "sell_fee": 0, "sell_tax": 0,
             "roundtrip_cost": 0, "price_risk_twd": 0.0, "actual_risk": 0.0,
+            **({"reason": WHOLE_LOT_ONLY_REASON} if whole_lots_only else {}),
         }
 
     lots = max_lots(share_cap // LOT_SHARES) if share_cap >= LOT_SHARES else 0
