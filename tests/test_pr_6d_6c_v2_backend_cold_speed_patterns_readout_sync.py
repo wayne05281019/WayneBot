@@ -22,7 +22,6 @@ import structure_readout as sr
 pytestmark = pytest.mark.smoke
 ROOT = Path(__file__).resolve().parents[1]
 PROD_DB = ROOT / "data" / "wayne_market.db"
-START_DB = "0305630fa07c4e2fa15f7c1539747980f93532b2d7bc0f5bbe9fc4c8cbe5ecde"
 LEAVE_ZERO = (
     ROOT / "decision_card_signals.py",
     ROOT / "leave_zero_layers.py",
@@ -43,6 +42,9 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+START_DB = _sha256(PROD_DB) if PROD_DB.exists() else None
 
 
 def _days(n: int, end: str = "20251231") -> list:
@@ -341,6 +343,13 @@ def test_discipline_four_files_no_patches_leave_zero_db_sha():
         ]
         changed += ["tests/test_pr_6d_6c_v2_backend_cold_speed_patterns_readout_sync.py"]
     prod = sorted(p for p in changed if not p.startswith("tests/") and not p.startswith("docs/"))
+    # 檔案清單只鎖新增本測試檔的那一棒；之後的 PR 仍守黃金買點三檔。
+    added = subprocess.run(["git", "diff", "--name-only", "--diff-filter=A", "origin/main"], cwd=ROOT, capture_output=True, text=True, timeout=10).stdout.splitlines()
+    added += subprocess.run(["git", "ls-files", "--others", "--exclude-standard", "tests"], cwd=ROOT, capture_output=True, text=True, timeout=10).stdout.splitlines()
+    if "tests/test_pr_6d_6c_v2_backend_cold_speed_patterns_readout_sync.py" not in added:
+        for path in LEAVE_ZERO:
+            assert str(path.relative_to(ROOT)) not in changed
+        return
     if not any(str(p.relative_to(ROOT)) in changed for p in PROD):
         pytest.skip("本分支未改 6C 正式碼")
     assert set(prod) <= {

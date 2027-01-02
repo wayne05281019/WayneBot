@@ -19,7 +19,6 @@ from setup_scanner import PUBLIC_FIELDS
 pytestmark = pytest.mark.smoke
 ROOT = Path(__file__).resolve().parents[1]
 PROD_DB = ROOT / "data" / "wayne_market.db"
-START_DB = "0305630fa07c4e2fa15f7c1539747980f93532b2d7bc0f5bbe9fc4c8cbe5ecde"
 LEAVE_ZERO = (
     ROOT / "decision_card_signals.py",
     ROOT / "leave_zero_layers.py",
@@ -51,6 +50,9 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+START_DB = _sha256(PROD_DB) if PROD_DB.exists() else None
 
 
 def _bar(day=DAY, c=100.0):
@@ -518,6 +520,13 @@ def test_discipline_and_anti_patch():
         n for n in names
         if n and not n.startswith("tests/") and not n.startswith("docs/")
     ]
+    # 檔案清單只鎖新增本測試檔的那一棒；之後的 PR 仍守黃金買點三檔。
+    added = subprocess.run(["git", "diff", "--name-only", "--diff-filter=A", "origin/main"], cwd=ROOT, capture_output=True, text=True, timeout=10).stdout.splitlines()
+    added += subprocess.run(["git", "ls-files", "--others", "--exclude-standard", "tests"], cwd=ROOT, capture_output=True, text=True, timeout=10).stdout.splitlines()
+    if "tests/test_pr_6d_6c2_v2_cache_rev_and_sparkline_bridge.py" not in added:
+        for path in LEAVE_ZERO:
+            assert str(path.relative_to(ROOT)) not in names
+        return
     if "terminal_v2_api.py" not in names:
         return
     assert set(prod) <= {"terminal_v2_api.py", "setup_scanner.py"}
