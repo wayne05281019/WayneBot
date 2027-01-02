@@ -315,7 +315,12 @@ def test_frontend_tab_poll_chip_risk_and_bans():
     brief = _fn(APP, "renderRiskBrief")
     assert "rotation_unfired" in drawer and "輪動未噴（已驗證）" in drawer
     assert "rotation_unfired" in csv_fn and "輪動未噴（已驗證）" in csv_fn
-    assert "狙擊空手" in drawer
+    # 空態文案收進 SCAN_EMPTY：該鍵仍須含「狙擊空手」，且 drawer 依目前頁籤讀出並實際渲染。
+    scan_empty = APP.split("const SCAN_EMPTY = {", 1)[1].split("};", 1)[0]
+    unfired_empty = [ln for ln in scan_empty.splitlines() if ln.strip().startswith("rotation_unfired:")]
+    assert len(unfired_empty) == 1 and "狙擊空手" in unfired_empty[0]
+    assert "emptyTxt = SCAN_EMPTY[state.strategy]" in drawer
+    assert "list.appendChild(el('div', 'elim', emptyTxt))" in drawer
     assert "scanPollTimer" in drawer and "clearTimeout(state.scanPollTimer)" in drawer
     assert "2500" in drawer and "scanPollLeft" in drawer
     assert "背景計算中" in drawer
