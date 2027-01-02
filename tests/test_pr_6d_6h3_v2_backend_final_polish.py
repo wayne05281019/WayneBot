@@ -218,7 +218,7 @@ def test_first_disposition_has_no_alert(minutes):
 
 # ---------------------------------------------------------------- 4. 快取版號
 def test_old_cache_rev_is_rebuilt(tmp_path, monkeypatch):
-    assert api.PAYLOAD_CACHE_REV == "6d-6h3-1" and cp2.SCHEMA_VERSION == "2.1"
+    assert api.PAYLOAD_CACHE_REV == "6d-6h5-1" and cp2.SCHEMA_VERSION == "2.1"
     path = _empty_db(tmp_path)
     _wire(monkeypatch, path)
     folder = api.chart_payload_cache_dir(path)
@@ -226,7 +226,7 @@ def test_old_cache_rev_is_rebuilt(tmp_path, monkeypatch):
     target = folder / f"A801_60m_{DAY}.json"
     stale = {"symbol": "A801", "tf": "60m", "as_of_date": DAY, "payload": {"bars_daily": [_bar()], "stale": True},
              "meta": {"schema_version": "2.1", "presentation_cache_ver": api.PRESENTATION_CACHE_VER}}
-    target.write_text(json.dumps({**stale, "_cache_rev": "6d-6h3-1"}), encoding="utf-8")
+    target.write_text(json.dumps({**stale, "_cache_rev": "6d-6h5-1"}), encoding="utf-8")
     assert api.read_chart_payload_cache(path, "A801", "60m", DAY) is not None
     target.write_text(json.dumps({**stale, "_cache_rev": "6d-6h1-1"}), encoding="utf-8")
     assert api.read_chart_payload_cache(path, "A801", "60m", DAY) is None
@@ -241,7 +241,7 @@ def test_old_cache_rev_is_rebuilt(tmp_path, monkeypatch):
     api.PAYLOAD_CACHE.clear()
     assert code == 200 and calls and body.get("cache_source") != "disk"
     fresh = json.loads(target.read_text(encoding="utf-8"))
-    assert fresh["_cache_rev"] == "6d-6h3-1" and "stale" not in fresh["payload"]
+    assert fresh["_cache_rev"] == "6d-6h5-1" and "stale" not in fresh["payload"]
 
 
 # ---------------------------------------------------------------- 真庫唯讀

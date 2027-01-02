@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import logging
+import math
 import os
 import re
 import sqlite3
@@ -15,6 +17,8 @@ import pandas as pd
 from phase3_eval import upsert_snapshots, ymd
 from wave_core_guard import get_effective_volume
 from wave_price_basis import build_pit_adjusted_ohlc, round_tw_tick, structure_frame
+
+logger = logging.getLogger(__name__)
 
 SETUP_TYPES = ("WAVE_2_TO_3", "WAVE_4_TO_5", "BOTTOM_REBOUND", "BREAKOUT_READY")
 EXHAUST_NOTE = "末段耗盡警戒，勿追高"
@@ -32,10 +36,19 @@ PUBLIC_FIELDS = (
 
 LEVELS_SOURCE = "chart_payload_v2"
 # 輪動閘門或風報比口徑改版時換這個值，服務端看到舊預算檔就重算。
-ROTATION_GATE_REV = "6d-6h1-2"
+ROTATION_GATE_REV = "6d-6h5-1"
+# 整份選股預算檔的版號；目標價、風報比或梯隊口徑改版時換值，舊檔由服務端在背景重算。
+SCANNER_CACHE_REV = "6d-6h5-1"
 ROTATION_RUNUP_CAPS = ((2, 8.0), (3, 10.0), (5, 15.0))
 ROTATION_LOW_RUNUP_CAP = 15.0
 ROTATION_HOT_CODES = {"PARABOLIC_RUN", "GAP_EXHAUSTION"}
+# 未放行且當日跌幅達這個幅度，視為轉弱。
+ROTATION_DROP_PCT = -4.0
+ROTATION_WEAK_FLAGS = {
+    "bare_k_bear_conflict", "intent_distribution_conflict", "high_vol_distribution",
+    "below_ma20_and_ma60", "avoid_grade_structure", "avoid_grade_limit_lock",
+}
+ROTATION_WEAK_WORDS = ("警戒避開", "轉弱")
 # 主判本身就是空頭型態或空頭波；就算方向欄缺漏也不進多方輪動池。
 ROTATION_BEAR_CODES = {
     "IMPULSE_BEAR", "CORRECTIVE_ABC", "PANIC_CAPITULATION", "FLAG_BEAR", "N_DOWN",
@@ -63,6 +76,8 @@ def _rr1(entry: Any, defense: Any, target: Any, *, bear: bool = False) -> Option
         target_px = float(target)
     except (TypeError, ValueError):
         return None
+    if not all(math.isfinite(v) for v in (entry_px, defense_px, target_px)):
+        return None
     if min(entry_px, defense_px, target_px) <= 0:
         return None
     sign = -1.0 if bear else 1.0
@@ -70,7 +85,8 @@ def _rr1(entry: Any, defense: Any, target: Any, *, bear: bool = False) -> Option
     gain = sign * (target_px - entry_px)
     if not (risk > 0 and gain > 0):
         return None
-    return round(gain / risk, 2)
+    rr = gain / risk
+    return round(rr, 2) if math.isfinite(rr) else None
 
 
 def _first_open_target_px(levels: Any) -> Optional[float]:
@@ -95,6 +111,10 @@ def _first_open_target_px(levels: Any) -> Optional[float]:
 
 def _stamp_row_levels(row: Dict[str, Any]) -> Dict[str, Any]:
     """補齊展示欄與透明風報比，不改黃金買點公式。"""
+    # NaN／Inf 一律當缺值，避免風報比警示失效或寫出不合法的 JSON。
+    for key in ("close_px", "entry_ref_px", "defense_px", "invalidation_px", "confirm_px", "target_px", "target_1_px"):
+        if row.get(key) is not None and _f(row.get(key)) is None:
+            row[key] = None
     if row.get("close_px") is None and row.get("entry_ref_px") is not None:
         row["close_px"] = row.get("entry_ref_px")
     if row.get("entry_ref_px") is None and row.get("close_px") is not None:
@@ -114,6 +134,8 @@ def _stamp_row_levels(row: Dict[str, Any]) -> Dict[str, Any]:
         and None not in (_f(entry), _f(stop), _f(target)) and _f(stop) > _f(entry) > _f(target)
     )
     rr = _rr1(entry, stop, target, bear=bear)
+    if rr is not None and not math.isfinite(rr):
+        rr = None
     row["rr1"] = rr
     row["rr_warning"] = bool(rr is not None and rr < 1.0)
     return row
@@ -153,7 +175,7 @@ def _px(value: Any) -> Optional[float]:
         px = float(value)
     except (TypeError, ValueError):
         return None
-    if px <= 0 or px != px:
+    if not math.isfinite(px) or px <= 0:
         return None
     tick = float(round_tw_tick(px))
     return tick if tick > 0 else None
@@ -164,9 +186,7 @@ def _f(value: Any) -> Optional[float]:
         num = float(value)
     except (TypeError, ValueError):
         return None
-    if num != num:
-        return None
-    return num
+    return num if math.isfinite(num) else None
 
 
 _LAST_COMPLETE_DATE: Optional[str] = None
@@ -589,6 +609,26 @@ def _drop_payload_conflicts(
     return kept
 
 
+def chart_risk_brief(payload: Any) -> Optional[Dict[str, Any]]:
+    """用個股頁同一份 payload 與同一組卡片價位算梯隊；沒有日 K 就不算。"""
+    if not isinstance(payload, dict) or not payload.get("bars_daily"):
+        return None
+    levels = payload.get("levels") or {}
+    defense, invalidation = _f(levels.get("defense_px")), _f(levels.get("invalidation_px"))
+    watching = {**(payload.get("watching_view") or {}), "confirm_px": _f(levels.get("confirm_px")),
+                "defense_px": defense, "invalidation_px": invalidation}
+    holding = {**(payload.get("holding_view") or {}), "defense_px": defense, "short_defense_px": defense,
+               "invalidation_px": invalidation, "swing_invalidation_px": invalidation,
+               "structure_protect_px": defense}
+    try:
+        from stock_risk_brief import build_stock_risk_brief
+
+        return build_stock_risk_brief(payload=payload, watching_view=watching, holding_view=holding)
+    except Exception:
+        logger.warning("選股梯隊計算失敗", exc_info=True)
+        return None
+
+
 def _align_payload_levels(rows: List[Dict[str, Any]], db_path: str, as_of: str) -> None:
     """僅終榜 Top N 補齊 payload 四價。全市場入圍股禁止重入 build_chart_payload_v2。"""
     if not rows:
@@ -616,7 +656,63 @@ def _align_payload_levels(rows: List[Dict[str, Any]], db_path: str, as_of: str) 
         for key in ("primary_code", "direction", "match_status", "launch_allowed"):
             if key in verdict:
                 row[key] = verdict.get(key)
+        row["_risk_brief"] = chart_risk_brief(payload)
         _stamp_row_levels(row)
+
+
+def refresh_scanner_rows(result: Dict[str, Any], db_path: str, as_of: str, build: Any = None) -> Dict[str, Any]:
+    """舊版預算檔：名單沿用，價位、主判、目標與梯隊整組改取個股頁，輪動名單整批重算。"""
+    if build is None:
+        from chart_payload_v2 import build_chart_payload_v2 as build
+    excluded = dict(result.get("excluded") or {})
+    conflicts = list(result.get("bear_conflict_watchlist") or [])
+    briefs: Dict[str, Any] = {}
+    tried = failed = 0
+
+    def refresh(rows: Any) -> List[Dict[str, Any]]:
+        nonlocal tried, failed
+        fresh = []
+        for old in rows or []:
+            if not isinstance(old, dict) or not old.get("symbol"):
+                continue
+            tried += 1
+            try:
+                payload = build(str(old["symbol"]), as_of, db_path=db_path)
+            except Exception:
+                logger.warning("舊預算檔重算個股頁失敗 sid=%s", old.get("symbol"), exc_info=True)
+                payload = None
+            if not _has_chart_levels(payload):
+                failed += 1
+                continue
+            row = apply_chart_levels(dict(old), payload)
+            brief = chart_risk_brief(payload)
+            if brief:
+                briefs[str(row["symbol"])] = brief
+            fresh.append(row)
+        return [_public(r) for r in _drop_payload_conflicts(fresh, conflicts, excluded)]
+
+    picked = refresh(result.get("candidates"))
+    warned = refresh(result.get("exhaust_warnings"))
+    if tried and failed == tried:
+        raise RuntimeError("scanner_refresh_failed")
+    try:
+        rotation = scan_rotation_unfired_candidates(db_path, as_of=as_of)
+    except Exception:
+        logger.warning("舊預算檔重算輪動名單失敗 as_of=%s", as_of, exc_info=True)
+        rotation = []
+    kept = {str(r.get("symbol")) for r in picked + warned}
+    return {
+        **result,
+        "as_of_date": as_of,
+        "scanner_cache_rev": SCANNER_CACHE_REV,
+        "candidates": picked,
+        "exhaust_warnings": warned,
+        "bear_conflict_watchlist": conflicts,
+        "excluded": excluded,
+        "chart_risk_briefs": {k: v for k, v in briefs.items() if k in kept},
+        "rotation_unfired": rotation,
+        "rotation_unfired_meta": dict(ROTATION_UNFIRED_META),
+    }
 
 
 ATTACK_SETUPS = ("WAVE_2_TO_3", "WAVE_4_TO_5", "BREAKOUT_READY")
@@ -688,8 +784,10 @@ def _apply_verdict_ssot(
     confirm = _px(setup.get("confirm"))
     entry = _px(raw_close)
     next_stage = setup.get("sub_tag") or setup.get("setup_type")
-    trigger = "close_confirmed" if confirm is not None and raw_close >= float(confirm) else "intraday_alert"
+    trigger = None
+    bear = False
     if isinstance(verdict, dict):
+        bear = str(verdict.get("direction") or "") == "bear"
         if verdict.get("defense_px") and verdict.get("invalidation_px"):
             defense, invalidation = verdict.get("defense_px"), verdict.get("invalidation_px")
             if str(verdict.get("direction") or "") != "bear":
@@ -700,8 +798,16 @@ def _apply_verdict_ssot(
             entry = _px(verdict.get("entry_ref_px"))
         if verdict.get("next_stage"):
             next_stage = verdict.get("next_stage")
-        if verdict.get("trigger_mode"):
-            trigger = verdict.get("trigger_mode")
+        trigger = verdict.get("trigger_mode") or None
+        if trigger == "close_confirmed" and confirm is None:
+            trigger = None
+    # 確認價與方向都合併完才判斷觸發；缺有效確認價就不留過期的已確認。
+    if trigger is None:
+        close = _f(raw_close)
+        hit = confirm is not None and close is not None and (
+            close <= float(confirm) if bear else close >= float(confirm)
+        )
+        trigger = "close_confirmed" if hit else "intraday_alert"
     return {
         "entry_ref_px": entry,
         "defense_px": defense,
@@ -740,7 +846,7 @@ def scan_setup_candidates(
     as_of = ymd(as_of_date) or latest_complete_date(db_path)
     if not as_of:
         return {
-            "as_of_date": None, "candidates": [], "exhaust_warnings": [],
+            "as_of_date": None, "scanner_cache_rev": SCANNER_CACHE_REV, "candidates": [], "exhaust_warnings": [],
             "disposition_watchlist": [], "bear_conflict_watchlist": [], "excluded": {},
             "rotation_unfired": [], "rotation_unfired_meta": dict(ROTATION_UNFIRED_META),
         }
@@ -924,6 +1030,7 @@ def scan_setup_candidates(
                 excluded["no_setup"] += 1
                 continue
         verdict = None
+        verdict_error = None
         try:
             from elliott_wave_engine import analyze_wave_structure
             from headless_core import attach_headless
@@ -932,14 +1039,21 @@ def scan_setup_candidates(
             wave = analyze_wave_structure(frame, sid, str(item.get("name") or sid), bars60=None, ex_rights_rows=known)
             attach_headless(wave, frame, minute_bars=minute.get(sid) or None, market=market, disposition=sid in disp, emerging_lots=last_vol if market in ("EM", "EMERGING") else None, ex_rights_rows=known)
             verdict = getattr(wave, "single_verdict", None) or {}
-        except Exception:
+        except Exception as exc:
             verdict = None
+            verdict_error = f"single_verdict_error: {type(exc).__name__}"
+            excluded["single_verdict_error"] = excluded.get("single_verdict_error", 0) + 1
+            logger.warning("選股主判計算失敗 sid=%s as_of=%s", sid, as_of, exc_info=True)
         if verdict and verdict.get("primary_code") in ("LIQUIDITY_FROZEN", "DISPOSITION_RANGE", "EX_RIGHTS_RESET", "INSUFFICIENT_DATA"):
             excluded[str(verdict.get("primary_code"))] = excluded.get(str(verdict.get("primary_code")), 0) + 1
             continue
         conflict = bear_conflict_reason(verdict) or unclear_attack_reason(verdict, setup["setup_type"])
         if conflict:
             excluded["single_verdict_bear_conflict"] += 1
+        elif verdict_error and setup["setup_type"] in ATTACK_SETUPS:
+            # 主判算不出來不等於沒有衝突，需要主判確認的進攻型態不放行。
+            conflict = verdict_error
+        if conflict:
             bear_conflicts.append({
                 "symbol": sid,
                 "name": item["name"],
@@ -990,6 +1104,8 @@ def scan_setup_candidates(
             risk = str((verdict or {}).get("risk_note") or "高乖離不追高")
         elif setup["sub_tag"] == "W4_TO_5_EXHAUST_WARN":
             risk = EXHAUST_NOTE
+        elif verdict_error:
+            risk = "主判暫無法計算"
         elif mtf["warning"]:
             risk = mtf["warning"]
         dual = None
@@ -1055,6 +1171,8 @@ def scan_setup_candidates(
         _stamp_row_levels(row)
     return {
         "as_of_date": as_of,
+        "scanner_cache_rev": SCANNER_CACHE_REV,
+        "chart_risk_briefs": {str(r["symbol"]): r["_risk_brief"] for r in picked + warned if r.get("_risk_brief")},
         "candidates": [_public(r) for r in picked],
         "exhaust_warnings": [_public(r) for r in warned],
         "disposition_watchlist": watch,
@@ -1503,8 +1621,27 @@ def _adjusted_frame(frame: Any, events: Sequence[Dict[str, Any]], as_of: str) ->
         return frame
 
 
+def _has_chart_levels(payload: Any) -> bool:
+    return isinstance(payload, dict) and isinstance(payload.get("levels"), dict) and bool(payload["levels"])
+
+
 def apply_chart_levels(row: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str, Any]:
-    """觀察名單的價位整組照抄個股頁；個股頁沒有的價就留空，摘要裡的防守參考同步改寫。"""
+    """觀察名單的價位整組照抄個股頁；個股頁沒有的價就留空，摘要裡的防守參考同步改寫。
+
+    整份 payload 缺價位時不動原列，另回一份標了同步失敗的副本。
+    """
+    if not _has_chart_levels(payload):
+        return {**row, "levels_sync_failed": True}
+    row.pop("levels_sync_failed", None)
+    return _copy_chart_levels(row, payload)
+
+
+def clear_chart_levels(row: Dict[str, Any]) -> Dict[str, Any]:
+    """明確清空價位與主判，給呼叫端自己持有的列使用。"""
+    return _copy_chart_levels(row, {})
+
+
+def _copy_chart_levels(row: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str, Any]:
     levels = payload.get("levels") or {}
     verdict = payload.get("verdict") or {}
     for key in ("defense_px", "invalidation_px", "confirm_px", "next_stage", "trigger_mode"):
@@ -1540,7 +1677,10 @@ def _sync_chart_levels(
                 payload = build_chart_payload_v2(str(row.get("symbol") or ""), as_of, db_path=db_path) or {}
             except Exception:
                 payload = {}
-        apply_chart_levels(row, payload)
+        if _has_chart_levels(payload):
+            apply_chart_levels(row, payload)
+        else:
+            clear_chart_levels(row)
         if keep is not None:
             kept.append(bool(keep(row, payload)))
     return rows if keep is None else [r for r, ok in zip(rows, kept) if ok]
@@ -1560,10 +1700,51 @@ def rotation_runup_fired(bars: Sequence[Tuple]) -> bool:
     return bool(lows) and (close / min(lows) - 1.0) * 100.0 >= ROTATION_LOW_RUNUP_CAP
 
 
+def _day_change_pct(row: Dict[str, Any], payload: Dict[str, Any]) -> Optional[float]:
+    bars = payload.get("bars_daily") or []
+    if len(bars) >= 2:
+        prev, last = (_f(((b or {}).get("ohlc_adj") or (b or {}).get("ohlc_raw") or {}).get("c")) for b in bars[-2:])
+        if prev and last:
+            return (last / prev - 1.0) * 100.0
+    return _f(row.get("change_pct"))
+
+
+def rotation_red_light(row: Dict[str, Any], payload: Optional[Dict[str, Any]] = None) -> bool:
+    """個股頁亮紅燈「警戒避開」，或未放行且已轉弱的標的。"""
+    body = payload if isinstance(payload, dict) else {}
+    verdict, watching = body.get("verdict") or {}, body.get("watching_view") or {}
+    holding, meta = body.get("holding_view") or {}, body.get("meta") or {}
+    brief = body.get("risk_brief") or chart_risk_brief(body) or {}
+    sources = (row, verdict, watching)
+    if any(str(src.get("action_signal") or "").lower() == "avoid" for src in sources):
+        return True
+    if any(str(src.get(k) or "").upper() == "T4" for src in (*sources, brief) for k in ("tier", "t_ladder")):
+        return True
+    # 與個股頁燈號同一套：凍結、量化硬擋都是紅燈。
+    if meta.get("is_liquidity_frozen") or verdict.get("quant_launch_blocked"):
+        return True
+    if watching.get("chase_hard") or verdict.get("quant_downgrade_flags") or holding.get("distribution_alert"):
+        return True
+    texts = [str(src.get(k) or "") for src in sources for k in ("action_text", "risk_note", "status_note")]
+    if any("警戒避開" in t for t in texts):
+        return True
+    launch = row.get("launch_allowed", verdict.get("launch_allowed"))
+    if launch is not False:
+        return False
+    flags = [f for src in sources for k in ("quant_soft_flags", "chase_soft", "secondary_flags")
+             for f in (src.get(k) or [])]
+    if any(str(f) in ROTATION_WEAK_FLAGS for f in flags) or any(w in t for t in texts for w in ROTATION_WEAK_WORDS):
+        return True
+    change = _day_change_pct(row, body)
+    return change is not None and change <= ROTATION_DROP_PCT
+
+
 def rotation_long_ok(row: Dict[str, Any], payload: Optional[Dict[str, Any]] = None) -> bool:
-    """多方輪動池只收非空方、且防守價在現價下方的標的。"""
+    """多方輪動池只收非空方、沒亮紅燈、且防守價在現價下方的標的。"""
     code = str(row.get("primary_code") or "")
     if code in ROTATION_HOT_CODES or code in ROTATION_BEAR_CODES or bear_conflict_reason(row):
+        return False
+    if rotation_red_light(row, payload):
         return False
     close = _f(row.get("entry_ref_px") or row.get("close_px"))
     if close is None or close <= 0:
