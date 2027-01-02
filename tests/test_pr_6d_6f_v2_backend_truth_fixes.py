@@ -158,7 +158,7 @@ def _check_fib_guide(fib):
     assert "震盪區間" in text and "結構仍在" not in text, text
     assert set(quoted) == {"0.382", "0.618"}
     sup, res = sorted(("0.382", "0.618"), key=lambda k: ratios[k])
-    assert f"區間支撐位 {sup}（" in text or f"目前在 {sup}（{ratios[sup]:.2f}） 之下" in text, text
+    assert f"區間支撐位 {sup}（" in text or f"目前在 {sup}（{ratios[sup]:.2f}）之下" in text, text
     assert any(w in text for w in (f"站上 {res}（", f"上方壓力看 {res}（", f"目前已在 {res}（")), text
     assert f"區間支撐位 {res}（" not in text
 

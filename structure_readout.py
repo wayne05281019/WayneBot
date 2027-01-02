@@ -2146,11 +2146,11 @@ def fib_guide_for(
     sup_txt, res_txt = f"{sup_k}（{sup:.2f}）", f"{res_k}（{res:.2f}）"
     now = _num_or_none(close)
     if now is not None and now < sup:
-        return f"{head}目前在 {sup_txt} 之下偏弱整理，重新站回結構才轉穩，續弱則看區間低點 {low_px:.2f}；上方壓力看 {res_txt}。"
+        return f"{head}目前在 {sup_txt}之下偏弱整理，重新站回結構才轉穩，續弱則看區間低點 {low_px:.2f}；上方壓力看 {res_txt}。"
     if now is not None and now > res:
-        return f"{head}目前已在 {res_txt} 之上偏向轉強，上方看區間高點 {high_px:.2f}；拉回守住區間支撐位 {sup_txt} 結構較穩。"
+        return f"{head}目前已在 {res_txt}之上偏向轉強，上方看區間高點 {high_px:.2f}；拉回守住區間支撐位 {sup_txt}結構較穩。"
     state = "目前在區間內反彈整理" if falling else "目前在區間內拉回整理" if rising else "目前在區間內整理"
-    return f"{head}{state}，守住區間支撐位 {sup_txt} 結構較穩，站上 {res_txt} 偏向轉強，跌破則改看區間低點 {low_px:.2f}。"
+    return f"{head}{state}，守住區間支撐位 {sup_txt}結構較穩，站上 {res_txt}偏向轉強，跌破則改看區間低點 {low_px:.2f}。"
 
 
 def boundary_copy(close: Any, confirm_px: Any, defense_px: Any) -> Optional[Dict[str, str]]:
