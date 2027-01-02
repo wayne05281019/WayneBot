@@ -262,7 +262,7 @@ def test_cold_timeout_keeps_sector_and_skips_disk_cache(tmp_path, monkeypatch):
     _wire_ctx(monkeypatch, path, industry={"chain": "電子中游-網通", "sector_canonical": "電子中游-網通"})
     body = _view(path)
     assert "_cache_rev" not in json.dumps(body)
-    assert api.read_chart_payload_cache(path, "A101", "60m", DAY)["_cache_rev"] == "6d-6h1-1"
+    assert api.read_chart_payload_cache(path, "A101", "60m", DAY)["_cache_rev"] == "6d-6h3-1"
     api.PAYLOAD_CACHE.clear()
 
 
@@ -287,7 +287,7 @@ def test_lookup_is_single_key_and_cache_rev_bumped(tmp_path):
     assert api.lookup_sector_canonical(path, "ZZZZ9") == ""
     src = inspect.getsource(api.lookup_sector_canonical)
     assert "heatmap" not in src and "get_stock_industry_context" not in src
-    assert api.PAYLOAD_CACHE_REV == "6d-6h1-1" and cp2.SCHEMA_VERSION == "2.1"
+    assert api.PAYLOAD_CACHE_REV == "6d-6h3-1" and cp2.SCHEMA_VERSION == "2.1"
     assert api._disk_cache_rev_ok({"_cache_rev": "6d-6c2-1"}) is False
 
 

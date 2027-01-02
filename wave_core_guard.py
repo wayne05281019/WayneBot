@@ -149,6 +149,53 @@ def _limit_pair(prev: float) -> tuple:
     return up, dn
 
 
+def _day_of(value: Any) -> str:
+    return "".join(ch for ch in str(value or "") if ch.isdigit())[:8]
+
+
+def _price(value: Any) -> float:
+    try:
+        num = float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    return num if num > 0 else 0.0
+
+
+def _unofficial_event(window: Dict[str, Any]) -> bool:
+    from wave_price_basis import is_heuristic_event
+
+    return window.get("official_ex") is False or is_heuristic_event(window)
+
+
+def _filling_dividend(df, idx: int, window: Dict[str, Any], ex_day: str, day: str) -> bool:
+    """這一根是否還在填息。視窗是以最新一日算的，逐根判讀要各自重算距離與是否已填完。"""
+    from wave_price_basis import FILL_WINDOW_DAYS
+
+    if not window.get("in_fill_window") or _unofficial_event(window):
+        return False
+    if _price(window.get("days_since_ex")) >= FILL_WINDOW_DAYS:
+        return False
+    if not ex_day or not day:
+        return True
+    if day < ex_day:
+        return False
+    i = idx if idx >= 0 else len(df) + idx
+    dates = df["date"]
+    start = i
+    while start >= 0 and _day_of(dates.iloc[start]) > ex_day:
+        start -= 1
+        if i - start >= FILL_WINDOW_DAYS:
+            return False
+    before, ref = _price(window.get("close_before")), _price(window.get("ref_price"))
+    if before and ref >= before:
+        return False
+    if before:
+        first = start if start >= 0 and _day_of(dates.iloc[start]) == ex_day else start + 1
+        if any(_price(c) >= before for c in df["close"].iloc[first:i + 1]):
+            return False
+    return True
+
+
 def naked_k_classify(
     df,
     idx: int = -1,
@@ -190,11 +237,14 @@ def naked_k_classify(
     if _emerging(market_type) and open_is_ref:
         return {**base, "code": "EMERGING_AVG_ONLY", "allow_wick": False, "gap_dir": None,
                 "note": "興櫃開盤是昨均，只看均價位移與量"}
-    ex_day = "".join(ch for ch in str(window.get("latest_ex_date") or "") if ch.isdigit())[:8]
+    ex_day = _day_of(window.get("latest_ex_date"))
     if ex_day and day and ex_day == day:
+        if _unofficial_event(window):
+            return {**base, "code": "BASIS_ADJUST_GAP", "gap_dir": None,
+                    "note": "當日價格基準調整（依跳空推估，未經官方確認），不當常規缺口"}
         return {**base, "code": "EX_RIGHTS_GAP", "gap_dir": None,
                 "note": "當日除權息或減資，不當常規缺口"}
-    if window.get("in_fill_window"):
+    if _filling_dividend(df, idx, window, ex_day, day):
         return {**base, "code": "EX_RIGHTS_FILL", "gap_dir": None,
                 "note": "除權息後 20 日填息觀察窗，並列還原與原始價"}
     if locked_up or locked_dn:
