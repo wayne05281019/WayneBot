@@ -112,11 +112,15 @@ def test_draw_time_axis_forces_date_on_day_change():
       {trade_date:'20261231', time:'09:15'}
     ];
     const plot = {x0:0, x1:400, y1:0};
+    drawTimeAxis(ctx, {pane:'minute'}, bars, 0, 5, i => i * 25, plot, 25);
+    const wide = texts.splice(0);
     drawTimeAxis(ctx, {pane:'minute'}, bars, 0, 5, i => i * 10, plot, 10);
-    console.log(JSON.stringify(texts));
+    console.log(JSON.stringify({wide, tight: texts}));
     """
     )
-    assert "12/29" in result and "12/30" in result and "12/31" in result
+    # 間距 50px 小於 MIN_DATE_GAP，換日仍印出；6D-6G 起字寬放不下的日期跳過，避免重疊。
+    assert result["wide"] == ["12/29", "12/30", "12/31"]
+    assert result["tight"] == ["12/29"]
 
 
 def test_chip_hover_hides_inst_on_live_overlay_and_15m_overlay_enabled():

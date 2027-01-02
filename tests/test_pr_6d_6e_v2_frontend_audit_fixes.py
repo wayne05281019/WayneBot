@@ -560,7 +560,7 @@ def test_10_discipline_and_anti_patch():
             assert word not in text, f"{name}: {word}"
         assert not re.findall(r"""['"`][0-9]{4}['"`]""", text), name
         assert "outerHTML" not in text
-    assert html.count("?v=20270102b") == 2 and "20270102a" not in html
+    assert html.count("?v=20270102c") == 2 and "20270102a" not in html
     assert ".river-skel[hidden] { display: none !important; }" in css
     assert "\n[hidden] { display: none !important; }" in css
     assert STRICT_RR in app
