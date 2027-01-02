@@ -395,7 +395,7 @@ def test_p1_4_builder_feeds_adjusted_minutes():
 def test_p1_4_builder_subwaves_match_canvas(tmp_path, monkeypatch, factor, scale):
     path = str(tmp_path / "cross.db")
     days = _days(120)
-    ex_day = days[-2]
+    ex_day = days[-1]
     con = sqlite3.connect(path)
     con.execute("CREATE TABLE daily_quotes (date TEXT, stock_id TEXT, open REAL, high REAL, low REAL, close REAL, "
                 "volume REAL, foreign_net REAL, trust_net REAL, dealer_net REAL, market TEXT)")
@@ -406,12 +406,14 @@ def test_p1_4_builder_subwaves_match_canvas(tmp_path, monkeypatch, factor, scale
     for d in days:
         k = 1 / factor if d < ex_day else 1.0
         con.execute("INSERT INTO daily_quotes VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                    (d, "A403", 100 * k, 115 * k, 85 * k, 100 * k, 5000, 0, 0, 0, "TW"))
+                    (d, "A403", 100 * k, 110 * k, 90 * k, 100 * k, 5000, 0, 0, 0, "TW"))
     con.execute("INSERT INTO ex_rights VALUES ('A403', ?, '權息', ?, 100, ?, 'test')", (ex_day, 100 / factor, factor))
     con.commit()
     con.close()
     for rows in feed.values():
-        for b in rows:
+        for i, b in enumerate(rows):
+            if i + 1 == len(rows) or rows[i + 1]["t"][:8] != b["t"][:8]:
+                b.update(c=100.0, h=max(b["h"], 100.0), l=min(b["l"], 100.0))
             if b["t"][:8] < ex_day:
                 b.update({f: b[f] / factor * scale for f in "ohlc"})
     monkeypatch.setattr(cp2, "load_native_minutes", lambda _sid, tf, _db: [dict(b) for b in feed[tf]])
