@@ -126,14 +126,24 @@
     var dropped = 0;
     items.sort(function (a, b) { return a.prio - b.prio || a.y - b.y; });
     let room = box.y1 - box.y0;
+    // 確認、防守、失效與第一個目標一定保留；空間不夠就收成單列並壓低列高。
+    var lead = items.find(function (it) { return it.kind === 'target'; });
+    var isKey = function (it) { return it === lead || (it.kind !== 'target' && it.kind !== 'price'); };
+    var keys = items.filter(isKey);
+    var need = keys.reduce(function (sum, it) { return sum + (it.sub ? 37 : 21); }, 0);
+    var slim = need > room;
+    var keyH = slim ? Math.max(1, Math.min(20, Math.floor(room / keys.length) - 1)) : 20;
+    if (need + 21 > room) items = keys.concat(items.filter(function (it) { return !isKey(it); }));
+    var skipped = [];
     items.forEach(function (it) {
       ctx.font = FONT;
+      if (slim && isKey(it)) it = Object.assign({}, it, { sub: null });
       var mainW = ctx.measureText(it.text).width;
       var subW = it.sub ? ctx.measureText(it.sub).width : 0;
-      var h = it.sub ? 36 : 20;
+      var h = it.sub ? 36 : keyH;
       var w = axisW - 6;
       var textW = Math.max(mainW, subW) + 8;
-      if (room < h) { dropped++; return; }
+      if (room < h) { dropped++; if (isKey(it)) skipped.push(it.text); return; }
       room -= h + 1;
       var best = {x:axisX + 3, y:it.y - h/2, w, h, price:it.price};
       best.text = it.text;
@@ -185,7 +195,85 @@
         ctx.fillText(r.sub, r.x + 4, r.y + 26);
       }
     });
-    return { placed: placed, dropped: dropped };
+    return { placed: placed, dropped: dropped, skipped: skipped };
+  }
+
+  /* ---------- 標籤分級：0 關鍵價位、1 主級浪點、2 次要修浪與輔助註記 ---------- */
+  function labelName(text) {
+    return String(text || '').replace(/^◀ /, '').replace(/(?:\s+[\d,]+(?:\.\d+)?)+$/, '').trim();
+  }
+  function labelTier(rq) {
+    if (rq.tape) return 1;
+    var name = labelName(rq.text);
+    if (rq.group) return rq.group === 'pattern' ? 0 : 2;
+    if (/頸線|[上下]軌|箱[頂底]|目標/.test(name)) return 0;
+    if (rq.railEnd) return 0;
+    if (rq.fixed || rq.small || rq.prio > 1) return 2;
+    if (/^修/.test(name) || /^\d{2,}$/.test(name)) return 2;
+    return 1;
+  }
+  // 同一根 K 棒上的同一個轉折只留一個標籤；斜線軌只由軌端標一次。
+  function mergeMarkLabels(requests, rails, index) {
+    var railKey = function (name) { var m = /[上下]軌/.exec(name); return m ? m[0] : ''; };
+    var sameName = function (a, b) {
+      var norm = function (s) { return s.replace(/[()\[\]]/g, '').toLowerCase(); };
+      return norm(a) === norm(b) || (!!railKey(a) && railKey(a) === railKey(b));
+    };
+    var kept = [];
+    var owned = rails.filter(function (r) {
+      return requests.some(function (rq) { return rq.railEnd && railKey(labelName(rq.text)) === r; });
+    });
+    requests.forEach(function (rq) {
+      if (rq.tape || rq.fixed || !rq.barKey) { kept.push(rq); return; }
+      var name = labelName(rq.text);
+      var rail = railKey(name);
+      if (rail && owned.indexOf(rail) >= 0) {
+        if (rq.railEnd) kept.push(rq);
+        return;
+      }
+      if (rq.bare) {
+        var twin = kept.find(function (o) {
+          if (o.fixed || o.small || o.barKey !== rq.barKey) return false;
+          return sameName(labelName(o.text), name) || Math.abs(o.price - rq.price) <= Math.abs(rq.price) * 0.002;
+        });
+        if (twin) return;
+        rq.text = name + ' ' + fmtPx(rq.price, index);
+      }
+      kept.push(rq);
+    });
+    return kept;
+  }
+  // 關鍵標籤在原位附近找不到空位時，擴大到整個價格區搜尋，取離原點近且少壓 K 棒的位置。
+  function rescueSpot(rq, w, h, box, taken, candles, pole) {
+    var maxX = box.x1 - w - 1, maxY = box.y1 - h - 1;
+    if (maxX < box.x0 || maxY < box.y0) return null;
+    var clampX = function (v) { return Math.max(box.x0 + 1, Math.min(maxX, v)); };
+    var clampY = function (v) { return Math.max(box.y0 + 1, Math.min(maxY, v)); };
+    var xs = [];
+    for (var dx = 0; dx <= box.x1 - box.x0; dx += Math.max(16, Math.round(w / 3))) {
+      xs.push(clampX(rq.x - w / 2 + dx));
+      if (dx) xs.push(clampX(rq.x - w / 2 - dx));
+    }
+    var best = null, bestCost = Infinity;
+    var near = (candles || []).filter(function (c) { return c.x + c.w >= box.x0 && c.x <= box.x1; });
+    for (var y = box.y0 + 1; y <= maxY + 5; y += 6) {
+      var cy = clampY(y);
+      var dy = Math.abs(cy + h / 2 - rq.y);
+      if (dy >= bestCost) continue;
+      var wrong = pole === 'up' ? cy + h / 2 > rq.y + 2 : pole === 'down' ? cy + h / 2 < rq.y - 2 : false;
+      for (var i = 0; i < xs.length; i++) {
+        var cost = dy + Math.abs(xs[i] + w / 2 - rq.x) * 0.6 + (wrong ? 40 : 0);
+        if (cost >= bestCost) continue;
+        var r = { x: xs[i], y: cy, w: w, h: h };
+        var pad = { x: r.x - 3, y: r.y - 2, w: w + 6, h: h + 4 };
+        if (taken.some(function (o) { return overlap(pad, o); })) continue;
+        for (var k = 0; k < near.length && cost < bestCost; k++) {
+          if (overlap(r, near[k])) cost += 6;
+        }
+        if (cost < bestCost) { best = r; bestCost = cost; }
+      }
+    }
+    return best;
   }
 
   function labelPole(rq) {
@@ -204,7 +292,7 @@
   }
 
   /* ---------- 圖內標籤：極性鎖定同側、偏移有上限、邊界同高側放 ---------- */
-  function scheduleLabels(ctx, requests, box, reserved, candles) {
+  function scheduleLabels(ctx, requests, box, reserved, candles, graded) {
     requests = dedupLabelRequests(requests);
     var placed = [];
     var dropped = 0;
@@ -221,8 +309,10 @@
     var late = requests.map(function (rq) { return rq.order; }).filter(function (n) { return n != null; })
       .sort(function (a, b) { return b - a; }).slice(0, 2);
     requests.sort(function (a, b) {
-      return labelRank(a, peak, valley, late) - labelRank(b, peak, valley, late) || b.order - a.order;
+      return (graded ? labelTier(a) - labelTier(b) : 0) ||
+        labelRank(a, peak, valley, late) - labelRank(b, peak, valley, late) || b.order - a.order;
     });
+    var skipped = [];
     requests.forEach(function (rq) {
       ctx.font = FONT;
       var w = ctx.measureText(rq.text).width + 6;
@@ -276,6 +366,11 @@
           break;
         }
       }
+      if (!hit && graded && labelTier(rq) < 2) {
+        hit = rescueSpot(rq, w, h, box, placed.concat(reserved), candles, pole);
+        if (hit) hit.rescued = true;
+        else skipped.push(rq.text);
+      }
       if (!hit) { dropped += 1; rq.hidden = true; return; }
       hit.text = rq.text;
       hit.prio = rq.prio;
@@ -293,7 +388,11 @@
         var ey = r.side ? r.y + r.h / 2 : (r.pole === 'down' ? r.y : r.y + r.h);
         var same = r.pole === 'up' ? r.y <= r.ay + 1 : r.y + r.h >= r.ay - 1;
         var near = Math.abs((r.y + r.h / 2) - r.ay) <= 56;
-        if (same && near) {
+        if (r.rescued) {
+          ex = Math.max(r.x, Math.min(r.x + r.w, r.ax));
+          ey = Math.max(r.y, Math.min(r.y + r.h, r.ay));
+        }
+        if ((same && near) || r.rescued) {
           ctx.setLineDash([]);
           ctx.strokeStyle = r.color;
           ctx.globalAlpha = 0.6;
@@ -321,13 +420,14 @@
       ctx.textBaseline = 'middle';
       ctx.fillText(r.text, r.x + 3, r.y + r.h / 2);
     });
-    return { placed: placed, dropped: dropped };
+    return { placed: placed, dropped: dropped, skipped: skipped };
   }
 
   /* ---------- 水平線標籤（型態邊界、黃金切割）：沿線找空位，避開已排好的浪號與釘選 ---------- */
-  function scheduleLineLabels(ctx, requests, box, taken) {
+  function scheduleLineLabels(ctx, requests, box, taken, candles) {
     var placed = [];
     var dropped = 0;
+    var skipped = [];
     var h = 17, gap = 3;
     var spanW = box.x1 - box.x0;
     var hits = function (r, o) {
@@ -336,20 +436,33 @@
     dedupLabelRequests(requests).slice().sort(function (a, b) { return a.prio - b.prio; }).forEach(function (rq) {
       ctx.font = FONT_SMALL;
       var w = Math.ceil(ctx.measureText(rq.text).width) + 8;
-      if (w + 4 > spanW || box.y1 - box.y0 < h) { dropped += 1; return; }
+      if (w + 4 > spanW || box.y1 - box.y0 < h) {
+        dropped += 1;
+        if (labelTier(rq) === 0) skipped.push(rq.text);
+        return;
+      }
       var room = spanW - w - 4;
       var xs = [0, 0.25, 0.5, 0.75, 1].map(function (f) { return box.x0 + 2 + room * (rq.align === 'right' ? 1 - f : f); });
       var up = rq.y - h - 1, down = rq.y + 2;
       var ys = rq.below ? [down, up] : [up, down];
       for (var k = 1; k <= 3; k++) ys.push(up - k * (h + 2), down + k * (h + 2));
       var hit = null;
-      for (var i = 0; i < ys.length && !hit; i++) {
-        for (var j = 0; j < xs.length; j++) {
-          var r = { x: xs[j], y: Math.max(box.y0 + 1, Math.min(box.y1 - h - 1, ys[i])), w: w, h: h };
-          if (taken.some(function (o) { return hits(r, o); }) || placed.some(function (o) { return hits(r, o); })) continue;
-          hit = r;
-          break;
+      // 先在貼線的兩列找不壓 K 棒的位置，找不到再照原順序。
+      for (var pass = candles ? 0 : 1; pass < 2 && !hit; pass++) {
+        var reach = pass === 0 ? 2 : ys.length;
+        for (var i = 0; i < reach && !hit; i++) {
+          for (var j = 0; j < xs.length; j++) {
+            var r = { x: xs[j], y: Math.max(box.y0 + 1, Math.min(box.y1 - h - 1, ys[i])), w: w, h: h };
+            if (taken.some(function (o) { return hits(r, o); }) || placed.some(function (o) { return hits(r, o); })) continue;
+            if (pass === 0 && candles.some(function (o) { return overlap(r, o); })) continue;
+            hit = r;
+            break;
+          }
         }
+      }
+      if (!hit && labelTier(rq) === 0) {
+        hit = rescueSpot({ x: xs[0] + w / 2, y: rq.y }, w, h, box, taken.concat(placed), candles, '');
+        if (!hit) skipped.push(rq.text);
       }
       if (!hit) { dropped += 1; return; }
       hit.text = rq.text;
@@ -378,7 +491,7 @@
       ctx.textBaseline = 'middle';
       ctx.fillText(r.text, r.x + 4, cy);
     });
-    return { placed: placed, dropped: dropped };
+    return { placed: placed, dropped: dropped, skipped: skipped };
   }
 
   // 均線陣列涵蓋完整歷史，日 K 可能只帶末端一段；一律以最後一根正式收盤柱對齊陣列末端。
@@ -547,6 +660,29 @@
     return lines;
   }
 
+  // 長句依實際寬度換行，優先斷在標點或空白。
+  function wrapChars(ctx, text, width) {
+    if (ctx.measureText(text).width <= width) return [text];
+    const rows = [];
+    let row = '';
+    for (const ch of text) {
+      if (row && ctx.measureText(row + ch).width > width) {
+        const cut = Math.max(...['，', '；', '、', ' ', '　', '）'].map(s => row.lastIndexOf(s)));
+        const at = cut >= row.length * 0.5 ? cut + 1 : row.length;
+        rows.push(row.slice(0, at).trim());
+        row = row.slice(at).trimStart();
+      }
+      row += ch;
+    }
+    if (row.trim()) rows.push(row.trim());
+    return rows;
+  }
+
+  function hasRails(opts) {
+    return ((opts.patternBound || {}).edges || []).some(function (e) { return e && e.start_px != null && e.end_px != null; }) ||
+      (opts.segments || []).some(function (s) { return s.layer === 'pattern_bound' && s.start_point && s.end_point; });
+  }
+
   function drawPane(canvas, hud, opts) {
     var g = prep(canvas);
     var gh = prep(hud);
@@ -567,7 +703,7 @@
     const sub = wrapParts(gh.ctx, !daily && opts.subTag || '', W - 16);
     var hudH = HUD_H + (narrow ? 22 : 0) + sub.length * SUB_H;
     var tgtH = daily ? 18 : 0;
-    var maPad = daily ? 16 : 0;
+    var maPad = daily && (!narrow || opts.layers.ma) ? 16 : 0;
     var plot = { x0: PAD_L, x1: W - axisW, y0: hudH + tgtH + maPad, y1: H - TIME_H };
     out.hudBox = { x: 0, y: 0, w: W, h: hudH };
     out.targetBar = daily ? { x: 0, y: hudH, w: W, h: tgtH } : null;
@@ -579,9 +715,12 @@
       ctx.font = '13px -apple-system, "PingFang TC", "Noto Sans TC", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(opts.unavailable, (plot.x0 + plot.x1) / 2, (plot.y0 + plot.y1) / 2);
+      var noteRows = wrapChars(ctx, String(opts.unavailable), plot.x1 - plot.x0 - 16);
+      var noteY = (plot.y0 + plot.y1) / 2 - (noteRows.length - 1) * 10;
+      noteRows.forEach(function (row, n) { ctx.fillText(row, (plot.x0 + plot.x1) / 2, noteY + n * 20); });
       ctx.textAlign = 'left';
       out.status = 'unavailable';
+      out.note = String(opts.unavailable);
       out.hud = drawHud(gh, opts.hudTitle, null, sub);
       return out;
     }
@@ -593,7 +732,7 @@
     }
     var key = opts.basis === 'raw' ? 'ohlc_raw' : 'ohlc_adj';
     if (opts.pane === 'minute') key = 'ohlc_raw';
-    var volRatio = opts.compact ? 0 : VOL_RATIO;
+    var volRatio = opts.compact ? 0 : narrow ? 0.15 : VOL_RATIO;
     var vy0 = plot.y1 - (plot.y1 - plot.y0) * volRatio;
     var price = { x0: plot.x0, x1: plot.x1, y0: plot.y0 + 4, y1: vy0 - (volRatio ? 4 : 2) };
     var innerY0 = price.y0 + LABEL_PAD_TOP;
@@ -730,6 +869,7 @@
         if (pb && pb.missing_coords !== true) {
           var roles = pb.line_roles || [];
           var boundLines = [];
+          out.boundLines = boundLines;
           if (pb.upper_px != null) boundLines.push({ px: Number(pb.upper_px), role: roles[0] || '上緣' });
           if (pb.lower_px != null && Number(pb.lower_px) !== Number(pb.upper_px)) {
             boundLines.push({ px: Number(pb.lower_px), role: roles[1] || '下緣' });
@@ -737,6 +877,8 @@
           if (pb.neck_px != null && Number(pb.neck_px) !== Number(pb.upper_px) && Number(pb.neck_px) !== Number(pb.lower_px)) {
             boundLines.push({ px: Number(pb.neck_px), role: '頸線' });
           }
+          // 斜線軌只畫兩端點連成的線段，不在終點價另補水平線。
+          if (pb.shape === 'sloped' && hasRails(opts)) boundLines.length = 0;
           boundLines.forEach(function (ln) {
             if (!Number.isFinite(ln.px)) return;
             var yb = yOf(ln.px);
@@ -877,7 +1019,30 @@
     }
 
     var structural = opts.basis === 'adj' || opts.pane === 'minute';
-    if (structural && !opts.tape) drawSegments(ctx, opts, bars, start, end, xOf, yOf, price, labelReq);
+    var bound = opts.patternBound || {};
+    var rails = [];
+    var segOpts = opts;
+    if (daily && bound.shape === 'sloped' && bound.missing_coords !== true) {
+      var edges = (bound.edges || []).filter(function (e) { return e && e.start_px != null && e.end_px != null; });
+      var segsAll = opts.segments || [];
+      var railSegs = segsAll.filter(function (s) { return s.layer === 'pattern_bound' && s.start_point && s.end_point; });
+      if (!railSegs.length && edges.length) {
+        railSegs = edges.map(function (e) {
+          var kind = e.side === 'lower' ? 'BOTTOM' : 'TOP';
+          return { layer: 'pattern_bound', role: e.role, status: bound.confirmed ? 'confirmed' : 'candidate_or_active',
+            start_point: { trade_date: e.start_date, price: Number(e.start_px), kind: kind, label: e.role },
+            end_point: { trade_date: e.end_date, price: Number(e.end_px), kind: kind, label: e.role } };
+        });
+      }
+      segOpts = Object.assign({}, opts, { segments: segsAll.filter(function (s) { return s.layer !== 'pattern_bound'; }).concat(railSegs), slopedRails: true });
+      if (structural && opts.layers.pattern && !opts.compact) {
+        rails = railSegs.map(function (s) { return (/[上下]軌/.exec(String(s.role || s.end_point.label || '')) || [''])[0]; }).filter(Boolean);
+        out.railEdges = railSegs.map(function (s) {
+          return { role: s.role || s.end_point.label, from: s.start_point.price, to: s.end_point.price };
+        });
+      }
+    }
+    if (structural && !opts.tape) drawSegments(ctx, segOpts, bars, start, end, xOf, yOf, price, labelReq);
     var hasMacroWave = daily && (opts.segments || []).some(function (s) {
       return s.layer === 'macro_wave' && s.start_point && s.end_point;
     });
@@ -932,6 +1097,8 @@
         color: current ? changeColor(live.change) : C.price, prio: PRIORITY.price, kind: 'price' });
     }
     var axisBox = { y0: price.y0, y1: price.y1 };
+    // 手機價格區放不下全部關鍵膠囊時，右軸往下借用成交量旁的空間。
+    if (axisItems.reduce(function (sum, it) { return sum + (it.sub ? 37 : 21); }, 0) > axisBox.y1 - axisBox.y0) axisBox = { y0: plot.y0, y1: plot.y1 };
     var sched = scheduleAxis(ctx, axisItems, axisBox, plot.x1, axisW);
     out.capsules = sched.placed;
     out.dropped.capsules = sched.dropped;
@@ -968,16 +1135,36 @@
     for (const above of [true, false]) {
       const far = pins.filter(l => l.kind === 'target' && (l.price > range.hi) === above);
       if (far.length) grouped.push({...far[0], text: far.length === 1 ? far[0].text :
-        far.map(function (item, idx) { return '目標 ' + (idx + 1) + ': ' + item.text; }).join('｜')});
+        far.map(function (item, idx) { return /^目標/.test(item.text) ? item.text : '目標 ' + (idx + 1) + ': ' + item.text; }).join('｜'),
+        short: far.length > 1 ? far[0].text + ' 等' + far.length + '個' : far[0].text});
     }
+    var topY = price.y0 + 1, botY = price.y1 - 21;
+    var keySkipped = sched.skipped.slice();
     grouped.forEach(function (lv) {
       var upPin = lv.price > range.hi;
-      var text = (upPin ? '▲ ' : '▼ ') + lv.text;
+      var arrow = upPin ? '▲ ' : '▼ ';
+      var text = arrow + lv.text;
       ctx.font = FONT;
       var w = ctx.measureText(text).width + 8;
       var x = (upPin ? topX : botX) - w;
-      if (x < plot.x0 + 60) return;
-      var r = { x: x, y: upPin ? price.y0 + 1 : price.y1 - 21, w: w, h: 20 };
+      if (x < plot.x0 + 60) {
+        // 整串放不下就只留最近的一個；同一列放不下就往內換一列。
+        if (lv.short) {
+          text = arrow + lv.short;
+          w = ctx.measureText(text).width + 8;
+          if (w > plotW - 8) { text = arrow + lv.short.split('｜')[0]; w = ctx.measureText(text).width + 8; }
+          x = (upPin ? topX : botX) - w;
+        }
+        if (x < plot.x0 + 2 && (upPin ? topX : botX) < plot.x1 - 4) {
+          if (upPin) { topX = plot.x1 - 4; topY += 22; } else { botX = plot.x1 - 4; botY -= 22; }
+          x = (upPin ? topX : botX) - w;
+        }
+        if (x < plot.x0) {
+          if (lv.kind !== 'target' || lv.prio === (targets[0] || {}).prio) keySkipped.push(text);
+          return;
+        }
+      }
+      var r = { x: x, y: upPin ? topY : botY, w: w, h: 20 };
       if (upPin) topX = x - 4; else botX = x - 4;
       ctx.fillStyle = FILL[lv.kind] || lv.color;
       ctx.fillRect(r.x, r.y, r.w, r.h);
@@ -990,12 +1177,22 @@
     });
 
     var labelBox = { x0: plot.x0, x1: plot.x1, y0: price.y0, y1: price.y1 };
-    var ls = scheduleLabels(ctx, dedupLabelRequests(labelReq), labelBox, pinReserved, candles);
-    var ll = scheduleLineLabels(ctx, lineReq, labelBox, pinReserved.concat(ls.placed));
-    out.labels = ls.placed.concat(ll.placed).map(function (r) {
+    // 排版順序：關鍵價位 → 主級浪點 → 次要標籤 → 輔助線標。
+    var marks = daily ? dedupLabelRequests(mergeMarkLabels(labelReq, rails, index)) : dedupLabelRequests(labelReq);
+    var isKeyLabel = function (rq) { return labelTier(rq) < 2; };
+    var isRest = function (rq) { return !isKeyLabel(rq); };
+    var taken = pinReserved.slice();
+    var runs = [];
+    var run = function (res) { runs.push(res); taken = taken.concat(res.placed); };
+    run(scheduleLineLabels(ctx, lineReq.filter(isKeyLabel), labelBox, taken, candles));
+    run(scheduleLabels(ctx, marks.filter(isKeyLabel), labelBox, taken, candles, true));
+    run(scheduleLabels(ctx, marks.filter(isRest), labelBox, taken, candles, true));
+    run(scheduleLineLabels(ctx, lineReq.filter(isRest), labelBox, taken, candles));
+    out.labels = [].concat.apply([], runs.map(function (res) { return res.placed; })).map(function (r) {
       return { x: r.x, y: r.y, w: r.w, h: r.h, text: r.text, prio: r.prio, pole: r.pole, ay: r.ay, group: r.group || 'mark' };
     });
-    out.dropped.labels = ls.dropped + ll.dropped;
+    out.dropped.labels = runs.reduce(function (sum, res) { return sum + res.dropped; }, 0);
+    out.dropped.key = keySkipped.concat.apply(keySkipped, runs.map(function (res) { return res.skipped; }));
     out.labelOverlaps = 0;
     out.labelMinGap = null;
     if (out.labels.length) {
@@ -1011,7 +1208,8 @@
       if (gap !== Infinity) out.labelMinGap = gap;
     }
 
-    out.timeTicks = drawTimeAxis(ctx, opts, bars, start, end, xOf, plot, spacing);
+    out.timeBoxes = [];
+    out.timeTicks = drawTimeAxis(ctx, opts, bars, start, end, xOf, plot, spacing, out.timeBoxes);
     out.hover = function (x, date, y) {
       gh.ctx.clearRect(0, 0, W, H);
       var cursor = date || (x != null && out.hit(x));
@@ -1074,7 +1272,7 @@
         const px = range.hi - (cy-price.y0)*span/(price.y1-price.y0);
         out.cursor = crosshair(gh.ctx, xOf(idx), cy, fmtPx(px,index), b, b[key], plot, price, axisW, index,
           out.capsules, candles, opts.hoverBox !== false,
-          daily && opts.chips ? chipHoverRows(opts.chips, b.trade_date, price.y1 - price.y0 < 220, {
+          daily && opts.chips ? chipHoverRows(opts.chips, b.trade_date, price.y1 - price.y0 < 220 || narrow, {
             is_live_overlay: !!b.is_live_overlay,
             as_of: opts.chipAsOf || (opts.live && (opts.live.official_date || opts.live.as_of))
               || (((opts.presentation || {}).header || {}).as_of_date)
@@ -1164,7 +1362,8 @@
       ctx.stroke();
       ctx.restore();
       var prio = macro ? 0 : pattern ? 1 : 2;
-      if (startsLeft && daily) {
+      var rail = pattern && opts.slopedRails;
+      if (startsLeft && daily && !rail) {
         var t = (price.x0 - xa) / ((xb - xa) || 1);
         var yEdge = ya + (yb - ya) * Math.max(0, Math.min(1, t));
         var leftPole = (s.start_point.kind === 'BOTTOM' || s.start_point.kind === 'L') ? 'down' : 'up';
@@ -1173,7 +1372,8 @@
       [[s.start_point, xa, ya, startsLeft], [s.end_point, xb, yb, false]].forEach(function (p) {
         var pt = p[0];
         if (p[3] || !pt || !(pt.label || pt.display_text)) return;
-        var id = keyOf(pt) + '|' + pt.price;
+        if (rail && pt !== s.end_point) return;
+        var id = (rail ? 'rail|' : '') + keyOf(pt) + '|' + pt.price;
         if (seen[id]) return;
         seen[id] = true;
         if (p[1] < price.x0 || p[1] > price.x1) return;
@@ -1182,7 +1382,7 @@
         var pole = (pt.kind === 'BOTTOM' || pt.kind === 'L') ? 'down' : 'up';
         (minuteOnDaily ? subLabels : labelReq).push({ x: p[1], y: p[2], text: pointText(pt), top:yOf(candle.h), bottom:yOf(candle.l),
           kind: pt.kind, pole: pole, prio: prio, color: color, small: !macro, order: order,
-          price: pt.price, barKey: keyOf(pt) });
+          price: pt.price, barKey: keyOf(pt), railEnd: !!rail });
       });
       order += 1;
     });
@@ -1275,27 +1475,41 @@
       labelReq.push({
         x: pt.x, y: pt.y, text: pt.label, kind: pt.kind || 'wave',
         pole: (pt.kind === 'L' || pt.kind === 'BOTTOM') ? 'down' : 'up',
-        prio: 0, color: C.macro, small: false, order: q, price: pt.price,
+        prio: 0, color: C.macro, small: false, order: q, price: pt.price, bare: true,
         barKey: String(bars[pt.i] && bars[pt.i].trade_date || ''),
         top: candle ? yOf(candle.h) : pt.y - 12, bottom: candle ? yOf(candle.l) : pt.y + 12
       });
     }
   }
 
-  function drawTimeAxis(ctx, opts, bars, start, end, xOf, plot, spacing) {
+  function drawTimeAxis(ctx, opts, bars, start, end, xOf, plot, spacing, boxes) {
     ctx.fillStyle = C.axisText;
     ctx.font = FONT_SMALL;
     ctx.textBaseline = 'middle';
     var y = plot.y1 + TIME_H / 2;
     var lastX = -Infinity;
+    var lastRight = -Infinity;
+    // 依實際字寬留至少 8px 間距，放不下就跳過。
+    var widthOf = function (text) {
+      return ctx.measureText ? ctx.measureText(text).width : String(text).length * 8;
+    };
+    var fits = function (text, x) { return x >= lastRight + 8; };
+    var stamp = function (text, x) {
+      var w = widthOf(text);
+      ctx.fillText(text, x, y);
+      lastRight = x + w;
+      if (boxes) boxes.push({ text: text, x: x, w: w });
+    };
     if (opts.tape) {
       const ticks = [];
       for (let m = 540; m <= opts.live.session_end_minute; m += 30) {
         if ((m-540)*spacing - lastX < 44) continue;
-        lastX = (m-540)*spacing;
         const tick = String(Math.floor(m / 60)).padStart(2, '0') + (m % 60 ? ':30' : ':00');
+        const tx = plot.x0 + (m - 540 + .5) * spacing;
+        if (!fits(tick, tx)) continue;
+        lastX = (m-540)*spacing;
         ticks.push(tick);
-        ctx.fillText(tick, plot.x0 + (m - 540 + .5) * spacing, y);
+        stamp(tick, tx);
       }
       return ticks;
     }
@@ -1308,7 +1522,9 @@
         prevMonth = m;
         var x = xOf(i);
         if (x - lastX < MIN_DATE_GAP || x > plot.x1 - 30) continue;
-        ctx.fillText(spacing < 30 ? td.slice(0, 4) + '/' + td.slice(4, 6) : td.slice(4, 6) + '/' + td.slice(6), Math.max(plot.x0, x), y);
+        var dayText = spacing < 30 ? td.slice(0, 4) + '/' + td.slice(4, 6) : td.slice(4, 6) + '/' + td.slice(6);
+        if (!fits(dayText, Math.max(plot.x0, x))) continue;
+        stamp(dayText, Math.max(plot.x0, x));
         lastX = x;
       }
       return;
@@ -1316,17 +1532,25 @@
     var perDay = {};
     for (var k = start; k < end; k++) perDay[bars[k].trade_date] = (perDay[bars[k].trade_date] || 0) + 1;
     var prevDay = null;
+    var dayEnd = start;
     for (var j = start; j < end; j++) {
       var d = String(bars[j].trade_date || '');
       var xx = xOf(j);
       if (d !== prevDay) {
         prevDay = d;
-        ctx.fillText(d.slice(4, 6) + '/' + d.slice(6, 8), Math.max(plot.x0, xx), y);
+        dayEnd = j + (perDay[d] || 1);
+        var dateText = d.slice(4, 6) + '/' + d.slice(6, 8);
+        var dx = Math.max(plot.x0, xx);
+        if (!fits(dateText, dx)) continue;
+        stamp(dateText, dx);
         lastX = xx;
         continue;
       }
       if ((perDay[d] || 0) * spacing >= 110 && xx - lastX >= MIN_DATE_GAP && xx < plot.x1 - 30) {
-        ctx.fillText(bars[j].time || String(bars[j].timestamp || '').slice(11, 16), xx, y);
+        var clock = bars[j].time || String(bars[j].timestamp || '').slice(11, 16);
+        // 時間刻度不佔用下一個日期的位置。
+        if (!fits(clock, xx) || (dayEnd < end && xx + widthOf(clock) + 8 > xOf(dayEnd))) continue;
+        stamp(clock, xx);
         lastX = xx;
       }
     }
@@ -1395,22 +1619,41 @@
     ctx.beginPath(); ctx.moveTo(plot.x1-5,y); ctx.lineTo(plot.x1,tagY+9); ctx.stroke();
     pill(plot.x1,tagY,axisW,px);
     if (!showBox) { ctx.restore(); return null; }
-    const base = rows.length;
     if (chip) rows.push(...chip.rows);
-    const w = Math.min(Math.max(...rows.map(s=>ctx.measureText(s).width))+20, plot.x1-plot.x0-12);
-    const h = rows.length*19+12+(chip ? 10 : 0);
-    const {x: a, y: t} = hoverCorner(x, y, w, h, price, candles);
+    // 太長的列換行，不壓扁字。
+    const src = rows.splice(0);
+    const extraH = 12 + (chip ? 10 : 0);
+    let right = plot.x1;
+    const marksAt = [];
+    const lay = () => {
+      rows.length = marksAt.length = 0;
+      src.forEach(s => { marksAt.push(rows.length); rows.push(...wrapChars(ctx, String(s ?? ''), right - plot.x0 - 32)); });
+      marksAt.push(rows.length);
+    };
+    lay();
+    // 窄圖換行後太高，就暫時借用右軸的寬度。
+    if (rows.length * 19 + extraH > plot.y1 - plot.y0 - 8) { right = plot.x1 + axisW; lay(); }
+    const base = marksAt[4];
+    const split = chip ? marksAt[4 + chip.split] : 0;
+    const w = Math.min(Math.max(...rows.map(s=>ctx.measureText(s).width))+20, right-plot.x0-12);
+    const step = Math.max(14, Math.min(19, (plot.y1 - 4 - extraH) / rows.length));
+    const h = rows.length*step+extraH;
+    const area = { x0: plot.x0, x1: right, y0: h + 8 > price.y1 - price.y0 ? plot.y0 : price.y0,
+      y1: h + 8 > price.y1 - price.y0 ? plot.y1 : price.y1 };
+    let {x: a, y: t} = hoverCorner(x, y, w, h, area, candles);
+    a = Math.max(plot.x0 + 2, Math.min(right - w - 2, a));
+    t = Math.max(2, Math.min(plot.y1 - h - 2, t));
     ctx.fillStyle = 'rgba(11,15,23,0.62)';
     ctx.beginPath(); ctx.roundRect(a,t,w,h,7); ctx.fill(); ctx.stroke();
     rows.forEach((r,i) => {
-      const layer = !chip || i < base ? 0 : i < base + chip.split ? 1 : 2;
-      ctx.fillStyle = i === 0 ? C.confirm : i === 3 ? changeColor(parseFloat(b.change_text_pct)) : layer === 2 ? C.axisText : C.macro;
-      ctx.fillText(r,a+8,t+16+i*19+(layer === 2 ? 10 : layer === 1 ? 5 : 0),w-16);
+      const layer = !chip || i < base ? 0 : i < split ? 1 : 2;
+      ctx.fillStyle = i < marksAt[1] ? C.confirm : i >= marksAt[3] && i < base ? changeColor(parseFloat(b.change_text_pct)) : layer === 2 ? C.axisText : C.macro;
+      ctx.fillText(r,a+8,t+16+i*step+(layer === 2 ? 10 : layer === 1 ? 5 : 0));
     });
     if (chip) {
       ctx.strokeStyle = '#475569';
-      for (const [row, off] of [[base, 2], [base + chip.split, 7]]) {
-        ctx.beginPath(); ctx.moveTo(a+8, t+6+row*19+off); ctx.lineTo(a+w-8, t+6+row*19+off); ctx.stroke();
+      for (const [row, off] of [[base, 2], [split, 7]]) {
+        ctx.beginPath(); ctx.moveTo(a+8, t+6+row*step+off); ctx.lineTo(a+w-8, t+6+row*step+off); ctx.stroke();
       }
     }
     ctx.restore();
@@ -1423,7 +1666,7 @@
     if (!shape || shape === '未判') shape = '';
     var vol = info && info.vol;
     if (vol == null && info && info.bar) vol = info.bar.volume;
-    var vol0 = Number(vol) === 0;
+    var vol0 = !!info && vol != null && vol !== '' && Number(vol) === 0 && !info.index;
     var mark = vol0 ? '收盤合成桶（0量）' : (shape || (q && q.naked_k_text) || '');
     return [q && q.live_date ? '即時 ' + q.price_text : '', (q && q.change_pct_text) || (info && info.pct), mark].filter(Boolean).join('  ');
   }
