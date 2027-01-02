@@ -159,6 +159,39 @@ def test_p1_5_rotation_drops_runup_on_adjusted_prices(tmp_path, monkeypatch):
     assert "8808" in pick()
 
 
+def test_p1_5_rotation_rejects_bear_and_inverted_guard():
+    ok = {"entry_ref_px": 100.0, "defense_px": 95.0, "invalidation_px": 92.0,
+          "primary_code": "IMPULSE_BULL", "direction": "bull"}
+    assert ss.rotation_long_ok(ok)
+    assert ss.rotation_long_ok({**ok, "primary_code": "COILING_SQUEEZE_WAIT", "direction": None})
+    assert ss.rotation_long_ok({"entry_ref_px": 100.0, "defense_px": None})
+    for bad in ({"direction": "bear"}, {"primary_code": "WEDGE_RISING", "direction": None},
+                {"primary_code": "IMPULSE_BEAR", "direction": None}, {"primary_code": "DOUBLE_TOP", "direction": "both"},
+                {"primary_code": "APPROACHING_UP_BREAKDOWN", "direction": None},
+                {"defense_px": 100.0}, {"defense_px": 104.0}, {"defense_px": None, "invalidation_px": 110.0}):
+        assert not ss.rotation_long_ok({**ok, **bad}), bad
+    assert not ss.rotation_long_ok(ok, {"levels": {"short_defense_px": 101.0}})
+    assert ss.rotation_long_ok(ok, {"levels": {"short_defense_px": 97.0}})
+
+
+def test_p1_5_rotation_scan_drops_bear_rows(tmp_path, monkeypatch):
+    db = tmp_path / "rot.db"
+    _seed(db)
+    bull = {"levels": {"defense_px": 95.0, "invalidation_px": 94.0, "confirm_px": 110.0},
+            "verdict": {"primary_code": "IMPULSE_BULL", "direction": "bull"}}
+    bear = {"levels": {"defense_px": 108.0, "invalidation_px": 110.0, "confirm_px": 100.0},
+            "verdict": {"primary_code": "WEDGE_RISING", "direction": "bear"}}
+    charts = {}
+    monkeypatch.setattr("chart_payload_v2.build_chart_payload_v2", lambda sid, *_a, **_k: charts.get(sid, bull))
+    pick = lambda: [r["symbol"] for r in ss.scan_rotation_unfired_candidates(str(db), as_of=ROT_DAY)]  # noqa: E731
+    everyone = pick()
+    assert len(everyone) >= 2
+    charts[everyone[0]] = bear
+    assert pick() == everyone[1:]
+    charts.update({sid: bear for sid in everyone})
+    assert pick() == []
+
+
 # ---------------------------------------------------------------- P1-2 / P1-16 / P2-24
 def _brief(payload, **kw):
     return srb.build_stock_risk_brief(payload=payload, **kw)
@@ -300,31 +333,101 @@ def _split_minutes(scale):
     return bars, daily
 
 
+def _canvas_adj_ratio(bar):
+    raw, adj = bar["ohlc_raw"]["c"], bar["ohlc_adj"]["c"]
+    return adj / raw if raw > 0 and adj > 0 else 1
+
+
+def _assert_canvas_aligned(payload, ex_day):
+    """照現行 canvas.js 的畫法：分 K 圖直接畫、日 K 圖乘一次當日還原比例。"""
+    daily = {b["trade_date"]: b for b in payload["bars_daily"]}
+    subs = [s for s in payload["overlay_segments"] if s["layer"] == "subwave_60m_30m"]
+    assert subs
+    seen = set()
+    for s in subs:
+        assert s["price_basis"] == "raw"
+        minutes = {b["timestamp"]: b for b in payload[f"bars_{s['source_tf']}"]}
+        for pt in (s["start_point"], s["end_point"]):
+            side = "h" if pt["kind"] == "TOP" else "l"
+            bar = minutes[pt["time"]]
+            assert pt["price_basis"] == "raw"
+            assert pt["price"] == bar["ohlc_raw"][side]
+            on_daily = pt["price"] * _canvas_adj_ratio(daily[pt["trade_date"]])
+            assert on_daily == pytest.approx(bar["ohlc_adj"][side], rel=1e-5)
+            day = daily[pt["trade_date"]]["ohlc_adj"]
+            assert day["l"] * 0.999 <= on_daily <= day["h"] * 1.001
+            seen.add(pt["trade_date"] < ex_day)
+    assert seen == {True, False}
+    return subs
+
+
 @pytest.mark.parametrize("scale", [1.0, 0.28])
 def test_p1_4_subwaves_use_adjusted_prices(scale):
     bars, daily = _split_minutes(scale)
     pairs = {b["trade_date"]: (b["ohlc_raw"]["c"], b["ohlc_adj"]["c"]) for b in daily}
     top = max(b["ohlc_adj"]["h"] for b in daily) + 0.01
     fixed = cp2.adjust_minutes(bars, cp2.minute_adj_factors(bars, pairs))
-    segs = cp2._subwave_segments(fixed, source_tf="30m", basis="adj")
-    assert segs and all(s["price_basis"] == "adj" and s["end_point"]["price"] <= top for s in segs)
+    segs = cp2._subwave_segments(fixed, source_tf="30m")
+    assert segs and all(s["end_point"]["price"] <= top for s in segs)
     frame = pd.DataFrame([{"date": d, "raw_close": r, "close": a} for d, (r, a) in pairs.items()])
     built = cp2._minute_payload(bars, frame)
     assert max(b["ohlc_adj"]["h"] for b in built) <= top
-    if scale != 1.0:
-        assert max(b["ohlc_raw"]["h"] for b in built) <= top
+    # 不論來源用哪套比例，分 K 的原始價都回到官方原始價。
+    assert built[8]["ohlc_raw"]["c"] == pytest.approx(daily[0]["ohlc_raw"]["c"], rel=1e-5)
 
     p = _payload(bars_daily=daily, bars_60m=[], bars_30m=[])
     p["bars_30m"] = api._payload_minutes(bars, p)
     out = api._refresh_after_minute_hydrate(p)
-    subs = [s for s in out["overlay_segments"] if s["layer"] == "subwave_60m_30m"]
-    assert subs and all(s["price_basis"] == "adj" and s["end_point"]["price"] <= top for s in subs)
+    subs = _assert_canvas_aligned(out, daily[6]["trade_date"])
+    assert out["meta"]["subwave_segments"] == subs
+    # 轉折仍在還原價上找，分割缺口不會多生一段。
+    assert [s["end_point"]["time"] for s in subs] == [s["end_point"]["time"] for s in segs]
 
 
 def test_p1_4_builder_feeds_adjusted_minutes():
     src = inspect.getsource(cp2.build_chart_payload_v2)
-    assert '_subwave_segments(sub60, source_tf="60m", basis="adj")' in src
+    assert '_subwave_segments(sub60, source_tf="60m", drawn=raw60)' in src
     assert "_subwave_segments(bars60" not in src and "_subwave_segments(bars30" not in src
+    assert 'basis="adj"' not in src and 'basis="adj"' not in inspect.getsource(api._refresh_after_minute_hydrate)
+
+
+@pytest.mark.parametrize("factor,scale", [(0.9967, 1.0), (0.225, 1.0), (0.225, 0.25)])
+def test_p1_4_builder_subwaves_match_canvas(tmp_path, monkeypatch, factor, scale):
+    path = str(tmp_path / "cross.db")
+    days = _days(120)
+    ex_day = days[-2]
+    con = sqlite3.connect(path)
+    con.execute("CREATE TABLE daily_quotes (date TEXT, stock_id TEXT, open REAL, high REAL, low REAL, close REAL, "
+                "volume REAL, foreign_net REAL, trust_net REAL, dealer_net REAL, market TEXT)")
+    con.execute(EX_SCHEMA)
+    feed = {"60": _wave_bars(days[-20:], ic.LISTED_60, 0.08, period=3.0),
+            "30": _wave_bars(days[-20:], ic.LISTED_30, 0.08, period=3.0),
+            "15": _wave_bars(days[-4:], ic.LISTED_15, 0.02, period=3.0)}
+    for d in days:
+        k = 1 / factor if d < ex_day else 1.0
+        con.execute("INSERT INTO daily_quotes VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    (d, "A403", 100 * k, 110 * k, 90 * k, 100 * k, 5000, 0, 0, 0, "TW"))
+    con.execute("INSERT INTO ex_rights VALUES ('A403', ?, '權息', ?, 100, ?, 'test')", (ex_day, 100 / factor, factor))
+    con.commit()
+    con.close()
+    for rows in feed.values():
+        for b in rows:
+            if b["t"][:8] < ex_day:
+                b.update({f: b[f] / factor * scale for f in "ohlc"})
+    monkeypatch.setattr(cp2, "load_native_minutes", lambda _sid, tf, _db: [dict(b) for b in feed[tf]])
+    out = cp2.build_chart_payload_v2("A403", days[-1], db_path=path)
+    subs = _assert_canvas_aligned(out, ex_day)
+    assert {s["source_tf"] for s in subs} == {"60m", "30m", "15m"}
+    for tf in ("60m", "30m", "15m"):
+        _assert_canvas_aligned({**out, "overlay_segments": [s for s in subs if s["source_tf"] == tf]}, ex_day)
+
+
+def test_p1_4_trend_text_ignores_ex_gap():
+    daily = [_bar("20261217", 400, 410, 390, 400, adj_ratio=0.25), _bar("20261218", 105, 110, 100, 105)]
+    seg = {"layer": "subwave_60m_30m", "source_tf": "60m",
+           "start_point": cp2._point("2026-12-17 09:00", "20261217", 400.0, "BOTTOM", "L", "raw"),
+           "end_point": cp2._point("2026-12-18 09:00", "20261218", 105.0, "TOP", "H", "raw")}
+    assert "60分K最近一段上升" in _why(_payload(bars_daily=daily, overlay_segments=[seg]))
 
 
 # ---------------------------------------------------------------- P1-9
@@ -604,7 +707,8 @@ def test_discipline_and_anti_patch():
     for word in PATCHES:
         assert word not in blob, word
     new_src = "\n".join(inspect.getsource(f) for f in (
-        ss._rr1, ss._stamp_row_levels, ss.rotation_runup_fired, srb._guard_text, srb._flow_advantage,
+        ss._rr1, ss._stamp_row_levels, ss.rotation_runup_fired, ss.rotation_long_ok,
+        cp2.foreign_minute_factors, cp2._official_minutes, api._day_adj_ratio, srb._guard_text, srb._flow_advantage,
         srb._index_lots, srb._volume_text, cp2.minute_adj_factors, cp2.adjust_minutes, cp2.targets_beyond_confirm,
         cp2._trim_reference, cp2._subwave_segments, api._chip_job, api._k_text, api._missing_data_text,
         api._adjust_rows, api._history, api._watch_levels, api._us_session_day, api._payload_minutes))

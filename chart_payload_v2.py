@@ -579,8 +579,16 @@ def minute_adj_factors(bars: Sequence[Dict[str, Any]], daily: Dict[str, Tuple[fl
 
 
 def foreign_minute_factors(factors: Dict[str, float], daily: Dict[str, Tuple[float, float]]) -> Dict[str, float]:
-    """來源本身就不是原始價的日子；這些分 K 直接改用官方還原價。"""
-    return {d: f for d, f in factors.items() if abs(f / (daily[d][1] / daily[d][0]) - 1.0) > 0.01}
+    """來源本身就不是原始價的日子；回傳換回官方原始價的乘數。
+
+    前端分 K 圖畫原始價，疊到日 K 時自己乘一次還原比例，所以分 K 的 ohlc_raw 一律是官方原始價。
+    """
+    out = {}
+    for d, f in factors.items():
+        scale = f / (daily[d][1] / daily[d][0])
+        if abs(scale - 1.0) > 0.01:
+            out[d] = scale
+    return out
 
 
 def adjust_minutes(bars: Sequence[Dict[str, Any]], factors: Dict[str, float]) -> List[Dict[str, Any]]:
@@ -605,13 +613,20 @@ def _daily_close_pairs(daily_adj: pd.DataFrame) -> Dict[str, Tuple[float, float]
     }
 
 
+def _official_minutes(
+    bars: Sequence[Dict[str, Any]], pairs: Dict[str, Tuple[float, float]],
+) -> Tuple[Sequence[Dict[str, Any]], Dict[str, float]]:
+    """回傳（官方原始價分 K, 換到日 K 還原價的逐日乘數）。"""
+    factors = minute_adj_factors(bars, pairs)
+    foreign = foreign_minute_factors(factors, pairs)
+    if not foreign:
+        return bars, factors
+    official = {d: pairs[d][1] / pairs[d][0] for d in foreign}
+    return adjust_minutes(bars, foreign), {**factors, **official}
+
+
 def _minute_payload(bars: Sequence[Dict[str, Any]], daily_adj: pd.DataFrame, *, market: str = "") -> List[Dict[str, Any]]:
-    pairs = _daily_close_pairs(daily_adj)
-    factor_by_day = minute_adj_factors(bars, pairs)
-    foreign = foreign_minute_factors(factor_by_day, pairs)
-    if foreign:
-        bars = adjust_minutes(bars, foreign)
-        factor_by_day = {d: f for d, f in factor_by_day.items() if d not in foreign}
+    bars, factor_by_day = _official_minutes(bars, _daily_close_pairs(daily_adj))
     frame = pd.DataFrame([
         {
             "date": _ymd(bar.get("t")),
@@ -1186,8 +1201,10 @@ def zigzag_pct_15m(bars: Sequence[Dict[str, Any]]) -> Optional[float]:
 
 
 def _subwave_segments(
-    bars: Sequence[Dict[str, Any]], *, source_tf: str, pct: Optional[float] = None, basis: str = "raw",
+    bars: Sequence[Dict[str, Any]], *, source_tf: str, pct: Optional[float] = None,
+    drawn: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
+    """轉折用 bars（還原價）找，輸出座標取 drawn 同一根的原始價，與分 K 圖的 ohlc_raw 一致。"""
     if not bars:
         return []
     from wave_confirm_60m import core_swings, zigzag
@@ -1202,13 +1219,15 @@ def _subwave_segments(
     nodes = []
     by_t = {str(b["t"]): b for b in bars}
     ordered = list(bars)
+    shown = list(drawn) if drawn is not None and len(drawn) == len(ordered) else ordered
+    shown_by_t = by_t if shown is ordered else {str(b["t"]): b for b in shown}
     for item in swings:
         idx = int(item.get("i") or item.get("idx") or 0)
         kind_raw = str(item.get("kind") or "")
         if 0 <= idx < len(ordered):
-            bar = ordered[idx]
+            bar = shown[idx]
         else:
-            bar = by_t.get(str(item.get("t") or "")) or (ordered[-1] if ordered else None)
+            bar = shown_by_t.get(str(item.get("t") or "")) or (shown[-1] if shown else None)
         if not bar:
             continue
         kind = "TOP" if kind_raw.upper().startswith("H") else "BOTTOM"
@@ -1231,13 +1250,13 @@ def _subwave_segments(
             "source_tf": source_tf,
             "status": "candidate_or_active",
             "style_hint": "dashed",
-            "price_basis": basis,
+            "price_basis": "raw",
             "source_tf_wave_count": len(cleaned) - 1,
             "wave_label": end_lab,
             "start_date": _ymd(a[1]),
             "end_date": _ymd(b[1]),
-            "start_point": _point(_iso(a[1]), _ymd(a[1]), a[2], a[3], a[0], basis, wave_label=start_lab),
-            "end_point": _point(_iso(b[1]), _ymd(b[1]), b[2], b[3], b[0], basis, wave_label=end_lab),
+            "start_point": _point(_iso(a[1]), _ymd(a[1]), a[2], a[3], a[0], "raw", wave_label=start_lab),
+            "end_point": _point(_iso(b[1]), _ymd(b[1]), b[2], b[3], b[0], "raw", wave_label=end_lab),
         })
     return segs
 
@@ -2017,9 +2036,10 @@ def build_chart_payload_v2(
     daily_window = (adj if not adj.empty else raw).tail(60) if not raw.empty else raw
     daily_bars_win = [{"t": _ymd(r.date), "h": float(r.high), "l": float(r.low)} for r in daily_window.itertuples()] if not raw.empty else []
     pairs = _daily_close_pairs(adj)
-    sub60 = adjust_minutes(bars60, minute_adj_factors(bars60, pairs))
-    sub30 = adjust_minutes(bars30, minute_adj_factors(bars30, pairs))
-    sub15 = adjust_minutes(bars15, minute_adj_factors(bars15, pairs))
+    raw60, fac60 = _official_minutes(bars60, pairs)
+    raw30, fac30 = _official_minutes(bars30, pairs)
+    raw15, fac15 = _official_minutes(bars15, pairs)
+    sub60, sub30, sub15 = adjust_minutes(raw60, fac60), adjust_minutes(raw30, fac30), adjust_minutes(raw15, fac15)
     win60 = sub60[-40:] if sub60 else []
     last30_day = _ymd(sub30[-1].get("t")) if sub30 else ""
     win30 = [b for b in sub30 if _ymd(b.get("t")) == last30_day] if last30_day else []
@@ -2039,11 +2059,11 @@ def build_chart_payload_v2(
         macros = list(getattr(res, "major_pivots", None) or [])
         overlays.extend(_segments_from_pivots(macros, adj, layer="macro_wave", source_tf="D", status=status))
         if not frozen_or_missing:
-            overlays.extend(_subwave_segments(sub60, source_tf="60m", basis="adj"))
+            overlays.extend(_subwave_segments(sub60, source_tf="60m", drawn=raw60))
             if sub30:
-                overlays.extend(_subwave_segments(sub30, source_tf="30m", basis="adj"))
+                overlays.extend(_subwave_segments(sub30, source_tf="30m", drawn=raw30))
         if bars15 and subwave.get("zigzag_pct_15m") is not None:
-            overlays.extend(_subwave_segments(sub15[-SUBWAVE_WINDOW["15m"]:], source_tf="15m", pct=subwave["zigzag_pct_15m"], basis="adj"))
+            overlays.extend(_subwave_segments(sub15[-SUBWAVE_WINDOW["15m"]:], source_tf="15m", pct=subwave["zigzag_pct_15m"], drawn=raw15[-SUBWAVE_WINDOW["15m"]:]))
         pattern = getattr(res, "chart_pattern", None)
         if pattern is not None and not macros:
             ctx = []

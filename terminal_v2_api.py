@@ -1303,6 +1303,16 @@ def _plain(text):
     return _zh_gt(s)
 
 
+def _day_adj_ratio(payload, day) -> float:
+    """該日日 K 的還原比例；查不到就當 1。"""
+    key = _ymd(day)
+    for bar in reversed(payload.get("bars_daily") or []):
+        if key and _ymd(bar.get("trade_date")) == key:
+            raw, adj = _num((bar.get("ohlc_raw") or {}).get("c")), _num((bar.get("ohlc_adj") or {}).get("c"))
+            return adj / raw if raw and adj and raw > 0 and adj > 0 else 1.0
+    return 1.0
+
+
 def _why_chain(payload, targets, close):
     """以線價找相同的結構點；沒有相符證據時不把目標起點當防守。"""
     meta, v, lv = (payload.get(k) or {} for k in ("meta", "verdict", "levels"))
@@ -1322,7 +1332,10 @@ def _why_chain(payload, targets, close):
         a, b = (fine[-1].get(k) or {} for k in ("start_point", "end_point"))
         start, end = _num(a.get("price")), _num(b.get("price"))
         if start and end:
-            trend = "上升" if end > start else "下降" if end < start else "持平"
+            # 子浪座標是原始價；跨除權息的那一段改用還原價判斷升降。
+            ka, kb = _day_adj_ratio(payload, a.get("trade_date")), _day_adj_ratio(payload, b.get("trade_date"))
+            adj_a, adj_b = (start * ka, end * kb) if abs(ka - kb) > 1e-4 else (start, end)
+            trend = "上升" if adj_b > adj_a else "下降" if adj_b < adj_a else "持平"
             minute = f"60分K最近一段{trend}（{fx(start)}→{fx(end)}，截至{b.get('time') or b.get('trade_date') or '最近一筆'}）"
     position = f"日K為{name}。{minute}。"
     primary = str(v.get("primary_code") or "")
@@ -1841,19 +1854,21 @@ def _payload_minutes(bars: Sequence[Dict[str, Any]], payload: Dict[str, Any]) ->
         fac = factors.get(b["trade_date"])
         if fac is None:
             continue
-        b["ohlc_adj"] = {k: round(v * fac, 4) for k, v in b["ohlc_raw"].items()}
         if b["trade_date"] in foreign:
-            b["ohlc_raw"] = dict(b["ohlc_adj"])
+            b["ohlc_raw"] = {k: round(v * foreign[b["trade_date"]], 4) for k, v in b["ohlc_raw"].items()}
+            raw_c, adj_c = pairs[b["trade_date"]]
+            fac = adj_c / raw_c
+        b["ohlc_adj"] = {k: round(v * fac, 4) for k, v in b["ohlc_raw"].items()}
     return out
 
 
-def _bars_for_subwave(bars: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def _bars_for_subwave(bars: Sequence[Dict[str, Any]], basis: str = "ohlc_adj") -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     for bar in bars or []:
         if bar.get("h") is not None and bar.get("l") is not None and bar.get("c") is not None:
             out.append(bar)
             continue
-        raw = bar.get("ohlc_adj") or bar.get("ohlc_raw") or {}
+        raw = bar.get(basis) or bar.get("ohlc_raw") or bar.get("ohlc_adj") or {}
         digits = "".join(ch for ch in str(bar.get("t") or bar.get("timestamp") or bar.get("trade_date") or "") if ch.isdigit())
         if not raw or len(digits) < 8:
             continue
@@ -2021,14 +2036,15 @@ def _refresh_after_minute_hydrate(payload: Dict[str, Any]) -> Dict[str, Any]:
         tf = str(sub.get("subwave_tf") or "")
         added: List[Dict[str, Any]] = []
         if tf == "60m":
-            added = _subwave_segments(_bars_for_subwave(bars60), source_tf="60m", basis="adj")
+            added = _subwave_segments(_bars_for_subwave(bars60), source_tf="60m", drawn=_bars_for_subwave(bars60, "ohlc_raw"))
         elif tf == "30m":
-            added = _subwave_segments(_bars_for_subwave(bars30), source_tf="30m", basis="adj")
+            added = _subwave_segments(_bars_for_subwave(bars30), source_tf="30m", drawn=_bars_for_subwave(bars30, "ohlc_raw"))
         elif tf == "15m" and not disp:
             rows15 = _bars_for_subwave(bars15)[-SUBWAVE_WINDOW["15m"]:]
+            drawn15 = _bars_for_subwave(bars15, "ohlc_raw")[-SUBWAVE_WINDOW["15m"]:]
             pct = sub.get("zigzag_pct_15m")
             if pct is not None:
-                added = _subwave_segments(rows15, source_tf="15m", pct=pct, basis="adj")
+                added = _subwave_segments(rows15, source_tf="15m", pct=pct, drawn=drawn15)
         out["overlay_segments"] = keep + added
         meta["subwave_segments"] = added
     except Exception:

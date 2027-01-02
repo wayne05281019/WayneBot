@@ -32,10 +32,16 @@ PUBLIC_FIELDS = (
 
 LEVELS_SOURCE = "chart_payload_v2"
 # 輪動閘門或風報比口徑改版時換這個值，服務端看到舊預算檔就重算。
-ROTATION_GATE_REV = "6d-6h1"
+ROTATION_GATE_REV = "6d-6h1-2"
 ROTATION_RUNUP_CAPS = ((2, 8.0), (3, 10.0), (5, 15.0))
 ROTATION_LOW_RUNUP_CAP = 15.0
 ROTATION_HOT_CODES = {"PARABOLIC_RUN", "GAP_EXHAUSTION"}
+# 主判本身就是空頭型態或空頭波；就算方向欄缺漏也不進多方輪動池。
+ROTATION_BEAR_CODES = {
+    "IMPULSE_BEAR", "CORRECTIVE_ABC", "PANIC_CAPITULATION", "FLAG_BEAR", "N_DOWN",
+    "WEDGE_RISING", "COMPOUND_HNS_T", "V_TOP", "HS_TOP", "BROKEN_TOP", "DOUBLE_TOP",
+    "TRIPLE_TOP", "ROUNDING_TOP", "ISLAND_TOP", "DIAMOND_TOP",
+}
 ROTATION_UNFIRED_META = {
     "gate": "pit_verified",
     "levels_source": LEVELS_SOURCE,
@@ -1516,7 +1522,9 @@ def apply_chart_levels(row: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str
     return _stamp_row_levels(row)
 
 
-def _sync_chart_levels(rows: List[Dict[str, Any]], db_path: str, as_of: str) -> List[Dict[str, Any]]:
+def _sync_chart_levels(
+    rows: List[Dict[str, Any]], db_path: str, as_of: str, keep: Any = None,
+) -> List[Dict[str, Any]]:
     """只對最終入選的少數幾檔取個股頁價位；取不到就清空價位，不留另一套算法的數字。"""
     if not rows:
         return rows
@@ -1524,6 +1532,7 @@ def _sync_chart_levels(rows: List[Dict[str, Any]], db_path: str, as_of: str) -> 
         from chart_payload_v2 import build_chart_payload_v2
     except Exception:
         build_chart_payload_v2 = None
+    kept: List[bool] = []
     for row in rows:
         payload: Dict[str, Any] = {}
         if build_chart_payload_v2 is not None:
@@ -1532,7 +1541,9 @@ def _sync_chart_levels(rows: List[Dict[str, Any]], db_path: str, as_of: str) -> 
             except Exception:
                 payload = {}
         apply_chart_levels(row, payload)
-    return rows
+        if keep is not None:
+            kept.append(bool(keep(row, payload)))
+    return rows if keep is None else [r for r, ok in zip(rows, kept) if ok]
 
 
 def rotation_runup_fired(bars: Sequence[Tuple]) -> bool:
@@ -1547,6 +1558,19 @@ def rotation_runup_fired(bars: Sequence[Tuple]) -> bool:
                 return True
     lows = [float(b[3]) for b in bars[-4:] if b[3] and float(b[3]) > 0]
     return bool(lows) and (close / min(lows) - 1.0) * 100.0 >= ROTATION_LOW_RUNUP_CAP
+
+
+def rotation_long_ok(row: Dict[str, Any], payload: Optional[Dict[str, Any]] = None) -> bool:
+    """多方輪動池只收非空方、且防守價在現價下方的標的。"""
+    code = str(row.get("primary_code") or "")
+    if code in ROTATION_HOT_CODES or code in ROTATION_BEAR_CODES or bear_conflict_reason(row):
+        return False
+    close = _f(row.get("entry_ref_px") or row.get("close_px"))
+    if close is None or close <= 0:
+        return True
+    levels = (payload or {}).get("levels") or {}
+    guards = (row.get("defense_px"), row.get("invalidation_px"), levels.get("short_defense_px"))
+    return not any((_f(g) or 0.0) >= close for g in guards)
 
 
 def scan_rotation_unfired_candidates(
@@ -1714,8 +1738,7 @@ def scan_rotation_unfired_candidates(
                 })
                 _stamp_row_levels(flat[-1])
         flat.sort(key=lambda r: (r.get("rev_mom", 0) + 0.5 * r.get("rev_yoy", 0), r.get("rb_vol_ratio", 0)), reverse=True)
-        synced = _sync_chart_levels(flat[:3], db_path, day)
-        return [r for r in synced if str(r.get("primary_code") or "") not in ROTATION_HOT_CODES]
+        return _sync_chart_levels(flat[:3], db_path, day, keep=rotation_long_ok)
     except sqlite3.Error:
         return []
     finally:
