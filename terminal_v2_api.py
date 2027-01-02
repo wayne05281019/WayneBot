@@ -2400,6 +2400,18 @@ def _context_timed_out(*contexts: Any) -> bool:
     return any(isinstance(c, dict) and c.get("timed_out") is True for c in contexts)
 
 
+def _chart_response_partial(body: Any, as_of: Optional[str] = None) -> bool:
+    """這份圖表回應是否缺產業或籌碼內容；缺料的回應不讓任何一層快取留著。"""
+    if not isinstance(body, dict) or not body.get("symbol") or body.get("cache_source") == "disk":
+        return False
+    industry, chips = body.get("industry_context"), body.get("chip_context")
+    if _context_timed_out(industry, chips) or (isinstance(industry, dict) and industry.get("partial") is True):
+        return True
+    path = _db_path()
+    days = {_ymd(as_of), str(body.get("as_of_date") or "")} - {""}
+    return any(_chart_cache_block_key(path, body["symbol"], body.get("tf"), d) in _CACHE_WRITE_BLOCK for d in days)
+
+
 def lookup_sector_canonical(db_path: str, sid: str) -> str:
     """單股正式產業鏈：只查對照表與靜態種子，不等熱力圖。"""
     from sector_flow_ledger import _load_mapping, _seed_tags_for, canonical_chain_name
@@ -3589,14 +3601,20 @@ def _with_chart_levels(db_path: str, body: Dict[str, Any]) -> Dict[str, Any]:
     body["disposition_watchlist"] = synced
     if (missing or rebuild) and not _busy_gate(db_path):
         with _WATCH_SYNC_LOCK:
-            start = (db_path, day) not in _WATCH_SYNC_RUNNING
+            # 全站同時只跑一條背景補算；其他日期等下一次請求再補。
+            start = not _WATCH_SYNC_RUNNING
             if start:
                 _WATCH_SYNC_RUNNING.add((db_path, day))
         if start:
-            threading.Thread(
-                target=_watch_sync_worker, args=(db_path, day, missing, rebuild),
-                name=f"tv2-levels-{day}", daemon=True,
-            ).start()
+            try:
+                threading.Thread(
+                    target=_watch_sync_worker, args=(db_path, day, missing, rebuild),
+                    name=f"tv2-levels-{day}", daemon=True,
+                ).start()
+            except Exception:
+                with _WATCH_SYNC_LOCK:
+                    _WATCH_SYNC_RUNNING.discard((db_path, day))
+                raise
     return body
 
 
@@ -6376,6 +6394,8 @@ def handle_request(handler: Any, route: str) -> None:
             as_of=first("as_of") or None, include_history=want_hist,
         )
         cache = "public, max-age=300" if payload.get("quote_mode") == "close_fixed" else "public, max-age=15"
+        if _chart_response_partial(payload, first("as_of")):
+            cache = "no-store"
         _send_json(handler, code, payload, cache)
         return
     if route == "/api/v2/scanner":

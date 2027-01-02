@@ -135,6 +135,88 @@ def test_fib_without_pack_or_bars_is_none():
     assert cp2.fib_from_bars({"direction": "回檔觀察"}, _bars([10.0, 11.0]), bull=True) is None
 
 
+def _check_fib_guide(fib):
+    """日期由早到晚；文中每個比例附的價位等於 ratios；支撐在下、壓力在上。"""
+    text, ratios = fib["fib_guide"], fib["ratios"]
+    lo_d, hi_d = fib["anchor_low_date"], fib["anchor_high_date"]
+    days = re.findall(r"(?<![0-9.])(20[0-9]{6})(?![0-9.])", text)
+    assert sorted(days) == sorted([lo_d, hi_d]) and days == sorted(days), text
+    quoted = dict(re.findall(r"(0\.[0-9]{3})（([0-9.]+)）", text))
+    for key, px in quoted.items():
+        assert px == f"{ratios[key]:.2f}", text
+    r382, r618 = ratios.get("0.382"), ratios.get("0.618")
+    if not r382 or not r618 or r382 == r618:
+        assert not quoted and "結構仍在" not in text
+        return
+    bull = fib["direction"] == "回檔觀察"
+    if bull and lo_d < hi_d:
+        assert r618 < r382 and "漲到" in text and "回檔守住 0.618" in text and "漲勢結構仍在" in text
+        return
+    if not bull and hi_d < lo_d:
+        assert r618 > r382 and "跌到" in text and "反彈壓在 0.618" in text and "跌勢結構仍在" in text
+        return
+    assert "震盪區間" in text and "結構仍在" not in text, text
+    assert set(quoted) == {"0.382", "0.618"}
+    sup, res = sorted(("0.382", "0.618"), key=lambda k: ratios[k])
+    assert f"區間支撐位 {sup}（" in text or f"目前在 {sup}（{ratios[sup]:.2f}） 之下" in text, text
+    assert any(w in text for w in (f"站上 {res}（", f"上方壓力看 {res}（", f"目前已在 {res}（")), text
+    assert f"區間支撐位 {res}（" not in text
+
+
+def _check_face_audit(text, extra=True):
+    from card_face_audit import card_issues
+    from wayne_navigator import _fmt_price
+
+    card = {"stock_id": "A101", "close": 100.0, "gain_pct": 20.0, "kotei_note": text, "stance": text}
+    texts = ["今開", "昨收", "今K", _fmt_price(100.0), text]
+    assert card_issues(card, texts) == [], text
+    assert not extra or not any(w in text for w in ("一線", "二線", "機率", "勝率", "R/R", "None", "nan")), text
+
+
+def _swing(order, last):
+    closes = [150.0] * 30
+    first, second = (200.0, 100.0) if order == "down" else (100.0, 200.0)
+    closes[15], closes[22], closes[-1] = first, second, last
+    return _bars(closes)
+
+
+@pytest.mark.parametrize("bull", [True, False])
+@pytest.mark.parametrize("order", ["up", "down"])
+@pytest.mark.parametrize("last", [120.0, 150.0, 180.0])
+def test_fib_guide_follows_time_and_ratio_order(bull, order, last):
+    bars = _swing(order, last)
+    fib = cp2.fib_from_bars({"direction": "回檔觀察" if bull else "反彈壓力"}, bars, bull=bull)
+    _check_fib(fib, bars)
+    _check_fib_guide(fib)
+    _check_face_audit(fib["fib_guide"])
+    trend = bull == (order == "up")
+    assert ("結構仍在" in fib["fib_guide"]) is trend
+    if not trend and last == 150.0:
+        assert ("反彈整理" if order == "down" else "拉回整理") in fib["fib_guide"]
+        assert "跌破則改看區間低點 99.00" in fib["fib_guide"]
+
+
+def test_fib_guide_reads_roles_from_actual_ratios():
+    kw = dict(low_date="20251216", low_px=100.0, high_date="20251204", high_px=200.0, bull=True, close=150.0)
+    text = sr.fib_guide_for(ratios={"0.382": 161.8, "0.618": 138.2}, **kw)
+    assert text == ("取近期震盪區間（20251204 高點 200.00 至 20251216 低點 100.00）的黃金切割；目前在區間內反彈整理，"
+                    "守住區間支撐位 0.618（138.20）結構較穩，站上 0.382（161.80）偏向轉強，跌破則改看區間低點 100.00。")
+    flipped = sr.fib_guide_for(ratios={"0.382": 138.2, "0.618": 161.8}, **kw)
+    assert "區間支撐位 0.382（138.20）" in flipped and "站上 0.618（161.80）" in flipped
+    flat = sr.fib_guide_for(ratios={"0.382": 150.0, "0.618": 150.0}, **kw)
+    assert "分不開" in flat and "0.618" not in flat
+    same_day = sr.fib_guide_for(ratios={"0.382": 161.8, "0.618": 138.2}, **{**kw, "high_date": kw["low_date"]})
+    assert "目前在區間內整理" in same_day
+
+
+def test_ratio_defense_origin_passes_face_audit():
+    df = _frame([100.0 + i * 0.5 for i in range(60)])
+    src = sr.defense_source_for(99.3, df=df, direction="bull", ratios={"0.382": 99.3})
+    text = sr.level_origins_for(defense_px=99.3, defense_source=src)["defense"]
+    assert "0.382" in text
+    _check_face_audit(text)
+
+
 # ---------------------------------------------------------------- #8 產業鏈與快取
 def _chain_db(tmp_path):
     path = _empty_db(tmp_path, "chain.db")
@@ -207,6 +289,56 @@ def test_lookup_is_single_key_and_cache_rev_bumped(tmp_path):
     assert "heatmap" not in src and "get_stock_industry_context" not in src
     assert api.PAYLOAD_CACHE_REV == "6d-6f-1" and cp2.SCHEMA_VERSION == "2.1"
     assert api._disk_cache_rev_ok({"_cache_rev": "6d-6c2-1"}) is False
+
+
+def _http_chart(monkeypatch, path):
+    import io
+
+    monkeypatch.setattr(api, "_db_path", lambda: path)
+    h = SimpleNamespace(path=f"/api/v2/chart-payload?symbol=A101&tf=60m&mode=close&as_of={DAY}", headers={},
+                        sent={}, wfile=io.BytesIO(), end_headers=lambda: None)
+    h.send_response = lambda code: setattr(h, "code", code)
+    h.send_header = lambda k, v: h.sent.__setitem__(k, v)
+    api.handle_request(h, "/api/v2/chart-payload")
+    assert h.code == 200
+    return h.sent["Cache-Control"], json.loads(h.wfile.getvalue())
+
+
+@pytest.mark.parametrize("late_fn", ["_load_industry", "_load_chips"])
+def test_cold_timeout_never_sticks_in_memory_cache(tmp_path, monkeypatch, late_fn):
+    path = _chain_db(tmp_path)
+    state = {"late": True}
+
+    def bounded(fn, timeout_s, default=None, timed_out=None):
+        late = state["late"] and getattr(fn, "__name__", "") == late_fn
+        if timed_out is not None:
+            timed_out.append(late)
+        return default if late else fn()
+
+    full = {"chain": "電子中游-網通", "sector_canonical": "電子中游-網通", "flow_state": "ignite", "flow_state_zh": "點火"}
+    _wire_ctx(monkeypatch, path, industry=full, chips={"symbol": "A101", "inst_as_of": DAY}, bounded=bounded)
+    cache, first = _http_chart(monkeypatch, path)
+    if late_fn == "_load_industry":
+        assert first["industry_context"]["flow_state_zh"] == "資金狀態計算中"
+    else:
+        assert first["chip_context"] is None
+    assert cache == "no-store"
+
+    # 記憶體快取只留主圖本體，不含這次缺料的產業與籌碼。
+    key = api._payload_mem_key(path, "A101", DAY, "close", "close_fixed")
+    held = [api.PAYLOAD_CACHE.peek(key, api.CLOSE_TTL_S), api.PAYLOAD_CACHE._peek_last_ok(key)]
+    for ok, value in held:
+        assert ok
+        blob = json.dumps(value, ensure_ascii=False, default=str)
+        assert "資金狀態計算中" not in blob and "industry_context" not in blob and "chip_context" not in blob
+
+    # 不清任何快取，直接再要一次。
+    state["late"] = False
+    cache, second = _http_chart(monkeypatch, path)
+    assert api.PAYLOAD_CACHE.compute_calls == 1
+    assert second["industry_context"] == full and second["chip_context"]["inst_as_of"] == DAY
+    assert cache == "public, max-age=300"
+    api.PAYLOAD_CACHE.clear()
 
 
 # ---------------------------------------------------------------- #9 型態邊界
@@ -391,6 +523,63 @@ def test_stale_precomputed_scanner_is_resynced(tmp_path, monkeypatch):
     api._WATCH_SYNC.clear()
 
 
+def test_background_resync_runs_once_and_stays_read_only(tmp_path, monkeypatch):
+    import threading
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    path = _empty_db(tmp_path, "sync.db")
+    api._WATCH_SYNC.clear()
+    api._WATCH_SYNC_RUNNING.clear()
+    api.PAYLOAD_CACHE.clear()
+    gate, entered, calls = threading.Event(), threading.Event(), []
+
+    def scan(db, as_of=None):
+        calls.append(as_of)
+        con = ss._connect_ro(db)
+        try:
+            with pytest.raises(sqlite3.OperationalError):
+                con.execute("CREATE TABLE leak (x)")
+        finally:
+            con.close()
+        entered.set()
+        gate.wait(5)
+        return [{"symbol": "A201", "defense_px": 108.5}]
+
+    monkeypatch.setattr(api, "_busy_gate", lambda *_a, **_k: False)
+    monkeypatch.setattr(ss, "scan_rotation_unfired_candidates", scan)
+    old = {"status": "ready", "as_of_date": DAY, "rotation_unfired_meta": {"verified_days": 488},
+           "rotation_unfired": [{"symbol": "A201", "defense_px": 483.0}]}
+    files, digest = sorted(tmp_path.rglob("*")), _sha256(Path(path))
+    try:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(lambda i: api._with_chart_levels(path, {**old, "as_of_date": DAY if i % 2 else "20251230"}), range(16)))
+        assert entered.wait(5)
+        assert len(calls) == 1 and len(api._WATCH_SYNC_RUNNING) == 1
+        assert len([t for t in threading.enumerate() if t.name.startswith("tv2-levels-")]) == 1
+    finally:
+        gate.set()
+    deadline = time.monotonic() + 5
+    while api._WATCH_SYNC_RUNNING and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert not api._WATCH_SYNC_RUNNING
+    done = api._with_chart_levels(path, {**old, "as_of_date": calls[0]})
+    assert done["rotation_unfired"][0]["defense_px"] == 108.5 and len(calls) == 1
+    assert sorted(tmp_path.rglob("*")) == files and _sha256(Path(path)) == digest
+    assert "_ReadOnlyDB" in inspect.getsource(api._build_payload)
+
+    # 執行緒開不起來時要把鎖放掉，下一次請求才能重試。
+    api._WATCH_SYNC.clear()
+
+    def no_thread(**_k):
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(api.threading, "Thread", no_thread)
+    with pytest.raises(RuntimeError):
+        api._with_chart_levels(path, dict(old))
+    assert not api._WATCH_SYNC_RUNNING
+
+
 # ---------------------------------------------------------------- P1-G 15 分量
 def test_15m_gap_is_explained_not_filled():
     day = "20261231"
@@ -448,6 +637,22 @@ def test_live_fib_and_bound(live, sid):
     assert p["fib"]
     _check_fib(p["fib"], p["bars_daily"])
     _check_bound(p["pattern_bound"], p["overlay_segments"])
+
+
+@pytest.mark.production_db
+@pytest.mark.parametrize("sid", FIB_SYMS)
+def test_live_fib_guide_time_and_direction(live, sid):
+    fib = _live(live, sid)["fib"]
+    _check_fib_guide(fib)
+    _check_face_audit(fib["fib_guide"])
+
+
+@pytest.mark.production_db
+def test_live_ratio_origins_pass_face_audit(live):
+    for p in live.values():
+        for text in (p.get("level_origins") or {}).values():
+            if re.search(r"0\.[0-9]{3}", str(text)):
+                _check_face_audit(str(text), extra=False)
 
 
 @pytest.mark.production_db
@@ -539,13 +744,13 @@ def test_discipline_and_anti_patch():
     for word in PATCHES:
         assert word not in blob, word
     new_src = "\n".join(inspect.getsource(f) for f in (
-        cp2.build_pattern_bound, cp2.pattern_bound_segments, cp2._bound_pattern, cp2.fib_from_bars, cp2.vol_gap_15m,
+        cp2.build_pattern_bound, cp2.pattern_bound_segments, cp2._bound_pattern, cp2.fib_from_bars, cp2.vol_gap_15m, sr.fib_guide_for, api._chart_response_partial,
         sr.wave_guide_for, sr._impulse_guide, sr.defense_source_for, sr.level_origins_for, sr._confirm_origin,
         api.lookup_sector_canonical, api._with_chart_levels, ss.apply_chart_levels, ss._sync_chart_levels))
     assert not re.findall(r"""["'][0-9]{4}["']""", new_src)
     assert not re.search(r"\b(sid|symbol|stock_id)\s*(==|in)\s*[\"'({]", new_src)
     # 已移除的舊寫法不得回來。
-    for gone in ('roles = roles or ["頸線"]', "引擎把現段標成", "目前標成", "來自近端結構低／高點", "不提供追高突破價"):
+    for gone in ('roles = roles or ["頸線"]', "引擎把現段標成", "目前標成", "來自近端結構低／高點", "不提供追高突破價", "取近期區間"):
         assert gone not in blob, gone
     assert not re.search(r"""["'][0-9a-f]{64}["']""", (ROOT / SELF).read_text(encoding="utf-8"))
     assert _sha256(PROD_DB) == before

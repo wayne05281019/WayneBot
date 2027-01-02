@@ -963,12 +963,13 @@ def fib_from_bars(fib_pack: Optional[Dict[str, Any]], bars_daily: Sequence[Dict[
 
     retr = retrace_levels(lo_px, hi_px) if bull else retrace_levels(hi_px, lo_px)
     ratios = {k: retr.get(k) for k in ("0.382", "0.500", "0.618", "0.786")}
-    low_txt, high_txt = f"{lo_d} 低點 {lo_px:.2f}", f"{hi_d} 高點 {hi_px:.2f}"
-    if (lo_i < hi_i) == bull and lo_i != hi_i:
-        head = f"由 {low_txt} 漲到 {high_txt}" if bull else f"由 {high_txt} 跌到 {low_txt}"
-    else:
-        head = f"取近期區間 {low_txt} 到 {high_txt}"
-    tail = "回檔守住 0.618 代表漲勢結構仍在，跌破就改看更深一檔" if bull else "反彈壓在 0.618 之下代表跌勢結構仍在，站上就改看更高一檔"
+    from structure_readout import fib_guide_for
+
+    last = next((b for b in reversed(bars_daily) if _ymd(b.get("trade_date")) == rows[-1][0]), {})
+    guide = fib_guide_for(
+        low_date=lo_d, low_px=lo_px, high_date=hi_d, high_px=hi_px, ratios=ratios, bull=bull,
+        close=(last.get("ohlc_adj") or {}).get("c"),
+    )
     return {
         "anchor_low_date": lo_d,
         "anchor_low_px": lo_px,
@@ -976,7 +977,7 @@ def fib_from_bars(fib_pack: Optional[Dict[str, Any]], bars_daily: Sequence[Dict[
         "anchor_high_px": hi_px,
         "direction": "回檔觀察" if bull else "反彈壓力",
         "ratios": ratios,
-        "fib_guide": f"{head} 的黃金切割；{tail}。",
+        "fib_guide": guide,
         "clusters": fib_pack.get("clusters") or [],
     }
 

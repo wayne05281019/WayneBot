@@ -2123,6 +2123,36 @@ def level_diff_note_for(neck_px: Any, defense_px: Any) -> Optional[str]:
     )
 
 
+def fib_guide_for(
+    *, low_date: str, low_px: float, high_date: str, high_px: float, ratios: Dict[str, Any], bull: bool,
+    close: Any = None,
+) -> str:
+    """黃金切割白話：日期一律由早到晚；支撐或壓力只看 ratios 實際數值的高低。"""
+    low_txt, high_txt = f"{low_date} 低點 {low_px:.2f}", f"{high_date} 高點 {high_px:.2f}"
+    rising, falling = low_date < high_date, high_date < low_date
+    r382, r618 = _num_or_none((ratios or {}).get("0.382")), _num_or_none((ratios or {}).get("0.618"))
+    split = r382 is not None and r618 is not None and r382 != r618
+    if split and rising and bull and r618 < r382:
+        return f"由 {low_txt} 漲到 {high_txt} 的黃金切割；回檔守住 0.618（{r618:.2f}）代表漲勢結構仍在，跌破就改看更深一檔。"
+    if split and falling and not bull and r618 > r382:
+        return f"由 {high_txt} 跌到 {low_txt} 的黃金切割；反彈壓在 0.618（{r618:.2f}）之下代表跌勢結構仍在，站上就改看更高一檔。"
+
+    # 時間先後與比例方向不一致，或高低點同一天：當成震盪區間。
+    span = f"{high_txt} 至 {low_txt}" if falling else f"{low_txt} 至 {high_txt}"
+    head = f"取近期震盪區間（{span}）的黃金切割；"
+    if not split:
+        return f"{head}區間幅度太窄，各比例價位分不開，直接看區間低點 {low_px:.2f} 與區間高點 {high_px:.2f}。"
+    (sup_k, sup), (res_k, res) = sorted((("0.382", r382), ("0.618", r618)), key=lambda kv: kv[1])
+    sup_txt, res_txt = f"{sup_k}（{sup:.2f}）", f"{res_k}（{res:.2f}）"
+    now = _num_or_none(close)
+    if now is not None and now < sup:
+        return f"{head}目前在 {sup_txt} 之下偏弱整理，重新站回結構才轉穩，續弱則看區間低點 {low_px:.2f}；上方壓力看 {res_txt}。"
+    if now is not None and now > res:
+        return f"{head}目前已在 {res_txt} 之上偏向轉強，上方看區間高點 {high_px:.2f}；拉回守住區間支撐位 {sup_txt} 結構較穩。"
+    state = "目前在區間內反彈整理" if falling else "目前在區間內拉回整理" if rising else "目前在區間內整理"
+    return f"{head}{state}，守住區間支撐位 {sup_txt} 結構較穩，站上 {res_txt} 偏向轉強，跌破則改看區間低點 {low_px:.2f}。"
+
+
 def boundary_copy(close: Any, confirm_px: Any, defense_px: Any) -> Optional[Dict[str, str]]:
     try:
         c = float(close)
