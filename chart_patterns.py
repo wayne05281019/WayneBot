@@ -339,6 +339,30 @@ def _converge_late(df, n, prog, broke, vol_reliable: bool):
     return late, thin
 
 
+TRIANGLE_NAMES = {"TRI_SYM": "對稱三角收斂", "TRI_ASC": "上升三角", "TRI_DESC": "下降三角"}
+TRIANGLE_PHASE_SUFFIX = {"tri_watch": "（觀察中・尚未突破確認）", "tri_late": "（觀察中・表態未確認）"}
+TRIANGLE_PHASE_NOTES = {
+    "tri_watch": "價格仍在上下軌之間收斂，尚未突破確認",
+    "tri_late": "價格已離開軌道，但條件不足，暫不確認表態",
+}
+TRIANGLE_REJECT = "軌道走法不符三角"
+
+
+def triangle_name(code: str, phase: str = "") -> str:
+    """三角型態對內對外共用同一個名稱，未確認時名稱直接帶觀察狀態。"""
+    return TRIANGLE_NAMES.get(code, code) + TRIANGLE_PHASE_SUFFIX.get(str(phase or ""), "")
+
+
+def _triangle_code(ku: float, kl: float, flat: float) -> str:
+    if abs(ku) <= flat and kl > flat:
+        return "TRI_ASC"
+    if abs(kl) <= flat and ku < -flat:
+        return "TRI_DESC"
+    if ku < -flat and kl > flat:
+        return "TRI_SYM"
+    return ""
+
+
 def _converging(df, pv, vol_reliable: bool = True) -> Optional[ChartPattern]:
     """三角收斂（對稱／上升／下降）與上升／下降楔形：最後 5 個轉折、兩軌收斂。"""
     n = len(df)
@@ -405,36 +429,63 @@ def _converging(df, pv, vol_reliable: bool = True) -> Optional[ChartPattern]:
         if late:
             cp.notes.append("逼近末端或軌道已破，楔形不標已確認")
         return cp
-    if abs(ku) <= flat and kl > flat:
-        code, name = "TRI_ASC", "上升三角收斂"
-    elif abs(kl) <= flat and ku < -flat:
-        code, name = "TRI_DESC", "下降三角收斂"
-    elif ku < -flat and kl > flat:
-        code, name = "TRI_SYM", "對稱三角收斂"
-    else:
+    code = _triangle_code(ku, kl, flat)
+    if not code:
         return None
+    name = TRIANGLE_NAMES[code]
+    # 圖上每軌只畫最後兩個實際轉折點。
+    rail_hs, rail_ls = hs[-2:], ls[-2:]
+    rail_lo = float(rail_ls[1][1])
+    rising = rail_lo > float(rail_ls[0][1])
+    top_px, bot_px = max(p[1] for p in hs), min(p[1] for p in ls)
+    if broke:
+        # 只有起始點被穿越、其後兩軌仍是同一種三角時，改用圖上這兩軌重算；否則淘汰，不對外當主型態。
+        up = ((rail_hs[0][0], float(rail_hs[0][1])), (rail_hs[1][0], float(rail_hs[1][1])))
+        lo = ((rail_ls[0][0], float(rail_ls[0][1])), (rail_ls[1][0], rail_lo))
+        lines = [(up, "上軌"), (lo, "下軌")]
+        ku = (up[1][1] - up[0][1]) / max(up[1][0] - up[0][0], 1) / mid
+        kl = (lo[1][1] - lo[0][1]) / max(lo[1][0] - lo[0][0], 1) / mid
+        u_now, l_now = _line_at(up, n - 1), _line_at(lo, n - 1)
+        x0 = min(up[0][0], lo[0][0])
+        w0 = _line_at(up, x0) - _line_at(lo, x0)
+        top_px, bot_px = max(p[1] for p in rail_hs), min(p[1] for p in rail_ls)
+        if _triangle_code(ku, kl, flat) != code or w0 <= 0 or u_now <= l_now or up[1][1] < rail_lo:
+            return ChartPattern(
+                code, f"{name}（不成立）", "both", False, round(up[1][1], 2), round(up[1][1], 2),
+                (round(rail_lo, 2), "下軌低點"), round(bot_px, 2), pts, lines, [TRIANGLE_REJECT], tail[-1][0],
+                phase="rejected",
+            )
+        apex_den = (ku - kl) * mid
+        apex = x0 + w0 / -apex_den if apex_den < 0 else n + 60
+        prog = (n - 1 - x0) / max(apex - x0, 1)
+        when = f"目前在總長 {prog * 100:.0f}% 處" + ("（2/3～3/4 最佳表態區）" if 0.66 <= prog <= 0.75 else "")
     if c > u_now:
         conf, side, neck, tgt, dfn = True, "bull", u_now, u_now + w0, (u_now, "上軌")
-        inv_px = min(p[1] for p in ls)
+        inv_px = bot_px
     elif c < l_now:
         # 下破後，型態失效線在上方（上軌／高點），不准拿頸線下方的低點當「站回失效」。
         conf, side, neck, tgt, dfn = True, "bear", l_now, l_now - w0, (l_now, "下軌")
-        inv_px = max(p[1] for p in hs)
+        inv_px = top_px
     else:
-        conf, side, neck, tgt, dfn = False, "both", u_now, u_now + w0, (l_now, "下軌")
-        inv_px = min(p[1] for p in ls)
-    broke = _rail_broke(hs, ls)
-    late, thin = _converge_late(df, n, prog, broke, vol_reliable)
-    if late:
+        # 上升下軌的防守不得低於圖上下軌已墊高的終點（最近一個實際低點）。
+        guard = (rail_lo, "下軌低點") if rising and (broke or l_now < rail_lo) and rail_lo < c else (l_now, "下軌")
+        conf, side, neck, tgt, dfn = False, "both", u_now, u_now + w0, guard
+        inv_px = bot_px
+    phase = "tri_confirmed"
+    if late or not conf:
         conf = False
-        name = "破底非對稱（不確認三角）" if broke else f"{name}（未確認）"
+        phase = "tri_watch" if side == "both" else "tri_late"
+        name = triangle_name(code, phase)
     cp = ChartPattern(
         code, name, side, conf, round(neck, 2), round(tgt, 2), (round(dfn[0], 2), dfn[1]),
         round(inv_px, 2), pts, lines,
-        [MID_NOTE, f"三角最寬處 {fmt_px(w0)}；{when}"], tail[-1][0],
+        [MID_NOTE, f"三角最寬處 {fmt_px(w0)}；{when}"], tail[-1][0], phase=phase,
     )
     if not conf:
-        cp.alt_target = round(l_now - w0, 2)
+        cp.alt_target = round((dfn[0] if side == "both" else l_now) - w0, 2)
+        cp.notes.append(TRIANGLE_PHASE_NOTES[phase])
+    if broke:
+        cp.notes.append("起始轉折曾被穿越，軌道改由之後的實際轉折點畫出")
     if late:
         if vol_reliable:
             cp.notes.append(f"總長 {prog * 100:.0f}% 處，量能{'不足' if not thin else '未達確認'}，不標已確認")
@@ -770,7 +821,9 @@ def _spring_break(df: pd.DataFrame, *, bull: bool, vol_reliable: bool = True, di
             )
         return None
     vol = df["volume"].astype(float)
-    base = float(vol.iloc[-20:-1].mean() or 0)
+    # 基準均量只取刺穿棒之前的 20 根，刺穿棒與其後的量不得混入。
+    prior_vol = vol.iloc[max(0, poke_idx - 20):poke_idx]
+    base = float(prior_vol.mean() or 0) if len(prior_vol) else 0.0
     poke_vol = float(vol.iloc[poke_idx])
     dry = base > 0 and poke_vol < base * 0.7
     climax = base > 0 and poke_vol > base * 1.5 and wick
@@ -986,11 +1039,12 @@ def scan_patterns_v1(df: pd.DataFrame, vol_reliable: bool = True, disposition: b
     for cp in hits:
         shadow = _is_shadow(cp)
         rejected = cp.phase == "rejected"
-        reasons = ["shadow_only"] if shadow else (["深度超上限"] if rejected else [])
+        why = TRIANGLE_REJECT if cp.code in TRIANGLE_NAMES else "深度超上限"
+        reasons = ["shadow_only"] if shadow else ([why] if rejected else [])
         rows.append(_elim_row(cp, eligible=not shadow and not rejected, reasons=reasons))
         if shadow or rejected:
             if cp.phase == "rejected" and not near:
-                near.append({"code": cp.code, "miss": 1, "reason": "深度超上限"})
+                near.append({"code": cp.code, "miss": 1, "reason": why})
             continue
         core.append(cp)
     primary = None

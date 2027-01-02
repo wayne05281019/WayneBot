@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Optional
 
 import pandas as pd
 
-from chart_patterns import ENABLED_PATTERNS_V1, SHADOW_PATTERNS
+from chart_patterns import ENABLED_PATTERNS_V1, SHADOW_PATTERNS, TRIANGLE_NAMES, triangle_name
 from wave_price_basis import ex_rights_window, round_tw_tick
 
 REGIME = ("LIQUIDITY_FROZEN", "DISPOSITION_RANGE", "EX_RIGHTS_RESET", "INSUFFICIENT_DATA")
@@ -82,6 +82,15 @@ DOWNSIDE_CODES = frozenset({
 def primary_name_zh(code: Any) -> str:
     key = str(code or "")
     return NAME_ZH.get(key, key)
+
+
+def verdict_name_zh(code: Any, scan: Optional[Dict[str, Any]] = None) -> str:
+    """對外名稱。三角型態沿用型態庫同一份名稱與觀察狀態，內外不分家。"""
+    key = str(code or "")
+    if key in TRIANGLE_NAMES and isinstance(scan, dict):
+        row = _core_pattern(scan, key) or {}
+        return triangle_name(key, str(row.get("phase") or ""))
+    return primary_name_zh(key)
 
 
 NONWAVE_8 = {
@@ -455,6 +464,8 @@ def _core_pattern(scan: Dict[str, Any], code: str) -> Optional[Dict[str, Any]]:
         if str(row.get("code") or "") != code:
             continue
         if str(row.get("tier") or "") == "shadow_only" or str(row.get("code") or "") in SHADOW_PATTERNS:
+            continue
+        if code in TRIANGLE_NAMES and str(row.get("phase") or "") == "rejected":
             continue
         return row
     return None
@@ -1057,8 +1068,24 @@ def resolve_single_verdict(
         launch_ok = False
         match_status = "open"
     quant = _quant_gate(res, df, chosen, levels, market, scan=scan if isinstance(scan, dict) else {})
+    basis = quant.pop("launch_basis", None) or {}
     if quant["quant_launch_blocked"]:
         launch_ok = False
+    # 個股頁只認 quant_launch_blocked，所以結構與風報比的把關也走同一個出口。
+    if launch_ok:
+        holds = launch_holds(df, chosen, basis)
+        if holds:
+            quant = dict(quant)
+            # 畫面只列第一個原因；完整原因留在 risk_note。
+            quant["quant_downgrade_flags"] = list(quant["quant_downgrade_flags"]) + [holds[0][0]]
+            quant["quant_launch_blocked"] = True
+            launch_ok = False
+            risk_note = risk_note or "；".join(note for _, note in holds)
+    if str(chosen.get("primary_code") or "") == "PARABOLIC_RUN":
+        flags = list(quant["quant_downgrade_flags"]) + list(quant["quant_soft_flags"])
+        if not any(str(f).startswith(("ma20_bias", "climax_vol")) for f in flags):
+            quant = dict(quant)
+            quant["quant_soft_flags"] = list(quant["quant_soft_flags"]) + ["parabolic_chase_warn"]
     mtf = mtf_decision(
         chosen.get("direction"),
         getattr(res, "mtf_60_dir", None),
@@ -1078,10 +1105,11 @@ def resolve_single_verdict(
             reasons = ["not_primary"]
         item["reject_reasons"] = reasons
         elim.append(item)
+    name_zh = verdict_name_zh(chosen.get("primary_code"), scan if isinstance(scan, dict) else None)
     return {
         "primary_code": chosen.get("primary_code"),
-        "primary_name_zh": primary_name_zh(chosen.get("primary_code")),
-        "summary_1line": primary_name_zh(chosen.get("primary_code")),
+        "primary_name_zh": name_zh,
+        "summary_1line": name_zh,
         "direction": chosen.get("direction"),
         "launch_allowed": bool(launch_ok),
         "layer": chosen.get("layer"),
@@ -1170,6 +1198,7 @@ def _quant_gate(
     except Exception:
         return empty
     target_flags: List[str] = []
+    basis: Dict[str, Any] = {}
     try:
         direction = chosen.get("direction")
         defense, invalidation, _ = separate_defense(
@@ -1208,9 +1237,46 @@ def _quant_gate(
             confirm_px=stage.get("confirm_px"),
         )
         target_flags = list(pack.get("target_flags") or [])
+        first = next((t for t in pack.get("targets") or [] if isinstance(t, dict) and t.get("status") != "reached"), {})
+        basis = {"confirm_px": stage.get("confirm_px"), "rr1": first.get("rr_ratio")}
     except Exception:
         target_flags = []
     try:
-        return quant_downgrade(df, direction=chosen.get("direction"), market=market, res=res, target_flags=target_flags)
+        out = dict(quant_downgrade(df, direction=chosen.get("direction"), market=market, res=res, target_flags=target_flags))
     except Exception:
         return empty
+    out["launch_basis"] = basis
+    return out
+
+
+def launch_holds(df: pd.DataFrame, chosen: Dict[str, Any], basis: Dict[str, Any]) -> List[tuple]:
+    """已確認的多方結構還要過兩關才放行啟動，門檻與結構檢核、暫避評級同一套。
+
+    1. 收盤已越過確認價，但到第一目標的賺賠比不足：屬低風報不追區。
+       確認價還在上方時，啟動仍是等突破的條件式觀察，不在此擋。
+    2. 落在暫避評級（收盤未站上季線、連續跌停、暫避型態）。
+    只有多方會亮進攻綠燈；空方與雙向觀察本來就不亮綠燈，這裡不改。
+    """
+    from stock_risk_brief import RR1_MIN, T4_CODES, _limit_lock
+
+    if str(chosen.get("direction") or "") != "bull" or df is None or df.empty:
+        return []
+    holds: List[tuple] = []
+    closes = df["close"].astype(float)
+    close = float(closes.iloc[-1])
+    confirm = _num(basis.get("confirm_px"))
+    try:
+        rr1 = float(basis["rr1"]) if basis.get("rr1") is not None else None
+    except (TypeError, ValueError):
+        rr1 = None
+    if confirm is not None and rr1 is not None and close >= confirm and rr1 < RR1_MIN:
+        holds.append(("target_rr_too_low", "賺賠比偏低・不追價"))
+    if str(chosen.get("primary_code") or "") in T4_CODES:
+        holds.append(("avoid_grade_structure", "暫避型態・先觀望"))
+    elif len(closes) >= 60 and close <= float(closes.tail(60).mean()):
+        holds.append(("avoid_grade_below_ma60", "未站上季線・先觀望"))
+    elif len(closes) >= 3 and "low" in df.columns:
+        tail = df.tail(3)
+        if _limit_lock([{"c": c, "l": lo} for c, lo in zip(tail["close"].astype(float), tail["low"].astype(float))]):
+            holds.append(("avoid_grade_limit_lock", "連續跌停・先觀望"))
+    return holds

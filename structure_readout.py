@@ -1234,8 +1234,25 @@ def _winning_pattern_row(primary: str, scan: Dict[str, Any]) -> Dict[str, Any]:
             continue
         if str(row.get("tier") or "") == "shadow_only":
             continue
+        if primary.startswith("TRI_") and str(row.get("phase") or "") == "rejected":
+            continue
         return row
     return {}
+
+
+def _pattern_confirm_copy(primary: str, direction: Any) -> Tuple[str, str]:
+    """型態確認價的名稱與條件，依型態種類和方向各說各的，與點位由來同一套用詞。"""
+    bear = direction == "bear"
+    act = "收盤跌破" if bear else "收盤站穩"
+    if primary in ("BOX_CONTINUATION", "BOX_ACCUMULATION", "BOX_DISTRIBUTION"):
+        return f"箱體中軸・箱內轉{'弱' if bear else '強'}", f"{act}箱體中軸代表箱內轉{'弱' if bear else '強'}，真正突破要另看箱體上下緣"
+    if primary.startswith(("TRI_", "WEDGE_")):
+        return ("確認向下跌破" if bear else "等待收斂表態"), f"{act}收斂軌道延伸到今天的位置才算表態"
+    if primary.startswith("GAP_"):
+        return "缺口觀察", f"{act}跳空前一日收盤價"
+    if bear:
+        return "確認向下轉弱", "收盤跌破頸線才確認轉弱"
+    return ("確認型態啟動" if direction == "bull" else "突破待變區間"), "收盤站穩頸線才確認"
 
 
 def _confirm_stage_core(
@@ -1305,14 +1322,13 @@ def _confirm_stage_core(
     elif primary == "PARABOLIC_RUN":
         ma5 = _tick(float(df["close"].astype(float).tail(5).mean()), market)
         confirm = ma5
-        stage = "高乖離降溫確認"
-        reason = "收盤回到 MA5 且乖離收斂"
+        stage = "回測觀察線・不追高"
+        reason = "5 日均線只當回測觀察線，乖離過大不追高；等拉回守穩、乖離收斂再評估"
     elif confirm and primary == "BOX_RANGE":
         stage = "突破待變區間"
         reason = "收盤站穩箱頂"
     elif confirm:
-        stage = "確認型態啟動" if direction in ("bull", "bear") else "突破待變區間"
-        reason = "站穩頸線或確認價"
+        stage, reason = _pattern_confirm_copy(primary, direction)
     else:
         hi = _tick(float(df["high"].astype(float).iloc[-20:].max()), market)
         lo = _tick(float(df["low"].astype(float).iloc[-20:].min()), market)
@@ -1347,7 +1363,7 @@ def drop_inverted_parabolic_confirm(
     out = dict(stage)
     out["confirm_px"] = None
     out["next_stage"] = "回測防守觀察"
-    out["confirm_reason"] = "高乖離急噴不提供追高突破確認，改盯回測防守"
+    out["confirm_reason"] = "高乖離急噴不追高，改盯回測防守"
     return out
 
 
@@ -1391,17 +1407,62 @@ def confirm_stage(
     return out
 
 
+def _extreme_on_bar(df: pd.DataFrame, i: int, px: float, market: str = "") -> str:
+    """這個價是該根 K 棒的高點（H）還是低點（L）；都不是或分不出就回空字串。"""
+    if df is None or not 0 <= i < len(df) or not {"high", "low"}.issubset(df.columns):
+        return ""
+    hi, lo = _tick(df["high"].iloc[i], market), _tick(df["low"].iloc[i], market)
+    at_hi, at_lo = _same_px(hi, px), _same_px(lo, px)
+    if at_hi == at_lo:
+        return ""
+    return "H" if at_hi else "L"
+
+
+def _pivot_polarity(label: Any, kind: Any, on_bar: str = "", prev_px: Any = None, px: Any = None, next_px: Any = None) -> str:
+    """轉折點本身是高點還是低點，與主判多空無關。依序看軌道名稱、當日 K 棒、前後轉折，最後才看標記。"""
+    text = str(label or "")
+    if text.startswith(("上軌", "起跌")):
+        return "H"
+    if text.startswith(("下軌", "起漲")):
+        return "L"
+    if on_bar:
+        return on_bar
+    here = _num_or_none(px)
+    for other in (_num_or_none(prev_px), _num_or_none(next_px)):
+        if here is not None and other is not None and not _same_px(here, other):
+            return "H" if here > other else "L"
+    mark = str(kind or "").upper()[:1]
+    return mark if mark in ("H", "L") else ""
+
+
+def _recent_extreme(df: pd.DataFrame, px: float, market: str, *, prefer_high: bool, look: int = 120) -> Tuple[str, str]:
+    """在近期 K 棒找出這個價出現在哪一天、是高點還是低點。先找慣用的一側，找不到再找另一側。"""
+    sides = (("high", "H"), ("low", "L")) if prefer_high else (("low", "L"), ("high", "H"))
+    for n, (col, pol) in enumerate(sides):
+        # 另一側只認最近 60 根，避免很久以前剛好同價的巧合。
+        span = look if n == 0 else min(look, 60)
+        if col not in df.columns:
+            continue
+        vals = pd.to_numeric(df[col], errors="coerce").astype(float).tolist()
+        for i in range(len(vals) - 1, max(-1, len(vals) - 1 - span), -1):
+            if _same_px(_tick(vals[i], market), px):
+                return (_ymd(df["date"].iloc[i]) if "date" in df.columns else ""), pol
+    return "", ""
+
+
 def support_ladder(df: pd.DataFrame, res: Any, *, market: str, defense: Optional[float], invalidation: Optional[float]) -> List[Dict[str, Any]]:
     if df is None or df.empty:
         return []
     rows = []
+    polarity: Dict[float, str] = {}
 
-    def add(price, role, label, date, source):
+    def add(price, role, label, date, source, pol=""):
         px = _tick(price, market)
         if px is None:
             return
         if any(abs(px - float(r["price"])) < 1e-9 for r in rows):
             return
+        polarity[px] = pol
         rows.append({"price": px, "price_basis": "adj", "role": role, "label": label, "date": date, "source": source})
 
     high = df["high"].astype(float)
@@ -1409,13 +1470,13 @@ def support_ladder(df: pd.DataFrame, res: Any, *, market: str, defense: Optional
     close = df["close"].astype(float)
     # 近 20 日高點轉支撐候選
     hi_i = int(high.iloc[-20:].idxmax())
-    add(float(high.loc[hi_i]), "wash_mid", "近期前高轉支撐", _ymd(df["date"].loc[hi_i]) if "date" in df.columns else None, "prior_swing_high")
+    add(float(high.loc[hi_i]), "wash_mid", "近期前高轉支撐", _ymd(df["date"].loc[hi_i]) if "date" in df.columns else None, "prior_swing_high", "H")
     # 近端長紅實體低點
     for i in range(len(df) - 1, max(-1, len(df) - 15), -1):
         o = float(df["open"].iloc[i])
         c = float(close.iloc[i])
         if c > o and (c - o) / max(o, 1e-9) >= 0.03:
-            add(float(low.iloc[i]), "wash_mid", "長紅實體低點", _ymd(df["date"].iloc[i]) if "date" in df.columns else None, "breakout_candle_low")
+            add(float(low.iloc[i]), "wash_mid", "長紅實體低點", _ymd(df["date"].iloc[i]) if "date" in df.columns else None, "breakout_candle_low", "L")
             break
     floor_px = None
     w4_idx = None
@@ -1423,23 +1484,33 @@ def support_ladder(df: pd.DataFrame, res: Any, *, market: str, defense: Optional
     for lab, piv in list(getattr(res, "major_pivots", None) or []):
         if str(lab).startswith("(1)"):
             floor_px = _pivot_price(piv)
-    for lab, piv in list(getattr(res, "major_pivots", None) or []):
+    majors = list(getattr(res, "major_pivots", None) or [])
+    for k, (lab, piv) in enumerate(majors):
         px = _pivot_price(piv)
         if px is None:
             continue
         idx = int(getattr(piv, "idx", 0) or 0)
         day = _ymd(df["date"].iloc[max(0, min(idx, len(df) - 1))]) if "date" in df.columns else None
         label = str(lab)
+        here = _tick(px, market)
+        pol = _pivot_polarity(
+            label, getattr(piv, "kind", ""), _extreme_on_bar(df, idx, here, market) if here else "",
+            _pivot_price(majors[k - 1][1]) if k else None, px,
+            _pivot_price(majors[k + 1][1]) if k + 1 < len(majors) else None,
+        )
         if label.startswith("(1)"):
             floor_px = px
-            add(px, "structure_floor", f"主浪錨點 {lab}", day, "wave_anchor")
+            # 空頭第 1 浪終點是低點，不能沿用會被讀成「第1浪高點」的名稱。
+            add(px, "structure_floor", f"主浪錨點 {label} 低點" if label == "(1)" and pol == "L" else f"主浪錨點 {lab}", day, "wave_anchor", pol)
         elif label.startswith("(4)"):
             w4_idx, w4_px = idx, px
-            add(px, "wave_anchor", f"主浪錨點 {lab}", day, "wave_anchor")
+            add(px, "wave_anchor", f"主浪錨點 {lab}", day, "wave_anchor", pol)
         elif floor_px is not None and px < floor_px:
-            add(px, "historical_prior_wave", f"歷史前波 {lab}", day, "wave_anchor")
+            add(px, "historical_prior_wave", f"歷史前波 {lab}", day, "wave_anchor", pol)
+        elif label.startswith(("上軌", "下軌")):
+            add(px, "wash_mid", f"{label[:2]}{'高' if pol == 'H' else '低'}點", day, "wave_anchor", pol)
         else:
-            add(px, "wash_mid", f"主浪錨點 {lab}", day, "wave_anchor")
+            add(px, "wash_mid", f"主浪錨點 {lab}", day, "wave_anchor", pol)
     # 第 4 浪之後、高於第 4 浪低點的近端轉折，才是次低。
     if w4_idx is not None and w4_px is not None and w4_idx + 2 < len(df):
         higher_i = None
@@ -1453,21 +1524,51 @@ def support_ladder(df: pd.DataFrame, res: Any, *, market: str, defense: Optional
                 higher_i = i
                 break
         if higher_i is not None:
-            add(float(low.iloc[higher_i]), "higher_low_pivot", "回檔次低", _ymd(df["date"].iloc[higher_i]) if "date" in df.columns else None, "higher_low_pivot")
+            add(float(low.iloc[higher_i]), "higher_low_pivot", "回檔次低", _ymd(df["date"].iloc[higher_i]) if "date" in df.columns else None, "higher_low_pivot", "L")
     if invalidation:
         add(invalidation, "structure_floor", "結構失效底線", None, "iron_invalidation_floor")
     if defense:
-        add(defense, "wash_mid", "短線洗盤觀察中軸", None, "defense")
+        # 與點位由來用同一個出處：找得到實際高低點就照實寫。
+        d_px = _tick(defense, market)
+        overhead = d_px is not None and d_px > float(close.iloc[-1])
+        verdict = getattr(res, "single_verdict", None)
+        verdict = verdict if isinstance(verdict, dict) else {}
+        pattern = getattr(res, "chart_pattern", None)
+        code = str(verdict.get("primary_code") or "")
+        side = str(verdict.get("direction") or "") if verdict else ("bear" if overhead else "bull")
+        note = None
+        if verdict.get("defense_px") is not None:
+            note = separate_defense(
+                df, verdict.get("defense_px"), verdict.get("invalidation_px"), bull=side != "bear", market=market,
+                primary_code=code, liquidity_frozen=code == "LIQUIDITY_FROZEN",
+            )[2]
+        src = defense_source_for(
+            d_px, df=df, market=market, primary=code, level_note=note,
+            direction=side, contract=getattr(res, "level_contract", None),
+            pattern_defense=getattr(pattern, "defense", None),
+        ) if d_px is not None else {}
+        d_pol = str(src.get("polarity") or "")
+        d_word = {"H": "前高", "L": "前低"}.get(d_pol, "")
+        if src.get("kind") == "pattern" and src.get("label") == "頸線":
+            d_word = "頸線"
+        add(defense, "wash_mid", f"{d_word}防守位", src.get("date") or None, "defense", d_pol)
     vol = df["volume"].astype(float)
     if len(df) >= 20:
         window = vol.iloc[-60:] if len(df) >= 60 else vol
         gi = int(window.idxmax())
-        add(float(low.loc[gi]), "wash_mid", "巨量K低點", _ymd(df["date"].loc[gi]) if "date" in df.columns else None, "gigavol_level")
+        add(float(low.loc[gi]), "wash_mid", "巨量K低點", _ymd(df["date"].loc[gi]) if "date" in df.columns else None, "gigavol_level", "L")
     last_close = float(close.iloc[-1])
     for row in rows:
         if float(row["price"]) > last_close:
             row["role"] = "overhead_reference"
-            row["label"] = "上方壓力／前高參考"
+            if row["source"] == "iron_invalidation_floor":
+                row["label"] = "上方結構失效線"
+            elif row["source"] == "defense":
+                pass
+            elif polarity.get(row["price"]) == "L":
+                row["label"] = "上方壓力（已跌破的前低）"
+            else:
+                row["label"] = "上方壓力／前高參考"
     rows.sort(key=lambda r: float(r["price"]), reverse=True)
     return rows
 
@@ -1634,20 +1735,20 @@ PATTERN_GUIDE: Dict[str, Dict[str, str]] = {
     "WEDGE_FALLING": _guide("下降楔型", "高低點都往下但幅度收斂，常是跌深後的消化。", "向上突破上緣＝跌勢消化偏多。", "再破下緣＝續跌。"),
     "WEDGE_RISING": _guide("上升楔型", "高低點都往上但幅度收斂，常是漲多後的消化。", "再過上緣＝續強但要防末升。", "跌破下緣＝漲勢消化偏空。"),
     "BOX_RANGE": _guide("箱型", "一段時間在固定高低之間來回。", "站穩箱頂＝突破待變。", "跌破箱底＝轉弱。"),
-    "BOX_CONTINUATION": _guide("中繼箱", "漲／跌一段後在中間高度做箱型整理，不是底部也不是頭部。", "站穩箱頂＝中繼結束續原方向偏多。", "跌破箱底＝中繼失敗改方向。"),
-    "BOX_ACCUMULATION": _guide("低檔箱", "靠近近期低檔的箱型，像在底部換手。", "站穩上緣＝離開低檔區。", "再破箱底＝低檔還沒守住。"),
-    "BOX_DISTRIBUTION": _guide("高檔箱", "靠近近期高檔的箱型，像在高檔換手。", "再過箱頂＝高檔續強。", "跌破箱底＝高檔出貨成立。"),
+    "BOX_CONTINUATION": _guide("中繼箱", "漲／跌一段後在中間高度做箱型整理，不是底部也不是頭部。", "站穩箱體中軸＝箱內轉強；站穩箱頂＝中繼結束續原方向偏多。", "跌破箱底＝中繼失敗改方向。"),
+    "BOX_ACCUMULATION": _guide("低檔箱", "靠近近期低檔的箱型，像在底部換手。", "站穩箱體中軸＝箱內轉強；站穩箱頂＝離開低檔區。", "再破箱底＝低檔還沒守住。"),
+    "BOX_DISTRIBUTION": _guide("高檔箱", "靠近近期高檔的箱型，像在高檔換手。", "再過箱頂＝高檔續強。", "跌破箱體中軸＝箱內轉弱；跌破箱底＝高檔出貨成立。"),
     "GAP_BREAKAWAY": _guide("突破缺口", "跳空離開原區間，中間沒有成交。", "缺口不補＝突破有效。", "快速回補＝假突破。"),
     "GAP_MEASURING": _guide("測量缺口", "趨勢中段的跳空，常出現在走勢半路。", "缺口保留＝中段仍在。", "回補＝力道減弱。"),
     "GAP_EXHAUSTION": _guide("竭盡缺口", "末端放量跳空後立刻走弱，像力氣用盡。", "不適用追高突破。", "回補並走弱＝這段力道結束。"),
     "V_BOTTOM": _guide("V轉", "急跌後幾乎對稱急彈，底部很尖。", "站回下跌起點附近＝V 轉完成。", "再破尖底＝只是反彈。"),
     "V_TOP": _guide("V型頂", "急漲後幾乎對稱急跌，頂部很尖。", "反抽尖頂不過＝頭部。", "跌破頸線＝V 頂完成。"),
     "BROKEN_BOTTOM": _guide("破底翻", "先跌破前低再快速拉回，像洗掉停損後翻多。", "站回破位並站穩前低＝破底翻觀察。", "再破新低＝洗盤失敗。"),
-    "BROKEN_TOP": _guide("破頂翻", "先突破前高再快速跌回，像誘多後翻空。", "反抽不過前高＝破頂翻。", "再創高＝誘空失敗。"),
-    "IMPULSE_BULL": _guide("多頭五浪推動", "上升趨勢裡較完整的 1-2-3-4-5 推動。", "第 3 或第 5 段創新高＝推動仍在。", "跌破第 4 段低點＝這組推動結束。"),
-    "IMPULSE_BEAR": _guide("空頭五浪推動", "下跌趨勢裡較完整的 (1)-(2)-(3)-(4)-(5) 推動。", "反彈不過前高＝空頭推動仍在。", "站回第 4 段高點＝這組空頭推動結束。"),
+    "BROKEN_TOP": _guide("破頭翻", "先突破前高再快速跌回，像誘多後翻空。", "再創高＝這次翻空失敗。", "跌回前高之下＝破頭翻成立。"),
+    "IMPULSE_BULL": _guide("多頭五浪推動", "上升趨勢裡較完整的 1-2-3-4-5 推動。", "第 3 或第 5 段創新高＝推動仍在。", "跌破防守價先轉弱，收盤跌破失效價＝這組推動結束。"),
+    "IMPULSE_BEAR": _guide("空頭五浪推動", "下跌趨勢裡較完整的 (1)-(2)-(3)-(4)-(5) 推動。", "收盤站上失效價＝這組空頭推動結束；只站回防守價算止跌觀察。", "收盤跌破確認價＝空頭推動延續。"),
     "DISPOSITION_RANGE": _guide("處置分盤區間", "官方處置分盤期間，撮合制度改變，量價不能用平常方式讀。", "分盤結束後才看突破。", "分盤結束後才看跌破。"),
-    "PARABOLIC_RUN": _guide("高乖離急漲", "價格離均線過遠的急噴，容易先回測。", "乖離過大不追高；若有列出 5 日均線，只當回測觀察線。", "回到均線／防守＝降溫，再破防守才轉弱。"),
+    "PARABOLIC_RUN": _guide("高乖離急漲", "價格離均線過遠的急噴，容易先回測。", "乖離過大不追高；若有列出 5 日均線，只當回測觀察線。", "拉回 5 日均線附近守穩＝降溫，再破防守才轉弱。"),
 }
 
 
@@ -1724,7 +1825,7 @@ _IMPULSE_WHAT = {
 }
 _IMPULSE_MEANING = {
     True: "回檔守住前一個低點，上升趨勢就還在；跌破就先觀望。",
-    False: "反彈過不了前一個高點，跌勢就還沒結束；站回前高才算轉強。",
+    False: "反彈壓在防守價之下，跌勢就還沒結束；收盤站上失效價，這組空頭走勢才算結束。",
 }
 _IMPULSE_STEP = {
     True: {1: "第一段上漲", 2: "上漲後的第一次回檔", 3: "第二段上漲", 4: "上漲後的第二次回檔", 5: "第三段上漲"},
@@ -1773,7 +1874,7 @@ def _impulse_guide(text: str, bull: bool, pivots: List[Dict[str, Any]], rows: Li
         moved = sign * (close - last_px) / last_px * 100.0
         guard = (
             f"只要守住 {when} 低點 {_px_text(last_px)}，上升趨勢就還在；跌破就先觀望。" if bull
-            else f"只要壓在 {when} 高點 {_px_text(last_px)} 之下，跌勢就還沒結束；站回才算轉強。"
+            else meaning
         )
         if sign * (close - prev_px) > 0:
             why = (
@@ -1782,8 +1883,8 @@ def _impulse_guide(text: str, bull: bool, pivots: List[Dict[str, Any]], rows: Li
             )
             return _wg(f"{title}・續{'漲' if bull else '跌'}", what, why, guard)
         if sign * (close - last_px) < 0:
-            why = f"現價 {_px_text(close)} 已{'跌破' if bull else '站上'} {when} 第 {no} 段{pivot_word} {_px_text(last_px)}，原本的走勢{'轉弱' if bull else '被打破'}。"
-            return _wg(f"{title}・轉折", what, why, "等重新站回這個價位，再看原本的走勢能否延續。" if bull else "等重新跌回這個價位之下，再看跌勢是否延續。")
+            why = f"現價 {_px_text(close)} 已{'跌破' if bull else '站上'} {when} 第 {no} 段{pivot_word} {_px_text(last_px)}，原本的走勢{'轉弱' if bull else '出現短線止跌'}。"
+            return _wg(f"{title}・轉折", what, why, "等重新站回這個價位，再看原本的走勢能否延續。" if bull else f"站回單一反彈高點只算短線止跌；{meaning}")
         span = abs(prev_px - last_px)
         if surge or (span > 0 and abs(close - last_px) >= span * 0.5):
             why = (
@@ -1818,7 +1919,7 @@ def _swing_position(rows: List[Dict[str, Any]]) -> str:
     )
 
 
-def wave_guide_for(
+def _wave_guide_core(
     *,
     label: Any = "",
     mode: Any = "",
@@ -1888,7 +1989,8 @@ def wave_guide_for(
             meaning = guide["breakout_meaning"] + guide["breakdown_meaning"]
         else:
             meaning = guide["breakdown_meaning"]
-        return _wg(guide["title"], guide["what_it_is"], f"目前以「{guide['title']}」觀察。{position or guide['what_it_is']}", meaning)
+        shown = name if code.startswith("TRI_") and "觀察中" in name else guide["title"]
+        return _wg(guide["title"], guide["what_it_is"], f"目前以「{shown}」觀察。{position or guide['what_it_is']}", meaning)
     if any(token in text for token in ("左腳", "右腳")):
         side = "左腳" if "左腳" in text else "右腳"
         return _wg(side, f"{side}是底部型態的其中一個低點，用來量出型態高度與頸線。", f"圖上的{side}是這段走勢的轉折低點。{position}", "守住右腳低點，底部才有機會成立；跌破就先觀望。")
@@ -1918,6 +2020,41 @@ def wave_guide_for(
         lead = f"目前狀態是「{shown}」。" if shown else ""
         return _wg("近期走勢", "目前沒有完整的五段走勢，改看近期漲跌與區間位置。", f"{lead}{position or '目前沒有完整的五段走勢可判讀。'}", "以近期高低點和防守價為準。")
     return None
+
+
+def wave_guide_for(
+    *,
+    label: Any = "",
+    mode: Any = "",
+    direction: Any = "",
+    raw_label: Any = "",
+    primary: Any = "",
+    pattern_name: Any = "",
+    pivots: Optional[Sequence[Dict[str, Any]]] = None,
+    bars: Optional[Sequence[Dict[str, Any]]] = None,
+) -> Optional[Dict[str, str]]:
+    """白話說明目前走到哪一段；結論句跟主判同一口徑，不另立一套轉強或失效標準。"""
+    guide = _wave_guide_core(
+        label=label, mode=mode, direction=direction, raw_label=raw_label, primary=primary,
+        pattern_name=pattern_name, pivots=pivots, bars=bars,
+    )
+    code, dir_s = str(primary or ""), str(direction or "")
+    if not guide or code in ("LIQUIDITY_FROZEN", "INSUFFICIENT_DATA", "DISPOSITION_RANGE"):
+        return guide
+    out = dict(guide)
+    if code == "PARABOLIC_RUN":
+        out["meaning"] = "目前乖離過大，不追高；等拉回守穩再評估，收盤跌破防守價就轉弱。"
+    elif code.startswith("BOX") and out["title"] in ("落底後反彈", "三段整理"):
+        box = PATTERN_GUIDE.get(code)
+        if box:
+            out["meaning"] = f"目前主判是{box['title']}。{box['breakout_meaning']}{box['breakdown_meaning']}"
+    elif dir_s == "bear" and "失效價" not in out["meaning"]:
+        own = PATTERN_GUIDE.get(code)
+        lead = own["breakdown_meaning"] if own else "目前主判偏空。"
+        out["meaning"] = f"{lead}有列出失效價時，收盤站上失效價才算空方判斷不成立。"
+    elif dir_s == "bull" and out["title"].startswith("空頭"):
+        out["meaning"] = "目前主判偏多；守住防守價就續看，收盤跌破失效價才算判斷不成立。"
+    return out
 
 
 def defense_source_for(
@@ -1959,9 +2096,23 @@ def defense_source_for(
     elif "defense_reanchored_near_structure" in notes:
         out["kind"] = "reanchored"
     else:
-        hit = next((p for p in reversed(list(pivots or [])) if isinstance(p, dict) and _same_px(p.get("price"), px)), None)
-        if hit is not None:
-            out.update(kind="pivot", date=_ymd(hit.get("date")))
+        pts = [p for p in (pivots or []) if isinstance(p, dict)]
+        k = next((i for i in range(len(pts) - 1, -1, -1) if _same_px(pts[i].get("price"), px)), None)
+        if k is not None:
+            hit = pts[k]
+            day = _ymd(hit.get("date"))
+            label = str(hit.get("raw_label") or hit.get("label") or "")
+            on_bar = ""
+            if day and "date" in df.columns:
+                days = [_ymd(d) for d in df["date"].tolist()]
+                if day in days:
+                    on_bar = _extreme_on_bar(df, days.index(day), px, market)
+            pol = _pivot_polarity(
+                label, hit.get("kind"), on_bar,
+                pts[k - 1].get("price") if k else None, px,
+                pts[k + 1].get("price") if k + 1 < len(pts) else None,
+            )
+            out.update(kind="pivot", date=day, polarity=pol, label="下軌" if label.startswith("下軌") else "上軌" if label.startswith("上軌") else "")
             return out
         if isinstance(pattern_defense, (list, tuple)) and len(pattern_defense) >= 2 and _same_px(_tick(pattern_defense[0], market), px):
             out.update(kind="pattern", label=str(pattern_defense[1] or ""))
@@ -1976,35 +2127,36 @@ def defense_source_for(
                 return out
         if contract.get("anchor_source") == "range_fallback":
             out["kind"] = "range_fallback"
-    col = "low" if bull else "high"
-    vals = pd.to_numeric(df[col], errors="coerce").astype(float).tolist()
-    for i in range(len(vals) - 1, max(-1, len(vals) - 121), -1):
-        if _same_px(_tick(vals[i], market), px):
-            out["date"] = _ymd(df["date"].iloc[i]) if "date" in df.columns else ""
-            if out["kind"] == "structure":
-                out["kind"] = "prior_extreme"
-            break
+    day, pol = _recent_extreme(df, px, market, prefer_high=not bull)
+    if pol:
+        out.update(date=day, polarity=pol)
+        if out["kind"] == "structure":
+            out["kind"] = "prior_extreme"
     return out
 
 
 def _defense_origin(src: Dict[str, Any], bear: bool) -> str:
     kind = str(src.get("kind") or "")
-    word = "前高" if bear else "前低"
+    pol = str(src.get("polarity") or "")
+    high = pol == "H" if pol in ("H", "L") else bear
+    word = "前高" if high else "前低"
+    flip = "（已跌破，轉為上方壓力）" if bear and not high else "（已站回，轉為下方支撐）" if high and not bear else ""
     when = _day_text(src.get("date"))
     when = f" {when} " if when else ""
     label = str(src.get("label") or "")
+    rail = label if kind == "pivot" and label in ("上軌", "下軌") else ""
     label = {"刺破極值": "刺破低點" if not bear else "刺破高點", "極值": "高點" if bear else "低點", "減分價": "轉折高點" if bear else "轉折低點",
              "上軌": "上軌延伸價", "下軌": "下軌延伸價"}.get(label, label)
     base = {
         "frozen": "成交不足，這個價位只當區間參考",
-        "secondary": f"取{when}{word}當短線防守，比型態極值更靠近現價",
+        "secondary": f"取{when}{word}當防守位，比型態極值更靠近現價",
         "reanchored": f"原本的防守太遠，改用較近的{when}{word}",
-        "pivot": f"取{when}的轉折{'高' if bear else '低'}點",
+        "pivot": f"取{when}的{rail or '轉折'}{'高' if high else '低'}點{flip}",
         "pattern": f"取型態的{label or '防守位'}",
         "fib": f"沒有合適的轉折點，改用這段漲跌幅回撤 {label} 的位置",
         "ma": f"沒有合適的轉折點，改用{label}",
         "range_fallback": f"沒有可用的波浪轉折點，改用{when}{word}區間參考" if when else "沒有可用的波浪轉折點，改用區間參考價",
-        "prior_extreme": f"取{when}{word}",
+        "prior_extreme": f"取{when}{word}{flip}",
     }.get(kind, "依目前走勢結構推算的防守參考")
     if kind == "frozen":
         return base
@@ -2024,15 +2176,15 @@ def _confirm_origin(
         return f"{_px_text(confirm)} 是 5 日均線，只當回測觀察線；目前乖離過大，不追高"
     if box:
         if upper is not None and _same_px(confirm, upper):
-            return f"箱頂上緣壓力 {_px_text(upper)}，{act}才算突破"
+            return f"箱頂上緣壓力 {_px_text(upper)}，{act}才算{'轉弱' if bear else '突破'}"
         if lower is not None and _same_px(confirm, lower):
             return f"箱底下緣支撐 {_px_text(lower)}，{act}才算表態"
         if upper is not None and lower is not None and lower < confirm < upper:
-            where = "箱體中軸（頸線確認位）" if _same_px(confirm, neck) else "箱體內的確認位"
+            where = "箱體中軸（圖上畫成頸線）" if _same_px(confirm, neck) else "箱體內的確認位"
             return f"{where}{'' if where.endswith('）') else ' '}{_px_text(confirm)}，{act}代表箱內轉{'弱' if bear else '強'}；真正的箱頂壓力在 {_px_text(upper)}"
         if code == "BOX_RANGE" or "箱頂" in reason:
             return "箱頂上緣壓力，收盤站穩才算突破"
-        return "箱體內的中軸確認位，收盤站穩代表箱內轉強；箱頂壓力另看上緣"
+        return f"箱體中軸，{act}代表箱內轉{'弱' if bear else '強'}；箱頂壓力另看上緣"
     if _same_px(confirm, defense):
         return "關鍵多空分界位（確認與防守同一價）"
     if code.startswith(("TRI_", "WEDGE_")) and "近 20 日" not in reason:
@@ -2118,7 +2270,7 @@ def level_diff_note_for(neck_px: Any, defense_px: Any) -> Optional[str]:
     if neck is None or defense is None or abs(neck - defense) <= 1e-6:
         return None
     return (
-        f"圖上頸線 {neck:.2f} 是型態完成線，用來看型態有沒有成立；"
+        f"圖上頸線 {neck:.2f} 是觀察轉強轉弱的確認位（一般型態是型態完成線，箱型則是箱體中軸）；"
         f"防守 {defense:.2f} 是目前的風控防線。兩者用途不同，控管風險以 {defense:.2f} 為準。"
     )
 
