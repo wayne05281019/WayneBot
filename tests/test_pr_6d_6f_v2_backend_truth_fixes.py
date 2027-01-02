@@ -560,7 +560,10 @@ def test_discipline_and_anti_patch():
     added |= set((_git("ls-files", "--others", "--exclude-standard", "tests") or "").splitlines())
     if SELF not in added:
         return
-    names = set(committed.splitlines()) | set((_git("diff", "--name-only", "HEAD") or "").splitlines())
+    # 其他測試執行時會改寫 docs/expert_notes，未提交的這類變動不算；已提交的一律檢查。
+    dirty = {n for n in (_git("-c", "core.quotepath=off", "diff", "--name-only", "HEAD") or "").splitlines()
+             if not n.startswith("docs/expert_notes/")}
+    names = set(committed.splitlines()) | dirty
     prod = {n for n in names if not n.startswith("tests/")}
     assert prod <= PROD, prod
     assert not any(n.startswith("static/") for n in prod) and not prod & LEAVE_ZERO
