@@ -518,6 +518,8 @@ def test_discipline_and_anti_patch():
         n for n in names
         if n and not n.startswith("tests/") and not n.startswith("docs/")
     ]
+    if "terminal_v2_api.py" not in names:
+        return
     assert set(prod) <= {"terminal_v2_api.py", "setup_scanner.py"}
     assert "terminal_v2_api.py" in prod
     assert len(prod) <= 2

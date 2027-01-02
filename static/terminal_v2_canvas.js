@@ -647,6 +647,74 @@
           ctx.stroke();
         });
       }
+      if (opts.layers.pattern && !opts.compact) {
+        var pb = opts.patternBound || {};
+        if (pb && pb.missing_coords !== true) {
+          var roles = pb.line_roles || [];
+          var boundLines = [];
+          if (pb.upper_px != null) boundLines.push({ px: Number(pb.upper_px), role: roles[0] || '上緣' });
+          if (pb.lower_px != null && Number(pb.lower_px) !== Number(pb.upper_px)) {
+            boundLines.push({ px: Number(pb.lower_px), role: roles[1] || '下緣' });
+          }
+          if (pb.neck_px != null && Number(pb.neck_px) !== Number(pb.upper_px) && Number(pb.neck_px) !== Number(pb.lower_px)) {
+            boundLines.push({ px: Number(pb.neck_px), role: '頸線' });
+          }
+          boundLines.forEach(function (ln) {
+            if (!Number.isFinite(ln.px)) return;
+            var yb = yOf(ln.px);
+            ctx.strokeStyle = C.pattern;
+            ctx.lineWidth = 1.4;
+            ctx.setLineDash([5, 4]);
+            ctx.beginPath();
+            ctx.moveTo(plot.x0, yb);
+            ctx.lineTo(plot.x1, yb);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = C.pattern;
+            ctx.font = FONT_SMALL;
+            ctx.textBaseline = 'bottom';
+            ctx.fillText(ln.role + ' ' + fmtPx(ln.px, index), plot.x0 + 4, yb - 1);
+            ctx.textBaseline = 'alphabetic';
+          });
+        }
+      }
+      if (opts.layers.fib && opts.basis === 'adj') {
+        var fib = opts.fib || {};
+        var ratioMap = fib.ratios || {};
+        Object.keys(ratioMap).forEach(function (rk) {
+          var fp = Number(ratioMap[rk]);
+          if (!Number.isFinite(fp)) return;
+          var yf = yOf(fp);
+          ctx.strokeStyle = C.fib;
+          ctx.lineWidth = 1;
+          ctx.setLineDash([2, 3]);
+          ctx.beginPath();
+          ctx.moveTo(plot.x0, yf);
+          ctx.lineTo(plot.x1, yf);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = '#94A3B8';
+          ctx.font = FONT_SMALL;
+          ctx.textBaseline = 'bottom';
+          ctx.fillText(rk + ' ' + fmtPx(fp, index), plot.x1 - 92, yf - 1);
+          ctx.textBaseline = 'alphabetic';
+        });
+        [['anchor_low_px', '近低'], ['anchor_high_px', '近高']].forEach(function (pair) {
+          var ap = Number(fib[pair[0]]);
+          if (!Number.isFinite(ap)) return;
+          var ya = yOf(ap);
+          ctx.strokeStyle = '#64748B';
+          ctx.setLineDash([1, 4]);
+          ctx.beginPath();
+          ctx.moveTo(plot.x0, ya);
+          ctx.lineTo(plot.x1, ya);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = '#94A3B8';
+          ctx.font = FONT_SMALL;
+          ctx.fillText(pair[1] + ' ' + fmtPx(ap, index), plot.x0 + 4, ya + 12);
+        });
+      }
     }
     if (daily && opts.basis === 'adj') {
       const gutter = Math.max(8, plotW - width);
@@ -917,14 +985,17 @@
         }
         out.targetBar.text = ttext;
       }
-      if (daily) {
+      if (daily && opts.layers.ma) {
         const c = gh.ctx;
         c.font = FONT_SMALL;
+        c.textBaseline = 'middle';
+        var maY = hudH + tgtH + Math.max(8, maPad / 2);
         ['ma5','ma10','ma20','ma60'].forEach((k,i) => {
           c.fillStyle = C[k];
           const step = Math.min(128,(W-8)/4);
-          c.fillText(k.toUpperCase()+' '+fmtPx(average(k,idx), false), 6+i*step, plot.y0-10, step-4);
+          c.fillText(k.toUpperCase()+' '+fmtPx(average(k,idx), false), 6+i*step, maY, step-4);
         });
+        c.textBaseline = 'alphabetic';
       }
       out.cursor = null;
       if (out.highlight && x != null && y >= plot.y0) {
