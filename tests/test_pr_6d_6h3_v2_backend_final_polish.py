@@ -161,7 +161,7 @@ def test_presentation_wording_follows_source():
     df = _gap_frame()
     heur = _payload(_window(df, _heuristic(df)), "REGULAR")
     real = _payload(_window(df, _official(df)), "EX_RIGHTS_FILL")
-    text = lambda p: json.dumps([api._badges(p), api._why_chain(p, [], 101.0)], ensure_ascii=False)
+    text = lambda p: json.dumps([api._badges(p), api._why_chain(p, {"rows": []}, 101.0)], ensure_ascii=False)
     assert "價格基準調整" in text(heur) and not re.search("除權息|填息", text(heur))
     assert "除權息填息窗" in text(real) and "除權息後，結構看還原價。" in text(real)
     assert api._still_filling(real) is True and api._still_filling(heur) is False
