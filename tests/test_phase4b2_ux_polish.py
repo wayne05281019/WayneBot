@@ -119,6 +119,9 @@ def test_explanation_contract(sid, name, defense, stop, needle):
                  levels=dict(defense_px=defense, invalidation_px=stop, confirm_px=19.45 if sid == "5205" else None,
                              targets=[dict(method_family="w5_equal", anchor_px=600, ratio=.618,
                                            wave_start_px=315, wave_end_px=575, target_px=761)] if sid == "7717" else []))
+    if sid == "5205":
+        # 已跌破要有真的落在確認價之下的收盤。
+        p["bars_daily"][-1]["ohlc_raw"]["c"] = p["bars_daily"][-1]["ohlc_adj"]["c"] = 19.0
     m = api.build_presentation_model(p)
     chain = m["why_chain"]
     assert chain == api.build_presentation_model(p)["why_chain"]

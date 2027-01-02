@@ -231,6 +231,65 @@ def _call_bounded(
     return box["v"]
 
 
+_REAL_CALL_BOUNDED = _call_bounded
+_CHIP_JOBS: "OrderedDict[tuple, Dict[str, Any]]" = OrderedDict()
+_CHIP_JOBS_LOCK = threading.Lock()
+_CHIP_JOBS_MAX = 64
+_CHIP_JOB_TTL_S = 300.0
+
+
+def _chip_job(path: str, sid: str, day: str) -> Optional[Dict[str, Any]]:
+    """籌碼和主圖同時起算；這次沒等到的結果留著給下一次請求，不重算也不丟掉。"""
+    if _call_bounded is not _REAL_CALL_BOUNDED or not day or sid in INDEX_NAMES or _busy_gate(path):
+        return None
+    key = (str(path), sid, day)
+    with _CHIP_JOBS_LOCK:
+        job = _CHIP_JOBS.get(key)
+        if job is not None and (not job["done"].is_set() or time.monotonic() - job["at"] < _CHIP_JOB_TTL_S):
+            return job
+        job = {"key": key, "done": threading.Event(), "at": time.monotonic(), "value": None}
+
+        def _run() -> None:
+            try:
+                from chip_context import build_chip_context, build_event_badges
+
+                ctx = build_chip_context(path, sid, as_of=day, persist=False)
+                badges = build_event_badges(path, sid, as_of=day, existing_badges=[], persist=False)
+                job["value"] = (ctx, list(badges or []))
+            except Exception:
+                logger.info("terminal-v2 籌碼預先載入失敗 sid=%s", sid, exc_info=True)
+            finally:
+                job["at"] = time.monotonic()
+                job["done"].set()
+
+        try:
+            threading.Thread(target=_run, name="tv2-chips", daemon=True).start()
+        except RuntimeError:
+            return None
+        _CHIP_JOBS[key] = job
+        _CHIP_JOBS.move_to_end(key)
+        while len(_CHIP_JOBS) > _CHIP_JOBS_MAX:
+            _CHIP_JOBS.popitem(last=False)
+        return job
+
+
+def _chip_job_result(job: Dict[str, Any], existing: Sequence[str]) -> Optional[Tuple[Any, List[str]]]:
+    job["done"].wait()
+    if job["value"] is None:
+        return None
+    ctx, badges = job["value"]
+    return copy.deepcopy(ctx), list(dict.fromkeys([*existing, *badges]))
+
+
+def _chip_job_done(job: Optional[Dict[str, Any]]) -> None:
+    """結果已交出去就收掉，下一次重新讀庫。"""
+    if job is None:
+        return
+    with _CHIP_JOBS_LOCK:
+        if _CHIP_JOBS.get(job["key"]) is job:
+            del _CHIP_JOBS[job["key"]]
+
+
 def _busy_gate(db_path: Optional[str] = None) -> bool:
     def _load() -> bool:
         from busy_window_notice import is_busy_window_active
@@ -960,11 +1019,15 @@ def _targets_view(payload: Dict[str, Any], price_adj: Optional[float]) -> Dict[s
         rr = _target_rr(price_adj, target, _num(levels.get("invalidation_px")), bear, status == "reached")
         ratio = _num(item.get("ratio"))
         family = str(item.get("method_family") or "")
+        from_confirm = family == "confirm_extension"
         family = {"swing_equal": "波段等長", "w5_equal": "五浪等長", "w3_extension": "三浪延伸",
                   "abc_equal": "修正等長"}.get(family, family if re.search("[一-鿿]", family) else "波段推估")
         anchor = f"{family} {ratio:g}倍" if ratio is not None else family
         if start is not None and end is not None:
             anchor += f"（{fmt_px(start, index=index)}→{fmt_px(end, index=index)}）"
+        if from_confirm:
+            base = _num(levels.get("confirm_px")) or _num(item.get("anchor_px"))
+            anchor = f"自確認價 {fmt_px(base, index=index)} 外推前段價差" + (f" {ratio:g}倍" if ratio is not None else "")
         rows.append({
             "label": f"目標{len(rows) + 1}",
             "target_px": target,
@@ -994,7 +1057,7 @@ def _targets_view(payload: Dict[str, Any], price_adj: Optional[float]) -> Dict[s
 def _bear_hold(payload, price_adj):
     verdict, levels = payload.get("verdict") or {}, payload.get("levels") or {}
     confirm, defense = _num(levels.get("confirm_px")), _num(levels.get("defense_px"))
-    if confirm and defense and (verdict.get("match_status") == "confirmed" or (price_adj and price_adj < confirm)):
+    if confirm and defense and (price_adj < confirm if price_adj else verdict.get("match_status") == "confirmed"):
         index = _is_index(payload)
         return f"已破確認價 {fmt_px(confirm, index=index)}，守壓力 {fmt_px(defense, index=index)} 下維持空方防守"
     return None
@@ -1032,7 +1095,7 @@ def _scenarios(payload: Dict[str, Any], lines: Dict[str, Any], targets: Dict[str
             if px is not None and invalidation is not None and px < invalidation - 1e-9:
                 below = px
                 break
-        second = f"收破 {fx(invalidation)} → 轉看 {fx(below) if below is not None else '下一層支撐重估'}"
+        second = f"收破 {fx(invalidation)} → " + (f"轉看 {fx(below)}" if below is not None else "重新評估下一層支撐")
     return {"lines": [first, second], "suppressed_reason": None}
 
 
@@ -1093,11 +1156,27 @@ def _quick_read(payload: Dict[str, Any]) -> Dict[str, Any]:
     prev = verdict.get("prev_day_primary")
     now_name = verdict.get("primary_name_zh") or primary_name_zh(verdict.get("primary_code"))
     reason = verdict.get("state_change_reason")
-    prev_name = primary_name_zh(prev) if prev else "—"
-    text = f"昨 {prev_name} → 今 {now_name}"
+    prev_name = primary_name_zh(prev) if prev else ""
+    text = f"昨 {prev_name} → 今 {now_name}" if prev_name and prev_name != "—" else f"今 {now_name}"
     if reason:
         text += f"（{_REASON_ZH.get(str(reason), '結構更新')}）"
     return {"text": _plain(text), "prev": prev, "now": verdict.get("primary_code"), "reason": reason}
+
+
+def _missing_data_text(meta: Dict[str, Any], intra: Dict[str, Any]) -> str:
+    """把資料不完整的實際缺項講清楚。"""
+    latest, market_day = _ymd(meta.get("latest_daily_date")), _ymd(meta.get("market_latest_complete_date"))
+    md = lambda d: f"{d[4:6]}/{d[6:]}"  # noqa: E731
+    gaps = []
+    if str(meta.get("data_status")) == "stale":
+        if len(latest) == 8 and len(market_day) == 8 and latest < market_day:
+            gaps.append(f"日 K 只到 {md(latest)}（市場最新 {md(market_day)}）")
+        else:
+            gaps.append("缺最新日 K")
+    state = str(intra.get("60m") or "")
+    if state and state != "ok":
+        gaps.append("60 分 K 筆數不足" if state == "partial" or intra.get("count_60m") else "缺 60 分 K")
+    return "資料缺項：" + "、".join(gaps) if gaps else "資料缺項：60 分 K 當日筆數不足"
 
 
 def _health_warnings(payload: Dict[str, Any], intraday_status: Optional[str]) -> List[Dict[str, Any]]:
@@ -1127,7 +1206,7 @@ def _health_warnings(payload: Dict[str, Any], intraday_status: Optional[str]) ->
     if macro.get("is_truncated_history"):
         out.append({"code": "truncated_history", "text": f"歷史自 {macro.get('history_start') or '—'} 起，長期結構可能不完整"})
     if str(meta.get("data_status") or "complete") != "complete":
-        out.append({"code": "data_partial", "text": "資料不完整，部分欄位缺"})
+        out.append({"code": "data_partial", "text": _missing_data_text(meta, intra)})
     for alert in meta.get("freshness_alerts") or []:
         code = str(alert.get("code") or "")
         if code == "intraday_vol_low_coverage":
@@ -1145,6 +1224,26 @@ _K_NAMES = {
     "EX_RIGHTS_GAP": "除權息缺口", "EMERGING_AVG_ONLY": "僅有均價", "POST_DISPOSITION_TURNOVER": "解禁換手",
     "locked_up": "漲停鎖死", "locked_dn": "跌停鎖死",
 }
+
+
+# 實體漲跌幅不到這個比例，就不叫長紅或長黑。
+LONG_BODY_MIN_PCT = {"stock": 1.5, "index": 0.8}
+
+
+def _k_text(tag: Any, ohlc: Optional[Dict[str, Any]], *, index: bool = False) -> str:
+    """K 線型態名稱。分類只看實體佔全幅的比例，這裡再檢查實體本身夠不夠長。"""
+    text = _K_NAMES.get(tag, "未判")
+    if tag not in ("STRONG_BLACK", "STRONG_RED", "LONG_BLACK", "LONG_RED"):
+        return text
+    o, c = _num((ohlc or {}).get("o")), _num((ohlc or {}).get("c"))
+    if not o or not c or abs(c / o - 1.0) * 100.0 >= LONG_BODY_MIN_PCT["index" if index else "stock"]:
+        return text
+    return "小黑K" if tag.endswith("BLACK") else "小紅K"
+
+
+def _last_k_text(payload: Dict[str, Any]) -> str:
+    last, _ = _last_bars(payload)
+    return _k_text(last.get("naked_k_tag"), last.get("ohlc_adj") or last.get("ohlc_raw"), index=_is_index(payload))
 
 
 def _mtf_cells(payload: Dict[str, Any], sector_rank: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -1176,7 +1275,7 @@ def _mtf_cells(payload: Dict[str, Any], sector_rank: Optional[Dict[str, Any]]) -
         rank_text = f"第 {sector_rank['rank']} 名"
     return [
         {"key": "mtf", "label": "日/分K共振", "value": mtf_text, "note": notes.get(verdict.get("mtf_reason"))},
-        {"key": "naked_k", "label": "K線型態", "value": _K_NAMES.get(last.get("naked_k_tag"), "未判"), "note": None},
+        {"key": "naked_k", "label": "K線型態", "value": _last_k_text(payload), "note": None},
         {"key": "volume", "label": "量能", "value": vol_text, "reliable": reliable},
         {"key": "sector", "label": "產業資金", "value": rank_text, "note": (sector_rank or {}).get("sector")},
     ]
@@ -1285,7 +1384,8 @@ def _why_chain(payload, targets, close):
     if confirm and not frozen and primary == "PARABOLIC_RUN":
         details.append(f"{fx(confirm)} 是 5 日均線回測觀察線，目前乖離過大，不追高。")
     elif confirm and not frozen and not dual.get("suppressed_reason"):
-        met = v.get("match_status") == "confirmed" or (close and (close < confirm if bear else close > confirm))
+        # 有現價就看現價實際在哪一邊；型態標成已確認，不代表現價已經越過確認價。
+        met = (close < confirm if bear else close > confirm) if close else v.get("match_status") == "confirmed"
         verb = ("已跌破" if met else "等收盤跌破") if bear else ("已站上" if met else "等收盤站上")
         details.append(f"{verb} {fx(confirm)} 確認{'轉弱' if bear else '轉強'}。")
     raw = lv.get("targets") or []
@@ -1293,7 +1393,15 @@ def _why_chain(payload, targets, close):
     suppressed = frozen or dual.get("suppressed_reason") or lv.get("targets_suppressed_reason")
     for t, r in zip(raw[:2] if not suppressed else [], targets["rows"]):
         anchor, a, b, mult = (_num(t.get(k)) for k in ("anchor_px", "wave_start_px", "wave_end_px", "ratio"))
-        if anchor and a and b and mult:
+        if t.get("method_family") == "confirm_extension" and mult and (confirm or anchor):
+            base = confirm or anchor
+            span = _num(t.get("projection_span")) or (abs(b - a) if a and b else None)
+            down = (t.get("direction") or ("bear" if bear else "bull")) == "bear"
+            size = f"前段價差 {fx(span)} 的 " if span else "前段價差的 "
+            how = f"以等比例向下推算{size}{mult:g} 倍" if down else f"加上{size}{mult:g} 倍"
+            details.append(f"自確認價 {fx(base)} 起算，{how}，")
+            last_leg = None
+        elif anchor and a and b and mult:
             if last_leg != (anchor, a, b):
                 if t.get("method_family") == "w5_equal":
                     point = "第4浪高點" if bear else "第4浪低點"
@@ -1351,7 +1459,7 @@ def build_presentation_model(
         "price_raw": quote["price_raw"],
         "price_text": fmt_px(quote["price_raw"], index=index),
         "volume": last.get("volume"),
-        "naked_k_text": _K_NAMES.get(last.get("naked_k_tag"), "未判"),
+        "naked_k_text": _last_k_text(payload),
         "change": quote["change"],
         "change_text": "—" if quote["change"] is None else (("+" if quote["change"] >= 0 else "") + fmt_px(quote["change"], index=index)),
         "change_pct": None if quote["change_pct"] is None else round(quote["change_pct"], 2),
@@ -1719,6 +1827,23 @@ def _payload_minutes(bars: Sequence[Dict[str, Any]], payload: Dict[str, Any]) ->
             "est_volume": vol,
             "event_flags": [],
         })
+    pairs = {
+        _ymd(b.get("trade_date")): (_num((b.get("ohlc_raw") or {}).get("c")) or 0.0, _num((b.get("ohlc_adj") or {}).get("c")) or 0.0)
+        for b in (payload or {}).get("bars_daily") or []
+    }
+    if not any(r and a and abs(a / r - 1.0) >= 1e-6 for r, a in pairs.values()):
+        return out
+    from chart_payload_v2 import foreign_minute_factors, minute_adj_factors
+
+    factors = minute_adj_factors([{"t": b["trade_date"], "c": b["ohlc_raw"]["c"]} for b in out], pairs)
+    foreign = foreign_minute_factors(factors, pairs)
+    for b in out:
+        fac = factors.get(b["trade_date"])
+        if fac is None:
+            continue
+        b["ohlc_adj"] = {k: round(v * fac, 4) for k, v in b["ohlc_raw"].items()}
+        if b["trade_date"] in foreign:
+            b["ohlc_raw"] = dict(b["ohlc_adj"])
     return out
 
 
@@ -1728,7 +1853,7 @@ def _bars_for_subwave(bars: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
         if bar.get("h") is not None and bar.get("l") is not None and bar.get("c") is not None:
             out.append(bar)
             continue
-        raw = bar.get("ohlc_raw") or {}
+        raw = bar.get("ohlc_adj") or bar.get("ohlc_raw") or {}
         digits = "".join(ch for ch in str(bar.get("t") or bar.get("timestamp") or bar.get("trade_date") or "") if ch.isdigit())
         if not raw or len(digits) < 8:
             continue
@@ -1896,14 +2021,14 @@ def _refresh_after_minute_hydrate(payload: Dict[str, Any]) -> Dict[str, Any]:
         tf = str(sub.get("subwave_tf") or "")
         added: List[Dict[str, Any]] = []
         if tf == "60m":
-            added = _subwave_segments(_bars_for_subwave(bars60), source_tf="60m")
+            added = _subwave_segments(_bars_for_subwave(bars60), source_tf="60m", basis="adj")
         elif tf == "30m":
-            added = _subwave_segments(_bars_for_subwave(bars30), source_tf="30m")
+            added = _subwave_segments(_bars_for_subwave(bars30), source_tf="30m", basis="adj")
         elif tf == "15m" and not disp:
             rows15 = _bars_for_subwave(bars15)[-SUBWAVE_WINDOW["15m"]:]
             pct = sub.get("zigzag_pct_15m")
             if pct is not None:
-                added = _subwave_segments(rows15, source_tf="15m", pct=pct)
+                added = _subwave_segments(rows15, source_tf="15m", pct=pct, basis="adj")
         out["overlay_segments"] = keep + added
         meta["subwave_segments"] = added
     except Exception:
@@ -2328,7 +2453,7 @@ def _daily_history(payload, path, sid, day):
     return older + recent
 
 
-def _bar_info(bars, levels, basis):
+def _bar_info(bars, levels, basis, index=False):
     """游標取值只讀後端資料，距離皆相對本次主判，並非歷史交易訊號。"""
     prev = raw_prev = None
     for b in bars:
@@ -2340,7 +2465,7 @@ def _bar_info(bars, levels, basis):
             raw = _num((b.get("ohlc_raw") or {}).get("c"))
             b["raw_change_text_pct"] = fmt_pct(_dist_pct(raw, raw_prev))
             raw_prev = raw
-        b["shape"] = _K_NAMES.get(b.get("naked_k_tag"), "未判")
+        b["shape"] = _k_text(b.get("naked_k_tag"), b.get(basis), index=index)
         b["line_distances"] = _line_state(price, levels)[1]
         prev = price
 
@@ -2371,7 +2496,7 @@ CHART_CACHE_TTL_S = 48 * 3600.0
 CHART_CACHE_MAX_FILES = 400
 CHART_CACHE_NAME_RE = re.compile(r"^[0-9A-Z]{2,8}_(15m|30m|60m)_\d{8}\.json$")
 PRESENTATION_CACHE_VER = "20270101-ssot5b"
-PAYLOAD_CACHE_REV = "6d-6f-1"
+PAYLOAD_CACHE_REV = "6d-6h1-1"
 _CACHE_WRITE_BLOCK: set = set()
 CHART_PRECOMPUTE_CAP = 80
 HOT_VOLUME_TOP_N = 50
@@ -2405,7 +2530,7 @@ def _chart_response_partial(body: Any, as_of: Optional[str] = None) -> bool:
     if not isinstance(body, dict) or not body.get("symbol") or body.get("cache_source") == "disk":
         return False
     industry, chips = body.get("industry_context"), body.get("chip_context")
-    if _context_timed_out(industry, chips) or (isinstance(industry, dict) and industry.get("partial") is True):
+    if _context_timed_out(body, industry, chips) or (isinstance(industry, dict) and industry.get("partial") is True):
         return True
     path = _db_path()
     days = {_ymd(as_of), str(body.get("as_of_date") or "")} - {""}
@@ -2801,6 +2926,8 @@ def _precompute_symbol_pool(db_path: str, day: str) -> List[str]:
             for table, col in (
                 ("user_watchlist", "stock_code"),
                 ("user_holdings", "stock_code"),
+                ("user_watchlist_notes", "symbol"),
+                ("user_entry_snapshots", "symbol"),
             ):
                 try:
                     for row in con.execute(
@@ -2929,6 +3056,7 @@ def chart_payload_view(
             _PAYLOAD_COMPUTE_SLOTS.release()
 
     used_fallback: List[bool] = []
+    chip_job = _chip_job(path, sid, day) if builder is None else None
     try:
         payload, history, averages = copy.deepcopy(
             PAYLOAD_CACHE.get(key, ttl, compute, busy=_busy_gate(path), used_fallback=used_fallback)
@@ -2999,8 +3127,8 @@ def chart_payload_view(
     sector = _sector_rank(path, day, sid)
     presentation = build_presentation_model(payload, quote_mode=quote_mode, intraday_status=status, sector_rank=sector)
     levels = {**payload.get("levels", {}), "direction": presentation["verdict"]["direction"]}
-    _bar_info(history, levels, "ohlc_adj")
-    _bar_info(view["bars_" + tf], levels, "ohlc_raw")
+    _bar_info(history, levels, "ohlc_adj", _is_index(payload))
+    _bar_info(view["bars_" + tf], levels, "ohlc_raw", _is_index(payload))
     presentation["overlays"]["averages"] = averages
     if not builder:
         raw = view["bars_daily"][-1]["ohlc_raw"]
@@ -3041,6 +3169,9 @@ def chart_payload_view(
         def _load_chips():
             from chip_context import build_chip_context, build_event_badges
 
+            early = _chip_job_result(chip_job, existing_badges) if chip_job is not None else None
+            if early is not None:
+                return early
             ctx = build_chip_context(path, sid, as_of=day, persist=False)
             badges = build_event_badges(
                 path, sid, as_of=day, existing_badges=existing_badges, persist=False
@@ -3050,6 +3181,8 @@ def chart_payload_view(
         loaded = _call_bounded(_load_chips, CHIP_CTX_WAIT_S, None, timed_out=chip_timed_out)
         if isinstance(loaded, tuple) and len(loaded) == 2:
             chip_context, event_badges = loaded
+        if not (chip_timed_out and chip_timed_out[0]):
+            _chip_job_done(chip_job)
         else:
             chip_context = None
             event_badges = list(existing_badges)
@@ -3111,6 +3244,8 @@ def chart_payload_view(
     if ctx_timed_out:
         _CACHE_WRITE_BLOCK.add(block_key)
         out["_skip_disk_cache"] = True
+        # ETF 沒有產業內容可掛逾時旗標，頁面要靠這一欄才不會把缺籌碼的回應留著。
+        out["timed_out"] = True
     else:
         _CACHE_WRITE_BLOCK.discard(block_key)
     if (
@@ -3433,6 +3568,35 @@ def _overlay_scanner_payload(payload: Dict[str, Any], *, now: Optional[datetime]
         return payload
 
 
+def _ex_events_for(conn, sids: Sequence[str], as_of: str) -> Dict[str, List[Dict[str, Any]]]:
+    """唯讀取除權息與分割事件；沒有事件表就回空。"""
+    if not sids:
+        return {}
+    try:
+        from setup_scanner import _ex_events
+
+        return dict(_ex_events(conn, as_of, list(sids)))
+    except Exception:
+        return {}
+
+
+def _adjust_rows(rows: List[Tuple], events: Optional[Sequence[Dict[str, Any]]], as_of: str = "") -> List[Tuple]:
+    """(日, 開, 高, 低, 收) 由舊到新，換成與個股頁相同的還原價。"""
+    if not events or not rows:
+        return rows
+    from setup_scanner import _adjusted_bars
+
+    end = as_of or rows[-1][0]
+    live = [e for e in events if rows[0][0] < str(e.get("ex_date") or "") <= end]
+    if not live:
+        return rows
+    return [tuple(r[:5]) for r in _adjusted_bars([(*r, 0, 0) for r in rows], live, end)]
+
+
+def _adjusted_closes(series: List[Tuple[str, float]], events: Optional[Sequence[Dict[str, Any]]], as_of: str = "") -> List[float]:
+    return [r[4] for r in _adjust_rows([(d, c, c, c, c) for d, c in series], events, as_of)]
+
+
 def _batch_spark_20d(conn, symbols, as_of=None, limit=20) -> Dict[str, List[float]]:
     """單次批次撈近 20 日收盤；缺 daily_quotes 再補 emerging_quotes。指數／空檔回 []。"""
     wanted: List[str] = []
@@ -3468,7 +3632,7 @@ def _batch_spark_20d(conn, symbols, as_of=None, limit=20) -> Dict[str, List[floa
             rows = conn.execute(sql, params).fetchall()
         except Exception:
             return
-        buckets: Dict[str, List[float]] = {sid: [] for sid in ids}
+        buckets: Dict[str, List[Tuple[str, float]]] = {sid: [] for sid in ids}
         for stock_id, _date, close in rows or []:
             sid = str(stock_id or "").strip().upper()
             if sid not in buckets or len(buckets[sid]) >= lim:
@@ -3479,12 +3643,14 @@ def _batch_spark_20d(conn, symbols, as_of=None, limit=20) -> Dict[str, List[floa
                 px = float(close)
                 if px != px:
                     continue
-                buckets[sid].append(round(px, 2))
+                buckets[sid].append((_ymd(_date), px))
             except (TypeError, ValueError):
                 continue
+        events = _ex_events_for(conn, [s for s, v in buckets.items() if v], day or "99999999") if table == "daily_quotes" else {}
         for sid, vals in buckets.items():
             if vals:
-                out[sid] = list(reversed(vals))
+                series = list(reversed(vals))
+                out[sid] = [round(px, 2) for px in _adjusted_closes(series, events.get(sid), day)]
 
     _fill("daily_quotes", wanted)
     missing = [sid for sid in wanted if not out[sid]]
@@ -3577,16 +3743,25 @@ def _with_chart_levels(db_path: str, body: Dict[str, Any]) -> Dict[str, Any]:
     day = _ymd(body.get("as_of_date"))
     if not day or body.get("status") != "ready" or not meta.get("verified_days"):
         return body
-    from setup_scanner import LEVELS_SOURCE, apply_chart_levels
+    from setup_scanner import LEVELS_SOURCE, ROTATION_GATE_REV, _stamp_row_levels, apply_chart_levels
 
-    stale = meta.get("levels_source") != LEVELS_SOURCE
+    stale = meta.get("levels_source") != LEVELS_SOURCE or meta.get("gate_rev") != ROTATION_GATE_REV
     rebuild = False
+    if stale:
+        def restamp(rows):
+            return [_stamp_row_levels(dict(r)) if isinstance(r, dict) and "rr1" in r else r for r in rows or []]
+
+        if isinstance(body.get("tabs"), dict):
+            body["tabs"] = {code: restamp(rows) for code, rows in body["tabs"].items()}
+        if body.get("exhaust_warnings"):
+            body["exhaust_warnings"] = restamp(body["exhaust_warnings"])
     if stale and body.get("rotation_unfired"):
         ok, fresh = _WATCH_SYNC.peek((db_path, day, "*rotation"), _WATCH_SYNC_TTL_S)
         body["rotation_unfired"] = [dict(r) for r in fresh] if ok else []
         rebuild = not ok
-        if ok:
-            body["rotation_unfired_meta"] = {**meta, "levels_source": LEVELS_SOURCE}
+        body["rotation_unfired_meta"] = (
+            {**meta, "levels_source": LEVELS_SOURCE, "gate_rev": ROTATION_GATE_REV} if ok else {**meta, "pending": True}
+        )
     missing: List[str] = []
     synced = []
     for row in body.get("disposition_watchlist") or []:
@@ -4118,6 +4293,16 @@ def _history(path, sid, market, latest):
         table, key = {"INDEX": ("index_daily", "symbol"), "EM": ("emerging_quotes", "stock_id")}.get(
             market, ("daily_quotes", "stock_id"))
         with _read(path) as con:
+            if table == "daily_quotes":
+                events = [e for e in _ex_events_for(con, [sid], latest).get(sid, []) if e["ex_date"] > start]
+                if events:
+                    got = con.execute(
+                        "SELECT replace(date,'-',''), high, low, close FROM daily_quotes WHERE stock_id=? "
+                        "AND high>0 AND low>0 AND close>0 AND replace(date,'-','') BETWEEN ? AND ? ORDER BY 1",
+                        (sid, start, latest)).fetchall()
+                    rows = _adjust_rows([(d, float(c), float(h), float(lo), float(c)) for d, h, lo, c in got], events, latest)
+                    if rows:
+                        return max(r[2] for r in rows), min(r[3] for r in rows)
             return _row(con, f"SELECT MAX(high),MIN(low) FROM {table} WHERE {key}=? AND high>0 AND low>0 "
                         "AND replace(date,'-','') BETWEEN ? AND ?", canon if market == "INDEX" else sid, start, latest) or (None, None)
 
@@ -4148,7 +4333,7 @@ def _live_k_text(q, market, disp, ex, levels):
     from wave_core_guard import naked_k_classify
 
     frame = pd.DataFrame([{k: q[k] for k in ("open", "high", "low", "close", "volume")}])
-    return _K_NAMES.get(naked_k_classify(frame, market_type=market)["code"], "未判")
+    return _k_text(naked_k_classify(frame, market_type=market)["code"], {"o": q["open"], "c": q["close"]}, index=market == "INDEX")
 
 
 def _is_etf(bus, sid, market):
@@ -4669,26 +4854,45 @@ def _industry_short(name: str) -> str:
     return text[:8]
 
 
+def _scanner_rows_for_watch(blob: Dict[str, Any], path, day) -> List[Any]:
+    """選股各分頁的列；舊版輪動名單的價位不可信，只認重算後的。"""
+    from setup_scanner import LEVELS_SOURCE, ROTATION_GATE_REV
+
+    rows: List[Any] = list(blob.get("candidates") or [])
+    for group in (blob.get("tabs") or {}).values():
+        rows.extend(group or [])
+    rows.extend(blob.get("exhaust_warnings") or [])
+    rows.extend(blob.get("bear_conflict_watchlist") or [])
+    meta = blob.get("rotation_unfired_meta") or {}
+    ok, fresh = _WATCH_SYNC.peek((path, day, "*rotation"), _WATCH_SYNC_TTL_S)
+    if ok:
+        rows.extend(fresh or [])
+    elif meta.get("levels_source") == LEVELS_SOURCE and meta.get("gate_rev") == ROTATION_GATE_REV:
+        rows.extend(blob.get("rotation_unfired") or [])
+    return rows
+
+
 def _watch_levels(path, day, sid):
-    """只讀記憶體與既有選股快取；未造訪自選不重跑 analyze_wave_structure。"""
+    """只讀記憶體、個股頁快取與既有選股快取；未造訪自選不重跑 analyze_wave_structure。"""
     hit = _LEVELS.peek((path, day, sid), 86400)[1]
     if hit:
         return hit
+    # 盤後預算與碟快取命中都不會寫進記憶體價位表，這裡補讀個股頁快取。
+    chart = _cached_chart_levels(path, day, _canonical_sid(sid)) if day else None
+    if chart and chart.get("levels"):
+        verdict = chart.get("verdict") or {}
+        return {**chart["levels"], "direction": verdict.get("direction"), "primary_code": verdict.get("primary_code")}
     hit = _LEVELS.peek(("scanner", path, day, sid), 86400)[1]
     if hit:
         return hit
-    ok, cached = SCANNER_CACHE.peek(("scan", path, day), SCANNER_TTL_S)
-    if ok and isinstance(cached, dict):
-        for rows in (cached.get("tabs") or {}).values():
-            for row in rows or []:
-                if str((row or {}).get("symbol") or "").upper() == sid:
-                    return row
-    found = _read_scanner_file(path, day)
-    if isinstance(found, dict):
-        for row in list(found.get("candidates") or []):
-            if str((row or {}).get("symbol") or "").upper() == sid:
+    def find(blob):
+        for row in _scanner_rows_for_watch(blob, path, day) if isinstance(blob, dict) else []:
+            if isinstance(row, dict) and str(row.get("symbol") or "").upper() == sid:
                 return row
-    return {}
+        return None
+
+    ok, cached = SCANNER_CACHE.peek(("scan", path, day), SCANNER_TTL_S)
+    return (find(cached) if ok else None) or find(_read_scanner_file(path, day)) or find({}) or {}
 
 
 def _watch_chip_snapshot(path, sids):
@@ -4752,6 +4956,7 @@ def _watch_chip_snapshot(path, sids):
             pack = bars.get(row[0])
             if pack is not None and len(pack) < 60:
                 pack.append(row)
+        events = _ex_events_for(con, [s for s, pack in bars.items() if len(pack) >= 60], "99999999")
         for sid, pack in bars.items():
             if pack:
                 out[sid]["last_close"] = _num(pack[0][2])
@@ -4762,6 +4967,9 @@ def _watch_chip_snapshot(path, sids):
                     pass
             if len(pack) >= 60:
                 closes = [_num(r[2]) for r in pack]
+                if events.get(sid):
+                    series = sorted((_ymd(r[1]), _num(r[2])) for r in pack if _num(r[2]))
+                    closes = _adjusted_closes(series, events[sid])[::-1]
                 closes = [c for c in closes if c]
                 if len(closes) >= 60:
                     mean = sum(closes[:60]) / 60.0
@@ -5221,6 +5429,20 @@ def _live_us_index_quote(clock: Optional[Dict[str, Any]] = None) -> Dict[str, Di
     return dict(quotes)
 
 
+def _us_session_day(day: str) -> str:
+    """美股休市日（元旦、週末等）沒有收盤，日期退回前一個交易日。"""
+    if len(day or "") != 8:
+        return day
+    try:
+        from us_holidays import lookup_us_session, previous_trading_day
+
+        if lookup_us_session(day)["kind"] in ("full_close", "weekend"):
+            return previous_trading_day(day) or day
+    except Exception:
+        pass
+    return day
+
+
 def _us_fields(con):
     row = _row(con, "SELECT as_of, payload FROM us_overnight ORDER BY as_of DESC LIMIT 1")
     try:
@@ -5228,7 +5450,7 @@ def _us_fields(con):
     except ValueError:
         payload = {}
     status = "intraday_snapshot" if payload.get("us_phase") == "regular" else "close"
-    day = _ymd(payload.get("us_session") or (row[0] if row else None))
+    day = _us_session_day(_ymd(payload.get("us_session") or (row[0] if row else None)))
     out = {}
     for key, name, fallback in (("sox", "sox", "SOX"), ("nasdaq", "ixic", "IXIC"), ("tsm_adr", "tsm", None)):
         px = _num(payload.get(name + "_px"))
@@ -5236,6 +5458,8 @@ def _us_fields(con):
             out[key] = _field(px, _num(payload.get(name + "_pct")), day, "us_overnight", status)
         elif fallback:
             out[key] = _db_index(con, fallback)
+            if out[key].get("date"):
+                out[key]["date"] = _us_session_day(out[key]["date"])
         else:
             out[key] = _field()
     return out

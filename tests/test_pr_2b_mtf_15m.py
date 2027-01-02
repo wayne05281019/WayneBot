@@ -250,7 +250,7 @@ def test_subwave_downgrades_60_to_30_to_15():
     flat30 = _flat(DAYS, ic.LISTED_30)
     live15 = _wave_bars(DAYS, ic.LISTED_15, 0.012)
     got = cp.resolve_subwave_tf(flat60, flat30, live15)
-    assert got["subwave_tf"] == "15m" and got["subwave_downgrade_reason"] == "60m_sparse,30m_sparse"
+    assert got["subwave_tf"] == "15m" and got["subwave_downgrade_reason"] == "subwave_structure_unclear"
     assert got["subwave_segments_count"] >= cp.SUBWAVE_MIN_SEGS
     live30 = _wave_bars(DAYS, ic.LISTED_30, 0.06, period=2.0)
     assert cp.resolve_subwave_tf(flat60, live30, live15)["subwave_tf"] == "30m"

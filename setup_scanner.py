@@ -31,9 +31,15 @@ PUBLIC_FIELDS = (
 )
 
 LEVELS_SOURCE = "chart_payload_v2"
+# 輪動閘門或風報比口徑改版時換這個值，服務端看到舊預算檔就重算。
+ROTATION_GATE_REV = "6d-6h1"
+ROTATION_RUNUP_CAPS = ((2, 8.0), (3, 10.0), (5, 15.0))
+ROTATION_LOW_RUNUP_CAP = 15.0
+ROTATION_HOT_CODES = {"PARABOLIC_RUN", "GAP_EXHAUSTION"}
 ROTATION_UNFIRED_META = {
     "gate": "pit_verified",
     "levels_source": LEVELS_SOURCE,
+    "gate_rev": ROTATION_GATE_REV,
     "verified_days": 488,
     "note": (
         "獨立通道；驗證門檻：大盤單日絕對漲跌幅未滿 2.5% 且非急跌落地、"
@@ -43,8 +49,8 @@ ROTATION_UNFIRED_META = {
 }
 
 
-def _rr1(entry: Any, defense: Any, target: Any) -> Optional[float]:
-    """風報比＝(目標−基準)/(基準−防守)。防守>=基準或目標<=基準則不編造。"""
+def _rr1(entry: Any, defense: Any, target: Any, *, bear: bool = False) -> Optional[float]:
+    """風報比＝目標空間 ÷ 風險，與個股頁同一條公式。風險或空間不為正就不編造。"""
     try:
         entry_px = float(entry)
         defense_px = float(defense)
@@ -53,9 +59,12 @@ def _rr1(entry: Any, defense: Any, target: Any) -> Optional[float]:
         return None
     if min(entry_px, defense_px, target_px) <= 0:
         return None
-    if defense_px >= entry_px or target_px <= entry_px:
+    sign = -1.0 if bear else 1.0
+    risk = sign * (entry_px - defense_px)
+    gain = sign * (target_px - entry_px)
+    if not (risk > 0 and gain > 0):
         return None
-    return round((target_px - entry_px) / (entry_px - defense_px), 2)
+    return round(gain / risk, 2)
 
 
 def _first_open_target_px(levels: Any) -> Optional[float]:
@@ -88,11 +97,17 @@ def _stamp_row_levels(row: Dict[str, Any]) -> Dict[str, Any]:
         row["target_px"] = row.get("target_1_px")
     if row.get("target_1_px") is None and row.get("target_px") is not None:
         row["target_1_px"] = row.get("target_px")
-    rr = _rr1(
-        row.get("entry_ref_px") or row.get("close_px"),
-        row.get("defense_px"),
-        row.get("target_px") or row.get("target_1_px"),
+    # 分母與個股頁一致：以失效價為準；只有完全沒有失效價的舊列才退回防守價。
+    stop = row.get("invalidation_px")
+    if _f(stop) is None or _f(stop) <= 0:
+        stop = row.get("defense_px")
+    entry = row.get("entry_ref_px") or row.get("close_px")
+    target = row.get("target_px") or row.get("target_1_px")
+    bear = str(row.get("direction") or "") == "bear" or (
+        row.get("direction") not in ("bull", "bear")
+        and None not in (_f(entry), _f(stop), _f(target)) and _f(stop) > _f(entry) > _f(target)
     )
+    rr = _rr1(entry, stop, target, bear=bear)
     row["rr1"] = rr
     row["rr_warning"] = bool(rr is not None and rr < 1.0)
     return row
@@ -885,10 +900,12 @@ def scan_setup_candidates(
             excluded["no_setup"] += 1
             continue
         adj_close = float(work["close"].iloc[-1])
-        ma60 = _f(stats.get("ma60"))
+        # 有除權息或分割事件時，季線改用同一套還原價。
+        adjusted = bool(ex_rows.get(sid))
+        ma60 = None if adjusted else _f(stats.get("ma60"))
         if ma60 is None:
             ma60 = float(work["close"].astype(float).tail(60).mean())
-        dist = _f(stats.get("dist_ma60"))
+        dist = None if adjusted else _f(stats.get("dist_ma60"))
         if dist is None and ma60:
             dist = (adj_close - ma60) / abs(ma60)
         confirm_px = _px(setup.get("confirm"))
@@ -1518,6 +1535,20 @@ def _sync_chart_levels(rows: List[Dict[str, Any]], db_path: str, as_of: str) -> 
     return rows
 
 
+def rotation_runup_fired(bars: Sequence[Tuple]) -> bool:
+    """近期已急漲：多日累積漲幅、或從近 4 根低點拉起的幅度超過上限。bars 須為還原價。"""
+    if len(bars) < 2:
+        return False
+    close = float(bars[-1][4])
+    for span, cap in ROTATION_RUNUP_CAPS:
+        if len(bars) > span:
+            base = float(bars[-1 - span][4])
+            if base > 0 and (close / base - 1.0) * 100.0 >= cap:
+                return True
+    lows = [float(b[3]) for b in bars[-4:] if b[3] and float(b[3]) > 0]
+    return bool(lows) and (close / min(lows) - 1.0) * 100.0 >= ROTATION_LOW_RUNUP_CAP
+
+
 def scan_rotation_unfired_candidates(
     db_path: str,
     as_of: Optional[str] = None,
@@ -1603,6 +1634,8 @@ def scan_rotation_unfired_candidates(
                     continue
                 if close >= prev_c * 1.095 and close >= high * 0.999:
                     continue
+                if rotation_runup_fired(bars):
+                    continue
                 ma20 = sum(b[4] for b in bars[-20:]) / 20.0
                 if ma20 <= 0:
                     continue
@@ -1681,7 +1714,8 @@ def scan_rotation_unfired_candidates(
                 })
                 _stamp_row_levels(flat[-1])
         flat.sort(key=lambda r: (r.get("rev_mom", 0) + 0.5 * r.get("rev_yoy", 0), r.get("rb_vol_ratio", 0)), reverse=True)
-        return _sync_chart_levels(flat[:3], db_path, day)
+        synced = _sync_chart_levels(flat[:3], db_path, day)
+        return [r for r in synced if str(r.get("primary_code") or "") not in ROTATION_HOT_CODES]
     except sqlite3.Error:
         return []
     finally:
