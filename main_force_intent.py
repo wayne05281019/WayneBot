@@ -219,6 +219,9 @@ def project_session_volume(volume: float, now: Optional[Any] = None) -> float:
     from zoneinfo import ZoneInfo
 
     clock = now or datetime.now(ZoneInfo("Asia/Taipei"))
+    # 帶時區的時刻一律換成台北時間；不帶時區的照舊視為台北時間。
+    if isinstance(clock, datetime) and clock.utcoffset() is not None:
+        clock = clock.astimezone(ZoneInfo("Asia/Taipei"))
     minutes = clock.hour * 60 + clock.minute
     open_m, close_m = 9 * 60, 13 * 60 + 30
     if minutes <= open_m or minutes >= close_m or volume <= 0:

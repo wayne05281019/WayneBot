@@ -89,6 +89,15 @@ def _trend(n=70, start=100.0, step=0.4):
     return [start + i * step for i in range(n)]
 
 
+def _valid_verdict(monkeypatch):
+    """合成日期無法跑真引擎，這裡給一份正常的多方主判。"""
+    class _Wave:
+        single_verdict = {"primary_code": "IMPULSE_BULL", "direction": "bull", "match_status": "open"}
+
+    monkeypatch.setattr("elliott_wave_engine.analyze_wave_structure", lambda *a, **k: _Wave())
+    monkeypatch.setattr("headless_core.attach_headless", lambda *a, **k: None)
+
+
 def test_gate0_excludes_bad_mapping_liquidity_disposition_and_thin(tmp_path):
     db = tmp_path / "scan.db"
     good = _bars(_trend(), volume=900)
@@ -219,7 +228,8 @@ def test_rank_and_per_setup_limit():
     assert ordered[0]["setup_type"] == "BOTTOM_REBOUND"
 
 
-def test_scan_ignores_bars_and_events_after_as_of(tmp_path):
+def test_scan_ignores_bars_and_events_after_as_of(tmp_path, monkeypatch):
+    _valid_verdict(monkeypatch)
     db = tmp_path / "pit.db"
     frame = _bars(_trend(), volume=900)
     _db(db, [{"id": "2330", "name": "台積電", "market": "TW", "sector": "半導體業", "frame": frame}])
@@ -259,7 +269,8 @@ def test_snapshot_is_idempotent(tmp_path):
     assert '"written_before_peek": true' in lines[0]
 
 
-def test_chip_headwind_and_required_fields(tmp_path):
+def test_chip_headwind_and_required_fields(tmp_path, monkeypatch):
+    _valid_verdict(monkeypatch)
     chips = chip_points([1, 1, 1, -1, 2], "bear")
     assert chips["headwind_warning"] is True
     assert chips["points"] == 15

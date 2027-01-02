@@ -324,7 +324,36 @@ def wave_structure_anchors(res: Any, close: Optional[float]) -> Optional[Dict[st
     }
 
 
+def _ordered_leg(high: pd.Series, low: pd.Series, *, bull: bool) -> Optional[Tuple[Any, Any]]:
+    """視窗內起點早於終點、幅度最大的一段，回傳 (起點索引, 終點索引)。"""
+    both = pd.concat({"h": high, "l": low}, axis=1, join="inner")
+    first = list(both["l"] if bull else both["h"])
+    second = list(both["h"] if bull else both["l"])
+    sign = 1.0 if bull else -1.0
+    best, pair, head = 0.0, None, 0
+    for i in range(1, len(both)):
+        if sign * (first[head] - first[i - 1]) > 0:
+            head = i - 1
+        span = sign * (second[i] - first[head])
+        if span > best:
+            best, pair = span, (both.index[head], both.index[i])
+    return pair
+
+
 def recent_swing_leg(df: pd.DataFrame, *, bull: bool) -> Optional[Dict[str, Any]]:
+    """最近一段擺盪腿，起點一定不晚於終點；找不到順向的一段就回 None。"""
+    return _swing_span(df, bull=bull, ordered=True)
+
+
+def _range_span(df: pd.DataFrame, *, bull: bool) -> Optional[Dict[str, Any]]:
+    """目標推估用的測距幅度：近 20 根高低反序時沿用區間寬度，不附日期。"""
+    span = _swing_span(df, bull=bull, ordered=False)
+    if span and span["start_date"] and span["end_date"] and span["start_date"] > span["end_date"]:
+        return {**span, "start_date": None, "end_date": None}
+    return span
+
+
+def _swing_span(df: pd.DataFrame, *, bull: bool, ordered: bool) -> Optional[Dict[str, Any]]:
     if df is None or len(df) < 15:
         return None
     close = pd.to_numeric(df["close"], errors="coerce") if "close" in df.columns else pd.Series(dtype=float)
@@ -347,6 +376,14 @@ def recent_swing_leg(df: pd.DataFrame, *, bull: bool) -> Optional[Dict[str, Any]
         lo_i = int(window_l.idxmin())
     except (ValueError, KeyError, TypeError):
         return None
+    if ordered and (lo_i >= hi_i if bull else hi_i >= lo_i):
+        near_h, near_l = high.iloc[-20:], low.iloc[-20:]
+        near_hi_i, near_lo_i = near_h.index.get_loc(near_h.idxmax()), near_l.index.get_loc(near_l.idxmin())
+        if (near_lo_i > near_hi_i) if bull else (near_hi_i > near_lo_i):
+            pair = _ordered_leg(near_h, near_l, bull=bull)
+            if pair is None:
+                return None
+            lo_i, hi_i = pair if bull else pair[::-1]
     try:
         if bull:
             # 最近一段上漲：低點在高點之前才用；否則用近 20 根低到高。
@@ -620,7 +657,7 @@ def build_targets(
             leg = None
     if leg is None:
         bull = side != "bear" if side else str(getattr(res, "direction", "") or "") != "bear"
-        leg = recent_swing_leg(df, bull=bull)
+        leg = _range_span(df, bull=bull)
         if leg is not None:
             rows = _aligned_rows(_project_leg(leg, close=close, invalidation=invalidation, market=market), side, defense)
     if leg is None:
@@ -1609,6 +1646,8 @@ def wave_anchor_note(res: Any, df: pd.DataFrame, market: str, targets: Optional[
 def macro_weekly_levels(full: pd.DataFrame, adj: pd.DataFrame, *, market: str, close_raw: Optional[float]) -> Dict[str, Any]:
     if full is None or full.empty:
         return {"history_start": None, "history_end": None, "total_daily_bars": 0, "window_400_covers_all": False, "is_truncated_history": True, "all_time_db_high": None, "all_time_db_low": None, "weekly_pivots": []}
+    # 下面用位置取值，先把索引換成 0 起算的位置。
+    full = full.reset_index(drop=True)
     raw_hi_i = int(full["high"].astype(float).idxmax())
     raw_lo_i = int(full["low"].astype(float).idxmin())
     close = float(close_raw or full["close"].iloc[-1])

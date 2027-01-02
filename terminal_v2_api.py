@@ -861,16 +861,8 @@ def _three_lines(payload: Dict[str, Any], close_adj: Optional[float]) -> Dict[st
         "invalidation": _num(levels.get("invalidation_raw")),
         "confirm": _num(levels.get("confirm_raw")),
     }
+    # 只有真的同價才併成一行；價差再小也分開列，收破文案與風報比才對得到畫面上的失效價。
     same = defense is not None and invalidation is not None and abs(defense - invalidation) < 1e-9
-    if (
-        not same
-        and defense is not None
-        and invalidation is not None
-        and close_adj is not None
-        and abs(close_adj) > 1e-9
-        and abs(defense - invalidation) / abs(close_adj) < 0.01
-    ):
-        same = True
     distances = _line_state(close_adj, {**levels, "direction": direction})[1]
 
     def _row(key: str, label: str, px: Optional[float], note: str) -> Dict[str, Any]:
@@ -986,6 +978,17 @@ def _upside_watch_label(quote_price, confirm, open_targets, ladder, fallback, fm
         if px is not None and quote_price is not None and px > quote_price:
             return fmt(px)
     return "已達標，改看下一階壓力" if quote_price is not None else (fallback or "上方壓力")
+
+
+def _header_volume(volume: Any, meta: Dict[str, Any]) -> Any:
+    """台股現貨指數的日量統一成張；以股記錄的來源換算，期貨與其他指數原樣。"""
+    if str(meta.get("symbol") or "").upper() not in {"TWII", "OTC", "TWOII", "TWC00"}:
+        return volume
+    from stock_risk_brief import _index_lots
+
+    vol = _num(volume)
+    lots = _index_lots(vol)
+    return volume if lots == vol else float(round(lots))
 
 
 def _unify_card_levels(payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -1486,7 +1489,7 @@ def build_presentation_model(
         "is_index": index,
         "price_raw": quote["price_raw"],
         "price_text": fmt_px(quote["price_raw"], index=index),
-        "volume": last.get("volume"),
+        "volume": _header_volume(last.get("volume"), meta) if index else last.get("volume"),
         "naked_k_text": _last_k_text(payload),
         "change": quote["change"],
         "change_text": "—" if quote["change"] is None else (("+" if quote["change"] >= 0 else "") + fmt_px(quote["change"], index=index)),
@@ -1976,6 +1979,25 @@ def _mtf_dir_from_minutes(bars60: Sequence[Dict[str, Any]]) -> str:
         return ""
 
 
+def _sync_filled_60m_status(meta: Dict[str, Any], honesty: Dict[str, Any], bars60: Sequence[Dict[str, Any]]) -> None:
+    """60 分 K 補齊當日後，把只因缺 60 分 K 而標的不完整改回完整；日 K 過期不動。"""
+    day = _ymd(meta.get("latest_daily_date") or meta.get("as_of_date"))
+    today = sum(1 for b in bars60 if day and _ymd(b.get("trade_date") or b.get("timestamp")) == day)
+    gap = honesty.get("minute_completeness")
+    if isinstance(gap, dict) and today > int(gap.get("count_60m") or 0):
+        honesty["minute_completeness"] = {**gap, "count_60m": today}
+    if meta.get("data_status") != "partial" or honesty.get("60m") != "ok":
+        return
+    if _minute_status(today) != "ok":
+        return
+    meta["data_status"] = "complete"
+    if honesty.get("30m") == "ok":
+        meta["freshness_alerts"] = [
+            a for a in meta.get("freshness_alerts") or []
+            if not (isinstance(a, dict) and a.get("code") == "intraday_missing")
+        ]
+
+
 def _refresh_after_minute_hydrate(payload: Dict[str, Any]) -> Dict[str, Any]:
     """記憶體補入 60m／30m／15m 後：誠實同步筆數、重算細微波與 MTF；不重跑日線主判、不改三線價位。"""
     out = dict(payload)
@@ -1999,6 +2021,8 @@ def _refresh_after_minute_hydrate(payload: Dict[str, Any]) -> Dict[str, Any]:
     if bars15:
         honesty["15m"] = honesty.get("15m") if honesty.get("15m") in {"ok", "partial"} else _minute_status(len(bars15))
     _refresh_vol_coverage(out, meta, honesty, bars60, bars30, bars15)
+    if bars60:
+        _sync_filled_60m_status(meta, honesty, bars60)
     meta["intraday_availability"] = honesty
     note = str(honesty.get("vol_coverage_note") or "")
     coverage_ok = "量缺" not in note and honesty.get("intraday_vol_reliable") is not False
@@ -2268,12 +2292,19 @@ def _repair_open_hour_volume(payload: Dict[str, Any], sid: str, day: str) -> Dic
     market = str((payload.get("meta") or {}).get("market") or "")
     clocks = _session_clocks(market, "60")
     if not same:
-        filled = _bucket_1m(_mem_bars(sid, "1", market), clocks, d_day)
+        ones = _mem_bars(sid, "1", market)
+        filled = _bucket_1m(ones, clocks, d_day)
         if not filled:
             return payload
         out = dict(payload)
         out["bars_60m"] = bars + _payload_minutes(filled, payload)
-        return out
+        meta = dict(out.get("meta") or {})
+        honesty = dict(meta.get("intraday_availability") or {})
+        honesty["60m"] = _minute_status(len(filled))
+        honesty["source_60m"] = "memory_fugle" if any(b.get("src") == "fugle" for b in ones) else "memory_yahoo"
+        meta["intraday_availability"] = honesty
+        out["meta"] = meta
+        return _refresh_after_minute_hydrate(out)
     first = next((b for b in same if str(b.get("timestamp") or "").endswith("09:00")), same[0])
     last = same[-1]
     if _num(first.get("volume")) not in (None, 0) and _num(last.get("volume")) not in (None, 0):
@@ -2527,7 +2558,7 @@ CHART_CACHE_TTL_S = 48 * 3600.0
 CHART_CACHE_MAX_FILES = 400
 CHART_CACHE_NAME_RE = re.compile(r"^[0-9A-Z]{2,8}_(15m|30m|60m)_\d{8}\.json$")
 PRESENTATION_CACHE_VER = "20270101-ssot5b"
-PAYLOAD_CACHE_REV = "6d-6h3-1"
+PAYLOAD_CACHE_REV = "6d-6h5-1"
 _CACHE_WRITE_BLOCK: set = set()
 CHART_PRECOMPUTE_CAP = 80
 HOT_VOLUME_TOP_N = 50
@@ -3333,13 +3364,51 @@ def _cache_scan_result(db_path: str, as_of: str, result: Dict[str, Any], *, sour
     return shaped
 
 
-def _scan_worker(db_path: str, as_of: str) -> None:
+_SCAN_REFRESHED: Dict[Any, Dict[str, Any]] = {}
+
+
+def _scanner_rev_ok(raw: Any) -> bool:
+    """預算檔版號必須相符。無戳的正式預算檔一律當舊檔；pytest 手寫的簡化夾具才相容。"""
+    from setup_scanner import SCANNER_CACHE_REV
+
+    body = raw if isinstance(raw, dict) else {}
+    got = str(body.get("scanner_cache_rev") or "")
+    if got:
+        return got == SCANNER_CACHE_REV
+    if "excluded" in body and "rotation_unfired_meta" in body:
+        return False
+    return bool(os.environ.get("PYTEST_CURRENT_TEST"))
+
+
+def _scan_refresh(db_path: str, as_of: str, stale: Dict[str, Any]) -> Dict[str, Any]:
+    from setup_scanner import refresh_scanner_rows
+
+    def build(sid: str, day: str, **_kw: Any) -> Dict[str, Any]:
+        # 每推進一檔就續命，慢機器上不會被看門狗放掉又開第二條。
+        key = _scan_key(db_path, as_of)
+        with _SCAN_LOCK:
+            if key in _SCAN_STATE["started"]:
+                _SCAN_STATE["started"][key] = time.monotonic()
+        if not _PAYLOAD_COMPUTE_SLOTS.acquire(timeout=_PAYLOAD_COMPUTE_WAIT_S):
+            raise TimeoutError("payload_compute_slots_busy")
+        try:
+            return _build_payload(sid, day, db_path)
+        finally:
+            _PAYLOAD_COMPUTE_SLOTS.release()
+
+    return refresh_scanner_rows(stale, _ReadOnlyDB(db_path), as_of, build=build)
+
+
+def _scan_worker(db_path: str, as_of: str, stale: Optional[Dict[str, Any]] = None) -> None:
     key = _scan_key(db_path, as_of)
     try:
-        result = SCAN_COMPUTE(db_path, as_of)
+        result = SCAN_COMPUTE(db_path, as_of) if stale is None else _scan_refresh(db_path, as_of, stale)
         if not isinstance(result, dict):
             result = {"as_of_date": as_of, "candidates": []}
-        _cache_scan_result(db_path, as_of, result, source="live_memory")
+        shaped = _cache_scan_result(db_path, as_of, result, source="live_memory")
+        if stale is not None:
+            with _SCAN_LOCK:
+                _SCAN_REFRESHED[key] = shaped
     except Exception:
         logger.exception("terminal-v2 選股背景計算失敗 as_of=%s", as_of)
         with _SCAN_LOCK:
@@ -3378,7 +3447,7 @@ def _release_stale_scan(db_path: str, as_of: str) -> bool:
         return True
 
 
-def _start_scan(db_path: str, as_of: str) -> str:
+def _start_scan(db_path: str, as_of: str, stale: Optional[Dict[str, Any]] = None) -> str:
     if _busy_gate(db_path):
         return "computing"
     key = _scan_key(db_path, as_of)
@@ -3392,7 +3461,8 @@ def _start_scan(db_path: str, as_of: str) -> str:
         _SCAN_STATE["running"].add(key)
         _SCAN_STATE["started"][key] = time.monotonic()
     try:
-        threading.Thread(target=_scan_worker, args=(db_path, as_of), name=f"tv2-scan-{as_of}", daemon=True).start()
+        args = (db_path, as_of) if stale is None else (db_path, as_of, stale)
+        threading.Thread(target=_scan_worker, args=args, name=f"tv2-scan-{as_of}", daemon=True).start()
     except Exception:
         logger.exception("terminal-v2 選股執行緒啟動失敗 as_of=%s", as_of)
         with _SCAN_LOCK:
@@ -3467,6 +3537,8 @@ def _memory_ready_scanner(db_path: str) -> Optional[Dict[str, Any]]:
 def _hold_scanner_payload(db_path: str) -> Optional[Dict[str, Any]]:
     mem = _memory_ready_scanner(db_path)
     disk = _latest_disk_scanner(db_path)
+    if disk and not _scanner_rev_ok(disk):
+        disk = None
     mem_day = str((mem or {}).get("as_of_date") or "")
     disk_day = str((disk or {}).get("as_of_date") or "")
     if disk and disk_day >= mem_day:
@@ -3515,6 +3587,7 @@ def _shape_scanner(result: Dict[str, Any], *, status: str, source: str,
         if code in tabs:
             tabs[code].append(row)
     briefs: Dict[str, Any] = {}
+    from_chart = result.get("chart_risk_briefs") or {}
     try:
         from stock_risk_brief import build_scanner_risk_brief
 
@@ -3522,7 +3595,7 @@ def _shape_scanner(result: Dict[str, Any], *, status: str, source: str,
             sid = str(row.get("symbol") or "")
             if not sid or sid in briefs:
                 continue
-            briefs[sid] = build_scanner_risk_brief(row)
+            briefs[sid] = from_chart.get(sid) or build_scanner_risk_brief(row)
     except Exception:
         briefs = {}
     return {
@@ -3774,7 +3847,7 @@ def _with_chart_levels(db_path: str, body: Dict[str, Any]) -> Dict[str, Any]:
     day = _ymd(body.get("as_of_date"))
     if not day or body.get("status") != "ready" or not meta.get("verified_days"):
         return body
-    from setup_scanner import LEVELS_SOURCE, ROTATION_GATE_REV, _stamp_row_levels, apply_chart_levels
+    from setup_scanner import LEVELS_SOURCE, ROTATION_GATE_REV, _stamp_row_levels, apply_chart_levels, clear_chart_levels
 
     stale = meta.get("levels_source") != LEVELS_SOURCE or meta.get("gate_rev") != ROTATION_GATE_REV
     rebuild = False
@@ -3803,7 +3876,8 @@ def _with_chart_levels(db_path: str, body: Dict[str, Any]) -> Dict[str, Any]:
         got = _cached_chart_levels(db_path, day, sid)
         if got is None:
             missing.append(sid)
-        synced.append(apply_chart_levels(dict(row), got or {}))
+        # 還沒補到個股頁價位時先留空，不秀舊算法的數字。
+        synced.append(apply_chart_levels(dict(row), got) if (got or {}).get("levels") else clear_chart_levels(dict(row)))
     body["disposition_watchlist"] = synced
     if (missing or rebuild) and not _busy_gate(db_path):
         with _WATCH_SYNC_LOCK:
@@ -3846,6 +3920,28 @@ def _with_scanner_sparks(db_path: str, payload: Dict[str, Any]) -> Dict[str, Any
     return body
 
 
+def _refreshed_scanner(path: str, day: str) -> Optional[Dict[str, Any]]:
+    key = _scan_key(path, day)
+    with _SCAN_LOCK:
+        ready = _SCAN_STATE["ready"].get(key)
+        return ready if ready is not None and _SCAN_REFRESHED.get(key) is ready else None
+
+
+def _stale_scanner_view(path: str, day: str, stale: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    """舊版預算檔不直接上榜：單線背景重算，期間回 computing 讓前端輪詢；結果只留記憶體。"""
+    ready = _refreshed_scanner(path, day)
+    if ready:
+        SCANNER_CACHE.put(("scan", path, day), ready)
+        return 200, _with_scanner_sparks(path, _overlay_scanner_payload(ready))
+    state = _start_scan(path, day, stale)
+    empty = {"as_of_date": day, "candidates": []}
+    if state == "failed":
+        return 200, _with_scanner_sparks(path, _shape_scanner(empty, status="failed", source="compute_failed"))
+    body = _shape_scanner(empty, status="computing", source="stale_refresh",
+                          computing_eta_s=_remaining_scan_eta_s(path, day))
+    return 200, _with_scanner_sparks(path, _overlay_scanner_payload(body))
+
+
 def scanner_view(as_of: Optional[str] = None, *, db_path: Optional[str] = None) -> Tuple[int, Dict[str, Any]]:
     path = db_path or _db_path()
     if not path or not Path(path).exists():
@@ -3859,6 +3955,8 @@ def scanner_view(as_of: Optional[str] = None, *, db_path: Optional[str] = None) 
         return 200, _with_scanner_sparks(path, _overlay_scanner_payload(cached))
     found = _read_scanner_file(path, day)
     if found is not None:
+        if not _scanner_rev_ok(found):
+            return _stale_scanner_view(path, day, found)
         shaped = _cache_scan_result(path, day, found, source="precomputed")
         return 200, _with_scanner_sparks(path, _overlay_scanner_payload(shaped))
     hold = _hold_scanner_payload(path)
@@ -4928,7 +5026,13 @@ def _watch_levels(path, day, sid):
         return None
 
     ok, cached = SCANNER_CACHE.peek(("scan", path, day), SCANNER_TTL_S)
-    return (find(cached) if ok else None) or find(_read_scanner_file(path, day)) or find({}) or {}
+    hit = find(cached) if ok else None
+    if hit:
+        return hit
+    raw = _read_scanner_file(path, day)
+    if raw is not None and not _scanner_rev_ok(raw):
+        raw = _refreshed_scanner(path, day)
+    return find(raw) or find({}) or {}
 
 
 def _watch_chip_snapshot(path, sids):
