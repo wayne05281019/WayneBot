@@ -189,7 +189,7 @@ def test_frontend_contract_no_blackout_and_levels_without_match_score():
     assert "風報 " in app
     assert "低風報" in app
     assert "innerHTML" not in app
-    assert "?v=20270102c" in html
+    assert "?v=20270102d" in html
     proc = subprocess.run(["node", "--check", str(APP_JS)], capture_output=True, text=True, cwd=str(ROOT))
     assert proc.returncode == 0, proc.stderr or proc.stdout
 

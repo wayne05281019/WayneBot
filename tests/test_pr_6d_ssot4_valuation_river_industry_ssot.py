@@ -157,8 +157,8 @@ def test_html_canvas_version_and_no_tsmc_static():
     assert 'id="river-anchor"' in HTML
     assert "全市場參照錨（台積電）" not in HTML
     assert "20x–25x" not in HTML
-    assert "?v=20270102c" in HTML
-    assert HTML.count("?v=20270102c") == 2
+    assert "?v=20270102d" in HTML
+    assert HTML.count("?v=20270102d") == 2
     assert "innerHTML" not in HTML
 
 
